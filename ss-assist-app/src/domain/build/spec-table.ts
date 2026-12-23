@@ -1,4 +1,5 @@
 import { parseAddTable, takesAnswer, type AddTable, type NewTableColumn, type OpenAddTable } from "../change/one-change";
+import { isBlank } from "../question-set/blank";
 import { parseControlType, type ControlType } from "../question-set/control-types";
 import type { ParseIssue } from "../question-set/parse";
 import { linkTextFor, suggestKey } from "./repeats";
@@ -56,18 +57,24 @@ function setting<T>(given: T | null, suggested: T): TableSetting<T> {
   return given === null ? { value: suggested, from: "suggestion" } : { value: given, from: "specification" };
 }
 
+// True when the column shows on at least one quote type. A flag that is absent is true.
+function isVisible({ controlType, showOnFirstPremiumQuote = true, showOnMtaQuote = true, showOnRenewalQuote = true }: NewTableColumn): boolean {
+  return parseControlType(controlType) !== "Hidden" && (showOnFirstPremiumQuote || showOnMtaQuote || showOnRenewalQuote);
+}
+
 // The change to apply, and the record of its settings. A value of the specification wins over a suggestion. The rules
-// are multipage-key-question and multipage-link-text in docs/acturis-conventions.md. The link text uses the text of the
-// table, because a specification has no part name. When the table has no column that takes an answer, the key question
+// are multipage-key-question and multipage-link-text in docs/acturis-conventions.md. When no column qualifies as the key
+// question, it is the first column that a person can see. The link text uses the text of the table, or its form name when
+// the text is blank, because a specification has no part name. When the table has no column that takes an answer, the key question
 // is empty, and applyChange refuses the table.
 export function resolveTable({ question, ...place }: TableOperation): { change: AddTable; settings: TableSettingRecords } {
   const columns = question.columns.map(({ sectionId: _sectionId, ...column }): NewTableColumn => column);
   const answers = columns.filter((column) => takesAnswer(column.controlType));
   const typeOf = (column: NewTableColumn) => parseControlType(column.controlType);
-  const key = suggestKey(answers, (column) => typeOf(column) === "Address", (column) => !NOT_KEY_TYPES.includes(typeOf(column))) ?? answers[0];
+  const key = suggestKey(answers, (column) => typeOf(column) === "Address", (column) => !NOT_KEY_TYPES.includes(typeOf(column))) ?? answers.find(isVisible) ?? answers[0];
   const settings = {
     keyQuestion: setting(question.keyColumn, key?.formName ?? ""),
-    linkText: setting(question.linkText, linkTextFor(question.text)),
+    linkText: setting(question.linkText, linkTextFor(isBlank(question.text) ? question.formName : question.text)),
     rowLimit: setting(question.rowLimit, SUGGESTED_ROW_LIMIT),
   };
   const values = { keyColumn: settings.keyQuestion.value, linkText: settings.linkText.value, rowLimit: settings.rowLimit.value };

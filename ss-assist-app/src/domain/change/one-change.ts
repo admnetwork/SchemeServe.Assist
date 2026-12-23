@@ -652,7 +652,8 @@ export type ChangeProblem =
   | { kind: "new-column-no-options"; formName: string; column: string; controlType: string }
   | { kind: "table-no-columns"; formName: string }
   | { kind: "key-column-not-found"; formName: string; column: string }
-  | { kind: "row-limit-not-allowed"; formName: string }
+  // max is the largest row limit of the table type.
+  | { kind: "row-limit-not-allowed"; formName: string; max: number }
   // change-system-id. systemId is the system id before the change. newName is a full system id after the change: the
   // new system id, or a name that SchemeServe makes from it. See checkChangeSystemId.
   | { kind: "system-id-not-found"; systemId: string }
@@ -785,13 +786,29 @@ export function takesAnswer(controlType: string): boolean {
   return type === null || !NO_ANSWER_TYPES.includes(type);
 }
 
+// The names of the set, and the names that Core adds, by their key with no case.
+function takenNames(nameIndex: NameIndex): Map<string, string> {
+  return new Map([...nameIndex.entries, ...nameIndex.addedByCore].map(({ name }) => [caseKey(name), name]));
+}
+
+// The names of a new question that differ only in case from a name of the set: its form name, and each name that Core
+// makes for a part of it. Such names would share one answer (tableNameProblems). Only a specification build uses this
+// check (src/domain/build/spec-build.ts). The chat does not refuse such a name.
+export function caseOnlyProblems({ formName, controlType }: NewQuestion, nameIndex: NameIndex): ChangeProblem[] {
+  const taken = takenNames(nameIndex);
+  return [formName, ...compositeSuffixes(controlType).map((suffix) => `${formName}_${suffix}`)].flatMap((name): ChangeProblem[] => {
+    const existing = taken.get(caseKey(name));
+    return existing === undefined || existing === name ? [] : [{ kind: "name-case-only", formName: name, existing }];
+  });
+}
+
 // The problems of the names of a new table: its form name, each "<question>_<column>" name, and each name that Core
 // makes for a part of a column. Core's save check and its serializer refuse a name that occurs twice
 // (name-collisions.ts). Core compares with case, but the answer match ignores case
 // (docs/core-contract-questions.md:195), so two names that differ only in case would share one answer.
 function tableNameProblems({ formName, columns }: AddTable["question"], nameIndex: NameIndex): ChangeProblem[] {
   const problems: ChangeProblem[] = [];
-  const taken = new Map([...nameIndex.entries, ...nameIndex.addedByCore].map(({ name }) => [caseKey(name), name]));
+  const taken = takenNames(nameIndex);
   const claim = (name: string) => {
     const existing = taken.get(caseKey(name));
     if (existing === undefined) taken.set(caseKey(name), name);
@@ -829,10 +846,20 @@ function newColumnProblems({ formName, controlType: parentType }: AddTable["ques
   return newOptionProblems(name, options);
 }
 
+// The largest row limit of a table type.
+// - TableControl: 200. The Mono editor refuses a higher value
+//   (../SchemeServe.Frontend.Mono/apps/questionseteditor/src/validations/question/index.ts:715-719), and its dialog shows
+//   the field for a MultiPage only, so a person could not correct the value there.
+// - MultiPage: the largest C# int, because MaxPageLimit is an int (QSA/Models/QuestionSets/Question.cs:144). The rule of
+//   the editor for a MultiPage replaces the limit of 200 (index.ts:720-723).
+function maxRowLimit(controlType: string): number {
+  return parseControlType(controlType) === "TableControl" ? 200 : 2_147_483_647;
+}
+
 // The problems of a new table.
 // - The type is TableControl or MultiPage, and at least one column takes an answer.
 // - The key question is one column that takes an answer. So a table always has exactly one key question.
-// - The row limit is a whole number of 1 or more. Core has no upper limit (QSA/Models/QuestionSets/Question.cs:144).
+// - The row limit is a whole number from 1 to the limit of the table type (maxRowLimit).
 function checkAddTable(change: AddTable, set: QuestionSet, nameIndex: NameIndex): ChangeProblem[] {
   const { question } = change;
   const { formName, controlType, columns, keyColumn, rowLimit } = question;
@@ -842,7 +869,8 @@ function checkAddTable(change: AddTable, set: QuestionSet, nameIndex: NameIndex)
   const answers = columns.filter((column) => takesAnswer(column.controlType));
   if (answers.length === 0) problems.push({ kind: "table-no-columns", formName });
   else if (!answers.some((column) => column.formName === keyColumn)) problems.push({ kind: "key-column-not-found", formName, column: keyColumn });
-  if (!Number.isInteger(rowLimit) || rowLimit < 1) problems.push({ kind: "row-limit-not-allowed", formName });
+  const max = maxRowLimit(controlType);
+  if (!Number.isInteger(rowLimit) || rowLimit < 1 || rowLimit > max) problems.push({ kind: "row-limit-not-allowed", formName, max });
   return problems;
 }
 

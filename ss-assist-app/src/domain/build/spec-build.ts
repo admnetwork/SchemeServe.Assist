@@ -1,5 +1,5 @@
 import { applyChange, type ApplyProblem } from "../change/apply";
-import { parseOneChange, type AddOption, type AddPage, type AddQuestion, type AddTable } from "../change/one-change";
+import { caseOnlyProblems, parseOneChange, type AddOption, type AddPage, type AddQuestion, type AddTable } from "../change/one-change";
 import { ONE_CHANGE_SCHEMA, addTableVariants } from "../change/one-change-schema";
 import { ALL_CHECKS, runChecks } from "../checks/run-checks";
 import type { Check, CheckResult } from "../checks/types";
@@ -355,17 +355,20 @@ export function failedPage(set: QuestionSet, sectionIds: readonly string[], fail
 }
 
 // Apply the reply of one page to a copy of the set. sectionIds are the ids of the page's sections, in plan order. The
-// page fails, and the set stays as it was, when the reply has a section problem, when an operation does not apply, or
-// when a fail check finds a problem that the set did not have before the page. A warn check never fails a page. It
-// never changes the input. The browser uses recordPage, which calls this function on the set of the build.
+// page fails, and the set stays as it was, when the reply has a section problem, when an operation does not apply, when
+// the name of a question differs only in case from another name, or when a fail check finds a problem that the set did
+// not have before the page. A warn check never fails a page. It never changes the input. The browser uses recordPage, which calls this function on the set of the build.
 export function buildPage(set: QuestionSet, sectionIds: readonly string[], reply: PageReply, options: BuildPageOptions = {}): PageResult {
   const problems = checkPageSections(reply, sectionIds);
   if (problems.length > 0) return failedPage(set, sectionIds, { kind: "reply-problems", problems });
   let current = set;
   const prepared = reply.operations.map(prepare);
   for (const [index, { change }] of prepared.entries()) {
+    // checkOneChange compares the names of a table with no case. A question gets the same check here, so that the order of
+    // the two does not matter.
+    const caseOnly = change.op === "add-question" ? caseOnlyProblems(change.question, buildNameIndex(current)) : [];
     const applied = applyChange(current, change);
-    if (!applied.ok) return failedPage(set, sectionIds, { kind: "not-applied", index, problems: applied.problems });
+    if (!applied.ok || caseOnly.length > 0) return failedPage(set, sectionIds, { kind: "not-applied", index, problems: [...(applied.ok ? [] : applied.problems), ...caseOnly] });
     current = applied.set;
   }
   const checks = checksOf(current, options);
