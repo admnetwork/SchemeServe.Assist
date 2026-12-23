@@ -479,10 +479,51 @@ describe("buildPage: add-table", () => {
     ["the first question that is not an amount, a number, or a tick box", ["Rent:Money", "Floors:Number", "Share:Percentage", "Alarm:CheckBox", "Name:Text"], "Name"],
     ["no heading", ["Heading:Title", "Gap:Spacer", "Name:Text"], "Name"],
     ["the first question when none qualifies", ["Heading:Title", "Rent:Money", "Floors:Number"], "Rent"],
+    ["no hidden column", ["Token:Hidden", "Name:Text"], "Name"],
+    ["no distance in kilometres", ["Distance:Kilometre", "Name:Text"], "Name"],
+    ["no distance in metres", ["Distance:Metre", "Name:Text"], "Name"],
+    ["no distance in miles", ["Distance:Mile", "Name:Text"], "Name"],
+    ["the first visible question when none qualifies", ["Token:Hidden", "Rent:Money"], "Rent"],
+    ["a hidden column when the table has no other", ["Token:Hidden", "Heading:Title"], "Token"],
   ])("suggests one key question: %s", (_name, columns, key) => {
     const result = build(addTable(columns.map((item, index) => tableColumn(SECTIONS[index % 2]!, item.split(":")[0]!, item.split(":")[1]))));
     if (!result.ok) throw new Error(JSON.stringify(result.failure));
     expect(tableOf(result.set).columns.filter((column) => column.key).map((column) => column.formName)).toEqual([key]);
+  });
+
+  it("does not prefer a column that shows on no quote type when none qualifies", () => {
+    const off = { showOnFirstPremiumQuote: false, showOnMtaQuote: false, showOnRenewalQuote: false };
+    const result = build(addTable([{ ...tableColumn("section-2", "Rent", "Money"), ...off }, tableColumn("section-3", "Floors", "Number")]));
+    if (!result.ok) throw new Error(JSON.stringify(result.failure));
+    expect(tableOf(result.set).columns.find((column) => column.key)?.formName).toBe("Floors");
+  });
+
+  it("suggests a link text with the form name when the table has no text", () => {
+    const result = build(addTable(TENANT_COLUMNS, { text: " " }));
+    if (!result.ok) throw new Error(JSON.stringify(result.failure));
+    expect(tableOf(result.set).linkText).toBe("Add another Tenants");
+  });
+
+  it("refuses a later question whose name differs only in case from a column, on the same page and on a later page", () => {
+    const table: PageOperation = { sectionId: "section-3", change: addTable(TENANT_COLUMNS) };
+    const clash: PageOperation = { sectionId: "section-2", change: addQuestion("tenants_name", null) };
+    const problems = [{ kind: "name-case-only", formName: "tenants_name", existing: "Tenants_Name" }];
+    expect(buildPage(validSet(), SECTIONS, { operations: [page, table, clash], notBuilt: [] })).toMatchObject({ ok: false, failure: { kind: "not-applied", index: 2, problems } });
+    let result = recordPage(startBuild(validSet(), 2), 0, SECTIONS, { reply: { operations: [page, table], notBuilt: [] } });
+    result = recordPage(result, 1, ["section-2"], { reply: { operations: [clash], notBuilt: [] } });
+    expect(result.pages.map((item) => item?.ok)).toEqual([true, false]);
+    expect(result.pages[1]).toMatchObject({ failure: { kind: "not-applied", index: 0, problems } });
+  });
+
+  it("refuses a question when SchemeServe makes a name for its part that differs only in case from a column", () => {
+    const table: PageOperation = { sectionId: "section-3", change: addTable([tableColumn("section-3", "county")], { formName: "Office" }) };
+    const clash: PageOperation = { sectionId: "section-2", change: addQuestion("Office", null, "Address") };
+    const other: PageOperation = { sectionId: "section-2", change: addQuestion("office", null, "Address") };
+    const failureOf = (operation: PageOperation) => buildPage(validSet(), SECTIONS, { operations: [page, table, operation], notBuilt: [] });
+    expect(failureOf(clash)).toMatchObject({ failure: { problems: [{ kind: "name-refused", formName: "Office" }, { kind: "name-case-only", formName: "Office_County", existing: "Office_county" }] } });
+    expect(failureOf(other)).toMatchObject({
+      failure: { problems: [{ kind: "name-case-only", formName: "office", existing: "Office" }, { kind: "name-case-only", formName: "office_County", existing: "Office_county" }] },
+    });
   });
 
   it("fails the page with the reason when the table breaks a rule, and the other pages keep their result", () => {

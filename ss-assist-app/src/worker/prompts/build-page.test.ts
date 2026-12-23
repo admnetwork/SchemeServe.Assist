@@ -72,6 +72,19 @@ describe("buildPageFixedPart", () => {
     for (const field of ["keyColumn", "linkText", "rowLimit"]) expect(fixed).toMatch(new RegExp(`"${field}"[^\n]*null`));
   });
 
+  it("asks for one TextArea column for a table inside a row, with each part named in its text, and a type that a TableControl permits", () => {
+    const nested = fixed.split("\n").find((line) => line.includes("A table cannot hold a table"))!;
+    expect(nested).toContain("TextArea");
+    expect(nested).toMatch(/name each part .* in the text of that column/);
+    expect(nested).toContain('"YesNoDropDown"');
+    expect(nested).not.toContain('"YesNo"');
+  });
+
+  it("gives the largest row limit of a TableControl, and says that the case of a name does not count", () => {
+    expect(fixed).toMatch(/TableControl has at most 200 rows/);
+    expect(fixed).toMatch(/differ only in case are equal/);
+  });
+
   it("has no token cap or reasoning setting", () => {
     for (const word of ["max_tokens", "reasoning_effort"]) expect(fixed).not.toContain(word);
   });

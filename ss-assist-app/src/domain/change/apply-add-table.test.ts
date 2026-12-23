@@ -126,12 +126,25 @@ describe("applyChange: add-table", () => {
     ]);
   });
 
-  it("refuses a table with no column that takes an answer, a key that is not one, and a bad row limit", () => {
+  it("refuses a table with no column that takes an answer, and a key that is not one", () => {
     expect(problemsOf(addTable({ columns: [] }))).toEqual([{ kind: "table-no-columns", formName: "Sites" }]);
     expect(problemsOf(addTable({ keyColumn: "Heading", columns: [newColumn("Heading", "Title")] }))).toEqual([{ kind: "table-no-columns", formName: "Sites" }]);
     expect(problemsOf(addTable({ keyColumn: "site" }))).toEqual([{ kind: "key-column-not-found", formName: "Sites", column: "site" }]);
     expect(problemsOf(addTable({ keyColumn: "Heading", columns: [...COLUMNS, newColumn("Heading", "Title")] }))).toEqual([{ kind: "key-column-not-found", formName: "Sites", column: "Heading" }]);
-    for (const rowLimit of [0, 1.5]) expect(problemsOf(addTable({ rowLimit }))).toEqual([{ kind: "row-limit-not-allowed", formName: "Sites" }]);
+  });
+
+  it.each([
+    ["MultiPage", 2_147_483_647],
+    ["TableControl", 200],
+  ])("allows a row limit of a %s from 1 to %i only", (controlType, max) => {
+    const table = (rowLimit: number) => addTable({ controlType, keyColumn: "Name", columns: [newColumn("Name")], rowLimit });
+    for (const rowLimit of [1, max]) expect(problemsOf(table(rowLimit))).toEqual([]);
+    for (const rowLimit of [0, -1, 1.5, max + 1]) expect(problemsOf(table(rowLimit))).toEqual([{ kind: "row-limit-not-allowed", formName: "Sites", max }]);
+  });
+
+  it("refuses a name of the calculation page that Core adds when the set has none", () => {
+    expect(problemsOf(addTable({ formName: "TotalPremiumNet" }))).toEqual([{ kind: "name-refused", formName: "TotalPremiumNet" }]);
+    expect(problemsOf(addTable({ formName: "Totalpremiumnet" }))).toEqual([{ kind: "name-case-only", formName: "Totalpremiumnet", existing: "TotalPremiumNet" }]);
   });
 
   it("refuses a place that does not exist", () => {
@@ -165,6 +178,12 @@ describe("parseAddTable", () => {
 });
 
 describe("the chat of slice 2", () => {
+  it("still adds a question whose name differs only in case from a column", () => {
+    const set = setWithPages([question("Alpha"), question("Sites", "MultiPage", [column("Name")])]);
+    const change = { op: "add-question" as const, page: "Page1", after: null, question: { formName: "sites_name", controlType: "Text", text: "Name", required: false } };
+    expect(applyChange(set, change).ok).toBe(true);
+  });
+
   it("does not offer add-table to the model, and does not read it", () => {
     expect(OPS).not.toContain("add-table");
     expect(JSON.stringify(ONE_CHANGE_SCHEMA)).not.toContain("add-table");
@@ -173,7 +192,7 @@ describe("the chat of slice 2", () => {
 });
 
 describe("addTableVariants", () => {
-  type Node = { enum?: string[]; items?: Node; properties?: Record<string, Node>; required?: string[] };
+  type Node = { type?: string; anyOf?: Node[]; enum?: string[]; items?: Node; properties?: Record<string, Node>; required?: string[] };
   const variants = addTableVariants({ sectionId: { type: "string" } }) as Node[];
 
   it("has one variant for each table type, with the column types that a new column of it can have", () => {
@@ -184,6 +203,14 @@ describe("addTableVariants", () => {
     expect(types).toEqual([[["MultiPage"], newColumnTypes("MultiPage")], [["TableControl"], newColumnTypes("TableControl")]]);
     expect(newColumnTypes("MultiPage")).toContain("Address");
     expect(newColumnTypes("TableControl")).not.toContain("Radio");
+  });
+
+  it("allows null for each setting that the source can leave open", () => {
+    for (const variant of variants) {
+      const { keyColumn, linkText, rowLimit } = variant.properties!.question!.properties!;
+      const types = [keyColumn, linkText, rowLimit].map((node) => node!.anyOf?.map(({ type }) => type));
+      expect(types).toEqual([["string", "null"], ["string", "null"], ["integer", "null"]]);
+    }
   });
 
   it("puts the extra fields first in each column, and requires them", () => {
