@@ -6,7 +6,9 @@ import { REFERENCE_SOURCE, referenceSet } from "../../../test/acturis-reference"
 import type { ActurisReference, ActurisResult } from "../../domain/build/acturis-result";
 import { GROUPS } from "../../domain/build/choices";
 import type { ActurisSource, FailedUnit } from "../../domain/build/units";
+import { handOver } from "../../domain/build/hand-over";
 import { BuildOutcome, BuildStatus, FailedRows, OUTCOME_TEXT } from "./BuildOutcome";
+import { HandOverReasons } from "./HandOverStep";
 import { CHOICES_TEXT, ChoicesView } from "./ChoicesView";
 import { MULTI_PAGE_TEXT, MultiPageStep } from "./MultiPageStep";
 import { useActurisBuild } from "./useActurisBuild";
@@ -25,14 +27,16 @@ function Views({ source, reference }: { source: ActurisSource; reference?: Actur
   const build = useActurisBuild(source, reference);
   if (build.result === undefined || build.defaults === undefined) return <p>Stopped</p>;
   result = build.result;
+  const state = handOver({ result, stopped: build.stopped, schemeName: "Synth" });
   const shared = { units: source.units, problems: result.problems, choices: build.choices, onChange: build.change };
   return (
     <>
-      <BuildStatus result={result} stopped={build.stopped} />
+      <BuildStatus result={result} handOver={state} />
       <FailedRows source={source} defaults={build.defaults} choices={build.choices} onChange={build.change} />
       <ChoicesView build={result.build} {...shared} />
       <MultiPageStep parts={result.build.parts} {...shared} />
-      <BuildOutcome result={result} stopped={build.stopped} />
+      <BuildOutcome result={result} handOver={state} />
+      <HandOverReasons reasons={state.reasons} />
     </>
   );
 }

@@ -1,0 +1,209 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { referenceSet } from "../../../test/acturis-reference";
+import { makeUnits, type UnitFields } from "../../../test/acturis-units";
+import { loadedFile, referenceBundle, referenceLookup, setOnLookup, zipOf } from "../../../test/reference-bundle";
+import { buildIds, type BuiltBundle } from "../../domain/build/built-bundle";
+import { HAND_OVER_TEXT } from "../../domain/build/hand-over";
+import type { ActurisSource } from "../../domain/build/units";
+import { checkBundle } from "../../domain/bundle/check";
+import { readBundleFiles } from "../../domain/bundle/read";
+import { BuildPanel, type BuildHandOver } from "./BuildPanel";
+import { STEP_TEXT } from "./HandOverStep";
+import type * as ReadModule from "./read-view";
+import { REFERENCE_TEXT } from "./ReferenceStep";
+
+// The last steps of the build panel (slice 11 Task 15): the reference scheme, the built set, the scheme name, the import,
+// and the download. Synthetic sources only.
+
+const mocks = vi.hoisted(() => ({ source: undefined as unknown }));
+vi.mock("./read-view", async (load) => ({ ...(await load<typeof ReadModule>()), readSourceBytes: () => ({ ok: true, source: mocks.source }) }));
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+const LONG = Array.from({ length: 60 }, (_, index) => `Answer ${index}`);
+const ROWS: UnitFields[] = [{ question: "Trade", type: "Drop Down", answers: LONG }, { question: "Name" }, { part: ["Staff"], max: 3, question: "Role" }];
+
+function sourceOf(rows: UnitFields[]): ActurisSource {
+  const units = makeUnits(...rows);
+  return { cover: { category: null, policyType: null, productTarget: null }, units, failed: [], blank: [], counts: { questionRows: units.length, answerRows: units.reduce((sum, unit) => sum + unit.answerRows.length, 0) } };
+}
+
+type Saved = { name: string; bytes: Uint8Array };
+
+async function open(overrides: Partial<BuildHandOver> = {}, rows = ROWS) {
+  mocks.source = sourceOf(rows);
+  const imported: BuiltBundle[] = [];
+  const saved: Saved[] = [];
+  const handOver: BuildHandOver = {
+    environment: "dev",
+    ids: buildIds(),
+    off: false,
+    schemeOf: () => undefined,
+    onImport: (bundle) => void imported.push(bundle),
+    download: (name, bytes) => void saved.push({ name, bytes }),
+    ...overrides,
+  };
+  render(<BuildPanel handOver={handOver} />);
+  fireEvent.change(screen.getByLabelText("Source workbook"), { target: { files: [new File(["x"], "Synth.xlsx")] } });
+  await screen.findByRole("heading", { name: STEP_TEXT.title });
+  return { imported, saved };
+}
+
+const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
+const press = (name: string | RegExp) => fireEvent.click(button(name));
+const nameInput = () => screen.getByRole<HTMLInputElement>("textbox", { name: STEP_TEXT.name });
+const setName = (value: string) => fireEvent.change(nameInput(), { target: { value } });
+
+async function loadReference(options?: Parameters<typeof referenceBundle>[0], change?: (files: Map<string, Uint8Array>) => void) {
+  const bundle = await referenceBundle(options);
+  change?.(bundle.files);
+  const files = change === undefined ? [new File([await zipOf(bundle) as BlobPart], "reference.zip")] : [...bundle.files].map(([name, bytes]) => new File([bytes as BlobPart], name));
+  fireEvent.change(screen.getByLabelText(REFERENCE_TEXT.input), { target: { files } });
+}
+
+describe("the scheme name", () => {
+  it("is a suggestion from the workbook until the person changes it", async () => {
+    await open();
+    expect(nameInput().value).toBe("Synth Product");
+    expect(screen.getByText(STEP_TEXT.suggested)).toBeTruthy();
+    setName("Other");
+    expect(screen.queryByText(STEP_TEXT.suggested)).toBeNull();
+  });
+
+  it("turns off both actions with its reason when SchemeServe refuses it", async () => {
+    const { imported } = await open();
+    setName("x".repeat(65));
+    expect([button(STEP_TEXT.import).disabled, button(STEP_TEXT.download).disabled]).toEqual([true, true]);
+    expect(nameInput().getAttribute("aria-invalid")).toBe("true");
+    expect(within(screen.getByRole("list", { name: "Reasons that block the import" })).getByText("The name has 65 characters. SchemeServe allows 64.")).toBeTruthy();
+    press(STEP_TEXT.import);
+    expect(imported).toEqual([]);
+    setName("Synth");
+    expect(button(STEP_TEXT.import).disabled).toBe(false);
+  });
+});
+
+describe("the import and the download", () => {
+  it("give the same bundle, and a double click gives one bundle id", async () => {
+    const { imported, saved } = await open();
+    press(STEP_TEXT.import);
+    press(STEP_TEXT.import);
+    await waitFor(() => expect(imported).toHaveLength(1));
+    await waitFor(() => expect(button(STEP_TEXT.download).disabled).toBe(false));
+    press(STEP_TEXT.download);
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0].name).toBe("assist-build-synth-product.zip");
+    const read = await readBundleFiles([loadedFile("built.zip", saved[0].bytes)]);
+    if (!read.ok) throw new Error(read.refusal);
+    expect((await checkBundle(read.files)).manifest).toEqual(imported[0].manifest);
+    expect(localStorage).toHaveLength(0);
+    expect(sessionStorage).toHaveLength(0);
+  });
+
+  it("take a new bundle id after a change", async () => {
+    const { imported } = await open();
+    press(STEP_TEXT.import);
+    await waitFor(() => expect(imported).toHaveLength(1));
+    setName("Second");
+    press(STEP_TEXT.import);
+    await waitFor(() => expect(imported).toHaveLength(2));
+    expect(imported[0].manifest.bundleId).not.toBe(imported[1].manifest.bundleId);
+    expect(imported[1].manifest.origin?.schemeName).toBe("Second");
+  });
+
+  it("warn when an import of this session made a scheme", async () => {
+    const ids = buildIds(() => "b-1", () => "2026-12-23T10:00:00.000Z");
+    ids.idFor("a build");
+    await open({ ids, schemeOf: (bundleId) => (bundleId === "b-1" ? { id: 77, name: "Synth" } : undefined) });
+    expect(screen.getByText(STEP_TEXT.made("Synth", 77, "dev"))).toBeTruthy();
+    expect(button(STEP_TEXT.import).disabled).toBe(false);
+  });
+
+  it("wait while a run is in progress", async () => {
+    await open({ off: true });
+    expect(button(STEP_TEXT.import).disabled).toBe(true);
+    expect(button(STEP_TEXT.download).disabled).toBe(false);
+  });
+
+  it("say what a scheme with no reference does not have, and give the lookup warning", async () => {
+    await open();
+    expect(screen.getByText(HAND_OVER_TEXT.noFixedPages)).toBeTruthy();
+    expect(screen.getByText(HAND_OVER_TEXT.lookupEmpty)).toBeTruthy();
+    fireEvent.change(screen.getByRole("combobox", { name: "Choice for Long lists" }), { target: { value: "text" } });
+    expect(screen.queryByText(HAND_OVER_TEXT.lookupEmpty)).toBeNull();
+  });
+});
+
+describe("the reference scheme", () => {
+  it("adds the fixed pages, and shows the copied pages and what the build does not copy", async () => {
+    const { imported } = await open();
+    await loadReference();
+    await screen.findByText(REFERENCE_TEXT.loaded("Synth Reference", "labs"));
+    const fixed = within(screen.getByRole("region", { name: "Fixed pages" }));
+    expect(within(fixed.getByRole("list", { name: "Copied pages" })).getAllByRole("listitem")).toHaveLength(8);
+    fireEvent.click(fixed.getByRole("button", { name: /^Open the 3 pages that Assist did not copy/ }));
+    expect(fixed.getByText(/^Buildings/)).toBeTruthy();
+    fireEvent.click(fixed.getByRole("button", { name: /^Open the .* product columns/ }));
+    expect(fixed.getByText(/RowRequestedSum/)).toBeTruthy();
+    expect(fixed.getByText(/RowCharge/)).toBeTruthy();
+    press(STEP_TEXT.import);
+    await waitFor(() => expect(imported).toHaveLength(1));
+    expect(imported[0].manifest.scheme.primaryCategory.name).toBe("Synth Category");
+  });
+
+  it("shows the problems of a damaged bundle, and builds with no reference", async () => {
+    await open();
+    await loadReference({}, (files) => files.delete("question-set-1.json"));
+    expect(await screen.findByText(/question-set-1\.json/)).toBeTruthy();
+    expect(screen.getByText(REFERENCE_TEXT.without)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Fixed pages" })).toBeNull();
+    expect(button(STEP_TEXT.import).disabled).toBe(false);
+  });
+
+  it("goes when the person removes it", async () => {
+    await open();
+    await loadReference({ set: setOnLookup(), lookups: [referenceLookup()] });
+    await screen.findByText(REFERENCE_TEXT.loaded("Synth Reference", "labs"));
+    press(REFERENCE_TEXT.remove);
+    expect(screen.queryByRole("region", { name: "Fixed pages" })).toBeNull();
+    expect(document.activeElement).toBe(button(REFERENCE_TEXT.choose));
+  });
+
+  it("blocks the import when a check fails with it", async () => {
+    await open();
+    await loadReference({ set: { ...referenceSet(), riskGroups: referenceSet().riskGroups.filter((group) => group.name !== "Main") } });
+    await screen.findByText(REFERENCE_TEXT.loaded("Synth Reference", "labs"));
+    expect(button(STEP_TEXT.import).disabled).toBe(true);
+    expect(within(screen.getByRole("list", { name: "Reasons that block the import" })).getAllByText(/named Main/).length).toBeGreaterThan(0);
+  });
+});
+
+describe("the built set", () => {
+  it("keeps the questions and the columns out of the page until the person opens them", async () => {
+    await open();
+    const set = within(screen.getByRole("region", { name: "Built question set" }));
+    const pages = within(set.getByRole("list", { name: "Built pages" }));
+    expect(pages.getAllByRole("listitem").map((page) => page.getAttribute("aria-label"))).toEqual(["Synth Product", "Staff"]);
+    expect(set.queryByRole("table")).toBeNull();
+    fireEvent.click(set.getByRole("button", { name: "Open the 2 questions of Synth Product" }));
+    expect(set.getByText("Trade")).toBeTruthy();
+    expect(set.getByText(/Synth Product - Trade/)).toBeTruthy();
+    fireEvent.click(set.getByRole("button", { name: "Open the 1 question of Staff" }));
+    expect(set.queryByText("Role")).toBeNull();
+    fireEvent.click(set.getByRole("button", { name: /^Open the 1 column of / }));
+    expect(set.getByText("Role")).toBeTruthy();
+  });
+
+  it("shows the checks of SchemeServe on request", async () => {
+    await open();
+    press(/^Open the checks/);
+    expect(screen.getAllByText(/risk group named Main/).length).toBeGreaterThan(0);
+  });
+});

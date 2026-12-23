@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { BUILT_SCHEME, builtBundle } from "../../../test/built-bundle";
 import { TARGET } from "../../../test/import-plan";
 import { buildMappings, reviewMappings, type ReviewedMapping } from "../../domain/bundle/mapping";
-import { MappingReview } from "./MappingReview";
+import { MappingReview, reusedLookupText } from "./MappingReview";
 
 // Slice 7 Task 7: the review names each rule and question that uses a lookup (Nic, 2026-11-29). A long list shows its
 // first items in the row and the rest in a closed list. Synthetic data only.
@@ -186,5 +186,28 @@ describe("The source id of a mapping of a built bundle", () => {
     const row = within(screen.getByRole("listitem", { name: `Scheme ${BUILT_SCHEME}` }));
     expect(row.queryByText(/^source /)).toBeNull();
     expect(screen.getByText("source 8103")).toBeTruthy();
+  });
+});
+
+// Slice 11 Task 15: the import uses a target lookup of the same name and columns again, and does not compare the rows.
+describe("A held lookup that the target already has", () => {
+  const columns = [{ position: 1, name: "Answer", dataType: "VarChar" }];
+  const row = (overrides: Partial<ReviewedMapping>): ReviewedMapping => ({
+    key: "lookup-40", idKind: "lookup", sourceId: 40, name: "Synth Trades", state: "matched", byName: "matched", target: { id: 1040, name: "Synth Trades" },
+    candidates: [], held: true, columns, rowCount: 3, chosen: false, problems: [], uses: [], ...overrides,
+  });
+  const show = (mapping: ReviewedMapping) => {
+    render(<MappingReview schemeName="Synth" environment="dev" review={{ mappings: [mapping], counts: { matched: 1, choice: 0, create: 0, unresolved: 0, broken: 0 } }} insurers={[]} lookups={[]} onChoose={() => {}} />);
+    return within(screen.getByRole("listitem", { name: "Lookup Synth Trades" }));
+  };
+
+  it("tells the person that the rows can differ, and how to use the rows of the bundle", () => {
+    const text = show(row({})).getByText(reusedLookupText("dev")).textContent;
+    expect(text).toContain("did not compare the rows");
+    expect(text).toContain('press "Create it from the bundle"');
+  });
+
+  it("does not say so for a lookup that the bundle does not hold", () => {
+    expect(show(row({ held: false })).queryByText(reusedLookupText("dev"))).toBeNull();
   });
 });

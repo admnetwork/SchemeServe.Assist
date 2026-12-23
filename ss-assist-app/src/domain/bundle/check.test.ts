@@ -578,12 +578,19 @@ describe("the origin of a built bundle", () => {
     ["an origin with an unknown file kind", { origin: { ...BUILT_ORIGIN, fileKind: "email" } }],
     ["an origin with no scheme name", { origin: { ...BUILT_ORIGIN, schemeName: undefined } }],
     ["an origin with no build time", { origin: { ...BUILT_ORIGIN, builtAt: undefined } }],
-    ["an origin with no reference bundle", { origin: { ...BUILT_ORIGIN, reference: undefined } }],
+    ["a reference bundle that is not an object", { origin: { ...BUILT_ORIGIN, reference: null } }],
     ["an origin with no scheme id of the reference bundle", { origin: { ...BUILT_ORIGIN, reference: { bundleId: "b-reference-1" } } }],
     ["a bundle id that is the id of its reference bundle", { origin: { ...BUILT_ORIGIN, reference: { ...BUILT_ORIGIN.reference, bundleId: "b-built-1" } } }],
   ])("refuses %s", async (_label, change) => {
     const { files } = await builtBundle("b-built-1");
     expect(await checkBundle(withManifest(files, (manifest) => ({ ...manifest, ...change })))).toEqual({ problems: [{ kind: "malformed-manifest" }], manifest: undefined });
+  });
+
+  // Slice 11 Task 15: the reference scheme is optional.
+  it("accepts a built bundle with no reference bundle", async () => {
+    const { files } = await builtBundle("b-built-1");
+    const { reference: _reference, ...origin } = BUILT_ORIGIN;
+    expect((await checkBundle(withManifest(files, (manifest) => ({ ...manifest, origin })))).problems).toEqual([]);
   });
 
   // The scheme key of the import map is the bundle id of a built bundle.
