@@ -75,7 +75,7 @@ Task 16 compare ──> Task 17 compare view
                                                                   Checkpoint 4
 Task 18 E4 set + scorer (needs Task 16)
 Task 19 specification read ──> Task 20 plan call ──> Task 21 page call ──> Task 22 build view
-                                                         └──> Task 23 E4 run and gate
+                                                         └──> Task 26 tables ──> Task 23 E4 run and gate
                                                                   Checkpoint 5
 Task 24 docs
 ```
@@ -492,14 +492,16 @@ Status: done. Merged to `main` on 2026-12-16. Each column of a table counts as a
 
 #### Task 18: The E4 set and its scorer
 
+Status: done. Merged to `main` on 2026-12-23. The build starts from Core's default question set for a new scheme, as the experiment did. No real model call ran. E1 had no guard against another test run, so Task 18 added one, and only E4 uses it. With the page call of Task 21, the highest possible score is 37 of 76 by form name. Task 26 adds the missing operation.
+
 **Description:** `eval/e4/` holds the 76-question specification of the experiment's Task 17 (`inputs/Property Owners Spec - fake.txt`), its expected set (`inputs/ai-property-owners-test-questionset-2026-10-12-113946+0100.json`), and a scorer that uses `compareBundles`. Nic approved the commit of both files on 2026-12-04: both are fake. It measures found, same type, and exact of 76, risk groups of 8, and triggers of 20. `pnpm eval:e4` runs it against the eval Worker, as `eval:e1` does.
 
 **Acceptance criteria:**
-- [ ] The scorer has offline tests with a fake result.
-- [ ] `pnpm eval:e4` exists, and the runner refuses to start while another test run is active, as E1 does.
+- [x] The scorer has offline tests with a fake result.
+- [x] `pnpm eval:e4` exists, and the runner refuses to start while another test run is active.
 
 **Verification:**
-- [ ] `pnpm test` covers the scorer.
+- [x] `pnpm test` covers the scorer.
 
 **Note from the Task 16 review:** the compare counts 85 items in the expected set. Leave out the 9 questions of `PageCalculation` to get 76. The 20 triggers are `questionTriggers`. The compare only counts risk groups. The experiment matched them by name, so the scorer must match the names.
 
@@ -558,6 +560,25 @@ Status: done. Merged to `main` on 2026-12-04. The page call builds pages, questi
 **Files likely touched:** `src/worker/prompts/build-page.ts`, `src/worker/routes/act.ts`, `src/domain/build/spec-build.ts`, their tests.
 **Estimated scope:** M.
 
+#### Task 26: Tables with columns in the page call
+
+Assist added this task on 2026-12-23, from the review of Task 18. The page call cannot build a MultiPage or a TableControl with its columns. Those are 41 of the 76 items of E4: 39 columns and their 2 questions. So a run cannot pass the gate of Task 23. The specification text asks for about 61 of the 76 items, by the reading of the reviewer.
+
+**Description:** The page call can add a MultiPage or a TableControl question with its columns. Code applies the operation through the slice 2 pipeline, with the checks for a table. A MultiPage gets a key question. When the specification gives none, code suggests one by the rule of `multipage-key-question`. Triggers and risk groups stay in `notBuilt`, because the gate does not count them.
+
+**Acceptance criteria:**
+- [ ] A page reply can add a MultiPage and a TableControl, each with columns. Each built column names the section it came from.
+- [ ] An operation that breaks a rule for a table gives a clear failure, and the other pages keep their result.
+- [ ] Each MultiPage has exactly one key question.
+- [ ] A test with a synthetic reply shows that the page operations can build all 76 items of E4 by form name.
+
+**Verification:**
+- [ ] Prompt, parse, and apply tests with the fake AI.
+
+**Dependencies:** Task 18, Task 21.
+**Files likely touched:** `src/worker/prompts/build-page.ts`, `src/domain/build/spec-build.ts`, `eval/e4/score.test.ts`, their tests.
+**Estimated scope:** M.
+
 #### Task 22: The specification build view
 
 **Description:** The build panel takes a specification. It shows the plan with the section of each page for the person to `Confirm`, then builds one page at a time. Each page shows its coverage and its open questions. A failed page shows "Run again". The person marks a page not built with a reason. Import and download work as in Task 15.
@@ -595,7 +616,9 @@ Status: done. Merged to `main` on 2026-12-04. The page call builds pages, questi
 
 **Note from the Task 16 review:** the 42 of the experiment counts matches by form name only. Compare `byFormName` with 42, not `found`.
 
-**Dependencies:** Task 18, Task 21.
+**Note from the Task 18 review:** 14 of the 25 plain questions that the specification asks for have a form name that ends in `YN`. The specification does not give that convention, so many of them can fail the match by form name. Read `found` beside `byFormName`. The experiment gave its model three grounding documents, and E4 does not. So the two results are not fully comparable. The specification does not ask for the 8 questions of the page Calculations.
+
+**Dependencies:** Task 18, Task 21, Task 26.
 **Files likely touched:** `docs/model-results.md`.
 **Estimated scope:** S.
 
