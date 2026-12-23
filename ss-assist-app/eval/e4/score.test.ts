@@ -9,7 +9,8 @@ import { scoreSet } from "./score";
 // The E4 scorer with fake results. No test calls a model.
 
 type Json = Record<string, unknown>;
-type Page = Json & { questionPageId: string; questions: (Json & { formName: string; controlType: string; text: string })[]; questionTriggers: unknown[] };
+type Item = { formName: string; controlType: string; text: string; required: boolean; options: unknown[]; columns?: Item[]; helpText?: string };
+type Page = Json & { questionPageId: string; questions: Item[]; questionTriggers: unknown[] };
 type Set = Json & { questionPages: Page[]; riskGroups: { name: string }[] };
 
 // A copy of the expected set that a test can change.
@@ -90,7 +91,7 @@ describe("the reach of the page call", () => {
     const questions = expectedSet()
       .questionPages.filter((page) => page.questionPageId !== "PageCalculation")
       .flatMap((page) => page.questions)
-      .flatMap((question) => [question, ...(question.columns as typeof question[]).map((column) => ({ ...column, controlType: "TextArea" }))]);
+      .flatMap((question) => [question, ...(question.columns ?? []).map((column) => ({ ...column, controlType: "TextArea" }))]);
     const flags = { showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true };
     return {
       operations: [
