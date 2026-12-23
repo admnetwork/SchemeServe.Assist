@@ -38,9 +38,9 @@
 //   set only, never the text of a section. Code checks that each section is in exactly one page or in notUsed with a
 //   reason (src/domain/build/spec-plan.ts). A plan that fails the check goes back as null with its problems.
 //   Spec: docs/specs/doing/slice-11-build-from-specification.md, "The model build".
-// - task "build-page": the route calls GLM 5.3 once, at its default effort, for the slice 2 operations of one page of a
+// - task "build-page": the route calls GLM 5.3 once, at its default effort, for the operations of one page of a
 //   specification build (slice 11 Task 21). The body holds the name index of the set so far, the title of the page, and
-//   the text of that page's sections only. Code reads each operation with the slice 2 reader and checks each section id
+//   the text of that page's sections only. Code reads each operation with the slice 2 readers and checks each section id
 //   against the page's sections (src/domain/build/spec-build.ts). The route does not apply the operations. The browser
 //   applies them with buildPage, runs the checks, and records the coverage.
 // It logs no request body, no field of the context, no image, no model text, and no token. It stores nothing.

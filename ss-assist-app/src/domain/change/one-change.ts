@@ -84,6 +84,30 @@ export type UpdateColumn = {
   [F in ColumnField]: { op: "update-column"; formName: string; column: string; field: F; value: ColumnFieldValues[F] };
 }[ColumnField];
 
+// A column of a new table. A new column sets no lookup, so it has no fileLookup field.
+export type NewTableColumn = Omit<NewQuestion, "fileLookup">;
+
+// The values of a new table that a source can leave open. keyColumn is the form name of the column that identifies a
+// row, linkText the text of the link that adds a row, and rowLimit the largest number of rows.
+export type TableSettings = { keyColumn: string; linkText: string; rowLimit: number };
+export type OpenTableSettings = { [F in keyof TableSettings]: TableSettings[F] | null };
+
+type TableWith<Settings> = {
+  op: "add-table";
+  page: string;
+  after: string | null;
+  question: Omit<NewQuestion, "options" | "fileLookup"> & Settings & { columns: NewTableColumn[] };
+};
+
+// Add a TableControl or a MultiPage question together with its columns (slice 11 Task 26). page and after are as in
+// add-question. Only the page call of a specification build gives this op (src/domain/build/spec-table.ts). It is not in
+// OneChange, OPS, or ONE_CHANGE_SCHEMA, so the chat does not offer it, and E1 measures the same prompt. checkOneChange
+// and applyChange take it.
+export type AddTable = TableWith<TableSettings>;
+
+// The change as the model gives it: a setting that the source does not give is null.
+export type OpenAddTable = TableWith<OpenTableSettings>;
+
 export type RemoveQuestion = { op: "remove-question"; formName: string };
 
 export type AddOption = { op: "add-option"; formName: string; option: NewOption };
@@ -278,6 +302,51 @@ class Reader {
     return { ...question, options: fields.options.map((option, index) => this.option(option, `${path}.options[${index}]`)) };
   }
 
+  column(value: unknown, path: string): NewTableColumn {
+    if (isRecord(value) && "fileLookup" in value) this.issue(path, "has a field that the op does not allow");
+    return this.question(value, path);
+  }
+
+  // A text that is not blank, or null.
+  textOrNull(value: unknown, path: string): string | null {
+    if (value === null || (typeof value === "string" && !isBlank(value))) return value;
+    this.issue(path, "expected a string that is not blank, or null");
+    return null;
+  }
+
+  // A number or null. checkAddTable checks the value.
+  numberOrNull(value: unknown, path: string): number | null {
+    if (value === null || typeof value === "number") return value;
+    this.issue(path, "expected a number or null");
+    return null;
+  }
+
+  addTable(json: unknown): OpenAddTable | null {
+    const fields = this.object(json, "$", ["op", "page", "after", "question"]);
+    if (fields === null) return null;
+    if (fields.op !== "add-table") this.issue("$.op", "expected add-table");
+    const path = "$.question";
+    const table = this.object(fields.question, path, ["formName", "controlType", "text", "required", ...QUOTE_TYPE_FLAGS, "keyColumn", "linkText", "rowLimit", "columns"]);
+    if (table === null) return null;
+    const { keyColumn, linkText, rowLimit, columns, ...own } = table;
+    if (!Array.isArray(columns)) {
+      this.issue(`${path}.columns`, "expected a list");
+      return null;
+    }
+    return {
+      op: "add-table",
+      page: this.string(fields.page, "$.page", true),
+      after: this.after(fields.after, "$.after"),
+      question: {
+        ...this.question(own, path),
+        keyColumn: this.textOrNull(keyColumn, `${path}.keyColumn`),
+        linkText: this.textOrNull(linkText, `${path}.linkText`),
+        rowLimit: this.numberOrNull(rowLimit, `${path}.rowLimit`),
+        columns: columns.map((column, index) => this.column(column, `${path}.columns[${index}]`)),
+      },
+    };
+  }
+
   page(value: unknown, path: string): NewPage {
     const fields = this.object(value, path, ["questionPageId", "pageTitle", "stubTitle", ...QUOTE_TYPE_FLAGS]);
     if (fields === null) return { questionPageId: "", pageTitle: "", stubTitle: "" };
@@ -449,6 +518,18 @@ export function parseOneChange(json: unknown): ParseOneChangeResult {
   return { ok: true, change };
 }
 
+// Read one add-table change from JSON, as strictly as parseOneChange reads a change. It never throws.
+export function parseAddTable(json: unknown): { ok: true; change: OpenAddTable } | { ok: false; issues: ParseIssue[] } {
+  const reader = new Reader();
+  try {
+    const change = reader.addTable(json);
+    return change === null || reader.issues.length > 0 ? { ok: false, issues: reader.issues } : { ok: true, change };
+  } catch {
+    // A getter or a proxy in the input can throw. Fixed text only.
+    return { ok: false, issues: [{ path: "$", message: "could not be read" }] };
+  }
+}
+
 export type ParseChangesResult = { ok: true; changes: OneChange[] } | { ok: false; issues: ParseIssue[] };
 
 // Read the reply of the model: an object with an ordered list of one or more changes. Plan:
@@ -564,6 +645,14 @@ export type ChangeProblem =
   | { kind: "column-type-needs-setup"; formName: string; column: string; controlType: string }
   // A change from a composite type. controlType is the current type of the column.
   | { kind: "column-composite-type-change"; formName: string; column: string; controlType: string }
+  // add-table. formName is the form name of the new table, and column the form name of its column. See checkAddTable.
+  // A name of the new table differs only in case from a name of the set or of the table. formName is the full name.
+  | { kind: "name-case-only"; formName: string; existing: string }
+  | { kind: "new-column-type-not-allowed"; formName: string; column: string; controlType: string; parentType: string }
+  | { kind: "new-column-no-options"; formName: string; column: string; controlType: string }
+  | { kind: "table-no-columns"; formName: string }
+  | { kind: "key-column-not-found"; formName: string; column: string }
+  | { kind: "row-limit-not-allowed"; formName: string }
   // change-system-id. systemId is the system id before the change. newName is a full system id after the change: the
   // new system id, or a name that SchemeServe makes from it. See checkChangeSystemId.
   | { kind: "system-id-not-found"; systemId: string }
@@ -639,15 +728,31 @@ function lookupProblems(
   return lookups.has(fileLookup) ? [] : [{ kind: "lookup-not-found", formName, fileLookup }];
 }
 
-function checkAdd(change: AddQuestion, set: QuestionSet, nameIndex: NameIndex, lookups: LoadedLookups): ChangeProblem[] {
-  const problems: ChangeProblem[] = [];
-  const { formName, controlType, options, fileLookup } = change.question;
-  // The name index has no map of pages, so find the page in the set.
+// The problems of the place of a new question. The name index has no map of pages, so find the page in the set.
+function placeProblems(change: AddQuestion | AddTable, set: QuestionSet): ChangeProblem[] {
   const page = set.questionPages.find((item) => item.questionPageId === change.page);
-  if (page === undefined) problems.push({ kind: "page-not-found", page: change.page });
-  else if (change.after !== null && !page.questions.some((item) => item.formName === change.after)) {
-    problems.push({ kind: "after-not-on-page", page: change.page, after: change.after });
+  if (page === undefined) return [{ kind: "page-not-found", page: change.page }];
+  if (change.after === null || page.questions.some((item) => item.formName === change.after)) return [];
+  return [{ kind: "after-not-on-page", page: change.page, after: change.after }];
+}
+
+// The problems of the options of a new question or a new column with each other.
+function newOptionProblems(formName: string, options: readonly NewOption[]): ChangeProblem[] {
+  const problems: ChangeProblem[] = [];
+  const keys = new Set<string>();
+  const values = new Set<string>();
+  for (const { key, value } of options) {
+    if (keys.has(key)) problems.push({ kind: "option-key-repeated", formName, key });
+    if (values.has(normalizeText(value))) problems.push({ kind: "option-value-repeated", formName });
+    keys.add(key);
+    values.add(normalizeText(value));
   }
+  return problems;
+}
+
+function checkAdd(change: AddQuestion, set: QuestionSet, nameIndex: NameIndex, lookups: LoadedLookups): ChangeProblem[] {
+  const { formName, controlType, options, fileLookup } = change.question;
+  const problems = placeProblems(change, set);
   if (newNameCollisions(nameIndex, formName, controlType).length > 0) problems.push({ kind: "name-refused", formName });
   if (hasWhiteSpace(formName)) problems.push({ kind: "name-has-whitespace", formName });
   if (isReservedName(formName)) problems.push({ kind: "name-reserved", formName });
@@ -658,15 +763,86 @@ function checkAdd(change: AddQuestion, set: QuestionSet, nameIndex: NameIndex, l
   else if (options !== undefined && options.length > 0 && !isSelect(controlType)) {
     problems.push({ kind: "field-not-allowed", formName, field: "options" });
   }
-  const keys = new Set<string>();
-  const values = new Set<string>();
-  for (const { key, value } of options ?? []) {
-    if (keys.has(key)) problems.push({ kind: "option-key-repeated", formName, key });
-    if (values.has(normalizeText(value))) problems.push({ kind: "option-value-repeated", formName });
-    keys.add(key);
-    values.add(normalizeText(value));
-  }
+  problems.push(...newOptionProblems(formName, options ?? []));
   problems.push(...lookupProblems(formName, controlType, fileLookup, isLookupType(controlType), lookups));
+  return problems;
+}
+
+// The types that a new column of the table type can have: the types that Core permits for it, with no lookup type and
+// no type that needs a setting outside the question set (COLUMN_TYPES_NEED_SETUP in control-types.ts). A composite type,
+// such as Address, is allowed here, because checkAddTable checks the names of its parts.
+export function newColumnTypes(parentType: string): readonly ControlType[] {
+  return (permittedChildren(parentType) ?? []).filter(
+    (type) => !isLookupType(type) && (!COLUMN_TYPES_NEED_SETUP.includes(type) || compositeSuffixes(type).length > 0),
+  );
+}
+
+// The types that show a text or a space and take no answer, so they cannot identify a row.
+const NO_ANSWER_TYPES: readonly ControlType[] = ["Title", "SmallTitle", "Spacer"];
+
+export function takesAnswer(controlType: string): boolean {
+  const type = parseControlType(controlType);
+  return type === null || !NO_ANSWER_TYPES.includes(type);
+}
+
+// The problems of the names of a new table: its form name, each "<question>_<column>" name, and each name that Core
+// makes for a part of a column. Core's save check and its serializer refuse a name that occurs twice
+// (name-collisions.ts). Core compares with case, but the answer match ignores case
+// (docs/core-contract-questions.md:195), so two names that differ only in case would share one answer.
+function tableNameProblems({ formName, columns }: AddTable["question"], nameIndex: NameIndex): ChangeProblem[] {
+  const problems: ChangeProblem[] = [];
+  const taken = new Map([...nameIndex.entries, ...nameIndex.addedByCore].map(({ name }) => [caseKey(name), name]));
+  const claim = (name: string) => {
+    const existing = taken.get(caseKey(name));
+    if (existing === undefined) taken.set(caseKey(name), name);
+    else if (existing === name) problems.push({ kind: "name-refused", formName: name });
+    else problems.push({ kind: "name-case-only", formName: name, existing });
+  };
+  // Core refuses white space and a reserved name in a question name and in a "<question>_<column>" name
+  // (QuestionSetsService.cs:377-401, :417-444). It does not check the name of a part.
+  if (hasWhiteSpace(formName)) problems.push({ kind: "name-has-whitespace", formName });
+  if (isReservedName(formName)) problems.push({ kind: "name-reserved", formName });
+  claim(formName);
+  for (const column of columns) {
+    const name = `${formName}_${column.formName}`;
+    if (hasWhiteSpace(column.formName)) problems.push({ kind: "name-has-whitespace", formName: name });
+    if (isReservedName(name)) problems.push({ kind: "name-reserved", formName: name });
+    claim(name);
+    for (const suffix of compositeSuffixes(column.controlType)) claim(`${name}_${suffix}`);
+  }
+  return problems;
+}
+
+// The problems of one column of a new table: its type and its options.
+function newColumnProblems({ formName, controlType: parentType }: AddTable["question"], column: NewTableColumn): ChangeProblem[] {
+  const { controlType, options = [] } = column;
+  const type = parseControlType(controlType);
+  // TableLoad and TableDiscount are not in CONTROL_TYPES, but Assist names them as load and discount types.
+  if (type === null && loadOrDiscountType(controlType) === null) return [{ kind: "unknown-control-type", controlType }];
+  if (type === null || !newColumnTypes(parentType).includes(type)) {
+    return [{ kind: "new-column-type-not-allowed", formName, column: column.formName, controlType, parentType: parseControlType(parentType) ?? parentType }];
+  }
+  const name = `${formName}_${column.formName}`;
+  // No change adds an option to a column, so a select column with no options would stay with no choices.
+  if (isSelect(controlType) && options.length === 0) return [{ kind: "new-column-no-options", formName, column: column.formName, controlType }];
+  if (!isSelect(controlType) && options.length > 0) return [{ kind: "field-not-allowed", formName: name, field: "options" }];
+  return newOptionProblems(name, options);
+}
+
+// The problems of a new table.
+// - The type is TableControl or MultiPage, and at least one column takes an answer.
+// - The key question is one column that takes an answer. So a table always has exactly one key question.
+// - The row limit is a whole number of 1 or more. Core has no upper limit (QSA/Models/QuestionSets/Question.cs:144).
+function checkAddTable(change: AddTable, set: QuestionSet, nameIndex: NameIndex): ChangeProblem[] {
+  const { question } = change;
+  const { formName, controlType, columns, keyColumn, rowLimit } = question;
+  const problems = [...placeProblems(change, set), ...tableNameProblems(question, nameIndex)];
+  if (!isMultiRow(controlType)) return [...problems, { kind: "control-type-not-allowed", formName, controlType }];
+  problems.push(...columns.flatMap((column) => newColumnProblems(question, column)));
+  const answers = columns.filter((column) => takesAnswer(column.controlType));
+  if (answers.length === 0) problems.push({ kind: "table-no-columns", formName });
+  else if (!answers.some((column) => column.formName === keyColumn)) problems.push({ kind: "key-column-not-found", formName, column: keyColumn });
+  if (!Number.isInteger(rowLimit) || rowLimit < 1) problems.push({ kind: "row-limit-not-allowed", formName });
   return problems;
 }
 
@@ -809,7 +985,7 @@ export function checkRiskGroupEdit(before: QuestionSet, after: QuestionSet, risk
 // gets the problem insurers-not-read. accountInsurers is the account's insurer list, for an add of an insurer to the
 // scheme. A caller that has no list gives none, and then each add gets the problem account-insurers-not-read.
 export function checkOneChange(
-  change: OneChange,
+  change: OneChange | AddTable,
   set: QuestionSet,
   nameIndex: NameIndex,
   lookups?: LoadedLookups,
@@ -817,6 +993,7 @@ export function checkOneChange(
   accountInsurers?: InsurerList,
 ): ChangeProblem[] {
   if (change.op === "add-question") return checkAdd(change, set, nameIndex, lookups);
+  if (change.op === "add-table") return checkAddTable(change, set, nameIndex);
   if (change.op === "add-page") return checkAddPage(change, set);
   if (change.op === "risk-group.set-insurer") return checkSetInsurer(change, set, insurers);
   if (change.op === "risk-group.clear-insurer") return [{ kind: "insurer-clear-not-allowed", riskGroup: change.riskGroup }];

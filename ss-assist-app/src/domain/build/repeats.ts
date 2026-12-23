@@ -1,5 +1,4 @@
-import { newQuestion } from "../change/apply";
-import type { Question, QuestionOption, TableColumn } from "../question-set/types";
+import type { BuiltColumn } from "../change/apply";
 import { nestedRepeats, type PartRun, type PlacedUnits } from "./acturis-parts";
 import type { BuildChoices, ChoiceProblem } from "./choices";
 import type { AnswerType, QuestionUnit } from "./units";
@@ -104,14 +103,21 @@ export function columnTexts({ run, units }: RepeatedPart): (unit: QuestionUnit, 
 
 // The link that adds a row (multipage-link-text). It has no copy number.
 export function linkTextOf(run: PartRun): string {
-  return `Add another ${nameOf(run)}`;
+  return linkTextFor(nameOf(run));
 }
 
-// A new column always has a form name and a text. TableColumn allows null for a column that Core gives.
-export type NewColumn = TableColumn & { formName: string; text: string };
+export function linkTextFor(name: string): string {
+  return `Add another ${name}`;
+}
+
+// The column that identifies a row (multipage-key-question): the first Address, then the first column that can identify
+// a row. Undefined when no column qualifies.
+export function suggestKey<T>(columns: readonly T[], isAddress: (column: T) => boolean, canIdentify: (column: T) => boolean): T | undefined {
+  return columns.find(isAddress) ?? columns.find(canIdentify);
+}
 
 // A built column of a MultiPage, with the question that it came from. repeats is true in a nested repeat.
-export type KeyCandidate = { unit: QuestionUnit; column: NewColumn; repeats: boolean };
+export type KeyCandidate = { unit: QuestionUnit; column: BuiltColumn; repeats: boolean };
 
 // The answer types that do not identify a row: the amounts and the numbers. A CheckBox of a Multiple Answers question
 // does not identify a row either.
@@ -126,50 +132,7 @@ const NOT_KEY_TYPES: readonly (AnswerType | null)[] = ["Currency 0.dp", "Number 
 // (SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:1401-1414). The read gives the key back (SER:762).
 export function markKeyColumn(candidates: readonly KeyCandidate[]): KeyCandidate | undefined {
   const outside = candidates.filter((item) => !item.repeats);
-  const key = outside.find(({ unit }) => unit.answerType === "Address") ?? outside.find(({ unit }) => !NOT_KEY_TYPES.includes(unit.answerType)) ?? candidates[0];
+  const key = suggestKey(outside, ({ unit }) => unit.answerType === "Address", ({ unit }) => !NOT_KEY_TYPES.includes(unit.answerType)) ?? candidates[0];
   if (key !== undefined) key.column.key = true;
   return key;
-}
-
-// A MultiPage that is on for each quote type. The row limit is MaxPageLimit (QSA/Models/QuestionSets/Question.cs:144),
-// and the read gives it back (SER:652). The Mono editor requires the row limit and the link text of a MultiPage
-// (../SchemeServe.Frontend.Mono/apps/questionseteditor/src/validations/question/index.ts:715-732).
-export function newMultiPage(fields: { formName: string; text: string; linkText: string; rowLimit: number; columns: TableColumn[] }): Question {
-  return {
-    ...newQuestion({ formName: fields.formName, controlType: "MultiPage", text: fields.text, required: false }),
-    linkText: fields.linkText,
-    maxPageLimit: fields.rowLimit,
-    columns: fields.columns,
-  };
-}
-
-// A new column in Core's read form, so that the read-back after the save matches it.
-// - The read sets most of the fields (SER:760-818). It joins the upload types to "", and a column with no default time
-//   gets the time 0.
-// - The read does not set the calculation or reOrdered. They keep the defaults of the class: ProRata and false
-//   (QSA/Models/QuestionSets/TableColumn.cs:137, :145).
-// - The save ignores the group of a column (SER:68-105), so the column has no group.
-// - excludeValueFromMatrixPageRow is true for a column that shows on a quote, as in the reference scheme. The Mono editor
-//   also sets it for a new question (../SchemeServe.Frontend.Mono/apps/questionseteditor/src/data/index.js:523). The
-//   hidden columns of the reference scheme do not have it. Core leaves out a false value (TableColumn.cs:41-42).
-// - The column has no key. markKeyColumn gives the key to one column of the MultiPage.
-export function newColumn(fields: { formName: string; controlType: string; text: string; shown: boolean; options: QuestionOption[]; fileLookup?: string }): NewColumn {
-  return {
-    formName: fields.formName,
-    required: false,
-    resetIfHidden: false,
-    sum: false,
-    ...(fields.shown ? { excludeValueFromMatrixPageRow: true } : {}),
-    controlType: fields.controlType,
-    defaultTime: "00:00:00",
-    options: fields.options,
-    ...(fields.fileLookup === undefined ? {} : { fileLookup: fields.fileLookup }),
-    text: fields.text,
-    showOnFirstPremiumQuote: fields.shown,
-    showOnMtaQuote: fields.shown,
-    showOnRenewalQuote: fields.shown,
-    cancellationCalculation: "ProRata",
-    uploadTypes: "",
-    reOrdered: false,
-  };
 }

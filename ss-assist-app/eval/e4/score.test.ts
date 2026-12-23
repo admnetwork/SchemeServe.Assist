@@ -139,10 +139,9 @@ describe("the reach of the page call", () => {
   });
 
   it("gives each table one key question, which is the key question of the expected set", () => {
-    const keysOf = (pages: readonly { questions: readonly { formName: string | null; columns?: readonly object[] }[] }[]) =>
-      pages.flatMap((page) => page.questions).flatMap(({ formName, columns }) =>
-        (columns ?? []).flatMap((column) => ("key" in column && column.key === true ? [`${formName}.${(column as { formName: string }).formName}`] : [])),
-      );
+    type Keyed = { questions: readonly { formName: string | null; columns?: readonly { formName: string | null; key?: boolean }[] }[] };
+    const keysOf = (pages: readonly Keyed[]) =>
+      pages.flatMap((page) => page.questions).flatMap(({ formName, columns }) => (columns ?? []).filter(({ key }) => key).map((column) => `${formName}.${column.formName}`));
     expect(keysOf(PAGES)).toEqual(["MP.PropertyAddress", "Claims.ClaimsDetails"]);
     expect(keysOf(buildAll().set.questionPages)).toEqual(keysOf(PAGES));
   });

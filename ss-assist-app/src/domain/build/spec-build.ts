@@ -1,6 +1,6 @@
 import { applyChange, type ApplyProblem } from "../change/apply";
-import { parseOneChange, type AddOption, type AddPage, type AddQuestion } from "../change/one-change";
-import { ONE_CHANGE_SCHEMA } from "../change/one-change-schema";
+import { parseOneChange, type AddOption, type AddPage, type AddQuestion, type AddTable } from "../change/one-change";
+import { ONE_CHANGE_SCHEMA, addTableVariants } from "../change/one-change-schema";
 import { ALL_CHECKS, runChecks } from "../checks/run-checks";
 import type { Check, CheckResult } from "../checks/types";
 import { isMultiRow, loadOrDiscountType } from "../question-set/control-types";
@@ -8,23 +8,27 @@ import { isBlank } from "../question-set/blank";
 import { buildNameIndex } from "../question-set/names";
 import type { ParseIssue } from "../question-set/parse";
 import type { QuestionSet } from "../question-set/types";
+import { readTable, resolveTable, type TableOperation, type TableSettingRecords } from "./spec-table";
 
 // The page call of a specification build (slice 11 Task 21). The model gets the name index of the set so far, one page
 // of the plan, and the text of that page's sections. It gives slice 2 operations, each with the id of the section that
 // it came from, and the sections that the page does not build, each with a reason. Spec:
 // docs/specs/doing/slice-11-build-from-specification.md, "The model build", steps 3 and 4.
 //
-// Code never trusts the reply. parsePageReply reads each operation with the slice 2 reader (parseOneChange).
+// Code never trusts the reply. parsePageReply reads each operation with the slice 2 reader (parseOneChange, and
+// parseAddTable for a table with its columns).
 // checkPageSections checks each section id against the page's sections. buildPage applies the operations with the
 // slice 2 apply (applyChange), then runs the slice 1 checks. If one operation does not apply, or a fail check finds a
 // new problem, the page fails and the set stays as it was before the page. The module makes no network call.
 
-// The slice 2 ops that a build uses. A build starts from a set with no lookups, so a lookup question is not allowed.
-// The slice 2 shape has no trigger and no column, so a trigger or a MultiPage question cannot be built here.
-export const BUILD_OPS = ["add-page", "add-question", "add-option"] as const;
-export type BuildChange = AddPage | AddQuestion | AddOption;
+// The ops that a build uses. A build starts from a set with no lookups, so a lookup question is not allowed. add-table is
+// not an op of the chat (AddTable in one-change.ts). No op adds a trigger or a risk group, so a build cannot make one.
+const CHAT_OPS = ["add-page", "add-question", "add-option"] as const;
+export const BUILD_OPS = [...CHAT_OPS, "add-table"] as const;
+export type BuildChange = AddPage | AddQuestion | AddOption | TableOperation;
 
-// One operation of the reply, with the id of the section that it came from.
+// One operation of the reply, with the id of the section that it came from. Each column of a table has a section id of
+// its own.
 export type PageOperation = { sectionId: string; change: BuildChange };
 
 // A section that the page does not build, with the reason of the model.
@@ -35,8 +39,9 @@ export type PageReply = { operations: PageOperation[]; notBuilt: NotBuiltSection
 // What checkPageSections finds. Each problem holds a section id of the page or a place in the reply, never an id of the
 // model that is not a section id.
 // - unknown: the operation or the not-built item at index, from 0, has an id that is not a section of the page.
-// - conflict: the section has operations and is also not built, or is not built twice.
-// - missing: the section has no operation and no not-built item. Each section must be built or have a reason.
+//   For a table, this can be the id of one of its columns.
+// - conflict: the section has operations or columns and is also not built, or is not built twice.
+// - missing: the section has no operation, no column, and no not-built item. Each section must be built or have a reason.
 export type PageReplyProblem =
   | { kind: "unknown"; place: "operation" | "not-built"; index: number }
   | { kind: "conflict"; sectionId: string }
@@ -51,7 +56,11 @@ export type SpecNameIndex = { pages: IndexPage[]; formNames: string[] };
 export type BuiltItem =
   | { sectionId: string; kind: "page"; pageId: string }
   | { sectionId: string; kind: "question"; pageId: string; formName: string }
-  | { sectionId: string; kind: "option"; formName: string; key: string };
+  | { sectionId: string; kind: "option"; formName: string; key: string }
+  // A MultiPage or a TableControl. Each setting says if the specification gave it, or if it is a suggestion of code.
+  | ({ sectionId: string; kind: "table"; pageId: string; formName: string } & TableSettingRecords)
+  // formName is the form name of the table, and column the form name of the column.
+  | { sectionId: string; kind: "column"; formName: string; column: string };
 
 // Why a page failed. The browser records a failure of the call itself, such as a time-out, with call-failed and the
 // error code of the act route.
@@ -121,14 +130,15 @@ function narrowedQuestion(variant: Schema): Schema {
   return { ...variant, properties: { ...properties, question: { ...question, properties: { ...questionProperties, controlType: { ...controlType, enum: types } } } } };
 }
 
-// The variants of the slice 2 schema for the build ops, with no lookup variant, each with sectionId as its first field.
+// The variants of the slice 2 schema for the build ops, with no lookup variant, and the variants of add-table. Each one
+// has sectionId as its first field, and so has each column of a table.
 function operationVariants(sectionId: Schema): Schema[] {
   const variants = (ONE_CHANGE_SCHEMA.anyOf as readonly Schema[]).filter((variant) => {
     const op = opOf(variant);
-    if (!(BUILD_OPS as readonly unknown[]).includes(op)) return false;
+    if (!(CHAT_OPS as readonly unknown[]).includes(op)) return false;
     return op !== "add-question" || !("fileLookup" in propertiesOf(propertiesOf(variant).question));
   });
-  return variants.map((variant) => {
+  return [...variants, ...addTableVariants({ sectionId })].map((variant) => {
     const narrowed = opOf(variant) === "add-question" ? narrowedQuestion(variant) : variant;
     return { ...narrowed, properties: { sectionId, ...propertiesOf(narrowed) }, required: ["sectionId", ...(narrowed.required as string[])] };
   });
@@ -169,8 +179,13 @@ function readOperation(value: unknown, path: string): Parsed<PageOperation> {
   if (!isObject(value)) return { ok: false, issues: [{ path, message: "expected an object" }] };
   const { sectionId, ...rest } = value;
   if (typeof sectionId !== "string" || sectionId === "") return { ok: false, issues: [{ path: `${path}.sectionId`, message: "expected a string that is not empty" }] };
+  const refused = (issues: ParseIssue[]) => ({ ok: false as const, issues: issues.map((issue) => ({ ...issue, path: `${path}${issue.path.slice(1)}` })) });
+  if (rest.op === "add-table") {
+    const table = readTable(rest);
+    return table.ok ? { ok: true, value: { sectionId, change: table.change } } : refused(table.issues);
+  }
   const parsed = parseOneChange(rest);
-  if (!parsed.ok) return { ok: false, issues: parsed.issues.map((issue) => ({ ...issue, path: `${path}${issue.path.slice(1)}` })) };
+  if (!parsed.ok) return refused(parsed.issues);
   const { change } = parsed;
   if (change.op !== "add-page" && change.op !== "add-question" && change.op !== "add-option") {
     return { ok: false, issues: [{ path: `${path}.op`, message: `expected one of: ${BUILD_OPS.join(", ")}` }] };
@@ -192,8 +207,8 @@ function readNotBuilt(value: unknown, path: string): Parsed<NotBuiltSection> {
 }
 
 // Read a page reply strictly: exactly operations and notBuilt, both lists. Each operation is a change of a build op that
-// parseOneChange reads, with a section id beside its op. Each not-built item has a section id and a reason that is not
-// blank. This function does not check the ids. checkPageSections does. It never throws.
+// parseOneChange or readTable reads, with a section id beside its op. Each not-built item has a section id and a reason
+// that is not blank. This function does not check the ids. checkPageSections does. It never throws.
 export function parsePageReply(value: unknown): { ok: true; reply: PageReply } | { ok: false; issues: ParseIssue[] } {
   try {
     if (!isObject(value)) return { ok: false, issues: [{ path: "$", message: "expected an object" }] };
@@ -222,6 +237,11 @@ export function parsePageReply(value: unknown): { ok: true; reply: PageReply } |
   }
 }
 
+// The section ids that an operation names: its own, and the ids of the columns of a table.
+function sectionIdsOf({ sectionId, change }: PageOperation): string[] {
+  return change.op === "add-table" ? [sectionId, ...change.question.columns.map((column) => column.sectionId)] : [sectionId];
+}
+
 // The problems of a reply against the section ids of the page: unknown ids in reply order, operations first, then the
 // conflicts and then the missing sections, each in the order of sectionIds. An empty list means that each section of
 // the page has operations or exactly one not-built item, and the reply names no other section.
@@ -229,12 +249,12 @@ export function checkPageSections(reply: PageReply, sectionIds: readonly string[
   const known = new Set(sectionIds);
   const problems: PageReplyProblem[] = [];
   reply.operations.forEach((operation, index) => {
-    if (!known.has(operation.sectionId)) problems.push({ kind: "unknown", place: "operation", index });
+    if (sectionIdsOf(operation).some((sectionId) => !known.has(sectionId))) problems.push({ kind: "unknown", place: "operation", index });
   });
   reply.notBuilt.forEach((item, index) => {
     if (!known.has(item.sectionId)) problems.push({ kind: "unknown", place: "not-built", index });
   });
-  const built = new Set(reply.operations.map((operation) => operation.sectionId));
+  const built = new Set(reply.operations.flatMap(sectionIdsOf));
   for (const sectionId of sectionIds) {
     const count = reply.notBuilt.filter((item) => item.sectionId === sectionId).length;
     if (count > 1 || (count === 1 && built.has(sectionId))) problems.push({ kind: "conflict", sectionId });
@@ -257,14 +277,28 @@ export function specNameIndex(set: QuestionSet): SpecNameIndex {
   return { pages, formNames };
 }
 
-function itemOf({ sectionId, change }: PageOperation): BuiltItem {
+// A slice 2 change that applyChange takes, and the items that it builds.
+type Prepared = { change: AddPage | AddQuestion | AddOption | AddTable; items: BuiltItem[] };
+
+function prepare({ sectionId, change }: PageOperation): Prepared {
   switch (change.op) {
     case "add-page":
-      return { sectionId, kind: "page", pageId: change.page.questionPageId };
+      return { change, items: [{ sectionId, kind: "page", pageId: change.page.questionPageId }] };
     case "add-question":
-      return { sectionId, kind: "question", pageId: change.page, formName: change.question.formName };
+      return { change, items: [{ sectionId, kind: "question", pageId: change.page, formName: change.question.formName }] };
     case "add-option":
-      return { sectionId, kind: "option", formName: change.formName, key: change.option.key };
+      return { change, items: [{ sectionId, kind: "option", formName: change.formName, key: change.option.key }] };
+    case "add-table": {
+      const { formName, columns } = change.question;
+      const table = resolveTable(change);
+      return {
+        change: table.change,
+        items: [
+          { sectionId, kind: "table", pageId: change.page, formName, ...table.settings },
+          ...columns.map((column): BuiltItem => ({ sectionId: column.sectionId, kind: "column", formName, column: column.formName })),
+        ],
+      };
+    }
   }
 }
 
@@ -328,8 +362,9 @@ export function buildPage(set: QuestionSet, sectionIds: readonly string[], reply
   const problems = checkPageSections(reply, sectionIds);
   if (problems.length > 0) return failedPage(set, sectionIds, { kind: "reply-problems", problems });
   let current = set;
-  for (const [index, operation] of reply.operations.entries()) {
-    const applied = applyChange(current, operation.change);
+  const prepared = reply.operations.map(prepare);
+  for (const [index, { change }] of prepared.entries()) {
+    const applied = applyChange(current, change);
     if (!applied.ok) return failedPage(set, sectionIds, { kind: "not-applied", index, problems: applied.problems });
     current = applied.set;
   }
@@ -337,8 +372,9 @@ export function buildPage(set: QuestionSet, sectionIds: readonly string[], reply
   const checkIds = newFailures(checksOf(set, options), checks);
   if (checkIds.length > 0) return failedPage(set, sectionIds, { kind: "check-failed", checkIds });
   // checkPageSections found no missing section, so each section has items or one not-built item.
+  const built = prepared.flatMap(({ items }) => items);
   const sections = sectionIds.map((sectionId): SectionOutcome => {
-    const items = reply.operations.filter((operation) => operation.sectionId === sectionId).map(itemOf);
+    const items = built.filter((item) => item.sectionId === sectionId);
     if (items.length > 0) return { sectionId, state: "built", items };
     const reason = reply.notBuilt.find((item) => item.sectionId === sectionId)?.reason ?? "";
     return { sectionId, state: "not-built", reason };

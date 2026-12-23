@@ -1,4 +1,4 @@
-import { newPage, newQuestion } from "../change/apply";
+import { newColumn, newPage, newQuestion, newTable } from "../change/apply";
 import type { ControlType } from "../question-set/control-types";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { nestedRepeats, placeUnits, type PartRun, type PlacedUnits, type Placement } from "./acturis-parts";
@@ -6,7 +6,7 @@ import { isLongList, resolveChoices, singleQuestionTypes, type BuildChoices, typ
 import type { UnitRecord } from "./coverage";
 import { buildLookups, longLists, type AnswerRecord, type BuiltLookup, type LongList } from "./lookups";
 import { answerWords, assignNames, instanceName, multiPageWords, mustGet, questionWords, takenNames, type NameRequest } from "./names";
-import { columnTexts, limitOf, linkTextOf, markKeyColumn, nameOf, newColumn, newMultiPage, repeatedParts, resolveRepeats, type KeyCandidate, type RepeatedPart } from "./repeats";
+import { columnTexts, limitOf, linkTextOf, markKeyColumn, nameOf, repeatedParts, resolveRepeats, type KeyCandidate, type RepeatedPart } from "./repeats";
 import { triggerRecords, type TriggerRecord } from "./triggers";
 import type { AnswerType, QuestionUnit } from "./units";
 
@@ -159,8 +159,7 @@ export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBui
       const { pageId } = pages.sections[place.section];
       for (const { key, text, answer, ...control } of unitControls(unit, choice, list)) {
         const formName = mustGet(names, key);
-        const flags = { showOnFirstPremiumQuote: control.shown, showOnMtaQuote: control.shown, showOnRenewalQuote: control.shown };
-        questions[place.section].push(newQuestion({ formName, controlType: control.controlType, text, required: false, ...flags, options: control.options, fileLookup: control.fileLookup }));
+        questions[place.section].push(newQuestion({ formName, text, ...fieldsOf(control) }));
         items.push({ pageId, formName, unitIds: [unit.id], ...(answer === undefined ? {} : { answer }) });
       }
     } else {
@@ -172,7 +171,7 @@ export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBui
         for (const { key, text, answer, ...control } of unitControls(unit, choice, list)) {
           const base = mustGet(names, key);
           const formName = nested === null ? base : instanceName(base, instance);
-          const column = newColumn({ ...control, formName, text: table.textOf(unit, text, nested, instance) });
+          const column = newColumn({ formName, text: table.textOf(unit, text, nested, instance), ...fieldsOf(control) });
           (block.byInstance[instance - 1] ??= []).push(column);
           table.candidates.push({ unit, column, repeats: nested !== null });
           items.push({
@@ -196,7 +195,7 @@ export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBui
     const rowLimit = mustGet(counts, run);
     const linkText = linkTextOf(run);
     const key = markKeyColumn(candidates);
-    if (columns.length > 0) pageQuestions.set(pageId, [newMultiPage({ formName, text: title, linkText, rowLimit, columns })]);
+    if (columns.length > 0) pageQuestions.set(pageId, [newTable({ formName, controlType: "MultiPage", text: title, required: false, linkText, rowLimit, columns })]);
     return {
       firstUnitId: run.firstUnitId,
       path: run.path,
@@ -273,8 +272,13 @@ function neverBuilt(unit: QuestionUnit, place: Placement): UnitRecord | null {
 
 type Control = { key: string; controlType: ControlType; text: string; shown: boolean; options: { key: string; value: string }[]; fileLookup?: string; answer?: string };
 
+// The fields of a new question or a new column that come from its control. No control is required (not-required).
+function fieldsOf({ controlType, shown, options, fileLookup }: Pick<Control, "controlType" | "shown" | "options" | "fileLookup">) {
+  return { controlType, required: false, showOnFirstPremiumQuote: shown, showOnMtaQuote: shown, showOnRenewalQuote: shown, options, fileLookup };
+}
+
 // The controls of one unit, for a question or a column: one for each answer, or one for the unit. The text is the text
-// of the workbook (question-text, type-multiple-answers). No control is required (not-required).
+// of the workbook (question-text, type-multiple-answers).
 // list is the long list of a control on a lookup.
 function unitControls(unit: QuestionUnit, choice: ResolvedChoice, list?: LongList): Control[] {
   const option = choice.kind === "option" ? choice.option : fixedOption(unit);

@@ -1,6 +1,6 @@
 import { loadOrDiscountType, parseControlType, usesOptions } from "../question-set/control-types";
 import { buildNameIndex } from "../question-set/names";
-import type { Question, QuestionPage, QuestionSet } from "../question-set/types";
+import type { Question, QuestionPage, QuestionSet, TableColumn } from "../question-set/types";
 import { resolveInsurer, type InsurerList } from "./insurers";
 import { isLookupType } from "./lookups";
 import {
@@ -11,6 +11,7 @@ import {
   type AddOption,
   type AddPage,
   type AddQuestion,
+  type AddTable,
   type ChangeProblem,
   type LoadedLookups,
   type NewPage,
@@ -115,7 +116,63 @@ export function newQuestion(fields: NewQuestion): Question {
   };
 }
 
+// A new TableControl or MultiPage question. The row limit is MaxPageLimit (Q:144), and the read gives it back (SER:652).
+// The Mono editor requires the row limit and the link text of a MultiPage
+// (../SchemeServe.Frontend.Mono/apps/questionseteditor/src/validations/question/index.ts:715-732).
+export function newTable(fields: Omit<NewQuestion, "options" | "fileLookup"> & { linkText: string; rowLimit: number; columns: TableColumn[] }): Question {
+  const { linkText, rowLimit, columns, ...question } = fields;
+  return { ...newQuestion(question), linkText, maxPageLimit: rowLimit, columns };
+}
+
+// A column that code builds always has a form name and a text. TableColumn allows null for a column that Core gives.
+export type BuiltColumn = TableColumn & { formName: string; text: string };
+
+// A new column in Core's read form, so that the read-back after the save matches it.
+// - The read sets most of the fields (SER:760-818). It joins the upload types to "", and a column with no default time
+//   gets the time 0.
+// - The read does not set the calculation or reOrdered. They keep the defaults of the class: ProRata and false
+//   (QSA/Models/QuestionSets/TableColumn.cs:137, :145).
+// - The save ignores the group of a column (SER:68-105), so the column has no group.
+// - excludeValueFromMatrixPageRow is true for a column that shows on a quote, as in the reference scheme. The Mono editor
+//   also sets it for a new question (../SchemeServe.Frontend.Mono/apps/questionseteditor/src/data/index.js:523). The
+//   hidden columns of the reference scheme do not have it. Core leaves out a false value (TableColumn.cs:41-42).
+// - The column has no key. The caller gives the key to one column of the table.
+// - fileLookup is only for the Acturis build, which holds a long list as a lookup. add-table gives none.
+export function newColumn(fields: NewQuestion): BuiltColumn {
+  const { showOnFirstPremiumQuote = true, showOnMtaQuote = true, showOnRenewalQuote = true } = fields;
+  return {
+    formName: fields.formName,
+    required: fields.required,
+    resetIfHidden: false,
+    sum: false,
+    ...(showOnFirstPremiumQuote || showOnMtaQuote || showOnRenewalQuote ? { excludeValueFromMatrixPageRow: true } : {}),
+    controlType: controlTypeName(fields.controlType),
+    defaultTime: "00:00:00",
+    options: (fields.options ?? []).map(({ key, value }) => ({ key, value })),
+    ...(fields.fileLookup === undefined ? {} : { fileLookup: fields.fileLookup }),
+    text: fields.text,
+    showOnFirstPremiumQuote,
+    showOnMtaQuote,
+    showOnRenewalQuote,
+    cancellationCalculation: "ProRata",
+    uploadTypes: "",
+    reOrdered: false,
+  };
+}
+
+// The new table goes in as one question, with the key on the named column. checkOneChange makes sure that one column has
+// the name.
+function addTable(set: QuestionSet, change: AddTable): QuestionSet {
+  const { keyColumn, columns, ...fields } = change.question;
+  const built = columns.map((column) => ({ ...(column.formName === keyColumn ? { key: true } : {}), ...newColumn(column) }));
+  return insertQuestion(set, change, newTable({ ...fields, columns: built }));
+}
+
 function addQuestion(set: QuestionSet, change: AddQuestion): QuestionSet {
+  return insertQuestion(set, change, newQuestion(change.question));
+}
+
+function insertQuestion(set: QuestionSet, change: AddQuestion | AddTable, question: Question): QuestionSet {
   const page = set.questionPages.find((item) => item.questionPageId === change.page);
   if (page === undefined) throw new Error("The page is not in the set.");
   let index = 0;
@@ -125,7 +182,7 @@ function addQuestion(set: QuestionSet, change: AddQuestion): QuestionSet {
     if (afterIndex === -1) throw new Error("The question for after is not on the page.");
     index = afterIndex + 1;
   }
-  page.questions.splice(index, 0, newQuestion(change.question));
+  page.questions.splice(index, 0, question);
   return set;
 }
 
@@ -257,10 +314,12 @@ function setInsurer(set: QuestionSet, change: SetInsurer, insurerId: number): Qu
   return set;
 }
 
-function applyTo(set: QuestionSet, change: OneChange): QuestionSet {
+function applyTo(set: QuestionSet, change: OneChange | AddTable): QuestionSet {
   switch (change.op) {
     case "add-question":
       return addQuestion(set, change);
+    case "add-table":
+      return addTable(set, change);
     case "update-question":
       return updateQuestion(set, change);
     case "remove-question":
@@ -297,7 +356,7 @@ function applyTo(set: QuestionSet, change: OneChange): QuestionSet {
 // account's insurer list, as checkOneChange takes them. A risk group insurer change gets its id from the list, and
 // checkRiskGroupEdit checks the result. An add of an insurer to the scheme gives a copy of the set with no change.
 // It never changes the input and never throws.
-export function applyChange(set: QuestionSet, change: OneChange, lookups?: LoadedLookups, insurers?: InsurerList, accountInsurers?: InsurerList): ApplyResult {
+export function applyChange(set: QuestionSet, change: OneChange | AddTable, lookups?: LoadedLookups, insurers?: InsurerList, accountInsurers?: InsurerList): ApplyResult {
   try {
     const problems = checkOneChange(change, set, buildNameIndex(set), lookups, insurers, accountInsurers);
     if (problems.length > 0) return { ok: false, problems };

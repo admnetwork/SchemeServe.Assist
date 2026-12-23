@@ -1,6 +1,6 @@
 import { COLUMN_TYPES_NEED_SETUP, CONTROL_TYPES, PERMITTED_MULTI_PAGE_CHILDREN } from "../question-set/control-types";
 import { LOOKUP_TYPES } from "./lookups";
-import { NOT_SCHEME_EDIT_REASONS } from "./one-change";
+import { NOT_SCHEME_EDIT_REASONS, newColumnTypes } from "./one-change";
 
 // The JSON schema of one change (one-change.ts). It is the one source of the schema for the prompt and for the
 // tools and response_format output methods of the model adapter.
@@ -162,6 +162,20 @@ export const ONE_CHANGE_SCHEMA = {
     ),
   ],
 } as const satisfies Record<string, unknown>;
+
+// The variants of add-table (slice 11 Task 26): one for each table type, so that a strict reply cannot hold a column type
+// that the table does not permit. A question and all its columns are one change, so a table is never without columns.
+// extra gives the fields that a caller adds to each column. keyColumn, linkText, and rowLimit are null when the source
+// gives no value. ONE_CHANGE_SCHEMA does not hold these variants, because the chat does not add a table.
+export function addTableVariants(extra: Record<string, unknown> = {}): Record<string, unknown>[] {
+  const orNull = (value: Record<string, unknown>) => ({ anyOf: [value, { type: "null" }] });
+  return ["MultiPage", "TableControl"].map((type) => {
+    const column = object({ ...extra, formName: name, controlType: field(...newColumnTypes(type)), text, required: boolean, options: { type: "array", items: option }, ...flags });
+    const settings = { keyColumn: orNull(name), linkText: orNull(name), rowLimit: orNull({ type: "integer" }) };
+    const table = object({ formName: name, controlType: field(type), text, required: boolean, ...flags, ...settings, columns: { type: "array", items: column } });
+    return object({ op: op("add-table"), page: name, after, question: table }, `Add a new ${type} question to a page, with all its columns.`);
+  });
+}
 
 // The JSON schema of the reply of the model: an ordered list of changes (parseChanges in one-change.ts). Plan:
 // docs/specs/done/slice-2-scheme-edit-plan.md, Task 23. A strict mode needs an object at the top, so the list is the

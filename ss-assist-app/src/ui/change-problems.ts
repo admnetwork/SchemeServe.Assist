@@ -144,6 +144,19 @@ export function problemText(problem: ApplyProblem): string {
     }
     case "column-text-no-form-name":
       return `A column of the question ${shown(problem.formName)} has no form name. SchemeServe takes the column text as its name, so a change of the text would rename the column.`;
+    // Slice 11 Task 26. A new table with its columns, in a build from a specification.
+    case "name-case-only":
+      return `The form name ${shown(problem.formName)} differs only in case from ${shown(problem.existing)}. SchemeServe ignores case when it matches answers.`;
+    case "new-column-type-not-allowed":
+      return `Assist cannot add the column ${columnName(problem)} with the type ${shown(problem.controlType)} to a ${shown(problem.parentType)} question. SchemeServe does not permit that type there, or the type needs a lookup or a setting that Assist cannot make.`;
+    case "new-column-no-options":
+      return `The new column ${columnName(problem)} has the type ${shown(problem.controlType)}, and it has no options.`;
+    case "table-no-columns":
+      return `The new table ${shown(problem.formName)} has no column that takes an answer.`;
+    case "key-column-not-found":
+      return `The new table ${shown(problem.formName)} has no question ${shown(problem.column)} that can be its key question.`;
+    case "row-limit-not-allowed":
+      return `The row limit of the new table ${shown(problem.formName)} is not a whole number of 1 or more.`;
     // Slice 15 Task 1. A change of a system id. newName is a full system id after the change.
     case "system-id-not-found":
       return `The question set has no system id ${shown(problem.systemId)}.`;

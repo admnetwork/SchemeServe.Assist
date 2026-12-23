@@ -44,9 +44,11 @@ Each call uses `response_format` with `strict: true`, the model's default effort
 
 The base set alone scores 0 questions, 1 risk group (Main), and 0 triggers. `extra` always holds `AdditionalNotes`, a question of the base set.
 
-The page call has no change for a risk group, a trigger, or a column, and it cannot add a MultiPage or a TableControl. So a run now gives 1 risk group and 0 triggers. It also cannot build the 39 columns, `MP`, and `Claims` as they are in the expected set.
+The page call has no change for a risk group or a trigger. So a run gives 1 risk group and 0 triggers. The page call can add a MultiPage or a TableControl with its columns (Task 26).
 
-A TextArea with the form name `MP` or `Claims` still matches by form name. So the highest possible score is 37 of 76 for `found` and `byFormName`, and 35 for `sameType`. Each is below the 42 of the experiment. 8 of the 37 are on the page Calculations, and the specification does not ask for them.
+So the highest possible score is 76 of 76 for `found` and `byFormName`, and 75 for `sameType`. The one item of another type is the column `MP.FakePropertyRiskScore`. It is an `ApiCallback`, and the page call does not add that type, because it needs a setting outside the question set. A test in `score.test.ts` proves the three limits with a synthetic reply.
+
+The specification does not ask for each of the 76 items. For example, it does not ask for the 8 questions of the page Calculations. So a run cannot reach the limit from the specification alone.
 
 ## Run E4
 
@@ -92,4 +94,4 @@ A section has one of these states:
 | `not-used` | The plan put the section on no page. `reason` holds the words of the model. |
 | `not-run` | No page call ran for the section, or the plan is not usable. |
 
-Task 23 needs the number of sections that are not built because of a trigger or a MultiPage column. Read the `reason` of each `not-built` section to count them. Code does not guess the cause from the words. A section that is `built` can also have a part that the page call cannot build, and no field reports that part.
+Task 23 needs the number of sections that are not built because of a trigger or a table. Read the `reason` of each `not-built` section to count them. Code does not guess the cause from the words. A section that is `built` can also have a part that the page call cannot build, and no field reports that part.
