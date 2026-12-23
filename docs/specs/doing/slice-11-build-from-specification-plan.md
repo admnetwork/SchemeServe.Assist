@@ -75,7 +75,7 @@ Task 16 compare ──> Task 17 compare view
                                                                   Checkpoint 4
 Task 18 E4 set + scorer (needs Task 16)
 Task 19 specification read ──> Task 20 plan call ──> Task 21 page call ──> Task 22 build view
-                                                         └──> Task 26 tables ──> Task 27 ──> Task 23 E4 run and gate
+                                                         └──> Task 26 tables ──> Tasks 27, 28 ──> Task 23 E4 run and gate
                                                                   Checkpoint 5
 Task 24 docs
 ```
@@ -596,22 +596,46 @@ Assist added this task on 2026-12-23, from the review of Task 18. The page call 
 
 #### Task 27: Core's own pages and reserved names in the model build
 
+Status: done. Merged to `main` on 2026-12-23. The second E4 run had neither fault. It found 7 of 76 by form name, because one page failed for a different reason. Task 28 has that fault.
+
 Assist added this task on 2026-12-23, after the first E4 run of Task 23. That run found 2 of 76 questions. [Model Results](../../model-results.md) has the numbers.
 
 **Description:** The first run showed two faults of the build. The plan put the property schedule on "Cover Details", which is Core's calculation page. A reserved form name, `CorrespondenceAddress`, made the whole first page fail. So the plan call does not see the titles of Core's own pages, and code refuses a plan or a page that uses one. The page call gives the model the reserved names. The scorer gets one more measure, which finds a question by its text on any page. It does not replace a measure, because Nic sets the gate.
 
 **Acceptance criteria:**
-- [ ] No built question can go on `PageCalculation` or `PageUnderwriting`, and code checks this.
-- [ ] A specification can still get a page with the title "Cover Details" or "Endorsements". It is then a new page.
-- [ ] The page prompt names the reserved form names, from the same list that the check uses.
-- [ ] The report of E4 gives the questions found by text on any page, apart from the other measures.
+- [x] No built question can go on `PageCalculation` or `PageUnderwriting`, and code checks this.
+- [x] A specification can still get a page with the title "Cover Details" or "Endorsements". It is then a new page.
+- [x] The page prompt names the reserved form names, from the same list that the check uses.
+- [x] The report of E4 gives the questions found by text on any page, apart from the other measures.
 
 **Verification:**
-- [ ] Prompt and domain tests with the fake AI, and a second E4 run.
+- [x] Prompt and domain tests with the fake AI, and a second E4 run.
 
 **Dependencies:** Task 26.
 **Files likely touched:** `src/worker/prompts/build-plan.ts`, `src/worker/prompts/build-page.ts`, `src/domain/build/spec-plan.ts`, `src/domain/build/spec-build.ts`, `eval/e4/`, `docs/model-results.md`, their tests.
 **Estimated scope:** S.
+
+#### Task 28: One call for each section, and a safe position
+
+Assist added this task on 2026-12-23, after the second E4 run. One wrong position made a page of four sections fail, and its call took 234 s. The Workers AI limit is about 235 s. Task 23 permits a split of a page by its sections.
+
+**Description:** The build makes one page call for each section of a plan page, in plan order. A later section of the page sees the questions of the earlier ones. A failure then loses one section, and "Run again" repeats one section. Code gives a question its position. If `after` names no question of the page, the question goes to the end of the page, after the questions of the earlier operations. The name index gives the form names for each page. A failed call reports all its problems, not only the first.
+
+**Acceptance criteria:**
+- [ ] A page with four sections makes four calls. When one fails, the page keeps the questions of the other three, and coverage names the failed section.
+- [ ] An `after` that is not on the page never fails a call, and the questions keep the order of the reply.
+- [ ] A question of a later section can go in a table that an earlier section of the same page made. If that is not possible, the reply says so in `notBuilt`, and nothing is lost silently.
+- [ ] A failed call gives every problem of its operations.
+- [ ] A new page id that differs only in case from one of Core's own page ids is refused in the build.
+
+**Verification:**
+- [ ] Prompt and domain tests with the fake AI, and a third E4 run.
+
+**Notes from the Task 27 review:** a title or another type with no answer can count in the measure "text on any page". Leave out those types. Rule 15 of the page prompt says not to add a question for a part of a composite type. Add "unless the specification asks for it separately". Core does not always save a `Client.` answer on the client, so make that sentence of the rule exact.
+
+**Dependencies:** Task 27.
+**Files likely touched:** `src/domain/build/spec-build.ts`, `src/domain/build/spec-plan.ts`, `src/worker/prompts/build-page.ts`, `eval/e4/`, `eval/runner.ts`, their tests.
+**Estimated scope:** M.
 
 #### Task 22: The specification build view
 
@@ -624,6 +648,8 @@ Assist added this task on 2026-12-23, after the first E4 run of Task 23. That ru
 **Verification:**
 - [ ] Component tests with the fake AI.
 - [ ] Manual check: Nic builds a set from a synthetic specification on dev.
+
+**Note from Task 28:** the build makes one call for each section, not for each page. Show the state of each section, and give "Run again" for a section. Use `planPageTitles` for the titles of the plan call.
 
 **Note from Task 26:** the result of a page has the key question, link text, and row limit of each table. It marks each one as `specification` or `suggestion`. Show each suggestion, as the guided step of Task 25 does.
 
@@ -656,7 +682,7 @@ Assist added this task on 2026-12-23, after the first E4 run of Task 23. That ru
 
 **Note from the Task 18 review:** 14 of the 25 plain questions that the specification asks for have a form name that ends in `YN`. The specification does not give that convention, so many of them can fail the match by form name. Read `found` beside `byFormName`. The experiment gave its model three grounding documents, and E4 does not. So the two results are not fully comparable. The specification does not ask for the 8 questions of the page Calculations.
 
-**Dependencies:** Task 18, Task 21, Task 26, Task 27.
+**Dependencies:** Task 18, Task 21, Task 26, Task 27, Task 28.
 **Files likely touched:** `docs/model-results.md`.
 **Estimated scope:** S.
 

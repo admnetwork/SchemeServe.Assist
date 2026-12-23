@@ -31,7 +31,7 @@ timestamp: 2026-12-02T00:00:00Z
 - [E3 after Tasks 9q to 9ac and 18d to 18f: 2026-11-30](#e3-after-tasks-9q-to-9ac-and-18d-to-18f-2026-11-30)
 - [Vision read of wrapped-label pages: 2026-11-29 (watch only)](#vision-read-of-wrapped-label-pages-2026-11-29-watch-only)
 - [E4 run 1, a question set from a specification: 2026-12-23](#e4-run-1-a-question-set-from-a-specification-2026-12-23)
-- [E4 run 2](#e4-run-2)
+- [E4 run 2, after Task 27: 2026-12-23](#e4-run-2-after-task-27-2026-12-23)
 - [Choices](#choices)
 
 ## How to read this page
@@ -828,9 +828,32 @@ The run used 21,233 tokens in and 88,821 tokens out. The 229 s of "Cover Details
 - The plan call saw the title "Cover Details", and its prompt asks the model to use such a title again. So the plan put the property schedule and the cover selection on `PageCalculation`. Task 27 removes the titles of Core's own pages from the calls, and code refuses a question on those pages.
 - The page prompt did not name the reserved form names. One reserved name made the whole page "Client Details" fail. The reply also had a second reserved name, `BrokerName`. Task 27 adds the reserved names to the prompt.
 
-## E4 run 2
+## E4 run 2, after Task 27: 2026-12-23
 
-This run is not done. It measures the build after Task 27.
+The model, the method, and the specification are the same as in run 1. The prompt hash is `9c5bf21424565b99d64f664e22c7171b6c91c0cb3fa6c92e57f2424d43f4336e`. The raw results are in `inputs/eval-runs/e4-2026-12-23-run2/`.
+
+| Measure | Run 1 | Run 2 |
+|---|---|---|
+| Found, and by form name | 2 / 76 | 7 / 76 |
+| Same type | 1 / 76 | 7 / 76 |
+| Exact | 0 / 76 | 3 / 76 |
+| Risk groups | 1 / 8 | 1 / 8 |
+| Triggers | 0 / 20 | 0 / 20 |
+| Found by text on any page | 41 / 76 | 13 / 76 |
+
+This run does not pass the gate. The plan put 6 sections on 2 pages.
+
+| Call | Sections | Result | Duration | Tokens in | Tokens out |
+|---|---|---|---|---|---|
+| Plan | | Usable | 95 s | 1,292 | 13,551 |
+| Client Details | 2 | Built | 125 s | 4,507 | 16,651 |
+| General Questions | 4 | Failed | 234 s | 5,729 | 36,182 |
+
+- The two faults of run 1 did not occur. Client Details has all 13 questions that the expected set has for its two sections.
+- The first operation of General Questions named a question of Client Details as the question before it. Assist refused the operation, so the whole page failed. That page had the property schedule, the covers, the claims, and the declarations.
+- The page prompt gives the form names as one list, with no page. So the model cannot see which page holds a name.
+- The call of 234 s is at the Workers AI limit of about 235 s.
+- Task 28 of the slice 11 plan changes the position rule and makes one call for each section.
 
 ## Choices
 
