@@ -349,15 +349,17 @@ Nic decided on 2026-12-23 that each MultiPage gets a suggested key question, lin
 
 #### Task 13: Triggers and fixed pages
 
+Status: done. Merged to `main` on 2026-12-23. Property Owners has 218 triggers, and Commercial Combined has 6,979. All of them are not built. `buildWithFixedPages` gives the built set with the copied pages. Two pages can have the same title, because Core and the Mono editor both permit it. So both pages stay, and `sameTitles` names the pair. The build gives a number to a built name that a fixed page has. A clash with the name of a row count of a MultiPage is a failed unit. A read of the real Newsagents set gave 0 references to a question that the build does not copy. No test used an export bundle of that scheme.
+
 **Description:** `FOLLOWS` triggers are not built, by James's answer to open question 2. Each one has the reason "trigger left to Acturis". The pages and questions that the workbook does not hold are copied from the reference bundle's question set, by the answer to open question 5. Each copied page names the reference as its source.
 
 **Acceptance criteria:**
-- [ ] Every trigger of both fixtures has a coverage state.
-- [ ] The built set holds no trigger from `FOLLOWS`.
-- [ ] Copied pages keep their slots, and their names do not clash with built names. A clash is a failed unit.
+- [x] Every trigger of both fixtures has a coverage state.
+- [x] The built set holds no trigger from `FOLLOWS`.
+- [x] Copied pages keep their slots, and their names do not clash with built names. A clash is a failed unit.
 
 **Verification:**
-- [ ] Unit tests, and the Property Owners fixture test with a synthetic reference set.
+- [x] Unit tests, and the Property Owners fixture test with a synthetic reference set.
 
 **Note from the Task 10 review:** `buildFromUnits` keeps no page and no page trigger of the base set. It blocks every form name of the base set. Give it a base with only the fixed pages. If the base has all the reference pages, some built names get a number for no reason. A section can have the same page title as a fixed page, such as "Excess". Decide what happens then.
 
@@ -378,6 +380,8 @@ Nic decided on 2026-12-23 that each MultiPage gets a suggested key question, lin
 - [ ] Unit tests, and the fixture tests of both workbooks.
 
 **Note from the Task 3 review:** `coverage.ts` needs counts for each part, and checks of a `merged` record: its `into` must name another unit that is not failed.
+
+**Note from the Task 13 review:** `triggerCoverage` counts the triggers apart from the questions. A row that the reader refuses gives no trigger record. So the failed unit of that row must block the import.
 
 **Dependencies:** Tasks 10 to 13.
 **Files likely touched:** `src/domain/build/coverage.ts`, its test.
@@ -406,6 +410,8 @@ A guided step shows each MultiPage with its key question, link text, and system 
 - [ ] Manual check: Nic changes one group and one question, and sees both in the built set.
 
 **Note from the Task 10 review:** a choice that the build cannot use is in `problems`, and it does not block the build. Show each one, and decide whether it blocks the import.
+
+**Note from Task 13:** show `fixedPages` of `buildWithFixedPages`: the copied pages with their source, `problems`, `dangling`, `notCopied`, and `sameTitles`. Task 15 can show the parts that are not choices.
 
 **Notes from the Task 11 review:**
 - A part in `parts`, or in its `nested` list, can have the flag `ambiguous`. Another repeated part then starts at the same row, and `BuildChoices.repeats` cannot name one of them. Disable the number input of such a part, and give the reason. The limits of the workbook apply to it.
