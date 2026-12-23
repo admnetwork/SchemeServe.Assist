@@ -599,7 +599,7 @@ Assist added this task on 2026-12-23, from the review of Task 18. The page call 
 - [ ] Component tests with the fake AI.
 - [ ] Manual check: Nic builds a set from a synthetic specification on dev.
 
-**Note from Task 26:** the result of a page marks the key question, the link text, and the row limit of each table as `specification` or `suggestion`. Show each suggestion, as the guided step of Task 25 does.
+**Note from Task 26:** the result of a page has the key question, link text, and row limit of each table. It marks each one as `specification` or `suggestion`. Show each suggestion, as the guided step of Task 25 does.
 
 **Notes from the Task 20 review:**
 - The plan call refuses a section title over 500 characters and a reference page title over 200 with a 400. A `#` heading has no length limit. Show that refusal clearly, or shorten the titles in the browser before the call.
