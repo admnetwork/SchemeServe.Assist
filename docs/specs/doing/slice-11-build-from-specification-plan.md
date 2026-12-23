@@ -75,7 +75,7 @@ Task 16 compare ──> Task 17 compare view
                                                                   Checkpoint 4
 Task 18 E4 set + scorer (needs Task 16)
 Task 19 specification read ──> Task 20 plan call ──> Task 21 page call ──> Task 22 build view
-                                                         └──> Task 26 tables ──> Task 23 E4 run and gate
+                                                         └──> Task 26 tables ──> Task 27 ──> Task 23 E4 run and gate
                                                                   Checkpoint 5
 Task 24 docs
 ```
@@ -594,6 +594,25 @@ Assist added this task on 2026-12-23, from the review of Task 18. The page call 
 **Files likely touched:** `src/worker/prompts/build-page.ts`, `src/domain/build/spec-build.ts`, `eval/e4/score.test.ts`, their tests.
 **Estimated scope:** M.
 
+#### Task 27: Core's own pages and reserved names in the model build
+
+Assist added this task on 2026-12-23, after the first E4 run of Task 23. That run found 2 of 76 questions. [Model Results](../../model-results.md) has the numbers.
+
+**Description:** The first run showed two faults of the build. The plan put the property schedule on "Cover Details", which is Core's calculation page. A reserved form name, `CorrespondenceAddress`, made the whole first page fail. So the plan call does not see the titles of Core's own pages, and code refuses a plan or a page that uses one. The page call gives the model the reserved names. The scorer gets one more measure, which finds a question by its text on any page. It does not replace a measure, because Nic sets the gate.
+
+**Acceptance criteria:**
+- [ ] No built question can go on `PageCalculation` or `PageUnderwriting`, and code checks this.
+- [ ] A specification can still get a page with the title "Cover Details" or "Endorsements". It is then a new page.
+- [ ] The page prompt names the reserved form names, from the same list that the check uses.
+- [ ] The report of E4 gives the questions found by text on any page, apart from the other measures.
+
+**Verification:**
+- [ ] Prompt and domain tests with the fake AI, and a second E4 run.
+
+**Dependencies:** Task 26.
+**Files likely touched:** `src/worker/prompts/build-plan.ts`, `src/worker/prompts/build-page.ts`, `src/domain/build/spec-plan.ts`, `src/domain/build/spec-build.ts`, `eval/e4/`, `docs/model-results.md`, their tests.
+**Estimated scope:** S.
+
 #### Task 22: The specification build view
 
 **Description:** The build panel takes a specification. It shows the plan with the section of each page for the person to `Confirm`, then builds one page at a time. Each page shows its coverage and its open questions. A failed page shows "Run again". The person marks a page not built with a reason. Import and download work as in Task 15.
@@ -637,7 +656,7 @@ Assist added this task on 2026-12-23, from the review of Task 18. The page call 
 
 **Note from the Task 18 review:** 14 of the 25 plain questions that the specification asks for have a form name that ends in `YN`. The specification does not give that convention, so many of them can fail the match by form name. Read `found` beside `byFormName`. The experiment gave its model three grounding documents, and E4 does not. So the two results are not fully comparable. The specification does not ask for the 8 questions of the page Calculations.
 
-**Dependencies:** Task 18, Task 21, Task 26.
+**Dependencies:** Task 18, Task 21, Task 26, Task 27.
 **Files likely touched:** `docs/model-results.md`.
 **Estimated scope:** S.
 
