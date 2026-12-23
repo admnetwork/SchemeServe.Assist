@@ -5,7 +5,7 @@ import type { QuestionSet } from "../question-set/types";
 import { buildFromUnits } from "./acturis-build";
 import { LONG_LIST_ABOVE, NO_CHOICES, type BuildChoices } from "./choices";
 import { coverageOf } from "./coverage";
-import { LOOKUP_ANSWER_LIMIT, LOOKUP_NAME_LIMIT } from "./lookups";
+import { ANSWER_REASONS, LOOKUP_ANSWER_LIMIT, LOOKUP_NAME_LIMIT } from "./lookups";
 
 // The long lists of an Acturis build as lookups (slice 11 Task 12).
 
@@ -65,7 +65,8 @@ describe("the choice of Text", () => {
   it("makes no lookup when the group is Text", () => {
     const { set, lookups, answers, records } = build([TRADE], TEXT);
     expect(items(set)).toMatchObject([{ controlType: "Text", options: [] }]);
-    expect([lookups, answers]).toEqual([[], []]);
+    expect(lookups).toEqual([]);
+    expect(answers.map((answer) => [answer.questionId, answer.state, answer.reason])).toEqual(TRADE.answers?.map(() => [id(2), "not-built", ANSWER_REASONS.heldAsText]));
     expect(records).toEqual([{ unitId: id(2), state: "built" }]);
   });
 
@@ -79,11 +80,12 @@ describe("the choice of Text", () => {
   });
 
   it.each([
-    ["left out", [TRADE], { [id(2)]: { kind: "leave-out", reason: "Not used." } }],
-    ["not built, because its place is unknown", [{ ...TRADE, part: ["Premises", "Contents"] }], {}],
-  ] as [string, UnitFields[], BuildChoices["questions"]][])("makes no lookup when the question is %s", (_, rows, questions) => {
+    ["left out", [TRADE], { [id(2)]: { kind: "leave-out", reason: "Not used." } }, "not-built", ANSWER_REASONS.questionNotBuilt("Not used.")],
+    ["not built, because its place is unknown", [{ ...TRADE, part: ["Premises", "Contents"] }], {}, "failed", ANSWER_REASONS.questionFailed],
+  ] as [string, UnitFields[], BuildChoices["questions"], string, string][])("makes no lookup when the question is %s", (_, rows, questions, state, reason) => {
     const { lookups, answers } = build(rows, { groups: {}, questions });
-    expect([lookups, answers]).toEqual([[], []]);
+    expect(lookups).toEqual([]);
+    expect(answers.map((answer) => [answer.state, answer.reason])).toEqual(TRADE.answers?.map(() => [state, reason]));
   });
 });
 

@@ -4,7 +4,7 @@ import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { nestedRepeats, placeUnits, type PartRun, type PlacedUnits, type Placement } from "./acturis-parts";
 import { isLongList, resolveChoices, singleQuestionTypes, type BuildChoices, type ChoiceOption, type ChoiceProblem, type ResolvedChoice } from "./choices";
 import type { UnitRecord } from "./coverage";
-import { buildLookups, longLists, type AnswerRecord, type BuiltLookup, type LongList } from "./lookups";
+import { ANSWER_REASONS, buildLookups, longLists, lookupFault, type AnswerRecord, type BuiltLookup, type LongList, type LongListUnit } from "./lookups";
 import { answerWords, assignNames, instanceName, multiPageWords, mustGet, questionWords, takenNames, type NameRequest } from "./names";
 import { columnTexts, limitOf, linkTextOf, markKeyColumn, nameOf, repeatedParts, resolveRepeats, type KeyCandidate, type RepeatedPart } from "./repeats";
 import { triggerRecords, type TriggerRecord } from "./triggers";
@@ -103,7 +103,8 @@ export type ActurisBuild = {
   parts: BuiltPart[];
   // The lookups that the questions and the columns of the set use. The set names each one by its source id.
   lookups: BuiltLookup[];
-  // One record for each answer row of a question that uses a lookup. coverageOf() takes them, apart from records.
+  // One record for each answer row of a question with a long list, also when the question uses no lookup. coverageOf()
+  // takes them, apart from records.
   answers: AnswerRecord[];
   size: SetSize;
   // One record for each different trigger of a unit.
@@ -142,7 +143,8 @@ export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBui
   const records: UnitRecord[] = [];
   const items: BuiltItem[] = [];
   const lists = longLists(units.filter(isLongList));
-  const onLookup: QuestionUnit[] = [];
+  const longListUnits: LongListUnit[] = [];
+  const noLookup = new Set(resolved.problems.filter((problem) => problem.kind === "lookup-not-possible").map((problem) => problem.unitId));
   for (const unit of units) {
     const place = placed.byUnit.get(unit.id);
     const choice = resolved.byUnit.get(unit.id);
@@ -150,11 +152,11 @@ export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBui
     if (place === undefined || choice === undefined) continue;
     const open = openRecord(unit, place, choice);
     const list = choice.kind === "option" && choice.option.controlType === "FileLookup" ? mustGet(lists, unit.id) : undefined;
+    if (isLongList(unit)) longListUnits.push({ unit, off: list !== undefined && open === null ? null : offLookup(unit, open, noLookup.has(unit.id)) });
     if (open !== null) {
       records.push(open);
       continue;
     }
-    if (list !== undefined) onLookup.push(unit);
     if (place.repeated === null) {
       const { pageId } = pages.sections[place.section];
       for (const { key, text, answer, ...control } of unitControls(unit, choice, list)) {
@@ -227,7 +229,7 @@ export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBui
     items,
     sections: placed.sections.map(({ path, unitIds }, index): BuiltSection => ({ ...pages.sections[index], path, unitIds, built: isBuilt(pages.sections[index].pageId) })),
     parts,
-    ...buildLookups(onLookup, lists),
+    ...buildLookups(longListUnits, lists),
     size: sizeOf(set),
     triggers: triggerRecords(units),
     problems: [...resolved.problems, ...problems],
@@ -260,6 +262,15 @@ function blockOf(blocks: ColumnBlock[], nested: PartRun | null): ColumnBlock {
 function openRecord(unit: QuestionUnit, place: Placement, choice: ResolvedChoice): UnitRecord | null {
   if (choice.kind === "leave-out") return { unitId: unit.id, state: "not-built", reason: choice.reason };
   return neverBuilt(unit, place);
+}
+
+// The state of the answer rows of a long list that the build puts on no lookup. open is the record of a unit that is not
+// built, or null. When the person chose Text, that is the reason, also for a list that a lookup cannot hold.
+function offLookup(unit: QuestionUnit, open: UnitRecord | null, noLookup: boolean): NonNullable<LongListUnit["off"]> {
+  if (open?.state === "failed") return { state: "failed", reason: ANSWER_REASONS.questionFailed };
+  if (open !== null) return { state: "not-built", reason: ANSWER_REASONS.questionNotBuilt(open.reason ?? "") };
+  const fault = noLookup ? lookupFault(unit.answers) : undefined;
+  return { state: "not-built", reason: fault === undefined ? ANSWER_REASONS.heldAsText : ANSWER_REASONS.noLookup(fault) };
 }
 
 // The record of a unit that no choice can build, or null. It depends on the source only.

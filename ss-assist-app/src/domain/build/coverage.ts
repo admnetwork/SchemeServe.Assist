@@ -15,6 +15,13 @@ export type UnitState = (typeof UNIT_STATES)[number];
 // `reason` is required for not-built and failed. `into` names the unit that holds a merged unit.
 export type UnitRecord = { unitId: string; state: UnitState; reason?: string; into?: string };
 
+// Why the ids and the records do not agree:
+// - repeated-unit: the source has the unit id more than one time.
+// - unknown-unit: a record names a unit that is not a source unit.
+// - twice: a unit has more than one record. The first one applies.
+export type CoverageErrorKind = "repeated-unit" | "unknown-unit" | "twice";
+export type CoverageError = { kind: CoverageErrorKind; unitId: string };
+
 export type Coverage = {
   total: number;
   counts: Record<UnitState, number>;
@@ -22,21 +29,19 @@ export type Coverage = {
   units: UnitRecord[];
   // Each unit that is not built or failed.
   open: UnitRecord[];
-  errors: string[];
+  errors: CoverageError[];
   // True while a unit failed or an error exists.
   blocked: boolean;
 };
 
+// The reasons that coverageOf gives. Each one is a fault of the caller, and the person can see it.
 export const COVERAGE_TEXT = {
-  repeatedId: (unitId: string) => `The source has the unit ${unitId} more than one time.`,
-  mergedNowhere: "The unit is merged, but its record names no other unit.",
-  mergedIntoItself: "The unit is merged into itself.",
-  mergedIntoUnknown: (into: string) => `The unit is merged into ${into}, which is not a source unit.`,
-  mergedNotHeld: (into: string) => `The unit is merged into ${into}, and that does not lead to a built unit.`,
-  notPlaced: "Not placed by the build.",
-  noReason: "The unit is not built and has no reason.",
-  unknownUnit: (unitId: string) => `A record names the unit ${unitId}, which is not a source unit.`,
-  twice: (unitId: string) => `The unit ${unitId} has more than one record. Assist kept the first.`,
+  notPlaced: "Assist has a fault: this item was not placed by the build.",
+  noReason: "Assist has a fault: it did not build this item, and it gave no reason.",
+  mergedNowhere: "Assist has a fault: it merged this item into another item, but did not name that item.",
+  mergedIntoItself: "Assist has a fault: it merged this item into itself.",
+  mergedIntoUnknown: "Assist has a fault: it merged this item into an item that is not in the source.",
+  mergedNotHeld: "Assist has a fault: it merged this item into an item that is not built.",
 } as const;
 
 function hasReason(record: UnitRecord): boolean {
@@ -72,7 +77,7 @@ function heldUnits(records: Iterable<UnitRecord>): Set<string> {
 function mergeFault({ unitId, into }: UnitRecord, known: ReadonlySet<string>): string {
   if (into === undefined) return COVERAGE_TEXT.mergedNowhere;
   if (into === unitId) return COVERAGE_TEXT.mergedIntoItself;
-  return known.has(into) ? COVERAGE_TEXT.mergedNotHeld(into) : COVERAGE_TEXT.mergedIntoUnknown(into);
+  return known.has(into) ? COVERAGE_TEXT.mergedNotHeld : COVERAGE_TEXT.mergedIntoUnknown;
 }
 
 export function coverageOf(unitIds: readonly string[], records: readonly UnitRecord[]): Coverage {
@@ -80,10 +85,10 @@ export function coverageOf(unitIds: readonly string[], records: readonly UnitRec
   const repeated = new Set<string>();
   for (const unitId of unitIds) (known.has(unitId) ? repeated : known).add(unitId);
   const byUnit = new Map<string, UnitRecord>();
-  const errors = [...repeated].map(COVERAGE_TEXT.repeatedId);
+  const errors = [...repeated].map((unitId): CoverageError => ({ kind: "repeated-unit", unitId }));
   for (const record of records) {
-    if (!known.has(record.unitId)) errors.push(COVERAGE_TEXT.unknownUnit(record.unitId));
-    else if (byUnit.has(record.unitId)) errors.push(COVERAGE_TEXT.twice(record.unitId));
+    if (!known.has(record.unitId)) errors.push({ kind: "unknown-unit", unitId: record.unitId });
+    else if (byUnit.has(record.unitId)) errors.push({ kind: "twice", unitId: record.unitId });
     else byUnit.set(record.unitId, record);
   }
   const held = heldUnits(byUnit.values());

@@ -13,6 +13,12 @@ export function unitId(sheet: UnitSheet, row: number): string {
   return `${sheet}:${row}`;
 }
 
+// The sheet and the row of an id that unitId() made, also at the start of a longer id. Undefined for another text.
+export function placeOf(id: string): { sheet: UnitSheet; row: number } | undefined {
+  const [, sheet, row] = /^(risk-capture|with-answers):(\d+)/.exec(id) ?? [];
+  return sheet === undefined ? undefined : { sheet: sheet as UnitSheet, row: Number(row) };
+}
+
 // The answer types of the spec, in the spelling of the workbooks. The last two occur in Commercial Combined only.
 export const ANSWER_TYPES = [
   "Drop Down",
@@ -120,7 +126,7 @@ export type RowAccount = {
   complete: boolean;
   questionRows: SheetAccount;
   answerRows: SheetAccount;
-  // Fixed text for each fault that the check found.
+  // Fixed text for each fault that the check found. Each one is a fault of the read, and the person can see it.
   problems: string[];
 };
 
@@ -145,6 +151,10 @@ export function rowAccount(source: ActurisSource): RowAccount {
   return { complete: problems.length === 0, questionRows, answerRows, problems };
 }
 
+function rowsText(count: number): string {
+  return `${count} ${count === 1 ? "row" : "rows"}`;
+}
+
 function tally(sheetName: string, total: number, problems: string[]) {
   const seen = new Set<number>();
   const account: SheetAccount = { total, units: 0, failed: 0, blank: 0 };
@@ -156,10 +166,9 @@ function tally(sheetName: string, total: number, problems: string[]) {
       seen.add(row);
     },
     finish(): SheetAccount {
-      if (repeated > 0) problems.push(`${repeated} rows of the sheet "${sheetName}" are in more than one place.`);
-      if (account.units + account.failed + account.blank !== total) {
-        problems.push(`The places do not hold the ${total} rows of the sheet "${sheetName}".`);
-      }
+      if (repeated > 0) problems.push(`Assist has a fault: it counted ${rowsText(repeated)} of the sheet "${sheetName}" more than one time.`);
+      const counted = account.units + account.failed + account.blank;
+      if (counted !== total) problems.push(`Assist has a fault: the sheet "${sheetName}" has ${rowsText(total)}, but Assist counted ${counted}.`);
       return account;
     },
   };

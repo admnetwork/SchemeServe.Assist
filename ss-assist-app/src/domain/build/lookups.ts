@@ -30,6 +30,15 @@ const COLUMN = { position: 1, name: "Answer", dataType: "VarChar" } as const;
 
 export const NO_ANSWER = "The row has no answer.";
 
+// Why no lookup holds an answer row of a long list. A row with no answer has the reason NO_ANSWER, but not when its
+// question is failed.
+export const ANSWER_REASONS = {
+  heldAsText: "The question is a Text, so no lookup holds its answers.",
+  noLookup: (fault: string) => `A lookup of SchemeServe cannot hold this list, so the question is a Text. ${fault}`,
+  questionNotBuilt: (reason: string) => `The question of this answer is not built. Reason: ${reason}`,
+  questionFailed: "The question of this answer failed.",
+} as const;
+
 // The characters of Windows-1252 outside Latin-1. A VarChar column holds these, Latin-1, and no other character. SQL Server
 // changes each other one to "?", with no error.
 const WINDOWS_1252 = "\u20ac\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\u017d\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\u017e\u0178";
@@ -54,7 +63,7 @@ export function lookupFault(answers: readonly string[]): string | undefined {
 
 // The first column is the primary key of the lookup table (DL/DAL/DataLookupData.cs:56-57, DB:513-528), and the match of
 // an answer ignores case (DL/Models/DataLookupOptions.cs:10). So two answers that differ only in case are one row.
-function keyOf(answer: string): string {
+export function keyOf(answer: string): string {
   return answer.toLowerCase();
 }
 
@@ -108,19 +117,33 @@ function wholeWords(words: readonly string[], limit: number): string {
 // A lookup of the bundle, and the units whose question or columns use it.
 export type BuiltLookup = { sourceId: number; name: string; unitIds: string[]; record: BundleRecord };
 
-// The state of one answer row of a question that uses a lookup. unitId is the id of the row in "Risk capture with
+// The answer of each row of a lookup, by its rowNumber. recordOf makes the body.
+export function lookupAnswers({ record }: BuiltLookup): Map<number, string> {
+  const { rows } = record.body as { rows: { rowNumber: number; items: string[] }[] };
+  return new Map(rows.map((row) => [row.rowNumber, row.items[0] ?? ""]));
+}
+
+// The state of one answer row of a question with a long list. unitId is the id of the row in "Risk capture with
 // answers", so coverageOf() can count the records. lookupRow is the rowNumber in the lookup.
 // - built: the first row of the question with this answer.
 // - merged: a later row with the same answer. into names the first one.
-// - not-built: a row with no answer.
+// - not-built: a row with no answer, or a row of a question that uses no lookup. ANSWER_REASONS gives the reason.
+// - failed: the question is failed.
 export type AnswerRecord = UnitRecord & { questionId: string; lookupId?: number; lookupRow?: number };
 
-// The lookups that the units use, and a record for each answer row of the units. Give it the units that are built on a
-// lookup only, in sheet order. So a list that no question uses gives no lookup.
-export function buildLookups(units: readonly QuestionUnit[], lists: ReadonlyMap<string, LongList>): { lookups: BuiltLookup[]; answers: AnswerRecord[] } {
+// A unit with a long list. off is the state of its answer rows when the build puts the unit on no lookup.
+export type LongListUnit = { unit: QuestionUnit; off: { state: "not-built" | "failed"; reason: string } | null };
+
+// The lookups that the units use, and a record for each answer row of the units. Give it each unit with a long list, in
+// sheet order. A list that no question uses gives no lookup.
+export function buildLookups(units: readonly LongListUnit[], lists: ReadonlyMap<string, LongList>): { lookups: BuiltLookup[]; answers: AnswerRecord[] } {
   const lookups = new Map<LongList, BuiltLookup>();
   const answers: AnswerRecord[] = [];
-  for (const unit of units) {
+  for (const { unit, off } of units) {
+    if (off !== null) {
+      for (const answer of offRecords(unit, off)) answers.push(answer);
+      continue;
+    }
     const list = mustGet(lists, unit.id);
     const lookup = lookups.get(list) ?? { sourceId: list.sourceId, name: list.name, unitIds: [], record: recordOf(list) };
     lookups.set(list, lookup);
@@ -137,6 +160,13 @@ function recordOf({ sourceId, name, rows }: LongList): BundleRecord {
     organiseDirectory: null,
     columns: [{ ...COLUMN }],
     rows: rows.map((answer, index) => ({ rowNumber: index + 1, items: [answer] })),
+  });
+}
+
+function offRecords(unit: QuestionUnit, off: NonNullable<LongListUnit["off"]>): AnswerRecord[] {
+  return unit.answerRows.map(({ row, answer }): AnswerRecord => {
+    const own = { unitId: unitId("with-answers", row), questionId: unit.id };
+    return off.state === "not-built" && answer.trim() === "" ? { ...own, state: "not-built", reason: NO_ANSWER } : { ...own, ...off };
   });
 }
 
