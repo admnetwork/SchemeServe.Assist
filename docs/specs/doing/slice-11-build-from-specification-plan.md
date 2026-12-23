@@ -331,15 +331,19 @@ Nic decided on 2026-12-23 that each MultiPage gets a suggested key question, lin
 
 #### Task 12: Long lists as lookups
 
+Status: done. Merged to `main` on 2026-12-23. With the defaults, Property Owners builds 189 of 190 units, with 88 questions, 376 columns, and 3 lookups. Commercial Combined builds 334 of 338 units, with 151 questions, 471 columns, and 3 lookups. The other units have no question. `ActurisBuild.lookups` holds the lookups, and `ActurisBuild.answers` holds one record for each answer row of a lookup question. The control type is `FileLookup`, because Core clears the lookup of a `DropDown`. No real import ran.
+
+**Open for Nic:** Core now refuses a quote when the answer of a visible lookup question is empty, missing, or not in the list. [Acturis Conventions](../../acturis-conventions.md#power-list-lookup) gives the cases. Assist recommends "Text" as the default until Core fixes R24 and R25. The default is "Lookup" until Nic decides. Nic must decide before Task 15.
+
 **Description:** A Power List, or a Drop Down with more than 100 answers, becomes a lookup record in the bundle. The person can choose Text for all long lists, or for one question. Its question becomes a drop-down on that lookup. Both follow the answer to open question 3. The slice 7 import creates the lookup, or reuses one of the same exact name. The lookup splits into parts by the slice 7 row limit.
 
 **Acceptance criteria:**
-- [ ] The Commercial Combined Trade list gives one lookup with 1,782 rows, one for each different answer, and the bundle passes `checkBundle`.
-- [ ] The question names the lookup through its slot, as an exported question does.
-- [ ] Each answer row is a built option of the lookup in coverage.
+- [x] The Commercial Combined Trade list gives one lookup with 1,782 rows, one for each different answer, and the bundle passes `checkBundle`.
+- [x] The question names the lookup through its slot, as an exported question does.
+- [x] Each answer row is a built option of the lookup in coverage.
 
 **Verification:**
-- [ ] Unit tests and the Commercial Combined fixture test.
+- [x] Unit tests and the Commercial Combined fixture test.
 
 **Note from Task 11:** a long list that becomes a question can become the key question of its MultiPage. In the Trade part of Commercial Combined, the key is a Yes/No question now, and the trade itself takes its place. The key of the premises does not move, because it is an Address. Change the expected keys in the fixture test.
 
@@ -433,6 +437,8 @@ A guided step shows each MultiPage with its key question, link text, and system 
 **Verification:**
 - [ ] Component tests.
 - [ ] Manual check: Nic builds Property Owners and imports it as a new scheme on dev.
+
+**Note from Task 12:** put `ActurisBuild.lookups` into the bundle, and mark each one as held. `test/acturis-bundle.ts` shows how. The import uses a target lookup of the same name and columns again, and does not compare the rows. Tell the person about that in the import review.
 
 **Note from the Task 9 review:** give each build a new `bundleId` from `crypto.randomUUID()`. The problem texts of a damaged bundle say "Export the scheme again." Change that text for a built bundle.
 

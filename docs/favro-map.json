@@ -155,6 +155,12 @@
   "sequentialId": 9906,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9906"
  },
+ "core:R25": {
+  "cardId": "4c0c8473d24054f36ccb885d",
+  "parent": "core-group:QuoteApi",
+  "sequentialId": 9920,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9920"
+ },
  "core:R3": {
   "cardId": "719bc342aec1fdec0f582aea",
   "parent": "core-group:RulesApi",
@@ -990,7 +996,7 @@
  },
  "task:slice-11-build-from-specification-plan.md#12": {
   "cardId": "dad4f0e6b8a323d915a8cd09",
-  "column": "doing",
+  "column": "done",
   "deps": [
    "task:slice-11-build-from-specification-plan.md#10"
   ],
