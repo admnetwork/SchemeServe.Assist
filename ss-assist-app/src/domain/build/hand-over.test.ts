@@ -104,6 +104,21 @@ describe("what does not block", () => {
     expect(notes).toContain(HAND_OVER_TEXT.brokenBefore("Excess", "SynthNowhere"));
   });
 
+  it("is a real condition of a copied page on a built question of the same name, with a note", () => {
+    const set = referenceSet();
+    set.pageTriggers[0] = { ...set.pageTriggers[0], rules: [rule("SynthProductTrade", { testValue: "Yes" })] };
+    const { canGo, notes } = state({ set });
+    expect(canGo).toBe(true);
+    expect(notes).toContain(HAND_OVER_TEXT.sameNameTest("Underwriting", "SynthProductTrade"));
+    expect(HAND_OVER_TEXT.sameNameTest("Underwriting", "SynthProductTrade")).toMatch(/"Underwriting".*"SynthProductTrade".*same meaning/);
+  });
+
+  it("gives no such note for a trigger that tests a copied question, or never shows its page", () => {
+    const set = referenceSet();
+    set.pageTriggers[0] = { ...set.pageTriggers[0], rules: [rule("SynthPolicyExcess", { testValue: "Yes" })] };
+    expect(state({ set }).notes.filter((note) => note.includes("same meaning"))).toEqual([]);
+  });
+
   it("is a reference with an insurer cut, with a note that names the insurers", async () => {
     const read = await readReferenceBundle([await referenceFile({ insurerCut: ["Synth Insurer"] })]);
     if (!read.ok) throw new Error("expected a reference");

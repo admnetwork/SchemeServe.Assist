@@ -4,11 +4,13 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { referenceBundle, zipOf } from "../../../test/reference-bundle";
 import { addEntry, emptyImportMap, saveImportMap } from "../../domain/bundle/import-map";
 import { mappingKey } from "../../domain/bundle/mapping";
 import { acturisResult } from "../../domain/build/acturis-result";
 import { NO_CHOICES } from "../../domain/build/choices";
 import { App } from "../App";
+import { TARGET_CHOICE_TEXT } from "../bundle/TargetChoice";
 import { reusedLookupText } from "../bundle/MappingReview";
 import { BUILD_TEXT } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
@@ -51,6 +53,7 @@ async function openBuild() {
     const { pathname } = new URL(url, "https://assist.test");
     const page = (items: unknown[]) => json(200, { skip: 0, size: 100, totalItemCount: items.length, items });
     if (pathname === "/insurers/") return page([]);
+    if (pathname === "/schemes/") return page([{ schemeId: 501, name: "Synth Target" }]);
     if (pathname === "/datalookups/") return page([{ dataLookupId: 66, displayName: TARGET_LOOKUP }]);
     if (pathname === "/datalookups/66") return json(200, { dataLookupId: 66, columns: [{ position: 1, name: "Answer", dataType: "VarChar" }], rows: [], rowCount: 0 });
     return json(404, { error: "not_found" });
@@ -92,6 +95,41 @@ it("drops the mapping review for the next import, and warns of a reused lookup o
   expect(panel().queryByRole("heading", { name: /^Mapping review/ })).toBeNull();
   await map();
   expect(panel().queryByText(reusedLookupText("dev"))).toBeNull();
+}, 30000);
+
+it("does not replace a bundle that the person loaded while Assist made the built bundle", async () => {
+  await openBuild();
+  const other = await zipOf(await referenceBundle());
+  const digest = crypto.subtle.digest.bind(crypto.subtle);
+  let release = () => {};
+  const wait = new Promise<void>((resolve) => (release = resolve));
+  const spy = vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(async (...given) => (await wait, digest(...given)));
+  press(STEP_TEXT.import);
+  await waitFor(() => expect(spy).toHaveBeenCalled());
+  fireEvent.click(screen.getByRole("button", { name: /^Import a bundle/ }));
+  fireEvent.change(panel().getByLabelText("Bundle files"), { target: { files: [new File([other as BlobPart], "other.zip")] } });
+  await panel().findByRole("heading", { name: "Bundle of Synth Reference" });
+  press("Map to dev");
+  await panel().findByRole("heading", { name: /^Mapping review/ }, { timeout: 10000 });
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(panel().getByRole("heading", { name: "Bundle of Synth Reference" })).toBeTruthy();
+  expect(panel().getByRole("heading", { name: /^Mapping review/ })).toBeTruthy();
+}, 30000);
+
+it("drops the search for a target scheme when the person leaves the import panel", async () => {
+  await openBuild();
+  await openImport();
+  const existing = () => fireEvent.click(panel().getByRole("radio", { name: TARGET_CHOICE_TEXT.existingScheme }));
+  existing();
+  fireEvent.change(panel().getByLabelText(TARGET_CHOICE_TEXT.field), { target: { value: "Synth" } });
+  press(TARGET_CHOICE_TEXT.find);
+  await panel().findByRole("button", { name: TARGET_CHOICE_TEXT.pick("Synth Target", 501) }, { timeout: 10000 });
+  press(BUILD_TEXT.back);
+  await openImport();
+  existing();
+  expect(panel().getByLabelText(TARGET_CHOICE_TEXT.field)).toBeTruthy();
+  expect(panel().queryByRole("button", { name: TARGET_CHOICE_TEXT.pick("Synth Target", 501) })).toBeNull();
 }, 30000);
 
 it("closes the hidden build when the person leaves the import panel for another view", async () => {

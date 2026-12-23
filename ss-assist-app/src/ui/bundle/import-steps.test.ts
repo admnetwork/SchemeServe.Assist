@@ -17,6 +17,8 @@ import { importResultMarkdown } from "./import-result";
 import { dependsOnItem, importRuns, readSchemeInsurers, STEP_TEXT, type ImportProgress, type MissingItem } from "./import-steps";
 import { WITHOUT_SETTINGS_CODE } from "../../domain/bundle/settings-access";
 import { withTemplatePicks } from "../../domain/bundle/template-pick";
+import { referenceSettings } from "../../domain/build/reference-settings";
+import { SCHEME_FIELDS, SCHEME_SETTING_KEYS } from "../../domain/bundle/scheme-record";
 import { validSet } from "../../../test/question-set-builder";
 import { ratingRecord } from "../../domain/bundle/ratings";
 import { unzipSync } from "fflate";
@@ -2229,6 +2231,25 @@ describe("importRuns: a built bundle", () => {
     const set = core.posts[2].body as { questionPages: { questions: Row[] }[]; riskGroups: Row[] };
     expect(set.questionPages[0].questions[0].fileLookup).toBe(String(lookupId));
     expect(set.riskGroups[0].defaultInsurer).toBe(7 + OFFSET);
+  });
+
+  // Slice 11 Task 15: the hand-over step shows the settings of the reference scheme before the import.
+  it("creates the scheme with each value that the hand-over step shows, and with no other value", async () => {
+    const { manifest, records } = await builtBundle("b-built-1");
+    const values = { flag: true, number: 12.5, integer: 12, date: "2026-01-01T00:00:00", text: "Synth" };
+    const scheme = {
+      ...manifest.scheme,
+      fields: SCHEME_FIELDS.filter(([name]) => !["description", "schemeRef", "schemeSetLiveDate"].includes(name)).map(([name, kind]) => ({ name, value: values[kind] })),
+      settings: [...SCHEME_SETTING_KEYS, "SynthNewKey"].map((key) => ({ key, value: "True" })),
+    };
+    const core = fakeCore();
+    await run(core, setup({ leftOutUnits: [] }, records, { ...manifest, scheme }), emptyImportMap("b-built-1", "dev"));
+    const { schemeSettings, name: _name, primaryCategoryId: _category, insurers: _insurers, ...fields } = core.posts[0].body as Row & { schemeSettings: { key: string; value: string }[] };
+    const { open, other } = referenceSettings(scheme);
+    const shown = [...open.flatMap(({ items }) => items), ...other].map(({ name, value }) => [name, value]);
+    const sent = [...Object.entries(fields).map(([name, value]) => [name, String(value)]), ...schemeSettings.map(({ key, value }) => [key, value])];
+    expect(shown.sort()).toEqual(sent.sort());
+    expect(shown).toContainEqual(["isSharedScheme", "false"]);
   });
 
   // Slice 11 Task 12: the build gives each long list its own source id, because no environment has the lookup yet. The

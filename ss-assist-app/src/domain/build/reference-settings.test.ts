@@ -20,6 +20,17 @@ describe("effectOf", () => {
     ["defaultCommissionPercentage", "price"],
     ["defaultPolicyFee", "price"],
     ["taxName", "price"],
+    ["AllowZeroPremium", "price"],
+    ["DoNotProRataMTA", "price"],
+    ["LockAllRatesAtRenewal", "price"],
+    ["AllowBrokerToStartCover", "access"],
+    ["OnCoverUserMode", "access"],
+    ["RestrictBackdating", "access"],
+    ["renewable", "access"],
+    ["RenewableByAgents", "access"],
+    ["RenewableByAgentsAndClients", "access"],
+    ["RenewableByClients", "access"],
+    ["AdjustableByAgentsAndClients", "access"],
     ["DaysQuoteValid", "other"],
   ])("gives %s the class %s", (name, effect) => {
     expect(effectOf(name)).toBe(effect);
@@ -28,11 +39,15 @@ describe("effectOf", () => {
   it("gives a key that Core does not define, and a key with no clear meaning, the class unknown", () => {
     expect(effectOf("SynthNewKey")).toBe("unknown");
     expect(effectOf("constructor")).toBe("unknown");
-    expect(NAMES.filter((name) => effectOf(name) === "unknown").sort()).toEqual(["CustomSchemeVisibility", "DevelopmentMode", "EnableAggregation", "IsUserPermissionRequired", "PerilLookup", "QuoteMetaDescription", "RateMainBeforeAddOns", "RatingVersion"]);
+    expect(NAMES.filter((name) => effectOf(name) === "unknown").sort()).toEqual(["CustomSchemeVisibility", "DevelopmentMode", "EnableAggregation", "IsUserPermissionRequired", "PerilLookup", "QuoteMetaDescription", "RateMainBeforeAddOns", "RatingVersion", "ShowPostQuoteOnReferred"]);
   });
 });
 
 describe("referenceSettings", () => {
+  it("shows a shared reference scheme as not shared, because the import creates each scheme so", () => {
+    expect(referenceSettings({ primaryCategory: { sourceId: 4, name: "" }, insurers: [], fields: [{ name: "isSharedScheme", value: true }] }).open).toEqual([{ effect: "share", items: [{ name: "isSharedScheme", value: "false" }] }]);
+  });
+
   it("puts each field and setting with an effect in the open list with its value, and the rest in the other list", () => {
     const { open, other } = referenceSettings({
       primaryCategory: { sourceId: 4, name: "" },

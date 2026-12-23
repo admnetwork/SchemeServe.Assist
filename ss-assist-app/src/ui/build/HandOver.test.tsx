@@ -119,6 +119,22 @@ describe("the import and the download", () => {
     expect(sessionStorage).toHaveLength(0);
   });
 
+  it.each([["import", STEP_TEXT.import], ["download", STEP_TEXT.download]])("drop the result of the %s and say so, when the name or a choice changes while Assist makes the bundle", async (_, action) => {
+    const { imported, saved } = await open();
+    for (const change of [() => setName("Changed"), () => fireEvent.change(screen.getByRole("combobox", { name: "Choice for Long lists" }), { target: { value: "text" } })]) {
+      const release = slowHash();
+      press(action);
+      await screen.findByText(STEP_TEXT.working);
+      change();
+      release();
+      expect(await screen.findByText(STEP_TEXT.changed)).toBeTruthy();
+      expect([imported, saved]).toEqual([[], []]);
+    }
+    press(action);
+    await waitFor(() => expect(imported.length + saved.length).toBe(1));
+    expect(screen.queryByText(STEP_TEXT.changed)).toBeNull();
+  });
+
   it("take a new bundle id after a change", async () => {
     const { imported } = await open();
     press(STEP_TEXT.import);
@@ -163,6 +179,15 @@ describe("the import and the download", () => {
     expect(screen.queryByText(HAND_OVER_TEXT.lookupEmpty)).toBeNull();
   });
 });
+
+// The next hash waits until the test calls the function that this gives.
+function slowHash(): () => void {
+  const digest = crypto.subtle.digest.bind(crypto.subtle);
+  let release = () => {};
+  const wait = new Promise<void>((resolve) => (release = resolve));
+  vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(async (...given) => (await wait, digest(...given)));
+  return release;
+}
 
 // A file whose bytes come when the test calls release.
 function slowFile(bytes: Uint8Array, name: string) {
