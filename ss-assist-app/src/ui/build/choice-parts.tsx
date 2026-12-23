@@ -1,26 +1,21 @@
-import { useId, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
+import { useId, useState, type ComponentProps, type FormEvent, type ReactNode, type Ref } from "react";
 
 // The small parts that the views of the build share (slice 11 Task 25).
 
-// An input that gives its value when the person leaves it or presses Enter. Each value makes the build again, so a value
-// for each key would make the input slow.
-export function CommitInput({ value, onCommit, ...props }: { value: string; onCommit: (value: string) => void } & Omit<ComponentProps<"input">, "value" | "onChange" | "onBlur" | "onKeyDown">) {
-  const [draft, setDraft] = useState(value);
-  const [shown, setShown] = useState(value);
-  // A new value from outside, such as the suggestion, replaces the draft.
-  if (shown !== value) {
-    setShown(value);
-    setDraft(value);
-  }
+// An input that gives its text when the person leaves it or presses Enter. Each text makes the build again, so a text for
+// each key would make the input slow. value is what the build uses or reports. The input shows it again after each commit.
+export function CommitInput({ value, onCommit, ...props }: { value: string; onCommit: (text: string) => void } & Omit<ComponentProps<"input">, "value" | "onChange" | "onBlur" | "onKeyDown">) {
+  // The text while the person types. Null shows value.
+  const [draft, setDraft] = useState<string | null>(null);
   const commit = () => {
-    if (draft === value) return;
-    onCommit(draft);
-    if (draft.trim() === value) setDraft(value);
+    if (draft === null) return;
+    setDraft(null);
+    if (draft !== value) onCommit(draft);
   };
   return (
     <input
       {...props}
-      value={draft}
+      value={draft ?? value}
       onChange={(event) => setDraft(event.target.value)}
       onBlur={commit}
       onKeyDown={(event) => {
@@ -52,8 +47,9 @@ export function Disclosure({ label, of, children }: { label: string; of?: string
   );
 }
 
-// The reason for an item that the build leaves out. Nothing changes until the person gives one.
-export function ReasonForm({ of, onReason }: { of: string; onReason: (reason: string) => void }) {
+// The reason for an item that the build leaves out. Nothing changes until the person gives one. input gives the caller the
+// field, for the focus.
+export function ReasonForm({ of, onReason, input }: { of: string; onReason: (reason: string) => void; input?: Ref<HTMLInputElement> }) {
   const id = useId();
   const [reason, setReason] = useState("");
   const [empty, setEmpty] = useState(false);
@@ -69,6 +65,7 @@ export function ReasonForm({ of, onReason }: { of: string; onReason: (reason: st
       </label>
       <input
         id={id}
+        ref={input}
         className="input build-input"
         autoComplete="off"
         aria-label={`Reason not to build ${of}`}

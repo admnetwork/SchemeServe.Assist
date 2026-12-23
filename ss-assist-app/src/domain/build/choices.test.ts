@@ -42,7 +42,7 @@ describe("CHOICE_GROUPS", () => {
       expect(defaultReasons(group).join(" ")).not.toMatch(/[a-z]-[a-z]+-[a-z]/);
     }
     const longList = GROUPS.find((group) => group.id === "long-list")!;
-    expect(defaultReasons({ ...longList, defaultOption: "lookup" })[0]).toContain("James chose a lookup");
+    expect(defaultReasons({ ...longList, defaultOption: "lookup" })[0]).toContain("A Power List can have thousands of answers.");
     expect(defaultReasons({ ...longList, defaultOption: "text" })).toEqual([expect.stringContaining("SchemeServe accepts each answer on a Text")]);
   });
 

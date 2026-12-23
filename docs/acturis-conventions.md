@@ -74,9 +74,9 @@ The person can also set these things:
 
 When the build cannot use a choice, it uses the suggestion or the default, and it reports the problem.
 
-- **System id.** It has 1 to 80 characters. Each one is a letter from A to Z, a digit, an underscore, or a parenthesis. It is not reserved, and no other name is equal to it without case. The same rules apply to each "<question>_<column>" name, each composite name, and the name of the row count. The names of the columns do not change with the system id.
+- **System id.** It has 1 to 80 characters. Each one is a letter from A to Z, a digit, an underscore, or a parenthesis. It is not reserved, and no other name is equal to it without case. The same rules apply to each "<question>_<column>" name, each composite name, and the two row-count names that Core makes for each MultiPage. The names of the columns do not change with the system id.
 - **Key question.** It is a column of the MultiPage that can hold an answer. A CheckBox that is off and a column of a nested repeat cannot be the key. When a later choice removes the key, the build uses the suggestion again.
-- **Page split.** A MultiPage stays alone on its page. A shared page keeps the title of the section that it belongs to.
+- **Page split.** A MultiPage stays alone on its page. A shared page keeps the title of the section that it belongs to. When that section moves to another page, the other sections on its page move with it. When it goes back, they stay.
 
 Each choice that the build cannot use blocks the import, until the person changes it. A default that falls back to Text does not block, because the person chose nothing. The view shows both. Each failed row, and each failure that `runChecks` finds, also blocks the import.
 

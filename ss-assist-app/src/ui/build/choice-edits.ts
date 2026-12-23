@@ -22,7 +22,7 @@ export function setQuestion(choices: BuildChoices, unitId: string, choice: Quest
   return { ...choices, questions: withKey(choices.questions, unitId, choice) };
 }
 
-export function setRepeat(choices: BuildChoices, partId: string, count: number | undefined): BuildChoices {
+export function setRepeat(choices: BuildChoices, partId: string, count: number | string | undefined): BuildChoices {
   return { ...choices, repeats: withKey(choices.repeats, partId, count) };
 }
 
@@ -33,8 +33,12 @@ export function setMultiPage<Key extends keyof MultiPageChoice>(choices: BuildCh
   return { ...choices, multiPages: withKey(choices.multiPages, partId, Object.keys(next).length === 0 ? undefined : next) };
 }
 
+// The sections on the page of the section go with it. Each one then names the new page itself, so it stays there when the
+// first section goes back to its own page.
 export function setPage(choices: BuildChoices, sectionId: string, onPageOf: string | undefined): BuildChoices {
-  return { ...choices, pages: withKey(choices.pages, sectionId, onPageOf) };
+  const pages = withKey(choices.pages, sectionId, onPageOf);
+  if (onPageOf !== undefined) for (const [guest, host] of Object.entries(pages)) if (host === sectionId) pages[guest] = onPageOf;
+  return { ...choices, pages };
 }
 
 export function setRefusedRow(choices: BuildChoices, rowId: string, reason: string | undefined): BuildChoices {
@@ -79,16 +83,11 @@ export function groupRows(units: readonly QuestionUnit[], { resolved }: Pick<Act
   });
 }
 
-// The sections whose page the section can use: each other one that can share a page, and that does not use the page of
-// this section.
-export function pageTargets(sections: readonly BuiltSection[], section: BuiltSection, choices: BuildChoices): BuiltSection[] {
-  const leadsHere = (from: string) => {
-    const seen = new Set<string>();
-    for (let at: string | undefined = from; at !== undefined && !seen.has(at); at = choices.pages?.[at]) {
-      if (at === section.firstUnitId) return true;
-      seen.add(at);
-    }
-    return false;
-  };
-  return sections.filter((other) => other.canShare && !leadsHere(other.firstUnitId));
+// The pages that the section can use, one section for each page: the section that owns the page. A page that is not in the
+// set is not in the list, except the page that the section uses now.
+export function pageTargets({ sections, set }: Pick<ActurisBuild, "sections" | "set">, section: BuiltSection): BuiltSection[] {
+  const inSet = new Set(set.questionPages.map((page) => page.questionPageId));
+  return sections.filter(
+    (other) => other.firstUnitId !== section.firstUnitId && other.canShare && other.onPageOf === null && (inSet.has(other.pageId) || other.firstUnitId === section.onPageOf),
+  );
 }

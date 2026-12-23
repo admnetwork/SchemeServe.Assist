@@ -5,7 +5,7 @@ import { buildNameIndex } from "../question-set/names";
 import type { PageTrigger, Question, QuestionPage, QuestionSet, Rule } from "../question-set/types";
 import { buildFromUnits, sizeOf, type ActurisBuild, type BuildInput } from "./acturis-build";
 import type { UnitRecord } from "./coverage";
-import { NameSet, ROW_COUNTS, takenNames } from "./names";
+import { NameSet, rowCountNames, takenNames } from "./names";
 
 // The fixed pages of an Acturis build (slice 11 Task 13): the pages that the workbook does not hold. The build copies them
 // from the reference set. docs/acturis-conventions.md gives the rules, under "Fixed pages".
@@ -120,7 +120,7 @@ export function selectFixedPages(reference: QuestionSet): FixedPages {
 }
 
 // Add the fixed pages to a build. The build must have fixed.base as its base, so that no built name or page id clashes.
-// A name can still clash: see clashingUnits. The unit of such a name is then failed, and a failed unit blocks the import.
+// clashingUnits checks that. The unit of a name that clashes is failed, and a failed unit blocks the import.
 export function addFixedPages(built: ActurisBuild, fixed: FixedPages, source: ReferenceSource): FixedPagesBuild {
   const problems = [...fixed.problems];
   // The build changes the test question of each trigger, so it needs a copy. The caller can use fixed again.
@@ -188,9 +188,8 @@ function staysHidden(page: QuestionPage, triggers: readonly PageTrigger[]): bool
 }
 
 // The units whose built name is also a name of a copied page, each with the name.
-// With fixed.base as the base of the build, assignNames blocks each copied name, so one clash remains: a copied question
-// with the name of a row count of a built MultiPage. The other names are checked too, for a build with another base, and
-// for a name that did not come from assignNames.
+// With fixed.base as the base of the build, the build takes none of these names. This check is for a build with another base,
+// and for a name that did not come from the build.
 function clashingUnits(built: ActurisBuild, copied: NameSet): Map<string, string> {
   const clashes = new Map<string, string>();
   const fail = (unitIds: readonly string[], name: string) => {
@@ -207,7 +206,7 @@ function clashingUnits(built: ActurisBuild, copied: NameSet): Map<string, string
     if (column === undefined) for (const part of built.parts) if (part.built && part.pageId === entry.pageId) fail(builtUnits(built, part.pageId), entry.name);
   }
   for (const part of built.parts) {
-    const name = ROW_COUNTS.map((suffix) => `${part.systemId.value}_${suffix}`).find((item) => copied.has(item));
+    const name = rowCountNames(part.systemId.value).find((item) => copied.has(item));
     if (part.built && name !== undefined) fail(builtUnits(built, part.pageId), name);
   }
   return clashes;
@@ -283,7 +282,7 @@ function namesOf(set: QuestionSet): NameSet {
   const index = buildNameIndex(set);
   const names = new NameSet([...index.entries, ...index.addedByCore].map((entry) => entry.name));
   for (const { formName, columns } of set.questionPages.flatMap((page) => page.questions)) {
-    if (columns.length > 0) for (const suffix of ROW_COUNTS) names.add(`${formName}_${suffix}`);
+    if (columns.length > 0) for (const name of rowCountNames(formName ?? "")) names.add(name);
   }
   return names;
 }

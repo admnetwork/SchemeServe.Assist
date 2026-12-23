@@ -317,7 +317,7 @@ describe("the focus after an action that removes its own control", () => {
   it("goes to the control of the question when the person leaves it out, and when the person sets it back", () => {
     render(<Views source={sourceOf([{ question: "Trade" }])} />);
     press("Open the questions of Other questions");
-    const trade = "Trade (row 2)";
+    const trade = "Trade (Synth Product / row 2)";
     pick(`Choice for ${trade}`, "leave-out");
     type(`Reason not to build ${trade}`, "Not used.");
     press("Do not build");

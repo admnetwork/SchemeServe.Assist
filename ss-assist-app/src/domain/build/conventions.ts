@@ -43,11 +43,12 @@ export const CONVENTIONS = [
     id: "power-list-lookup",
     rule: "Hold the answers of a Power List as a lookup in the bundle. The question is a DropDown on that lookup.",
     source: "James, 2026-12-16: his own answer to question 3. The DropDown is from Nic's answer of 2026-12-03.",
-    reason: "James chose a lookup for a Power List. Assist can update the answers later.",
+    reason: "A Power List can have thousands of answers. A lookup holds the list one time, and Assist can update it later.",
     limits: [
       "SchemeServe now refuses a quote when the answer of a question on a lookup is empty, is missing, or is not in the list. A question that is not required has the same limit.",
       "An unused column of a repeated part is an empty answer. A MultiPage with no rows also fails.",
       'SchemeServe also refuses an answer with the character "/", also when the list has it.',
+      "Nobody has proved that Acturis sends the text of the workbook. SchemeServe refuses the quote when Acturis sends another text.",
       'The option "Text" prevents each of these cases.',
     ],
   },
@@ -168,7 +169,7 @@ export const CONVENTIONS = [
     id: "long-drop-down-lookup",
     rule: "A Drop Down with more than 100 answers is held as a lookup, as a Power List is.",
     source: "Nic, 2026-12-16.",
-    reason: "Nic chose a lookup also for a drop-down with more than 100 answers.",
+    reason: "A drop-down with more than 100 answers uses a lookup too.",
   },
   {
     id: "lookup-shape",

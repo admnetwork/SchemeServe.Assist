@@ -62,9 +62,9 @@ export function resolveRepeats(parts: readonly RepeatedPart[], choices: BuildCho
       problems.push({ kind: "unknown-part", blocks: true, partId, message: `A choice names the part ${partId}, which is not a repeated part that the build uses.` });
     } else if (runs.length > 1) {
       problems.push({ kind: "ambiguous-part", blocks: true, partId, message: `A choice names the part ${partId}, and more than one repeated part starts there. The limits of the workbook apply.` });
-    } else if (!Number.isInteger(count) || count < 1 || count > limitOf(runs[0])) {
+    } else if (typeof count === "string" || !Number.isInteger(count) || count < 1 || count > limitOf(runs[0])) {
       const limit = limitOf(runs[0]);
-      problems.push({ kind: "number-not-allowed", blocks: true, partId, message: `The part "${nameOf(runs[0])}" cannot have the number ${String(count)}. Use a whole number from 1 to ${limit}. The limit of the workbook applies.` });
+      problems.push({ kind: "number-not-allowed", blocks: true, partId, message: `The part "${nameOf(runs[0])}" cannot have the number "${count}". Use a whole number from 1 to ${limit}. The limit of the workbook applies.` });
     } else counts.set(runs[0], count);
   }
   const ambiguous = new Set([...byFirstUnit.values()].filter((runs) => runs.length > 1).flat());

@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { ActurisBuild, BuiltSection } from "../../domain/build/acturis-build";
 import { defaultReasons, type BuildChoices, type ChoiceProblem, type OptionId } from "../../domain/build/choices";
 import { reasonsOf } from "../../domain/build/conventions";
@@ -19,20 +19,23 @@ export const CHOICES_TEXT = {
   questions: "Questions",
   other: "Other questions",
   otherReason: "Each of these questions has one possible type. You can leave a question out.",
-  own: (count: number) => `${plural(count, "question has its", "questions have their")} own choice`,
+  own: (count: number) => `${plural(count, "question does", "questions do")} not follow the group`,
   isDefault: "Default",
   reason: "Reason for the default:",
   leaveOut: "Do not build",
   build: "Build the question",
   setBack: "Set back to the group",
   setBackOther: "Build this question again",
-  ownChoice: "Own choice",
+  ownChoice: "Fixed for this question",
+  notBuilt: "Not built",
   leftOut: (reason: string) => `Not built. Reason: ${reason}`,
   repeated: "These CheckBoxes have the same text on one page, so a person cannot tell them apart on the quote:",
   pages: "Page split",
   pagesDefault: "One page for each section",
   pagesLead: "You can put two or more sections on one page. A MultiPage always has a page of its own.",
   ownPage: "Its own page",
+  otherPage: "Uses another page",
+  guests: (names: readonly string[]) => `This page also holds: ${names.join(", ")}. When you move this section, they move with it.`,
   onPage: (name: string) => `On the page "${name}"`,
 } as const;
 
@@ -56,7 +59,7 @@ export function ChoicesView({ units, build, problems, choices, onChange }: Choic
           <GroupItem key={row.group?.id ?? "other"} row={row} build={build} problems={problems} choices={choices} onChange={onChange} />
         ))}
       </ul>
-      {shared.length > 1 && <PageSplit sections={shared} problems={problems} choices={choices} onChange={onChange} />}
+      {shared.length > 1 && <PageSplit build={build} sections={shared} onChange={onChange} />}
     </section>
   );
 }
@@ -132,6 +135,7 @@ function GroupItem({ row: { group, questions, option, own, limits }, build, prob
 function QuestionItem({ unit, group, build, problems, choices, onChange }: Omit<GroupItemProps, "row"> & { unit: QuestionUnit; group: GroupRow["group"] }) {
   // True while the person gives the reason. The question does not change until then.
   const [asking, setAsking] = useState(false);
+  const control = useRef<HTMLSelectElement>(null);
   const resolved = build.resolved.get(unit.id);
   const own = Object.hasOwn(choices.questions, unit.id) ? choices.questions[unit.id] : undefined;
   const leftOut = resolved?.kind === "leave-out" ? resolved.reason : undefined;
@@ -141,6 +145,8 @@ function QuestionItem({ unit, group, build, problems, choices, onChange }: Omit<
   const set = (choice: Parameters<typeof setQuestion>[2]) => {
     setAsking(false);
     onChange((old) => setQuestion(old, unit.id, choice));
+    // The button or the form that the person used goes, so the focus goes to the control of the question.
+    control.current?.focus();
   };
   return (
     <li className="build-item" aria-label={name}>
@@ -148,10 +154,11 @@ function QuestionItem({ unit, group, build, problems, choices, onChange }: Omit<
         <span className="build-item__name">{unit.question}</span>
         <span className="mapping-row__source">{placeName(unit)}</span>
         {unit.answers.length > 0 && <span className="mapping-row__source">{plural(unit.answers.length, "answer", "answers")}</span>}
-        {own !== undefined && <span className="mapping-pill mapping-pill--choice">{CHOICES_TEXT.ownChoice}</span>}
+        {own !== undefined && <span className="mapping-pill mapping-pill--choice">{own.kind === "leave-out" ? CHOICES_TEXT.notBuilt : CHOICES_TEXT.ownChoice}</span>}
       </div>
       <div className="export-row">
         <select
+          ref={control}
           className="mapping-row__picker"
           aria-label={`Choice for ${name}`}
           value={asking || leftOut !== undefined ? "leave-out" : option}
@@ -181,8 +188,10 @@ function QuestionItem({ unit, group, build, problems, choices, onChange }: Omit<
   );
 }
 
-function PageSplit({ sections, problems, choices, onChange }: Pick<ChoicesViewProps, "problems" | "choices" | "onChange"> & { sections: readonly BuiltSection[] }) {
+// sections holds the sections that can share a page.
+function PageSplit({ build, sections, onChange }: Pick<ChoicesViewProps, "build" | "onChange"> & { sections: readonly BuiltSection[] }) {
   const changed = sections.filter((section) => section.onPageOf !== null).length;
+  const guestsOf = ({ firstUnitId }: BuiltSection) => sections.filter((other) => other.onPageOf === firstUnitId).map((other) => other.name);
   return (
     <>
       <h3 className="export-card__label">{CHOICES_TEXT.pages}</h3>
@@ -203,19 +212,19 @@ function PageSplit({ sections, problems, choices, onChange }: Pick<ChoicesViewPr
                     <select
                       className="mapping-row__picker"
                       aria-label={`Page of ${section.name}`}
-                      value={choices.pages?.[section.firstUnitId] ?? ""}
+                      value={section.onPageOf ?? ""}
                       onChange={({ target: { value } }) => onChange((old) => setPage(old, section.firstUnitId, value === "" ? undefined : value))}
                     >
                       <option value="">{CHOICES_TEXT.ownPage}</option>
-                      {pageTargets(sections, section, choices).map((other) => (
+                      {pageTargets(build, section).map((other) => (
                         <option key={other.firstUnitId} value={other.firstUnitId}>
-                          {CHOICES_TEXT.onPage(other.title)}
+                          {CHOICES_TEXT.onPage(other.name)}
                         </option>
                       ))}
                     </select>
-                    {section.onPageOf !== null && <span className="mapping-pill mapping-pill--choice">{CHOICES_TEXT.ownChoice}</span>}
+                    {section.onPageOf !== null && <span className="mapping-pill mapping-pill--choice">{CHOICES_TEXT.otherPage}</span>}
                   </div>
-                  <Problems messages={problems.filter((problem) => (problem.kind === "page-not-allowed" || problem.kind === "unknown-section") && problem.partId === section.firstUnitId).map((problem) => problem.message)} />
+                  {guestsOf(section).length > 0 && <p className="compare__note">{CHOICES_TEXT.guests(guestsOf(section))}</p>}
                 </li>
               ))}
             </ul>

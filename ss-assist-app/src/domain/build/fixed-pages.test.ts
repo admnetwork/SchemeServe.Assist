@@ -194,7 +194,12 @@ describe("the names of the copied pages", () => {
 
   it.each(["RowCount", "DeletedRowCount"])("fails each unit of a MultiPage when a copied question has the name of its %s", (suffix) => {
     const reference = withFixedPage("Excess", (page) => ({ ...page, questions: [question(`Premises_${suffix}`, "Number")] }));
-    const { records } = build([TRADE, { part: ["Premises"], question: "Use", max: 3 }, { part: ["Premises"], question: "Name", max: 3 }], reference);
+    const rows = [TRADE, { part: ["Premises"], question: "Use", max: 3 }, { part: ["Premises"], question: "Name", max: 3 }];
+    // The build takes another name, so nothing clashes. A build with another base does not know the name.
+    const own = build(rows, reference);
+    expect([own.parts[0].systemId.value, own.records.map((record) => record.state)]).toEqual(["Premises2", ["built", "built", "built"]]);
+    const other = buildFromUnits({ units: makeUnits(...rows), base: { ...referenceSet(), questionPages: [] }, choices: NO_CHOICES });
+    const { records } = addFixedPages(other, selectFixedPages(reference), REFERENCE_SOURCE);
     expect(records.map((record) => record.state)).toEqual(["built", "failed", "failed"]);
   });
 });

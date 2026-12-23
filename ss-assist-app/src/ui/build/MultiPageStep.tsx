@@ -224,12 +224,24 @@ function SettingField({ label, of, describedBy, changed, onReset, children }: { 
       </label>
       {children({ id, "aria-label": `${label} of ${of}`, "aria-describedby": describedBy })}
       {changed && (
-        <button type="button" className="small-button" aria-label={`${MULTI_PAGE_TEXT.useSuggestion}: ${label} of ${of}`} onClick={onReset}>
+        <button type="button" className="small-button" aria-label={`${MULTI_PAGE_TEXT.useSuggestion}: ${label} of ${of}`} onClick={() => {
+            onReset();
+            // The button goes, so the focus goes to the control of the setting.
+            document.getElementById(id)?.focus();
+          }}
+        >
           {MULTI_PAGE_TEXT.useSuggestion}
         </button>
       )}
     </div>
   );
+}
+
+// The number in the text of the person. Undefined for an empty text. A text that is not a whole number stays a text.
+function countOf(text: string): number | string | undefined {
+  const own = text.trim();
+  if (own === "") return undefined;
+  return /^\d+$/.test(own) && Number.isSafeInteger(Number(own)) ? Number(own) : own;
 }
 
 // The row limit of a MultiPage, or the number of instances of a nested repeat. An empty value gives the workbook limit back.
@@ -252,9 +264,9 @@ function NumberField({ label, of, part, value, problems, choices, onChange }: { 
         aria-describedby={`${id}-hint`}
         aria-invalid={wrong || undefined}
         disabled={ambiguous}
-        value={own === undefined ? String(value) : Number.isNaN(own) ? "" : String(own)}
+        value={String(own ?? value)}
         onCommit={(text) => {
-          const count = text.trim() === "" ? undefined : Number(text);
+          const count = countOf(text);
           onChange((old) => setRepeat(old, firstUnitId, count === limit ? undefined : count));
         }}
       />

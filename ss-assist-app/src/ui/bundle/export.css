@@ -509,7 +509,41 @@
   position: sticky;
   top: 0;
   z-index: 1;
+}
+
+.build-status .banner {
   margin: 0;
+}
+
+.build-status__stopped {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  border-top: 1px solid var(--danger-text);
+}
+
+/* The status line covers the top of the scroll box. So an item that gets the focus, or that the page scrolls to, stops
+   below it. 88px holds the three lines of the status on a narrow panel. */
+.build-steps :is(section, h2, h3, li, a, button, input, select) {
+  scroll-margin-top: 88px;
+}
+
+/* The status line also has the message and the button of a build that stopped. */
+.build-steps--stopped :is(section, h2, h3, li, a, button, input, select) {
+  scroll-margin-top: 160px;
+}
+
+.build-steps select {
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-input);
+  color: var(--text-strong);
+  font-family: var(--font-sans);
+  font-size: 13px;
 }
 
 .build-limits {
@@ -523,6 +557,13 @@
 
 .build-open {
   min-width: 0;
+}
+
+/* One row can have more than 1,000 triggers. */
+.build-triggers {
+  max-height: 240px;
+  overflow-y: auto;
+  font-size: 13px;
 }
 
 .build-list {

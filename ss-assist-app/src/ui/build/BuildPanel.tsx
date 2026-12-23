@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type DragEvent } from "react";
+import { memo, useEffect, useId, useRef, useState, type DragEvent } from "react";
 import { rowAccount, type ActurisSource, type FailedUnit, type QuestionUnit, type SheetAccount } from "../../domain/build/units";
 import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
@@ -37,13 +37,15 @@ export const BUILD_TEXT = {
   notOnCover: "Not on the cover",
   noType: "No type",
   later: "Assist cannot import the built scheme yet.",
-  stopped: "Assist has a fault: the build stopped. Change the last choice back, or load the workbook again.",
+  stopped: "Assist has a fault: the last change stopped the build. The view shows the build before that change.",
+  stoppedDefaults: "Assist has a fault: the build of this workbook stopped.",
+  undo: "Set the last change back",
   firstOnly: "Assist read only the first file.",
   unreadable: "The browser could not read the file.",
   notRead: "Assist reads the workbook in this browser. It reads no environment.",
 } as const;
 
-type ReadState = { status: "empty" } | { status: "reading" } | { status: "read"; read: SourceRead; readId: number; firstOnly: boolean };
+type ReadState = { status: "empty" } | { status: "reading" } | { status: "read"; read: SourceRead; firstOnly: boolean };
 
 export function BuildPanel() {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -72,7 +74,7 @@ export function BuildPanel() {
     } catch {
       read = { ok: false, reason: BUILD_TEXT.unreadable };
     }
-    if (mine === token.current) setState({ status: "read", read, readId: mine, firstOnly });
+    if (mine === token.current) setState({ status: "read", read, firstOnly });
   }
 
   function onDrop(event: DragEvent<HTMLDivElement>) {
@@ -84,7 +86,8 @@ export function BuildPanel() {
   const read = state.status === "read" ? state.read : undefined;
   const refused = read && !read.ok ? read.reason : undefined;
   const source = read?.ok ? read.source : undefined;
-  const { choices, change, defaults, result, stopped } = useActurisBuild(source);
+  const { choices, change, undo, defaults, result, stopped } = useActurisBuild(source);
+  const status = useRef<HTMLParagraphElement>(null);
   const changed = countChoices(choices);
   const stages: Stage[] = [
     {
@@ -95,8 +98,8 @@ export function BuildPanel() {
     },
     {
       name: "Act",
-      status: result === undefined ? "not built" : changed === 0 ? "built with the defaults" : `built with ${plural(changed, "change", "changes")}`,
-      done: result !== undefined,
+      status: stopped ? "stopped" : result === undefined ? "not built" : changed === 0 ? "built with the defaults" : `built with ${plural(changed, "change", "changes")}`,
+      done: result !== undefined && !stopped,
       current: source !== undefined,
     },
     { name: "Apply", status: "nothing to apply", done: false, current: false },
@@ -114,15 +117,34 @@ export function BuildPanel() {
       {state.status === "reading" && <p className="compare__note">{BUILD_TEXT.reading}</p>}
       {state.status === "read" && state.firstOnly && <p className="compare__note">{BUILD_TEXT.firstOnly}</p>}
       {source && <ActurisReadView source={source} />}
-      {stopped && (
+      {stopped && result === undefined && (
         <p className="error" role="alert">
-          {BUILD_TEXT.stopped}
+          {BUILD_TEXT.stoppedDefaults}
         </p>
       )}
       {source && defaults && result && (
-        // A new workbook starts with closed lists and with no accepted suggestion.
-        <div key={state.status === "read" ? state.readId : 0} className="build-steps">
-          <BuildStatus result={result} />
+        // The views leave the page while the next workbook loads. So a new workbook starts with closed lists and with no
+        // accepted suggestion.
+        <div className={`build-steps${stopped ? " build-steps--stopped" : ""}`}>
+          <div className="build-status">
+            <BuildStatus result={result} focus={status} />
+            {stopped && (
+              <div className="banner banner--stop build-status__stopped" role="alert">
+                <span>{BUILD_TEXT.stopped}</span>
+                <button
+                  type="button"
+                  className="small-button"
+                  onClick={() => {
+                    undo();
+                    // The button goes, so the focus goes to the status line above it.
+                    status.current?.focus();
+                  }}
+                >
+                  {BUILD_TEXT.undo}
+                </button>
+              </div>
+            )}
+          </div>
           <FailedRows source={source} defaults={defaults} choices={choices} onChange={change} />
           <ChoicesView units={source.units} build={result.build} problems={result.problems} choices={choices} onChange={change} />
           <MultiPageStep parts={result.build.parts} units={source.units} problems={result.problems} choices={choices} onChange={change} />
@@ -176,7 +198,9 @@ export function BuildPanel() {
 }
 
 // The source units of a workbook: the product, the row account, the failed rows, and the parts.
-export function ActurisReadView({ source }: { source: ActurisSource }) {
+// The panel renders at each choice and each drag event, and a workbook can have 29,199 rows. So this view renders only for a
+// new source.
+export const ActurisReadView = memo(function ActurisReadView({ source }: { source: ActurisSource }) {
   const titleId = useId();
   const account = rowAccount(source);
   const tree = partTree(source.units);
@@ -260,7 +284,7 @@ export function ActurisReadView({ source }: { source: ActurisSource }) {
       </ul>
     </section>
   );
-}
+});
 
 function AccountRow({ sheet, account }: { sheet: string; account: SheetAccount }) {
   return (

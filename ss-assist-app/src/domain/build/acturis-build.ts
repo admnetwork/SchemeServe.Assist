@@ -408,7 +408,7 @@ function buildNames(units: readonly QuestionUnit[], places: ReadonlyMap<string, 
   const names = new Map([...assignNames(outside.forUnits, used), ...assignNames(outside.forAnswers, used)]);
 
   const tableNames = assignNames(
-    repeated.map(({ run }, index) => ({ key: String(index), words: (limit) => multiPageWords(nameOf(run), limit), controlTypes: ["MultiPage"] })),
+    repeated.map(({ run }, index) => ({ key: String(index), words: (limit) => multiPageWords(nameOf(run), limit), controlTypes: ["MultiPage"], rowCounts: true })),
     used,
   );
   const suggestedIds = new Map(repeated.map(({ run }, index) => [run, mustGet(tableNames, String(index))]));

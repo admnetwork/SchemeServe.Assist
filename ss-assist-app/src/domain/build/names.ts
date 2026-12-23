@@ -39,6 +39,15 @@ export class NameSet {
 
 const RESERVED = new NameSet(RESERVED_NAMES);
 
+// The answers that Core makes for each multi-row question (SchemeServe.QuoteApi/Models/SchemeServeObjects/TableChild.cs:10-11,
+// SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:1263). They are not in the name index, so the build keeps them
+// free for each MultiPage.
+export const ROW_COUNTS = ["RowCount", "DeletedRowCount"];
+
+export function rowCountNames(formName: string): string[] {
+  return ROW_COUNTS.map((suffix) => `${formName}_${suffix}`);
+}
+
 // The whole name is never longer, with its number.
 export const FORM_NAME_LIMIT = 60;
 
@@ -110,7 +119,7 @@ function orWord(words: string[], word: string): string[] {
 }
 
 // The names that a built question cannot have: each name of the base set that Core counts, the names of the calculation
-// page that Core adds, and the form names of the charges, the discounts, and the risk group modifiers.
+// page that Core adds, the row counts of each multi-row question, and the form names of the charges, the discounts, and the risk group modifiers.
 export function takenNames(base: QuestionSet): NameSet {
   const taken = new NameSet([...buildNameIndex(base).byName.keys(), ...CALCULATION_PAGE_NAMES]);
   const add = (items: readonly { formName: string | null }[]) => {
@@ -118,6 +127,7 @@ export function takenNames(base: QuestionSet): NameSet {
   };
   for (const page of base.questionPages) {
     for (const question of page.questions) {
+      if (question.formName !== null && question.columns.length > 0) for (const name of rowCountNames(question.formName)) taken.add(name);
       add(question.charges);
       add(question.modifiers);
     }
@@ -145,6 +155,8 @@ export type NameRequest = {
   // For a column of a nested repeat: the repeat limit of the workbook. The assigned name is then the base of the names
   // of all the instances. instanceName gives each one, and all of them are free.
   instances?: number;
+  // True for a MultiPage. Its row-count names must be free too.
+  rowCounts?: boolean;
 };
 
 // The form name of one instance of a column. The number ends the name (nested-repeat-numbered).
@@ -158,11 +170,12 @@ export function instanceName(base: string, instance: number): string {
 // copy.
 export function assignNames(requests: readonly NameRequest[], used: NameSet): Map<string, string> {
   const names = new Map<string, string>();
-  const claim = ({ key, controlTypes, within, instances }: NameRequest, name: string): boolean => {
+  const claim = ({ key, controlTypes, within, instances, rowCounts }: NameRequest, name: string): boolean => {
     const own = instances === undefined ? [name] : Array.from({ length: instances }, (_, index) => instanceName(name, index + 1));
     const whole = within === undefined ? own : own.flatMap((item) => [item, `${within}_${item}`]);
     const suffixes = controlTypes.flatMap(compositeSuffixes);
     const all = whole.flatMap((item) => [item, ...suffixes.map((suffix) => `${item}_${suffix}`)]);
+    if (rowCounts === true) all.push(...rowCountNames(name));
     if (whole.some((item) => RESERVED.has(item)) || all.some((item) => used.has(item))) return false;
     for (const item of all) used.add(item);
     names.set(key, name);
@@ -178,10 +191,6 @@ export function assignNames(requests: readonly NameRequest[], used: NameSet): Ma
   return new Map(requests.map(({ key }) => [key, mustGet(names, key)]));
 }
 
-// The answers that Core makes for each multi-row question (SchemeServe.QuoteApi/Models/SchemeServeObjects/TableChild.cs:10-11).
-// They are not in the name index, so assignNames does not keep them free.
-export const ROW_COUNTS = ["RowCount", "DeletedRowCount"];
-
 // The rule and the limit of the Mono editor for a system id
 // (../SchemeServe.Frontend.Mono/apps/questionseteditor/src/validations/question/index.ts:359-368).
 const SYSTEM_ID = /^[A-Za-z0-9()_]+$/;
@@ -191,21 +200,23 @@ export const SYSTEM_ID_LIMIT = 80;
 // the workbook. suggested is the system id that assignNames gave.
 export type SystemIdRequest = { key: string; systemId: string; suggested: string; columns: readonly Pick<NameRequest, "key" | "controlTypes" | "instances">[] };
 
-// Each name that the columns get from the system id of their MultiPage: "<question>_<column>" and its composite names.
+// Each other name that comes from the system id of a MultiPage: its row counts, and "<question>_<column>" with its composite
+// names for each column.
 function namesFrom(systemId: string, columns: SystemIdRequest["columns"], names: ReadonlyMap<string, string>): string[] {
-  return columns.flatMap(({ key, controlTypes, instances }) => {
+  const ofColumns = columns.flatMap(({ key, controlTypes, instances }) => {
     const base = mustGet(names, key);
     const own = instances === undefined ? [base] : Array.from({ length: instances }, (_, index) => instanceName(base, index + 1));
     const suffixes = controlTypes.flatMap(compositeSuffixes);
     return own.flatMap((item) => [`${systemId}_${item}`, ...suffixes.map((suffix) => `${systemId}_${item}_${suffix}`)]);
   });
+  return [...rowCountNames(systemId), ...ofColumns];
 }
 
 function systemIdFault(systemId: string, names: readonly string[], used: NameSet): string | undefined {
   if (systemId === "") return "A system id cannot be empty.";
   if (!SYSTEM_ID.test(systemId)) return "A system id can have only letters, digits, underscores, and parentheses.";
   if (systemId.length > SYSTEM_ID_LIMIT) return `A system id can have up to ${SYSTEM_ID_LIMIT} characters.`;
-  const all = [systemId, ...ROW_COUNTS.map((suffix) => `${systemId}_${suffix}`), ...names];
+  const all = [systemId, ...names];
   const reserved = all.find((name) => RESERVED.has(name));
   if (reserved !== undefined) return `SchemeServe keeps the name "${reserved}" for its own use.`;
   const taken = all.find((name) => used.has(name));

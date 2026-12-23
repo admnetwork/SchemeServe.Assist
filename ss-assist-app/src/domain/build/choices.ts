@@ -184,7 +184,8 @@ export type BuildChoices = {
   // The number for each repeated part, keyed by the firstUnitId of the part. For an outermost repeated part it is the
   // row limit of the MultiPage. For a nested repeat it is the number of instances. The default is the limit of the
   // workbook. resolveRepeats in repeats.ts reads it.
-  repeats?: Readonly<Record<string, number>>;
+  // A text is what the person gave when it is not a whole number. The build reports it, so the view can show it again.
+  repeats?: Readonly<Record<string, number | string>>;
   // The settings of each MultiPage, keyed by the firstUnitId of its part, as repeats is. A nested repeat is not a MultiPage,
   // and no two MultiPages have the same firstUnitId.
   multiPages?: Readonly<Record<string, MultiPageChoice>>;

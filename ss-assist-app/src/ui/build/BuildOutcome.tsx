@@ -1,9 +1,9 @@
-import { useId } from "react";
+import { useEffect, useId, useRef, type Ref } from "react";
 import type { ActurisCoverage, CoverageKind, OpenGroup } from "../../domain/build/acturis-coverage";
 import type { ActurisResult } from "../../domain/build/acturis-result";
 import type { BuildChoices } from "../../domain/build/choices";
 import { UNIT_STATES, type UnitState } from "../../domain/build/coverage";
-import { SHEET_NAMES, type ActurisSource } from "../../domain/build/units";
+import { SHEET_NAMES, type ActurisSource, type FailedUnit } from "../../domain/build/units";
 import { plural } from "../text";
 import { setQuestion, setRefusedRow } from "./choice-edits";
 import { Disclosure, ReasonForm } from "./choice-parts";
@@ -27,7 +27,7 @@ export const OUTCOME_TEXT = {
   failed: "Rows that failed",
   failedLead: "A row that failed blocks the import. You can mark it as not built, with a reason.",
   answerRows: (count: number) => `It has ${plural(count, "answer row", "answer rows")}.`,
-  triggers: (texts: readonly string[]) => `Assist builds no trigger. This row has ${plural(texts.length, "trigger", "triggers")}: ${texts.join("; ")}.`,
+  triggers: (count: number) => `Assist builds no trigger. This row has ${plural(count, "trigger", "triggers")}.`,
   buildAgain: "Set back",
 } as const;
 
@@ -39,9 +39,9 @@ function number(value: number): string {
 }
 
 // The one line that tells the effect of each change. It stays in view while the person scrolls.
-export function BuildStatus({ result: { build, coverage, importState } }: { result: ActurisResult }) {
+export function BuildStatus({ result: { build, coverage, importState }, focus }: { result: ActurisResult; focus?: Ref<HTMLParagraphElement> }) {
   return (
-    <p role="status" aria-label="Result of the choices" className={`banner build-status ${importState.canImport ? "banner--all-done" : "banner--stop"}`}>
+    <p ref={focus} tabIndex={-1} role="status" aria-label="Result of the choices" className={`banner ${importState.canImport ? "banner--all-done" : "banner--stop"}`}>
       {`${OUTCOME_TEXT.size(build.size)} ${OUTCOME_TEXT.rows(coverage.questions)} ${importState.canImport ? OUTCOME_TEXT.ready : OUTCOME_TEXT.blocked(importState.reasons.length)}`}
     </p>
   );
@@ -179,30 +179,61 @@ export function FailedRows({ source, defaults, choices, onChange }: { source: Ac
           const given = unit === undefined ? (question?.kind === "leave-out" ? question.reason : undefined) : choices.refusedRows?.[id];
           const set = (reason: string | undefined) =>
             onChange((old) => (unit === undefined ? setQuestion(old, id, reason === undefined ? undefined : { kind: "leave-out", reason }) : setRefusedRow(old, id, reason)));
-          const name = placeText(group);
-          return (
-            <li key={id} className={`mapping-row ${given === undefined ? "mapping-row--unresolved" : "mapping-row--choice"}`} aria-label={name}>
-              <div className="mapping-row__head">
-                <span className="mapping-row__name">{name}</span>
-                <span className={`mapping-pill mapping-pill--${given === undefined ? "unresolved" : "choice"}`}>{given === undefined ? STATE_NAMES.failed : STATE_NAMES["not-built"]}</span>
-              </div>
-              <p className="compare__note">{group.reason}</p>
-              {unit !== undefined && unit.answerRows.length > 0 && <p className="compare__note">{OUTCOME_TEXT.answerRows(unit.answerRows.length)}</p>}
-              {unit !== undefined && unit.triggers.length > 0 && <p className="compare__note">{OUTCOME_TEXT.triggers(unit.triggers)}</p>}
-              {given === undefined ? (
-                <ReasonForm of={name} onReason={set} />
-              ) : (
-                <div className="export-row">
-                  <span className="mapping-row__source">{`Reason: ${given}`}</span>
-                  <button type="button" className="small-button" aria-label={`${OUTCOME_TEXT.buildAgain}: ${name}`} onClick={() => set(undefined)}>
-                    {OUTCOME_TEXT.buildAgain}
-                  </button>
-                </div>
-              )}
-            </li>
-          );
+          return <FailedRow key={id} group={group} unit={unit} given={given} onSet={set} />;
         })}
       </ul>
     </section>
+  );
+}
+
+// unit is the row that the reader refused. It is undefined for a question that the build cannot place. given is the reason of
+// the person for a row that the build leaves out.
+function FailedRow({ group, unit, given, onSet }: { group: OpenGroup; unit: FailedUnit | undefined; given: string | undefined; onSet: (reason: string | undefined) => void }) {
+  const reason = useRef<HTMLInputElement>(null);
+  const setBack = useRef<HTMLButtonElement>(null);
+  // The form and the button replace each other, so the focus goes to the one that comes.
+  const used = useRef(false);
+  useEffect(() => {
+    if (used.current) (reason.current ?? setBack.current)?.focus();
+    used.current = false;
+  }, [given]);
+  const set = (value: string | undefined) => {
+    used.current = true;
+    onSet(value);
+  };
+  const name = placeText(group);
+  return (
+    <li className={`mapping-row ${given === undefined ? "mapping-row--unresolved" : "mapping-row--choice"}`} aria-label={name}>
+      <div className="mapping-row__head">
+        <span className="mapping-row__name">{name}</span>
+        <span className={`mapping-pill mapping-pill--${given === undefined ? "unresolved" : "choice"}`}>{given === undefined ? STATE_NAMES.failed : STATE_NAMES["not-built"]}</span>
+      </div>
+      <p className="compare__note">{group.reason}</p>
+      {unit !== undefined && unit.answerRows.length > 0 && <p className="compare__note">{OUTCOME_TEXT.answerRows(unit.answerRows.length)}</p>}
+      {unit !== undefined && unit.triggers.length > 0 && (
+        <>
+          <p className="compare__note">{OUTCOME_TEXT.triggers(unit.triggers.length)}</p>
+          <Disclosure label="the triggers" of={name}>
+            {() => (
+              <ul className="build-limits build-triggers">
+                {unit.triggers.map((trigger, index) => (
+                  <li key={`${index}:${trigger}`}>{trigger}</li>
+                ))}
+              </ul>
+            )}
+          </Disclosure>
+        </>
+      )}
+      {given === undefined ? (
+        <ReasonForm of={name} onReason={set} input={reason} />
+      ) : (
+        <div className="export-row">
+          <span className="mapping-row__source">{`Reason: ${given}`}</span>
+          <button ref={setBack} type="button" className="small-button" aria-label={`${OUTCOME_TEXT.buildAgain}: ${name}`} onClick={() => set(undefined)}>
+            {OUTCOME_TEXT.buildAgain}
+          </button>
+        </div>
+      )}
+    </li>
   );
 }
