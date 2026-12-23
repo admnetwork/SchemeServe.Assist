@@ -457,7 +457,7 @@ Status: done. Merged to `main` on 2026-12-04. R9 now has the sections "Cost to A
 
 #### Task 21: Docs
 
-Status: in progress. Each task records its E1 result in `docs/model-results.md`. The last E1 run scored 78/78 with hash `8d0cab8a`. The section "Open items" below lists what is still open. The spec and the plan stay in `docs/specs/doing/` until Task 22 and the manual checks are done. Then they move to `docs/specs/done/`.
+Status: in progress. Each task records its E1 result in `docs/model-results.md`. The last E1 run scored 78/78 with hash `8d0cab8a`. The section "Open items" below lists what is still open. The spec and the plan stay in `docs/specs/doing/` until the manual checks are done. Then they move to `docs/specs/done/`.
 
 **Description:** Update the slice 2a row of the brief to done, move the spec and plan to `docs/specs/done/`, and record the E1 results.
 
@@ -467,18 +467,18 @@ Status: in progress. Each task records its E1 result in `docs/model-results.md`.
 
 #### Task 22: Turn on Clarity in the platform project
 
-Status: on dev since 2026-12-22. The deploy script in the Workers repo allows `CLARITY_PROJECT_ID` for the UI Worker. The first local recording showed masked panels but no styles. The built CSS files are now public (Nic, 2026-12-22). The manual check on dev is open.
+Status: done. On dev since 2026-12-22. The deploy script in the Workers repo allows `CLARITY_PROJECT_ID` for the UI Worker. The first local recording showed masked panels but no styles. The built CSS files are now public (Nic, 2026-12-22). On 2026-12-23, Nic checked a dev recording: the tag is `app=assist`, the panels are masked, and the page has its styles.
 
 **Description:** Assist records to the Clarity project "SchemeServe platform" (Nic, 2026-12-22). This replaces the plan for a separate Assist project. Set `CLARITY_PROJECT_ID` in `[env.dev.vars]` of `wrangler.toml` only (Nic, 2026-12-22). After the access check, the UI Worker writes the id into the page as the meta tag `clarity-project-id`, and allows the Clarity hosts in the CSP. The API Worker does not know Clarity. This replaces the id in the session answer of Task 19. A page from Vite on port 5174 has no tag, so it does not record. Give each session an `app` tag: `assist` on a SchemeServe host, and `assist-local` in local dev. Set the labs id at the labs release.
 
 **Acceptance criteria:**
-- [ ] Dev records to the platform project, with masked panels.
+- [x] Dev records to the platform project, with masked panels.
 - [x] Each session has one `app` tag.
 - [x] Labs, beta, and live have no id.
 - [x] The UI Worker serves a built CSS file without a session. Every other path stays behind the page gate.
 
 **Verification:**
-- [ ] Manual check on dev: a recording with the tag `app=assist` shows masked panels, with styles.
+- [x] Manual check on dev: a recording with the tag `app=assist` shows masked panels, with styles.
 
 **Dependencies:** Task 19.
 **Files likely touched:** `wrangler.toml`, `src/worker/ui.ts`, `src/worker/index.ts`, `src/worker/routes/session.ts`, `src/domain/clarity.ts`, `src/ui/clarity.ts`, `src/ui/App.tsx`, `README.md`
@@ -506,7 +506,7 @@ Manual checks by Nic:
 2. Checkpoint B: a request of 10 changes on dev, with the list, the history lines, the fresh counts, and a follow-up request.
 3. Checkpoint C and D: the rules of Dev Golf with no false document rule warning, and a close of an import.
 4. The session warning, the import choices after a reload, and the full-height workspace, also in Safari (Task 14).
-5. A local recording with masked panels (Task 19).
+5. Done on 2026-12-22: a local recording with masked panels (Task 19).
 
 Later items from the reviews:
 
