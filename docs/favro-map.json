@@ -1027,7 +1027,7 @@
  },
  "task:slice-11-build-from-specification-plan.md#15": {
   "cardId": "bcdf1578265835d48ae63f8b",
-  "column": null,
+  "column": "doing",
   "deps": [
    "task:slice-11-build-from-specification-plan.md#14",
    "task:slice-11-build-from-specification-plan.md#25"
