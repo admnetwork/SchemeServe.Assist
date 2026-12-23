@@ -98,6 +98,17 @@ describe("fixed-pages-copied", () => {
   });
 });
 
+describe("the two steps of the build", () => {
+  it("does not change the fixed pages that it adds, and shares no object with them", () => {
+    const fixed = deepFreeze(selectFixedPages(deepFreeze(referenceSet())));
+    const built = buildFromUnits({ units: makeUnits(TRADE), base: fixed.base, choices: NO_CHOICES });
+    const { set } = addFixedPages(built, fixed, REFERENCE_SOURCE);
+    expect(set.questionPages[1]).toEqual(fixed.base.questionPages[0]);
+    expect(set.questionPages[1]).not.toBe(fixed.base.questionPages[0]);
+    expect(fixed.base.pageTriggers).toEqual(referenceSet().pageTriggers);
+  });
+});
+
 describe("fixed-pages-hidden", () => {
   it('points each copied page trigger at a built question of "Client Details"', () => {
     const { set, fixedPages } = build([{ question: "Address", type: "Address" }, TRADE, { part: ["Money"], question: "Limit" }]);
@@ -111,6 +122,13 @@ describe("fixed-pages-hidden", () => {
   it("uses another question when the person leaves out the first one", () => {
     const { set } = build([TRADE, { question: "Status" }], referenceSet(), { groups: {}, questions: { "risk-capture:2": { kind: "leave-out", reason: "Not used." } } });
     expect(set.pageTriggers[0].rules[0].testQuestionName).toBe("SynthProductStatus");
+  });
+
+  it.each(["showOnFirstPremiumQuote", "showOnMtaQuote", "showOnRenewalQuote"] as const)("does not use a question with %s off", (flag) => {
+    const fixed = selectFixedPages(referenceSet());
+    const built = buildFromUnits({ units: makeUnits(TRADE, { question: "Status" }), base: fixed.base, choices: NO_CHOICES });
+    built.set.questionPages[0].questions[0][flag] = false;
+    expect(addFixedPages(built, fixed, REFERENCE_SOURCE).set.pageTriggers[0].rules[0].testQuestionName).toBe("SynthProductStatus");
   });
 
   it("uses a DropDown when the page has no Text", () => {
@@ -130,10 +148,18 @@ describe("fixed-pages-hidden", () => {
     ["has another test value", { rules: [rule("SynthPartners", { testValue: "Yes" })] }],
     ["hides the page", { action: "Hide" as const }],
     ["is not an equal test", { rules: [rule("SynthPartners", { testType: "NOT_EQUAL" })] }],
+    ["compares with another question", { rules: [rule("SynthPartners", { testValueType: "Field" })] }],
   ])("reports a copied page that can show, when its trigger %s", (_, change) => {
     const reference = referenceSet();
     reference.pageTriggers[0] = { ...reference.pageTriggers[0], ...change };
     expect(build([TRADE], reference).fixedPages.problems).toMatchObject([{ kind: "page-can-show", title: "Underwriting" }]);
+  });
+
+  // Core keeps a page hidden after one trigger hides it, in each order of the triggers.
+  it.each([["first", 0], ["last", 6]])("accepts a page with one trigger that never shows it, %s, and one other trigger", (_, at) => {
+    const reference = referenceSet();
+    reference.pageTriggers.splice(at, 0, { action: "Show", pageName: "Page17", rules: [rule("SynthPartners", { testValue: "Yes" })] });
+    expect(build([TRADE], reference).fixedPages.problems).toEqual([]);
   });
 
   it("reports a copied page that has no trigger and is on", () => {
@@ -164,8 +190,8 @@ describe("the names of the copied pages", () => {
     expect(coverageOf(units.map((unit) => unit.id), records).blocked).toBe(true);
   });
 
-  it("fails each unit of a MultiPage when a copied question has the name of its row count", () => {
-    const reference = withFixedPage("Excess", (page) => ({ ...page, questions: [question("Premises_RowCount", "Number")] }));
+  it.each(["RowCount", "DeletedRowCount"])("fails each unit of a MultiPage when a copied question has the name of its %s", (suffix) => {
+    const reference = withFixedPage("Excess", (page) => ({ ...page, questions: [question(`Premises_${suffix}`, "Number")] }));
     const { records } = build([TRADE, { part: ["Premises"], question: "Use", max: 3 }, { part: ["Premises"], question: "Name", max: 3 }], reference);
     expect(records.map((record) => record.state)).toEqual(["built", "failed", "failed"]);
   });
@@ -214,6 +240,49 @@ describe("references to questions that the build does not copy", () => {
       { ...on, place: "text", name: "[SynthPremises_RowExcess]", question: "SynthTable", field: "columns.0.infoText", inReference: true },
     ]);
     expect(base.questionPages[5]).toEqual(reference.questionPages.find((page) => page.questionPageId === "Page2"));
+  });
+
+  describe("a column with the own form name of a question that the build does not copy", () => {
+    const table = question("SynthTable", "TableControl", [column("SynthPartners")]);
+    const refer = {
+      questionTriggers: [{ action: "Show" as const, targetQuestion: "SynthPartners", rules: [rule("SynthPartners")] }],
+      validators: [{ rules: [rule("SynthPartners", { actionType: "Validation" as const })] }],
+    };
+    const share = { ...question("SynthShare", "Percentage"), percentageOf: "SynthPartners", infoText: "[SynthPartners]" };
+    const placesOf = (reference: QuestionSet) => selectFixedPages(reference).dangling.map((item) => item.place);
+
+    it("hides no reference on another page", () => {
+      const reference = withFixedPage("Calculations", (page) => ({ ...page, ...refer, questions: [share] }));
+      reference.questionPages.find((page) => page.pageTitle === "Excess")?.questions.push(table);
+      expect(placesOf(reference)).toEqual(["trigger-target", "trigger-test", "validator-test", "percentage-of", "text"]);
+    });
+
+    it("is the target of a trigger and of a validator on its own page only", () => {
+      expect(placesOf(withFixedPage("Calculations", (page) => ({ ...page, ...refer, questions: [table, share] })))).toEqual(["trigger-test", "percentage-of", "text"]);
+    });
+  });
+
+  it("accepts a trigger that tests a copied column by its own form name, when no question has that name", () => {
+    const reference = withFixedPage("Calculations", (page) => ({ ...page, questionTriggers: [{ action: "Show", targetQuestion: "SynthPremium", rules: [rule("SynthCost")] }] }));
+    reference.questionPages.find((page) => page.pageTitle === "Excess")?.questions.push(question("SynthTable", "TableControl", [column("SynthCost")]));
+    expect(selectFixedPages(reference).dangling).toEqual([]);
+  });
+
+  it("finds a token that entities write in a text that Core decodes, and in no other text", () => {
+    const written = "&#91;SynthPartners&#93;";
+    const reference = withFixedPage("Calculations", (page) => ({
+      ...page,
+      questions: [{ ...question("SynthInside"), text: written, helpText: written }, question("SynthTable", "TableControl", [{ ...column("Cost"), infoText: written }])],
+    }));
+    expect(selectFixedPages(reference).dangling.map((item) => [item.question, item.field, item.name])).toEqual([
+      ["SynthInside", "text", "[SynthPartners]"],
+      ["SynthTable", "columns.0.infoText", "[SynthPartners]"],
+    ]);
+  });
+
+  it("does not read a token that HTML splits", () => {
+    const reference = withFixedPage("Calculations", (page) => ({ ...page, questions: [{ ...question("SynthInside"), text: "[<b>SynthPartners</b>]" }] }));
+    expect(selectFixedPages(reference).dangling).toEqual([]);
   });
 
   it("finds the compared question of a page trigger, and not its test question", () => {

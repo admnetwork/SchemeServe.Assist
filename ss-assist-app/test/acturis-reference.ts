@@ -4,8 +4,9 @@ import { FIXED_PAGE_TITLES } from "../src/domain/build/fixed-pages";
 import { column, question, validSet } from "./question-set-builder";
 
 // A synthetic reference set for the fixed pages (slice 11 Task 13). It has the shape of the reference scheme: pages with
-// questions of Acturis, then the 8 fixed pages. Only the page titles and page ids of Core are the real ones. No test uses
-// the real reference set.
+// questions of Acturis, then the 8 fixed pages. The titles of the fixed pages, and the page ids "Page1", "Page12",
+// "Page13", "Page15" to "Page19", "PageCalculation", and "PageUnderwriting" are also in the real reference set. The form
+// names are synthetic, apart from the names of Core's calculation page. No test uses the real reference set.
 
 export const REFERENCE_SOURCE = { schemeName: "Synth Reference", bundleId: "synth-reference-bundle", schemeId: 101 };
 
