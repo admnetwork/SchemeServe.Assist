@@ -4,11 +4,13 @@ import { afterEach, expect, it, vi } from "vitest";
 import { buildJobs } from "../../../test/build-hand-over";
 import type { FakeFetch } from "../../../test/fake-fetch";
 import { addPage, planReply, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
-import { correction, list, q, rows, version, when } from "../../../test/spec-kennel";
+import { checklistOf, correction, kennel, list, q, rows, sectionsOf, version, when } from "../../../test/spec-kennel";
 import { buildIds } from "../../domain/build/built-bundle";
+import { TICK_TEXT } from "../../domain/build/spec-compare";
+import { startCorrections } from "../../domain/build/spec-correct-loop";
 import { BuildPanel } from "./BuildPanel";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
-import { CORRECTION_TEXT } from "./SpecCorrection";
+import { CORRECTION_TEXT, SpecCorrection } from "./SpecCorrection";
 import { SPEC_PLAN_TEXT } from "./SpecPlan";
 
 // What the person sees of the correction of a build (slice 11 Task 33). Synthetic values only.
@@ -91,4 +93,23 @@ it("lets the person try again when a fault has no reason, and says which correct
   expect(api.calls.length).toBeGreaterThan(5);
   // The button went away, so the focus is on the status.
   expect(document.activeElement).toBe(screen.getByRole("status", { name: SPEC_BUILD_TEXT.statusLabel }).closest("[tabindex='-1']"));
+});
+
+function show(body: string, ...operations: object[]) {
+  const corrections = startCorrections(kennel({ operations }), checklistOf(body));
+  render(<SpecCorrection corrections={corrections} sections={sectionsOf(body)} off={false} canCorrectAgain={false} onCorrectAgain={() => undefined} />);
+}
+
+it("says what SchemeServe does with a tick box that Assist made required", () => {
+  show(rows("K1 | I accept the terms | Checkbox | Yes | "), q("Terms", "I accept the terms", "CheckBox", { required: false }));
+  expect(items(CORRECTION_TEXT.changed).join()).toContain(`"I accept the terms" is now required. ${TICK_TEXT}`);
+});
+
+it("shows a row that Assist cannot read, also when the build has nothing for it", () => {
+  const body = rows("K1 | Kennel name | Text | Yes | ", "K2 | | Text | Yes | Ask for the vet");
+  show(body, q("KennelName", "Kennel name"));
+  const text = items(CORRECTION_TEXT.unsure).join();
+  expect(text).toContain("Assist cannot read this row of the specification");
+  expect(text).toContain("Ask for the vet");
+  expect(text).not.toMatch(/The build has \./);
 });

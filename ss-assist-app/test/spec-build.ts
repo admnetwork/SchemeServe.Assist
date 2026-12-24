@@ -48,7 +48,7 @@ export type ActBody = { task: string; pageTitle: string; pageId: string | null; 
 type Answer = Response | Promise<Response>;
 
 // A fake of the act route. The defaults give PLAN and REPLIES, and a correction that changes nothing.
-const NO_CORRECTION = { questions: [], remove: [], operations: [], conditions: [], alwaysShow: [], reasons: [] };
+const NO_CORRECTION = { questions: [], remove: [], operations: [], conditions: [], reasons: [] };
 type Answers = { plan?: (body: ActBody) => Answer; section?: (body: ActBody) => Answer; correct?: (body: ActBody) => Answer };
 export function specAct({ plan = () => planReply(PLAN), section = (body) => sectionReply(REPLIES[body.section.title]), correct = () => sectionReply(NO_CORRECTION) }: Answers = {}): FakeFetch & { bodies: (task: "build-plan" | "build-page" | "build-correct") => ActBody[] } {
   const api = fakeFetch((_url, init) => {

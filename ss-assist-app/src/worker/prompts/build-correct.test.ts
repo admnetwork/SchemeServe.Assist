@@ -38,6 +38,12 @@ describe("the fixed part", () => {
     expect(fixed).toMatch(/Do not change a question that has no fault/);
   });
 
+  it("says that a missing question and a question that is not asked for can be the same", () => {
+    expect(fixed).toMatch(/A missing question and a question that the specification does not ask for can be one question in two wordings/);
+    expect(fixed).toMatch(/one tick box for each answer/);
+    expect(fixed).not.toContain("alwaysShow");
+  });
+
   it("gives examples that the parser reads", () => {
     const examples = fixed.split("\n").filter((line) => line.startsWith("Example: ")).map((line) => JSON.parse(line.slice("Example: ".length)) as unknown);
     expect(examples).toHaveLength(1);

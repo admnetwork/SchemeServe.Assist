@@ -41,5 +41,5 @@ export const pageNames = ({ set }: SpecBuild) => set.questionPages.find(({ quest
 export const triggersOf = ({ set }: SpecBuild, name: string) => set.questionPages.flatMap((page) => page.questionTriggers).filter(({ targetQuestion }) => targetQuestion === name).map(({ rules }) => rules.map(({ testQuestionName, testValue }) => [testQuestionName, testValue]));
 
 // A reply of the correction call.
-export const correction = (fields: object) => ({ questions: [], remove: [], operations: [], conditions: [], alwaysShow: [], reasons: [], ...fields });
+export const correction = (fields: object) => ({ questions: [], remove: [], operations: [], conditions: [], reasons: [], ...fields });
 export const version = (name: string, text: string, controlType = "Text", ...options: string[]) => ({ name, text, controlType, options: list(...options).options });

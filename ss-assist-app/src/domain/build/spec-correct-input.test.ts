@@ -46,4 +46,20 @@ describe("correctionInput", () => {
   it("gives the place and the text of the section", () => {
     expect(input()).toMatchObject({ pageTitle: "Kennel", pageId: "PageKennel", section: { title: expect.stringContaining("Part"), text: expect.stringContaining("Monitoring firm") } });
   });
+
+  const inputOf = (body: string, ...operations: object[]) => {
+    const checklist = checklistOf(body);
+    const build = kennel({ operations, notBuilt: "K1 Kennel name comes from the case record." });
+    return correctionInput(build, checklist, sectionsOf(body)[0]!, sendableFaults(compareBuild(checklist, build), "section-1"));
+  };
+
+  it("gives the note of the build about a missing question", () => {
+    const { faults } = inputOf(rows("K1 | Kennel name | Text | Yes | ", "K2 | Vet | Text | Yes | "), q("Vet", "Vet"));
+    expect(faults).toMatchObject([{ id: "missing:section-1/item:1", text: expect.stringContaining('The build has this note: "K1 Kennel name comes from the case record."') }]);
+  });
+
+  it("names the answers that have no tick box, and not the answers of the first tick box", () => {
+    const { faults } = inputOf(rows("K2 | Services | Checkboxes: Boarding, grooming, training | Yes | "), q("Boarding", "Boarding", "CheckBox"), q("Grooming", "Grooming", "CheckBox"));
+    expect(faults).toMatchObject([{ question: "Boarding", text: 'The specification asks "Services" with one tick box for each answer. These answers have no tick box: "training".' }]);
+  });
 });

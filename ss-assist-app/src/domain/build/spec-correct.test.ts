@@ -107,13 +107,51 @@ describe("a condition", () => {
     expect(triggersOf(result.build, "Firm")).toEqual([[["AlarmType", "Monitored"]]]);
     expect(result.changes).toMatchObject([{ before: '"Alarm type" is Bell', after: '"Alarm type" is Monitored' }]);
   });
+});
 
-  it("removes one that the specification does not ask for", () => {
-    const result = correct(ALARM, start(when("AlarmType", ["Monitored"], "Firm", "KennelName")), { alwaysShow: ["KennelName", "Firm"] });
-    expect(result.refused).toEqual([{ what: "condition", name: "Firm", why: "no-fault" }]);
-    expect(triggersOf(result.build, "KennelName")).toEqual([]);
-    expect(fieldOf(result.build, "KennelName")).toMatchObject({ required: true, resetIfHidden: false });
-    expect(triggersOf(result.build, "Firm")).toHaveLength(1);
+describe("a question with more than one answer", () => {
+  const checklist = checklistOf(rows("K1 | Kennel name | Text | Yes | ", "K2 | Services | Checkboxes: Boarding, grooming, training | Yes | ", "K3 | Vet name | Text | Yes | "));
+  const box = (name: string, text: string) => q(name, text, "CheckBox", { required: false });
+
+  it("gets the tick box that is missing, before the next question of the specification", () => {
+    const result = correct(checklist, kennel({ operations: [q("KennelName", "Kennel name"), box("Boarding", "Boarding"), box("Grooming", "Grooming"), q("Vet", "Vet name")] }), { operations: [box("Training", "Training")] });
+    expect(result.faults).toMatchObject([{ kind: "options", missing: ["training"] }]);
+    expect(result.notKept).toBeNull();
+    expect(result.refused).toEqual([]);
+    expect(pageNames(result.build)).toEqual(["KennelName", "Boarding", "Grooming", "Training", "Vet"]);
+    expect(faultsOf(checklist, result.build)).toEqual([]);
+  });
+
+  it("can become tick boxes when the build has a list", () => {
+    const result = correct(checklist, kennel({ operations: [q("KennelName", "Kennel name"), q("Services", "Services", "DropDown", list("Boarding", "Grooming", "Training")), q("Vet", "Vet name")] }), {
+      questions: [version("Services", "Services: boarding", "CheckBox")],
+      operations: [box("Grooming", "Services: grooming"), box("Training", "Services: training")],
+    });
+    expect(result.faults.map(({ kind }) => kind)).toContain("type");
+    expect(result.notKept).toBeNull();
+    expect(pageNames(result.build)).toEqual(["KennelName", "Services", "Grooming", "Training", "Vet"]);
+    expect(faultsOf(checklist, result.build)).toEqual([]);
+  });
+});
+
+describe("two wordings of one question", () => {
+  const checklist = checklistOf(rows("K1 | Kennel name | Text | Yes | ", "K2 | Annual turnover | Money | Yes | "));
+  const start = () => kennel({ operations: [q("KennelName", "Kennel name"), q("Revenue", "What is your yearly revenue?", "Money")] });
+  const REASON = '"Annual turnover" and "What is your yearly revenue?" are the same question.';
+  const BOTH = [{ fault: "missing:section-1/item:2", reason: REASON }, { fault: "invented:Revenue", reason: REASON }];
+
+  it("go in one call, and a reason for both keeps the build", () => {
+    const result = correct(checklist, start(), { reasons: BOTH });
+    expect(result.faults.map(faultId)).toEqual(BOTH.map(({ fault }) => fault));
+    expect(result.build).toBe(result.start);
+    expect(result.reasons).toEqual(BOTH);
+    expect(result.notKept).toBeNull();
+  });
+
+  it("are not added or removed when the reply also gives a reason", () => {
+    const result = correct(checklist, start(), { reasons: BOTH, remove: ["Revenue"], operations: [q("Turnover", "Annual turnover", "Money")] });
+    expect(result.build).toBe(result.start);
+    expect(result.refused).toEqual([{ what: "remove", name: "Revenue", why: "has-reason" }, { what: "add", name: "Turnover", why: "has-reason" }]);
   });
 });
 

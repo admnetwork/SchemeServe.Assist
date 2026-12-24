@@ -75,6 +75,14 @@ describe("the rounds", () => {
     expect(openFaults(state)).toEqual([{ sectionId: "section-1", id: "condition:section-1/item:2", text: expect.stringContaining("Monitoring firm"), reason: "The firm always applies." }]);
   });
 
+  it("keeps both wordings of one question when the model says that they are the same", () => {
+    const body = rows("K1 | Annual turnover | Money | Yes | ");
+    const reason = "They are the same question.";
+    const state = answer(startCorrections(kennel({ operations: [q("Revenue", "What is your yearly revenue?", "Money")] }), checklistOf(body)), { reasons: ["missing:section-1/item:1", "invented:Revenue"].map((fault) => ({ fault, reason })) });
+    expect(state).toMatchObject({ next: null, changes: [], calls: [{ outcome: "no-change" }] });
+    expect(openFaults(state)).toMatchObject([{ text: expect.stringContaining('"Annual turnover"'), reason }, { text: expect.stringContaining('"What is your yearly revenue?"'), reason }]);
+  });
+
   it("makes no call for a build with no fault", () => {
     const clean = kennel({ operations: [q("Dogs", "Number of dogs", "Number")] });
     const state = startCorrections(clean, checklistOf(BODIES[2]!));
