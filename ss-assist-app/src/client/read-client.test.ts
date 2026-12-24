@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { writeReach } from "../../test/write-reach";
 import { CHAT_TOOLS, runCall } from "../domain/chat/registry";
-import type { ChatViews, ToolCall } from "../domain/chat/tool";
+import type { ChatState, ChatViews, ToolCall } from "../domain/chat/tool";
 import { createApiClient } from "./api";
 import { publishQuestionSet } from "./question-sets";
 import { chatReads, readClientOf } from "./read-client";
@@ -97,14 +98,18 @@ function clientWith(handler: FetchHandler) {
 }
 
 const SCHEME = { schemeId: 12, name: "Synthetic motor" };
-const schemeReply: FetchHandler = (url) => json(200, url.includes("?") ? { totalItemCount: 1, items: [SCHEME] } : SCHEME);
+const schemeReply: FetchHandler = (url) =>
+  url.includes("/questionsets/") ? new Response(validRaw, { status: 200 }) : json(200, url.includes("?") ? { totalItemCount: 1, items: [SCHEME] } : SCHEME);
 const views: ChatViews = { openScheme: async () => true };
 
 // One valid call of each tool. A new tool needs a line here.
 const CALLS: Record<string, unknown> = {
   find_scheme: { text: "Synthetic" },
   open_scheme: { schemeId: 12 },
+  read_question_set: {},
 };
+// Scheme 12 is open, for the tools that read the open scheme.
+const STATE: ChatState = { environment: "dev", scheme: { schemeId: 12, name: "Synthetic motor", version: "saved" } };
 
 describe("the read client", () => {
   it("has get only", () => {
@@ -137,7 +142,7 @@ describe("the read client", () => {
   it.each(Object.entries(CALLS))("%s sends GET only, to the environment of the session", async (name, args) => {
     const { client, fake } = clientWith(schemeReply);
     const call: ToolCall = { id: "call-1", name, arguments: JSON.stringify(args) };
-    const outcome = await runCall(call, { environment: "dev" }, { reads: chatReads(client), views });
+    const outcome = await runCall(call, STATE, { reads: chatReads(client), views });
     expect(outcome.state).toBe("done");
     expect(fake.calls.length).toBeGreaterThan(0);
     for (const sent of fake.calls) {

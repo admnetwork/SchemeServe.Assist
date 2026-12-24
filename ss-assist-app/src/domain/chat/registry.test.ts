@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { CHAT_TOOLS, runCall, toolDefinitions } from "./registry";
 import type { AnyChatTool, ChatReads, ChatState, ChatViews, FoundSchemes, OpenScheme, ReadResult, ToolCall } from "./tool";
 
@@ -9,7 +10,7 @@ function call(name: string, args: unknown): ToolCall {
 }
 
 // The reads and the views of a chat, with a record of each use. By default, scheme 12 is the one scheme.
-function ports(options: { found?: ReadResult<FoundSchemes>; scheme?: ReadResult<Record<string, unknown>>; opens?: boolean } = {}) {
+function ports(options: { found?: ReadResult<FoundSchemes>; scheme?: ReadResult<Record<string, unknown>>; set?: ReadResult<unknown>; opens?: boolean } = {}) {
   const used: unknown[] = [];
   const reads: ChatReads = {
     findSchemes: async (text) => {
@@ -19,6 +20,10 @@ function ports(options: { found?: ReadResult<FoundSchemes>; scheme?: ReadResult<
     getScheme: async (id) => {
       used.push(["getScheme", id]);
       return options.scheme ?? { ok: true, data: { schemeId: 12, name: "Synthetic motor", settings: "not for the model" } };
+    },
+    getQuestionSet: async (id, version) => {
+      used.push(["getQuestionSet", id, version]);
+      return options.set ?? { ok: true, data: JSON.parse(validRaw) as unknown };
     },
   };
   const views: ChatViews = {
@@ -38,10 +43,11 @@ function dataOf(text: string): unknown {
 const EACH_TOOL = CHAT_TOOLS.map((tool) => [tool.name, tool] as const);
 
 describe("the registry", () => {
-  it("starts with find a scheme and open a scheme", () => {
+  it("has the tools that find a scheme, open it, and read its question set", () => {
     expect(CHAT_TOOLS.map((tool) => [tool.name, tool.class])).toEqual([
       ["find_scheme", "read"],
       ["open_scheme", "read"],
+      ["read_question_set", "read"],
     ]);
   });
 
@@ -99,7 +105,15 @@ describe("runCall refuses, with a reason that the model can read, and reads noth
     ["a wrong type", call("find_scheme", { text: 12 }), /\$\.text: expected/],
     ["a blank text", call("find_scheme", { text: "  " }), /\$\.text: expected/],
     ["a text that is not valid Unicode", call("find_scheme", '{"text":"\\ud800"}'), /\$\.text: expected/],
-    ["an id as text", call("open_scheme", { schemeId: "12" }), /\$\.schemeId: expected/],
+    ["an id as text with a sign", call("open_scheme", { schemeId: "-12" }), /\$\.schemeId: expected/],
+    ["an id as text that is not whole", call("open_scheme", { schemeId: "12.0" }), /\$\.schemeId: expected/],
+    ["an id as text with a space", call("open_scheme", { schemeId: " 12" }), /\$\.schemeId: expected/],
+    ["an id as text in another form", call("open_scheme", { schemeId: "0xc" }), /\$\.schemeId: expected/],
+    ["an empty id", call("open_scheme", { schemeId: "" }), /\$\.schemeId: expected/],
+    ["an id as text above the largest id", call("open_scheme", { schemeId: "2147483648" }), /\$\.schemeId: expected/],
+    ["a boolean id", call("open_scheme", { schemeId: true }), /\$\.schemeId: expected/],
+    ["an id in a list", call("open_scheme", { schemeId: [12] }), /\$\.schemeId: expected/],
+    ["a scheme id for the open question set", call("read_question_set", { schemeId: 12 }), /\$: expected no argument/],
     ["an id of zero", call("open_scheme", { schemeId: 0 }), /\$\.schemeId: expected/],
     ["an id that is not whole", call("open_scheme", { schemeId: 1.5 }), /\$\.schemeId: expected/],
     ["an id above the largest id", call("open_scheme", { schemeId: 2_147_483_648 }), /\$\.schemeId: expected/],
@@ -193,6 +207,22 @@ describe("open_scheme", () => {
     expect(dataOf(outcome.text)).toEqual(scheme);
   });
 
+  // GLM 5.3 sent ids as text in E6.
+  it("takes a whole number as text", async () => {
+    const { ports: given, used } = ports();
+    const outcome = await runCall(call("open_scheme", { schemeId: "12" }), STATE, given);
+    expect(outcome.state).toBe("done");
+    expect(used[0]).toEqual(["getScheme", 12]);
+  });
+
+  it("does not run while the page has work that an open can drop, and gives the reason", async () => {
+    const { ports: given, used } = ports();
+    const outcome = await runCall(call("open_scheme", { schemeId: 12 }), { ...STATE, openBlocked: "Proposal 2 is not confirmed." }, given);
+    expect(outcome).toMatchObject({ state: "refused", line: "Proposal 2 is not confirmed." });
+    expect(outcome.text).toContain("Proposal 2 is not confirmed.");
+    expect(used).toEqual([]);
+  });
+
   it("opens the Published version when the call asks for it", async () => {
     const { ports: given, used } = ports();
     await runCall(call("open_scheme", { schemeId: 12, version: "published" }), STATE, given);
@@ -226,5 +256,56 @@ describe("open_scheme", () => {
     const { ports: given } = ports({ opens: false });
     const outcome = await runCall(call("open_scheme", { schemeId: 12 }), STATE, given);
     expect(outcome).toMatchObject({ state: "failed", failure: { kind: "not-opened" } });
+  });
+});
+
+describe("read_question_set", () => {
+  const OPEN: ChatState = { environment: "dev", scheme: { schemeId: 12, name: "Synthetic motor", version: "published" } };
+  const read = (options?: Parameters<typeof ports>[0], state = OPEN) => {
+    const { ports: given, used } = ports(options);
+    return runCall(call("read_question_set", {}), state, given).then((outcome) => ({ outcome, used }));
+  };
+
+  it("reads the version of the scheme that is open", async () => {
+    const { outcome, used } = await read();
+    expect(used).toEqual([["getQuestionSet", 12, "published"]]);
+    expect(outcome).toMatchObject({ state: "done", line: "Read 5 questions on 3 pages" });
+    expect(dataOf(outcome.text)).toMatchObject({ scheme: { schemeId: 12, name: "Synthetic motor", version: "published" } });
+  });
+
+  it("gives each page and each question, with its text, type, options, and columns", async () => {
+    const { outcome } = await read();
+    const set = JSON.parse(validRaw) as { questionPages: { pageTitle: string; questions: { formName: string; text: string; controlType: string; required: boolean; options?: unknown[]; columns: unknown[] }[] }[] };
+    const { pages } = dataOf(outcome.text) as { pages: { title: string; questions: Record<string, unknown>[] }[] };
+    expect(pages.map((page) => page.title)).toEqual(set.questionPages.map((page) => page.pageTitle));
+    const given = pages.flatMap((page) => page.questions);
+    const wanted = set.questionPages.flatMap((page) => page.questions);
+    expect(given).toHaveLength(wanted.length);
+    given.forEach((question, index) => {
+      const { formName, text, controlType, required, options = [], columns } = wanted[index];
+      expect(question).toMatchObject({ name: formName, text, type: controlType, required });
+      expect((question.options as unknown[] | undefined)?.length ?? 0).toBe(options.length);
+      expect((question.columns as unknown[] | undefined)?.length ?? 0).toBe(columns.length);
+    });
+  });
+
+  it("gives the counts, and names the parts that it leaves out", async () => {
+    const { outcome } = await read();
+    expect(outcome.text).toContain("Pages: 3. Questions: 5.");
+    expect(outcome.text).toContain("It leaves out triggers, validators, defaults, and risk groups.");
+  });
+
+  it("does not run with no open scheme", async () => {
+    const { outcome, used } = await read(undefined, STATE);
+    expect(outcome.state).toBe("refused");
+    expect(outcome.text).toContain("No scheme is open.");
+    expect(used).toEqual([]);
+  });
+
+  it("gives a failed read, and a set that Assist cannot read, as a failure", async () => {
+    expect((await read({ set: { ok: false, kind: "http", status: 500 } })).outcome).toMatchObject({ state: "failed", failure: { kind: "http", status: 500 } });
+    const unreadable = (await read({ set: { ok: true, data: { questionPages: "Private text" } } })).outcome;
+    expect(unreadable).toMatchObject({ state: "failed", failure: { kind: "bad-json" } });
+    expect(unreadable.text).not.toContain("Private text");
   });
 });
