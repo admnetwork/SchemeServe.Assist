@@ -453,6 +453,9 @@ One generator serves every use. Code picks the answers, and the model only write
 3. **Check.** The rule test of slice 3 runs on the answers. If the outcome is not the one asked for, code tries other values. If it cannot reach the outcome, it says which condition stopped it.
 4. **Prose.** GLM 5.3 writes a broker presentation from the answers, one unit at a time, as slice 5 slices its mapping.
 5. **Proof.** Code checks that the text holds each answer. A missing answer gives one more call for that unit, then a failed mark.
+   - The proof also finds a wrong value, a second value that goes against the first, and a value that no answer gives.
+   - The person can download a document with a failed mark. The document and its file name say that it failed.
+   - An answer that the person typed never goes to the model. Code writes it into the document, and the same proof reads it.
 
 The names and companies come from a made-up list. Emails use `example.com`. Phone numbers use the ranges that Ofcom keeps for drama.
 

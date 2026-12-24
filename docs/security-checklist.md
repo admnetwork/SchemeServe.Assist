@@ -86,6 +86,11 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - The check sends one set at a time, and never sends a set again by itself. It never runs on live. During the check, no `Confirm` starts and no tool of the chat runs.
 - The result stays in page memory with its answer sets. No storage, session log, or usage event holds an answer or a message of the check.
 - A person can type a real value in "Answers to keep". The panel does not send it to a model or to storage. The check button sends it to SchemeServe with the answer sets.
+- The `write-submission` task of the act route gives the model the title of a section, the words of the questions, and made-up answers. It gives no scheme id, no list of options, and no instruction of the person. The route refuses a body with another key.
+- An answer that the person typed is not in the body of `write-submission`. Code writes it into the document (`src/domain/synthetic/submission-items.ts`). Tests put a marker in a typed answer and in an answer that Assist holds back. They find no marker in the bodies.
+- `answerGuard` in `src/domain/synthetic/held-values.ts` decides which answers the model can get, for `make_answer_sets` and for `write-submission`. The known limit of `make_answer_sets` in this list applies to both. The document leaves out an answer that `answerGuard` holds back, and it gives the count.
+- The texts of a question set are data in JSON in the prompt. An instruction in such a text can change the reply of the model at most. The reply has a strict form, the page shows it as text, and the proof refuses a value that no answer gives.
+- Each section, each DOCX page, and the file name of a presentation has the word "Synthetic". A document that failed the check says so in its text and in its file name.
 - The browser keeps the data choice with the environment, the account id, and the user id. It keeps no name and no email. Another user must choose again.
 - A failure line of the sink holds four keys: the service, the code, and two ids. It holds no payload, token, or error text.
 - The usage page keeps no body, header, or query string of a Core record.

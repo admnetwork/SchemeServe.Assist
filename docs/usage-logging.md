@@ -39,6 +39,8 @@ Local dev mode sends no record, because it has no verified site or user.
 | `conversion` | Call of `env.AI.toMarkdown()` | The Worker |
 | `job-summary` | Job that ended | The browser reports it |
 
+A model call of the task `write-submission` has the workflow `synthetic`. One presentation is one job. The job is `confirmed` when the document is made.
+
 A model call of the task `transcribe` has the route `transcribe` and the workflow `voice`. Its `audioMs` is the length of the recording, from the reply of the model. It has no token count, because Whisper bills the length.
 
 An event holds ids, counts, sizes, durations, and names from closed lists. It never holds text of a submission, a prompt, a reply, a file name, or a token.
