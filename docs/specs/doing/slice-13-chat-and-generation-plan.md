@@ -288,12 +288,12 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** Move the choice of the sender out of `LoopWorkspace.tsx` into its own hook. The behavior does not change.
 
 **Acceptance criteria:**
-- [ ] The four senders, the notes, and the fixed reply to a typed "yes" work as before.
-- [ ] No existing test changes, apart from an import path.
+- [x] The four senders, the notes, and the fixed reply to a typed "yes" work as before.
+- [x] No existing test changes, apart from an import path.
 
 **Verification:**
-- [ ] The workspace and composer tests pass.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] The workspace and composer tests pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** None
 
@@ -313,6 +313,7 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] A typed "yes" beside an open proposal writes nothing.
 - [ ] A test proves that the chat opens a scheme with GET calls only. It takes no edit lock.
 - [ ] After Stop, or a new message during a pause, each tool call in the history has a result.
+- [ ] The tests of `useComposerSender` show which sender each scheme state gets, also with a note. The composer is busy while a turn runs.
 
 **Verification:**
 - [ ] `useChat.test.tsx` and `Markdown.test.tsx` pass.
