@@ -491,6 +491,7 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] A status request gives the normal proposal, with its consequences and its warnings.
 - [ ] With "Hide personal data", the chat does not start the mapping. It says why, and the button says that the text goes as it is.
 - [ ] The composer has one sender on every view. A typed "yes" still writes nothing on any view.
+- [ ] A search for a case by the client name obeys the data choice. The page says that the name goes into the address of a SchemeServe request.
 
 **Verification:**
 - [ ] The tests of the case request and the ingestion pass.
@@ -557,6 +558,8 @@ H: 45 -> 46    47    48 (docs, last)
 - [x] The page has a clear text when the server has no limit check (503 `limit_unavailable`).
 - [ ] The review tries hidden instructions in scheme text against the real model.
 - [ ] `read_lookups` tells the model when the scheme does not name the lookup.
+- [ ] With "Hide personal data", no call puts a value in an address while the case is not read. This is also so for a reply that the model made with real data.
+- [ ] A date with a year of two digits, a premium, and a policy number stay visible near the word "account".
 
 **Verification:**
 - [ ] The security tests pass over the whole registry.
