@@ -4,7 +4,7 @@ import {
   lookupRefsOf,
   originText,
   ratingCsvItems,
-  ratingIdsOf,
+  ratingEntriesOf, ratingIdsOf,
   ratingItemsOf,
   resolveLookupRefs,
   type LookupRef,
@@ -200,6 +200,20 @@ describe("ratingIdsOf", () => {
   it("gives none for another scheme, and undefined for an item in another form", () => {
     expect(ratingIdsOf([ratingScheme], 56)).toEqual([]);
     expect(ratingIdsOf([{ schemeId: 55, recordTypes: { firstPremium: { main: [{ ratingId: "x" }], riskGroups: {} } } }], 55)).toBeUndefined();
+  });
+});
+
+describe("ratingEntriesOf", () => {
+  it("gives each place of a rating, with its insurer, risk group, record type, and dates", () => {
+    const main = { ratingId: 901, insurerId: 5, effectiveFromDate: "2026-01-01T00:00:00" };
+    const item = { schemeId: 55, recordTypes: { firstPremium: { main: [main], riskGroups: { "12": [{ ratingId: 902, insurerId: 6, effectiveToDate: "2026-12-31T00:00:00" }] } }, renewal: { main: [main], riskGroups: {} } } };
+    expect(ratingEntriesOf([item], 55)).toEqual([
+      { ratingId: 901, insurerId: 5, riskGroupId: null, recordType: "firstPremium", effectiveFromDate: "2026-01-01T00:00:00" },
+      { ratingId: 902, insurerId: 6, riskGroupId: 12, recordType: "firstPremium", effectiveToDate: "2026-12-31T00:00:00" },
+      { ratingId: 901, insurerId: 5, riskGroupId: null, recordType: "renewal", effectiveFromDate: "2026-01-01T00:00:00" },
+    ]);
+    expect(ratingEntriesOf([item], 56)).toEqual([]);
+    expect(ratingEntriesOf([{ schemeId: 55 }], 55)).toBeUndefined();
   });
 });
 

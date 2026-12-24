@@ -16,6 +16,13 @@ export const NO_READS: ChatReads = {
   getScheme: absent,
   getQuestionSet: absent,
   loadRules: absent,
+  listEndorsements: absent,
+  listLookups: absent,
+  getLookupRows: absent,
+  listRatings: absent,
+  getRating: absent,
+  listInsurers: absent,
+  listRiskGroups: absent,
 };
 
 export function portsWith(reads: Partial<ChatReads>): ChatPorts {

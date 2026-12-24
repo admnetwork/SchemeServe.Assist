@@ -105,11 +105,18 @@ function clientWith(handler: FetchHandler) {
 }
 
 const SCHEME = { schemeId: 12, name: "Synthetic motor" };
+const RATINGS = { schemeId: 13, recordTypes: { firstPremium: { main: [{ ratingId: 901, insurerId: 5 }], riskGroups: {} } } };
+const RATING = { ratingId: 901, schemeId: 13, insurerId: 5, riskGroupId: 0, recordType: "FirstPremium", isMainRiskGroup: true, tables: [] };
+const ENDORSEMENT = { endorsementLibId: 1, schemeId: 13, insurerId: 0, title: "T", body: "B", type: "Conditions", identifier: "SYN1" };
 // The scheme that a call names. Each other route gives an answer in the form of Core.
 const schemeReply: FetchHandler = (url) => {
   const { pathname, search } = new URL(url);
   if (pathname.startsWith("/questionsets/")) return new Response(validRaw, { status: 200 });
-  if (pathname.startsWith("/rules")) return json(200, []);
+  if (pathname.startsWith("/rules") || pathname.startsWith("/riskgroups")) return json(200, []);
+  if (pathname === "/ratings/901") return json(200, RATING);
+  if (pathname === "/ratings/") return json(200, { totalItemCount: 1, items: [RATINGS] });
+  if (pathname === "/datalookups/71") return json(200, { dataLookupId: 71, displayName: "Synthetic", columns: [{ position: 0, name: "Area" }], rows: [{ rowNumber: 1, items: ["A"] }], rowCount: 1 });
+  if (pathname === "/endorsements/") return json(200, { totalItemCount: 1, items: [ENDORSEMENT] });
   if (pathname === "/schemes/" && search !== "") return json(200, { totalItemCount: 1, items: [SCHEME] });
   return json(200, pathname.startsWith("/schemes/") ? SCHEME : { totalItemCount: 0, items: [] });
 };
@@ -121,6 +128,9 @@ const CALLS: Record<string, unknown> = {
   open_scheme: { schemeId: 12 },
   read_question_set: {},
   read_rules: {},
+  read_endorsements: {},
+  read_lookups: {},
+  read_ratings: {},
   read_checks: {},
 };
 // Scheme 13 is open, for the tools that read the open scheme.
@@ -155,7 +165,10 @@ describe("the read client", () => {
     expect(Object.keys(CALLS).sort()).toEqual(CHAT_TOOLS.map((tool) => tool.name).sort());
   });
 
-  it.each(Object.entries(CALLS))("%s sends GET only, to the environment of the session", async (name, args) => {
+  // The read of one item, for each tool that has one.
+  const ITEMS: [string, unknown][] = [["read_endorsements", { endorsementId: 1 }], ["read_lookups", { lookupId: 71 }], ["read_ratings", { ratingId: 901 }]];
+
+  it.each([...Object.entries(CALLS), ...ITEMS])("%s sends GET only, to the environment of the session (%j)", async (name, args) => {
     const { ports, fake } = clientWith(schemeReply);
     const call: ToolCall = { id: "call-1", name, arguments: JSON.stringify(args) };
     const outcome = await runCall(call, STATE, ports);

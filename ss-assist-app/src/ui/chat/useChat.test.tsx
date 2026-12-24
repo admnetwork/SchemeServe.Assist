@@ -163,7 +163,7 @@ describe("a conversation about a scheme", () => {
     expect(JSON.parse(String(chatCalls(api)[0].init.body))).toEqual({
       messages: [{ role: "user", content: REQUEST }],
       mode: "fast",
-      tools: ["find_scheme", "open_scheme", "read_question_set", "read_rules", "read_checks"],
+      tools: ["find_scheme", "open_scheme", "read_question_set", "read_rules", "read_endorsements", "read_lookups", "read_ratings", "read_checks"],
     });
     const last = messagesOf(chatCalls(api)[2]);
     expect(last.map((message) => message.role)).toEqual(["user", "assistant", "tool", "assistant", "tool", "tool"]);
