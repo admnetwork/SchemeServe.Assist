@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import baseJson from "../../src/domain/build/new-scheme-set.json";
 import { CONTROL_TYPES } from "../../src/domain/question-set/control-types";
+import { buildCorrectFixedPart } from "../../src/worker/prompts/build-correct";
 import { buildPageFixedPart } from "../../src/worker/prompts/build-page";
 import { buildPlanFixedPart } from "../../src/worker/prompts/build-plan";
 import expectedJson from "./expected-set.json";
@@ -63,6 +64,7 @@ function answersIn(prompt: string): string[] {
 const PROMPTS = [
   ["the plan call", buildPlanFixedPart()],
   ["the section call", buildPageFixedPart()],
+  ["the correction call", buildCorrectFixedPart()],
 ] as const;
 
 describe.each(PROMPTS)("the prompt of %s", (_name, prompt) => {

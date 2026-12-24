@@ -3,8 +3,9 @@ import { ACT_TASKS, WORKFLOWS } from "./event";
 import { workflowOfTask } from "./workflow";
 
 describe("workflowOfTask", () => {
-  it("covers exactly the 11 act tasks of the act route", () => {
+  it("covers exactly the 12 act tasks of the act route", () => {
     expect([...ACT_TASKS].sort()).toEqual([
+      "build-correct",
       "build-page",
       "build-plan",
       "case-request",
@@ -30,6 +31,7 @@ describe("workflowOfTask", () => {
     ["read-page", "ingestion"],
     ["build-plan", "build"],
     ["build-page", "build"],
+    ["build-correct", "build"],
     ["write-submission", "synthetic"],
     ["echo", "echo"],
     ["convert", "ingestion"],

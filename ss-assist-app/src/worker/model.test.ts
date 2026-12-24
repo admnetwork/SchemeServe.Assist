@@ -607,6 +607,7 @@ describe("workersAiModel observer", () => {
     ["map-submission: response_format strict, effort high", { task: "map-submission", messages: MESSAGES, output: STRICT_FORMAT, effort: "high" }],
     ["build-plan: response_format strict, default effort", { task: "build-plan", messages: MESSAGES, output: STRICT_FORMAT }],
     ["build-page: response_format strict, default effort", { task: "build-page", messages: MESSAGES, output: STRICT_FORMAT }],
+    ["build-correct: response_format strict, default effort", { task: "build-correct", messages: MESSAGES, output: STRICT_FORMAT }],
     ["write-submission: response_format strict, default effort", { task: "write-submission", messages: MESSAGES, output: STRICT_FORMAT }],
     ["read-page: json_schema, vision model, maxTokens", { task: "read-page", model: VISION, messages: IMAGE_MESSAGES, output: { method: "json_schema", schema: SCHEMA }, maxTokens: 100_000 }],
     // Forms that no act task sends today. The adapter still supports them.
