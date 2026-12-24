@@ -168,6 +168,18 @@ describe("questionsInPlay, row 0 of a multi-page and of a table", () => {
     expect(names(play(set, {}))).toEqual(["D"]);
   });
 
+  it("table: a cell of a multi-page whose name starts with the name of the table gives the table no row 0", () => {
+    const set = setOf([
+      page("Page1", [
+        q("Prop", "TableControl", { columns: [col("Kind", "Text", { required: true }), col("Site", "Address")] }),
+        q("Prop_Units", "MultiPage", { columns: [col("Flag", "Radio", { options: yesNo() })] }),
+      ]),
+    ]);
+    expect(required(play(set, { "Prop_Units_Flag_Row#0": "Yes" }))).toEqual(["Prop_Kind"]);
+    // A part of a composite column is a cell of the table.
+    expect(required(play(set, { "Prop_Site_Postcode_Row#0": "AB1 2CD" }))).toEqual(["Prop_Kind_Row#0"]);
+  });
+
   it("table: keeps the cells of row 0, each with the trigger of its own row", () => {
     const columns = [col("C", "Radio", { required: true, options: yesNo() }), col("E", "Text", { required: true })];
     const set = rows("TableControl", show("T_E", rule("T_C", "EQUAL", "String", "Yes")), columns);

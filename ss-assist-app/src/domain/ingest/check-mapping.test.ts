@@ -970,6 +970,17 @@ describe("checkMapping: a gate in a multi-row question", () => {
     const two = checkMapping(mapping, SUBMISSION, set, "FirstPremium", { now: NOW, answers: { "T_Flag_Row#0": "Yes", "T_Kind_Row#1": "x" } });
     expect(two.issues).toEqual([expect.objectContaining({ kind: "gate", factId: f.id, gate: "T_Flag_Row#1", gateValue: "Yes" })]);
   });
+
+  it("asks for the gate in row 0 of a multi-page whose name starts with the name of a table", () => {
+    const set = setOf([
+      page("Page1", [q("SI", "Money")], [show("SI", rule("Prop_Units_Flag", "EQUAL", "String", "Yes"))]),
+      page("Page2", [q("Prop", "TableControl", { columns: [col("Kind", "Text")] }), q("Prop_Units", "MultiPage", { columns: [col("Flag", "Radio", { options: yesNo() })] })]),
+    ]);
+    const f = fact("250000", "Buildings sum insured: 250000");
+    const mapping: Mapping = { facts: [f], dispositions: [mapped(f, question("SI"))] };
+    const result = checkMapping(mapping, SUBMISSION, set, "FirstPremium", { now: NOW });
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "gate", factId: f.id, gate: "Prop_Units_Flag_Row#0", gateValue: "Yes" })]);
+  });
 });
 
 // Nic, 2026-11-27, T9e: one fact can answer two or more questions, each by its position or by its label. The mapping
