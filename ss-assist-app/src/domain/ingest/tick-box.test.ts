@@ -25,7 +25,11 @@ function tickSet(required = false) {
         q("Listed", "CheckBox", { options: options("Yes", "No") }),
         q("ContactBy", "CheckBox", { options: options("Email", "Post") }),
         q("Kind", "DropDown", { options: options("Yes", "No") }),
-        q("Loc", "TableControl", { columns: [col("Agreed", "CheckBox"), col("Name", "Text")] }),
+        q("Alarm", "Radio", { options: options("no", "YES") }),
+        q("Flat", "YesNo"),
+        q("Cover", "DropDown", { options: options("No", "Yes, in part", "Yes") }),
+        q("Old", "CheckBox", { options: options("-select-", "no", "YES") }),
+        q("Loc", "TableControl", { columns: [col("Agreed", "CheckBox"), col("Left", "CheckBox", { options: options("Yes", "No") }), col("Name", "Text")] }),
       ],
       [show("Detail", rule("Tick", "EQUAL", "String", "checked"))],
     ),
@@ -57,13 +61,13 @@ const blocking = (checked: ReturnType<typeof checkMapping>) => checked.issues.fi
 const person = (value: string): DraftAnswer => ({ value, source: "person" });
 
 describe("checkMapping: the stored form of a tick box", () => {
-  it.each(["Yes", "yes", " YES ", "Y", "True", "Ticked", "checked", "Checked"])("sends checked for %j", (value) => {
+  it.each(["Yes", "yes", " YES ", "Yes.", "Y", "True", "Ticked", "checked", "Checked"])("sends checked for %j", (value) => {
     const { checked } = single(value);
     expect(checked.answers).toEqual([{ factId: "a", name: "Tick", value: "checked" }]);
     expect(blocking(checked)).toEqual([]);
   });
 
-  it.each(["No", "no", "N", "False", "Unticked", "Not ticked", "Unchecked", "Not checked"])("sends no tick for %j", (value) => {
+  it.each(["No", "no", "No.", "N", "False", "Unticked", "Not ticked", "Unchecked", "Not checked"])("sends no tick for %j", (value) => {
     const { checked } = single(value);
     expect(checked.answers).toEqual([{ factId: "a", name: "Tick", value: "" }]);
     expect(blocking(checked)).toEqual([]);
@@ -89,9 +93,23 @@ describe("checkMapping: the stored form of a tick box", () => {
   });
 
   it("keeps the text of a tick box with its own options, and of another control", () => {
-    const [listed, contact, kind] = [fact("a", "Yes"), fact("b", "Post"), fact("c", "Yes")];
-    const { checked } = run([listed, contact, kind], [to(listed, { kind: "question", name: "Listed" }), to(contact, { kind: "question", name: "ContactBy" }), to(kind, { kind: "question", name: "Kind" })]);
-    expect(checked.answers.map((answer) => answer.value)).toEqual(["Yes", "Post", "Yes"]);
+    const [contact, kind] = [fact("b", "Post"), fact("c", "Yes")];
+    const { checked } = run([contact, kind], [to(contact, { kind: "question", name: "ContactBy" }), to(kind, { kind: "question", name: "Kind" })]);
+    expect(checked.answers.map((answer) => answer.value)).toEqual(["Post", "Yes"]);
+  });
+
+  // Assist keeps the options when a Radio or a DropDown becomes a CheckBox. Core does not read them (VD:338).
+  it.each<[string, Destination, string]>([
+    ["Yes and No", { kind: "question", name: "Listed" }, "Listed"],
+    ["another order and case, with a select prompt", { kind: "question", name: "Old" }, "Old"],
+    ["Yes and No in a column", { kind: "cell", table: "Loc", column: "Left", row: 1 }, "Loc_Left_Row#1"],
+  ])("sends the stored form for a tick box whose options are %s", (_, destination, name) => {
+    for (const [value, stored] of [["Yes", "checked"], ["No", ""]] as const) {
+      const own = fact("a", value);
+      expect(run([own], [to(own, destination)]).checked.answers).toEqual([{ factId: "a", name, value: stored }]);
+    }
+    const unclear = fact("a", "In part");
+    expect(run([unclear], [to(unclear, destination)]).decide()[0]).toMatchObject({ kind: "misfit", control: { kind: "tick" } });
   });
 
   it("keeps the disposition of the model, so the review shows Yes and No with the quote", () => {
@@ -101,6 +119,74 @@ describe("checkMapping: the stored form of a tick box", () => {
       const review = buildReview({ checked, set, quoteType: "FirstPremium", submission, decisions: [] });
       expect(review.pages[0]!.facts).toEqual([expect.objectContaining({ value, excerpt: `Line a: ${value}` })]);
     }
+  });
+});
+
+describe("a yes or no of the model that the fact does not say", () => {
+  const read = (text: string, value: string, name = "Tick") => {
+    const own = fact("a", text);
+    const result = run([own], [to(own, { kind: "question", name }, value, "Synthetic reason")]);
+    return { sent: result.checked.answers.map((answer) => answer.value), decisions: result.decide(), decide: result.decide };
+  };
+  const stored = (name: string, value: string) => (name === "Tick" ? (value === "Yes" ? "checked" : "") : value);
+
+  it.each(["Tick", "Kind", "Flat"])("asks the person on %s, and offers the value of the model", (name) => {
+    for (const [text, value] of [
+      ["Yes, except the roof", "Yes"],
+      ["Yes - see the notes", "Yes"],
+      ["No known issues", "No"],
+      ["No, but one is planned", "Yes"],
+      ["Y/N", "Yes"],
+      ["Yes / No", "No"],
+      ["No", "Yes"],
+      ["yes.", "No"],
+      ["N/A", "No"],
+      ["Not applicable", "No"],
+    ] as const) {
+      const { sent, decisions } = read(text, value, name);
+      expect([text, sent]).toEqual([text, []]);
+      expect(decisions).toEqual([expect.objectContaining({ kind: "conversion", name, closed: null, derived: expect.objectContaining({ value: stored(name, value), by: "model" }) })]);
+      expect(wantsClef(decisions[0]!)).toBe(false);
+    }
+  });
+
+  it("sends the value after the accept of the person", () => {
+    for (const value of ["Yes", "No"]) {
+      const { decisions, decide } = read(`${value}, but see the notes`, value);
+      const accepted = acceptDerived(new Map(), decisions[0]!);
+      if (!accepted.ok) throw new Error(accepted.reason);
+      expect(accepted.draft.get("Tick")).toEqual(person(stored("Tick", value)));
+      expect(decide(accepted.draft)[0]!.closed).not.toBeNull();
+    }
+  });
+
+  it.each(["Tick", "Kind", "Flat"])("does not ask on %s when a condition gives the answer (rule 22), or when the words agree", (name) => {
+    for (const [text, value] of [
+      ["100% brick", "Yes"],
+      ["High Street", "No"],
+      ["Northern slate", "Yes"],
+      ["Yes.", "Yes"],
+      ["y", "Yes"],
+      ["Not ticked", "No"],
+    ] as const) {
+      const { sent, decisions } = read(text, value, name);
+      expect([text, sent, decisions]).toEqual([text, [stored(name, value)], []]);
+    }
+  });
+
+  it("asks about None on a tick box", () => {
+    for (const text of ["None", "none.", "None known", "Nil"]) expect([text, read(text, "No").sent]).toEqual([text, []]);
+  });
+
+  it("does not apply to a choice with more options than Yes and No", () => {
+    expect(read("Yes, part of it", "Yes, in part", "Cover").sent).toEqual(["Yes, in part"]);
+  });
+
+  it("offers the answer for the accept of the person when the fact gives several answers", () => {
+    const own = fact("a", "Yes, except the roof");
+    const { decide } = run([own], [to(own, TICK, "Yes", "Synthetic reason"), to(own, { kind: "question", name: "Detail" })]);
+    const decision = decide()[0] as Extract<Decision, { kind: "answers" }>;
+    expect(decision.picks.find((item) => item.name === "Tick")).toMatchObject({ state: "offer", answers: [{ name: "Tick", value: "checked" }] });
   });
 });
 

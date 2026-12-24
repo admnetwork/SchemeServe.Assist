@@ -28,7 +28,7 @@ type Purpose = "New business" | "Adjustment" | "Renewal";
 const WRITE_PATH: Record<Purpose, string> = { "New business": "/quote/", Adjustment: "/quote/adjustment", Renewal: "/quote/renewal" };
 const RESULT: Record<Purpose, string> = { "New business": "Quote result", Adjustment: "Adjustment result", Renewal: "Renewal result" };
 
-type Item = { label: string; value: string; quote: string; destination: Extract<Disposition, { state: "mapped" }>["destination"] };
+type Item = { label: string; value: string; quote: string; destination: Extract<Disposition, { state: "mapped" }>["destination"]; mapped?: string };
 
 const ITEMS: Item[] = [
   { label: "Cladding", value: "Yes", quote: "Cladding on the building: Yes", destination: { kind: "question", name: "Cladding" } },
@@ -120,7 +120,7 @@ function routes(items: Item[], refuse = false) {
       const facts = items.map((item, index) => ({ id: `fact-${index + 1}`, topic: "submission", label: item.label, value: item.value, source: "submission", quote: item.quote }));
       return json(200, { facts, dropped: [], model: "synthetic", durationMs: 1000, issues });
     }
-    const dispositions = items.map((item, index) => ({ factId: `fact-${index + 1}`, state: "mapped", destination: item.destination, value: item.value }));
+    const dispositions = items.map((item, index) => ({ factId: `fact-${index + 1}`, state: "mapped", destination: item.destination, value: item.mapped ?? item.value, ...(item.mapped === undefined ? {} : { conversion: "Synthetic reason" }) }));
     return json(200, { dispositions, dropped: [], pageIds: (body.context?.pages ?? []).map((item) => item.pageId), model: "synthetic", durationMs: 1000, issues });
   };
   const write: FetchHandler = (_url, init) => {
@@ -275,6 +275,19 @@ describe("the review of a tick box", () => {
     await valid();
     await confirm("New business");
     expect(valuesOf(api, `${DEV}/quote/`).get("Paperless")).toBe(value);
+  });
+
+  it("sends a Yes of the model for a text with more words only after the accept of the person", async () => {
+    const value = "Yes, except the roof";
+    const api = await drop("New business", [{ label: "Cladding", value, quote: `Cladding on the building: ${value}`, destination: { kind: "question", name: "Cladding" }, mapped: "Yes" }]);
+    const row = within(await panel().findByRole("group", { name: "D1 Cladding" }));
+    expect(row.getByText(`Cladding on the building: ${value}`)).toBeTruthy();
+    expect(row.getByRole("button", { name: "Not ticked" })).toBeTruthy();
+    expect(row.getByText("Model")).toBeTruthy();
+    fireEvent.click(row.getByRole("button", { name: "Ticked" }));
+    await valid();
+    await confirm("New business");
+    expect(valuesOf(api, `${DEV}/quote/`).get("Cladding")).toBe("checked");
   });
 });
 
