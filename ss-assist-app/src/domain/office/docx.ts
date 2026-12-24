@@ -220,6 +220,13 @@ function stylesXml(): string {
   );
 }
 
+// Compatibility mode 15 is the mode of Word 2013 and later. The default is 12, and Word then shows "Compatibility Mode" in
+// the title bar. Source: [MS-DOCX] 2.3.5, compatibilityMode.
+// https://learn.microsoft.com/en-us/openspecs/office_standards/ms-docx/90138c4d-eb18-4edc-aa6c-dfb799cb1d0d
+const SETTINGS_XML =
+  `<w:settings ${W}><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>` +
+  "</w:compat></w:settings>";
+
 function corePropertiesXml(title: string, date: Date): string {
   const time = `${date.toISOString().slice(0, -5)}Z`;
   const stamp = (name: string) => `<dcterms:${name} xsi:type="dcterms:W3CDTF">${time}</dcterms:${name}>`;
@@ -246,6 +253,7 @@ export function writeDocx({ title, date = FIXED_DATE, blocks }: DocxDocument): U
       relationship: { from: "", type: "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" },
     },
     { path: "word/styles.xml", contentType: type("styles"), xml: stylesXml(), relationship: { from: main, type: `${relation}/styles` } },
+    { path: "word/settings.xml", contentType: type("settings"), xml: SETTINGS_XML, relationship: { from: main, type: `${relation}/settings` } },
     { path: "word/numbering.xml", contentType: type("numbering"), xml: numberingXml(orderedLists), relationship: { from: main, type: `${relation}/numbering` } },
   ]);
 }
