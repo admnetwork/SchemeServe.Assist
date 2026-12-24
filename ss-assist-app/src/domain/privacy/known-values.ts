@@ -277,12 +277,27 @@ function firm(who: Who, name: string): KnownValue[] {
   return values;
 }
 
-// True for "Jane Testley Marine" and "Quillton Marine & Haulage". A text of two words, such as "Zeb Fire", is a person, because
+// True for "Jane Testley Marine" and "Quillton Marine & Haulage". A text of two words, such as "Zeb Fire", is read as a person, because
 // nobody can say which one it is, and a person has more to hide.
 function hasTradeEnd(name: string): boolean {
   const parts = name.replace(BRACKETS, "").split(JOIN).map((part) => part.split(" "));
   if (parts.length > 1) return parts.slice(1).some((words) => words.every(isOnlyTrade));
   return parts[0].length > 2 && !TITLE.test(name) && isOnlyTrade(parts[0][parts[0].length - 1]);
+}
+
+// "Zebworth Marine" can be a person or a firm, so "Marine" alone gets no label. A title, or a comma as in "Marine, Zeb", proves a person.
+function isLastWordTrade(name: string): boolean {
+  const words = name.replace(BRACKETS, "").split(" ");
+  return words.length > 1 && !name.includes(",") && !name.split(JOIN).some((part) => TITLE.test(part)) && isOnlyTrade(words[words.length - 1]);
+}
+
+function clientName(who: Who, name: string): KnownValue[] {
+  const values = wholeName(who, name);
+  if (who !== "Client" || sidesOf(name) || !isLastWordTrade(name)) return values;
+  // The forms with an initial, such as "Z Marine", also for a name of three words.
+  if (hasTradeEnd(name) && !JOIN.test(name)) values.push(...onePerson(who, clean(name.replace(BRACKETS, ""))).filter(({ text }) => text.includes(" ")));
+  const last = plainWord(name.replace(BRACKETS, "").split(" ").pop() ?? "");
+  return values.filter(({ text }) => plainWord(text) !== last);
 }
 
 // A name in one text. It can be a company, and then its words are not the names of a person.
@@ -407,7 +422,7 @@ function valuesOf({ part, client }: Role, text: string): KnownValue[] {
     case "last":
       return people(who, "", text);
     case "person":
-      return isLong ? wholeOnly(`${who} name`, text) : wholeName(who, text);
+      return isLong ? wholeOnly(`${who} name`, text) : clientName(who, text);
     case "company":
       return isLong ? wholeOnly("Client company", text) : firm(who, text);
     case "line":

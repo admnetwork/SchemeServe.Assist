@@ -4,9 +4,9 @@
 // letter. A word that is also a common last name, such as "Baker", is in common-words.ts.
 const WORDS =
   // Trades and activities.
-  "bakers barbers butchers dyers tailor tanners thatchers tilers weavers accountancy accountant acoustic acupuncture advertising advisory agricultural agriculture aircon alteration animal antique aquatic arboriculture arborist arcade architect architectural architecture art artist asbestos " +
+  "bakers barbers butchers carpenters control dyers exhaust hot lets pool surgeon tree works tailor tanners thatchers tilers weavers accountancy accountant acoustic acupuncture advertising advisory agricultural agriculture aircon alteration animal antique aquatic arboriculture arborist arcade architect architectural architecture art artist asbestos " +
   "assembly auction auctioneer audio audit automation automotive aviation awning bake bakery barbering barrister bathroom beauty bedding bespoke betting beverage bicycle bike blacksmith blind boarding boiler bookkeeping bookmaker " +
-  "bookseller boutique bowling brewery brewing bricklayer bricklaying broadcasting builder butchery cab cabinet cabling cafe camping canteen canvas car caravan care carer caretaker caretaking cargo carpentry carpet carpenter " +
+  "bookseller boutique bowling brewery brewing bricklayer bricklaying broadcasting builder butchery cab cabinet cabling cafe camping canteen canvas car caravan care carer caretaker caretaking cargo carpentry carpet " +
   "carriage carrier casino catering caterer cattery ceiling ceramic charity charter chauffeur chemical chemist childcare childminder childminding chimney chiropodist chiropody chiropractic chiropractor cinema cladding cleaner cleaning " +
   "climbing clinic clothing coaching coating coffee coldstore collectable collection commerce commercial communication computer computing concrete concreting confectioner confectionery conference conservatory conservation consultancy " +
   "consultant consulting contracting contractor conversion conveyancing cookery cosmetic counselling courier craft cranage crane creche creative cremation cryptocurrency curtain cycle dairy damp dampproofing dance dancing data " +

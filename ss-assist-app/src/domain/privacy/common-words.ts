@@ -20,7 +20,7 @@ const NAMES =
   "reading redman rice ridge ring rivers road roof roper row sale sales salt sand saddler savage sawyer school sea self sellers shade sharp shepherd ship shoe short shop silver singer skinner slate slater small " +
   "smart smith snow south spark sparks speed spring stable steel sterling stock stocks storm street strong swan swift tanner taylor teller temple thatcher thorn tiler townsend trade tree turner underwood " +
   "vale vine wade walker wall waller wallis walls warden warner water waters weaver webb weeks wells west wheel wheeler white wild winter wise wolf wood woods wright yard york young " +
-  "best bright carrier champion crane cruise dance dame farmer ferry gross lady lord master minor prime prior professor purchase render reverend rider rule sir storey tutor";
+  "best bright carpenter carrier champion crane cruise dance dame farmer ferry gross lady lord master minor prime prior professor purchase render reverend rider rule sir storey tutor";
 
 const WORDS =
   // Words of an address or a company.
