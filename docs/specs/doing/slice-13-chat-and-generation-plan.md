@@ -246,17 +246,17 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** Spec [One turn](slice-13-chat-and-generation.md#one-turn) and [Fast and Deep](slice-13-chat-and-generation.md#fast-and-deep). Add `POST /apps/assist/api/chat`. The body holds the messages, the mode, and the tool names. The Worker sets the system message, the tool definitions, and the effort. Add the `chat` workflow, task, and route to the usage event, and report the size at the end of the stream.
 
 **Acceptance criteria:**
-- [ ] An unknown key, an unknown tool name, a `system` message, or an effort in the body gives a 400.
-- [ ] The reply streams through the UI Worker. The usage event has the tokens and the duration of the whole stream.
-- [ ] A rate limit, a time limit, and a failure during the stream each give a clear error kind to the browser.
-- [ ] The Worker logs no text of the conversation.
-- [ ] When the browser leaves, the model call stops, and the usage event still goes out.
-- [ ] The browser can tell a time limit and a cut reply apart from the other errors, so that it can offer Fast.
+- [x] An unknown key, an unknown tool name, a `system` message, or an effort in the body gives a 400.
+- [x] The reply streams through the UI Worker. The usage event has the tokens and the duration of the whole stream.
+- [x] A rate limit, a time limit, and a failure during the stream each give a clear error kind to the browser.
+- [x] The Worker logs no text of the conversation.
+- [x] When the browser leaves, the model call stops, and the usage event still goes out.
+- [x] The browser can tell a time limit and a cut reply apart from the other errors, so that it can offer Fast.
 
 **Verification:**
-- [ ] `chat.test.ts` and the usage tests pass.
-- [ ] Both dry runs of `pnpm run build:dev` pass.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `chat.test.ts` and the usage tests pass.
+- [x] Both dry runs of `pnpm run build:dev` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 6
 
