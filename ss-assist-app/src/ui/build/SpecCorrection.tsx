@@ -42,7 +42,7 @@ export const CORRECTION_TEXT = {
   unsureLead: "Assist cannot say if these questions are the same.",
   notChecked: "the parts that Assist cannot check",
   notMoved: "Covers that Assist did not move",
-  notMovedLead: "The sum insured or the value of each cover is asked for each item, but the cover is not. You can change this in the chat.",
+  notMovedLead: "Each of these covers can belong to each item, but it is asked one time for the policy. You can change this in the chat.",
   notUsed: "Corrections that Assist did not use",
 } as const;
 
@@ -84,15 +84,19 @@ function changeText(change: CorrectionChange): string {
 
 const requiredText = ({ text, required, note }: RequiredChange) => `"${text}" is now ${required ? "required" : "optional"}.${note === undefined ? "" : ` ${note}`}`;
 
-const placeText = ({ text, tableText, because, isClear }: PlaceMove) => `"${text}" is now asked for each item of "${tableText}", because "${because}" is there.${isClear ? "" : " The specification does not say clearly if this cover is for each item or for the whole policy."}`;
+const placeText = ({ text, tableText, because, isClear }: PlaceMove) => `"${text}" is now asked for each item of "${tableText}", because ${because === null ? "the specification asks it for each item" : `"${because}" is there`}.${isClear ? "" : " The specification does not say clearly if this cover is for each item or for the whole policy."}`;
 
 const NOT_MOVED_WORDS: Readonly<Record<PlaceDoubt["why"], string>> = {
   "name-in-use": "another question there has the same system name",
   "name-reserved": "SchemeServe keeps the system name that it would get",
   "asked-there": "a question there has the same text",
+  "which-table": "it is not clear which table has these items",
+  "used-elsewhere": "it has a condition, or a question outside the table needs it",
+  "unsure-dependent": "a question outside the table can need it, and Assist cannot match that question with the specification for certain",
+  "less-certain": "Assist then cannot match each question with the specification for certain",
   checks: "the question set then has more faults",
 };
-const notMovedText = ({ text, tableText, because, why }: PlaceDoubt) => `"${text}" is asked one time for the policy, but "${because}" is asked for each item of "${tableText}". Assist did not move it, because ${NOT_MOVED_WORDS[why]}.`;
+const notMovedText = ({ text, tableText, because, why }: PlaceDoubt) => `"${text}" is asked one time for the policy, but ${because === null ? `the specification asks it for each item${tableText === null ? "" : ` of "${tableText}"`}` : `"${because}" is asked for each item of "${tableText}"`}. Assist did not move it, because ${NOT_MOVED_WORDS[why]}.`;
 
 const quoted = (texts: readonly string[]) => texts.map((text) => `"${text}"`).join(", ");
 

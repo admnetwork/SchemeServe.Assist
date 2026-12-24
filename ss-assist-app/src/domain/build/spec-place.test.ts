@@ -254,16 +254,16 @@ describe("a question that is not a cover", () => {
 
   it("is a cover when it shares its subject with the amount, or when its section is about covers", () => {
     const build = (text: string, amount: string) => kennel({ operations: [table("Boats", "Boats", column("Amount", amount, "Money"))] }, { operations: [q("AskedYN", text, "YesNo")], conditions: [when("AskedYN", ["Yes"], "Boats_Amount")] });
-    expect(movesOf(build("Hull?", "Hull sum insured"), checklistOf("Text.", "Text."))).toHaveLength(1);
-    const list1 = checklistOf("Text.", rows("P1 | Theft? | Yes/No | Yes | "));
+    expect(movesOf(build("Hull?", "Hull sum insured"), checklistOf("Text.\n", "Text.\n"))).toHaveLength(1);
+    const list1 = checklistOf("Text.\n", rows("P1 | Theft? | Yes/No | Yes | "));
     expect(movesOf(build("Theft?", "Outboard value"), list1)).toEqual([]);
-    expect(movesOf(build("Theft?", "Outboard value"), { sections: list1.sections.map((section, index) => (index === 1 ? { ...section, title: "Optional covers" } : section)) })).toHaveLength(1);
+    expect(movesOf(build("Theft?", "Outboard value"), { sections: list1.sections.map((section) => (section.sectionId === "section-2" ? { ...section, title: "Optional covers" } : section)) })).toHaveLength(1);
   });
 });
 
 it("a doubtful total outside the table that depends on the cover stops the move, with a doubt", () => {
   const list1 = checklistOf(BOATS, rows(HULL, "C5 | Total hull sum insured for the marina | Money | Conditional | Required if hull cover required is yes"));
-  const build = marina([SHOWN[0]!], [addPage("PageCovers", "Covers"), onCovers("HullYN", "Hull cover required?"), onCovers("Total", "Total hull sum insured of all", "Money")]);
+  const build = marina([SHOWN[0]!], [addPage("PageCovers", "Covers"), onCovers("HullYN", "Hull cover required?"), onCovers("MarinaTotal", "Total hull sum insured of all", "Money")]);
   expect(moveCovers(build, list1)).toMatchObject({ moves: [], doubts: [{ name: "HullYN", why: "unsure-dependent" }] });
 });
 

@@ -58,7 +58,8 @@ export type SectionComparison = {
 };
 
 // A question, a table, or a column that a section built. name is the name that Core uses for it.
-export type BuiltField = { name: string; text: string; field: Question | TableColumn; table: Question | null };
+// isMoved is true for a question that code moved to the table.
+export type BuiltField = { name: string; text: string; field: Question | TableColumn; table: Question | null; isMoved?: true };
 // tableCanBeEmpty is true for a column of a repeated table that the specification lets a person leave empty.
 export type Match = { item: ChecklistItem; built: BuiltField; tableCanBeEmpty?: boolean };
 
@@ -74,7 +75,7 @@ function builtFields(set: QuestionSet, state: SectionState): BuiltField[] {
     if (question === undefined) return [];
     if (item.kind !== "column") return [{ name: item.formName, text: question.text ?? "", field: question, table: null }];
     const column = question.columns.find(({ formName }) => formName === item.column);
-    return column === undefined ? [] : [{ name: `${item.formName}_${item.column}`, text: column.text ?? "", field: column, table: question }];
+    return column === undefined ? [] : [{ name: `${item.formName}_${item.column}`, text: column.text ?? "", field: column, table: question, ...(item.isMoved ? { isMoved: true } : {}) }];
   });
 }
 
@@ -129,12 +130,14 @@ const isTableItem = ({ type }: ChecklistItem) => type !== null && answerType(typ
 // than half of the columns that the section built match. Else the table can be about something else, such as the date of
 // birth of a second driver. When the section also asks for a table that the build does not have by name, this table can be
 // that one, so then all its columns must match. The other pairs are doubts.
+// A question that code moved has its place from the ruling of Nic, so it matches there, and it does not count for the others.
 function pairSection(items: readonly ChecklistItem[], built: readonly BuiltField[]): Paired & { doubts: Match[] } {
   const outside = pairUp(items, built.filter(({ table }) => table === null));
   const all = pairUp(outside.items, built.filter(({ table }) => table !== null));
   const hasOpenTable = outside.items.some(isTableItem);
-  const isPlace = ({ table }: BuiltField) => {
-    const own = (list: readonly BuiltField[]) => list.filter((one) => one.table === table).length;
+  const isPlace = ({ table, isMoved }: BuiltField) => {
+    if (isMoved) return true;
+    const own = (list: readonly BuiltField[]) => list.filter((one) => one.table === table && !one.isMoved).length;
     const [matched, count] = [own([...all.matches.map((match) => match.built), ...all.repeated.flatMap((one) => one.built)]), own(built)];
     return matched === count || (matched * 2 > count && !hasOpenTable);
   };
@@ -204,6 +207,11 @@ function canBeEmpty(table: Question, section: ChecklistSection, items: readonly 
 function contextOf(checklist: Checklist, build: SpecBuild): Context {
   const states = new Map(build.pages.flatMap((page) => page.sections).map((state) => [state.sectionId, state]));
   const items = checklist.sections.flatMap((section) => section.items);
+  // A column can come from another section than its table, and the section of the table then says if the table can be empty.
+  const homeOf = (table: Question) => checklist.sections.filter(({ sectionId }) => {
+    const state = states.get(sectionId);
+    return state?.state === "built" && state.items.some((item) => item.kind === "table" && item.formName === table.formName);
+  });
   const sections = checklist.sections.map((section): SectionPairs => {
     const state = states.get(section.sectionId);
     const built = state === undefined ? [] : builtFields(build.set, state);
@@ -216,7 +224,8 @@ function contextOf(checklist: Checklist, build: SpecBuild): Context {
       paired.items = paired.items.filter((one) => one !== item);
       paired.built = paired.built.filter((one) => !found.boxes.includes(one));
     }
-    const matches = paired.matches.map((match) => (match.built.table !== null && canBeEmpty(match.built.table, section, items) ? { ...match, tableCanBeEmpty: true } : match));
+    const isOpen = ({ table, isMoved }: BuiltField) => table !== null && [...(isMoved ? [] : [section]), ...homeOf(table)].some((one) => canBeEmpty(table, one, items));
+    const matches = paired.matches.map((match) => (isOpen(match.built) ? { ...match, tableCanBeEmpty: true } : match));
     return { section, state, built, paired: { ...paired, matches }, several };
   });
   return { build, sections, records: conditionRecords(build), items, fieldOf: new Map(sections.flatMap(({ paired }) => paired.matches).map(({ item, built }) => [item.id, built])) };
