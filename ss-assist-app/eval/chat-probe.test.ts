@@ -124,8 +124,7 @@ describe("the scenarios", () => {
     expect(search).not.toContain("E-07");
     expect(rule).toContain("E-07");
     expect(endorsement).toContain(code);
-    expect(JSON.stringify(CHAT_SCENARIOS) + search + rule).not.toContain(`"${code}`);
-    expect(rule).not.toContain(code);
+    expect(CHAT_SCENARIOS.rounds.question + search + rule).not.toContain(code);
   });
 
   it("answer a call that is not known, or that has broken arguments, with a fixed text", () => {

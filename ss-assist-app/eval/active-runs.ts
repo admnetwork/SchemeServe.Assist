@@ -4,7 +4,7 @@
 
 const VITEST = /(?:^|\/)vitest(?:\.mjs)?$|\/vitest\/dist\//;
 const PLAYWRIGHT = /(?:^|\/)playwright$|\/playwright(?:-core)?\/(?:.*\/)?cli\.js$|\/@playwright\/test\/cli\.js$/;
-const EVALUATION = /(?:^|\/)(?:run-e1|run-vision)\.mjs$/;
+const EVALUATION = /(?:^|\/)(?:run-e1|run-vision|run-chat-probe)\.mjs$/;
 
 // The kind of test run of one command line, or null. Only a node process counts, so that an editor, a search, or a
 // shell that names a test file is not a test run.

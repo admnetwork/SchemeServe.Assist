@@ -17,6 +17,7 @@
     "eval:e5": "node eval/run-e1.mjs --set e5",
     "eval:e6": "node eval/run-e1.mjs --set e6",
     "eval:vision": "node eval/run-vision.mjs",
+    "eval:chat-probe": "node eval/run-chat-probe.mjs",
     "e2e": "vite build --outDir e2e/.dist --emptyOutDir && playwright test -c e2e",
     "e2e:transcript": "sh -c 'if [ -z \"$1\" ]; then echo \"Usage: pnpm e2e:transcript <entry-id>\" >&2; exit 2; fi; vite build --outDir e2e/.dist --emptyOutDir && playwright test -c e2e replay.spec --update-snapshots=all --project=\"chromium-$1\"' e2e:transcript",
     "e2e:corpus": "ASSIST_E2E_WRITE_CORPUS=1 vitest run e2e/corpus/corpus.test.ts",

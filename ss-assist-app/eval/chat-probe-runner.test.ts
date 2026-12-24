@@ -52,7 +52,8 @@ function fake(reply: (body: Body, call: number) => ProbeLine[] | "hang" | "refus
           }
           controller.enqueue(encode({ type: "open", atMs: 50, stream: true }));
           for (const line of lines) controller.enqueue(encode(line));
-          if (lines.at(-1)?.type !== "error") controller.enqueue(encode({ type: "end", atMs: 310 }));
+          const last = lines.at(-1);
+          if (last !== undefined && last.type !== "start" && last.type !== "error") controller.enqueue(encode({ type: "end", atMs: last.atMs + 10 }));
           controller.close();
         },
       });

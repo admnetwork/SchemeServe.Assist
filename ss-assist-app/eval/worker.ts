@@ -29,6 +29,7 @@
 // "<name>~page-<n>" (slice 5 Task 18c, review R2 of 2026-11-28). The Worker reads the body with the checks of the
 // read-page act task, and sends the same request: the messages, the schema, the vision model, and max_tokens
 // (readPageRequest). The value is the parsed reply. The vision runner (eval/vision-runner.ts) checks the lines.
+// POST /chat-probe streams one chat call with made-up scheme text (slice 13 Task 5). See eval/chat-probe.ts.
 // The runner sends the E3 context and submission, because the question set of E3 is in inputs/, which git ignores.
 // It reads only the bundled JSON. It never calls SchemeServe. It holds no case or client data. It logs nothing.
 
@@ -96,6 +97,7 @@ import { clefItems, type E3Cases } from "./e3/score";
 import type { Fact } from "../src/domain/ingest/facts";
 import { buildPageRequest, readBuildPageInput } from "../src/worker/prompts/build-page";
 import { buildPlanRequest, readBuildPlanInput } from "../src/worker/prompts/build-plan";
+import { chatProbeResponse } from "./chat-probe";
 import { READ_PAGE_SCHEMA, readPageInput, readPageRequest, VISION_MODEL } from "../src/worker/prompts/read-page";
 
 export type EvalEnv = ModelEnv;
@@ -482,6 +484,16 @@ export default {
         return json({ error: "bad_request", message: "The body must be JSON." }, 400);
       }
       return callReadPage(env, pageBody);
+    }
+    if (url.pathname === "/chat-probe") {
+      if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+      let probeBody: unknown;
+      try {
+        probeBody = JSON.parse(await request.text());
+      } catch {
+        return json({ error: "bad_request", message: "The body must be JSON." }, 400);
+      }
+      return chatProbeResponse(env, probeBody);
     }
     if (url.pathname === "/e3") {
       if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);

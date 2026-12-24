@@ -125,6 +125,17 @@ E4 measures the build of a question set from a written specification (slice 11 T
 3. Stop each other test run. E4 does not start while `vitest`, Playwright, or another evaluation runs.
 4. Start the run in a second terminal: `pnpm eval:e4`.
 
+## Run the chat probe
+
+The chat probe measures GLM 5.3 as a chat (slice 13 Task 5). It measures a stream with tools, tool messages over three rounds, the token counts, and the times at each effort. It uses made-up scheme text only. `eval/run-chat-probe.mjs` lists the options and the output files.
+
+1. Select Node 22: `nvm use 22`.
+2. Start the local eval Worker in one terminal: `pnpm eval:worker`. The same Worker answers the probe at `/chat-probe`.
+3. Stop each other test run. The probe does not start beside one.
+4. Start the smoke run in a second terminal: `pnpm eval:chat-probe --smoke`.
+5. Start the full run: `pnpm eval:chat-probe`.
+6. Start the long run: `pnpm eval:chat-probe --long`.
+
 ## Deploy by copy
 
 The Workers repo (`SchemeServe.CloudFlare.Workers`) deploys this package from `workers/ss-assist-app/`. CircleCI deploys it from `main` only. A deployed Worker name is `api` or `ui`, never `app`. Nic requests each real copy. Do not run the script into the Workers repo without that request.
