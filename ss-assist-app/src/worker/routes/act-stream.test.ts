@@ -63,6 +63,8 @@ describe("POST /apps/assist/api/act, the streamed form", () => {
     const reader = response.body!.getReader();
     const next = async () => new TextDecoder().decode((await reader.read()).value);
     expect(await next()).toBe(ACT_WORKING_LINE);
+    // The model call went out, and then its first part came.
+    expect(await next()).toBe(actPhaseLine("waiting"));
     expect(await next()).toBe(actPhaseLine("thinking"));
     // The model sends nothing more, so no line says that it thinks.
     for (let time = 0; time < 400_000; time += SILENCE_MS) {
@@ -96,7 +98,7 @@ describe("POST /apps/assist/api/act, the streamed form", () => {
     vi.useRealTimers();
     await settled();
     const count = Math.ceil(NAMES.length / 10);
-    expect(lines.slice(0, -1).map((line) => `${line}\n`)).toEqual([...Array.from({ length: 2 }, () => actPhaseLine("thinking")), ...Array.from({ length: count }, () => actPhaseLine("writing"))]);
+    expect(lines.slice(0, -1).map((line) => `${line}\n`)).toEqual([actPhaseLine("waiting"), ...Array.from({ length: 2 }, () => actPhaseLine("thinking")), ...Array.from({ length: count }, () => actPhaseLine("writing"))]);
     expect(JSON.parse(lines.at(-1)!)).toMatchObject({ type: "result", status: 200, body: { items: ITEMS } });
   });
 
@@ -105,7 +107,8 @@ describe("POST /apps/assist/api/act, the streamed form", () => {
     const { response, settled } = await send([{ reply: fakeStream([sse(firstPart()), ...parts, sse(textPart(NAMES, "stop")), SSE_DONE]).stream }]);
     const text = await response.text();
     await settled();
-    expect(text.split("\n").filter((line) => line.includes("phase"))).toEqual([actPhaseLine("thinking").trimEnd(), actPhaseLine("writing").trimEnd()]);
+    // The first parts can come before the stream of the reply starts, and then no line says that the model waits.
+    expect(text.split("\n").filter((line) => line.includes("phase") && !line.includes("waiting"))).toEqual([actPhaseLine("thinking").trimEnd(), actPhaseLine("writing").trimEnd()]);
   });
 
   // Each step is a function, because a stream can be read one time only.

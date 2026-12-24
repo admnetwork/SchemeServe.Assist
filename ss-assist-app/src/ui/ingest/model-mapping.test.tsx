@@ -2,12 +2,16 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { openAct } from "../../../test/act-stream";
 import { page, q, rule, show, yesNo } from "../../../test/property-owners-set";
 import { sampleReviewDefaults, sampleReviewSet } from "../../../test/sample-review-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { SAMPLE_MAPPING, SAMPLE_SUBMISSION_TEXT } from "../../domain/ingest/sample-review";
 import type { Disposition } from "../../domain/ingest/facts";
 import { SESSION_ENDED_MESSAGE } from "../../client/cookie-session";
+import { actPhaseLine } from "../../domain/act-stream";
+import { PHASE_TEXT } from "../parts/model-progress";
+import { INGEST_COLUMN_TEXT } from "./IngestColumn";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
 import { syntheticDocx } from "../../../test/convert-fixtures";
@@ -385,6 +389,20 @@ describe("the model in the UI", () => {
     expect(proposalPanel().getByText("Mapping the facts: 1 of 2 units done.")).toBeTruthy();
     expect(actBodies(api, "choose-option")).toHaveLength(0);
     held.resolve(unitReply(["Extra"], EXTRA_DISPOSITIONS, 1000));
+    await proposalPanel().findByRole("group", { name: "Summary" }, { timeout: 3000 });
+  });
+
+  // Slice 11 Task 38: from the lines of the act route to the text on the page.
+  it("counts the units at work, and says what the model does in them", async () => {
+    const [main, extra] = [openAct(actPhaseLine("waiting")), openAct(actPhaseLine("waiting"))];
+    await drop(routes({ unit: (pageId) => (pageId === "Extra" ? extra.response : main.response) }));
+    const line = (text: string) => waitFor(() => expect(proposalPanel().getByText(text).closest(".working-line")).not.toBeNull());
+    await line(`Mapping the facts: 0 of 2 units done, 2 at work. ${PHASE_TEXT.waiting}`);
+    main.send(actPhaseLine("thinking"));
+    await line(`Mapping the facts: 0 of 2 units done, 2 at work. ${PHASE_TEXT.thinking}`);
+    extra.end(await unitReply(["Extra"], EXTRA_DISPOSITIONS, 1000).json());
+    await line(`Mapping the facts: 1 of 2 units done. ${PHASE_TEXT.thinking}`);
+    main.end(await unitReply(["Proposer", "Cover", "Claims"], sampleDispositions(), 1000).json());
     await proposalPanel().findByRole("group", { name: "Summary" }, { timeout: 3000 });
   });
 
@@ -1056,6 +1074,9 @@ describe("the vision model for the pages not read", () => {
     await waitFor(() => expect(actBodies(api, "read-page")).toHaveLength(2));
     await waitFor(() => expect(notePages()[0]).toContain("The vision model reads an image of the page."));
     expect(notePages()[1]).toContain("The vision model reads an image of the page.");
+    // Slice 11 Task 38: one line only while a page read is open.
+    const hidden = () => proposalPanel().getByText(INGEST_COLUMN_TEXT.reading).closest("[hidden]");
+    expect(hidden()).not.toBeNull();
     five.resolve(visionReply(PAGE_FIVE_LINES));
     // Code does not know the state of the box of page 5, so it checks the word only, and the page is not checked.
     await waitFor(() =>

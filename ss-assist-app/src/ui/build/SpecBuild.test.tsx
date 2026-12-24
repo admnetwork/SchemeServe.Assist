@@ -3,18 +3,20 @@ import { StrictMode } from "react";
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { referenceSet } from "../../../test/acturis-reference";
+import { openAct } from "../../../test/act-stream";
 import { deferred, json, type FakeFetch } from "../../../test/fake-fetch";
 import { buildJobs } from "../../../test/build-hand-over";
 import { referenceBundle, zipOf } from "../../../test/reference-bundle";
 import { PLAN, REPLIES, SPEC, addColumns, addPage, addQuestion, modelFailure, planReply, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
 import { buildIds, type BuiltBundle } from "../../domain/build/built-bundle";
 import { checkBundle } from "../../domain/bundle/check";
-import { ACT_STREAM_TYPE, actPhaseLine } from "../../domain/act-stream";
+import { actPhaseLine } from "../../domain/act-stream";
 import { PHASE_TEXT } from "../parts/model-progress";
 import { BUILD_TEXT, BuildPanel } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
 import { REFERENCE_TEXT } from "./ReferenceStep";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
+import { SUGGEST_TEXT } from "./SpecSuggestions";
 import { SPEC_PLAN_TEXT, SpecReadView } from "./SpecPlan";
 
 // The build of a specification in the build panel (slice 11 Task 22), with a fake of the act route. Synthetic values only.
@@ -181,10 +183,15 @@ describe("the section calls", () => {
   });
 
   // Slice 11 Task 38.
-  it("say that the model thinks, after the section", async () => {
-    const stream = new ReadableStream<Uint8Array>({ start: (controller) => controller.enqueue(new TextEncoder().encode(actPhaseLine("thinking"))) });
-    await toBuild(specAct({ section: () => new Response(stream, { headers: { "content-type": ACT_STREAM_TYPE } }) }));
-    await waitFor(() => expect(status()).toContain(`${SPEC_BUILD_TEXT.building(1, 3, "1. Proposer")} ${PHASE_TEXT.thinking}`));
+  it("say what the model does, after the section and after the suggestions", async () => {
+    const [section, suggest] = [openAct(actPhaseLine("waiting")), openAct(actPhaseLine("writing"))];
+    await toBuild(specAct({ section: (body) => (body.section.title === "1. Proposer" ? section.response : sectionReply(REPLIES[body.section.title])), suggest: () => suggest.response }));
+    const step = SPEC_BUILD_TEXT.building(1, 3, "1. Proposer");
+    await waitFor(() => expect(status()).toContain(`${step} ${PHASE_TEXT.waiting}`));
+    section.send(actPhaseLine("thinking"));
+    await waitFor(() => expect(status()).toContain(`${step} ${PHASE_TEXT.thinking}`));
+    section.end(await sectionReply(REPLIES["1. Proposer"]).json());
+    await waitFor(() => expect(status()).toMatch(new RegExp(`^.${SUGGEST_TEXT.working} .* ${PHASE_TEXT.writing}`)));
   });
 
   it("keep a built section, with its open question and no Run again", async () => {

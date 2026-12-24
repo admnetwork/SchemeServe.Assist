@@ -29,11 +29,11 @@ describe("the streamed act reply", () => {
 
   it("tells the phase of each line that has one, and accepts a line with no phase or with another one", async () => {
     const other = '{"type":"working","phase":"other"}\n';
-    const text = `${ACT_WORKING_LINE}${actPhaseLine("thinking")}${ACT_WORKING_LINE}${other}${actPhaseLine("writing")}${actResultLine({ status: 200, body: BODY })}`;
+    const text = `${ACT_WORKING_LINE}${actPhaseLine("waiting")}${actPhaseLine("thinking")}${ACT_WORKING_LINE}${other}${actPhaseLine("writing")}${actResultLine({ status: 200, body: BODY })}`;
     const onPhase = vi.fn();
     const reply = await wholeActReply(streamed(text, 30), onPhase);
     expect(await reply.json()).toEqual(BODY);
-    expect(onPhase.mock.calls).toEqual([["thinking"], ["writing"]]);
+    expect(onPhase.mock.calls).toEqual([["waiting"], ["thinking"], ["writing"]]);
   });
 
   // An old page reads only the type of a working line.

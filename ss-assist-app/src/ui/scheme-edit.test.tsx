@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openAct } from "../../test/act-stream";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { FakeAi, choicesReply } from "../../test/fake-ai";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
@@ -9,6 +10,8 @@ import { SEARCH_SIZE } from "../client/schemes";
 import { modifierInsurerValues } from "../domain/checks/fail/modifier-insurer-values";
 import type { OneChange } from "../domain/change/one-change";
 import worker, { type Env } from "../worker/index";
+import { actPhaseLine } from "../domain/act-stream";
+import { PHASE_TEXT } from "./parts/model-progress";
 import { App } from "./App";
 import { startOnLive } from "../../test/live-sessions";
 import { PANEL_SIZES_KEY } from "./Workspace";
@@ -519,6 +522,20 @@ describe("the scheme-edit proposal", () => {
     await request("Say hello");
     expect(await screen.findByText("Open a scheme or a case first.")).toBeTruthy();
     expect(actCalls(api)).toHaveLength(0);
+  });
+
+  // Slice 11 Task 38: the workspace gives the progress of the edit to the panel.
+  it("shows what the model does while a scheme edit runs", async () => {
+    const held = openAct(actPhaseLine("waiting"));
+    await start(routes({ [ACT_URL]: () => held.response }));
+    await openScheme();
+    await request();
+    const heading = (phase: string) => proposalPanel().findByRole("heading", { name: new RegExp(`${phase}$`) });
+    expect(await heading(PHASE_TEXT.waiting)).toBeTruthy();
+    held.send(actPhaseLine("writing"));
+    expect(await heading(PHASE_TEXT.writing)).toBeTruthy();
+    held.end(editReply(UPDATE_REQUIRED));
+    expect(await proposal2()).toBeTruthy();
   });
 
   // Slice 14 Task 16. The usage page must not take the place of a run.

@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { openAct } from "../../../test/act-stream";
 import answersRaw from "../../../test/fixtures/case/answers.json?raw";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { ownLiveSession } from "../../../test/live-sessions";
+import { actPhaseLine } from "../../domain/act-stream";
+import { PHASE_TEXT } from "../parts/model-progress";
 import { App } from "../App";
 import { LoopWorkspace } from "../LoopWorkspace";
 
@@ -237,6 +240,24 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   sessionStorage.clear();
+});
+
+describe("a request in progress", () => {
+  // Slice 11 Task 38: the workspace gives the progress of the request to the conversation.
+  it("shows what the model does, and no line after the reply", async () => {
+    const api = server();
+    const reply = openAct(actPhaseLine("waiting"));
+    api.table[ACT_URL] = () => reply.response;
+    await schemeAndFind(api);
+    fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "All cases" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await messages().findByText(`Assist is working on your request. ${PHASE_TEXT.waiting}`)).toBeTruthy();
+    reply.send(actPhaseLine("thinking"));
+    expect(await messages().findByText(`Assist is working on your request. ${PHASE_TEXT.thinking}`)).toBeTruthy();
+    reply.end({ request: { kind: "list-scheme-cases" }, model: MODEL, durationMs: 4000, issues: [] });
+    await waitFor(() => expect(lastReplyText()).toContain("I cleared the filters"));
+    await waitFor(() => expect(messages().queryByText(/Assist is working on your request/)).toBeNull());
+  });
 });
 
 describe("a list request", () => {

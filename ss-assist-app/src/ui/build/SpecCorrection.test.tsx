@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { openAct } from "../../../test/act-stream";
+import { actPhaseLine } from "../../domain/act-stream";
+import { PHASE_TEXT } from "../parts/model-progress";
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { buildJobs } from "../../../test/build-hand-over";
@@ -38,6 +41,11 @@ const status = () => screen.getByRole("status", { name: SPEC_BUILD_TEXT.statusLa
 const finished = () => waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.done));
 const items = (name: string) => within(screen.getByRole("list", { name })).getAllByRole("listitem").map((item) => item.textContent);
 const good = (body: ActBody) => sectionReply(body.section.title.startsWith("2") ? ALARM : KENNEL);
+
+it("says what the model does in a correction", async () => {
+  await build(() => openAct(actPhaseLine("thinking")).response);
+  await waitFor(() => expect(status()).toContain(`${CORRECTION_TEXT.working(1, 1, 2, "1. Kennel")} ${PHASE_TEXT.thinking}`));
+});
 
 it("shows each change of Assist by the text of its question, with the words before and after", async () => {
   await build(good);

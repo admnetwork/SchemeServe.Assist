@@ -77,6 +77,37 @@ describe("the progress of the model calls", () => {
     calls[2].end();
   });
 
+  it("waits for the start of the model with no time limit, and shows the first part at once", () => {
+    const progress = createModelProgress();
+    const call = progress.begin();
+    call.sign("waiting");
+    pass(10 * SILENT_MS);
+    expect(progress.get()).toEqual({ atWork: 1, phase: "waiting" });
+    call.sign("waiting");
+    pass(SETTLE_MS);
+    call.sign("thinking");
+    pass(SETTLE_MS);
+    expect(progress.get().phase).toBe("thinking");
+    call.end();
+  });
+
+  it("puts writing before thinking, and thinking before waiting, with calls at the same time", () => {
+    const progress = createModelProgress();
+    const [waits, thinks, writes] = [progress.begin(), progress.begin(), progress.begin()];
+    const settled = () => (pass(PHASE_HOLD_MS + SETTLE_MS), progress.get());
+    waits.sign("waiting");
+    expect(settled()).toEqual({ atWork: 3, phase: "waiting" });
+    thinks.sign("thinking");
+    expect(settled().phase).toBe("thinking");
+    writes.sign("writing");
+    expect(settled().phase).toBe("writing");
+    writes.end();
+    expect(settled().phase).toBe("thinking");
+    thinks.end();
+    expect(settled()).toEqual({ atWork: 1, phase: "waiting" });
+    waits.end();
+  });
+
   it("does not take one silent call for the silence of all", () => {
     const progress = createModelProgress();
     const [quiet, busy] = [progress.begin(), progress.begin()];

@@ -8,7 +8,6 @@ import { EXPORT_PANEL_TEXT, ExportPanel } from "./bundle/ExportPanel";
 import { ImportPanel } from "./bundle/ImportPanel";
 import type { ExportPlan } from "./bundle/useExport";
 import { Conversation } from "./Conversation";
-import { INGEST_COLUMN_TEXT, ingestText } from "./ingest/IngestColumn";
 import { MappingRunDetails, RUN_TEXT } from "./ingest/MappingRunView";
 import { PHASE_TEXT, type ModelProgress } from "./parts/model-progress";
 import { Search } from "./privacy/FindPersonal";
@@ -74,14 +73,6 @@ describe("the phase of the model in each long model call", () => {
     expect(lineOf(`${RUN_TEXT.retrying(2, ", 2 at work")} ${PHASE_TEXT.writing}`)).not.toBeNull();
     rerender(<MappingRunDetails run={run} retrying={new Set()} progress={TWO_WRITE} />);
     expect(document.querySelector(".working-line")).toBeNull();
-  });
-
-  it("the ingestion: the units, and the pages that the vision model reads", () => {
-    const submission = {} as never;
-    expect(ingestText({ kind: "mapping", submission, progress: { step: "units", done: 3, total: 5 } }, [])(", 2 at work")).toBe("Mapping the facts: 3 of 5 units done, 2 at work.");
-    const read = { page: 1, detail: "Made-up.", failure: null };
-    expect(ingestText({ kind: "loading", submission }, [{ ...read, status: "read" }, { ...read, status: "reading" }])("")).toBe("Reading the pages with the vision model: 1 of 2 pages done.");
-    expect(ingestText({ kind: "loading", submission }, [{ ...read, status: "read" }])("")).toBe(INGEST_COLUMN_TEXT.reading);
   });
 
   it("the suggestions: the parts at work", () => {
