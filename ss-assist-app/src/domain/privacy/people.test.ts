@@ -161,6 +161,9 @@ describe("words that are no value", () => {
   });
 });
 
+// Each test here checks thousands of texts. The CircleCI machine needs more than the 5 s limit of vitest for that.
+const MANY_MS = 30_000;
+
 describe("many made-up families and firms", () => {
   const FIRST = ["John", "Jane", "Anna", "Anna Maria", "Ann", "Zebedee", "Wilma", "Jo", "Rose", "May", "Tobias", "Jean-Paul", "Siân", "Bo", "Quillam"];
   const LAST = ["Mockley", "Fakenham", "Testley-Quill", "O'Fakely", "van der Testberg", "Tobias", "May", "Li", "Quillam", "Amos", "Mos"];
@@ -251,7 +254,7 @@ describe("many made-up families and firms", () => {
       const plain = "and or the of And Or The Of AND OR, Mr and Mrs, T/A, trading as";
       expect(labels.hide(plain), context).toBe(plain);
     }
-  });
+  }, MANY_MS);
 
   it("hides each name with each mark between the people", () => {
     for (let seed = 1; seed <= 1000; seed += 1) {
@@ -263,5 +266,5 @@ describe("many made-up families and firms", () => {
       expect(labels.hide(text), `seed ${seed}, ${JSON.stringify(data)}, ${text}`).not.toMatch(PRIVATE);
       if (small) expect(labels.hide(text.toLowerCase()), `seed ${seed}, small letters, ${JSON.stringify(data)}`).not.toMatch(PRIVATE);
     }
-  });
+  }, MANY_MS);
 });
