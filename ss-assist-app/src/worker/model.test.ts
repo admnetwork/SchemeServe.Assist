@@ -1,6 +1,33 @@
 import { describe, expect, it } from "vitest";
-import { FakeAi, choicesReply, platformError, responseReply, toolCallsReply, traditionalToolCallsReply, withUsage } from "../../test/fake-ai";
-import { ModelError, REASONING_EFFORTS, workersAiModel, type ModelCallReport, type ModelErrorKind, type ModelOutput, type ModelRequest } from "./model";
+import {
+  callPart,
+  choicesReply,
+  deltaPart,
+  FakeAi,
+  fakeStream,
+  firstPart,
+  platformError,
+  reasoningPart,
+  responseReply,
+  SSE_DONE,
+  sse,
+  textPart,
+  toolCallsReply,
+  totalParts,
+  traditionalToolCallsReply,
+  withUsage,
+} from "../../test/fake-ai";
+import {
+  ModelError,
+  REASONING_EFFORTS,
+  workersAiModel,
+  type ChatListener,
+  type ChatRequest,
+  type ModelCallReport,
+  type ModelErrorKind,
+  type ModelOutput,
+  type ModelRequest,
+} from "./model";
 
 const MODEL = "@cf/zai-org/glm-5.3";
 const MESSAGES = [
@@ -598,5 +625,208 @@ describe("workersAiModel observer", () => {
     expect(reports).toHaveLength(1);
     if (request.maxTokens === undefined) expect(watched.calls[0]!.inputs).not.toHaveProperty("max_tokens");
     if (request.effort === undefined) expect(watched.calls[0]!.inputs).not.toHaveProperty("reasoning_effort");
+  });
+});
+
+describe("workersAiModel chat", () => {
+  const TOOLS: ChatRequest["tools"] = [
+    { type: "function", function: { name: "find_scheme", description: "Find a scheme.", parameters: { type: "object", properties: { text: { type: "string" } } } } },
+  ];
+  const REQUEST: ChatRequest = { task: "chat", messages: MESSAGES, tools: TOOLS, effort: "high" };
+  const PROMPT_BYTES = new TextEncoder().encode(JSON.stringify(MESSAGES)).length;
+  const BASE = { model: MODEL, task: "chat", effort: "high", promptBytes: PROMPT_BYTES };
+
+  const FIND = callPart([{ index: 0, id: "call-a", name: "find_scheme", arguments: '{"text": "Shops"}' }], "tool_calls");
+  const COMPLETE = [sse(firstPart()), sse(reasoningPart("Made-up thought")), sse(textPart("Hello ")), sse(textPart("there", "stop")), ...totalParts(600, 30, 512).map(sse), SSE_DONE];
+
+  type Fake = ReturnType<typeof fakeStream>;
+
+  // Make one chat call. The clock starts at 1000 and reads 1250 at the end.
+  function start(step: Fake | { reply: unknown } | { error: unknown }, request: ChatRequest = REQUEST, listener: Partial<ChatListener> = {}) {
+    const ai = new FakeAi(["stream" in step ? { reply: step.stream } : step]);
+    const reports: ModelCallReport[] = [];
+    const texts: string[] = [];
+    const reply = workersAiModel({ AI: ai, AI_MODEL: MODEL }, clock(1000, 1250), (report) => reports.push(report)).chat(request, {
+      onText: (text) => void texts.push(text),
+      ...listener,
+    });
+    return { ai, reports, texts, reply };
+  }
+
+  it("sends the messages, the tools, the effort, and stream, with no output cap", async () => {
+    const { ai, reply } = start(fakeStream(COMPLETE));
+    await reply;
+    expect(ai.calls).toEqual([
+      {
+        model: MODEL,
+        inputs: { messages: MESSAGES, tools: TOOLS, tool_choice: "auto", stream: true, stream_options: { include_usage: true }, reasoning_effort: "high" },
+      },
+    ]);
+  });
+
+  it("sends no tool field for an empty list and no effort when the request sets none", async () => {
+    const { ai, reply } = start(fakeStream(COMPLETE), { task: "chat", messages: MESSAGES, tools: [] });
+    await reply;
+    expect(ai.calls[0]!.inputs).toEqual({ messages: MESSAGES, stream: true, stream_options: { include_usage: true } });
+  });
+
+  it("sends the earlier calls and their results in the form of the platform", async () => {
+    const call = { id: "call-a", name: "find_scheme", arguments: '{"text": "Shops"}' };
+    const wire = { id: "call-a", type: "function", function: { name: "find_scheme", arguments: '{"text": "Shops"}' } };
+    const { ai, reply } = start(fakeStream(COMPLETE), {
+      ...REQUEST,
+      messages: [
+        { role: "user", content: "Find Shops" },
+        { role: "assistant", content: "", calls: [call] },
+        { role: "tool", callId: "call-a", content: "No scheme" },
+        { role: "assistant", content: "I will look again.", calls: [call] },
+        { role: "assistant", content: "Done", calls: [] },
+      ],
+    });
+    await reply;
+    expect(ai.calls[0]!.inputs.messages).toEqual([
+      { role: "user", content: "Find Shops" },
+      { role: "assistant", content: null, tool_calls: [wire] },
+      { role: "tool", tool_call_id: "call-a", content: "No scheme" },
+      { role: "assistant", content: "I will look again.", tool_calls: [wire] },
+      { role: "assistant", content: "Done" },
+    ]);
+  });
+
+  it("gives each text part live, then the complete reply, and one report", async () => {
+    const { reports, texts, reply } = start(fakeStream(COMPLETE));
+    expect(await reply).toEqual({ end: "complete", text: "Hello there", calls: [], model: MODEL, durationMs: 250, promptTokens: 600, completionTokens: 30 });
+    expect(texts).toEqual(["Hello ", "there"]);
+    expect(reports).toEqual([{ ...BASE, outcome: "ok", durationMs: 250, promptTokens: 600, cachedPromptTokens: 512, completionTokens: 30 }]);
+  });
+
+  it("gives one call", async () => {
+    const { reply } = start(fakeStream([sse(firstPart()), sse(FIND), SSE_DONE]));
+    expect(await reply).toMatchObject({ end: "complete", text: "", calls: [{ id: "call-a", name: "find_scheme", arguments: '{"text": "Shops"}' }] });
+  });
+
+  it("gives several calls with text", async () => {
+    const both = callPart([{ index: 0, arguments: "}" }, { index: 1, id: "call-b", name: "find_scheme", arguments: "{}" }], "tool_calls");
+    const { reply } = start(fakeStream([sse(textPart("I will look.")), sse(callPart([{ index: 0, id: "call-a", name: "find_scheme", arguments: "{" }])), sse(both), SSE_DONE]));
+    expect(await reply).toMatchObject({
+      end: "complete",
+      text: "I will look.",
+      calls: [
+        { id: "call-a", name: "find_scheme", arguments: "{}" },
+        { id: "call-b", name: "find_scheme", arguments: "{}" },
+      ],
+    });
+  });
+
+  it("gives cut with the text so far and no calls, and reports the sum of the parts", async () => {
+    const { reports, reply } = start(fakeStream([sse(firstPart()), sse(textPart("Hel")), sse(callPart([{ index: 0, id: "call-a", name: "find_scheme", arguments: "{}" }]))]));
+    expect(await reply).toEqual({ end: "cut", text: "Hel", model: MODEL, durationMs: 250, promptTokens: 600, completionTokens: 4 });
+    expect(reports).toEqual([{ ...BASE, outcome: "cut", durationMs: 250, promptTokens: 600, completionTokens: 4 }]);
+  });
+
+  it("gives bad-reply for broken arguments, with one report that has the tokens and no text", async () => {
+    const broken = callPart([{ index: 0, id: "call-a", name: "find_scheme", arguments: '{"text": "Sho' }], "tool_calls");
+    const { reports, reply } = start(fakeStream([sse(firstPart()), sse(broken), ...totalParts(600, 30).map(sse), SSE_DONE]));
+    expect(await kindOf(reply)).toBe("bad-reply");
+    expect(reports).toEqual([{ ...BASE, outcome: "bad-reply", durationMs: 250, promptTokens: 600, cachedPromptTokens: 0, completionTokens: 30 }]);
+  });
+
+  it("stops the stream at a part with an unknown shape", async () => {
+    const fake = fakeStream([sse(firstPart()), sse(deltaPart({ tool_calls: [{ index: 0 }] }))], "wait");
+    const { reports, reply } = start(fake);
+    expect(await kindOf(reply)).toBe("bad-reply");
+    expect(fake.cancelled()).toBe(true);
+    expect(reports).toHaveLength(1);
+  });
+
+  it("gives bad-reply when the platform gives no stream", async () => {
+    const { reports, reply } = start({ reply: choicesReply("Hi") });
+    expect(await kindOf(reply)).toBe("bad-reply");
+    expect(reports).toEqual([{ ...BASE, outcome: "bad-reply", durationMs: 250 }]);
+  });
+
+  it("gives the kind of a platform error before the stream, and does not say that it opened", async () => {
+    let opened = false;
+    const { reports, reply } = start({ error: platformError(429, "AiError: 3040: Synthetic platform text") }, REQUEST, { onOpen: () => void (opened = true) });
+    expect(await kindOf(reply)).toBe("rate-limited");
+    expect(opened).toBe(false);
+    expect(reports).toEqual([{ ...BASE, outcome: "rate-limited", durationMs: 250, platformStatus: 429, platformCode: 3040 }]);
+  });
+
+  it.each<[string, Fake]>([
+    ["a read that fails", fakeStream([sse(firstPart()), sse(textPart("Hel"))], { error: platformError(504, "Synthetic platform text") })],
+    ["an error part", fakeStream([sse(firstPart()), sse(textPart("Hel")), sse({ error: { message: "Request timed out", status: 504 } })])],
+  ])("gives the kind of a platform error during the stream: %s", async (_, fake) => {
+    const { reports, texts, reply } = start(fake);
+    const error = await reply.then(() => undefined, (reason: unknown) => reason);
+    expect(error).toMatchObject({ kind: "unavailable", status: 504, message: "The model is not available now. Try again later." });
+    expect(texts).toEqual(["Hel"]);
+    expect(reports).toEqual([{ ...BASE, outcome: "unavailable", durationMs: 250, promptTokens: 600, completionTokens: 2, platformStatus: 504 }]);
+  });
+
+  it("says that the stream opened before the first text", async () => {
+    const order: string[] = [];
+    await start(fakeStream(COMPLETE), REQUEST, { onOpen: () => void order.push("open"), onText: (text) => void order.push(text) }).reply;
+    expect(order).toEqual(["open", "Hello ", "there"]);
+  });
+
+  it("stops the read and reports once when the caller aborts during a read that waits", async () => {
+    const stop = new AbortController();
+    const fake = fakeStream([sse(firstPart()), sse(textPart("Hel"))], "wait");
+    const { reports, reply } = start(fake, REQUEST, { signal: stop.signal, onText: () => void setTimeout(() => stop.abort(), 0) });
+    expect(await reply).toEqual({ end: "stopped", text: "Hel", model: MODEL, durationMs: 250, promptTokens: 600, completionTokens: 2 });
+    expect(fake.cancelled()).toBe(true);
+    expect(reports).toEqual([{ ...BASE, outcome: "stopped", durationMs: 250, promptTokens: 600, completionTokens: 2 }]);
+  });
+
+  it("stops when the caller aborts while its own onText waits", async () => {
+    const stop = new AbortController();
+    const fake = fakeStream(COMPLETE);
+    const onText = () => {
+      stop.abort();
+      return new Promise<void>(() => undefined);
+    };
+    const { reports, reply } = start(fake, REQUEST, { signal: stop.signal, onText });
+    expect(await reply).toMatchObject({ end: "stopped", text: "Hello " });
+    expect(fake.cancelled()).toBe(true);
+    expect(reports).toMatchObject([{ outcome: "stopped" }]);
+  });
+
+  it("reports once when the caller aborts before the stream opens, and cancels the late stream", async () => {
+    const stop = new AbortController();
+    const fake = fakeStream(COMPLETE);
+    let open: (stream: unknown) => void = () => undefined;
+    const reports: ModelCallReport[] = [];
+    const AI = { run: () => new Promise<unknown>((resolve) => (open = resolve)) };
+    const reply = workersAiModel({ AI, AI_MODEL: MODEL }, clock(1000, 1250), (report) => reports.push(report)).chat(REQUEST, { signal: stop.signal, onText: () => undefined });
+    stop.abort();
+    expect(await reply).toEqual({ end: "stopped", text: "", model: MODEL, durationMs: 250 });
+    open(fake.stream);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fake.cancelled()).toBe(true);
+    expect(reports).toEqual([{ ...BASE, outcome: "stopped", durationMs: 250 }]);
+  });
+
+  it("makes no call and no report when the signal is already aborted", async () => {
+    const { ai, reports, reply } = start(fakeStream(COMPLETE), REQUEST, { signal: AbortSignal.abort() });
+    expect(await reply).toEqual({ end: "stopped", text: "", model: MODEL, durationMs: 0 });
+    expect(ai.calls).toEqual([]);
+    expect(reports).toEqual([]);
+  });
+
+  it("stops the stream, reports, and gives the error of the caller when onText fails", async () => {
+    const fake = fakeStream(COMPLETE);
+    const { reports, reply } = start(fake, REQUEST, { onText: () => Promise.reject(new Error("the writer closed")) });
+    await expect(reply).rejects.toThrow("the writer closed");
+    expect(fake.cancelled()).toBe(true);
+    expect(reports).toMatchObject([{ outcome: "stopped", promptTokens: 600 }]);
+  });
+
+  it("gives no-binding and failed with no report, as run does", async () => {
+    const reports: ModelCallReport[] = [];
+    const chat = (env: Parameters<typeof workersAiModel>[0]) => workersAiModel(env, clock(), (report) => reports.push(report)).chat(REQUEST, { onText: () => undefined });
+    expect(await kindOf(chat({ AI_MODEL: MODEL }))).toBe("no-binding");
+    expect(await kindOf(chat({ AI: new FakeAi([]) }))).toBe("failed");
+    expect(reports).toEqual([]);
   });
 });

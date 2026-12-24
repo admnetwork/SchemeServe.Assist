@@ -85,3 +85,79 @@ export function clefChoiceReply(
     usage: { input_tokens: options.inputTokens ?? 120, output_tokens: 0 },
   };
 }
+
+// The parts of a chat stream of GLM 5.3, in the shape that the probe of slice 13 Task 5 recorded on 2026-12-24.
+// Each part has a usage with its own tokens only. The first part has the prompt tokens.
+type StreamPart = Record<string, unknown>;
+
+function partUsage(prompt: number, completion: number, cached = 0): Record<string, unknown> {
+  return { prompt_tokens: prompt, completion_tokens: completion, total_tokens: prompt + completion, prompt_tokens_details: { cached_tokens: cached }, neurons: 0 };
+}
+
+export function deltaPart(delta: Record<string, unknown>, finish: string | null = null, usage = partUsage(0, 2)): StreamPart {
+  return {
+    id: "chatcmpl-made-up",
+    object: "chat.completion.chunk",
+    created: 1798084614,
+    model: "@cf/zai-org/glm-5.3",
+    choices: [{ index: 0, delta, logprobs: null, finish_reason: finish, token_ids: null }],
+    usage,
+    p: "x1y2z3",
+  };
+}
+
+export const firstPart = (promptTokens = 600): StreamPart => deltaPart({ role: "assistant", content: "" }, null, partUsage(promptTokens, 0));
+
+export const textPart = (content: string, finish: string | null = null): StreamPart => deltaPart({ content }, finish);
+
+export const reasoningPart = (text: string, content?: string): StreamPart =>
+  deltaPart({ ...(content === undefined ? {} : { content }), reasoning: text, reasoning_content: text });
+
+// A piece of a tool call. The first piece of a call has the id and the name.
+export type FakeCallPiece = { index: number; id?: string; name?: string; arguments?: string };
+
+export const callPart = (pieces: FakeCallPiece[], finish: string | null = null): StreamPart =>
+  deltaPart(
+    {
+      tool_calls: pieces.map(({ index, id, name, arguments: args }) => ({
+        ...(id === undefined ? {} : { id, type: "function" }),
+        index,
+        function: { ...(name === undefined ? {} : { name }), ...(args === undefined ? {} : { arguments: args }) },
+      })),
+    },
+    finish,
+  );
+
+// The two parts after the finish reason: a part with no choice, and the total of the call.
+export const totalParts = (promptTokens: number, completionTokens: number, cachedTokens = 0): StreamPart[] => [
+  { ...deltaPart({}), choices: [], usage: partUsage(0, 0, cachedTokens) },
+  { response: "", usage: partUsage(promptTokens, completionTokens, cachedTokens) },
+];
+
+export const sse = (part: unknown): string => `data: ${JSON.stringify(part)}\n\n`;
+
+export const SSE_DONE = "data: [DONE]\n\n";
+
+// A stream of these chunks. A string chunk becomes its UTF-8 bytes. after says what follows the last chunk: the end of
+// the stream, a read that waits, or a read that fails with error. cancelled tells whether the reader cancelled it.
+export function fakeStream(chunks: (string | Uint8Array)[], after: "close" | "wait" | { error: unknown } = "close"): { stream: ReadableStream<Uint8Array>; cancelled(): boolean } {
+  const left = chunks.map((chunk) => (typeof chunk === "string" ? new TextEncoder().encode(chunk) : chunk));
+  let cancelled = false;
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        const next = left.shift();
+        if (next !== undefined) controller.enqueue(next);
+        else if (after === "close") controller.close();
+        else if (after === "wait") return new Promise<void>(() => undefined);
+        else controller.error(after.error);
+        return undefined;
+      },
+      cancel() {
+        cancelled = true;
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  return { stream, cancelled: () => cancelled };
+}

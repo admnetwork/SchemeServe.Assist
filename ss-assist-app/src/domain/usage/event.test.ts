@@ -117,7 +117,7 @@ describe("checkUsageEvent: events that match the schema", () => {
     accepts({ ...without(modelCall(), "promptTokens", "completionTokens", "neurons"), status: 503, outcome: "rate-limited", platformStatus: 429 }));
 
   it("accepts each model call outcome", () => {
-    for (const outcome of ["ok", "rate-limited", "unavailable", "no-binding", "bad-reply", "bad-request", "too-large", "failed"])
+    for (const outcome of ["ok", "rate-limited", "unavailable", "no-binding", "bad-reply", "bad-request", "too-large", "failed", "cut", "stopped"])
       accepts({ ...modelCall(), outcome });
   });
 
