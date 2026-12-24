@@ -1,8 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
-import { deferred, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { jobIdOf, jobIdsOf } from "../../../test/usage-jobs";
+import { openCookieSession } from "../../client/cookie-session";
 import type { Session } from "../../client/session";
 import { JOB_HEADER, parseJobContext } from "../../domain/usage/job-context";
-import { createJobs, openJob, USAGE_ROUTE, withJob } from "./job";
+import { changeMade, createJobs, openJob, USAGE_ROUTE, withJob } from "./job";
+
+function devSession(): Session {
+  const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
+  if (!opened.ok) throw new Error("no session");
+  return opened.session;
+}
 
 describe("the job in the browser", () => {
   it("gives each job its own id", () => {
@@ -131,5 +139,57 @@ describe("the jobs of a workflow", () => {
     reply.resolve(measured());
     expect((await call).status).toBe(200);
     expect(bodies()).toMatchObject([{ browserEvents: 0 }]);
+  });
+
+  // Slice 14 Task 13: the SchemeServe calls of a job, and a change that SchemeServe made.
+  it("clientOf sends the job id, counts as a call for endIfCalled, and adds no usage event", async () => {
+    const { jobs, fake, bodies } = setup();
+    const session = devSession();
+    const own = createJobs("export", session, fake.fetch, () => 0);
+    const job = own.open();
+    await own.clientOf(job).get("/schemes/55");
+    expect(jobIdOf(fake.calls[0]!)).toBe(job.jobId);
+    own.endIfCalled(job, "failed");
+    expect(bodies()).toEqual([{ jobId: job.jobId, workflow: "export", outcome: "failed", browserMs: 0, browserEvents: 0 }]);
+    // The client of an ended job keeps its id. With no job, the client sends no id.
+    await own.clientOf(job).get("/schemes/55");
+    await own.clientOf(undefined).get("/schemes/55");
+    expect(jobIdsOf(fake.calls).slice(1)).toEqual([job.jobId, undefined]);
+    jobs.leave();
+    expect(bodies()).toHaveLength(1);
+  });
+
+  it("clientOf tells of each write that SchemeServe took, not of a read or a refused write", async () => {
+    let status = 200;
+    const fake = fakeFetch(() => json(status, {}));
+    const own = createJobs("import", devSession(), fake.fetch);
+    const onWrite = vi.fn();
+    const client = own.clientOf(own.open(), onWrite);
+    await client.get("/schemes/55");
+    status = 400;
+    await client.post("/insurers", {});
+    expect(onWrite).not.toHaveBeenCalled();
+    status = 200;
+    await client.post("/insurers", {});
+    expect(onWrite).toHaveBeenCalledTimes(1);
+  });
+
+  it("a job whose change was made ends as confirmed on each way to end", () => {
+    const { jobs, bodies } = setup();
+    const [ended, left] = [jobs.open(), jobs.open()];
+    jobs.made(ended);
+    jobs.made(left);
+    jobs.end(ended, "failed");
+    jobs.leave();
+    jobs.made(ended);
+    expect(bodies().map(({ jobId, outcome }) => [jobId, outcome])).toEqual([[ended.jobId, "confirmed"], [left.jobId, "confirmed"]]);
+  });
+
+  it("a change is made when a step is done or held, or when only its read-back differs", () => {
+    expect(changeMade([{ n: 1, state: "failed" }, { n: 2, state: "not run" }])).toBe(false);
+    expect(changeMade([{ n: 1, state: "outcome unknown" }])).toBe(false);
+    expect(changeMade([{ n: 1, state: "failed", check: "differs" }])).toBe(true);
+    expect(changeMade([{ n: 1, state: "held" }])).toBe(true);
+    expect(changeMade([{ n: 1, state: "done" }, { n: 2, state: "failed" }])).toBe(true);
   });
 });

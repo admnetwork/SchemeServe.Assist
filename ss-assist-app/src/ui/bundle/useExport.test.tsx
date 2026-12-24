@@ -3,6 +3,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { jobIdOf, jobIdsOf, summariesOf } from "../../../test/usage-jobs";
 import { openCookieSession } from "../../client/cookie-session";
 import type { BundleKind, Manifest } from "../../domain/bundle/types";
 import { EXPORT_TEXT, NO_CUT, slowDownText, unexpectedReason, useExport } from "./useExport";
@@ -221,6 +222,66 @@ describe("useExport and 429", () => {
     expect(api.flight.most).toBe(1);
     const gaps = api.flight.ruleTimes.slice(1).map((time, index) => time - api.flight.ruleTimes[index]);
     expect(Math.min(...gaps)).toBeGreaterThanOrEqual(1000);
+  });
+
+  // Slice 14 Task 13: each read of an export is one usage job.
+  describe("the job of an export", () => {
+    async function readNow(result: ReturnType<typeof renderExport>["result"]) {
+      await act(async () => {
+        const pending = result.current.read(SCHEME_ID, "saved", KINDS);
+        await vi.runAllTimersAsync();
+        await pending;
+      });
+    }
+
+    it("has one id on each read, and ends as confirmed when the file is made", async () => {
+      vi.useFakeTimers();
+      const { fake } = routes();
+      const { result } = renderExport(fake.fetch);
+      await readNow(result);
+      expect(result.current.stateFor(SCHEME_ID).status).toBe("ready");
+      expect(summariesOf(fake)).toEqual([]);
+      await act(() => result.current.download(SCHEME_ID, "zip", false));
+      await act(() => result.current.download(SCHEME_ID, "zip", false));
+      const [summary] = summariesOf(fake);
+      expect(summariesOf(fake)).toHaveLength(1);
+      expect(summary).toMatchObject({ workflow: "export", outcome: "confirmed" });
+      expect(new Set(jobIdsOf(fake.calls))).toEqual(new Set([summary!.jobId]));
+      // No read of an export goes to ReportsApi, because Core uses the id of the job there as the id of a report.
+      expect(fake.calls.filter((call) => call.url.includes("/reports"))).toEqual([]);
+    });
+
+    it("ends as failed when a read fails", async () => {
+      vi.useFakeTimers();
+      const { fake } = routes({}, {}, { [`${LIVE}/rules/4002`]: () => json(403, {}) });
+      const { result } = renderExport(fake.fetch);
+      await readNow(result);
+      expect(summariesOf(fake)).toMatchObject([{ workflow: "export", outcome: "failed", jobId: jobIdOf(fake.calls[0]!) }]);
+    });
+
+    it("ends as not confirmed when a new read replaces it, and a late read keeps the id of its own job", async () => {
+      vi.useFakeTimers();
+      const held = deferred<Response>();
+      const { fake } = routes({}, { [`${LIVE}/schemes/${SCHEME_ID}`]: held.promise });
+      const { result } = renderExport(fake.fetch);
+      await act(async () => {
+        const first = result.current.read(SCHEME_ID, "saved", KINDS);
+        await vi.advanceTimersByTimeAsync(10);
+        const second = result.current.read(SCHEME_ID, "saved", KINDS);
+        held.resolve(json(200, {}));
+        await vi.runAllTimersAsync();
+        await Promise.all([first, second]);
+      });
+      const first = jobIdOf(fake.calls[0]!);
+      expect(first).toBeDefined();
+      expect(summariesOf(fake)).toMatchObject([{ outcome: "not-confirmed", jobId: first }]);
+      // The first run sent its one read. Each later read is of the second job.
+      const later = new Set(jobIdsOf(fake.calls).slice(1));
+      expect(later.size).toBe(1);
+      expect(later.has(first)).toBe(false);
+      window.dispatchEvent(new Event("pagehide"));
+      expect(summariesOf(fake)[1]).toMatchObject({ outcome: "abandoned", jobId: [...later][0] });
+    });
   });
 
   it("stops the wait and sends nothing more when the run is dropped", async () => {

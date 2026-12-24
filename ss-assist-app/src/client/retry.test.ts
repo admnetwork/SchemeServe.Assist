@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred, fakeFetch, json } from "../../test/fake-fetch";
+import { jobIdsOf } from "../../test/usage-jobs";
 import { createApiClient, type ApiClient } from "./api";
 import { pacedReads, READ_RETRIES, ReadStoppedError, retryAfterMs, type RunReadOptions } from "./retry";
 import { openSession, StaleSessionError, type Session } from "./session";
@@ -186,6 +187,21 @@ describe("pacedReads", () => {
     await stopped;
     await vi.advanceTimersByTimeAsync(120_000);
     expect(fake.calls).toHaveLength(1);
+  });
+
+  // Slice 14 Task 13: each run of an import or an export has the client of its own job. The queue stays shared.
+  it("sends the reads of a run through the client of the run, and keeps one pace for all runs", async () => {
+    const fake = answers();
+    const session = devSession();
+    const queue = pacedReads(createApiClient(session, { fetch: fake.fetch }));
+    const jobId = "0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01";
+    const isCurrent = () => true;
+    const own = queue.reads({ isCurrent, api: createApiClient(session, { fetch: fake.fetch, jobId }) });
+    const reads = Promise.all([own.get("/schemes/1"), queue.reads({ isCurrent }).get("/schemes/2")]);
+    await vi.runAllTimersAsync();
+    await reads;
+    expect(jobIdsOf(fake.calls)).toEqual([jobId, undefined]);
+    expect(fake.times).toEqual([START, START + 1000]);
   });
 
   it("sends nothing when the run is no longer current before the read", async () => {
