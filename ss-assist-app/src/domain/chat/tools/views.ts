@@ -374,7 +374,7 @@ export const openPanel: ChatTool<{ panel: Panel }> = {
   class: "view",
   source: "scheme",
   description:
-    "Open a panel of the page for the person. With a scheme open: export, submission, and endorsements (load endorsements from a file). With no scheme open: import (a bundle) and build (a scheme from a source). With a case open: case.",
+    "Open a panel of the page for the person. With a scheme open: export, submission, and endorsements (load endorsements from a file). With no scheme open: import, for a bundle, and build, for a scheme from a source. With a case open: case.",
   help: "Opens a panel: the export, the import, the build, the submission, the endorsement load, or the open case.",
   schema: { type: "object", properties: { panel: { type: "string", enum: [...PANELS] } }, required: ["panel"], additionalProperties: false },
   parse(value) {

@@ -166,7 +166,7 @@ describe("a conversation about a scheme", () => {
     expect(JSON.parse(String(chatCalls(api)[0].init.body))).toEqual({
       messages: [{ role: "user", content: REQUEST }],
       mode: "fast",
-      tools: ["find_scheme", "open_scheme", "read_open_scheme", "read_question_set", "search_scheme", "read_rules", "read_endorsements", "read_lookups", "read_ratings", "read_checks", "read_case", "read_case_answers", "read_submission", "read_submission_facts"],
+      tools: ["find_scheme", "open_scheme", "read_open_scheme", "read_question_set", "search_scheme", "read_rules", "read_endorsements", "read_lookups", "read_ratings", "read_checks", "read_case", "read_case_answers", "read_submission", "read_submission_facts", "show_rules", "show_rule", "show_warnings", "compare_insurers", "show_insurer_change", "compare_schemes", "list_cases", "search_clients", "open_case", "open_panel", "test_rules", "compare_versions"],
     });
     const last = messagesOf(chatCalls(api)[2]);
     expect(last.map((message) => message.role)).toEqual(["user", "assistant", "tool", "assistant", "tool", "tool"]);
@@ -666,7 +666,7 @@ describe("an open scheme and unsaved work", () => {
     await waitFor(() => expect(api.calls.some((call) => call.url.includes("/interfaceaccess"))).toBe(true));
     replies[0].send(done(callOf("c1", "open_scheme", { schemeId: 66 })));
     await log().findByText("Made-up last reply.");
-    expect(log().getByRole("button", { name: /^Assist is busy with other work/ })).toBeTruthy();
+    expect(log().getByRole("button", { name: /^Assist writes to SchemeServe now/ })).toBeTruthy();
     expect(api.calls.some((call) => call.url === `${DEV}/schemes/66`)).toBe(false);
   });
 

@@ -116,7 +116,7 @@ export const compareVersions: ChatTool<{ from: VersionRef; to: VersionRef; start
     const from = versionOf(read.fields, "from", "published", issues);
     const to = versionOf(read.fields, "to", "saved", issues);
     const start = optionalNumber(read.fields, "start", issues) ?? 1;
-    if (issues.length === 0 && from === to) issues.push({ path: "$.to", message: "expected another version than from" });
+    if (issues.length === 0 && from === to) issues.push({ path: "$.to", message: "expected a version that differs from the first version" });
     return issues.length > 0 ? { ok: false, issues } : { ok: true, args: { from, to, start } };
   },
   blocked: (state) => needsScheme(state) || viewBlocked(state),
