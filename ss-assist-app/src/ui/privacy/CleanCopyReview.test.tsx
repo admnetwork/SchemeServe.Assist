@@ -116,20 +116,21 @@ describe("the review of a clean copy", { timeout: 20_000 }, () => {
   });
 
   it("lists the words of a kept value at other places, does not block for them, and says how to replace one", async () => {
-    await search(`Penworth Roofing Ltd.\n${"Mr Penworth phoned.\n".repeat(23)}`, [["Company", "Penworth Roofing Ltd"]]);
-    press("Keep the original of Penworth Roofing Ltd");
+    await search(`Penworth Roofing Ltd.\n${"Mr Penworth phoned.\n".repeat(23)}Quillby Joinery Ltd.\nMr Quillby, Mr Quillby.`, [["Company", "Penworth Roofing Ltd"], ["Company", "Quillby Joinery Ltd"]]);
+    for (const name of ["Penworth Roofing Ltd", "Quillby Joinery Ltd"]) press(`Keep the original of ${name}`);
     const open = within(panel().getByRole("list", { name: "Look at this before you download" }));
-    const group = open.getByText(/23 places have a word of a value that you kept\. .*"Text to add"/).closest("li")!;
-    const items = within(group).getAllByRole("listitem");
-    expect(items[0]!.textContent).toBe("Penworth: line 2. You kept Penworth Roofing Ltd.");
-    expect(items).toHaveLength(21);
-    expect(items[20]!.textContent).toBe("3 more places are not in this list.");
+    const group = open.getByText(/25 places have a word of a value that you kept\. .*"Text to add"/).closest("li")!;
+    // One item for each name, with each of its lines. No limit can hide a name.
+    expect(within(group).getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual([
+      `Penworth: lines ${Array.from({ length: 23 }, (_, n) => n + 2).join(", ")}. You kept Penworth Roofing Ltd.`,
+      "Quillby: line 26 (2 places). You kept Quillby Joinery Ltd.",
+    ]);
     fireEvent.click(signOff());
     expect(button("Download Markdown").disabled).toBe(false);
     fireEvent.change(panel().getByLabelText("Text to add"), { target: { value: "Mr Penworth" } });
     press("Add to the list");
     expect(copyText()).toMatch(/^Penworth Roofing Ltd\.\nMr (?!Penworth)/);
-    expect(open.queryByText(/a word of a value that you kept/)).toBeNull();
+    expect(open.getByText(/2 places have a word of a value that you kept/)).toBeTruthy();
   });
 
   it("does not list a kept value at a place where a longer value goes", async () => {
