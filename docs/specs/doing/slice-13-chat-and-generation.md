@@ -395,7 +395,7 @@ Rules of the report (Task 23):
 - The report has the scheme id, and no scheme name and no case id.
 - The conversation is a choice that is off. It goes back to off when the form closes.
 - `report_problem` opens the form with a draft of the three texts. If the person already wrote words there, they stay, and the draft does not go in.
-- A draft that the person did not change goes away at a new conversation. It also goes away when another scheme takes the place of the last one. The first open of a scheme keeps it. The words of the person stay, with a note that they are from before and can hold real client details.
+- A draft that the person did not change goes away at a new conversation. It also goes away when another scheme or case takes the place of the last one. The same is true when a case closes that the chat could read. The first open of a scheme or a case keeps it. The words of the person stay, with a note that they are from before and can hold real client details.
 - In the two files, each message of the conversation is a quote. So a reply cannot look like a log line or a message of the person.
 - `give_feedback` opens the comment box only.
 - A tool must have a source, so the two tools use the open scheme. With that source off, the model names the button.

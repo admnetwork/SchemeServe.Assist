@@ -13,7 +13,7 @@ export type ReportControl = FormControl & {
   byChat: boolean;
   // True when that draft has real values in place of the labels of the model.
   hidden: boolean;
-  // True when the words are from before a new conversation or another scheme.
+  // True when the words are from before a new conversation, or from another scheme or case.
   older: boolean;
   // The report as it is now. withConversation is the choice of the person.
   report: (at: Date, withConversation: boolean) => string;
@@ -23,7 +23,7 @@ const TEXT = {
   title: "Report a problem",
   byChat: "The chat wrote this draft. Check it, and change what is not correct.",
   hidden: 'With "Hide personal data", the draft has the real values, and not the labels.',
-  older: "These words are from before the new conversation or the other scheme. They can hold real client details. Check them, or remove them.",
+  older: "These words are from before a new conversation, or from another scheme or case. They can hold real client details. Check them, or remove them.",
   added: "Assist adds the environment, its version, the scheme id, the time, and the log of this session. The log has no answers and no names.",
   conversation: "Add the whole conversation",
   conversationWarning: 'The conversation can hold client details, also with "Hide personal data".',

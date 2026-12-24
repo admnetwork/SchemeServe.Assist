@@ -805,8 +805,6 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     return unsentText();
   };
   const chatPage = useRef<ChatPage | undefined>(undefined);
-  // "Give feedback" and "Report a problem". A tool of the chat can open each one.
-  const forms = useForms(() => chatSettings.dataNow() !== "real", subjectSchemeId);
   // The view that a tool of the chat opened. While it shows, the composer still sends to the chat, and not to the requests in
   // words of that view, and the box names its receiver. Temporary until Task 17, when the chat gets each message.
   const [viewByChat, setViewByChat] = useState<typeof view.kind | undefined>(undefined);
@@ -824,6 +822,12 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       caseId: now.kind === "open" ? now.openCase.caseId : now.kind === "reading" ? now.caseId : undefined,
       submissionId: ingest.submissionId(),
     };
+  });
+  // "Give feedback" and "Report a problem". A tool of the chat can open each one.
+  const forms = useForms(() => chatSettings.dataNow() !== "real", {
+    schemeId: subjectSchemeId,
+    caseId: cases.state.kind === "reading" ? cases.state.caseId : cases.openCase?.caseId,
+    caseShared: sources.now().case !== 0,
   });
   const submissionNow = (): SubmissionData | undefined => {
     const now = ingest.state;
