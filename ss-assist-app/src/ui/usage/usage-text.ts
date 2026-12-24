@@ -102,7 +102,7 @@ export function coreText(core: CoreCount, jobs: number): string {
 export function coreGapText({ gaps }: CoreCount): string | undefined {
   const jobs = new Set(gaps.flatMap((gap) => gap.jobIds ?? [])).size;
   if (jobs === 0) return undefined;
-  return `The count of ${plural(jobs, "job", "jobs")} is not whole, because Arden did not give each row. The page shows such a job as not counted. Select ${USAGE_TEXT.count} to read it again.`;
+  return `The count of ${plural(jobs, "job", "jobs")} is not whole, because Arden did not give each row. The page shows such a job as not counted.`;
 }
 
 export function coreUnmatchedText(unmatched: number): string {

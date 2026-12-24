@@ -43,54 +43,8 @@ function figure(name: FigureName, label: string = FIGURE_LABELS[name]): Column {
   return { label, mark: FIGURE_MARKS[name] };
 }
 
-type ExtraColumn =
-  | "table"
-  | "environment"
-  | "item"
-  | "value"
-  | "siteId"
-  | "userId"
-  | "jobId"
-  | "workflowSource"
-  | "median"
-  | "p95"
-  | "costSource"
-  | "startedAt"
-  | "endedAt"
-  | "reason"
-  | "inputCharsSource"
-  | "eventId"
-  | "eventVersion"
-  | "kind"
-  | "task"
-  | "effort"
-  | "callOutcome"
-  | "status"
-  | "platformStatus"
-  | "platformCode"
-  | "durationMs"
-  | "wallMs"
-  | "requestBytes"
-  | "responseBytes"
-  | "promptBytes"
-  | "cachedTokensIn"
-  | "reasoningTokens"
-  | "textTokens"
-  | "textChars"
-  | "rates"
-  | "submissionChars"
-  | "browserInputChars"
-  | "fileBytes"
-  | "fileKind"
-  | "unitPages"
-  | "facts"
-  | "browserMs";
-
-type ColumnName = FigureName | ExtraColumn;
-type Row = Partial<Record<ColumnName, Cell>>;
-
 // The columns in the order of the file. The type makes sure that each figure has a column.
-const COLUMNS: Readonly<Record<ColumnName, Column>> = {
+const COLUMNS = {
   table: { label: "Table" },
   environment: { label: "Environment" },
   item: { label: "Item" },
@@ -168,7 +122,10 @@ const COLUMNS: Readonly<Record<ColumnName, Column>> = {
   unitPages: { label: "Pages of the mapping unit", mark: MEASURED },
   facts: { label: "Facts of the mapping unit", mark: MEASURED },
   browserMs: { label: "Job time in ms", mark: BROWSER },
-};
+} satisfies Record<FigureName, Column> & Record<string, Column>;
+
+type ColumnName = keyof typeof COLUMNS;
+type Row = Partial<Record<ColumnName, Cell>>;
 
 const COLUMN_NAMES = Object.keys(COLUMNS) as ColumnName[];
 
@@ -275,7 +232,10 @@ function aboutRows(environment: EnvironmentName, ready: UsageReady, report: Usag
     ["Date of the rate table", rates.priceDate],
     ["Count of the Core calls", core.run.status === "idle" ? "The page did not count the Core calls." : countedText(core, jobIds.length)],
     ...(core.unmatched > 0 ? [["Rows of the Core search", coreUnmatchedText(core.unmatched)] satisfies [string, Cell]] : []),
-    ["Sums", "Filter the column Table to one table before you add the figures of a column. The same cost is in more than one table. Do not add medians or percentiles."],
+    [
+      "Sums",
+      "Filter the column Table to one table before you add the figures of a column. The same cost is in more than one table. In the usage records, each record of a job repeats the size of the input. Add the sizes in the tables of jobs only. Do not add the rows of the distributions.",
+    ],
     ["Heads", "The head of a column gives the class and the source of its figure in brackets. A column with no class is not a cost or a load."],
     [NOT_KNOWN, "No record gave the figure. Do not read it as zero."],
     [USAGE_TEXT.notCounted, "The page did not read the Core records of the job. Do not read it as zero."],
@@ -286,6 +246,7 @@ function aboutRows(environment: EnvironmentName, ready: UsageReady, report: Usag
     [USAGE_TEXT.notCompleteJobs, USAGE_TEXT.notCompleteNote],
     [USAGE_TEXT.distributions, USAGE_TEXT.distributionsNote],
     [USAGE_TEXT.ingestionJobs, USAGE_TEXT.mappingUnits],
+    [USAGE_TEXT.core, USAGE_TEXT.coreNote],
   ];
   return items.map(([item, value]) => ({ table: "About", item, value }));
 }

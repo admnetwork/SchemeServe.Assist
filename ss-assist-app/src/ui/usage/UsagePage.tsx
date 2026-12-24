@@ -297,7 +297,11 @@ function CorePart({ core, jobs, onCount }: { core: CoreCount; jobs: number; onCo
         </p>
         {run.status === "reading" && <Progress label="Jobs read" done={run.done} total={run.total} />}
       </div>
-      {gapWarning !== undefined && <p className="banner banner--unknown-outcome usage__line">{gapWarning}</p>}
+      {gapWarning !== undefined && (
+        <p className="banner banner--unknown-outcome usage__line">
+          {gapWarning} Select {USAGE_TEXT.count} to read it again.
+        </p>
+      )}
       {core.unmatched > 0 && <p className="compare__note">{coreUnmatchedText(core.unmatched)}</p>}
     </section>
   );
