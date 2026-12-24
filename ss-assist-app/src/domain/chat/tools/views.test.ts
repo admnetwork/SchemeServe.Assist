@@ -41,6 +41,26 @@ describe("show_rules", () => {
     expect(noteOf(outcome.text)).toContain("The search box has a text that this call did not set");
   });
 
+  it.each<[string, Partial<RulesShown["filters"]>, string]>([
+    ["no filter", {}, "No filter is set, so the view shows the rules of each insurer. The view shows the switched-on rules only."],
+    ["an insurer", { insurer: 42 }, "The filters that are set: insurer 42. No other filter is set. The view shows the switched-on rules only."],
+    ["the rules for any insurer", { insurer: 0, show: "off" }, "The filters that are set: insurer 0 (any insurer). No other filter is set. The view shows the switched-off rules only."],
+    ["each one", { insurer: 41, recordType: "Renewal", status: "Quotation", text: "roof", show: "both" }, "The filters that are set: insurer 41, record type, status, search text. No other filter is set. The view shows the switched-on and the switched-off rules."],
+  ])("names the filters that are set: %s", async (_name, set, words) => {
+    const filters = { groupBy: "status", show: "on", insurer: null, recordType: null, status: null, ...set } as const;
+    const note = noteOf((await run("show_rules", {}, { showRules: ok({ ...SHOWN, filters }) })).text);
+    expect(note).toContain(words);
+    // A record type, a status, and a text are data, so the note does not hold them.
+    expect(note).not.toMatch(/Renewal|Quotation|roof/);
+  });
+
+  it("does not say that no filter is set while the search box has a text of the person", async () => {
+    const filters = { groupBy: "status", show: "on", insurer: null, recordType: null, status: null } as const;
+    const note = noteOf((await run("show_rules", {}, { showRules: ok({ ...SHOWN, filters, ownText: true }) })).text);
+    expect(note).toContain("No filter is set, except the text of the search box.");
+    expect(note).not.toContain("the rules of each insurer");
+  });
+
   it("opens the view with no argument, and clears a filter with null", async () => {
     const showRules = ok(SHOWN);
     await run("show_rules", {}, { showRules });
@@ -74,8 +94,9 @@ describe("show_rule and show_warnings", () => {
   it("opens the warnings, at one check when the call names it", async () => {
     const showRules = ok(SHOWN);
     expect(await run("show_warnings", {}, { showRules })).toMatchObject({ state: "done", line: "Opened the warnings of the rules" });
-    await run("show_warnings", { checkId: "missing-reference" }, { showRules });
-    expect(showRules.mock.calls).toEqual([[{ kind: "open-warnings" }], [{ kind: "open-warnings", checkId: "missing-reference" }]]);
+    expect(noteOf((await run("show_warnings", {}, { showRules })).text)).toContain("No check is chosen, so the page shows the warnings of each check.");
+    expect(noteOf((await run("show_warnings", { checkId: "missing-reference" }, { showRules })).text)).toContain("the findings of the check missing-reference");
+    expect(showRules.mock.calls).toEqual([[{ kind: "open-warnings" }], [{ kind: "open-warnings" }], [{ kind: "open-warnings", checkId: "missing-reference" }]]);
     expect((await run("show_warnings", { checkId: "made-up" }, { showRules })).state).toBe("refused");
   });
 });
@@ -150,6 +171,13 @@ describe("list_cases", () => {
     expect(outcome.line).toBe(`Listed the cases of the scheme, ${words}: the page shows 1 of 1`);
     expect(dataOf(outcome.text)).toMatchObject({ dates });
     expect(noteOf(outcome.text)).toContain("Tell the person these dates.");
+  });
+
+  it("names the statuses and the types that are set, or says that no filter is set", async () => {
+    const note = async (args: unknown) => noteOf((await run("list_cases", args, { listCases: ok({ shown: 1, total: 1, notReadable: 0 }) })).text);
+    expect(await note({})).toContain("No filter is set, so the list has the cases of each status, type, and date.");
+    expect(await note({ statuses: ["Quotation", "On Cover"] })).toContain("The filters that are set: status Quotation or On Cover. No other filter is set.");
+    expect(await note({ types: ["Renewal"], from: "2026-12-14" })).toContain("The filters that are set: type Renewal, created from 14 December 2026. No other filter is set.");
   });
 
   it("clears the filters with no argument, and refuses a wrong one", async () => {

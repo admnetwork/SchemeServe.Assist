@@ -59,6 +59,21 @@ describe("E6 through the chat", () => {
     expect(today).toBe("2026-11-26");
   });
 
+  it("sends the same facts of the open case as the page, also after open_case", async () => {
+    const facts = async (id: string, ...replies: unknown[][]) => {
+      const sent: unknown[] = [];
+      await chatCaseLine(caseOf(id), "http://localhost:1", "h", async (_url, init) => {
+        const { caseOpen, caseShared } = JSON.parse(String(init.body));
+        sent.push([caseOpen, caseShared]);
+        return new Response((replies.shift() ?? [{ type: "end", end: "complete", calls: [] }]).map((event) => `${JSON.stringify(event)}\n`).join(""));
+      });
+      return sent;
+    };
+    expect(await facts("e6-status-13")).toEqual([[true, false]]);
+    const open = [{ type: "end", end: "complete", calls: [{ id: "c1", name: "open_case", arguments: '{"caseId":915502}' }] }];
+    expect(await facts("e6-status-05", open)).toEqual([[false, false], [true, false]]);
+  });
+
   it("gives the page of the fixture, with no source of the case on", () => {
     expect(stateOf(caseOf("e6-open-03"))).toMatchObject({ environment: "dev", scheme: undefined, openCase: undefined });
     expect(stateOf(caseOf("e6-status-02"))).toMatchObject({ scheme: { schemeId: 9901 }, openCase: { caseId: 912345 }, shares: { scheme: 1, case: 0, submission: 0 } });

@@ -21,6 +21,15 @@ it.each([
 ])("%s", (_, rule) => expect(CHAT_SYSTEM_TEXT).toMatch(rule));
 
 // The fixed text stays the start of each request, so that cached input applies on each day.
+it("says if a case is open, and how to go on while the chat cannot read it", () => {
+  const line = (page: Parameters<typeof chatSystemText>[1]) => chatSystemText("2026-12-24", page).split("\n").at(-1);
+  expect(line({ caseOpen: false, caseShared: false })).toBe("No case is open in the page.");
+  expect(line({ caseOpen: true, caseShared: true })).toBe("A case is open in the page.");
+  expect(line({ caseOpen: true, caseShared: false })).toMatch(/^A case is open in the page\. "Open case" is off.*The person can turn it on.*propose_status_change with no caseId/);
+  expect(chatSystemText("2026-12-24", { caseOpen: false, caseShared: false }).startsWith(`${CHAT_SYSTEM_TEXT}\nToday is Thursday 24 December 2026.\n`)).toBe(true);
+  expect(chatSystemText(undefined, {})).toBe(CHAT_SYSTEM_TEXT);
+});
+
 it("gives the date of today in one line after the fixed text", () => {
   expect(chatSystemText("2026-12-24")).toBe(`${CHAT_SYSTEM_TEXT}\nToday is Thursday 24 December 2026.`);
   expect(chatSystemText("2026-11-01")).toBe(`${CHAT_SYSTEM_TEXT}\nToday is Sunday 1 November 2026.`);

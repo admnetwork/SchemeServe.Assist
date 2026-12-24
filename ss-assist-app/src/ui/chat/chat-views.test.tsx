@@ -450,6 +450,18 @@ describe("the case lists", () => {
     expect(resultOf(api, "c2")).toContain("does not share the open case");
     expect(resultOf(api, "c1")).not.toMatch(/quotation|thatched/i);
   });
+
+  it("tells the Worker at each request if a case is open, and if the chat can read it", async () => {
+    const api = server([ask("c1", "open_case", { caseId: 620001 }), [say("It is open."), done()], [say("I see it."), done()]]);
+    const facts = () => api.calls.filter(({ url }) => url.endsWith("/api/chat")).map(({ init }) => JSON.parse(String(init.body))).map(({ caseOpen, caseShared }) => [caseOpen, caseShared]);
+    await start(api);
+    await send("Open case 620001");
+    expect(facts()).toEqual([[false, false], [true, false]]);
+    fireEvent.click(screen.getByRole("button", { name: /^Can see: / }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Open case" }));
+    await send("And now?");
+    expect(facts().at(-1)).toEqual([true, true]);
+  });
 });
 
 describe("a panel", () => {
