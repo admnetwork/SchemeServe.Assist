@@ -40,7 +40,6 @@ export const ORDER_TEXT = {
   retired: "Assist does not know if an earlier save landed.",
   doesNotApply: (n: number, of: number) => `Change ${n} of ${of} does not apply to the question set.`,
   blocked: (n: number, of: number) => `Change ${n} of ${of} has an issue that blocks sign-off.`,
-  live: "Live is read-only.",
   readOnly: "This session is read-only.",
 } as const;
 
@@ -91,7 +90,6 @@ function publishDropReason(state: StepResult["state"], n: number, of: number): s
 export type HoldDecision = { kind: "hold" } | { kind: "skip" } | { kind: "drop"; reason: string };
 
 export function holdDecision(input: {
-  environment: string;
   readOnly: boolean;
   // False when the change does not apply to the set, or the reply had no change that Assist can read.
   applies: boolean;
@@ -102,7 +100,6 @@ export function holdDecision(input: {
   of: number;
 }): HoldDecision {
   const { n, of } = input;
-  if (input.environment === "live") return { kind: "drop", reason: ORDER_TEXT.live };
   if (input.readOnly) return { kind: "drop", reason: ORDER_TEXT.readOnly };
   if (!input.applies) return { kind: "drop", reason: ORDER_TEXT.doesNotApply(n, of) };
   if (input.blocked) return { kind: "drop", reason: ORDER_TEXT.blocked(n, of) };

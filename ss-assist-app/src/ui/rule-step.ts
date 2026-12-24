@@ -1,7 +1,9 @@
 import { NOT_SENT_FAILURES, type ApiClient, type ErrorTextResult } from "../client/api";
 import { coreMessage } from "../client/core-message";
 import { getRule, patchRuleTestValues, type RuleTestValuePatchOp } from "../client/rules";
+import { isRulePatchUnsafe } from "../domain/change/live-rule-patch";
 import { ruleTestValueKey, type RecordResult, type StoredWriteStep, type WriteRecord, type WriteStep } from "../domain/change/write-steps";
+import type { EnvironmentName } from "../domain/environments";
 import type { ReadBackRow } from "../domain/proposal";
 import { parseRules } from "../domain/rules/parse";
 import type { Rule } from "../domain/rules/types";
@@ -18,6 +20,7 @@ import type { StepOutcome } from "./useConfirm";
 //    condition is its place in the conditions of the read. The read can hold a deleted condition, so the index counts it
 //    too. Core reads the conditions with no ORDER BY, so the test makes Core refuse the patch, with no write, when
 //    another condition is at the index (client/rules.ts, patchRuleTestValues).
+//    On live, Assist sends no patch to a rule whose actions have parameters (isRulePatchUnsafe).
 // 4. Read the rule again, and compare each value with the plan and with the first read. The compare matches the
 //    conditions, the actions, and the parameters by their ids, so a different order is not a difference.
 // A failure stops the step. The message says which rules Assist wrote and which it did not write. Nothing here sends a
@@ -34,6 +37,9 @@ export const RULE_STEP_TEXT = {
   readFailed: (ruleId: number) => `Rule ${ruleId}: Assist could not read the rule from SchemeServe, so it did not write the rule.`,
   missing: (ruleId: number) => `Rule ${ruleId}: the rule does not have each condition of the proposal, so Assist did not write the rule.`,
   changed: (ruleId: number) => `Rule ${ruleId}: a test value changed after the proposal, so Assist did not write the rule.`,
+  unsafeOnLive: (ruleId: number) =>
+    `Rule ${ruleId}: Assist did not write this rule. Its actions have parameters, or Assist cannot tell if they have. ` +
+    "On live, an update of such a rule can change an unrelated rule.",
   notSent: (ruleId: number) => `Rule ${ruleId}: Assist did not send the change, because this session cannot write now.`,
   refused: (ruleId: number) => `Rule ${ruleId}: SchemeServe refused the change. Assist did not write this rule.`,
   unknown: (ruleId: number) => `Rule ${ruleId}: Assist did not get a clear answer from SchemeServe. SchemeServe may have changed the rule.`,
@@ -98,7 +104,7 @@ function patchFailure(ruleId: number, result: Exclude<ErrorTextResult<unknown>, 
   return { kind: "stop", line: RULE_STEP_TEXT.unknown(ruleId), state: "outcome unknown" };
 }
 
-async function writeRule(api: ApiClient, record: RuleRecord): Promise<RuleResult> {
+async function writeRule(api: ApiClient, environment: EnvironmentName, record: RuleRecord): Promise<RuleResult> {
   const { ruleId } = record;
   const first = await readRule(api, ruleId);
   if (first === undefined) return { kind: "stop", line: RULE_STEP_TEXT.readFailed(ruleId), state: "not run" };
@@ -113,6 +119,7 @@ async function writeRule(api: ApiClient, record: RuleRecord): Promise<RuleResult
     ops.push({ op: "test", path, value: before }, { op: "replace", path, value: after });
   }
   if (ops.length === 0) return { kind: "skipped" };
+  if (isRulePatchUnsafe(environment, first.rule)) return { kind: "stop", line: RULE_STEP_TEXT.unsafeOnLive(ruleId), state: "not run" };
 
   let sent: ErrorTextResult<unknown>;
   try {
@@ -140,14 +147,15 @@ async function writeRule(api: ApiClient, record: RuleRecord): Promise<RuleResult
 // Run the rules step of the plan. The step runner gives "not run" when nothing was written, "failed" when Core refused a
 // change or a rule does not read back, and "outcome unknown" when Assist cannot tell if Core changed a rule.
 // The step can come from the plan in memory or from the stored plan (slice 15 Task 12). Both hold the same rule records.
+// environment is that of the session, or of the stored plan. A stored plan runs only in a session of its environment.
 // The outcome gives what the step did to each rule.
-export async function ruleStep({ api, step }: { api: ApiClient; step: WriteStep | StoredWriteStep }): Promise<StepOutcome> {
+export async function ruleStep({ api, environment, step }: { api: ApiClient; environment: EnvironmentName; step: WriteStep | StoredWriteStep }): Promise<StepOutcome> {
   const records = step.records.filter((record): record is RuleRecord => record.kind === "rule");
   const lines: string[] = [];
   const results: RecordResult[] = [];
   let written = 0;
   for (const [index, record] of records.entries()) {
-    const result = await writeRule(api, record);
+    const result = await writeRule(api, environment, record);
     if (result.kind === "written") {
       written += 1;
       lines.push(RULE_STEP_TEXT.written(record.ruleId));

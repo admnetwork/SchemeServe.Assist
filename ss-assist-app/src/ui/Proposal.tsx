@@ -1,5 +1,4 @@
 import { useId, type ReactNode } from "react";
-import type { EnvironmentName } from "../domain/environments";
 import type { Issue, Operation, Proposal, ReadBackRow, Step, StepResult } from "../domain/proposal";
 import { validateProposal } from "../domain/validate-proposal";
 import { CheckList, checkSummary } from "./CheckList";
@@ -159,9 +158,6 @@ const OPERATION_LABEL: Readonly<Record<Operation, string>> = {
 // The reason on a blocked Confirm when no problem blocks it and Assist has no way to apply the proposal.
 export const NO_APPLY = "Assist has no way to apply this proposal";
 export const LIVE_READ_ONLY = "Live is read-only";
-
-// The environments that take a write. Live is read-only.
-const WRITABLE: ReadonlySet<EnvironmentName> = new Set(["dev", "labs", "beta"]);
 
 // The risk group names of a publish step, for the raw view.
 function riskGroupText(values: Step["before"]): string {
@@ -398,11 +394,10 @@ export function ProposalView({
 }: ProposalViewProps) {
   const { debug } = useDebug();
   // Validate before anything shows as ready. A proposal with any issue never enables Confirm.
-  const issues = validateProposal(proposal);
+  const issues = validateProposal(proposal, { readOnly });
   const malformed = issues.some((issue) => issue.id === "validate:shape");
-  if (malformed) return <MalformedProposal number={number} issues={issues} proposal={proposal} readOnly={readOnly} />;
+  if (malformed) return <MalformedProposal number={number} issues={issues} readOnly={readOnly} />;
 
-  const live = readOnly || proposal.environment === "live";
   // A note with the id of a blocking issue is left out, so one id shows one state.
   const blockingIds = new Set(issues.map((issue) => issue.id));
   const notes = proposal.action.issues.filter((issue) => !issue.blocking && !blockingIds.has(issue.id));
@@ -417,7 +412,7 @@ export function ProposalView({
   const included = steps.filter(isIncluded).length;
   const include = (n: number, value: boolean) => onInclude?.(n, value);
 
-  // Confirm is enabled only for a valid proposal with included steps, on dev, labs, or beta, with a handler.
+  // Confirm is enabled only for a valid proposal with included steps and a handler, in a session that can write.
   // The reason names the first issue that blocks sign-off, such as a failed fail check. After Confirm the box says
   // Confirmed, so the button cannot start a second run.
   const firstBlocking = issues.find((issue) => issue.blocking);
@@ -428,13 +423,13 @@ export function ProposalView({
       ? { kind: "blocked", reason: "Nothing to confirm" }
       : firstBlocking
         ? { kind: "blocked", reason: firstBlocking.title }
-        : issues.length > 0 || !onConfirm || !WRITABLE.has(proposal.environment)
+        : issues.length > 0 || !onConfirm
           ? { kind: "blocked", reason: NO_APPLY }
           : waitReason
             ? { kind: "blocked", reason: waitReason }
             : { kind: "enabled", onConfirm };
 
-  const applyStatus = live
+  const applyStatus = readOnly
     ? "not available on live"
     : progress?.kind === "running"
       ? "running"
@@ -500,7 +495,7 @@ export function ProposalView({
         <LoopStrip stages={stages} />
       </header>
 
-      {live && <Banner kind="read-only" />}
+      {readOnly && <Banner kind="read-only" />}
 
       <Part n={2} title="Action" subtitle="how the change was produced">
         <MethodBadge method={proposal.action.method} detail={checks ? checkSummary(checks) : undefined} />
@@ -523,7 +518,7 @@ export function ProposalView({
 
       <Part n={3} title="Change" subtitle={plain && result ? "what was signed off" : "the exact thing to sign off"}>
         {planned && <PlannedChangesSection list={planned} />}
-        {live ? (
+        {readOnly ? (
           <LiveChange />
         ) : (
           <>
@@ -771,12 +766,12 @@ function ReadBackTable({
   );
 }
 
-// Part 3 on live. Slice 0 has no subject, so the text does not name a scheme.
+// Part 3 in a read-only session, which is local dev on live. The text does not name a scheme.
 function LiveChange() {
   return (
     <>
       <p className="proposal-part__strong">No change can be signed off here</p>
-      <p className="proposal-part__text">Live has no sign-off control, in any proposal, for any user.</p>
+      <p className="proposal-part__text">In local dev, live has no sign-off control, in any proposal.</p>
       <p className="confirm-box__reason">{LIVE_READ_ONLY}</p>
     </>
   );
@@ -803,21 +798,19 @@ function IssueList({ issues, questions, blocked = issues.some((issue) => issue.b
 }
 
 // A proposal outside the contract. Show only its issues and a blocked Confirm.
-// It reads no field other than the environment, and only with a guard.
-function MalformedProposal({ number, issues, proposal, readOnly }: { number: number; issues: Issue[]; proposal: unknown; readOnly: boolean }) {
-  const environment = typeof proposal === "object" && proposal !== null ? (proposal as { environment?: unknown }).environment : undefined;
-  const live = readOnly || environment === "live";
+// It reads no field of the proposal.
+function MalformedProposal({ number, issues, readOnly }: { number: number; issues: Issue[]; readOnly: boolean }) {
   return (
     <article className="proposal">
       <header className="proposal__header">
         <h1 className="proposal__title">Proposal {number}</h1>
       </header>
-      {live && <Banner kind="read-only" />}
+      {readOnly && <Banner kind="read-only" />}
       <Part n={2} title="Action" subtitle="how the change was produced">
         <IssueList issues={issues} questions={0} />
       </Part>
       <Part n={3} title="Change" subtitle="the exact thing to sign off">
-        {live ? (
+        {readOnly ? (
           <LiveChange />
         ) : (
           <p className="confirm-box__reason">Nothing to confirm</p>

@@ -15,6 +15,7 @@ import { ALL_CHECKS, checkIssues, runChecks } from "../domain/checks/run-checks"
 import type { CheckResult } from "../domain/checks/types";
 import { ENVIRONMENTS } from "../domain/environments";
 import type { Coverage, Destination, Evidence, Issue, Proposal, RecordValues, Source, Step } from "../domain/proposal";
+import { isRulePatchUnsafe } from "../domain/change/live-rule-patch";
 import type { InsurerCheck } from "./save-step";
 import { buildNameIndex, formNames } from "../domain/question-set/names";
 import type { QuestionSet } from "../domain/question-set/types";
@@ -58,6 +59,12 @@ const TEXT = {
   repeatedTitle: "Assist cannot show the change",
   repeatedReason: "Two changed items have the same path, so Assist cannot show each value before and after.",
   lookupsNotRead: "Data lookups: Assist could not read the list, so no change can set a lookup",
+  // Slice 13 Task 2, on live only (isRulePatchUnsafe).
+  unsafeRulesTitle: "Assist cannot make this change on live",
+  unsafeRulesReason: (ruleIds: readonly number[]) =>
+    `The change needs an update of these rules: ${ruleIds.map((id) => `Rule ${id}`).join(", ")}. ` +
+    "Their actions have parameters, or Assist cannot tell if they have. " +
+    "SchemeServe has an error: an update of such a rule can change an unrelated rule. So Assist gives no steps for this change.",
   noDifferenceTitle: "The change makes no difference",
   noDifferenceReason: "The question set after the change is the same as before. Assist has nothing to save.",
 } as const;
@@ -197,7 +204,7 @@ export type ChangeReply = { change: OneChange | null; model: string; durationMs:
 
 export type SchemeEditInput = {
   id: string;
-  identity: Pick<SessionIdentity, "environment" | "accountId">;
+  identity: Pick<SessionIdentity, "environment" | "accountId" | "readOnly">;
   request: string;
   base: EditBase;
   // The curated context that went to the Worker. Part 1 shows its lookup counts.
@@ -502,8 +509,8 @@ function actAddInsurer(input: SchemeEditInput, change: AddInsurer, evidence: Evi
       questions: 0,
     },
   };
-  // Live is read-only, so a proposal on live has no steps.
-  if (identity.environment === "live") return { evidence, issues: [], steps: [], plain };
+  // A read-only session never writes, so its proposal has no steps.
+  if (identity.readOnly) return { evidence, issues: [], steps: [], plain };
   const step: Step = {
     n: 1,
     operation: "scheme.add-insurer",
@@ -558,6 +565,7 @@ function act(input: SchemeEditInput): Act {
   let textEdits: TextRecordEdit[] = [];
   // Slice 15 Task 13: the place of Publish. A change that is not a system id change keeps the Publish of slice 2.
   let publish: PublishPlace = "separate";
+  let unsafeRules: number[] = [];
   const systemIdChange = change.op === "change-system-id" || change.op === "change-system-ids";
   if (systemIdChange) {
     const changes = change.op === "change-system-id" ? [change] : change.items.map((item) => item.change);
@@ -566,6 +574,10 @@ function act(input: SchemeEditInput): Act {
     // Task 6: the rules step changes the rule test values. A reference in a rule parameter blocks (Core issue R2).
     const ruleTests = ruleTestValuePlan(base.set, applied.set, changes, input.outside);
     ruleEdits = ruleTests.edits;
+    const readRules = input.outside?.rules.status === "read" ? input.outside.rules.records : [];
+    unsafeRules = identity.readOnly
+      ? []
+      : [...new Set(ruleEdits.map((edit) => edit.ruleId))].filter((ruleId) => isRulePatchUnsafe(identity.environment, readRules.find((rule) => rule.ruleId === ruleId)));
     renames = systemIdRenames(changes);
     // Task 8: the ratings step posts each rating again with the new system ids. A rating that Assist cannot rebuild
     // exactly blocks.
@@ -577,8 +589,8 @@ function act(input: SchemeEditInput): Act {
     // Task 13: a visible scheme publishes in the write. A hidden scheme keeps Publish as a separate step. When Assist did
     // not read the Disabled flag, the issue blocks the save, and the steps show the order of a visible scheme.
     publish = publishPlace(base.schemeHidden) ?? "in-write";
-    // The issues name the steps by their numbers in the write plan.
-    const planned = buildWritePlan({ schemeId: base.schemeId, renames, ruleEdits, ratingEdits, textEdits, publish }).steps;
+    // The issues name the steps by their numbers in the write plan. With an unsafe rule, no step runs.
+    const planned = unsafeRules.length > 0 ? [] : buildWritePlan({ schemeId: base.schemeId, renames, ruleEdits, ratingEdits, textEdits, publish }).steps;
     const numberOf = (operation: WriteStep["operation"]) => planned.find((item) => item.operation === operation)?.n;
     const rulesStep = numberOf("rules.update");
     const textSteps: Partial<Record<TextPlace, number>> = { endorsements: numberOf("endorsements.update"), "email-templates": numberOf("email-templates.update") };
@@ -590,14 +602,15 @@ function act(input: SchemeEditInput): Act {
     const kind = publishKindIssue(base.schemeHidden);
     if (kind.blocking) issues.unshift(kind);
     else issues.push(kind);
+    if (unsafeRules.length > 0) issues.unshift(blocking("scheme-edit:live-rule-patch", TEXT.unsafeRulesTitle, TEXT.unsafeRulesReason(unsafeRules)));
   }
   const entries = diffSets(base.set, applied.set, diffRename(change));
   if (entries.length === 0) {
     issues.unshift({ id: "scheme-edit:no-difference", title: TEXT.noDifferenceTitle, reason: TEXT.noDifferenceReason, blocking: false });
     return { evidence, issues, checks, steps: [] };
   }
-  // Live is read-only, so a proposal on live has no steps.
-  if (identity.environment === "live") return { evidence, issues, checks, steps: [] };
+  // A read-only session never writes, so its proposal has no steps. The unsafe rules block the change on live.
+  if (identity.readOnly || unsafeRules.length > 0) return { evidence, issues, checks, steps: [] };
   if (!base.riskGroupsRead) issues.unshift(blocking("scheme-edit:risk-groups-not-read", TEXT.riskGroupsTitle, TEXT.riskGroupsReason));
   // The save sends the parsed set, which leaves out each unknown field. The debug view alone names the fields.
   if (base.unknownFields.length > 0) {

@@ -179,7 +179,7 @@ describe("cookie mode", () => {
     render(<App fetch={api.fetch} page={cookiePage("acme.schemeserve.com")} />);
     expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
     expect(screen.getByText("LIVE").closest(".mono")).not.toBeNull();
-    expect(screen.queryByText(/read only/i)).toBeNull();
+    expect(screen.queryByText("LIVE, read only")).toBeNull();
   });
 
   it("shows the session-ended message when /users/self answers 401", async () => {

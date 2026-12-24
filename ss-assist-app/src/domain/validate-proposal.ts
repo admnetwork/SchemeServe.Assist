@@ -1,5 +1,5 @@
 import { isTargetStatus } from "./case/statuses";
-import { ENVIRONMENTS, isEnvironmentName } from "./environments";
+import { ENVIRONMENTS, isEnvironmentName, NO_STEPS_WITHOUT_SESSION } from "./environments";
 import { isDestination } from "./ingest/facts";
 import type { CheckLevel, CheckState } from "./checks/types";
 import type { Issue, Operation, Proposal, RecordValues } from "./proposal";
@@ -224,7 +224,8 @@ function repeated<T>(values: T[]): T[] {
 
 // Check a proposal before the UI shows it as ready. An empty list means the proposal is ready.
 // The function never throws. A value outside the contract gives a blocking issue.
-export function validateProposal(p: Proposal): Issue[] {
+// A read-only session gets no steps. A caller that gives no session gets no steps on live (NO_STEPS_WITHOUT_SESSION).
+export function validateProposal(p: Proposal, session?: { readOnly: boolean }): Issue[] {
   if (!hasShape(p)) {
     return [blocking("validate:shape", "The proposal is malformed", "A part, a list, or a step destination is missing or has the wrong type.")];
   }
@@ -249,7 +250,8 @@ export function validateProposal(p: Proposal): Issue[] {
   }
   const expectedBase = knownEnvironment ? ENVIRONMENTS[p.environment].base : undefined;
 
-  if (p.environment === "live" && steps.length > 0) {
+  const readOnly = session?.readOnly ?? NO_STEPS_WITHOUT_SESSION.has(p.environment);
+  if (readOnly && steps.length > 0) {
     add(blocking("validate:live-steps", "Live is read only", "A proposal on live must have no steps."));
   }
 

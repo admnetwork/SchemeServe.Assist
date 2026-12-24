@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import type { Source } from "../../domain/proposal";
 import { useDebug } from "../debug";
 import { EnvTag } from "../EnvTag";
+import { useReadOnly } from "../read-only";
 import { useRulesControl, useSourceReader, viewerOf, type ViewableSource } from "./source-reader";
 import { canView, SourceViewer } from "./SourceViewer";
 
@@ -72,7 +73,7 @@ export function SourceRow({ source }: SourceRowProps) {
   const kind = viewerOf(source);
   const opensRules =
     rulesControl !== undefined && kind?.kind === "rules" && kind.schemeId === rulesControl.schemeId && reader !== null && source.environment === reader.environment;
-  const readOnly = source.environment === "live";
+  const readOnly = useReadOnly();
   const fields = source.fields ?? [];
 
   return (

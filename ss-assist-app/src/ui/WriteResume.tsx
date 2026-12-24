@@ -1,6 +1,8 @@
+import { useId } from "react";
 import { ratingChangeKey } from "../domain/change/rating-names";
 import { continueKind, type StoredStep, type StoredWritePlan } from "../domain/change/write-plan-store";
 import { ruleTestValueKey, textTokenKey, type StoredWriteRecord } from "../domain/change/write-steps";
+import { liveNote } from "./parts/ConfirmBox";
 import type { WritePlanEntry } from "./useWriteResume";
 import { WRITE_RESUME_TEXT } from "./write-resume";
 
@@ -94,6 +96,9 @@ export function WriteResume({ entry, messages, continuing, off, onContinue, onDi
   const kind = continueKind(plan);
   const canContinue = kind === "continue" || kind === "check-save";
   const changes = canContinue ? continueLines(plan) : [];
+  // The live text, when the button can write. A screen reader reads it with the button.
+  const note = canContinue && !off ? liveNote(plan.environment) : null;
+  const noteId = useId();
   return (
     <section className="write-resume" aria-label={WRITE_RESUME_TEXT.heading} data-clarity-mask="true">
       <h3>{WRITE_RESUME_TEXT.heading}</h3>
@@ -132,9 +137,10 @@ export function WriteResume({ entry, messages, continuing, off, onContinue, onDi
       )}
       {continuing && <p role="status">{WRITE_RESUME_TEXT.continuing}</p>}
       <p>{WRITE_RESUME_TEXT.dismissNote}</p>
+      {note !== null && <p id={noteId}>{note}</p>}
       <div className="write-resume__actions">
         {canContinue && (
-          <button type="button" className="small-button" onClick={onContinue} disabled={off || continuing}>
+          <button type="button" className="small-button" aria-describedby={note !== null ? noteId : undefined} onClick={onContinue} disabled={off || continuing}>
             {WRITE_RESUME_TEXT.continue}
           </button>
         )}

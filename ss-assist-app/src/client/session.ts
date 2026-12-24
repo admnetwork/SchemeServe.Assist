@@ -72,6 +72,12 @@ export function sameIdentity(a: SessionIdentity, b: SessionIdentity): boolean {
   );
 }
 
+// The one rule for writes on live: the own login never writes there. A cookie session has the rights of its user.
+// Every other check reads readOnly (slice 13 spec, "Writes on live"). The sign-in panel uses this rule before a session exists.
+export function isReadOnly(mode: SessionIdentity["mode"], environment: EnvironmentName): boolean {
+  return mode === "own" && environment === "live";
+}
+
 export function openSession(fields: {
   mode: SessionMode;
   environment: EnvironmentName;
@@ -86,9 +92,7 @@ export function openSession(fields: {
     accountId: fields.accountId,
     userId: fields.userId,
     revision: ++lastRevision,
-    // The one rule for writes on live: the own login never writes there. A cookie session has the rights of its user.
-    // Every other check reads readOnly (slice 13 spec, "Writes on live").
-    readOnly: fields.mode === "own" && fields.environment === "live",
+    readOnly: isReadOnly(fields.mode, fields.environment),
     ...(fields.accessGroup === undefined ? {} : { accessGroup: fields.accessGroup }),
   });
   let current: SessionIdentity | undefined = identity;

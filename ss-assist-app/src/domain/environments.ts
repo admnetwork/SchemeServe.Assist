@@ -26,6 +26,10 @@ export const TEMPLATE_FILE_ORIGINS: Readonly<Record<EnvironmentName, string>> = 
 // ArchiveContainer.cs:9).
 export const TEMPLATE_FILE_PATH = "/archive/";
 
+// Slice 13: the environments with no steps for a caller that gives validateProposal no session. Tasks 3 and 4 make their
+// callers give the session. Then remove this set, and make the session required in validateProposal.
+export const NO_STEPS_WITHOUT_SESSION: ReadonlySet<EnvironmentName> = new Set<EnvironmentName>(["live"]);
+
 // The environments where the emails that the platform sends go to real people. Core does not read sendAllEmailsTo, so
 // emails go to the scheme's own recipients (QA/BLL/CaseRecordCreationService.cs:2449-2496, R11). Dev has no warning.
 // The email warning of the Confirm box and the status warning "Real emails" both read this set.

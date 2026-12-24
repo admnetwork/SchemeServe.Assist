@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { signIn, type FetchLike, type OwnSession, type SignInFailure } from "../client/auth";
 import type { EnvironmentName } from "../client/environments";
+import { isReadOnly } from "../client/session";
 import { EnvChoiceTag } from "./EnvTag";
 
 const CHOICES: readonly EnvironmentName[] = ["dev", "labs", "beta", "live"];
@@ -32,6 +33,8 @@ type SignInProps = {
 // The password lives in this component state until submit. Submit empties it.
 export function SignIn({ fetch, notice, onSignedIn }: SignInProps) {
   const [environment, setEnvironment] = useState<EnvironmentName>("dev");
+  // This panel makes an own session only.
+  const readOnly = isReadOnly("own", environment);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [accountId, setAccountId] = useState("");
@@ -81,7 +84,7 @@ export function SignIn({ fetch, notice, onSignedIn }: SignInProps) {
             className="env-choice"
             role="radiogroup"
             aria-labelledby="environment-label"
-            aria-describedby={environment === "live" ? "live-note" : undefined}
+            aria-describedby={readOnly ? "live-note" : undefined}
           >
             {CHOICES.map((choice) => (
               <button
@@ -101,7 +104,7 @@ export function SignIn({ fetch, notice, onSignedIn }: SignInProps) {
               </button>
             ))}
           </div>
-          {environment === "live" && (
+          {readOnly && (
             <span className="field__hint" id="live-note">
               Live is read only. Assist can read and answer there, not write.
             </span>

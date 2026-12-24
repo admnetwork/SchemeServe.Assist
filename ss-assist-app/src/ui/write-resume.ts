@@ -157,7 +157,7 @@ function runStep(api: ApiClient, plan: StoredWritePlan, step: StoredStep, onPubl
     case "question-set.publish":
       return publishAgain(api, plan, onPublished);
     case "rules.update":
-      return ruleStep({ api, step });
+      return ruleStep({ api, environment: plan.environment, step });
     case "ratings.replace":
       return ratingStep({ api, step });
     case "endorsements.update":

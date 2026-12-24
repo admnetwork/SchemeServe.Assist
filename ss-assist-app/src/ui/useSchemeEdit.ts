@@ -409,7 +409,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       // The list marks this change as current, with the values of this proposal.
       const planned = input.planned ? markChange(input.planned, n, "current", plain?.change, change ?? undefined) : undefined;
       // A proposal outside the contract never shows as a proposal.
-      const shape = validateProposal(built.proposal).find((issue) => issue.id === "validate:shape");
+      const shape = validateProposal(built.proposal, identity).find((issue) => issue.id === "validate:shape");
       if (shape) {
         stop("Act", shape, base.sources);
         return undefined;
@@ -417,11 +417,10 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       // Decide what occurs to the later changes before the proposal shows, so that its order note says it.
       const steps = built.proposal.change.steps.length;
       const decision = holdDecision({
-        environment: identity.environment,
         readOnly: identity.readOnly,
         applies: !built.proposal.action.issues.some((issue) => issue.id.startsWith("apply:") || issue.id === "act:unreadable-change"),
         steps,
-        blocked: validateProposal(built.proposal).length > 0,
+        blocked: validateProposal(built.proposal, identity).length > 0,
         n,
         of,
       });
@@ -725,12 +724,9 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
     [session, fetch, api, openBase, isOpenBase, freshBase, baseReason, begin, stop, say, setDraft, present],
   );
 
-  // True when the proposal has a save that Confirm can run. Live is read-only, and a read-only session never writes.
+  // True when the proposal has a save that Confirm can run. A read-only session never writes.
   const canConfirm = useCallback(
-    (id: string) => {
-      const { environment, readOnly } = session.identity;
-      return pending.current.has(id) && environment !== "live" && !readOnly;
-    },
+    (id: string) => pending.current.has(id) && !session.identity.readOnly,
     [session],
   );
 
@@ -852,7 +848,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         operation: step.operation,
         run: recorded(step.n, async () => {
           if (published !== undefined && published !== "done") return { state: "not run", message: RUNNER_TEXT.dependsOn(publishN) };
-          if (step.operation === "rules.update") return ruleStep({ api, step });
+          if (step.operation === "rules.update") return ruleStep({ api, environment: session.identity.environment, step });
           if (step.operation === "ratings.replace") return ratingStep({ api, step });
           return textStep({ api, step });
         }),

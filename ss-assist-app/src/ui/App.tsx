@@ -19,6 +19,7 @@ import { StaleSessionError, type Session } from "../client/session";
 import { loadClarity, pageClarityProjectId, startClarity, type ClarityLoader } from "./clarity";
 import { DebugProvider, hasAssistGroup } from "./debug";
 import { LoopWorkspace, type SessionHistory } from "./LoopWorkspace";
+import { ReadOnlyProvider } from "./read-only";
 import { SignIn } from "./SignIn";
 import { ThemeProvider } from "./theme";
 import { TopBar } from "./TopBar";
@@ -248,36 +249,38 @@ export function App({ fetch, page, clarity }: AppProps = {}) {
     if (view.kind === "workspace") {
       const identity = view.session.identity;
       return (
-        <div className="app app--workspace">
-          <TopBar
-            identity={identity}
-            userName={user.status === "ready" ? user.name : undefined}
-            proposalCount={history?.items.length ?? 0}
-            proposals={history?.items}
-            currentProposal={history?.current}
-            onSelectProposal={history?.select}
-            onSignOut={identity.mode === "own" ? () => signOut(view.session) : undefined}
-            timeLeft={time ? timeLeftText(time) : undefined}
-          />
-          {time?.warn && (
-            <p className="error workspace-alert" role="alert">
-              {sessionWarningText(time)}
-            </p>
-          )}
-          {user.status === "failed" && (
-            <p className="error workspace-alert" role="alert">
-              {TEXT.userFailed}
-            </p>
-          )}
-          {/* A new session gets a new loop, so no message or proposal of an earlier session stays. */}
-          <LoopWorkspace
-            key={identity.revision}
-            session={view.session}
-            fetch={send}
-            onSessionEnded={() => sessionEnded(view.session)}
-            onHistory={setHistory}
-          />
-        </div>
+        <ReadOnlyProvider readOnly={identity.readOnly}>
+          <div className="app app--workspace">
+            <TopBar
+              identity={identity}
+              userName={user.status === "ready" ? user.name : undefined}
+              proposalCount={history?.items.length ?? 0}
+              proposals={history?.items}
+              currentProposal={history?.current}
+              onSelectProposal={history?.select}
+              onSignOut={identity.mode === "own" ? () => signOut(view.session) : undefined}
+              timeLeft={time ? timeLeftText(time) : undefined}
+            />
+            {time?.warn && (
+              <p className="error workspace-alert" role="alert">
+                {sessionWarningText(time)}
+              </p>
+            )}
+            {user.status === "failed" && (
+              <p className="error workspace-alert" role="alert">
+                {TEXT.userFailed}
+              </p>
+            )}
+            {/* A new session gets a new loop, so no message or proposal of an earlier session stays. */}
+            <LoopWorkspace
+              key={identity.revision}
+              session={view.session}
+              fetch={send}
+              onSessionEnded={() => sessionEnded(view.session)}
+              onHistory={setHistory}
+            />
+          </div>
+        </ReadOnlyProvider>
       );
     }
 

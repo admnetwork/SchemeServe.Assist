@@ -98,7 +98,8 @@ export async function runSteps(steps: readonly Step[], runs: readonly StepFn[], 
 }
 
 // The runs of this session, keyed by proposal id. The state lives in memory only.
-export function useConfirm() {
+// readOnly is that of the session. A read-only session runs no step.
+export function useConfirm({ readOnly }: { readOnly: boolean }) {
   const [runs, setRuns] = useState<ReadonlyMap<string, ConfirmProgress>>(() => new Map());
   // A ref, so a second click before the next render finds the first run.
   const started = useRef(new Set<string>());
@@ -135,14 +136,14 @@ export function useConfirm() {
     [record],
   );
 
-  // Returns undefined when it does not run: another run is going, the proposal ran before, it is on live, or it has
-  // an issue. The cleanup runs after the last step on every path, also after an unmount, because the run still ends
+  // Returns undefined when it does not run: another run is going, the proposal ran before, the session is
+  // read-only, or the proposal has an issue. The cleanup runs after the last step on every path, also after an unmount, because the run still ends
   // then. It does not delay the result: its notes join the finished run when it ends.
   const confirm = useCallback(
     async (proposal: Proposal, runs: readonly StepFn[], isIncluded: (step: Step) => boolean, cleanup?: RunCleanup): Promise<ConfirmRun | undefined> => {
       if (active.current || started.current.has(proposal.id)) return undefined;
-      // Live is read-only. A proposal with any issue never enables Confirm. The runner checks both again.
-      if (proposal.environment === "live" || validateProposal(proposal).length > 0) return undefined;
+      // A read-only session never writes. A proposal with any issue never enables Confirm. The runner checks both again.
+      if (readOnly || validateProposal(proposal, { readOnly }).length > 0) return undefined;
       active.current = true;
       started.current.add(proposal.id);
       record(proposal.id, { kind: "running" });
@@ -157,7 +158,7 @@ export function useConfirm() {
         if (cleanup) cleaning.current = cleanAfter(proposal.id, cleanup, run);
       }
     },
-    [record, cleanAfter],
+    [readOnly, record, cleanAfter],
   );
 
   // True while a run is going. The UI blocks Confirm on every proposal then.

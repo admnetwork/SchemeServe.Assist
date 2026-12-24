@@ -16,6 +16,11 @@ export function emailWarning(environment: EnvironmentName): string | null {
 // The box on live shows this text for each kind of write (slice 13 spec, "Writes on live").
 const LIVE_NOTE = "This is live. The change affects real customers.";
 
+// The live text for a button that writes and is not in this box, such as Continue of a stored write. Null elsewhere.
+export function liveNote(environment: EnvironmentName): string | null {
+  return environment === "live" ? LIVE_NOTE : null;
+}
+
 // Only the enabled state carries a handler. A blocked box can never write.
 export type ConfirmState =
   | { kind: "enabled"; onConfirm: () => void }
@@ -66,7 +71,8 @@ type ConfirmBoxProps = {
 // runs save and then publish (spec "Decisions for this slice").
 export function ConfirmBox({ count, environment, state, unit = "change", save, publish, text, emails = false }: ConfirmBoxProps) {
   const warning = emails ? emailWarning(environment) : null;
-  const live = environment === "live";
+  const note = liveNote(environment);
+  const live = note !== null;
   // A screen reader reads the live text with the button.
   const liveNoteId = useId();
   const describedBy = live ? liveNoteId : undefined;
@@ -90,7 +96,7 @@ export function ConfirmBox({ count, environment, state, unit = "change", save, p
         {live && (
           <div className="confirm-box__step">
             <p id={liveNoteId} className="confirm-box__step-text">
-              {LIVE_NOTE}
+              {note}
             </p>
           </div>
         )}

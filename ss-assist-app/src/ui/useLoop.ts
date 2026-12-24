@@ -221,7 +221,7 @@ async function runLoop(
   }
 
   // Validate in the browser too. A proposal outside the contract never shows as a proposal.
-  const issues = validateProposal(parsed as Proposal);
+  const issues = validateProposal(parsed as Proposal, identity);
   const shape = issues.find((issue) => issue.id === "validate:shape");
   if (shape) return { kind: "failed", stage: "Act", issue: shape, sources };
   const proposal = parsed as Proposal;
@@ -374,12 +374,12 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
       setProposals((list) => [...list, { ...entry, number }]);
       viewToken.current += 1;
       setView({ kind: "proposal", id: entry.proposal.id });
-      const ready = validateProposal(entry.proposal).length === 0;
+      const ready = validateProposal(entry.proposal, session.identity).length === 0;
       if (reply) say("assist", reply.text(ready), entry.proposal.id, reply.method);
       else if (!ready) say("assist", `Proposal ${number} has an issue that blocks sign-off.`, entry.proposal.id);
       return number;
     },
-    [say],
+    [say, session],
   );
 
   const setIncluded = useCallback((id: string, n: number, included: boolean) => {
