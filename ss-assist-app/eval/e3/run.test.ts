@@ -691,6 +691,25 @@ describe("runCommand, the eval:e3 command offline", () => {
     expect(() => parseRunArgs(["--clean", "yes"])).toThrow(/e3/);
   });
 
+  it("scores the saved replies of a run again with --score, with no call, and keeps the files of that run", async () => {
+    const CLEAN = [...ARGS, "--methods", "response_format:strict-on", "--clean", "yes"];
+    const noFacts = (caseId: string) => (caseId.endsWith("~extract") ? { reply: choicesReply(JSON.stringify({ facts: [] })) } : undefined);
+    const first = harness(noFacts);
+    await runCommand(parseRunArgs(CLEAN), "/run", first.io);
+    const kept = new Map(first.files);
+    const second = harness(noFacts, kept);
+    await runCommand(parseRunArgs([...CLEAN, "--score", "/run"]), "/again", second.io);
+    expect(second.ai.calls).toEqual([]);
+    expect(second.files.get("/again/e3-summary.json")).toBe(first.files.get("/run/e3-summary.json"));
+    expect(second.files.has("/again/e3.jsonl")).toBe(false);
+    // The replies of another effort, or of the original text, are not the replies of these inputs.
+    await expect(runCommand(parseRunArgs([...CLEAN, "--effort", "high", "--score", "/run"]), "/again", second.io)).rejects.toThrow(/other inputs/);
+    await expect(runCommand(parseRunArgs([...CLEAN, "--score", "/none"]), "/again", second.io)).rejects.toThrow(/no saved reply/);
+    await expect(runCommand(parseRunArgs([...CLEAN, "--score", "/run/"]), "/run", second.io)).rejects.toThrow(/another folder/);
+    expect(second.ai.calls).toEqual([]);
+    expect(() => parseRunArgs(["--score", "/run"])).toThrow(/e3/);
+  });
+
   it("stops before any call when the question set file does not exist", async () => {
     const { ai, io } = harness(() => undefined, new Map());
     await expect(runCommand(parseRunArgs(ARGS), "/out", io)).rejects.toThrow(/question set/);
