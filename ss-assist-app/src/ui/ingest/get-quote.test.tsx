@@ -406,10 +406,11 @@ describe("Get quote after a Publish", { timeout: TIME_LIMIT }, () => {
 
 // Review of Task 47, point 3: a Publish makes the check of an open form or an open submission old.
 describe("a Publish while a form or a submission is open", { timeout: TIME_LIMIT }, () => {
-  // The act double gives CHANGE first, then the given change.
+  const OPTIONAL_AGAIN: OneChange = { op: "update-question", formName: "BrokerName", field: "required", value: false };
+  // The act double gives CHANGE first, then the given change, then OPTIONAL_AGAIN.
   function twoChanges(second: OneChange, extra: Record<string, FetchHandler> = {}) {
     let acts = 0;
-    return server({ "/apps/assist/api/act": () => json(200, { changes: [acts++ === 0 ? CHANGE : second], model: "@cf/zai-org/glm-5.3", durationMs: 1500, issues: [] }), ...extra });
+    return server({ "/apps/assist/api/act": () => json(200, { changes: [[CHANGE, second, OPTIONAL_AGAIN][acts++]], model: "@cf/zai-org/glm-5.3", durationMs: 1500, issues: [] }), ...extra });
   }
 
   async function dropByHand() {
@@ -428,7 +429,7 @@ describe("a Publish while a form or a submission is open", { timeout: TIME_LIMIT
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
-    expect(callsTo(api, `/questionsets/scheme/${SCHEME_ID}:publish`)).toHaveLength(2);
+    expect(callsTo(api, `/questionsets/scheme/${SCHEME_ID}:publish`)).toHaveLength(n - 1);
     fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));
   }
 
@@ -483,6 +484,31 @@ describe("a Publish while a form or a submission is open", { timeout: TIME_LIMIT
     await panel().findByRole("group", { name: "Quote result" });
     const { answers } = JSON.parse(String(callsTo(api, "/quote/")[0]!.init.body)) as { answers: Answer[] };
     expect(answers.map((answer) => answer.questionName)).not.toContain("PolicyholderType");
+  });
+
+  it("says it in a status line that is always there, and only while the set does not have the question", async () => {
+    // The second read of the set has no PolicyholderType. The other reads have it.
+    let reads = 0;
+    const read: FetchHandler = (url) => {
+      reads += 1;
+      const set = { ...questionSet(), questionSetId: Number(url.split("/").at(-1)) } as ReturnType<typeof questionSet> & Record<string, unknown>;
+      if (reads === 2) for (const item of set.questionPages as { questions: { formName: string }[] }[]) item.questions = item.questions.filter((question) => question.formName !== "PolicyholderType");
+      return json(200, set);
+    };
+    const api = twoChanges(INSURED_REQUIRED, Object.fromEntries([0, 1, 2, 3].map((n) => [`${DEV}/questionsets/${QUESTION_SET_ID + n}`, read])));
+    await openForm(api);
+    await answerForm();
+    const status = () => panel().getByRole("status", { name: "Removed answers" });
+    expect(status().textContent).toBe("");
+    await publishAgain(api);
+    const line = status();
+    fireEvent.click(readAgain());
+    await waitFor(() => expect(line.textContent).toContain("removed your answers: PolicyholderType."));
+    expect(status()).toBe(line);
+    await publishAgain(api, 4);
+    fireEvent.click(readAgain());
+    await waitFor(() => expect(status().textContent).toBe(""));
+    expect(reads).toBe(3);
   });
 
   it("sends no check by itself while the questions are old", async () => {
