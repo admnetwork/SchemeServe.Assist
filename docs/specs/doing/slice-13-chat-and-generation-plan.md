@@ -794,13 +794,13 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** Add a small writer to `src/domain/office/`: headings, paragraphs, lists, tables, and page breaks. It uses `fflate`.
 
 **Acceptance criteria:**
-- [ ] A test unzips the file, reads its XML, and gets the same text.
-- [ ] A text with XML characters and control characters gives a valid file.
+- [x] A test unzips the file, reads its XML, and gets the same text.
+- [x] A text with XML characters and control characters gives a valid file.
 
 **Verification:**
-- [ ] `docx.test.ts` passes.
+- [x] `docx.test.ts` passes.
 - [ ] Nic opens one file in Word, and drops the same file on the ingestion on dev.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** None
 
@@ -817,6 +817,8 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] Each note shows beside its item, with its author and date.
 - [ ] The document gives the scheme, the environment, the version, the time, and each gap.
 - [ ] The panel only reads, and it works on each environment.
+- [ ] The parts of each rule use bullets or a table, and not an ordered list. Word permits 2,047 lists, and a scheme can have 2,000 rules. A table has at most 20 columns.
+- [ ] An error of the DOCX writer shows as a clear message in the panel. The document has the date of its creation.
 
 **Verification:**
 - [ ] The panel tests and the text tests pass.
@@ -949,6 +951,7 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] A missing answer gives one more call for that unit, then a failed mark.
 - [ ] The tidy and the untidy style each pass the same check.
 - [ ] The download gives Markdown and DOCX.
+- [ ] The document has the date of its creation.
 
 **Verification:**
 - [ ] The prompt, proof, and file tests pass with the fake AI.
@@ -1111,6 +1114,7 @@ H: 45 -> 46    47    48 (docs, last)
 **Acceptance criteria:**
 - [ ] A cell that starts with `=`, `+`, `-`, or `@` stays text. A text over the limit of Excel continues in the next row, with a mark.
 - [ ] The reader of slice 11 gives back the same cells.
+- [ ] The task says how its test reads the file. `readWorkbook` refuses a workbook with no "Risk capture" sheet.
 
 **Verification:**
 - [ ] `xlsx-write.test.ts` passes.
