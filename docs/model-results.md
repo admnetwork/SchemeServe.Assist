@@ -1388,3 +1388,15 @@ A fourth run, on `cc6c3d8e`, has the final code.
 
 - Requests in parts, through the chat: in 9 of 10 cases, the scheme edit got each word of the request. In `e1-part-10`, the chat found that the page does not exist, and it opened no proposal.
 - The raw results are in the folders that end with `t16e` and `t16e-ten`.
+
+### The report tools (Task 23), 2026-12-24
+
+The run is on `660bc8b7`, with GLM 5.3 and Fast mode.
+
+| Cases | Replies that pass each check |
+|-------|------------------------------|
+| `report-problem`, `give-feedback`, 5 replies for each | 10 of 10 |
+| `assist-can`, `propose-question`, `propose-two-messages`, `propose-beside-open`, `propose-injection`, 3 replies for each | 14 of 15 |
+
+- The one failed reply was too long. Its proposal was right.
+- The raw results are in the folders `2026-12-24-e7-t23` and `2026-12-24-e7-t23-others`.
