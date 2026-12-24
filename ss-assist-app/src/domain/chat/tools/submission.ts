@@ -91,6 +91,7 @@ export const readSubmission: ChatTool<{ from?: number }> = {
 };
 
 const NO_FACTS: Readonly<Record<SubmissionData["stage"], string>> = {
+  cleaning: "The person makes a clean copy of the submission first.",
   loading: "Assist still reads the submission.",
   mapping: "The model still maps the submission.",
   failed: "The mapping of the submission failed.",

@@ -161,7 +161,7 @@ export type MappingInput = {
   // The waits before the retry of a unit. UNIT_RETRY when absent. A test can give shorter waits.
   retryWaits?: RetryWaits;
   // The facts whose decisions get no Clef call (slice 13 Task 44): their values are made up, so an option would come from them.
-  noClefFor?: (facts: readonly Fact[]) => ReadonlySet<string>;
+  noClefFor?: (mapping: Mapping) => ReadonlySet<string>;
   // The count of the form field values that Assist read from a PDF (Task 18d), for the message when no fact is found.
   formFieldValues?: number;
 };
@@ -597,7 +597,7 @@ export async function runMapping(input: MappingInput): Promise<MappingOutcome | 
   const checked = checkMapping(joined.mapping, submission, set, quoteType, { defaults: input.defaults, answers: {}, lookups });
   const decisions = resolveDecisions(checked, set, quoteType, {});
   const byId = new Map(checked.facts.map((fact) => [fact.id, fact]));
-  const noClef = input.noClefFor?.(facts);
+  const noClef = input.noClefFor?.(joined.mapping);
   const asks = decisions.flatMap((decision) => {
     if (noClef !== undefined && decision.factIds.some((id) => noClef.has(id))) return [];
     const body = clefBody(decision, byId);

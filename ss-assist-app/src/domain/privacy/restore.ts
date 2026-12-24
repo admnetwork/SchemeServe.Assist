@@ -59,7 +59,7 @@ type Made = { out: string; plain: string; original: string | null };
 type Window = { made: Made[]; loose: string[]; isUnsure: boolean };
 
 export type Restorer = {
-  // changed: the ids of the facts whose value is not as the model wrote it.
+  // changed: the ids of the facts whose value, or an answer of them, is not as the model wrote it.
   restore: (mapping: Mapping) => { mapping: Mapping; changed: ReadonlySet<string> };
   // The text with the original values, or a fixed text.
   shown: (text: string) => string;
@@ -302,6 +302,7 @@ export function restorer(original: string, copy: Pick<CleanCopy, "text" | "edits
         case "mapped": {
           const { conversion, ...rest } = disposition;
           const value = valueOf(disposition.value, window);
+          if (value === null || JSON.stringify(value) !== JSON.stringify(disposition.value)) changed.add(disposition.factId);
           if (value === null) return { ...rest, value: "", notRestored: true };
           const text = conversion === undefined ? undefined : (prose(conversion, window) ?? NO_CONVERSION);
           if (isLost) return { ...rest, value, conversion: text ?? FROM_ORIGINAL };

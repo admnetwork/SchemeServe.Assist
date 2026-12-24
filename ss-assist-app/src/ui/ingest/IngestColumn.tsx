@@ -10,6 +10,7 @@ import { FactsReview, reviewDecisionId } from "./FactsReview";
 import { SubmissionDrop, type Purpose } from "./SubmissionDrop";
 import type { AdjustTarget, CheckState, Ingest } from "./useIngest";
 import type { MappingProgress } from "./mapping-run";
+import { CLEAN_TEXT, unreadPagesText } from "./clean-rule";
 import { MappingRunDetails, MappingRunNotes, retryingText } from "./MappingRunView";
 import { UnreadPagesNote } from "./UnreadPagesNote";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -269,6 +270,37 @@ function CheckStatus({ check, rows, onCheck }: { check: CheckState; rows: readon
   );
 }
 
+// The notes of a review and the data choice (slice 13 Task 44): what code could not put back, the answers that can hold a made-up
+// value, the pages that went to no model, and why the review sends nothing more.
+function CleanReviewNotes({ ingest: { state, cleanReview, choiceNote, sayRight } }: { ingest: Ingest }) {
+  const pages = cleanReview !== null && state.kind === "ready" && state.submission !== null ? unreadPagesText(state.submission) : undefined;
+  if (cleanReview === null && choiceNote === undefined) return null;
+  return (
+    <section className="mapping-run__notes" aria-label="Clean copy and personal data" data-clarity-mask="true">
+      {choiceNote !== undefined && <p className="proposal-part__text">{choiceNote}</p>}
+      {cleanReview !== null && <p className="proposal-part__text">{cleanReview.count === 0 ? CLEAN_TEXT.allBack : CLEAN_TEXT.open(cleanReview.count, cleanReview.open)}</p>}
+      {pages !== undefined && <p className="proposal-part__text">{CLEAN_TEXT.pages(pages)}</p>}
+      {cleanReview !== null && cleanReview.madeUp.length > 0 && (
+        <>
+          <p className="error" role="alert">
+            {CLEAN_TEXT.madeUp}
+          </p>
+          <ul className="mapping-run__list" aria-label="Answers with a made-up value">
+            {cleanReview.madeUp.map(({ name, value }) => (
+              <li key={`${name}\n${value}`}>
+                <code className="mono">{name}</code>: {value}{" "}
+                <button type="button" className="small-button" aria-label={`${CLEAN_TEXT.isRight}: ${name}`} onClick={() => sayRight(name, value)}>
+                  {CLEAN_TEXT.isRight}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
 // The progress of the model job, in fixed text with counts only.
 function progressText(progress: MappingProgress): string {
   if (progress.step === "extract") return INGEST_COLUMN_TEXT.extracting;
@@ -294,6 +326,8 @@ export type IngestColumnProps = {
   onUnsent?: ReportUnsent;
   // The test of the ingestion, when the submission is a made-up document (slice 13 Task 39).
   score?: ReactNode;
+  // The step that makes a clean copy, while the ingestion waits for one (slice 13 Task 44).
+  clean?: ReactNode;
 };
 
 // The case of the purpose: the target of an offered adjustment or renewal, or null for new business.
@@ -314,7 +348,7 @@ function applyStatus(quote: QuoteWrite | undefined): string {
   return quote.proposal === null ? "waiting for a Valid check" : "waiting for Confirm";
 }
 
-export function IngestColumn({ ingest, schemeName, environment, quote, adjustment, renewal, caseId, onUnsent, score }: IngestColumnProps) {
+export function IngestColumn({ ingest, schemeName, environment, quote, adjustment, renewal, caseId, onUnsent, score, clean }: IngestColumnProps) {
   const { state, rows, values, lookups, check, review } = ingest;
   const open = review !== null ? review.counts.needYou : rows.filter((row) => row.open).length;
   const targets: DecisionTarget[] =
@@ -383,9 +417,11 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
               ? "stopped"
               : state.kind === "mapping"
                 ? "the model maps the submission"
+                : state.kind === "cleaning"
+                  ? "waiting for your clean copy"
                 : "waiting",
       done: state.kind === "ready" && open === 0,
-      current: state.kind === "ready" || state.kind === "mapping",
+      current: state.kind === "ready" || state.kind === "mapping" || state.kind === "cleaning",
     },
     {
       name: "Apply",
@@ -416,11 +452,13 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
           convert={ingest.convert}
           jobs={ingest.jobs}
           onUnsent={onUnsent}
+          needsClean={ingest.needsClean}
         />
       ) : (
         <>
           <Part n={2} title="Action" subtitle={review !== null ? "facts, decisions and the validation check" : "required questions and the validation check"}>
-            {"submission" in state && <UnreadPagesNote pages={state.submission?.unreadPages} reads={ingest.pageReads} />}
+            {state.kind === "cleaning" && clean}
+            {state.kind !== "cleaning" && "submission" in state && <UnreadPagesNote pages={state.submission?.unreadPages} reads={ingest.pageReads} />}
             {(state.kind === "loading" || state.kind === "mapping") && (
               // One line for both states, so the time counts from the drop to the end of the mapping.
               <WorkingLine text={state.kind === "loading" ? INGEST_COLUMN_TEXT.reading : progressText(state.progress)} />
@@ -440,8 +478,9 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
             {state.kind === "ready" && review !== null && (
               <>
                 {state.review?.run !== undefined && <MappingRunNotes run={state.review.run} />}
+                <CleanReviewNotes ingest={ingest} />
                 <FactsReview ingest={ingest} />
-                {state.review?.run !== undefined && <MappingRunDetails run={state.review.run} onRetry={(unitId) => void ingest.retryUnit(unitId)} retrying={ingest.retrying} />}
+                {state.review?.run !== undefined && <MappingRunDetails run={state.review.run} onRetry={ingest.needsClean && ingest.cleanReview === null ? undefined : (unitId) => void ingest.retryUnit(unitId)} retrying={ingest.retrying} />}
                 {checkArea}
               </>
             )}
@@ -475,7 +514,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
             {ingest.mapOffer !== undefined && quote?.confirmed !== true && (
               <>
                 <button type="button" className="small-button" disabled={ingest.mapOffer.off !== undefined || quote?.running === true} aria-describedby={ingest.mapOffer.off && mapOffId} onClick={thenTitle(() => ingest.mapOpen())}>
-                  {INGEST_COLUMN_TEXT.mapNow}
+                  {!ingest.needsClean ? INGEST_COLUMN_TEXT.mapNow : ingest.hasSignedCopy ? CLEAN_TEXT.mapAgain : CLEAN_TEXT.makeCopy}
                 </button>
                 {ingest.mapOffer.off !== undefined && (
                   <p id={mapOffId} className="proposal-part__text">

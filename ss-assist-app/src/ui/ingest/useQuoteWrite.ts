@@ -565,6 +565,8 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     previousRun,
     // Step 2: whether it runs, and whether the file is visible to agents and clients. After Confirm, the choice of the run.
     attachIncluded: confirmed?.attachIncluded ?? attachIncluded,
+    // The model mapped a clean copy, and the attached file is the original (slice 13 Task 44).
+    isFromCleanCopy: quote?.fromCleanCopy === true,
     setAttachIncluded,
     visible: confirmed?.input.input.attach?.visibleToAgentsAndClients ?? visible,
     setVisible,

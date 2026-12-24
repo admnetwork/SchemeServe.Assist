@@ -69,7 +69,7 @@ export function useIngestScore({ ingest, environment, generator, isBusy, show }:
   useEffect(() => setTooLong(false), [made?.run]);
 
   const comparison = useMemo((): IngestScore["comparison"] => {
-    if (own === null || state.kind === "loading" || state.kind === "mapping") return null;
+    if (own === null || state.kind === "cleaning" || state.kind === "loading" || state.kind === "mapping") return null;
     if (state.kind !== "ready" || state.review === null) return "none";
     const { loaded, review } = state;
     const { set, quoteType } = loaded;

@@ -1,9 +1,9 @@
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
 import type { Submission } from "../../domain/ingest/submission";
 import type { CleanCopy } from "../../domain/privacy/replace";
-import { CLEAN_TEXT } from "../ingest/clean-rule";
+import { CLEAN_TEXT, unreadPagesText } from "../ingest/clean-rule";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import { Found, Search } from "./FindPersonal";
 import { useFindPersonal, type PersonalDocument } from "./useFindPersonal";
@@ -12,15 +12,10 @@ import { useFindPersonal, type PersonalDocument } from "./useFindPersonal";
 // personal data". The copy goes to the mapping only with a press of the person after the sign-off. The text, the list, and the
 // copy stay in this component, and they go with it.
 
-type Props = { submission: Submission; session: Session; fetch: FetchLike; onSessionEnded: () => void; onUnsent?: ReportUnsent; onUse: (copy: CleanCopy) => void };
+// onWork says if the person has a found list here, which a change of the data choice would remove. It must stay the same function.
+type Props = { submission: Submission; session: Session; fetch: FetchLike; onSessionEnded: () => void; onUnsent?: ReportUnsent; onUse: (copy: CleanCopy) => void; onWork: (has: boolean) => void };
 
-function pagesText({ files, unreadPages = [] }: Submission): string | undefined {
-  const inFiles = (files ?? []).flatMap(({ name, unreadPages: pages = [] }) => (pages.length === 0 ? [] : [`${pages.length === 1 ? "page" : "pages"} ${pages.map(({ page }) => page).join(", ")} of ${name}`]));
-  if (inFiles.length > 0) return inFiles.join(", and ");
-  return unreadPages.length === 0 ? undefined : `${unreadPages.length === 1 ? "page" : "pages"} ${unreadPages.map(({ page }) => page).join(", ")}`;
-}
-
-export function CleanSubmission({ submission, session, fetch, onSessionEnded, onUnsent, onUse }: Props) {
+export function CleanSubmission({ submission, session, fetch, onSessionEnded, onUnsent, onUse, onWork }: Props) {
   const given = useMemo(
     (): PersonalDocument => ({
       name: submission.name,
@@ -35,7 +30,12 @@ export function CleanSubmission({ submission, session, fetch, onSessionEnded, on
   const { document, run, find, stop } = useFindPersonal({ session, fetch, onSessionEnded, given });
   const line = useRef<HTMLParagraphElement>(null);
   useUnsent(true, onUnsent);
-  const pages = pagesText(submission);
+  const hasRun = run !== null;
+  useEffect(() => {
+    onWork(hasRun);
+    return () => onWork(false);
+  }, [hasRun, onWork]);
+  const pages = unreadPagesText(submission);
   if (document === null) return null;
   return (
     <section aria-label="Clean copy of the submission" data-clarity-mask="true">
