@@ -15,7 +15,8 @@ import { bindToken } from "./token-access";
 const DEV = "https://api.dev.schemeserve.com";
 
 function makeSession(environment: "dev" | "live", readOnly = false): Session {
-  const state = openSession({ mode: "cookie", environment, accountId: 7, userId: 42 });
+  // On live, only the own login is read-only (session.ts, openSession).
+  const state = openSession({ mode: environment === "live" ? "own" : "cookie", environment, accountId: 7, userId: 42 });
   const identity = { ...state.identity, readOnly: readOnly || state.identity.readOnly };
   const session: Session = {
     identity,
@@ -126,7 +127,7 @@ describe("setStatus", () => {
     },
   );
 
-  it("sends nothing on live", async () => {
+  it("sends nothing on live with the own login", async () => {
     const { api, fake } = client(() => json(200, reply()), "live");
     expect(await setStatus(api, 900003, "User Saved")).toEqual({ ok: false, kind: "read-only" });
     expect(fake.calls).toHaveLength(0);
@@ -370,7 +371,7 @@ describe("createQuote", () => {
     expect(fake.calls).toHaveLength(0);
   });
 
-  it("sends nothing on live", async () => {
+  it("sends nothing on live with the own login", async () => {
     const { api, fake } = client(() => json(200, quoteReply()), "live");
     expect(await createQuote(api, quote)).toEqual({ ok: false, kind: "read-only" });
     expect(fake.calls).toHaveLength(0);
@@ -456,7 +457,7 @@ describe("createAdjustment", () => {
     expect(fake.calls).toHaveLength(1);
   });
 
-  it("sends nothing on live", async () => {
+  it("sends nothing on live with the own login", async () => {
     const { api, fake } = client(() => json(200, adjustmentReply()), "live");
     expect(await createAdjustment(api, adjustment)).toEqual({ ok: false, kind: "read-only" });
     expect(fake.calls).toHaveLength(0);
@@ -525,7 +526,7 @@ describe("createRenewal", () => {
     expect(fake.calls).toHaveLength(1);
   });
 
-  it("sends nothing on live", async () => {
+  it("sends nothing on live with the own login", async () => {
     const { api, fake } = client(() => json(200, renewalReply()), "live");
     expect(await createRenewal(api, renewal)).toEqual({ ok: false, kind: "read-only" });
     expect(fake.calls).toHaveLength(0);

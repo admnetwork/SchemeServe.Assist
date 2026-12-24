@@ -20,7 +20,8 @@ const BASES = {
 type Env = "dev" | "labs" | "beta" | "live";
 
 function makeSession(environment: Env): Session {
-  const state = openSession({ mode: "cookie", environment, accountId: 7, userId: 42 });
+  // On live, only the own login is read-only (session.ts, openSession).
+  const state = openSession({ mode: environment === "live" ? "own" : "cookie", environment, accountId: 7, userId: 42 });
   const identity = state.identity;
   const session: Session = {
     identity,
@@ -124,7 +125,7 @@ describe.each(CASES)("$name", (item) => {
     expect(JSON.parse(String(sent.init.body))).toEqual(item.body);
   });
 
-  it("sends no call on live", async () => {
+  it("sends no call on live with the own login", async () => {
     const { api, fake } = client(() => json(200, {}), "live");
     expect(await call(item, api)).toEqual({ ok: false, kind: "read-only" });
     expect(fake.calls).toHaveLength(0);
@@ -213,7 +214,7 @@ describe("attachTemplateFile", () => {
     expect(JSON.parse(String(fake.calls[0].init.body))).toEqual({ fileUploadCorrelationId: upload.correlationId, fileUploadMessageId: upload.messageId });
   });
 
-  it("sends no call on live", async () => {
+  it("sends no call on live with the own login", async () => {
     const { api, fake } = client(() => json(202, {}), "live");
     expect(await attachTemplateFile(api, 31001, upload)).toEqual({ ok: false, kind: "read-only" });
     expect(fake.calls).toHaveLength(0);

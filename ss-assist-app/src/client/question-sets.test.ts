@@ -9,7 +9,8 @@ import { publishQuestionSet, saveQuestionSet } from "./question-sets";
 const DEV = "https://api.dev.schemeserve.com";
 
 function makeSession(environment: "dev" | "live"): Session {
-  const state = openSession({ mode: "cookie", environment, accountId: 7, userId: 42 });
+  // On live, only the own login is read-only (session.ts, openSession).
+  const state = openSession({ mode: environment === "live" ? "own" : "cookie", environment, accountId: 7, userId: 42 });
   const identity = state.identity;
   const session: Session = {
     identity,
@@ -162,7 +163,7 @@ describe("saveQuestionSet", () => {
     expect(await saveQuestionSet(api, 12, validSet())).toEqual({ ok: false, kind: "http", status: 500 });
   });
 
-  it("sends no call on live", async () => {
+  it("sends no call on live with the own login", async () => {
     const { api, fake } = client(() => json(200, {}), "live");
     expect(await saveQuestionSet(api, 12, validSet())).toEqual({ ok: false, kind: "read-only" });
     expect(fake.calls).toHaveLength(0);
@@ -194,7 +195,7 @@ describe("publishQuestionSet", () => {
     expect(await publishQuestionSet(api, 12)).toEqual({ ok: false, kind: "http", status: 404 });
   });
 
-  it("sends no call on live", async () => {
+  it("sends no call on live with the own login", async () => {
     const { api, fake } = client(() => json(200, {}), "live");
     expect(await publishQuestionSet(api, 12)).toEqual({ ok: false, kind: "read-only" });
     expect(fake.calls).toHaveLength(0);

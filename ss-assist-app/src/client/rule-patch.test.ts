@@ -10,7 +10,8 @@ import { bindToken } from "./token-access";
 type Env = "dev" | "labs" | "beta" | "live";
 
 function makeSession(environment: Env): Session {
-  const state = openSession({ mode: "cookie", environment, accountId: 7, userId: 42 });
+  // On live, only the own login is read-only (session.ts, openSession).
+  const state = openSession({ mode: environment === "live" ? "own" : "cookie", environment, accountId: 7, userId: 42 });
   const identity = state.identity;
   const session: Session = {
     identity,
@@ -52,7 +53,7 @@ describe("patchRuleTestValues", () => {
     expect(JSON.parse(String(init.body))).toEqual(OPS);
   });
 
-  it("sends no call on live", async () => {
+  it("sends no call on live with the own login", async () => {
     const { api, fake } = client(() => json(200, {}), "live");
     const result = await patchRuleTestValues(api, 31001, OPS);
     expect(result).toMatchObject({ ok: false, kind: "read-only" });

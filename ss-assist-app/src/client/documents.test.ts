@@ -26,7 +26,8 @@ const SIGNED_URL = "SYNTHETIC-SIGNED-URL-SECRET";
 type Environment = "dev" | "labs" | "beta" | "live";
 
 function makeSession(environment: Environment, readOnly = false): Session {
-  const state = openSession({ mode: "cookie", environment, accountId: 7, userId: 42 });
+  // On live, only the own login is read-only (session.ts, openSession).
+  const state = openSession({ mode: environment === "live" ? "own" : "cookie", environment, accountId: 7, userId: 42 });
   const identity = { ...state.identity, readOnly: readOnly || state.identity.readOnly };
   const session: Session = {
     identity,
@@ -109,7 +110,7 @@ describe("uploadFile", () => {
   });
 
   it.each([
-    ["live", "live", false],
+    ["live with the own login", "live", false],
     ["a read-only session", "dev", true],
   ] as const)("sends nothing on %s", async (_name, environment, readOnly) => {
     const { api, fake } = client(() => json(202, uploadReply()), environment, readOnly);
@@ -255,7 +256,7 @@ describe("attachToCaseRecord", () => {
   });
 
   it.each([
-    ["live", "live", false],
+    ["live with the own login", "live", false],
     ["a read-only session", "beta", true],
   ] as const)("sends nothing on %s", async (_name, environment, readOnly) => {
     const { api, fake } = client(() => json(200, attachReply()), environment, readOnly);
@@ -280,7 +281,7 @@ describe("attachToCaseRecord", () => {
 });
 
 describe("the live base", () => {
-  it("is not a target of either route", async () => {
+  it("is not a target of either route with the own login", async () => {
     const { api, fake } = client(() => json(200, {}), "live");
     await uploadFile(api, { name: "a.txt", content: new Blob(["x"]) });
     await attachToCaseRecord(api, { upload: IDS, caseRecordId: 920001, visibleToAgentsAndClients: true }, NO_WAIT);

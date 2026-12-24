@@ -23,7 +23,8 @@ function lockBody() {
 }
 
 function makeSession(environment: "dev" | "live"): Session {
-  const state = openSession({ mode: "cookie", environment, accountId: 7, userId: 42 });
+  // On live, only the own login is read-only (session.ts, openSession).
+  const state = openSession({ mode: environment === "live" ? "own" : "cookie", environment, accountId: 7, userId: 42 });
   const identity = state.identity;
   const session: Session = {
     identity,
@@ -111,7 +112,7 @@ describe("takeEditLock", () => {
     expect(fake.calls.filter((call) => call.url === TAKE_URL)).toHaveLength(1);
   });
 
-  it("sends no call on live", async () => {
+  it("sends no call on live with the own login", async () => {
     const { api, fake } = client(() => json(200, lockBody()), "live");
     expect(await takeEditLock(api, 55)).toEqual({ kind: "failed", failure: "read-only" });
     expect(fake.calls).toEqual([]);

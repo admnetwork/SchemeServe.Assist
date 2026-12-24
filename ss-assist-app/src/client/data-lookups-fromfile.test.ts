@@ -13,7 +13,8 @@ import { bindToken } from "./token-access";
 type Environment = "dev" | "labs" | "beta" | "live";
 
 function makeSession(environment: Environment): Session {
-  const state = openSession({ mode: "cookie", environment, accountId: 7, userId: 42 });
+  // On live, only the own login is read-only (session.ts, openSession).
+  const state = openSession({ mode: environment === "live" ? "own" : "cookie", environment, accountId: 7, userId: 42 });
   const identity = state.identity;
   const session: Session = {
     identity,
@@ -117,7 +118,7 @@ describe("createDataLookupFromFile", () => {
     expect(fake.calls).toHaveLength(0);
   });
 
-  it("sends nothing on live", async () => {
+  it("sends nothing on live with the own login", async () => {
     const { api, fake } = client(() => created(), "live");
     const result = await createDataLookupFromFile(api, IDS, { wait: recorder().wait });
     expect(result.ok).toBe(false);

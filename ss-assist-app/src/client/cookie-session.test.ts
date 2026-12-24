@@ -50,10 +50,10 @@ describe("openCookieSession", () => {
     },
   );
 
-  it("gives a read-only session on a live host and refuses a non-GET call", async () => {
+  it("gives a session that is not read-only on a live host, and refuses a call that is not in the write list", async () => {
     const session = opened(`ss_access=${fakeAccessToken()}`, "acme.schemeserve.com");
     expect(session.identity.environment).toBe("live");
-    expect(session.identity.readOnly).toBe(true);
+    expect(session.identity.readOnly).toBe(false);
     const fake = fakeFetch(() => json(200, {}));
     const api = createApiClient(session, { fetch: fake.fetch });
     expect(await api.post("/schemes/9/questions", { a: 1 })).toEqual({ ok: false, kind: "read-only" });

@@ -16,10 +16,10 @@ type Env = "dev" | "labs" | "beta" | "live";
 const dev = { environment: "dev", base: "https://api.dev.schemeserve.com", readOnly: false } as const;
 const labs = { environment: "labs", base: "https://api.labs.schemeserve.com", readOnly: false } as const;
 const beta = { environment: "beta", base: "https://api.beta.schemeserve.com", readOnly: false } as const;
-const live = { environment: "live", base: "https://api.schemeserve.com", readOnly: true } as const;
 
 function makeSession(environment: Env): Session {
-  const state = openSession({ mode: "cookie", environment, accountId: 7, userId: 42 });
+  // On live, only the own login is read-only (session.ts, openSession).
+  const state = openSession({ mode: environment === "live" ? "own" : "cookie", environment, accountId: 7, userId: 42 });
   const identity = state.identity;
   const session: Session = {
     identity,
@@ -54,9 +54,14 @@ describe("canSend with the email template update", () => {
     expect(canSend(session, "PATCH", "/emails/templates/2147483647")).toBe(true);
   });
 
-  it("refuses PATCH on live, on a read-only session, and on an unknown base", () => {
-    expect(canSend(live, "PATCH", ROUTE)).toBe(false);
-    expect(canSend({ ...live, readOnly: false }, "PATCH", ROUTE)).toBe(false);
+  it("refuses PATCH on live with the own login, and allows it with the cookie session", () => {
+    const own = openSession({ mode: "own", environment: "live", accountId: 7, userId: 42 }).identity;
+    const cookie = openSession({ mode: "cookie", environment: "live", accountId: 7, userId: 42 }).identity;
+    expect(canSend(own, "PATCH", ROUTE)).toBe(false);
+    expect(canSend(cookie, "PATCH", ROUTE)).toBe(true);
+  });
+
+  it("refuses PATCH on a read-only session and on an unknown base", () => {
     expect(canSend({ ...dev, readOnly: true }, "PATCH", ROUTE)).toBe(false);
     expect(canSend({ ...dev, base: "https://example.test" }, "PATCH", ROUTE)).toBe(false);
     expect(canSend({ ...dev, base: "https://api.schemeserve.com" }, "PATCH", ROUTE)).toBe(false);
@@ -111,7 +116,7 @@ describe.each([
     expect(JSON.parse(String(init.body))).toEqual(ops);
   });
 
-  it("sends no call on live", async () => {
+  it("sends no call on live with the own login", async () => {
     const { api, fake } = client(() => json(200, {}), "live");
     expect(await patch(api, id, BODY)).toMatchObject({ ok: false, kind: "read-only" });
     expect(fake.calls).toEqual([]);
