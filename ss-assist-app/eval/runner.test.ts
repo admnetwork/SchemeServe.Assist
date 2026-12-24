@@ -52,6 +52,7 @@ import type { E5Case, E5Context } from "./e5/score";
 import { E5_OUTPUT_NAME, e5PromptHash } from "./prompt";
 import type { RulesRequestContext } from "../src/domain/rules/request-context";
 import worker from "./worker";
+import { ACT_ACCEPT } from "../src/domain/act-stream";
 
 const MODEL = "@cf/zai-org/glm-5.3";
 const BASE = "http://localhost:8790";
@@ -98,8 +99,10 @@ function harness(steps: FakeAiStep[], file = "") {
   const sleeps: number[] = [];
   const progress: string[] = [];
   const state = { file };
+  const accepts: (string | null)[] = [];
   const fetcher = async (url: string, init: RequestInit): Promise<Response> => {
     callTimes.push(clock);
+    accepts.push(new Headers(init.headers).get("Accept"));
     return worker.fetch(new Request(url, init), env);
   };
   const options = (overrides: Partial<RunOptions> = {}): RunOptions => ({
@@ -120,7 +123,7 @@ function harness(steps: FakeAiStep[], file = "") {
     promptHash,
     ...overrides,
   });
-  return { ai, state, callTimes, sleeps, progress, options };
+  return { ai, state, callTimes, accepts, sleeps, progress, options };
 }
 
 describe("runE1 against the eval Worker with the fake AI binding", () => {
@@ -129,6 +132,8 @@ describe("runE1 against the eval Worker with the fake AI binding", () => {
     await runE1(run.options());
 
     expect(run.ai.calls).toHaveLength(n * 5);
+    // Each call asks for the streamed form, because the fetch of Node stops after 300 s with no headers.
+    expect(new Set(run.accepts)).toEqual(new Set([ACT_ACCEPT]));
     expect(run.state.file.endsWith("\n")).toBe(true);
     const lines = readLines(run.state.file);
     expect(lines).toHaveLength(n * 5);

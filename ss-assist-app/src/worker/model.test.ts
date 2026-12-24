@@ -8,6 +8,7 @@ import {
   firstPart,
   platformError,
   reasoningPart,
+  responsePart,
   responseReply,
   SSE_DONE,
   sse,
@@ -19,6 +20,7 @@ import {
 } from "../../test/fake-ai";
 import {
   ModelError,
+  ModelStopped,
   REASONING_EFFORTS,
   workersAiModel,
   type ChatListener,
@@ -28,12 +30,17 @@ import {
   type ModelOutput,
   type ModelRequest,
 } from "./model";
+import { findPersonalRequest } from "./prompts/find-personal";
+import { readPageRequest } from "./prompts/read-page";
 
 const MODEL = "@cf/zai-org/glm-5.3";
 const MESSAGES = [
   { role: "system" as const, content: "Restate the message." },
   { role: "user" as const, content: "Hello there" },
 ];
+
+// Each chat model call streams, and asks for the total of the tokens.
+const STREAM = { stream: true, stream_options: { include_usage: true } };
 
 function clock(...times: number[]): () => number {
   return () => times.shift() ?? 0;
@@ -53,8 +60,8 @@ describe("workersAiModel", () => {
   it("sends only the messages, with no output cap and no reasoning cap", async () => {
     const ai = new FakeAi([{ reply: responseReply("Hi") }]);
     await workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "echo", messages: MESSAGES });
-    expect(ai.calls).toEqual([{ model: MODEL, inputs: { messages: MESSAGES } }]);
-    expect(Object.keys(ai.calls[0]!.inputs)).toEqual(["messages"]);
+    expect(ai.calls).toEqual([{ model: MODEL, inputs: { messages: MESSAGES, ...STREAM } }]);
+    expect(Object.keys(ai.calls[0]!.inputs)).toEqual(["messages", "stream", "stream_options"]);
   });
 
   it("reads the text of a traditional reply", async () => {
@@ -186,6 +193,7 @@ describe("workersAiModel output methods", () => {
       tools: [{ type: "function", function: { name: "propose_change", parameters: SCHEMA } }],
       tool_choice: "required",
       parallel_tool_calls: false,
+      ...STREAM,
     });
   });
 
@@ -195,13 +203,14 @@ describe("workersAiModel output methods", () => {
     expect(ai.calls[0]!.inputs).toEqual({
       messages: MESSAGES,
       response_format: { type: "json_schema", json_schema: { name: "one_change", schema: SCHEMA } },
+      ...STREAM,
     });
   });
 
   it("sends only the messages for the json method", async () => {
     const ai = new FakeAi([{ reply: choicesReply('{"op":"duplicate"}') }]);
     await workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "e1", messages: MESSAGES, output: JSON_TEXT });
-    expect(ai.calls[0]!.inputs).toEqual({ messages: MESSAGES });
+    expect(ai.calls[0]!.inputs).toEqual({ messages: MESSAGES, ...STREAM });
   });
 
   it.each([
@@ -228,8 +237,9 @@ describe("workersAiModel output methods", () => {
       messages: MESSAGES,
       response_format: { type: "json_schema", json_schema: { name: "one_change", schema: SCHEMA } },
       reasoning_effort: effort,
+      ...STREAM,
     });
-    expect(ai.calls[1]!.inputs).toEqual({ messages: MESSAGES, reasoning_effort: effort });
+    expect(ai.calls[1]!.inputs).toEqual({ messages: MESSAGES, reasoning_effort: effort, ...STREAM });
   });
 
   it("sends no reasoning_effort when the request sets none, so the model default max applies", async () => {
@@ -448,7 +458,7 @@ describe("workersAiModel for a vision call", () => {
       maxTokens: 100_000,
     });
     expect(ai.calls).toEqual([
-      { model: VISION, inputs: { messages: IMAGE_MESSAGES, response_format: { type: "json_schema", json_schema: SCHEMA }, max_tokens: 100_000 } },
+      { model: VISION, inputs: { messages: IMAGE_MESSAGES, response_format: { type: "json_schema", json_schema: SCHEMA }, max_tokens: 100_000, ...STREAM } },
     ]);
     expect(reply).toMatchObject({ value: { lines: ["a"] }, model: VISION });
   });
@@ -631,6 +641,112 @@ describe("workersAiModel observer", () => {
   });
 });
 
+// Slice 11 Task 36: run streams each call, and collects the reply. A part of a reply is an error, never a shorter reply.
+describe("workersAiModel run, the stream", () => {
+  const VALUE = '{"items":[{"kind":"Person","quote":"Jane Testley"}]}';
+  const PERSONAL = findPersonalRequest("Jane Testley runs the shop.");
+  const PAGE = readPageRequest("data:image/png;base64,iVBORw0KGgo=", []);
+  const THINKING = [sse(firstPart()), sse(reasoningPart("Made-up thought")), sse(reasoningPart(" of the model"))];
+  const GOOD = [...THINKING, sse(textPart(VALUE.slice(0, 20))), sse(textPart(VALUE.slice(20), "stop")), ...totalParts(600, 30, 512).map(sse), SSE_DONE];
+
+  // Make one call. The clock starts at 1000 and reads 401000 at the end of the stream.
+  function start(step: ReturnType<typeof fakeStream> | { whole: unknown }, request: ModelRequest = PERSONAL, signal?: AbortSignal) {
+    const ai = new FakeAi(["stream" in step ? { reply: step.stream } : step]);
+    const reports: ModelCallReport[] = [];
+    const reply = workersAiModel({ AI: ai, AI_MODEL: MODEL }, clock(1000, 401_000), (report) => reports.push(report)).run(request, signal);
+    return { ai, reports, reply };
+  }
+
+  it("gives the whole reply after the reasoning, with the total of the tokens and the time to the end of the stream", async () => {
+    const { reports, reply } = start(fakeStream(GOOD));
+    const counts = { durationMs: 400_000, promptTokens: 600, completionTokens: 30 };
+    expect(await reply).toEqual({ text: VALUE, value: JSON.parse(VALUE), model: MODEL, ...counts });
+    expect(reports).toMatchObject([{ task: "find-personal", outcome: "ok", ...counts, cachedPromptTokens: 512 }]);
+    expect(JSON.stringify([await reply, reports])).not.toContain("thought");
+  });
+
+  // The list of each stream is valid JSON, and a name can be missing from it. So only the end of the stream can show the fault.
+  it.each<[string, ReturnType<typeof fakeStream>, ModelErrorKind]>([
+    ["ends with no finish reason", fakeStream([...THINKING, sse(textPart(VALUE))]), "unavailable"],
+    ["says [DONE] with no finish reason", fakeStream([...THINKING, sse(textPart(VALUE)), SSE_DONE]), "unavailable"],
+    ["ends with length", fakeStream([...THINKING, sse(textPart(VALUE, "length")), SSE_DONE]), "bad-reply"],
+    ["ends with content_filter", fakeStream([...THINKING, sse(textPart(VALUE, "content_filter")), SSE_DONE]), "bad-reply"],
+    ["breaks during a read", fakeStream([...THINKING, sse(textPart(VALUE))], { error: new Error("Synthetic Network connection lost") }), "failed"],
+    ["has an error part", fakeStream([...THINKING, sse(textPart(VALUE)), sse({ error: { message: "Synthetic", code: 3040 } })]), "rate-limited"],
+    ["has a part of an unknown shape", fakeStream([sse(textPart(VALUE)), sse({ response: "more" }), sse(textPart("", "stop")), SSE_DONE]), "bad-reply"],
+    ["stops in the middle of the JSON", fakeStream([sse(textPart(VALUE.slice(0, 30), "stop")), SSE_DONE]), "bad-reply"],
+    ["has reasoning only", fakeStream([...THINKING, sse(deltaPart({}, "stop")), SSE_DONE]), "bad-reply"],
+  ])("gives an error, never a shorter list of personal data, when the stream %s", async (_name, fake, kind) => {
+    const { reports, reply } = start(fake);
+    expect(await kindOf(reply)).toBe(kind);
+    expect(reports).toMatchObject([{ outcome: kind, durationMs: 400_000 }]);
+    expect(JSON.stringify([await reply.catch((error: ModelError) => ({ ...error, message: error.message })), reports])).not.toMatch(/Testley|thought|Synthetic/);
+  });
+
+  it("reads one tool call from its pieces, and refuses two calls", async () => {
+    const request: ModelRequest = { task: "scheme-edit", messages: MESSAGES, output: { method: "tools", name: "change", schema: {} } };
+    const one = [sse(callPart([{ index: 0, id: "a", name: "change", arguments: '{"op":' }])), sse(callPart([{ index: 0, arguments: '"x"}' }], "tool_calls")), SSE_DONE];
+    expect((await start(fakeStream(one), request).reply).value).toEqual({ op: "x" });
+    const two = callPart([{ index: 0, id: "a", name: "change", arguments: "{}" }, { index: 1, id: "b", name: "change", arguments: "{}" }], "tool_calls");
+    expect(await kindOf(start(fakeStream([sse(two), SSE_DONE]), request).reply)).toBe("bad-reply");
+  });
+
+  it("cancels the stream and reports once when the caller stops during the reasoning", async () => {
+    const stop = new AbortController();
+    const fake = fakeStream(THINKING, "wait");
+    const { reports, reply } = start(fake, PERSONAL, stop.signal);
+    setTimeout(() => stop.abort(), 0);
+    await expect(reply).rejects.toBeInstanceOf(ModelStopped);
+    expect(fake.cancelled()).toBe(true);
+    expect(reports).toMatchObject([{ outcome: "stopped", durationMs: 400_000, promptTokens: 600 }]);
+  });
+
+  it("cancels the late stream when the caller stops before the platform accepts the call", async () => {
+    const stop = new AbortController();
+    const fake = fakeStream(GOOD);
+    let open: (stream: unknown) => void = () => undefined;
+    const AI = { run: () => new Promise<unknown>((resolve) => (open = resolve)) };
+    const reply = workersAiModel({ AI, AI_MODEL: MODEL }).run(PERSONAL, stop.signal);
+    stop.abort();
+    await expect(reply).rejects.toBeInstanceOf(ModelStopped);
+    open(fake.stream);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fake.cancelled()).toBe(true);
+  });
+
+  it("makes no call and no report when the signal is already aborted", async () => {
+    const { ai, reports, reply } = start(fakeStream(GOOD), PERSONAL, AbortSignal.abort());
+    await expect(reply).rejects.toBeInstanceOf(ModelStopped);
+    expect([ai.calls, reports]).toEqual([[], []]);
+  });
+
+  // The docs give the vision model the reply form { response }, and no finish reason. Nobody ran its stream.
+  describe("of the vision model, in the older form", () => {
+    const LINES = '{"lines":["a","b"]}';
+    const PARTS = [sse(responsePart(LINES.slice(0, 9))), sse({ ...responsePart(LINES.slice(9)), tool_calls: [] })];
+    const TOTAL = sse({ response: "", usage: { prompt_tokens: 50, completion_tokens: 7 } });
+
+    it("sends the image request with stream, and reads the parts", async () => {
+      const { ai, reply } = start(fakeStream([...PARTS, TOTAL, SSE_DONE]), PAGE);
+      expect(await reply).toMatchObject({ value: { lines: ["a", "b"] }, promptTokens: 50, completionTokens: 7 });
+      expect(ai.calls[0]!.inputs).toMatchObject({ ...STREAM, messages: PAGE.messages, max_tokens: PAGE.maxTokens });
+    });
+
+    it("reads the form of GLM too, and a whole reply with no stream", async () => {
+      expect((await start(fakeStream([sse(textPart(LINES, "stop")), SSE_DONE]), PAGE).reply).value).toEqual({ lines: ["a", "b"] });
+      expect((await start({ whole: responseReply(LINES) }, PAGE).reply).value).toEqual({ lines: ["a", "b"] });
+    });
+
+    it.each<[string, string[], ModelErrorKind]>([
+      ["has no [DONE]", PARTS, "unavailable"],
+      ["stops in the middle of the JSON", [PARTS[0]!, TOTAL, SSE_DONE], "bad-reply"],
+      ["has parts of both forms", [sse(textPart(LINES)), sse(responsePart(" ")), SSE_DONE], "bad-reply"],
+    ])("gives an error when the stream %s", async (_name, chunks, kind) => {
+      expect(await kindOf(start(fakeStream(chunks), PAGE).reply)).toBe(kind);
+    });
+  });
+});
+
 describe("workersAiModel chat", () => {
   const TOOLS: ChatRequest["tools"] = [
     { type: "function", function: { name: "find_scheme", description: "Find a scheme.", parameters: { type: "object", properties: { text: { type: "string" } } } } },
@@ -645,7 +761,7 @@ describe("workersAiModel chat", () => {
   type Fake = ReturnType<typeof fakeStream>;
 
   // Make one chat call. The clock starts at 1000 and reads 1250 at the end.
-  function start(step: Fake | { reply: unknown } | { error: unknown }, request: ChatRequest = REQUEST, listener: Partial<ChatListener> = {}) {
+  function start(step: Fake | { reply: unknown } | { whole: unknown } | { error: unknown }, request: ChatRequest = REQUEST, listener: Partial<ChatListener> = {}) {
     const ai = new FakeAi(["stream" in step ? { reply: step.stream } : step]);
     const reports: ModelCallReport[] = [];
     const texts: string[] = [];
@@ -754,7 +870,7 @@ describe("workersAiModel chat", () => {
   });
 
   it("gives bad-reply when the platform gives no stream", async () => {
-    const { reports, reply } = start({ reply: choicesReply("Hi") });
+    const { reports, reply } = start({ whole: choicesReply("Hi") });
     expect(await kindOf(reply)).toBe("bad-reply");
     expect(reports).toEqual([{ ...BASE, outcome: "bad-reply", durationMs: 250 }]);
   });
