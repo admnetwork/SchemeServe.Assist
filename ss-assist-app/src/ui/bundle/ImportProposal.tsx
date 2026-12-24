@@ -10,6 +10,7 @@ import { liveNote } from "../parts/ConfirmBox";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import type { MissingItem } from "./import-steps";
+import { publishWarning } from "./publish-warning";
 import { STATE_TEXT } from "./import-result";
 import { EndorsementMatches } from "./EndorsementMatches";
 import { ratingRouteCounts, type RatingRouteCounts } from "../../domain/bundle/rating-plan";
@@ -23,6 +24,13 @@ import type { ImportRunState } from "./useImportRun";
 // Slice 7 Task 10: with a run (useImportRun), Confirm runs the steps for insurers, the scheme, lookups, and endorsements
 // when the proposal is ready. Task 14 adds the templates. Task 11 adds the question set, Publish, and the rules. The panel shows the progress of each step, the result, and the import map, which the person can download.
 // Without a run, Confirm stays off and the text says that it writes nothing.
+
+// What an import into an existing scheme does to its question set, from the included steps (slice 10 Task 18).
+export function existingSetText(steps: readonly ImportStep[]): string {
+  const on = (kind: ImportStep["kind"]) => steps.some((step) => step.kind === kind && step.included);
+  if (on("question-set")) return on("publish") ? "It adds pages to its question set and publishes the set." : "It adds pages to its question set and does not publish them.";
+  return on("publish") ? "It publishes the pages that an earlier run saved in its question set." : "It does not change its question set.";
+}
 
 export const IMPORT_PROPOSAL_TEXT = {
   // Slice 12 Task 9: the download of the rating files after a run.
@@ -56,8 +64,8 @@ export const IMPORT_PROPOSAL_TEXT = {
   },
   later: (name: string, id: number, environment: string) =>
     `This import adds to the scheme ${name} (id ${id}) on ${environment}, which an earlier run of this bundle created. The import map gives every id of the earlier batches.`,
-  existing: (name: string, id: number, environment: string) =>
-    `This import adds to the existing scheme ${name} (id ${id}) on ${environment}. It does not change its question set and adds no insurer to it.`,
+  existing: (name: string, id: number, environment: string, steps: readonly ImportStep[]) =>
+    `This import adds to the existing scheme ${name} (id ${id}) on ${environment}. ${existingSetText(steps)} It adds no insurer to the scheme.`,
   continues: (count: number) => `An import map of an earlier run of this bundle is in this browser, with ${count === 1 ? "1 item" : `${count} items`}. Confirm continues from it and creates nothing again.`,
   notSaved: "Browser storage refused the import map. Download it now, so that a later run can continue.",
   forget:
@@ -389,6 +397,7 @@ export function ImportMapPart({ map, saved, running, onDownload, onForget }: { m
 function RunResult({ plan, run, environment, mapApart }: { plan: ImportPlan; run: ImportRunView; environment: EnvironmentName; mapApart: boolean }) {
   const { state, map } = run;
   const titleOf = (n: number) => plan.steps.find((step) => step.n === n)?.title ?? `Step ${n}`;
+  const warning = state.status === "finished" ? publishWarning({ plan, run: state.run, map, missing: run.missing.map(({ key }) => key), hasRatingFiles: run.ratingFiles !== undefined }) : undefined;
   return (
     <>
       {state.status === "running" && (
@@ -405,6 +414,11 @@ function RunResult({ plan, run, environment, mapApart }: { plan: ImportPlan; run
       {state.status === "finished" && (
         <>
           <h3 className="export-card__label">Result</h3>
+          {warning !== undefined && (
+            <p className="export-panel__flag export-panel__flag--warning" role="alert">
+              {warning}
+            </p>
+          )}
           <ol className="mapping-list" aria-label="Result">
             {state.run.result.steps.map((step) => (
               <li key={step.n} className={`mapping-row mapping-row--${step.state === "done" ? "matched" : step.state === "not run" ? "left-out" : "unresolved"}`} aria-label={`Result of step ${step.n}`}>
@@ -585,7 +599,7 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
 
       {plan.later ? (
         // Task 12: a later batch creates no scheme. It adds to the scheme of the import map.
-        <p className="compare__note">{(plan.later.existing ? IMPORT_PROPOSAL_TEXT.existing : IMPORT_PROPOSAL_TEXT.later)(plan.later.schemeName, plan.later.schemeId, environment)}</p>
+        <p className="compare__note">{(plan.later.existing ? IMPORT_PROPOSAL_TEXT.existing : IMPORT_PROPOSAL_TEXT.later)(plan.later.schemeName, plan.later.schemeId, environment, plan.steps)}</p>
       ) : (
         <SchemeEdits plan={plan} environment={environment} targetInsurers={targetInsurers} edits={edits} onEdit={onEdit} />
       )}

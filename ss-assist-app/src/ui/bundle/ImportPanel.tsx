@@ -25,7 +25,7 @@ import type { TargetChooser } from "./useTargetScheme";
 import { bundleRecords, existingTargetReview, reviewMappings, type MappingChoice, type MappingReview as Review } from "../../domain/bundle/mapping";
 import { mappedRiskGroups, riskGroupItems } from "../../domain/bundle/risk-group-map";
 import { validateProposal } from "../../domain/validate-proposal";
-import { IMPORT_PROPOSAL_TEXT, ImportMapPart, ImportProposal, writeKindsText } from "./ImportProposal";
+import { existingSetText, IMPORT_PROPOSAL_TEXT, ImportMapPart, ImportProposal, writeKindsText } from "./ImportProposal";
 import { blockedText, buildOffReason, MappingReview } from "./MappingReview";
 import { QuestionMapReview } from "./QuestionMapReview";
 import type { MappingRead } from "./useMapping";
@@ -552,7 +552,7 @@ export function proposalReply(plan: ImportPlan, environment: EnvironmentName): s
   const included = plan.steps.filter(({ included: on }) => on).length;
   const base = `I built the import proposal: ${plural(plan.steps.length, "step", "steps")}, ${included} included, on ${environment}.`;
   if (plan.ready && plan.later?.existing) {
-    return `${base} Every id that a kept unit needs has a mapping. Your Confirm adds the loaded batches to the existing scheme ${plan.later.schemeId}. It does not change its question set. I wrote nothing.`;
+    return `${base} Every id that a kept unit needs has a mapping. Your Confirm adds the loaded batches to the existing scheme ${plan.later.schemeId}. ${existingSetText(plan.steps)} I wrote nothing.`;
   }
   if (plan.ready && plan.later) {
     return `${base} Every id that a kept unit needs has a mapping or an entry in the import map. Your Confirm adds the loaded batches to scheme ${plan.later.schemeId}, which an earlier run created. I wrote nothing.`;

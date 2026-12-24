@@ -56,6 +56,28 @@ function singlesOutLive(node: ts.ObjectLiteralExpression): boolean {
   return others.size === 1 && !others.has(values.get("live"));
 }
 
+const EQUALITY = new Set([ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken, ts.SyntaxKind.EqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsToken]);
+
+function isJoin(node: ts.Node): node is ts.BinaryExpression {
+  return ts.isBinaryExpression(node) && (node.operatorToken.kind === ts.SyntaxKind.BarBarToken || node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken);
+}
+
+// Each comparison with an environment name in a chain of || and &&, as the compared value and the name.
+function comparisons(node: ts.Node): [string, string][] {
+  if (ts.isParenthesizedExpression(node)) return comparisons(node.expression);
+  if (isJoin(node)) return [...comparisons(node.left), ...comparisons(node.right)];
+  if (!ts.isBinaryExpression(node) || !EQUALITY.has(node.operatorToken.kind)) return [];
+  const [left, right] = [textOf(node.left), textOf(node.right)];
+  if (left !== undefined && NAMES.includes(left)) return [[node.right.getText(), left]];
+  return right !== undefined && NAMES.includes(right) ? [[node.left.getText(), right]] : [];
+}
+
+// True when one value is compared with two or more environment names.
+function comparesSome(node: ts.Node): boolean {
+  const pairs = comparisons(node);
+  return pairs.some(([value, name]) => pairs.some((other) => other[0] === value && other[1] !== name));
+}
+
 // The name gives the kind of the source. A generic function of a .ts file does not parse as .tsx, and the parser then
 // loses the code after it.
 function parse(name: string, text: string): ts.SourceFile {
@@ -74,6 +96,14 @@ function liveChecks(text: string, name = "source.tsx"): string[] {
         found.push(node.getText());
         return;
       }
+    }
+    // The outermost chain only, so that one check gives one find.
+    let outer = node.parent as ts.Node | undefined;
+    while (outer && ts.isParenthesizedExpression(outer)) outer = outer.parent;
+    if (isJoin(node) && !(outer && isJoin(outer)) && comparesSome(node)) found.push(node.getText());
+    if (ts.isCaseBlock(node)) {
+      const names = node.clauses.map((clause) => (ts.isCaseClause(clause) ? textOf(clause.expression) : undefined));
+      if (NAMES.filter((name) => names.includes(name)).length > 1) found.push(node.parent.getText());
     }
     if (ts.isObjectLiteralExpression(node) && singlesOutLive(node)) found.push(node.getText());
     if (ts.isPropertyAccessExpression(node) && node.name.text === "live" && node.expression.getText() === "ENVIRONMENTS") found.push(node.getText());

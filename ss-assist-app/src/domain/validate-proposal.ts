@@ -251,7 +251,7 @@ export function validateProposal(p: Proposal, session: { readOnly: boolean }): I
   const expectedBase = knownEnvironment ? ENVIRONMENTS[p.environment].base : undefined;
 
   if (session.readOnly && steps.length > 0) {
-    add(blocking("validate:live-steps", "Live is read only", "A proposal on live must have no steps."));
+    add(blocking("validate:live-steps", "This session is read-only", "A proposal in a read-only session must have no steps."));
   }
 
   for (const step of steps) {
