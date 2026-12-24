@@ -107,7 +107,8 @@ The full trial took 15 minutes, which is more than the limit of 10 minutes. So t
 
 ### Task 6: Run it on the files with the highest risk
 
-- Run the logic files first: the write allowlist, the access check, the token rules, the quote answers, the change and read-back code, and the import plan. Do not run it on UI files.
+- Run the logic files first: the write allowlist, the access check, and the token rules. Then run the quote answers, the change and read-back code, and the import plan.
+- Do not run it on UI files.
 - One file at a time, at low priority, and only when the queue is empty. Stop after 5 files and show Nic the numbers.
 - An agent on a small model reads only the list of missed breaks. It writes a test only for a fault that a user can notice.
 
