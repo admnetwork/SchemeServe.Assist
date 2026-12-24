@@ -43,6 +43,10 @@
 //   and the id of the page, and the text of the section only. Code reads each operation with the slice 2 readers
 //   (src/domain/build/spec-build.ts). The route does not apply the operations. The browser applies them with
 //   recordSection, which runs the checks and records the coverage.
+// - task "build-correct": the route calls GLM 5.3 once, at its default effort, for the faults of one section of a built
+//   specification (slice 11 Task 33). The body holds the text of the section, its faults, the questions that have them, the
+//   questions that a condition can need, and the name index. It never holds the whole set. The browser applies the reply
+//   with applyCorrection (src/domain/build/spec-correct.ts), which refuses a change to a question with no fault.
 // - task "write-submission": the route calls GLM 5.3 once, at its default effort, for the text of one section of a made-up
 //   presentation (slice 13 Task 38). The body holds made-up answers and the words of their questions only. The route
 //   checks the form of the reply. The browser proves the text against the answers (src/domain/synthetic/proof.ts).
@@ -83,6 +87,8 @@ import { readPageInput, readPageLines, readPageRequest } from "../prompts/read-p
 import { checkPlanCoverage, parsePlan, type PlanProblem, type SpecPlan } from "../../domain/build/spec-plan";
 import { buildPlanRequest, readBuildPlanInput } from "../prompts/build-plan";
 import { isEmptyReply, parseSectionReply, type SectionReply } from "../../domain/build/spec-build";
+import { parseCorrectionReply, type CorrectionReply } from "../../domain/build/spec-correct";
+import { buildCorrectRequest, readBuildCorrectInput } from "../prompts/build-correct";
 import { buildPageRequest, readBuildPageInput } from "../prompts/build-page";
 import { parseBlocks, type SectionBlock } from "../../domain/synthetic/presentation";
 import { readWriteSubmissionInput, writeSubmissionRequest } from "../prompts/write-submission";
@@ -155,6 +161,10 @@ export type BuildPlanReply = { plan: SpecPlan | null; problems: PlanProblem[]; m
 // reason. issues then holds one blocking issue. The browser records a null reply as a failed section (recordSection in
 // spec-build.ts).
 export type BuildPageReply = { reply: SectionReply | null; model: string; durationMs: number; issues: Issue[] };
+
+// The reply of the build-correct task. reply is null when the model reply does not parse, and issues then holds one blocking
+// issue. The faults then stay.
+export type BuildCorrectReply = { reply: CorrectionReply | null; model: string; durationMs: number; issues: Issue[] };
 
 // The reply of the write-submission task. blocks is null when the model reply is not the text of a section, and issues then
 // holds one blocking issue. The browser reads the blocks again and proves them.
@@ -304,6 +314,13 @@ const EMPTY_BUILD_PAGE: Issue = {
   blocking: true,
 };
 
+const UNREADABLE_BUILD_CORRECT: Issue = {
+  id: "act:unreadable-build-correct",
+  title: "The model did not give a correction that Assist can read",
+  reason: "The reply of the model is not one correction in the expected form. The questions of the section stay as they are.",
+  blocking: true,
+};
+
 const UNREADABLE_SUBMISSION: Issue = {
   id: "act:unreadable-submission",
   title: "The model did not give a text that Assist can read",
@@ -444,8 +461,9 @@ export async function act(
     if (body.task === "read-page") return readPage(body, model, observer);
     if (body.task === "build-plan") return buildPlan(body, model);
     if (body.task === "build-page") return buildPageTask(body, model);
+    if (body.task === "build-correct") return buildCorrectTask(body, model);
     if (body.task === "write-submission") return writeSubmission(body, model);
-    return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, read-page, build-plan, build-page, or write-submission, or absent for the echo task.");
+    return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, read-page, build-plan, build-page, build-correct, or write-submission, or absent for the echo task.");
   }
   if (Object.keys(body).some((key) => key !== "message" && key !== "sources" && key !== "environment"))
     return bad("The request body can hold only message, sources, and environment.");
@@ -913,6 +931,23 @@ async function buildPageTask(body: Record<string, unknown>, model: Model): Promi
   const parsed = parseSectionReply(reply.value, { needsConditions: true });
   const issue = !parsed.ok ? UNREADABLE_BUILD_PAGE : isEmptyReply(parsed.reply) ? EMPTY_BUILD_PAGE : null;
   const result: BuildPageReply = { reply: parsed.ok && issue === null ? parsed.reply : null, model: reply.model, durationMs: reply.durationMs, issues: issue === null ? [] : [issue] };
+  return { status: 200, body: result };
+}
+
+// The build-correct task. The body holds exactly task and the fields of CorrectionInput. The route sends no effort and no
+// token cap. It keeps no copy and logs no field.
+async function buildCorrectTask(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  const input = readBuildCorrectInput(body, ["task"]);
+  if (typeof input === "string") return bad(input);
+  const request = buildCorrectRequest(input);
+  if (estimatedTokens(request.messages as ChatMessage[]) > MODEL_WINDOW_TOKENS) {
+    return error(413, "too_large_for_model", "The section is too large for one model call.");
+  }
+  const reply = await runModel(model, request);
+  if ("status" in reply) return reply;
+
+  const parsed = parseCorrectionReply(reply.value);
+  const result: BuildCorrectReply = { reply: parsed.ok ? parsed.reply : null, model: reply.model, durationMs: reply.durationMs, issues: parsed.ok ? [] : [UNREADABLE_BUILD_CORRECT] };
   return { status: 200, body: result };
 }
 

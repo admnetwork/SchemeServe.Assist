@@ -1,0 +1,100 @@
+import { isNumberControl } from "../ingest/check-mapping";
+import { isMultiRow, parseControlType } from "../question-set/control-types";
+import type { Question, QuestionSet, TableColumn } from "../question-set/types";
+import { conditionRecords, sectionPlace, type SpecBuild, type SpecNameIndex } from "./spec-build";
+import type { Checklist } from "./spec-checklist";
+import { matchesOf, type Fault } from "./spec-compare";
+import { resolveCondition } from "./spec-condition-text";
+import type { ConditionTest } from "./spec-conditions";
+import { faultId } from "./spec-correct";
+import { faultWords } from "./spec-fault-words";
+import type { SpecSection } from "./spec-sections";
+import { contentWords } from "./spec-texts";
+
+// What the correction call of one section gets (slice 11 Task 33): the text of the section, its faults in words, the
+// questions that have a fault, the questions that a condition can need, and the form names in use. It never gets the whole
+// set, and it gets the text of a question with no fault only when a condition can need that question.
+
+type Test = { test: ConditionTest; answers: string[] };
+// conditions show this question, and controls are the conditions of other questions on this one.
+export type FaultyQuestion = { name: string; text: string; type: string; options: string[]; conditions: ({ question: string } & Test)[]; controls: ({ show: string } & Test)[] };
+export type ControlQuestion = { name: string; text: string; type: string; options: string[] };
+// question is the form name of the question with the fault, or null for a missing question.
+export type CorrectionInput = {
+  pageTitle: string;
+  pageId: string | null;
+  section: { title: string; text: string };
+  faults: { id: string; question: string | null; text: string }[];
+  questions: FaultyQuestion[];
+  controls: ControlQuestion[];
+  index: SpecNameIndex;
+};
+
+type Named = { name: string; field: Question | TableColumn; table: Question | null };
+
+function namedFields(set: QuestionSet): Named[] {
+  return set.questionPages.flatMap((page) =>
+    page.questions.flatMap((question): Named[] => [
+      { name: question.formName ?? "", field: question, table: null },
+      ...question.columns.map((column) => ({ name: `${question.formName ?? ""}_${column.formName ?? ""}`, field: column, table: question })),
+    ]),
+  );
+}
+
+const shown = ({ name, field }: Named): ControlQuestion => ({ name, text: field.text ?? "", type: field.controlType ?? "", options: (field.options ?? []).flatMap(({ value }) => value ?? []) });
+
+// The types that a condition can test (testsOf in spec-conditions.ts).
+const TESTED = ["YesNo", "YesNoDropDown", "Radio", "DropDown", "CheckBox"];
+const canTest = ({ field }: Named) => isNumberControl(field.controlType) || TESTED.includes(parseControlType(field.controlType) ?? "");
+
+// Words of a condition that say nothing about its question.
+const GENERAL = new Set("required shown show only selected yes no applie apply applicable answer question true ticked chosen".split(" "));
+
+export function correctionInput(build: SpecBuild, checklist: Checklist, section: SpecSection, faults: readonly Fault[]): CorrectionInput {
+  const fields = namedFields(build.set);
+  const byName = new Map(fields.map((one) => [one.name, one]));
+  const records = conditionRecords(build);
+  const items = checklist.sections.flatMap((one) => one.items);
+  const matches = new Map(matchesOf(checklist, build).map(({ item, built }) => [item.id, built.name]));
+  const itemOf = (fault: Fault) => (fault.kind === "invented" ? undefined : items.find(({ id }) => id === fault.itemId));
+  const nameOf = (fault: Fault) => (fault.kind === "missing" ? null : fault.name);
+  const names = [...new Set(faults.flatMap((fault) => nameOf(fault) ?? []))];
+
+  // The questions that the condition of a fault can need. A condition that code can read gives one question. Else they are
+  // the questions with a word of the condition, and with no such question those of the section.
+  const inSection = new Set(checklist.sections.find(({ sectionId }) => sectionId === section.id)?.items.flatMap(({ id }) => matches.get(id) ?? []));
+  const controlsOf = (fault: Fault): Named[] => {
+    const item = itemOf(fault);
+    const words = item?.condition ?? (item?.required === "conditional" ? (item.notes ?? "") : null);
+    if (item === undefined || words === null || (fault.kind !== "condition" && fault.kind !== "missing")) return [];
+    const target = byName.get(nameOf(fault) ?? "");
+    // A row can test its own row, a question outside a table, and no other table. From outside, only a MultiPage works.
+    const canReach = ({ table }: Named) => table === null || (target === undefined || target.table === null ? parseControlType(table.controlType) === "MultiPage" || target === undefined : table === target.table);
+    const all = fields.filter((one) => one !== target && one.table !== target?.field && canTest(one) && canReach(one));
+    const resolved = resolveCondition(words, item, items);
+    const known = all.filter(({ name }) => resolved !== null && name === matches.get(resolved.itemId));
+    if (known.length > 0) return known;
+    const asked = [...contentWords(words)].filter((word) => !GENERAL.has(word));
+    const near = all.filter(({ field }) => [...contentWords(`${field.text ?? ""} ${field.formName?.replace(/([a-z])([A-Z])/g, "$1 $2") ?? ""}`)].some((word) => asked.includes(word)));
+    return near.length > 0 ? near : all.filter(({ name }) => inSection.has(name));
+  };
+  const current = records.filter(({ target }) => names.includes(target)).map(({ question }) => question);
+  const controls = new Set([...faults.flatMap(controlsOf).map(({ name }) => name), ...current]);
+
+  return {
+    ...sectionPlace(build, section.id),
+    section: { title: section.title, text: section.text },
+    faults: faults.map((fault) => ({ id: faultId(fault), question: nameOf(fault), text: faultWords(fault, itemOf(fault), byName.get(nameOf(fault) ?? "")?.field.text ?? "") })),
+    questions: names.flatMap((name) => {
+      const found = byName.get(name);
+      if (found === undefined) return [];
+      return {
+        ...shown(found),
+        conditions: records.filter(({ target }) => target === name).map(({ question, test, answers }) => ({ question, test, answers: [...answers] })),
+        controls: records.filter(({ question }) => question === name).map(({ target, test, answers }) => ({ show: target, test, answers: [...answers] })),
+      };
+    }),
+    controls: fields.filter((one) => controls.has(one.name) && !isMultiRow(one.field.controlType)).map(shown),
+    index: sectionPlace(build, section.id).index,
+  };
+}

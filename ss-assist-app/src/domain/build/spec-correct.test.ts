@@ -204,7 +204,7 @@ describe("a reason", () => {
   });
 
   it("stays when the changes are not kept", () => {
-    const result = correct(checklist, kennel({ operations: [q("Dogs", "Number of dogs")] }), { questions: [version("Dogs", "Number of dogs", "Email")], reasons: [{ fault: "missing:section-1/item:1", reason: "The case has the name." }] });
+    const result = correct(checklist, kennel({ operations: [q("Dogs", "Number of dogs")] }), { questions: [version("Dogs", "Number of dogs", "TextArea")], reasons: [{ fault: "missing:section-1/item:1", reason: "The case has the name." }] });
     expect(result.notKept).toEqual({ kind: "corrects-nothing" });
     expect(result.reasons).toHaveLength(1);
   });

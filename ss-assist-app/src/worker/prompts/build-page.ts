@@ -49,8 +49,8 @@ const reservedNames = (shape: RegExp): string =>
     .filter((name) => shape.test(name))
     .map((name) => JSON.stringify(name))
     .join(", ");
-const RESERVED_SINGLE = reservedNames(/^[a-z][a-z0-9]*$/i);
-const RESERVED_JOINED = reservedNames(/^[a-z][a-z0-9]*_[a-z][a-z0-9]*$/i);
+export const RESERVED_SINGLE = reservedNames(/^[a-z][a-z0-9]*$/i);
+export const RESERVED_JOINED = reservedNames(/^[a-z][a-z0-9]*_[a-z][a-z0-9]*$/i);
 
 const TASK = [
   "You build one section of a page of an insurance question set in SchemeServe Assist from a specification.",
@@ -117,16 +117,16 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function hasExactly(value: Record<string, unknown>, keys: readonly string[]): boolean {
+export function hasExactly(value: Record<string, unknown>, keys: readonly string[]): boolean {
   const own = Object.keys(value);
   return own.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 }
 
-function isTitle(value: unknown, limit: number): value is string {
+export function isTitle(value: unknown, limit: number): value is string {
   return typeof value === "string" && value.trim() !== "" && value.length <= limit && !CONTROL.test(value);
 }
 
-function readSection(value: unknown): BuildSection | string {
+export function readSection(value: unknown): BuildSection | string {
   if (!isObject(value) || !hasExactly(value, ["title", "text"])) return "section must be an object with only title and text.";
   const { title, text } = value;
   if (!isTitle(title, MAX_SECTION_TITLE_CHARS)) return `The section title must be text of no more than ${MAX_SECTION_TITLE_CHARS} characters.`;
@@ -141,7 +141,7 @@ function readTable(value: unknown): IndexTable | null {
   return Array.isArray(columns) && columns.every(isIndexName) ? { table, type: type as string, columns: [...columns] } : null;
 }
 
-function readIndex(value: unknown): SpecNameIndex | string {
+export function readIndex(value: unknown): SpecNameIndex | string {
   if (!isObject(value) || !hasExactly(value, ["pages", "otherNames"])) return "index must be an object with only pages and otherNames.";
   const { pages, otherNames } = value;
   if (!Array.isArray(pages) || pages.length > MAX_INDEX_PAGES) return `index.pages must be a list of no more than ${MAX_INDEX_PAGES} pages.`;

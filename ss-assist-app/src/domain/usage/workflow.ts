@@ -16,6 +16,7 @@ const WORKFLOW_OF_TASK: Readonly<Record<ModelTask | "convert", Workflow>> = {
   "read-page": "ingestion",
   "build-plan": "build",
   "build-page": "build",
+  "build-correct": "build",
   "write-submission": "synthetic",
   echo: "echo",
   chat: "chat",

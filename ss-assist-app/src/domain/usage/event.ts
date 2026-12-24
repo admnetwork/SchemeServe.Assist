@@ -17,7 +17,7 @@ export const ENVIRONMENT_NAMES = ["dev", "labs", "beta", "live"] as const satisf
 export const WORKFLOWS = ["ingestion", "scheme-edit", "rules", "case", "build", "export", "import", "echo", "chat", "voice", "synthetic"] as const;
 export const BROWSER_INPUT_KINDS = ["text", "markdown", "pasted", "bundle", "quote-request", "pdf", "docx"] as const;
 
-// The 11 tasks of the act route (src/worker/routes/act.ts). The echo task has no task key in its body.
+// The 12 tasks of the act route (src/worker/routes/act.ts). The echo task has no task key in its body.
 export const ACT_TASKS = [
   "scheme-edit",
   "rules-request",
@@ -29,10 +29,11 @@ export const ACT_TASKS = [
   "read-page",
   "build-plan",
   "build-page",
+  "build-correct",
   "write-submission",
 ] as const;
 
-// The task of a model call: one of the 11 act tasks, echo, chat, or transcribe. The adapter names the echo task "echo" (act.ts).
+// The task of a model call: one of the 12 act tasks, echo, chat, or transcribe. The adapter names the echo task "echo" (act.ts).
 // chat is the one task of the chat route (src/worker/routes/chat.ts), and transcribe is the one task of the transcribe
 // route (src/worker/routes/transcribe.ts).
 export const MODEL_TASKS = [...ACT_TASKS, "echo", "chat", "transcribe"] as const;

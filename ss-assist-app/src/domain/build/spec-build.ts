@@ -36,6 +36,8 @@ import { resolveTable, type ColumnsOperation, type TableOperation, type TableSet
 // one operation does not apply, or a fail check finds a new problem, the section fails and the set stays as it was before
 // the section. The other sections keep their result. The module makes no network call.
 //
+// The correction of a build (spec-correct.ts) uses the same readers, apply, and checks, so it has no rules of its own.
+//
 // The position rule (nameBefore): a new item goes before the first item of its list that a later section of the plan
 // built. If there is none, it goes at the end. So the questions keep the order of the reply and of the plan, also when
 // an earlier section runs again after a later one. The same rule applies to the columns of a table and to the pages.
@@ -107,9 +109,9 @@ export type BuildOptions = {
 
 type Schema = Record<string, unknown>;
 
-const text = { type: "string", minLength: 1 } as const;
+export const text = { type: "string", minLength: 1 } as const;
 
-function object(properties: Schema, description: string): Schema {
+export function object(properties: Schema, description: string): Schema {
   return { type: "object", description, properties, required: Object.keys(properties), additionalProperties: false };
 }
 
@@ -117,7 +119,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function propertiesOf(schema: unknown): Schema {
+export function propertiesOf(schema: unknown): Schema {
   return isObject(schema) && isObject(schema.properties) ? schema.properties : {};
 }
 
@@ -156,7 +158,7 @@ function withoutAfter(variant: Schema): Schema {
 }
 
 // The variants of the slice 2 schema for the build ops, with no lookup variant, and the variants of the table ops.
-function operationVariants(): Schema[] {
+export function operationVariants(): Schema[] {
   const variants = (ONE_CHANGE_SCHEMA.anyOf as readonly Schema[]).filter((variant) => {
     const op = opOf(variant);
     if (!(CHAT_OPS as readonly unknown[]).includes(op)) return false;
@@ -191,7 +193,7 @@ type Parsed<T> = { ok: true; value: T } | { ok: false; issues: ParseIssue[] };
 
 // Read one operation. The slice 2 readers need a position, so the reader gives null, and code gives the real position
 // later. A position in the reply has no effect.
-function readOperation(value: unknown, path: string): Parsed<BuildChange> {
+export function readOperation(value: unknown, path: string): Parsed<BuildChange> {
   if (!isObject(value)) return { ok: false, issues: [{ path, message: "expected an object" }] };
   const refused = (issues: ParseIssue[]) => ({ ok: false as const, issues: issues.map((issue) => ({ ...issue, path: `${path}${issue.path.slice(1)}` })) });
   const placed = { ...value, after: null };
@@ -219,7 +221,7 @@ type HasOptions = { options?: readonly { key: string; value: string }[] };
 // The label of each option is its answer. SchemeServe shows the key as the text of the option
 // (QSA/BLL/QuestionSetSerializerService.cs:687), and the model gave keys such as "BlockOfFlats". A specification gives one
 // text for an answer, so code sets the key and the model cannot change it.
-function withLabels(operation: BuildChange): BuildChange {
+export function withLabels(operation: BuildChange): BuildChange {
   const label = <T extends { key: string; value: string }>(option: T): T => (isBlank(option.value) ? option : { ...option, key: option.value });
   const all = <T extends HasOptions>(field: T): T => (field.options === undefined ? field : { ...field, options: field.options.map(label) });
   if (operation.op === "add-option") return { ...operation, option: label(operation.option) };
@@ -231,7 +233,7 @@ function withLabels(operation: BuildChange): BuildChange {
 
 // The conditions with the answers in place of the keys, because a condition of the reply can name an option by the key that
 // withLabels replaces. An answer that is also the value of an option stays.
-function withAnswers(conditions: readonly SpecCondition[], operations: readonly BuildChange[]): SpecCondition[] {
+export function withAnswers(conditions: readonly SpecCondition[], operations: readonly BuildChange[]): SpecCondition[] {
   const options = operations.flatMap((operation): { name: string; key: string; value: string }[] => {
     const all = (name: string, { options: list = [] }: HasOptions) => list.map(({ key, value }) => ({ name, key, value }));
     if (operation.op === "add-option") return [{ name: operation.formName, ...operation.option }];
@@ -313,7 +315,7 @@ export function specNameIndex(set: QuestionSet): SpecNameIndex {
 }
 
 // The checks of a set. A built set is new, so Core has no saved names for it: each name is new.
-function checksOf(set: QuestionSet, options: BuildOptions): CheckResult[] {
+export function checksOf(set: QuestionSet, options: BuildOptions): CheckResult[] {
   const input = { set, nameIndex: buildNameIndex(set), version: "saved" as const, savedNames: new Set<string>(), riskGroupsRead: options.riskGroupsRead ?? true };
   return runChecks(input, options.checks ?? ALL_CHECKS);
 }
@@ -337,7 +339,7 @@ function failFindings(results: readonly CheckResult[]): Map<string, string[]> {
 // results after the section. A finding is the same when its check and its target are the same, and a repeated finding
 // counts each time. When a check had a finding with a path target before the section, a new page can move that path, so
 // the check is compared by its count of findings only. A section only adds, so a count that goes up means a new problem.
-function newFailures(before: readonly CheckResult[], after: readonly CheckResult[]): string[] {
+export function newFailures(before: readonly CheckResult[], after: readonly CheckResult[]): string[] {
   const was = failFindings(before);
   const ids: string[] = [];
   for (const [id, targets] of failFindings(after)) {
@@ -363,7 +365,7 @@ export function startBuild(set: QuestionSet, pages: readonly PlanPage[]): SpecBu
   return { set, pages: pages.map(({ title, sectionIds }) => ({ title, sections: sectionIds.map((sectionId) => ({ sectionId, state: "not-run" })) })) };
 }
 
-function findSection({ pages }: SpecBuild, sectionId: string): { page: SpecBuild["pages"][number]; state: SectionState } {
+export function findSection({ pages }: SpecBuild, sectionId: string): { page: SpecBuild["pages"][number]; state: SectionState } {
   for (const page of pages) {
     const state = page.sections.find((section) => section.sectionId === sectionId);
     if (state !== undefined) return { page, state };
@@ -386,13 +388,13 @@ export function sectionPlace(build: SpecBuild, sectionId: string): { pageTitle: 
 }
 
 // The items that the sections after this one in the plan built.
-function itemsAfter({ pages }: SpecBuild, sectionId: string): BuiltItem[] {
+export function itemsAfter({ pages }: SpecBuild, sectionId: string): BuiltItem[] {
   const sections = pages.flatMap((page) => page.sections);
   return sections.slice(sections.findIndex((section) => section.sectionId === sectionId) + 1).flatMap(itemsOf);
 }
 
 // The names of the questions, tables, and columns of the items, as Core gives them.
-function namesOf(items: readonly BuiltItem[]): Set<string> {
+export function namesOf(items: readonly BuiltItem[]): Set<string> {
   return new Set(items.flatMap((item) => (item.kind === "question" || item.kind === "table" ? [item.formName] : item.kind === "column" ? [`${item.formName}_${item.column}`] : [])));
 }
 
@@ -421,7 +423,7 @@ function pageWith(set: QuestionSet, formName: string): QuestionPage | undefined 
 
 // The result with no page that the section added and that has no question, such as the page of covers that all went in the
 // table of an earlier section. The next section that builds adds the page.
-function withoutEmptyPages<T extends { set: QuestionSet; items: BuiltItem[] }>(applied: T): T {
+export function withoutEmptyPages<T extends { set: QuestionSet; items: BuiltItem[] }>(applied: T): T {
   const empty = new Set(applied.set.questionPages.flatMap(({ questionPageId, questions }) => (questions.length === 0 ? [questionPageId] : [])));
   const added = new Set(applied.items.flatMap((item) => (item.kind === "page" && empty.has(item.pageId) ? [item.pageId] : [])));
   if (added.size === 0) return applied;
@@ -542,7 +544,7 @@ function withFailedPage(set: QuestionSet, { page, after }: AddPage): QuestionSet
 //   tell which of the two a later option or column is for. So that option or column gets no check.
 // - The new columns or the option of an operation that failed do not go in the copy. So a later operation that repeats
 //   one of them gets no problem for that until the first one is correct.
-function applyAll(set: QuestionSet, operations: readonly BuildChange[], sectionId: string, later: readonly BuiltItem[]): { set: QuestionSet; items: BuiltItem[]; failed: { index: number; problems: ApplyProblem[] }[] } {
+export function applyAll(set: QuestionSet, operations: readonly BuildChange[], sectionId: string, later: readonly BuiltItem[]): { set: QuestionSet; items: BuiltItem[]; failed: { index: number; problems: ApplyProblem[] }[] } {
   let current = set;
   const items: BuiltItem[] = [];
   const failed: { index: number; problems: ApplyProblem[] }[] = [];

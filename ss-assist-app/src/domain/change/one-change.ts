@@ -724,7 +724,7 @@ export type ChangeProblem =
 // (QSA/BLL/QuestionSetSerializerService.cs:589-603), so a read set holds only these two.
 export const SELECT_TYPES: readonly ControlType[] = ["Radio", "DropDown"];
 
-function isSelect(controlType: string): boolean {
+export function isSelect(controlType: string): boolean {
   const type = parseControlType(controlType);
   return type !== null && SELECT_TYPES.includes(type);
 }

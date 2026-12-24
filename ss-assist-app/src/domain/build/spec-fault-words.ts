@@ -1,0 +1,66 @@
+import type { ChecklistItem } from "./spec-checklist";
+import type { Fault } from "./spec-compare";
+import type { ConditionRecord } from "./spec-conditions";
+
+// The faults of a build in words (slice 11 Task 33). The correction call and the view of the build use the same words, so a
+// person reads what the model got. Each text has the words of the specification and of the set, never of a reply.
+
+const quoted = (text: string) => `"${text}"`;
+const listed = (texts: readonly string[]) => texts.map(quoted).join(", ");
+
+// The conditions of one question in words, or null when it has none: "Alarm type" is Bell or Monitored. textOf gives the
+// text of a question by its form name.
+export function conditionWords(records: readonly ConditionRecord[], textOf: (name: string) => string): string | null {
+  if (records.length === 0) return null;
+  return records
+    .map(({ question, test, answers }) => {
+      const value = answers.join(" or ");
+      return `${quoted(textOf(question) || question)} is ${test === "more-than" ? `more than ${value}` : test === "at-least" ? `${value} or more` : value}`;
+    })
+    .join(", or ");
+}
+
+// What the specification asks for a question, from its row.
+function askedWords({ type, options, required, condition, notes }: ChecklistItem): string {
+  const parts = [
+    ...(type === null ? [] : [`answer type ${quoted(type)}`]),
+    ...(options === null ? [] : [`answers ${listed(options)}`]),
+    ...(required === null ? [] : [required === "conditional" ? "conditional" : required]),
+    ...(condition === null ? [] : [`condition ${quoted(condition)}`]),
+    ...(notes === null || notes === condition ? [] : [`notes ${quoted(notes)}`]),
+  ];
+  return parts.length === 0 ? "" : ` with ${parts.join(", ")}`;
+}
+
+// item is the question of the checklist, and text the text of the question that the build has.
+export function faultWords(fault: Fault, item: ChecklistItem | undefined, text: string): string {
+  switch (fault.kind) {
+    case "missing":
+      return `The specification asks ${quoted(fault.text)}${item === undefined ? "" : askedWords(item)}. No question of the build asks it.`;
+    case "invented":
+      return `The build asks ${quoted(fault.text)}. The specification does not ask for this question.`;
+    case "type":
+      return `${quoted(text)} has the type ${fault.built}. The specification asks for ${quoted(fault.asked)}. Types that fit: ${fault.accepted.join(", ")}.`;
+    case "options":
+      return [`The answers of ${quoted(text)} are not the answers of the specification.`, ...(fault.missing.length === 0 ? [] : [`Missing: ${listed(fault.missing)}.`]), ...(fault.added.length === 0 ? [] : [`Not in the specification: ${listed(fault.added)}.`])].join(" ");
+    case "required":
+      return `${quoted(text)} is ${fault.built ? "required" : "optional"}. It must be ${fault.expected ? "required" : "optional"}.`;
+    case "condition":
+      return conditionFaultWords(fault, item, text);
+  }
+}
+
+function conditionFaultWords({ why, asked, reasons }: Extract<Fault, { kind: "condition" }>, item: ChecklistItem | undefined, text: string): string {
+  const words = asked ?? item?.notes ?? null;
+  const wish = `The specification makes it conditional${words === null ? "" : `: ${quoted(words)}`}.`;
+  switch (why) {
+    case "none":
+      return `${quoted(text)} always shows. ${wish}`;
+    case "not-built":
+      return `The condition of ${quoted(text)} is not built, so it always shows. ${reasons.join(" ")} ${wish}`;
+    case "different":
+      return `${quoted(text)} shows for another question or for other answers. ${wish}`;
+    case "not-asked":
+      return `${quoted(text)} shows only for some answers. The specification asks it in every case.`;
+  }
+}
