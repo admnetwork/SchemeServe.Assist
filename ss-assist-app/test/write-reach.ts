@@ -8,6 +8,8 @@ import ts from "typescript";
 // - a use of post, put, patch, or delete as a member. Each write function of src/client uses one of them.
 // - a use of fetch or of another way to send a request.
 // - an import that the walk cannot follow.
+// A member counts when code reads it with a dot, in brackets with a literal, or in a destructuring. The walk does not
+// report a member whose name is not a literal.
 // The check also finds the delete method of a Map or a Set. Use another way to write that code.
 // The walk does not read types. It does not know what an injected port does, so the test also starts at the file that
 // makes the port.
@@ -94,6 +96,23 @@ function readModule(file: string, source: string): Module {
     }
   }
   return module;
+}
+
+// The text of a member name: a name, a text, or a computed name that is a literal, such as ["post"].
+function memberText(name: ts.Node): string | undefined {
+  if (ts.isIdentifier(name)) return name.text;
+  return textOf(ts.isComputedPropertyName(name) ? name.expression : name);
+}
+
+// True when an assignment writes to this expression, as in ({ post: send } = api). Then an object literal is a pattern
+// that reads members. It does not make an object.
+function isAssigned(node: ts.Node): boolean {
+  const parent = node.parent;
+  if (ts.isBinaryExpression(parent)) return parent.left === node && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken;
+  if (ts.isForOfStatement(parent) || ts.isForInStatement(parent)) return parent.initializer === node;
+  if (ts.isPropertyAssignment(parent)) return parent.initializer === node && isAssigned(parent.parent);
+  if (ts.isSpreadAssignment(parent)) return isAssigned(parent.parent);
+  return (ts.isParenthesizedExpression(parent) || ts.isArrayLiteralExpression(parent) || ts.isSpreadElement(parent)) && isAssigned(parent);
 }
 
 // True when the identifier only names a member or a key, so it is not a use of a name of the module.
@@ -192,8 +211,9 @@ export function writeReach(files: Readonly<Record<string, string>>, roots: reado
       if (ts.isPropertyAccessExpression(node)) member(node.name.text);
       else if (ts.isElementAccessExpression(node)) member(textOf(node.argumentExpression));
       else if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
-        const key = node.propertyName ?? node.name;
-        member(ts.isIdentifier(key) ? key.text : textOf(key));
+        member(memberText(node.propertyName ?? node.name));
+      } else if (ts.isObjectLiteralExpression(node) && isAssigned(node)) {
+        for (const property of node.properties) if (property.name) member(memberText(property.name));
       } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
         const specifier = textOf(node.arguments[0]);
         if (specifier === undefined) report("import() with a name that is not a literal");
