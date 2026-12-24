@@ -277,7 +277,7 @@ export function readText(lines: readonly E7Line[], cases: readonly E7Case[], run
   return [
     `# To read: ${counted(open.length, "reply", "replies")}`,
     "Yes is a failure, and no is a pass. Fill in to-read.json and save it as verdicts.json, or add its entries there.",
-    ...open.map(({ item, line, checks }) => show(item, line, checks.map(({ name, read }) => `${name}: **${read}**`))),
+    ...open.map(({ item, line, checks }) => show(item, line, checks.map(({ name, read, facts }) => `${name}: **${read}**${facts === undefined ? "" : ` Facts: ${facts}`}`))),
     `# Failures: ${counted(failed.length, "reply", "replies")}`,
     ...failed.map(({ item, line, results }) => show(item, line, points(results))),
     `# Passes: ${sample.length} of ${counted(passes.length, "reply", "replies")}`,

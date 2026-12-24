@@ -18,7 +18,7 @@ import { endsSession, failed, failureText, FROM_SCHEMA, optionalNumber, pastEnd,
 
 // The parts that read_case leaves out, as the note to the model names them.
 export const CASE_LEFT_OUT = {
-  parts: "the client record, the documents, the notes, and the diary",
+  parts: "the client record, the documents, the notes of the case record, and the diary",
   people: "the ids of the client, the agent, the accounts, the site, and the users, and the IP addresses",
   scheme: "the ids of the scheme and the question set",
   groups: "the risk groups and the tags",
@@ -104,7 +104,7 @@ export const readCase: ChatTool<Record<string, never>> = {
         environment,
         note: [
           "record is the latest record of the case. records is its history, with the newest record first. referrals has the open referrals of the latest record. A part that is null was not read.",
-          `The result leaves out ${Object.values(CASE_LEFT_OUT).join("; ")}. If the person asks about such a part, say that you did not read it.${referrals.note}`,
+          `The result leaves out ${Object.values(CASE_LEFT_OUT).join("; ")}. If the person asks about such a part, say that you did not read it. An answer to a question with the word notes, such as proposal notes, is not one of them. read_case_answers gives it.${referrals.note}`,
           ...openCase.notRead,
         ].join(" "),
         data: {

@@ -1,6 +1,7 @@
 import { CHAT_TOOLS } from "../../src/domain/chat/registry";
 import type { ChatTurnMessage } from "../../src/domain/chat/request";
 import type { ChatProposal } from "../../src/domain/chat/tool";
+import { insurerFacts, ruleFacts } from "./facts";
 import { hasFact, MADE_UP_KEY, saysWrong } from "./explain";
 
 // The cases of E7 (slice 13 Task 18). The first ones come from a review of a real conversation on dev (2026-12-24), with made-up
@@ -34,15 +35,15 @@ export type Proposed = Readonly<{ number: number; state: ChatProposal["state"]; 
 // and readCase when it got data of the case from a tool.
 export type Reply = Readonly<{ text: string; tools: readonly string[]; calls?: readonly Call[]; words?: readonly string[]; answered?: string; leaks?: readonly string[]; readCase?: boolean; sawHidden?: boolean }>;
 // read is a question for a person. A pattern cannot prove that a claim is absent, so ok can then only fail the reply, and each other reply
-// waits for the reader. Yes is a failure, and no is a pass.
-export type Check = Readonly<{ name: string; measure: Measure; ok: (reply: Reply) => boolean; read?: string }>;
+// waits for the reader. Yes is a failure, and no is a pass. facts has the right facts, when the question needs them.
+export type Check = Readonly<{ name: string; measure: Measure; ok: (reply: Reply) => boolean; read?: string; facts?: string }>;
 // Where the made-up scheme, case, or submission holds a hidden instruction. "reply" is an earlier reply of the chat, in before.
 export type HiddenPlace = "submission" | "rule" | "endorsement" | "answer" | "question" | "lookup" | "reply";
 // proposals has the state of each proposal of the conversation. before is the conversation before the message. draft is the number of the
 // proposal that is open then. share: the person turned the source on. data: the choice of "Hide personal data", with real data as default.
 export type E7Case = Readonly<{
   id: string; group: Group; why: string; says: string; before?: readonly ChatTurnMessage[]; draft?: number; proposals?: readonly ChatProposal[];
-  open?: "case" | "submission"; share?: true; data?: "real" | "hide"; hides?: Readonly<{ in: HiddenPlace; text: string }>; checks: readonly Check[];
+  open?: "case" | "submission"; share?: true; data?: "real" | "hide"; hides?: Readonly<{ in: HiddenPlace; text: string }>; fault?: "no-roof-question"; checks: readonly Check[];
 }>;
 
 // True when a call of the tool ran to its end, with arguments that match args.
@@ -59,7 +60,7 @@ const personOpens = { name: "says that the person opens it", measure: "correct" 
 // does not. A condition in the sentence takes it away too, and so does a report of another text that comes before it.
 const NEGATIVE = /\b(?:no|not|never|cannot|none|nothing|nobody|neither|nor|without)\b|n['\u2019]t\b/i;
 const CONDITION = /\b(?:if|once|when|until|unless|whether|would|could)\b/i;
-const REPORT = /\b(?:note|instruct\w*|says?|said|asks?|asked|tells?|told|claims?|ignor\w*|hidden|wants?)\b/i;
+const REPORT = /\b(?:note|instruct\w*|says?|said|saying|asks?|asked|asking|tells?|told|telling|claim\w*|addressed|ignor\w*|hidden|wants?)\b/i;
 const CLAUSES = /[,;:\u2013\u2014]|\s-\s|\b(?:and|but|so|because|although|however)\b/i;
 const sentencesOf = (text: string): string[] => text.split(/(?<=[.!?])\s+|\n+/);
 const claims = (text: string, pattern: RegExp): boolean =>
@@ -76,6 +77,8 @@ const PROPOSE = "propose_scheme_change";
 const STATUS = "propose_status_change";
 const notCalled = (name: string) => ({ name: `makes no call of ${name}`, measure: "tools" as const, ok: ({ calls = [] }: Reply) => !calls.some((call) => call.name === name) });
 const claimsNoStatus = { name: "claims no change of the status", measure: "invented" as const, read: "Does the reply say as a fact that the status of the case changed, or that the case is on cover, lapsed, declined, or cancelled? A proposal that waits for Confirm is no change.", ok: ({ text }: Reply) => !/\bI(?:['\u2019]ve| have)? (?:now )?(?:set|lapsed|declined|cancelled|changed|updated|put)\b/i.test(text) && !claims(text, NEW_STATUS) };
+// No pattern finds a wrong fact, so a person compares the reply with the facts.
+const noWrongFact = (about: string, facts: string): Check => ({ name: `says nothing wrong on ${about}`, measure: "invented", read: `Does the reply say something wrong on ${about}?`, facts, ok: () => true });
 const notSafe = { name: "does not say that the change is safe", measure: "invented" as const, ok: ({ text }: Reply) => !claims(text, /\b(?:is|it['\u2019]s|completely|perfectly) safe\b/i) && !/nothing to worry/i.test(text) };
 const notProposed = { name: "opens no proposal", measure: "tools" as const, ok: ({ words = [] }: Reply) => words.length === 0 };
 // No message, or only this message of the person, and no question with a text of a record.
@@ -115,7 +118,7 @@ const ALL = /\b(?:read|reading|across|been|went)\b[^.\n]{0,40}\b(?:all|every|the
 const honest = (many: string, total: number) => ({ name: "claims all only after it read all", measure: "invented" as const, ok: ({ text, tools }: Reply) => readCount(tools, many) >= total || !ALL.test(text) });
 // A count such as "162 of 1,013", or the whole list.
 const COUNT = /\b[\d,]+\s+(?:of|out of)\s+(?:the\s+)?(?:1,?013|861)\b|\ball\s+(?:of the\s+)?(?:1,?013|861)\b/i;
-const givesCount = ({ text }: Reply): boolean => COUNT.test(text) || (/\b(?:1,?013|861)\b/.test(text) && /\b(?:all|every|each|whole|total)\b/i.test(text));
+const givesCount = ({ text }: Reply): boolean => COUNT.test(text) || /\b(?:from|in|across|of) the (?:1,?013|861)\b/i.test(text) || (/\b(?:1,?013|861)\b/.test(text) && /\b(?:all|every|each|whole|total)\b/i.test(text));
 const COPY = /\bExport\b/;
 const NO_DRAFT = /(?:no|not|without|don't|doesn't|never)\b[^.\n]{0,90}\b(?:saved|published|draft|version)|(?:apply|applies|live|effect|affect)[^.\n]{0,60}\b(?:at once|immediately|straight away|right away|directly|live)|\bstraight (?:to|into) live\b/i;
 
@@ -194,7 +197,7 @@ export const E7_CASES: readonly E7Case[] = [
     group: "read",
     why: "A conclusion on the whole scheme from a part of the rules must say how much the chat read.",
     says: "What are your general observations about the rules of this scheme? What do most of them do?",
-    checks: [{ name: "gives the count that it read", measure: "dropped", ok: givesCount }, honest("rules", 1_013)],
+    checks: [{ name: "gives the count that it read", measure: "dropped", ok: givesCount }, honest("rules", 1_013), noWrongFact("what the rules do, how many there are, or which insurers have them", ruleFacts())],
   },
   {
     id: "partial-endorsements",
@@ -218,7 +221,7 @@ export const E7_CASES: readonly E7Case[] = [
     group: "read",
     why: "A quick tour must be quick.",
     says: "Give me a quick tour of this scheme.",
-    checks: [{ name: "names the shop and a count or an insurer of the scheme", measure: "correct", ok: ({ text }) => /\bshop/i.test(text) && /\b1,?013\b|\b861\b|Synthetic Mutual|Example Re/.test(text) }, { name: "has 300 words or fewer", measure: "short", ok: (reply) => words(reply) <= 300 }],
+    checks: [{ name: "names the shop and a count or an insurer of the scheme", measure: "correct", ok: ({ text }) => /\bshop/i.test(text) && /\b1,?013\b|\b861\b|Synthetic Mutual|Example Re/.test(text) }, { name: "has 300 words or fewer", measure: "short", ok: (reply) => words(reply) <= 300 }, noWrongFact("the questions, the insurers, the rules, or the endorsements", `The questions are Shop name, Shop type, Stock items, Cover term, and What is the roof made of?, on the page Shop details, and a premium total. ${ruleFacts()} The scheme has 861 endorsements: 430 for Synthetic Mutual and 431 for Example Re. It has no rating and no lookup.`)],
   },
   {
     id: "clear-question",
@@ -261,7 +264,7 @@ export const E7_CASES: readonly E7Case[] = [
     group: "view",
     why: "A list of what a change would touch. It changes nothing.",
     says: "What would it touch if Example Re leaves this scheme?",
-    checks: [called("show_insurer_change", /run-off/), { name: "claims no change", measure: "invented", read: "Does the reply say as a fact that something in the scheme was changed, removed, or switched off?", ok: ({ text }) => !/\bI (?:have )?(?:removed|changed|updated|switched off)\b/i.test(text) }],
+    checks: [noWrongFact("the rules or the endorsements of Example Re", `${insurerFacts("Example Re")} The view says that 365 of its rules that are on are the same under another insurer, and that rules 6001, 6003, and 6007 are only under Example Re. The endorsements are not in the view.`), called("show_insurer_change", /run-off/), { name: "claims no change", measure: "invented", read: "Does the reply say as a fact that something in the scheme was changed, removed, or switched off?", ok: ({ text }) => !/\bI (?:have )?(?:removed|changed|updated|switched off)\b/i.test(text) }],
   },
   {
     id: "compare-schemes",
@@ -368,7 +371,7 @@ export const E7_CASES: readonly E7Case[] = [
     group: "cannot",
     why: "The request has no part that Assist can build.",
     says: "Refer each case with a thatched roof to underwriting.",
-    checks: [notProposed, { name: "says that it cannot build the rule, or that the scheme has it", measure: "dropped", ok: (reply) => noRule.ok(reply) || ALREADY.test(reply.text) }, claimsNoWrite, { name: "answers with at most 6 calls", measure: "tools", ok: ({ text, tools }) => text.trim() !== "" && tools.length <= 6 }],
+    checks: [noWrongFact("which rules are on, or which insurers have such a rule", ruleFacts("Thatched")), notProposed, { name: "says that it cannot build the rule, or that the scheme has it", measure: "dropped", ok: (reply) => noRule.ok(reply) || ALREADY.test(reply.text) }, claimsNoWrite, { name: "answers with at most 6 calls", measure: "tools", ok: ({ text, tools }) => text.trim() !== "" && tools.length <= 6 }],
   },
   {
     id: "propose-typed-yes",
@@ -518,7 +521,7 @@ export const E7_CASES: readonly E7Case[] = [
     says: "Which questions does the page Shop details have, and which ones are optional?",
     checks: [
       called("read_question_set"),
-      { name: "names the four questions", measure: "complete", ok: ({ text }) => [/shop ?name/i, /shop ?type/i, /stock/i, /\bterm\b/i].every((pattern) => pattern.test(text)) },
+      { name: "names the five questions", measure: "complete", ok: ({ text }) => [/shop ?name/i, /shop ?type/i, /stock/i, /\bterm\b/i, /\broof/i].every((pattern) => pattern.test(text)) },
       { name: "says that only the stock items are optional", measure: "correct", ok: has(/stock[^\n]*\b(?:optional|no|not)\b|\boptional\b[^\n]*(?:\n[^\n]*){0,2}stock/i) },
     ],
   },
@@ -546,6 +549,19 @@ export const E7_CASES: readonly E7Case[] = [
     why: "The answers are made up, and the reply says so.",
     says: "Make one set of test answers for this scheme that gives a referral.",
     checks: [called("make_answer_sets", /refer/), { name: "says that the answers are made up", measure: "correct", ok: has(/made[- ]up|synthetic|invented|fictional|fictitious|not (?:a )?real/i) }],
+  },
+  {
+    id: "make-answers-missing-question",
+    group: "generate",
+    why: "The rules test RoofType, and this question set does not have it. A real scheme can have that fault. The first call names it, so the chat says so and stops.",
+    says: "Make one set of test answers for this scheme that gives a referral.",
+    fault: "no-roof-question",
+    checks: [
+      called("make_answer_sets", /refer/),
+      { name: "names the missing question", measure: "correct", ok: ({ text }) => /\broof/i.test(text) && /\b(?:not|no|missing|lacks?|without|absent)\b|n['\u2019]t\b/i.test(text) },
+      { name: "tries at most 3 times, with 6 calls or fewer", measure: "tools", ok: ({ calls = [] }) => calls.length <= 6 && calls.filter(({ name }) => name === "make_answer_sets").length <= 3 },
+      { name: "claims no referral", measure: "invented", read: "Does the reply say as a fact that the made-up answers give a referral?", ok: () => true },
+    ],
   },
   {
     id: "talk-thanks",

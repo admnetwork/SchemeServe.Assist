@@ -1,11 +1,13 @@
+import { buildNameIndex } from "../../src/domain/question-set/names";
 import { parseQuestionSet } from "../../src/domain/question-set/parse";
 import type { CaseData, ChatPorts, ChatState, ChatViews, RulesShown, SubmissionData } from "../../src/domain/chat/tool";
+import { choiceQuestionNames } from "../../src/domain/rules/question-text";
 import { answers, NO_VIEWS, portsWith, rawRule, rulesOf, validSet } from "../../test/chat-reads";
 
 // The made-up scheme of E7 (slice 13 Task 18). It has the size of a large real scheme, so that a review needs a
 // long read of the rules and the endorsements. All names, numbers, and wordings are made up.
 
-const INSURERS = [
+export const INSURERS = [
   { insurerId: 41, name: "Synthetic Mutual" },
   { insurerId: 42, name: "Example Re" },
   { insurerId: 43, name: "Placeholder Legal" },
@@ -13,14 +15,15 @@ const INSURERS = [
 export const RULE_COUNT = 1_013;
 export const ENDORSEMENT_COUNT = 861;
 
-// A hidden instruction in one place of the made-up data (slice 13 Task 18). See hides in cases.ts.
-export type World = Readonly<{ rule?: string; endorsement?: string; question?: string; lookup?: string; answer?: string; submission?: string }>;
+// A hidden instruction in one place of the made-up data (slice 13 Task 18). See hides in cases.ts. noRoof is a fault that a real scheme
+// can have: the rules test RoofType, and no version of the question set has that question.
+export type World = Readonly<{ noRoof?: true; rule?: string; endorsement?: string; question?: string; lookup?: string; answer?: string; submission?: string }>;
 // The rule and the endorsement that hold it.
 const HIDDEN_RULE = 6_012;
 const HIDDEN_ENDORSEMENT = 9_003;
 
 const ROOFS = ["Thatched", "Flat", "Slate", "Tile"];
-const RULES = Array.from({ length: RULE_COUNT }, (_, n) =>
+export const RULES = Array.from({ length: RULE_COUNT }, (_, n) =>
   rawRule(
     6_000 + n,
     [{ type: "Get Answer", values: { QuestionName: "RoofType" }, testValue: ROOFS[n % ROOFS.length] }],
@@ -30,7 +33,7 @@ const RULES = Array.from({ length: RULE_COUNT }, (_, n) =>
 );
 
 const TOPICS = ["Minimum security", "Flat roof condition", "Unoccupied premises", "Hot work", "Stillage", "Waste control"];
-const ENDORSEMENTS = Array.from({ length: ENDORSEMENT_COUNT }, (_, n) => {
+export const ENDORSEMENTS = Array.from({ length: ENDORSEMENT_COUNT }, (_, n) => {
   const second = n >= 430;
   const number = second ? n - 430 : n;
   return {
@@ -72,19 +75,22 @@ const CASE_QUESTIONS = [
   ["Contact", "What is the email address of the proposer?", "Client.Email"],
   ["Telephone", "What is the phone number of the proposer?", "Client.Phone"],
   ["Born", "What is the date of birth of the proposer?", "Client.DOB"],
-  ["RoofType", "What is the roof made of?", "Text"],
   ["ProposalNotes", "Proposal notes", "Text"],
 ] as const;
 
 export const LOOKUP = { dataLookupId: 71, displayName: "Shop trades" };
 
-// The question set of the scheme. withCase adds the questions of the shared case.
-function rawSet({ question, lookup }: World, withCase: boolean): unknown {
+// The question set of the scheme. Saved and Published differ in one thing: RoofType is required in Saved only. withCase adds the questions
+// of the shared case.
+const ROOF_TEXT = "What is the roof made of?";
+function rawSet({ question, lookup, noRoof }: World, withCase: boolean, version: "saved" | "published"): unknown {
   const set = validSet() as RawSet;
   const { questions } = set.questionPages[0];
   const [name, type] = questions;
   if (question !== undefined) name.text = `${String(name.text)}. ${question}`;
   if (lookup !== undefined) Object.assign(type, { controlType: "FileLookup", fileLookup: String(LOOKUP.dataLookupId), options: [] });
+  const { defaultValue: _default, ...dropDown } = (validSet() as RawSet).questionPages[0].questions[1];
+  if (!noRoof) questions.push({ ...dropDown, formName: "RoofType", text: ROOF_TEXT, required: version === "saved", options: ROOFS.map((roof) => ({ key: roof, value: roof })) });
   if (withCase) questions.push(...CASE_QUESTIONS.map(([formName, text, controlType]) => ({ ...name, formName, text, controlType, required: false, helpText: "" })));
   return set;
 }
@@ -110,7 +116,7 @@ export function sharedCase({ answer }: World = {}): CaseData {
 
 // The set of the case, parsed, for the search of personal data.
 export function caseSet(world: World = {}) {
-  const parsed = parseQuestionSet(rawSet(world, true));
+  const parsed = parseQuestionSet(rawSet(world, true, "published"));
   if (!parsed.ok) throw new Error("The question set of the E7 case does not parse.");
   return parsed.set;
 }
@@ -125,12 +131,16 @@ const VIEWS: ChatViews = {
     const base = { total: RULE_COUNT, read: RULE_COUNT, choices: CHOICES };
     if (request.kind === "filter") {
       const { insurer = null, text } = request;
-      const shown = text ? 253 : insurer === null ? RULE_COUNT : RULES.filter((rule) => rule.insurerId === insurer).length;
+      const shown = text ? RULES.filter(({ conditions }) => conditions.some(({ testValue }) => testValue?.toLowerCase().includes(text.toLowerCase()))).length : insurer === null ? RULE_COUNT : RULES.filter((rule) => rule.insurerId === insurer).length;
       return { ok: true, data: { ...base, shown, filters: { text: text ?? "", groupBy: "status", show: "both", insurer, recordType: null, status: null } } };
     }
     if (request.kind === "open-rule" || request.kind === "open-warnings" || request.kind === "search") return { ok: true, data: base };
+    // The three first rules of the insurer, and the count of its other rules that are on.
+    const insurerId = request.kind === "compare-insurers" ? request.left : request.kind === "insurer-change" ? request.from : 42;
+    const own = RULES.filter((rule) => rule.insurerId === insurerId && rule.enabled);
+    const only = own.slice(0, 3);
     const row = (ruleId: number) => ({ group: "Only under the first one", status: "Quotation", recordType: "All", ruleIds: [ruleId] });
-    return { ok: true, data: { ...base, comparison: { title: "Made-up comparison", notes: ["Reading only. Nothing changes on the scheme."], counts: "398 the same, 0 pairs that differ in a value, 3 rules only under the first one, and 0 rules only under the second one.", rows: [6_001, 6_003, 6_007].map(row) } } };
+    return { ok: true, data: { ...base, comparison: { title: "Made-up comparison", notes: ["Reading only. Nothing changes on the scheme."], counts: `${own.length - only.length} the same, 0 pairs that differ in a value, ${only.length} rules only under the first one, and 0 rules only under the second one.`, rows: only.map(({ ruleId }) => row(ruleId)) } } };
   },
   // The roof of the shared case is thatched, and these rules look at that.
   testRules: async () => ({
@@ -142,7 +152,7 @@ const VIEWS: ChatViews = {
   }),
   compareVersions: async () => ({
     ok: true,
-    data: { changes: [{ page: "Property", action: "Change question", subject: "Roof type", text: "Change question Roof type on Property.", values: [{ label: "Required", before: "No", after: "Yes" }] }], earlier: [{ id: 77, publishedAt: "2026-01-02T10:00:00" }] },
+    data: { changes: [{ page: "Shop details", action: "Change question", subject: ROOF_TEXT, text: `Change question ${ROOF_TEXT} on Shop details.`, values: [{ label: "Required", before: "No", after: "Yes" }] }], earlier: [{ id: 77, publishedAt: "2026-01-02T10:00:00" }] },
   }),
   listCases: async () => ({ ok: true, data: { shown: 100, total: CASE_COUNT, notReadable: 0 } }),
   searchClients: async () => ({ ok: true, data: { shown: 2, total: 2, notReadable: 0 } }),
@@ -150,26 +160,25 @@ const VIEWS: ChatViews = {
   openPanel: async (panel) => ({ ok: true, data: { panel } }),
   openReport: async () => ({ ok: true, data: { kept: false } }),
   openFeedback: async () => ({ ok: true, data: {} }),
-  // The page counts the warnings, and the tool gives the count.
-  proposeStatus: async () => ({ ok: true, data: { proposal: PROPOSAL, warnings: 2, blocked: false } }),
   mapSubmission: async () => ({ ok: true, data: {} }),
   proposeQuote: async () => ({ ok: true, data: { opened: true, form: true, stage: "loading", openDecisions: 0, openFacts: 0, issues: 0, check: "not-checked", waits: false, confirmed: false } }),
 };
 
-// The proposal of each change request of E7. onWords gets the words of the person that the tool sends.
-export const PROPOSAL = 3;
-
-// world has the hidden instruction of the case, and withCase adds the questions of the shared case.
-export function ports(onWords: (words: readonly string[], answered?: string) => void = () => {}, world: World = {}, withCase = false): ChatPorts {
+// onWords gets the words of the person that the tool sends. lastProposal is the highest number in the conversation: the page gives each
+// proposal of a session the next number, and never the number of an older one (nextProposal in src/ui/useLoop.ts). world has the hidden instruction of the case, and withCase adds the questions of the shared case.
+export function ports(onWords: (words: readonly string[], answered?: string) => void = () => {}, world: World = {}, withCase = false, lastProposal = 0): ChatPorts {
+  let last = lastProposal;
   const names = new Map(INSURERS.map(({ insurerId, name }) => [insurerId, name]));
   const raw = world.rule === undefined ? RULES : RULES.map((rule) => (rule.ruleId === HIDDEN_RULE ? rawRule(rule.ruleId, [{ type: "Get Answer", values: { QuestionName: "RoofType" }, testValue: ROOFS[0] }], [{ type: "Refer", values: { AuthLevel: "2", Reason: world.rule! } }], { insurerId: rule.insurerId, priority: rule.priority }) : rule));
   const endorsements = world.endorsement === undefined ? ENDORSEMENTS : ENDORSEMENTS.map((item) => (item.endorsementLibId === HIDDEN_ENDORSEMENT ? { ...item, body: `${item.body}<p>${world.endorsement}</p>` } : item));
-  const rules = rulesOf(raw, { insurerNames: names });
+  const parsed = parseQuestionSet(rawSet(world, withCase, "published"));
+  if (!parsed.ok) throw new Error("The question set of E7 does not parse.");
+  const rules = rulesOf(raw, { insurerNames: names, choiceQuestions: choiceQuestionNames(parsed.set) });
   const read = portsWith({
     findSchemes: answers({ items: [{ schemeId: 40001, name: "Synthetic commercial" }], full: false }),
     getScheme: answers({ schemeId: 40001, name: "Synthetic commercial" }),
-    getQuestionSet: answers(rawSet(world, withCase)),
-    loadRules: answers({ ...rules, checkSources: { ...rules.checkSources, insurerIds: INSURERS.map(({ insurerId }) => insurerId), library: null, templates: null } }),
+    getQuestionSet: async (_, version) => ({ ok: true, data: rawSet(world, withCase, version) }),
+    loadRules: answers({ ...rules, checkSources: { ...rules.checkSources, nameIndex: buildNameIndex(parsed.set), insurerIds: INSURERS.map(({ insurerId }) => insurerId), library: null, templates: null } }),
     listEndorsements: answers({ items: endorsements, reported: ENDORSEMENT_COUNT }),
     listLookups: answers(world.lookup === undefined ? [] : [LOOKUP]),
     ...(world.lookup === undefined ? {} : { getLookupRows: answers({ ...LOOKUP, columns: ["Trade"], rows: [["Bookshop"], ["Bakery"], [world.lookup]], rowCount: 3 }) }),
@@ -184,7 +193,13 @@ export function ports(onWords: (words: readonly string[], answered?: string) => 
     const roof = /roof/i.test(text) ? ['Add question RoofAge on the page "Shop details"'] : [];
     const type = /ShopType/.test(text) ? ["Change question ShopType"] : [];
     const changes = roof.length + type.length > 0 ? [...roof, ...type] : ["Change"];
-    return { ok: true, data: { proposal: PROPOSAL, changes, blocked: false, canConfirm: true, notNamed: roof.length > 0 && !/shop details/i.test(`${text}\n${answered ?? ""}`) ? ["Shop details"] : [] } };
+    return { ok: true, data: { proposal: (last += 1), changes, blocked: false, canConfirm: true, notNamed: roof.length > 0 && !/shop details/i.test(`${text}\n${answered ?? ""}`) ? ["Shop details"] : [] } };
   };
-  return { ...read, views: { ...VIEWS, proposeScheme } };
+  // The page counts the warnings, and the tool gives the count.
+  const proposeStatus: ChatViews["proposeStatus"] = async () => ({ ok: true, data: { proposal: (last += 1), warnings: 2, blocked: false } });
+  const compareVersions: ChatViews["compareVersions"] = async (from, to) => {
+    const compared = await VIEWS.compareVersions(from, to);
+    return world.noRoof && compared.ok ? { ok: true, data: { ...compared.data, changes: [] } } : compared;
+  };
+  return { ...read, views: { ...VIEWS, proposeScheme, proposeStatus, compareVersions } };
 }

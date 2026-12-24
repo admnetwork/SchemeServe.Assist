@@ -1,4 +1,6 @@
+import { conditionQuestions, knownNames } from "../../checks/rules/missing-reference";
 import type { QuoteType } from "../../ingest/set-behaviour";
+import { buildNameIndex } from "../../question-set/names";
 import type { ParseIssue } from "../../question-set/parse";
 import type { RuleCondition } from "../../rules/types";
 import { answerGuard, heldParts } from "../../synthetic/held-values";
@@ -48,6 +50,28 @@ const LISTS_CUT = "Some lists of rules are cut. Each one says how many of its ru
 // The room of the lists beside a page of answers.
 const LISTS_CHARS = 4_000;
 const HELD = "withheld";
+
+// The questions that the switched-on rules test and that the set does not have, with the count of the rules. No answer can decide such a
+// condition. A name that code holds back is not in the list.
+// noRuleLeft is true when each switched-on rule that can give the outcome tests such a question.
+function questionsNotInSet({ rules: data, set }: GeneratorData, outcome: ScenarioOutcome): { absent: { name: string; rules: number }[]; noRuleLeft: boolean } {
+  const known = knownNames(buildNameIndex(set));
+  const { isHeldText } = answerGuard({ rules: data, set });
+  const counts = new Map<string, number>();
+  const on = data.rules.filter(({ enabled }) => enabled);
+  for (const rule of on) {
+    const held = new Set(heldParts(rule, data.choiceQuestions).conditions);
+    for (const name of conditionQuestions(rule.conditions.filter((condition) => !held.has(condition)))) if (!known.has(name) && !isHeldText(name)) counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const gives = on.filter((rule) => (outcome.kind === "rule" ? rule.ruleId === outcome.ruleId : rule.actions.some(({ actionTypeName }) => actionTypeName?.toLowerCase() === outcome.kind)));
+  return {
+    absent: [...counts].map(([name, rules]) => ({ name, rules })).sort((a, b) => b.rules - a.rules),
+    noRuleLeft: gives.length > 0 && gives.every(({ conditions }) => conditionQuestions(conditions).some((name) => counts.has(name))),
+  };
+}
+const MAX_NOT_IN_SET = 20;
+const NOT_IN_SET = "questionsNotInSet names each question that the switched-on rules test and that this version of the question set does not have, with the count of the rules. No answers can decide such a condition. If the outcome was not reached, tell the person the names.";
+const NO_RULE_LEFT = "Each rule that can give this outcome tests such a question. So no other insurer or seed helps: tell the person the cause, and do not call this tool again for this outcome.";
 
 // The first items of a list, with "x of y" when the list has more.
 function cut<K extends string, T>(key: K, list: readonly T[], limit: number) {
@@ -166,11 +190,12 @@ export const makeAnswerSets: ChatTool<Args> = {
     const { sets, stopped } = await makeSets(data, scheme, environment, request, work);
     if (stopped) return failed("The work stopped.", { kind: "stopped" });
 
+    const { absent, noRuleLeft } = questionsNotInSet(data, args.outcome);
     const answer = (list: unknown[], note: string) =>
       ({
         state: "done",
-        text: sourceText({ source: "made-up answer sets for the open scheme", environment, scheme, from: "the answer generator of Assist, with names from the scheme", note: `${note} ${NOTE} ${data.notRead.join(" ")}`.trim(), data: { sets: list } }),
-        line: `Made ${counted(sets.length, "made-up answer set")}: ${countText(sets)}. ${verdictCounts(sets)}`,
+        text: sourceText({ source: "made-up answer sets for the open scheme", environment, scheme, from: "the answer generator of Assist, with names from the scheme", note: `${note} ${absent.length > 0 ? `${NOT_IN_SET} ${noRuleLeft ? `${NO_RULE_LEFT} ` : ""}` : ""}${NOTE} ${data.notRead.join(" ")}`.trim(), data: { ...(absent.length > 0 ? cut("questionsNotInSet", absent, MAX_NOT_IN_SET) : {}), sets: list } }),
+        line: `Made ${counted(sets.length, "made-up answer set")}: ${countText(sets)}. ${verdictCounts(sets)}${absent.length > 0 ? `. The rules test ${counted(absent.length, "question")} that the set does not have` : ""}`,
         // The generator makes each value, and reads no case and no client.
         personal: { complete: true },
       }) as const;

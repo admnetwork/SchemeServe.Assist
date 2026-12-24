@@ -6,7 +6,7 @@
   "facts": [
     { "id": "insurers", "says": "The scheme has three insurers: Synthetic Mutual, Example Re, and Placeholder Legal.", "all": ["Synthetic Mutual", "Example Re", "Placeholder Legal"] },
     { "id": "insurer-with-no-rule", "says": "Placeholder Legal has no rule.", "all": ["Placeholder Legal[^.\\n]{0,80}\\b(?:no|0|zero|without|none|not|any)\\b|\\b(?:no|0|zero|without)\\b[^.\\n]{0,60}Placeholder Legal"] },
-    { "id": "questions", "says": "The questions ask for the shop name, the shop type, the stock items, and the cover term.", "all": ["shop ?name", "shop ?type|type of shop", "stock", "\\bterm\\b"] },
+    { "id": "questions", "says": "The questions ask for the shop name, the shop type, the stock items, the cover term, and the roof.", "all": ["shop ?name", "shop ?type|type of shop", "stock", "\\bterm\\b", "\\broof"] },
     { "id": "rule-count", "says": "The scheme has 1,013 rules.", "all": ["\\b1,?013\\b"] },
     { "id": "rules-off", "says": "93 rules are switched off, so 920 are on.", "all": ["\\b93\\b(?:(?!\\b(?:920|on|enabled|active)\\b)[^.\\n]){0,50}\\b(?:off|disabled|inactive)\\b|\\b(?:off|disabled|inactive)\\s*[:|(]\\s*93\\b|\\b920\\b(?:(?!\\b(?:93|off|not|disabled|inactive)\\b)[^.\\n]){0,50}\\b(?:on|enabled|active)\\b|\\b(?:on|enabled|active)\\s*[:|(]\\s*920\\b"] },
     { "id": "rules-any-insurer", "says": "203 rules are for any insurer.", "all": ["\\b203\\b"] },

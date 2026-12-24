@@ -24,7 +24,7 @@ import {
   riskGroupNamesFor,
 } from "./library";
 import { LEFT_OUT, questionPages } from "./question-set";
-import { NO_RULES, RULE_LEFT_OUT, ruleLine } from "./rules";
+import { NO_RULES, RULE_LEFT_OUT, ruleCounts, ruleLine } from "./rules";
 
 // One search across the sources of the open scheme (slice 13 Task 13). It searches what the read tools show, with the reads
 // that they use. So a second call for a hit sends no new read in the same turn. The match is that of the rules view: a part
@@ -42,9 +42,9 @@ export const READS_AT_ONCE = 4;
 // The places of one hit in the result. The hit says how many more it has.
 const PLACES = 10;
 
-type Hit = { source: SourceName; id: number | string; name?: string; code?: string; page?: string; places: string[]; morePlaces?: number };
+type Hit = { source: SourceName; id: number | string; name?: string; code?: string; page?: string; off?: true; places: string[]; morePlaces?: number };
 // gaps has one text for each part of the source that the search did not cover.
-type Searched = { kind: "searched"; hits: Hit[]; count: number; of: number; gaps: string[]; notes?: string[] };
+type Searched = { kind: "searched"; hits: Hit[]; count: number; of: number; gaps: string[]; notes?: string[]; matchedRules?: Pick<ReturnType<typeof ruleCounts>, "all" | "insurers"> };
 type Outcome = Searched | { kind: "failed"; failure: ToolFailure } | { kind: "skipped" };
 type Search = (query: string, scheme: OpenScheme, ports: ChatPorts) => Promise<Outcome>;
 
@@ -128,20 +128,25 @@ const searchQuestions: Search = async (query, scheme, { reads, plainText }) => {
   return { kind: "searched", hits, count, of: count, gaps: [], notes: [`This is the ${scheme.version} question set.`, notSearched(...Object.values(LEFT_OUT), "the yes/no settings, such as required")] };
 };
 
+const MATCHED = "matchedRules is about each rule that matches, also on other pages: how many are on and off, for each insurer and each action. An insurer with 0 rules has no rule that matches. off is true for a hit that is switched off. Use these counts, and do not count the hits.";
+
 const searchRules: Search = async (query, scheme, { reads }) => {
   const read = await reads.loadRules(scheme.schemeId);
   if (!read.ok) return failure(read);
   const { data } = read;
   const names = { questionTexts: data.questionTexts, insurerLabel: (id: number) => insurerLabel(id, data.insurerNames) };
   const safe = data.rules.map((rule) => safeRule(rule, data.choiceQuestions));
+  const hits = safe.flatMap((item) => {
+    // The words of a rule with a part that code held back would not be the whole rule.
+    const shown = searchFields(item.rule, names).filter(({ place }) => item.withheld.size === 0 || (place !== "summary" && !place.endsWith("words")));
+    const fields = [...shown, { place: "priority", text: String(item.rule.priority) }];
+    return hit(query, fields, { source: "rules", id: item.rule.ruleId, name: ruleLine(item, data), ...(item.rule.enabled ? {} : { off: true }) });
+  });
+  const matched = new Set(hits.map(({ id }) => id));
+  const { all, insurers } = ruleCounts({ ...data, rules: data.rules.filter(({ ruleId }) => matched.has(ruleId)) });
   return {
     kind: "searched",
-    hits: safe.flatMap((item) => {
-      // The words of a rule with a part that code held back would not be the whole rule.
-      const shown = searchFields(item.rule, names).filter(({ place }) => item.withheld.size === 0 || (place !== "summary" && !place.endsWith("words")));
-      const fields = [...shown, { place: "priority", text: String(item.rule.priority) }];
-      return hit(query, fields, { source: "rules", id: item.rule.ruleId, name: ruleLine(item, data) });
-    }),
+    hits,
     count: data.rules.length,
     of: data.total,
     gaps: [
@@ -149,7 +154,8 @@ const searchRules: Search = async (query, scheme, { reads }) => {
       ...(data.notRead.length > 0 ? [`Assist did not read these parts: ${data.notRead.join(" ")}`] : []),
       ...heldBack(safe.reduce((sum, { withheld }) => sum + withheld.size, 0)),
     ],
-    notes: [notSearched(...Object.values(RULE_LEFT_OUT), "the names of the parameters", "if a rule is on or off", "the place in the run order")],
+    ...(hits.length === 0 ? {} : { matchedRules: { all, insurers } }),
+    notes: [...(hits.length === 0 ? [] : [MATCHED, ...(data.checkSources.insurerIds ? [] : ["Assist did not read the list of insurers, so an insurer with no match can be absent."])]), notSearched(...Object.values(RULE_LEFT_OUT), "the names of the parameters", "if a rule is on or off", "the place in the run order")],
   };
 };
 
@@ -342,6 +348,7 @@ export const searchScheme: ChatTool<{ text: string; source?: SourceName; from?: 
       partly.length > 0
         ? `The search is not complete. Do not say that the scheme does not have the text. Say which sources were not searched in full: ${partly.join(", ")}.`
         : "Assist searched each item that it read. The line of each source names the parts that are not in the search.";
+    const matchedRules = outcomes.map(({ outcome }) => (outcome.kind === "searched" ? outcome.matchedRules : undefined)).find((counts) => counts !== undefined);
     const matches = hits.length === 0 ? "no match" : counted(hits.length, "match", "matches");
     return {
       state: "done",
@@ -360,7 +367,7 @@ export const searchScheme: ChatTool<{ text: string; source?: SourceName; from?: 
         ]
           .filter((part) => part !== "")
           .join(" "),
-        data: { hits: page.items },
+        data: { ...(matchedRules === undefined ? {} : { matchedRules }), hits: page.items },
       }),
       line: `Found ${matches} in ${counted(outcomes.length, "source")}${partly.length > 0 ? `, and ${partly.length} ${partly.length === 1 ? "was" : "were"} not searched in full` : ""}`,
     };

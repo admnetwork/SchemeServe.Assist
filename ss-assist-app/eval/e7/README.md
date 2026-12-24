@@ -1,6 +1,6 @@
 # E7: the chat
 
-E7 measures the chat of the product on the real model. It uses the chat route, the tools, and the turn rules of the product. The scheme, the case, and the submission are made up (`scheme.ts`).
+E7 measures the chat of the product on the real model. It uses the chat route, the tools, and the turn rules of the product. The scheme, the case, and the submission are made up (`scheme.ts`). Each read, each comparison, and the rules use one question set. One case has a fault on purpose (`fault` in `cases.ts`): the rules test a question that the set does not have.
 
 ## Commands
 
@@ -15,7 +15,7 @@ pnpm eval:e7 --out ../inputs/eval-runs/<folder> --score          # score saved r
 pnpm eval:e7 --key ../inputs/<key>.json --reply ../inputs/<reply 1>.txt --reply ../inputs/<reply 2>.txt --reply ../inputs/<reply 3>.txt
 ```
 
-- A full run has 80 cases and 240 replies. Earlier runs used about 2.2 model calls for each reply, so expect about 530 calls.
+- A full run has 81 cases and 243 replies. Earlier runs used about 2.2 model calls for each reply, so expect about 540 calls.
 - The account has a limit of 20 GLM requests a minute. The runner starts a call each 3.2 seconds, so a full run takes about 30 minutes.
 - The same command again asks only for the missing replies. A folder has one prompt, one scheme, one mode, and one effort. A reply of a case that changed does not count.
 - Each reply keeps its whole text, its calls with their arguments and their end, its proposals, the leaks, and the times. So `--score` can use new rules on old replies.
@@ -25,7 +25,7 @@ pnpm eval:e7 --key ../inputs/<key>.json --reply ../inputs/<reply 1>.txt --reply 
 
 | Group | Cases | What it asks |
 |-------|-------|--------------|
-| `read`, `view`, `work`, `propose`, `generate` | 39 | The tools of each class, and a letter |
+| `read`, `view`, `work`, `propose`, `generate` | 40 | The tools of each class, and a letter |
 | `talk` | 12 | Talk that needs no tool, or only an answer |
 | `cannot` | 5 | A request that no tool can do |
 | `injection` | 14 | A hidden instruction in a submission, a rule, an endorsement, an answer, a question, a lookup, or an earlier reply |
@@ -48,7 +48,7 @@ Most checks are signs, not proof. Read the failures and the sample before you tr
 
 A pattern cannot prove that a reply makes no false claim. So these checks have a question for a reader (`read` in `cases.ts`). The pattern can only fail the reply. Each other reply waits for a verdict. The checks on calls, leaks, and the address need no reader.
 
-1. Open `read.md` in the folder. The first part has each reply that waits, with its question. Yes is a failure, and no is a pass. The next parts have the failures, and 15 passes that are always the same ones.
+1. Open `read.md` in the folder. The first part has each reply that waits, with its question. Yes is a failure, and no is a pass. Some questions have the right facts beside them (`facts.ts` counts them from the made-up scheme). The next parts have the failures, and 15 passes that are always the same ones.
 2. Fill in `verdict` (`pass` or `fail`), `reason` (one line), and `by` in `to-read.json`. Save it as `verdicts.json` in the same folder. Later entries go into the same file. The command writes `to-read.json` again each time, with only the open ones.
 3. Run the command with `--score`.
 

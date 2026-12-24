@@ -525,7 +525,9 @@ H: 45 -> 46    47    48 (docs, last)
 
 **Built first (2026-12-24):** 8 cases from a review of a real conversation, the made-up scheme, and the runner `pnpm eval:e7`. They are in `eval/e7/`. The results are in [model results](../../model-results.md).
 
-**Built (2026-12-24):** 80 cases, the scorer, and the runner. `eval/e7/README.md` has the commands and the measures. No model run was a part of this task.
+**Built (2026-12-24):** 81 cases, the scorer, and the runner. `eval/e7/README.md` has the commands and the measures. No model run was a part of this task.
+
+**After the first full run (2026-12-24):** a letter has no fact and no promise of its own. `make_answer_sets` names the questions that the rules test and the set does not have. `search_scheme` counts the rules that match. The made-up scheme now has one question set.
 
 **Acceptance criteria:**
 - [x] The set has at least 40 cases. They cover each tool class, talk with no tool, and requests that no tool can do. The case questions run with both data choices.
