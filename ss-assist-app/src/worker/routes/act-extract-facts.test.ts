@@ -92,13 +92,12 @@ describe("POST /apps/assist/api/act, task extract-facts", () => {
     expect(result.repaired).toEqual([{ index: 0, before: "Buildings sum insured: Â£250,000", after: "Buildings sum insured: £250,000" }]);
   });
 
-  it("sends the submission alone, with response_format, strict on, the extraction schema, effort high, and no token cap", async () => {
+  it("sends the submission alone, with response_format, strict on, the extraction schema, no effort, and no token cap", async () => {
     const { env, ai } = makeEnv([reply(EXTRACTION)]);
     await worker.fetch(post(DEV, body()), env);
     const call = ai.calls[0]!;
     expect(call.model).toBe(MODEL);
-    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "reasoning_effort", "response_format", "stream", "stream_options"]);
-    expect(call.inputs.reasoning_effort).toBe("high");
+    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "response_format", "stream", "stream_options"]);
     expect(call.inputs.response_format).toEqual({ type: "json_schema", json_schema: { name: EXTRACT_FACTS_OUTPUT_NAME, schema: EXTRACTION_SCHEMA, strict: true } });
     expect(call.inputs.messages).toEqual(extractFactsMessages(SUBMISSION));
   });
@@ -140,17 +139,17 @@ describe("POST /apps/assist/api/act, task extract-facts", () => {
     expect(ai.calls).toEqual([]);
   });
 
-  // T9d (Nic, 2026-11-27): the route sets the effort high. A body cannot set the effort.
+  // Nic, 2026-12-24: the route sends no effort, so the model default max applies. A body cannot set the effort.
   it.each([
     ["effort", { effort: "low" }],
     ["reasoning_effort", { reasoning_effort: "low" }],
-  ])("gives 400 for a body with %s, calls no model, and sends reasoning_effort high on a plain call", async (_name, overrides) => {
+  ])("gives 400 for a body with %s, calls no model, and sends no reasoning_effort on a plain call", async (_name, overrides) => {
     const { env, ai } = makeEnv([reply(EXTRACTION)]);
     expect((await worker.fetch(post(DEV, body(overrides)), env)).status).toBe(400);
     expect(ai.calls).toEqual([]);
     expect((await worker.fetch(post(DEV, body()), env)).status).toBe(200);
     expect(ai.calls).toHaveLength(1);
-    expect(ai.calls[0]!.inputs.reasoning_effort).toBe("high");
+    expect(ai.calls[0]!.inputs).not.toHaveProperty("reasoning_effort");
   });
 
   it("works in local dev mode", async () => {
