@@ -15,32 +15,55 @@ type Item = { name: string; own: string; controlType: ControlType | null; option
 type Found = { items: readonly Item[]; pageTitles: readonly string[] };
 
 const named = (items: readonly Item[]) => items.map(({ name }) => name);
-const builtNames = (test: (item: Item) => boolean) => ({ items }: Found) => named(items.filter((item) => item.isBuilt && test(item)));
+const builtNames = (test: (item: Item) => boolean) => ({ items }: Found) => [named(items.filter((item) => item.isBuilt && test(item)))];
 
 // The types that SchemeServe writes to the same fields of the client
 // (SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:1155-1169, :1189-1196).
 const SAME_FIELD: Readonly<Partial<Record<ControlType, ControlType>>> = { "Client.AddressNoPostCode": "Client.Address", "Client.EmailAndPassword": "Client.Email" };
 
-// The questions that share a type which only one question can have. The questions of the base set count, but a group with
-// no built question gives no note.
-function repeated(items: readonly Item[], isSingle: (type: ControlType) => boolean): string[] {
+// The questions of each type that only one question can have, one group for each place. The questions of the base set
+// count, but a group with no built question gives no note.
+function repeated(items: readonly Item[], isSingle: (type: ControlType) => boolean): string[][] {
   const groups = new Map<ControlType, Item[]>();
   for (const item of items) {
     if (item.controlType === null || !isSingle(item.controlType)) continue;
     const type = SAME_FIELD[item.controlType] ?? item.controlType;
     groups.set(type, [...(groups.get(type) ?? []), item]);
   }
-  return [...groups.values()].filter((group) => group.length > 1 && group.some(({ isBuilt }) => isBuilt)).flatMap(named);
+  return [...groups.values()].filter((group) => group.length > 1 && group.some(({ isBuilt }) => isBuilt)).map(named);
 }
 
-const PROMPT_OPTION = /^[\s-]*(please )?select[\s-]*$/i;
+// The questions for the name of the client, when the set has both types.
+function bothNames(items: readonly Item[]): string[] {
+  const own = items.filter(({ controlType }) => controlType === "Client.CompanyName" || controlType === "Client.ContactName");
+  return new Set(own.map(({ controlType }) => controlType)).size === 2 && own.some(({ isBuilt }) => isBuilt) ? named(own) : [];
+}
 
-// The finders, in the order of the notes.
+const PROMPT_WORDS = /^(please )?(select|choose|pick)( (an?|one|your|the))?( (option|answer|value|item|one))?( from (the )?list)?$/;
+
+// True for an option that asks for an answer and is not one, such as "- Select -", "Please choose...", an empty option, or
+// "-". The bare word "Select" can be the name of a level of cover, so it is a prompt only as the first option.
+export function isPromptOption(value: string, index: number): boolean {
+  const plain = value.trim().toLowerCase();
+  const words = plain.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "").replace(/\s+/g, " ");
+  if (words === "") return true;
+  return PROMPT_WORDS.test(words) && (plain !== "select" || index === 0);
+}
+
+// True for a question whose answers are only yes and no. A prompt in the list does not count.
+function isYesNo({ controlType, options }: Item): boolean {
+  if (controlType === "YesNo" || controlType === "YesNoDropDown") return true;
+  if (controlType !== "Radio" && controlType !== "DropDown") return false;
+  const answers = options.filter((value, index) => !isPromptOption(value, index)).map((value) => value.trim().toLowerCase());
+  return answers.length === 2 && answers.includes("yes") && answers.includes("no");
+}
+
+// The finders, in the order of the notes. Each group of names is one note.
 const FINDERS = [
   {
     ruleId: "yes-no-suffix",
     text: "The system id of a yes or no question usually ends with YN. These do not:",
-    find: builtNames(({ controlType, own }) => (controlType === "YesNo" || controlType === "YesNoDropDown") && !own.endsWith("YN")),
+    find: builtNames((item) => isYesNo(item) && !item.own.endsWith("YN")),
   },
   {
     ruleId: "form-name-style",
@@ -53,26 +76,31 @@ const FINDERS = [
     find: ({ items }) => repeated(items, (type) => type.startsWith("Client.")),
   },
   {
+    ruleId: "client-person-or-company",
+    text: "The set has a company name and a contact name of the client. SchemeServe then names a new client after the contact, not after the company:",
+    find: ({ items }) => [bothNames(items)],
+  },
+  {
     ruleId: "start-date-type",
     text: "SchemeServe takes the start date of the policy from a question of the type InceptionDate. The set has more than one:",
     find: ({ items }) => repeated(items, (type) => type === "InceptionDate"),
   },
   {
     ruleId: "no-prompt-option",
-    text: "These questions have a prompt, such as \"- Select -\", as an option. SchemeServe accepts it as an answer:",
-    find: builtNames(({ options }) => options.some((value) => PROMPT_OPTION.test(value))),
+    text: "These questions have a prompt, such as \"- Select -\", or an empty text as an option. SchemeServe accepts it as an answer:",
+    find: builtNames(({ options }) => options.some(isPromptOption)),
   },
   {
-    ruleId: "no-calculated-value",
+    ruleId: "no-total-type",
     text: "These questions have the type Total, which is for a value that SchemeServe calculates:",
     find: builtNames(({ controlType }) => controlType === "Total"),
   },
   {
     ruleId: "no-cover-details-title",
     text: "SchemeServe has its own page with the title \"Cover Details\", for calculations. These new pages have the same title:",
-    find: ({ pageTitles }) => pageTitles.filter((title) => pageKey(title) === "cover details"),
+    find: ({ pageTitles }) => [pageTitles.filter((title) => pageKey(title) === "cover details")],
   },
-] as const satisfies readonly { ruleId: RuleId; text: string; find: (found: Found) => string[] }[];
+] as const satisfies readonly { ruleId: RuleId; text: string; find: (found: Found) => string[][] }[];
 
 export const NOTE_RULE_IDS: readonly RuleId[] = FINDERS.map(({ ruleId }) => ruleId);
 
@@ -100,5 +128,5 @@ export function specRuleNotes({ set, pages }: SpecBuild): RuleNote[] {
   const pageIds = new Set(built.flatMap((item) => (item.kind === "page" ? [item.pageId] : [])));
   const pageTitles = set.questionPages.flatMap(({ questionPageId, pageTitle }) => (pageIds.has(questionPageId ?? "") ? [pageTitle ?? ""] : []));
   const found: Found = { items: itemsOfSet(set, (name) => names.has(name)), pageTitles };
-  return FINDERS.map(({ ruleId, text, find }) => ({ ruleId, text, names: find(found) })).filter((note) => note.names.length > 0);
+  return FINDERS.flatMap(({ ruleId, text, find }) => find(found).map((group) => ({ ruleId, text, names: group }))).filter((note) => note.names.length > 0);
 }

@@ -490,7 +490,7 @@ function Review({ review: { tables, addedColumns, addedOptions, otherPages, empt
           <p className="compare__note">{SPEC_BUILD_TEXT.ruleNotesLead}</p>
           <ul className="build-limits" aria-label={SPEC_BUILD_TEXT.ruleNotes}>
             {notes.map(({ ruleId, text, names }) => (
-              <li key={ruleId}>{`${text} ${names.join(", ")}`}</li>
+              <li key={`${ruleId} ${names.join(" ")}`}>{`${text} ${names.join(", ")}`}</li>
             ))}
           </ul>
         </>

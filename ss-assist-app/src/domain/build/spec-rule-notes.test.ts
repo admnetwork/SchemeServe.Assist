@@ -113,7 +113,7 @@ describe("specRuleNotes", () => {
   });
 
   it("names a question of the type Total, and a new page with the title of the calculation page", () => {
-    expect(notes(build([addQuestion("Page1", "Net", { controlType: "Total" })]))).toEqual([["no-calculated-value", ["Net"]]]);
+    expect(notes(build([addQuestion("Page1", "Net", { controlType: "Total" })]))).toEqual([["no-total-type", ["Net"]]]);
     expect(notes(build([addPage("PageCover", "Cover  details"), addQuestion("PageCover", "Hull")]))).toEqual([["no-cover-details-title", ["Cover  details"]]]);
   });
 

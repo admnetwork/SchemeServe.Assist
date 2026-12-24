@@ -40,9 +40,9 @@ The rules are records in `ss-assist-app/src/domain/build/schemeserve-rules.ts`. 
 4. The build can follow it. The ops are `add-page`, `add-question`, `add-table`, `add-columns`, and `add-option`.
 5. Its text is in our own words, with an example from another kind of insurance.
 
-Code applies a rule when it can decide without a guess. It blocks only what Core refuses or what an earlier convention of Assist refuses. For a rule about style, it gives the person a note after the build (`spec-rule-notes.ts`). The prompt holds each rule that the model must follow.
+Code applies a rule when it can decide without a guess. It blocks only what Core refuses or what an earlier convention of Assist refuses. For a rule about style, it gives the person a note after the build (`spec-rule-notes.ts`). A note never blocks a section or the import. The prompt holds each rule that the model must follow.
 
-Tests compare the records with this page and with the headings of the files. `eval/e4/prompt-names.test.ts` fails when a prompt holds a form name that only the expected set of E4 gives.
+Tests compare the records with this page and with the headings of the files. `eval/e4/prompt-names.test.ts` fails when a prompt holds a form name, a page title, or an option that only the expected set of E4 gives. It ignores case, and it also finds a name inside a longer word or as separate words.
 
 ## How to take a new version
 
@@ -71,6 +71,7 @@ Tests compare the records with this page and with the headings of the files. `ev
 | `reserved-name` | section | Numbered | Check `reserved-form-name` | 02, Reserved System IDs |
 | `unique-name` | section | Numbered | Check `unique-form-name` | 02, Save Validation Checklist |
 | `client-types` | section | Prompt | Note | 02, Client-Linked Question Types |
+| `client-person-or-company` | section | Prompt | Note | 02, Client-Linked Question Types |
 | `start-date-type` | section | Prompt | Note | 02, Approved Question-Type Catalogue |
 | `amount-types` | section | Prompt | | 02, Question-Set JSON Generation Corrections |
 | `several-answers` | section | Prompt | | 02, Control Selection Decision |
@@ -79,15 +80,26 @@ Tests compare the records with this page and with the headings of the files. `ev
 | `one-key-question` | section | Numbered | The build sets the key | 02, Matrix Key-Question Standard |
 | `neutral-text` | section | Prompt | | 02, Allowed and Prohibited Content |
 | `no-broker-identity` | section | Prompt | | 01, Broker Information |
-| `cover-details-follow` | section | Prompt | | 02, Question-Set JSON Generation Corrections |
+| `cover-details-follow` | section | Prompt | | 02, Typical Question-Page Flow |
 | `required-by-default` | section | Prompt | | 02, Requiredness and Conditional Follow-Ups |
 | `all-quote-types` | section | Numbered | | 02, Journey Defaults |
 | `no-prompt-option` | section | Prompt | Note | 01, Version 19 Authoritative Page-Level Validator Structure |
-| `no-calculated-value` | section | Prompt | Note | 01, AI Guardrail |
+| `no-calculated-value` | section | Prompt | | 01, Core Terminology |
+| `no-total-type` | section | Prompt | Note | 01, AI Guardrail |
 
-Three rules differ from the words of the files, for these reasons:
+The numbered rules of a prompt win over the list. So a numbered rule names the exception when a rule of the list limits it. These are rules 2, 7, 14, and 15 of the section call, and rule 4 of the plan call.
+
+These rules add to the words of the files, or differ from them:
 
 - `required-by-default`: the files make a follow-up question required when its trigger shows it. The build has no trigger, so the question always shows. The rule keeps it optional, and the model names the condition in `notBuilt`.
+- `required-by-default`, for columns: Core checks a required column of a `TableControl` also when the table has no rows, and it then refuses the quote. Core always checks the first row of a MultiPage (QA `BLL/InternalValidationServiceDataProcessor.cs:50-95`, `DAL/ValidationData.cs:152-155`, `:738-771`). So the rule keeps these columns optional, unless the MultiPage always has an item.
+- `yes-no-suffix`: this is the default of Assist. The files ask for `YN` only "where the product follows that convention". A system ID in the specification wins.
+- `client-person-or-company`: the files say not to guess, and to ask the product owner. The build cannot stop to ask. So it uses `Client.CompanyName`, and the model names the doubt in `notBuilt`. The reason is in Core:
+  - `Client.CompanyName` takes a name in one field, and Core uses it as the name of a new client.
+  - `Client.ContactName` has a title, a first name, and a surname. A company cannot fill them.
+- `start-date-type`: the files describe `ExpiryDate` as "Date entry for expiry fields". The type is in Core, but not in the column lists of a table (QSA `Models/SchemeServeObjects/QuestionControlTypes.cs:346`, `:465-515`). No code in Core reads the expiry date of the policy from this type. The request gives it (QA `BLL/CaseRecordCreationService.cs:395`, `:422`).
+- `no-calculated-value`: the files describe calculated values, but they do not forbid a question for one. The rule covers only the premium, the tax, and the commission of this quote. It keeps a value that a person enters.
+- `page-order`: the files end with "Additional information". A page for declarations is only in the Property Owners example, so the rule does not name one.
 - `neutral-text`: the files give this rule for the help text. The ops have no help text. So the rule is about the text of the question, which the files also want neutral (02, "Required Remediation").
 - `separate-pages`: the files give a page of its own to the optional covers only. They list the main risks and the claims as steps of the order. The page for the repeated items also agrees with `multipage-own-page` in [Acturis Conventions](acturis-conventions.md).
 
@@ -125,15 +137,22 @@ This list covers only the parts of the files about question sets. The Core lines
 8. **A table in a MultiPage.** 02 "Non-Nesting Rule" is correct for the editor list (QSA `Models/SchemeServeObjects/QuestionControlTypes.cs:486-515`). The save check of Core does not read that list, so a save does not prove that a set follows the rule (QSA `BLL/QuestionSetsService.cs:341-474`).
 9. **The type "Table".** 02 "Approved Question-Type Catalogue" has one type "Table". Core has two: `TableControl`, with the label "Table", and `Table`, with the label "Table (old version)". The catalogue can name the control type of each label.
 
+10. **A required column of a table.** 02 "Requiredness and Conditional Follow-Ups" does not name table columns. In Core, a required column of a table with no rows blocks the quote. The files can warn about this, for example for a claims table.
+
 ### The files and themselves
 
-10. **`ClientAddress`.** 02 "Reserved System IDs" lists it as reserved. The same section keeps a table that gives it as the replacement for `CorrespondenceAddress`. Core reserves both names.
-11. **A question with more than one answer.** 02 "Approved Question-Type Catalogue" says one Checkbox question for each answer. 02 "Checkbox-Type Pattern" describes one question with several options, and says that its form is not known. Assist uses the first one, as the reference scheme does.
-12. **The reference product.** 03 "Reference Implementation 1" says that future question sets follow its structure. That set has the "Cover Details" page, the optional covers before the properties, and no client type for the name of the proposer. Later sections correct each of these.
-13. **The risk group "Add-ons".** 02 "Risk-Group Design Standard" forbids it. 02 "Rating and Risk-Group Evidence" and 03 "Risk-Group Example" still show it with no warning.
-14. **Questions about the broker.** 01 "Broker Information" permits them when they are necessary. 02 "Broker Information" forbids them.
-15. **The build order.** 02 says "seven-step" and lists nine steps.
-16. **The name of a sum insured.** The examples use both `BuildingSI` and `BuildingsSI`. Is `SI` a general rule for each sum insured?
+11. **`ClientAddress`.** 02 "Reserved System IDs" lists it as reserved. The same section keeps a table that gives it as the replacement for `CorrespondenceAddress`. Core reserves both names.
+12. **A question with more than one answer.** 02 "Approved Question-Type Catalogue" says one Checkbox question for each answer. 02 "Checkbox-Type Pattern" describes one question with several options, and says that its form is not known. Assist uses the first one, as the reference scheme does.
+13. **The reference product.** 03 "Reference Implementation 1" says that future question sets follow its structure. That set has the "Cover Details" page, the optional covers before the properties, and no client type for the name of the proposer. Later sections correct each of these.
+14. **The risk group "Add-ons".** 02 "Risk-Group Design Standard" forbids it. 02 "Rating and Risk-Group Evidence" and 03 "Risk-Group Example" still show it with no warning.
+15. **Questions about the broker.** 01 "Broker Information" permits them when they are necessary. 02 "Broker Information" forbids them.
+16. **The build order.** 02 says "seven-step" and lists nine steps.
+17. **The name of a sum insured.** The examples use both `BuildingSI` and `BuildingsSI`. Is `SI` a general rule for each sum insured?
+
+### Questions for Jess
+
+18. **A client that can be a person or a company.** 02 "Client-Linked Question Types" asks for conditional questions or for the decision of the product owner. With both client types, a new client gets the name of the contact, also when the client is a company. See difference 6. Which question must a new product have? Assist uses one `Client.CompanyName` question until Jess answers.
+19. **`YN` for yes or no questions.** Is it a rule for each new product, or only for a product that has it already?
 
 ## Open points for Nic
 

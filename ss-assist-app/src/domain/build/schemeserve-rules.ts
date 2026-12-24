@@ -6,6 +6,8 @@
 // - The texts are in our own words. The files are never sent to a model, because their example product is the product of
 //   E4, so they hold its answers. eval/e4/prompt-names.test.ts guards the prompts.
 // - Core wins over the files. core holds the file and line in ../SchemeServe.Core at 8274e3ec7 of a rule about the API.
+// - The numbered rules of a prompt win over the list. So when a rule limits a numbered rule, the numbered rule names the
+//   exception.
 // - A rule in a prompt is one that the model can follow with the ops of the build (BUILD_OPS in spec-build.ts).
 
 export const RULE_FILES = {
@@ -38,7 +40,7 @@ export const SCHEMESERVE_RULES = [
   // The pages.
   {
     id: "page-order",
-    text: "Use this order of pages, unless the specification says that its order is the order of the form: the client details, then the questions about the policy and the main risks, then the optional covers, then the claims history, then other information and declarations.",
+    text: "Use this order of pages, unless the specification says that its order is the order of the form: the client details, then the questions about the policy and the main risks, then the optional covers, then the claims history, then other information.",
     source: { file: "build", section: "Typical Question-Page Flow" },
     calls: ["plan"],
     prompt: "list",
@@ -52,7 +54,7 @@ export const SCHEMESERVE_RULES = [
   },
   {
     id: "no-cover-details-title",
-    text: 'Do not give a page the title "Cover Details". SchemeServe has its own page with that title, for calculations.',
+    text: 'Do not give a page the title "Cover Details". SchemeServe has its own page with that title.',
     source: { file: "build", section: "New Question Sets" },
     core: "SchemeServe.QuestionSetsApi/Models/QuestionSets/QuestionPage.cs:46-50",
     calls: ["plan"],
@@ -90,7 +92,7 @@ export const SCHEMESERVE_RULES = [
   },
   {
     id: "yes-no-suffix",
-    text: "End the form name of a yes or no question or column with YN, such as TrackerFittedYN.",
+    text: "End the form name that you choose for a yes or no question or column with YN, such as TrackerFittedYN.",
     source: { file: "build", section: "Naming Rules" },
     calls: ["section"],
     prompt: "list",
@@ -125,16 +127,27 @@ export const SCHEMESERVE_RULES = [
   // The control types.
   {
     id: "client-types",
-    text: 'For a detail of the client, use the control type that starts with "Client." and fits it: Client.CompanyName for a company or an organisation, Client.ContactName for a person, and Client.Address, Client.Email, Client.Phone, Client.MobilePhone, Client.DOB, or Client.BusinessDescription. Use each one for one question only, because SchemeServe has one place for each detail.',
+    text: 'For a detail of the client, use the control type that starts with "Client." and fits it: Client.CompanyName for a company or an organisation, Client.ContactName for a person, and Client.Address, Client.Email, Client.Phone, Client.MobilePhone, Client.DOB, or Client.BusinessDescription. SchemeServe has one place for each detail, so use each of these types for one question only. The user message does not give the control types of the set so far. When a form name there shows that an earlier question asks for the same detail, use a type with no link to the client for the new question, such as Text, Address, or DatePicker.',
     source: { file: "build", section: "Client-Linked Question Types" },
     core: "SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:1150-1216",
     calls: ["section"],
     prompt: "list",
     code: { kind: "note" },
   },
+  // Client.CompanyName takes a name in one field, and Core uses it as the name of the client. Client.ContactName has a
+  // title, a first name, and a surname, so it cannot take the name of a company, and it wins over Client.CompanyName.
+  {
+    id: "client-person-or-company",
+    text: 'When the client can be a person or a company and the specification asks for one name, use Client.CompanyName, because it takes both kinds of name in one field, and name this doubt in "notBuilt".',
+    source: { file: "build", section: "Client-Linked Question Types" },
+    core: "SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:1174-1181, :1205-1231",
+    calls: ["section"],
+    prompt: "list",
+    code: { kind: "note" },
+  },
   {
     id: "start-date-type",
-    text: "Use InceptionDate for the start date of the policy, for one question only. Use DatePicker for each other date.",
+    text: "Use InceptionDate for the start date of the policy, for one question only. When a form name of the set so far shows that an earlier question asks for that date, use DatePicker for the new question. Use ExpiryDate for the date on which something expires, such as the current insurance. A table cannot have an ExpiryDate column, so use DatePicker there. Use DatePicker for a date that has no type of its own.",
     source: { file: "build", section: "Approved Question-Type Catalogue" },
     core: "SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:518-530",
     calls: ["section"],
@@ -183,7 +196,7 @@ export const SCHEMESERVE_RULES = [
   // What a question asks.
   {
     id: "neutral-text",
-    text: "The text of a question asks for the fact only. A broker reads it, so it never tells what the answer causes, such as a referral, a decline, a limit that refers, a change of price, or an endorsement.",
+    text: "The text of a question asks for the fact only, because a broker reads it. When the specification adds a note about the result of an answer, such as a referral, a decline, a change of price, or an endorsement, leave that note out of the text. Keep the words of a declaration that the person must confirm.",
     source: { file: "build", section: "Allowed and Prohibited Content" },
     calls: ["section"],
     prompt: "list",
@@ -197,16 +210,16 @@ export const SCHEMESERVE_RULES = [
   },
   {
     id: "cover-details-follow",
-    text: "When the specification asks for a detail of an optional cover, such as its limit, its sum insured, or its basis, add a question for that detail after the question that selects the cover.",
-    source: { file: "build", section: "Question-Set JSON Generation Corrections" },
+    text: "When this section asks for a detail of an optional cover, such as its limit, its sum insured, or its basis, add a question for that detail, and not only the question that selects the cover. Do not add a detail that the set so far has.",
+    source: { file: "build", section: "Typical Question-Page Flow" },
     calls: ["section"],
     prompt: "list",
   },
   {
     id: "required-by-default",
-    text: 'Set "required" to true for each question or column that the specification asks in every case, unless it says that the answer is optional. Set "required" to false for a question that depends on another answer: the ops cannot hide it, so a person must be able to leave it empty. Name that condition in "notBuilt". Also set it to false for a CheckBox.',
+    text: 'Set "required" to true for each question that the specification asks in every case, unless it says that the answer is optional. Set "required" to false for a question that depends on another answer: the ops cannot hide it, so a person must be able to leave it empty. Name that condition in "notBuilt". Set it to false for a CheckBox that is one of more answers to a question, and for a table. Set it to false for each column of a TableControl, because SchemeServe checks a required column also when the table has no rows, and then it refuses the quote. Set it to false for each column of a MultiPage that a person can leave empty, because SchemeServe always checks the first row. When the specification says that such a column must have an answer, name that in "notBuilt". For a MultiPage that always has an item, use the rule for a question.',
     source: { file: "build", section: "Requiredness and Conditional Follow-Ups" },
-    core: "SchemeServe.QuoteApi/DAL/ValidationData.cs:110-113, :673-737",
+    core: "SchemeServe.QuoteApi/DAL/ValidationData.cs:110-113, :152-155, :673-737, BLL/InternalValidationServiceDataProcessor.cs:50-95",
     calls: ["section"],
     prompt: "list",
   },
@@ -228,7 +241,14 @@ export const SCHEMESERVE_RULES = [
   },
   {
     id: "no-calculated-value",
-    text: "Do not add a question for a value that SchemeServe calculates, such as a premium, a tax, or a commission, and do not use the control type Total.",
+    text: 'Do not add a question for the premium, the tax, or the commission that SchemeServe calculates for this quote, also when the specification lists it. Name each one that you leave out in "notBuilt". When the person enters the value, such as the premium of last year, a target premium, or an agreed commission, add the question.',
+    source: { file: "core", section: "Core Terminology" },
+    calls: ["section"],
+    prompt: "list",
+  },
+  {
+    id: "no-total-type",
+    text: "Do not use the control type Total. It shows a value that SchemeServe calculates.",
     source: { file: "core", section: "AI Guardrail" },
     calls: ["section"],
     prompt: "list",
@@ -243,5 +263,5 @@ export type RuleId = (typeof SCHEMESERVE_RULES)[number]["id"];
 export function promptRules(call: RuleCall): string {
   const rules: readonly SchemeServeRule[] = SCHEMESERVE_RULES;
   const own = rules.filter((rule) => rule.prompt === "list" && rule.calls.includes(call));
-  return ["How a SchemeServe person builds a question set. When the specification asks for something else, it wins, unless the rule says that it does not. The numbered rules win over these rules:", ...own.map(({ text }) => `- ${text}`)].join("\n");
+  return ["How a SchemeServe person builds a question set. When the specification asks for something else, the specification wins, unless the rule says that it does not. The numbered rules win over these rules, except where a numbered rule names an exception:", ...own.map(({ text }) => `- ${text}`)].join("\n");
 }

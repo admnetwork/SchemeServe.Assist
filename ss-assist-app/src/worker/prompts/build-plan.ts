@@ -51,7 +51,7 @@ const RULES = [
   '1. Put each section id in exactly one place: in the sectionIds of one page, or in "notUsed". Never leave a section out, and never put a section in two places.',
   "2. Use only the section ids of the user message. Do not add an id, and do not change one.",
   "3. A page reads at least one section. Give the pages in the order of the quote form.",
-  "4. When a page is the same as a page of the reference set, use the title of that page exactly. Otherwise, give a short title from the titles of its sections.",
+  '4. When a page is the same as a page of the reference set, use the title of that page exactly. Otherwise, give a short title from the titles of its sections, but never "Cover Details".',
   '5. Put a section in "notUsed" only when it asks no question of the person, such as a cover note, a contents list, or a change history. The reason says this in one short sentence.',
   "6. When you cannot tell what a section holds from its title, put it on the page that its neighbours are on.",
   "7. Reply with the JSON object only. Do not add text before or after it.",
