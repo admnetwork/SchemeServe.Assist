@@ -7,6 +7,7 @@ import { buildNameIndex } from "../src/domain/question-set/names";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
 import { FakeAi, choicesReply, clefChoiceReply, platformError, toolCallsReply, withUsage, type FakeAiStep } from "../test/fake-ai";
+import { done, reply as chatReply, say } from "../test/chat-page";
 import casesJson from "./e1/cases.json";
 import accountInsurersJson from "./e1/account-insurers.json";
 import insurersJson from "./e1/insurers.json";
@@ -790,7 +791,8 @@ describe("runCommand, the eval:e6 command offline", () => {
 describe("the chat path of E1", () => {
   it("is an option of E1 only, with the method of the act route", () => {
     expect(parseRunArgs(["--path", "chat"])).toMatchObject({ set: "e1", path: "chat", configurations: [configuration("response_format:strict-on")] });
-    expect(() => parseRunArgs(["--path", "chat", "--set", "e5"])).toThrow("--path chat needs --set e1.");
+    expect(() => parseRunArgs(["--path", "chat", "--set", "e5"])).toThrow("--path chat needs --set e1 or --set e6.");
+    expect(parseRunArgs(["--path", "chat", "--set", "e6"])).toMatchObject({ set: "e6", path: "chat" });
     expect(() => parseRunArgs(["--path", "browser"])).toThrow("--path takes chat.");
   });
 
@@ -799,6 +801,23 @@ describe("the chat path of E1", () => {
     const refuse = async () => new Response("{}", { status: 500 });
     await expect(runCommand(parseRunArgs(["--path", "chat"]), "/out", { ...io, fetch: refuse })).rejects.toThrow("chat errors in a row");
     expect((files.get("/out/e1-chat-words.jsonl") ?? "").trim().split("\n")).toHaveLength(3);
+  });
+
+  it("runs E6 with the chat only, and writes its own files", async () => {
+    const { io, files } = commandHarness([]);
+    const urls: string[] = [];
+    const answer = async (url: string) => {
+      urls.push(url);
+      return chatReply(say("Which case?"), done());
+    };
+    await runCommand(parseRunArgs(["--path", "chat", "--set", "e6"]), "/out", { ...io, fetch: answer });
+    expect(new Set(urls)).toEqual(new Set([`${BASE}/chat`]));
+    expect((files.get("/out/e6-chat.jsonl") ?? "").trim().split("\n")).toHaveLength(e6Cases.length);
+    expect(JSON.parse(files.get("/out/e6-chat-summary.json") ?? "")).toMatchObject({ cases: e6Cases.length, errors: [], totals: { groups: { none: { kind: { count: 6, of: 6 } } } } });
+    // A second run with the same folder sends nothing.
+    urls.length = 0;
+    await runCommand(parseRunArgs(["--path", "chat", "--set", "e6"]), "/out", { ...io, fetch: answer });
+    expect(urls).toEqual([]);
   });
 
   it("gives the edit the set after the save of the first proposal of a follow-up case", async () => {
