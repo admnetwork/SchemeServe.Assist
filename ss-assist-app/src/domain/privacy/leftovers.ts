@@ -19,7 +19,7 @@ import { decide, isWordOfText, plainOf, TITLES, type Choices, type CleanCopy, ty
 // or beside a name is probably the person, so it is never in a group.
 export type Leftover = { id: string; start: number; end: number; line: number; text: string; value: string; kind: PersonalKind; isWord: boolean; isName: boolean; canGroup: boolean; inNew: boolean; why: Why };
 // What else the text can be, when isWord is true.
-export type Why = "word" | "number" | "initials" | "date";
+export type Why = "word" | "joined" | "number" | "initials" | "date";
 
 type Needle = { plain: string; value: ReviewValue; kind: PersonalKind; isWord: boolean; isAnywhere: boolean; isJoined?: boolean };
 // A match in the characters of one text, from the first to after the last.
@@ -76,9 +76,10 @@ function needlesOf(values: readonly ReviewValue[], active: Decided["active"], so
   }
   // "apatel" and "patelj" for Asha Patel and Jane Patel.
   for (const { word, value } of copy.joined) {
-    if (needles.has(word)) continue;
-    const isWord = copy.parts.some((part) => part.value === value && word.includes(part.word) && isNormal(part.word)) || isCommonWord(word);
-    needles.set(word, { plain: word, value: byKey.get(value)!, kind: "Person", isWord, isAnywhere: false, isJoined: true });
+    // The search finds a plural, and a long last name in each longer word, with no question.
+    if (needles.has(word) || copy.parts.some((part) => word === `${part.word}s` || (part.word.length > 5 && word.includes(part.word) && !isNormal(part.word)))) continue;
+    // Code cannot know if it is also a normal word, such as "scone" for Sam Cone. So the person decides.
+    needles.set(word, { plain: word, value: byKey.get(value)!, kind: "Person", isWord: true, isAnywhere: false, isJoined: true });
   }
   return [...needles.values()];
 }
@@ -116,7 +117,7 @@ function* wordMatches({ text, classes, upper }: Read, needles: readonly Needle[]
       if (!isNear || (isOneWord && !isWhole)) continue;
       const isJoined = isWhole;
       isWhole = isOther(from - 1) && isOther(to);
-      const match = { id: needle, from, to, value, kind, isWord };
+      const match = { id: needle, from, to, value, kind, isWord, ...(isOneWord ? { why: "joined" as const } : {}) };
       if (isWhole || isAnywhere) yield match;
       else if (!isJoined) continue;
       else if (isLong && !isWord && !isNumber) yield match;
@@ -133,8 +134,12 @@ function* wordMatches({ text, classes, upper }: Read, needles: readonly Needle[]
         const endsHere = after === "" || /^(?:s|es)?\d*$/.test(after) || (classes[to] === LETTER && upper[to] === 1 && upper[to - 1] === 0);
         const isCommon = isCommonWord(text.slice(start, end));
         if (startsHere && endsHere) yield { ...match, isWord: isWord || isCommon };
-        // "PATELJ", when the list has no first name with a J. In small letters it can be too many normal words.
-        else if (!isWord && !isCommon && before.length + after.length === 1 && upper.subarray(start, end).every((one) => one === 1)) yield { ...match, isWord: true };
+        // "JPatel" and "PATELJ", when the list has no first name with a J. In small letters, too many normal words have this form.
+        else {
+          const isAllCapitals = upper.subarray(start, end).every((one) => one === 1);
+          const isName = isCapital && endsHere && before.length === 1 && upper[start] === 1;
+          if (isName || (isAllCapitals && !isWord && !isCommon && before.length + after.length === 1)) yield { ...match, from: start, to: end, isWord: true, why: "joined" };
+        }
       }
     }
   }

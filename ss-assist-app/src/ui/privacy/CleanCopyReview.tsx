@@ -21,13 +21,14 @@ const TEXT = {
   blocked: "The copy still has original text at these places, so there is no download yet.",
   notSearched:
     "The check looks for each value, each word of a name, a last name with an initial, initials in capital letters, the last 4 to 6 digits of a number, and the day and month of a birth. " +
-    "The check does not look for a nickname, a wrong spelling, a year of birth alone, a day of birth such as 3.5 or 3-5, initials in small letters, a short name in one word with another word, a name that two table cells divide, a job or an event that shows who a person is, or a text in an image.",
+    "The check does not look for a nickname, a wrong spelling, a year of birth alone, a day of birth such as 3.5 or 3-5, initials in small letters, a short last name in small letters with an initial that is not in the list, a short name in one word with another word, a name that two table cells divide, a job or an event that shows who a person is, or a text in an image.",
   rare: "A new number can, in a rare case, belong to a real company or person. Do not call it, pay it, or look it up.",
   inNew: "The new text in the list holds an original value. Give it another text.",
 } as const;
 
 const WHY_TEXT: Readonly<Record<Why, string>> = {
   word: "This is also a normal word.",
+  joined: "This can be a last name with an initial, or another word.",
   number: "This can also be another number.",
   initials: "These letters can also mean something else.",
   date: "This can also be another date.",

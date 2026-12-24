@@ -203,9 +203,18 @@ type Role = "keep" | "map" | "initial" | "number" | "reference";
 type Unit = { start: number; end: number; key: string; raw: string; role: Role; pieces: readonly Place[]; main: number };
 
 const MARKS = /^(?:[*_`~\\[]|<\/?[a-z][^<>]{0,300}>)+$/i;
-// "J**ane" is one word. "Jane**Penworth" is two.
-const isBroken = (text: string, one: Token, two: Token) =>
-  MARKS.test(text.slice(one.end, two.start)) && text.slice(one.end, two.start) !== "_" && !(/\p{Ll}$/u.test(text.slice(one.start, one.end)) && /^\p{Lu}/u.test(text.slice(two.start, two.end)));
+// "J**ane" is one word. "Jane**Penworth" and "jane\_penworth" are two.
+const isBroken = (text: string, one: Token, two: Token) => {
+  const between = text.slice(one.end, two.start);
+  return MARKS.test(between) && between.replace(/\\/g, "") !== "_" && !(/\p{Ll}$/u.test(text.slice(one.start, one.end)) && /^\p{Lu}/u.test(text.slice(two.start, two.end)));
+};
+// True when the mark at a place ends a pair, such as the second "**" of "**Jane Pen**worth".
+function endsPair(text: string, start: number, end: number): boolean {
+  const mark = text.slice(start, end);
+  if (mark.startsWith("<")) return mark.startsWith("</");
+  const before = text.slice(text.lastIndexOf("\n", start - 1) + 1, start).replace(/^\s*[*-] /, "");
+  return before.split(mark).length % 2 === 0;
+}
 
 function firstTokenAt(tokens: readonly Token[], start: number): number {
   let low = 0;
@@ -242,10 +251,9 @@ function unitsOf(source: SourceText, place: { start: number; end: number }, kind
       end = next.end;
       at += 1;
     }
-    // The new text goes to the piece with a mark on each side, so that each mark keeps its pair.
-    const isMark = (char: string | undefined) => char !== undefined && "*_`~>[".includes(char);
-    const inMarks = pieces.length === 1 ? 0 : pieces.findIndex((piece) => isMark(text[piece.start - 1]) && /[*_`~<\]]/.test(text[piece.end] ?? ""));
-    units.push({ start: one.start, end, key, raw: pieces.map((piece) => text.slice(piece.start, piece.end)).join(""), role: "map", pieces, main: inMarks === -1 ? pieces.length - 1 : inMarks });
+    // The new text goes to the side of the mark that keeps the pair of marks around it.
+    const main = pieces.length > 1 && !endsPair(text, pieces[0]!.end, pieces[1]!.start) ? 1 : 0;
+    units.push({ start: one.start, end, key, raw: pieces.map((piece) => text.slice(piece.start, piece.end)).join(""), role: "map", pieces, main });
   }
   let isForced = false;
   if (kind === "Person") {
@@ -305,7 +313,17 @@ export function cleanCopy(source: SourceText, values: readonly ReviewValue[], ch
     if (!BY_WORD.has(kind)) continue;
     for (const place of places) {
       const { units, isForced } = unitsOf(source, place, kind);
-      if (!isForced) for (const { key, role } of units) if (role === "map" && !parts.has(key)) parts.set(key, value.key);
+      if (isForced) continue;
+      for (const { key, role, pieces } of units) {
+        if (role === "map" && !parts.has(key)) parts.set(key, value.key);
+        if (role === "keep" || pieces.length === 1) continue;
+        // "ASHA*PATEL*" can be two names. A short piece in small letters, such as the "ane" of "J**ane**", is no name.
+        for (const piece of pieces) {
+          const word = text.slice(piece.start, piece.end);
+          const plain = plainOf(word);
+          if (/^\p{L}{2,}$/u.test(plain) && (plain.length > 3 || /^\p{Lu}/u.test(word)) && !parts.has(plain)) parts.set(plain, value.key);
+        }
+      }
     }
   }
   const longParts = [...parts.keys()].filter((part) => part.length > 3);
