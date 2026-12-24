@@ -226,6 +226,8 @@ export type ChatTool<Args> = {
   // of the history when one of them goes off.
   readonly source: SourceName;
   readonly alsoNeeds?: readonly SourceName[];
+  // What the model must offer to the person first when the source is off: the way to do it in the page.
+  readonly byHand?: string;
   // True when an argument goes into the address of a request, which SchemeServe keeps in its log. With "Hide personal data", such
   // a call never runs with a hidden value (useChat.ts).
   readonly inAddress?: true;

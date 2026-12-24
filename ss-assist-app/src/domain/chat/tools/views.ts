@@ -292,12 +292,14 @@ export const listCases: ChatTool<ListSchemeCasesRequest> = {
   }),
 };
 
+const SEARCH_BY_HAND = 'First tell the person to use the tab "Client name" of "Open or find". That search needs no source of the chat.';
 const NO_SEARCH = 'The name of a client goes into the address of a request, which SchemeServe keeps in its log. "Hide personal data" is on, so the chat does not search for a client. The person can use the tab "Client name" of "Open or find".';
 
 export const searchClients: ChatTool<{ text: string }> = {
   name: "search_clients",
   class: "view",
   source: "scheme",
+  byHand: SEARCH_BY_HAND,
   inAddress: true,
   description: "Search the clients by name in the page for the person. You get the number of clients only. The person sees the names, picks a client, and opens a case.",
   help: "Searches the clients by name in the page. The name goes into the address of a SchemeServe request. The chat gets the number of clients only.",

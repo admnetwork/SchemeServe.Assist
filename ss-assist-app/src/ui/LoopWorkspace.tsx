@@ -153,7 +153,7 @@ const CHAT_OPEN_TEXT = {
 
 // Input that only a panel holds. The chat then opens nothing and changes no view (slice 13 Task 15).
 const CHAT_UNSENT_TEXT = {
-  submission: "The page has a text or a file for a submission that the person did not submit. The chat does not change the view, because that input is then lost. The person can submit it, or remove it.",
+  submission: "The page has a text or a file for a submission that the person did not submit. The chat does not change the view, because that input is then lost. The person can submit it, or remove it. If the text does not show, the person can select \"Paste text\" again.",
   exports: "The page has choices of the person in the export panel. The chat does not change the view, because the choices are then lost. The person can leave the panel.",
 } as const;
 
@@ -164,7 +164,6 @@ const CHAT_VIEW_TEXT = {
   build: "A build is open. The chat does not change the view, because the build can then be lost.",
   bundle: "A bundle is loaded. The chat does not change the view, because the import then closes.",
   endorsements: "An endorsement file is loaded. The chat does not change the view, because the file then closes.",
-  form: "A quote form is open. The chat does not change the view, because the answers can then be lost. The person can remove the form.",
   needsScheme: "The page offers this panel only with a scheme open.",
   noScheme: "The page offers this panel only with no scheme open. To close the scheme, the person selects Start.",
   readOnly: "This session cannot write, so the page does not offer this panel.",
@@ -748,7 +747,6 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     if (scheme.openingChoice() || cases.stateNow().kind === "reading" || importOff || buildHeld || requests.busy || caseRequest.busy) return CHAT_VIEW_TEXT.running;
     if (buildOpen) return CHAT_VIEW_TEXT.build;
     if (importer.state.status !== "empty") return CHAT_VIEW_TEXT.bundle;
-    if (ingest.state.kind !== "empty" && ingest.state.submission === null) return CHAT_VIEW_TEXT.form;
     if (subjectSchemeId !== undefined && endorsementLoader.stateFor(subjectSchemeId).status !== "idle") return CHAT_VIEW_TEXT.endorsements;
     return unsentText();
   };

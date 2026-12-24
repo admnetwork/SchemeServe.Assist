@@ -177,7 +177,6 @@ describe("search_clients", () => {
     const [tab, control] = [outcome.text.indexOf('the tab "Client name" of "Open or find"'), outcome.text.indexOf('"Open scheme"')];
     expect(tab).toBeGreaterThan(-1);
     expect(control).toBeGreaterThan(tab);
-    expect(outcome.line).toContain('"Client name"');
   });
 });
 

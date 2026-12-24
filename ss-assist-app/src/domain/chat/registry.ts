@@ -60,7 +60,7 @@ const SOURCE_TEXT: Readonly<Record<SourceName, { what: string; control: string }
 // Why the call gets nothing from a source. Undefined when the person shares it.
 // find_scheme and open_scheme need the scheme source too. Another scheme sets the choices back, so without this rule the
 // model could turn the source on.
-function sourceBlocked(source: SourceName, blocked: AnyChatTool["blocked"], state: ChatState): { reason: string; line: string } | undefined {
+function sourceBlocked(source: SourceName, { blocked, byHand }: Pick<AnyChatTool, "blocked" | "byHand">, state: ChatState): { reason: string; line: string } | undefined {
   // With no case or submission in the page, a switch does not help. A scheme tool must not say if a scheme is open.
   const closed = source === "scheme" ? "" : blocked(state);
   if (closed !== "") return { reason: closed, line: closed };
@@ -73,7 +73,7 @@ function sourceBlocked(source: SourceName, blocked: AnyChatTool["blocked"], stat
   if ((state.shares ?? START_SHARES)[source] !== 0) return undefined;
   const { what, control } = SOURCE_TEXT[source];
   return {
-    reason: `The person does not share ${what} with you. Ask the person to turn on "${control}" in the "Can see" panel below the message box. You cannot turn it on.`,
+    reason: `${byHand === undefined ? "" : `${byHand} `}The person does not share ${what} with you. Ask the person to turn on "${control}" in the "Can see" panel below the message box. You cannot turn it on.`,
     line: `The chat asked for ${what}. "${control}" is off.`,
   };
 }
@@ -102,7 +102,7 @@ export async function runCall(
   if (!parsed.ok) return refuse(`The arguments are wrong. ${parsed.issues.map(({ path, message }) => `${path}: ${message}.`).join(" ")}`, badArguments);
 
   for (const source of sourcesOf(tool)) {
-    const off = sourceBlocked(source, tool.blocked, state);
+    const off = sourceBlocked(source, tool, state);
     if (off) return refuse(off.reason, off.line);
   }
   const reason = tool.blocked(state);
