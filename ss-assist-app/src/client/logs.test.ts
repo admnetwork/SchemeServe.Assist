@@ -37,6 +37,21 @@ function client(handler: FetchHandler, environment: "dev" | "live" = "dev") {
   return { api: createApiClient(makeSession(environment), { fetch: fake.fetch }), fake };
 }
 
+// A session of the own login. Each refresh gives the next token.
+function refreshingClient(handler: FetchHandler) {
+  const fake = fakeFetch(handler);
+  let token = 1;
+  const session: Session = {
+    ...makeSession("dev"),
+    refresh: async () => {
+      token += 1;
+      return true;
+    },
+  };
+  bindToken(session, () => `t-${token}`);
+  return { api: createApiClient(session, { fetch: fake.fetch }), fake };
+}
+
 function bodyOf(init: RequestInit): SearchBody {
   return JSON.parse(String(init.body)) as SearchBody;
 }
@@ -253,6 +268,46 @@ describe("searchUsage", () => {
     });
   });
 
+  it("reports an empty first page with a total above 0 as a gap, and ends", async () => {
+    const { api, fake } = client(() => page([], 3));
+    expect(await searchUsage(api, DAY)).toEqual({
+      ok: true,
+      rows: [],
+      unmatched: 0,
+      gaps: [{ ...DAY, reason: "empty-page", received: 0, total: 3 }],
+    });
+    expect(fake.calls).toHaveLength(2);
+  });
+
+  // The client does not send a POST again after a 401. The search writes nothing, so logs.ts sends it once more.
+  it("sends a search once more after a 401 and a good refresh, and gives all the rows", async () => {
+    const { api, fake } = refreshingClient((_url, init) => {
+      const day = Number(bodyOf(init).StartDate.slice(8, 10));
+      if (day === 5 && header(init, "authorization") === "Bearer t-1") return json(401, {});
+      return page([usageRow(day)], 1);
+    });
+    expect(await searchUsage(api, { from: "2026-12-04", to: "2026-12-06" })).toEqual({
+      ok: true,
+      rows: [makeEvent(4), makeEvent(5), makeEvent(6)],
+      unmatched: 0,
+      gaps: [],
+    });
+    expect(fake.calls.map((call) => header(call.init, "authorization"))).toEqual(["Bearer t-1", "Bearer t-1", "Bearer t-2", "Bearer t-2"]);
+    expect(fake.calls[2]!.init.body).toBe(fake.calls[1]!.init.body);
+  });
+
+  it("gives the failure when the second send also gets a 401", async () => {
+    const { api, fake } = refreshingClient(() => json(401, {}));
+    expect(await searchUsage(api, DAY)).toEqual({ ok: false, kind: "unauthorized-after-send", status: 401 });
+    expect(fake.calls).toHaveLength(2);
+  });
+
+  it("does not send a search once more when the caller no longer needs the rows", async () => {
+    const { api, fake } = refreshingClient(() => json(401, {}));
+    expect(await searchUsage(api, DAY, () => fake.calls.length < 1)).toEqual({ ok: false, kind: "stopped" });
+    expect(fake.calls).toHaveLength(1);
+  });
+
   it("gives the failure of a call, and no part of the period", async () => {
     const { api, fake } = client((_url, init) =>
       bodyOf(init).StartDate.startsWith("2026-12-04") ? page([usageRow(1)], 1) : json(403, { message: "SECRET" }),
@@ -357,6 +412,21 @@ describe("searchCoreRecords", () => {
     const read = await searchCoreRecords(api, query);
     expect(read).toMatchObject({ ok: true, rows: [{ messageId: guid(2) }], unmatched: 1, gaps: [] });
     expect(JSON.stringify(read)).not.toContain("SECRET");
+  });
+
+  // The key of a row in Arden is its start and its message id (SchemeServe.LogsApi/Models/ArdenLogDb.cs:10-13).
+  it("keeps two records with one message id and different starts", async () => {
+    const later = coreRow(1, { startDate: "2026-12-04T10:14:21.0801234Z" });
+    const { api } = client(() => page([coreRow(1), later], 2));
+    expect(await searchCoreRecords(api, query)).toMatchObject({
+      ok: true,
+      rows: [
+        { messageId: guid(1), startedAt: "2026-12-04T10:14:21.070Z" },
+        { messageId: guid(1), startedAt: "2026-12-04T10:14:21.080Z" },
+      ],
+      unmatched: 0,
+      gaps: [],
+    });
   });
 
   it("splits a large list of ids into groups, with each id once", async () => {
