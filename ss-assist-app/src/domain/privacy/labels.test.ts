@@ -145,6 +145,7 @@ describe("hide: encoded names and joined names", () => {
     ["SianOMockley.pdf", "[Client name 1].pdf"],
     ["sian_smythe.pdf", "[Client name 1].pdf"],
     ["S. O'Mockley", "[Client name 1]"],
+    ["is mockley or O' Mockley here", "is [Client last name 1] or O' [Client last name 1] here"],
   ])("hides %j", (text, hidden) => {
     expect(sian().hide(text)).toBe(hidden);
   });

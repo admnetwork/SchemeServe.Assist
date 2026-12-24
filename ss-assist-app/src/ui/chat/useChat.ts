@@ -61,6 +61,11 @@ export const CHAT_TEXT = {
     "not-hidden": "Assist could not hide the personal data, so it sent nothing to the model. Start a new conversation.",
     refused: "The Assist server refused the message. Reload the page if it happens again.",
   } satisfies Record<SendErrorKind, string>,
+  // With "Hide personal data", nothing goes out while Assist does not know the personal data of a case that the page opened.
+  caseReading: (caseId: number) => `Assist sent nothing to the model, because it still reads case ${caseId}. Wait until the case is open. Then send the message again.`,
+  // isOpen is true while that case is open. A new conversation then does not help.
+  caseNotRead: (caseId: number, isOpen: boolean) =>
+    `Assist sent nothing to the model. It could not read all of case ${caseId}, so it cannot hide the personal data of that case. Open the case again, or choose "Use real data".${isOpen ? "" : " You can also start a new conversation."}`,
   // The status line for a screen reader.
   status: {
     started: "Assist started a reply.",
@@ -106,6 +111,9 @@ type Waiting = { turn: Turn; outcome: JobOutcome } & ({ kind: "pause"; step: Pau
 // A choice of the person after a turn stopped early. take starts it.
 export type ChatOffer = { label: string; take: () => void };
 
+// The open case, for "Hide personal data". not-read: the read of its client or of its answers failed, so values has gaps.
+export type KnownCase = { caseId: number; state: "read" | "reading" | "not-read"; values: readonly KnownValue[] };
+
 type ChatOptions = {
   session: Session;
   fetch: FetchLike;
@@ -115,8 +123,8 @@ type ChatOptions = {
   mode: ChatMode;
   // The data choice of the person at this moment. Without it, no turn starts or goes on after a wait.
   dataNow: () => DataChoice | undefined;
-  // The personal data that code knows of the open case and its client. A new function means that the values can be new.
-  known?: () => readonly KnownValue[];
+  // The open case and the personal data that code knows of it. A new function means that the case or its values can be new.
+  known?: () => KnownCase | undefined;
   // The state of the page at the moment of a tool call.
   state: () => ChatState;
   // Open the scheme in the workspace. True when it is open. client reads only. The abort of signal cancels the open.
@@ -125,9 +133,9 @@ type ChatOptions = {
   onStart?: () => void;
 };
 
-const NO_VALUES = (): readonly KnownValue[] => [];
+const NO_CASE = () => undefined;
 
-export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, known = NO_VALUES, state, openScheme, onStart }: ChatOptions) {
+export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, known = NO_CASE, state, openScheme, onStart }: ChatOptions) {
   const jobs = useJobs("chat", session, fetch);
   const [busy, setBusy] = useState(false);
   const [waiting, setWaiting] = useState<Waiting | undefined>(undefined);
@@ -146,11 +154,17 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
   // The labels of this conversation. isKnown is false when a read of the known values threw. Then no hidden text goes out.
   const [labels] = useState(createLabels);
   const isKnown = useRef(true);
+  // The cases of this conversation that Assist could not read. A good read of the case, or a new conversation, removes one.
+  const unread = useRef(new Set<number>());
 
   // Keep the known values for the whole conversation, also after the case closes.
   const learn = useCallback(() => {
     try {
-      labels.know(known());
+      const now = known();
+      if (!now) return;
+      labels.know(now.values);
+      if (now.state === "not-read") unread.current.add(now.caseId);
+      else if (now.state === "read") unread.current.delete(now.caseId);
     } catch {
       isKnown.current = false;
     }
@@ -158,6 +172,18 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
   const learnNow = useRef(learn);
   learnNow.current = learn;
   useEffect(learn, [learn]);
+  const knownRef = useRef(known);
+  knownRef.current = known;
+
+  // Why no hidden text can go out now. Undefined when it can.
+  const whyNot = useCallback((): string | undefined => {
+    learnNow.current();
+    if (!isKnown.current) return CHAT_TEXT.errors["not-hidden"];
+    const now = knownRef.current();
+    if (now?.state === "reading") return CHAT_TEXT.caseReading(now.caseId);
+    const [first] = unread.current;
+    return first === undefined ? undefined : CHAT_TEXT.caseNotRead(first, now?.caseId === first);
+  }, []);
 
   const wait = useCallback((next: Waiting | undefined) => {
     waitingRef.current = next;
@@ -274,8 +300,9 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
           let asked: readonly ToolCall[] | undefined;
           // A change to "Hide personal data" covers this call too. A change to real data waits for the next message.
           if (dataNow() !== "real") turn.hide = true;
-          if (turn.hide) learnNow.current();
-          const privacy: ChatPrivacy = turn.hide ? { data: "hide", labels: isKnown.current ? labels : undefined } : { data: "real" };
+          const reason = turn.hide ? whyNot() : undefined;
+          // With no labels, sendChat sends nothing.
+          const privacy: ChatPrivacy = turn.hide ? { data: "hide", labels: reason === undefined ? labels : undefined } : { data: "real" };
           for (const part of turn.parts.values()) reply.setTool(part, { hidden: turn.hide });
           for await (const event of sendChat(send, body, turn.controller.signal, privacy)) {
             if (!isCurrent(turn)) return;
@@ -295,6 +322,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
                 wait({ kind: "fast", turn, partial, outcome: "failed" });
                 return;
               }
+              if (event.type === "error" && event.error === "not-hidden" && reason !== undefined) return fail(reason);
               return fail(cut ? CHAT_TEXT.cut : CHAT_TEXT.errors[event.error]);
             }
           }
@@ -333,7 +361,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
         }
       }
     },
-    [jobs, isCurrent, runCalls, tellScheme, contextNow, keepText, closeCalls, rest, wait, dataNow, labels],
+    [jobs, isCurrent, runCalls, tellScheme, contextNow, keepText, closeCalls, rest, wait, dataNow, labels, whyNot],
   );
 
   // End the turn that runs, and the turn that waits. Nothing of them comes later. A stop keeps the text so far.
@@ -414,6 +442,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
     told.current = {};
     labels.clear();
     isKnown.current = true;
+    unread.current.clear();
     wait(undefined);
     setBusy(false);
     setStatus("");

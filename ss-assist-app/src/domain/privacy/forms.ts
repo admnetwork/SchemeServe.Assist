@@ -61,6 +61,12 @@ function insideCode({ text, classes }: Folded, start: number): boolean {
   return classes[at] === DIGIT || !PHONE_WORDS.has(text.slice(from, at + 1));
 }
 
+// Ten digits in one row after such a word are an id. Almost no phone number of the United Kingdom has ten digits with its
+// first 0, so the rule costs little. A number of 11 digits stays a phone number, also after "ref": in doubt, code hides. The
+// phone numbers of the case are known values, and this rule does not reach them.
+const CODE_BEFORE = /(?:^|[^a-z])(?:ids?|refs?|references?|codes?|sic|records?|accounts?|acc|polic(?:y|ies)|claims?|quotes?|invoices?|versions?|schemes?)[ .:#=-]{0,3}(?:(?:no|number|is)[ .:#=-]{0,3})?["']?$/;
+// "01110 - 01190" is a range of two codes.
+const RANGE = / -+ /;
 const PHONE_GAP = /^[ ().-]{1,3}$/;
 const MAX_PHONE_DIGITS = 15;
 
@@ -90,9 +96,10 @@ function findPhones(folded: Folded, found: Found[]) {
         const national = isUk ? digits.slice(plus ? 2 : 4).replace(/^0/, "") : digits.slice(1);
         if ((national.length === 9 || national.length === 10) && /^[1235789]/.test(national)) best = { end, id: `phone:0${national}` };
       } else if (digits.length >= 8 && digits.length <= MAX_PHONE_DIGITS) best = { end, id: `phone:+${digits}` };
+      if (!plus && first.length === 10 && CODE_BEFORE.test(text.slice(Math.max(0, before - 30), before))) best = undefined;
       let next = end;
       while (next < text.length && next - end < 4 && classes[next] === OTHER) next += 1;
-      if (digits.length >= MAX_PHONE_DIGITS || classes[next] !== DIGIT || !PHONE_GAP.test(text.slice(end, next))) break;
+      if (digits.length >= MAX_PHONE_DIGITS || classes[next] !== DIGIT || !PHONE_GAP.test(text.slice(end, next)) || (!plus && RANGE.test(text.slice(end, next)))) break;
       const group = endOfDigits(next);
       digits += text.slice(next, group);
       end = group;
@@ -181,7 +188,9 @@ export function readDate(text: string): string | undefined {
 export function findDates(folded: Folded, dates: ReadonlySet<string>): { start: number; end: number; id: string }[] {
   const found: { start: number; end: number; id: string }[] = [];
   if (dates.size === 0) return found;
-  const short = new Map([...dates].map((date) => [date.slice(2), date]));
+  // Two dates of one case can have the same short year. The label then brings back the text as it is.
+  const short = new Map<string, string>();
+  for (const date of dates) short.set(date.slice(2), short.has(date.slice(2)) ? `??${date.slice(2)}` : date);
   for (const { form, order } of DATE_FORMS) {
     form.lastIndex = 0;
     for (let match = form.exec(folded.text); match; match = form.exec(folded.text)) {

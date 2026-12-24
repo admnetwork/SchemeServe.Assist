@@ -147,7 +147,7 @@ describe("the first use", () => {
     expect(details.open).toBe(false);
     expect(details.textContent).toContain("a UK postcode");
     expect(details.textContent).not.toContain("a director or a broker");
-    expect(describedBy(radio("Hide personal data") as HTMLElement).split(" ").length).toBeLessThan(110);
+    expect(describedBy(radio("Hide personal data") as HTMLElement).split(" ").length).toBeLessThan(120);
   });
 
   it("does not send a draft when the person presses Enter on a setting", async () => {

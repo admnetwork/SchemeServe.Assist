@@ -12,15 +12,22 @@ import { LABEL_KINDS, type KnownValue, type LabelKind } from "./known-values";
 // beside a day or a year stays. One letter alone never counts. Each other value counts in each letter case. The reason: a hidden
 // "may" in each sentence makes the text useless, and a name with a capital letter is the usual form. In doubt, code hides.
 
+// The rule for a name that two people share. The full name of a person always wins over a short form of another person, such as
+// "Anna Testley" beside "Anna Maria Testley". A short form that two people have, such as "J Mockley" for John and Jane, gets a
+// label of its own. That label brings back the text as written. A short form that only one person has gets the label of that
+// person. So a label never brings back the name of another person of the case.
+
 type Entry = { kind: LabelKind; text: string; id: string; rule: KnownValue["rule"]; number?: number };
 // single: the value is one word. It then does not match two words, such as "in form" for "Inform".
-// weight: the number of its letters and digits. Another writing of the value, such as "Mockley, Rose", weighs a little less.
-type End = { entry: Entry; rule: KnownValue["rule"]; single: boolean; weight: number };
+// own: the values with this text as their full text. short: the values with this text as another writing.
+// turned: the last name is first in each writing that ends here.
+type End = { own: Set<Entry>; short: Set<Entry>; rule: KnownValue["rule"]; single: boolean; turned: boolean; weight: number };
 type Node = { next: Map<number, Node>; end?: End };
 
 const QUOTED = "Quoted text" satisfies LabelKind;
 
-type Span = { start: number; end: number; weight?: number; entry?: Entry; kind?: LabelKind; id?: string };
+// form: "name" is the full name of a person, and "short" is another writing of a value.
+type Span = { start: number; end: number; weight?: number; form?: "name" | "short"; entry?: Entry; kind?: LabelKind; id?: string };
 
 // text is the reply for the conversation. show is the same text for the page.
 export type Restored = { text: string; show: string };
@@ -57,6 +64,12 @@ const LOOKS_LIKE_LABEL = new RegExp(BRACKETS, "gi");
 const NO_BRACKETS = new RegExp(BARE, "gi");
 const ANY_LABEL = new RegExp(`${BRACKETS}|${BARE}`, "gi");
 
+// The start of a label with other text after its number, such as "[Client name 1, 2]" and "Client name 1s".
+const LABEL_START = new RegExp(
+  `\\[\\s{0,3}(${kindForm(LABEL_KINDS)})[\\s_-]{0,3}(\\d{1,6})|(?<![a-z0-9])(${kindForm(LABEL_KINDS.filter((kind) => /^(?:Client|Contact|Quoted) /.test(kind)))})[\\s_-]{0,3}(\\d{1,6})`,
+  "gi",
+);
+
 const labelKey = (kind: string, number: string | number) => `${kind.toLowerCase().replace(/[\s_-]+/g, "")} ${Number(number)}`;
 
 const TITLE_BEFORE = /(?:^|[^a-z0-9])(?:mr|mrs|miss|ms|mx|dr|sir|dame|lord|lady|prof|professor|rev|reverend|captain|capt)[. ]{1,2}$/;
@@ -73,13 +86,19 @@ const BACKSLASH = 92;
 
 const keyOf = ({ text, classes }: Folded) => [...Array(text.length).keys()].filter((at) => classes[at] !== OTHER).map((at) => text[at]).join("");
 const sizeOf = (text: string) => text.match(/[\p{L}\d]/gu)?.length ?? 0;
+// The words of a name or an address with one space between them. So "Ann Amos" and "Anna Mos" are two values.
+const wordsKey = (text: string) => fold(text).text.replace(/'/g, "").replace(/[^\p{L}\d]+/gu, " ").trim();
+const isFullName = ({ kind, id }: Entry) => /^(?:Client|Contact) name$/.test(kind) && !id.startsWith("shared:");
+// The names of a last-name-first writing are in one line and in one sentence. An initial can have a point.
+const BREAK = /[\r\n\t;:|\\!?/]|(?<=[\p{L}\d]{2})\./u;
 const oneSpace = (text: string) => text.replace(/\s+/g, " ").trim();
 
 function idOf(kind: LabelKind, text: string, key: string): string {
   if (/email$/i.test(kind)) return emailId(text);
   if (/phone$/i.test(kind)) return `phone:${phoneDigits(text) ?? key}`;
   if (/birth$/i.test(kind)) return `date:${readDate(text) ?? key}`;
-  return key;
+  if (/postcode$/i.test(kind)) return key;
+  return `text:${wordsKey(text)}`;
 }
 
 // The digits of a phone number as a person can write them.
@@ -88,6 +107,9 @@ function phoneWritings(digits: string): string[] {
   const rest = digits.slice(1);
   return [digits, `44${rest}`, `440${rest}`, `0044${rest}`, `00440${rest}`, ...(rest.length >= 9 ? [rest] : [])];
 }
+
+// Each word with a capital letter.
+const asName = (text: string) => text.replace(/(?<![\p{L}\d'])\p{Ll}/gu, (letter) => letter.toUpperCase());
 
 export function createLabels(): Labels {
   let root: Node = { next: new Map() };
@@ -98,10 +120,12 @@ export function createLabels(): Labels {
   let dates = new Set<string>();
   // The labels that a text of the conversation holds as normal words with no brackets. They stay as text.
   let words = new Set<string>();
+  // The starts of labels that the conversation holds as normal words. A tool argument can hold them.
+  let said = new Set<string>();
   let marks = new Set(GAP);
   let revision = 0;
 
-  function write(text: string, entry: Entry, rule: KnownValue["rule"], isOther = false) {
+  function write(text: string, entry: Entry, rule: KnownValue["rule"], form: "own" | "short" | "turned" = "own") {
     const folded = fold(text);
     const key = keyOf(folded);
     if (key.length < 2) return;
@@ -113,19 +137,39 @@ export function createLabels(): Labels {
       if (!next) node.next.set(code, (next = { next: new Map() }));
       node = next;
     }
-    if (node.end === undefined) node.end = { entry, rule, single: !/[^\p{L}'-]/u.test(folded.text.trim()), weight: key.length - (isOther ? 0.5 : 0) };
-    else if (node.end.rule === "name" && rule === "always") node.end.rule = rule;
-    else return;
-    revision += 1;
+    node.end ??= { own: new Set(), short: new Set(), rule, single: true, turned: true, weight: key.length };
+    const { end } = node;
+    const before = `${end.own.size} ${end.short.size} ${end.rule} ${end.single} ${end.turned}`;
+    (form === "own" ? end.own : end.short).add(entry);
+    if (rule === "always") end.rule = rule;
+    if (/[^\p{L}'-]/u.test(folded.text.trim())) end.single = false;
+    if (form !== "turned") end.turned = false;
+    if (before !== `${end.own.size} ${end.short.size} ${end.rule} ${end.single} ${end.turned}`) revision += 1;
+  }
+
+  // The value that a text means. A text that two values share gives a value of its own, with the text as written.
+  function entryOf({ own, short, rule }: End, written: string): Entry {
+    const values = own.size > 0 ? own : short;
+    const [first] = values;
+    if (values.size === 1) return first;
+    const text = rule === "name" ? asName(oneSpace(written)) : oneSpace(written);
+    const id = `shared:${wordsKey(written)}`;
+    let entry = entries.get(id);
+    if (!entry) {
+      const kinds = [...values].map(({ kind }) => kind);
+      const kind = kinds.find((one) => one.startsWith("Contact")) ?? kinds[0];
+      entries.set(id, (entry = { kind, text, id, rule }));
+    }
+    return entry;
   }
 
   function know(values: readonly KnownValue[]) {
-    for (const { kind, text, also = [], asName = [], rule } of values) {
+    for (const { kind, text, also = [], asName: names = [], turned = [], rule } of values) {
       const id = idOf(kind, text, keyOf(fold(text)));
       let entry = entries.get(id);
       if (!entry) {
         // A common word comes back as a name, so that the next request hides it again.
-        const shown = rule === "name" ? text.replace(/(?<![\p{L}\d'])\p{Ll}/gu, (letter) => letter.toUpperCase()) : text;
+        const shown = rule === "name" ? asName(text) : text;
         entry = { kind, text: shown, id, rule };
         entries.set(id, entry);
       } else if (rule === "always") entry.rule = rule;
@@ -135,8 +179,10 @@ export function createLabels(): Labels {
         dates.add(id.slice(5));
       } else {
         write(text, entry, rule);
-        for (const writing of also) write(writing, entry, rule, true);
-        for (const writing of asName) write(writing, entry, "name", true);
+        for (const writing of also) write(writing, entry, rule, "short");
+        for (const writing of names) write(writing, entry, "name", "short");
+        // An initial counts as a name only.
+        for (const writing of turned) write(writing, entry, /(?:^| )\S$/.test(writing) ? "name" : rule, "turned");
       }
     }
   }
@@ -151,7 +197,7 @@ export function createLabels(): Labels {
     return !DAY_BEFORE.test(text.slice(Math.max(0, start - 10), start)) && !DATE_AFTER.test(text.slice(end, end + 12));
   }
 
-  function findKnown(folded: Folded, found: Span[]) {
+  function findKnown(source: string, folded: Folded, found: Span[]) {
     const { text, classes, from, to } = folded;
     const size = text.length;
     if (root.next.size === 0) return;
@@ -163,9 +209,13 @@ export function createLabels(): Labels {
       while (last > 0 && classes[last - 1] === OTHER) last -= 1;
       return (edges = [first, last]);
     };
-    const offer = ({ entry, rule, single, weight }: End, start: number, end: number, wide: boolean) => {
-      if ((single && wide) || (rule === "name" && !isName(folded, start, end, edgesOf()))) return;
-      found.push({ start: from[start], end: to[end - 1], weight, entry });
+    const offer = (value: End, start: number, end: number, wide: boolean) => {
+      if ((value.single && wide) || (value.rule === "name" && !isName(folded, start, end, edgesOf()))) return;
+      const written = source.slice(from[start], to[end - 1]);
+      if (value.turned && BREAK.test(written)) return;
+      const entry = entryOf(value, written);
+      const form = value.own.size === 0 ? "short" : isFullName(entry) ? "name" : undefined;
+      found.push({ start: from[start], end: to[end - 1], weight: form === "short" ? value.weight - 0.5 : value.weight, entry, form });
     };
     // Read the value from one place, over the marks between its words.
     const walk = (start: number, place: number, begin: Node, isWide: boolean) => {
@@ -210,14 +260,14 @@ export function createLabels(): Labels {
     return `[${entry.kind} ${entry.number}]`;
   }
 
-  // The values to replace, in the order of the text. The value with the most letters and digits counts first, and then the
+  // The values to replace, in the order of the text. A short form that cuts the full name of a person does not count. The value with the most letters and digits counts first, and then the
   // first one of the text. A shorter one inside it does not count. The rest of one across its edge gets a label of its own.
   function select(text: string, folded: Folded): Span[] {
     const found: Span[] = [];
     if (text.includes("[")) for (const match of text.matchAll(LOOKS_LIKE_LABEL)) found.push({ start: match.index, end: match.index + match[0].length, kind: QUOTED, id: `quote:${match[0]}` });
     for (const form of findForms(folded)) found.push(form);
-    for (const date of findDates(folded, dates)) found.push(date);
-    findKnown(folded, found);
+    for (const date of findDates(folded, dates)) found.push({ ...date, kind: "Date of birth" });
+    findKnown(text, folded, found);
     if (found.length === 0) return found;
     const size = found.map(({ start, end, weight }) => weight ?? sizeOf(text.slice(start, end)));
     const order = [...found.keys()].sort((a, b) => size[b] - size[a] || found[a].start - found[b].start || a - b);
@@ -228,8 +278,15 @@ export function createLabels(): Labels {
       covered.fill(1, span.start, span.end);
       chosen.push(span);
     };
+    // 1 for each place inside a full name.
+    const inName = new Uint8Array(text.length + 1);
+    for (const { start, end, form } of found) if (form === "name") inName.fill(1, start + 1, end);
     for (const index of order) {
       const span = found[index];
+      if (span.form === "short" && (inName[span.start] === 1 || inName[span.end] === 1)) {
+        across.push(span);
+        continue;
+      }
       const [first, last] = [covered[span.start], covered[span.end - 1]];
       if (first === 0 && last === 0) take(span);
       else if (first !== last) across.push(span);
@@ -247,6 +304,8 @@ export function createLabels(): Labels {
   function hide(text: string): string {
     if (text === "") return text;
     const folded = fold(text);
+    if (/\d/.test(text) && /client|contact|quoted|\[/.test(folded.text))
+      for (const [, kind = "", number, bareKind, bareNumber] of text.replace(LOOKS_LIKE_LABEL, "").matchAll(LABEL_START)) said.add(labelKey(bareKind ?? kind, bareNumber ?? number));
     if (folded.text.includes("client")) for (const match of text.matchAll(NO_BRACKETS)) words.add(labelKey(match[1], match[2]));
     const parts: string[] = [];
     let at = 0;
@@ -300,8 +359,13 @@ export function createLabels(): Labels {
     return parts.join("\n");
   }
 
-  // Put the real values in a part of a text. before is the end of the text before the part. onLeft gets each label that stays.
-  function restorePart(part: string, before: string, show: (value: string) => string, onLeft: () => void = () => undefined): Restored {
+  // Put the real values in a part of a text. before is the end of the text before the part. onLeft hears of each label that stays,
+  // and of each start of a label that the conversation does not hold.
+  function restorePart(part: string, before: string, show: (value: string) => string, onLeft?: () => void): Restored {
+    const check = (rest: string) => {
+      if (!onLeft) return;
+      for (const [, kind = "", number, bareKind, bareNumber] of rest.matchAll(LABEL_START)) if (!said.has(labelKey(bareKind ?? kind, bareNumber ?? number))) onLeft();
+    };
     let text = "";
     let shown = "";
     let at = 0;
@@ -314,14 +378,16 @@ export function createLabels(): Labels {
       const end = match.index + whole.length;
       // A real value that the next request cannot hide must not go in the conversation. So the label stays there.
       if (entry === undefined || !canHideAgain(entry, match.index < 2 ? (before + part.slice(0, match.index)).slice(-2) : part.slice(match.index - 2, match.index), part.slice(end, end + 2))) {
-        onLeft();
+        onLeft?.();
         continue;
       }
       const between = part.slice(at, match.index);
+      check(between);
       text += between + entry.text;
       shown += between + show(entry.text);
       at = end;
     }
+    check(part.slice(at));
     return { text: text + part.slice(at), show: shown + part.slice(at) };
   }
 
@@ -371,6 +437,7 @@ export function createLabels(): Labels {
       counts = new Map();
       dates = new Set();
       words = new Set();
+      said = new Set();
       marks = new Set(GAP);
       revision += 1;
     },

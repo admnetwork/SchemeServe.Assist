@@ -50,9 +50,9 @@ export type CaseReferrals = { parsed: ParsedReferrals; reasons: ReferralReasons 
 export type CaseAnswersRead = { ok: true; answers: CaseAnswer[] } | { ok: false; text: string };
 
 // The client of the latest record. name is the name for the person, in React state only. It is null when the client
-// record has no name in its name fields.
+// record has no name in its name fields. firstname and surname are the fields of the record, for "Hide personal data".
 // not-read: Assist did not read the name. clientId is null when the record holds no client id. notRead says why.
-export type CaseClientRead = { kind: "read"; clientId: number; name: string | null } | { kind: "not-read"; clientId: number | null };
+export type CaseClientRead = { kind: "read"; clientId: number; name: string | null; firstname: string | null; surname: string | null } | { kind: "not-read"; clientId: number | null };
 
 export type OpenCase = {
   // A new id for each open. A view that belongs to one open compares it.
@@ -261,7 +261,7 @@ export async function loadOpenCase(
   if (clientId === null || clientRead === null) {
     notRead.push(`Record ${caseRecordId} of case ${caseId} holds no client id, so Assist did not read the client.`);
   } else if (clientRead.ok) {
-    client = { kind: "read", clientId, name: hasName(clientRead.data) ? clientName(clientRead.data) : null };
+    client = { kind: "read", clientId, name: hasName(clientRead.data) ? clientName(clientRead.data) : null, firstname: clientRead.data.firstname, surname: clientRead.data.surname };
     sources.push({
       id: CASE_CLIENT_SOURCE_ID,
       name: `Client, case ${caseId}`,

@@ -54,7 +54,7 @@ describe("two people of one case", () => {
     ["each person of a couple", { name: "Zeb and Wilma Fakenham" }, [], "Zeb Fakenham, Wilma Fakenham"],
     ["a couple with one title", { name: "John & Jane Mockley" }, [], "Jane Mockley"],
     ["a couple with the last name first", { name: "Mockley, John and Jane" }, [], "Jane Mockley"],
-    ["two last names in one text", { name: "John Mockley & Wilma Fakenham" }, [], "John Mockley and Wilma Fakenham"],
+    ["two last names in one text", { name: "John Mockley & Wilma Fakenham" }, [], "John Mockley told Wilma Fakenham"],
     ["names with the same letters", { firstname: "Ann", surname: "Amos" }, row(1, "Anna", "Mos"), "Ann Amos and Anna Mos"],
     ["a last name at the end of a sentence", john, [], "Ask Mrs Mockley. John knows"],
     ["a part of one name beside the full name of another person", { firstname: "Bo", surname: "Testley" }, row(1, "Bo", "Lifake"), "Testley Bo Lifake"],

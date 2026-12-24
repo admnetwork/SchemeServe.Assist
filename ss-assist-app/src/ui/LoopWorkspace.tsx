@@ -47,11 +47,11 @@ import { renewalOffer } from "./ingest/renewal-offer";
 import { SubmissionSource } from "./ingest/SubmissionSource";
 import { useIngest } from "./ingest/useIngest";
 import { useQuoteWrite } from "./ingest/useQuoteWrite";
-import { knownValues, type KnownValue } from "../domain/privacy/known-values";
+import { knownValues } from "../domain/privacy/known-values";
 import { dockLine } from "./chat/chat-reply";
 import { useChatSettings } from "./chat/chat-settings";
 import { DATA_CHOICE_NOTE } from "./chat/ChatSettings";
-import { useChat } from "./chat/useChat";
+import { useChat, type KnownCase } from "./chat/useChat";
 import { Composer } from "./Composer";
 import { CompareVersions } from "./CompareVersions";
 import { ContextPart } from "./ContextPart";
@@ -700,11 +700,16 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // name of it. Task 14 can give more parts of PersonalData here, such as the whole client record.
   const caseNow = cases.openCase;
   const setOfCase = scheme.openedSet?.schemeId === caseNow?.record.schemeId ? (scheme.openedSet?.set ?? undefined) : undefined;
-  const knownNow = useCallback((): readonly KnownValue[] => {
-    if (!caseNow) return [];
-    const client = caseNow.client.kind === "read" ? { name: caseNow.client.name } : undefined;
-    return knownValues({ client, answers: caseNow.answers.ok ? caseNow.answers.answers : [], set: setOfCase });
-  }, [caseNow, setOfCase]);
+  const readingCase = cases.state.kind === "reading" ? cases.state.caseId : undefined;
+  const knownNow = useCallback((): KnownCase | undefined => {
+    if (readingCase !== undefined) return { caseId: readingCase, state: "reading", values: [] };
+    if (!caseNow) return undefined;
+    const { caseId, client, answers } = caseNow;
+    const { name, firstname, surname } = client.kind === "read" ? client : { name: null, firstname: null, surname: null };
+    // A record with no client id has no client to read.
+    const isRead = answers.ok && (client.kind === "read" || client.clientId === null);
+    return { caseId, state: isRead ? "read" : "not-read", values: knownValues({ client: { name, firstname, surname }, answers: answers.ok ? answers.answers : [], set: setOfCase }) };
+  }, [readingCase, caseNow, setOfCase]);
   const chat = useChat({
     session,
     fetch,

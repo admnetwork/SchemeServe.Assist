@@ -1,6 +1,6 @@
 // The text in one simple form for the search of personal data (slice 13 Task 12): small letters with no accents, one kind of
 // space, hyphen, and apostrophe, and no invisible mark. It also reads a JSON escape \uXXXX, a small set of HTML entities, and
-// %20. from and to give the place of each character in the original text, so that code replaces the original characters.
+// a percent code such as %C3%A2. from and to give the place of each character in the original text, so that code replaces the original characters.
 
 export const OTHER = 0;
 export const LETTER = 1;
@@ -17,8 +17,10 @@ export type Folded = {
   to: Uint32Array;
 };
 
-const NAMED: Readonly<Record<string, string>> = { amp: "&", nbsp: " ", apos: "'", quot: '"', rsquo: "'", lsquo: "'", ndash: "-" };
-const ENTITY = /&(?:#(\d{1,6})|#x([0-9a-f]{1,5})|(amp|nbsp|apos|quot|rsquo|lsquo|ndash));/iy;
+const NAMED: Readonly<Record<string, string>> = { amp: "&", nbsp: " ", apos: "'", quot: '"', rsquo: "'", lsquo: "'", ndash: "-", shy: "\u00ad" };
+const ENTITY = /&(?:#(\d{1,6})|#x([0-9a-f]{1,5})|(amp|nbsp|apos|quot|rsquo|lsquo|ndash|shy)|([a-z])(?:grave|acute|circ|tilde|uml|ring|cedil|caron|slash)|(szlig|aelig|oelig));/iy;
+const LIGATURES: Readonly<Record<string, string>> = { szlig: "ß", aelig: "æ", oelig: "œ" };
+const PERCENT = /(?:%[0-9a-f]{2}){1,4}/iy;
 const ESCAPE = /\\u([0-9a-f]{4})/iy;
 // Letters that the Unicode form NFKD does not take apart.
 const PLAIN: Readonly<Record<string, string>> = { ß: "ss", æ: "ae", œ: "oe", ø: "o", ł: "l", đ: "d", ð: "d", þ: "th", ı: "i" };
@@ -48,6 +50,20 @@ function classOf(char: string): number {
   if (char >= "a" && char <= "z") return LETTER;
   if (char >= "0" && char <= "9") return DIGIT;
   return char > "\u007f" && /\p{L}/u.test(char) ? LETTER : OTHER;
+}
+
+// The character of a percent code in a link, such as "%C3%A2". Undefined for a normal "%".
+function percentAt(source: string, at: number): string | undefined {
+  PERCENT.lastIndex = at;
+  const codes = PERCENT.exec(source)?.[0] ?? "";
+  const lead = Number.parseInt(codes.slice(1, 3), 16);
+  const size = lead < 0x80 ? 1 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4;
+  if (codes.length < size * 3) return undefined;
+  try {
+    return decodeURIComponent(codes.slice(0, size * 3));
+  } catch {
+    return undefined;
+  }
 }
 
 export function fold(source: string): Folded {
@@ -99,13 +115,19 @@ export function fold(source: string): Folded {
       ENTITY.lastIndex = at;
       const match = ENTITY.exec(source);
       if (match) {
+        const [, , , name, letter, ligature] = match;
         const value = match[1] !== undefined ? Number(match[1]) : match[2] !== undefined ? Number.parseInt(match[2], 16) : undefined;
-        char = value === undefined ? NAMED[match[3].toLowerCase()] : value > 0 && value <= 0xffff ? String.fromCharCode(value) : " ";
+        if (letter !== undefined) char = letter;
+        else if (ligature !== undefined) char = LIGATURES[ligature.toLowerCase()];
+        else char = value === undefined ? NAMED[name.toLowerCase()] : value > 0 && value <= 0xffff ? String.fromCharCode(value) : " ";
         end = at + match[0].length;
       }
-    } else if (char === "%" && source.startsWith("%20", at)) {
-      char = " ";
-      end = at + 3;
+    } else if (char === "%") {
+      const read = percentAt(source, at);
+      if (read) {
+        char = read;
+        end = at + 3 * new TextEncoder().encode(read).length;
+      }
     }
     if (end === at + 1 && code >= 97 && code <= 122) put(char, false, at, end);
     else {

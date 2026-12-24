@@ -5,7 +5,8 @@ import type { ToolCall } from "./tool";
 // The text of a chat request, with the data choice of the person (slice 13 Task 12). It is the one place that makes the text,
 // and each text of the body goes through it. A failure throws, and then nothing goes out.
 
-// labels is absent when Assist could not read the known values. Then no text can go out.
+// labels is absent when Assist does not know the personal data of a case that the page opened: its read failed, or it still
+// runs (useChat.ts). Then no text can go out.
 export type ChatPrivacy = { data: "real" } | { data: "hide"; labels: Labels | undefined };
 
 declare const outgoing: unique symbol;

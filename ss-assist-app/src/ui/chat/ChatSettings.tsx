@@ -12,14 +12,21 @@ export const DATA_CHOICE_NOTE = "Send is off. First choose how the chat uses per
 const TEXT = {
   deep: "Deep is for hard questions. It can think for minutes and usually costs more. A change applies from the next message.",
   real: "The model gets the text and the answers as they are.",
+  // The important gaps stay in view. The rest is in a closed part.
   hide: [
-    "The model gets a label, such as [Client name 1], in place of each value that code finds. Assist puts the real values back in the reply.",
-    "Code finds the name of the client of the open case. In the answers of the case, it finds the names, addresses, emails, phone numbers, and dates of birth that have their own kind of question.",
-    "In each text, it finds an email, a UK postcode, and a phone number by the usual form.",
-    "It can miss a name in free text. It can also miss a short form, a wrong spelling, and a name that is a common word in small letters.",
-    "A change to this choice covers the whole conversation from the next message. Assist cannot take back what the model already got.",
-    "This choice is for the chat only. A request with \"Change the scheme\", and each other model task, sends its text as it is.",
+    "The model gets a label, such as [Client name 1], in place of each value that code finds. The real values come back in the reply.",
+    "Code knows only the cases that Assist read in this conversation. It can miss a name in free text. It usually does not find the name of another person, such as a director or a broker. It does not find bank, registration, or National Insurance numbers.",
+    "An answer can be less exact. A word of the scheme that is the same as a hidden value gets a label too, for example a town.",
+    "Assist cannot take back what the model already got. This choice is for the chat only.",
   ].join(" "),
+  moreTitle: "What code finds, and what it misses",
+  more: [
+    "Code finds the name of the client of the case. In the answers, it finds the names, addresses, emails, phone numbers, and dates of birth that have their own kind of question.",
+    "In each text, it finds an email, a UK postcode, and a phone number by the usual form.",
+    "It can miss a short form, a wrong spelling, and a name that is a common word in small letters.",
+    "A change to this choice covers the whole conversation from the next message.",
+    "A request with \"Change the scheme\", and each other model task, sends its text as it is.",
+  ],
   place:
     "Assist stores no case data and no client data on its server. The model runs on Cloudflare. Cloudflare states that it does not train on the content. It states that it keeps the content only as long as it needs it to give the reply, with limited exceptions, for example for legal duties. It can keep computed data of a prompt in a cache, and it does not state for how long.",
 } as const;
@@ -82,6 +89,14 @@ export function ChatSettings({ settings: { mode, setMode, data, setData }, busy 
             <input type="radio" name={`${id}-data`} checked={data === "hide"} onChange={() => setData("hide")} aria-describedby={`${id}-hide`} /> Hide personal data
           </label>
           <p id={`${id}-hide`}>{TEXT.hide}</p>
+          <details>
+            <summary>{TEXT.moreTitle}</summary>
+            <ul>
+              {TEXT.more.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </details>
           <p id={`${id}-place`} className="chat-settings__place">
             {TEXT.place}
           </p>

@@ -436,6 +436,21 @@
   color: var(--muted);
 }
 
+.chat-settings__data details {
+  margin: 0 0 6px 20px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.chat-settings__data summary {
+  cursor: pointer;
+}
+
+.chat-settings__data ul {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+
 .chat-settings__data .chat-settings__place {
   margin: 0;
 }

@@ -22,7 +22,10 @@ const WORDS =
   "an and the of at by in on to for or do so no any all avenue bay bath block britain british building buildings business care centre city civil class club company construction cottage county cover crescent direct " +
   "drive engineering estate estates european express farm first flat floor gardens general global group high hotel independent industrial inn insurance international land limited london lower main market motor " +
   "national number office old place plan policy premier premises property quality risk room royal scheme second service services site southern square station store stores super terrace total town " +
-  "trading transport travel unit united upper village villa way western world northern eastern";
+  "trading transport travel unit united upper village villa way western world northern eastern " +
+  // Words of a trade or of an insurance text. A client name can hold one, such as "Zebworth Roofing".
+  "bakery cafe catering claim claims cleaning consulting contents cover design electrical excess fire foods hair health home joinery landlord liability media motors plumbing premium print public rate rating " +
+  "repairs restaurant roofing safety security solutions systems tenant test theft tools vehicle vehicles";
 
 const COMMON = new Set(WORDS.split(" "));
 
