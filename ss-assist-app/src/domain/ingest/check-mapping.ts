@@ -2,7 +2,7 @@ import { compositeSuffixes, DATE_QUESTION_TYPES, DATE_TYPES, parseControlType, t
 import type { QuestionSet } from "../question-set/types";
 import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, provenConversion, provenSplit, areTokensInOrder, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, type ProofKind, type SubLimit } from "./conversions";
 import type { Derivation } from "./derived";
-import { isPlainTick, isUnsureYesNo, tickAnswer } from "./tick-box";
+import { isPlainTick, tickAnswer, unsureYesNo } from "./tick-box";
 import { isTickMarks, needsTickProof, proveTickReading } from "./tick-column";
 import { COVER_FIELDS, foldWhiteSpace, quoteLocator, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue, type PieceSpan } from "./facts";
 import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "./in-play";
@@ -90,8 +90,8 @@ export type IssueDetail =
     // formFailed is present when the model's value failed the number or date form check of a whole question, and code
     // proved a value of the fact that passes it (Task 9ai). value is then that value of code. formFailed.value is the
     // model's value, and proof is the conversion text of code, or null when value is the fact value itself.
-    // yesNo is true for a yes or no that the fact does not clearly say (tick-box.ts).
-    | { kind: "unproven-conversion"; name: string; value: string; conversion: string; yesNo?: true; cover?: CoverField; parts?: { name: string; value: string }[]; formFailed?: FormFailed }
+    // yesNo is the reason of unsureYesNo, for a yes or no that the fact does not clearly say (tick-box.ts).
+    | { kind: "unproven-conversion"; name: string; value: string; conversion: string; yesNo?: "word" | "limit"; cover?: CoverField; parts?: { name: string; value: string }[]; formFailed?: FormFailed }
     // The value of a part of a split is not the part that its conversion names (review of T9e).
     | { kind: "split-value"; name: string }
     // A number value of a fact with "of which" that is no amount of the fact, and that code cannot prove as an amount
@@ -508,7 +508,7 @@ function checkMapped(
   let filled = disposition;
   // The model's conversion of a value that code cannot prove (Task 9l), or null.
   let unproven: string | null = null;
-  let isUnsure = false;
+  let unsure: "word" | "limit" | null = null;
   const numberType = parseControlType(target.scoped.controlType);
   if (remainder === null && typeof value === "string" && target.part === null && numberType !== null && NUMBER_TYPES.includes(numberType)) {
     // A number of a fact with "of which" that is no amount of the fact must be an amount less its part. subLimitParts
@@ -547,10 +547,8 @@ function checkMapped(
       }
       // A yes or no that the fact does not clearly say waits for the person's accept (tick-box.ts). A tick reading that code
       // cannot prove gets its own decision below.
-      if (differs && !codeFilled && target.part === null && context.tickProven?.(fact) !== false && isUnsureYesNo(context.behaviour.get(fold(target.scoped.name)), fact.value, value)) {
-        isUnsure = true;
-        unproven = disposition.conversion ?? "";
-      }
+      if (!codeFilled && target.part === null && context.tickProven?.(fact) !== false) unsure = unsureYesNo(context.behaviour.get(fold(target.scoped.name)), fact.value, quotePieces(fact), value);
+      if (unsure !== null) unproven = disposition.conversion ?? "";
       parts = [[target.part, value]];
     }
   } else {
@@ -607,7 +605,7 @@ function checkMapped(
     const issue: Draft =
       target.part === null && suffixes.length > 0
         ? { kind: "unproven-conversion", factId: fact.id, blocking: true, name: partName(target, null), value: valueText(value), conversion: unproven, parts: answers.map(({ name, value: given }) => ({ name, value: given })) }
-        : { kind: "unproven-conversion", factId: fact.id, blocking: true, name: answers[0]!.name, value: answers[0]!.value, conversion: unproven, ...(isUnsure ? { yesNo: true as const } : {}) };
+        : { kind: "unproven-conversion", factId: fact.id, blocking: true, name: answers[0]!.name, value: answers[0]!.value, conversion: unproven, ...(unsure === null ? {} : { yesNo: unsure }) };
     return { answers: [], disposition: filled, issue };
   }
   // Task 9v: the value of a tick box fact that comes from a column header goes to the body only when code proves the
@@ -1588,8 +1586,9 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   // fitted answer went to the body beside the misfit decision, and the person's pick for the misfit replaced it unseen.
   // Now the fitted answer leaves the body, and the conflict decision shows both facts and every option of the question.
   // A value that code cannot prove does the same (review of Task 9l).
-  // A yes or no that one fact does not clearly say needs no decision when another fact clearly gives the same answer.
-  const agreed = issues.filter((issue) => issue.kind === "unproven-conversion" && issue.yesNo === true && answers.some((answer) => fold(answer.name) === fold(issue.name) && answer.value === issue.value));
+  // A yes or no that one fact does not clearly say needs no decision when another fact clearly gives the same answer. A limit
+  // in one of the facts keeps its decision.
+  const agreed = issues.filter((issue) => issue.kind === "unproven-conversion" && issue.yesNo === "word" && answers.some((answer) => fold(answer.name) === fold(issue.name) && answer.value === issue.value));
   for (const issue of agreed) issues.splice(issues.indexOf(issue), 1);
   const misfitOf = new Map<string, string>();
   for (const issue of issues) if ((issue.kind === "misfit" || issue.kind === "unproven-conversion") && issue.blocking && issue.factId !== null && !misfitOf.has(fold(issue.name))) misfitOf.set(fold(issue.name), issue.factId);

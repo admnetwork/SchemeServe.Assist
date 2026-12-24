@@ -42,24 +42,46 @@ export function isPlainTick(question: Pick<QuestionBehaviour, "controlType" | "o
   return question !== undefined && parseControlType(question.controlType) === "CheckBox" && (question.options.kind === "none" || isYesNoList(question.options));
 }
 
-// A yes or no with more words, such as "Yes, except the roof" or "No known issues", and also "Y/N" and "N/A".
-const MORE_WORDS = /^(?:yes|no|y|n)(?![\p{L}\p{N}]).*[^\s]/u;
-const NOT_APPLICABLE = /^not applicable(?![\p{L}\p{N}])/u;
+// The first word of a text that starts with a yes or a no.
+const FIRST_WORD = /^(?:yes|no|y|n)(?![\p{L}\p{N}])/u;
+// "Y/N", "Yes or no", "N/A", and "Not applicable" say no answer.
+const NO_ANSWER = /^(?:(?:yes|no|y|n)\s*(?:\/|or(?![\p{L}\p{N}]))\s*(?:yes|no|y|n|a)|not applicable)(?![\p{L}\p{N}])/u;
 // "None" can say that the thing does not exist, or that the broker gives no answer.
 const NONE = /^(?:none|nil)(?![\p{L}\p{N}])/u;
 
-// For a tick box or a Yes or No question: true when the text of a fact does not clearly say the model's answer. The
-// person then accepts that answer or gives another one. A wrong no to a question about a risk gives a wrong price. False when
-// the text has no such word. Then a condition can give the answer, such as "100% brick" for a question about brick walls (rule
-// 22 of the prompt).
-export function isUnsureYesNo(question: Pick<QuestionBehaviour, "controlType" | "options"> | undefined, text: string, value: string): boolean {
-  if (question === undefined) return false;
+// The words that limit a yes or a no, as in "Yes, except the roof" (2026-12-24).
+const LIMIT_WORDS = "except|but|apart from|other than|excluding|bar|unless|only|partly|in part|part|some|mostly|not all|although|though|however|subject to|pending|until|if";
+const LIMIT = new RegExp(`(?<![\\p{L}\\p{N}])(?:${LIMIT_WORDS})(?![\\p{L}\\p{N}])`, "u");
+// A limit directly after a text, in the same sentence.
+const LIMIT_NEXT = new RegExp(`^[\\s,;:()\\u2010-\\u2015-]*(?:${LIMIT_WORDS})(?![\\p{L}\\p{N}])`, "u");
+
+// True when a quote piece has the text as whole words, with a limit directly after it. The extraction can shorten "Yes, except
+// the roof" to "Yes".
+function isLimitedIn(piece: string, text: string): boolean {
+  const [long, short] = [piece.replace(/\s+/gu, " ").toLowerCase(), wordsOf(text)];
+  if (short === "") return false;
+  for (let at = long.indexOf(short); at >= 0; at = long.indexOf(short, at + 1)) {
+    if (!/[\p{L}\p{N}]$/u.test(long.slice(0, at)) && LIMIT_NEXT.test(long.slice(at + short.length)) && !/^[\p{L}\p{N}]/u.test(long.slice(at + short.length))) return true;
+  }
+  return false;
+}
+
+// Why the text of a fact does not clearly say the model's answer to a tick box or a Yes or No question, or null. The person
+// then accepts that answer or gives another one, because a wrong answer about a risk gives a wrong price.
+// - word: the text says the opposite, or it says no answer.
+// - limit: the text gives the same answer with a limit, or the quote has a limit directly after it.
+// More words with the same answer and no limit are clear, such as "Yes, one". A text with no yes or no is clear too, because a
+// condition can give the answer, such as "100% brick" for a question about brick walls (rule 22 of the prompt).
+export function unsureYesNo(question: Pick<QuestionBehaviour, "controlType" | "options"> | undefined, text: string, quote: readonly string[], value: string): "word" | "limit" | null {
+  if (question === undefined) return null;
   const isTick = isPlainTick(question);
   const type = parseControlType(question.controlType);
   const isChoice = type === "YesNo" || type === "YesNoDropDown" || ((type === "Radio" || type === "DropDown") && isYesNoList(question.options));
-  if (!isTick && !isChoice) return false;
-  const said = tickAnswer(text);
-  if (said !== null) return said !== tickAnswer(value);
+  if (!isTick && !isChoice) return null;
   const words = wordsOf(text);
-  return MORE_WORDS.test(words) || NOT_APPLICABLE.test(words) || (isTick && NONE.test(words));
+  if (NO_ANSWER.test(words) || (isTick && NONE.test(words))) return "word";
+  const said = tickAnswer(text) ?? tickAnswer(FIRST_WORD.exec(words)?.[0] ?? "");
+  if (said === null) return null;
+  if (said !== tickAnswer(value)) return "word";
+  return LIMIT.test(words) || quote.some((piece) => isLimitedIn(piece, text)) ? "limit" : null;
 }

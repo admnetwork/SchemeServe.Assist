@@ -676,7 +676,7 @@ function derivedOf(
   }
   if (item.detail.kind === "conversion") {
     const { value, conversion, modelParts: parts } = item.detail;
-    return { derived: { value, computed: null, note: `The model's conversion: ${conversion}`, preselected: true, by: "model", ...(parts === undefined ? {} : { parts }) }, derivedRefused: null };
+    return { derived: { value, computed: null, note: conversion === "" ? "The submission limits this answer." : `The model's conversion: ${conversion}`, preselected: true, by: "model", ...(parts === undefined ? {} : { parts }) }, derivedRefused: null };
   }
   const previous = previousAddressOf(item, facts, labels);
   if (previous !== null) return previous;
