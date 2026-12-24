@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient, WRITE_TIMEOUT_MS } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
-import { JOB_GROUP_SIZE, searchCoreRecords, searchUsage, type LogFailure, type LogGap, type LogResult, type UsageQuery } from "../../client/logs";
+import { isServerFault, JOB_GROUP_SIZE, searchCoreRecords, searchUsage, type LogFailure, type LogGap, type LogResult, type UsageQuery } from "../../client/logs";
 import { StaleSessionError, type Session } from "../../client/session";
 import type { CoreRecord } from "../../domain/usage/core-record";
 import type { UsageEvent } from "../../domain/usage/event";
@@ -43,6 +43,7 @@ type Failure = LogFailure | { ok: false; kind: "unexpected" };
 
 function failureText(failure: Failure): string {
   if (failure.kind !== "http" || failure.status === undefined) return FAILURE_TEXT[failure.kind];
+  if (isServerFault(failure)) return `SchemeServe could not complete the search (status ${failure.status}). This is a fault of SchemeServe, and not of your dates. Choose one site, or try again later.`;
   return failure.status === 403 ? `SchemeServe returned status 403. ${NEEDS_SUPER_USER}` : `SchemeServe returned status ${failure.status}.`;
 }
 
@@ -77,6 +78,22 @@ export type UsageState =
 
 const IDLE: UsageState = { status: "idle" };
 const NOT_COUNTED: CoreCount = { run: { status: "idle" }, countedJobIds: [], records: [], unmatched: 0, gaps: [] };
+
+// After this number of days in sequence with a server fault, the read stops.
+const MOST_FAILED_DAYS = 3;
+
+// The first and the last day of the records of each job.
+function daysOfJobs(events: readonly UsageEvent[]): Map<string, { from: string; to: string }> {
+  const days = new Map<string, { from: string; to: string }>();
+  for (const { jobId, startedAt } of events) {
+    if (jobId === undefined) continue;
+    const id = jobId.toLowerCase();
+    const day = startedAt.slice(0, 10);
+    const known = days.get(id);
+    days.set(id, known ? { from: day < known.from ? day : known.from, to: day > known.to ? day : known.to } : { from: day, to: day });
+  }
+  return days;
+}
 
 async function safeRead<T>(read: () => Promise<LogResult<T>>): Promise<LogResult<T> | { ok: false; kind: "unexpected" }> {
   try {
@@ -143,15 +160,25 @@ export function useUsageReport({ session, fetch, onSessionEnded }: UsageReportOp
       const events: UsageEvent[] = [];
       const gaps: LogGap[] = [];
       let unmatched = 0;
-      // One search for each day, so that the page can show the progress.
+      // The days in sequence with a server fault, up to now.
+      let failedDays = 0;
+      // One search for each day, so that the page can show the progress. A day with a server fault is a gap, and the
+      // other days still show.
       for (const [index, day] of days.entries()) {
         change({ status: "reading", query, done: index, total: days.length });
         const read = await safeRead(() => searchUsage(api, { ...query, from: day, to: day }, isCurrent));
         if (!isLast()) return;
         if (!read.ok) {
           if (read.kind === "session-ended" || read.kind === "signed-out") return ended.current();
+          failedDays += 1;
+          const nonePassed = failedDays === days.length;
+          if (isServerFault(read) && failedDays < MOST_FAILED_DAYS && !nonePassed) {
+            gaps.push({ from: day, to: day, reason: "not-read", received: 0, total: 0 });
+            continue;
+          }
           return change({ status: "failed", reason: `The read stopped at ${day}. ${failureText(read)}${read.kind === "timeout" && query.siteId === undefined ? ONE_SITE : ""}` });
         }
+        failedDays = 0;
         for (const event of read.rows) events.push(event);
         gaps.push(...read.gaps);
         unmatched += read.unmatched;
@@ -171,14 +198,20 @@ export function useUsageReport({ session, fetch, onSessionEnded }: UsageReportOp
     const left = ready.jobIds.filter((id) => !counted.has(id));
     if (left.length === 0) return;
     const { isLast, isCurrent } = begin();
-    // The search also covers the day before and the day after the period, so that a job that crosses midnight is whole.
-    const period = { from: shiftDay(ready.query.from, -1), to: shiftDay(ready.query.to, 1) };
+    const jobDays = daysOfJobs(ready.events);
     let core: CoreCount = { ...ready.core, gaps: [] };
     const end = (run: CoreCount["run"]) => change({ ...ready, core: { ...core, run } });
 
     for (let start = 0; start < left.length; start += JOB_GROUP_SIZE) {
       change({ ...ready, core: { ...ready.core, gaps: [], run: { status: "reading", done: start, total: left.length } } });
       const jobIds = left.slice(start, start + JOB_GROUP_SIZE);
+      // The search covers the days of the jobs of the group only, because a search of a long period can fail in Core. It
+      // adds the day before and the day after, so that a job that crosses midnight is whole.
+      const groupDays = jobIds.map((id) => jobDays.get(id) ?? ready.query);
+      const period = {
+        from: shiftDay(groupDays.map(({ from }) => from).reduce((a, b) => (a < b ? a : b)), -1),
+        to: shiftDay(groupDays.map(({ to }) => to).reduce((a, b) => (a > b ? a : b)), 1),
+      };
       const read = await safeRead(() => searchCoreRecords(api, { ...period, jobIds }, isCurrent));
       if (!isLast()) return;
       if (!read.ok) {

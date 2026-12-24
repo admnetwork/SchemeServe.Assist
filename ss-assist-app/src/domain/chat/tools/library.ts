@@ -2,7 +2,7 @@ import type { RatingEntry } from "../../bundle/rating-lookups";
 import { lookupIdsOfSet } from "../../bundle/scheme";
 import { parseRatingRead, type RatingBody, type RatingItemBody, type RatingRead } from "../../change/rating-names";
 import { insurerLabel, type InsurerNames } from "../../rules/insurer-label";
-import { counted, cutPage, PAGE_CHARS, pageFrom } from "../index-text";
+import { counted, cutPage, groupsOf, PAGE_CHARS, pageFrom, tally, WHOLE_LIST_CHARS } from "../index-text";
 import { sourceText } from "../source-text";
 import type { ChatReads, ChatTool, CountedRecords, LookupRows, ReadResult, ToolFailure } from "../tool";
 import { safeRatingItem, WITHHELD_NOTE } from "../withheld";
@@ -84,6 +84,14 @@ export const missingEndorsements = ({ items, reported }: CountedRecords): string
 export const NO_ENDORSEMENTS =
   "SchemeServe gave no endorsement. It gives an empty list also for a scheme of another master account that is not shared. So do not say that the scheme has no endorsement.";
 
+// The counts of the whole list, for each insurer, as for the rules.
+export function endorsementCounts(index: readonly ReturnType<typeof endorsementItem>[]) {
+  return groupsOf(index, ({ insurer }) => insurer ?? "no insurer").map(([insurer, group]) => ({ insurer, endorsements: group.length, type: tally(group.map(({ type }) => type ?? "no type")) }));
+}
+
+const ENDORSEMENT_COUNTS =
+  "counts is about each endorsement that Assist read, also those that are not on this page. Code counted them. Use these counts, and do not count the list yourself.";
+
 const ENDORSEMENTS_UNREADABLE = "Assist could not read the endorsements.";
 
 export const readEndorsements: ChatTool<{ endorsementId?: number; from?: number }> = {
@@ -136,11 +144,12 @@ export const readEndorsements: ChatTool<{ endorsementId?: number; from?: number 
       };
     }
 
-    const page = pageFrom(items.map((raw) => endorsementItem(raw, insurers.names)), from, "endorsement");
+    const index = items.map((raw) => endorsementItem(raw, insurers.names));
+    const page = pageFrom(index, from, "endorsement", undefined, WHOLE_LIST_CHARS);
     if (!page) return pastEnd(items.length);
     return {
       state: "done",
-      text: sourceText({ source, environment, scheme, note: joined(page.note, items.length === 0 ? NO_ENDORSEMENTS : "", notes, "The list leaves out the body of each endorsement. Read one endorsement by its id for it."), data: { endorsements: page.items } }),
+      text: sourceText({ source, environment, scheme, note: joined(page.note, items.length === 0 ? NO_ENDORSEMENTS : "", notes, "The list leaves out the body of each endorsement. Read one endorsement by its id for it.", ENDORSEMENT_COUNTS), data: { counts: endorsementCounts(index), endorsements: page.items } }),
       line: `${readLine(page, "endorsement")}${items.length === reported ? "" : `, but SchemeServe reported ${reported}`}`,
     };
   }),

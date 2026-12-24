@@ -30,8 +30,15 @@ export async function runTurn({ messages, state, ports, mode, base, until, reque
   let proposed: number | undefined;
   let corrected = false;
   let called = false;
+  // The scheme and the version that are open now. A read after a change of the version is not a repeated call.
+  let scheme = state.scheme;
   const views: ChatPorts["views"] = {
     ...ports.views,
+    openScheme: async (next) => {
+      const opened = await ports.views.openScheme(next);
+      if (opened) scheme = next;
+      return opened;
+    },
     proposeScheme: async (words, answered) => {
       const shown = await ports.views.proposeScheme(words, answered);
       if (shown.ok) proposed = shown.data.proposal;
@@ -62,13 +69,13 @@ export async function runTurn({ messages, state, ports, mode, base, until, reque
     }
     if (text.trim() !== "") all += `${all === "" ? "" : "\n\n"}${text}`;
     messages.push({ role: "assistant", content: text, ...(calls.length > 0 ? { calls } : {}) });
-    const step = afterReply(turn, calls, { schemeId: state.scheme?.schemeId, version: "saved", writes: 0 });
+    const step = afterReply(turn, calls, { schemeId: scheme?.schemeId, version: scheme?.version, writes: 0 });
     if (step.kind === "end") return done();
     if (step.kind === "pause") return done(`pause: ${step.reason}`);
     turn = step.turn;
     for (const call of step.calls) {
       if (call.name === "propose_scheme_change") called = true;
-      const outcome = await runCall(call, { ...state, said, replied, proposed }, { ...ports, views });
+      const outcome = await runCall(call, { ...state, scheme, said, replied, proposed }, { ...ports, views });
       tools.push(`${call.name} ${call.arguments}: ${outcome.line}`);
       messages.push({ role: "tool", callId: call.id, content: outcome.text });
     }

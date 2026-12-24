@@ -1325,6 +1325,26 @@ The set now has 20 cases. The 12 new ones ask for a view, a comparison, a list, 
 - The longest reply took 28 seconds. The 12 new cases took 1 to 12 seconds.
 - The comparison in this run is a fixed answer of the test. It did not agree with the rules that the model read. Each of the 3 replies said so.
 
+## The chat: reviews of a whole scheme (E7), 2026-12-24
+
+Nic and an underwriter saw that Deep drew conclusions on a scheme from 162 of its 1,013 rules. One read now gives the whole list of the rules or of the endorsements. Code gives the counts of each insurer, and the insurers with no rule.
+
+The made-up scheme has 1,013 rules, 861 endorsements, and 3 insurers. One insurer has no rule.
+
+| Case, on the code after the counts | Fast | Deep |
+|------------------------------------|------|------|
+| `whole-scheme`: read both lists, and named the insurer with no rule | 7 of 7 | 2 of 4 |
+| `quick-tour`: 300 words or fewer | 3 of 3 | 2 of 2 |
+| `sandbox-direct`, before the prompt named the buttons | 0 of 3 | not run |
+| `sandbox-direct`, after it | 4 of 4 | 2 of 2 |
+
+- The 2 failed Deep reviews stopped on a repeated call, just after the chat opened the Published version. The runner still gave the Saved version to the turn rules. The runner now gives the open version.
+- 4 more Deep reviews with that fix: 3 of 4 passed, in 114 to 344 seconds. One of them read the Published version and then went on. The other one went back to the Saved version and asked for the same checks again. The product also pauses there, and the person can select Continue.
+- Before the counts had the insurers with no rule, several replies said that the scheme has two insurers. One reply said that 38 rules are off. The true count is 93.
+- The model still finds patterns itself, and some are wrong. One reply said that the codes of the endorsements stop at SM200.
+- `propose-rule-only` in Deep took 706 seconds and 27 calls. Its answer was good. This case was slow before this change too.
+- The raw results are in the folders of `inputs/eval-runs/` that start with `e7-usage-deep`.
+
 ## Scheme changes from the chat (Task 16): 2026-12-24
 
 The person asks the chat for a change. The chat calls its tool, and the scheme edit gets the words of the person. The runs use GLM 5.3 and Fast mode. The second run is on the code of `70c96a08`. A later fix and two corrections of the cases came after it. They are below.

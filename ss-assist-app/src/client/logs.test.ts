@@ -308,6 +308,43 @@ describe("searchUsage", () => {
     expect(fake.calls).toHaveLength(1);
   });
 
+  it("reads the parts of a day after a server fault, with each row one time", async () => {
+    const { api, fake } = client((_url, init) => {
+      const { StartDate, EndDate, Skip } = bodyOf(init);
+      const hours = Number(EndDate.slice(11, 13)) - Number(StartDate.slice(11, 13)) + 1;
+      // A whole day fails on its second page, so the rows of its first page must not count twice.
+      if (hours === 24) return Skip === 0 ? page([usageRow(1)], 2) : json(500, {});
+      return StartDate.slice(11, 13) === "06" ? page([usageRow(1), usageRow(2)], 2) : page([], 0);
+    });
+    expect(await searchUsage(api, DAY)).toMatchObject({ ok: true, rows: { length: 2 }, unmatched: 0, gaps: [] });
+    expect(fake.calls.slice(2).map(({ init }) => [bodyOf(init).StartDate, bodyOf(init).EndDate].map((time) => time.slice(11)))).toEqual([
+      ["00:00:00.000Z", "05:59:59.999999Z"],
+      ["06:00:00.000Z", "11:59:59.999999Z"],
+      ["12:00:00.000Z", "17:59:59.999999Z"],
+      ["18:00:00.000Z", "23:59:59.999999Z"],
+    ]);
+  });
+
+  it("names the hour that Core cannot read, and gives the other hours", async () => {
+    const { api } = client((_url, init) => {
+      const { StartDate, EndDate } = bodyOf(init);
+      const [first, last] = [StartDate, EndDate].map((time) => Number(time.slice(11, 13))) as [number, number];
+      return first <= 8 && last >= 8 ? json(500, {}) : page(first === 7 ? [usageRow(1)] : [], first === 7 ? 1 : 0);
+    });
+    expect(await searchUsage(api, DAY)).toEqual({
+      ok: true,
+      rows: [expect.anything()],
+      unmatched: 0,
+      gaps: [{ ...DAY, hours: { from: 8, to: 9 }, reason: "not-read", received: 0, total: 0 }],
+    });
+  });
+
+  it("stops after 4 calls when each search fails", async () => {
+    const { api, fake } = client(() => json(500, {}));
+    expect(await searchUsage(api, DAY)).toEqual({ ok: false, kind: "http", status: 500 });
+    expect(fake.calls).toHaveLength(4);
+  });
+
   it("gives the failure of a call, and no part of the period", async () => {
     const { api, fake } = client((_url, init) =>
       bodyOf(init).StartDate.startsWith("2026-12-04") ? page([usageRow(1)], 1) : json(403, { message: "SECRET" }),

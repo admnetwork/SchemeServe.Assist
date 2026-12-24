@@ -49,13 +49,22 @@ const table = (name: string) => within(screen.getByRole("table", { name }));
 const readStatus = () => screen.getByRole("status", { name: "Read of the usage records" }).textContent ?? "";
 const coreStatus = () => screen.getByRole("status", { name: "Count of the Core calls" }).textContent ?? "";
 
-// The text of the cells of a row, by the label of each column.
+// The text of the cells of a row and of its details, by the label of each figure. It opens the details.
 function cells(tableName: string, rowText: string): Record<string, string> {
   const root = screen.getByRole("table", { name: tableName });
   const labels = [...root.querySelectorAll("thead th")].map((head) => head.querySelector("[data-label]")?.textContent ?? "");
-  const row = [...root.querySelectorAll("tbody tr")].find((item) => item.textContent?.includes(rowText));
+  const row = [...root.querySelectorAll("tbody tr")].find((item) => item.textContent?.includes(rowText) || item.querySelector(`[title="${rowText}"]`));
   if (!row) throw new Error(`No row with ${rowText}`);
-  return Object.fromEntries([...row.children].map((cell, index) => [labels[index], cell.textContent ?? ""]));
+  const more = row.querySelector("button");
+  if (more?.getAttribute("aria-expanded") === "false") fireEvent.click(more);
+  const details = more ? [...(row.nextElementSibling?.querySelectorAll("dl > div") ?? [])].map((item) => [item.querySelector("dt")?.textContent, item.querySelector("dd")?.textContent ?? ""]) : [];
+  return Object.fromEntries([...labels.map((label, index) => [label, row.children[index]?.textContent ?? ""]), ...details]);
+}
+
+// The class and the source of a figure, from "About this table" of the table.
+function markOf(tableName: string, label: string): string {
+  const part = screen.getByRole("table", { name: tableName }).closest("section");
+  return [...(part?.querySelectorAll("details li") ?? [])].find((item) => item.querySelector("strong")?.textContent === label)?.textContent ?? "";
 }
 
 async function show(events: readonly UsageEvent[], core: Parameters<typeof fakeArden>[1] = [], days?: [string, string]) {
@@ -83,15 +92,14 @@ describe("the report", () => {
     expect(cells("Cost for each model", "glm-5.3")).toMatchObject({ "Model calls": "1", "Tokens in": "1,000", "Tokens out": "200", Neurons: "100,000", "USD estimate": "$1.10", "Model calls with no neurons": "0" });
     expect(cells("Cost for each model", "clef").Neurons).toBe("0.04");
     expect(cells("Cost for each model", "Total")).toMatchObject({ "Model calls": "2", "Tokens in": "2,000" });
-    expect(table("Cost for each model").getAllByText(/Cloudflare cost, measured, estimate/).length).toBeGreaterThan(0);
+    expect(markOf("Cost for each model", "USD estimate")).toMatch(/Cloudflare cost, measured, estimate/);
     expect(screen.getByText(/^1 conversion/).textContent).toMatch(/cost is not known/);
   });
 
   it("gives the marks of each count of jobs", async () => {
     await show([makeCall(1), makeSummary(2), makeSummary(3, { jobId: JOB_B, browserEvents: 0 })]);
-    const heads = table("Ingestion cost distributions").getAllByRole("columnheader").map((item) => item.textContent ?? "");
     for (const label of ["Jobs with a size from the browser", "Jobs with a model call of unknown cost"]) {
-      expect(heads.find((text) => text.startsWith(label))).toMatch(/reported by the browser$/);
+      expect(markOf("Ingestion cost distributions", label)).toMatch(/reported by the browser$/);
     }
     expect(screen.getByText(/made no model call/).textContent).toContain("reported by the browser");
   });
@@ -114,17 +122,16 @@ describe("the report", () => {
     expect(screen.getByText(/count of mapping units is approximate/)).toBeTruthy();
   });
 
-  it("shows the class and the source of each figure in the head of its column", async () => {
+  it("gives the class and the source of each figure in the part about the table", async () => {
     await show([makeCall(1, { submissionChars: 2000 }), makeSummary(2, { browserInputPages: 4 })]);
-    const head = (name: string, label: string) =>
-      table(name).getAllByRole("columnheader").find((item) => item.querySelector("[data-label]")?.textContent === label)?.textContent ?? "";
+    const head = markOf;
     expect(head("Complete jobs", "Neurons")).toMatch(/Cloudflare cost, measured, computed/);
     expect(head("Complete jobs", "USD estimate")).toMatch(/Cloudflare cost, measured, estimate, rate table of 2026-12-24/);
     expect(head("Complete jobs", "Input pages")).toMatch(/reported by the browser/);
     expect(head("Complete jobs", "Core records")).toMatch(/load on Core, measured/);
     expect(head("Cost for each site and workflow", "Jobs")).toMatch(/reported by the browser/);
     expect(cells("Complete jobs", JOB_A)["Input characters"]).toBe("2,000 measured");
-    expect(cells("Complete jobs", JOB_A).Workflow).toBe("Ingestion measured");
+    expect(cells("Complete jobs", JOB_A).Workflow).toBe("Ingestion");
     expect(screen.getByText(/USD is an estimate/).textContent).toContain("2026-12-24");
   });
 
@@ -330,6 +337,44 @@ describe("a read that is not whole", () => {
     fireEvent.click(showButton());
     await waitFor(() => expect(onSessionEnded).toHaveBeenCalledTimes(1));
   });
+});
+
+describe("a day that SchemeServe cannot read", () => {
+  const showPeriod = (handler: FetchHandler, from: string, to: string) => {
+    const opened = open(handler);
+    choose(from, to);
+    fireEvent.click(showButton());
+    return opened;
+  };
+
+  it("shows the other days, and names the day with no figures", async () => {
+    const arden = fakeArden([usageRow(makeCall(1))]);
+    showPeriod((url, init) => (searchBody(init).StartDate.startsWith("2026-12-08") ? json(500, {}) : arden(url, init)), "2026-12-07", DAY);
+    await waitFor(() => expect(readStatus()).toMatch(/^Assist read 1 usage record.*not whole/));
+    expect(screen.getByText(/^2026-12-08: SchemeServe could not complete the search/)).toBeTruthy();
+    expect(cells("Cost for each model", "glm-5.3")["USD estimate"]).toBe("$1.10");
+  });
+
+  it("stops after 3 such days in sequence, with few calls", async () => {
+    const { api } = showPeriod(() => json(500, {}), "2026-12-01", DAY);
+    await waitFor(() => expect(readStatus()).toMatch(/status 500.*one site/));
+    expect(readStatus()).toContain("2026-12-03");
+    expect(api.calls.length).toBeLessThanOrEqual(12);
+  });
+
+  it("fails when no day of a short period passes", async () => {
+    showPeriod(() => json(500, {}), "2026-12-09", DAY);
+    await waitFor(() => expect(readStatus()).toMatch(/status 500/));
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+});
+
+it("searches the Core records of the days of the jobs only, also in a long period", async () => {
+  const { api } = await show([makeCall(1), makeSummary(2)], [], ["2026-11-24", "2026-12-24"]);
+  fireEvent.click(countButton());
+  await waitFor(() => expect(coreStatus()).toMatch(/1 of 1 job/));
+  const body = searchBody(api.calls.at(-1)!.init);
+  expect([body.StartDate.slice(0, 10), body.EndDate.slice(0, 10)]).toEqual(["2026-12-09", "2026-12-11"]);
 });
 
 describe("the search", () => {
