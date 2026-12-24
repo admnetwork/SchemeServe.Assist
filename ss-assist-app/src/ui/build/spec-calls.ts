@@ -1,12 +1,16 @@
 import type { FetchLike } from "../../client/auth";
 import { parseSectionReply, sectionPlace, type SectionOutcome, type SpecBuild } from "../../domain/build/spec-build";
+import { parseCorrectionReply } from "../../domain/build/spec-correct";
+import type { CorrectionInput } from "../../domain/build/spec-correct-input";
+import type { CorrectionOutcome } from "../../domain/build/spec-correct-loop";
 import { MAX_PAGE_TITLE_CHARS, MAX_SECTION_TITLE_CHARS } from "../../domain/build/spec-index";
 import { checkPlanCoverage, parsePlan, planPageTitles, refusedPageTitles, type PlanProblem, type SpecPlan } from "../../domain/build/spec-plan";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { failureOf, sendAct, type ActReply } from "../ingest/mapping-run";
 
-// The two model calls of a specification build (slice 11 Task 22): the plan call, and the call of one section. Each goes
+// The three model calls of a specification build (slice 11 Tasks 22 and 33): the plan call, the call of one section, and the
+// call that corrects the faults of one section. Each goes
 // to the act route of the Worker, which stores nothing. The browser reads each reply again with the domain code, and it
 // never trusts a plan or an operation that the domain code did not read.
 
@@ -112,4 +116,14 @@ export async function sectionCall(send: FetchLike, signal: AbortSignal, section:
   if (issueIds(body).includes("act:build-page-empty")) return { outcome: { failure: { kind: "empty-reply" } }, ended: false };
   const parsed = parseSectionReply(body.reply);
   return { outcome: parsed.ok ? { reply: parsed.reply } : { failure: { kind: "unreadable" } }, ended: false };
+}
+
+// The call that corrects the faults of one section (spec-correct-loop.ts). durationMs is the time that the person waits.
+export async function correctionCall(send: FetchLike, signal: AbortSignal, input: CorrectionInput): Promise<{ outcome: CorrectionOutcome; durationMs: number; ended: boolean }> {
+  const startedAt = Date.now();
+  const reply = await sendAct(send, { task: "build-correct", ...input }, signal);
+  const durationMs = Date.now() - startedAt;
+  if (reply === null || reply.status !== 200) return { outcome: { failure: "call-failed" }, durationMs, ended: reply?.status === 401 };
+  const parsed = parseCorrectionReply(bodyOf(reply).reply);
+  return { outcome: parsed.ok ? { reply: parsed.reply } : { failure: "unreadable" }, durationMs, ended: false };
 }

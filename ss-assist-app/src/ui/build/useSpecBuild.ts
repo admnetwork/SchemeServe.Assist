@@ -3,14 +3,16 @@ import type { FetchLike } from "../../client/auth";
 import { newSchemeSet } from "../../domain/build/new-scheme-set";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
 import { recordSection, startBuild, type SectionOutcome, type SpecBuild } from "../../domain/build/spec-build";
+import { specChecklist, type Checklist } from "../../domain/build/spec-checklist";
+import { correctionInputOf, openFaults, recordCorrection, roundPlace, startCorrections, type CorrectionOutcome, type CorrectionState } from "../../domain/build/spec-correct-loop";
 import type { SpecPlan } from "../../domain/build/spec-plan";
 import { specResult, type LeftOut, type SpecResult } from "../../domain/build/spec-result";
 import type { QuestionSet } from "../../domain/question-set/types";
-import { planCall, sectionCall } from "./spec-calls";
+import { correctionCall, planCall, sectionCall } from "./spec-calls";
 import type { SpecReadResult } from "./spec-read";
 
 // The state of a specification build (slice 11 Task 22): the plan call, the Confirm of the plan, and one call for each
-// section in plan order. All of it stays in React state. Nothing is stored, and nothing here calls SchemeServe.
+// section in plan order. Then come the calls that correct the faults (Task 33, spec-correct-loop.ts). All of it stays in React state. Nothing is stored, and nothing here calls SchemeServe.
 //
 // A new file, a new or removed reference, and a closed panel abort the call in progress and start with no plan. Each reply
 // is used only while its own run is the current one, so a late reply changes nothing.
@@ -21,8 +23,11 @@ export type SpecSource = { file: string; read: Extract<SpecReadResult, { ok: tru
 // and one call can take almost 4 minutes.
 export const MAX_FAILED_CALLS = 3;
 
-// The call in progress. n and of count the sections of this run.
-export type SpecWork = { step: "plan"; startedAt: number } | { step: "section"; sectionId: string; n: number; of: number; startedAt: number };
+// The call in progress. n and of count the sections of this run, or the sections of the round of the correction.
+export type SpecWork =
+  | { step: "plan"; startedAt: number }
+  | { step: "section"; sectionId: string; n: number; of: number; startedAt: number }
+  | { step: "correct"; round: number; sectionId: string; n: number; of: number; startedAt: number };
 
 type State = {
   source: SpecSource | undefined;
@@ -32,6 +37,8 @@ type State = {
   planProblems: string[];
   // Set by the Confirm of the plan.
   build?: SpecBuild;
+  // The correction of the build, from the end of the first run of the sections. Its build is then the same as build.
+  corrections?: CorrectionState;
   leftOut: LeftOut;
   work?: SpecWork;
   // Why the last run stopped before its end.
@@ -43,8 +50,13 @@ export type SpecBuildState = Omit<State, "source" | "reference"> & {
   result: SpecResult | undefined;
   makePlan: () => void;
   confirm: () => void;
-  // Builds each section that has no result and no reason of the person.
+  // Builds each section that has no result and no reason of the person, then corrects the faults that are left.
   goOn: () => void;
+  // True when a stopped run left a section or a correction.
+  canGoOn: boolean;
+  // Sends the faults again that have no reason of the model.
+  correctAgain: () => void;
+  canCorrectAgain: boolean;
   runAgain: (sectionId: string) => void;
   stop: () => void;
   // Gives a reason not to build some sections. No reason sets them back.
@@ -105,14 +117,18 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
     });
   }, [start, source, base]);
 
+  const checklist = useMemo(() => (source === undefined ? undefined : specChecklist(source.read.sections)), [source]);
+
+  // Builds the sections, then corrects the faults. again starts the correction with round 1 also when no section is built.
   const buildSections = useCallback(
-    (from: SpecBuild, sectionIds: readonly string[]) => {
-      if (source === undefined || sectionIds.length === 0) return;
+    (from: SpecBuild, sectionIds: readonly string[], again = false) => {
+      if (source === undefined || checklist === undefined) return;
       // A run keeps the send of its start, so a later section never gets the job of a new file (slice 14 Task 13).
       const { send, onCall } = callers.current;
       start(async (signal, change) => {
         let build = from;
         let failedCalls = 0;
+        let isNew = again;
         for (const [index, sectionId] of sectionIds.entries()) {
           change((old) => ({ ...old, build, stopped: undefined, work: { step: "section", sectionId, n: index + 1, of: sectionIds.length, startedAt: Date.now() } }));
           const section = source.read.sections.find(({ id }) => id === sectionId);
@@ -122,15 +138,37 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
           if (signal.aborted) return;
           onCall?.("failure" in outcome);
           build = record(build, sectionId, outcome);
+          isNew ||= build.pages.some(({ sections }) => sections.some((state) => state.sectionId === sectionId && (state.state === "built" || state.state === "not-built")));
           const next = build;
           change((old) => ({ ...old, build: next }));
           if (ended) return callers.current.onSessionEnded();
           failedCalls = "failure" in outcome && outcome.failure.kind === "call-failed" ? failedCalls + 1 : 0;
           if (failedCalls >= MAX_FAILED_CALLS && index + 1 < sectionIds.length) return change((old) => ({ ...old, stopped: "failures" }));
         }
+
+        const old = latest.current.corrections;
+        // A section that a stopped run built also starts the correction again. A section that only failed does not.
+        let corrections = old === undefined || isNew || old.build.set !== build.set ? startCorrected(build, checklist, old) : { ...old, build };
+        failedCalls = 0;
+        change((held) => ({ ...held, build: corrections.build, corrections, stopped: undefined }));
+        for (let next = corrections.next; next !== null; next = corrections.next) {
+          const { round, sectionId } = next;
+          change((held) => ({ ...held, work: { step: "correct", round, sectionId, ...roundPlace(corrections), startedAt: Date.now() } }));
+          const input = correctionInputOf(corrections, source.read.sections);
+          if (input === null) return;
+          const { outcome, durationMs, ended } = await correctionCall(send, signal, input);
+          if (signal.aborted) return;
+          onCall?.("failure" in outcome);
+          if (ended) return callers.current.onSessionEnded();
+          corrections = recordCorrected(corrections, outcome, durationMs);
+          const held = corrections;
+          change((state) => ({ ...state, build: held.build, corrections: held }));
+          failedCalls = "failure" in outcome && outcome.failure === "call-failed" ? failedCalls + 1 : 0;
+          if (failedCalls >= MAX_FAILED_CALLS && corrections.next !== null) return change((state) => ({ ...state, stopped: "failures" }));
+        }
       });
     },
-    [start, source],
+    [start, source, checklist],
   );
 
   const confirm = useCallback(() => {
@@ -140,8 +178,13 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
   }, [buildSections, base]);
 
   const goOn = useCallback(() => {
-    const { build, leftOut } = latest.current;
-    if (build !== undefined) buildSections(build, build.pages.flatMap((page) => page.sections).filter((section) => section.state === "not-run" && leftOut[section.sectionId] === undefined).map((section) => section.sectionId));
+    const { build } = latest.current;
+    if (build !== undefined && isOpen(latest.current)) buildSections(build, notRun(latest.current));
+  }, [buildSections]);
+
+  const correctAgain = useCallback(() => {
+    const { build, corrections } = latest.current;
+    if (build !== undefined && corrections !== undefined) buildSections(build, [], true);
   }, [buildSections]);
 
   const runAgain = useCallback(
@@ -167,7 +210,35 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
 
   const { plan, build, leftOut } = state;
   const result = useMemo(() => (source === undefined || plan === undefined || build === undefined ? undefined : specResult({ sections: source.read.sections, plan, build, leftOut })), [source, plan, build, leftOut]);
-  return { ...state, base, result, makePlan, confirm, goOn, runAgain, stop, leaveOut };
+  const { corrections, work } = state;
+  const canCorrectAgain = useMemo(() => corrections !== undefined && corrections.next === null && openFaults(corrections).some(({ id, reason }) => reason === null && !id.startsWith("required:")), [corrections]);
+  return { ...state, base, result, makePlan, confirm, goOn, canGoOn: work === undefined && isOpen(state), correctAgain, canCorrectAgain: work === undefined && canCorrectAgain, runAgain, stop, leaveOut };
+}
+
+function notRun({ build, leftOut }: State): string[] {
+  return (build?.pages ?? []).flatMap((page) => page.sections).filter((section) => section.state === "not-run" && leftOut[section.sectionId] === undefined).map((section) => section.sectionId);
+}
+
+// True when a section did not run, or the correction did not start or did not end.
+function isOpen(state: State): boolean {
+  return state.build !== undefined && (notRun(state).length > 0 || state.corrections === undefined || state.corrections.next !== null);
+}
+
+// A fault of the correction code must not lose the build of the sections. The build then has no correction.
+function startCorrected(build: SpecBuild, checklist: Checklist, old: CorrectionState | undefined): CorrectionState {
+  try {
+    return startCorrections(build, checklist, old);
+  } catch {
+    return startCorrections(build, { sections: [] });
+  }
+}
+
+function recordCorrected(state: CorrectionState, outcome: CorrectionOutcome, durationMs: number): CorrectionState {
+  try {
+    return recordCorrection(state, outcome, durationMs);
+  } catch {
+    return recordCorrection(state, { failure: "unreadable" }, durationMs);
+  }
 }
 
 // A fault of the apply code fails the section. It must not end the run with no word to the person.
