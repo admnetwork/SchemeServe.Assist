@@ -24,7 +24,9 @@ function devSession(): Session {
   return opened.session;
 }
 
-const linesOf = (session: Session) => sessionLog(session).lines.map(({ at: _at, ms: _ms, ...rest }) => rest);
+const linesOf = (session: Session) => sessionLog(session).lines.map(({ at: _at, ms: _ms, call: _call, ...rest }) => rest);
+// The call numbers count for the whole page, so a test compares them and does not name them.
+const callsOf = (session: Session) => sessionLog(session).lines.map(({ call }) => call);
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function setup(handler: FetchHandler, jobId?: string) {
@@ -118,9 +120,70 @@ describe("the lines of the Assist calls", () => {
     jobs.end(job, "failed");
     await settle();
     expect(linesOf(session)).toEqual([
+      { action: "model", stage: "chat", route: "POST /apps/assist/api/chat", status: 429, code: "http", correlationId: job.jobId },
       { action: "model", stage: "chat", route: "POST /apps/assist/api/chat", status: 429, code: "too-many-requests", correlationId: job.jobId },
       { action: "usage", stage: "chat", route: "POST /apps/assist/api/usage", status: 204, correlationId: job.jobId },
     ]);
+  });
+
+  const ACT = "/apps/assist/api/act";
+  const broken = (error: unknown) => new Response(new ReadableStream({ start: (controller) => controller.error(error) }), { status: 200 });
+  type Read = (response: Response) => Promise<unknown>;
+  const readJson: Read = (response) => response.json();
+  const readText: Read = (response) => response.text();
+
+  it.each<[string, () => Response, Read, string]>([
+    ["is not JSON, read as text", () => new Response("<p>Zebedee", { status: 200 }), readText, "bad-reply"],
+    ["is not JSON, read as JSON", () => new Response("<p>Zebedee", { status: 200 }), readJson, "bad-reply"],
+    ["breaks, read as text", () => broken(new TypeError("Zebedee")), readText, "network"],
+    ["breaks, read as JSON", () => broken(new TypeError("Zebedee")), readJson, "network"],
+    ["stops, because the person stopped it", () => broken(new DOMException("Zebedee", "AbortError")), readText, "stopped"],
+  ])("adds a second line of the same call when the body of a 200 %s", async (_name, reply, read, code) => {
+    const session = devSession();
+    let clock = 1000;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    const response = await loggedFetch(session, async () => {
+      clock += 200;
+      return reply();
+    }, { stage: "ingestion" })(ACT, { method: "POST" });
+    clock += 3000;
+    // The caller gets what it gets with no log.
+    const plain = await read(reply()).then((value) => ({ value }), (error: unknown) => ({ error: String(error) }));
+    expect(await read(response).then((value) => ({ value }), (error: unknown) => ({ error: String(error) }))).toEqual(plain);
+    const line = { action: "model", stage: "ingestion", route: "POST /apps/assist/api/act", status: 200 };
+    expect(linesOf(session)).toEqual([line, { ...line, code }]);
+    expect(sessionLog(session).lines.map(({ ms }) => ms)).toEqual([200, 3200]);
+    const [first, second] = callsOf(session);
+    expect(first).toEqual(expect.any(Number));
+    expect(second).toBe(first);
+    expect(JSON.stringify(sessionLog(session))).not.toContain("Zebedee");
+  });
+
+  it("adds no second line for a good body, and gives another call another number", async () => {
+    const session = devSession();
+    const send = loggedFetch(session, async () => json(200, { name: "Zebedee" }), { stage: "ingestion" });
+    expect(await (await send(ACT, { method: "POST" })).json()).toEqual({ name: "Zebedee" });
+    expect(await (await send(ACT, { method: "POST" })).text()).toBe('{"name":"Zebedee"}');
+    const [first, second] = callsOf(session);
+    expect(callsOf(session)).toHaveLength(2);
+    expect(second).not.toBe(first);
+  });
+
+  it("has a line at once for an error whose body never ends, and holds no copy of the body", async () => {
+    const session = devSession();
+    const cancel = vi.fn();
+    const response = await loggedFetch(session, async () => new Response(new ReadableStream({ cancel }), { status: 502 }), { stage: "ingestion" })(ACT, { method: "POST" });
+    expect(linesOf(session)).toEqual([{ action: "model", stage: "ingestion", route: "POST /apps/assist/api/act", status: 502, code: "http" }]);
+    // With a copy of the body, the source gets no cancel until both parts cancel.
+    await response.body?.cancel();
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not watch the body of another host", async () => {
+    const session = devSession();
+    const response = await loggedFetch(session, async () => new Response("<p>", { status: 200 }))("https://api.dev.schemeserve.com/auth/refresh", { method: "POST" });
+    await response.text();
+    expect(sessionLog(session).lines).toHaveLength(1);
   });
 
   it("tells a stop of the person from a network failure, and throws the same error", async () => {
@@ -149,9 +212,11 @@ describe("no client data in the log", () => {
       await api.post("/questionsets/scheme/55/", { name: inBody }, { errorBody: true });
       await api.post(`/${inPath}`, { name: inBody });
       await api.post("/fileuploads/upload", new RawFile(`${inFile}.pdf`, new Blob([inBody])));
-      await jobs.send(job)("/apps/assist/api/act", { method: "POST", headers: { "x-name": inHeader }, body: JSON.stringify({ text: inBody }) });
+      const response = await jobs.send(job)("/apps/assist/api/act", { method: "POST", headers: { "x-name": inHeader }, body: JSON.stringify({ text: inBody }) });
+      expect(await response.text()).toContain(inReply);
       await readTemplateFile(loggedFetch(session, fake.fetch), `https://schemeservedevuk.blob.core.windows.net/archive/${inLink}.docx?sig=${inLink}`, "dev");
-      calls += 9;
+      // The body of an error has a code that the log does not know, so its second line says "other".
+      calls += status === 200 ? 9 : 10;
     }
     await settle();
     const { lines } = sessionLog(session);
@@ -216,7 +281,7 @@ describe("a failure of the log", () => {
   });
 
   it("never breaks a call whose reply the log cannot read", async () => {
-    const odd = { ok: false, status: 500, clone: () => { throw new Error("synthetic"); } } as unknown as Response;
+    const odd = Object.freeze({ ok: false, status: 500 }) as unknown as Response;
     const session = devSession();
     expect(await loggedFetch(session, async () => odd, { stage: "chat" })("/apps/assist/api/chat", { method: "POST" })).toBe(odd);
     await settle();

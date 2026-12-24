@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, renderHook, screen, waitFor, act } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { callOf, done, reply, say, storedChoice, turnChatOn } from "../../test/chat-page";
+import { callOf, done, openReply, reply, say, storedChoice, turnChatOn } from "../../test/chat-page";
 import { fakeAccessToken, fakeFetch, json } from "../../test/fake-fetch";
 import { makeProposal, makeStep } from "../../test/make-proposal";
 import { openCookieSession } from "../client/cookie-session";
@@ -25,7 +25,7 @@ function devSession(): Session {
   return opened.session;
 }
 
-const linesOf = (session: Session) => sessionLog(session).lines.map(({ at: _at, ms: _ms, ...rest }) => rest);
+const linesOf = (session: Session) => sessionLog(session).lines.map(({ at: _at, ms: _ms, call: _call, ...rest }) => rest);
 const toolLines = (session: Session) => linesOf(session).filter(({ action }) => action === "tool");
 
 // Make each new line of the log throw. The result mends the log and gives the count of the lines that threw.
@@ -133,6 +133,51 @@ describe("the chat", () => {
     expect(JSON.stringify(sessionLog(session))).not.toMatch(CLIENT_TEXT);
   });
 
+  // The clock of the test moves only when the test moves it, so the time of a line is exact.
+  async function timed(end: (open: ReturnType<typeof openReply>) => void | Promise<void>) {
+    let clock = 5000;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    const session = devSession();
+    const replies: ReturnType<typeof openReply>[] = [];
+    const api = fakeFetch((url, init) => {
+      if (url !== CHAT_URL) return new Response(null, { status: 204 });
+      clock += 300;
+      const open = openReply(init.signal);
+      replies.push(open);
+      return open.response;
+    });
+    render(<LoopWorkspace session={session} fetch={api.fetch} onSessionEnded={() => undefined} chat />);
+    const composer = await screen.findByLabelText("Message to Assist");
+    fireEvent.change(composer, { target: { value: "Hello" } });
+    fireEvent.keyDown(composer, { key: "Enter" });
+    await waitFor(() => expect(replies).toHaveLength(1));
+    replies[0].send(say("Made-up text."));
+    await screen.findByText("Made-up text.");
+    clock += 4000;
+    await end(replies[0]);
+    await waitFor(() => expect(sessionLog(session).lines.some(({ action }) => action === "chat")).toBe(true));
+    return sessionLog(session).lines.filter(({ action, route }) => action === "chat" || route === "POST /apps/assist/api/chat").map(({ action, ms, code }) => ({ action, ms, code }));
+  }
+
+  it.each<[string, (open: ReturnType<typeof openReply>) => void, string | undefined]>([
+    ["a good reply", (open) => open.send(done()), undefined],
+    ["a reply that failed", (open) => open.send({ type: "error", error: "time-limit", message: "x" }), "time-limit"],
+    ["a reply that the platform cut", (open) => open.send({ type: "end", end: "cut" }), "cut"],
+    ["a reply that the person stopped", () => void fireEvent.click(screen.getByRole("button", { name: "Stop" })), "stopped"],
+  ])("gives the time of %s from the start of the model call to its end", async (_name, end, code) => {
+    expect(await timed(end)).toEqual([
+      { action: "model", ms: 300, code: undefined },
+      { action: "chat", ms: 4300, code },
+    ]);
+  });
+
+  it("gives a pause its own line with no time, after the line of its reply", async () => {
+    const { session } = await talk([[done(callOf("c1", "read_checks"))], [done(callOf("c2", "read_checks"))]]);
+    const chat = sessionLog(session).lines.filter(({ action }) => action === "chat");
+    expect(chat.map(({ code }) => code)).toEqual([undefined, undefined, "repeated-call"]);
+    expect(chat.map(({ ms }) => typeof ms)).toEqual(["number", "number", "undefined"]);
+  });
+
   it("answers also when the log fails", async () => {
     const mend = breakLog();
     const { session } = await talk([[done(callOf("c1", "find_scheme", { text: "a" }))]]);
@@ -154,9 +199,9 @@ describe("the microphone", () => {
     expect(await sendAudio(jobs.send(job), part, [CLIENT], signal)).toMatchObject({ ok: true, answer: { text: CLIENT } });
     status = 422;
     expect(await sendAudio(jobs.send(job), part, [CLIENT], signal)).toEqual({ ok: false, problem: "unreadable-audio" });
-    await waitFor(() => expect(linesOf(session)).toHaveLength(2));
+    await waitFor(() => expect(linesOf(session)).toHaveLength(3));
     const line = { action: "model", stage: "voice", route: "POST /apps/assist/api/transcribe", correlationId: job.jobId };
-    expect(linesOf(session)).toEqual([{ ...line, status: 200 }, { ...line, status: 422, code: "unreadable-audio" }]);
+    expect(linesOf(session)).toEqual([{ ...line, status: 200 }, { ...line, status: 422, code: "http" }, { ...line, status: 422, code: "unreadable-audio" }]);
     expect(JSON.stringify(sessionLog(session))).not.toMatch(CLIENT_TEXT);
   });
 });

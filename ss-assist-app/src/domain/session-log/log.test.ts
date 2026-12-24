@@ -61,6 +61,13 @@ describe("createSessionLog", () => {
     expect(log.read().lines).toEqual([{ at: 1000, action: "chat", stage: "reply" }]);
   });
 
+  it("keeps the number of a call, and no other value there", () => {
+    const log = logAt();
+    log.add({ kind: "chat", call: 7 });
+    for (const call of [CLIENT, 0, -1, 1.5, Number.NaN]) log.add({ kind: "chat", call } as LogInput);
+    expect(log.read().lines.map(({ call }) => call)).toEqual([7, undefined, undefined, undefined, undefined, undefined]);
+  });
+
   it("keeps the last lines only, and counts the lines that went away", () => {
     let at = 0;
     const log = createSessionLog(() => (at += 1));
