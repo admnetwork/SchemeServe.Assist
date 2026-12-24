@@ -59,6 +59,13 @@ describe("hide: the known values", () => {
     const labels = labelsOf({ client: { firstname: "Tobias", surname: "Mockley", name: "Mockley Quill Ltd" } });
     expect(labels.hide("Tobias Mockley Quill Ltd")).toBe("[Client first name 1] [Client company 1]");
     expect(labels.hide("mail tobias.mockley@example.com")).toBe("mail [Email 1]");
+    expect(labels.hide("Tobias Mockley, Tobias Mockley")).toBe("[Client name 1], [Client name 1]");
+    expect(labels.hide("Mockley\tTobias Mockley")).toBe("[Client last name 1]\t[Client name 1]");
+  });
+
+  it("hides the rest of a value that another value cuts", () => {
+    expect(labelsOf().hide("12 Willow Lane.a@example.com")).toBe("[Client address 1] [Email 1]");
+    expect(labelsOf().hide("a@example.com.Priya O'Exampleton")).toBe("[Email 1] [Client last name 1]");
   });
 
   it.each(["1 February 1980", "1st of February, 1980", "01/02/1980", "1/2/80", "01.02.1980", "1980-02-01", "1980-02-01T00:00:00", "1 Feb 80", "1-FEB-1980", "February 1st, 1980", "19800201", "01021980"])(
@@ -189,6 +196,12 @@ describe("restore", () => {
     expect(shown().restore(text)).toBe(real);
   });
 
+  it("keeps the label where the next request could not hide the real value again", () => {
+    const labels = person("Rose", "Mockley");
+    labels.hide("Mockley");
+    expect(labels.restore("[Client last name 1]s, [Client last name 1]son, 7[Client last name 1]7")).toBe("Mockleys, [Client last name 1]son, 7Mockley7");
+  });
+
   it("leaves a label with no brackets when the conversation holds the same words", () => {
     const labels = shown();
     labels.hide("The question Client name 1 is new");
@@ -253,8 +266,9 @@ describe("the speed", () => {
       const name = String.fromCharCode(97 + n).repeat(2);
       labels.know(knownValues({ client: { firstname: `Fir${name}`, surname: `Las${name}`, phoneNo: `020 7946 0${100 + n}`, dateOfBirth: `19${60 + n}-02-01` } }));
     }
-    const row = { question: "Does the roof have thatch?", value: "Firaa Lasbb called 020 7946 0958", rate: 0.0125, id: 620001, when: "2026-05-01T00:00:00" };
-    const text = JSON.stringify(Array.from({ length: Math.ceil(1_048_576 / (JSON.stringify(row).length + 1)) }, () => row));
+    const row = (n: number) => ({ question: `Does roof ${n} have thatch?`, value: `Firaa Lasbb called 020 7946 0958 about item ${n}`, rate: n / 7, id: 620001 + n, when: "2026-05-01T00:00:00" });
+    const text = JSON.stringify(Array.from({ length: 6600 }, (_, n) => row(n)));
+    expect(text.length).toBeGreaterThan(1_048_576);
     const start = performance.now();
     const hidden = labels.hideData(text);
     const time = performance.now() - start;
