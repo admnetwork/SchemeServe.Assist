@@ -529,3 +529,68 @@ describe("stale identity", () => {
     await expect(call).rejects.toBeInstanceOf(StaleSessionError);
   });
 });
+
+// Slice 14 Task 11: a client with a job id sends it on each SchemeServe call, so that Core logs the call under the job.
+describe("the correlation header of a job", () => {
+  const JOB_ID = "3f0c5a1e-6b2d-4c7f-8a9e-1d2c3b4a5f60";
+  const HEADER = "x-ss-correlationid";
+
+  type Api = ReturnType<typeof createApiClient>;
+  const CALLS: [string, (api: Api) => Promise<unknown>][] = [
+    ["a GET", (api) => api.get("/users/self")],
+    ["a GET of a collection", (api) => api.get("/schemes?Search=a", { collection: true })],
+    ["a POST", (api) => api.post("/questionsets/scheme/1/", { a: 1 })],
+    ["a POST that reads the error body", (api) => api.post("/questionsets/scheme/1/", { a: 1 }, { errorBody: true })],
+    ["a POST that reads the error text", (api) => api.post("/quote/", { a: 1 }, { errorText: true })],
+    ["an upload", (api) => api.post("/fileuploads/upload", new RawFile("a.md", new Blob(["a"])))],
+    ["a PATCH", (api) => api.patch("/rules/31001", [])],
+    ["a PATCH that reads the error text", (api) => api.patch("/rules/31001", [], { errorText: true })],
+  ];
+
+  it.each(CALLS)("sends the job id on %s", async (_name, run) => {
+    const fake = fakeFetch(() => json(200, {}));
+    await run(createApiClient(handSession(), { fetch: fake.fetch, jobId: JOB_ID }));
+    expect(fake.calls).toHaveLength(1);
+    expect(header(fake.calls[0].init, HEADER)).toBe(JOB_ID);
+    expect(header(fake.calls[0].init, "authorization")).toBe("Bearer t-1");
+  });
+
+  it.each(CALLS)("sends no header on %s with no job id", async (_name, run) => {
+    const fake = fakeFetch(() => json(200, {}));
+    await run(createApiClient(handSession(), { fetch: fake.fetch }));
+    expect(fake.calls).toHaveLength(1);
+    expect(new Headers(fake.calls[0].init.headers).has(HEADER)).toBe(false);
+  });
+
+  it.each(["", "job-1", `${JOB_ID} `, `{${JOB_ID}}`, `${JOB_ID}\r\nx-other: 1`, JOB_ID.replaceAll("-", "")])("sends the call with no header when the job id is not a GUID: %j", async (jobId) => {
+    const fake = fakeFetch(() => json(200, {}));
+    expect((await createApiClient(handSession(), { fetch: fake.fetch, jobId }).get("/users/self")).ok).toBe(true);
+    expect(new Headers(fake.calls[0].init.headers).has(HEADER)).toBe(false);
+  });
+
+  it("sends the job id again on the second try after a refresh, and not on the auth calls", async () => {
+    const second = fakeAccessToken({ n: 2 });
+    const { fake, session } = await ownSession("dev", (url, init) => {
+      if (url.endsWith("/auth/token")) return tokenResponse(fakeAccessToken({ n: 1 }), "refresh-1");
+      if (url.endsWith("/auth/refresh")) return tokenResponse(second, "refresh-2");
+      return header(init, "authorization") === `Bearer ${second}` ? json(200, {}) : json(401, {});
+    });
+    expect((await createApiClient(session, { fetch: fake.fetch, jobId: JOB_ID }).get("/a")).ok).toBe(true);
+    expect(fake.calls.map((call) => [new URL(call.url).pathname, header(call.init, HEADER)])).toEqual([
+      ["/auth/token", undefined],
+      ["/a", JOB_ID],
+      ["/auth/refresh", undefined],
+      ["/a", JOB_ID],
+    ]);
+  });
+
+  it("does not change the write rules or the environment rules", async () => {
+    const fake = fakeFetch(() => json(200, {}));
+    const options = { fetch: fake.fetch, jobId: JOB_ID };
+    expect(await createApiClient(handSession(), options).put("/rules/31001", {})).toEqual({ ok: false, kind: "read-only" });
+    expect(await createApiClient(handSession({ readOnly: true }), options).post("/quote/", {})).toEqual({ ok: false, kind: "read-only" });
+    expect(await createApiClient(handSession({ base: "https://example.test" }), options).get("/a")).toEqual({ ok: false, kind: "unknown-base" });
+    expect(await createApiClient(handSession(), options).get("/auth/token")).toEqual({ ok: false, kind: "auth-route" });
+    expect(fake.calls).toHaveLength(0);
+  });
+});

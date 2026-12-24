@@ -982,3 +982,83 @@ describe("the attach of a converted file", () => {
     expect(await (uploadCalls(api)[0]!.init.body as Blob).text()).toBe(SUBMISSION_TEXT);
   });
 });
+
+// Slice 14 Task 11: each SchemeServe call of a submission has the job id in x-ss-correlationid. A call before the
+// submission has none.
+describe("the job id on the SchemeServe calls of a submission", () => {
+  const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+  // The path and the job id of each SchemeServe call from the call with the given index.
+  function coreCalls(api: Api, from = 0) {
+    return api.calls
+      .slice(from)
+      .filter((call) => call.url.startsWith(DEV))
+      .map((call) => ({ path: new URL(call.url).pathname, id: new Headers(call.init.headers).get("x-ss-correlationid") }));
+  }
+  const ids = (calls: { id: string | null }[]) => [...new Set(calls.map((call) => call.id))];
+
+  it("the form reads, the searches, the quote, the upload, the attach, and the read-back send one id, and the reads before the drop send none", async () => {
+    const api = await start();
+    await openScheme();
+    const before = api.calls.length;
+    await dropSubmission();
+    await answerAll();
+    const who = within(proposalPanel().getByRole("group", { name: "Who the quote is for" }));
+    fireEvent.click(who.getByRole("button", { name: "Find an agent" }));
+    fireEvent.click(who.getByRole("button", { name: "Search agents" }));
+    await who.findByRole("button", { name: `Pick Synthetic Agent, agent ${AGENT_ID}` });
+    fireEvent.click(confirmButton()!);
+    await resultShows("Done");
+    await attachShows(`File ${FILE_NAME} is on record ${RECORD_ID}, document ${DOCUMENT_ID}.`);
+
+    const reads = coreCalls(api).slice(0, coreCalls(api).length - coreCalls(api, before).length);
+    expect(reads.map((call) => call.path)).toEqual(expect.arrayContaining(["/users/self", "/schemes/", `/schemes/${SCHEME_ID}`]));
+    expect(ids(reads)).toEqual([null]);
+
+    const calls = coreCalls(api, before);
+    expect(calls.map((call) => call.path)).toEqual(
+      expect.arrayContaining([
+        INITIALISE_PATH,
+        `/questionsets/${QUESTION_SET_ID}`,
+        CHECK_PATH,
+        `/datalookups/${LOOKUP_ID}`,
+        `/schemes/${SCHEME_ID}`,
+        "/clients/",
+        "/agents/",
+        "/quote/",
+        `/cases/caserecords/${RECORD_ID}/answers`,
+        "/fileuploads/upload",
+        "/documents/",
+      ]),
+    );
+    expect(ids(calls)).toHaveLength(1);
+    expect(calls[0]!.id).toMatch(GUID);
+    // The Worker routes never get the header.
+    expect(api.calls.filter((call) => call.url.startsWith("/") && new Headers(call.init.headers).has("x-ss-correlationid"))).toEqual([]);
+  });
+
+  it("a second submission has an id of its own, and a scheme search after Remove has none", async () => {
+    const api = await toValid();
+    const first = api.calls.length;
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Remove the submission" }));
+    fireEvent.click(await proposalPanel().findByLabelText("Answer the required questions by hand"));
+    fireEvent.change(proposalPanel().getByLabelText("Submission file"), { target: { files: [new File([SUBMISSION_TEXT], FILE_NAME)] } });
+    await answerAll();
+    const firstIds = ids(coreCalls({ ...api, calls: api.calls.slice(0, first) })).filter((id) => id !== null);
+    const secondIds = ids(coreCalls(api, first));
+    expect(firstIds).toHaveLength(1);
+    expect(secondIds).toHaveLength(1);
+    expect(secondIds[0]).toMatch(GUID);
+    expect(secondIds[0]).not.toBe(firstIds[0]);
+
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Remove the submission" }));
+    await settle();
+    const removed = api.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Change scheme" }));
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    await waitFor(() => expect(coreCalls(api, removed).map((call) => call.path)).toContain("/schemes/"));
+    expect(ids(coreCalls(api, removed))).toEqual([null]);
+  });
+});

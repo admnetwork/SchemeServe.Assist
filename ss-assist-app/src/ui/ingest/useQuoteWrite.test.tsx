@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { fakeFetch, json } from "../../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, header, json } from "../../../test/fake-fetch";
 import { setOf } from "../../../test/property-owners-set";
+import { openCookieSession } from "../../client/cookie-session";
 import { openSession, StaleSessionError, type Session } from "../../client/session";
 import type { DraftAnswer } from "../../domain/quote/quote-answers";
-import type { ConfirmProgress, useConfirm } from "../useConfirm";
+import type { ConfirmProgress, StepFn, useConfirm } from "../useConfirm";
 import type { CheckState, QuoteInput } from "./useIngest";
 import { previousRunText, useQuoteWrite } from "./useQuoteWrite";
 
@@ -61,6 +62,42 @@ describe("useQuoteWrite", () => {
     // The person can press Confirm again.
     act(() => result.current.confirm());
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+  });
+});
+
+// Slice 14 Task 11: the steps of a run keep the job id of the submission that the person confirmed.
+describe("the job id of useQuoteWrite", () => {
+  const FIRST = "11111111-1111-4111-8111-111111111111";
+  const SECOND = "22222222-2222-4222-8222-222222222222";
+  const RECORD_ID = 920001;
+
+  it("a late read-back of the first submission sends the first id after a second submission opened", async () => {
+    const reply = deferred<Response>();
+    const fake = fakeFetch((url) => (url.endsWith("/quote/") ? reply.promise : json(200, url.includes("/answers") ? [] : { schemeId: 55, viaAgent: false })));
+    const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
+    if (!opened.ok) throw new Error("no session");
+    const { session } = opened;
+    // A step runner that runs step 1 only.
+    const confirm = vi.fn(async (_proposal: unknown, runs: StepFn[]) => {
+      await runs[0]!.run();
+      return undefined;
+    });
+    const confirmer = { runs: new Map(), running: false, confirm } as unknown as ReturnType<typeof useConfirm>;
+    const loop = { say: vi.fn() };
+    const { result, rerender } = renderHook(({ quote }) => useQuoteWrite({ session, fetch: fake.fetch, onSessionEnded: () => {}, loop, confirmer, ingest: { quote, check: VALID } }), {
+      initialProps: { quote: { ...QUOTE, jobId: FIRST } },
+    });
+    act(() => result.current.confirm());
+    const idOf = (part: string) => fake.calls.filter((call) => call.url.includes(part)).map((call) => header(call.init, "x-ss-correlationid"));
+    await waitFor(() => expect(idOf("/quote/")).toEqual([FIRST]));
+    rerender({ quote: { ...QUOTE, submission: { ...QUOTE.submission }, jobId: SECOND } });
+    await waitFor(() => expect(idOf("/schemes/55")).toContain(SECOND));
+    const caseRecord = {
+      siteId: 1, agentId: 7, clientId: 700001, schemeId: 55, caseId: 910001, caseRecordId: RECORD_ID, recordType: "First Premium", recordStatus: "Quotation",
+      inceptionDate: "2026-12-08T00:00:00", expiryDate: "2027-12-07T23:59:59", totalPremium: 1, policyFee: 0, commissionToAgent: 0, tax: 0, currency: "GBP", referred: false,
+    };
+    await act(async () => reply.resolve(json(200, { caseRecord })));
+    await waitFor(() => expect(idOf(`/cases/caserecords/${RECORD_ID}/answers`)).toEqual([FIRST]));
   });
 });
 

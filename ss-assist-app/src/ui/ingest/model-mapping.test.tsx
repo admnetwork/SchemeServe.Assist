@@ -1333,4 +1333,22 @@ describe("the job of an ingestion", () => {
     expect(ids(jobCalls(api))).toHaveLength(2);
     expect(inputs(calls)).toEqual([`kind=pasted;bytes=${BYTES};chars=${CHARS}`]);
   });
+
+  // Slice 14 Task 11: the SchemeServe calls send the job id in x-ss-correlationid. Task 10 had no test that the manual
+  // form keeps the job, because it sends no act call.
+  it("the manual form after a failed extract step keeps the job id on its SchemeServe calls", async () => {
+    const api = await drop(routes({ extract: () => json(502, { error: "timeout", message: "x" }) }));
+    const button = await proposalPanel().findByRole("button", { name: "Answer the required questions by hand" });
+    const [job] = ids(jobCalls(api));
+    const before = api.calls.length;
+    fireEvent.click(button);
+    await proposalPanel().findByRole("group", { name: /^D\d+ YearBuilt$/ }, { timeout: 3000 });
+    await waitFor(() => expect(api.calls.slice(before).map((call) => new URL(call.url).pathname)).toContain(CHECK_PATH));
+    const correlation = (calls: typeof api.calls) => [...new Set(calls.map((call) => new Headers(call.init.headers).get("x-ss-correlationid")))];
+    const byHand = api.calls.slice(before);
+    expect(byHand.map((call) => new URL(call.url).pathname)).toEqual(expect.arrayContaining([INITIALISE_PATH, `/questionsets/${QUESTION_SET_ID}`]));
+    expect(correlation(byHand)).toEqual([job]);
+    // The load before the failed step had the same id.
+    expect(correlation(api.calls.filter((call) => call.url.includes(":initialise")))).toEqual([job]);
+  });
 });
