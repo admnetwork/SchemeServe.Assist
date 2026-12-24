@@ -5,6 +5,7 @@ import type { UsageEvent } from "../../domain/usage/event";
 import { FIGURE_MARKS, usageReport, type FigureName, type UsageReport } from "../../domain/usage/report";
 import { csvCell, usageCsv, usageCsvName } from "./usage-csv";
 import { FIGURE_LABELS, markText } from "./usage-figures";
+import { USAGE_TEXT } from "./usage-text";
 import type { CoreCount, UsageReady } from "./useUsageReport";
 
 // The CSV of the usage page (slice 14 Task 17). Synthetic rows only.
@@ -144,6 +145,49 @@ describe("the form of the file", () => {
     expect(head.find((text) => text.startsWith("USD estimate"))).toMatch(/estimate, rate table of 2026-12-04/);
     // Only the columns that say what a row is, and the columns that give a source, have no mark.
     expect(head.filter((text) => !text.endsWith("]"))).toEqual(["Table", "Environment", "Item", "Value", "Source of the workflow", "Source of the cost figure", "Source of the input characters"]);
+  });
+
+  it("names the source of each column that is not a figure of the page", () => {
+    const { head } = make(EVENTS);
+    const figures = new Set((Object.keys(FIGURE_MARKS) as FigureName[]).map((name) => (name === "coreResponseMs" ? "Core response time in ms" : FIGURE_LABELS[name])));
+    const others = head.filter((text) => text.endsWith("]") && !figures.has(text.replace(/ \[.*\]$/, "")));
+    const cost = `[Cloudflare cost, source in each row, estimate, rate table of ${DATE}]`;
+    expect(others).toEqual([
+      "Site id [measured]",
+      "User id [measured]",
+      "Job id [reported by the browser]",
+      `Median USD ${cost}`,
+      `95th percentile USD ${cost}`,
+      "Start (UTC) [measured]",
+      "End (UTC) [measured]",
+      "Reason that the job is not complete [reported by the browser]",
+      "Usage record id [measured]",
+      "Version of the usage record [measured]",
+      "Kind [measured]",
+      "Task [measured]",
+      "Effort [measured]",
+      "Outcome of the call [measured]",
+      "Status of the reply [measured]",
+      "Status of the platform [measured]",
+      "Code of the platform [measured]",
+      "Platform call in ms [measured]",
+      "Whole call in ms [measured]",
+      "Request bytes [measured]",
+      "Response bytes [measured]",
+      "Prompt bytes [measured]",
+      "Cached tokens in [Cloudflare cost, measured]",
+      "Reasoning tokens [Cloudflare cost, measured]",
+      "Tokens of the converted text [measured]",
+      "Characters of the converted text [measured]",
+      "Rate table of the call [measured]",
+      "Submission characters [measured]",
+      "Input characters from the browser [reported by the browser]",
+      "File bytes [measured]",
+      "File kind [measured]",
+      "Pages of the mapping unit [measured]",
+      "Facts of the mapping unit [measured]",
+      "Job time in ms [reported by the browser]",
+    ]);
   });
 
   it("gives the environment, the period, and the site in the file name", () => {
@@ -295,7 +339,292 @@ describe("the figures", () => {
   });
 });
 
+// A value in the wrong column must fail a test. So these tests compare each column of a row, the empty ones too, and no
+// two numbers of a job row are the same.
+describe("each column of a row", () => {
+  // A whole row: a column that values does not name is empty.
+  const whole = (labels: readonly string[], values: Row): Row => ({ ...Object.fromEntries(labels.map((label) => [label, ""])), Environment: "dev", ...values });
+
+  function expectDistinct(row: Row) {
+    const numbers = Object.values(row).filter((text) => text !== "" && !Number.isNaN(Number(text)));
+    expect(new Set(numbers).size).toBe(numbers.length);
+  }
+
+  // A job with 6 model calls and 2 conversions. n keeps the ids of two jobs apart.
+  function jobEvents(n: number, jobId: string, browserEvents: number): UsageEvent[] {
+    const sizes = { browserInputKind: "pdf", browserInputBytes: 245000, browserInputPages: 10, browserInputFiles: 9 } as const;
+    const noTokens = { neurons: undefined, promptTokens: undefined, completionTokens: undefined };
+    return [
+      makeCall(n + 1, { jobId, neurons: 1234.5, submissionChars: 18200 }),
+      makeCall(n + 2, { jobId, neurons: 2345.5 }),
+      makeCall(n + 3, { jobId, neurons: 3456.5 }),
+      makeCall(n + 4, { jobId, ...noTokens }),
+      makeCall(n + 5, { jobId, ...noTokens, outcome: "failed" }),
+      makeCall(n + 6, { jobId, ...noTokens, task: "extract-facts" }),
+      makeConversion(n + 7, { jobId, neurons: 10 }),
+      makeConversion(n + 8, { jobId }),
+      makeSummary(n + 9, { jobId, browserEvents, ...sizes }),
+    ];
+  }
+
+  // 15 records: 14 are not a GET, 13 have a status of 400 or more, and each one takes 250 ms.
+  const coreRecords = (n: number, correlationId: string) =>
+    Array.from({ length: 15 }, (_, index) => coreRecord(n + index, { correlationId, method: index < 14 ? "POST" : "GET", statusCode: index < 13 ? 400 : 200 }));
+
+  const JOBS = [...jobEvents(100, JOB_A, 8), ...jobEvents(200, JOB_B, 20), makeSummary(300, { jobId: JOB_C, browserEvents: 0 })];
+  const CORE: CoreCount = { ...COUNTED, countedJobIds: [JOB_A, JOB_B, JOB_C], records: [...coreRecords(400, JOB_A), ...coreRecords(500, JOB_B)] };
+
+  const jobFigures: Row = {
+    "Site id": "100",
+    "User id": "7",
+    Workflow: "ingestion",
+    "Source of the workflow": "measured",
+    "Model calls": "6",
+    Conversions: "2",
+    "Tokens in": "3000",
+    "Tokens out": "600",
+    "Model calls with no neurons": "3",
+    "Conversions with no neurons": "1",
+    "Start (UTC)": "2026-12-10T10:00:00.000Z",
+    Outcome: "confirmed",
+    "Input kind": "pdf",
+    "Input bytes": "245000",
+    "Input pages": "10",
+    "Input files": "9",
+    "Input characters": "18200",
+    "Source of the input characters": "measured",
+    "Core records": "15",
+    "Core records that are not a GET": "14",
+    "Core records with status 400 or more": "13",
+    "Core response time in ms": "3750",
+  };
+
+  it("is right in the tables of jobs", () => {
+    const { report, labels, of } = make(JOBS, { core: CORE });
+    const [complete] = of("Complete jobs");
+    const job = report.jobs[0]!;
+    expect(complete).toEqual(whole(labels, { Table: "Complete jobs", "Job id": JOB_A, ...jobFigures, Neurons: "7046.5", "USD estimate": cell(job.usdEstimate) }));
+    expectDistinct(complete!);
+    const [notComplete] = of("Jobs that are not complete");
+    expect(notComplete).toEqual(
+      whole(labels, {
+        Table: "Jobs that are not complete",
+        "Job id": JOB_B,
+        ...jobFigures,
+        Neurons: "7046.5",
+        "USD estimate": cell(report.jobsNotComplete[0]!.usdEstimate),
+        "Reason that the job is not complete": "missing-calls",
+        "Call records": "8",
+        "Calls that the browser counted": "20",
+      }),
+    );
+    expectDistinct(notComplete!);
+  });
+
+  it("is right in the table of ingestion jobs", () => {
+    const { report, labels, of } = make(JOBS, { core: CORE });
+    const job = report.ingestion.jobs[0]!;
+    const [row] = of("Ingestion jobs");
+    expect(row).toEqual(
+      whole(labels, {
+        Table: "Ingestion jobs",
+        "Site id": "100",
+        "User id": "7",
+        "Job id": JOB_A,
+        "USD estimate": cell(job.usdEstimate),
+        "Model calls with no neurons": "3",
+        "Conversions with no neurons": "1",
+        "Input pages": "10",
+        "Input characters": "18200",
+        "Source of the input characters": "measured",
+        "Mapping units": "4",
+        "Mapping calls": "5",
+        "USD for each page": cell(job.usdPerPage),
+        "USD for each 1,000 characters": cell(job.usdPer1000Chars),
+        "USD for each mapping unit": cell(job.usdPerMappingUnit),
+      }),
+    );
+    expectDistinct(row!);
+  });
+
+  it("is right in the tables of the models and the sites, and in the other counts", () => {
+    const { report, labels, of } = make(JOBS, { core: CORE });
+    const [model] = report.models.rows;
+    const counts: Row = { "Model calls": "12", "Tokens in": "6000", "Tokens out": "1200", "Model calls with no neurons": "6" };
+    const cost: Row = { Neurons: "14073", "USD estimate": cell(model!.usdEstimate) };
+    expect(of("Cost for each model")).toEqual([whole(labels, { Table: "Cost for each model", Model: "'@cf/zai-org/glm-5.3", ...counts, ...cost })]);
+    expect(of("Total of the models")).toEqual([whole(labels, { Table: "Total of the models", ...counts, ...cost })]);
+    const sites = of("Cost for each site and workflow");
+    expect(sites).toEqual([
+      whole(labels, {
+        Table: "Cost for each site and workflow",
+        "Site id": "100",
+        Workflow: "ingestion",
+        "Source of the workflow": "measured for a call, reported by the browser for a job with no call",
+        ...counts,
+        Neurons: "14093",
+        "USD estimate": cell(report.siteWorkflows[0]!.usdEstimate),
+        Jobs: "3",
+        "Jobs not complete": "1",
+        Conversions: "4",
+        "Conversions with no neurons": "2",
+      }),
+    ]);
+    expectDistinct(sites[0]!);
+    expect(of("Other counts")).toEqual([whole(labels, { Table: "Other counts", Conversions: "4", "Ingestion jobs with no model call": "1" })]);
+  });
+
+  it("is right in the distributions", () => {
+    const events = [
+      makeCall(1, { neurons: 1000, submissionChars: 2000 }),
+      makeSummary(2, { browserInputPages: 2 }),
+      makeCall(3, { jobId: JOB_B, neurons: 5000 }),
+      makeSummary(4, { jobId: JOB_B, browserInputPages: 5, browserInputChars: 4000 }),
+      makeCall(5, { jobId: JOB_C, neurons: 9000 }),
+      makeCall(6, { jobId: JOB_C, neurons: undefined }),
+      makeSummary(7, { jobId: JOB_C, browserEvents: 2, browserInputPages: 3, browserInputChars: 3000 }),
+    ];
+    const { report, labels, of } = make(events);
+    const { usdPerJob, usdPerPage, usdPer1000Chars, usdPerMappingUnit } = report.ingestion;
+    const row = (item: string, part: typeof usdPerJob, source: string, withBrowserSize: string) =>
+      whole(labels, {
+        Table: "Ingestion cost distributions",
+        Item: item,
+        "Median USD": cell(part.median),
+        "95th percentile USD": cell(part.p95),
+        "Source of the cost figure": `Cloudflare cost, ${source}, estimate, rate table of ${DATE}`,
+        Jobs: "3",
+        "Jobs with a size from the browser": withBrowserSize,
+        "Jobs with a model call of unknown cost": "1",
+      });
+    const rows = of("Ingestion cost distributions");
+    expect(rows).toEqual([
+      row("USD for each job", usdPerJob, "measured", "0"),
+      row("USD for each page", usdPerPage, "reported by the browser", "3"),
+      row("USD for each 1,000 characters", usdPer1000Chars, "measured and reported by the browser", "2"),
+      row("USD for each mapping unit", usdPerMappingUnit, "measured", "0"),
+    ]);
+    // This row has a different number in each column.
+    expectDistinct(rows[2]!);
+  });
+
+  // The id has letters, so the test sees the case of the job id.
+  const JOB_ID = "abcdef00-0000-4000-8000-000000000001";
+  const browserFields = { jobId: JOB_ID.toUpperCase(), browserInputBytes: 21, browserInputPages: 22, browserInputChars: 23, browserInputFiles: 24 } as const;
+  const callFields = {
+    status: 201,
+    platformStatus: 31,
+    platformCode: 32,
+    durationMs: 33,
+    wallMs: 34,
+    requestBytes: 35,
+    responseBytes: 36,
+    promptBytes: 37,
+    completionTokens: 40,
+    rates: "2026-12-09",
+    submissionChars: 43,
+    fileBytes: 44,
+    unitPages: 45,
+    facts: 46,
+  } as const;
+  const baseCells: Row = {
+    Table: "Usage records",
+    "Site id": "300",
+    "User id": "8",
+    "Job id": JOB_ID,
+    "Start (UTC)": "2026-12-10T10:00:00.000Z",
+    "End (UTC)": "2026-12-10T10:00:10.000Z",
+    "Input bytes": "21",
+    "Input pages": "22",
+    "Input characters from the browser": "23",
+    "Input files": "24",
+    "Version of the usage record": "1",
+  };
+  const callCells: Row = {
+    ...baseCells,
+    "Source of the workflow": "measured",
+    "Status of the reply": "201",
+    "Status of the platform": "31",
+    "Code of the platform": "32",
+    "Platform call in ms": "33",
+    "Whole call in ms": "34",
+    "Request bytes": "35",
+    "Response bytes": "36",
+    "Prompt bytes": "37",
+    "Rate table of the call": "2026-12-09",
+    "Submission characters": "43",
+    "File bytes": "44",
+    "Pages of the mapping unit": "45",
+    "Facts of the mapping unit": "46",
+  };
+
+  it.each<[string, UsageEvent, Row]>([
+    [
+      "a model call",
+      makeCall(1, { ...browserFields, ...callFields, siteId: 300, userId: 8, workflow: "case", task: "read-page", browserInputKind: "pdf", effort: "low", outcome: "bad-reply", fileKind: "png", promptTokens: 38, cachedPromptTokens: 39, reasoningTokens: 41, neurons: 42.5 }),
+      { ...callCells, "Usage record id": guid(1), Kind: "model-call", Workflow: "case", Task: "read-page", Model: "'@cf/zai-org/glm-5.3", "Input kind": "pdf", Effort: "low", "Outcome of the call": "bad-reply", "File kind": "png", "Tokens in": "38", "Cached tokens in": "39", "Tokens out": "40", "Reasoning tokens": "41", Neurons: "42.5" },
+    ],
+    [
+      "a conversion",
+      makeConversion(2, { ...browserFields, ...callFields, siteId: 300, userId: 8, browserInputKind: "docx", effort: "high", outcome: "too-long", fileKind: "jpeg", textChars: 47 }),
+      { ...callCells, "Usage record id": guid(2), Kind: "conversion", Workflow: "ingestion", Task: "convert", Model: "toMarkdown", "Input kind": "docx", Effort: "high", "Outcome of the call": "too-long", "File kind": "jpeg", Neurons: "not known", "Tokens of the converted text": "40", "Characters of the converted text": "47" },
+    ],
+    [
+      "a summary",
+      makeSummary(3, { ...browserFields, siteId: 300, userId: 8, startedAt: "2026-12-10T10:00:00.000Z", endedAt: "2026-12-10T10:00:10.000Z", workflow: "export", browserInputKind: "bundle", outcome: "abandoned", browserMs: 48, browserEvents: 49 }),
+      { ...baseCells, "Usage record id": guid(3), Kind: "job-summary", Workflow: "export", "Source of the workflow": "reported by the browser", "Input kind": "bundle", Outcome: "abandoned", "Job time in ms": "48", "Calls that the browser counted": "49" },
+    ],
+  ])("is right in the usage record of %s", (_name, event, expected) => {
+    const { labels, of } = make([event]);
+    const [row] = of("Usage records");
+    expect(row).toEqual(whole(labels, expected));
+    expectDistinct(row!);
+  });
+
+  it("is empty for a field that a usage record does not have", () => {
+    const { labels, of } = make([makeCall(1, { jobId: undefined })]);
+    expect(of("Usage records")).toEqual([
+      whole(labels, {
+        Table: "Usage records",
+        "Site id": "100",
+        "User id": "7",
+        Workflow: "ingestion",
+        "Source of the workflow": "measured",
+        Model: "'@cf/zai-org/glm-5.3",
+        Neurons: "100000",
+        "Tokens in": "1000",
+        "Tokens out": "200",
+        "Start (UTC)": "2026-12-10T10:00:00.000Z",
+        "End (UTC)": "2026-12-10T10:00:10.000Z",
+        "Usage record id": guid(1),
+        "Version of the usage record": "1",
+        Kind: "model-call",
+        Task: "map-submission",
+        "Outcome of the call": "ok",
+        "Status of the reply": "200",
+        "Platform call in ms": "9000",
+        "Whole call in ms": "9100",
+        "Request bytes": "1000",
+        "Response bytes": "500",
+        "Prompt bytes": "900",
+        "Rate table of the call": DATE,
+      }),
+    ]);
+  });
+});
+
 describe("what the file says about itself", () => {
+  it("says which figures a person must not add", () => {
+    const text = make(EVENTS).about("Sums");
+    expect(text).toMatch(/each record of a job repeats the size of the input/);
+    expect(text).toMatch(/Add the sizes in the tables of jobs only/);
+    expect(text).toMatch(/Do not add the rows of the distributions/);
+  });
+
+  it("says what the load on Core is", () => {
+    expect(make(EVENTS).about("Load on Core")).toBe(USAGE_TEXT.coreNote);
+  });
+
   it("gives the environment, the period in UTC, the site, the price, and the meaning of each empty form", () => {
     const { about, warnings } = make(EVENTS.filter((event) => event.jobId === JOB_A), { core: { ...COUNTED, countedJobIds: [JOB_A] } });
     expect(about("Environment")).toBe("dev");
@@ -331,6 +660,8 @@ describe("what the file says about itself", () => {
   ] as [string, Partial<CoreCount>, RegExp][])("gives a warning for a Core count that %s", (_name, change, text) => {
     const { warnings } = make(EVENTS, { core: { ...NOT_COUNTED, countedJobIds: [JOB_A], ...change } });
     expect(warnings.join("\n")).toMatch(text);
+    // The page has a button, and the file has none.
+    expect(warnings.join("\n")).not.toMatch(/\bselect\b/i);
   });
 
   it("says that the count did not start, and how many rows of the Core search it left out", () => {
