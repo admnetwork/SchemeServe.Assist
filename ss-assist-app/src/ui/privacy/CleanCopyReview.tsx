@@ -5,6 +5,7 @@ import { findKeptWords, findLeftovers, type Leftover, type Why } from "../../dom
 import { cleanCopy, decide, isReplaced, piecesOf, readSource, reviewValues, type Choice, type CleanCopy, type Decided, type ReviewValue, type SourceText } from "../../domain/privacy/replace";
 import { DOCX_MIME } from "../../domain/office/docx";
 import { downloadFile } from "../bundle/download";
+import { CLEAN_TEXT } from "../ingest/clean-rule";
 import { plural } from "../text";
 import "./clean-copy.css";
 import type { AddRefusal, CleanCopyState } from "./useCleanCopy";
@@ -47,14 +48,14 @@ const MAX_ITEMS = 50;
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
 type Open = { parts: readonly string[]; quotes: readonly string[]; images: number };
-type Props = { document: PersonalDocument; found: readonly PersonalValue[]; review: CleanCopyState; open: Open };
-type OpenProps = Omit<Props, "found"> & { source: SourceText; values: readonly ReviewValue[]; copy: CleanCopy; decided: Decided; keptWords: readonly Leftover[] };
+type Props = { document: PersonalDocument; found: readonly PersonalValue[]; review: CleanCopyState; open: Open; onUse?: (copy: CleanCopy) => void };
+type OpenProps = Omit<Props, "found" | "onUse"> & { source: SourceText; values: readonly ReviewValue[]; copy: CleanCopy; decided: Decided; keptWords: readonly Leftover[] };
 
-export function CleanCopyReview({ document, found, review, open }: Props) {
+export function CleanCopyReview({ document, found, review, open, onUse }: Props) {
   const id = useId();
   const { seed, choices, added, allowed } = review;
   const { browserInputKind } = document.input;
-  const source = useMemo(() => readSource(document.text, browserInputKind === "pdf" || browserInputKind === "docx"), [document, browserInputKind]);
+  const source = useMemo(() => readSource(document.text, browserInputKind === "pdf" || browserInputKind === "docx" || document.hasConverted === true, browserInputKind === "bundle"), [document, browserInputKind]);
   const values = useMemo(() => {
     const ofSearch = reviewValues(found, source.text);
     const known = new Set(ofSearch.map(({ places }) => JSON.stringify(places)));
@@ -99,6 +100,11 @@ export function CleanCopyReview({ document, found, review, open }: Props) {
         <input type="checkbox" checked={isSigned} onChange={(event) => review.sign(event.target.checked ? copy.text : null)} /> I read the whole copy, and I saw no personal data in it. A change of the copy removes this mark.
       </label>
       <div className="export-row">
+        {onUse !== undefined && (
+          <button type="button" className="small-button" disabled={!isReady || !isSigned} onClick={() => onUse(copy)}>
+            {CLEAN_TEXT.use}
+          </button>
+        )}
         <button type="button" className="small-button" disabled={!isReady || !isSigned} onClick={() => save("md")}>
           Download Markdown
         </button>

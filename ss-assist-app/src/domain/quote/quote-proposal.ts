@@ -53,6 +53,8 @@ export type NewBusinessInput = {
   openFacts?: number;
   // The issues of a quote request that the person did not leave out (slice 5 Task 22). Absent counts as 0.
   openRequestIssues?: number;
+  // The names of the answers that can hold a made-up value of a clean copy (slice 13 Task 44).
+  madeUpAnswers?: readonly string[];
   // The attach step. Without it the proposal has step 1 only.
   attach?: AttachChoice;
   // True for a form with no submission (slice 13 Task 47). It changes the title only.
@@ -80,6 +82,8 @@ export const QUOTE_PROPOSAL_TEXT = {
   openFactsTitle: "Resolve each open fact before Confirm",
   openFactsReason: (count: number) =>
     `${count} ${count === 1 ? "fact is" : "facts are"} open. Each fact with an issue, and each fact that no question takes, needs your resolution.`,
+  madeUpTitle: "Correct each made-up value before Confirm",
+  madeUpReason: (names: readonly string[]) => `A made-up value of the clean copy can be in the answer to: ${names.join(", ")}.`,
   requestIssuesTitle: "Leave out each issue of the quote request before Confirm",
   requestIssuesReason: (count: number) => `${count} ${count === 1 ? "issue of the quote request is" : "issues of the quote request are"} open.`,
 } as const;
@@ -95,6 +99,12 @@ function openFactIssues(openFacts: number | undefined): Issue[] {
 function requestIssueIssues(open: number | undefined): Issue[] {
   if (open === undefined || open <= 0) return [];
   return [{ id: "quote:request-issues", title: QUOTE_PROPOSAL_TEXT.requestIssuesTitle, reason: QUOTE_PROPOSAL_TEXT.requestIssuesReason(open), blocking: true }];
+}
+
+// The blocking issue of each answer that can hold a made-up value of a clean copy (slice 13 Task 44).
+function madeUpIssues(names: readonly string[] | undefined): Issue[] {
+  if (names === undefined || names.length === 0) return [];
+  return [{ id: "quote:made-up", title: QUOTE_PROPOSAL_TEXT.madeUpTitle, reason: QUOTE_PROPOSAL_TEXT.madeUpReason(names), blocking: true }];
 }
 
 // The blocking issue of the new client (slice 5 Task 20): Core would name it TEMP, or give it a name of spaces only. None
@@ -159,6 +169,7 @@ export function buildQuoteProposal(input: NewBusinessInput, session: QuoteSessio
   }
   issues.push(...openFactIssues(input.openFacts));
   issues.push(...requestIssueIssues(input.openRequestIssues));
+  issues.push(...madeUpIssues(input.madeUpAnswers));
   issues.push(...newClientIssues(input));
   if (readOnly) {
     issues.push({ id: "quote:live", title: QUOTE_PROPOSAL_TEXT.liveTitle, reason: QUOTE_PROPOSAL_TEXT.liveReason, blocking: false });
@@ -256,6 +267,8 @@ export type AdjustmentInput = {
   openFacts?: number;
   // The issues of a quote request that the person did not leave out (quote request plan Task 25). Absent counts as 0.
   openRequestIssues?: number;
+  // The names of the answers that can hold a made-up value of a clean copy (slice 13 Task 44).
+  madeUpAnswers?: readonly string[];
   attach?: AttachChoice;
 };
 
@@ -342,6 +355,7 @@ export function buildAdjustmentProposal(input: AdjustmentInput, session: QuoteSe
   }
   issues.push(...openFactIssues(input.openFacts));
   issues.push(...requestIssueIssues(input.openRequestIssues));
+  issues.push(...madeUpIssues(input.madeUpAnswers));
   if (input.changes.length === 0) {
     issues.push({ id: "adjust:no-change", title: ADJUSTMENT_PROPOSAL_TEXT.noChangeTitle, reason: ADJUSTMENT_PROPOSAL_TEXT.noChangeReason, blocking: true });
   }
@@ -439,6 +453,8 @@ export type RenewalInput = {
   openFacts?: number;
   // The issues of a quote request that the person did not leave out (quote request plan Task 25). Absent counts as 0.
   openRequestIssues?: number;
+  // The names of the answers that can hold a made-up value of a clean copy (slice 13 Task 44).
+  madeUpAnswers?: readonly string[];
   attach?: AttachChoice;
 };
 
@@ -467,6 +483,7 @@ export function buildRenewalProposal(input: RenewalInput, session: QuoteSession)
   }
   issues.push(...openFactIssues(input.openFacts));
   issues.push(...requestIssueIssues(input.openRequestIssues));
+  issues.push(...madeUpIssues(input.madeUpAnswers));
   const inception = new Set((input.inceptionQuestions ?? []).map((name) => name.toLowerCase()));
   const start = input.changes.find((change) => inception.has(change.questionName.toLowerCase()));
   if (start !== undefined) {

@@ -383,6 +383,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
         openDecisions: quote.openDecisions,
         openFacts: quote.openFacts,
         openRequestIssues: quote.openRequestIssues,
+        madeUpAnswers: quote.madeUpAnswers,
       };
       if (attach !== undefined) value.attach = attach;
       return { kind: "renewal", input: value };
@@ -399,6 +400,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
         openDecisions: quote.openDecisions,
         openFacts: quote.openFacts,
         openRequestIssues: quote.openRequestIssues,
+        madeUpAnswers: quote.madeUpAnswers,
         recordInception,
         recordExpiry,
         today,
@@ -418,6 +420,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
       openDecisions: quote.openDecisions,
       openFacts: quote.openFacts,
       openRequestIssues: quote.openRequestIssues,
+      madeUpAnswers: quote.madeUpAnswers,
     };
     if (client !== null) value.clientId = client.clientId;
     else if (proposed !== null) value.newClient = proposed;

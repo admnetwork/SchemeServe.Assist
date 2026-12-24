@@ -90,8 +90,9 @@ export type IssueDetail =
     // formFailed is present when the model's value failed the number or date form check of a whole question, and code
     // proved a value of the fact that passes it (Task 9ai). value is then that value of code. formFailed.value is the
     // model's value, and proof is the conversion text of code, or null when value is the fact value itself.
+    // notRestored: code could not put the real value back in an answer from a clean copy (slice 13 Task 44). value is "".
     // yesNo is the reason of unsureYesNo, for a yes or no that the fact does not clearly say (tick-box.ts).
-    | { kind: "unproven-conversion"; name: string; value: string; conversion: string; yesNo?: UnsureYesNo; cover?: CoverField; parts?: { name: string; value: string }[]; formFailed?: FormFailed }
+    | { kind: "unproven-conversion"; name: string; value: string; conversion: string; yesNo?: UnsureYesNo; notRestored?: true; cover?: CoverField; parts?: { name: string; value: string }[]; formFailed?: FormFailed }
     // The value of a part of a split is not the part that its conversion names (review of T9e).
     | { kind: "split-value"; name: string }
     // A number value of a fact with "of which" that is no amount of the fact, and that code cannot prove as an amount
@@ -129,6 +130,9 @@ export type FormFailed = { value: string; form: "number" | "date"; proof: string
 
 // The message of a value of the fact that code offers in place of a model's value that failed a form check (Task 9ai).
 export const FORM_OFFER_MESSAGE = "The model's value does not have the form that the question needs. Accept the value of the fact, or enter another.";
+
+// The message of an answer that came from a clean copy, when code could not put the real value back (slice 13 Task 44).
+export const NOT_RESTORED_MESSAGE = "The model read a clean copy. Assist could not put the real value of this answer back. Read the original text, and enter the answer.";
 
 export type CheckedMapping = {
   // The facts whose quote is in the submission.
@@ -785,6 +789,7 @@ function messageOf(issue: Draft): string {
     case "missing-conversion":
       return "The value differs from the fact, and no conversion says why.";
     case "unproven-conversion":
+      if (issue.notRestored) return NOT_RESTORED_MESSAGE;
       if (issue.formFailed !== undefined) return FORM_OFFER_MESSAGE;
       return "Code cannot prove the conversion of the model. Accept the value, or enter another.";
     case "split-value":
@@ -1290,6 +1295,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
 
   const kept: Disposition[] = [];
   const own = new Map<string, Disposition[]>();
+  const notRestored = new Set<string>();
   for (const disposition of mapping.dispositions) {
     if (dropped.has(disposition.factId)) continue;
     if (!byId.has(disposition.factId)) {
@@ -1297,6 +1303,11 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
       continue;
     }
     kept.push(disposition);
+    // An answer with no value stands beside the other answers of the fact (slice 13 Task 44).
+    if (disposition.state === "mapped" && disposition.notRestored) {
+      notRestored.add(disposition.factId);
+      continue;
+    }
     own.set(disposition.factId, [...(own.get(disposition.factId) ?? []), disposition]);
   }
   const resolver = new Resolver(set, quoteType);
@@ -1357,7 +1368,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   const picked = new Set<Disposition>();
   for (const fact of facts) {
     const all = own.get(fact.id) ?? [];
-    if (all.length === 0) issues.push({ kind: "no-disposition", factId: fact.id, blocking: true });
+    if (all.length === 0 && !notRestored.has(fact.id)) issues.push({ kind: "no-disposition", factId: fact.id, blocking: true });
     // A proven join stands beside the other dispositions of the fact (Task 9n, sub-task 3).
     const list = all.filter((disposition) => !joins.has(disposition));
     if (list.length < 2) continue;
@@ -1428,6 +1439,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   const offers: { issue: Draft; entry: (typeof targets)[number] }[] = [];
   // The cover dates that go in the request fields. Each name is a CoverField.
   const covers: MappedAnswer[] = [];
+  const person = nameMap(options.answers);
   // The answers of an "answers" decision, each with its target for the in-play check (Task 9aa).
   const pickTargets: { pick: AnswerPick; target: Target }[] = [];
 
@@ -1479,6 +1491,18 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
         if (!resolved.ok) {
           issues.push({ kind: resolved.kind, factId: fact.id, blocking: true, name: resolved.name });
           dispositions.push(disposition);
+          break;
+        }
+        if (disposition.notRestored) {
+          dispositions.push(disposition);
+          const isCover = "cover" in resolved;
+          const name = isCover ? coverAnswerName(resolved.cover) : partName(resolved.target, resolved.target.part);
+          const hasParts = !isCover && resolved.target.part === null && compositeSuffixes(resolved.target.scoped.controlType).length > 0;
+          issues.push({ kind: "unproven-conversion", factId: fact.id, blocking: true, name, value: "", conversion: "", notRestored: true, ...(isCover ? { cover: resolved.cover } : {}), ...(hasParts ? { parts: [] } : {}) });
+          if (!isCover) targets.push({ factId: fact.id, target: resolved.target, answers: [] });
+          // The person's answer to a cover date goes to the request field, as for any other date that code cannot prove.
+          const given = person.get(fold(name));
+          if (isCover && given !== undefined && isIsoDate(given)) covers.push({ factId: fact.id, name: resolved.cover, value: given });
           break;
         }
         const joined = joins.get(disposition);
@@ -1557,7 +1581,6 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
 
   // The person's answer wins (plan Task 6). A mapped answer that differs from it is a conflict that does not block,
   // because the person already decided. The mapped answer leaves the body.
-  const person = nameMap(options.answers);
   answers = answers.filter((answer) => {
     const own = person.get(fold(answer.name));
     if (own === undefined || own === answer.value) return true;

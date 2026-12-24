@@ -3,6 +3,7 @@ import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
 import { CONVERT_MIME } from "../../domain/ingest/submission";
 import { documentParts, findPersonal, imageCount, isListWhole, isShortList } from "../../domain/privacy/find";
+import type { CleanCopy } from "../../domain/privacy/replace";
 import type { UnitFailureKind } from "../ingest/mapping-run";
 import { CONVERT_REFUSAL } from "../ingest/SubmissionDrop";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -119,9 +120,9 @@ export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props
   );
 }
 
-type SearchProps = { document: PersonalDocument; run: PersonalRun | null; onFind: () => void; onStop: () => void; onRemove: () => void; line: RefObject<HTMLParagraphElement> };
+type SearchProps = { document: PersonalDocument; run: PersonalRun | null; onFind: () => void; onStop: () => void; onRemove?: () => void; line: RefObject<HTMLParagraphElement> };
 
-function Search({ document, run, onFind, onStop, onRemove, line }: SearchProps) {
+export function Search({ document, run, onFind, onStop, onRemove, line }: SearchProps) {
   const isWorking = run?.status === "working";
   const count = useMemo(() => run?.parts.length ?? documentParts(document.text).length, [run, document]);
   const answered = run?.parts.filter(({ state }) => state === "answered").length ?? 0;
@@ -161,9 +162,11 @@ function Search({ document, run, onFind, onStop, onRemove, line }: SearchProps) 
             Stop
           </button>
         )}
-        <button key="remove" type="button" className="small-button" onClick={guarded(onRemove)}>
-          Remove the document
-        </button>
+        {onRemove !== undefined && (
+          <button key="remove" type="button" className="small-button" onClick={guarded(onRemove)}>
+            Remove the document
+          </button>
+        )}
       </div>
       {isWorking && <WorkingLine text={`Assist has the answer for ${answered} of ${plural(count, "part", "parts")}`} startedAt={run.startedAt} />}
       {isWorking && <p className="synthetic__hint">{TEXT.slow}</p>}
@@ -172,14 +175,15 @@ function Search({ document, run, onFind, onStop, onRemove, line }: SearchProps) 
 }
 
 // It stays while the document stays, so a second search of the open parts keeps the choices of the person.
-function Found({ document, run, line }: { document: PersonalDocument; run: PersonalRun | null; line: RefObject<HTMLParagraphElement> }) {
+// onUse takes the copy that the person signed off.
+export function Found({ document, run, line, onUse }: { document: PersonalDocument; run: PersonalRun | null; line: RefObject<HTMLParagraphElement>; onUse?: (copy: CleanCopy) => void }) {
   const review = useCleanCopy();
-  return run === null || run.status === "working" ? null : <Result document={document} run={run} line={line} review={review} />;
+  return run === null || run.status === "working" ? null : <Result document={document} run={run} line={line} review={review} onUse={onUse} />;
 }
 
-type ResultProps = { document: PersonalDocument; run: PersonalRun; line: RefObject<HTMLParagraphElement>; review: CleanCopyState };
+type ResultProps = { document: PersonalDocument; run: PersonalRun; line: RefObject<HTMLParagraphElement>; review: CleanCopyState; onUse?: (copy: CleanCopy) => void };
 
-function Result({ document, run, line, review }: ResultProps) {
+function Result({ document, run, line, review, onUse }: ResultProps) {
   const id = useId();
   const { values, refused } = useMemo(() => findPersonal(document.text, run.parts.flatMap(({ items }) => items ?? [])), [document, run]);
   const open = run.parts.filter(({ state }) => state !== "answered");
@@ -243,7 +247,7 @@ function Result({ document, run, line, review }: ResultProps) {
           </ul>
         </>
       )}
-      <CleanCopyReview document={document} found={values} review={review} open={{ parts: open.map(linesOf), quotes: refused.map(({ quote }) => quote), images }} />
+      <CleanCopyReview document={document} found={values} review={review} open={{ parts: open.map(linesOf), quotes: refused.map(({ quote }) => quote), images }} onUse={onUse} />
     </>
   );
 }

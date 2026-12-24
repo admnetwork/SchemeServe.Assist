@@ -1,4 +1,5 @@
 import { IMAGE_MARK, convertMarks } from "../ingest/convert-marks";
+import { fileSections } from "../ingest/file-bundle";
 import { isCommonWord } from "./common-words";
 import { FORM_KINDS } from "./document-forms";
 import type { PersonalKind, PersonalValue } from "./find";
@@ -128,7 +129,9 @@ function hyphenBetween(text: string, folded: Folded, one: Token, two: Token): "l
 }
 
 // isConverted: a tool made the text from a PDF or a DOCX, so its headings can name the file and its properties.
-export function readSource(text: string, isConverted: boolean): SourceText {
+// isBundle: the text is the transcript of several files. The name of a file can hold a name in a form that no search reads, so
+// the copy keeps only its number and its kind.
+export function readSource(text: string, isConverted: boolean, isBundle = false): SourceText {
   const folded = fold(text);
   const tokens = tokensOf(folded);
   const words = new Set(tokens.map(({ key }) => key));
@@ -163,6 +166,11 @@ export function readSource(text: string, isConverted: boolean): SourceText {
       }
       start = end + 1;
     }
+  }
+  for (const { number, name, start } of (isBundle && fileSections(text)) || []) {
+    const from = text.lastIndexOf(name, text.lastIndexOf("\n", start - 1));
+    for (let at = removed.length - 1; at >= 0; at -= 1) if (removed[at]!.end > from && removed[at]!.start < from + name.length) removed.splice(at, 1);
+    removed.push({ start: from, end: from + name.length, out: `file-${number}${/\.[a-z\d]{1,5}$/i.exec(name)?.[0].toLowerCase() ?? ""}`, key: null });
   }
   return { text, folded, tokens, words, plain: folded.text.replace(/[^\p{L}\d]/gu, ""), joined, removed, counts };
 }
