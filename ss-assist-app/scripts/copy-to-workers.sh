@@ -85,11 +85,16 @@ echo "copy-to-workers: npx $lock_npm install --package-lock-only"
 (cd "$dest" && npx --yes "$lock_npm" install --package-lock-only --no-audit --no-fund)
 
 # Step 4: install, test, and build the copy with the bundled npm. build:dev also bundles the UI Worker and the API
-# Worker with wrangler deploy --dry-run. It deploys nothing.
+# Worker with wrangler deploy --dry-run. It deploys nothing. The unit tests do not run again when the gate passed for the
+# same content (Nic, 2026-12-24). Step 1 refuses uncommitted files, so HEAD is the content of the copy.
 echo "copy-to-workers: npm ci"
 (cd "$dest" && npm ci --no-audit --no-fund)
-echo "copy-to-workers: npm test"
-(cd "$dest" && npm test)
+if bash "$script_dir/gate.sh" --passed; then
+  echo "copy-to-workers: skip npm test, because the gate passed for this content"
+else
+  echo "copy-to-workers: npm test"
+  (cd "$dest" && npm test)
+fi
 echo "copy-to-workers: npm run build:dev"
 (cd "$dest" && npm run build:dev)
 
