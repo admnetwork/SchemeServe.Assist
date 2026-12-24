@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { cpuTimer } from "../../../test/cpu-time";
 import { asksForMapping, asksForQuote } from "./asked";
 
 // The words of the person that ask for the mapping or for the quote form (slice 13 Task 17). All texts are made up.
@@ -78,9 +79,9 @@ describe("asksForMapping", () => {
   });
 
   it("stays fast on a long text", () => {
-    const started = performance.now();
-    for (const part of [" 'a", ' "a', " \u2018a", ": ", ":a", "map it ", "i read the document ", "if a, ", "> \n"]) asksForMapping([`the document ${part.repeat(8_000)}`]);
-    expect(performance.now() - started).toBeLessThan(2_000);
+    const start = cpuTimer();
+    for (const part of [" 'a", " 'a' b'c", ' "a', " \u2018a", ": ", ":a", "map it ", "i read the document ", "if a, ", "> \n"]) asksForMapping([`the document ${part.repeat(8_000)}`]);
+    expect(start()).toBeLessThan(1_000);
   });
 
   it("takes the last message only", () => {

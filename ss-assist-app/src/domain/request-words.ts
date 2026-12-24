@@ -23,12 +23,17 @@ export const oneLine = (text: string): string => text.replace(/\s+/g, " ");
 // The words of the person only, on one line. Words in quotation marks, a line that starts with ">", and the text after a colon can be
 // from another person, such as a pasted mail. A quotation mark with no end hides the rest.
 export function ownWords(text: string): string {
-  const own = text
-    .replace(/^[ \t]*>.*$/gm, " ")
-    .replace(/(?<![\p{L}\p{N}])"[^"]*(?:"|$)|\u201c[^\u201d]*(?:\u201d|$)/gu, " ")
-    .replace(/(?<![\p{L}\p{N}])'[^]*?'(?![\p{L}\p{N}])|\u2018[^]*?\u2019(?![\p{L}\p{N}])/gu, " ")
-    .replace(/:(?:\s[^]*)?$/, " ");
-  return oneLine(own);
+  const doubled = text.replace(/^[ \t]*>.*$/gm, " ").replace(/(?<![\p{L}\p{N}])"[^"]*(?:"|$)|\u201c[^\u201d]*(?:\u201d|$)/gu, " ");
+  const straight = hidePairs(doubled, /(?<![\p{L}\p{N}])'[^]*?'(?![\p{L}\p{N}])/gu, /'(?![\p{L}\p{N}])/gu);
+  const own = hidePairs(straight, /\u2018[^]*?\u2019(?![\p{L}\p{N}])/gu, /\u2019(?![\p{L}\p{N}])/gu);
+  return oneLine(own.replace(/:(?:\s[^]*)?$/, " "));
+}
+
+// A single mark can be an apostrophe, so a pair needs its end. After the last end there is no pair, and to look for one from each mark
+// takes too long in a long text.
+function hidePairs(text: string, pair: RegExp, end: RegExp): string {
+  const last = ([...text.matchAll(end)].at(-1)?.index ?? -1) + 1;
+  return text.slice(0, last).replace(pair, " ") + text.slice(last);
 }
 
 const isQuestion = (sentence: string): boolean => WITH_MARK.test(sentence.trim()) || WITHOUT_MARK.test(sentence);

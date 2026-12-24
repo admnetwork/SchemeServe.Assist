@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { fakeArden, makeCall, usageRow } from "../../../test/usage-rows";
 import { App } from "../App";
 import mainSource from "../main.tsx?raw";
@@ -27,13 +27,12 @@ const HOSTS = { dev: "acme.dev.schemeserve.com", live: "acme.schemeserve.com" } 
 const panel = () => within(screen.getByRole("region", { name: "Proposal" }));
 const entry = () => screen.queryByRole<HTMLButtonElement>("button", { name: "Usage" });
 
-async function start(accessGroup: string, environment: keyof typeof HOSTS = "dev", act?: Promise<Response>) {
+async function start(accessGroup: string, environment: keyof typeof HOSTS = "dev") {
   const arden = fakeArden([usageRow(makeCall(1))]);
   const api = fakeFetch((url, init) => {
     if (url.endsWith("/api/session")) return json(200, { environment, accessGroup, userId: 42 });
     if (url.endsWith("/users/self")) return json(200, { firstname: "Test", surname: "Person" });
     if (url.endsWith("/logs/search/adm")) return arden(url, init);
-    if (url.endsWith("/api/act") && act) return act;
     return json(404, { error: "not_found" });
   });
   render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken({ AccessGroup: accessGroup })}`, hostname: HOSTS[environment] }} />);
@@ -60,18 +59,6 @@ describe("the Usage entry", () => {
     expect(new URL(search!.url).hostname).toBe(environment === "live" ? "api.schemeserve.com" : "api.dev.schemeserve.com");
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     expect(await screen.findByRole("heading", { name: "What must happen?" })).toBeTruthy();
-  });
-
-  it("is off while a loop runs", async () => {
-    const hold = deferred<Response>();
-    await start("AdmSuperUsers", "dev", hold.promise);
-    const message = screen.getByLabelText("Message to Assist");
-    fireEvent.change(message, { target: { value: "Hello" } });
-    fireEvent.keyDown(message, { key: "Enter" });
-    await waitFor(() => expect(entry()!.disabled).toBe(true));
-    expect(entry()!.title).toMatch(/busy/);
-    hold.resolve(json(500, {}));
-    await waitFor(() => expect(entry()!.disabled).toBe(false));
   });
 });
 

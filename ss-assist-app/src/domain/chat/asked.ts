@@ -26,8 +26,11 @@ const QUOTE: readonly RegExp[] = [/\b(?:(?:make|get|open|give|start|create|prepa
 // A status in a request on cases, such as "list the cases at Quotation".
 const AT_STATUS = /\bcases?\b/iu;
 
+// Each match reads its whole sentence. More matches than this come from a pasted text, and then the tool starts nothing.
+const MOST_MATCHES = 200;
+
 const asks = (text: string, patterns: readonly RegExp[], isRequest: (before: string) => boolean = () => true): boolean =>
-  patterns.some((pattern) => [...text.matchAll(pattern)].some(({ index }) => asksAt(text, index) && isRequest(text.slice(0, index))));
+  patterns.some((pattern) => [...text.matchAll(pattern)].slice(0, MOST_MATCHES).some(({ index }) => asksAt(text, index) && isRequest(text.slice(0, index))));
 
 const isRequestVerb = (before: string): boolean => REQUEST_BEFORE.test(before.slice(-80)) && !STATEMENT.test(before.slice(sentenceStart(before, before.length)));
 
