@@ -293,6 +293,24 @@ describe("ConfirmBox on live", () => {
     expect(screen.queryByText(/emails that the platform sends are real/)).toBeNull();
   });
 
+  it("describes each button with the live text of its own box, enabled or blocked", () => {
+    render(
+      <>
+        <ConfirmBox count={1} environment="live" state={{ kind: "enabled", onConfirm: () => {} }} />
+        <ConfirmBox count={2} environment="live" state={{ kind: "blocked", reason: "Wait" }} />
+      </>,
+    );
+    const notes = screen.getAllByText(LIVE_NOTE);
+    const ids = ["Confirm 1 change on live", "Confirm 2 changes on live"].map((name) => screen.getByRole("button", { name }).getAttribute("aria-describedby"));
+    expect(ids.map((id) => document.getElementById(id ?? ""))).toEqual(notes);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it("gives the button no description on dev", () => {
+    render(<ConfirmBox count={1} environment="dev" state={{ kind: "enabled", onConfirm: () => {} }} />);
+    expect(screen.getByRole("button", { name: "Confirm 1 change on dev" }).hasAttribute("aria-describedby")).toBe(false);
+  });
+
   it("keeps the live text after Confirm", () => {
     render(<ConfirmBox count={1} environment="live" state={{ kind: "confirmed" }} />);
     expect(screen.getByText(LIVE_NOTE)).toBeTruthy();
