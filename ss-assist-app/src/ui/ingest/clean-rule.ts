@@ -33,7 +33,7 @@ export const CLEAN_TEXT = {
     `Code could not read ${pages} as text. With ${HIDE}, no page image goes to a model, so the mapping has nothing from there. To go on, answer these questions by hand, or change the choice to ${REAL} and drop the file again.`,
   noText: `Code can read no page of this PDF as text, so there is no text for a clean copy. With ${HIDE}, no page image goes to a model. To go on, paste the text, answer the required questions by hand, or change the choice to ${REAL} and map the submission.`,
   // The person changed the choice.
-  stopped: `You changed the use of personal data, so Assist stopped the work on this submission. The clean copy, its list, and the answers are gone. To go on, press the button below, or answer the required questions by hand.`,
+  stopped: `You changed the use of personal data, so Assist stopped the work on this submission. The facts, the answers, and any clean copy with its list are gone. To go on, press the button below, or answer the required questions by hand.`,
   blocked: `This review came from the original text. With ${HIDE}, it sends nothing more to a model: no second try of a failed part, and no new proposal of Clef. Your decisions stay. To go on with the model, change the choice to ${REAL}, or remove the submission and make a clean copy.`,
   kept: `The choice is no longer ${HIDE}. This review came from a clean copy, and it stays, so that you keep your decisions. Its data goes when you remove the submission.`,
   asks: "This change removes the clean copy in the submission panel, with its list, its review, and your decisions. You cannot get them back.",
