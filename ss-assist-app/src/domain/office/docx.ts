@@ -61,9 +61,13 @@ const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main
 const PAGE = { width: 11906, height: 16838, margin: 1440, edge: 708 };
 const TEXT_WIDTH = PAGE.width - 2 * PAGE.margin;
 
-// The most columns that Word lets a person make. Source: Microsoft KB Q168804 (Word 97), a copy at
-// https://techshelps.github.io/MSDN/KB/Source/word/q168804.htm. The article for later versions gives no number.
-const MAX_COLUMNS = 63;
+// The cell margins at the left and the right of a text.
+const CELL_MARGIN = 108;
+
+// The smallest column: the two cell margins, and one character of 11 points, the size of the text. So the widest
+// character, such as an emoji, has a place on the line. A page then holds at most 20 columns, so a table never reaches the
+// 63 columns that Word permits.
+const MIN_COLUMN_WIDTH = 2 * CELL_MARGIN + 11 * 20;
 
 // The list id of all bullet lists. Each ordered list has its own id after it.
 const BULLET_LIST = 1;
@@ -94,16 +98,18 @@ function run(text: string, bold: boolean, rtl: boolean): string {
   return `<w:r>${properties === "" ? "" : `<w:rPr>${properties}</w:rPr>`}${content}</w:r>`;
 }
 
+const runsOf = (text: DocxText) => (typeof text === "string" ? [text] : text).map((part) => (typeof part === "string" ? { text: part } : part));
+const plainText = (text: DocxText) => runsOf(text).map((part) => part.text).join("");
+
 // properties are the first elements of w:pPr: w:pStyle, w:keepNext, and w:numPr.
 function paragraph(text: DocxText, properties = "", allBold = false): string {
-  const parts = (typeof text === "string" ? [text] : text).map((part) => (typeof part === "string" ? { text: part } : part));
-  const plain = parts.map((part) => part.text).join("");
+  const parts = runsOf(text);
   const runs = parts.map((part) => {
     const bold = allBold || part.bold === true;
     if (!HAS_RTL.test(part.text)) return run(part.text, bold, false);
     return part.text.split(RTL_PART).map((piece, index) => run(piece, bold, index % 2 === 1)).join("");
   });
-  const all = properties + (RTL_FIRST.test(plain) ? "<w:bidi/>" : "");
+  const all = properties + (RTL_FIRST.test(plainText(text)) ? "<w:bidi/>" : "");
   return `<w:p>${all === "" ? "" : `<w:pPr>${all}</w:pPr>`}${runs.join("")}</w:p>`;
 }
 
@@ -123,12 +129,20 @@ function columnWidths(shares: readonly number[]): number[] {
 
 function table({ head, rows, widths }: DocxTable): string {
   const count = head.length;
-  if (count < 1 || count > MAX_COLUMNS) throw new Error(`A table needs 1 to ${MAX_COLUMNS} columns. This one has ${count}.`);
+  if (count === 0) throw new Error("A table needs at least one column.");
   const shares = widths ?? head.map(() => 1);
   if (shares.length !== count || !shares.every((share) => Number.isFinite(share) && share > 0)) {
     throw new Error("A table needs one width above 0 for each column.");
   }
   const columns = columnWidths(shares);
+  // A sum of shares over the largest number gives NaN, which is also not wide enough.
+  const narrow = columns.findIndex((width) => !(width >= MIN_COLUMN_WIDTH));
+  if (narrow >= 0) {
+    throw new Error(
+      `Column ${narrow + 1} of a table ("${plainText(head[narrow])}") is too narrow for text. ` +
+        `Its width is ${columns[narrow]} of ${TEXT_WIDTH}, and it needs ${MIN_COLUMN_WIDTH}.`,
+    );
+  }
   const row = (cells: readonly DocxText[], isHead: boolean) => {
     const content = columns.map((width, index) => {
       const shade = isHead ? '<w:shd w:val="clear" w:color="auto" w:fill="E7ECF3"/>' : "";
@@ -206,7 +220,9 @@ function stylesXml(): string {
       `<w:rPr><w:b/><w:bCs/><w:color w:val="1F3864"/><w:sz w:val="${size}"/><w:szCs w:val="${size}"/></w:rPr></w:style>`,
   );
   const borders = ["top", "left", "bottom", "right", "insideH", "insideV"].map((side) => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="A6A6A6"/>`);
-  const cellMargins = '<w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar>';
+  const cellMargins =
+    `<w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:left w:w="${CELL_MARGIN}" w:type="dxa"/>` +
+    `<w:bottom w:w="40" w:type="dxa"/><w:right w:w="${CELL_MARGIN}" w:type="dxa"/></w:tblCellMar>`;
   return (
     `<w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:eastAsia="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/>` +
     '<w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-GB"/></w:rPr></w:rPrDefault>' +
@@ -237,8 +253,8 @@ function corePropertiesXml(title: string, date: Date): string {
   );
 }
 
-// The bytes of the .docx. The same input gives the same bytes. It throws when Word cannot hold a table or the number of
-// ordered lists.
+// The bytes of the .docx. The same input gives the same bytes. It throws on a table that it cannot write in full, on a
+// column that is too narrow for text, and on more ordered lists than Word permits.
 export function writeDocx({ title, date = FIXED_DATE, blocks }: DocxDocument): Uint8Array<ArrayBuffer> {
   const { xml, orderedLists } = documentXml(blocks);
   const main = "word/document.xml";
