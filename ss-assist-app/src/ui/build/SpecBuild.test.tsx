@@ -117,7 +117,8 @@ describe("the plan", () => {
     fireEvent.click(confirm);
     fireEvent.click(confirm);
     await finished();
-    expect(api.calls).toHaveLength(4);
+    // The plan, the three sections, and the suggestions.
+    expect(api.calls).toHaveLength(5);
   });
 
   it.each([

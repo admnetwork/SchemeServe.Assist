@@ -48,7 +48,7 @@ it("corrects the faults in two rounds after the last section, with one call for 
   expect(hook.result.current.corrections?.calls.map(({ round, outcome }) => [round, outcome])).toEqual([[1, "not-kept"], [1, "corrected"], [2, "corrected"]]);
   expect(hook.result.current.build).toBe(hook.result.current.corrections?.build);
   // The usage job counts each call.
-  expect(onCall).toHaveBeenCalledTimes(1 + 2 + 3);
+  expect(onCall).toHaveBeenCalledTimes(1 + 2 + 3 + 1);
   expect(hook.result.current.canGoOn).toBe(false);
 });
 

@@ -6,15 +6,18 @@ import { correctionInputOf } from "../../src/domain/build/spec-correct-loop";
 import { buildCorrectMessages } from "../../src/worker/prompts/build-correct";
 import { buildPageMessages } from "../../src/worker/prompts/build-page";
 import { buildPlanMessages } from "../../src/worker/prompts/build-plan";
+import { buildSuggestMessages } from "../../src/worker/prompts/build-suggest";
+import { suggestInput } from "../../src/domain/build/spec-suggest";
 import { correction, version } from "../../test/spec-kennel";
 import { FakeAi, choicesReply, platformError, withUsage, type FakeAiStep } from "../../test/fake-ai";
-import { e4InputHash, e4PromptHash } from "../prompt";
+import { e4InputHash, e4PromptHash, e4SuggestPromptHash } from "../prompt";
 import { parseRunArgs, readLines, runCommand, type CommandIo, type E1Line } from "../runner";
 import worker from "../worker";
 import { buildOf, correctionsOf, loadE4, type E4Summary } from "./build";
 import { PASS_MARKS } from "./pass-marks";
 import { KEY_APPROVAL } from "./answer-key";
 import { savedScoreText, scoreSavedRun } from "./saved";
+import { SUGGESTED } from "./suggested-reply";
 
 // E4 offline: the runner, the eval Worker, and the fake AI binding. No test calls a real model.
 
@@ -66,13 +69,18 @@ function step(value: unknown): FakeAiStep {
 
 // The steps are for the plan and the sections. fixes are for the correction calls. With no fix left, a correction call gets
 // a reply that changes nothing, and with an empty round the correction ends.
-function harness(steps: FakeAiStep[], files: Map<string, string> = new Map(), processes = "", fixSteps: FakeAiStep[] = []) {
+// suggestSteps are for the suggestion call. With none, it gets a reply with no suggestion.
+function harness(steps: FakeAiStep[], files: Map<string, string> = new Map(), processes = "", fixSteps: FakeAiStep[] = [], suggestSteps: FakeAiStep[] = []) {
   const ai = new FakeAi(steps);
   const fixes = new FakeAi(fixSteps);
   let left = fixSteps.length;
+  const suggests = new FakeAi(suggestSteps);
+  let suggestsLeft = suggestSteps.length;
   const binding = {
     run: (model: string, inputs: Record<string, unknown>) => {
-      if ((inputs.response_format as { json_schema: { name: string } }).json_schema.name !== "build_correct") return ai.run(model, inputs);
+      const { name } = (inputs.response_format as { json_schema: { name: string } }).json_schema;
+      if (name === "build_suggest") return suggestsLeft-- > 0 ? suggests.run(model, inputs) : Promise.resolve(withUsage(choicesReply(JSON.stringify({ suggestions: [], notes: [] })), 500, 20));
+      if (name !== "build_correct") return ai.run(model, inputs);
       return left-- > 0 ? fixes.run(model, inputs) : Promise.resolve(withUsage(choicesReply(JSON.stringify(correction({}))), 500, 20));
     },
   };
@@ -96,7 +104,7 @@ function harness(steps: FakeAiStep[], files: Map<string, string> = new Map(), pr
   // The lines of the plan and the sections.
   const lines = (): E1Line[] => all().filter(({ caseId }) => !caseId.startsWith("fix-"));
   const summary = () => JSON.parse(files.get(`${OUT}/e4-summary.json`) ?? "null") as E4Summary;
-  return { ai, fixes, files, progress, run, all, lines, summary };
+  return { ai, fixes, suggests, files, progress, run, all, lines, summary };
 }
 
 function messagesOf(ai: FakeAi, call: number): unknown {
@@ -429,6 +437,69 @@ describe("the correction of the faults", { timeout: 30_000 }, () => {
   });
 });
 
+describe("the suggestions after the build", { timeout: 30_000 }, () => {
+  const FILE = "/out/e4-suggest.jsonl";
+  const EMPLOYEES = { ...SUGGESTED[1]!, page: "PagePolicy" };
+  const good = () => step({ suggestions: [EMPLOYEES, { ...EMPLOYEES, question: "Does the insured have a van?" }], notes: [] });
+  const suggestLines = (files: Map<string, string>) => readLines(files.get(FILE) ?? "");
+
+  it("makes one call with the request of the product after the correction, and reports the seven cases", async () => {
+    const { suggests, files, run, summary, all } = harness(ALL(), new Map(), "", [], [good()]);
+    await run();
+    expect(suggests.calls).toHaveLength(1);
+    const { set } = correctionsOf(PLAN, all(), input).build;
+    expect(suggests.calls[0]!.inputs.messages).toEqual(buildSuggestMessages(suggestInput(set, input.sections)));
+    expect(suggestLines(files).map(({ caseId }) => caseId)).toEqual(["suggest"]);
+    expect(all().some(({ caseId }) => caseId === "suggest")).toBe(false);
+    const { suggestions, keyScore, complete } = summary();
+    expect(complete).toBe(true);
+    expect(suggestions).toMatchObject({ state: "ok", durationMs: expect.any(Number), score: { found: [{ question: EMPLOYEES.question }], others: [{ text: "Does the insured have a van?" }] } });
+    expect(suggestions?.score?.missed).toHaveLength(6);
+    // A suggestion is not in the build, so it is not an invented question.
+    expect(JSON.stringify([keyScore.invented, keyScore.supported])).not.toContain("insured have");
+  });
+
+  it("keeps the report of the build when the call fails, and a second run makes only that call", async () => {
+    const first = harness(ALL(), new Map(), "", [], [{ error: platformError(504) }]);
+    await first.run();
+    expect(first.summary()).toMatchObject({ complete: true, stopped: null, suggestions: { state: "failed", error: "unavailable" } });
+    const count = first.all().length;
+    const second = harness([], first.files, "", [], [good()]);
+    await second.run();
+    expect(second.all()).toHaveLength(count);
+    expect(second.summary()).toMatchObject({ complete: true, suggestions: { state: "ok" } });
+  });
+
+  it("makes no call for a build that is not complete", async () => {
+    const { suggests, run, summary } = harness([step(PLAN), step(PROPOSER_REPLY), { error: platformError(504) }, step(REFERRAL_REPLY)], new Map(), "", [], [good()]);
+    await run();
+    expect(suggests.calls).toHaveLength(0);
+    expect(summary().suggestions).toMatchObject({ state: "not-run" });
+  });
+
+  it("scores a saved run with and without the file of the suggestions, and counts their time", async () => {
+    const { files, run } = harness(ALL(), new Map(), "", [], [good()]);
+    await run();
+    const old = await scoreSavedRun(files.get("/out/e4.jsonl")!);
+    expect(old).not.toHaveProperty("suggestions");
+    expect(savedScoreText(old)).not.toMatch(/suggest/i);
+    const timed = files.get(FILE)!.replace(/"durationMs":\d+/, '"durationMs":60000').replace(/"attemptDurationsMs":\[\d+\]/, '"attemptDurationsMs":[60000]');
+    const saved = await scoreSavedRun(files.get("/out/e4.jsonl")!, timed);
+    expect(saved.durationMs).toBe(old.durationMs! + 60_000);
+    expect(saved.keyScore).toEqual(old.keyScore);
+    const text = savedScoreText(saved);
+    expect(text).toContain("Suggestions: found 1 of 7");
+    expect(text).toContain("Does the insured have a van?");
+  });
+
+  it("does not use a reply for another build", async () => {
+    const { files, run } = harness(ALL(), new Map(), "", [], [good()]);
+    await run();
+    const other = files.get(FILE)!.replace(/"promptHash":"[^"]*"/, '"promptHash":"other"');
+    expect((await scoreSavedRun(files.get("/out/e4.jsonl")!, other)).suggestions).toMatchObject({ state: "failed", error: "other-build" });
+  });
+});
+
 describe("parseRunArgs --set e4", () => {
   it("runs the method of the act route only", () => {
     expect(parseRunArgs(["--set", "e4"]).configurations.map((item) => item.key)).toEqual(["response_format:strict-on"]);
@@ -467,11 +538,18 @@ describe("eval worker, POST /e4", () => {
     ["the text of a section in the plan call", { ...plan, sections: [{ id: "section-1", ...page.section }] }],
     ["a section call with no index", { ...page, index: undefined }],
     ["a correction call with no fault", { ...page, caseId: "fix-1~round-1~section-1", faults: [], questions: [], controls: [] }],
+    ["a suggestion call with no section", { caseId: "suggest", method: "response_format", strict: true, sections: [], pages: [] }],
     ["round 0", { ...page, caseId: "fix-1~round-0~section-1", faults: [{ id: "a", question: null, text: "b" }], questions: [], controls: [] }],
   ])("refuses %s with 400 and makes no call", async (_name, body) => {
     const own = env([]);
     expect((await worker.fetch(post(body), own)).status).toBe(400);
     expect(own.AI.calls).toHaveLength(0);
+  });
+
+  it("sends the suggestion call with a prompt hash of its own", async () => {
+    const response = await worker.fetch(post({ caseId: "suggest", method: "response_format", strict: true, sections: [page.section], pages: [] }), env([step({ suggestions: [], notes: [] })]));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ caseId: "suggest", promptHash: await e4SuggestPromptHash(), value: { suggestions: [], notes: [] } });
   });
 
   it("answers 405 for a method other than POST", async () => {

@@ -1,0 +1,228 @@
+import { describe, expect, it } from "vitest";
+import { addTable } from "../../../test/spec-build";
+import { kennel, list, q, sectionsOf } from "../../../test/spec-kennel";
+import { MULTI_ROW_TYPES } from "../question-set/control-types";
+import type { QuestionSet } from "../question-set/types";
+import { newColumnTypes } from "../change/one-change";
+import { checksOf } from "./spec-build";
+import {
+  MAX_SHOWN_OPTIONS,
+  SUGGEST_TYPES,
+  acceptSuggestion,
+  acceptedOf,
+  checkSuggestions,
+  needsSuggestions,
+  parseSuggestReply,
+  recordSuggestions,
+  suggestInput,
+  undoSuggestion,
+  withAccepted,
+  type SuggestReply,
+  type SuggestedQuestion,
+} from "./spec-suggest";
+
+// The questions that a specification needs but does not ask for (slice 11 Task 34). Synthetic values only.
+
+const SECTIONS = sectionsOf("Ask the name of the kennel.\n", "| R1 | Refer a kennel with more than 20 dogs |\n| R2 | Decline a dog that has bitten a person |\n", "Add no suggestions. The kennel licence sets the excess.\n");
+const TABLE = addTable("PageKennel", "Dogs", ["Breed"], { text: "Dogs" });
+const BUILD = kennel({ operations: [q("KennelName", "Kennel name"), q("Heating", "Type of heating", "DropDown", list("Gas", "Oil")), TABLE] });
+const SET = BUILD.set;
+
+const BITE: SuggestedQuestion = { quote: "Decline a dog that has bitten a person", question: "Has the dog bitten a person?", controlType: "YesNo", options: [], table: "Dogs", page: null, reason: "The rule declines the dog." };
+const COUNT: SuggestedQuestion = { quote: "Refer a kennel with more than 20 dogs", question: "How many dogs can the kennel hold?", controlType: "Number", options: [], table: null, page: "PageKennel", reason: "The rule needs the number." };
+const reply = (suggestions: object[], notes: object[] = []) => ({ suggestions, notes }) as SuggestReply;
+const check = (...suggestions: object[]) => checkSuggestions(reply(suggestions), SET, SECTIONS);
+const questionsOf = (set: QuestionSet) => set.questionPages.flatMap((page) => page.questions);
+const pageOf = (set: QuestionSet, id = "PageKennel") => set.questionPages.find(({ questionPageId }) => questionPageId === id)!;
+
+describe("suggestInput", () => {
+  it("has the title and the text of each section, in order", () => {
+    expect(suggestInput(SET, SECTIONS).sections).toEqual(SECTIONS.map(({ title, text }) => ({ title, text })));
+  });
+
+  it("has each question with its text, type, options, and place", () => {
+    const page = suggestInput(SET, SECTIONS).pages.find(({ id }) => id === "PageKennel")!;
+    expect(page).toEqual({
+      id: "PageKennel",
+      title: "Kennel",
+      questions: [
+        { name: "KennelName", text: "Kennel name", type: "Text" },
+        { name: "Heating", text: "Type of heating", type: "DropDown", options: ["Gas", "Oil"] },
+        { name: "Dogs", text: "Dogs", type: "MultiPage", columns: [{ name: "Dogs_Breed", text: "Text of Breed", type: "Text" }] },
+      ],
+    });
+  });
+
+  it("leaves out Core's own pages, because no question can go there", () => {
+    expect(suggestInput(SET, SECTIONS).pages.map(({ id }) => id)).not.toContain("PageCalculation");
+  });
+
+  it("gives the count of the options that a long list leaves out", () => {
+    const many = kennel({ operations: [q("Breed", "Breed", "DropDown", list(...Array.from({ length: MAX_SHOWN_OPTIONS + 7 }, (_, index) => `Breed ${index}`)))] });
+    const question = suggestInput(many.set, SECTIONS).pages.find(({ id }) => id === "PageKennel")!.questions[0]!;
+    expect(question.options).toHaveLength(MAX_SHOWN_OPTIONS);
+    expect(question.moreOptions).toBe(7);
+  });
+});
+
+describe("parseSuggestReply", () => {
+  it("reads a reply, with no white space around its texts", () => {
+    expect(parseSuggestReply({ suggestions: [{ ...BITE, question: ` ${BITE.question} ` }], notes: [{ question: "Heating", note: " A tick box fits. " }] })).toEqual({ ok: true, reply: { suggestions: [BITE], notes: [{ question: "Heating", note: "A tick box fits." }] } });
+  });
+
+  it.each([
+    ["no object", "text"],
+    ["another key", { suggestions: [], notes: [], more: 1 }],
+    ["no notes", { suggestions: [] }],
+    ["a suggestion with no reason", { suggestions: [{ ...BITE, reason: undefined }], notes: [] }],
+    ["options that are not texts", { suggestions: [{ ...BITE, options: [1] }], notes: [] }],
+    ["an empty question", { suggestions: [{ ...BITE, question: " " }], notes: [] }],
+    ["a note with another key", { suggestions: [], notes: [{ question: "Heating", note: "x", more: 1 }] }],
+  ])("refuses %s", (_name, value) => {
+    expect(parseSuggestReply(value).ok).toBe(false);
+  });
+
+  it("never throws", () => {
+    const value = Object.defineProperty({ notes: [] }, "suggestions", { enumerable: true, get: () => { throw new Error("no"); } });
+    expect(parseSuggestReply(value).ok).toBe(false);
+  });
+});
+
+describe("checkSuggestions", () => {
+  it("keeps a good suggestion, with the words and the section of the specification", () => {
+    const { suggestions, dropped } = check({ ...BITE, quote: "decline a dog  that has bitten a person" }, COUNT);
+    expect(dropped).toEqual([]);
+    expect(suggestions).toMatchObject([
+      { quote: "Decline a dog that has bitten a person", sectionId: "section-2", text: BITE.question, type: "YesNo", table: "Dogs", reason: BITE.reason, like: null },
+      { sectionId: "section-2", text: COUNT.question, type: "Number", table: null, page: "PageKennel" },
+    ]);
+    expect(new Set(suggestions.map(({ id }) => id)).size).toBe(2);
+  });
+
+  it.each<[string, object, string]>([
+    ["a quote that the specification does not have", { quote: "Decline each cat that bites" }, "quote"],
+    ["a quote of one word", { quote: "Decline" }, "short-quote"],
+    ["a type that a suggestion cannot have", { controlType: "MultiPage" }, "type"],
+    ["a list with one answer", { controlType: "DropDown", options: ["Yes", "yes "] }, "options"],
+    ["a list with only a prompt and one answer", { controlType: "DropDown", options: ["- Select -", "Bite"] }, "options"],
+    ["a table that the set does not have", { table: "Cats" }, "table"],
+    ["a question in the place of a table", { table: "Heating" }, "table"],
+    ["a question that the table has", { question: "Text of breed" }, "asked"],
+  ])("drops %s, and gives the reason", (_name, change, why) => {
+    const { suggestions, dropped } = check({ ...BITE, ...change });
+    expect(suggestions).toEqual([]);
+    expect(dropped).toEqual([{ text: (change as { question?: string }).question ?? BITE.question, why }]);
+  });
+
+  it("drops a question that the set asks in the same words, and a second suggestion with the same words", () => {
+    const { suggestions, dropped } = check({ ...COUNT, question: "What is the name of the kennel?" }, COUNT, { ...COUNT, question: "how many dogs can the kennel hold" });
+    expect(suggestions.map(({ text }) => text)).toEqual([COUNT.question]);
+    expect(dropped.map(({ why }) => why)).toEqual(["asked", "repeated"]);
+  });
+
+  it("keeps a question that can be the same as another one, and names that one", () => {
+    expect(check({ ...COUNT, question: "Trading name of kennel" }).suggestions).toMatchObject([{ like: "Kennel name" }]);
+  });
+
+  it("drops a second suggestion that differs only in the type", () => {
+    expect(check(COUNT, { ...COUNT, controlType: "Text" }).dropped).toMatchObject([{ why: "repeated" }]);
+  });
+
+  it("gives no options to a type with no list", () => {
+    expect(check({ ...COUNT, options: ["1", "2"] }).suggestions[0]!.options).toEqual([]);
+  });
+
+  it("keeps a note about a question of the set, and drops one about another question", () => {
+    const { notes, droppedNotes } = checkSuggestions(reply([], [{ question: "Heating", note: "Text fits." }, { question: "Dogs_Breed", note: "A list fits." }, { question: "Cat", note: "No." }]), SET, SECTIONS);
+    expect(notes).toEqual([{ name: "Heating", text: "Type of heating", note: "Text fits." }, { name: "Dogs_Breed", text: "Text of Breed", note: "A list fits." }]);
+    expect(droppedNotes).toBe(1);
+  });
+
+  it("offers only types that each kind of table and the page permit", () => {
+    expect(SUGGEST_TYPES.filter((type) => MULTI_ROW_TYPES.some((table) => !(newColumnTypes(table) as readonly string[]).includes(type)))).toEqual([]);
+    expect(check(...SUGGEST_TYPES.map((controlType, index) => ({ ...COUNT, controlType, options: ["Red", "Blue"], question: `Question about zebra${"x".repeat(index + 1)}` }))).dropped).toEqual([]);
+  });
+});
+
+describe("withAccepted", () => {
+  const { suggestions } = check(BITE, COUNT);
+
+  it("adds nothing with no accepted suggestion", () => {
+    expect(withAccepted(SET, [])).toEqual({ set: SET, added: [], notAdded: [] });
+    expect(withAccepted(SET, []).set).toBe(SET);
+  });
+
+  it("adds an optional column at the end of the table, and an optional question at the end of the page", () => {
+    const { set, added, notAdded } = withAccepted(SET, suggestions);
+    expect(notAdded).toEqual([]);
+    expect(added).toMatchObject([{ table: "Dogs", sectionId: "section-2", text: BITE.question }, { table: null, page: "PageKennel" }]);
+    const column = questionsOf(set).find(({ formName }) => formName === "Dogs")!.columns.at(-1)!;
+    expect(column).toMatchObject({ text: BITE.question, controlType: "YesNo", required: false });
+    expect(column.formName).toMatch(/^[A-Z][A-Za-z]*YN$/);
+    expect(pageOf(set).questions.at(-1)).toMatchObject({ text: COUNT.question, controlType: "Number", required: false, showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true });
+    expect(checksOf(set, {}).filter(({ level, state }) => level === "fail" && state === "failed")).toEqual([]);
+  });
+
+  it("gives another form name when the name is in use or SchemeServe keeps it", () => {
+    const named = kennel({ operations: [q("Vaccines", "Old text")] }).set;
+    const { suggestions: own } = checkSuggestions(reply([{ ...COUNT, question: "Vaccines", controlType: "Text" }, { ...COUNT, question: "Notes", controlType: "Text" }]), named, SECTIONS);
+    expect(own).toHaveLength(2);
+    const { added } = withAccepted(named, own);
+    expect(added.map(({ name }) => name.toLowerCase())).not.toContain("vaccines");
+    expect(added).toHaveLength(2);
+  });
+
+  it("uses a page with near questions when the page of the suggestion is not in the set", () => {
+    const { suggestions: own } = check({ ...COUNT, page: "PageGone" });
+    expect(withAccepted(SET, own).added).toMatchObject([{ page: "PageKennel" }]);
+    expect(withAccepted(SET, check({ ...COUNT, page: "PageCalculation" }).suggestions).added).toMatchObject([{ page: "PageKennel" }]);
+  });
+
+  it("does not add a question that a new run of a section now asks, or one whose table is gone, and says why", () => {
+    const asked = kennel({ operations: [TABLE, q("Hold", COUNT.question, "Number")] }).set;
+    expect(withAccepted(asked, suggestions)).toMatchObject({ added: [{ text: BITE.question }], notAdded: [{ id: suggestions[1]!.id, why: "asked" }] });
+    const noTable = kennel({ operations: [q("KennelName", "Kennel name")] }).set;
+    expect(withAccepted(noTable, suggestions)).toMatchObject({ added: [{ text: COUNT.question }], notAdded: [{ id: suggestions[0]!.id, why: "table" }] });
+  });
+
+  it("never changes its input", () => {
+    const before = JSON.stringify(SET);
+    withAccepted(SET, suggestions);
+    expect(JSON.stringify(SET)).toBe(before);
+  });
+});
+
+describe("the state of the suggestions", () => {
+  const first = recordSuggestions(undefined, SET, SECTIONS, { reply: reply([BITE, COUNT]) });
+  const idOf = (text: string) => first.suggestions.find((one) => one.text === text)!.id;
+
+  it("accepts and undoes one suggestion", () => {
+    expect(acceptedOf(first)).toEqual([]);
+    const accepted = acceptSuggestion(acceptSuggestion(first, idOf(BITE.question)), idOf(BITE.question));
+    expect(acceptedOf(accepted).map(({ text }) => text)).toEqual([BITE.question]);
+    expect(acceptedOf(undoSuggestion(accepted, idOf(BITE.question)))).toEqual([]);
+    expect(acceptSuggestion(first, "other")).toBe(first);
+  });
+
+  it("needs a call for the first set, for another set, and after a call that failed", () => {
+    expect(needsSuggestions(undefined, SET)).toBe(true);
+    expect(needsSuggestions(first, structuredClone(SET))).toBe(false);
+    expect(needsSuggestions(first, kennel({ operations: [TABLE] }).set)).toBe(true);
+    expect(needsSuggestions(recordSuggestions(first, SET, SECTIONS, { failure: { kind: "call-failed", message: "No." } }), SET)).toBe(true);
+  });
+
+  it("keeps the accepted suggestions after a new call, and replaces the other ones", () => {
+    const accepted = acceptSuggestion(first, idOf(BITE.question));
+    const next = recordSuggestions(accepted, SET, SECTIONS, { reply: reply([{ ...COUNT, question: "Largest number of dogs at night" }, BITE]) });
+    expect(next.suggestions.map(({ text }) => text)).toEqual([BITE.question, "Largest number of dogs at night"]);
+    expect(acceptedOf(next).map(({ text }) => text)).toEqual([BITE.question]);
+    expect(next.dropped.map(({ why }) => why)).toEqual(["asked"]);
+  });
+
+  it("keeps the list when a call fails", () => {
+    const failed = recordSuggestions(acceptSuggestion(first, idOf(COUNT.question)), SET, SECTIONS, { failure: { kind: "stopped" } });
+    expect(failed).toMatchObject({ problem: { kind: "stopped" }, accepted: [idOf(COUNT.question)] });
+    expect(failed.suggestions).toHaveLength(2);
+    expect(recordSuggestions(undefined, SET, SECTIONS, { failure: { kind: "unreadable" } })).toMatchObject({ suggestions: [], problem: { kind: "unreadable" } });
+  });
+});
