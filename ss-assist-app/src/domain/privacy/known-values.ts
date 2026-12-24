@@ -50,7 +50,27 @@ type Who = "Client" | "Contact";
 type Part = "title" | "first" | "last" | "person" | "company" | "line" | "town" | "county" | "postcode" | "address" | "phone" | "email" | "birth";
 type Role = Readonly<{ part: Part; client: boolean }>;
 
-const clean = (text: unknown): string => (typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "");
+// The words of an answer with no value, in small letters.
+const NO_ANSWER = new Set("none nil null unknown same other tbc tba tbd yes no ditto x xx xxx".split(" "));
+// The same with each connecting word and each title. No value holds only such words, because its label would then stand in
+// each second sentence. A name can still hold one, such as "John Lord".
+const NO_WORDS = new Set([...NO_ANSWER, ..."and or the of with aka nee mr mrs miss ms mx dr sir dame lord lady prof professor rev reverend captain capt".split(" ")]);
+const NO_TEXTS = new Set([
+  ...["n a", "t a", "not applicable", "not known", "not given", "not provided", "not supplied", "not stated", "not available", "not disclosed", "to be confirmed", "to be advised", "to follow"],
+  ...["as above", "as before", "as below", "see above", "same as above", "same as before", "same address", "same as client", "same as correspondence", "same as correspondence address", "trading as"],
+]);
+
+// "NA" with two capitals is "not applicable". "Na" is a name.
+function saysNothing(text: string, noWords: ReadonlySet<string> = NO_WORDS): boolean {
+  const words = fold(text).text.replace(/[^\p{L}\d]+/gu, " ").trim();
+  return words === "" || text.trim() === "NA" || NO_TEXTS.has(words) || words.split(" ").every((word) => noWords.has(word));
+}
+
+// The text with one space between its words. Empty for an answer with no value.
+function clean(text: unknown): string {
+  const words = typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "";
+  return saysNothing(words, NO_ANSWER) ? "" : words;
+}
 // An address keeps its lines, so that code can read each line alone.
 const cleanFor = (part: Part, text: unknown): string => clean(typeof text === "string" && (part === "address" || part === "line") ? text.replace(/[\r\n]+/g, ", ") : text);
 const wordsOf = (text: string): string[] => fold(text).text.match(/[\p{L}\d']+/gu) ?? [];
@@ -67,14 +87,20 @@ const TITLE = /^(?:(?:mr|mrs|miss|ms|mx|dr|sir|dame|lord|lady|prof|professor|rev
 const PARTICLES = new Set(["van", "von", "der", "den", "de", "del", "della", "di", "da", "dos", "du", "la", "le", "al", "el", "bin", "ibn", "st", "ter", "ten"]);
 const COMPANY_END = /[ ,]+(?:ltd|limited|plc|llp|llc|inc|cic|cio|lp|& co|and co)\.?$/i;
 const COMPANY =
-  /\d|&|\b(?:ltd|limited|plc|llp|llc|inc|cic|cio|lp|co|company|group|holdings|partners|partnership|trading|services|sons|association|society|club|trust|council|charity|school|academy|properties|estates|developments|construction|t\/a)\b/i;
+  /\d|&|\b(?:ltd|limited|plc|llp|llc|inc|cic|cio|lp|co|company|group|holdings|partners|partnership|trading|services|sons|association|society|club|trust|council|charity|school|academy|properties|estates|developments|construction)\b/i;
+
+// A longer value counts as a whole only. Its parts can take minutes to read, and no name or address is so long.
+const MAX_VALUE = 200;
+const wholeOnly = (kind: LabelKind, text: string): KnownValue[] => [{ kind, text, rule: "always" }];
+
+const pairs = (text: string) => [text, text.replace(/ ?& ?/g, " and "), text.replace(/ and /gi, " & ")];
 
 function company(name: string): KnownValue[] {
   if (name === "") return [];
   const short = name.replace(COMPANY_END, "");
-  const pairs = (text: string) => [text, text.replace(/ ?& ?/g, " and "), text.replace(/ and /gi, " & ")];
   const several = wordsOf(short).length > 1;
-  const also = several ? [...pairs(name), ...pairs(short), ...pairs(`${short} Limited`), ...pairs(`${short} Ltd`)] : [`${short} Limited`, `${short} Ltd`];
+  const noThe = short.replace(/^the /i, "");
+  const also = several ? [...pairs(name), ...pairs(short), ...pairs(`${short} Limited`), ...pairs(`${short} Ltd`), ...(noThe.includes(" ") ? pairs(noThe) : [])] : [`${short} Limited`, `${short} Ltd`];
   const values: KnownValue[] = [{ kind: "Client company", text: name, also: [...new Set(also)].filter((text) => text !== name), rule: ruleOf(name) }];
   // The first word alone, such as "Heron", can also be a word of plain English, so it counts as a name only.
   const first = short.split(" ")[0].replace(/[^\p{L}\d]+$/u, "");
@@ -124,31 +150,80 @@ function onePerson(who: Who, name: string): KnownValue[] {
 
 const withoutTitle = (name: string) => name.replace(TITLE, "").trim();
 
+// The marks between two people.
+const JOIN = / ?(?:&|\+|\/|;|\band\b) ?/i;
+
+// The first name and the last name from two fields. A first name can hold two people, such as "John and Jane".
+function people(who: Who, first: string, last: string): KnownValue[] {
+  if (first.length > MAX_VALUE || last.length > MAX_VALUE) return [...(first === "" ? [] : wholeOnly(`${who} first name`, first)), ...(last === "" ? [] : wholeOnly(`${who} last name`, last))];
+  const split = (text: string) => text.split(JOIN).flatMap((part) => part.split(/ ?, ?/)).filter((part) => part !== "");
+  const firsts = split(first).map(withoutTitle).filter((part) => part !== "");
+  // "Lord" can also be a last name.
+  const lasts = split(last).map((part) => withoutTitle(part) || part);
+  if (firsts.length < 2 && lasts.length < 2) return person(who, firsts[0] ?? "", lasts[0] ?? "");
+  const both: KnownValue[] = first === "" || last === "" ? [] : wholeText(`${who} name`, `${first} ${last}`);
+  if (lasts.length < 2) return [...both, ...firsts.flatMap((name) => person(who, name, lasts[0] ?? ""))];
+  if (lasts.length === firsts.length) return [...both, ...firsts.flatMap((name, at) => person(who, name, lasts[at]))];
+  // Nobody can say who has which last name.
+  return [...both, ...firsts.flatMap((name) => person(who, name, "")), ...lasts.flatMap((name) => person(who, "", name))];
+}
+
+// A text with more than one person, as one value. It comes back as written.
+function wholeText(kind: LabelKind, text: string): KnownValue[] {
+  const plain = text.split(JOIN).map(withoutTitle).join(" and ");
+  return [{ kind, text, also: [...new Set([...pairs(text), ...pairs(plain)])].filter((form) => form !== text), rule: ruleOf(text) }];
+}
+
 // Two people or more in one text, such as "Zeb and Wilma Fakenham". A person with no last name has the last name of the last one.
+// "Quill & Feather" has no proof of a first name, so each word is a last name, and no person has the name "Quill Feather".
 function couple(who: Who, names: readonly string[]): KnownValue[] {
-  const values = onePerson(who, names[names.length - 1]);
+  const lastOne = names[names.length - 1];
+  if (!lastOne.includes(" ")) return names.flatMap((name) => (name.includes(" ") ? onePerson(who, name) : person(who, "", name)));
+  const values = onePerson(who, lastOne);
   const last = values.find(({ kind }) => kind === `${who} last name`)?.text ?? "";
   for (const name of names.slice(0, -1)) values.push(...(/^\S+$|\s\S\.?$/.test(name) ? person(who, name, last) : onePerson(who, name)));
   return values;
 }
 
+// "T/A", "t/as", "T.A.", "trading as", and "trading name" between a person or a firm and the name of its trade.
+const TRADING = /(?:^|[ ,;(-]+)(?:t ?[/\\] ?as?\.?|t\.as?\.?|trading (?:as|name)(?: is)?)(?=[ :)]|$)[ :)-]*/i;
+
+// The two sides of a text of a sole trader. Undefined for each other text.
+function sidesOf(name: string): [string, string] | undefined {
+  // "TA" in capitals counts between two words only. "T.A. Testley" has two initials.
+  const text = name.replace(/(?<=\S[ ,(]+)TA(?=[ )]+\S)/, "T/A");
+  const match = TRADING.exec(text);
+  if (!match || (match.index === 0 && /^t\./i.test(match[0]))) return undefined;
+  const left = text.slice(0, match.index).replace(/[ ,]+(?:also|formerly|previously|currently|now)$/i, "");
+  return [clean(left), clean(text.slice(match.index + match[0].length).replace(/\)$/, ""))];
+}
+
+function firm(who: Who, name: string): KnownValue[] {
+  const sides = sidesOf(name);
+  if (!sides) return company(name);
+  const [left, right] = sides;
+  const values = left === "" ? [] : wholeName(who, left);
+  if (right === "") return values;
+  values.push(...firm(who, right));
+  if (left !== "") values.push({ kind: "Client company", text: name, also: [name.replace(TITLE, ""), ...[left, withoutTitle(left)].flatMap((one) => [`${one} T/A ${right}`, `${one} trading as ${right}`])].filter((text) => text !== name), rule: ruleOf(name) });
+  return values;
+}
+
 // A name in one text. It can be a company, and then its words are not the names of a person.
 function wholeName(who: Who, name: string): KnownValue[] {
-  const names = name.split(/ ?(?:&|\+|\/|\band\b) ?/i).map(withoutTitle).filter((text) => text !== "");
+  if (sidesOf(name)) return firm(who, name);
+  const names = name.split(JOIN).map(withoutTitle).filter((text) => text !== "");
   if (names.length === 0) return [];
   const hasTitle = TITLE.test(name);
   if (!hasTitle && COMPANY.test(name.replaceAll("&", " "))) return company(name);
   const parts = names.map((text) => text.split(/ ?, ?/).filter((part) => part !== ""));
-  if (parts.every((part) => part.length < 2)) {
-    if (names.length === 1) return onePerson(who, names[0]);
-    // "Quill & Feather" is a company or two people. Code knows both.
-    return [...couple(who, names), ...(hasTitle || !name.includes("&") ? [] : company(name))];
-  }
+  const both = names.length === 1 ? [] : wholeText(!hasTitle && /[&+]/.test(name) ? "Client company" : `${who} name`, name);
+  if (parts.every((part) => part.length < 2)) return names.length === 1 ? onePerson(who, names[0]) : [...both, ...couple(who, names)];
   // "Mockley, John and Jane" has the last name first. Each other list gives one name in each part.
   const [[last, first, ...more], ...others] = parts;
   const isTurned = first !== undefined && more.length === 0 && others.every((part) => part.length === 1) && (!last.includes(" ") || PARTICLES.has(last.split(" ")[0].toLowerCase()));
-  if (isTurned) return [first, ...others.map(([part]) => part)].flatMap((part) => person(who, withoutTitle(part), last));
-  return parts.flat().flatMap((part) => onePerson(who, withoutTitle(part)));
+  if (isTurned) return [...both, ...[first, ...others.map(([part]) => part)].flatMap((part) => person(who, withoutTitle(part), last))];
+  return [...both, ...parts.flat().flatMap((part) => onePerson(who, withoutTitle(part)))];
 }
 
 const STREETS: readonly (readonly [string, string])[] = [
@@ -184,14 +259,32 @@ function streetForms(line: string): string[] {
 // "Flat 2", "Unit 5B", or "Flat A", and the rest of the line after it.
 const UNIT = /^(?:flat|unit|apartment|apt|suite|studio|room|maisonette)\.? (?:no\.? ?)?(?:\d{1,4}[a-z]?|[a-z]\d{0,3})(?![a-z\d])/i;
 
+// Words that end the name of a street or a building.
+const STREET_WORDS = new Set([
+  ...STREETS.flat(),
+  ..."way hill park row mews walk view house green parade yard wharf quay estate circus rise end croft meadow meadows field fields building buildings lodge cottage cottages farm gate vale".split(" "),
+]);
+const isStreetWord = (word: string | undefined) => word !== undefined && STREET_WORDS.has(word.toLowerCase().replace(/\.$/, ""));
+const POSTCODE_END = /^(.*\S)[ ,]+[a-z]{1,2}\d[a-z\d]? ?\d[a-z]{2}$/i;
+
 // A line and each part of it that a person can write alone: "Flat 2 14 Willow Lane" also gives "14 Willow Lane".
 function partsOf(line: string): string[] {
   const parts = new Set<string>();
   const add = (text: string) => {
     const part = text.replace(/^[ ,;/-]+|[ ,;]+$/g, "");
-    if (part === "" || parts.has(part)) return;
+    if (part === "" || parts.has(part) || (part !== line && isStreetWord(part))) return;
     parts.add(part);
     for (const piece of part.split(/[,;]/)) add(piece);
+    const code = POSTCODE_END.exec(part);
+    if (code) add(code[1]);
+    // "14 Willow Lane Testford" has no mark after the street, so the street word is the end of it.
+    const words = part.split(" ");
+    for (let at = 1; at < words.length - 1; at += 1) {
+      if (!isStreetWord(words[at]) || isStreetWord(words[at + 1]) || (/^st\.?$/i.test(words[at]) && /\d/.test(words[at - 1]))) continue;
+      add(words.slice(0, at + 1).join(" "));
+      add(words.slice(at + 1).join(" "));
+      break;
+    }
     const unit = UNIT.exec(part);
     if (unit) add(part.slice(unit[0].length));
     // "The Old Fakery 14 Willow Lane" has a house number inside.
@@ -220,21 +313,22 @@ function addressLine(client: boolean, line: string): KnownValue[] {
 
 function valuesOf({ part, client }: Role, text: string): KnownValue[] {
   const who: Who = client ? "Client" : "Contact";
+  const isLong = text.length > MAX_VALUE;
   const always = (kind: LabelKind, value = text): KnownValue[] => [{ kind, text: value, rule: "always" }];
   switch (part) {
     case "title":
       return [];
     case "first":
-      return person(who, text, "");
+      return people(who, text, "");
     case "last":
-      return person(who, "", text);
+      return people(who, "", text);
     case "person":
-      return wholeName(who, text);
+      return isLong ? wholeOnly(`${who} name`, text) : wholeName(who, text);
     case "company":
-      return company(text);
+      return isLong ? wholeOnly("Client company", text) : firm(who, text);
     case "line":
     case "address":
-      return addressLine(client, text);
+      return isLong ? wholeOnly(client ? "Client address" : "Address", text) : addressLine(client, text);
     case "town":
       return [{ kind: client ? "Client town" : "Town", text, rule: ruleOf(text) }];
     case "county":
@@ -355,14 +449,14 @@ export function knownValues({ client = {}, answers = [], set }: PersonalData): K
   };
 
   const [first, last, name] = [clean(client.firstname), clean(client.surname), clean(client.name)];
-  values.push(...person("Client", first, last));
+  values.push(...people("Client", first, last));
   const plain = (text: string) => fold(text.replace(TITLE, "")).text.trim();
-  if (plain(name) !== plain(`${first} ${last}`)) values.push(...wholeName("Client", name));
+  if (plain(name) !== plain(`${first} ${last}`)) add({ part: "person", client: true }, name);
   for (const [field, part] of CLIENT_FIELDS) add({ part, client: true }, cleanFor(part, client[field]));
 
   const controls = controlRoles(set);
   // The first name and the last name of one person come in two answers. They share the start of the name and the row.
-  const people = new Map<string, { client: boolean; first: string; last: string }>();
+  const pairsOfNames = new Map<string, { client: boolean; first: string; last: string }>();
   for (const { questionName: answerName, value } of answers) {
     if (value === null || value.trim() === "") continue;
     const lower = answerName.toLowerCase();
@@ -372,11 +466,12 @@ export function knownValues({ client = {}, answers = [], set }: PersonalData): K
     if (!role) continue;
     if (role.part === "first" || role.part === "last") {
       const key = `${base.replace(/_?(?:first_?name|forenames?|surname|last_?name)$/, "")}${row}`;
-      const one = people.get(key) ?? { client: role.client, first: "", last: "" };
+      const one = pairsOfNames.get(key) ?? { client: role.client, first: "", last: "" };
       one[role.part] = clean(value);
-      people.set(key, one);
+      pairsOfNames.set(key, one);
     } else add(role, cleanFor(role.part, value));
   }
-  for (const one of people.values()) values.push(...person(one.client ? "Client" : "Contact", one.first, one.last));
-  return values.filter(({ text }) => isUseful(text));
+  for (const one of pairsOfNames.values()) values.push(...people(one.client ? "Client" : "Contact", one.first, one.last));
+  // The one gate for each value, from each source.
+  return values.filter(({ text }) => isUseful(text) && !saysNothing(text));
 }

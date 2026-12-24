@@ -65,7 +65,7 @@ export const CHAT_TEXT = {
   caseReading: (caseId: number) => `Assist sent nothing to the model, because it still reads case ${caseId}. Wait until the case is open. Then send the message again.`,
   // isOpen is true while that case is open. A new conversation then does not help.
   caseNotRead: (caseId: number, isOpen: boolean) =>
-    `Assist sent nothing to the model. It could not read all of case ${caseId}, so it cannot hide the personal data of that case. Open the case again, or choose "Use real data".${isOpen ? "" : " You can also start a new conversation."}`,
+    `Assist sent nothing to the model. It could not read all of case ${caseId}, so it cannot hide the personal data of that case. Open the case again, or choose "Use real data" and send a new message.${isOpen ? "" : " You can also start a new conversation."}`,
   // The status line for a screen reader.
   status: {
     started: "Assist started a reply.",

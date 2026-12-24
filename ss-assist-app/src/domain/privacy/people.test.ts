@@ -147,6 +147,11 @@ describe("words that are no value", () => {
     expect(values).toEqual([]);
   });
 
+  it("keeps a last name that is also a title, inside the full name", () => {
+    const labels = labelsOf({ firstname: "John", surname: "Lord" });
+    expect(labels.hide("John Lord, J Lord, my Lord")).toBe("[Client name 1], [Client name 2], my Lord");
+  });
+
   it("keeps the other parts of a value", () => {
     const labels = labelsOf({ address1: "Unknown, 14 Willow Lane", firstname: "Unknown", surname: "Mockley" });
     expect(labels.hide("Unknown Mockley of 14 Willow Lane, Unknown")).not.toMatch(/mockley|willow/i);
