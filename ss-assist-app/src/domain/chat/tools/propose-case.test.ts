@@ -83,6 +83,13 @@ describe("propose_status_change", () => {
     expect(outcome.text).toMatch(reason);
   });
 
+  it("shows the line of a refusal to the person only", async () => {
+    const { outcome } = await propose({ status: "Lapsed" }, STATE, { ok: false, refused: "Made-up reason for the model.", line: "This case is Draft." });
+    expect(outcome).toMatchObject({ state: "refused", line: "This case is Draft." });
+    expect(outcome.text).toContain("Made-up reason for the model.");
+    expect(outcome.text).not.toContain("Draft");
+  });
+
   it("says that an issue blocks Confirm, and gives the reason of the page", async () => {
     expect(noteOf((await propose({ status: "Lapsed" }, STATE, { ok: true, data: { ...PROPOSED, blocked: true } })).outcome.text)).toContain("blocks Confirm");
     expect((await propose({ status: "Lapsed" }, STATE, { ok: false, refused: "Made-up reason." })).outcome).toMatchObject({ state: "refused", line: "Made-up reason." });

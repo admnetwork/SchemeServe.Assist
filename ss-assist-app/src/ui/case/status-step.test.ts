@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ApiClient, ApiResult } from "../../client/api";
 import { READ_BACK_TEXT, type StatusChange } from "../../domain/case/status-read-back";
 import { emailsAreReal } from "../../domain/checks/case/emails-are-real";
@@ -65,13 +65,20 @@ function history(ids = [RECORD_ID]) {
 type PostReply = ApiResult<unknown> | "throw";
 
 // A fake ApiClient. It records each call. post gives the reply, or throws. get gives the record and the history.
-function fakeApi(post: PostReply, readRecord: unknown = record()) {
+// now is the record before the write, and undefined is a read that fails.
+function fakeApi(post: PostReply, readRecord: unknown = record(), now: unknown = record(RECORD_ID, "Quotation")) {
   const calls: string[] = [];
+  let read = false;
   const ok = (data: unknown): ApiResult<unknown> => ({ ok: true, status: 200, data });
   const api = {
     get: async (path: string) => {
       calls.push(`GET ${path}`);
-      if (path === `/cases/caserecords/${RECORD_ID}`) return ok(readRecord);
+      if (path === `/cases/caserecords/${RECORD_ID}`) {
+        const first = !read;
+        read = true;
+        if (first) return now === undefined ? { ok: false, kind: "http", status: 500 } : ok(now);
+        return ok(readRecord);
+      }
       if (path.startsWith(`/cases/${CASE_ID}/history`)) return ok(history());
       return { ok: false, kind: "http", status: 404 };
     },
@@ -89,6 +96,7 @@ function fakeApi(post: PostReply, readRecord: unknown = record()) {
 
 async function run(api: ApiClient, change: StatusChange = CHANGE, accessGroup: string | undefined = "Administrators") {
   let detail: StatusRunDetail | undefined;
+  const onChanged = vi.fn();
   const outcome = await statusStep({
     api,
     caseId: CASE_ID,
@@ -97,23 +105,64 @@ async function run(api: ApiClient, change: StatusChange = CHANGE, accessGroup: s
     laterQuote: false,
     referredBefore: false,
     historyBefore: true,
+    onChanged,
     onDetail: (value) => {
       detail = value;
     },
   });
-  return { outcome, detail };
+  return { outcome, detail, onChanged };
 }
 
 function reads(calls: string[]) {
   return calls.filter((call) => call.startsWith("GET"));
 }
 
+const FIRST_READ = `GET /cases/caserecords/${RECORD_ID}`;
+
+// Review of Task 17: the record can change between the pick and Confirm.
+describe("the read directly before the send", () => {
+  const PENDING: StatusChange = { ...CHANGE, target: "Pending" };
+  const posts = (calls: string[]) => calls.filter((call) => call.startsWith("POST"));
+
+  it.each(["Administrators", "AdmSuperUsers", "Users", "Clients"])("sends nothing for %s when the status changed, and says what changed", async (group) => {
+    const { api, calls } = fakeApi({ ok: true, status: 200, data: {} }, record(), record(RECORD_ID, "On Cover"));
+    const { outcome, onChanged } = await run(api, PENDING, group);
+    expect(outcome).toEqual({ state: "failed", message: STATUS_TEXT.changed("Quotation", "On Cover") });
+    expect(posts(calls)).toEqual([]);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends nothing when the record is now referred", async () => {
+    const { api, calls } = fakeApi({ ok: true, status: 200, data: {} }, record(), { ...record(RECORD_ID, "Quotation"), referred: true });
+    const { outcome, onChanged } = await run(api);
+    expect(outcome).toEqual({ state: "failed", message: STATUS_TEXT.referredChanged(true) });
+    expect(posts(calls)).toEqual([]);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["Administrators", "Users"])("sends nothing for %s when the read fails", async (group) => {
+    const { api, calls } = fakeApi({ ok: true, status: 200, data: {} }, record(), undefined);
+    const { outcome, onChanged } = await run(api, PENDING, group);
+    expect(outcome).toEqual({ state: "failed", message: STATUS_TEXT.notRead });
+    expect(posts(calls)).toEqual([]);
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it("reads the history too before :setoncover, and sends once when nothing changed", async () => {
+    const { api, calls } = fakeApi({ ok: true, status: 200, data: {} }, record(RECORD_ID, "On Cover"));
+    expect((await run(api, { ...CHANGE, target: "On Cover" }, "Users")).outcome.state).toBe("done");
+    expect(calls.slice(0, 2).sort()).toEqual([`GET /cases/${CASE_ID}/history?Skip=0&Size=100`, FIRST_READ].sort());
+    expect(calls[2]).toMatch(/^POST .*:setoncover$/);
+    expect(posts(calls)).toHaveLength(1);
+  });
+});
+
 describe("statusStep", () => {
   it("gives failed with no read when the client refused the label before the send", async () => {
     const { api, calls } = fakeApi({ ok: true, status: 200, data: {} });
     const { outcome, detail } = await run(api, { ...CHANGE, target: "Error" as StatusChange["target"] });
     expect(outcome).toEqual({ state: "failed", message: READ_BACK_TEXT.notSent });
-    expect(calls).toEqual([]);
+    expect(calls).toEqual([FIRST_READ]);
     expect(detail?.sent).toBe(false);
   });
 
@@ -122,7 +171,7 @@ describe("statusStep", () => {
     const { outcome, detail } = await run(api);
     expect(outcome.state).toBe("failed");
     expect(outcome.message).toBe(READ_BACK_TEXT.notSent);
-    expect(reads(calls)).toEqual([]);
+    expect(reads(calls)).toEqual([FIRST_READ]);
     expect(detail?.sent).toBe(false);
     expect(detail?.after).toBeNull();
   });
@@ -131,7 +180,7 @@ describe("statusStep", () => {
     const { api, calls } = fakeApi({ ok: false, kind: "timeout" });
     const { outcome, detail } = await run(api);
     expect(outcome).toEqual({ state: "outcome unknown", message: READ_BACK_TEXT.timeout, loadAgain: true });
-    expect(reads(calls).sort()).toEqual([`GET /cases/${CASE_ID}/history?Skip=0&Size=100`, `GET /cases/caserecords/${RECORD_ID}`].sort());
+    expect(reads(calls).sort()).toEqual([FIRST_READ, `GET /cases/${CASE_ID}/history?Skip=0&Size=100`, `GET /cases/caserecords/${RECORD_ID}`].sort());
     expect(detail?.sent).toBe(true);
   });
 
@@ -139,7 +188,7 @@ describe("statusStep", () => {
     const { api, calls } = fakeApi("throw");
     const { outcome } = await run(api);
     expect(outcome).toEqual({ state: "outcome unknown", message: READ_BACK_TEXT.unclear, loadAgain: true });
-    expect(reads(calls)).toHaveLength(2);
+    expect(reads(calls)).toHaveLength(3);
   });
 
   it("gives unknown when the read gives another case record", async () => {

@@ -254,6 +254,31 @@ describe("a conversation about a scheme", () => {
 // The scheme that a message of read_open_scheme gives.
 const openIn = (message: ChatTurnMessage | undefined) => dataOf<{ scheme: { schemeId: number } | null }>(message?.content ?? "").scheme;
 
+// These two went with the old sender of the message box.
+describe("Enter in the message box", () => {
+  it("sends nothing while an input method composes text", async () => {
+    const api = server([]);
+    await start(api);
+    fireEvent.change(composer(), { target: { value: "Hello" } });
+    fireEvent.keyDown(composer(), { key: "Enter", keyCode: 229 });
+    fireEvent.keyDown(composer(), { key: "Enter", isComposing: true });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(chatCalls(api)).toHaveLength(0);
+    expect(composer().value).toBe("Hello");
+  });
+
+  it("sends once for two fast presses", async () => {
+    const api = server([]);
+    await start(api);
+    fireEvent.change(composer(), { target: { value: "Hello" } });
+    fireEvent.keyDown(composer(), { key: "Enter" });
+    fireEvent.keyDown(composer(), { key: "Enter" });
+    await log().findByText("Made-up last reply.");
+    await idle();
+    expect(chatCalls(api)).toHaveLength(1);
+  });
+});
+
 describe("the date of today", () => {
   it("goes with each request from the clock of the person, also after midnight, and never into the conversation", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });

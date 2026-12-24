@@ -174,6 +174,31 @@ describe("the proposal and the write below Administrators", () => {
     await waitFor(() => expect(result.queryByText(/did not change/)).toBeNull());
   });
 
+  // Review of Task 17: somebody else put the case on cover after the pick.
+  it("sends nothing when the case changed after the pick, and shows the proposal again with the status now", async () => {
+    const api = await start("Users");
+    await pick(/^Pending/, "Pending");
+    api.state.status = "On Cover";
+    fireEvent.click(within(panel().getByRole("region", { name: "Change" })).getByRole("button", { name: /^Confirm/ }));
+    await panel().findByRole("heading", { name: `Proposal 2: Set case ${CASE_ID} to Pending` }, { timeout: 5000 });
+    expect(writes(api)).toEqual([]);
+    expect(within(screen.getByRole("log")).getByText(/The case was at Quotation when you picked the status, and it is at On Cover now\./)).toBeTruthy();
+    expect(panel().getByText("This case is On Cover. An administrator can change it.")).toBeTruthy();
+    expect(panel().queryByRole("button", { name: /^Confirm/ })).toBeNull();
+  });
+
+  it("shows the status now as before, and an administrator can confirm it then", async () => {
+    const api = await start("Administrators", {}, { [SET]: () => json(200, {}) });
+    await pick(/^Pending/, "Pending");
+    api.state.status = "On Cover";
+    fireEvent.click(within(panel().getByRole("region", { name: "Change" })).getByRole("button", { name: /^Confirm/ }));
+    await panel().findByRole("heading", { name: `Proposal 2: Set case ${CASE_ID} to Pending` }, { timeout: 5000 });
+    expect(writes(api)).toEqual([]);
+    expect(within(panel().getByRole("region", { name: "Change" })).getAllByText(/On Cover/).length).toBeGreaterThan(0);
+    await confirm();
+    expect(writes(api)).toEqual([[SET, JSON.stringify({ status: "Pending" })]]);
+  });
+
   it("keeps the picker and the write of an administrator as they were", async () => {
     const api = await start("Administrators", {}, { [SET]: () => json(400, { title: "Synthetic refusal" }) });
     await pick(/^On Cover/, "On Cover");

@@ -125,9 +125,13 @@ describe("a status that the signed-in user cannot set", () => {
     expect([...pickStatus.mock.calls, ...openCaseById.mock.calls]).toEqual([]);
   });
 
-  it("gives the reason of the record, and opens no proposal", async () => {
-    const { views, pickStatus } = setUp((_status, openCase) => (openCase ? "Made-up reason of the record." : undefined));
-    expect(await views.proposeStatus(wanted)).toEqual({ ok: false, refused: "Made-up reason of the record." });
+  // The reason holds the status of the record, and the person can share no case with the chat.
+  it("shows the reason of the record to the person, gives none of it to the model, and opens no proposal", async () => {
+    const { views, pickStatus } = setUp((_status, openCase) => (openCase ? "This case is Lapsed." : undefined));
+    const shown = await views.proposeStatus(wanted);
+    expect(shown).toMatchObject({ ok: false, line: "This case is Lapsed." });
+    expect("refused" in shown && shown.refused).toMatch(/administrator/);
+    expect("refused" in shown && shown.refused).not.toContain("Lapsed");
     expect(pickStatus).not.toHaveBeenCalled();
   });
 });

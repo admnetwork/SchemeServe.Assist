@@ -122,6 +122,16 @@ describe("the mapping from the chat", () => {
     expect(callsTo(api, "/usage").map(({ init }) => String(init.body)).join("\n")).not.toMatch(/thatch|Exampleton|made-up\.md/);
   });
 
+  it("runs no model task on the submission when the person asked for something else", async () => {
+    const api = server([ask("c1", "map_submission")], mapping);
+    await start(api);
+    await addByHand();
+    await send("What is the name of the scheme?");
+    await settle();
+    expect(callsTo(api, ACT_URL)).toEqual([]);
+    expect(resultOf(api, "c1")).toContain(MAP_BUTTON);
+  });
+
   it("does not start with Hide personal data, and the button of the page says that the text goes as it is", async () => {
     localStorage.setItem("ss-assist.chat-data", storedChoice("hide"));
     const api = server([ask("c1", "map_submission")], mapping);
@@ -177,6 +187,15 @@ describe("the quote form from the chat", () => {
     // One request: the page has a proposal, so the reply of the model needs no correction.
     expect(callsTo(api, CHAT_URL)).toHaveLength(turns + 1);
     expect(api.calls.filter(({ url, init }) => init.method === "POST" && new URL(url, "https://assist.invalid").pathname === "/quote/")).toEqual([]);
+  });
+
+  it("opens no form when the person asked for something else", async () => {
+    const api = server([ask("c1", "propose_quote")]);
+    await start(api);
+    await send("What is the name of the scheme?");
+    await settle();
+    expect(callsTo(api, ":initialise")).toEqual([]);
+    expect(resultOf(api, "c1")).toContain("did not ask for a quote");
   });
 
   it("keeps the submission that is open, and says what is open in it", async () => {

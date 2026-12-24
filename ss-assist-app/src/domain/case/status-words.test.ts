@@ -66,6 +66,14 @@ describe("statusOfPerson", () => {
     ["Why not decline it?", "Declined", false],
     ["Why don't we lapse it?", "Lapsed", false],
     ["It is not on cover.", "On Cover", false],
+    // A question about a status is no request.
+    ["Did we decline this case?", "Declined", false],
+    ["did we decline this case", "Declined", false],
+    ["Should we cancel it?", "Cancelled", false],
+    ["Is this case on cover?", "On Cover", false],
+    ["What happens when I lapse it?", "Lapsed", false],
+    ["Can you decline it?", "Declined", true],
+    ["Did we decline this case? If not, decline it.", "Declined", true],
     ["Do not decline it, and never decline it later.", "Declined", false],
     // The near ones: one mention with no negative before it is a request.
     ["Decline it, do not wait.", "Declined", true],
@@ -80,7 +88,7 @@ describe("statusOfPerson", () => {
   ])("reads %j", (text, status, isRequest) => {
     const result = ask([text], { status });
     expect(result.ok, JSON.stringify(result)).toBe(isRequest);
-    if (!result.ok) expect(result.reason).toMatch(/negative.*Ask the person.*On Cover/s);
+    if (!result.ok) expect(result.reason).toMatch(/do not ask for it.*Ask the person.*On Cover/s);
   });
 
   it("lets a last message with a negative count, and not the older request", () => {
@@ -129,6 +137,11 @@ describe("statusOfPerson", () => {
     });
   });
 
+  it("takes a yes after a question of the person", () => {
+    const replied = "It is at Quotation. Shall I set it to Lapsed?";
+    expect(ask(["Did we lapse it?", "yes"], { replied })).toEqual({ ok: true, start: 1, answered: replied });
+  });
+
   it("lets the answer count, and not an older message", () => {
     expect(ask(["Lapse it.", "yes"], { replied: "Shall I set it to NTU?" })).toMatchObject({ ok: false });
     expect(ask(["Lapse it.", "no"], { replied: "Shall I set it to Lapsed?" })).toMatchObject({ ok: false });
@@ -141,7 +154,38 @@ describe("statusOfPerson", () => {
   describe("the case", () => {
     it("takes an id that the person wrote", () => {
       expect(ask(["Lapse 916230, please."], { caseId: 916230 })).toEqual({ ok: true, start: 0 });
-      expect(ask(["I mean case 916230.", "Lapse it."], { caseId: 916230 })).toEqual({ ok: true, start: 0 });
+      expect(ask(["I mean case 916230.", "Lapse it."], { caseId: 916230, openCaseId: undefined })).toEqual({ ok: true, start: 0 });
+    });
+
+    // Review of Task 17: a number that is not the case, or more than one case.
+    it.each<[string, number | undefined, RegExp | undefined]>([
+      ["Lapse it, the premium of 500 is too low", 500, /did not write this case id/],
+      ["Lapse it, the premium of 500 is too low", undefined, undefined],
+      ["Lapse it from 1 October 2026", 2026, /did not write this case id/],
+      ["Lapse it, the shop is in LS12", 12, /did not write this case id/],
+      ["Lapse 1234", undefined, /1234/],
+      ["Lapse 1234", 1234, /1234/],
+      ["Lapse case no 1234", 1234, undefined],
+      ["Lapse case no 1234", undefined, /caseId/],
+      ["Lapse 700001 and 620001", undefined, /700001, 620001/],
+      ["Lapse 700001 and 620001", 700001, /700001, 620001/],
+      ["Lapse case 700001, not case 700002", 700002, /700001, 700002/],
+      ["Lapse case 700001, not case 700002", 700001, /700001, 700002/],
+      ["Lapse 700001", OPEN, /caseId/],
+    ])("reads %j with the id %s", (text, caseId, reason) => {
+      const result = ask([text], { caseId });
+      expect(result.ok, JSON.stringify(result)).toBe(reason === undefined);
+      if (!result.ok) expect(result.reason).toMatch(reason!);
+    });
+
+    it("does not take a case of an earlier message in place of the open case", () => {
+      expect(ask(["What is case 700002?", "Lapse it."], { caseId: 700002 })).toMatchObject({ ok: false });
+      expect(ask(["What is case 700002?", "Lapse it."])).toEqual({ ok: true, start: 1 });
+    });
+
+    it("counts a number of the question with the numbers of the words", () => {
+      expect(ask(["Lapse 1234.", "yes"], { caseId: 1234, replied: "Set case 1234 to Lapsed?" })).toMatchObject({ ok: true });
+      expect(ask(["Lapse 700001.", "yes"], { caseId: 700002, replied: "Set case 700002 to Lapsed?" })).toMatchObject({ ok: false });
     });
 
     it("refuses an id that the person did not write", () => {

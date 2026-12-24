@@ -15,9 +15,9 @@ const FORM: QuoteShown = { opened: true, form: true, stage: "loading", openDecis
 
 function setUp(quote: QuoteShown = FORM) {
   const mapSubmission = vi.fn(async () => ({ ok: true, data: {} }) as const);
-  const proposeQuote = vi.fn(async () => ({ ok: true, data: quote }) as const);
+  const proposeQuote = vi.fn(async (_asked: boolean) => ({ ok: true, data: quote }) as const);
   const base = portsWith({});
-  const run = (name: string, state: Partial<ChatState>, args: unknown = {}) => runCall(callFor(name, args), { ...OPEN, ...state }, { ...base, views: { ...base.views, mapSubmission, proposeQuote } });
+  const run = (name: string, state: Partial<ChatState>, args: unknown = {}) => runCall(callFor(name, args), { ...OPEN, said: ["Map the submission, and make a quote"], ...state }, { ...base, views: { ...base.views, mapSubmission, proposeQuote } });
   return { mapSubmission, proposeQuote, run };
 }
 
@@ -28,6 +28,17 @@ describe("map_submission", () => {
     expect(outcome).toMatchObject({ state: "done", line: "The model maps the submission" });
     expect(mapSubmission).toHaveBeenCalledTimes(1);
     expect(outcome.text).not.toMatch(/thatch|Exampleton|made-up\.txt/);
+  });
+
+  // Review of Task 17: a rule can hold an instruction, so only the words of the person start a model task.
+  it("starts nothing when the person did not ask for it, and offers the button", async () => {
+    const { mapSubmission, run } = setUp();
+    const outcome = await run("map_submission", { submission: BY_HAND, said: ["What is the name of the scheme?"] });
+    expect(outcome).toMatchObject({ state: "refused", line: "Not done: you did not ask for the mapping of the submission." });
+    expect(outcome.text).toContain('"Map it with the model: the text goes as it is"');
+    expect(mapSubmission).not.toHaveBeenCalled();
+    await run("map_submission", { submission: BY_HAND, said: ["What now?", "yes"], replied: "Shall I start the mapping?" });
+    expect(mapSubmission).toHaveBeenCalledTimes(1);
   });
 
   it("does not start with Hide personal data, says why, and names the button", async () => {
@@ -70,6 +81,13 @@ describe("propose_quote", () => {
     expect(outcome).toMatchObject({ state: "done", line: "Opened the quote form" });
     expect(outcome.text).toContain("Nothing is written.");
     expect(outcome.text).toContain('Only the person presses "Check now"');
+  });
+
+  it("tells the page if the person asked for a quote, because a new form sends a request", async () => {
+    const { proposeQuote, run } = setUp();
+    await run("propose_quote", {});
+    await run("propose_quote", { said: ["What is the name of the scheme?"] });
+    expect(proposeQuote.mock.calls).toEqual([[true], [false]]);
   });
 
   it("gives the counts of what stays open, and no value", async () => {
