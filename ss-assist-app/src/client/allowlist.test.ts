@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canCheck, canSend, canWrite, CHECK_ROUTES, WRITE_ROUTES } from "./allowlist";
+import { canCheck, canSend, canWrite, CHECK_ROUTES, READ_POST_ROUTES, WRITE_ROUTES } from "./allowlist";
 
 const dev = { environment: "dev", base: "https://api.dev.schemeserve.com", readOnly: false } as const;
 // A live session is always read-only (session.ts, openSession).
@@ -871,5 +871,62 @@ describe("canSend with the rating create", () => {
 
   it.each(["/ratings", "/ratings/convert", "/ratings/31001", "/ratings/drafts", "/ratings/drafts/", "/ratings/?x=1", "/Ratings/", "/ratings//"])("refuses POST %s on dev", (path) => {
     expect(canSend(dev, "POST", path)).toBe(false);
+  });
+});
+
+// Slice 14 Task 14: the Arden search. POST /logs/search/adm (SchemeServe.LogsApi/Controllers/ArdenQueryController.cs:37-50,
+// prefix from SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:52). It reads and writes nothing, so it is
+// allowed on live.
+describe("canSend with the read-POST route", () => {
+  const SEARCH = "/logs/search/adm";
+  const labs = { environment: "labs", base: "https://api.labs.schemeserve.com", readOnly: false } as const;
+  const beta = { environment: "beta", base: "https://api.beta.schemeserve.com", readOnly: false } as const;
+
+  it("holds one route only", () => {
+    expect(READ_POST_ROUTES).toHaveLength(1);
+  });
+
+  it.each([
+    ["dev", dev],
+    ["labs", labs],
+    ["beta", beta],
+    ["live", live],
+    ["a read-only session", { ...dev, readOnly: true }],
+  ])("allows POST /logs/search/adm on %s", (_name, session) => {
+    expect(canSend(session, "POST", SEARCH)).toBe(true);
+  });
+
+  it.each([
+    ["an unknown base", { ...dev, base: "https://example.test" }],
+    ["a live base under another name", { ...dev, base: "https://api.schemeserve.com" }],
+    ["an environment that is not known", { ...dev, environment: "prod" as "dev" }],
+  ])("refuses the search on %s", (_name, session) => {
+    expect(canSend(session, "POST", SEARCH)).toBe(false);
+  });
+
+  it.each(["PUT", "PATCH", "DELETE", "post"])("refuses %s to the search route", (method) => {
+    expect(canSend(dev, method, SEARCH)).toBe(false);
+    expect(canSend(live, method, SEARCH)).toBe(false);
+  });
+
+  it.each([
+    "/logs/sink",
+    "/logs/sink/",
+    "/logs",
+    "/logs/",
+    "/logs/adm",
+    "/logs/search",
+    "/logs/search/",
+    "/logs/search/adm/",
+    "/logs/search/adm?x=1",
+    "/logs/search/adm\n",
+    "/logs/search/adm/1",
+    "/Logs/search/adm",
+    "/logs/search/ADM",
+    "/api/logs/search/adm",
+    "logs/search/adm",
+  ])("refuses POST %j on dev and on live", (path) => {
+    expect(canSend(dev, "POST", path)).toBe(false);
+    expect(canSend(live, "POST", path)).toBe(false);
   });
 });
