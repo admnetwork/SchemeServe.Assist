@@ -220,6 +220,26 @@ describe("compareBundles: same control type", () => {
   });
 });
 
+describe("compareBundles: the fields that differ", () => {
+  const differsOf = (reference: QuestionSet, built: QuestionSet) => compareSets(reference, built).questions.map((row) => (row.found ? row.differs : undefined));
+  const one = (item: Question) => setWithPages([item]);
+
+  it("names each field that differs, and none for an exact match", () => {
+    expect(differsOf(one(q("A", "A", { required: true })), one(q("A", "B", { required: false, controlType: "Date" })))).toEqual([expect.arrayContaining(["text", "required", "controlType"])]);
+    expect(differsOf(one(q("A", "A")), one(q("A", "A")))).toEqual([[]]);
+    expect(differsOf(one(q("A", "A")), setWithPages([]))).toEqual([undefined]);
+  });
+
+  it("names the system id, and the question of a column", () => {
+    expect(differsOf(one(multi("P", "Properties", [col("Use", "Use")])), one(multi("Q", "Properties", [col("Use", "Use")])))).toEqual([["formName"], ["parent"]]);
+  });
+
+  it("is empty for the exact rows only", () => {
+    const result = compare([[q("A", "A"), q("B", "B", { required: true })]], [[q("A", "A"), q("B", "B", { required: false })]]);
+    for (const row of result.questions) expect(row.found && row.differs.length === 0).toBe(row.exact);
+  });
+});
+
 describe("compareBundles: exact", () => {
   const exactOf = (reference: Partial<Question>, built: Partial<Question>) => compare([[q("A", "A", reference)]], [[q("A", "A", built)]]).questions[0].exact;
 
