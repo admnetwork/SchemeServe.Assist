@@ -25,10 +25,15 @@ enabled = true
 invocation_logs = false
 persist = true
 
-# USAGE_RATE_LIMIT: at most 30 job summaries of one user in 60 s (POST /apps/assist/api/usage).
+# The limits of one user in 60 s:
+# - USAGE_RATE_LIMIT: 30 job summaries (POST /apps/assist/api/usage).
+# - CHAT_RATE_LIMIT: 40 model calls of the chat (POST /apps/assist/api/chat). A turn makes at most 12 calls before it
+#   pauses, so a person can start three full turns in one minute.
+# - TRANSCRIBE_RATE_LIMIT: 20 recordings (POST /apps/assist/api/transcribe). A dictation sends one part a minute, and the
+#   person can also make short recordings and second tries.
 # Two bindings with the same namespace_id in one Cloudflare account share their
-# counters, so each environment has its own id. An environment does not inherit
-# this binding.
+# counters, so each limit of each environment has its own id. An environment does
+# not inherit these bindings.
 [env.dev]
 name = "ss-assist-api-dev"
 
@@ -39,11 +44,24 @@ binding = "AI"
 AI_MODEL = "@cf/zai-org/glm-5.3"
 ARDEN_LOG_DISABLED = "false"
 DEPLOYMENT_ENV = "dev"
+# The chat of slice 13. Only dev has it until Checkpoint B3. Without it, the chat route and the transcribe route give 404.
+# wrangler.toml has the same flag for the page.
+CHAT_ENABLED = "true"
 
 [[env.dev.ratelimits]]
 name = "USAGE_RATE_LIMIT"
 namespace_id = "92880001"
 simple = { limit = 30, period = 60 }
+
+[[env.dev.ratelimits]]
+name = "CHAT_RATE_LIMIT"
+namespace_id = "92880011"
+simple = { limit = 40, period = 60 }
+
+[[env.dev.ratelimits]]
+name = "TRANSCRIBE_RATE_LIMIT"
+namespace_id = "92880021"
+simple = { limit = 20, period = 60 }
 
 [[env.dev.secrets_store_secrets]]
 binding = "JWT_SIGNING_KEY_A_STORE"
@@ -81,6 +99,16 @@ name = "USAGE_RATE_LIMIT"
 namespace_id = "92880002"
 simple = { limit = 30, period = 60 }
 
+[[env.labs.ratelimits]]
+name = "CHAT_RATE_LIMIT"
+namespace_id = "92880012"
+simple = { limit = 40, period = 60 }
+
+[[env.labs.ratelimits]]
+name = "TRANSCRIBE_RATE_LIMIT"
+namespace_id = "92880022"
+simple = { limit = 20, period = 60 }
+
 [[env.labs.secrets_store_secrets]]
 binding = "JWT_SIGNING_KEY_A_STORE"
 store_id = "e21dcfc04fb34214a9b2c20d1a731d33"
@@ -117,6 +145,16 @@ name = "USAGE_RATE_LIMIT"
 namespace_id = "92880003"
 simple = { limit = 30, period = 60 }
 
+[[env.beta.ratelimits]]
+name = "CHAT_RATE_LIMIT"
+namespace_id = "92880013"
+simple = { limit = 40, period = 60 }
+
+[[env.beta.ratelimits]]
+name = "TRANSCRIBE_RATE_LIMIT"
+namespace_id = "92880023"
+simple = { limit = 20, period = 60 }
+
 [[env.beta.secrets_store_secrets]]
 binding = "JWT_SIGNING_KEY_A_STORE"
 store_id = "e21dcfc04fb34214a9b2c20d1a731d33"
@@ -152,6 +190,16 @@ DEPLOYMENT_ENV = "live"
 name = "USAGE_RATE_LIMIT"
 namespace_id = "92880004"
 simple = { limit = 30, period = 60 }
+
+[[env.live.ratelimits]]
+name = "CHAT_RATE_LIMIT"
+namespace_id = "92880014"
+simple = { limit = 40, period = 60 }
+
+[[env.live.ratelimits]]
+name = "TRANSCRIBE_RATE_LIMIT"
+namespace_id = "92880024"
+simple = { limit = 20, period = 60 }
 
 [[env.live.secrets_store_secrets]]
 binding = "JWT_SIGNING_KEY_A_STORE"

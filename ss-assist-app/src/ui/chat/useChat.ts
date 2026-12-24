@@ -50,6 +50,7 @@ export const CHAT_TEXT = {
   errors: {
     "time-limit": "The reply reached its time limit. Ask a smaller question.",
     "rate-limited": "The model is busy. Wait a minute, then send a message to try again.",
+    "too-many-requests": "Your chat made too many model calls in one minute. Wait a minute, then send a message to go on.",
     unavailable: `The model is not available. ${AGAIN}`,
     "no-binding": "The model is not set up on this server.",
     "bad-reply": `The model gave a reply that Assist cannot read. ${AGAIN}`,

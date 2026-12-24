@@ -4,7 +4,7 @@
 // This Worker binds no key. The API Worker makes each access decision.
 
 import { CLARITY_META_NAME, isClarityProjectId } from "../domain/clarity";
-import { CHAT_META_NAME, CHAT_META_ON } from "../domain/chat/flag";
+import { CHAT_META_NAME, CHAT_META_ON, isChatOn, type ChatFlagEnv } from "../domain/chat/flag";
 import { ENVIRONMENTS, environmentFromHostname, isEnvironmentName } from "../domain/environments";
 import { isLocalDev } from "./access";
 import {
@@ -22,15 +22,13 @@ import {
 
 type Binding = { fetch(request: Request): Promise<Response> };
 
-export interface UiEnv {
+export interface UiEnv extends ChatFlagEnv {
   // The service binding to the API Worker.
   API: Binding;
   ASSETS: Binding;
   DEPLOYMENT_ENV: string;
   // The Clarity project id. Absent means that Clarity is off.
   CLARITY_PROJECT_ID?: string;
-  // "true" turns the chat on (slice 13 Task 10). Each other value leaves it off.
-  CHAT_ENABLED?: string;
 }
 
 // The page gate. Send only the Cookie and the Origin of the request to the session route. The access check refuses an
@@ -149,7 +147,7 @@ export default {
     const isPage = serveAppShell || (response.status === 200 && (response.headers.get("Content-Type") ?? "").toLowerCase().startsWith("text/html"));
     const tags = [
       ...(clarityId === undefined ? [] : [{ name: CLARITY_META_NAME, content: clarityId }]),
-      ...(env.CHAT_ENABLED === "true" ? [{ name: CHAT_META_NAME, content: CHAT_META_ON }] : []),
+      ...(isChatOn(env) ? [{ name: CHAT_META_NAME, content: CHAT_META_ON }] : []),
     ];
     if (tags.length > 0 && isPage) response = await withMeta(response, tags);
     return withSecurityHeaders(withPrivateCache(response, isHashedAsset(path, response)), bases, serveAppShell, clarityId !== undefined);

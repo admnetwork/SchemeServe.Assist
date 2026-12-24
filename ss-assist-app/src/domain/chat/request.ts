@@ -6,6 +6,10 @@ import type { ToolCall } from "./tool";
 
 export const CHAT_MODES = ["fast", "deep"] as const;
 
+// The most calls in one assistant message. The browser pauses a reply with more than about 20 calls, but that reply stays in
+// the history. So this limit is far above the pause, or the Worker would refuse each later message of that conversation.
+export const MAX_CALLS_PER_MESSAGE = 200;
+
 export type ChatMode = (typeof CHAT_MODES)[number];
 
 // calls are the tool calls of an earlier reply. A tool message has the result of the call with the id callId.
@@ -52,19 +56,18 @@ function readMessages(value: unknown): ChatTurnMessage[] | string {
   if (!Array.isArray(value) || value.length === 0) return "messages must be a list that is not empty.";
   const messages: ChatTurnMessage[] = [];
   // The ids of the calls that have no result yet.
-  let open: string[] = [];
+  let open = new Set<string>();
   for (const [index, item] of value.entries()) {
     const at = `Message ${index + 1}`;
     const role: unknown = (item as Fields | null)?.role;
     if (role === "tool") {
       if (!hasOnly(item, ["role", "callId", "content"]) || typeof item.content !== "string") return `${at} must hold only role, callId, and content.`;
       const { callId, content } = item;
-      if (typeof callId !== "string" || !open.includes(callId)) return `${at} must answer one call of the assistant message before it.`;
-      open = open.filter((id) => id !== callId);
+      if (typeof callId !== "string" || !open.delete(callId)) return `${at} must answer one call of the assistant message before it.`;
       messages.push({ role, callId, content });
       continue;
     }
-    if (open.length > 0) return `${at} comes before the result of each call.`;
+    if (open.size > 0) return `${at} comes before the result of each call.`;
     if (role === "user") {
       if (!hasOnly(item, ["role", "content"]) || !isFilled(item.content)) return `${at} must hold only role and content, with text that is not empty.`;
       messages.push({ role, content: item.content });
@@ -76,15 +79,16 @@ function readMessages(value: unknown): ChatTurnMessage[] | string {
         messages.push({ role, content });
         continue;
       }
+      if (Array.isArray(calls) && calls.length > MAX_CALLS_PER_MESSAGE) return `${at} can have at most ${MAX_CALLS_PER_MESSAGE} calls.`;
       if (!Array.isArray(calls) || calls.length === 0 || !calls.every(isCall)) return `${at} has a call that is not in the expected form.`;
-      open = calls.map((call) => call.id);
-      if (new Set(open).size !== open.length) return `${at} has two calls with the same id.`;
+      open = new Set(calls.map((call) => call.id));
+      if (open.size !== calls.length) return `${at} has two calls with the same id.`;
       messages.push({ role, content, calls });
     } else {
       return `${at} must have the role user, assistant, or tool.`;
     }
   }
-  if (open.length > 0) return "The last assistant message has a call with no result.";
+  if (open.size > 0) return "The last assistant message has a call with no result.";
   if (messages.at(-1)?.role === "assistant") return "The last message must have the role user or tool.";
   return messages;
 }

@@ -7,6 +7,9 @@
 // before that point has the status of modelErrorStatus, or 504 for a time limit. After it, the status is 200, and a
 // failure is the last event of the stream. The status is 499 when the browser left before the platform accepted the call.
 // Only the usage event shows it.
+// 429 too-many-requests: the user is over CHAT_RATE_LIMIT. 429 rate-limited: the platform is busy. 503: the binding of the
+// limit is absent or fails. Local dev mode has no verified user, so it has no limit.
+// The entry (index.ts) gives 404 when the chat is off in this environment.
 //
 // When the browser leaves:
 // - request.signal aborts, and the route stops the model call. The compatibility date is before 2026-11-17, so
@@ -25,6 +28,7 @@ import { isEnvironmentName } from "../../domain/environments";
 import { originAllowed, type AccessAllowed, type AccessEnv } from "../access";
 import { ModelError, type ChatEnd, type ChatRequest, type Model, type ReasoningEffort } from "../model";
 import { CHAT_SYSTEM_TEXT } from "../prompts/chat";
+import { checkLimit, type RateLimiter } from "../rate-limit";
 import type { RouteObserver } from "../usage/collector";
 import { BYTES_PER_TOKEN, isJson, MAX_BODY_BYTES, MODEL_WINDOW_TOKENS, modelErrorStatus, readLimited, type ActResult } from "./act";
 
@@ -39,6 +43,8 @@ export const THINKING_MS = 5_000;
 // advises a line "every 15 seconds or so", because some proxies drop a silent connection after a short time.
 // Source, read on 2026-12-24: https://html.spec.whatwg.org/multipage/server-sent-events.html#authoring-notes
 export const SILENCE_MS = 15_000;
+
+export type ChatLimitEnv = { CHAT_RATE_LIMIT?: RateLimiter };
 
 // done gives the bytes of the whole stream when the model call ended. It never fails, also when the browser left.
 export type ChatStream = { status: 200; stream: ReadableStream<Uint8Array>; done: Promise<number> };
@@ -59,13 +65,17 @@ function failureOf(caught: unknown): { status: number; error: ChatErrorKind; mes
   return { status: failure.timedOut ? 504 : modelErrorStatus(failure.kind), error, message: failure.timedOut ? TIME_LIMIT_TEXT : failure.message };
 }
 
-export async function chat(request: Request, env: AccessEnv, access: AccessAllowed | "local", model: Model, observer?: RouteObserver): Promise<ActResult | ChatStream> {
+export async function chat(request: Request, env: AccessEnv & ChatLimitEnv, access: AccessAllowed | "local", model: Model, observer?: RouteObserver): Promise<ActResult | ChatStream> {
   if (request.method !== "POST") return refuse(405, "method_not_allowed", "Use POST.");
   if (!originAllowed(request, new URL(request.url), env, access === "local")) return refuse(403, "forbidden_origin", "The request must come from the Assist page.");
   if (!isJson(request)) return refuse(415, "unsupported_media_type", "The request must be application/json.");
   if (access !== "local") {
     if (!isEnvironmentName(access.environment)) return refuse(500, "unknown_environment", "The Worker environment is not known.");
     if (access.accountId === null) return refuse(403, "no_account", "Your SchemeServe session has no account id.");
+    // Before the read of the body, so that a user over the limit costs no work.
+    const limit = await checkLimit(env.CHAT_RATE_LIMIT, access);
+    if (limit === "unavailable") return refuse(503, "limit_unavailable", "Assist could not check the limit of the chat requests.");
+    if (limit === "over") return refuse(429, "too-many-requests", "Too many chat requests in one minute.");
   }
 
   // The limit of the act route. A body over it is refused, and nothing is cut.

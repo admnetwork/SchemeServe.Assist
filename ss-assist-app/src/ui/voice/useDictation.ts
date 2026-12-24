@@ -39,6 +39,7 @@ export const VOICE_TEXT = {
   gap: (part: number, ms: number) => `The browser stopped for ${ms} ms before part ${part}. A word can be missing there.`,
   failed: {
     "rate-limited": "The model is busy. Wait a minute, then try again.",
+    "too-many-requests": "You sent too many recordings in one minute. Wait a minute, then try again.",
     "time-limit": "The model reached its time limit.",
     unavailable: "The model is not available now.",
     "unreadable-audio": "The model cannot read this recording. Say it again.",

@@ -9,18 +9,13 @@
 // removes the limit. The browser ignores each status. The route logs nothing.
 // Local dev mode has no verified user, so it checks the body only. It uses no limit and gives no event.
 //
-// The rate limit binding. Source, read on 2026-12-24:
-// https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/
-// limit({ key }) resolves to { success }. The limit and the period are in wrangler.api.toml. The count is approximate,
-// and each Cloudflare location has its own.
+// src/worker/rate-limit.ts has the check of the limit.
 
 import { isEnvironmentName } from "../../domain/environments";
 import { checkUsageEvent, USAGE_EVENT_MAX_BYTES, type JobSummaryBody, type JobSummaryEvent } from "../../domain/usage/event";
 import { originAllowed, type AccessAllowed, type AccessEnv } from "../access";
+import { checkLimit, type RateLimiter } from "../rate-limit";
 import { isJson, readLimited } from "./act";
-
-// The part of the RateLimit binding that the route uses (@cloudflare/workers-types).
-export type RateLimiter = { limit(options: { key: string }): Promise<{ success: boolean }> };
 
 export type UsageEnv = AccessEnv & { USAGE_RATE_LIMIT?: RateLimiter };
 
@@ -91,13 +86,8 @@ export async function usage(request: Request, env: UsageEnv, access: AccessAllow
   if (!check.ok || check.event.kind !== "job-summary") return bad();
   if (access === "local") return { status: 204 };
 
-  let allowed: boolean;
-  try {
-    if (env.USAGE_RATE_LIMIT === undefined) throw new Error();
-    allowed = (await env.USAGE_RATE_LIMIT.limit({ key: String(access.userId) })).success;
-  } catch {
-    return refuse(503, "limit_unavailable", "Assist could not check the limit of the summaries.");
-  }
-  if (!allowed) return refuse(429, "rate_limited", "Too many job summaries in one minute.");
+  const limit = await checkLimit(env.USAGE_RATE_LIMIT, access);
+  if (limit === "unavailable") return refuse(503, "limit_unavailable", "Assist could not check the limit of the summaries.");
+  if (limit === "over") return refuse(429, "rate_limited", "Too many job summaries in one minute.");
   return { status: 204, event: check.event };
 }

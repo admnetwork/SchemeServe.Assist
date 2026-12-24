@@ -5,8 +5,9 @@ import { MAX_AUDIO_BYTES, type TranscribeAnswer, type TranscribeRequestBody } fr
 
 const ROUTE = "/apps/assist/api/transcribe";
 
-// The errors of the route that have their own text. unreachable: the request did not reach the Worker.
-export const SEND_PROBLEMS = ["rate-limited", "time-limit", "unavailable", "unreadable-audio", "unsupported_type", "too_large", "refused", "unreachable", "failed"] as const;
+// The errors of the route that have their own text. rate-limited: the model is busy. too-many-requests: this person is over
+// the limit of the Worker. unreachable: the request did not reach the Worker.
+export const SEND_PROBLEMS = ["rate-limited", "too-many-requests", "time-limit", "unavailable", "unreadable-audio", "unsupported_type", "too_large", "refused", "unreachable", "failed"] as const;
 export type SendProblem = (typeof SEND_PROBLEMS)[number];
 
 export type AudioAnswer = { ok: true; answer: TranscribeAnswer } | { ok: false; problem: SendProblem };

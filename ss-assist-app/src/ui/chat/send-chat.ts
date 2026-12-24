@@ -11,8 +11,9 @@ import { literalText } from "./markdown-blocks";
 export const CHAT_ROUTE = "/apps/assist/api/chat";
 
 // unreachable: the request did not reach the Worker. refused: the Worker answered with another code, such as bad_request.
+// too-many-requests: this person is over the limit of the Worker. rate-limited: the model is busy, for each person.
 // not-hidden: the hiding of the personal data failed, so nothing went out.
-export type SendErrorKind = ChatErrorKind | "lost" | "unreachable" | "refused" | "not-hidden";
+export type SendErrorKind = ChatErrorKind | "lost" | "unreachable" | "refused" | "too-many-requests" | "not-hidden";
 
 // text is for the conversation, and show is the same text for the page: a real value in it is never Markdown.
 // calls have the real values. unknown has the id of each call with a label that code did not give. Such a call must not run.
@@ -30,6 +31,7 @@ async function kindOf(response: Response): Promise<SendErrorKind> {
   try {
     const body = (await response.json()) as { error?: unknown } | null;
     if (TOO_LARGE.some((code) => code === body?.error)) return "too-large";
+    if (body?.error === "too-many-requests") return "too-many-requests";
     return CHAT_ERROR_KINDS.find((kind) => kind === body?.error) ?? "refused";
   } catch {
     return "refused";

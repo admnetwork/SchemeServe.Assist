@@ -41,6 +41,9 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - `X-Assist-Job` has one strict grammar. A bad header gives an event with no job, and never refuses the request.
 - `POST /apps/assist/api/usage` has the access and origin checks of the act route. It also has strict keys, closed lists, a limit of 4 KiB, and a rate limit for each user.
 - `POST /apps/assist/api/chat` has the access, origin, and size checks of the act route. The body holds messages, a mode, and tool names only. A system message, a tool definition, an effort, or another key gives 400.
+- The chat route and the transcribe route exist only in an environment with `CHAT_ENABLED = "true"` in `wrangler.api.toml`. Each other environment gives 404 before it reads the body.
+- The chat route and the transcribe route have a rate limit for each user. The Worker checks the session and the limit before it reads the body. A lost binding gives 503. No log holds the key.
+- `readChatRequest` in `src/domain/chat/request.ts` must stay linear in the size of the body. One assistant message has at most 200 calls.
 - `POST /apps/assist/api/transcribe` has the access and origin checks of the act route, a limit of 4 MiB of audio, and strict keys. The first bytes of a recording must match its type. No log, error, or usage event holds the audio, the text, or a name.
 - The names in a transcribe request must come from the question set. The Worker cannot tell a name from client data.
 - `namesForSpeech` in `src/domain/voice/names.ts` makes these names. It gets the question set only, so it cannot use an answer or a client.

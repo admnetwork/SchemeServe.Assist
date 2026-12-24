@@ -1,3 +1,4 @@
+import { isChatOn, type ChatFlagEnv } from "../domain/chat/flag";
 import { CHAT_STREAM_TYPE } from "../domain/chat/stream";
 import { ENVIRONMENTS, environmentFromHostname, isEnvironmentName } from "../domain/environments";
 import { JOB_HEADER, parseJobContext, USAGE_EVENT_HEADER } from "../domain/usage/job-context";
@@ -6,10 +7,10 @@ import { API_PATH, isApiPath, json, text, withPrivateCache, withSecurityHeaders 
 import { loadAccessConfig, type KeyEnv } from "./keys";
 import { workersAiDecider, workersAiModel, workersAiTranscriber, type ModelEnv } from "./model";
 import { act, type ActResult } from "./routes/act";
-import { chat, type ChatStream } from "./routes/chat";
+import { chat, type ChatLimitEnv, type ChatStream } from "./routes/chat";
 import { convert } from "./routes/convert";
 import { session } from "./routes/session";
-import { transcribe } from "./routes/transcribe";
+import { transcribe, type TranscribeLimitEnv } from "./routes/transcribe";
 import { usage as jobSummary, type UsageEnv } from "./routes/usage";
 import { ardenSink, type ArdenSinkEnv } from "./usage/arden-sink";
 import { usageCollector, type UsageCollector } from "./usage/collector";
@@ -17,7 +18,7 @@ import { deliver } from "./usage/sink";
 
 // The API Worker entry (slice 14, Phase 0). It serves the API paths only. The UI Worker (ui.ts) serves the pages and
 // sends each API path to this Worker through its service binding API.
-export interface Env extends KeyEnv, ModelEnv, ArdenSinkEnv, UsageEnv {
+export interface Env extends KeyEnv, ModelEnv, ArdenSinkEnv, UsageEnv, ChatFlagEnv, ChatLimitEnv, TranscribeLimitEnv {
   DEPLOYMENT_ENV: string;
 }
 
@@ -84,8 +85,12 @@ async function summary(request: Request, env: Env, access: AccessAllowed | "loca
   return body === undefined ? new Response(null, { status }) : json(body, status);
 }
 
+// The routes that an environment serves only when its chat is on. The microphone is a part of the chat.
+const CHAT_PATHS: readonly string[] = [`${API_PATH}/chat`, `${API_PATH}/transcribe`];
+
 async function api(request: Request, env: Env, pathname: string, access: AccessAllowed | "local", usage?: Usage, ctx?: WaitContext): Promise<Response> {
   const collector = usage?.collector;
+  if (CHAT_PATHS.includes(pathname) && !isChatOn(env)) return json({ error: "not_found" }, 404);
   if (pathname === `${API_PATH}/session`) {
     if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
     return json(session(access));

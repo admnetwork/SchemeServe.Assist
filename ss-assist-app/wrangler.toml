@@ -48,6 +48,7 @@ DEPLOYMENT_ENV = "dev"
 # Only this Worker has the id. It writes the id into the page and allows the Clarity hosts in the CSP.
 CLARITY_PROJECT_ID = "xxozb9ao2d"
 # The chat of slice 13. Only dev has it until Checkpoint B3. The UI Worker writes the flag into the page.
+# wrangler.api.toml has the same flag for the routes.
 CHAT_ENABLED = "true"
 
 [env.labs]
