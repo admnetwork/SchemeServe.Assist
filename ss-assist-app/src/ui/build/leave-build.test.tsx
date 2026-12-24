@@ -33,6 +33,11 @@ const panel = () => within(screen.getByRole("region", { name: "Proposal" }));
 const CONTROL_NAMES = ["Start", "Open or find", "History, 1 proposal"];
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
 const press = (name: string | RegExp) => fireEvent.click(button(name));
+// The workspace learns the state of the build in an effect. So a control can come on after the view shows the end of a run.
+const pressWhenOn = async (name: string) => {
+  await waitFor(() => expect(button(name).disabled).toBe(false));
+  press(name);
+};
 const asked = () => screen.queryByRole("group", { name: LEAVE_TEXT.ask });
 const isBuildThere = () => panel().queryByRole("listitem", { name: "1. Proposer" }) !== null;
 
@@ -63,7 +68,7 @@ function echo({ message, sources }: { message: string; sources: Omit<Source, "id
 
 async function openBuild({ hold = {}, first }: { hold?: Hold; first?: string } = {}) {
   const api = fakeFetch((url, init) => {
-    if (importHold.wait !== undefined) return importHold.wait;
+    if (importHold.wait !== undefined) return importHold.wait.then((reply) => reply.clone());
     const { pathname } = new URL(url, "https://assist.test");
     if (pathname === "/insurers/" || pathname === "/datalookups/") return json(200, { skip: 0, size: 100, totalItemCount: 0, items: [] });
     if (url.endsWith("/api/session")) return json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 });
@@ -79,7 +84,7 @@ async function openBuild({ hold = {}, first }: { hold?: Hold; first?: string } =
   if (first !== undefined) {
     send(first);
     await screen.findByRole("button", { name: "History, 1 proposal" });
-    press("Start");
+    await pressWhenOn("Start");
   }
   fireEvent.click(await screen.findByRole("button", { name: /^Build from a source/ }));
   await panel().findByRole("heading", { name: BUILD_TEXT.title });
@@ -166,8 +171,8 @@ describe("the controls that close the build view", () => {
     fireEvent.click(button(name));
     expect(asked()).toBeNull();
     expect(panel().getByRole("heading", { name: "Bundle of synth" })).toBeTruthy();
-    // The scheme create gets a failure. The import did not finish, so the control asks again.
-    await act(async () => wait.resolve(json(500, { error: "failed" })));
+    // Each held request gets a failure. The import did not finish, so the control asks again.
+    await act(async () => wait.resolve(json(400, { error: "failed" })));
     await waitFor(() => expect(button(name).disabled).toBe(false), { timeout: 10000 });
     press(name);
     expect(asked()).toBeTruthy();
@@ -223,8 +228,7 @@ describe("the controls that close the build view", () => {
     const one = addDoneBatch(withTotal(started, 2), { file: "a.json", sha256: "a".repeat(64) });
     for (const map of [started, withTotal(started, 2), one]) {
       await load(map);
-      await waitFor(() => expect(button("Start").disabled).toBe(false));
-      press("Start");
+      await pressWhenOn("Start");
       expect(asked()).toBeTruthy();
       press(LEAVE_TEXT.cancel);
     }
@@ -241,17 +245,17 @@ describe("the controls that close the build view", () => {
     await finished();
     fireEvent.click(panel().getByRole("button", { name: STEP_TEXT.download }));
     await panel().findByText(STEP_TEXT.downloaded("assist-build-synth.zip"));
-    press("Start");
+    await pressWhenOn("Start");
     expect(asked()).toBeNull();
 
     fireEvent.click(await screen.findByRole("button", { name: /^Build from a source/ }));
-    press("Start");
+    await pressWhenOn("Start");
     expect(asked()).toBeNull();
 
     fireEvent.click(await screen.findByRole("button", { name: /^Build from a source/ }));
     fireEvent.change(panel().getByLabelText("Source workbook"), { target: { files: [new File([PROPERTY_OWNERS], "Property Owners.xlsx")] } });
     await panel().findByRole("heading", { name: STEP_TEXT.title }, { timeout: 15000 });
-    press("Start");
+    await pressWhenOn("Start");
     expect(asked()).toBeNull();
     expect(await screen.findByRole("heading", { name: "What must happen?" })).toBeTruthy();
   }, 30000);

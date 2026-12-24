@@ -6,7 +6,8 @@ import { useEffect, useId, useRef } from "react";
 
 export const LEAVE_TEXT = {
   ask: "Leave this build?",
-  lead: "The plan and each built section go, and Assist cannot get them back. You did not download or import this build. To keep it, download the bundle first.",
+  // True before an import, after a part of one, and for a build with a problem.
+  lead: "This page holds the only whole copy of this build. If you leave, the plan and each built section go, and Assist cannot get them back. To keep the build, finish its import, or download its bundle. Assist gives the bundle only when no problem blocks the import.",
   confirm: "Yes, leave this build",
   cancel: "Cancel",
 } as const;

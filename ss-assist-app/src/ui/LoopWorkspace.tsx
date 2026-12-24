@@ -57,7 +57,7 @@ import { QuestionSetTree } from "./QuestionSetTree";
 import type { QuestionSet } from "../domain/question-set/types";
 import { RuleTest } from "./rules/RuleTest";
 import { RulesColumn } from "./rules/RulesColumn";
-import { entryOf, incompleteImports } from "../domain/bundle/import-map";
+import { allBatchesDone, entryOf, incompleteImports } from "../domain/bundle/import-map";
 import { useRules } from "./rules/useRules";
 import { testChoices } from "./rules/rules-request";
 import { useRulesRequest } from "./rules/useRulesRequest";
@@ -88,6 +88,9 @@ export type SessionHistory = {
   // Absent while a specification build makes its calls, because a pick closes the build.
   select?: (id: string) => void;
 };
+
+// A control that closes the build view.
+type Leave = { to: "start" | "find" | "case" } | { to: "proposal"; id: string };
 
 export type LoopWorkspaceProps = {
   session: Session;
@@ -286,31 +289,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // Slice 11 Task 22: a build of several minutes must not go with no word to the person. While it makes a call, each control
   // that closes it is off. After that, such a control asks first, when the build has results that are only in this page.
   const [activity, setActivity] = useState(NO_ACTIVITY);
-  const buildRuns = buildOpen && activity.running;
-  const [leaving, setLeaving] = useState<{ go: () => void }>();
+  const [leaving, setLeaving] = useState<Leave>();
   const leaveFrom = useRef<Element | null>(null);
-  const isBuildKept = (bundleId: string | undefined): boolean => {
-    const map = bundleId === undefined ? undefined : importRun.mapFor(bundleId, environment);
-    const made = map && entryOf(map, mappingKey("scheme", map.bundleId));
-    return made?.how === "created" && !incompleteImports(mapStorage, environment, made.targetId).some((item) => item.bundleId === bundleId);
-  };
-  const leaveBuild = (go: () => void) => {
-    if (buildRuns) return;
-    if (!buildOpen || activity.results === undefined || isBuildKept(activity.results.bundleId)) return go();
-    leaveFrom.current = document.activeElement;
-    setLeaving({ go });
-  };
-  // A run that starts closes the question. The person uses the control again after the run.
-  useEffect(() => {
-    if (buildRuns) setLeaving(undefined);
-  }, [buildRuns]);
-  // The question goes, so the focus goes back to the control. When the control is gone too, it goes to the heading in view.
-  const endLeave = () => {
-    setLeaving(undefined);
-    const from = leaveFrom.current;
-    if (from instanceof HTMLElement && from.isConnected && from !== document.body) return from.focus();
-    [...(panel.current?.querySelectorAll<HTMLElement>("h1[tabindex='-1']") ?? [])].find((item) => item.closest("[hidden]") === null)?.focus();
-  };
   useEffect(() => {
     if (importShown || buildShown) return;
     setBuildOpen(false);
@@ -325,6 +305,61 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // The write of the load (slice 11 Task 4). Only the Confirm of the load panel starts it. It runs with the one step
   // runner of the workspace, and its reads go through the same read queue.
   const endorsementWriter = useEndorsementWrite({ session, fetch, confirmer, queue: exporter.queue, storage: mapStorage });
+  // An import run waits for the lock of the browser before its Confirm starts. importRun.running covers that wait.
+  // An endorsement load waits for the lock of the browser too (endorsementWriter.running).
+  const importOff = loop.busy || edit.busy || confirmer.running || importRun.running || endorsementWriter.running || loop.view.kind === "running";
+  // The controls that close a build are off while it makes a call, and while an import writes a build that is only in this
+  // page.
+  const buildHeld = buildOpen && (activity.running || (importOff && activity.results !== undefined));
+  // The import made the whole scheme: the map has the scheme that the run created, the batch total, and that many done
+  // batches. The map can be in memory only, so this reads the map and not browser storage. An import into an existing scheme
+  // does not count, because it does not move the question set.
+  const isBuildKept = (bundleId: string | undefined): boolean => {
+    const map = bundleId === undefined ? undefined : importRun.mapFor(bundleId, environment);
+    return map !== undefined && entryOf(map, mappingKey("scheme", map.bundleId))?.how === "created" && allBatchesDone(map);
+  };
+  function leaveBuild(leave: Leave) {
+    if (buildHeld) return;
+    if (!buildOpen || activity.results === undefined || isBuildKept(activity.results.bundleId)) return leaveTo(leave);
+    leaveFrom.current = document.activeElement;
+    setLeaving(leave);
+  }
+  // The question holds the name of the control, not a function. So the answer uses the state of the page at the answer, not
+  // at the question.
+  function leaveTo(leave: Leave) {
+    switch (leave.to) {
+      case "start":
+        if (startOff || !loop.showStart()) return;
+        setFinding(false);
+        closeCase();
+        scheme.clear();
+        return;
+      case "find": {
+        findPurpose.current = "open";
+        const found = !confirmer.running && loop.showFind();
+        if (found && scheme.subject) return;
+        setFinding(true);
+        return;
+      }
+      case "case":
+        if (!showCaseOff) loop.showCase();
+        return;
+      case "proposal":
+        select(leave.id);
+    }
+  }
+  // Any run that starts closes the question. The person uses the control again after the run.
+  const anyRun = importOff || buildHeld;
+  useEffect(() => {
+    if (anyRun) setLeaving(undefined);
+  }, [anyRun]);
+  // The question goes, so the focus goes back to the control. When the control is gone too, it goes to the heading in view.
+  const endLeave = () => {
+    setLeaving(undefined);
+    const from = leaveFrom.current;
+    if (from instanceof HTMLElement && from.isConnected && from !== document.body) return from.focus();
+    [...(panel.current?.querySelectorAll<HTMLElement>("h1[tabindex='-1']") ?? [])].find((item) => item.closest("[hidden]") === null)?.focus();
+  };
   const endorsementLoadShown = loop.view.kind === "endorsement-load";
   useEffect(() => {
     if (!endorsementLoadShown) clearEndorsementLoad();
@@ -356,12 +391,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       setFinding(false);
       return;
     }
-    leaveBuild(() => {
-      findPurpose.current = "open";
-      const shown = !confirmer.running && loop.showFind();
-      if (shown && scheme.subject) return;
-      setFinding(true);
-    });
+    leaveBuild({ to: "find" });
   }
   // "Change scheme" in the find panel opens the scheme search of the subject bar.
   function changeScheme() {
@@ -514,7 +544,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     if (await rules.open(ref)) showTestTab();
   }
   // While a loop or a Confirm runs, the case chip does nothing.
-  const showCaseOff = confirmer.running || loop.busy || view.kind === "running" || buildRuns;
+  const showCaseOff = confirmer.running || loop.busy || view.kind === "running" || buildHeld;
   // "Compare versions" in the subject bar: the compare view of the open scheme takes the proposal column.
   const compareSchemeId = scheme.subject?.schemeId;
   const startCompare = versions.start;
@@ -584,11 +614,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   const shownId = shown?.proposal.id;
   // The top bar gets a function that stays the same, so a render of the workspace does not render the top bar again.
   const pick = useRef((id: string) => select(id));
-  pick.current = (id) => leaveBuild(() => select(id));
+  pick.current = (id) => leaveBuild({ to: "proposal", id });
   const pickFromHistory = useCallback((id: string) => pick.current(id), []);
   useEffect(() => {
-    onHistory?.({ items, current: shownId, ...(buildRuns ? {} : { select: pickFromHistory }) });
-  }, [items, shownId, pickFromHistory, buildRuns, onHistory]);
+    onHistory?.({ items, current: shownId, ...(buildHeld ? {} : { select: pickFromHistory }) });
+  }, [items, shownId, pickFromHistory, buildHeld, onHistory]);
   useEffect(() => {
     if (!focusHeading.current) return;
     focusHeading.current = false;
@@ -663,9 +693,6 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // The import entry: never on live, and only while no scheme is open (artboard E07).
   // It is off while any run is in progress. With no scheme, the open status stays "opening", so compareOff is no guide.
   const canImport = !readOnly && environment !== "live";
-  // An import run waits for the lock of the browser before its Confirm starts. importRun.running covers that wait.
-  // An endorsement load waits for the lock of the browser too (endorsementWriter.running).
-  const importOff = loop.busy || edit.busy || confirmer.running || importRun.running || endorsementWriter.running || view.kind === "running";
   const onImport =
     canImport && !scheme.subject
       ? () => {
@@ -713,7 +740,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // "Import a bundle" is, and also while a request in words, a submission run, or an export read is in progress.
   const ingestRuns = ingest.state.kind === "loading" || ingest.state.kind === "mapping" || ingest.retrying.size > 0;
   const exportReads = scheme.subject !== undefined && exporter.stateFor(scheme.subject.schemeId).status === "reading";
-  const startOff = importOff || composerBusy || ingestRuns || exportReads || buildRuns;
+  const startOff = importOff || composerBusy || ingestRuns || exportReads || buildHeld;
   // "Load endorsements" (slice 11 Task 3): an open scheme on dev, labs, or beta. It shows, but is off, while any run or
   // a bundle export read is in progress, because the load reads through the queue of the export.
   const endorsementLoadOff = compareOff || importOff || exportReads;
@@ -729,13 +756,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   const startShown = scheme.subject !== undefined || cases.openCase !== undefined || view.kind !== "empty";
   const onStart = startShown
     ? () => {
-        if (startOff) return;
-        leaveBuild(() => {
-          if (!loop.showStart()) return;
-          setFinding(false);
-          closeCase();
-          scheme.clear();
-        });
+        if (!startOff) leaveBuild({ to: "start" });
       }
     : undefined;
   // The submission card is off while a run is in progress. With no scheme open the status stays "opening", so compareOff is no guide.
@@ -1192,7 +1213,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         openCase={cases.openCase ? { caseId: cases.openCase.caseId, caseRecordId: cases.openCase.record.caseRecordId } : undefined}
         onShowCase={() => {
           // As for the find panel, a run in progress keeps the proposal column.
-          if (!showCaseOff) leaveBuild(() => loop.showCase());
+          if (!showCaseOff) leaveBuild({ to: "case" });
         }}
         showCaseOff={showCaseOff}
         onOpen={(choice) => void openChoice(choice)}
@@ -1223,7 +1244,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         importOff={importOff}
         onStart={onStart}
         startOff={startOff}
-        findOff={buildRuns}
+        findOff={buildHeld}
         onSessionEnded={onSessionEnded}
         finding={finding}
         onFinding={onFinding}
@@ -1251,7 +1272,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
               <LeaveBuild
                 onLeave={() => {
                   endLeave();
-                  leaving.go();
+                  if (!anyRun) leaveTo(leaving);
                 }}
                 onCancel={endLeave}
               />

@@ -143,6 +143,11 @@ export function isBatchDone(map: ImportMap, batch: DoneBatch): boolean {
   return (map.batches ?? []).some((item) => item.file === batch.file && item.sha256 === batch.sha256);
 }
 
+// True when the map records every batch of the bundle as done. With no batch total, Assist cannot tell, so it is false.
+export function allBatchesDone(map: ImportMap): boolean {
+  return map.total !== undefined && (map.batches?.length ?? 0) >= map.total;
+}
+
 // The stored map with the entries and the done batches of a loaded map added (Task 12: the person loads the downloaded
 // file in a new session). Undefined when the maps are of another bundle or environment, name another target for one
 // key, name another hash for one batch file, or give two different batch totals. A total in one map only is kept.

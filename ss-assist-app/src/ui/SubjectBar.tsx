@@ -7,7 +7,7 @@ import { SchemeChip } from "./SchemeChip";
 
 // The reason that Start is off.
 const START_BUSY = "Assist is busy. Start is off until the run ends.";
-const FIND_BUSY = "Assist is busy with a build. Open or find is off until the build stops.";
+const FIND_BUSY = "Assist is busy. Open or find is off until the run ends.";
 
 export type SubjectBarProps = {
   session: Session;
@@ -47,7 +47,8 @@ export type SubjectBarProps = {
   // True while a loop, a scheme edit, a Confirm, an import run, a request in words, a submission run, or an export
   // read is in progress. Start is then off, and its title gives the reason.
   startOff?: boolean;
-  // True while a specification build makes its calls. Open or find is then off, because it closes the build.
+  // True while a specification build makes its calls, and while its import runs. Open or find is then off, because it
+  // closes the build.
   findOff?: boolean;
   onSessionEnded?: () => void;
   // Give both to control the find panel from outside, such as from a starting point.

@@ -1,6 +1,6 @@
 import { isEnvironmentName, type EnvironmentName } from "../environments";
 import type { StepResult } from "../proposal";
-import type { ImportMap } from "./import-map";
+import { allBatchesDone, type ImportMap } from "./import-map";
 import { NO_EDITS, type ImportEdits } from "./import-plan";
 import { INSURER_FIELDS, reviewMapping, type InsurerFields, type Mapping, type MappingChoice, type MappingTarget, type TargetItem } from "./mapping";
 import type { RuleChoice } from "./rule-match";
@@ -303,6 +303,5 @@ export function questionNamesFit(edits: ImportEdits, schemeId: number): ImportEd
 // batch done. With no map or no batch total, Assist cannot tell, so the import is not complete and the choices stay.
 export function importComplete(run: { result: { steps: readonly StepResult[] } }, map: ImportMap | undefined): boolean {
   if (!run.result.steps.every(({ state }) => state === "done" || state === "not run")) return false;
-  if (map?.total === undefined) return false;
-  return (map.batches?.length ?? 0) >= map.total;
+  return map !== undefined && allBatchesDone(map);
 }

@@ -1,6 +1,6 @@
 import { isDigitsName, schemeNameFault, startsWithBracket } from "../bundle/scheme-name";
 import type { BuiltFileKind } from "../bundle/types";
-import type { QuestionSet } from "../question-set/types";
+import type { Question, QuestionSet, TableCharge } from "../question-set/types";
 import type { ActurisBuild } from "./acturis-build";
 import type { ImportReason } from "./acturis-result";
 import { FIXED_PAGE_TITLES, type FixedPagesRecord } from "./fixed-pages";
@@ -59,7 +59,7 @@ export const HAND_OVER_TEXT = {
   newSchemeBase: 'No reference scheme is loaded, so the build started from the question set that SchemeServe gives a new scheme. The new scheme keeps its pages: "Client Details", "General Questions", "Cover Details", "Additional Notes", and "Endorsements".',
   referenceBase: (name: string) => `The build started from the whole question set of the reference scheme "${name}". The new scheme gets each page, question, trigger, and risk group of its bundle.`,
   notCopied: "The build copies no rule, endorsement, document, or rating of the reference scheme. Add them in SchemeServe after the import.",
-  chargeCover: (names: readonly string[]) => `${names.length === 1 ? "This charge takes its" : "These charges take their"} cover from a rating file: ${names.join(", ")}. The new scheme has no rating file, so SchemeServe uses a cover of 0 until you add one.`,
+  chargeCover: (names: readonly string[]) => `SchemeServe starts ${names.length === 1 ? "this charge" : "these charges"} with a cover of 0: ${names.join(", ")}. No column of the table gives the cover. The build copies no rating, so the new scheme needs its own rating.`,
   notInBase: (pages: readonly string[]) => `The bundle of the reference scheme does not hold these pages, so the new scheme does not get them. ${pages.join(" ")}`,
   questionsOnly: "Assist built pages, questions, options, and tables only. It built no rule, rating, trigger, risk group, endorsement, or document from the specification.",
   lookupLead: (count: number) => `This build has ${count === 1 ? "1 lookup" : `${count} lookups`}. SchemeServe refuses a quote in these cases, also when the question is not required:`,
@@ -126,14 +126,17 @@ function specificationNotes(reference: LoadedReference | undefined): string[] {
   return [...base, HAND_OVER_TEXT.questionsOnly];
 }
 
-// Core gives a charge with no source column the marker "setInRatingFile" (SchemeServe.QuestionSetsApi/Models/
-// SchemeServeObjects/TemplateParser.cs:529). The quote looks for a column with that name, and uses a cover of 0 when there is
-// none (SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:1813-1838). The cover can then only come from a rating file.
-const COVER_IN_RATING_FILE = "setinratingfile";
+// A charge names the column of its question that gives its cover. The quote looks for that column with no regard to case,
+// and starts the charge with a cover of 0 when there is none (SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:1813-1836).
+// Core itself writes "setInRatingFile" for a charge with no such column (SchemeServe.QuestionSetsApi/Models/
+// SchemeServeObjects/TemplateParser.cs:529). Core does not show here what changes the cover later.
+function startsAtZero({ columns }: Question, { coverSourceColumnName: source }: TableCharge): boolean {
+  return !source || !columns.some(({ formName }) => formName?.toLowerCase() === source.toLowerCase());
+}
 
 function referenceNotes(reference: LoadedReference): string[] {
-  const charges = reference.set.questionPages.flatMap((page) => page.questions.flatMap((question) => question.charges));
-  const names = charges.filter(({ coverSourceColumnName }) => coverSourceColumnName?.toLowerCase() === COVER_IN_RATING_FILE).map(({ name, formName }) => name || (formName ?? ""));
+  const questions = reference.set.questionPages.flatMap((page) => page.questions);
+  const names = questions.flatMap((question) => question.charges.filter((charge) => startsAtZero(question, charge))).map(({ name, formName }) => name || (formName ?? ""));
   const pages = notInBase(reference);
   return [HAND_OVER_TEXT.notCopied, ...(names.length === 0 ? [] : [HAND_OVER_TEXT.chargeCover(unique(names))]), ...(pages.length === 0 ? [] : [HAND_OVER_TEXT.notInBase(pages)])];
 }
