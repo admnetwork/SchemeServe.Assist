@@ -646,14 +646,14 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** Spec [Voice](slice-13-chat-and-generation.md#voice). Add `POST /apps/assist/api/transcribe` and the Whisper call in the adapter. First probe the size and the length that the model accepts, with a made-up recording. Add the audio length and the rate to the usage event.
 
 **Acceptance criteria:**
-- [ ] The route accepts the audio types that Chrome, Edge, and Safari record. It refuses another type and a part over the size that the probe gives.
-- [ ] The usage event has the length of the audio and its cost. No log and no event holds the text.
-- [ ] The initial prompt holds names from the scheme and insurance terms, and no client data.
+- [x] The route accepts the audio types that Chrome, Edge, and Safari record. It refuses another type and a part over the size that the probe gives.
+- [x] The usage event has the length of the audio and its cost. No log and no event holds the text.
+- [x] The initial prompt holds names from the scheme and insurance terms, and no client data.
 
 **Verification:**
-- [ ] `transcribe.test.ts` and the rate tests pass.
-- [ ] The probe result is in `docs/model-results.md`.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `transcribe.test.ts` and the rate tests pass.
+- [x] The probe result is in `docs/model-results.md`.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 7
 
@@ -670,6 +670,10 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] A recording of three minutes gives its whole text, in order, with no lost words at the joins.
 - [ ] The text goes into the box and is never sent by speech. A refused permission gives a clear reason.
 - [ ] With "Hide personal data", the microphone says that the audio goes as spoken.
+- [ ] Each part is a complete recording: the recorder stops and starts again. The page reads `recorder.mimeType` after the start.
+- [ ] The names for the prompt come only from the question set. The limit is 130 bytes for all names, so the page picks the most useful ones.
+- [ ] An empty text, or a low share of speech in `speechMs` against `audioMs`, gives a warning. The filter can remove quiet speech.
+- [ ] Nic tries a quiet voice, a pause, and 20 names in Chrome. One more person tries Safari or Edge.
 
 **Verification:**
 - [ ] The hook tests pass with a fake recorder.
