@@ -945,6 +945,24 @@ Nic asked for this on 2026-12-24, so that no old choice holds Assist back. Each 
 **Dependencies:** Task 36. The rows of ingestion, personal data, and made-up submissions belong to slices 5 and 13. Agree each one with the session of that slice.
 **Estimated scope:** M.
 
+#### Task 38: Live progress in every long model call
+
+Nic decided this on 2026-12-24: "we need live progress for this", for the build from a specification and for each action like it.
+
+**State today:** each screen with a long call shows the working line, with a clock and the step ("section 3 of 6"). Only the chat shows what occurs in one call. A call of 5 minutes shows no sign that the model works.
+
+**Description:** The Worker tells the browser when the model thinks and when it writes its reply. Each screen shows it in its working line, in the same words. It never sends the reasoning or a part of the reply, because code must check the whole reply first. Assist shows no percentage and no estimate of the end, because it cannot know them.
+
+**Acceptance criteria:**
+- [ ] The working line of each long model call tells if the model thinks or writes: the build, the corrections, the suggestions, ingestion, page reading, personal data, made-up submissions, the scheme edit, the rules, and the case request.
+- [ ] With calls at the same time, the line is true for all of them and does not change back and forth.
+- [ ] When the model sends nothing for a time, the line says so and does not say that the model thinks.
+- [ ] A screen reader hears each change of the step, and not each signal.
+- [ ] An old page with a new Worker, and a new page with an old Worker, work as before.
+
+**Dependencies:** Tasks 34 and 36.
+**Estimated scope:** M.
+
 ### Checkpoint 5: Specification build
 - [ ] Tests pass, the build is clean.
 - [ ] Success criteria 6 and 7 of the spec.
