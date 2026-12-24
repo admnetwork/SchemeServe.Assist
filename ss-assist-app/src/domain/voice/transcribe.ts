@@ -1,5 +1,6 @@
 // The body of POST /apps/assist/api/transcribe (slice 13 Task 24): { audio, type, language, names? }. The page and the
-// Worker share the limits. The answer is { text, audioMs, speechMs, unsure }.
+// Worker share the limits. The answer is { text, audioMs, speechMs, unsure,
+// overlapWords }.
 //
 // - audio: the whole recording in base64. Whisper takes base64, so the Worker changes nothing. Each part must be a complete
 //   recording: stop the recorder and start it again. A later chunk of MediaRecorder has no header, and Whisper refuses it.
@@ -40,8 +41,9 @@ export type TranscribeRequestBody = { audio: string; type: string; language: Tra
 
 // text is empty when the model found no speech. The voice filter can also remove quiet speech. audioMs is the length of the recording, and speechMs is the length that
 // the voice filter kept. Each one is null when the model did not give it. unsure is true when the marks of the model say that
-// it can have invented or lost words.
-export type TranscribeAnswer = { text: string; audioMs: number | null; speechMs: number | null; unsure: boolean };
+// it can have invented or lost words. overlapWords is the count of the words that start in the overlap with the part before
+// (wordsInOverlap), or null when the model gave no times.
+export type TranscribeAnswer = { text: string; audioMs: number | null; speechMs: number | null; unsure: boolean; overlapWords: number | null };
 
 export type ReadTranscribeRequest =
   | { ok: true; request: { audio: string; audioBytes: number; language: TranscribeLanguage; names: string[] } }

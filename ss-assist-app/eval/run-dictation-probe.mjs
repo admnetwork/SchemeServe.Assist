@@ -12,12 +12,12 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterOverlap, insertSpoken } from "../src/domain/voice/spoken-text.ts";
+import { afterOverlap, insertSpoken, OVERLAP_MS, wordsInOverlap } from "../src/domain/voice/spoken-text.ts";
 import { scoreDictation } from "./dictation-score.ts";
 
 const BASE = "http://localhost:8790";
 const MAX_CALLS = 40;
-const OVERLAP_S = 2;
+const OVERLAP_S = OVERLAP_MS / 1000;
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const outDir = join(root, "inputs", "eval-runs", `${new Date().toISOString().slice(0, 10)}-dictation-probe`);
 // The product prompt with no names (src/worker/prompts/transcribe.ts).
@@ -106,10 +106,11 @@ const lengthOf = (file) => (readFileSync(file).length - 44) / 2 / 48000;
 // The recorder of the page makes webm with Opus at 64 kbit/s.
 const cut = (file, from, seconds) => run("ffmpeg", ["-hide_banner", "-ss", String(from), "-t", String(seconds), "-i", file, "-c:a", "libopus", "-b:a", "64k", "-f", "webm", "-live", "1", "pipe:1"]);
 
-function joinParts(texts) {
+function joinParts(replies) {
   let [box, before, at] = ["", "", 0];
-  for (const text of texts) {
-    const joined = afterOverlap(before, text);
+  for (const reply of replies) {
+    const text = reply.text.trim();
+    const joined = afterOverlap(before, text, wordsInOverlap(reply.segments));
     if (joined.text !== "") ({ value: box, end: at } = insertSpoken(box, at, joined.text, joined.broken));
     before = text;
   }
@@ -117,13 +118,13 @@ function joinParts(texts) {
 }
 
 if (process.argv[2] === "score") {
-  const texts = new Map();
+  const replies = new Map();
   for (const line of readFileSync(join(outDir, "dictation-probe.jsonl"), "utf8").trim().split("\n")) {
     const { talk, arm, n, reply } = JSON.parse(line);
-    if (n === 1) texts.set(`${talk} ${arm}`, []);
-    if (reply) texts.get(`${talk} ${arm}`).push(reply.text.trim());
+    if (n === 1) replies.set(`${talk} ${arm}`, []);
+    if (reply) replies.get(`${talk} ${arm}`).push(reply);
   }
-  for (const [name, parts] of texts) console.log(JSON.stringify({ name, ...scoreDictation(TALKS[name.split(" ")[0]].text, joinParts(parts)) }));
+  for (const [name, parts] of replies) console.log(JSON.stringify({ name, ...scoreDictation(TALKS[name.split(" ")[0]].text, joinParts(parts)) }));
   process.exit(0);
 }
 
@@ -139,7 +140,7 @@ for (const talk of talks) {
   const seconds = lengthOf(file);
   for (const arm of arms) {
     const { part, query } = ARMS[arm];
-    const texts = [];
+    const replies = [];
     for (let from = 0, n = 1; from === 0 || from + OVERLAP_S < seconds; from += part - OVERLAP_S, n += 1) {
       if (calls === MAX_CALLS) throw new Error(`Stopped after ${MAX_CALLS} calls.`);
       calls += 1;
@@ -148,11 +149,11 @@ for (const talk of talks) {
       const result = await response.json();
       appendFileSync(join(outDir, "dictation-probe.jsonl"), `${JSON.stringify({ talk, arm, n, from, bytes: recording.length, httpStatus: response.status, ...result })}\n`);
       if (typeof result.reply?.text !== "string") throw new Error(`No text: ${JSON.stringify({ talk, arm, n, status: result.status, code: result.code, error: result.error })}`);
-      texts.push(result.reply.text.trim());
+      replies.push(result.reply);
       const marks = (result.reply.segments ?? []).map((s) => [s.start, s.end, s.temperature, s.avg_logprob, s.compression_ratio].map((value) => Math.round(value * 100) / 100));
       console.log(JSON.stringify({ talk, arm, n, ms: result.atMs, marks }));
     }
-    const box = joinParts(texts);
+    const box = joinParts(replies);
     const score = scoreDictation(TALKS[talk].text, box);
     appendFileSync(join(outDir, "scores.jsonl"), `${JSON.stringify({ talk, arm, seconds, ...score, text: box })}\n`);
     console.log(JSON.stringify({ talk, arm, seconds: Math.round(seconds), ...score }));

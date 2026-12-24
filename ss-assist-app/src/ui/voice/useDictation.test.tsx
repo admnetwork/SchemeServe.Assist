@@ -268,7 +268,7 @@ describe("a part with no text or a failure", () => {
   it("says that a part gave nothing", async () => {
     start({ replies: [() => heard("", 5000, 0)] });
     await talk(5000);
-    expect(alerts()).toContain(VOICE_TEXT.empty(1));
+    expect(alerts()).toContain(VOICE_TEXT.empty);
     expect(status()).toBe(VOICE_TEXT.status.nothing);
   });
 

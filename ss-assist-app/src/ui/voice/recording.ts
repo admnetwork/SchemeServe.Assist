@@ -16,8 +16,9 @@
 // The audio is in page memory only. After stop, drop, or a lost microphone, each track stops, and the light of the browser
 // goes off.
 
+import { OVERLAP_MS } from "../../domain/voice/spoken-text";
+
 export const PART_MS = 28_000;
-export const OVERLAP_MS = 2000;
 // A recorder starts in about 50 ms in Chromium, and gives its stop event in a few ms. After this time, the page does not wait.
 const EVENT_LIMIT_MS = 2000;
 const CHECK_MS = 250;

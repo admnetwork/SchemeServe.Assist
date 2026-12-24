@@ -101,7 +101,7 @@ describe("POST /apps/assist/api/transcribe", () => {
 
   it("gives an empty text for a recording with no speech", async () => {
     const { response, text } = await send(new FakeAi([{ reply: whisperReply("", 5, 0) }]));
-    expect([response.status, JSON.parse(text)]).toEqual([200, { text: "", audioMs: 5000, speechMs: 0, unsure: false, overlapWords: null }]);
+    expect([response.status, JSON.parse(text)]).toEqual([200, { text: "", audioMs: 5000, speechMs: 0, unsure: false, overlapWords: 0 }]);
   });
 
   it("gives null for a length that the model did not give", async () => {

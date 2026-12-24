@@ -27,7 +27,8 @@ export const VOICE_TEXT = {
   // The short forms, beside the time of the recording.
   next: "Text about every 30 s",
   more: "More text comes",
-  unsure: "Assist is not sure of a part of this text. Read it before you send it.",
+  // starts has the first words of each doubtful text, so the person can find it in the box.
+  unsure: (starts: readonly string[]) => `Assist is not sure of the text ${starts.map((start, at) => `${at === 0 ? "" : at === starts.length - 1 ? " and " : ", "}from "${start}"`).join("")}. Read it before you send it.`,
   access: {
     refused: "The browser does not permit the microphone for this page. Allow the microphone in the site settings of the browser, then try again.",
     policy: "This page has no permission to use the microphone. A setting of the site or of its frame blocks it. Tell your administrator.",
@@ -38,10 +39,14 @@ export const VOICE_TEXT = {
   lost: "The microphone went away, so the recording stopped. Assist keeps the speech until that time.",
   broken: "The browser stopped the recording. Assist keeps the speech until that time. Press the microphone to go on.",
   otherItem: "The recording stopped, because you opened another item. Assist removed the audio that had no text yet.",
-  empty: (part: number) => `Part ${part} gave no text. The model found no speech in it. Speak louder or nearer to the microphone, and say it again.`,
+  // Part of a longer dictation: the person can stop to think.
+  silent: (part: number) => `Part ${part} had no speech.`,
+  unread: (part: number) => `Part ${part} had sound, but the model found no words in it. Say it again.`,
+  // The whole dictation gave no text.
+  empty: "The model found no speech. Speak louder or nearer to the microphone, and say it again.",
   little: (part: number, speech: number, audio: number) => `The model used only ${speech} of the ${audio} seconds of part ${part}. It can miss quiet speech. Compare the text with what you said.`,
   twice: (part: number, seconds: number) => `Part ${part} starts with about ${seconds} seconds of speech that part ${part - 1} has too. Some words can be there two times. Read the text.`,
-  gap: (part: number, ms: number) => `The browser stopped for ${ms} ms before part ${part}. A word can be missing there.`,
+  gap: (part: number, ms: number) => `The browser stops for a moment between two parts, and a word can be missing there. The last time was before part ${part}, for ${ms} ms.`,
   failed: {
     "rate-limited": "The model is busy. Wait a minute, then try again.",
     "too-many-requests": "You sent too many recordings in one minute. Wait a minute, then try again.",
@@ -65,7 +70,17 @@ const LONG_OVERLAP_MS = 4000;
 // A second try cannot help.
 const FINAL: readonly SendProblem[] = ["unreadable-audio", "unsupported_type", "too_large"];
 
-type Part = RecordedPart & { number: number; state: "sending" | "failed" | "ready"; text: string };
+type Part = RecordedPart & { number: number; state: "sending" | "failed" | "ready"; text: string; unsure: boolean; overlapWords: number | null };
+
+// Each kind of note has one line. A new note takes the place of the last one of its kind.
+type NoteKind = "silent" | "unread" | "little" | "gap" | "twice" | "empty";
+
+// The first words of a text, to find it in the box.
+const FIRST_WORDS = 4;
+function startOf(text: string): string {
+  const words = text.split(/\s+/);
+  return words.slice(0, FIRST_WORDS).join(" ") + (words.length > FIRST_WORDS ? "\u2026" : "");
+}
 
 export type FailedPart = { number: number; message: string; canRetry: boolean };
 
@@ -75,8 +90,10 @@ type View = {
   // True while a text or the last part is still to come.
   writing: boolean;
   failed: readonly FailedPart[];
-  // Problems that need no action, in the order of the parts.
-  notes: readonly string[];
+  // Problems that need no action.
+  notes: Readonly<Partial<Record<NoteKind, string>>>;
+  // The first words of each text that the model is not sure of.
+  doubts: readonly string[];
   error?: string;
   // True when this recording gave a text and still goes on.
   came: boolean;
@@ -84,7 +101,7 @@ type View = {
   end?: "done" | "nothing";
 };
 
-const OFF: View = { phase: "off", startedAt: 0, writing: false, failed: [], notes: [], came: false };
+const OFF: View = { phase: "off", startedAt: 0, writing: false, failed: [], notes: {}, doubts: [], came: false };
 
 type DictationOptions = {
   session: Session;
@@ -103,7 +120,9 @@ type DictationOptions = {
   browser?: RecordingBrowser | null;
 };
 
-export type Dictation = Omit<View, "end"> & {
+export type Dictation = Omit<View, "end" | "notes" | "doubts"> & {
+  // The lines on the text, one of each kind.
+  notes: readonly string[];
   supported: boolean;
   // True while the microphone is on, and while a part has no text yet. The box is not complete.
   busy: boolean;
@@ -153,7 +172,7 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
       place.current = movePlace(text.current, value, place.current);
       text.current = value;
       // The message went out, or the person cleared the box. The lines of the last recording then say nothing.
-      if (value === "") setView((now) => ({ ...now, notes: [], error: undefined, end: undefined }));
+      if (value === "") setView((now) => ({ ...now, notes: {}, doubts: [], error: undefined, end: undefined }));
     }
     // React moved the caret to the end when it set the new text.
     if (caret.current) element.current?.setSelectionRange(...caret.current);
@@ -168,7 +187,7 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
       ...change,
     }));
   }, []);
-  const note = useCallback((line: string) => setView((now) => (now.notes.includes(line) ? now : { ...now, notes: [...now.notes, line] })), []);
+  const note = useCallback((kind: NoteKind, line: string | undefined) => setView((now) => ({ ...now, notes: { ...now.notes, [kind]: line } })), []);
 
   const write = useCallback((spoken: string, broken: string) => {
     if (spoken === "") return;
@@ -192,8 +211,10 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
       const [part] = parts.current.splice(0, 1);
       const { number, text: earlier } = before.current;
       const isNext = part.overlaps && part.number === number + 1;
-      const { text: spoken, broken } = isNext ? afterOverlap(earlier, part.text) : { text: part.text, broken: "" };
+      const { text: spoken, broken } = isNext ? afterOverlap(earlier, part.text, part.overlapWords) : { text: part.text, broken: "" };
       write(spoken, broken);
+      if (spoken !== "") note("silent", undefined);
+      if (spoken !== "" && part.unsure) setView((now) => ({ ...now, doubts: [...now.doubts, startOf(spoken)] }));
       before.current = { number: part.number, text: part.text };
     }
     const isDone = talk.current === undefined && parts.current.length === 0;
@@ -201,8 +222,12 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
       jobs.endIfCalled(job.current, "not-confirmed");
       job.current = undefined;
     }
+    if (isDone && !wrote.current && count.current > 0) {
+      note("silent", undefined);
+      note("empty", VOICE_TEXT.empty);
+    }
     show(isDone ? { end: wrote.current ? "done" : "nothing" } : {});
-  }, [jobs, show, write]);
+  }, [jobs, show, note, write]);
 
   const send = useCallback(
     async (part: Part): Promise<void> => {
@@ -223,11 +248,14 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
       if (!result.ok) return fail(VOICE_TEXT.failed[result.problem], !FINAL.includes(result.problem));
       const { answer } = result;
       part.text = answer.text;
+      part.unsure = answer.unsure;
+      part.overlapWords = answer.overlapWords;
       part.blob = new Blob();
       part.state = "ready";
-      if (answer.text === "") note(VOICE_TEXT.empty(part.number));
-      else if (isLittleSpeech(answer.audioMs, answer.speechMs)) note(VOICE_TEXT.little(part.number, seconds(answer.speechMs ?? 0), seconds(answer.audioMs ?? 0)));
-      if (answer.text !== "" && answer.unsure) note(VOICE_TEXT.unsure);
+      if (answer.text === "") {
+        const kind = answer.speechMs ? "unread" : "silent";
+        note(kind, VOICE_TEXT[kind](part.number));
+      } else if (isLittleSpeech(answer.audioMs, answer.speechMs)) note("little", VOICE_TEXT.little(part.number, seconds(answer.speechMs ?? 0), seconds(answer.audioMs ?? 0)));
       settle();
     },
     [jobs, session, show, note, settle],
@@ -236,13 +264,13 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
   const take = useCallback(
     (recorded: RecordedPart) => {
       count.current += 1;
-      const part: Part = { ...recorded, number: count.current, state: "sending", text: "" };
+      const part: Part = { ...recorded, number: count.current, state: "sending", text: "", unsure: false, overlapWords: null };
       parts.current.push(part);
-      if (recorded.gapMs !== undefined) note(VOICE_TEXT.gap(part.number, recorded.gapMs));
-      if (recorded.overlapMs !== undefined && recorded.overlapMs > LONG_OVERLAP_MS) note(VOICE_TEXT.twice(part.number, seconds(recorded.overlapMs)));
+      if (recorded.gapMs !== undefined) note("gap", VOICE_TEXT.gap(part.number, recorded.gapMs));
+      if (recorded.overlapMs !== undefined && recorded.overlapMs > LONG_OVERLAP_MS) note("twice", VOICE_TEXT.twice(part.number, seconds(recorded.overlapMs)));
       if (recorded.blob.size > 0) return void send(part);
       part.state = "ready";
-      note(VOICE_TEXT.empty(part.number));
+      note("silent", VOICE_TEXT.silent(part.number));
       settle();
     },
     [send, note, settle],
@@ -350,10 +378,11 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
     };
   }, []);
 
-  const { end, ...shown } = view;
+  const { end, notes, doubts, ...shown } = view;
   const isWriting = !isOn && view.writing;
   return {
     ...shown,
+    notes: [...Object.values(notes).filter((line) => line !== undefined), ...(doubts.length > 0 ? [VOICE_TEXT.unsure(doubts)] : [])],
     supported: browser !== null,
     busy: isOn || view.writing || view.failed.length > 0,
     status: isOn ? VOICE_TEXT.status[view.phase === "asking" ? "asking" : view.came ? "more" : "on"] : isWriting ? VOICE_TEXT.status.writing : view.failed.length === 0 && end ? VOICE_TEXT.status[end] : "",

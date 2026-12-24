@@ -9,7 +9,7 @@
 // - The names and the language go in the body. A URL or a header can go in a log of the platform.
 // - Another site cannot send JSON without a CORS preflight, as in act.ts. It can send a form.
 //
-// Statuses: 200 { text, audioMs, speechMs, unsure }. 405, 403, 415 unsupported_media_type, and 400 as in chat.ts. 413 too_large.
+// Statuses: 200 { text, audioMs, speechMs, unsure, overlapWords }. 405, 403, 415 unsupported_media_type, and 400 as in chat.ts. 413 too_large.
 // 415 unsupported_type for a recording of another type, or with first bytes that do not match its type. A model error has
 // the status of modelErrorStatus, 504 time-limit, or 422 unreadable-audio. The status is 499 when the page left, and only
 // the usage event shows it.
@@ -84,7 +84,7 @@ export async function transcribe(request: Request, env: AccessEnv & TranscribeLi
   try {
     const reply = await model.transcribe({ audio, language, prompt: transcribePrompt(names) }, request.signal);
     if (reply.end === "stopped") return refuse(499, "stopped", "The browser stopped the request.");
-    const answer: TranscribeAnswer = { text: reply.text, audioMs: reply.audioMs ?? null, speechMs: reply.speechMs ?? null, unsure: reply.unsure };
+    const answer: TranscribeAnswer = { text: reply.text, audioMs: reply.audioMs ?? null, speechMs: reply.speechMs ?? null, unsure: reply.unsure, overlapWords: reply.overlapWords };
     return { status: 200, body: answer };
   } catch (caught) {
     return failureOf(caught);

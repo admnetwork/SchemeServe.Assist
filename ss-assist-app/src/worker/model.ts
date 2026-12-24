@@ -45,6 +45,7 @@
 
 import type { ToolDefinition } from "../domain/chat/registry";
 import type { ToolCall } from "../domain/chat/tool";
+import { wordsInOverlap } from "../domain/voice/spoken-text";
 import { ChatStreamReader, type ChatStreamEnd } from "./chat-stream";
 import { decisionInputs, readDecisionReply, type DecisionReply, type DecisionRequest } from "./decision";
 
@@ -197,8 +198,8 @@ export const WHISPER = "@cf/openai/whisper-large-v3-turbo";
 export type TranscribeRequest = { audio: string; language: string; prompt: string };
 
 // text is empty when the recording has no speech. audioMs is the length of the recording, and speechMs is the length that
-// the voice filter kept. Each one is present only when the platform gives it. unsure: see isUnsure. stopped means that the caller aborted.
-export type TranscribeReply = { end: "complete"; text: string; audioMs?: number; speechMs?: number; unsure: boolean; model: string; durationMs: number } | { end: "stopped" };
+// the voice filter kept. Each one is present only when the platform gives it. unsure: see isUnsure. overlapWords: see wordsInOverlap. stopped means that the caller aborted.
+export type TranscribeReply = { end: "complete"; text: string; audioMs?: number; speechMs?: number; unsure: boolean; overlapWords: number | null; model: string; durationMs: number } | { end: "stopped" };
 
 export interface Transcriber {
   transcribe(request: TranscribeRequest, signal?: AbortSignal): Promise<TranscribeReply>;
@@ -695,9 +696,11 @@ function lengthMs(seconds: unknown): number | undefined {
 
 // The marks of a doubtful segment, from the dictation probe (docs/model-results.md). With a mean log probability of -0.44 or
 // more, a segment had its words right, or with some wrong words, in all recordings but the one with a second voice. Below
-// -0.5, most segments had many wrong or invented words. A long segment with few words had lost the words of quiet speech.
+// -0.5, most segments had many wrong or invented words. A long segment with few words had lost the words of quiet speech: at
+// most 0.75 words a second in 25 s or more. The limits leave room for a person who stops to think.
 const DOUBTFUL_LOGPROB = -0.5;
-const LONG_SEGMENT_S = 10;
+const LONG_SEGMENT_S = 20;
+const FEW_WORDS_A_SECOND = 0.8;
 
 const hasWord = (text: string) => /[\p{L}\p{N}]/u.test(text);
 
@@ -709,7 +712,7 @@ function isUnsure(segments: unknown): boolean {
     if (words === 0) return false;
     const { avg_logprob: logprob, start, end } = segment;
     const seconds = typeof start === "number" && typeof end === "number" ? end - start : 0;
-    return (typeof logprob === "number" && logprob < DOUBTFUL_LOGPROB) || (seconds > LONG_SEGMENT_S && words < seconds);
+    return (typeof logprob === "number" && logprob < DOUBTFUL_LOGPROB) || (seconds > LONG_SEGMENT_S && words < seconds * FEW_WORDS_A_SECOND);
   });
 }
 
@@ -750,9 +753,10 @@ export function workersAiTranscriber(env: ModelEnv, clock: () => number = Date.n
       // The model can write only marks, such as "...", for sound that it cannot read.
       const text = isObject(reply) && typeof reply.text === "string" ? (hasWord(reply.text) ? reply.text.trim() : "") : null;
       const length = audioMs === undefined ? {} : { audioMs };
+      const segments = isObject(reply) ? reply.segments : undefined;
       notify(observer, { ...base, outcome: text === null ? "bad-reply" : "ok", durationMs, ...length });
       if (text === null) throw new ModelError("bad-reply");
-      return { end: "complete", text, ...length, ...(speechMs === undefined ? {} : { speechMs }), unsure: isUnsure((reply as { segments?: unknown }).segments), model: WHISPER, durationMs };
+      return { end: "complete", text, ...length, ...(speechMs === undefined ? {} : { speechMs }), unsure: isUnsure(segments), overlapWords: wordsInOverlap(segments), model: WHISPER, durationMs };
     },
   };
 }

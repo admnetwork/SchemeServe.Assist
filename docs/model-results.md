@@ -1143,7 +1143,7 @@ The three settings are parts of 60 s as before, parts of 60 s with `condition_on
 |---|---|---|---|---|---|
 | Clear | 60 s | 1 | 0 | 0 | 1 |
 | Noise | 60 s | 4 | 2 | 0 | 1 |
-| Noise | 28 s, false | 2 | 2 | 0 | 1 |
+| Noise | 28 s, false | 3 | 2 | 19 | 11 |
 | Loud noise | 60 s | 7 | 1 | 0 | 4 |
 | Low level | 60 s | 4 | 2 | 0 | 1 |
 | Fast and not clear | 60 s | 22 | 6 | 2 | 6 |
@@ -1168,8 +1168,21 @@ A talk with all the faults together is not in the table. Its second voice was lo
 - The probe gave the same kind of fault, but not the same case. In the talk far from the microphone, 60 s gave long fluent text that nobody said, with loops. An example is "if there is a place to be in the north, if there is a place to be in the north". No talk gave a clear start, an invented middle, and a clear end.
 - In that talk, `condition_on_previous_text` false made the longest stretch shorter, from 214 to 120 words. Parts of 28 s made it 71 words. The model then gave no text for most of the talk. An empty part has a message, and a lost word is easier to see than an invented one.
 - In the two talks with a bad middle, the three settings are about equal. So shorter parts do not help with speech that the model cannot hear.
-- **The old join also made near repeats.** It needed the same words at the exact ends. In noise, the model reads the cut in two ways. In 11 of the 33 joins, the old code wrote 8 to 11 words two times. An example is "to be a little... I like the wording of that message to be a little more friendly". The new join permits some other words at the cut, and it removed the second copy in all 11.
+- **The old join also made near repeats.** It needed the same words at the exact ends. In noise, the model reads the cut in two ways. In 11 of the 33 joins, the old code wrote 8 to 11 words two times. An example is "to be a little... I like the wording of that message to be a little more friendly". The new join permits some other words at the cut, and it removed the second copy in 9 of the 11.
+- **In the two other joins, both copies stay.** In one, the model read "whole" as "pole" between the same words. In the other, the next text starts with "There is no plan", and "no" is only there. A rule for such joins also hides a different figure, such as 15,000 and 50,000, or "not" and "now". The 19 added words of the noise talk come from these two joins.
 - **The model can lose quiet speech with no sign in the text.** In one talk, about 92 words are gone. The text goes on as one sentence: "Then we come to the heating, and put it on".
+
+### The risk of the join
+
+A join can remove speech. After a pause at the cut, the overlap has no words, and the next sentence can have the form of the last one. A first version of the new join made "The contents cover is fifty thousand pounds, and the tools are extra" from two sentences. The second sentence was on the stock cover.
+
+- Whisper gives a start time for each word. The route counts the words that start in the first 2 s of the part, and the join removes at most one word more. After a pause, it removes nothing.
+- The times are those of the recording, also with `vad_filter`. In the talk with pauses, two parts of 28 s start with a pause, and the filter removed 1.3 to 2.0 s of each. The first words have the times 1.97 s and 1.96 s. The sound starts at 2.3 s and 1.7 s.
+- All 55 replies had word times that agree with the text. With no times, the join removes only the exact words of the two ends.
+- When a figure or a negation differs at the cut, both texts stay.
+- `spoken-text.test.ts` has 12,000 cuts of made-up lists. No word after the overlap goes away, but for one word that the text before also ends with. No figure and no negation goes away with no copy left.
+
+The person can see a word that is there two times. A word that is gone has no sign, so in doubt both copies stay.
 
 ### The sign for doubtful text
 
@@ -1180,7 +1193,7 @@ A talk with all the faults together is not in the table. Its second voice was lo
 | Below -0.5 | 37 | 53% to 100% for most groups with 10 words or more |
 
 - `avg_logprob` separates the two well enough for one sign. The route gives `unsure` when a segment with words is below -0.5.
-- A segment of more than 10 s with less than one word a second had lost speech in each of the 3 cases. The route gives `unsure` for it too.
+- Three segments had lost speech. They had 25 s or more, and at most 0.75 words a second. The route gives `unsure` for a segment of more than 20 s with less than 0.8 words a second. A person who stops to think can also make a segment with few words, so the limit is low.
 - `temperature` and `compression_ratio` added nothing that `avg_logprob` did not show. Good text had a compression ratio up to 1.84, and most invented text was in the same range.
 - In the parts of 28 s, the sign came for each part with many wrong words. It did not come in the noise talk or in the talk with pauses.
 - The limit comes from the same recordings that the table shows. A real voice can need another limit.
@@ -1200,7 +1213,7 @@ A talk with all the faults together is not in the table. Its second voice was lo
 | Slice 4, one case request from words | GLM 5.3 with `response_format` and `strict: true`. Clef is not called. | E6: 30/30 on the whole request, checked, and 12/12 on the status. Clef also gives 12/12 on the status, but GLM 5.3 gives the status in the same call. Nic chose this method. |
 | Slice 5, the option for a misfit or an implicit gate | Clef, with the threshold 0.80. | E3 run 2: 23/30 right, 12/12 gates. At 0.80, 17 preselected, 16 right. Clef-flash was worse on accuracy, and preselects fewer items at each threshold from 0.60. Nic chose 0.80 on 2026-11-27. |
 | Slice 5, extract facts and map a unit | GLM 5.3 with `response_format` and `strict: true`, at the effort `high`. | E3 run 2: 7 of 24 units hit the time limit at the effort `max`. E3 high run 3: 301/322 destinations, 100% of the values right, 455/456 quotes, no time-out, p95 114 s. Derived against the cases of 2026-11-27: 305/326 and 8/8 gates. Nic chose `high` on 2026-11-27 (T9d). |
-| Slice 13, speech to text | Whisper large v3 turbo with `vad_filter`, `condition_on_previous_text` false, and parts of about 28 s. | The speech probe: silence gives an empty text, and the names of the scheme come back right. The dictation probe: shorter invented text in the worst talk, and no lost quality in the clear talks. |
+| Slice 13, speech to text | Whisper large v3 turbo with `vad_filter`, `condition_on_previous_text` false, and parts of about 28 s. | The speech probe: silence gives an empty text, and the names of the scheme come back right. The dictation probe: shorter invented text in the worst talk. The clear talk did not run with parts of 28 s. |
 | Do not use | `tools` with GLM 5.3, strict on or off. | Strict off sends nested values as text, and in E6 lists and case ids as text. Strict on hangs to the time limit. |
 
 E1 gates slice 2. On each of the six runs above, GLM 5.3 passes the gate with the chosen method. Nic accepted the second run on 2026-11-26 for the slice 2 UI. He also asked for a harder set, because underwriters' requests will be harder: see [E1 with harder requests](specs/idea/e1-hard-requests.md).
