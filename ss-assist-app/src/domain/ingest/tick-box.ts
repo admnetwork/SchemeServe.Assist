@@ -34,9 +34,9 @@ function isYesNoList(options: OptionsBehaviour): boolean {
   return values.length === 2 && values.includes("yes") && values.includes("no");
 }
 
-// True for a CheckBox with no options of its own. A Radio or a DropDown that became a CheckBox keeps its options Yes and No,
-// and Core does not read them: it checks the options of a DropDown and a Radio only (QuoteApi/DAL/ValidationData.cs:347).
-// So such a box is a plain one too. For a CheckBox with other options, Core stores the text that it gets, and Assist does
+// True for a CheckBox with no options of its own. A Radio or a DropDown that became a CheckBox keeps its Yes and No options.
+// Core does not read them, because it checks the options of a DropDown and a Radio only (QuoteApi/DAL/ValidationData.cs:347).
+// So such a box is a plain one too. For a CheckBox with other options, Core stores the text that it gets. Then Assist does
 // not change the answer.
 export function isPlainTick(question: Pick<QuestionBehaviour, "controlType" | "options"> | undefined): boolean {
   return question !== undefined && parseControlType(question.controlType) === "CheckBox" && (question.options.kind === "none" || isYesNoList(question.options));

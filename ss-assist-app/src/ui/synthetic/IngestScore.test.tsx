@@ -42,7 +42,8 @@ function act(body: Body, leave: (label: string) => boolean, gate?: string): Resp
   }
   if (body.task === "extract-facts") {
     const top = body.submission.split("\n### ")[0]!;
-    const facts = [...top.matchAll(/^- ([^:\n]+): (.+)$/gm)].map(([line, label, value], index) => ({ id: `fact-${index + 1}`, topic: "submission", label, value, source: "submission", quote: line!.slice(2) }));
+    // The fact of a wrong gate has no yes or no as its value. Else Assist asks the person and does not send the gate.
+    const facts = [...top.matchAll(/^- ([^:\n]+): (.+)$/gm)].map(([line, label, value], index) => ({ id: `fact-${index + 1}`, topic: "submission", label, value: gate && nameOf(label!) === "ClaimsYN" ? label : value, source: "submission", quote: line!.slice(2) }));
     return json(200, { facts, dropped: [], model: "glm", durationMs: 5, issues: [] });
   }
   if (body.task === "map-submission") {
