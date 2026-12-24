@@ -6,7 +6,7 @@ import { compositeSuffixes, DATE_QUESTION_TYPES, isMultiRow, parseControlType } 
 import type { QuestionSet, Rule as SetRule } from "../question-set/types";
 import type { QuoteAnswer } from "../quote/quote-answers";
 import { evaluateConditionRead } from "../rule-test/conditions";
-import { caseFacts } from "../rule-test/facts";
+import { caseFacts, type WorkingFacts } from "../rule-test/facts";
 import { ruleFires, type RuleTestInputs } from "../rule-test/run";
 import type { Rule, RuleCondition } from "../rules/types";
 import { syntheticCase } from "./case";
@@ -64,7 +64,13 @@ const isNumberText = (text: string): boolean => /^-?\d+(?:\.\d+)?$/.test(text);
 const nearNumbers = (literals: readonly string[]): string[] =>
   literals.filter(isNumberText).map(Number).flatMap((value) => [value, value + 1, value - 1, value * 2, value / 2].map((item) => Math.round(item * 100) / 100)).filter((item) => item >= 0).map(String);
 
+// Give the control back when it is time. The answer is false when the search must stop. Null means that it is not time yet,
+// so a loop does not wait for nothing.
+export type Rest = () => Promise<boolean> | null;
+
 export class Steer {
+  // The facts of the last answers, by the changes. A plan reads the same facts for each rule that must keep its outcome.
+  private factsOf: { answers: readonly QuoteAnswer[]; bySteering: WeakMap<Steering, WorkingFacts> } | null = null;
   private readonly fields = new Map<string, Field>();
   private readonly banned = new Map<string, Set<string>>();
   private readonly pinned: ReadonlySet<string>;
@@ -185,7 +191,17 @@ export class Steer {
   }
 
   // The answers with the changes, as the case of the rule test reads them.
-  private facts(answers: readonly QuoteAnswer[], steering: Steering) {
+  // The conditions only read the facts, so one copy serves them all.
+  private facts(answers: readonly QuoteAnswer[], steering: Steering): WorkingFacts {
+    if (this.factsOf?.answers !== answers) this.factsOf = { answers, bySteering: new WeakMap() };
+    const known = this.factsOf.bySteering.get(steering);
+    if (known !== undefined) return known;
+    const made = this.makeFacts(answers, steering);
+    this.factsOf.bySteering.set(steering, made);
+    return made;
+  }
+
+  private makeFacts(answers: readonly QuoteAnswer[], steering: Steering): WorkingFacts {
     let changed = new Map(answers.map((answer) => [upper(answer.questionName), answer]));
     for (const [table, count] of steering.rows) {
       const prefix = upper(`${table}_`);
@@ -209,12 +225,18 @@ export class Steer {
   }
 
   // A change that gives the condition the wanted value and keeps what already holds. Null when code knows none.
-  private change(goal: Goal, index: number, want: "true" | "false", answers: readonly QuoteAnswer[], steering: Steering, literals: readonly string[], random: Random, keeps: (next: Steering) => boolean): Steering | null {
+  private async change(goal: Goal, index: number, want: "true" | "false", answers: readonly QuoteAnswer[], steering: Steering, literals: readonly string[], random: Random, keeps: (next: Steering) => boolean, rest: Rest): Promise<Steering | null> {
     const condition = goal.rule.conditions[index]!;
     const variables = shuffled(random, this.variablesOf(condition, answers));
     const isGood = (next: Steering) => this.outcomes(goal, answers, next)[index]?.kind === want && keeps(next);
     const changes = variables.map((variable) => this.changesOf(variable, literals, random));
+    // After a stop, the caller ends the search and does not read the result.
+    const mustStop = async () => {
+      const wait = rest();
+      return wait !== null && !(await wait);
+    };
     for (const change of changes.flat()) {
+      if (await mustStop()) return null;
       const next = joinSteering(steering, change);
       if (isGood(next)) return next;
     }
@@ -222,6 +244,7 @@ export class Steer {
       for (let second = first + 1; second < changes.length; second += 1) {
         for (const a of changes[first]!.slice(0, PAIR_SAMPLE)) {
           for (const b of changes[second]!.slice(0, PAIR_SAMPLE)) {
+            if (await mustStop()) return null;
             const next = joinSteering(joinSteering(steering, a), b);
             if (isGood(next)) return next;
           }
@@ -233,7 +256,7 @@ export class Steer {
 
   // Changes that reach each goal on these answers. An earlier rule can change an answer before the rule reads
   // it, and a changed answer can hide a question. So the caller runs the generator and the rule test on the result.
-  plan(goals: readonly Goal[], answers: readonly QuoteAnswer[], seed: string): Plan {
+  async plan(goals: readonly Goal[], answers: readonly QuoteAnswer[], seed: string, rest: Rest = () => null): Promise<Plan> {
     const random = seededRandom(`${seed}|plan`);
     let steering = NO_STEERING;
     const done: Goal[] = [];
@@ -245,10 +268,10 @@ export class Steer {
         const kept: number[] = [];
         for (const [index] of goal.rule.conditions.entries()) {
           if (this.outcomes(goal, answers, steering)[index]?.kind !== "true") {
-            const next = this.change(goal, index, "true", answers, steering, literals, random, (change) => {
+            const next = await this.change(goal, index, "true", answers, steering, literals, random, (change) => {
               const outcomes = this.outcomes(goal, answers, change);
               return kept.every((other) => outcomes[other]?.kind === "true") && keepsDone(change);
-            });
+            }, rest);
             if (next === null) return stuck(index);
             steering = next;
           }
@@ -259,7 +282,7 @@ export class Steer {
         if (goal.want === "fires") return stuck();
         const indexes = shuffled(random, goal.rule.conditions.map((_, index) => index));
         let found: Steering | null = null;
-        for (const index of indexes) found ??= this.change(goal, index, "false", answers, steering, literals, random, keepsDone);
+        for (const index of indexes) found ??= await this.change(goal, index, "false", answers, steering, literals, random, keepsDone, rest);
         if (found === null) return stuck();
         steering = found;
       }

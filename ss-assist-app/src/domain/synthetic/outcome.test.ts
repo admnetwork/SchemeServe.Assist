@@ -119,7 +119,7 @@ describe("reachOutcome", () => {
     // The clock of this test is the work: one unit for each read of the conditions of a rule.
     let work = 0;
     const counted = Array.from({ length: 60 }, (_, index) => {
-      const rule = schemeRule(index + 1, [formulaIs(`[BuildingSum_Value] > ${index}`)], [REFER]);
+      const rule = schemeRule(index + 1, [formulaIs(`[Sum${index}_Value] > 0`)], [REFER]);
       const { conditions } = rule;
       return Object.defineProperty(rule, "conditions", { enumerable: true, get: () => ((work += 1), conditions) });
     });
@@ -131,7 +131,8 @@ describe("reachOutcome", () => {
       pauses += 1;
       last = work;
     };
-    const given = setup(counted, { scenario: makeScenario({ outcome: { kind: "clean" } }) });
+    const sums = setOf([page("Page1", counted.map((_, index) => q(`Sum${index}`, "Number", { required: true })))]);
+    const given = setup(counted, { set: sums, scenario: makeScenario({ outcome: { kind: "clean" } }) });
     await reachOutcome(given, { now: () => work, pause: paused, stopped: () => false }, { ms: Infinity, tries: 2 });
     const whole = pauses;
     // One try reads the conditions of each rule some times, and a try cannot stop inside.

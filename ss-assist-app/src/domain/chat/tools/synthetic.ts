@@ -82,7 +82,7 @@ export const makeAnswerSets: ChatTool<Args> = {
   name: "make_answer_sets",
   class: "generate",
   source: "scheme",
-  description: `Make up to ${MAX_SETS} sets of made-up answers for the open scheme that give an outcome of its rules: clean, refer, decline, or one rule that fires. It gives the answers, if they are valid, the rules that fire, the rules that Assist could not evaluate, and the condition that stopped the search. It writes nothing.`,
+  description: `Make up to ${MAX_SETS} sets of made-up answers for the open scheme. Each set aims at one outcome of the rules: clean, refer, decline, or one rule that fires. It gives the answers, and says if they are valid. It also gives the rules that fire, the rules that Assist could not evaluate, and the condition that stopped the search. It writes nothing.`,
   help: `Makes up to ${MAX_SETS} sets of made-up answers that give an outcome of the rules. It writes nothing.`,
   schema: {
     type: "object",

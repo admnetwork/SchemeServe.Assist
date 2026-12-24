@@ -35,6 +35,8 @@ export type OutcomeLimits = { tries: number; ms: number };
 
 // The changes of one rule before the search goes to another rule.
 const STEPS = 8;
+// The time that a plan works before it gives the control back.
+const WORK_MS = 50;
 // The sets of answers with no plan for any rule before the search ends.
 const FRUITLESS = 3;
 
@@ -190,9 +192,11 @@ export async function reachOutcome(setup: OutcomeSetup, control: OutcomeControl,
   const isDone = (item: Try): boolean => item.judged.state === "reached" && VERDICT_RANK[item.answers.verdict] >= VERDICT_RANK[first.answers.verdict];
   const ends = (item: Try): OutcomeStop | null =>
     item.judged.state === "refused" ? "refused" : item.judged.state === "question" ? "question" : isDone(item) ? "reached" : item.judged.goals.length === 0 && item.judged.state !== "reached" ? "no rule" : null;
+  let worked = control.now();
   // The reason to stop now. Each call gives the control back first.
   const limit = async (): Promise<OutcomeStop | null> => {
     await control.pause();
+    worked = control.now();
     return control.stopped() ? "stopped" : control.now() - start >= maxMs ? "time limit" : tries >= maxTries ? "try limit" : null;
   };
   const end = ends(first);
@@ -220,7 +224,17 @@ export async function reachOutcome(setup: OutcomeSetup, control: OutcomeControl,
         const seed = `${current.scenario.seed}|${step}`;
         // The rules that must not fire can change with the answers.
         const now = current.judged.goals.find((item) => target === undefined || item.some(({ rule, want }) => want === "fires" && rule === target.rule)) ?? goals;
-        const plan = steer.plan(now, current.answers.answers, seed);
+        // A plan for many rules takes some time, so it rests too.
+        let ended: OutcomeStop | null = null;
+        const plan = await steer.plan(now, current.answers.answers, seed, () =>
+          control.now() - worked < WORK_MS
+            ? null
+            : limit().then((reason) => {
+                ended = reason;
+                return reason === null;
+              }),
+        );
+        if (ended !== null) return finish(ended);
         if (!plan.ok) {
           const key = JSON.stringify(plan.stuck);
           stuck.set(key, { at: plan.stuck, count: (stuck.get(key)?.count ?? 0) + 1 });

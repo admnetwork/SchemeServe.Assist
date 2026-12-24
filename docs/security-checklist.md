@@ -49,6 +49,7 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - `namesForSpeech` in `src/domain/voice/names.ts` makes these names. It gets the question set only, so it cannot use an answer or a client.
 - The text of a chat reply is untrusted. `src/ui/chat/Markdown.tsx` makes React elements from a fixed list only. A link, an image, and raw HTML show as plain text.
 - A tool call of the model must match a strict schema. A chat tool gets a client that refuses each write.
+- `make_answer_sets` has a strict schema and makes at most 10 sets in one call. The limits in `src/domain/synthetic/outcome.ts` end each search, and a stop of the chat ends it too.
 - The usage page checks each Arden row with the event schema. It counts a row that fails and leaves it out.
 - A text cell of a CSV file cannot start a formula.
 
@@ -78,6 +79,8 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - `keepShared` in `src/domain/chat/sources.ts` removes the results of a source that is off from each chat request. It also removes the arguments of each call that the model made while the source was on. `useChat` drops a result if its source changed during the read.
 - The chat tools hold back passwords, keys, access codes, and bank or card numbers of a case or a submission. `src/domain/chat/withheld.ts` finds them by their labels, so it can miss one with no label.
 - With "Hide personal data", no result of a submission goes to the model. A case result goes only if code read the client, the answers, and the question set.
+- The answer sets of the generator are made up, and each set shows this. They stay in page memory. Another open and a closed page remove them. The generator reads with GET, writes nothing, and uses no storage.
+- A person can type a real value in "Answers to keep". The panel does not send it to a model, to SchemeServe, or to storage.
 - The browser keeps the data choice with the environment, the account id, and the user id. It keeps no name and no email. Another user must choose again.
 - A failure line of the sink holds four keys: the service, the code, and two ids. It holds no payload, token, or error text.
 - The usage page keeps no body, header, or query string of a Core record.

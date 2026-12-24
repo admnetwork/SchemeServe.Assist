@@ -161,6 +161,18 @@ describe("the generator panel", () => {
     expect(panel().getByText(/You stopped the work/)).toBeTruthy();
   });
 
+  it("drops the sets when a scheme opens again", async () => {
+    await openPanel();
+    press("Make");
+    await done();
+    expect(sets()).toHaveLength(1);
+    await openScheme();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Make answer sets" })).toHaveProperty("disabled", false));
+    press("Make answer sets");
+    await panel().findByLabelText("Outcome");
+    expect(panel().queryAllByRole("article", { name: /^Answer set \d+/ })).toHaveLength(0);
+  });
+
   it("shows a failed read, and reads again", async () => {
     let fails = false;
     const api = server({ over: (path) => (fails && path.startsWith("/rules") ? json(500, {}) : undefined) });
