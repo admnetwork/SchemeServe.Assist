@@ -55,6 +55,7 @@ export const INGEST_COLUMN_TEXT = {
   outdated: "A Publish of this scheme ran after Assist read its questions and defaults. Read them again before you confirm.",
   readAgain: "Read and check again",
   removedAnswers: (names: readonly string[]) => `The new question set does not have these questions, so Assist removed your answers: ${names.join(", ")}.`,
+  removedAnswersLabel: "Removed answers",
   waiting: "The proposal shows here when the check is Valid.",
   // Only for a read-only session, which is the own login on live.
   liveCheck: "On live, Assist sends the check only. SchemeServe saves a copy of each check.",
@@ -328,7 +329,10 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
   const outdated = ingest.outdated && quote?.confirmed !== true;
   const checkArea = (
     <>
-      {ingest.removedAnswers.length > 0 && <p className="proposal-part__text">{INGEST_COLUMN_TEXT.removedAnswers(ingest.removedAnswers)}</p>}
+      {/* The element is always there, so a screen reader hears the text when it comes. */}
+      <p className={ingest.removedAnswers.length > 0 ? "proposal-part__text" : "visually-hidden"} role="status" aria-label={INGEST_COLUMN_TEXT.removedAnswersLabel}>
+        {ingest.removedAnswers.length > 0 && INGEST_COLUMN_TEXT.removedAnswers(ingest.removedAnswers)}
+      </p>
       {ingest.defaultsRead?.kind === "failed" ? (
         // A failed read of Run again, or after a Publish, blocks the check and Confirm until a read ends well.
         <>

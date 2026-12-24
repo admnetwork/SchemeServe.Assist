@@ -1389,7 +1389,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
           setSources((current) => current.map((source) => fresh.get(source.id) ?? source));
           const removed = namesNotIn(set, [...draftNow.current].flatMap(([name, item]) => (item.source === "request" ? [] : [name])));
           setDraft((current) => new Map([...current].filter(([name]) => !removed.includes(name))));
-          setRemovedAnswers((current) => [...new Set([...current, ...removed])]);
+          // A later Publish can bring a question back. Then the line does not name it.
+          setRemovedAnswers((current) => [...new Set(namesNotIn(set, [...current, ...removed]))]);
         }
         setChecking(false);
         setDefaultsRead(null);
