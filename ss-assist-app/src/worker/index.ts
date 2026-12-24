@@ -1,5 +1,5 @@
 import { ENVIRONMENTS, environmentFromHostname, isEnvironmentName } from "../domain/environments";
-import { JOB_HEADER, parseJobContext } from "../domain/usage/job-context";
+import { JOB_HEADER, parseJobContext, USAGE_EVENT_HEADER } from "../domain/usage/job-context";
 import { checkAccess, isLocalDev, type AccessAllowed } from "./access";
 import { API_PATH, isApiPath, json, text, withPrivateCache, withSecurityHeaders } from "./headers";
 import { loadAccessConfig, type KeyEnv } from "./keys";
@@ -7,21 +7,19 @@ import { workersAiDecider, workersAiModel, type ModelEnv } from "./model";
 import { act } from "./routes/act";
 import { convert } from "./routes/convert";
 import { session } from "./routes/session";
+import { usage as jobSummary, type UsageEnv } from "./routes/usage";
 import { ardenSink, type ArdenSinkEnv } from "./usage/arden-sink";
 import { usageCollector, type UsageCollector } from "./usage/collector";
 import { deliver } from "./usage/sink";
 
 // The API Worker entry (slice 14, Phase 0). It serves the API paths only. The UI Worker (ui.ts) serves the pages and
 // sends each API path to this Worker through its service binding API.
-export interface Env extends KeyEnv, ModelEnv, ArdenSinkEnv {
+export interface Env extends KeyEnv, ModelEnv, ArdenSinkEnv, UsageEnv {
   DEPLOYMENT_ENV: string;
 }
 
 // The part of the ExecutionContext that the Worker uses. The platform always gives it.
 export type WaitContext = { waitUntil(task: Promise<unknown>): void };
-
-// The reply header that names the last usage event of the request (slice 14, The job and the header).
-const USAGE_EVENT_HEADER = "X-Assist-Usage-Event";
 
 // The usage of one request: its collector, and the delivery of its events. report gives the id of the last event, or
 // undefined when there is no event or the user has no site. With the off-switch on, it still gives the id.
@@ -61,7 +59,15 @@ async function measured(usage: Usage | undefined, run: () => Promise<{ status: n
   return response;
 }
 
-async function api(request: Request, env: Env, pathname: string, access: AccessAllowed | "local", usage?: Usage): Promise<Response> {
+// The summary of a job (slice 14 Task 12). The reply does not name its event, because the browser counts only the events
+// of act and convert.
+async function summary(request: Request, env: Env, access: AccessAllowed | "local", ctx?: WaitContext): Promise<Response> {
+  const { status, body, event } = await jobSummary(request, env, access);
+  if (event !== undefined && ctx !== undefined) deliver(ardenSink(env, access, { summaryStatus: status }), event, ctx);
+  return body === undefined ? new Response(null, { status }) : json(body, status);
+}
+
+async function api(request: Request, env: Env, pathname: string, access: AccessAllowed | "local", usage?: Usage, ctx?: WaitContext): Promise<Response> {
   const collector = usage?.collector;
   if (pathname === `${API_PATH}/session`) {
     if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
@@ -75,6 +81,7 @@ async function api(request: Request, env: Env, pathname: string, access: AccessA
   if (pathname === `${API_PATH}/convert`) {
     return measured(usage, () => convert(request, env, access, collector));
   }
+  if (pathname === `${API_PATH}/usage`) return summary(request, env, access, ctx);
   return json({ error: "not_found" }, 404);
 }
 
@@ -114,7 +121,7 @@ export default {
 
     // Local dev mode has no verified site and no verified user, so it measures nothing.
     const usage = access === "local" || ctx === undefined ? undefined : usageOf(env, access, url.host, request.headers.get(JOB_HEADER), ctx);
-    const reply = api(request, env, url.pathname, access, usage);
+    const reply = api(request, env, url.pathname, access, usage, ctx);
     // The browser can leave during a long model call, and the platform can then cancel the request. The neurons are
     // spent, so hold the request open for the call and its event. The platform gives at most 30 s more.
     // https://developers.cloudflare.com/workers/runtime-apis/context/#waituntil

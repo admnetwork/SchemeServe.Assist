@@ -124,6 +124,12 @@ export type JobSummaryEvent = EventBase & {
   browserEvents: number;
 };
 
+// The body of POST /apps/assist/api/usage: the fields of a summary that the browser reports. The Worker adds the others.
+export type JobSummaryBody = { jobId: string } & Pick<
+  JobSummaryEvent,
+  "workflow" | "outcome" | "browserMs" | "browserEvents" | "browserInputKind" | "browserInputBytes" | "browserInputPages" | "browserInputChars" | "browserInputFiles"
+>;
+
 export type UsageEvent = ModelCallEvent | ConversionEvent | JobSummaryEvent;
 
 // The result of the check. field names the first field that failed, and never holds a value of the event.

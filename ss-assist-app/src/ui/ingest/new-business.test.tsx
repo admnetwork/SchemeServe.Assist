@@ -201,9 +201,9 @@ function documentReply(visible = true) {
   };
 }
 
-type Options = { quote?: FetchHandler; upload?: FetchHandler; attach?: FetchHandler; viaAgent?: boolean; environment?: "dev" | "live" };
+type Options = { quote?: FetchHandler; answers?: FetchHandler; upload?: FetchHandler; attach?: FetchHandler; viaAgent?: boolean; environment?: "dev" | "live" };
 
-function routes({ quote, upload, attach, viaAgent = true, environment = "dev" }: Options = {}) {
+function routes({ quote, answers, upload, attach, viaAgent = true, environment = "dev" }: Options = {}) {
   const base = environment === "live" ? LIVE : DEV;
   let sent: Answer[] = [];
   const table: Record<string, FetchHandler> = {
@@ -227,7 +227,7 @@ function routes({ quote, upload, attach, viaAgent = true, environment = "dev" }:
       sent = (JSON.parse(String(init.body)) as Body).answers;
       return quote ? quote(url, init) : json(200, { caseRecord: caseRecord() });
     },
-    [`${base}/cases/caserecords/${RECORD_ID}/answers`]: () => json(200, storedAnswers(sent)),
+    [`${base}/cases/caserecords/${RECORD_ID}/answers`]: (url, init) => (answers ? answers(url, init) : json(200, storedAnswers(sent))),
     [`${base}/fileuploads/upload`]: (url, init) => (upload ? upload(url, init) : json(202, { ...UPLOAD_IDS, correlationUri: "x", messageUri: "y" })),
     [`${base}/documents/`]: (url, init) => {
       if (attach) return attach(url, init);
@@ -1073,6 +1073,8 @@ describe("the summary of the job after Confirm", () => {
     ["Held", "confirmed", { quote: () => json(200, { caseRecord: caseRecord({ referred: true, totalPremium: 0 }) }) }],
     ["Failed", "failed", { quote: () => json(200, { validationErrors: [{ questionName: "PolicyholderType", errorMessage: "Synthetic message" }] }) }],
     ["Outcome unknown", "failed", { quote: () => json(500, {}) }],
+    // The quote is made, but Assist could not read its answers again.
+    ["Done", "failed", { answers: () => json(500, {}) }],
   ])("%s gives one summary, %s, and Remove sends no second one", async (text, outcome, options) => {
     const api = await toValid(routes(options));
     expect(summaries(api)).toEqual([]);

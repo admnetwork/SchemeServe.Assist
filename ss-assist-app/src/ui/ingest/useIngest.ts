@@ -49,7 +49,7 @@ import { namedLookupIds } from "../../domain/ingest/mapping-context";
 import { withoutNeverShown } from "../../domain/ingest/never-show";
 import { setBehaviour } from "../../domain/ingest/set-behaviour";
 import type { JobContext } from "../../domain/usage/job-context";
-import { openJob, withJob } from "../usage/job";
+import { useJobs } from "../usage/useJobs";
 import { convertFile, type ConvertResult } from "./convert-file";
 import type { ConvertKind } from "../../domain/ingest/submission";
 import { unreadBlock } from "../../domain/ingest/pdf-layout";
@@ -496,6 +496,11 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // and a late Clef call. Its input is that of the original at the drop, so the text of the vision pages does not change
   // it.
   const job = useRef<JobContext | null>(null);
+  // The jobs of the ingestions, and whether the last step of the current one failed (slice 14 Task 12). A job ends at the
+  // read-back of the write, when the person removes the submission, or when a new one replaces it.
+  const jobs = useJobs("ingestion", session, fetch);
+  const stepFailed = useRef(false);
+  const writeFailed = useRef(false);
   // The decision keys that got a Clef call after the review opened.
   const askedLate = useRef(new Set<string>());
   const endedRef = useRef(onSessionEnded);
@@ -512,7 +517,10 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     };
   }, []);
 
-  const clear = useCallback(() => {
+  // Clears the submission. keepJob is true when the same submission starts again.
+  const reset = useCallback((keepJob: boolean) => {
+    if (!keepJob) jobs.end(job.current, stepFailed.current || writeFailed.current ? "failed" : "not-confirmed");
+    writeFailed.current = false;
     token.current += 1;
     abort.current?.abort();
     abort.current = null;
@@ -540,7 +548,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     setRegistry(new Map());
     setRetrying(new Set());
     retryingRef.current = new Set();
-  }, []);
+  }, [jobs]);
+  const clear = useCallback(() => reset(false), [reset]);
 
   // A change of the open scheme clears the form.
   const lastScheme = useRef(schemeId);
@@ -914,7 +923,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         ]),
       );
       const outcome = await runMapping({
-        send: withJob(fetch, job.current),
+        send: jobs.send(job.current),
         submission: submission.text,
         formFieldValues: submission.formFieldValues,
         set,
@@ -940,7 +949,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       // The effect of the check by itself sends the first check.
       setState({ kind: "ready", submission, loaded: target, review: { mapping: result.mapping, clef: result.clef, lookups: read, run: result } });
     },
-    [fetch, clientOf, readLookup, isCurrent],
+    [jobs, clientOf, readLookup, isCurrent],
   );
 
   // Converts a PDF or a DOCX to text through the Worker (slice 5 Task 18). The drop then starts on the text.
@@ -948,11 +957,11 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // A 401 ends the session, as each other call does.
   const convert = useCallback(
     async (file: File, kind: ConvertKind, dropJob?: JobContext): Promise<ConvertResult> => {
-      const result = await convertFile(withJob(fetch, dropJob), file, kind);
+      const result = await convertFile(jobs.send(dropJob), file, kind);
       if (!result.ok && result.reason === "session-ended") endedRef.current();
       return result;
     },
-    [fetch],
+    [jobs],
   );
 
   // Load: :initialise for new business, then the question set that it names. Then the model job, when the mode asks
@@ -964,8 +973,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const start = useCallback(
     async (submission: Submission, mode: StartMode = "model", adjust: AdjustTarget | null = null, ownJob?: JobContext) => {
       if (schemeId === undefined) return;
-      clear();
-      job.current = ownJob ?? openJob({ browserInputKind: submission.kind, browserInputChars: submission.characters });
+      reset(ownJob !== undefined && ownJob.jobId === job.current?.jobId);
+      job.current = ownJob ?? jobs.open({ browserInputKind: submission.kind, browserInputChars: submission.characters });
+      jobs.update(job.current);
       const { jobId } = job.current;
       const api = clientOf(jobId);
       lastAdjust.current = adjust;
@@ -979,7 +989,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       const vision =
         mode === "model" && wantsVision(submission)
           ? readUnreadPages({
-              send: withJob(fetch, job.current),
+              send: jobs.send(job.current),
               submission,
               open: (file) => openPageImages(file),
               signal: controller.signal,
@@ -1097,7 +1107,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         fail(INGEST_TEXT.unexpected);
       }
     },
-    [clientOf, fetch, schemeId, environment, clear, isCurrent, mapWithModel],
+    [clientOf, jobs, schemeId, environment, reset, isCurrent, mapWithModel],
   );
 
   // A misfit or a gate that appears after the review opened, for example after an answer brings a question into play,
@@ -1115,7 +1125,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     });
     if (asks.length === 0) return;
     for (const ask of asks) askedLate.current.add(ask.decision.key);
-    void runClef({ send: withJob(fetch, job.current), signal: controller.signal, current: () => isCurrent(own), asks }).then((result) => {
+    void runClef({ send: jobs.send(job.current), signal: controller.signal, current: () => isCurrent(own), asks }).then((result) => {
       if (!isCurrent(own)) return;
       setState((current) => {
         if (current.kind !== "ready" || current.review === null || current.review.run === undefined) return current;
@@ -1131,7 +1141,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         };
       });
     });
-  }, [decisions, reviewSource, facts, fetch, isCurrent]);
+  }, [decisions, reviewSource, facts, jobs, isCurrent]);
 
   // A FileLookup row reads its lookup once, with GET, when the row first shows.
   useEffect(() => {
@@ -1205,7 +1215,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       const inFlight = retryingRef.current;
       inFlight.add(unitId);
       setRetrying((current) => new Set(current).add(unitId));
-      const outcome = await retryUnit({ send: withJob(fetch, job.current), signal: controller.signal, run, unitId });
+      const outcome = await retryUnit({ send: jobs.send(job.current), signal: controller.signal, run, unitId });
       inFlight.delete(unitId);
       // A stale reply clears the flag too, so the button never stays disabled.
       setRetrying((current) => {
@@ -1230,7 +1240,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         return { ...current, review: { ...current.review, mapping: next.mapping, run: next } };
       });
     },
-    [reviewSource, fetch, isCurrent],
+    [reviewSource, jobs, isCurrent],
   );
 
   // Task 9aa: the answers of a fact with several answers. Accept puts an answer in the draft with the source "person".
@@ -1339,9 +1349,22 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     [schemeId, clientOf, isCurrent],
   );
 
+  // The write of the current submission starts. The caller gives the result to the function that this returns: true when
+  // SchemeServe has the record and Assist read it back. Run again is a way to go on after a failure, so the job then stays open.
+  const beginWrite = useCallback((): ((good: boolean) => void) => {
+    const own = job.current;
+    const canGoOn = state.kind === "ready" && state.submission.kind === "quote-request" && state.loaded.adjust === null;
+    return (good) => {
+      if (good) jobs.end(own, "confirmed");
+      else if (!canGoOn) jobs.end(own, "failed");
+      else if (job.current === own) writeFailed.current = true;
+    };
+  }, [state, jobs]);
+
   // True when the read starts. The caller frees the result only then.
   const runAgain = useCallback((): boolean => {
     if (state.kind !== "ready" || state.submission.kind !== "quote-request" || state.loaded.adjust !== null || defaultsRead !== null) return false;
+    writeFailed.current = false;
     void readDefaultsAgain(state.submission, state.loaded, token.current);
     return true;
   }, [state, defaultsRead, readDefaultsAgain]);
@@ -1369,6 +1392,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     if (checked !== null && sentKey === key) return { kind: "stale", at: checked.at, text };
     return { kind: "not-checked", anyway: openCount > 0, open: openCount, text, before: checked?.at ?? null };
   }, [checking, checked, key, failure, sent, sentKey, openCount]);
+
+  stepFailed.current = state.kind === "failed" || defaultsRead?.kind === "failed" || ("text" in check && check.text !== null);
 
   // The person's resolution of open facts (Task 9n, sub-task 4): mark facts as not needed, one or all in one action, or
   // take one mark back. A mark writes nothing and changes no answer.
@@ -1479,6 +1504,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     startSample,
     startByHand,
     convert,
+    jobs,
+    beginWrite,
     quote,
     schemeId,
   };

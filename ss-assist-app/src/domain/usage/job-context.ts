@@ -9,6 +9,9 @@ import { BROWSER_INPUT_KINDS, isGuid, isUsageNumber, type BrowserInputKind, type
 
 export const JOB_HEADER = "X-Assist-Job";
 
+// The reply header that names the last usage event of an act or a convert request.
+export const USAGE_EVENT_HEADER = "X-Assist-Usage-Event";
+
 // What the browser reports of the input. The keys are those of the usage event.
 export type BrowserInput = Pick<ModelCallEvent, "browserInputKind" | "browserInputBytes" | "browserInputPages" | "browserInputChars" | "browserInputFiles">;
 

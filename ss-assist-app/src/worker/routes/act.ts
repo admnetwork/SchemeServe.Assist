@@ -312,7 +312,7 @@ const tooLarge = (): ActResult => error(413, "too_large", "The request is too la
 // The media type must be application/json. Parameters such as charset are ignored. Case is ignored.
 // Another type gives 415. A cross-origin page cannot send this type without a CORS preflight,
 // and the Worker answers no preflight, so another page or local tool cannot send a simple POST.
-function isJson(request: Request): boolean {
+export function isJson(request: Request): boolean {
   const type = request.headers.get("Content-Type");
   return type !== null && type.split(";")[0]!.trim().toLowerCase() === "application/json";
 }
@@ -406,7 +406,7 @@ export async function act(
   // A chunked body has no Content-Length, so the read counts the bytes and stops when the count passes the limit.
   const declared = Number(request.headers.get("Content-Length") ?? "0");
   if (!Number.isFinite(declared) || declared > MAX_BODY_BYTES) return tooLarge();
-  const read = await readLimited(request);
+  const read = await readLimited(request, MAX_BODY_BYTES);
   if (read === null) return tooLarge();
   const { text: raw, bytes: requestBytes } = read;
   observer?.measure({ requestBytes });
@@ -475,9 +475,9 @@ export async function act(
   return { status: 200, body: proposal };
 }
 
-// Read the body as text, with its count of bytes. Return null as soon as the byte count passes MAX_BODY_BYTES, so that a large body is never
-// held in full. The decoder replaces bytes that are not UTF-8, as Request.text() does.
-async function readLimited(request: Request): Promise<{ text: string; bytes: number } | null> {
+// Read the body as text, with its count of bytes. Return null as soon as the byte count passes maxBytes, so that a large
+// body is never held in full. The decoder replaces bytes that are not UTF-8, as Request.text() does.
+export async function readLimited(request: Request, maxBytes: number): Promise<{ text: string; bytes: number } | null> {
   if (request.body === null) return { text: "", bytes: 0 };
   const reader = request.body.getReader();
   const decoder = new TextDecoder();
@@ -487,7 +487,7 @@ async function readLimited(request: Request): Promise<{ text: string; bytes: num
     const { done, value } = await reader.read();
     if (done) break;
     bytes += value.byteLength;
-    if (bytes > MAX_BODY_BYTES) {
+    if (bytes > maxBytes) {
       await reader.cancel().catch(() => undefined);
       return null;
     }

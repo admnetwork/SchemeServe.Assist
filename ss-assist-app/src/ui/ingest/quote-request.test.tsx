@@ -280,8 +280,8 @@ describe("a dropped quote request for new business", () => {
     expect(body.answers).toContainEqual({ questionName: "RolloverYN", value: "No" });
     // No upload: the attach is off.
     expect(api.calls.filter((call) => call.url.includes("/fileuploads/"))).toHaveLength(0);
-    // No model call: no request went to the Worker other than the session.
-    expect(workerCalls(api)).toEqual([]);
+    // No model call: the Worker got the session read and the summary of the job only (slice 14 Task 12).
+    await waitFor(() => expect(workerCalls(api).map((call) => call.url)).toEqual(["/apps/assist/api/usage"]));
   });
 
   it("shows the file name and its size in Context", async () => {

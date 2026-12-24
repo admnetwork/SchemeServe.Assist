@@ -345,6 +345,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
           renewal={renewal === undefined ? undefined : offerView(renewal)}
           onSample={live ? undefined : ingest.startSample}
           convert={ingest.convert}
+          jobs={ingest.jobs}
         />
       ) : (
         <>

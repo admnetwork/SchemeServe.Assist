@@ -156,7 +156,7 @@ type Options = {
   onSessionEnded: () => void;
   loop: Pick<Loop, "say">;
   confirmer: ReturnType<typeof useConfirm>;
-  ingest: Pick<Ingest, "quote" | "check"> & Partial<Pick<Ingest, "runAgain">>;
+  ingest: Pick<Ingest, "quote" | "check"> & Partial<Pick<Ingest, "runAgain" | "beginWrite">>;
 };
 
 // The line for each state of step 2 that is not done. Held does not occur for the attach.
@@ -441,6 +441,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     searchClients(proposedName);
   }, [searchable, proposedName, searchClients]);
 
+  const beginWrite = ingest.beginWrite;
   // Only the Confirm button calls it. The step function is made here, when the person presses it.
   const confirm = useCallback(() => {
     if (confirmed !== null || built === null || input === null || confirmer.running) return;
@@ -489,6 +490,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
       });
     }
     const included = attachIncluded;
+    const writeEnded = beginWrite?.();
     // The proposal is fixed while the run goes. When the step runner does not start the run, for example because
     // another run goes, it is not fixed, so the person can press Confirm again.
     setConfirmed({ proposal: built, input, attachIncluded: included });
@@ -498,13 +500,16 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
         return;
       }
       const step = run.result.steps[0];
+      // The job of the ingestion ends here (slice 14 Task 12). A held quote has a record, so it counts as confirmed. A
+      // record that Assist could not read again has no check, so its read-back failed.
+      writeEnded?.((step?.state === "done" || step?.state === "held") && step.check !== undefined);
       if (!step?.message) return;
       const reply = QUOTE_WRITE_TEXT.reply(STATE_WORD[step.state], step.message.split("\n")[0]);
       const attached = run.result.steps.find((result) => result.n === 2);
       const line = attached === undefined ? undefined : ATTACH_LINE[attached.state];
       loop.say("assist", line === undefined ? reply : `${reply} ${line}`);
     });
-  }, [confirmed, built, input, confirmer, api, loop, file, attachIncluded]);
+  }, [confirmed, built, input, confirmer, api, loop, file, attachIncluded, beginWrite]);
 
   const progress = proposal ? confirmer.runs.get(proposal.id) : undefined;
   const purpose: WritePurpose = confirmed !== null ? purposeOf(confirmed.input.kind) : (adjustment?.purpose ?? "new-business");

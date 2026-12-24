@@ -21,6 +21,10 @@ enabled = true
 invocation_logs = false
 persist = true
 
+# USAGE_RATE_LIMIT: at most 30 job summaries of one user in 60 s (POST /apps/assist/api/usage).
+# Two bindings with the same namespace_id in one Cloudflare account share their
+# counters, so each environment has its own id. An environment does not inherit
+# this binding.
 [env.dev]
 name = "ss-assist-api-dev"
 
@@ -31,6 +35,11 @@ binding = "AI"
 AI_MODEL = "@cf/zai-org/glm-5.3"
 ARDEN_LOG_DISABLED = "false"
 DEPLOYMENT_ENV = "dev"
+
+[[env.dev.ratelimits]]
+name = "USAGE_RATE_LIMIT"
+namespace_id = "92880001"
+simple = { limit = 30, period = 60 }
 
 [[env.dev.secrets_store_secrets]]
 binding = "JWT_SIGNING_KEY_A_STORE"
@@ -63,6 +72,11 @@ AI_MODEL = "@cf/zai-org/glm-5.3"
 ARDEN_LOG_DISABLED = "false"
 DEPLOYMENT_ENV = "labs"
 
+[[env.labs.ratelimits]]
+name = "USAGE_RATE_LIMIT"
+namespace_id = "92880002"
+simple = { limit = 30, period = 60 }
+
 [[env.labs.secrets_store_secrets]]
 binding = "JWT_SIGNING_KEY_A_STORE"
 store_id = "e21dcfc04fb34214a9b2c20d1a731d33"
@@ -94,6 +108,11 @@ AI_MODEL = "@cf/zai-org/glm-5.3"
 ARDEN_LOG_DISABLED = "false"
 DEPLOYMENT_ENV = "beta"
 
+[[env.beta.ratelimits]]
+name = "USAGE_RATE_LIMIT"
+namespace_id = "92880003"
+simple = { limit = 30, period = 60 }
+
 [[env.beta.secrets_store_secrets]]
 binding = "JWT_SIGNING_KEY_A_STORE"
 store_id = "e21dcfc04fb34214a9b2c20d1a731d33"
@@ -124,6 +143,11 @@ binding = "AI"
 AI_MODEL = "@cf/zai-org/glm-5.3"
 ARDEN_LOG_DISABLED = "false"
 DEPLOYMENT_ENV = "live"
+
+[[env.live.ratelimits]]
+name = "USAGE_RATE_LIMIT"
+namespace_id = "92880004"
+simple = { limit = 30, period = 60 }
 
 [[env.live.secrets_store_secrets]]
 binding = "JWT_SIGNING_KEY_A_STORE"
