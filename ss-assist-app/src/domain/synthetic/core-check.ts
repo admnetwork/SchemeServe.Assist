@@ -1,10 +1,10 @@
-import { isNumberControl } from "../ingest/check-mapping";
-import { foldedAnswers, questionsInPlay } from "../ingest/in-play";
+import { isNumberControl, postcodeForm } from "../ingest/check-mapping";
+import { coreReading, foldedAnswers, type CoreReading, type InPlayState } from "../ingest/in-play";
 import { requiredParts } from "../ingest/manual-rows";
 import { upper, type Match } from "../ingest/rule-match";
-import { quoteScope, type QuoteScope, type QuoteType, type ScopedQuestion } from "../ingest/set-behaviour";
-import { compositeSuffixes, parseControlType, type ControlType } from "../question-set/control-types";
-import type { QuestionPage, QuestionSet, Rule } from "../question-set/types";
+import type { QuoteType, ScopedQuestion } from "../ingest/set-behaviour";
+import { compositeSuffixes, DATE_QUESTION_TYPES, parseControlType } from "../question-set/control-types";
+import type { QuestionSet, Rule } from "../question-set/types";
 import type { QuoteAnswer } from "../quote/quote-answers";
 import { dateLimit, holds, LOOKUP_TYPES, lookupMatch, pageRules, ruleText, UNFILLED_TEXT, type ValueContext } from "./values";
 
@@ -21,8 +21,9 @@ export type CoreFault = {
   formName: string;
   // The row, or null.
   row: string | null;
-  // type: a check that comes from the question type. page: a rule of a page validator.
-  source: "type" | "page";
+  // type: a check that comes from the question type. page: a rule of a page validator. trigger: the triggers stop Core, and
+  // name is a question or a page of these triggers.
+  source: "type" | "page" | "trigger";
   // not-read: code cannot tell if the check passes.
   problem: "fails" | "not-read";
   rule: string;
@@ -31,10 +32,6 @@ export type CoreFault = {
 
 const YES: Match = { known: true, value: true };
 const NO: Match = { known: true, value: false };
-const DATE_LIMITED: readonly (ControlType | null)[] = ["DatePicker", "ExpiryDate", "InceptionDate"];
-
-// The default postcode form (VD:27), which Core compiles with IgnoreCase (VD:386).
-const DEFAULT_POSTCODE = "^(([a-z]{1,2}[0-9][0-9a-z]{0,1} {0,1}[0-9][a-z]{2})|(bfpo [0-9]{1,3}|eire|ire|ireland))$";
 
 const typeRule = (testType: Rule["testType"], testValueType: Rule["testValueType"]): Rule => ({
   testQuestionName: null,
@@ -47,91 +44,45 @@ const typeRule = (testType: Rule["testType"], testValueType: Rule["testValueType
   actionType: "Validation",
 });
 
-// A question that no trigger targets, on each page. It is in play when the page is visible.
-const probeName = (index: number) => `AssistPage${index}`;
-
-function withProbes(set: QuestionSet): QuestionSet {
-  const probe = (page: QuestionPage, index: number): QuestionPage => {
-    const model = page.questions[0];
-    if (model === undefined) return page;
-    const question = { ...model, formName: probeName(index), controlType: "Text", required: false, columns: [], showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true };
-    return { ...page, questions: [...page.questions, question] };
-  };
-  return { ...set, questionPages: set.questionPages.map(probe) };
-}
-
-type State = boolean | "unknown";
 type Check = { label: string; match: Match };
 
 class CoreCheck {
-  private readonly scope: QuoteScope;
   private readonly scoped: ReadonlyMap<string, ScopedQuestion>;
   private readonly values: ReadonlyMap<string, string>;
-  private readonly targets: ReadonlySet<string | null>;
-  private readonly visible: ReadonlySet<string>;
-  private readonly notSure: ReadonlySet<string>;
-  private readonly rows = new Map<string, string[]>();
 
   constructor(
-    private readonly set: QuestionSet,
-    quoteType: QuoteType,
+    private readonly core: CoreReading,
     answers: Readonly<Record<string, string>>,
-    tableOf: (name: string) => string | undefined,
     private readonly context: ValueContext,
     private readonly postcodeRegex: string | undefined,
   ) {
-    this.scope = quoteScope(set, quoteType);
-    this.scoped = new Map(this.scope.questions.map((item) => [item.name, item]));
+    this.scoped = new Map(core.scope.questions.map((item) => [item.name, item]));
     this.values = new Map(Object.entries(answers).map(([name, value]) => [upper(name), value]));
-    this.targets = new Set(this.scope.pages.flatMap((page) => page.questionTriggers.map((trigger) => trigger.targetQuestion)));
-    for (const [parent, type] of this.scope.multiRow) this.rows.set(parent, this.rowsOf(parent, type, Object.keys(answers)));
-    // questionsInPlay gives row 0 of a table, because the quote writes it. Core gives that row no state, and checks the names
-    // with no row when the table has no later row. But a rule can still read a value of row 0. Names match with no regard
-    // to case, and only "_Row" starts a row. So "_ROW#0" keeps the value and gives no row.
-    const isTableRowZero = (name: string) => /_Row#0$/.test(name) && parseControlType(this.scope.multiRow.get(tableOf(name) ?? "") ?? null) === "TableControl";
-    const read = Object.fromEntries(Object.entries(answers).map(([name, value]) => [isTableRowZero(name) ? upper(name) : name, value]));
-    const { questions, unknown } = questionsInPlay(withProbes(set), read, quoteType, { now: context.now });
-    this.visible = new Set(questions.map((question) => question.name));
-    this.notSure = new Set(unknown.map((question) => question.name));
-  }
-
-  // GetMultiRowIndexes (IVS:71-129). A table with no row gives "", the name with no row.
-  private rowsOf(parent: string, type: string, names: readonly string[]): string[] {
-    const found = new Set(parseControlType(type) === "MultiPage" ? ["_Row#0"] : []);
-    for (const name of names) {
-      const at = name.indexOf("_Row");
-      if (at < 0 || name.includes("_Row#0") || name.endsWith("_RowCount")) continue;
-      if (upper(name).startsWith(upper(`${parent}_`))) found.add(name.slice(at));
-    }
-    return found.size === 0 ? [""] : [...found];
   }
 
   private value(name: string): string {
     return this.values.get(upper(name)) ?? "";
   }
 
-  private stateOf(name: string): State {
-    return this.visible.has(name) ? true : this.notSure.has(name) ? "unknown" : false;
-  }
-
-  // The state of a name that has no trigger of its own: the state of the table, or else the state of the page (IVS:390-414).
-  private stateAround(item: ScopedQuestion): State {
-    if (item.parent !== null && this.targets.has(item.parent)) return this.stateOf(item.parent);
-    return this.stateOf(probeName(this.set.questionPages.findIndex((page) => (page.questionPageId ?? "") === item.pageId)));
+  // The rows that Core reads. "" stands for the name with no row.
+  private rowsOf(table: string | null): string[] {
+    return table === null ? [""] : this.core.rowsOf(table).map((row) => row ?? "");
   }
 
   // The checks that Core adds for the type of a question (VD:98-160), by the part that each check reads.
-  private typeChecks(item: ScopedQuestion, row: string): { part: string; state: State; checks: Check[] }[] {
+  private typeChecks(item: ScopedQuestion, row: string): { part: string; state: InPlayState; checks: Check[] }[] {
     const type = parseControlType(item.controlType);
     const source = item.column ?? item.question;
     const at = (part: string) => this.value(`${item.name}${part}${row}`);
-    const required = !item.required ? [] : compositeSuffixes(item.controlType).length === 0 && type !== "Client.EmailAndPassword" ? [""] : requiredParts(type, item.parent !== null).map((part) => `_${part}`);
+    // A type with no parts in the rule of Core takes the name with no part (VD:685-724). That is so for an email column too.
+    const parts = requiredParts(type, item.parent !== null).map((part) => `_${part}`);
+    const required = !item.required ? [] : parts.length === 0 ? [""] : parts;
     const found = new Map<string, Check[]>();
     const add = (part: string, label: string, match: Match) => found.set(part, [...(found.get(part) ?? []), { label, match }]);
     for (const part of required) add(part, "required", at(part) === "" ? NO : YES);
     const value = at("");
     if (isNumberControl(type)) add("", "number", holds(typeRule("DATATYPE", "Decimal"), value, this.context));
-    else if (DATE_LIMITED.includes(type)) {
+    else if (type !== null && DATE_QUESTION_TYPES.includes(type)) {
       add("", "date", holds(typeRule("DATATYPE", "Date"), value, this.context));
       // Core reads the limits of the table for a column (VD:560-638).
       add("", "date limit", dateLimit(value, item.question, this.context.today));
@@ -141,47 +92,68 @@ class CoreCheck {
       add("", "option", value === "" || options.some((option) => upper(option) === upper(value)) ? YES : NO);
     } else if (type !== null && LOOKUP_TYPES.includes(type)) add("", "lookup", lookupMatch(source.fileLookup ?? "", value, this.context));
     else if (type === "Client.Email" || type === "Client.EmailAndPassword") {
+      // The confirmation of a column has no row in its name (VD:480-488, VD:515-524). So Core refuses each email there.
+      const confirm = (part: string) => (item.parent === null ? at(part) : this.value(`${item.name}${part}`));
       add("_Email", "email", holds(typeRule("EMAIL", "String"), at("_Email"), this.context));
-      add("_Email", "confirm email", upper(at("_Email")) === upper(at("_ConfirmEmail")) ? YES : NO);
-      if (type === "Client.EmailAndPassword") add("_Password", "confirm password", upper(at("_Password")) === upper(at("_ConfirmPassword")) ? YES : NO);
+      add("_Email", "confirm email", upper(at("_Email")) === upper(confirm("_ConfirmEmail")) ? YES : NO);
+      if (type === "Client.EmailAndPassword") add("_Password", "confirm password", upper(at("_Password")) === upper(confirm("_ConfirmPassword")) ? YES : NO);
     } else if (type === "Address" || type === "Client.Address") add("_Postcode", "postcode", this.postcode(at("_Postcode")));
-    // A required rule names its question, so the state of the question counts. Any other check on a part reads the state
-    // around the question, also when a trigger hides the question.
-    return [...found].map(([part, checks]) => ({ part, checks, state: part === "" || required.includes(part) ? this.stateOf(`${item.name}${row}`) : this.stateAround(item) }));
+    // The state of the exact name comes first. A required rule also names its question, so the state of the question counts.
+    // Any other check on a part reads the state around the question, also when a trigger hides the question (IVS:390-414).
+    return [...found].map(([part, checks]) => {
+      const question = required.includes(part) ? this.core.stateOf(`${item.name}${row}`) : undefined;
+      return { part, checks, state: this.core.stateOf(`${item.name}${part}${row}`) ?? question ?? this.core.stateAround(item) };
+    });
   }
 
   private postcode(value: string): Match {
     if (value === "") return YES;
-    try {
-      return new RegExp(this.postcodeRegex ?? DEFAULT_POSTCODE, "i").test(value) ? YES : NO;
-    } catch {
-      return { known: false, reason: "Code cannot read the postcode form of the scheme." };
-    }
+    const form = postcodeForm(this.postcodeRegex);
+    return form === null ? { known: false, reason: "Code cannot read the postcode form of the scheme." } : form.test(value) ? YES : NO;
   }
 
   // The state of the name of a page rule. A page rule carries no page name (VD:793-853). So the page hides the name only
-  // when a check of the question type gave it a state first.
-  private ruleState(name: string, row: string, typeStates: ReadonlyMap<string, State>): State {
-    const known = typeStates.get(`${name}${row}`);
-    if (known !== undefined) return known;
-    const item = this.scoped.get(name);
-    if (this.targets.has(name)) return item === undefined ? "unknown" : this.stateOf(`${name}${row}`);
-    return item !== undefined && item.parent !== null && this.targets.has(item.parent) ? this.stateOf(item.parent) : true;
+  // when a check of the question type gave it a state first. A title column has no check, but its table can hide it.
+  private ruleState(name: string, row: string, typeStates: ReadonlyMap<string, InPlayState>): InPlayState {
+    const table = this.core.scope.columnParents.get(name)?.formName ?? null;
+    return typeStates.get(`${name}${row}`) ?? this.core.stateOf(`${name}${row}`) ?? (table === null ? undefined : this.core.stateOf(table)) ?? true;
+  }
+
+  // Core stops with an error before it checks an answer.
+  private stop(): CoreFault[] {
+    const { loadErrors, loop } = this.core;
+    const fault = (name: string, rule: string, detail: string, isCertain = true): CoreFault => {
+      const row = /_Row.*$/.exec(name)?.[0] ?? null;
+      return { name, formName: row === null ? name : name.slice(0, -row.length), row, source: "trigger", problem: isCertain ? "fails" : "not-read", rule, detail };
+    };
+    if (loop !== null) return [fault(loop.names[0] ?? "", "trigger loop", `The triggers of ${loop.names.join(", ")} change each other without end.`, loop.isCertain)];
+    return loadErrors.map((issue) => {
+      switch (issue.kind) {
+        case "missing-trigger-page":
+          return fault(issue.pageName ?? "", "trigger", "A page trigger names a page that the set does not have.");
+        case "null-trigger-target":
+          return fault(issue.pageId, "trigger", "A question trigger of the page names no question.");
+        default:
+          return fault("target" in issue ? issue.target : "", "trigger", "A rule of the trigger names no question.");
+      }
+    });
   }
 
   faults(): CoreFault[] {
+    const stop = this.stop();
+    if (stop.length > 0) return stop;
     const faults: CoreFault[] = [];
-    const typeStates = new Map<string, State>();
+    const typeStates = new Map<string, InPlayState>();
     const failed = new Set<string>();
-    const add = (fault: Omit<CoreFault, "problem" | "detail">, state: State, match: Match) => {
+    const add = (fault: Omit<CoreFault, "problem" | "detail">, state: InPlayState, match: Match) => {
       // Core keeps the first error of a name.
       if (state === false || (match.known && match.value) || failed.has(fault.name)) return;
       const isSure = state === true && match.known;
       if (isSure) failed.add(fault.name);
       faults.push({ ...fault, problem: isSure ? "fails" : "not-read", detail: isSure ? null : match.known ? UNFILLED_TEXT["in-play-unknown"] : match.reason });
     };
-    for (const item of this.scope.questions) {
-      for (const row of item.parent === null ? [""] : this.rows.get(item.parent)!) {
+    for (const item of this.core.scope.questions) {
+      for (const row of this.rowsOf(item.parent)) {
         for (const { part, state, checks } of this.typeChecks(item, row)) {
           const name = `${item.name}${part}${row}`;
           typeStates.set(name, state);
@@ -189,10 +161,10 @@ class CoreCheck {
         }
       }
     }
-    for (const { name, rule } of pageRules(this.scope)) {
-      const parent = this.scope.columnParents.get(name)?.formName;
-      for (const row of parent === undefined || parent === null ? [""] : this.rows.get(parent)!) {
-        const owner = this.scoped.has(name) ? name : (this.scope.questions.find((item) => compositeSuffixes(item.controlType).some((suffix) => name === `${item.name}_${suffix}`))?.name ?? name);
+    for (const { name, rule } of pageRules(this.core.scope)) {
+      const parent = this.core.scope.columnParents.get(name)?.formName ?? null;
+      for (const row of this.rowsOf(parent)) {
+        const owner = this.scoped.has(name) ? name : (this.core.scope.questions.find((item) => compositeSuffixes(item.controlType).some((suffix) => name === `${item.name}_${suffix}`))?.name ?? name);
         add({ name: `${name}${row}`, formName: owner, row: row || null, source: "page", rule: ruleText(rule) }, this.ruleState(name, row, typeStates), holds(rule, this.value(`${name}${row}`), this.context));
       }
     }
@@ -207,10 +179,10 @@ export function coreFaults(
   quoteType: QuoteType,
   defaults: Readonly<Record<string, string>>,
   answers: readonly QuoteAnswer[],
-  tableOf: (name: string) => string | undefined,
   context: ValueContext,
   postcodeRegex?: string,
 ): CoreFault[] {
   const sent = answers.map((answer) => [answer.questionName, answer.value] as const);
-  return new CoreCheck(set, quoteType, foldedAnswers(defaults, sent), tableOf, context, postcodeRegex).faults();
+  const read = foldedAnswers(defaults, sent);
+  return new CoreCheck(coreReading(set, read, quoteType, context.now), read, context, postcodeRegex).faults();
 }

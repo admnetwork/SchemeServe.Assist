@@ -4,7 +4,7 @@ import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "../ingest/i
 import { controlOf, rowParts } from "../ingest/manual-rows";
 import { upper } from "../ingest/rule-match";
 import { isPlaceholder, quoteScope, setBehaviour, type QuestionBehaviour, type QuoteScope, type ScopedQuestion } from "../ingest/set-behaviour";
-import { compositeSuffixes, isMultiRow, parseControlType } from "../question-set/control-types";
+import { compositeSuffixes, DATE_QUESTION_TYPES, isMultiRow, parseControlType } from "../question-set/control-types";
 import type { Question, QuestionSet } from "../question-set/types";
 import { choiceOptionsOf, quoteAnswers, ratingFigureNames, rowName, type QuoteAnswer } from "../quote/quote-answers";
 import { coreFaults, type CoreFault } from "./core-check";
@@ -71,8 +71,6 @@ export type GeneratedAnswers = {
 
 type Part = { name: string; value: string | null; required: boolean; copies: string[]; fixed: boolean; unfilled: Unfilled | null };
 
-const DATE_LIMIT_TYPES: readonly (string | null)[] = ["DatePicker", "InceptionDate", "ExpiryDate"];
-
 // The words of a question for the choice of a made-up value: its text without HTML, and its form name in words.
 function wordsOf(text: string | null, formName: string): string {
   const name = formName.replace(/_/g, " ").replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2");
@@ -86,6 +84,8 @@ class Generator {
   private readonly context: ValueContext;
   // The defaults as :initialise saves them. Core reads each one that no answer replaces, and so does a trigger.
   readonly defaults: Record<string, string>;
+  // The folded answer names with a default, with no row.
+  private readonly defaultNames: ReadonlySet<string>;
   // The defaults as the body of a quote sends them, by question.
   private readonly defaultOf: ReadonlyMap<string, string>;
   // One empty cell for each row, so that questionsInPlay gives the questions of each row.
@@ -124,8 +124,15 @@ class Generator {
     const raw = this.rawDefaults();
     const body = quoteAnswers(raw, new Map(), { today: scenario.today, ratingFigures: ratingFigureNames(set), choiceOptions: choiceOptionsOf(set, options.lookups) });
     this.defaults = Object.fromEntries(raw.map((answer) => [answer.questionName, answer.value]));
+    this.defaultNames = new Set(raw.map((answer) => upper(answer.questionName.replace(/_Row#0$/, ""))));
     this.defaultOf = new Map(body.map((answer) => [upper(answer.questionName.replace(/_Row#0$/, "")), answer.value]));
     this.addRowCells();
+  }
+
+  // True when the set has a default for the question of an answer name, in any row. :initialise gives the default of a column
+  // for row 0 only, but POST /quote puts it in each cell that has no answer (CaseRecordCreationService.cs:1361-1364).
+  hasDefault(answerName: string): boolean {
+    return this.defaultNames.has(upper(answerName.replace(/_Row#\d+$/, "")));
   }
 
   get now(): Date {
@@ -194,7 +201,7 @@ class Generator {
 
   // The faults that Core finds in the answers.
   faults(answers: readonly QuoteAnswer[]): CoreFault[] {
-    return coreFaults(this.set, this.scenario.quoteType, this.defaults, answers, this.tableOf, this.context, this.options.postcodeRegex);
+    return coreFaults(this.set, this.scenario.quoteType, this.defaults, answers, this.context, this.options.postcodeRegex);
   }
 
   // True for a question whose answers Core reads as rows of a table. Core cuts an answer name at its first "_Row".
@@ -244,7 +251,7 @@ class Generator {
       lookupId: source.fileLookup || null,
       maxLength: source.maxWordLength ?? 0,
       // Core reads the limits of the table for a column (VD:535-600). The form reads the limits of the column.
-      limits: DATE_LIMIT_TYPES.includes(type) ? [scoped.question, ...(scoped.column === null ? [] : [scoped.column])] : [],
+      limits: type !== null && DATE_QUESTION_TYPES.includes(type) ? [scoped.question, ...(scoped.column === null ? [] : [scoped.column])] : [],
       fallback: part.part === null ? (this.defaultOf.get(upper(question.formName)) ?? null) : null,
       // "First name 2" and "Surname 2" name the second person.
       personKey: main ? `main${isClient ? "" : (/\d+$/.exec(question.formName)?.[0] ?? "")}` : question.row === null ? upper(question.name) : upper(`${question.parent ?? ""}${question.row}`),
@@ -283,6 +290,8 @@ class Generator {
       // Nobody needs a second address line, unless a validator does. Core reads such a rule on a column with no row, so a
       // value in the row does not help.
       if (item.part === "AddressLine2" && (isColumn || !this.needsValue(item.name))) return [];
+      // Core refuses each email in a column (manual-rows.ts, rowParts). An empty email passes.
+      if (item.part === "Email" && isColumn) return [{ ...base, value: "", unfilled: null }];
       const made = makeValue(request, this.context, this.refused.get(upper(item.name)));
       return [made.ok ? { ...base, value: made.value, unfilled: null } : fail(made.reason, made.detail)];
     });
@@ -443,7 +452,6 @@ export function generateAnswers(set: QuestionSet, scenario: Scenario, options: A
     settled = settle(set, scenario, generator, maxPasses);
   }
 
-  const defaults = new Set(Object.keys(generator.defaults).map(upper));
   const answers: QuoteAnswer[] = [];
   const blank: string[] = [];
   const unfilled: Unfilled[] = [];
@@ -453,7 +461,7 @@ export function generateAnswers(set: QuestionSet, scenario: Scenario, options: A
   const reported = new Set<string>();
   const closed = new Set<string>();
   const rowOf = (question: InPlayQuestion) => (question.row === null ? null : `${question.parent}${question.row}`);
-  const hasValue = (question: InPlayQuestion) => partValues(generator.partsOf(question)).some((answer) => answer.value !== "" || defaults.has(upper(answer.questionName)));
+  const hasValue = (question: InPlayQuestion) => partValues(generator.partsOf(question)).some((answer) => answer.value !== "" || generator.hasDefault(answer.questionName));
   const rows = new Set<string | null>([null, ...settled.questions.filter(hasValue).map(rowOf)]);
   for (const question of settled.questions) {
     const parts = generator.partsOf(question);
@@ -470,7 +478,7 @@ export function generateAnswers(set: QuestionSet, scenario: Scenario, options: A
       // Core puts back a default for a question with no answer, so an empty answer goes out over a default. Core reads a
       // row only from an answer, so a row with no other answer gets one empty cell.
       const isOnly = !rows.has(rowOf(question));
-      if (answer.value !== "" || defaults.has(upper(answer.questionName)) || isOnly) answers.push(answer);
+      if (answer.value !== "" || generator.hasDefault(answer.questionName) || isOnly) answers.push(answer);
       if (isOnly) rows.add(rowOf(question));
     }
     blank.push(...parts.filter((part) => part.value === "").map((part) => part.name));
@@ -491,8 +499,12 @@ export function generateAnswers(set: QuestionSet, scenario: Scenario, options: A
   const short = shortTables(generator, faults, (fault) => reported.has(upper(fault.formName)) || closed.has(fault.formName));
   unfilled.push(...short.unfilled);
   const changes = new Set(settled.changing);
+  // The fault of a trigger explains why code cannot tell the state of its question.
+  const stopped = new Set(faults.filter((fault) => fault.source === "trigger").map((fault) => fault.name));
+  const open = unfilled.filter((item) => !stopped.has(item.name) || item.reason !== "in-play-unknown");
   const isReported = (fault: CoreFault) =>
-    short.faults.has(fault) || reported.has(upper(fault.name)) || [fault.formName, `${fault.formName}${fault.row ?? ""}`].some((name) => closed.has(name) || changes.has(name)) || (fault.row === null && reported.has(upper(fault.formName)) && fault.source === "type");
+    fault.source !== "trigger" &&
+    (short.faults.has(fault) || reported.has(upper(fault.name)) || [fault.formName, `${fault.formName}${fault.row ?? ""}`].some((name) => closed.has(name) || changes.has(name)) || (fault.row === null && reported.has(upper(fault.formName)) && fault.source === "type"));
   // The set is the cause when a fixed answer of such a question does not go out, and unfilled names it.
   const fixedIssues = generator.fixedIssues(used).filter(({ name, problem }) => {
     const answerName = upper(rowName(name));
@@ -503,13 +515,13 @@ export function generateAnswers(set: QuestionSet, scenario: Scenario, options: A
   const failures = faults.filter((fault) => !isReported(fault) && !refusedNames.has(upper(fault.name))).map(({ name, problem, rule, detail }): ValidatorFailure => ({ name, problem, rule, detail }));
 
   const isRefused = !settled.stable || fixedIssues.length > 0 || faults.some((fault) => fault.problem === "fails");
-  const isUnknown = faults.length > 0 || unfilled.some((item) => item.reason === "in-play-unknown");
-  const listed = new Set([...unfilled, ...fixedIssues, ...failures].map((item) => upper(item.name)));
+  const isUnknown = faults.length > 0 || open.some((item) => item.reason === "in-play-unknown");
+  const listed = new Set([...open, ...fixedIssues, ...failures].map((item) => upper(item.name)));
   return {
     verdict: isRefused ? "invalid" : isUnknown ? "unknown" : "valid",
     answers,
     blank,
-    unfilled,
+    unfilled: open,
     fixedIssues,
     fixedNotes,
     failures,

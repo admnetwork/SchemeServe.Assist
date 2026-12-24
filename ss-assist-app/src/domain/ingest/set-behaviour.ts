@@ -1,4 +1,4 @@
-import { isMultiRow, parseControlType, type ControlType } from "../question-set/control-types";
+import { DATE_TYPES, isMultiRow, parseControlType, type ControlType } from "../question-set/control-types";
 import { upper } from "./rule-match";
 import type { DisplayTriggerAction, Question, QuestionPage, QuestionSet, Rule, TableColumn } from "../question-set/types";
 
@@ -138,8 +138,6 @@ export type PageBehaviour = {
 };
 
 export type SetBehaviour = { pages: PageBehaviour[] };
-
-const DATE_TYPES: readonly ControlType[] = ["DatePicker", "InceptionDate", "ExpiryDate", "Client.DOB"];
 
 // The date words that stand for the time now. RuleEvaluationService.cs:20 lists "[Now]" and "today".
 // The spec names "Today" on a start date (Facts, "Initialise"). The match here ignores case.

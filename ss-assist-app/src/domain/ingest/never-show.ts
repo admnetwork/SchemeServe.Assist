@@ -1,4 +1,4 @@
-import { parseControlType, type ControlType } from "../question-set/control-types";
+import { DATE_TYPES, parseControlType } from "../question-set/control-types";
 import { upper } from "./rule-match";
 import type { RuleBehaviour, SetBehaviour, TriggerBehaviour } from "./set-behaviour";
 
@@ -20,9 +20,6 @@ import type { RuleBehaviour, SetBehaviour, TriggerBehaviour } from "./set-behavi
 //   "" when the request has none (RES:141-143).
 
 export type NeverShown = { pages: string[]; questions: string[] };
-
-// The control types whose valid answer is a date.
-const DATE_TYPES: readonly ControlType[] = ["DatePicker", "InceptionDate", "ExpiryDate", "Client.DOB"];
 
 // The date words that Core accepts in place of a date (RES:20).
 const DATE_TOKENS: ReadonlySet<string> = new Set(["[NOW]", "TODAY"]);

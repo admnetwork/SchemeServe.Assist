@@ -1,4 +1,4 @@
-import { compositeSuffixes, parseControlType, type ControlType } from "../question-set/control-types";
+import { compositeSuffixes, DATE_QUESTION_TYPES, DATE_TYPES, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, provenConversion, provenSplit, areTokensInOrder, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, type ProofKind, type SubLimit } from "./conversions";
 import type { Derivation } from "./derived";
@@ -144,9 +144,6 @@ export type CheckedMapping = {
 // Core checks the options of a DropDown and a Radio (VD:338-341). The spec adds a FileLookup, whose options come from
 // its data lookup.
 const CHOICE_TYPES: readonly ControlType[] = ["DropDown", "Radio", "FileLookup"];
-
-// IsDateQuestion: DatePicker, ExpiryDate, InceptionDate (QuestionControlTypes.cs:450-453). VD:321-323 adds a date check.
-const DATE_TYPES: readonly ControlType[] = ["DatePicker", "ExpiryDate", "InceptionDate"];
 
 // IsNumeric, except Total, which Core computes (QuestionControlTypes.cs:297-311). VD:310-311 adds a number check.
 const NUMBER_TYPES: readonly ControlType[] = ["Kilometre", "Metre", "Mile", "Money", "Number", "Percentage", "PercentageOfCover"];
@@ -336,9 +333,10 @@ type Context = {
   tickProven?: (fact: Fact) => boolean;
 };
 
-function postcodeForm(options: CheckOptions): RegExp | null {
+// The postcode form of the scheme, or Core's own form when the scheme has none. Null for a form that JavaScript cannot read.
+export function postcodeForm(postcodeRegex: string | undefined): RegExp | null {
   try {
-    return new RegExp(options.postcodeRegex ?? DEFAULT_POSTCODE, "i");
+    return new RegExp(postcodeRegex ?? DEFAULT_POSTCODE, "i");
   } catch {
     return null;
   }
@@ -347,14 +345,14 @@ function postcodeForm(options: CheckOptions): RegExp | null {
 // The form check of one answer: a date, a number, or a postcode.
 function formIssue(factId: string, target: Target, part: string | null, name: string, value: string, options: CheckOptions): Draft | null {
   const type = parseControlType(target.scoped.controlType);
-  if (part === null && type !== null && DATE_TYPES.includes(type) && !isIsoDate(value)) {
+  if (part === null && type !== null && DATE_QUESTION_TYPES.includes(type) && !isIsoDate(value)) {
     return { kind: "bad-form", form: "date", factId, blocking: true, name, value };
   }
   if (part === null && type !== null && NUMBER_TYPES.includes(type) && !PLAIN_NUMBER.test(value)) {
     return { kind: "bad-form", form: "number", factId, blocking: true, name, value };
   }
   if (part === "Postcode" && type !== null && POSTCODE_TYPES.includes(type)) {
-    const form = postcodeForm(options);
+    const form = postcodeForm(options.postcodeRegex);
     // A .NET pattern that JavaScript cannot compile is the cause, not the postcode.
     if (form === null) return { kind: "postcode-form-unreadable", factId, blocking: true, name, pattern: options.postcodeRegex ?? DEFAULT_POSTCODE };
     if (!form.test(value)) {
@@ -408,7 +406,7 @@ function proofKind(target: Target): ProofKind | null {
   if (type === "Percentage") return "percent";
   if (NUMBER_TYPES.includes(type)) return "number";
   // The app reads Client.DOB as a date too (set-behaviour.ts, review O1).
-  return DATE_TYPES.includes(type) || type === "Client.DOB" ? "date" : "text";
+  return DATE_TYPES.includes(type) ? "date" : "text";
 }
 
 // The texts that a proof of a conversion reads: each quote piece, and the fact value only when a quote piece holds it.

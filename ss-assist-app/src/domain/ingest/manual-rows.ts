@@ -1,4 +1,4 @@
-import { parseControlType, type ControlType } from "../question-set/control-types";
+import { DATE_TYPES, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import type { QuoteAnswer, QuoteDraft } from "../quote/quote-answers";
 import { questionsInPlay, type InPlayQuestion, type QuoteType } from "./in-play";
@@ -111,8 +111,6 @@ export function lookupIdOf(raw: string): number | null {
   return Number.isSafeInteger(id) && id <= MAX_ID ? id : null;
 }
 
-const DATE_TYPES: readonly ControlType[] = ["DatePicker", "InceptionDate", "ExpiryDate", "Client.DOB"];
-
 const NUMBER_TYPES: readonly ControlType[] = [
   "Money",
   "Number",
@@ -212,7 +210,9 @@ export function rowParts(source: PartSource, control: RowControl): RowPart[] {
     label: PART_LABELS[part] ?? part,
     required: required && tested.includes(part),
     control: partControl(part, control),
-    // Core compares <name>_Email with <name>_ConfirmEmail, in a multi-page too (ValidationData.cs:466-488).
+    // Core compares <name>_Email with <name>_ConfirmEmail (ValidationData.cs:466-488). For a column it compares
+    // <table>_<column>_Email_Row#n with <table>_<column>_ConfirmEmail, which has no row (RuleEvaluationService.cs:171-178).
+    // So Core refuses each email in a column, and the copy does not help there.
     ...(part === "Email" ? { copies: [`${formName}_ConfirmEmail${suffix}`] } : {}),
   }));
 }

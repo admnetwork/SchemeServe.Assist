@@ -71,6 +71,12 @@ export type ControlType = (typeof CONTROL_TYPES)[number];
 // Core checks the columns of a question only when its type is multi-row. QuestionSetsService.cs:415.
 export const MULTI_ROW_TYPES: readonly ControlType[] = ["TableControl", "MultiPage"];
 
+// IsDateQuestion (QuestionControlTypes.cs:450-453). Core checks the date and its limits for these types (VD:321-323).
+export const DATE_QUESTION_TYPES: readonly ControlType[] = ["DatePicker", "ExpiryDate", "InceptionDate"];
+
+// Each type whose answer is a date. Core has no date check for Client.DOB.
+export const DATE_TYPES: readonly ControlType[] = [...DATE_QUESTION_TYPES, "Client.DOB"];
+
 // The CompositeQuestionNames of each composite type, in Core's order. QCT:163-290.
 // Core generates the name "<form name>_<suffix>" for each suffix. QuestionSetsService.cs:403-413, :446-456.
 export const COMPOSITE_SUFFIXES: Readonly<Partial<Record<ControlType, readonly string[]>>> = {

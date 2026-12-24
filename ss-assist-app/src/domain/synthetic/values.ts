@@ -4,7 +4,7 @@ import { lookupIdOf } from "../ingest/manual-rows";
 import { matchAnswer, upper, type Match } from "../ingest/rule-match";
 import { isPlaceholder, type QuoteScope } from "../ingest/set-behaviour";
 import { isNumberControl } from "../ingest/check-mapping";
-import type { ControlType } from "../question-set/control-types";
+import { DATE_TYPES, type ControlType } from "../question-set/control-types";
 import type { Rule } from "../question-set/types";
 import { hasRealContact, hasRealEmail, isMadeUpEmail, madeUpCompany, madeUpPerson, madeUpPlace, SORT_CODES, TITLES } from "./people";
 import { between, seededRandom, shuffled, type Random } from "./scenario";
@@ -61,7 +61,6 @@ const NOT_FILLED: Readonly<Partial<Record<ControlType, UnfilledReason>>> = {
 };
 
 export const LOOKUP_TYPES: readonly ControlType[] = ["FileLookup", "TextValidationFromLookup"];
-export const DATE_TYPES: readonly ControlType[] = ["DatePicker", "InceptionDate", "ExpiryDate", "Client.DOB"];
 const MORE_NUMBER_TYPES: readonly ControlType[] = ["InitialPaymentAmount", "FreeTrialMonths"];
 
 // The date limits of a question or a column.

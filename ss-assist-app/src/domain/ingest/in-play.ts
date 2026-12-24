@@ -36,7 +36,9 @@ import { pageInScope, quoteScope, type QuoteScope, type QuoteType, type ScopedQu
 
 export type { QuoteType } from "./set-behaviour";
 
-type Tri = boolean | "unknown";
+// The state of a question or a page in Core: visible, hidden, or not known.
+export type InPlayState = boolean | "unknown";
+type Tri = InPlayState;
 
 function and(a: Tri, b: Tri): Tri {
   if (a === false || b === false) return false;
@@ -468,19 +470,16 @@ class Visibility {
   }
 }
 
-// IVS:390-414, the visibility of one question that the check validates: its own state, else its page, then its
-// multi-row parent, which wins over the page.
+// IVS:390-414, the visibility of a question that no trigger names: its page, then its multi-row parent, which wins over
+// the page.
+function visibilityAround(state: Visibility, scoped: ScopedQuestion): Tri {
+  const parent = scoped.parent === null ? undefined : state.questions.get(scoped.parent);
+  return parent ?? state.pages.get(scoped.pageId) ?? true;
+}
+
+// The visibility of one question that the check validates: its own state, else the state around it.
 function visibilityOf(state: Visibility, scoped: ScopedQuestion, suffix: string): Tri {
-  const own = state.questions.get(scoped.name + suffix);
-  if (own !== undefined) return own;
-  let visible: Tri = true;
-  const page = state.pages.get(scoped.pageId);
-  if (page !== undefined) visible = page;
-  if (scoped.parent !== null) {
-    const parent = state.questions.get(scoped.parent);
-    if (parent !== undefined) visible = parent;
-  }
-  return visible;
+  return state.questions.get(scoped.name + suffix) ?? visibilityAround(state, scoped);
 }
 
 // The reason of a question in play, in the order of visibilityOf: its own state, else its multi-row parent, else its
@@ -524,23 +523,39 @@ export function foldedAnswers(...sources: AnswerSource[]): Record<string, string
   return Object.fromEntries(byKey.values());
 }
 
-// The questions in play for the answers and the quote type, as Core's check works them out at the Quote stage.
-export function questionsInPlay(
-  set: QuestionSet,
-  answers: Readonly<Record<string, string>>,
-  quoteType: QuoteType,
-  options: InPlayOptions = {},
-): InPlayResult {
+type Evaluated = {
+  scope: QuoteScope;
+  built: Built;
+  indexes: RowIndexes;
+  state: Visibility;
+  // An issue of the build is a load error, so Core works out no trigger.
+  loadError: boolean;
+  // The names of the questions and pages whose states repeat without end, or null.
+  loop: string[] | null;
+};
+
+// The names that change between the repeated states.
+function changedNames(states: readonly string[]): string[] {
+  const first = new Map<string, Tri>();
+  const changed = new Set<string>();
+  for (const [name, value] of states.flatMap((key) => (JSON.parse(key) as [string, Tri][][]).flat())) {
+    if (!first.has(name)) first.set(name, value);
+    else if (first.get(name) !== value) changed.add(name);
+  }
+  return [...changed];
+}
+
+// The state of each trigger target for the answers. withTableRowZero: also work out the cells of "_Row#0" of a table, which
+// Core does not read.
+function evaluate(set: QuestionSet, answers: Readonly<Record<string, string>>, quoteType: QuoteType, now: Date, withTableRowZero: boolean): Evaluated {
   const scope = quoteScope(set, quoteType);
   const built = buildTriggers(set, scope, quoteType);
   const indexes = multiRowIndexes(scope, Object.keys(answers));
-  const state = new Visibility(answers, indexes, options.now ?? new Date());
-
+  if (!withTableRowZero) indexes.tableRowZero.clear();
+  const state = new Visibility(answers, indexes, now);
+  const loadError = built.issues.length > 0;
   // IVS:131-181. A repeated state means that the triggers loop for ever.
   const seen = new Set<string>();
-  // Each issue of the build is a load error, so Core works out no trigger.
-  const loadError = built.issues.length > 0;
-  let loop = false;
   while (!loadError) {
     let changed = false;
     for (const [pageName, triggers] of built.pageTriggers) changed = state.evaluatePage(pageName, triggers) || changed;
@@ -550,12 +565,50 @@ export function questionsInPlay(
     if (!changed) break;
     const key = state.stateKey();
     if (seen.has(key)) {
-      loop = true;
-      break;
+      const states = [...seen];
+      return { scope, built, indexes, state, loadError, loop: changedNames(states.slice(states.indexOf(key))) };
     }
     seen.add(key);
   }
+  return { scope, built, indexes, state, loadError, loop: null };
+}
 
+// What Core reads from the answers: the rows of each multi-row question, and the state of each name and page. It leaves out
+// "_Row#0" of a table, which questionsInPlay gives for the callers that write a quote.
+export type CoreReading = {
+  scope: QuoteScope;
+  // The row suffixes of a multi-row question. Null stands for the name with no row, when Core reads no row.
+  rowsOf: (multiRowName: string) => readonly (string | null)[];
+  // The state that the triggers give to an exact name, or undefined when no trigger names it.
+  stateOf: (name: string) => InPlayState | undefined;
+  // The state of a question that no trigger names: the state of its table, else the state of its page.
+  stateAround: (scoped: ScopedQuestion) => InPlayState;
+  // The load errors of the set. Core then refuses the set.
+  loadErrors: InPlayIssue[];
+  // The names whose triggers change each other without end, or null. isCertain is false when code cannot evaluate a rule.
+  loop: { names: string[]; isCertain: boolean } | null;
+};
+
+export function coreReading(set: QuestionSet, answers: Readonly<Record<string, string>>, quoteType: QuoteType, now: Date): CoreReading {
+  const { scope, built, indexes, state, loop } = evaluate(set, answers, quoteType, now, false);
+  return {
+    scope,
+    rowsOf: (multiRowName) => indexes.read.get(multiRowName) ?? [null],
+    stateOf: (name) => state.questions.get(name),
+    stateAround: (scoped) => visibilityAround(state, scoped),
+    loadErrors: built.issues,
+    loop: loop === null ? null : { names: loop, isCertain: state.issues.length === 0 },
+  };
+}
+
+// The questions in play for the answers and the quote type, as Core's check works them out at the Quote stage.
+export function questionsInPlay(
+  set: QuestionSet,
+  answers: Readonly<Record<string, string>>,
+  quoteType: QuoteType,
+  options: InPlayOptions = {},
+): InPlayResult {
+  const { scope, built, indexes, state, loadError, loop } = evaluate(set, answers, quoteType, options.now ?? new Date(), true);
   const questions: InPlayQuestion[] = [];
   const unknown: InPlayQuestion[] = [];
   for (const scoped of scope.questions) {
@@ -569,7 +622,7 @@ export function questionsInPlay(
         controlType: scoped.controlType,
         required: scoped.required,
       };
-      const visible = loop || loadError ? "unknown" : visibilityOf(state, scoped, row ?? "");
+      const visible = loop !== null || loadError ? "unknown" : visibilityOf(state, scoped, row ?? "");
       if (visible === true && options.reasons === true) {
         const shownBy = reasonOf(state, built, scoped, row);
         if (shownBy !== undefined) entry.shownBy = shownBy;
@@ -579,6 +632,6 @@ export function questionsInPlay(
     }
   }
   if (loadError) return { questions, unknown, issues: built.issues };
-  const issues = loop ? [{ kind: "trigger-loop" } as const] : state.issues;
+  const issues = loop !== null ? [{ kind: "trigger-loop" } as const] : state.issues;
   return { questions, unknown, issues };
 }
