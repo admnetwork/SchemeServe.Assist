@@ -11,10 +11,12 @@
 // "Boundaries": GLM 5.3 at its default for phase 5).
 //
 // Order of the text:
-// 1. The system message: the task, the JSON schema of the reply, and the rules. It is the same for each section.
+// 1. The system message: the task, the JSON schema of the reply, the SchemeServe rules of a section
+//    (schemeserve-rules.ts), and the numbered rules. It is the same for each section.
 // 2. The user message: the pages of the set so far with their form names, the other form names in use, the page to
 //    build, then the section as title and text.
 
+import { promptRules } from "../../domain/build/schemeserve-rules";
 import { SECTION_REPLY_SCHEMA, sectionReplySchema, type IndexPage, type IndexTable, type SpecNameIndex } from "../../domain/build/spec-build";
 import { MAX_INDEX_NAME_CHARS, MAX_PAGE_TITLE_CHARS, isIndexName, isIndexTitle, MAX_SECTION_TITLE_CHARS } from "../../domain/build/spec-index";
 import { MULTI_ROW_TYPES } from "../../domain/question-set/control-types";
@@ -65,7 +67,7 @@ const RULES = [
   '3. The page to build has a "title" and an "id". When the "id" is null, the set does not have the page yet: give "add-page" first, with "pageTitle" set to the title. When the "id" is not null, the set has the page: do not give "add-page", and use that id. When the section builds no question, no table, no column, and no option, do not give "add-page" for it: give an empty list of changes and the reason in "notBuilt", as rule 2 says. A later section then adds the page. Add each new question and each new table of the section to the page to build.',
   '4. A new page id ("questionPageId") starts with "Page", is PascalCase, has no white space, and must not equal a page id that exists. Never use PageCalculation or PageUnderwriting, also not in another case, and never add a question or a table to them. They are pages of SchemeServe, and the list of pages leaves them out. The page to build can have the same title as one of them. It is then a new page. "stubTitle" is a short title. Use the title when you have no shorter one.',
   '5. "add-question" adds one question. "page" is the id of the page. Give the questions in the order of the section. Code puts them in that order after the questions of the earlier sections.',
-  '6. "add-table" adds one question that has rows, together with all its columns. Use it when the specification asks for a table, or asks the same questions again for each item, such as each property. "page" is as in "add-question". Use "MultiPage" when each row has many questions, because each row then has its own page. Use "TableControl" for a table with a few short columns.',
+  '6. "add-table" adds one question that has rows, together with all its columns. Use it when the specification asks for a table, or asks the same questions again for each item, such as each property. "page" is as in "add-question". In a "MultiPage", each row has its own page. A "TableControl" shows its rows on the page.',
   '7. "columns" of "add-table" has one column for each question of a row, in the order of the specification. A column has the fields of a question. Give each column its own form name in the table. SchemeServe joins the two names as "<form name of the table>_<form name of the column>".',
   '8. "add-columns" adds columns to a table that the set so far has. "formName" is the form name of the table. Use it when the section asks for more questions for each row of that table. Then do not add the table again. The list of pages shows each table with its "type" and its "columns". Code puts the new columns after the columns of the earlier sections. "add-columns" cannot set the key question, the link text, or the row limit of the table. When the section gives one of these values for a table that the set so far has, name the value in "notBuilt". When the section asks for more questions for each row of a table that the set does not have, and the section does not describe that table, name them in "notBuilt".',
   '9. Only "add-table" has the next three values. "keyColumn" is the formName of the column that the specification names as the one that identifies a row, or null when it names none. "linkText" is the text of the link that adds a row, or null when the specification gives none. "rowLimit" is the largest number of rows, or null when the specification gives none. A TableControl has at most 200 rows. Never guess one of these values: code suggests each value that is null.',
@@ -76,14 +78,13 @@ const RULES = [
   "14. Use the words of the specification for the text of a question or a column. Choose the control type that fits the answer that the specification asks for.",
   "15. Give options only for a Radio or DropDown question or column, with the answers that the specification lists. Give an empty list of options for any other control type. A Radio or DropDown column must have options, so use Text when the specification lists no answers. Each option has its own key and its own value.",
   '16. "add-option" adds one option to a Radio or DropDown question. Use it only for a question that the set so far has.',
-  '17. A new question or column is not required: set "required" to false, unless the specification says that it must be answered.',
-  "18. For a new page, a new question, and a new column, set each quote-type flag to true, unless the specification limits it to some quote types. showOnFirstPremiumQuote is for a new business quote. showOnMtaQuote is for a mid-term adjustment. showOnRenewalQuote is for a renewal.",
-  "19. Reply with the JSON object only. Do not add text before or after it.",
+  "17. For a new page, a new question, and a new column, set each quote-type flag to true, unless the specification limits it to some quote types. showOnFirstPremiumQuote is for a new business quote. showOnMtaQuote is for a mid-term adjustment. showOnRenewalQuote is for a renewal.",
+  "18. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");
 
 // The fixed part of the prompt: the system message.
 export function buildPageFixedPart(): string {
-  return [TASK, "The JSON schema of the reply:", JSON.stringify(SECTION_REPLY_SCHEMA), RULES].join("\n\n");
+  return [TASK, "The JSON schema of the reply:", JSON.stringify(SECTION_REPLY_SCHEMA), promptRules("section"), RULES].join("\n\n");
 }
 
 // The messages for one section. Each value is JSON, so that a title or a text cannot break the list.

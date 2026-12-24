@@ -4,6 +4,7 @@ import { HAND_OVER_TEXT, handOver, notInBase } from "../../domain/build/hand-ove
 import type { LoadedReference } from "../../domain/build/reference-bundle";
 import type { BuiltItem, SectionFailure, SectionState } from "../../domain/build/spec-build";
 import { isOpenSection, itemsOf, specReview, type SpecReview } from "../../domain/build/spec-result";
+import { specRuleNotes, type RuleNote } from "../../domain/build/spec-rule-notes";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import type { TableSetting } from "../../domain/build/spec-table";
 import { ALL_CHECKS } from "../../domain/checks/run-checks";
@@ -60,7 +61,9 @@ export const SPEC_BUILD_TEXT = {
   notInBase: "Pages of the reference scheme that its bundle does not hold, so they are not in the base",
   addedColumns: "Columns that a section added to a table of an earlier section or of the base question set",
   emptyPages: "Pages with no question",
-  nothingToCheck: "The build has no new table, no column or option on an earlier question, no item on another page, and no page without a question.",
+  ruleNotes: "SchemeServe rules that the build does not follow",
+  ruleNotesLead: "These points do not block the import. SchemeServe accepts them. Change them in SchemeServe after the import if you do not want them.",
+  nothingToCheck: "The build has no new table, no column or option on an earlier question, no item on another page, no page without a question, and no point about the SchemeServe rules.",
   setLead: "These are all the pages of the new question set: the pages that the build started from, and the pages that Assist built.",
   onPage: (count: number) => (count === 0 ? "The specification gave no question to this page." : `The specification gave ${plural(count, "question", "questions")} to this page.`),
   baseFails: "The reference scheme does not pass these checks. They block the import of the build. Correct the scheme and export it again, or remove the reference.",
@@ -132,6 +135,7 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
   const baseFails = useMemo(() => (reference === undefined ? [] : failReasons(base).reasons), [reference, base]);
   const missing = useMemo(() => (reference === undefined ? [] : notInBase(reference)), [reference]);
   const review = useMemo(() => (build === undefined ? undefined : specReview(build, base)), [build, base]);
+  const notes = useMemo(() => (build === undefined ? [] : specRuleNotes(build)), [build]);
   const off = running || reading;
   return (
     <div ref={top} className="build-steps">
@@ -182,7 +186,7 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
       {build !== undefined && plan !== undefined && result !== undefined && state !== undefined && review !== undefined && (
         <>
           <SectionList spec={spec} sections={sections} off={off} onRunAgain={(id) => then(() => spec.runAgain(id))()} />
-          <Review review={review} sections={sections} />
+          <Review review={review} notes={notes} sections={sections} />
           <BuiltSetView build={result.build} lead={SPEC_BUILD_TEXT.setLead} noteOf={(pageId) => SPEC_BUILD_TEXT.onPage(countOnPage(spec, pageId))} />
           <HandOverStep build={result.build} reference={reference} file={source.file} fileKind="specification" name={name} suggested={suggested} onName={onName} state={state} actions={actions} importButton={importButton} />
         </>
@@ -401,7 +405,7 @@ function itemText(item: BuiltItem, set: QuestionSet): string {
   return `Column of the table ${item.formName}: ${column === undefined ? item.column : controlText(column)}`;
 }
 
-function Review({ review: { tables, addedColumns, addedOptions, otherPages, emptyPages }, sections }: { review: SpecReview; sections: readonly SpecSection[] }) {
+function Review({ review: { tables, addedColumns, addedOptions, otherPages, emptyPages }, notes, sections }: { review: SpecReview; notes: readonly RuleNote[]; sections: readonly SpecSection[] }) {
   const id = useId();
   const titleOf = (sectionId: string) => sections.find((section) => section.id === sectionId)?.title ?? sectionId;
   return (
@@ -409,7 +413,7 @@ function Review({ review: { tables, addedColumns, addedOptions, otherPages, empt
       <h2 id={id} className="export-card__title">
         {SPEC_BUILD_TEXT.review}
       </h2>
-      {tables.length + addedColumns.length + addedOptions.length + otherPages.length + emptyPages.length === 0 && <p className="compare__note">{SPEC_BUILD_TEXT.nothingToCheck}</p>}
+      {tables.length + addedColumns.length + addedOptions.length + otherPages.length + emptyPages.length + notes.length === 0 && <p className="compare__note">{SPEC_BUILD_TEXT.nothingToCheck}</p>}
       {tables.length > 0 && (
         <>
           <h3 className="export-card__label">{SPEC_BUILD_TEXT.tables}</h3>
@@ -476,6 +480,17 @@ function Review({ review: { tables, addedColumns, addedOptions, otherPages, empt
           <ul className="build-limits" aria-label={SPEC_BUILD_TEXT.emptyPages}>
             {emptyPages.map(({ pageId, title }) => (
               <li key={pageId}>{title}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {notes.length > 0 && (
+        <>
+          <h3 className="export-card__label">{SPEC_BUILD_TEXT.ruleNotes}</h3>
+          <p className="compare__note">{SPEC_BUILD_TEXT.ruleNotesLead}</p>
+          <ul className="build-limits" aria-label={SPEC_BUILD_TEXT.ruleNotes}>
+            {notes.map(({ ruleId, text, names }) => (
+              <li key={ruleId}>{`${text} ${names.join(", ")}`}</li>
             ))}
           </ul>
         </>

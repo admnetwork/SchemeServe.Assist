@@ -10,6 +10,7 @@ Catalog of all pages in this wiki. Read this first when answering a query, then 
 
 * [Rewrite Brief](rewrite-brief.md) - Decisions, the load-act-apply contract, what carries over from ss-intent-assistant, what is dropped, the proposed slice order, and the open decisions for the SchemeServe Assist rewrite.
 * [Acturis Conventions](acturis-conventions.md) - The named conventions of the Acturis build, each with its source and the strength of its evidence. They are defaults that the person can change. It also lists the questions that Nic answered.
+* [SchemeServe Rules](schemeserve-rules.md) - The SchemeServe rules of a specification build, from the grounding files of Jess, v23, and where the files differ from Core or from themselves.
 * [Model Results](model-results.md) - The measured results of each evaluation set run, with the model, the output method, the measures, the duration, and the choice for each task. No case or client data.
 * [Core Contract Questions](core-contract-questions.md) - SchemeServe API contract questions that the experiment could only probe or guess, now answerable from the SchemeServe.Core source, grouped by the slice that needs them.
 * [Design Handoffs](../design/README.md) - Outside `docs/`. The Claude Design briefs and handoffs, the list of artboards, the frame and its components, and each place where the build differs from the artboards.

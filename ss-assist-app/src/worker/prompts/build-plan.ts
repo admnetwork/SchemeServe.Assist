@@ -11,11 +11,12 @@
 // "Boundaries": GLM 5.3 at its default for phase 5).
 //
 // Order of the text:
-// 1. The system message: the task, the JSON schema of the plan with a section id as text, and the rules. It is the same
-//    for each specification.
+// 1. The system message: the task, the JSON schema of the plan with a section id as text, the SchemeServe rules of the
+//    plan (schemeserve-rules.ts), and the numbered rules. It is the same for each specification.
 // 2. The user message: the page titles of the reference set, then the sections as id and title, in text order.
 
 import { MAX_PAGE_TITLE_CHARS, MAX_SECTION_TITLE_CHARS } from "../../domain/build/spec-index";
+import { promptRules } from "../../domain/build/schemeserve-rules";
 import { PLAN_SCHEMA, planSchema, type PlanSection } from "../../domain/build/spec-plan";
 import type { ChatMessage, ModelRequest } from "../model";
 
@@ -49,7 +50,7 @@ const RULES = [
   "Rules:",
   '1. Put each section id in exactly one place: in the sectionIds of one page, or in "notUsed". Never leave a section out, and never put a section in two places.',
   "2. Use only the section ids of the user message. Do not add an id, and do not change one.",
-  "3. A page reads at least one section. Give the pages in the order of a quote form, which is usually the order of the specification.",
+  "3. A page reads at least one section. Give the pages in the order of the quote form.",
   "4. When a page is the same as a page of the reference set, use the title of that page exactly. Otherwise, give a short title from the titles of its sections.",
   '5. Put a section in "notUsed" only when it asks no question of the person, such as a cover note, a contents list, or a change history. The reason says this in one short sentence.',
   "6. When you cannot tell what a section holds from its title, put it on the page that its neighbours are on.",
@@ -58,7 +59,7 @@ const RULES = [
 
 // The fixed part of the prompt: the system message.
 export function buildPlanFixedPart(): string {
-  return [TASK, "The JSON schema of the plan:", JSON.stringify(PLAN_SCHEMA), RULES].join("\n\n");
+  return [TASK, "The JSON schema of the plan:", JSON.stringify(PLAN_SCHEMA), promptRules("plan"), RULES].join("\n\n");
 }
 
 // The messages for one specification. Each title is a JSON string, so that a title cannot break the list.

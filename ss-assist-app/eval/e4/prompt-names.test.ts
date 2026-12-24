@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import baseJson from "../../src/domain/build/new-scheme-set.json";
+import { CONTROL_TYPES } from "../../src/domain/question-set/control-types";
 import { buildPageFixedPart } from "../../src/worker/prompts/build-page";
 import { buildPlanFixedPart } from "../../src/worker/prompts/build-plan";
 import expectedJson from "./expected-set.json";
@@ -30,10 +31,15 @@ function wordsOf(text: string): Set<string> {
 const given = new Set([...namesOf(baseJson as unknown as Json), ...wordsOf(specification)]);
 const ANSWERS = [...new Set(namesOf(expectedJson as unknown as Json))].filter((name) => !given.has(name));
 
-// The answers that a prompt can hold, each with the reason.
-const EXCEPTIONS: Readonly<Record<string, string>> = {};
+// One exception: the word "ContactName" is also a part of the control types "Client.ContactName" and
+// "Standard.ContactName". Core itself uses them, and the schema of the section call lists them. So the test removes each
+// control type that has a dot before it looks for a name. The word alone still counts as an answer.
+const DOTTED_TYPES = CONTROL_TYPES.filter((type) => type.includes("."));
 
-const answersIn = (prompt: string) => ANSWERS.filter((name) => wordsOf(prompt).has(name) && !(name in EXCEPTIONS));
+function answersIn(prompt: string): string[] {
+  const words = wordsOf(DOTTED_TYPES.reduce((text, type) => text.replaceAll(type, " "), prompt));
+  return ANSWERS.filter((name) => words.has(name));
+}
 
 describe.each([
   ["the plan call", buildPlanFixedPart()],
@@ -52,10 +58,5 @@ describe("the test itself", () => {
   it("finds an answer in a prompt, as a question, a column, and a joined name", () => {
     expect(ANSWERS.length).toBeGreaterThan(30);
     for (const name of ANSWERS) expect(answersIn(`Use "${name}" here.`)).toContain(name);
-  });
-
-  it("has no exception that no prompt needs", () => {
-    const words = wordsOf(`${buildPlanFixedPart()} ${buildPageFixedPart()}`);
-    for (const name of Object.keys(EXCEPTIONS)) expect(ANSWERS.includes(name) && words.has(name), name).toBe(true);
   });
 });

@@ -1,0 +1,141 @@
+---
+type: Reference
+title: "SchemeServe Rules"
+description: The SchemeServe rules of a specification build, from the grounding files of Jess, v23, and where the files differ from Core or from themselves.
+tags: [reference, standards, slice-11, question-set]
+timestamp: 2026-12-24T00:00:00Z
+---
+
+# SchemeServe Rules
+
+- [The files](#the-files)
+- [How a rule gets into Assist](#how-a-rule-gets-into-assist)
+- [How to take a new version](#how-to-take-a-new-version)
+- [The rules](#the-rules)
+- [What Assist does not use](#what-assist-does-not-use)
+- [Differences for Jess](#differences-for-jess)
+- [Open points for Nic](#open-points-for-nic)
+
+## The files
+
+Jess owns the files. They hold her rules for an AI that helps a person build and sell a product in SchemeServe. Nic cleared them for this repo on 2026-12-24. Do not edit them. The version is 23.
+
+| File | Prefix here | Holds |
+|---|---|---|
+| [01-SchemeServe-Core-Grounding-v23.md](schemeserve-rules/01-SchemeServe-Core-Grounding-v23.md) | 01 | Terms, workflows, and limits |
+| [02-SchemeServe-Build-Configuration-Standards-v23.md](schemeserve-rules/02-SchemeServe-Build-Configuration-Standards-v23.md) | 02 | The rules for a build |
+| [03-SchemeServe-Examples-Evidence-Pack-v23.md](schemeserve-rules/03-SchemeServe-Examples-Evidence-Pack-v23.md) | 03 | Examples and test evidence |
+
+A section "Version NN" gives the history of a rule. A later version replaces an earlier one.
+
+The example of the files is the Property Owners product of E4. So the files hold answers of E4. Never send a part of them to a model.
+
+## How a rule gets into Assist
+
+The rules are records in `ss-assist-app/src/domain/build/schemeserve-rules.ts`. A rule gets in when each of these points is true:
+
+1. It is general. A pattern that only one example product shows is not a rule.
+2. No later section of the files replaces it.
+3. It agrees with Core. When the two differ, Core wins, and the difference goes in [Differences for Jess](#differences-for-jess).
+4. The build can follow it. The ops are `add-page`, `add-question`, `add-table`, `add-columns`, and `add-option`.
+5. Its text is in our own words, with an example from another kind of insurance.
+
+Code applies a rule when it can decide without a guess. It blocks only what Core refuses or what an earlier convention of Assist refuses. For a rule about style, it gives the person a note after the build (`spec-rule-notes.ts`). The prompt holds each rule that the model must follow.
+
+Tests compare the records with this page and with the headings of the files. `eval/e4/prompt-names.test.ts` fails when a prompt holds a form name that only the expected set of E4 gives.
+
+## How to take a new version
+
+1. Put the new files in `docs/schemeserve-rules/`, unchanged. Remove the old ones.
+2. Compare the two versions. Read each new "Version NN" section, and each correction.
+3. Change `RULE_FILES`, the records, and this page. Check each new API rule against Core.
+4. Check each entry of [Differences for Jess](#differences-for-jess) again. Remove an entry that the new version corrects.
+5. Run `pnpm test`.
+6. Run E4 with no other test run, and record the result in [Model Results](model-results.md).
+
+## The rules
+
+"Prompt" means that the list of rules in the prompt states the rule. "Numbered" means that the numbered rules of the prompt state it already. The record of each rule gives the lines in Core.
+
+| Rule | Call | Prompt | Code | Source |
+|---|---|---|---|---|
+| `page-order` | plan | Prompt | | 02, Typical Question-Page Flow |
+| `separate-pages` | plan | Prompt | | 02, Typical Question-Page Flow |
+| `no-cover-details-title` | plan | Prompt | Note | 02, New Question Sets |
+| `no-question-sections` | plan | Prompt | | 02, Product Architecture and Build Order |
+| `specification-system-id` | section | Prompt | | 02, System-ID Reference Forms |
+| `business-concept-name` | section | Prompt | | 02, Canonical Naming Standard |
+| `no-type-prefix` | section | Prompt | | 02, Naming Rules |
+| `yes-no-suffix` | section | Prompt | Note | 02, Naming Rules |
+| `form-name-style` | section | Numbered | Note | 02, Naming Rules |
+| `reserved-name` | section | Numbered | Check `reserved-form-name` | 02, Reserved System IDs |
+| `unique-name` | section | Numbered | Check `unique-form-name` | 02, Save Validation Checklist |
+| `client-types` | section | Prompt | Note | 02, Client-Linked Question Types |
+| `start-date-type` | section | Prompt | Note | 02, Approved Question-Type Catalogue |
+| `amount-types` | section | Prompt | | 02, Question-Set JSON Generation Corrections |
+| `several-answers` | section | Prompt | | 02, Control Selection Decision |
+| `repeated-items` | section | Prompt | | 02, Claims |
+| `no-table-in-table` | section | Numbered | The build refuses it | 02, Non-Nesting Rule |
+| `one-key-question` | section | Numbered | The build sets the key | 02, Matrix Key-Question Standard |
+| `neutral-text` | section | Prompt | | 02, Allowed and Prohibited Content |
+| `no-broker-identity` | section | Prompt | | 01, Broker Information |
+| `cover-details-follow` | section | Prompt | | 02, Question-Set JSON Generation Corrections |
+| `required-by-default` | section | Prompt | | 02, Requiredness and Conditional Follow-Ups |
+| `all-quote-types` | section | Numbered | | 02, Journey Defaults |
+| `no-prompt-option` | section | Prompt | Note | 01, Version 19 Authoritative Page-Level Validator Structure |
+| `no-calculated-value` | section | Prompt | Note | 01, AI Guardrail |
+
+Three rules differ from the words of the files, for these reasons:
+
+- `required-by-default`: the files make a follow-up question required when its trigger shows it. The build has no trigger, so the question always shows. The rule keeps it optional, and the model names the condition in `notBuilt`.
+- `neutral-text`: the files give this rule for the help text. The ops have no help text. So the rule is about the text of the question, which the files also want neutral (02, "Required Remediation").
+- `separate-pages`: the files give a page of its own to the optional covers only. They list the main risks and the claims as steps of the order. The page for the repeated items also agrees with `multipage-own-page` in [Acturis Conventions](acturis-conventions.md).
+
+## What Assist does not use
+
+| Rule of the files | Reason |
+|---|---|
+| Triggers, "Reset if hidden", numbered follow-ups behind a count, and hidden storage pages | No op adds a trigger. Without one, each such question shows on each quote. |
+| Validations, date windows, and regular expressions | No op adds a validation. |
+| "- Select -" as the first option | The files contradict it later, and it is not safe without a validation. See difference 3. |
+| Help text | No op sets it. |
+| Row charges, names that end with `Calc`, risk groups, and insurers | They are rating or risk group work, and no op adds them. |
+| `MP` as the system ID of a MultiPage | Nic chose the name of the part on 2026-12-23. See [Open points for Nic](#open-points-for-nic). |
+| `SI` at the end of the name of a sum insured, and the library of names | Only property examples show them. No general rule states them. |
+| The cover selection of a property, and the columns of the claims table | They are patterns of one product. |
+| The address or the vehicle registration as the key question | The model names a key only when the specification gives it. Then code suggests one: the first address, or the first column that can identify a row. |
+| Rating, rules, endorsements, documents, reports, and case work | They are not part of the question set. |
+
+## Differences for Jess
+
+This list covers only the parts of the files about question sets. The Core lines are from `../SchemeServe.Core` at 8274e3ec7. QSA is `SchemeServe.QuestionSetsApi`, and QA is `SchemeServe.QuoteApi`.
+
+### The files and Core
+
+1. **A start date with 0 days in the past.** 02 "Date-Question Windows" gives `minDays: 0` to stop a date in the past. Core makes no limit from 0. It adds the check only when a minimum is above 0 (QA `DAL/ValidationData.cs:561`). So a quote with a start date in the past passes this check.
+2. **The direction of a validation.** Core shows the message when the answer does not meet the condition (QA `BLL/InternalValidationServiceDataProcessor.cs:424-450`).
+   - `NOT_EQUAL` with "- Select -" is correct. The pattern `IF answer = "- Select -"` in 02 "Manual Dropdown Standard" is the opposite. This also explains why the files have both `EQUAL` and `NOT_EQUAL`.
+   - 02 "Observed Question Configuration" has the condition "Not equal to No". Its message says that a Yes answer should refer. In Core, the message shows for the answer No, and not for Yes.
+   - 02 asks if a RegEx message shows on a match. In Core, it shows when the answer does not match.
+3. **"- Select -" as an option.** 02 "Manual Dropdown Standard" makes it the first option. 01 "Version 19 Authoritative Page-Level Validator Structure" says not to add it to the options. The two warning texts also differ: "Please complete question" and "Please select an answer". Core accepts each option as an answer (QA `DAL/ValidationData.cs:353-380`). So with the option and no validation, "- Select -" passes, also for a required question.
+4. **The reserved names.** The list in 02 "Reserved System IDs" has 149 names and stops at `Excess_2_Storm`. Core has 255 different names (QSA `BLL/QuestionSetsService.cs:23-292`). The files do not have `Notes`, `InceptionDate`, `ExpiryDate`, `PolicyReference`, `InsurerName`, `RenewalDate`, `Total`, and others.
+5. **The "Cover Details" page.** 02 "New Question Sets" says that `PageCalculation` in a new set is a defect. Core puts this page in the default set of each new scheme (QSA `Models/QuestionSets/QuestionSetInput.cs:51`). It also adds the page on a save that does not have it (QSA `BLL/QuestionSetSerializerService.cs:924-936`).
+6. **The company name of a client.** 02 "Client-Linked Question Types" says that `Client.CompanyName` fills the client profile. Core uses the company name only as the name of a new client, and only when the set has no `Client.ContactName` question (QA `BLL/CaseRecordCreationService.cs:1174-1181`, `:1205-1231`). A set with both types keeps the name of the person only.
+7. **The two JSON forms.** 01 "Validator Dialect Boundary" describes a form with `children`, and with `triggers` and `validators` in a question. The question of the API has `columns`, and none of these three. The page has `validators` and `questionTriggers` (QSA `Models/QuestionSets/Question.cs:211`, `QuestionPage.cs:39-40`).
+8. **A table in a MultiPage.** 02 "Non-Nesting Rule" is correct for the editor list (QSA `Models/SchemeServeObjects/QuestionControlTypes.cs:486-515`). The save check of Core does not read that list, so a save does not prove that a set follows the rule (QSA `BLL/QuestionSetsService.cs:341-474`).
+9. **The type "Table".** 02 "Approved Question-Type Catalogue" has one type "Table". Core has two: `TableControl`, with the label "Table", and `Table`, with the label "Table (old version)". The catalogue can name the control type of each label.
+
+### The files and themselves
+
+10. **`ClientAddress`.** 02 "Reserved System IDs" lists it as reserved. The same section keeps a table that gives it as the replacement for `CorrespondenceAddress`. Core reserves both names.
+11. **A question with more than one answer.** 02 "Approved Question-Type Catalogue" says one Checkbox question for each answer. 02 "Checkbox-Type Pattern" describes one question with several options, and says that its form is not known. Assist uses the first one, as the reference scheme does.
+12. **The reference product.** 03 "Reference Implementation 1" says that future question sets follow its structure. That set has the "Cover Details" page, the optional covers before the properties, and no client type for the name of the proposer. Later sections correct each of these.
+13. **The risk group "Add-ons".** 02 "Risk-Group Design Standard" forbids it. 02 "Rating and Risk-Group Evidence" and 03 "Risk-Group Example" still show it with no warning.
+14. **Questions about the broker.** 01 "Broker Information" permits them when they are necessary. 02 "Broker Information" forbids them.
+15. **The build order.** 02 says "seven-step" and lists nine steps.
+16. **The name of a sum insured.** The examples use both `BuildingSI` and `BuildingsSI`. Is `SI` a general rule for each sum insured?
+
+## Open points for Nic
+
+- The files recommend `MP` for a MultiPage, and the reference scheme uses it. Nic chose the full name of the part for the Acturis build (`multipage-system-id`). Assist keeps that choice here too. A change to `MP` also raises the E4 measure by form name, because the expected set has that name.
+- `required-by-default` changes the default of a specification build. Before, the build made a question required only when the specification said so. The Acturis build keeps `not-required`.
