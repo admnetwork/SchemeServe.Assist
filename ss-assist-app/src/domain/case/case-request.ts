@@ -201,7 +201,8 @@ export function parseCaseRequest(input: unknown): ParseCaseRequestResult {
 // The context that a CaseRequest must agree with. The browser builds it from its own state.
 export type CaseRequestContext = {
   environment: EnvironmentName;
-  // False for a read-only session. The browser sets it from canWrite of the session.
+  // False for a read-only session, which is the own login on live (session.ts, openSession). Only this field decides
+  // whether a status change can go on. The environment does not.
   canWrite: boolean;
   // The open scheme, or null when no scheme is open.
   schemeId: number | null;
@@ -213,7 +214,6 @@ export type CheckCaseRequestResult = { ok: true; request: CaseRequest } | { ok: 
 
 // Fixed texts. A text holds no value from the request.
 const REFUSAL = {
-  live: "Live is read-only. Assist does not change a status on live.",
   readOnly: "This session cannot write. Assist does not change a status.",
   noCase: "No case is open. Name the case id.",
   noScheme: "No scheme is open. Open a scheme first.",
@@ -232,7 +232,6 @@ function refusal(request: CaseRequest, context: CaseRequestContext): string | nu
       // A YYYY-MM-DD date sorts as text in date order.
       return request.from !== undefined && request.to !== undefined && request.to < request.from ? REFUSAL.dates : null;
     case "propose-status":
-      if (context.environment === "live") return REFUSAL.live;
       if (!context.canWrite) return REFUSAL.readOnly;
       return request.caseId === undefined && context.caseId === null ? REFUSAL.noCase : null;
   }

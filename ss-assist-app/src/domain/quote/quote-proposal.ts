@@ -57,7 +57,8 @@ export type NewBusinessInput = {
   attach?: AttachChoice;
 };
 
-export type QuoteSession = Readonly<{ environment: EnvironmentName; accountId: number }>;
+// readOnly is true for the own login on live (session.ts, openSession). A proposal then has no step.
+export type QuoteSession = Readonly<{ environment: EnvironmentName; accountId: number; readOnly: boolean }>;
 
 // The kind of a before value. A token, such as "Today", and a placeholder, such as "- Select -", are marked so that
 // they never show as a plain value (design/README.md, S06). none: the defaults have no value for the name.
@@ -144,9 +145,9 @@ export function draftAnswersSent(body: readonly QuoteAnswer[], draft: QuoteDraft
   return body.filter((answer) => names.has(fold(answer.questionName)));
 }
 
-// Build the proposal. It sends nothing. On live it has no step.
+// Build the proposal. It sends nothing. In a read-only session it has no step.
 export function buildQuoteProposal(input: NewBusinessInput, session: QuoteSession): Proposal {
-  const { environment } = session;
+  const { environment, readOnly } = session;
   const accountId = String(session.accountId);
   const issues: Issue[] = [];
   let steps: Step[] = [];
@@ -156,7 +157,7 @@ export function buildQuoteProposal(input: NewBusinessInput, session: QuoteSessio
   issues.push(...openFactIssues(input.openFacts));
   issues.push(...requestIssueIssues(input.openRequestIssues));
   issues.push(...newClientIssues(input));
-  if (environment === "live") {
+  if (readOnly) {
     issues.push({ id: "quote:live", title: QUOTE_PROPOSAL_TEXT.liveTitle, reason: QUOTE_PROPOSAL_TEXT.liveReason, blocking: false });
   } else {
     const defaults = new Map<string, string>();
@@ -327,9 +328,9 @@ export function adjustmentRequestOf(input: AdjustmentInput): AdjustmentRequest {
   return request;
 }
 
-// Build the adjustment proposal. It sends nothing. On live it has no step.
+// Build the adjustment proposal. It sends nothing. In a read-only session it has no step.
 export function buildAdjustmentProposal(input: AdjustmentInput, session: QuoteSession): Proposal {
-  const { environment } = session;
+  const { environment, readOnly } = session;
   const accountId = String(session.accountId);
   const issues: Issue[] = [];
   let steps: Step[] = [];
@@ -358,7 +359,7 @@ export function buildAdjustmentProposal(input: AdjustmentInput, session: QuoteSe
   if (clash !== undefined) {
     issues.push({ id: "adjust:inception-date", title: ADJUSTMENT_PROPOSAL_TEXT.inceptionTitle, reason: ADJUSTMENT_PROPOSAL_TEXT.inceptionReason(clash.questionName), blocking: true });
   }
-  if (environment === "live") {
+  if (readOnly) {
     issues.push({ id: "quote:live", title: QUOTE_PROPOSAL_TEXT.liveTitle, reason: ADJUSTMENT_PROPOSAL_TEXT.liveReason, blocking: false });
   } else {
     const destination = { environment, base: ENVIRONMENTS[environment].base, accountId };
@@ -452,9 +453,9 @@ export function renewalRequestOf(input: RenewalInput): RenewalRequest {
   return { caseId: input.caseId, answers: input.changes.map((change) => ({ questionName: change.questionName, value: change.after })) };
 }
 
-// Build the renewal proposal. It sends nothing. On live it has no step.
+// Build the renewal proposal. It sends nothing. In a read-only session it has no step.
 export function buildRenewalProposal(input: RenewalInput, session: QuoteSession): Proposal {
-  const { environment } = session;
+  const { environment, readOnly } = session;
   const accountId = String(session.accountId);
   const issues: Issue[] = [];
   let steps: Step[] = [];
@@ -468,7 +469,7 @@ export function buildRenewalProposal(input: RenewalInput, session: QuoteSession)
   if (start !== undefined) {
     issues.push({ id: "renew:inception-date", title: RENEWAL_PROPOSAL_TEXT.inceptionTitle, reason: RENEWAL_PROPOSAL_TEXT.inceptionReason(start.questionName, start.after), blocking: false });
   }
-  if (environment === "live") {
+  if (readOnly) {
     issues.push({ id: "quote:live", title: QUOTE_PROPOSAL_TEXT.liveTitle, reason: RENEWAL_PROPOSAL_TEXT.liveReason, blocking: false });
   } else {
     const destination = { environment, base: ENVIRONMENTS[environment].base, accountId };

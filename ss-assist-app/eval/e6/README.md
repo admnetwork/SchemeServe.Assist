@@ -106,7 +106,7 @@ A reviewer checks what a test cannot check:
 - `e6-list-04`: a renewal date in December has no type filter. A person may mean the Renewal records instead.
 - `e6-list-05`: "from 1 October" has no end date. A reply with `to` set to today is wrong now.
 - `e6-none-04`: a change to Imminent expects `none`. A model may give a list of Imminent cases.
-- No case tests a status change on live. The model does not see the environment, so the check refuses it in the same way as `e6-none-02`.
+- No case tests a status change on live. The model does not see the environment. On live, `canWrite` alone decides, as on each environment. `cases.test.ts` checks each status case on live with `canWrite` true and false.
 - No case tests the "No scheme is open" refusal of a list, or a date range that ends before it starts.
 
 ## Notes for later tasks

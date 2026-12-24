@@ -175,7 +175,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
   const jobId = ingest.quote?.jobId;
   const api = useMemo(() => createApiClient(session, { fetch, jobId }), [session, fetch, jobId]);
   const { environment, readOnly } = session.identity;
-  const writable = !readOnly && environment !== "live";
+  const writable = !readOnly;
   const clientSearch = useClientSearch({ session, fetch, onSessionEnded, jobId });
   // The automatic search with the proposed name (slice 5 Task 20). It has its own state, so that it never replaces the
   // results of the person's own search in Find.

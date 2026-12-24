@@ -84,7 +84,7 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
   const pick = useCallback(
     (target: TargetStatus, via?: RequestPick): string | undefined => {
       const openCase = via?.openCase ?? openCaseNow;
-      if (!openCase || readOnly || environment === "live") return undefined;
+      if (!openCase || readOnly) return undefined;
       const { record } = openCase;
       const read = recordText(record, "Status");
       const status = read ?? "";
@@ -123,7 +123,7 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
       loop.add({ proposal, sources: openCase.sources }, reply);
       return proposal.id;
     },
-    [openCaseNow, readOnly, environment, session.identity, jobs, loop],
+    [openCaseNow, readOnly, session.identity, jobs, loop],
   );
 
   // The person cannot confirm the last pick when its case is no longer open, so its job ends.

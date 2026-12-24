@@ -20,7 +20,7 @@ import { COVER_KEYS, ID_KEYS, requestNote, type RequestIssue } from "../../domai
 
 // The proposal column of a submission, artboard S01 before the drop. After it: the progress of the model job, then the
 // facts review (slice 5 Tasks 10 and 11), or the manual form (Tasks 3 and 4). With the check Valid, part 3 shows the new
-// business proposal, and Confirm (Task 14). On live, or with a read-only session, part 3 says that nothing is written.
+// business proposal, and Confirm (Task 14). In a read-only session, part 3 says that nothing is written.
 
 export const INGEST_COLUMN_TEXT = {
   title: "Quote from a submission: no proposal open",
@@ -44,11 +44,12 @@ export const INGEST_COLUMN_TEXT = {
   checkAgain: "Check again",
   openDecisions: "The check runs by itself when you close the last one.",
   runsAgain: "The check runs again after each change.",
-  noWrite: "Nothing is written here. Live and a read-only session have no Confirm.",
+  noWrite: "Nothing is written here. A read-only session has no Confirm.",
   remove: "Remove the submission",
   // After a failed read of the scheme defaults by Run again (slice 5 Task 24).
   tryAgain: "Try again",
   waiting: "The proposal shows here when the check is Valid.",
+  // Only for a read-only session, which is the own login on live.
   liveCheck: "On live, Assist sends the check only. SchemeServe saves a copy of each check.",
 } as const;
 
@@ -285,8 +286,9 @@ function caseTarget(purpose: Purpose, adjustment: AdjustmentOffer | undefined, r
 }
 
 // The Apply stage of the loop strip.
-function applyStatus(live: boolean, quote: QuoteWrite | undefined): string {
-  if (live || quote === undefined || !quote.writable) return live ? "not available on live" : "nothing to apply";
+function applyStatus(quote: QuoteWrite | undefined): string {
+  if (quote === undefined) return "nothing to apply";
+  if (!quote.writable) return "not available on live";
   if (quote.progress?.kind === "running") return "running";
   // After the run, the state of step 1: done, held, failed, not run, or outcome unknown (artboards S08 and S09).
   if (quote.progress?.kind === "finished") return quote.progress.run.result.steps[0]?.state ?? "not run";
@@ -300,7 +302,10 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
     review !== null
       ? ingest.reviewRows.map(({ decision }) => ({ number: decision.number, name: decision.name, parts: decision.parts }))
       : rows.map((row: ManualRow, index) => ({ number: index + 1, name: row.name, parts: row.parts }));
-  const live = environment === "live";
+  // The write knows whether the session can write (useQuoteWrite). A read-only session is the own login on live.
+  const readOnly = quote !== undefined && !quote.writable;
+  // The sample is made-up data, and each check on live saves a copy. So no session on live gets the sample.
+  const sample = environment !== "live";
   const sources = ingest.sources.length;
   const stages: Stage[] = [
     { name: "Load", status: `${plural(sources, "source", "sources")} read`, done: sources > 0, current: state.kind === "loading" },
@@ -321,7 +326,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
     },
     {
       name: "Apply",
-      status: applyStatus(live, quote),
+      status: applyStatus(quote),
       done: quote?.progress?.kind === "finished" && quote.progress.run.result.steps[0]?.state === "done",
       current: quote?.proposal !== null && quote?.proposal !== undefined && quote.progress?.kind !== "finished",
     },
@@ -334,7 +339,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
         </h1>
         <LoopStrip stages={stages} />
       </header>
-      {live && <Banner kind="read-only" message={INGEST_COLUMN_TEXT.liveCheck} />}
+      {readOnly && <Banner kind="read-only" message={INGEST_COLUMN_TEXT.liveCheck} />}
       {state.kind === "empty" ? (
         <SubmissionDrop
           schemeName={schemeName}
@@ -343,7 +348,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
           onSubmission={(submission, mode, purpose, job) => void ingest.start(submission, mode, caseTarget(purpose, adjustment, renewal), job)}
           adjustment={adjustment === undefined ? undefined : offerView(adjustment)}
           renewal={renewal === undefined ? undefined : offerView(renewal)}
-          onSample={live ? undefined : ingest.startSample}
+          onSample={sample ? ingest.startSample : undefined}
           convert={ingest.convert}
           jobs={ingest.jobs}
         />
@@ -420,7 +425,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
             </button>
           </Part>
           <Part n={3} title="Change" subtitle={quote?.confirmed ? "what was signed off" : "the exact thing to sign off"}>
-            {live || quote === undefined || !quote.writable ? (
+            {quote === undefined || readOnly ? (
               <p className="proposal-part__text">{INGEST_COLUMN_TEXT.noWrite}</p>
             ) : state.kind === "ready" ? (
               <QuoteChange write={quote} postmanNote={state.submission.kind === "quote-request"} />

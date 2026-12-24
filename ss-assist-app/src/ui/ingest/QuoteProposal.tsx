@@ -483,7 +483,7 @@ function PostmanNote({ forCase }: { forCase: boolean }) {
   );
 }
 
-// Part 3, Change. On live, or with a read-only session, the caller does not show it. postmanNote is true for a quote
+// Part 3, Change. In a read-only session, the caller does not show it. postmanNote is true for a quote
 // request.
 export function QuoteChange({ write, postmanNote = false }: { write: QuoteWrite; postmanNote?: boolean }) {
   const { proposal } = write;

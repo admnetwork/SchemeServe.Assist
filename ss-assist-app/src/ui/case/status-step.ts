@@ -45,7 +45,7 @@ export const STATUS_TEXT = {
   confirmDev: "Documents and emails go to the scheme's own recipients.",
 } as const;
 
-// The text of the Confirm box after the environment tag. On labs and beta, ConfirmBox adds the email warning of C05
+// The text of the Confirm box after the environment tag. On labs, beta, and live, ConfirmBox adds the email warning of C05
 // (emailWarning), so this text stops after the rules sentence.
 export function confirmTail(environment: EnvironmentName): string {
   return emailWarning(environment) === null ? `. ${STATUS_TEXT.confirmRules} ${STATUS_TEXT.confirmDev}` : `. ${STATUS_TEXT.confirmRules}`;

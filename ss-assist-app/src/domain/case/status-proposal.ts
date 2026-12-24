@@ -13,7 +13,7 @@ import { isTargetStatus } from "./statuses";
 export type StatusRecord = Pick<CaseRecordRow, "caseId" | "caseRecordId" | "status" | "referred">;
 
 // Where the change goes. A SessionIdentity has these fields.
-export type StatusSession = Readonly<{ environment: EnvironmentName; accountId: number }>;
+export type StatusSession = Readonly<{ environment: EnvironmentName; accountId: number; readOnly: boolean }>;
 
 const TEXT = {
   unknownTargetTitle: "Assist cannot set this status",
@@ -24,10 +24,11 @@ const TEXT = {
 } as const;
 
 // Build the proposal for one status change. It never changes the record. A target that is not a target status gives
-// no step and a blocking issue. On live the proposal has no step. The seven status warnings show in part 2.
+// no step and a blocking issue. In a read-only session, which is the own login on live, the proposal has no step. The
+// seven status warnings show in part 2.
 export function buildStatusProposal(record: StatusRecord, target: string, session: StatusSession): Proposal {
   const { caseId, caseRecordId, status, referred } = record;
-  const { environment } = session;
+  const { environment, readOnly } = session;
   const accountId = String(session.accountId);
   const issues: Issue[] = [];
   let steps: Step[] = [];
@@ -37,7 +38,7 @@ export function buildStatusProposal(record: StatusRecord, target: string, sessio
     issues.push({ id: "case-status:unknown-target", title: TEXT.unknownTargetTitle, reason: TEXT.unknownTargetReason, blocking: true });
   } else {
     checks = runStatusChecks({ caseRecordId, status, referred, target, environment });
-    if (environment === "live") {
+    if (readOnly) {
       issues.push({ id: "case-status:live", title: TEXT.liveTitle, reason: TEXT.liveReason, blocking: false });
     } else {
       steps = [
