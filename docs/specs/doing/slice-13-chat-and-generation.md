@@ -183,6 +183,7 @@ This phase changes the code only. A deployment to live still needs its enrolment
 
 The loop runs in the browser, because the browser makes every SchemeServe call.
 After 12 model calls in one turn, Assist pauses and shows "Continue". The same tool call with the same arguments twice in a turn also pauses it. For a read of the open scheme, the scheme, its version, and the count of the writes must also be the same. The opening state must be the same too: a scheme opens at that time, or none does. A check that uses a POST counts as a write.
+A reply with more than 20 tool calls pauses after each 20 calls. Assist runs no call of a reply with more than 200, because the Worker then refuses each later message.
 The pause protects the shared limit of 20 requests a minute. It is not a limit on the output of the model.
 
 ### What it feels like

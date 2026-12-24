@@ -6,9 +6,9 @@ import type { ToolCall } from "./tool";
 
 export const CHAT_MODES = ["fast", "deep"] as const;
 
-// The most calls in one assistant message. A reply stays in the history of the page. So this limit is far above the calls
-// of a usual reply, or the Worker would refuse each later message of that conversation. The page does not limit the calls of
-// one reply yet (slice 13 Task 20).
+// The most calls in one assistant message. A reply stays in the history of the page, and the Worker refuses each message of a
+// conversation that holds a larger one. So useChat.ts never puts a reply with more calls in the history. It pauses a reply
+// after 20 calls (MAX_CALLS_AT_ONCE in turn.ts), but the reply goes into the history with all its calls.
 export const MAX_CALLS_PER_MESSAGE = 200;
 
 export type ChatMode = (typeof CHAT_MODES)[number];

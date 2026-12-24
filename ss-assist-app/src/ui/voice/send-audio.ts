@@ -58,6 +58,8 @@ export async function sendAudio(send: FetchLike, { blob, type }: { blob: Blob; t
     return answer ? { ok: true, answer } : failed("failed");
   }
   const error = (body as { error?: unknown } | null | undefined)?.error;
+  // The Worker could not check the limit of the person, so it called no model.
+  if (error === "limit_unavailable") return failed("unavailable");
   const known = SEND_PROBLEMS.find((problem) => problem === error);
   if (known) return failed(known);
   return failed(response.status === 401 || response.status === 403 ? "refused" : "failed");

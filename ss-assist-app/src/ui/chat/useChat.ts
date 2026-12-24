@@ -6,11 +6,11 @@ import { StaleSessionError, type Session } from "../../client/session";
 import { writeCount } from "../../client/write-count";
 import { UNKNOWN_LABEL, type ChatPrivacy } from "../../domain/chat/hide-request";
 import { CHAT_TOOLS, runCall, type ToolOutcome } from "../../domain/chat/registry";
-import type { ChatMode, ChatTurnMessage } from "../../domain/chat/request";
+import { MAX_CALLS_PER_MESSAGE, type ChatMode, type ChatTurnMessage } from "../../domain/chat/request";
 import { keepShared, START_SHARES, type CallStamp, type Shares, type Stamp } from "../../domain/chat/sources";
 import type { ChatPorts, ChatState, OpenScheme, Personal, ToolCall } from "../../domain/chat/tool";
 import { openScheme as openSchemeTool, openSchemeKey, openSchemeMessages } from "../../domain/chat/tools/scheme";
-import { afterReply, continueTurn, MAX_MODEL_CALLS, NEW_TURN, type CallContext, type PauseReason, type PauseStep, type TurnState } from "../../domain/chat/turn";
+import { afterReply, continueTurn, MAX_CALLS_AT_ONCE, MAX_MODEL_CALLS, NEW_TURN, pauseBeforeRest, type CallContext, type PauseReason, type PauseStep, type RunStep, type TurnState } from "../../domain/chat/turn";
 import { knownValues, type KnownValue } from "../../domain/privacy/known-values";
 import { createLabels } from "../../domain/privacy/labels";
 import type { JobOutcome } from "../../domain/usage/event";
@@ -41,6 +41,7 @@ export const CHAT_TEXT = {
   paused: {
     "model-calls": `Assist paused after ${MAX_MODEL_CALLS} model calls.`,
     "repeated-call": "Assist paused, because the model asked for the same thing twice.",
+    "many-calls": `Assist paused after ${MAX_CALLS_AT_ONCE} reads, because the model asked for many reads at once.`,
   } satisfies Record<PauseReason, string>,
   continue: "Continue",
   fast: "Try in Fast",
@@ -48,6 +49,7 @@ export const CHAT_TEXT = {
   deepTime: "The Deep reply reached its time limit.",
   deepLost: "The connection ended before the end of the Deep reply.",
   cut: "The reply stopped before its end. Send a message to go on.",
+  tooManyCalls: `The model asked for more than ${MAX_CALLS_PER_MESSAGE} reads at once, so Assist ran none of them. Send a message to go on.`,
   unexpected: `Assist stopped because of an unexpected error. ${AGAIN}`,
   sessionEnded: "The session ended, so this reply stopped.",
   errors: {
@@ -95,6 +97,10 @@ const NO_DATA = {
     text: "The call was refused. The source changed while Assist read it, so you get no data of it. If you still need it, ask the person.",
     line: "Not sent: the source changed during the read.",
   },
+  inAddress: {
+    text: "The call was refused. The arguments hold a hidden personal value, and they go into the address of a request, which SchemeServe keeps in its log. Use a text or an id with no label, or ask the person to open the scheme.",
+    line: "Not sent: a hidden personal value cannot go into the address of a request.",
+  },
   notHidden: {
     text: "The call was refused. Assist cannot hide all the personal data of this source now, because it could not read a part of it. Tell the person.",
     line: "Not sent: Assist could not find all the personal data to hide.",
@@ -127,7 +133,8 @@ type Waiting = { turn: Turn; outcome: JobOutcome } & ({ kind: "pause"; step: Pau
 // A choice of the person after a turn stopped early. take starts it.
 export type ChatOffer = { label: string; take: () => void };
 
-// The open case, for "Hide personal data". not-read: the read of its client or of its answers failed, so values has gaps.
+// The open case, for "Hide personal data". not-read: the read of its client, its answers, or its question set failed, so values
+// has gaps.
 export type KnownCase = { caseId: number; state: "read" | "reading" | "not-read"; values: readonly KnownValue[] };
 
 type ChatOptions = {
@@ -277,13 +284,16 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
   const runShared = useCallback(
     async (turn: Turn, call: ToolCall, ports: ChatPorts): Promise<{ outcome: ToolOutcome; stamp?: Stamp }> => {
       const hides = () => turn.hide || dataNow() !== "real";
-      const source = CHAT_TOOLS.find(({ name }) => name === call.name)?.source;
+      const refuse = (result: (typeof NO_DATA)[keyof typeof NO_DATA]) => ({ outcome: { callId: call.id, state: "refused", ...result } as const });
+      const tool = CHAT_TOOLS.find(({ name }) => name === call.name);
+      // The arguments have the real values here, so a value that code would hide is a label of the model, or its own text.
+      if (tool?.inAddress && hides() && labels.hideData(call.arguments) !== call.arguments) return refuse(NO_DATA.inAddress);
+      const source = tool?.source;
       const shareNow = () => (source === undefined ? 0 : (latest.current.state().shares ?? START_SHARES)[source]);
       const share = shareNow();
       const views: ChatPorts["views"] = { openScheme: async (scheme) => shareNow() === share && ports.views.openScheme(scheme) };
       const outcome = await runCall(call, { ...latest.current.state(), hide: hides() }, { ...ports, views });
       if (endsPage(outcome)) return { outcome };
-      const refuse = (result: (typeof NO_DATA)[keyof typeof NO_DATA]) => ({ outcome: { callId: call.id, state: "refused", ...result } as const });
       if (shareNow() !== share) return refuse(NO_DATA.changed);
       const personal: Personal | undefined = outcome.state === "done" ? outcome.personal : undefined;
       if (personal?.data) labels.know(knownValues(personal.data));
@@ -323,9 +333,9 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
     [jobs, isCurrent, session, runShared],
   );
 
-  // The turn from here to its end or its next pause. calls are the tool calls that run first.
+  // The turn from here to its end or its next pause. first has the tool calls that run first.
   const run = useCallback(
-    async (turn: Turn, calls: readonly ToolCall[] = []): Promise<void> => {
+    async (turn: Turn, first?: RunStep): Promise<void> => {
       current.current = turn;
       turn.store = newReadStore();
       latest.current.onStart?.();
@@ -340,10 +350,18 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
         rest(turn, note, CHAT_TEXT.status.failed);
         jobs.end(turn.job, "failed");
       };
+      const pause = (step: PauseStep) => {
+        rest(turn, CHAT_TEXT.paused[step.reason], CHAT_TEXT.status.paused);
+        wait({ kind: "pause", turn, step, outcome: "not-confirmed" });
+      };
       try {
-        let next = calls;
+        let next = first;
         for (;;) {
-          if (!(await runCalls(turn, next))) return;
+          if (next) {
+            if (!(await runCalls(turn, next.calls))) return;
+            const waits = pauseBeforeRest(next);
+            if (waits) return pause(waits);
+          }
           tellScheme(false);
           turn.text = "";
           reply.set({ thinkingSince: Date.now() });
@@ -388,6 +406,8 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
             jobs.end(turn.job, "not-confirmed");
             return;
           }
+          // The Worker refuses a message with more calls, and then also each later message of the conversation.
+          if (asked.length > MAX_CALLS_PER_MESSAGE) return fail(CHAT_TEXT.tooManyCalls);
           const message: ChatTurnMessage = { role: "assistant", content: turn.text, calls: asked };
           history.current.push(message);
           stamps.current.calls.set(message, sent);
@@ -395,14 +415,10 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
           turn.parts = new Map(asked.map((call) => [call.id, reply.addTool(call.name, call.arguments)]));
           for (const part of turn.parts.values()) reply.setTool(part, { hidden: turn.hide });
           const step = afterReply(turn.state, asked, contextNow());
-          if (step.kind === "pause") {
-            rest(turn, CHAT_TEXT.paused[step.reason], CHAT_TEXT.status.paused);
-            wait({ kind: "pause", turn, step, outcome: "not-confirmed" });
-            return;
-          }
+          if (step.kind === "pause") return pause(step);
           if (step.kind === "end") return;
           turn.state = step.turn;
-          next = step.calls;
+          next = step;
         }
       } catch (error) {
         // A stale session belongs to a page that is already gone.
@@ -478,9 +494,9 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
     const waits = waitingRef.current;
     if (!waits || current.current || dataNow() === undefined) return;
     if (waits.kind === "pause") {
-      const { calls, turn } = continueTurn(waits.step, contextNow());
-      waits.turn.state = turn;
-      void run(waits.turn, calls);
+      const step = continueTurn(waits.step, contextNow());
+      waits.turn.state = step.turn;
+      void run(waits.turn, step);
       return;
     }
     // The model answers the same history again, so the cut text goes out of it.

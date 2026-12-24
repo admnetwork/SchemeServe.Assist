@@ -60,8 +60,10 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - The chat route logs the kind and the numbers of a failure only. An error to the browser holds a fixed text, and no text of the platform or of the model's reasoning.
 - With "Hide personal data", `src/domain/chat/hide-request.ts` makes the text of each chat request. It has a rule for each field, so a new field without a rule does not compile. `src/ui/chat/send-chat.ts` is the only code that reaches the chat route, and a test checks this.
 - If the hiding of personal data fails, the browser sends no request. It never sends the real data in place of the hidden text.
-- With "Hide personal data", the browser sends no request while the page still reads a case. It also sends none after a failed read of the client or the answers.
+- With "Hide personal data", the browser sends no request while the page still reads a case. It also sends none after a failed read of the client, the answers, or the question set.
 - A label never brings back the name of another person of the case. `src/domain/privacy/people.test.ts` checks this over many made-up families.
+- With "Hide personal data", `useChat.ts` refuses a call that puts a hidden value in the address of a request. SchemeServe keeps the address in its log. The field `inAddress` marks each tool that can do so: `find_scheme`, `open_scheme`, and `read_lookups`.
+- One reply of the model runs at most 20 tool calls before a pause. A reply with more than 200 calls runs none, and it does not go into the history.
 - The labels of personal data stay in page memory. A new conversation, a new session, and a closed page clear them. No storage, log, or usage event holds a label or its value.
 - A real value that Assist puts in a reply shows as plain text. Its marks never become Markdown or HTML.
 - The audio of the microphone stays in page memory until its text comes or the person throws it away. No storage holds it. A new session and a closed page stop the microphone and remove the audio. In a box that belongs to one item, another item does the same.

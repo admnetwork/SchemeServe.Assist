@@ -196,6 +196,7 @@ export const readLookups: ChatTool<{ lookupId?: number; from?: number }> = {
   name: "read_lookups",
   class: "read",
   source: "scheme",
+  inAddress: true,
   description:
     "Read the lookup tables of the open scheme. With no argument, it gives the id and the name of each lookup that the question set names. With lookupId, it gives the columns and the rows of one lookup.",
   help: "Reads the lookups that the open scheme uses, or the rows of one lookup.",

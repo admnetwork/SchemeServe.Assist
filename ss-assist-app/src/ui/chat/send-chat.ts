@@ -31,6 +31,8 @@ async function kindOf(response: Response): Promise<SendErrorKind> {
   try {
     const body = (await response.json()) as { error?: unknown } | null;
     if (TOO_LARGE.some((code) => code === body?.error)) return "too-large";
+    // The Worker could not check the limit of the person, so it called no model.
+    if (body?.error === "limit_unavailable") return "unavailable";
     if (body?.error === "too-many-requests") return "too-many-requests";
     return CHAT_ERROR_KINDS.find((kind) => kind === body?.error) ?? "refused";
   } catch {

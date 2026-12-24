@@ -552,9 +552,9 @@ H: 45 -> 46    47    48 (docs, last)
 **Acceptance criteria:**
 - [ ] Each of the eight points has a test. The checklist names the test.
 - [ ] A fresh reviewer tries to reach a write, another host, and a secret from hidden text. The review records each attempt.
-- [ ] A reply with more than about 20 calls pauses. It never puts more than 200 calls in the history, because the server then refuses each later message.
-- [ ] With "Hide personal data", the chat refuses a `find_scheme` call that holds a label. The real name must not go into the address of a request.
-- [ ] The page has a clear text when the server has no limit check (503 `limit_unavailable`).
+- [x] A reply with more than about 20 calls pauses. It never puts more than 200 calls in the history, because the server then refuses each later message.
+- [x] With "Hide personal data", the chat refuses a `find_scheme` call that holds a label. The real name must not go into the address of a request.
+- [x] The page has a clear text when the server has no limit check (503 `limit_unavailable`).
 - [ ] The review tries hidden instructions in scheme text against the real model.
 - [ ] `read_lookups` tells the model when the scheme does not name the lookup.
 

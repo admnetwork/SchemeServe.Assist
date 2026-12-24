@@ -200,6 +200,10 @@ const BANK_NAME = new RegExp(BANK_LABEL, "i");
 // The number of "Account manager phone" is a phone number.
 const OF_PERSON = /phone|manager/i;
 const isBankName = (name: string): boolean => BANK_NAME.test(name) && !OF_PERSON.test(name);
+// The heads of columns on one line. "Contact phone | Account" has a head for a bank number and one for a phone number.
+const hasBankHead = (line: string): boolean => line.split(/\t| {2,}|[|,]| \/ /).some(isBankName);
+// "12-34-56", also before an account number. "01 23 45 67 89" is a phone number.
+const SORT_FORM = /(?<!\d|\d[ -])\d{2}([ -])\d{2}\1\d{2}(?!\d|[ -]\d{1,5}(?!\d))/;
 // "ClientIBAN", "ClientIban", and "BankAcNo": a word starts with a capital letter after a small one.
 const isNumberName = (name: string): boolean => NUMBER_NAME.test(name) || /[a-z]I(?:BAN|ban)(?![a-z])|(?:^|[a-z])Ac(?:c|ct)?(?:No|Num|Number)(?![a-z])/.test(name);
 const CARD_NAME = /(?:credit|debit|bank|payment)[ _-]?card/i;
@@ -262,11 +266,15 @@ const AFTER_SECRET_LABEL = new RegExp(String.raw`^(.*?(?:${SECRET}|${ACCESS})[^:
 const CODE_IS = new RegExp(String.raw`((?:${ACCESS})["']?\s{1,5}(?:is\s{1,5})?["']?)\d{4,8}(?!\d|[-/]\d{1,2}[-/]\d)`, "gi");
 // A sort code and an account number that belong together: "SC: 12-34-56 AC: 12345678" and "Account 12345678 / 12-34-56".
 const PAIR_NUMBER = String.raw`\d(?:[ -]?\d){5,9}(?!\d)`;
+const ACCOUNT_WORD = String.raw`(?<![a-z])(?:a\/c|acct?|account)(?![a-z])`;
 const PAIR = new RegExp(
-  String.raw`((?:${NUMBER_LABEL}|${BANK_LABEL})[^\d\n£$€]{0,20}?|(?<![a-z])(?:sort|s\/?c)[ :.]{1,3})(${PAIR_NUMBER})(?=[ -]*[^\s\d-])([^\w\n£$€]{1,8}(?:(?:a\/?c|acct?|account|sort[ _-]?code|sort|s\/?c|number|num|no)[^\w\n£$€]{1,6}){0,3})(${PAIR_NUMBER})`,
+  String.raw`((?:${NUMBER_LABEL}|${BANK_LABEL}|${ACCOUNT_WORD})[^\d\n£$€]{0,20}?|(?<![a-z])(?:sort|s\/?c)[ :.]{1,3})(${PAIR_NUMBER})(?=[ -]*[^\s\d-])([^\w\n£$€]{1,8}(?:(?:a\/?c|acct?|account|sort[ _-]?code|sort|s\/?c|number|num|no)[^\w\n£$€]{1,6}){0,3})(${PAIR_NUMBER})`,
   "gi",
 );
 const isSortCode = (value: string): boolean => /^\d{2}[ -]?\d{2}[ -]?\d{2}$/.test(value);
+const OTHER_LABEL = /a\/?c|account|sort|s\/?c/i;
+// "Account 2: 12345678". The number of the account comes before its value.
+const NUMBERED = new RegExp(String.raw`(${ACCOUNT}[ _-]?\d{1,2}\s?[:)–-]\s{0,3})(\d{2}[ -]\d{2}[ -]\d{2}[ -]{1,3}\d{6,8}|\d(?:[ -]?\d){7,9})(?!\d|[ -]\d)`, "gi");
 const SECRET_IS = new RegExp(String.raw`((?:${SECRET}|${ACCESS})\s+(?:is\s+)?["']?)([^\s"',;]{5,})`, "gi");
 // "Sort 12-34-56" and "s/c 12-34-56".
 const SHORT_SORT_CODE = /(?<![a-z])(sort|s\/?c)([ :.]{1,3})\d{2}[ -]\d{2}[ -]\d{2}(?!\d)/gi;
@@ -274,15 +282,23 @@ const HEADER_VALUE = /(authori[sz]ation\s*[:=]\s*)(?:basic|bearer)\s+\S.*$/i;
 const TOKEN_VALUE = /\b(basic|bearer)(\s+)([^\s"',;]+)/gi;
 
 const holdNumber = (all: string, label: string, gap: string, value: string): string => (digitsOf(value) >= 3 && !isDate(value) ? `${label}${gap}${HELD}` : all);
-const holdBankNumber = (all: string, label: string, gap: string, value: string): string => (isBankNumber(value) && !OF_PERSON.test(gap) ? `${label}${gap}${HELD}` : all);
-const holdPair = (all: string, before: string, first: string, between: string, second: string): string =>
-  (isSortCode(first) || isSortCode(second)) && !isDate(first) && !isDate(second) ? `${before}${HELD}${between}${HELD}` : all;
+const holdBankNumber = (all: string, label: string, gap: string, value: string): string => (isBankNumber(value) && (!OF_PERSON.test(gap) || SORT_FORM.test(value)) ? `${label}${gap}${HELD}` : all);
+// One of the two is a sort code. The other one needs 7 digits or a label, because "125000" can be a premium.
+function holdPair(all: string, before: string, first: string, between: string, second: string): string {
+  if (isDate(first) || isDate(second)) return all;
+  // "Paid on account 125000, 20-01-26" has a premium and a date.
+  if (/on[ _-]account/i.test(before) && digitsOf(first) < 7) return all;
+  const isLabelled = OTHER_LABEL.test(between);
+  const isPair = isSortCode(first) ? digitsOf(second) >= 7 || isLabelled : isSortCode(second) && (isLabelled || SORT_FORM.test(second));
+  return isPair ? `${before}${HELD}${between}${HELD}` : all;
+}
 
 // One line with a mark in the place of each secret that has its label on the same line.
 function safeLine(line: string): string {
   const next = holdCards(line)
     .replace(HEADER_VALUE, `$1${HELD}`)
     .replace(PAIR, holdPair)
+    .replace(NUMBERED, (all: string, label: string, value: string) => (isDate(value) ? all : `${label}${HELD}`))
     .replace(AFTER_NUMBER_LABEL, holdNumber)
     .replace(AFTER_BANK_LABEL, holdBankNumber)
     .replace(SHORT_SORT_CODE, `$1$2${HELD}`)
@@ -314,7 +330,7 @@ function headsOf(line: string, after: string | undefined): Heads | undefined {
   if (text.includes("|") && after !== undefined && isSeparator(after)) {
     const cells = cellsOf(text);
     const columns = cells.flatMap((cell, index) => (SECRET_LABEL.test(cell) && !isAbout(cell.trim()) ? [index] : []));
-    const bank = isNumberName(text) || isBankName(text);
+    const bank = isNumberName(text) || hasBankHead(text);
     return columns.length > 0 || bank ? { secret: false, bank, short: isNumberName(text), once: false, columns } : undefined;
   }
   // "Password: hunter-two" has its value on the same line.
@@ -322,7 +338,7 @@ function headsOf(line: string, after: string | undefined): Heads | undefined {
   const words = text.split(/\s+/).length;
   const isHead = /[:=]$/.test(text) || words <= 3 || (words <= 12 && /\t| {2,}|[,/]/.test(text));
   if (!isHead) return undefined;
-  const heads = { secret: SECRET_LABEL.test(text) && !isAbout(text), bank: isNumberName(text) || isBankName(text), short: isNumberName(text), once: !/\t| {2,}/.test(text) };
+  const heads = { secret: SECRET_LABEL.test(text) && !isAbout(text), bank: isNumberName(text) || hasBankHead(text), short: isNumberName(text), once: !/\t| {2,}/.test(text) };
   return heads.secret || heads.bank ? heads : undefined;
 }
 
@@ -372,6 +388,7 @@ export function safeAnswer(name: string, text: string | null, value: string, isC
   const names = [name, text ?? ""];
   const has = (test: (part: string) => boolean) => names.some(test);
   if (has(isNumberName) && /\d/.test(value) && !names.some((part) => /^\s*number of\b/i.test(part))) return null;
+  if (has((part) => BANK_NAME.test(part)) && SORT_FORM.test(value)) return null;
   if (has(isBankName) && (value.match(new RegExp(`${IBAN}|${NUMBER}`, "gi")) ?? []).some(isBankNumber)) return null;
   if (has((part) => CARD_NAME.test(part)) && (value.match(new RegExp(NUMBER, "g")) ?? []).some((found) => digitsOf(found) >= 12)) return null;
   // A question that only speaks about a secret does so in its name or in its text.

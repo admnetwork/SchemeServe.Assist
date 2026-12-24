@@ -104,14 +104,14 @@ function send(text: string) {
   fireEvent.keyDown(composer(), { key: "Enter" });
 }
 
-async function openCase(caseId = 620001, hasScheme = true) {
+async function openCase(caseId = 620001, seenAfter = /^Can see: scheme/) {
   press("Open or find");
   fireEvent.click(await panel().findByRole("button", { name: "Case id" }));
   fireEvent.change(panel().getByLabelText("Case id"), { target: { value: String(caseId) } });
   fireEvent.click(panel().getByRole("button", { name: "Open case" }));
   await panel().findByRole("heading", { name: `Case ${caseId}: no proposal open` });
   // The scheme of the case opens after the case.
-  await waitFor(() => expect(canSee()).toMatch(hasScheme ? /^Can see: scheme/ : /^Can see: nothing$/));
+  await waitFor(() => expect(canSee()).toMatch(seenAfter));
 }
 
 async function openScheme(name = "Synthetic cargo, id 40055") {
@@ -603,15 +603,14 @@ describe("a case with Hide personal data", () => {
   });
 
   // Code finds an address and a date of birth of the answers by the control types of the question set.
-  it.each<[string, () => Response]>([
-    ["gives status 500", () => json(500, {})],
-    ["gives status 403", () => json(403, {})],
-    ["has another form", () => json(200, { pages: "made-up" })],
-  ])("sends nothing when the question set of the case %s, also with the case off", async (_name, set) => {
+  it.each<[string, () => Response, RegExp]>([
+    ["gives status 500", () => json(500, {}), /^Can see: nothing$/],
+    ["gives status 403", () => json(403, {}), /^Can see: nothing$/],
+    ["has another form", () => json(200, { pages: "made-up" }), /^Can see: scheme$/],
+  ])("sends nothing when the question set of the case %s, also with the case off", async (_name, set, seenAfter) => {
     const api = server([], { "/questionsets/scheme/40055/published": set });
     await start(api);
-    await openCase(620001, false);
-    await waitFor(() => expect(button("Send")).toBeTruthy());
+    await openCase(620001, seenAfter);
     send("Who lives at 9 Sample Close, born 1 February 1980?");
     expect(await log().findByText(/^Assist sent nothing to the model\. It could not read all of case 620001/)).toBeTruthy();
     expect(texts(api)).toEqual([]);

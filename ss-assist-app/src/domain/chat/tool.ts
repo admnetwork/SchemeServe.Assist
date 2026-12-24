@@ -151,6 +151,9 @@ export type ChatTool<Args> = {
   readonly class: "read" | "view" | "work" | "propose" | "generate";
   // The tool runs only while the person shares this source. runCall checks it.
   readonly source: SourceName;
+  // True when an argument goes into the address of a request, which SchemeServe keeps in its log. With "Hide personal data", such
+  // a call never runs with a hidden value (useChat.ts).
+  readonly inAddress?: true;
   // For the model.
   readonly description: string;
   // For the person.

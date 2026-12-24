@@ -726,16 +726,19 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // read the case.
   const caseNow = cases.openCase;
   const setOfCase = scheme.openedSet?.schemeId === caseNow?.record.schemeId ? (scheme.openedSet?.set ?? undefined) : undefined;
+  // The scheme of the case opens after the case, so its question set comes later.
+  const waitsForSet = caseSchemeSet(caseNow?.record.schemeId, scheme.subject, scheme.status, scheme.openedSet).kind === "wait";
   const readingCase = cases.state.kind === "reading" ? cases.state.caseId : undefined;
   const knownNow = useCallback((): KnownCase | undefined => {
     if (readingCase !== undefined) return { caseId: readingCase, state: "reading", values: [] };
     if (!caseNow) return undefined;
     const { caseId, client, answers } = caseNow;
     const { name, firstname, surname, detail } = client.kind === "read" ? client : { name: null, firstname: null, surname: null, detail: null };
-    // A record with no client id has no client to read.
-    const isRead = answers.ok && (detail !== null || (client.kind === "not-read" && client.clientId === null));
-    return { caseId, state: isRead ? "read" : "not-read", values: knownValues({ client: detail ?? { name, firstname, surname }, answers: answers.ok ? answers.answers : [], set: setOfCase }) };
-  }, [readingCase, caseNow, setOfCase]);
+    // A record with no client id has no client to read. Without the question set, code does not know which answers are an address,
+    // a name, or a date of birth.
+    const isRead = setOfCase !== undefined && answers.ok && (detail !== null || (client.kind === "not-read" && client.clientId === null));
+    return { caseId, state: isRead ? "read" : waitsForSet ? "reading" : "not-read", values: knownValues({ client: detail ?? { name, firstname, surname }, answers: answers.ok ? answers.answers : [], set: setOfCase }) };
+  }, [readingCase, caseNow, setOfCase, waitsForSet]);
   const chat = useChat({
     session,
     fetch,

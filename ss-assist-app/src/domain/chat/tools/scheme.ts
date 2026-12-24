@@ -13,6 +13,7 @@ export const findScheme: ChatTool<{ text: string }> = {
   name: "find_scheme",
   class: "read",
   source: "scheme",
+  inAddress: true,
   description:
     "Find schemes by a part of the name, or by the scheme id. Gives the id and the name of each match. Use it before open_scheme when the person did not give the id.",
   help: "Finds schemes by a part of the name, or by the scheme id.",
@@ -56,6 +57,7 @@ export const openScheme: ChatTool<{ schemeId: number; version: OpenScheme["versi
   name: "open_scheme",
   class: "read",
   source: "scheme",
+  inAddress: true,
   description:
     "Open one scheme by its id, so that the person sees it and other tools can read it. Take the id from find_scheme or from the person. version is saved or published. Without a version, the Saved version opens.",
   help: "Opens a scheme by its id, in the Saved or the Published version.",

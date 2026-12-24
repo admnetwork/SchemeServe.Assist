@@ -6,17 +6,22 @@ import type { ToolCall } from "./tool";
 // The number of model calls in one turn before a pause. It protects the shared limit of 20 requests a minute.
 export const MAX_MODEL_CALLS = 12;
 
+// The most tool calls that run before a pause. One reply can hold any number of calls, and each one can send a request.
+export const MAX_CALLS_AT_ONCE = 20;
+
 // modelCalls counts the replies since the start of the turn or the last Continue. seen has the key of each tool call
 // since the start of the turn. Continue stays in the same turn, so it keeps seen.
 export type TurnState = Readonly<{ modelCalls: number; seen: readonly string[] }>;
 
 export const NEW_TURN: TurnState = Object.freeze({ modelCalls: 0, seen: Object.freeze([]) });
 
-export type PauseReason = "model-calls" | "repeated-call";
+export type PauseReason = "model-calls" | "repeated-call" | "many-calls";
 
-export type RunStep = Readonly<{ kind: "run"; calls: readonly ToolCall[]; turn: TurnState }>;
+// calls run now, and rest are the other calls of the same reply. See pauseBeforeRest.
+export type RunStep = Readonly<{ kind: "run"; calls: readonly ToolCall[]; rest: readonly ToolCall[]; turn: TurnState }>;
 
-// calls are the calls that did not run. turn is the turn before the reply that has them.
+// calls are the calls that did not run. turn is the turn before the reply that has them. For "many-calls",
+// some calls of the reply did run, and turn is the turn after it.
 export type PauseStep = Readonly<{ kind: "pause"; reason: PauseReason; calls: readonly ToolCall[]; turn: TurnState }>;
 
 export type TurnStep = Readonly<{ kind: "end" }> | RunStep | PauseStep;
@@ -59,6 +64,8 @@ function keysOf(calls: readonly ToolCall[], context: CallContext): string[] {
   });
 }
 
+const runStep = (calls: readonly ToolCall[], turn: TurnState): RunStep => ({ kind: "run", calls: calls.slice(0, MAX_CALLS_AT_ONCE), rest: calls.slice(MAX_CALLS_AT_ONCE), turn });
+
 // The next step after one model reply with these tool calls. At a pause, no call of the reply runs.
 export function afterReply(turn: TurnState, calls: readonly ToolCall[], context: CallContext = NO_CONTEXT): TurnStep {
   if (calls.length === 0) return { kind: "end" };
@@ -66,10 +73,15 @@ export function afterReply(turn: TurnState, calls: readonly ToolCall[], context:
   if (new Set(seen).size !== seen.length) return { kind: "pause", reason: "repeated-call", calls, turn };
   const modelCalls = turn.modelCalls + 1;
   if (modelCalls >= MAX_MODEL_CALLS) return { kind: "pause", reason: "model-calls", calls, turn };
-  return { kind: "run", calls, turn: { modelCalls, seen } };
+  return runStep(calls, { modelCalls, seen });
+}
+
+// The pause after the calls of a step ran, before the rest of its reply. Undefined when no call is left.
+export function pauseBeforeRest({ rest, turn }: RunStep): PauseStep | undefined {
+  return rest.length === 0 ? undefined : { kind: "pause", reason: "many-calls", calls: rest, turn };
 }
 
 // The step after the person presses Continue: run the calls of the pause, with a new count and the same earlier calls.
 export function continueTurn({ calls, turn }: PauseStep, context: CallContext = NO_CONTEXT): RunStep {
-  return { kind: "run", calls, turn: { modelCalls: 0, seen: [...new Set([...turn.seen, ...keysOf(calls, context)])] } };
+  return runStep(calls, { modelCalls: 0, seen: [...new Set([...turn.seen, ...keysOf(calls, context)])] });
 }
