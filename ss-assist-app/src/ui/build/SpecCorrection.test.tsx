@@ -1,0 +1,94 @@
+// @vitest-environment jsdom
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { buildJobs } from "../../../test/build-hand-over";
+import type { FakeFetch } from "../../../test/fake-fetch";
+import { addPage, planReply, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
+import { correction, list, q, rows, version, when } from "../../../test/spec-kennel";
+import { buildIds } from "../../domain/build/built-bundle";
+import { BuildPanel } from "./BuildPanel";
+import { SPEC_BUILD_TEXT } from "./SpecBuild";
+import { CORRECTION_TEXT } from "./SpecCorrection";
+import { SPEC_PLAN_TEXT } from "./SpecPlan";
+
+// What the person sees of the correction of a build (slice 11 Task 33). Synthetic values only.
+
+configure({ asyncUtilTimeout: 4000 });
+afterEach(cleanup);
+
+const TEXT = `1. Kennel\n${rows("K1 | Kennel name | Text | Yes | ", "K2 | Monitoring firm | Text | Conditional | Required where alarm type is monitored", "K3 | Vet name | Text | Yes | ")}2. Alarm\n${rows("K4 | Alarm type | Dropdown | Yes | None, monitored", "K5 | Number of dogs kept | Number | Yes | ")}`;
+const PLAN = { pages: [{ title: "Kennel", sectionIds: ["section-1", "section-2"] }], notUsed: [] };
+const FIRST = { operations: [addPage("PageKennel", "Kennel"), q("NameOfIt", "Kennel name", "Text", { required: false }), q("Firm", "Monitoring firm", "Text", { required: false }), q("Fax", "Fax line")], notBuilt: null };
+const SECOND = { operations: [q("AlarmType", "Alarm type", "DropDown", list("None", "Linked")), q("Dogs", "Count of dogs kept", "Number")], notBuilt: null };
+const ALARM = correction({ questions: [version("AlarmType", "Alarm type", "DropDown", "None", "Monitored")] });
+const KENNEL = correction({ conditions: [when("AlarmType", ["Monitored"], "Firm")], remove: ["Fax"], reasons: [{ fault: "missing:section-1/item:3", reason: "The vet is on the case." }] });
+
+async function build(correct: (body: ActBody) => Response | Promise<Response>): Promise<FakeFetch> {
+  const api = specAct({ plan: () => planReply(PLAN), section: (body) => sectionReply(body.section.title.startsWith("1") ? FIRST : SECOND), correct });
+  render(<BuildPanel handOver={{ environment: "dev", ids: buildIds(), off: false, schemeOf: () => undefined, onImport: vi.fn(), download: vi.fn() }} jobs={buildJobs(api.fetch)} onSessionEnded={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText("Source specification"), { target: { files: [new File([TEXT], "synth.txt")] } });
+  fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.make }));
+  fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm }));
+  return api;
+}
+const status = () => screen.getByRole("status", { name: SPEC_BUILD_TEXT.statusLabel }).textContent ?? "";
+const finished = () => waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.done));
+const items = (name: string) => within(screen.getByRole("list", { name })).getAllByRole("listitem").map((item) => item.textContent);
+const good = (body: ActBody) => sectionReply(body.section.title.startsWith("2") ? ALARM : KENNEL);
+
+it("shows each change of Assist by the text of its question, with the words before and after", async () => {
+  await build(good);
+  await finished();
+  const changes = items(CORRECTION_TEXT.changed).join("\n");
+  expect(changes).toContain('"Kennel name" is now required.');
+  expect(changes).toContain('"Alarm type" had the answers None, Linked. It now has the answers None, Monitored.');
+  expect(changes).toContain('"Monitoring firm" now shows only when "Alarm type" is Monitored.');
+  expect(changes).toContain('Assist removed "Fax line".');
+  expect(changes).not.toMatch(/NameOfIt|AlarmType/);
+});
+
+it("shows each fault that stays, with the reason of the model under its label", async () => {
+  await build(good);
+  await finished();
+  const list = within(screen.getByRole("list", { name: CORRECTION_TEXT.open }));
+  expect(list.getAllByRole("listitem")).toHaveLength(1);
+  expect(list.getByText(/The specification asks "Vet name"/)).toBeTruthy();
+  expect(within(list.getByRole("group", { name: "Assist says" })).getByText("The vet is on the case.")).toBeTruthy();
+  expect(status()).toContain(CORRECTION_TEXT.left(1));
+  expect(screen.queryByRole("button", { name: CORRECTION_TEXT.again })).toBeNull();
+});
+
+it("shows the questions that Assist cannot match, for the person", async () => {
+  await build(good);
+  await finished();
+  expect(items(CORRECTION_TEXT.unsure).join("\n")).toContain('The specification asks "Number of dogs kept". The build has "Count of dogs kept".');
+});
+
+it("names the round and the section in the progress text, and stops and goes on", async () => {
+  let isHeld = true;
+  await build((body) => (isHeld ? new Promise<Response>(() => undefined) : good(body)));
+  await waitFor(() => expect(status()).toContain(CORRECTION_TEXT.working(1, 1, 2, "1. Kennel")));
+  fireEvent.click(screen.getByRole("button", { name: SPEC_BUILD_TEXT.stop }));
+  expect(status()).toContain(SPEC_BUILD_TEXT.stoppedByPerson);
+  isHeld = false;
+  fireEvent.click(screen.getByRole("button", { name: SPEC_BUILD_TEXT.goOn }));
+  await finished();
+  expect(items(CORRECTION_TEXT.changed).join()).toContain("Monitored");
+});
+
+it("lets the person try again when a fault has no reason, and says which correction it did not use", async () => {
+  let tries = 0;
+  const api = await build((body) => {
+    tries += 1;
+    return tries <= 2 ? sectionReply(correction({ questions: body.section.title.startsWith("2") ? [version("AlarmType", "Alarm type", "DropDown")] : [] })) : good(body);
+  });
+  await finished();
+  expect(screen.getByRole("list", { name: CORRECTION_TEXT.open }).textContent).toContain(CORRECTION_TEXT.noReason);
+  expect(items(CORRECTION_TEXT.notUsed).join()).toContain("2. Alarm");
+  fireEvent.click(screen.getByRole("button", { name: CORRECTION_TEXT.again }));
+  await waitFor(() => expect(items(CORRECTION_TEXT.changed).join()).toContain("Monitored"));
+  await finished();
+  expect(api.calls.length).toBeGreaterThan(5);
+  // The button went away, so the focus is on the status.
+  expect(document.activeElement).toBe(screen.getByRole("status", { name: SPEC_BUILD_TEXT.statusLabel }).closest("[tabindex='-1']"));
+});
