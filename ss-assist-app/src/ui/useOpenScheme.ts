@@ -65,6 +65,12 @@ export function schemeHidden(scheme: Record<string, unknown>): boolean | null {
   return typeof scheme.disabled === "boolean" ? scheme.disabled : null;
 }
 
+// True when the scheme belongs to another account than accountId, or when the record gives no account (MasterAccountId,
+// SchemesApi/Models/Schemes/Scheme.cs:148). See otherAccount in domain/checks/rules/types.ts.
+export function isOtherAccount(scheme: Record<string, unknown>, accountId: number): boolean {
+  return scheme.masterAccountId !== accountId;
+}
+
 export function schemeTitle(choice: SchemeChoice): string {
   return choice.name || `scheme ${choice.schemeId}`;
 }
@@ -196,6 +202,7 @@ export function buildSchemeProposal(input: {
       openId: input.id,
       renewable: schemeRenewable(scheme),
       hidden: schemeHidden(scheme),
+      otherAccount: isOtherAccount(scheme, identity.accountId),
     },
   };
   if (parsed.ok) opened.questionSet = parsed.set;

@@ -80,7 +80,7 @@ export type SessionProposal = {
 // renewable is the Renewable flag of the scheme record (SchemesApi/Models/Schemes/Scheme.cs:75), or null when the record
 // has no boolean flag. A ref with no renewable field is the same as null (slice 5 Task 17). hidden is the Disabled flag
 // of the scheme record (slice 15 Task 14), or null when it is not a boolean.
-export type OpenSchemeRef = { schemeId: number; name: string; insurerIds: readonly number[] | null; openId: string; renewable?: boolean | null; hidden?: boolean | null };
+export type OpenSchemeRef = { schemeId: number; name: string; insurerIds: readonly number[] | null; openId: string; renewable?: boolean | null; hidden?: boolean | null; otherAccount?: boolean };
 
 // A proposal from another loop of this session, such as open a scheme. The session list gives it its number.
 export type OtherProposal = Omit<SessionProposal, "number">;

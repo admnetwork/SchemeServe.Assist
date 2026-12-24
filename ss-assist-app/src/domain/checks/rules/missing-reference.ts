@@ -1,7 +1,7 @@
 import type { NameIndex } from "../../question-set/names";
 import { DOCUMENT_ACTION_TYPES, DOCUMENT_NAME } from "../../rules/document-actions";
 import type { Rule, RuleParameter } from "../../rules/types";
-import { joinWords, parameterValue, ruleFailed, ruleNotEvaluated, rulesThatRun, type RuleCheck, type RuleFinding } from "./types";
+import { HIDDEN_RECORDS, joinWords, parameterValue, ruleFailed, ruleNotEvaluated, rulesThatRun, type RuleCheck, type RuleFinding } from "./types";
 
 // Platform fact: a rule that names something that is not on the scheme cannot do what it says, and the rule test
 // cannot evaluate a missing name. The check reads switched-on rules, and finds each:
@@ -12,6 +12,8 @@ import { joinWords, parameterValue, ruleFailed, ruleNotEvaluated, rulesThatRun, 
 // - question name (parameter QuestionName, on the types below) that is not a name in the Published set.
 // Each comparison is exact and keeps the case. Core matches the form names of a set with the ordinal comparer
 // (see question-set/names.ts). No source says how the legacy rule engine matches endorsements and documents.
+// For a scheme of another account, SchemeServe can hide the endorsements and the templates. The check then gives no finding
+// for such a name. It still checks the insurers, which are on the scheme record, and the questions.
 // The check does not compare the insurer of a library item or a template with the insurer of the rule.
 //
 // Lookup names stay out. No parameter in query D1 is known to name a lookup. The check says so in its source.
@@ -77,7 +79,7 @@ export const missingReference: RuleCheck = {
   id: "missing-reference",
   title: "A rule names something that is not on the scheme",
   source: `Platform fact. The rule test cannot evaluate a missing name. ${LEFT_OUT} ${LOOKUPS}`,
-  run: ({ rules, library, templates, insurerIds, nameIndex }) => {
+  run: ({ rules, library, templates, insurerIds, nameIndex, otherAccount = false }) => {
     if (!library || !templates || !insurerIds || !nameIndex) {
       const missing = (
         [
@@ -97,20 +99,32 @@ export const missingReference: RuleCheck = {
     const questions = knownNames(nameIndex);
 
     const findings: RuleFinding[] = [];
+    const undecided = { endorsement: new Set<string>(), document: new Set<string>() };
     for (const rule of rulesThatRun(rules)) {
       const add = (message: string) => findings.push({ target: String(rule.ruleId), ruleIds: [rule.ruleId], message: `Rule ${rule.ruleId} ${message}` });
       const parametersOf = (types: ReadonlySet<string>) =>
         rule.actions.filter((action) => types.has(action.actionTypeName ?? "")).map((action) => action.parameters);
       if (rule.insurerId !== 0 && !insurers.has(rule.insurerId)) add(`is under insurer ${rule.insurerId}, which is not an insurer of the scheme.`);
       for (const identifier of values(parametersOf(ENDORSEMENT_ACTIONS), "EndorsementValue")) {
-        if (!endorsements.has(identifier)) add(`names endorsement ${identifier}, which is not in the endorsement library of the scheme.`);
+        if (endorsements.has(identifier)) continue;
+        if (otherAccount) undecided.endorsement.add(identifier);
+        else add(`names endorsement ${identifier}, which is not in the endorsement library of the scheme.`);
       }
       for (const name of values(parametersOf(DOCUMENT_ACTIONS), DOCUMENT_NAME)) {
-        if (!documents.has(name)) add(`names document ${name}, which is not in the document templates of the scheme.`);
+        if (documents.has(name)) continue;
+        if (otherAccount) undecided.document.add(name);
+        else add(`names document ${name}, which is not in the document templates of the scheme.`);
       }
       for (const name of questionNames(rule)) {
         if (!questions.has(name)) add(`names question ${name}, which is not in the Published question set.`);
       }
+    }
+    const counts = Object.entries(undecided)
+      .filter(([, names]) => names.size > 0)
+      .map(([what, { size }]) => `${size} ${what} ${size === 1 ? "name" : "names"}`);
+    if (findings.length === 0 && counts.length > 0) {
+      const total = undecided.endorsement.size + undecided.document.size;
+      return ruleNotEvaluated(`${HIDDEN_RECORDS} So Assist cannot say if ${joinWords(counts)} ${total === 1 ? "is" : "are"} missing.`);
     }
     return ruleFailed(findings);
   },

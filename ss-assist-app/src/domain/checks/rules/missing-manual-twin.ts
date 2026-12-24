@@ -1,5 +1,5 @@
 import type { Rule } from "../../rules/types";
-import { parameterValue, ruleFailed, ruleNotEvaluated, rulesThatRun, type RuleCheck, type RuleFinding } from "./types";
+import { HIDDEN_RECORDS, parameterValue, ruleFailed, ruleNotEvaluated, rulesThatRun, type RuleCheck, type RuleFinding } from "./types";
 
 // Underwriter convention on bespoke schemes, from the session of 2026-11-23: an automatic endorsement identifier,
 // such as 084A, has a manual twin, such as 084M, in the endorsement library.
@@ -46,8 +46,9 @@ export const missingManualTwin: RuleCheck = {
   id: "missing-manual-twin",
   title: "An automatic endorsement with no manual twin",
   source: "Underwriter convention, bespoke schemes. Session of 2026-11-23.",
-  run: ({ rules, library }) => {
+  run: ({ rules, library, otherAccount }) => {
     if (!library) return ruleNotEvaluated(TEXT.notRead);
+    if (otherAccount) return ruleNotEvaluated(`${HIDDEN_RECORDS} So Assist cannot say if a manual twin is missing.`);
     const identifiers = new Set(library.flatMap((item) => (item.identifier === null ? [] : [item.identifier])));
     if (!hasTwinPair(identifiers)) return ruleNotEvaluated(TEXT.noPair);
     const findings: RuleFinding[] = [];

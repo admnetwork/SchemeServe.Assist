@@ -10,7 +10,7 @@ import { writeCount } from "../../client/write-count";
 import type { ChatPorts, ChatReads, ChatState, ChatViews, ReadResult, SchemeRules } from "../../domain/chat/tool";
 import { plainText } from "../plain-text";
 import { loadRules } from "../rules/useRules";
-import { schemeInsurerIds } from "../useOpenScheme";
+import { isOtherAccount, schemeInsurerIds } from "../useOpenScheme";
 
 // The reads of the chat tools (slice 13 Task 13): the reads of read-client.ts, and the reads that use code of the views.
 // Each one goes through a client that refuses a write. read-client.test.ts checks that no read of this file reaches a write.
@@ -39,8 +39,8 @@ async function rulesOf(api: ApiClient, reads: Pick<ChatReads, "getScheme">, { se
   const record = await reads.getScheme(schemeId);
   if (!record.ok && (record.kind === "session-ended" || record.kind === "signed-out")) return record;
   const insurerIds = record.ok ? schemeInsurerIds(record.data) : null;
-  // loadRules uses the id and the insurers only. No other part of the page gets this object.
-  const outcome = await loadRules(api, session.identity, { schemeId, name: "", insurerIds, openId: "" }, isCurrent);
+  // loadRules uses the id, the insurers, and the account only. No other part of the page gets this object.
+  const outcome = await loadRules(api, session.identity, { schemeId, name: "", insurerIds, openId: "", otherAccount: !record.ok || isOtherAccount(record.data, session.identity.accountId) }, isCurrent);
   if (outcome.kind === "loaded") return { ok: true, data: outcome.data };
   if (outcome.kind === "failed") return { ok: false, ...(outcome.failure ?? { kind: "unexpected" }) };
   return { ok: false, kind: outcome.kind };

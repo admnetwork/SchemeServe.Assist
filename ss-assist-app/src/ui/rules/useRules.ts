@@ -13,7 +13,7 @@ import { getInsurer, getRule, getRules, insurerName, rulesPath } from "../../cli
 import { getQuestionSet } from "../../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../../client/session";
 import { rulesToConfirm } from "../../domain/checks/rules/two-document-rules";
-import type { RuleCheckInput } from "../../domain/checks/rules/types";
+import { HIDDEN_RECORDS, type RuleCheckInput } from "../../domain/checks/rules/types";
 import type { Issue, Source } from "../../domain/proposal";
 import { buildNameIndex, type NameIndex } from "../../domain/question-set/names";
 import { parseQuestionSet } from "../../domain/question-set/parse";
@@ -311,6 +311,8 @@ export async function loadRules(
   const notRead: string[] = [];
   if (parsed.problems.length > 0) notRead.push(rulesNotReadText(parsed.problems.length));
   if (scheme.insurerIds === null) notRead.push(TEXT.insurersNotRead);
+  // The checks say so only when they have no other finding, so the list of sources says it each time.
+  if (scheme.otherAccount) notRead.push(HIDDEN_RECORDS);
 
   // The names of the insurers of the scheme record and of every named insurer on a rule, so that each
   // "Insurer <id>" on a row has a "Not read" entry. Insurer 0 is any insurer and has no record.
@@ -414,6 +416,7 @@ export async function loadRules(
     nameIndex,
     liveRules,
     rulesNotRead: parsed.problems.length,
+    otherAccount: scheme.otherAccount === true,
   };
 
   return {

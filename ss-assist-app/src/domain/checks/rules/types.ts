@@ -31,7 +31,15 @@ export type RuleCheckInput = {
   // The count of rules of the scheme that parseRules did not read. Their actions are not known, so a check that needs
   // every action of the scheme cannot rule one out. Absent is 0.
   rulesNotRead?: number;
+  // True when the scheme belongs to another account than the session, or when Assist does not know its account. Core lists
+  // the endorsements and the document templates of the account of the user only (EndorsementsApi/DAL/EndorsementLibsDb.cs,
+  // GetList, and DocumentTemplateDb.cs:93), and its count is the count of that list. So a name that is not in the list can
+  // be on the scheme, and no check may say that it is missing. Absent is false.
+  otherAccount?: boolean;
 };
+
+export const HIDDEN_RECORDS =
+  "The scheme belongs to another account, or Assist could not read its account. SchemeServe can hide the endorsements and the document templates of another account.";
 
 // One finding of a rule check. target is the id of the rule that the finding is about, as text.
 // ruleIds names that rule first, then each other rule that the finding names. The view counts the finding

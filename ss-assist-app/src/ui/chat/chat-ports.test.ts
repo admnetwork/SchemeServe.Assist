@@ -23,7 +23,7 @@ function publishedSet() {
 
 function setup(extra: Record<string, FetchHandler> = {}, isCurrent = () => true) {
   const table: Record<string, FetchHandler> = {
-    "/schemes/40001": () => json(200, { schemeId: 40001, name: "Synthetic homes", insurers: [41] }),
+    "/schemes/40001": () => json(200, { schemeId: 40001, name: "Synthetic homes", insurers: [41], masterAccountId: 7 }),
     "/insurers/41": () => json(200, { insurerId: 41, name: "Synthetic Mutual" }),
     "/rules/": () => json(200, [THATCH]),
     "/questionsets/scheme/40001/published": () => json(200, publishedSet()),
