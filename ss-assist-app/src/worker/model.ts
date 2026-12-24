@@ -699,11 +699,13 @@ function lengthMs(seconds: unknown): number | undefined {
 const DOUBTFUL_LOGPROB = -0.5;
 const LONG_SEGMENT_S = 10;
 
+const hasWord = (text: string) => /[\p{L}\p{N}]/u.test(text);
+
 function isUnsure(segments: unknown): boolean {
   if (!Array.isArray(segments)) return false;
   return segments.some((segment: unknown) => {
     if (!isObject(segment) || typeof segment.text !== "string") return false;
-    const words = segment.text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+    const words = segment.text.split(/\s+/).filter(hasWord).length;
     if (words === 0) return false;
     const { avg_logprob: logprob, start, end } = segment;
     const seconds = typeof start === "number" && typeof end === "number" ? end - start : 0;
@@ -745,7 +747,8 @@ export function workersAiTranscriber(env: ModelEnv, clock: () => number = Date.n
       // A recording of 0 s is not possible, so 0 means that the length is not known. The cost must not be zero then.
       const audioMs = lengthMs(info.duration) || undefined;
       const speechMs = lengthMs(info.duration_after_vad);
-      const text = isObject(reply) && typeof reply.text === "string" ? reply.text.trim() : null;
+      // The model can write only marks, such as "...", for sound that it cannot read.
+      const text = isObject(reply) && typeof reply.text === "string" ? (hasWord(reply.text) ? reply.text.trim() : "") : null;
       const length = audioMs === undefined ? {} : { audioMs };
       notify(observer, { ...base, outcome: text === null ? "bad-reply" : "ok", durationMs, ...length });
       if (text === null) throw new ModelError("bad-reply");

@@ -29,7 +29,8 @@ describe("afterOverlap", () => {
     ["other words at the start", "and that is where most of our losses...", "And this is where most of our losses are from.", "losses are from.", "losses..."],
     ["a sentence that the model made of the end", "wants a plan for the water, and a named person.", "There is no plan for the water, and a named person who signs it.", "person who signs it.", "person."],
     ["another last word", "when the turnover goes up, and the wages take...", "Then the turnover goes up, and the wages stay the same.", "stay the same.", "take..."],
-    ["two other last words", "the water must be off, or the escape of water.", "Water must be off, or the escape on water cover stops.", "on water cover stops.", "of water."],
+    ["one other word before the last word", "the water must be off, or the escape of water.", "Water must be off, or the escape on water cover stops.", "water cover stops.", "water."],
+    ["two other last words", "I think that we would also like the system.", "Think that we would also like a message for it.", "a message for it.", "the system."],
     ["another word between the shared words", "so we ask once for the whole site, and...", "We ask once for the pole site, and then about the shed.", "and then about the shed.", "and..."],
     ["a broken word with a mark", "When there is no plan we decline, and I would like the word-", "When we decline, and I would like the wording of it", "wording of it", "word-"],
   ])("joins at the shared words with %s", (_, before, text, rest, broken) => {

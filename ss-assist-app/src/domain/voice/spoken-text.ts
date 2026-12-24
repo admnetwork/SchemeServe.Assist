@@ -5,7 +5,7 @@
 const MAX_SHARED_WORDS = 10;
 
 // The model can read the words at a cut in two ways. So a match can leave out this many words after the shared words in the
-// text before, and before them in the next text. Each such word needs one more shared word, because a match by chance would
+// text before, and before them in the next text. It can also have one other word between them. Each such word needs one more shared word, because a match by chance would
 // remove a word that the person said.
 const MAX_OTHER_WORDS = 3;
 const SHARED_WITH_OTHERS = 4;
@@ -16,9 +16,9 @@ const LITTLE_SPEECH = 0.25;
 const bare = (word: string) => word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 const wordsOf = (text: string) => text.split(/\s+/).filter((word) => word !== "");
 
-// A run of the same words in the two texts. from is the place of its first word in each text. tail counts the words after it
+// A run of the same words in the two texts. other counts the words in it that differ, at most one. from is the place of its first word in each text. tail counts the words after it
 // in the text before, and head counts the words before it in the next text.
-type Shared = { size: number; from: [number, number]; tail: number; head: number };
+type Shared = { size: number; other: number; from: [number, number]; tail: number; head: number };
 
 function sharedRuns(a: readonly string[], b: readonly string[]): Shared[] {
   const runs: Shared[] = [];
@@ -26,11 +26,13 @@ function sharedRuns(a: readonly string[], b: readonly string[]): Shared[] {
     for (let head = 0; head <= MAX_OTHER_WORDS; head += 1) {
       const end = a.length - tail;
       for (let size = Math.min(MAX_SHARED_WORDS, end, b.length - head); size > 1; size -= 1) {
-        if (a.slice(end - size, end).every((word, at) => word === b[head + at])) runs.push({ size, from: [end - size, head], tail, head });
+        const words = a.slice(end - size, end);
+        const other = words.filter((word, at) => word !== b[head + at]).length;
+        if (other === 0 || (other === 1 && words[0] === b[head] && words[size - 1] === b[head + size - 1])) runs.push({ size, other, from: [end - size, head], tail, head });
       }
     }
   }
-  return runs.sort((one, other) => other.size - one.size || one.tail + one.head - other.tail - other.head);
+  return runs.sort((one, other) => other.size - one.size || one.other + one.tail + one.head - other.other - other.tail - other.head);
 }
 
 // The text of a part without the words that the part before it also has, and broken: the end of the text before that the
@@ -50,11 +52,12 @@ export function afterOverlap(before: string, text: string): { text: string; brok
   const b = atB.map((at) => bare(rawB[at]));
 
   const runs = sharedRuns(a, b);
-  const isCut = ({ size, from: [inA], tail, head }: Shared) =>
-    (tail === 0 && head === 0) ||
-    (tail === 1 && head === 0 && b[size]?.startsWith(a[a.length - 1]) === true) ||
-    (tail === 0 && head === 1 && inA > 0 && a[inA - 1].endsWith(b[0]));
-  const run = runs.find(isCut) ?? runs.find(({ size, tail, head }) => size >= SHARED_WITH_OTHERS + tail + head);
+  const isCut = ({ size, other, from: [inA], tail, head }: Shared) =>
+    other === 0 &&
+    ((tail === 0 && head === 0) ||
+      (tail === 1 && head === 0 && b[size]?.startsWith(a[a.length - 1]) === true) ||
+      (tail === 0 && head === 1 && inA > 0 && a[inA - 1].endsWith(b[0])));
+  const run = runs.find(isCut) ?? runs.find(({ size, other, tail, head }) => size - other >= SHARED_WITH_OTHERS + other + tail + head);
   if (run === undefined) return { text, broken: "" };
 
   // The first word that goes away in each text. The next text gives the last shared word when the cut put an end mark on it.
