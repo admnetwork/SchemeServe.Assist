@@ -76,6 +76,8 @@ class Generator {
   readonly rowCells: Record<string, string> = {};
   // The counts of rows that the scenario gives, by the name of the table.
   private readonly counts = new Map<string, number>();
+  // The folded names that the rules of the triggers read. A rule can name a column without its table (VD:799-806).
+  private readonly triggerNames: ReadonlySet<string>;
   // The names of the scenario that are not a table with columns.
   private readonly unknownCounts: string[] = [];
   readonly fixed = new Map<string, { name: string; value: string }>();
@@ -102,6 +104,14 @@ class Generator {
       rules: validatorRules(this.scope),
       inception: () => this.inception(),
     };
+    const columns = [...this.scope.columnParents.keys()];
+    const triggers = [...set.pageTriggers, ...this.scope.pages.flatMap((page) => page.questionTriggers)];
+    this.triggerNames = new Set(
+      triggers
+        .flatMap((trigger) => trigger.rules.flatMap((rule) => [rule.testQuestionName, rule.testValueType === "Field" ? rule.testValue : null]))
+        .flatMap((name) => (name === null ? [] : [name, ...columns.filter((column) => column.endsWith(`_${name}`))]))
+        .map(upper),
+    );
     const body = this.defaultBody();
     this.defaults = Object.fromEntries(body.map((answer) => [answer.questionName, answer.value]));
     this.defaultOf = new Map(body.map((answer) => [upper(answer.questionName.replace(/_Row#0$/, "")), answer.value]));
@@ -160,6 +170,12 @@ class Generator {
     return Object.fromEntries(Object.entries(this.defaults).filter(([name]) => !empty.some((prefix) => upper(name).startsWith(prefix))));
   }
 
+  // The answers that questionsInPlay needs: those that a trigger rule reads, and one cell for each row. It searches all
+  // the columns for each cell of row 0, so the full answers of a large set take more than one second.
+  triggerAnswers(answers: Record<string, string>): Record<string, string> {
+    return Object.fromEntries(Object.entries(answers).filter(([name]) => name in this.rowCells || [name, name.replace(/_Row.*$/, "")].some((item) => this.triggerNames.has(upper(item)))));
+  }
+
   // False for a column with no row, and for a row past the count of the scenario.
   hasRow(question: InPlayQuestion): boolean {
     if (question.parent === null) return true;
@@ -172,19 +188,15 @@ class Generator {
   // for the answers that Core reads.
   private bareQuestions(answers: readonly QuoteAnswer[]): { short: Map<string, { count: number; needed: number }>; questions: InPlayQuestion[] } {
     const short = new Map<string, { count: number; needed: number }>();
-    const cells: Record<string, string> = {};
     for (const [parent, count] of this.counts) {
-      const isMultiPage = parseControlType(this.scope.multiRow.get(parent)!) === "MultiPage";
-      const needed = isMultiPage ? 1 : 2;
+      const needed = parseControlType(this.scope.multiRow.get(parent)!) === "MultiPage" ? 1 : 2;
       if (count >= needed) continue;
       short.set(parent, { count, needed });
-      const column = this.scope.questions.find((scoped) => scoped.parent === parent);
-      if (isMultiPage && column !== undefined) cells[`${column.name}_Row#0`] = "";
     }
     if (short.size === 0) return { short, questions: [] };
     const tables = [...short].filter(([, { needed }]) => needed === 2).map(([parent]) => upper(`${parent}_`));
     const kept = [...Object.entries(this.defaults), ...answers.map((answer) => [answer.questionName, answer.value] as const)].filter(([name]) => !tables.some((prefix) => upper(name).startsWith(prefix)));
-    const { questions, unknown } = questionsInPlay(this.set, foldedAnswers(cells, kept), this.scenario.quoteType, { now: this.now });
+    const { questions, unknown } = questionsInPlay(this.set, this.triggerAnswers(foldedAnswers(kept)), this.scenario.quoteType, { now: this.now });
     return { short, questions: [...questions, ...unknown].filter((question) => question.parent !== null && short.has(question.parent)) };
   }
 
@@ -392,7 +404,7 @@ function settle(set: QuestionSet, scenario: Scenario, generator: Generator, maxP
   const defaults = generator.activeDefaults;
   for (let passes = 1; ; passes += 1) {
     const given = filled.flatMap((question) => partValues(generator.partsOf(question)).map((answer) => [answer.questionName, answer.value] as const));
-    const found = questionsInPlay(set, foldedAnswers(generator.rowCells, defaults, given), scenario.quoteType, { now: generator.now });
+    const found = questionsInPlay(set, generator.triggerAnswers(foldedAnswers(generator.rowCells, defaults, given)), scenario.quoteType, { now: generator.now });
     const questions = found.questions.filter((question) => generator.hasRow(question));
     const unknown = found.unknown.filter((question) => generator.hasRow(question));
     filled = [...questions, ...unknown.filter((question) => generator.isFixed(question))];
