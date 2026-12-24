@@ -12,18 +12,20 @@ import type { InternalReason } from "./types";
 // review R1). A type or a name that has no decision here is "unknown", and the fact is then internal.
 
 // What a question holds.
-// - figure: a premium, a rate, a fee, commission, or tax, or the amount of a charge.
+// - figure: a figure of the price by its page, its group, or its type, or the amount of a charge.
+// - named: only its name has a money word, such as premium or fee. "Is a fee charged for this activity" is one too, so a test of
+//   it counts only when the test can show a figure (showsFigure).
 // - priced: the answer changes the price, because the question has a charge, or its name has the word load or discount. A rule that
 //   sets it sets the price. A rule that only tests it, such as "refer when there are more than 3 rows", shows no figure.
 // - amount: an amount of money or a percentage that a person gives, such as a sum insured.
 // - plain: each other answer.
-type Holds = "figure" | "priced" | "amount" | "plain";
+type Holds = "figure" | "named" | "priced" | "amount" | "plain";
 type Reason = Extract<InternalReason, "commercial" | "unknown">;
 
-const RANK: Readonly<Record<Holds, number>> = { plain: 0, amount: 1, priced: 2, figure: 3 };
+const RANK: Readonly<Record<Holds, number>> = { plain: 0, amount: 1, priced: 2, named: 3, figure: 4 };
 
 // The words of a name, such as Minimum and Premium in MinimumPremium. A set can keep a figure in a Text question, so the type
-// alone does not find it. A name with such a word that is not a figure makes the item internal, and that is the safe side.
+// alone does not find it.
 // Only a whole word counts, so Corporate and RateableValue have no such word.
 const FIGURE_WORDS: ReadonlySet<string> = new Set(["premium", "premiums", "rate", "rates", "fee", "fees", "commission", "commissions", "tax", "taxes", "ipt"]);
 // These are also normal words of a risk, such as LoadBearingWalls and LoadingBay.
@@ -62,7 +64,8 @@ export function figureIndex(sets: readonly (QuestionSet | null)[]): FigureIndex 
     if (set === null) continue;
     const ratingFigures = ratingFigureNames(set);
     const holdsOf = ({ controlType, group }: Pick<TableColumn, "controlType" | "group">, name: string, own: string | null): Holds => {
-      if (group === "Calculation" || FIGURE_TYPES.has(controlType ?? "") || ratingFigures.has(name.toLowerCase()) || hasWord(own ?? "", FIGURE_WORDS)) return "figure";
+      if (group === "Calculation" || FIGURE_TYPES.has(controlType ?? "") || ratingFigures.has(name.toLowerCase())) return "figure";
+      if (hasWord(own ?? "", FIGURE_WORDS)) return "named";
       if (hasWord(own ?? "", PRICED_WORDS)) return "priced";
       return AMOUNT_TYPES.has(controlType ?? "") ? "amount" : "plain";
     };
@@ -92,17 +95,32 @@ export const strongest = (reasons: readonly (Reason | undefined)[]): Reason | un
 
 // The reason for a test of a question that holds this. The amount that a person gives stays, because a rule such as "refer when the sum insured is
 // over 50,000" is not a price.
-const forTest = (holds: Holds | undefined, { isWhole }: FigureIndex): Reason | undefined => (holds === "figure" ? "commercial" : holds === undefined || !isWhole ? "unknown" : undefined);
+// shows is true when the test can show a figure.
+function forTest(holds: Holds | undefined, { isWhole }: FigureIndex, shows: boolean): Reason | undefined {
+  if (holds === "figure" || (holds === "named" && shows)) return "commercial";
+  return holds === undefined || !isWhole ? "unknown" : undefined;
+}
 
+// True when a test value can show a figure. It has a digit, or a mark that is not in normal text, such as [ or %. The name of a
+// question also counts. "Yes", "Yes, No", and an empty value show no figure.
+const showsFigure = (value: string | null, figures: FigureIndex): boolean => value !== null && value.trim() !== "" && (!/^[\p{L}\p{M}\s.,;:'’"()&/!?-]*$/u.test(value) || figures.ofCell(value) !== undefined);
+
+// The operators whose value code cannot read: the value is in a file or in the sanctions data, or it is a pattern.
+const UNREAD_OPERATORS: ReadonlySet<string> = new Set(["In_File", "Not_In_File", "In_Sanctions_Data", "Regular_Expression"]);
+const UNREAD_TESTS: ReadonlySet<string> = new Set(["REGEX", "NOT_REGEX", "LOOKUP_EQUAL", "LOOKUP_NOT_EQUAL", "IN_LOOKUP", "NOT_IN_LOOKUP"]);
+const operatorOf = ({ operator }: RuleCondition): string => (operator.known ? operator.name : operator.text);
+const conditionShows = (item: RuleCondition, figures: FigureIndex): boolean => UNREAD_OPERATORS.has(operatorOf(item)) || showsFigure(item.testValue, figures);
+
+// A reference is in a formula, so the test can show a figure.
 function forReference(reference: Reference, figures: FigureIndex): Reason | undefined {
   switch (reference.kind) {
     case "answer":
     case "bare":
-      return forTest(figures.of(reference.name), figures);
+      return forTest(figures.of(reference.name), figures, true);
     case "row":
-      return forTest(figures.of(`${reference.name}_${reference.column}`), figures);
+      return forTest(figures.of(`${reference.name}_${reference.column}`), figures, true);
     case "matrix":
-      return reference.value === "Cover" ? forTest(figures.of(reference.name), figures) : "commercial";
+      return reference.value === "Cover" ? forTest(figures.of(reference.name), figures, true) : "commercial";
     case "record":
       return hasWord(reference.field, FIGURE_WORDS) ? "commercial" : undefined;
     default:
@@ -130,17 +148,20 @@ const parameterOf = ({ parameters }: RuleAction | RuleCondition, name: string): 
 // The types of condition that have a decision. Each other type is unknown.
 const CONDITIONS: ReadonlyMap<string, (condition: RuleCondition, figures: FigureIndex) => Reason | undefined> = new Map([
   ["Always Run", () => undefined],
-  ["Get Answer", (item, figures) => forTest(figures.of(parameterOf(item, "QuestionName")), figures)],
-  ["Table Row Count", (item, figures) => forTest(figures.of(parameterOf(item, "QuestionName")), figures)],
-  ...["Get Multipage Child (by name)", "Get Table Column (by name)"].map((type) => [type, (item: RuleCondition, figures: FigureIndex) => forTest(figures.of(`${parameterOf(item, "QuestionName")}_${parameterOf(item, "ColumnName")}`), figures)] as const),
-  // The base of the column index is not known, so each column of the table counts.
-  ...["Get Table Column", "Get Multipage"].map((type) => [type, (item: RuleCondition, figures: FigureIndex) => forTest(figures.ofTable(parameterOf(item, "QuestionName")), figures)] as const),
+  ["Get Answer", (item, figures) => forTest(figures.of(parameterOf(item, "QuestionName")), figures, conditionShows(item, figures))],
+  // The value is a number of rows, so it is no figure of the question.
+  ["Table Row Count", (item, figures) => forTest(figures.of(parameterOf(item, "QuestionName")), figures, false)],
+  ...["Get Multipage Child (by name)", "Get Table Column (by name)"].map((type) => [type, (item: RuleCondition, figures: FigureIndex) => forTest(figures.of(`${parameterOf(item, "QuestionName")}_${parameterOf(item, "ColumnName")}`), figures, conditionShows(item, figures))] as const),
+  // The base of the column index is not known, so each column of the table counts. The digit of the index does not count.
+  ...["Get Table Column", "Get Multipage"].map((type) => [type, (item: RuleCondition, figures: FigureIndex) => forTest(figures.ofTable(parameterOf(item, "QuestionName")), figures, conditionShows(item, figures))] as const),
   ["Formula", (item, figures) => forReferences(parameterOf(item, "FormulaOne"), figures)],
 ]);
 
 const conditionReason = (item: RuleCondition, figures: FigureIndex): Reason | undefined => {
   const decide = CONDITIONS.get(item.conditionTypeName ?? "");
-  return decide ? strongest([decide(item, figures), forReferences(item.testValue ?? "", figures)]) : "unknown";
+  // The brackets of a pattern are no reference.
+  const value = operatorOf(item) === "Regular_Expression" ? "" : (item.testValue ?? "");
+  return decide ? strongest([decide(item, figures), forReferences(value, figures)]) : "unknown";
 };
 
 // A value that SchemeServe works out: a reference, a function, or a sum. A date has the marks of a sum, and it is not one.
@@ -150,7 +171,7 @@ const isFormula = (value: string): boolean => /\[[^\]]*\]|^\s*=|[*+]|\b(?:IF|MIN
 function forSet(question: string, value: string, figures: FigureIndex): Reason | undefined {
   if (isFormula(value)) return "commercial";
   const holds = figures.of(question);
-  if (holds === "figure" || holds === "priced") return "commercial";
+  if (holds === "figure" || holds === "named" || holds === "priced") return "commercial";
   if (holds === undefined || !figures.isWhole) return "unknown";
   // An amount in another question: code cannot tell a price from a limit. 0 is no amount.
   const isAmount = holds === "amount" && /\d/.test(value) && Number(value) !== 0;
@@ -183,10 +204,12 @@ export function ruleReason({ conditions, actions }: Rule, hasWords: (item: RuleC
 // The reason that a trigger is internal. The rule of a hidden trigger has a mark of the Mono editor and no value.
 export function triggerReason(rules: readonly TriggerRule[], figures: FigureIndex): Reason | undefined {
   return strongest(
-    rules.map(({ testQuestionName, testParameterColumnIndex, testValue, testValueType }) => {
+    rules.map(({ testQuestionName, testParameterColumnIndex, testParameter, testType, testValue, testValueType }) => {
       if (testValue === HIDDEN_TRIGGER_VALUE) return undefined;
       const tested = testQuestionName === null ? undefined : testParameterColumnIndex ? figures.ofTable(testQuestionName) : figures.ofCell(testQuestionName);
-      return strongest([forTest(tested, figures), testValueType === "Field" && testValue ? forTest(figures.ofCell(testValue), figures) : undefined]);
+      // The parameter is the name of a data lookup (QuoteApi/DAL/ValidationData.cs:823).
+      const shows = UNREAD_TESTS.has(testType) || testValueType === "Field" || testValueType === "Lookup" || showsFigure(testValue, figures) || showsFigure(testParameter, figures);
+      return strongest([forTest(tested, figures, shows), testValueType === "Field" && testValue ? forTest(figures.ofCell(testValue), figures, true) : undefined]);
     }),
   );
 }
