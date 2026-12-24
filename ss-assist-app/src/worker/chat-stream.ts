@@ -1,4 +1,4 @@
-// The reader of one stream of GLM 5.3 (slice 13 Task 6). Bytes go in. Text, tool calls, and token counts come out. The calls of
+// The reader of one stream of a chat model: GLM 5.3 (slice 13 Task 6), and the vision model. Bytes go in. Text, tool calls, and token counts come out. The calls of
 // Model.chat and Model.run use it (slice 11 Task 36).
 // model.ts makes the call and maps each failure to a ModelError. This file has no network and no clock.
 //
@@ -15,9 +15,9 @@
 // text or a tool call. It ignores each field that holds neither.
 // It says that a chunk had reasoning, and it never gives the reasoning text.
 //
-// The older form of Workers AI has parts { response: "text" }, a last part with the usage, and [DONE]. It has no finish reason. The
-// reader takes it only with older: true, for the vision model of read-page. The docs give its reply the form { response }.
-// Nobody has measured its stream. https://developers.cloudflare.com/workers-ai/models/llama-4-scout-17b-16e-instruct/
+// The vision model of read-page sends the same form, and each part has its text again in response. A digit comes there as a number.
+// A real stream showed this on 2026-12-24 (docs/model-results.md, "Streaming removes the time limit"). The reader takes the text of
+// choices only. It refuses a part with text in response and no text in choices, because that text would be lost.
 
 import type { ToolCall } from "../domain/chat/tool";
 
@@ -62,12 +62,8 @@ export class ChatStreamReader {
   private data: string[] = [];
   private readonly calls: { id: string; name: string; arguments: string }[] = [];
   private finish: string | undefined;
-  // The form of the parts with text or a finish reason.
-  private form: "choices" | "response" | undefined;
   private total: Fields | undefined;
   private readonly sum: { prompt?: number; cached?: number; completion?: number; reasoning?: number } = {};
-
-  constructor(private readonly older = false) {}
 
   // Read one chunk. text is the reply text that the chunk completed. After a refusal, the caller must stop.
   push(chunk: unknown): ChatStreamStep {
@@ -98,8 +94,6 @@ export class ChatStreamReader {
   // With no finish reason, a part of the reply can be missing, also after [DONE]. length means that the platform stopped
   // the reply at its limit. Both give cut, because the person already saw the text. Each other reason is not usable.
   end(): ChatStreamEnd | null {
-    // The older form has no finish reason, so [DONE] ends it. The caller must then check that the JSON is whole.
-    if (this.form === "response" && this.done && this.text.trim() !== "") return { end: "complete", calls: [] };
     if (this.finish === undefined || this.finish === "length") return { end: "cut" };
     if (this.finish !== "stop" && this.finish !== "tool_calls") return null;
     // A call of a tool with no argument can have no arguments text. Nobody has measured what GLM 5.3 sends for it.
@@ -131,31 +125,21 @@ export class ChatStreamReader {
   // Read one JSON part. false for a shape that the reader refuses.
   private part(part: Fields): boolean {
     if (isObject(part.usage)) this.count(part.usage, part.choices === undefined);
-    if (this.older && typeof part.response === "string" && part.response !== "") return this.response(part.response, part.tool_calls);
-    if (!isBlank(part.response) || !isBlank(part.tool_calls)) return false;
-    if (part.choices === undefined) return isObject(part.usage);
+    if (!isBlank(part.tool_calls) && !(Array.isArray(part.tool_calls) && part.tool_calls.length === 0)) return false;
+    const hasResponse = !isBlank(part.response);
+    if (part.choices === undefined) return !hasResponse && isObject(part.usage);
     if (!Array.isArray(part.choices) || part.choices.length > 1) return false;
-    if (part.choices.length === 0) return true;
-    if (this.form === "response") return false;
-    this.form = "choices";
+    if (part.choices.length === 0) return !hasResponse;
     const choice: unknown = part.choices[0];
     if (!isObject(choice) || !isObject(choice.delta)) return false;
     const { content, tool_calls: pieces, function_call: older, reasoning, reasoning_content: reasoningContent } = choice.delta;
     if (!isBlank(reasoning) || !isBlank(reasoningContent)) this.thinking = true;
-    if (!isBlank(older)) return false;
+    if (!isBlank(older) || (hasResponse && isBlank(content))) return false;
     if (typeof content === "string") this.text += content;
     else if (!isBlank(content)) return false;
     if (!isBlank(pieces) && !(Array.isArray(pieces) && pieces.every((piece) => this.piece(piece)))) return false;
     if (typeof choice.finish_reason === "string") this.finish = choice.finish_reason;
     return isBlank(choice.finish_reason) || typeof choice.finish_reason === "string";
-  }
-
-  // Read one text of the older form. false when the stream also has parts of the form of GLM.
-  private response(text: string, calls: unknown): boolean {
-    if (this.form === "choices" || !(isBlank(calls) || (Array.isArray(calls) && calls.length === 0))) return false;
-    this.form = "response";
-    this.text += text;
-    return true;
   }
 
   // Read one piece of a tool call. false when the call that it belongs to is not certain.

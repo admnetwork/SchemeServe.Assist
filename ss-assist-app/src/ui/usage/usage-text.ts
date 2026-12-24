@@ -25,7 +25,7 @@ export const USAGE_TEXT = {
   noNeurons: "A call with no neurons has no known cost, so the cost leaves it out. A conversion never has neurons.",
   // The first part of a stream gives the input tokens, and the last part gives the cached tokens (ChatStreamReader.usage).
   notWholeCalls:
-    "A model call that stopped before its end has the tokens that came before the stop. Its cached tokens are not known, so its cost uses the full price for each input token and can be too high.",
+    "A model call that stopped before its end has the tokens that came before the stop. It can also end with no total. In both cases its cached tokens are not known, so its cost uses the full price for each input token and can be too high.",
   models: "Cost for each model",
   modelsNote: "The total is over each site of the report.",
   noModels: "No model call is in this period.",

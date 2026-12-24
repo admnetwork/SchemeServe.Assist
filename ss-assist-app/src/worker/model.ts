@@ -603,7 +603,7 @@ async function receive(stream: unknown, reader: ChatStreamReader, stopped: Stop,
 }
 
 // The whole reply of a run call, for readReply: the text and the tool calls of its stream, or a reply that came with no stream.
-// The second case is not expected. The docs of JSON Mode say that it has no stream, but GLM 5.3 gives one.
+// The second case is not expected. The docs of JSON Mode say that it has no stream, but both chat models give one.
 async function collect(call: Promise<unknown>, reader: ChatStreamReader, signal: AbortSignal | undefined): Promise<unknown> {
   const stopped = stopOf(signal);
   const given = await accepted(call, stopped);
@@ -634,7 +634,7 @@ export function workersAiModel(env: ModelEnv, clock: () => number = Date.now, ob
       // With no observer, no report exists, so the adapter does not measure the prompt.
       const base = { model, task, ...(effort === undefined ? {} : { effort }), promptBytes: observer === undefined ? 0 : utf8Bytes(messages) };
 
-      const reader = new ChatStreamReader(output?.method === "json_schema");
+      const reader = new ChatStreamReader();
       const started = clock();
       let reply: unknown;
       try {

@@ -168,10 +168,11 @@ export function fakeStream(chunks: (string | Uint8Array)[], after: "close" | "wa
 
 // The older stream form of Workers AI: { response } parts, a part with the usage, and no finish reason. The docs of the vision
 // model give the form { response } for a reply. Nobody has measured its stream.
-export const responsePart = (response: string): StreamPart => ({ response, p: "x1y2z3" });
+// A part of the vision model. It has its text in choices and again in response (docs/model-results.md, 2026-12-24).
+export const visionPart = (text: string, finish: string | null = null): StreamPart => ({ ...deltaPart(finish === null ? { content: text } : {}, finish, {}), ...(finish === null ? { response: text } : {}) });
 
 // A scripted whole reply as the stream of the platform. GLM gives reasoning first, then the content in two parts, or its tool
-// calls, then the finish reason, and the total. A model of Meta gives the older form. A reply of another shape stays as it is.
+// calls, then the finish reason, and the total. A model of Meta gives each text two times. A reply of another shape stays as it is.
 export function streamedReply(reply: unknown, model: string): unknown {
   if (typeof reply !== "object" || reply === null || reply instanceof ReadableStream) return reply;
   const whole = reply as { response?: unknown; usage?: unknown; choices?: { finish_reason?: string; message?: { content?: unknown; tool_calls?: { id: string; function?: { name: string; arguments: unknown } }[] } }[] };
@@ -182,7 +183,7 @@ export function streamedReply(reply: unknown, model: string): unknown {
   const send = (parts: unknown[]) => fakeStream([...parts.map(sse), SSE_DONE]).stream;
   if (typeof text === "string") {
     const middle = Math.ceil(text.length / 2);
-    if (model.startsWith("@cf/meta/")) return send([responsePart(text.slice(0, middle)), responsePart(text.slice(middle)), ...total]);
+    if (model.startsWith("@cf/meta/")) return send([visionPart(text.slice(0, middle)), visionPart(text.slice(middle)), visionPart("", choice?.finish_reason ?? "stop"), ...total]);
     const bare = (delta: Record<string, unknown>, finish: string | null = null) => deltaPart(delta, finish, {});
     return send([bare({ role: "assistant", content: "" }), bare({ reasoning: "Made-up thought" }), bare({ content: text.slice(0, middle) }), bare({ content: text.slice(middle) }, choice?.finish_reason ?? "stop"), ...total]);
   }

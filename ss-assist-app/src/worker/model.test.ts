@@ -8,7 +8,6 @@ import {
   firstPart,
   platformError,
   reasoningPart,
-  responsePart,
   responseReply,
   SSE_DONE,
   sse,
@@ -721,27 +720,30 @@ describe("workersAiModel run, the stream", () => {
     expect([ai.calls, reports]).toEqual([[], []]);
   });
 
-  // The docs give the vision model the reply form { response }, and no finish reason. Nobody ran its stream.
-  describe("of the vision model, in the older form", () => {
-    const LINES = '{"lines":["a","b"]}';
-    const PARTS = [sse(responsePart(LINES.slice(0, 9))), sse({ ...responsePart(LINES.slice(9)), tool_calls: [] })];
+  // The real form of 2026-12-24 (docs/model-results.md): each part has its text in choices and again in response.
+  describe("of the vision model", () => {
+    const LINES = '{"lines":["a","1"]}';
+    // The platform reads response as JSON, so a digit comes as a number.
+    const both = (content: string, response: unknown = content) => sse({ ...textPart(content), response });
+    const PARTS = [both('{"lines":["a","'), both("1", 1), both('"]}')];
+    const STOP = sse(deltaPart({}, "stop"));
     const TOTAL = sse({ response: "", usage: { prompt_tokens: 50, completion_tokens: 7 } });
 
-    it("sends the image request with stream, and reads the parts", async () => {
-      const { ai, reply } = start(fakeStream([...PARTS, TOTAL, SSE_DONE]), PAGE);
-      expect(await reply).toMatchObject({ value: { lines: ["a", "b"] }, promptTokens: 50, completionTokens: 7 });
+    it("sends the image request with stream, and reads each text once", async () => {
+      const { ai, reply } = start(fakeStream([...PARTS, STOP, TOTAL, SSE_DONE]), PAGE);
+      expect(await reply).toMatchObject({ value: { lines: ["a", "1"] }, promptTokens: 50, completionTokens: 7 });
       expect(ai.calls[0]!.inputs).toMatchObject({ ...STREAM, messages: PAGE.messages, max_tokens: PAGE.maxTokens });
     });
 
-    it("reads the form of GLM too, and a whole reply with no stream", async () => {
-      expect((await start(fakeStream([sse(textPart(LINES, "stop")), SSE_DONE]), PAGE).reply).value).toEqual({ lines: ["a", "b"] });
-      expect((await start({ whole: responseReply(LINES) }, PAGE).reply).value).toEqual({ lines: ["a", "b"] });
+    it("reads a whole reply with no stream", async () => {
+      expect((await start({ whole: responseReply(LINES) }, PAGE).reply).value).toEqual({ lines: ["a", "1"] });
     });
 
     it.each<[string, string[], ModelErrorKind]>([
-      ["has no [DONE]", PARTS, "unavailable"],
-      ["stops in the middle of the JSON", [PARTS[0]!, TOTAL, SSE_DONE], "bad-reply"],
-      ["has parts of both forms", [sse(textPart(LINES)), sse(responsePart(" ")), SSE_DONE], "bad-reply"],
+      ["has no finish reason, also with whole JSON and [DONE]", [...PARTS, TOTAL, SSE_DONE], "unavailable"],
+      ["stops in the middle", PARTS.slice(0, 1), "unavailable"],
+      ["has text in response only", [...PARTS, sse({ response: " " }), STOP, SSE_DONE], "bad-reply"],
+      ["has a part with text in response and an empty text in choices", [...PARTS, both("", "more"), STOP, SSE_DONE], "bad-reply"],
     ])("gives an error when the stream %s", async (_name, chunks, kind) => {
       expect(await kindOf(start(fakeStream(chunks), PAGE).reply)).toBe(kind);
     });

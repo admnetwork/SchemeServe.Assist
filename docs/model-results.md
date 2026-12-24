@@ -1599,11 +1599,11 @@ The replies are from `85d0c86a`, and `e3-s3` of the clean runs is from `491fa6dd
 1. The model reasons for almost all of the time. A call with no stream sends no byte in that time.
 2. The usage at the end of the stream is complete. The rates of Assist give the same neurons as the platform.
 3. The longest measured stream is the 933.3 s of [the chat probe](#the-long-reply).
-4. The Cloudflare docs say that JSON Mode does not support a stream. That is not true for GLM 5.3 with `response_format`.
+4. The Cloudflare docs say that JSON Mode does not support a stream. That is not true for GLM 5.3 with `response_format`, and not for Llama 4 Scout with `json_schema`.
+5. Llama 4 Scout, the vision model of `read-page`, sends each text two times in one part: in `choices` and in `response`. A digit in `response` is a number. The first reader of Task 36 refused that form, so no page was read. The tests did not show it, because the fake model sent a form that nobody had measured. The fake model now sends the real form.
 
 **What nobody measured:**
 
-- A real streamed call of the vision model of `read-page`. The reader accepts the older stream form of Workers AI for it.
 - The charge after a cancel. Assist cancels the stream, but the platform can bill more tokens than Assist saw.
 - A streamed act reply of more than 5 minutes through the two deployed Workers.
 - A new E3 or E4 run with streams. The prompt, the schema, and the effort of each request stay the same.
