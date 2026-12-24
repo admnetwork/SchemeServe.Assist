@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { strFromU8, unzipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { App } from "../App";
@@ -108,7 +109,10 @@ describe("the review of a clean copy", { timeout: 20_000 }, () => {
     fireEvent.click(signOff());
     press("Download Markdown");
     press("Download DOCX");
-    for (const [, text] of saved()) expect(text).toContain("Jane Penworth called.");
+    expect(saved()[0]![1]).toContain("Jane Penworth called.");
+    const docx = strFromU8(unzipSync(vi.mocked(downloadFile).mock.calls[1]![1])["word/document.xml"]!);
+    expect(docx).toContain("Jane Penworth called.");
+    expect(docx).not.toContain("Jane left");
   });
 
   it("does not list a kept value at a place where a longer value goes", async () => {

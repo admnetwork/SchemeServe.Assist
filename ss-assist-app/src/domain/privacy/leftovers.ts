@@ -4,7 +4,7 @@ import type { PersonalKind } from "./find";
 import { DIGIT, fold, LETTER, OTHER } from "./fold";
 import { dateOf } from "./made-up-values";
 import { isTradeWord } from "./trade-words";
-import { activePlaces, isWordOfText, plainOf, TITLES, type Choices, type CleanCopy, type Edit, type ReviewValue, type SourceText } from "./replace";
+import { decide, isWordOfText, plainOf, TITLES, type Choices, type CleanCopy, type Decided, type Edit, type ReviewValue, type SourceText } from "./replace";
 
 // The search of a clean copy for each original value and its parts (slice 13 Task 43). Spec:
 // docs/specs/doing/slice-13-chat-and-generation.md, "Removal of personal data", point 5.
@@ -35,7 +35,7 @@ const TITLE = /^(?:(?:mr|mrs|miss|ms|mx|dr|sir|dame|lord|lady|prof|professor|rev
 // A name or a word stays a question for the person. A number of six digits or fewer can also be a sum.
 const isNormal = (plain: string) => isWordOfText(plain) || /^\d{1,6}$/.test(plain);
 
-function needlesOf(values: readonly ReviewValue[], choices: Choices, source: SourceText, copy: CleanCopy): Needle[] {
+function needlesOf(values: readonly ReviewValue[], active: Decided["active"], source: SourceText, copy: CleanCopy): Needle[] {
   const needles = new Map<string, Needle>();
   const add = (plain: string, value: ReviewValue, kind: PersonalKind, isWord: boolean, isAnywhere = false) => {
     if (plain.length > 1 && !needles.has(plain)) needles.set(plain, { plain, value, kind, isWord, isAnywhere });
@@ -46,7 +46,7 @@ function needlesOf(values: readonly ReviewValue[], choices: Choices, source: Sou
     add(word, from, from.kind, isNormal(word));
   }
   for (const value of values) {
-    const texts = new Set(activePlaces(value, choices.get(value.key)).map(({ start, end }) => source.text.slice(start, end)));
+    const texts = new Set(active.get(value.key)!.map(({ start, end }) => source.text.slice(start, end)));
     for (const text of texts) {
       const bare = value.kind === "Person" ? text.replace(TITLE, "") : text;
       const plain = plainOf(bare);
@@ -154,12 +154,12 @@ const monthOf = (text: string) => MONTHS.findIndex((month) => month.startsWith(t
 type Parts = { initials: ReadonlyMap<string, ReviewValue>; ends: ReadonlyMap<string, ReviewValue>; births: ReadonlyMap<string, { value: ReviewValue; year: string }[]> };
 
 // The parts of a value that are no word of it. Each one can also be something else, so the person decides at each place.
-function partsOf(values: readonly ReviewValue[], choices: Choices, source: SourceText, copy: CleanCopy): Parts {
+function partsOf(values: readonly ReviewValue[], active: Decided["active"], source: SourceText, copy: CleanCopy): Parts {
   const byKey = new Map(values.map((value) => [value.key, value]));
   const ends = new Map<string, ReviewValue>();
   const births = new Map<string, { value: ReviewValue; year: string }[]>();
   for (const value of values) {
-    for (const { start, end } of activePlaces(value, choices.get(value.key))) {
+    for (const { start, end } of active.get(value.key)!) {
       const text = source.text.slice(start, end);
       if (value.kind === "Phone" || value.kind === "Account number" || value.kind === "Card number") {
         const digits = plainOf(text).replace(/\D/g, "");
@@ -243,14 +243,12 @@ export function findLeftovers(source: SourceText, copy: CleanCopy, document: Cle
     return edit !== undefined && at < edit.copyEnd ? edit : undefined;
   };
   // Each place that the person left as it is.
-  const left = values.flatMap((value) => {
-    const active = new Set(activePlaces(value, choices.get(value.key)));
-    return value.places.filter((place) => !active.has(place));
-  });
+  const { active, stays } = decide(values, choices);
+  const left = [...stays.values()].flat();
   const kindOf = new Map(values.map(({ key, kind }) => [key, kind]));
 
-  const needles = needlesOf(values, choices, source, copy);
-  const parts = partsOf(values, choices, source, copy);
+  const needles = needlesOf(values, active, source, copy);
+  const parts = partsOf(values, active, source, copy);
   const whole: Shown = { text: copy.text, at: Array.from({ length: copy.text.length }, (_, at) => at) };
   const bare = withoutMarks(whole, MARKS_AND_TAGS);
   const found: (Omit<Leftover, "line"> & { copyStart: number; copyEnd: number })[] = [];

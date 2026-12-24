@@ -2,7 +2,7 @@ import { memo, useId, useMemo, useState } from "react";
 import { cleanDocument, cleanDocx, cleanFileName } from "../../domain/privacy/clean-file";
 import { MODEL_KINDS, type ModelKind, type PersonalValue } from "../../domain/privacy/find";
 import { findLeftovers, type Leftover, type Why } from "../../domain/privacy/leftovers";
-import { cleanCopy, isReplaced, piecesOf, readSource, reviewValues, type Choice, type CleanCopy, type ReviewValue, type SourceText } from "../../domain/privacy/replace";
+import { cleanCopy, decide, isReplaced, piecesOf, readSource, reviewValues, type Choice, type CleanCopy, type Decided, type ReviewValue, type SourceText } from "../../domain/privacy/replace";
 import { DOCX_MIME } from "../../domain/office/docx";
 import { downloadFile } from "../bundle/download";
 import { plural } from "../text";
@@ -47,7 +47,7 @@ const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
 type Open = { parts: readonly string[]; quotes: readonly string[]; images: number };
 type Props = { document: PersonalDocument; found: readonly PersonalValue[]; review: CleanCopyState; open: Open };
-type OpenProps = Omit<Props, "found"> & { source: SourceText; values: readonly ReviewValue[]; copy: CleanCopy };
+type OpenProps = Omit<Props, "found"> & { source: SourceText; values: readonly ReviewValue[]; copy: CleanCopy; decided: Decided };
 
 export function CleanCopyReview({ document, found, review, open }: Props) {
   const id = useId();
@@ -59,6 +59,7 @@ export function CleanCopyReview({ document, found, review, open }: Props) {
     const known = new Set(ofSearch.map(({ places }) => JSON.stringify(places)));
     return [...ofSearch, ...added.filter(({ places }) => !known.has(JSON.stringify(places)))];
   }, [source, found, added]);
+  const decided = useMemo(() => decide(values, choices), [values, choices]);
   const copy = useMemo(() => cleanCopy(source, values, choices, seed), [source, values, choices, seed]);
   // The search reads the same blocks that the writer of the DOCX gets.
   const file = useMemo(() => cleanDocument(copy.text), [copy]);
@@ -80,7 +81,7 @@ export function CleanCopyReview({ document, found, review, open }: Props) {
       <p>{TEXT.lead}</p>
       <p className="compare__note">{TEXT.read}</p>
       {values.some(({ kind }) => kind === "Date of birth") && <p className="synthetic__hint">{TEXT.birth}</p>}
-      {values.length > 0 ? <Values source={source} values={values} copy={copy} review={review} /> : <p>Assist found no value.</p>}
+      {values.length > 0 ? <Values source={source} values={values} copy={copy} decided={decided} review={review} /> : <p>Assist found no value.</p>}
       <AddValue source={source} values={values} review={review} />
       <Lines source={source} copy={copy} />
       {copy.same.map((keys) => (
@@ -91,7 +92,7 @@ export function CleanCopyReview({ document, found, review, open }: Props) {
       {blocked.length > 0 && <Leftovers source={source} values={values} leftovers={blocked} review={review} />}
       {kept.length > 0 && <KeptWords source={source} kept={kept} review={review} />}
       <p className="synthetic__hint">{TEXT.notSearched}</p>
-      <OpenPoints document={document} source={source} values={values} copy={copy} review={review} open={open} />
+      <OpenPoints document={document} source={source} values={values} copy={copy} decided={decided} review={review} open={open} />
       <label>
         <input type="checkbox" checked={isSigned} onChange={(event) => review.sign(event.target.checked ? copy.text : null)} /> I read the whole copy, and I saw no personal data in it. A change of the copy removes this mark.
       </label>
@@ -110,9 +111,9 @@ export function CleanCopyReview({ document, found, review, open }: Props) {
   );
 }
 
-type ValuesProps = { source: SourceText; values: readonly ReviewValue[]; copy: CleanCopy; review: CleanCopyState };
+type ValuesProps = { source: SourceText; values: readonly ReviewValue[]; copy: CleanCopy; decided: Decided; review: CleanCopyState };
 
-function Values({ source, values, copy, review }: ValuesProps) {
+function Values({ source, values, copy, decided, review }: ValuesProps) {
   return (
     <div className="export-table clean-copy__table">
       <table aria-label="Personal data that Assist found">
@@ -128,7 +129,7 @@ function Values({ source, values, copy, review }: ValuesProps) {
         </thead>
         <tbody>
           {values.map((value) => (
-            <ValueRow key={value.key} source={source} value={value} made={copy.newText.get(value.key)} choice={review.choices.get(value.key)} review={review} />
+            <ValueRow key={value.key} source={source} value={value} made={copy.newText.get(value.key)} active={decided.active.get(value.key)!} choice={review.choices.get(value.key)} review={review} />
           ))}
         </tbody>
       </table>
@@ -136,9 +137,9 @@ function Values({ source, values, copy, review }: ValuesProps) {
   );
 }
 
-type RowProps = { source: SourceText; value: ReviewValue; made: string | undefined; choice: Choice | undefined; review: CleanCopyState };
+type RowProps = { source: SourceText; value: ReviewValue; made: string | undefined; active: ReviewValue["places"]; choice: Choice | undefined; review: CleanCopyState };
 
-function ValueRow({ source, value, made, choice, review }: RowProps) {
+function ValueRow({ source, value, made, active, choice, review }: RowProps) {
   const [isShown, setIsShown] = useState(false);
   const { key, kind, by, places } = value;
   const text = oneLine(value.text);
@@ -175,26 +176,34 @@ function ValueRow({ source, value, made, choice, review }: RowProps) {
         <tr>
           <td colSpan={6}>
             <ul className="clean-copy__places">
-              {places.map(({ start, end }) => (
-                <li key={start}>
-                  <label>
-                    <input
-                      type="checkbox"
-                      aria-label={`Replace ${text} in line ${lineOf(source.text, start)}`}
-                      checked={!choice?.kept?.has(start)}
-                      onChange={({ target }) =>
-                        choose(key, (old) => {
-                          const kept = new Set(old.kept);
-                          if (target.checked) kept.delete(start);
-                          else kept.add(start);
-                          return { ...old, kept };
-                        })
-                      }
-                    />{" "}
-                    Line {lineOf(source.text, start)}: {around(source.text, start, end)}
-                  </label>
-                </li>
-              ))}
+              {places.map((place) => {
+                const { start, end } = place;
+                const isRefused = choice?.kept?.has(start) === true;
+                // A longer value that the person keeps holds this place.
+                const isHeld = !isRefused && !active.includes(place);
+                return (
+                  <li key={start}>
+                    <label>
+                      <input
+                        type="checkbox"
+                        aria-label={`Replace ${text} in line ${lineOf(source.text, start)}`}
+                        checked={!isRefused && !isHeld}
+                        disabled={isHeld}
+                        onChange={({ target }) =>
+                          choose(key, (old) => {
+                            const kept = new Set(old.kept);
+                            if (target.checked) kept.delete(start);
+                            else kept.add(start);
+                            return { ...old, kept };
+                          })
+                        }
+                      />{" "}
+                      Line {lineOf(source.text, start)}: {around(source.text, start, end)}
+                    </label>
+                    {isHeld && " It stays, because you kept a longer value."}
+                  </li>
+                );
+              })}
             </ul>
           </td>
         </tr>
@@ -393,16 +402,17 @@ function linesOf(source: SourceText, text: string, places: readonly { start: num
 
 type Point = { text: string; items?: readonly string[] };
 
-function OpenPoints({ document, source, values, copy, review: { choices }, open }: OpenProps) {
+function OpenPoints({ document, source, values, copy, decided, review: { choices }, open }: OpenProps) {
   const id = useId();
   const points = useMemo(() => {
-    const listOf = (all: readonly ReviewValue[]) => all.map(({ text, places }) => linesOf(source, text, places));
-    const stays = values.filter((value) => !isReplaced(value, choices.get(value.key)));
+    const listOf = (all: readonly ReviewValue[]) => all.map(({ key, text }) => linesOf(source, text, decided.stays.get(key)!));
+    // A longer value can replace each place of a value that the person keeps.
+    const stays = values.filter((value) => !isReplaced(value, choices.get(value.key)) && decided.stays.get(value.key)!.length > 0);
     const dates = stays.filter(({ kind }) => kind === "Date");
     const others = stays.filter(({ kind }) => kind !== "Date");
     const places = values
-      .filter((value) => !stays.includes(value))
-      .map((value) => ({ value, kept: value.places.filter(({ start }) => choices.get(value.key)?.kept?.has(start)) }))
+      .filter((value) => isReplaced(value, choices.get(value.key)))
+      .map((value) => ({ value, kept: decided.stays.get(value.key)!.filter(({ start }) => choices.get(value.key)?.kept?.has(start)) }))
       .filter(({ kept }) => kept.length > 0);
     const { comments, properties } = copy.removed;
     const all: (Point | false)[] = [
@@ -416,7 +426,7 @@ function OpenPoints({ document, source, values, copy, review: { choices }, open 
       dates.length > 0 && { text: `${plural(dates.length, "date stays as it is", "dates stay as they are")}. If one is a date of birth, replace it in the list.`, items: listOf(dates) },
     ];
     return all.filter((point): point is Point => point !== false);
-  }, [document, source, values, copy, choices, open]);
+  }, [document, source, values, copy, decided, choices, open]);
   if (points.length === 0) return null;
   return (
     <>

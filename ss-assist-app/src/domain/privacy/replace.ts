@@ -52,7 +52,39 @@ type Token = { start: number; end: number; key: string; from: number; to: number
 export type SourceText = { text: string; folded: Folded; tokens: readonly Token[]; words: ReadonlySet<string>; plain: string; joined: ReadonlySet<string>; removed: Edit[]; counts: CleanCopy["removed"] };
 
 export const isReplaced = ({ kind }: ReviewValue, choice: Choice | undefined): boolean => (choice?.action ?? (kind === "Date" && choice?.typed === undefined ? "keep" : "replace")) === "replace";
-export const activePlaces = (value: ReviewValue, choice: Choice | undefined) => (isReplaced(value, choice) ? value.places.filter(({ start }) => !choice?.kept?.has(start)) : []);
+
+// active: the places that the copy replaces. stays: the places whose text stays, also a date with no decision. Each has the
+// key of the value. isKept is 1 for each character that the person keeps.
+export type Decided = { active: ReadonlyMap<string, readonly Place[]>; stays: ReadonlyMap<string, readonly Place[]>; isKept: Uint8Array };
+
+// Places of two values can overlap. The longer place decides: with "Jane Penworth" kept, the "Jane" in it stays too, and with
+// "Jane Penworth" replaced, the "Jane" in it goes too. When two places share only a part, the kept text stays.
+export function decide(values: readonly ReviewValue[], choices: Choices): Decided {
+  const jobs = values.flatMap((value) => {
+    const choice = choices.get(value.key);
+    const isOn = isReplaced(value, choice);
+    return value.places.map((place) => ({ key: value.key, place, isOn: isOn && choice?.kept?.has(place.start) !== true, isDecision: choice?.action === "keep" || isOn }));
+  });
+  const isKept = new Uint8Array(jobs.reduce((end, { place }) => Math.max(end, place.end), 0));
+  const isGone = new Uint8Array(isKept.length);
+  const isAll = (marks: Uint8Array, { start, end }: Place) => !marks.subarray(start, end).includes(0);
+  const active = new Map<string, Place[]>(values.map(({ key }) => [key, []]));
+  const stays = new Map<string, Place[]>(values.map(({ key }) => [key, []]));
+  // For the same place, the kept value comes first.
+  jobs.sort((a, b) => b.place.end - b.place.start - (a.place.end - a.place.start) || Number(a.isOn) - Number(b.isOn));
+  for (const { key, place, isOn, isDecision } of jobs) {
+    if (isOn && !isAll(isKept, place)) {
+      active.get(key)!.push(place);
+      isGone.fill(1, place.start, place.end);
+    } else if (!isOn && isDecision && !isAll(isGone, place)) isKept.fill(1, place.start, place.end);
+  }
+  const activeSets = new Map([...active].map(([key, places]) => [key, new Set(places)]));
+  for (const { key, places } of values) {
+    active.set(key, places.filter((place) => activeSets.get(key)!.has(place)));
+    stays.set(key, places.filter((place) => !activeSets.get(key)!.has(place) && (isAll(isKept, place) || !isAll(isGone, place))));
+  }
+  return { active, stays, isKept };
+}
 
 // The key does not change when a second search finds more values, so a choice of the person stays.
 // others has the values that the list already holds.
@@ -258,11 +290,12 @@ const cleanTyped = (typed: string | undefined): string | undefined => typed?.rep
 
 export function cleanCopy(source: SourceText, values: readonly ReviewValue[], choices: Choices, seed: number): CleanCopy {
   const { text } = source;
+  const { active, isKept } = decide(values, choices);
   const work = values.map((value) => {
     const choice = choices.get(value.key);
     // The words of a "Person" can also come from another kind, such as a user name.
     const kind: PersonalKind = value.kind === "Other" && !/[\s\d]/.test(value.text) ? "Person" : value.kind;
-    return { value, kind, places: activePlaces(value, choice), typed: cleanTyped(choice?.typed), first: unitsOf(source, value.lead ?? value.places[0]!, kind) };
+    return { value, kind, places: active.get(value.key)!, typed: cleanTyped(choice?.typed), first: unitsOf(source, value.lead ?? value.places[0]!, kind) };
   });
   type Work = (typeof work)[number];
 
@@ -398,6 +431,8 @@ export function cleanCopy(source: SourceText, values: readonly ReviewValue[], ch
   const edits: Edit[] = [...source.removed];
   const owned = new Uint8Array(text.length);
   for (const { start, end } of edits) owned.fill(1, start, end);
+  // No edit goes into a text that the person keeps.
+  for (let at = isKept.indexOf(1); at !== -1; at = isKept.indexOf(1, at + 1)) owned[at] = 1;
   const jobs = work.flatMap((one) => one.places.map((place) => ({ one, place, isWhole: whole.has(one.value.key) || !BY_WORD.has(one.kind) })));
   const size = ({ place }: (typeof jobs)[number]) => place.end - place.start;
   // A new text of the person first. Then each value that goes as a whole. A name goes word by word around them, so the

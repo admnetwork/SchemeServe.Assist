@@ -51,8 +51,8 @@ const linesOf = ({ number, fromLine, toLine }: PartProgress) => `${number} (line
 
 // Two fast presses must not do two actions, because one of them sends the original text. So a press does nothing for this time
 // after the buttons changed. "Stop" has no such time: it must always work at once, and a second press on it finds no button.
-// A test can set another time.
-export const pressGuard = { ms: 600 };
+// A test can set another time and another clock.
+export const pressGuard = { ms: 600, now: () => performance.now() };
 
 // "the parts, the quotes, and the note about the images"
 const listOf = (all: readonly string[]) => new Intl.ListFormat("en-GB").format(all);
@@ -129,14 +129,14 @@ function Search({ document, run, onFind, onStop, onRemove, line }: SearchProps) 
   const changedAt = useRef(0);
   const hasFocus = useRef(false);
   useLayoutEffect(() => {
-    changedAt.current = performance.now();
+    changedAt.current = pressGuard.now();
   }, [isWorking, document]);
   useEffect(() => {
     // The button with the focus can go at the end of the run. The focus then goes to the result.
     if (!isWorking && hasFocus.current && window.document.activeElement === window.document.body) line.current?.focus();
   }, [isWorking, line]);
   const guarded = (action: () => void) => () => {
-    if (performance.now() - changedAt.current >= pressGuard.ms) action();
+    if (pressGuard.now() - changedAt.current >= pressGuard.ms) action();
   };
   return (
     <>
