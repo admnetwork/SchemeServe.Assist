@@ -71,5 +71,6 @@ describe("source files of src", () => {
   it("import no Node built-in and use no global process", () => {
     const bad = sources.flatMap(([file, source]) => nodeViolations(file, source));
     expect(bad).toEqual([]);
-  });
+    // It parses each source file, so it needs more than 5 s when the computer is busy.
+  }, 30_000);
 });

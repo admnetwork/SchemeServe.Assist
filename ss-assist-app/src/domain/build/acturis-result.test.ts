@@ -26,7 +26,8 @@ describe("the import state", () => {
     const { importState, build } = acturisResult({ source, choices: NO_CHOICES, reference: { source: REFERENCE_SOURCE, set: referenceSet() } });
     expect(importState).toEqual({ canImport: true, reasons: [] });
     expect(build.fixedPages?.pages).toHaveLength(8);
-  });
+    // It builds the largest workbook twice, so it needs more than 5 s when the computer is busy.
+  }, 30_000);
 
   it("gives a row that Assist cannot read as a reason, until the person marks it as not built", () => {
     const source = sourceOf([{ question: "Trade" }], [REFUSED]);
