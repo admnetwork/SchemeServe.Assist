@@ -101,12 +101,9 @@ describe("specReview", () => {
     expect(specReview(build, referenceSet()).addedColumns).toEqual([{ sectionId: "section-1", table: "SynthPeople", columns: ["Age"], inBase: true }]);
   });
 
-  it("gives each page with no question, also a page that a section added, and not Core's own pages", () => {
+  it("gives each page with no question, but not Core's own pages, and no page that a section added for nothing", () => {
     const build = record(start(), "section-2", { operations: [addPage("PagePremises", "Premises"), addQuestion("Page1", "Other")], notBuilt: null });
-    expect(specReview(build, newSchemeSet()).emptyPages).toEqual([
-      { pageId: "Page2", title: "General Questions" },
-      { pageId: "PagePremises", title: "Premises" },
-    ]);
+    expect(specReview(build, newSchemeSet()).emptyPages).toEqual([{ pageId: "Page2", title: "General Questions" }]);
   });
 });
 

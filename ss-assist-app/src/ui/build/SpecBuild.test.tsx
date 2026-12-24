@@ -537,11 +537,11 @@ it("moves the focus to the status when a button goes away", async () => {
   await finished();
 });
 
-// addPage alone builds nothing, so it stays here only to keep the page of a section that changes another page.
-it("shows a page that a section added with no question", async () => {
+// A build keeps no page that a section added with no question.
+it("shows only a page with no question that the build started from", async () => {
   await toBuild(specAct({ section: (body) => sectionReply(body.section.title === "3. Heating" ? { operations: [addColumns("Premises", "Heating")], notBuilt: null } : body.section.title === "1. Proposer" ? REPLIES["1. Proposer"] : { ...REPLIES["2. Premises"], operations: [...REPLIES["2. Premises"]!.operations, addPage("PageSpare", "Spare")] }) }));
   await finished();
-  expect(within(screen.getByRole("list", { name: SPEC_BUILD_TEXT.emptyPages })).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["General Questions", "Spare"]);
+  expect(within(screen.getByRole("list", { name: SPEC_BUILD_TEXT.emptyPages })).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["General Questions"]);
 });
 
 it("lists each page of a PDF that Assist could not read", () => {

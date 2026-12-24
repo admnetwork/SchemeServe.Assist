@@ -705,6 +705,16 @@ describe("recordSection: add-columns", () => {
     expect(specNameIndex(build.set).pages.at(-1)?.questions).toEqual([{ table: "Tenants", type: "MultiPage", columns: ["Rent", "Name", "Trade", "Email", "Deposit"] }]);
   });
 
+  it("keeps no page that a section adds with only columns, so that the next section of the page can add it", () => {
+    let build = record(startBuild(validSet(), [{ title: "Property", sectionIds: [A] }, { title: "Cover", sectionIds: [B, C] }]), A, reply(addPage(), addTable(TENANT_COLUMNS)));
+    build = record(build, B, reply(addPage("PageCover", "Cover"), addColumns("Tenants", newColumn("CoverYN", "YesNo"))));
+    expect(stateOf(build, B)).toMatchObject({ state: "built", items: [{ kind: "column", column: "CoverYN" }] });
+    expect(build.set.questionPages.map((page) => page.questionPageId)).not.toContain("PageCover");
+    expect(sectionPlace(build, C)).toMatchObject({ pageTitle: "Cover", pageId: null });
+    build = record(build, C, reply(addPage("PageCover", "Cover"), addQuestion("LegalYN", "YesNo", "PageCover")));
+    expect(sectionPlace(build, C).pageId).toBe("PageCover");
+  });
+
   it("puts the columns of a section that runs again before the columns of a later section", () => {
     let build = record(first, C, reply(addColumns("Tenants", newColumn("Last"))));
     build = record(build, B, reply(addColumns("Tenants", newColumn("Email"), newColumn("Phone"))));

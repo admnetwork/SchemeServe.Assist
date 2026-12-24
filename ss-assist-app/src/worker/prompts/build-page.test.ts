@@ -58,6 +58,19 @@ describe("buildPageFixedPart", () => {
     expect(line).toMatch(/Give the changes for each other part/);
   });
 
+  // Nic, 2026-12-24: build what the specification asks for, and let the underwriter decide.
+  it("asks to build a part that looks odd, and to say why it is odd", () => {
+    expect(fixed).toMatch(/When a part looks odd, .* build it as the specification asks, and say in "notBuilt" why it is odd/);
+  });
+
+  it("asks for the question on the page when no table for it exists yet", () => {
+    expect(fixed).toMatch(/table that the set does not have, .* add them to the page to build, and name that table in "notBuilt"/);
+  });
+
+  it("asks for no page when the section only adds columns", () => {
+    expect(fixed).toMatch(/When the section adds no question and no table to the page, do not give "add-page"/);
+  });
+
   it("gives no position and no section id to the model", () => {
     expect(fixed).not.toMatch(/"after"|sectionId/);
     expect(fixed).toMatch(/in the order of the section/);
@@ -68,7 +81,7 @@ describe("buildPageFixedPart", () => {
     expect(line).toMatch(/"id" .*null/);
     expect(line).toMatch(/do not give "add-page"/);
     // Rule 2: a section that builds nothing gives an empty list of changes and the reason.
-    expect(line).toMatch(/builds no question.*empty list of changes and the reason/);
+    expect(line).toMatch(/builds nothing.*empty list of changes and the reason/);
   });
 
   it("asks for a new table in add-table, and for a question of a table that the set has in add-columns", () => {
@@ -83,10 +96,12 @@ describe("buildPageFixedPart", () => {
     for (const field of ["keyColumn", "linkText", "rowLimit"]) expect(fixed).toMatch(new RegExp(`"${field}"[^\n]*null`));
   });
 
-  it("asks for one TextArea column for a table inside a row, with each part named in its text, and a type that a TableControl permits", () => {
+  it("asks for a table of the policy or one TextArea column for a table inside a row, and a type that a TableControl permits", () => {
     const nested = fixed.split("\n").find((line) => line.includes("A table cannot hold a table"))!;
     expect(nested).toContain("TextArea");
+    expect(nested).toMatch(/first choice is one table of the policy.*a column that names the item/);
     expect(nested).toMatch(/name each part .* in the text of that column/);
+    expect(nested).toMatch(/say in "notBuilt" why the build differs/);
     expect(nested).toContain('"YesNoDropDown"');
     expect(nested).not.toContain('"YesNo"');
   });
@@ -143,7 +158,7 @@ describe("buildPageFixedPart", () => {
 
   // The numbered rules win over the SchemeServe rules, so each one that a SchemeServe rule limits names the exception.
   it.each([
-    ["2. ", "or when a SchemeServe rule above says to leave it out, such as a question about the broker or a value that SchemeServe calculates"],
+    ["2. ", "or when a SchemeServe rule above says to leave it out, such as a value that SchemeServe calculates"],
     ["7. ", "except that a question with more than one answer can give one column for each answer, as a SchemeServe rule above says"],
     ["14. ", "but leave out what a SchemeServe rule above says to leave out"],
     ["15. ", 'except a prompt such as "- Select -"'],

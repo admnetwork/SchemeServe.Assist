@@ -85,17 +85,19 @@ describe("the meaning of the rules", () => {
     ["several-answers", ["add one CheckBox question or column for each answer", "A TableControl cannot have a CheckBox, so use a YesNoDropDown column"]],
     ["repeated-items", ["Use a MultiPage for insured items that repeat", "Use a TableControl for records of the policy that repeat"]],
     ["neutral-text", ["leave that note out of the text", "Keep the words of a declaration that the person must confirm."]],
-    ["no-broker-identity", ["Do not add a question for the name, the address, or the contact details of the broker, unless the specification says that the person must type it."]],
+    ["no-broker-identity", ["Do not add a question about the broker that the specification does not ask for.", "When it asks for one, such as the name of the broker, add it"]],
+    ["cover-per-item", ["applies to each item of a MultiPage", "has the sum insured or the value of that cover", 'add the question there as a column with "add-columns"', "Each other cover is one question on the page to build."]],
     ["cover-details-follow", ["When this section asks for a detail of an optional cover", "Do not add a detail that the set so far has."]],
     [
       "required-by-default",
       [
-        'Set "required" to true for each question that the specification asks in every case, unless it says that the answer is optional.',
+        'Set "required" to true for each question and column that the specification requires, and to false for each one that it makes optional.',
+        "This also applies to a column of a MultiPage.",
+        "When the specification does not say it, set it to true for a question that it asks in every case.",
         "For a question that you give a condition in \"conditions\", set it to true when a person must answer it when it shows, because SchemeServe asks for no answer of a hidden question.",
         'When you cannot give its condition, set it to false and name the condition in "notBuilt".',
-        "The condition of a column on another column of its table permits true",
         "Set it to false for each column of a TableControl",
-        "Set it to false for each column of a MultiPage that a person can leave empty",
+        "Only a condition on another column of its table permits true for such a column.",
       ],
     ],
     ["no-prompt-option", ['Do not give a prompt such as "- Select -" as an option, also when the specification lists it.']],
@@ -111,6 +113,15 @@ describe("the meaning of the rules", () => {
     const lead =
       "How a SchemeServe person builds a question set. When the specification asks for something else, the specification wins, unless the rule says that it does not. The numbered rules win over these rules, except where a numbered rule names an exception:";
     for (const call of ["plan", "section"] as const) expect(promptRules(call).split("\n")[0]).toBe(lead);
+  });
+
+  // Nic, 2026-12-24: required or optional follows the specification with no exception, and only Core gives an exception.
+  it("makes no column of a MultiPage and no table optional against the specification", () => {
+    expect(line("required-by-default")).not.toMatch(/MultiPage that|first row|for a table\./);
+  });
+
+  it("assumes no length of a policy", () => {
+    for (const { id, text } of RULES) expect(text, id).not.toMatch(/\b12\b|\btwelve\b|\bmonths?\b|\bannual\b/i);
   });
 
   it("has no page for declarations in the order, because only one example product shows it", () => {
