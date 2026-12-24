@@ -1,0 +1,79 @@
+import type { EnvironmentName } from "../environments";
+import type { ParseIssue } from "../question-set/parse";
+
+// The parts of a chat tool. Spec: docs/specs/doing/slice-13-chat-and-generation.md, "Tools" and "The injection boundary".
+// The Worker reads the definitions, and the browser runs the calls. So this folder has no network and no client import.
+
+export type JsonSchema = Readonly<Record<string, unknown>>;
+
+// One tool call of a model reply. arguments is the JSON text that the model gave. Nothing has checked it.
+export type ToolCall = Readonly<{ id: string; name: string; arguments: string }>;
+
+// A read that failed. kind is an ApiFailureKind of the client, or "not-opened" for a view that did not open.
+export type ToolFailure = Readonly<{ kind: string; status?: number }>;
+
+// The part of the client's ApiResult that a tool reads.
+export type ReadResult<T> = Readonly<{ ok: true; data: T }> | (Readonly<{ ok: false }> & ToolFailure);
+
+// full is true when Core gave a whole page, so more schemes can match.
+export type FoundSchemes = Readonly<{ items: readonly Readonly<{ schemeId: number; name: string }>[]; full: boolean }>;
+
+export type OpenScheme = Readonly<{ schemeId: number; name: string; version: "saved" | "published" }>;
+
+// The reads that a tool can use. chatReads in src/client/read-client.ts makes them from a client that has get only.
+export type ChatReads = Readonly<{
+  findSchemes(text: string): Promise<ReadResult<FoundSchemes>>;
+  getScheme(schemeId: number): Promise<ReadResult<Readonly<Record<string, unknown>>>>;
+}>;
+
+// The view actions that a tool can use. The UI gives them. They write nothing.
+export type ChatViews = Readonly<{
+  // True when the view opened the scheme.
+  openScheme(scheme: OpenScheme): Promise<boolean>;
+}>;
+
+export type ChatPorts = Readonly<{ reads: ChatReads; views: ChatViews }>;
+
+// What the chat knows when a call comes. environment is the environment of the session, never an argument of a call.
+export type ChatState = Readonly<{ environment: EnvironmentName }>;
+
+// text goes to the model. line is the one line that the person sees, as plain text.
+// "refused": code did not accept the call. "failed": the call was good, but a read or a view failed.
+export type ToolResult = Readonly<
+  | { state: "done"; text: string; line: string }
+  | { state: "refused"; text: string; line: string }
+  | { state: "failed"; text: string; line: string; failure: ToolFailure }
+>;
+
+export type ParsedArgs<Args> = { ok: true; args: Args } | { ok: false; issues: ParseIssue[] };
+
+// One chat tool. No class exists for a write, and no port has a write.
+// The members are methods, so that a list can hold tools with different arguments. Only runCall calls run, with the
+// arguments that parse of the same tool gave.
+export type ChatTool<Args> = {
+  readonly name: string;
+  readonly class: "read" | "view" | "work" | "propose" | "generate";
+  // For the model.
+  readonly description: string;
+  // For the person.
+  readonly help: string;
+  readonly schema: JsonSchema;
+  // Strict: an extra argument, a missing argument, or a wrong type gives an issue. An issue never holds model text.
+  parse(value: unknown): ParsedArgs<Args>;
+  // An empty text when the tool can run now. Otherwise the reason, for the person and the model.
+  blocked(state: ChatState): string;
+  run(args: Args, state: ChatState, ports: ChatPorts): Promise<ToolResult>;
+};
+
+export type AnyChatTool = ChatTool<unknown>;
+
+// The arguments as an object with no other key than keys. The issue names the keys that the tool takes.
+export function readArgs(value: unknown, keys: readonly string[]): { ok: true; fields: Record<string, unknown> } | { ok: false; issues: ParseIssue[] } {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return { ok: false, issues: [{ path: "$", message: "expected an object" }] };
+  }
+  if (Object.keys(value).some((key) => !keys.includes(key))) {
+    return { ok: false, issues: [{ path: "$", message: `expected only ${keys.join(", ")}` }] };
+  }
+  return { ok: true, fields: value as Record<string, unknown> };
+}
