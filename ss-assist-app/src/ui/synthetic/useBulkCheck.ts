@@ -24,8 +24,8 @@ import type { GeneratorState } from "./useGenerator";
 const MAX_FAILURES = 3;
 
 export const BULK_TEXT = {
-  readOnly: "This session cannot write on live, so Assist does not send the check.",
-  notPublished: "SchemeServe checks a published question set only, and this one is not published. Open the published version of the scheme, and make the sets there.",
+  readOnly: "This sign-in cannot write on live, so Assist does not check the answer sets there. \"Check now\" in a quote form still checks one set of answers.",
+  notPublished: "SchemeServe checks the published version of a question set only. These answer sets come from a version that is not published, so a question that is only in that version would look like a fault. Open the published version, and make the sets there.",
   empty: "The set has no answer, so there is nothing to check.",
   notReached: "The run ended before this set.",
   stopped: "You stopped the check.",

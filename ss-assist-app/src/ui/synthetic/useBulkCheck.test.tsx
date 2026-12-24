@@ -235,6 +235,10 @@ describe("a change during a run", () => {
 });
 
 describe("where the check is off", () => {
+  it("names the check that the own login on live still has", () => {
+    expect(BULK_TEXT.readOnly).toContain('"Check now"');
+  });
+
   it.each([
     ["the own login on live", sessionOf("own", "live"), targetOf(1), BULK_TEXT.readOnly],
     ["a question set that is not published", sessionOf(), targetOf(1, { questionSetId: 0 }), BULK_TEXT.notPublished],

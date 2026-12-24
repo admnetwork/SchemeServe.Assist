@@ -68,7 +68,7 @@ describe("the press", () => {
   it("says the copy, the environment, and the count, and sends nothing before the press", async () => {
     const api = server(() => json(200, { status: "Valid", questions: {}, pages: {} }));
     await makeSets(api, 3);
-    expect(region().getByText(/SchemeServe keeps a copy of each check/).textContent).toMatch(/3 answer sets.*dev/);
+    expect(region().getByText(/It keeps a copy of each check/).textContent).toMatch(/3 answer sets.*dev/);
     expect(posts(api)).toHaveLength(0);
     press("Check 3 sets");
     expect(await region().findByText("3 of 3 valid.")).toBeTruthy();
@@ -77,10 +77,13 @@ describe("the press", () => {
     expect(posts(api)).toHaveLength(3);
   });
 
-  it("is not there for a question set that is not published", async () => {
-    await makeSets(server(() => json(500, {}), 0), 1);
-    expect(region().getByText(/checks a published question set only/)).toBeTruthy();
+  it("is not there for a saved version that is not published, and names the version that SchemeServe checks", async () => {
+    const api = server(() => json(500, {}), 0);
+    await makeSets(api, 1);
+    expect(region().getByText(/checks the published version of a question set only/).textContent).toContain("Open the published version");
     expect(region().queryByRole("button")).toBeNull();
+    expect(region().queryByRole("table")).toBeNull();
+    expect(posts(api)).toHaveLength(0);
   });
 });
 

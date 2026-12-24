@@ -32,7 +32,7 @@ export function BulkResult({ check, data, environment }: { check: BulkControl; d
       ) : (
         <>
           <p>
-            Assist sends {plural(count, "answer set", "answer sets")} to SchemeServe on {environment}, one at a time. SchemeServe keeps a copy of each check. It makes no case.
+            Assist sends {plural(count, "answer set", "answer sets")} to SchemeServe on {environment}, one at a time. SchemeServe checks them with its published question set. It keeps a copy of each check. It makes no case.
           </p>
           {off !== undefined && !running && <p className="synthetic__hint">{off}</p>}
           <div className="export-row">

@@ -1083,7 +1083,7 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 
 **Verification:**
 - [x] The run tests pass with a fake Core.
-- [ ] Manual check: Nic runs 20 sets on dev.
+- [ ] Manual check: Nic runs two runs of 10 sets on dev.
 - [ ] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 37
