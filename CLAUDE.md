@@ -71,7 +71,7 @@ Sibling repositories sit beside this one. `../SchemeServe.Home/AGENTS.md` lists 
 | UI | React with Vite, standalone first. A federated remote in the Mono repo comes later and calls the same API. |
 | Model | Cloudflare Workers AI through `env.AI`, behind one adapter. Claude through Azure Foundry is a possible later addition. |
 | Tests | vitest |
-| Backend | SchemeServe API. Writes on dev, labs, and beta. Live is read-only. |
+| Backend | SchemeServe API. Writes on dev, labs, beta, and live. Local dev never writes to live. |
 | Deploy | Copy `ss-assist-app/` into a feature branch of the Workers repo. After the PR merges to `main`, CircleCI deploys dev automatically. The Workers repo enrolls dev only for now. When labs, beta, and live are enrolled, each one needs an approval in CircleCI. The deployed Workers are `ss-assist-api-{env}` and `ss-assist-ui-{env}`. The API Worker deploys first. `ss-assist-app/README.md` lists the Workers repo changes for the two Workers. |
 
 
@@ -104,7 +104,7 @@ Product rules:
 - The tool's own login keeps its token in browser memory only. The Worker never receives that token.
 - Only the person's Confirm causes a business write. A typed "yes" never confirms.
 - Every write uses the signed-in user's own token. Do not use a shared service credential. The one exception is the System JWT that the API Worker signs for each usage event. It has the sink permission only, and it never does a business read or write.
-- Live is read-only for the time being. Writes go to dev, labs, or beta while we remain pre-prod.
+- Writes go to dev, labs, beta, or live. The deployment to an environment is the gate (Nic, 2026-12-23). Only local dev blocks writes to live. Older specs that say live is read-only are out of date on this point.
 - Send no request to an unknown API base. A failed operation never falls back to another environment.
 - Do not persist case or client data.
 - Before and after values come from the record, never from model text.
@@ -117,7 +117,7 @@ Model rules:
 
 - Use Workers AI through `env.AI` only. Keep all model calls behind one adapter.
 - Do not cap output tokens, reasoning, or effort below what the model supports. Only platform limits apply. The exception is `extract-facts` and `map-submission`: they run at effort `high` on GLM 5.3 (Nic, 2026-11-27), because at `max` the calls exceeded the ~235 s Workers AI limit (`docs/model-results.md`).
-- Build a curated context with code and API calls first. Do not send data the task does not need.
+- Build a curated context with code and API calls first. Do not send data the task does not need. In the chat of slice 13, the person chooses the sources (Nic, 2026-12-24). The chat sends only those sources and the results of its own reads.
 - Slice large jobs into units and check coverage of every unit. Never truncate silently.
 - Fake the AI binding in tests. Tests run offline.
 

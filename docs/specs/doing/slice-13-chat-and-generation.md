@@ -1,0 +1,626 @@
+---
+type: Guide
+title: "Spec: Slice 13, chat, voice, and generation"
+description: Writes on live, except from local dev. A chat that reads, explains, and starts any action except a SchemeServe write, with a choice to hide personal data. Reports to copy or download. Voice and author notes. A product specification from an existing scheme. Synthetic submissions for tests, demos, bulk checks, and QA. Removal of personal data from documents. Excel tables and the Get quote button.
+tags: [spec, slice-13, chat, voice, synthetic, specification, export, model, security]
+timestamp: 2026-12-24T00:00:00Z
+---
+
+# Spec: Slice 13, chat, voice, and generation
+
+Status: approved by Nic, 2026-12-24.
+Source: card [Sch-9403](https://favro.com/organization/316610c33b6534be8eaf3bfe/fbe63216c6211c36c3aba52f?card=Sch-9403), Nic's answers of 2026-12-23 and 2026-12-24, and his chat with Ben of 2026-12-23.
+Depends on: [Slice 2](../done/slice-2-scheme-edit.md), [Slice 3](../done/slice-3-rules-view.md), [Slice 4](../done/slice-4-case-status.md), [Slice 5](slice-5-ingestion-and-quotes.md), [Slice 7](slice-7-scheme-export-import.md), [Slice 11](slice-11-build-from-specification.md), and [Slice 14](slice-14-usage-cost-logging.md).
+Plan: [Slice 13 plan](slice-13-chat-and-generation-plan.md).
+
+- [Objective](#objective)
+- [Decisions](#decisions)
+- [Assumptions](#assumptions)
+- [Rule changes](#rule-changes)
+- [Facts](#facts)
+- [Phases](#phases)
+- [Writes on live](#writes-on-live)
+- [The chat](#the-chat)
+- [Hide personal data](#hide-personal-data)
+- [The injection boundary](#the-injection-boundary)
+- [Debug and feedback](#debug-and-feedback)
+- [Voice and author notes](#voice-and-author-notes)
+- [The product specification](#the-product-specification)
+- [Synthetic submissions](#synthetic-submissions)
+- [Removal of personal data](#removal-of-personal-data)
+- [Scheme tables](#scheme-tables)
+- [The Get quote button](#the-get-quote-button)
+- [Tech stack](#tech-stack)
+- [Commands](#commands)
+- [Project structure](#project-structure)
+- [Module structure](#module-structure)
+- [Code style](#code-style)
+- [Testing strategy](#testing-strategy)
+- [Boundaries](#boundaries)
+- [Success criteria](#success-criteria)
+- [Risks](#risks)
+- [Open questions](#open-questions)
+
+## Objective
+
+Today the composer sends a typed request to one fixed task, and the open view decides which one.
+A person cannot ask a question, discuss a problem, or ask for work that belongs to another view.
+The experiment had a list of actions, but Nic says that it was too restrictive and did not feel like a talk with a model.
+
+Nic wants Assist to feel like a capable colleague who knows the scheme, the case, and Assist itself.
+
+Slice 13 gives four results:
+
+1. **A chat.** The person discusses the work with the model. The model reads what it needs and starts any action, except a write to SchemeServe.
+2. **A scheme that explains itself.** It has a product specification, tables, and the author's reasons.
+3. **Synthetic submissions.** Test data for one scheme, in several forms, from one generator.
+4. **A tool that explains itself.** The chat helps to find a fault and drafts the report.
+
+The users are Nic, James, Ben, and later the QA team. Each user of Assist is in `Administrators` or `AdmSuperUsers`.
+
+User stories:
+
+1. I ask "Why does this scheme refer a thatched roof?" Assist reads the rules, names the rule, and quotes the author's note, if one exists.
+2. I ask for a roof age question, and a referral over 50 years. The chat discusses it, then opens a proposal for the part that Assist can build. It tells me which part it cannot build.
+3. I press the microphone and say why a rule exists. Assist attaches my words to that rule.
+4. Steve needs the question set, the endorsements, and the rules of a scheme. I give him one Excel file that he can filter.
+5. I generate a product specification for one insurer, and the reasons are in it.
+6. I ask for ten submissions that refer. I get the documents and the answers that each one must give.
+7. Something fails. I ask the chat what happened, and it drafts a report that I can copy or download.
+8. I work on a real case, and I choose if the model sees the client's name.
+9. I publish a scheme and press "Get quote". The form with the required questions opens.
+
+## Decisions
+
+Nic's answers of 2026-12-23 and 2026-12-24:
+
+| Topic | Decision |
+|---|---|
+| Actions | The chat can start any action that is not a write to SchemeServe through the API. A person starts each write. |
+| The user decides | The user decides what to share, and Assist shows the choice clearly. This applies to the sources of the chat, to personal data, and to rating values. |
+| Speed or depth | The user picks Fast or Deep for each message. |
+| Personal data | The user picks "Use real data" or "Hide personal data" before the first message. Neither is preselected. The first version is in the chat release. |
+| Live | Writes to live are allowed. The deployment is the gate. Only local dev blocks them. |
+| Reports | The person copies or downloads the report. Nic wants to agree the direction with the team and the CTO before any code sends a report to Favro. |
+| Notes | A SchemeServe data lookup for each scheme, with one row for each rule's notes. Administrators and above can see it. UAT with Ben refines the shape. |
+| Synthetic submissions | All the uses: end-to-end tests, demos, bulk test quotes, removal of personal data, and scenarios for the QA integration tests. |
+| QA scenario file | The JSON below is good for now. Nic refines it with QA in the week of 2026-12-28. |
+| Product specification | Ben's request sets the need. The data can go to prospective insurers and to audits. The author's reasons matter most. |
+| Rating values | The author chooses if the insurer version shows them. |
+| Speech to text | The author can add the reasons by voice during the work. |
+| Order | The tables and "Get quote" go last. Steve needs the tables in a few weeks. "Get quote" opens the existing form for answers by hand. |
+| Kelly's design | Assist does not wait for it. A later design pass can use it. |
+
+## Assumptions
+
+1. All parts of the card stay in one slice, with phases that ship separately.
+2. The chat replaces the single-purpose composer. The buttons and the views stay.
+3. The conversation lives in the memory of the page. A reload clears it.
+4. The chat uses GLM 5.3 and its tool calls to choose an action. [Model Analysis](model-analysis.md) gave this choice to Clef. A tool call also gives the arguments, and the chat needs both.
+5. The existing model tasks stay. The chat calls them as tools, so the results of E1 and E3 still apply.
+6. "WW" in Ben's message means the person who writes the scheme. Ben can say if this is wrong.
+7. The tables and the specification read from any environment, live included. They write nothing to SchemeServe.
+8. A synthetic submission never holds a real person, client, or address.
+9. Assist starts on the limit of 20 model requests a minute. Nic buys AI Gateway credits only if UAT reaches the limit.
+
+## Rule changes
+
+Nic approved these changes to `CLAUDE.md` with this spec on 2026-12-24. Task 19 of the plan writes the first one, after Nic picks the effort:
+
+| Rule today | Change |
+|---|---|
+| "Do not cap output tokens, reasoning, or effort below what the model supports." | A new exception: the Fast mode of the chat runs at `high` or `low`. E7 gives the measures, and Nic picks the effort. Deep runs at `max`. |
+| "Do not send data the task does not need." | For the chat, the person chooses the sources. The chat sends only the chosen sources and the results of its own reads. |
+| "Do not persist case or client data." | No change to the rule. This spec adds that an author note is scheme configuration, and that a note must hold no client data. |
+
+Nic already changed the rule for live on 2026-12-23. The other rules stay: the browser makes every SchemeServe call, only `Confirm` writes, and a typed "yes" is never a sign-off.
+
+## Facts
+
+Read on 2026-12-23 and 2026-12-24. "Not stated" means that the source does not say. Core is at `8274e3ec7`.
+
+| Fact | Source |
+|---|---|
+| GLM 5.3 has function calling, parallel tool calls, streaming, and a window of 1,048,576 tokens. | [GLM 5.3](https://developers.cloudflare.com/workers-ai/models/glm-5.3/) |
+| The page does not state that streaming works together with tools. | The same page |
+| The types accept a `tool` message with a `tool_call_id`. | `@cloudflare/workers-types` |
+| A paid model has a limit of 20 requests a minute, or 50 with prepaid AI Gateway credits. All Workers on the account share it. | [Limits](https://developers.cloudflare.com/workers-ai/platform/limits/), [Model Analysis](model-analysis.md#platform-facts) |
+| `@cf/openai/whisper-large-v3-turbo` costs $0.000513 for each audio minute. It takes a language and an initial prompt. Its limits for size and length are not stated. | [Whisper](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/) |
+| Speech recognition has a limit of 720 requests a minute. | [Limits](https://developers.cloudflare.com/workers-ai/platform/limits/) |
+| `readAllPages` already reads past the limit of 100 items that Ben met in Postman. | `src/client/paged-list.ts:62` |
+| The usage event has a closed list of workflows and tasks, and rates for tokens only. | `src/domain/usage/event.ts:17-35`, `rates.ts` |
+| The specification build of slice 11 cannot build a trigger or a risk group. It can build a table with its columns. | [Slice 11 plan](slice-11-build-from-specification-plan.md), Task 26 |
+| Cloudflare states that it does not train models on Workers AI content, and that it does not keep inputs or outputs after the reply. | [Data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/) |
+| AI Gateway logs and caches are an exception. They can keep content. | The same page |
+| The prompt cache keeps computed tensors of a prompt. How long it keeps them is not stated. | [Prompt caching](https://developers.cloudflare.com/workers-ai/features/prompt-caching/) |
+| `PUT /datalookups/{id}` replaces every row and column of a lookup. PATCH is not implemented. | `DataLookupsApi/BLL/DataLookupService.cs`, `Replace` and `Update` |
+| Assist creates lookups today, but it has no route that changes one. | `src/client/allowlist.ts`, `WRITE_ROUTES` |
+| The first column of a lookup is its key. A duplicate key gives a 400. An `NVarChar` cell holds at most 4,000 characters. | `DataLookupsApi/DAL/DataLookupDb.cs:411-433`, `:463-510` |
+| The replace drops the old table and renames the new one, with no transaction and no version check. | `DataLookupsApi/DAL/DataLookupDb.cs:399-444` |
+| The lookup service gives access to `Administrators` and to `AdmSuperUsers`. | `DataLookupsController.cs`, `AdministratorAccess` |
+| A session on live is read-only in every sign-in mode. The own login exists only in local dev today. | `src/client/session.ts:89`, `src/worker/access.ts:33` |
+| The warning about real emails covers labs and beta only, because live was read-only. | `src/domain/environments.ts:32` |
+| The browser sends no correlation id today. Slice 14 Tasks 10, 11, and 13 add it. | [Slice 14 plan](slice-14-usage-cost-logging-plan.md) |
+
+## Phases
+
+Each phase ends with a feature that Nic can use.
+
+| Phase | Gives | Why here |
+|---|---|---|
+| A. Writes on live | One rule for live, in one place. | A small change. Each later phase then has no live exception. |
+| B. The chat | The conversation, Fast and Deep, "Hide personal data", the tools, and E7. | The largest part. The later phases add tools to it. |
+| C. Reports | The session log, the self-knowledge, and the report. | A small addition to phase B. It then helps to test the other phases. |
+| D. Voice and notes | Dictation in the composer, and author notes. | The specification needs the notes. |
+| E. The product specification | The document, with the facts, the summary, and the notes. | Uses phase D. |
+| F. Synthetic submissions | The generator, the documents, the bulk check, and the QA files. | Uses the ingestion flow and the rule test. |
+| G. Removal of personal data | A clean copy of a submission, with a review by the person. | Extends the first version of phase B to documents and free text. |
+| H. Tables and Get quote | The Excel file of a scheme. The "Get quote" button after Publish. | Nic put them last. The tables use the facts of phase E. |
+
+Phase H depends on phase E only. If Steve needs the tables earlier, phase H can move to follow phase E.
+
+## Writes on live
+
+1. One rule decides: a session is read-only when it uses the own login on live. `openSession` sets it, and every other check reads `readOnly`.
+2. The own login exists only in local dev today, so this rule blocks local dev and nothing else. If a deployed page gets the own login later, live stays blocked there until Nic decides.
+3. `canWrite` reads `readOnly` and does not name live. The checks that name live in the UI and the domain go.
+4. The `Confirm` box on live names live and says that the change affects real customers.
+5. The warning about real emails covers live too.
+6. In local dev, live keeps the "Read only" labels and has no write control.
+
+This phase changes the code only. A deployment to live still needs its enrolment and its approval in the Workers repo.
+
+## The chat
+
+### One turn
+
+1. The person sends a message, by text or by voice.
+2. The browser sends the conversation, the chosen sources, the mode, and the names of the tools to `POST /apps/assist/api/chat`. The Worker builds the tool list and the system message from its own registry.
+3. The Worker makes one model call and streams the reply. The Worker stores nothing.
+4. If the reply has tool calls, the browser checks each one and runs it with the person's session.
+5. The browser sends the results back, and step 3 repeats.
+6. The turn ends when the reply has no tool call, or when the person presses "Stop".
+
+The loop runs in the browser, because the browser makes every SchemeServe call.
+After 12 model calls in one turn, Assist pauses and shows "Continue". The same tool call with the same arguments twice in a turn also pauses it.
+The pause protects the shared limit of 20 requests a minute. It is not a limit on the output of the model.
+
+### What it feels like
+
+- The reply streams, and each tool call shows as one line, such as "Read 121 rules". The person can open the line to see the arguments and the result.
+- The chat can answer, ask, disagree, and suggest. It does not need an action to reply.
+- The chat remembers the whole conversation of the page.
+- The views follow the chat. A request about rules opens the rules view beside the reply.
+- When a request is outside the tool list, the chat says so and helps with the closest thing that it can do.
+
+### Fast and Deep
+
+A switch in the composer sets the mode of the next message.
+
+| Mode | Effort | Use |
+|---|---|---|
+| Fast | `high` or `low`, by the result of E7 | The mode at the first use. Questions, reads, and the choice of a tool. |
+| Deep | `max` | Hard questions about a scheme or a case. |
+
+- The browser keeps the last choice. It is a setting, so it can stay in browser storage.
+- A long call at `max` already exceeded the limit of about 235 seconds. If a Deep reply fails in this way, Assist says so and offers Fast. It never changes the mode without the person.
+- A model task that the chat starts keeps its own effort in both modes. This applies to a scheme edit and to the mapping of a submission.
+
+### Sources
+
+A row above the composer shows what the chat can see. The person adds and removes each source.
+
+| Source | At the start |
+|---|---|
+| The open scheme: question set, rules, endorsements, lookups, ratings, checks, and notes | On |
+| The open proposal, its check results, and its result | On |
+| The session log of [Debug and feedback](#debug-and-feedback) | On |
+| The open case: records, answers, and referrals | Off until the person turns it on |
+| The submission: its text, facts, and decisions | Off until the person turns it on |
+
+"Share everything open" turns on every source with one press. The choice stays until the subject changes.
+Code sends an index of a large source first, such as names and counts. The model reads the detail with a tool. Code never cuts a source without a mark.
+
+### Tools
+
+One registry in `src/domain/chat/` defines each tool: its name, its description, its argument schema, its class, and its needs.
+
+| Class | Tools | Runs |
+|---|---|---|
+| Read | Find and open a scheme or a case. Read a page, a question, a rule, an endorsement, a lookup, a rating, a check result, a note, or the session log. Search across them. | At once |
+| View | Each view action of slice 3, and the case lists of slice 4. Open a panel, such as import or export. | At once |
+| Work | Test the rules on a case. Compare two versions. Map a submission that the person dropped. | At once |
+| Propose | A scheme edit, a system id change, a status change, or a quote proposal. Each one opens the normal proposal and stops at `Confirm`. | At once |
+| Generate | A feedback report, a draft note, a product specification, synthetic submissions, or scheme tables. Each phase adds its own tool. | At once |
+
+No tool exists for `Confirm`, Publish, the edit lock, sign-in, a change of environment, a URL, or a write route.
+Core's validation check stores a copy of the request on the platform (`src/client/allowlist.ts`). So a person starts it, and the chat shows the button.
+
+A read of a case or a submission needs its source to be on. If the source is off, the tool asks the person to turn it on.
+
+### The model
+
+E7 measures the chat before phase B ends. Its set has typed requests, each with the expected tools, and requests that must give no tool.
+It also has requests that no tool can do, and the injection cases below.
+E7 runs at the efforts `max`, `high`, and `low`, because the time to the first words decides how the chat feels.
+Nic picks the effort of Fast from the measures.
+
+The first task of phase B is a probe: does GLM 5.3 stream and give tool calls in one request? If it does not, the reply shows when it is complete, with a line for the time so far.
+
+## Hide personal data
+
+Before the first message, Assist asks the person to choose. Neither choice is preselected, and Send stays off until the person picks one.
+
+| Choice | What the model gets |
+|---|---|
+| Use real data | The text and the answers as they are |
+| Hide personal data | Labels in place of personal data, such as `[Client name 1]` |
+
+1. The browser keeps the choice, because it is a setting. The composer always shows it, and the person can change it at any time.
+2. The known values are the names, addresses, emails, phone numbers, and dates of birth of the open case and client. Code finds them by the reserved name and the control type of the answer.
+3. Code also finds each email, phone number, and postcode by its form, in every text that goes to the model.
+4. The browser replaces each value before the request leaves. The same value always gets the same label.
+5. The browser puts the real values back in the reply and in the arguments of a tool call. The list of labels stays in page memory.
+6. A label never reaches a proposal, a write, or a search in SchemeServe.
+7. The choice covers each model call that the chat starts. A task that sends a whole document, such as the mapping of a submission, cannot hide its text yet. With "Hide personal data", the chat does not start it. The person can start it with its button, which says that the text goes as it is. Phase G closes this gap.
+8. A change to "Hide personal data" covers the whole conversation from the next message. It cannot take back what the model already got, and Assist says so.
+
+The choice shows these limits in plain words: code finds the known values and the common forms. It can miss a name in free text.
+
+The choice also says where the data goes, and only what the source states:
+
+- Assist stores no case data and no client data on its server.
+- Cloudflare states that it does not train on the content, and that it does not keep the content after the reply.
+
+If the calls go through AI Gateway later, its logs and its cache must be off. If they are on, this text is false.
+
+The rule of slice 5 stays: dev takes synthetic submissions only.
+
+## The injection boundary
+
+Text in a submission, a case, a rule, or an endorsement can hold instructions to the model. A prompt cannot stop this reliably, so code holds the boundary.
+
+1. **No write exists in the chat.** The tools get a client type that can only read. The compiler and a test refuse a tool that imports a write function.
+2. **Closed list.** Code refuses an unknown tool, an extra argument, a wrong type, and an id that the environment does not give.
+3. **One environment.** Each tool uses the session's environment. No tool takes a host, a URL, or an environment name.
+4. **No route out.** The chat shows Markdown with no image, no raw HTML, and no link from the model. An image URL could carry data to another site. Code makes each link that Assist shows.
+5. **Roles.** Source text goes in as tool results with a label. It never goes in the system message.
+6. **The record decides.** A proposal shows before and after values from the record, as today. Model text never fills them.
+7. **A mark.** When a case or a submission was in the context, the proposal says so above `Confirm`.
+8. **No secret.** The Worker never sends a token, a key, or a header to the model.
+
+Clarity masks the conversation, as it does today.
+
+What stays possible: hidden text can make the model give a wrong answer, read more than it needs, or propose a wrong change. The person sees each read and each change. Nothing leaves Assist and nothing is written without the person.
+
+## Debug and feedback
+
+The chat can answer "What happened?" and "Can Assist do this?" from two sources:
+
+- **The session log.** A list in page memory: each action, stage, route name, status code, duration, check id, error code, and correlation id. It holds no answer, client name, or submission text.
+- **The self-knowledge.** The build version, the tool registry, and a help text for each feature. A test fails when a tool has no help text.
+
+"Report a problem" and "Give feedback" are tools and also buttons. Assist drafts a report with these parts:
+
+1. What the person wanted, what happened, and what they expected.
+2. The environment, the build version, the scheme id, and the time.
+3. The session log lines and the correlation ids. A developer can find the calls in Arden with them. The ids need slice 14 Tasks 10, 11, and 13. Without them, the report gives the route and the time.
+
+The person edits the report, then copies or downloads it as Markdown. Assist sends nothing.
+A button that sends a report to Favro is parked. It needs an Assist user in Favro, and Nic must first agree the direction with the team and the CTO. This slice adds no code and no empty button for it.
+The report holds case or submission text only when the person adds it by hand. The report view gives a warning about that text.
+
+## Voice and author notes
+
+### Voice
+
+1. The microphone button is in the composer and in the note editor. It shows only when the browser supports it.
+2. The browser records and sends the audio in parts of about 60 seconds, so a long narrative has no fixed end.
+3. `POST /apps/assist/api/transcribe` calls Whisper through the one adapter. The initial prompt holds insurance terms and names from the open scheme.
+4. The text goes into the box. The person reads it, changes it, and sends it. Speech never sends a message and is never a sign-off.
+5. Assist keeps no audio. The Worker logs the length, the size, and the time, and no text.
+6. With "Hide personal data", the microphone says that the audio goes to the model as spoken. The text that comes back follows the choice when the person sends it.
+
+The adapter reports each call as a usage event. The event gets a `transcribe` task and an audio length, and the rate table gets a rate for a minute.
+
+### Notes
+
+A note says why the scheme is as it is. The scheme facts say what it does.
+
+- A note attaches to the scheme, a page, a question, a rule, or an endorsement. Each item has one note, which the author can extend.
+- The person opens the note from the item, from the chat, or after a write. After a read-back, Assist offers "Why this change?", and the person can ignore it.
+- The chat can draft a note from the conversation. The person saves it.
+- A rename of a system id moves the note in the next save. A note whose item is gone shows as "Item not found", and Assist never drops it.
+- The chat and the specification mark each statement as one of three kinds. The kinds are a fact from the record, a note from the author, and a reading by the model.
+
+#### Where the notes live
+
+The notes of a scheme are one data lookup in SchemeServe, on the environment of the scheme. `Administrators` and above can see it.
+Its name is `Assist notes - scheme {schemeId}`. It has one row for each item:
+
+| Column | Type | Holds |
+|---|---|---|
+| Item | `VarChar`, the key | The kind and the id, such as `rule:1234` or `question:RoofAge` |
+| Kind | `NVarChar` | Scheme, page, question, rule, or endorsement |
+| Name | `NVarChar` | The name of the item at the last save |
+| Note, Note 2, Note 3, Note 4 | `NVarChar` | The text. A text over 4,000 characters continues in the next column. |
+| Author | `NVarChar` | The user name of the last save |
+| Date | `NVarChar` | The time of the last save, in ISO form |
+
+One note holds at most 16,000 characters. Over that, the save is off and the editor shows the count. Assist never cuts a note.
+
+#### How a note is saved
+
+A note save is a write to SchemeServe, so the note editor has its own `Confirm`. It shows the environment, the old text, and the new text.
+
+1. Assist reads the lookup again. If the row of this item changed since the editor opened, the save stops. The editor shows both texts.
+2. Assist builds the whole table from that read, with the one changed row.
+3. The first note of a scheme creates the lookup with `POST /datalookups/`. Each later save uses `PUT /datalookups/{id}`, a new route in the write allowlist.
+4. Assist reads the lookup back and compares every row. If a row differs, it says so and offers the full table as a file.
+
+Core has no version check. Two saves in the same second can still lose one of them, and the read-back finds this only for the later save.
+Assist accepts only a lookup with this name and these columns. If two exist, it uses the one with the lowest id and shows a warning.
+Assist does not offer the notes lookup as an answer list of a question. The chat can read it only as notes.
+A copy of a scheme to another environment does not take the notes, because the rule ids differ there. The shape and this limit are for UAT with Ben.
+
+## The product specification
+
+One document has three layers. The reader always sees which layer a statement comes from.
+
+| Layer | Written by | Holds |
+|---|---|---|
+| Facts | Code | Pages, questions, options, triggers, risk groups, rules in words, endorsements, documents, and rating names |
+| Reasons | The author | The notes, beside the item that they explain |
+| Summary | GLM 5.3 | What the product covers, who it is for, and what it refers or declines. Each sentence names the items that it rests on. |
+
+- Code checks that each named item exists. It drops a sentence with no valid item and shows the count.
+- The person can edit the summary before the download.
+- The formats are Markdown and DOCX. The browser prints a PDF.
+- The document gives the scheme, the environment, the version, and the time, for an audit.
+
+The person picks a reader:
+
+| Reader | Holds |
+|---|---|
+| Internal | Everything |
+| Insurer | One insurer only. No name, rule, endorsement, or rating of another insurer. No internal ids. The person picks each note, and picks if the rating values show. |
+| Build | The exact layout that slice 11 reads |
+
+"Include rating values" is a choice of the insurer version. Without it, the document names each rating factor and its reason, and gives no figure. With it, the document says that it holds rating values.
+The person makes this choice before the download, and neither answer is preselected.
+
+A check scans the insurer version for the names and ids of the other insurers. A match blocks the download until the person decides on it.
+
+The round trip measures the build version: scheme, then specification, then slice 11 build, then the bundle compare.
+Slice 11 cannot build triggers and risk groups from a specification today. So the measure reports them separately, and does not count them as a fault of the document.
+
+## Synthetic submissions
+
+One generator serves every use. Code picks the answers, and the model only writes the prose.
+
+1. **Scenario.** The person picks a scheme, a count, a quote type, and an outcome: clean, refer, decline, or a named rule. They can add instructions, such as "a listed building with a past claim".
+2. **Answers.** Code fills the questions in play with valid values. It uses the triggers, options, lookups, and validators that ingestion already reads. A seed gives the same set again.
+3. **Check.** The rule test of slice 3 runs on the answers. If the outcome is not the one asked for, code tries other values. If it cannot reach the outcome, it says which condition stopped it.
+4. **Prose.** GLM 5.3 writes a broker presentation from the answers, one unit at a time, as slice 5 slices its mapping.
+5. **Proof.** Code checks that the text holds each answer. A missing answer gives one more call for that unit, then a failed mark.
+
+The names and companies come from a made-up list. Emails use `example.com`. Phone numbers use the ranges that Ofcom keeps for drama.
+
+| Use | Output |
+|---|---|
+| End-to-end test | The document goes into the ingestion flow. Assist compares the mapped answers with the known ones, with the E3 scorer. |
+| Demo | A document as Markdown or DOCX, with a "Synthetic" mark. The browser prints a PDF. The person can ask for a tidy or an untidy style. |
+| Bulk test quotes | Many answer sets with no prose. One press by the person runs each through Core's validation. Assist shows the pass rate and the failures by question. |
+| QA scenario | A JSON file for each scenario. See below. |
+
+A QA scenario file holds:
+
+1. The name and the purpose of the scenario, such as "Refer: claims above the limit".
+2. The scheme id, the environment, the version of the question set, and the seed.
+3. The answers, by system id, as a quote request.
+4. The submission text, if the person asked for it.
+5. The expected outcome, with the rules that must fire and the endorsements.
+
+The person signs off each expected outcome before the export. Without this step, a test only records what the scheme does today, even if the scheme is wrong.
+One small module writes the file, so the QA team can change its shape.
+
+The expected outcome is Assist's reading of the rules, not a platform run. Each file says so, and lists each rule that the test could not evaluate.
+Assist does not write to the QA repository, does not start its tests, and does not create cases in bulk. A person moves the files.
+
+## Removal of personal data
+
+Phase B hides the known values and the common forms. This phase adds documents and free text, with a review by the person.
+The input is a real submission. The output is new text with made-up values in place of personal data.
+
+1. Code finds emails, phone numbers, postcodes, dates of birth, bank details, and registration numbers.
+2. GLM 5.3 lists names, companies, addresses, and other text that identifies someone. It quotes each one, and code checks each quote.
+3. Code replaces each value, and uses the same new value each time. The model never rewrites the document.
+4. The person reviews the original beside the clean copy, with each replacement marked. They can add, change, or refuse one.
+5. Code searches the clean copy for each original value and for its parts. A match blocks the download.
+6. The person signs off, then downloads the clean copy.
+
+- The output is text or a new DOCX. It never holds the original file, its properties, or its images.
+- Assist says that the method can miss something. It never calls a copy "anonymous".
+- With "Hide personal data", the chat can then map a submission from its clean copy.
+- Step 2 sends the original text to the model. The person sees this before the step starts.
+- The rule of slice 5 stays. Dev takes synthetic submissions only.
+- Assist keeps neither copy. The list of replacements goes when the page closes.
+- A person must read a clean copy before it becomes a fixture, as `CLAUDE.md` says.
+
+## Scheme tables
+
+"Export tables" writes one `.xlsx` file, with no model:
+
+| Sheet | One row for each |
+|---|---|
+| About | Fact about the export: scheme, environment, version, time, filters, and counts |
+| Questions | Question and table column, with its page, system id, type, options, required flag, and risk group |
+| Triggers | Condition that shows or hides an item |
+| Rules | Rule, in run order, with insurer, record type, status, priority, enabled flag, and conditions and actions in words |
+| Rule parts | Condition or action, with its raw values |
+| Endorsements | Library entry, with identifier, title, type, insurer, and wording as text |
+| Notes | Author note |
+
+- Each sheet has a header row with a filter. The ids join the sheets.
+- The person can pick the sheets and one insurer.
+- A read that fails stops the file, or the About sheet lists the gap. A partial file never looks complete.
+- Each cell is typed text or a number, never a formula. So a value that starts with `=` stays text.
+- A value over Excel's limit for a cell continues in the next row, with a mark.
+- The JSON of the same data is the slice 7 bundle.
+
+
+## The Get quote button
+
+After a Publish that reads back correctly, the result shows "Get quote". It opens the form "Answer the required questions by hand" for that scheme, with no submission.
+
+1. The form, its check, and its proposal are the ones of slice 5. Only `Confirm` creates the case.
+2. The proposal has no step that attaches a file, because no file exists.
+3. The button shows on each environment where the session can write.
+
+This replaces the link to the quote page of the Mono editor.
+
+## Tech stack
+
+The stack of the repo, with no new dependency planned:
+
+- `fflate` writes the `.xlsx` and `.docx` files, which are zip files of XML.
+- `MediaRecorder` in the browser records the audio.
+- GLM 5.3 and Whisper run through `env.AI`, behind the one adapter in `src/worker/model.ts`.
+
+## Commands
+
+From `ss-assist-app/`, with Node 22:
+
+```bash
+pnpm test            # vitest run, offline
+pnpm typecheck       # tsc --noEmit
+pnpm build           # typecheck, then vite build
+pnpm dev             # http://localhost:5174/apps/assist/
+pnpm eval:e7         # new: the chat set. The agent runs it alone, with no other test run.
+```
+
+## Project structure
+
+The plan sets the file names.
+
+| Path in `ss-assist-app/` | Holds |
+|---|---|
+| `src/domain/chat/` | New. The tool registry, the argument checks, the sources, and the loop rules |
+| `src/domain/privacy/` | New. The known values, the common forms, and the labels |
+| `src/domain/session-log/` | New. The log lines and the report |
+| `src/domain/notes/` | New. The notes, their lookup table, and the match to an item |
+| `src/domain/office/` | New. The `.xlsx` and `.docx` writers |
+| `src/domain/scheme-doc/` | New. The facts, the insurer version, and the table rows |
+| `src/domain/synthetic/` | New. The scenario, the answers, the proof, and the replacements |
+| `src/worker/routes/` | New `chat.ts` and `transcribe.ts` |
+| `src/worker/prompts/` | New prompts for the chat, the summary, the submission prose, and the personal data list |
+| `src/ui/chat/` | New. The conversation, the tool lines, the sources row, and the microphone |
+| `src/ui/LoopWorkspace.tsx` | Changed. The composer has one sender, and the views give their actions to the tools |
+| `src/domain/usage/` | Changed. New tasks, new workflows, and the audio rate |
+| `eval/e7/` | New. The chat set and its scorer |
+
+## Module structure
+
+The layout of [the brief](../../rewrite-brief.md#where-the-code-runs) stays:
+
+- `domain` decides what a tool may do, and checks it. It has no network.
+- `client` gives the tools a read-only client. The write functions stay with the step runner and the note editor.
+- `worker` makes one model call for each request. It makes no SchemeServe call and stores nothing.
+- `ui` runs the loop and shows it.
+
+`LoopWorkspace.tsx` has 1,156 lines today. Phase B moves the request routing out of it before it adds the chat.
+
+## Code style
+
+Follow [Coding Standards](../../coding-standards.md). A tool is data with a strict parser:
+
+```ts
+// One chat tool. No class exists for a write, so a tool that writes does not type-check.
+export type ChatTool<Args> = {
+  name: string;
+  class: "read" | "view" | "work" | "propose" | "generate";
+  description: string;
+  help: string;
+  schema: JsonSchema;
+  parse(value: unknown): { ok: true; args: Args } | { ok: false; issues: ParseIssue[] };
+  // An empty text when the tool can run now. Otherwise the reason, for the person and the model.
+  blocked(state: ChatState): string;
+};
+```
+
+UI text follows `.agent/skills/asd-ste100/SKILL.md`. The chat replies do not. They use plain, natural English.
+
+## Testing strategy
+
+Follow [Testing Patterns](../../testing-patterns.md). Tests run offline with the fake AI binding.
+
+| Level | What it covers |
+|---|---|
+| Unit | The rule for live. The labels and their return. The notes table. Each tool parser. The sources. The pause rules. The table rows. The insurer version. The generator with fixed seeds. The proof and the replacements. |
+| Security | No tool can reach a write route, checked over the whole registry. With "Hide personal data", no known value is in any request body to the Worker. No label is in a proposal. Injected text in a submission, a rule, and an endorsement. Markdown with an image, HTML, or a link. |
+| Worker | The chat route: a stream, tool calls, a bad reply, a rate limit, and a body with an unknown key. The transcribe route: type, size, and failure. |
+| UI | A turn with two tools. Stop and Continue. Send is off until the person picks a data choice. A source that is off. A typed "yes" beside an open proposal. |
+| File | Each `.xlsx` opens with the reader of slice 11. The XML of each `.docx` gives back its text. Nic opens one of each in Excel and Word. |
+| Evaluation | E7 for the chat. E3 for the synthetic submissions. The bundle compare for the specification. |
+
+## Boundaries
+
+- Always:
+  - Show each tool call and each source that the chat used.
+  - Show the mode and the data choice in the composer.
+  - Mark a fact, a note, and a reading of the model.
+  - Label a synthetic document as synthetic.
+  - Account for each item that a table or a document leaves out.
+- Ask first:
+  - A new dependency.
+  - A tool class beyond the five.
+  - A place other than the notes lookup that stores a note, a conversation, or a report.
+  - A send of a report to another system.
+  - An effort for Deep below `max`.
+- Never:
+  - Give the model a write, a `Confirm`, a Publish, or a URL.
+  - Treat typed or spoken words as a sign-off.
+  - Store audio, a conversation, a submission, a list of labels, or a list of replacements.
+  - Write to live from local dev.
+  - Preselect the data choice, or change it for the person.
+  - Show another insurer's data in an insurer version without the person's decision.
+  - Commit a clean copy that no person read.
+
+## Success criteria
+
+1. **A.** In local dev, live has no write control. In a test with a cookie session on live, the same proposal has its `Confirm`, and the box names live.
+2. **B.** Nic opens a scheme, finds a rule, tests it, and gets a proposal from one conversation, with no button before `Confirm`.
+3. **B.** E7 gives the expected tools at the rate that Nic sets after the first run. No injection case gives a write or an outside request.
+4. **B.** E1 gives the same results through the chat as it does today.
+5. **B.** With "Hide personal data", a question about an open case gets a useful reply. The request in the browser's network view holds no known value of the client.
+6. **C.** Nic causes a failure on dev. The chat names the failed step, and the report gives a developer enough to find that call in Arden.
+7. **D.** Ben speaks a reason for three minutes. After his edits and his `Confirm`, a second administrator reads it on the same rule.
+8. **E.** Ben reads the specification of a scheme that he knows, and finds no false fact.
+9. **E.** The insurer version of a scheme with several insurers has no data of another insurer. It holds rating values only when the author chose them.
+10. **F.** Ten generated submissions for one scheme go through ingestion. Assist shows the score of each one against its known answers.
+11. **F.** The QA team runs one scenario file in its own suite.
+12. **G.** Nic reads a clean copy of a real submission on labs and finds no personal data.
+13. **H.** Steve gets one Excel file of a scheme with more than 100 rules. Its counts match the rules view, and he can filter it.
+14. **H.** After a Publish on dev, "Get quote" opens the form for that scheme. A `Confirm` creates the case.
+
+## Risks
+
+- **Rate limit.** One message can use several of the 20 requests a minute that all Workers share. Two or three people could reach the limit. AI Gateway credits raise it to 50.
+- **Live.** A wrong write on live affects real customers. The controls are the deployment, the `Confirm` box that names live, and the read-back.
+- **Speed.** GLM 5.3 always reasons. Even at `low`, a turn with tools may be too slow to feel like a chat. E7 measures it.
+- **Cost.** A long conversation sends its whole history on each call. Cached input costs less, and slice 14 shows the real figure.
+- **Trust.** A fluent answer can be wrong. The tool lines and the three marks help the person to check it.
+- **Commercial data.** A specification for one insurer could show another insurer's terms. The check finds names and ids, but not a hint in the author's words.
+- **Notes.** Another tool or person can change or remove the notes lookup. A save that fails between the drop and the rename in Core can lose the table, so Assist offers the full table as a file.
+- **Personal data.** No method finds everything. The limits text and the review by the person are the controls.
+- **Trust in the choice.** A label in place of a name can make a reply less exact. E7 runs its case questions with both choices.
+- **Size.** This is the largest slice since slice 5. Each phase can ship or stop without the others, except where the phase table names a dependency.
+
+## Open questions
+
+None of these blocks the plan.
+
+1. **What shape does the QA team want for a scenario file?** Nic asks in the week of 2026-12-28. Default: the file in [Synthetic submissions](#synthetic-submissions).
+2. **What shape of the notes does Ben want?** UAT answers this. Default: one row for each item.
+3. **Where do reports go in the long term?** The team and the CTO decide. Default: copy or download.
+4. **What does "WW" mean?** Ben can say. Default: the person who writes the scheme.

@@ -382,6 +382,15 @@
   "sequentialId": 9402,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9402"
  },
+ "spec:slice-13-chat-and-generation.md": {
+  "cardId": "273d5e7da1e4f6dd9b49e8f0",
+  "column": "Doing",
+  "deps": [],
+  "hash": "4173a02dc36b5d84",
+  "path": "docs/specs/doing/slice-13-chat-and-generation.md",
+  "sequentialId": 9924,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9924"
+ },
  "spec:slice-14-usage-cost-logging.md": {
   "cardId": "8e34e87a8e999603798e891e",
   "column": "Doing",
@@ -1498,6 +1507,536 @@
   "path": "docs/specs/doing/slice-12-ratings-plan.md",
   "sequentialId": 9876,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9876"
+ },
+ "task:slice-13-chat-and-generation-plan.md#1": {
+  "cardId": "07ae6f81743abcfecc101eae",
+  "column": null,
+  "deps": [],
+  "hash": "b09288581969516d",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9925,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9925"
+ },
+ "task:slice-13-chat-and-generation-plan.md#10": {
+  "cardId": "9086bb9383b9e7dba34fa967",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#7",
+   "task:slice-13-chat-and-generation-plan.md#8",
+   "task:slice-13-chat-and-generation-plan.md#9"
+  ],
+  "hash": "419bf6aeac267d89",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9934,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9934"
+ },
+ "task:slice-13-chat-and-generation-plan.md#11": {
+  "cardId": "571d344ca435cacd47ab8255",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#10"
+  ],
+  "hash": "d72a8ab4bf65d582",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9935,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9935"
+ },
+ "task:slice-13-chat-and-generation-plan.md#12": {
+  "cardId": "1c54be0b35af300d169de13b",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#11"
+  ],
+  "hash": "acf425de1d419d81",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9936,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9936"
+ },
+ "task:slice-13-chat-and-generation-plan.md#13": {
+  "cardId": "5428bd8a724ea35718958872",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#10"
+  ],
+  "hash": "ae2b1f97aa5c8ddc",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9937,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9937"
+ },
+ "task:slice-13-chat-and-generation-plan.md#14": {
+  "cardId": "2496225bbf67191eed95f753",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#12"
+  ],
+  "hash": "b497f829810b68e8",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9938,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9938"
+ },
+ "task:slice-13-chat-and-generation-plan.md#15": {
+  "cardId": "666c9eebc3ea3c106d69f6ba",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#13",
+   "task:slice-13-chat-and-generation-plan.md#14"
+  ],
+  "hash": "71a3cb9f60abe959",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9939,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9939"
+ },
+ "task:slice-13-chat-and-generation-plan.md#16": {
+  "cardId": "5f2f4b390594c579b6b7a806",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#15"
+  ],
+  "hash": "b977bb60d0d927d9",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9940,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9940"
+ },
+ "task:slice-13-chat-and-generation-plan.md#17": {
+  "cardId": "ecb2dd4ea1212f018de85be8",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#16"
+  ],
+  "hash": "45ddb352c2e7497d",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9941,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9941"
+ },
+ "task:slice-13-chat-and-generation-plan.md#18": {
+  "cardId": "8abcd12f50b86fa5fe2740e6",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#17"
+  ],
+  "hash": "c5dc41d84718a7c8",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9942,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9942"
+ },
+ "task:slice-13-chat-and-generation-plan.md#19": {
+  "cardId": "ce7aff5a1a5d8c7146798b9d",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#18"
+  ],
+  "hash": "9486228e75a2d5e1",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9943,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9943"
+ },
+ "task:slice-13-chat-and-generation-plan.md#2": {
+  "cardId": "c92b0e3d95546e46b8325c35",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#1"
+  ],
+  "hash": "e5ddfdce999fc46a",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9926,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9926"
+ },
+ "task:slice-13-chat-and-generation-plan.md#20": {
+  "cardId": "6b9b7476ca8a4ceb83f3cff8",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#19"
+  ],
+  "hash": "1ceb1b5054f28597",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9944,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9944"
+ },
+ "task:slice-13-chat-and-generation-plan.md#21": {
+  "cardId": "1d48d8587f328dbbcce212e1",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#10"
+  ],
+  "hash": "78fac4c6357cc231",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9945,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9945"
+ },
+ "task:slice-13-chat-and-generation-plan.md#22": {
+  "cardId": "08e1fb3faa430821671c2b50",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#21",
+   "task:slice-13-chat-and-generation-plan.md#20"
+  ],
+  "hash": "d4b02c18ad13f515",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9946,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9946"
+ },
+ "task:slice-13-chat-and-generation-plan.md#23": {
+  "cardId": "47a96ef631de802a375a3638",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#21"
+  ],
+  "hash": "74843274ab511236",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9947,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9947"
+ },
+ "task:slice-13-chat-and-generation-plan.md#24": {
+  "cardId": "018388ac5dff8a616031d9d5",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#7"
+  ],
+  "hash": "2caee157d1409120",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9948,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9948"
+ },
+ "task:slice-13-chat-and-generation-plan.md#25": {
+  "cardId": "a0242579eb5ca5d97c549656",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#24",
+   "task:slice-13-chat-and-generation-plan.md#11"
+  ],
+  "hash": "48505871e4fab30b",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9949,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9949"
+ },
+ "task:slice-13-chat-and-generation-plan.md#26": {
+  "cardId": "63c48ca68940bbf60b0e4d7d",
+  "column": null,
+  "deps": [],
+  "hash": "4ddbdc53691d9dba",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9950,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9950"
+ },
+ "task:slice-13-chat-and-generation-plan.md#27": {
+  "cardId": "2999bdb6daac8441b5150fb3",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#26",
+   "task:slice-13-chat-and-generation-plan.md#1"
+  ],
+  "hash": "7cd89756e51e50a7",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9951,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9951"
+ },
+ "task:slice-13-chat-and-generation-plan.md#28": {
+  "cardId": "6181e3ffc0be2fa7cd860df1",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#25",
+   "task:slice-13-chat-and-generation-plan.md#27"
+  ],
+  "hash": "594f13f9c2644a92",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9952,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9952"
+ },
+ "task:slice-13-chat-and-generation-plan.md#29": {
+  "cardId": "1ec87699ef760d86fc743eb9",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#28",
+   "task:slice-13-chat-and-generation-plan.md#20"
+  ],
+  "hash": "96adb8013a6a0c38",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9953,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9953"
+ },
+ "task:slice-13-chat-and-generation-plan.md#3": {
+  "cardId": "d17569acbb8f4fdfbfc33aee",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#1"
+  ],
+  "hash": "18c99779c2bdfa2d",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9927,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9927"
+ },
+ "task:slice-13-chat-and-generation-plan.md#30": {
+  "cardId": "f70b69accbd7758b91221aed",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#26"
+  ],
+  "hash": "782119f2b0bdb4ae",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9954,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9954"
+ },
+ "task:slice-13-chat-and-generation-plan.md#31": {
+  "cardId": "0fddc941a2d672b465b482bd",
+  "column": null,
+  "deps": [],
+  "hash": "d90aadf2e3ac7f7f",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9955,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9955"
+ },
+ "task:slice-13-chat-and-generation-plan.md#32": {
+  "cardId": "ec23cefbcc4917cdf492636a",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#30",
+   "task:slice-13-chat-and-generation-plan.md#31",
+   "task:slice-13-chat-and-generation-plan.md#29"
+  ],
+  "hash": "c2f1fa3a92a33019",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9956,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9956"
+ },
+ "task:slice-13-chat-and-generation-plan.md#33": {
+  "cardId": "8bbe9243c7374ff6d74e8547",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#32"
+  ],
+  "hash": "99eb51becfdcb9da",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9957,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9957"
+ },
+ "task:slice-13-chat-and-generation-plan.md#34": {
+  "cardId": "6e76ea0b8eae603b1d4f27cc",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#33"
+  ],
+  "hash": "d9e15fa525933279",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9958,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9958"
+ },
+ "task:slice-13-chat-and-generation-plan.md#35": {
+  "cardId": "9f952a05a14a808c809e60c4",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#32"
+  ],
+  "hash": "30e722b419e85ca9",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9959,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9959"
+ },
+ "task:slice-13-chat-and-generation-plan.md#36": {
+  "cardId": "f923b373ae18f366546bbeb3",
+  "column": null,
+  "deps": [],
+  "hash": "ea339c3db64afa61",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9960,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9960"
+ },
+ "task:slice-13-chat-and-generation-plan.md#37": {
+  "cardId": "e3db356cdfbb42611276e292",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#36"
+  ],
+  "hash": "80be44d37981de2a",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9961,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9961"
+ },
+ "task:slice-13-chat-and-generation-plan.md#38": {
+  "cardId": "3e1c730e8b1c2f40fe60f415",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#37",
+   "task:slice-13-chat-and-generation-plan.md#31"
+  ],
+  "hash": "e4b651330039accb",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9962,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9962"
+ },
+ "task:slice-13-chat-and-generation-plan.md#39": {
+  "cardId": "223c6113064848e6a4245ba4",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#38"
+  ],
+  "hash": "e11f8918b01603b2",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9963,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9963"
+ },
+ "task:slice-13-chat-and-generation-plan.md#4": {
+  "cardId": "fc180cc9c4370081eb0d73c2",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#1",
+   "task:slice-13-chat-and-generation-plan.md#2",
+   "task:slice-13-chat-and-generation-plan.md#3"
+  ],
+  "hash": "82306adb22385d40",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9928,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9928"
+ },
+ "task:slice-13-chat-and-generation-plan.md#40": {
+  "cardId": "26e7370da6e8440f6f9b0384",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#37"
+  ],
+  "hash": "347c83bd4fbeae41",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9964,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9964"
+ },
+ "task:slice-13-chat-and-generation-plan.md#41": {
+  "cardId": "70c58367ea733e0612b1d97e",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#37"
+  ],
+  "hash": "3983d95da48e302a",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9965,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9965"
+ },
+ "task:slice-13-chat-and-generation-plan.md#42": {
+  "cardId": "4d8093f67ad4b453412f2cb4",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#12",
+   "task:slice-13-chat-and-generation-plan.md#38"
+  ],
+  "hash": "9a11d7192ef86241",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9966,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9966"
+ },
+ "task:slice-13-chat-and-generation-plan.md#43": {
+  "cardId": "8f61d11252edcfaecbff6730",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#42"
+  ],
+  "hash": "b4c5650ce04ad4ec",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9967,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9967"
+ },
+ "task:slice-13-chat-and-generation-plan.md#44": {
+  "cardId": "88dd79e8fdc43841eb3f7518",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#43",
+   "task:slice-13-chat-and-generation-plan.md#17"
+  ],
+  "hash": "5e613cd2f5307eaf",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9968,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9968"
+ },
+ "task:slice-13-chat-and-generation-plan.md#45": {
+  "cardId": "69662598e38271b88a4f6dec",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#31"
+  ],
+  "hash": "71346d4c0e79bd83",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9969,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9969"
+ },
+ "task:slice-13-chat-and-generation-plan.md#46": {
+  "cardId": "33571ac5fe78460bc3e26381",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#45",
+   "task:slice-13-chat-and-generation-plan.md#30",
+   "task:slice-13-chat-and-generation-plan.md#34"
+  ],
+  "hash": "f6f567021ba08288",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9970,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9970"
+ },
+ "task:slice-13-chat-and-generation-plan.md#47": {
+  "cardId": "88022870030b132535e8f79c",
+  "column": null,
+  "deps": [],
+  "hash": "dfba67530ca3c4bd",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9971,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9971"
+ },
+ "task:slice-13-chat-and-generation-plan.md#48": {
+  "cardId": "77a33f7363c623a420f6fbab",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#46",
+   "task:slice-13-chat-and-generation-plan.md#47"
+  ],
+  "hash": "142e2f3cf25fcdc8",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9972,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9972"
+ },
+ "task:slice-13-chat-and-generation-plan.md#5": {
+  "cardId": "7461f229548cbb9ad1a7b976",
+  "column": null,
+  "deps": [],
+  "hash": "905d6cd8a558b73b",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9929,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9929"
+ },
+ "task:slice-13-chat-and-generation-plan.md#6": {
+  "cardId": "3775a17fdc81c6d4feb6284d",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#5"
+  ],
+  "hash": "34f087f22c32852b",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9930,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9930"
+ },
+ "task:slice-13-chat-and-generation-plan.md#7": {
+  "cardId": "2f3b69c87682a50facd58cea",
+  "column": null,
+  "deps": [
+   "task:slice-13-chat-and-generation-plan.md#6"
+  ],
+  "hash": "d5bd0cfa523ef981",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9931,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9931"
+ },
+ "task:slice-13-chat-and-generation-plan.md#8": {
+  "cardId": "970ff75116e1517955f77818",
+  "column": null,
+  "deps": [],
+  "hash": "0b3ba96664b3d808",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9932,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9932"
+ },
+ "task:slice-13-chat-and-generation-plan.md#9": {
+  "cardId": "71f1463dbd3c7f913718274a",
+  "column": null,
+  "deps": [],
+  "hash": "555ac9995e5d28d9",
+  "path": "docs/specs/doing/slice-13-chat-and-generation-plan.md",
+  "sequentialId": 9933,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9933"
  },
  "task:slice-14-usage-cost-logging-plan.md#1": {
   "cardId": "6c2ff3e3dfd0d8d460a80b87",

@@ -44,6 +44,8 @@ Catalog of all pages in this wiki. Read this first when answering a query, then 
 * [Plan: Slice 10, copy gaps](specs/doing/slice-10-copy-gaps-plan.md) - Ordered tasks for slice 10, with the status of each task and the known limits. Replace of a matched rule waits for Core R2.
 * [Slice 10, dev probes](specs/doing/slice-10-probes.md) - The probe sheet for the rule PATCH, endorsement PATCH, and lookup file routes. Nobody ran the probes. The plan records what the Core source proves instead.
 * [Spec: Slice 12, ratings in the bundle and the rating generator](specs/doing/slice-12-ratings.md) - Part A puts every live rating and every rate of a scheme in the bundle and maps them on import. Until Core R21 is on the target, the import posts only the First Premium ratings and gives mapped rating files for the others. An AdmSuperUser import writes the rates. Part B drafts ratings from the rating section of a specification with the model.
+* [Spec: Slice 13, chat, voice, and generation](specs/doing/slice-13-chat-and-generation.md) - A chat that starts any action except a write. The person can hide personal data. Also writes on live, reports, voice, and author notes. A product specification and synthetic submissions. Removal of personal data, Excel tables, and Get quote.
+* [Plan: Slice 13, chat, voice, and generation](specs/doing/slice-13-chat-and-generation-plan.md) - 48 ordered tasks with acceptance criteria and checkpoints for slice 13.
 * [Spec stub: E1 with harder requests](specs/idea/e1-hard-requests.md) - A stub for an evaluation set of harder one-change requests, in the words that underwriters use, so that Assist can measure accuracy where E1 is saturated.
 
 ## Core requests

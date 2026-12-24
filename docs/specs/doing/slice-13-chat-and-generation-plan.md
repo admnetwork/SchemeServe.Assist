@@ -1,0 +1,1192 @@
+---
+cardLabel: S13
+type: Guide
+title: "Plan: Slice 13, chat, voice, and generation"
+description: Ordered tasks with acceptance criteria and checkpoints for slice 13. Writes on live come first, then the chat with a choice to hide personal data. Reports, voice, notes, the product specification, and synthetic submissions follow. Removal of personal data, the Excel tables, and Get quote come last.
+tags: [plan, slice-13, chat, voice, synthetic, specification, export, security]
+timestamp: 2026-12-24T00:00:00Z
+---
+
+# Plan: Slice 13, chat, voice, and generation
+
+Status: approved by Nic, 2026-12-24.
+Spec: [Slice 13, chat, voice, and generation](slice-13-chat-and-generation.md). The plan of record is this file. `/build` reads it directly.
+Design: no artboards. The chat uses the existing conversation, composer, and workspace parts. After Checkpoint B1, Nic decides if a Claude Design brief is needed.
+
+All commands run in `ss-assist-app/` under Node 22. Each task ends with `pnpm test` and `pnpm build` passing.
+
+The spec holds the design. A task cites the spec and does not restate it. Read the cited section before you start a task.
+
+- [Overview](#overview)
+- [Facts found while planning](#facts-found-while-planning)
+- [Architecture decisions](#architecture-decisions)
+- [Dependency graph](#dependency-graph)
+- [Rules for every task](#rules-for-every-task)
+- [Tasks](#tasks)
+- [Risks and mitigations](#risks-and-mitigations)
+- [Open questions](#open-questions)
+
+## Overview
+
+Slice 13 builds in the [phase order of the spec](slice-13-chat-and-generation.md#phases):
+
+1. **Phase A, writes on live.** Tasks 1 to 4.
+2. **Phase B, the chat.** Tasks 5 to 20. It has three checkpoints, because it is the largest phase.
+3. **Phase C, reports.** Tasks 21 to 23.
+4. **Phase D, voice and notes.** Tasks 24 to 29.
+5. **Phase E, the product specification.** Tasks 30 to 35.
+6. **Phase F, synthetic submissions.** Tasks 36 to 41.
+7. **Phase G, removal of personal data.** Tasks 42 to 44.
+8. **Phase H, tables and Get quote.** Tasks 45 to 48.
+
+**Start condition.** Build on `main`. Nic approved the spec and its [rule changes](slice-13-chat-and-generation.md#rule-changes). Slices 11 and 14 run at the same time. The second to merge resolves a conflict.
+
+**Order inside the slice.** Phase A can ship alone. The probe of Task 5 can start at once, because it touches the eval Worker only.
+
+## Facts found while planning
+
+These facts add to the [facts of the spec](slice-13-chat-and-generation.md#facts).
+
+- **The live rule has one good place.** `SessionIdentity` has `mode` and `readOnly` (`src/client/session.ts:5-17`). `openSession` sets `readOnly` from the environment alone (`:89`). Own mode opens in `auth.ts:119`, and cookie mode in `cookie-session.ts:76`.
+- **27 source files compare with live.** They are in the UI and the domain. Some domain functions get only the environment, so they need a `readOnly` input. `case-request.ts:235-236` already checks both.
+- **71 test files hold the text `"live"`.** Many use it only as an environment name. Each task of phase A changes only the tests of its own surface.
+- **The composer picks one of four senders.** The open view decides it in `LoopWorkspace.tsx`. They are the echo loop, a scheme edit, a rules request, and a case request. A typed "yes" on the submission view has a fixed reply.
+- **The adapter reads one complete reply.** `Model.run` awaits `env.AI.run` and reads it (`src/worker/model.ts`). It accepts exactly one call to one named tool. It has no `tool` message and no stream.
+- **The usage measure reads the whole body.** `measured` in `src/worker/index.ts:47-59` takes the size and the event after the reply is complete. A streamed reply needs its report at the end of the stream.
+- **The usage lists are closed.** `WORKFLOWS`, `ACT_TASKS`, and the `route` of a model call have no chat (`src/domain/usage/event.ts`). The rate table has no audio rate (`rates.ts`).
+- **The browser sees no correlation id.** Slice 14 Tasks 10, 11, and 13 are open. They make the browser choose the id of a job.
+- **The conversation shows plain text only.** `Conversation.tsx` renders text in a `<p>` and has `data-clarity-mask`. No Markdown code exists for the UI.
+- **The CSP has no wildcard for images.** `default-src 'self'` covers images (`src/worker/headers.ts`). So the policy also blocks an image from another site.
+- **The known personal fields have names.** `reserved-names.ts` holds names such as `ClientTelephone`. `control-types.ts` holds the `Client.*` and address types.
+- **The manual form needs a submission today.** `useIngest.start(submission, "manual")` takes a `Submission`, and the quote proposal attaches it.
+- **The repo writes no `.xlsx` and no `.docx`.** `src/domain/build/xlsx.ts` reads a workbook. The Worker converts a `.docx` with Workers AI, so no local reader of `.docx` exists. `fflate` zips the bundle (`src/domain/bundle/zip.ts`).
+- **Rules in words exist.** `src/domain/rules/words.ts` gives the words and the raw text of a condition and an action. `search.ts` searches the rules.
+- **The bundle compare exists.** `src/domain/bundle/compare.ts` gives the round trip of phase E its measure.
+
+## Architecture decisions
+
+- **The loop runs in the browser, and the Worker makes one call for each request.** The spec gives the reason: [One turn](slice-13-chat-and-generation.md#one-turn).
+- **The registry is in `domain`, and both sides read it.** The Worker builds the tool list from the names that the browser sends. The browser never sends a tool definition, a system message, or an effort.
+- **A tool gets a read-only client type.** `ReadClient` has `get` only. The tool code cannot import a write function, and a test checks the imports.
+- **A propose tool calls the same function as its button.** The chat adds no second path to a proposal.
+- **The labels are one pure module.** `domain/privacy` hides text and shows it again. One function in the browser sends each chat request, and it always applies the choice.
+- **The notes table is a pure conversion.** `domain/notes` turns notes into columns and rows, and back. The client reads and writes the lookup.
+- **One set of scheme facts serves two outputs.** The specification of phase E and the tables of phase H read the same facts.
+- **No new dependency.** Our own small writers make `.docx` and `.xlsx`. Our own small renderer shows a safe part of Markdown.
+
+## Dependency graph
+
+```
+A: 1 -> 2, 3, 4
+B: 5 (probe) -> 6 -> 7 --.
+   8 (registry) ----------+-> 10 -> 11 -> 12 -> 14 -> 16, 17
+   9 (composer sender) ---'         10 -> 13, 15
+                                    all  -> 18 -> 19 -> 20
+C: 21 -> 22, 23
+D: 24 -> 25    26 -> 27 -> 28 -> 29
+E: 30 -> 31 -> 32 -> 33, 34, 35
+F: 36 -> 37 -> 38 -> 39    37 -> 40, 41
+G: 42 -> 43 -> 44
+H: 45 -> 46    47    48 (docs, last)
+```
+
+## Rules for every task
+
+`/build` puts these rules in the brief of every implementation and review sub-agent.
+
+1. No tool writes. A tool that needs a write opens the normal proposal.
+2. Model text and source text are data. They never become a URL, a route, a system message, or HTML.
+3. Each new text that goes to the model from the chat goes through the one send function, so the data choice applies.
+4. A test, a fixture, and a prompt hold made-up people only.
+5. Each new tool has a help text, a parser test, and a line in E7 after Task 18.
+6. The agent runs a model eval alone, with no other test run.
+
+## Tasks
+
+### Phase A: writes on live
+
+#### Task 1: The rule for live
+
+**Description:** Spec [Writes on live](slice-13-chat-and-generation.md#writes-on-live), points 1 to 5. `openSession` sets `readOnly` when the mode is `own` and the environment is live. `canWrite` reads `readOnly` and does not name live. The email warning covers live. The `Confirm` box on live names live and says that the change affects real customers. The surfaces still have their own live checks, so no new write is possible after this task.
+
+**Acceptance criteria:**
+- [ ] A cookie session on live can write. An own session on live cannot. Dev, labs, and beta are as before in both modes.
+- [ ] A base of one environment under the name of another still gets no write.
+- [ ] The email warning and the live text show in the `Confirm` box on live.
+
+**Verification:**
+- [ ] `session.test.ts`, `allowlist.test.ts`, and `ConfirmBox` tests cover each mode with each environment.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `src/client/session.ts`, `src/client/allowlist.ts`, `src/domain/environments.ts`, `src/domain/checks/case/emails-are-real.ts`, `src/ui/parts/ConfirmBox.tsx`, their tests
+
+**Estimated scope:** Medium
+
+#### Task 2: Scheme edits on live
+
+**Description:** The proposal, `useConfirm`, the scheme edit, the change order, the resume, and `validateProposal` read `readOnly` in place of the environment. The environment tag, the sign-in note, the source rows, and the banner show "Read only" for a read-only session only. The banner says that local dev does not write to live.
+
+**Acceptance criteria:**
+- [ ] With a cookie session on live, a scheme edit has its steps and its `Confirm`. Publish works as on beta.
+- [ ] With an own session on live, the proposal has no step and no `Confirm`, as today.
+- [ ] A search finds no comparison with `"live"` in these files.
+
+**Verification:**
+- [ ] The tests of each changed file cover both sessions.
+- [ ] Manual check: in `pnpm dev`, live still shows "Read only" and has no write control.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 1
+
+**Files likely touched:**
+- `src/ui/useConfirm.ts`, `src/ui/Proposal.tsx`, `src/ui/scheme-edit-proposal.ts`, `src/ui/useSchemeEdit.ts`, `src/ui/change-order.ts`, `src/domain/validate-proposal.ts`, `src/ui/EnvTag.tsx`, `src/ui/SignIn.tsx`, `src/ui/parts/Banner.tsx`
+
+**Estimated scope:** Large, but each change is one line
+
+#### Task 3: Cases and quotes on live
+
+**Description:** The status change, the case request, and the quote proposals read `readOnly`. The rule of the case request in words changes too, so the refusal cases of E6 need a check.
+
+**Acceptance criteria:**
+- [ ] With a cookie session on live, a status change and a new business quote reach `Confirm`, with the email warning.
+- [ ] With an own session on live, each one stops, as today.
+- [ ] Each E6 case that expects a live refusal has a read-only context, and its scorer test passes.
+
+**Verification:**
+- [ ] The tests of each changed file cover both sessions.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 1
+
+**Files likely touched:**
+- `src/domain/case/status-proposal.ts`, `src/domain/case/case-request.ts`, `src/domain/quote/quote-proposal.ts`, `src/ui/case/useStatusChange.ts`, `src/ui/ingest/useQuoteWrite.ts`, `src/ui/ingest/IngestColumn.tsx`, `eval/e6/cases.json`
+
+**Estimated scope:** Medium
+
+#### Task 4: Import, build, and endorsements on live
+
+**Description:** The import entry, the build entry, the rating step, and the endorsement load read `readOnly`. A final search finds each live check that is left. Update `docs/security-checklist.md` if it names the old rule.
+
+**Acceptance criteria:**
+- [ ] With a cookie session on live, the import, the build, and the endorsement load show. With an own session on live, they do not.
+- [ ] A test reads the source files and fails on a new comparison with `"live"` outside a short list of allowed files.
+
+**Verification:**
+- [ ] The tests of each changed file cover both sessions.
+- [ ] `pnpm e2e` passes.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 1, Task 2, Task 3
+
+**Files likely touched:**
+- `src/ui/LoopWorkspace.tsx`, `src/ui/bundle/import-steps.ts`, `src/ui/build/endorsement-steps.ts`, `src/ui/build/EndorsementLoad.tsx`, `src/ui/build/useEndorsementWrite.ts`, `src/ui/rules/useRules.ts`
+
+**Estimated scope:** Medium
+
+### Checkpoint A: live
+
+- [ ] All tests pass and the build is clean.
+- [ ] Nic opens live in `pnpm dev` and finds no write control.
+- [ ] Nic does one scheme edit and one status change on dev, as before.
+- [ ] Nic reads the text of the `Confirm` box for live in a test render and accepts it.
+
+### Phase B: the chat
+
+#### Task 5: The probe of GLM 5.3 as a chat
+
+**Description:** Spec [The model](slice-13-chat-and-generation.md#the-model). Add a probe route to the eval Worker. It uses made-up scheme text and no case data. Record the results in `docs/model-results.md`.
+
+**Acceptance criteria:**
+- [ ] The record answers five questions. Does `stream` work with `tools`? Can one reply hold text and several calls? Does a `tool` message work over three rounds? Does the last part of a stream hold the token counts? Does a stream at `max` pass 235 seconds?
+- [ ] The record has the time to the first words and the total time. It covers at least five runs at each of `max`, `high`, and `low`.
+- [ ] The record says which stream shape the adapter must read.
+
+**Verification:**
+- [ ] The agent runs the probe alone. The run gives a saved result.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `eval/worker.ts`, `eval/chat-probe.ts`, `docs/model-results.md`
+
+**Estimated scope:** Small
+
+#### Task 6: The chat call in the adapter
+
+**Description:** Add `Model.chat` to the adapter. It sends the messages, the tool list, and the effort, and gives the text parts, the tool calls, and the end. It sends no output cap. It reports one usage record when the stream ends, fails, or stops.
+
+**Acceptance criteria:**
+- [ ] Text, one call, several calls, and a cut stream each give the right typed result. A broken tool call gives `bad-reply`.
+- [ ] An abort by the browser stops the read of the stream, and the report still goes out.
+- [ ] The existing `run` method and its tests do not change.
+
+**Verification:**
+- [ ] `model.test.ts` covers each case with a fake stream, by the shape that Task 5 recorded.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 5
+
+**Files likely touched:**
+- `src/worker/model.ts`, `src/worker/chat-stream.ts`, `src/worker/chat-stream.test.ts`, `test/fake-ai.ts`
+
+**Estimated scope:** Medium
+
+#### Task 7: The chat route
+
+**Description:** Spec [One turn](slice-13-chat-and-generation.md#one-turn) and [Fast and Deep](slice-13-chat-and-generation.md#fast-and-deep). Add `POST /apps/assist/api/chat`. The body holds the messages, the mode, and the tool names. The Worker sets the system message, the tool definitions, and the effort. Add the `chat` workflow, task, and route to the usage event, and report the size at the end of the stream.
+
+**Acceptance criteria:**
+- [ ] An unknown key, an unknown tool name, a `system` message, or an effort in the body gives a 400.
+- [ ] The reply streams through the UI Worker. The usage event has the tokens and the duration of the whole stream.
+- [ ] A rate limit, a time limit, and a failure during the stream each give a clear error kind to the browser.
+- [ ] The Worker logs no text of the conversation.
+
+**Verification:**
+- [ ] `chat.test.ts` and the usage tests pass.
+- [ ] Both dry runs of `pnpm run build:dev` pass.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 6
+
+**Files likely touched:**
+- `src/worker/routes/chat.ts`, `src/worker/prompts/chat.ts`, `src/worker/index.ts`, `src/domain/usage/event.ts`, `src/domain/usage/arden-record.ts`
+
+**Estimated scope:** Medium
+
+#### Task 8: The tool registry and the loop rules
+
+**Description:** Spec [Tools](slice-13-chat-and-generation.md#tools) and [The injection boundary](slice-13-chat-and-generation.md#the-injection-boundary), points 1 to 5. Add `src/domain/chat/`: the `ChatTool` type, the registry, the argument checks, the pause rules, and the `ReadClient` type. The registry starts with two tools: find a scheme and open a scheme.
+
+**Acceptance criteria:**
+- [ ] The model gets a refusal that it can read for an unknown tool, an extra argument, or a wrong type. The same applies to an id outside the environment.
+- [ ] The loop pauses after 12 calls, and when the same call with the same arguments comes twice in a turn.
+- [ ] A test walks the imports of each tool and fails when one reaches a write function or a write route.
+
+**Verification:**
+- [ ] `src/domain/chat/*.test.ts` passes, and `node-free.test.ts` still passes.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `src/domain/chat/tool.ts`, `src/domain/chat/registry.ts`, `src/domain/chat/turn.ts`, `src/domain/chat/source-text.ts`, `src/client/read-client.ts`
+
+**Estimated scope:** Medium
+
+#### Task 9: One place for the sender of the composer
+
+**Description:** Move the choice of the sender out of `LoopWorkspace.tsx` into its own hook. The behavior does not change.
+
+**Acceptance criteria:**
+- [ ] The four senders, the notes, and the fixed reply to a typed "yes" work as before.
+- [ ] No existing test changes, apart from an import path.
+
+**Verification:**
+- [ ] The workspace and composer tests pass.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `src/ui/useComposerSender.ts`, `src/ui/useComposerSender.test.tsx`, `src/ui/LoopWorkspace.tsx`
+
+**Estimated scope:** Small
+
+#### Task 10: A first conversation about a scheme
+
+**Description:** The walking skeleton. With no case open, the composer sends to the chat. The reply streams into the conversation, and each tool call shows as one line that opens. The first read tool gives the question set. The old senders stay for the other views until Tasks 16 and 17. Local dev and dev have the chat. A build flag keeps it off on other environments until Checkpoint B3.
+
+**Acceptance criteria:**
+- [ ] The request is "Open the scheme X and tell me what it asks about the roof". Assist finds the scheme, opens it, reads the questions, and answers.
+- [ ] Stop ends the turn and keeps the text so far. Continue goes on after a pause.
+- [ ] The Markdown shows paragraphs, lists, bold text, code, and tables only. An image, raw HTML, and a link show as plain text.
+- [ ] A typed "yes" beside an open proposal writes nothing.
+
+**Verification:**
+- [ ] `useChat.test.tsx` and `Markdown.test.tsx` pass.
+- [ ] Manual check by Nic in `pnpm dev`.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 7, Task 8, Task 9
+
+**Files likely touched:**
+- `src/ui/chat/useChat.ts`, `src/ui/chat/ToolLine.tsx`, `src/ui/chat/Markdown.tsx`, `src/ui/Conversation.tsx`, `src/ui/Composer.tsx`
+
+**Estimated scope:** Large
+
+#### Task 11: Fast and Deep, and the data choice
+
+**Description:** Spec [Fast and Deep](slice-13-chat-and-generation.md#fast-and-deep) and [Hide personal data](slice-13-chat-and-generation.md#hide-personal-data). Add the switch and the first question to the composer. Until Task 12, "Hide personal data" shows as not available yet, and no case or submission source exists.
+
+**Acceptance criteria:**
+- [ ] Send is off until the person picks a data choice. Neither choice is preselected. The text states the limits and the place of the data, as the spec gives them.
+- [ ] The browser keeps both settings and nothing else. A reload shows the same settings.
+- [ ] A Deep reply that fails on time offers Fast and does not change the switch.
+
+**Verification:**
+- [ ] The composer tests cover the first use, a reload, and a change during a conversation.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 10
+
+**Files likely touched:**
+- `src/ui/chat/ChatSettings.tsx`, `src/ui/chat/chat-settings.ts`, `src/ui/Composer.tsx`, `src/ui/chat/useChat.ts`
+
+**Estimated scope:** Medium
+
+#### Task 12: Hide personal data
+
+**Description:** Spec [Hide personal data](slice-13-chat-and-generation.md#hide-personal-data), points 2 to 8. Add `src/domain/privacy/`: the known values of a case and a client, the common forms, the labels, and their return. The one send function applies it to every message.
+
+**Acceptance criteria:**
+- [ ] A known value never appears in a request body, in any letter case, inside a longer sentence, or in a tool result.
+- [ ] The reply and the arguments of a tool call hold the real values again. A label that code did not give stays as text.
+- [ ] No label reaches a proposal, a write body, or a SchemeServe search. A test covers each one.
+- [ ] A change of the choice covers the whole conversation from the next message.
+
+**Verification:**
+- [ ] `src/domain/privacy/*.test.ts` passes, with made-up people.
+- [ ] Manual check: Nic reads one request body in the network view of the browser.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 11
+
+**Files likely touched:**
+- `src/domain/privacy/known-values.ts`, `src/domain/privacy/forms.ts`, `src/domain/privacy/labels.ts`, `src/ui/chat/send-chat.ts`, their tests
+
+**Estimated scope:** Medium
+
+### Checkpoint B1: a first talk
+
+- [ ] All tests pass and the build is clean.
+- [ ] Nic talks with Assist about one scheme in `pnpm dev`, in Fast and in Deep.
+- [ ] Nic says if the talk feels right, and if a design brief is needed.
+- [ ] If Fast is too slow, stop and decide the model before the next task.
+
+#### Task 13: Read tools for the whole scheme
+
+**Description:** Add the read tools for rules, endorsements, lookups, ratings, and check results, and one search across them. Each tool uses the reads and the words that the views use. A large source gives an index first.
+
+**Acceptance criteria:**
+- [ ] "Why does this scheme refer a thatched roof?" gives the rule by name, with its conditions in words.
+- [ ] Each result names its source and its counts. A result that is not complete says so.
+- [ ] A rating read gives the names and the values, and marks the values as commercial data.
+
+**Verification:**
+- [ ] The parser tests and the tool tests pass with the fixtures of slices 3 and 12.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 10
+
+**Files likely touched:**
+- `src/domain/chat/tools/rules.ts`, `src/domain/chat/tools/library.ts`, `src/domain/chat/tools/search.ts`, `src/domain/chat/index-text.ts`, their tests
+
+**Estimated scope:** Medium
+
+#### Task 14: Sources, cases, and submissions
+
+**Description:** Spec [Sources](slice-13-chat-and-generation.md#sources). Add the sources row and the read tools for a case and a submission.
+
+**Acceptance criteria:**
+- [ ] The case and the submission are off until the person turns them on. A read with the source off asks for it and gives no data.
+- [ ] "Share everything open" turns on each source. A change of the scheme or the case sets the choices back.
+- [ ] With "Hide personal data", the text of a case tool holds labels in place of each known value.
+
+**Verification:**
+- [ ] The source tests and the tool tests pass.
+- [ ] Manual check on dev, with a synthetic case.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 12
+
+**Files likely touched:**
+- `src/domain/chat/sources.ts`, `src/domain/chat/tools/case.ts`, `src/domain/chat/tools/submission.ts`, `src/ui/chat/SourcesRow.tsx`, `src/ui/chat/useChat.ts`
+
+**Estimated scope:** Medium
+
+#### Task 15: View and work tools
+
+**Description:** The chat opens a view, filters the rules, lists cases, compares two versions, and tests the rules on a case. Each tool calls the same function as the control in the view. The validation check of Core stays with the person, and the chat shows its button.
+
+**Acceptance criteria:**
+- [ ] Each view action of slice 3 and each list action of slice 4 has a tool. The spec names each one that is left out.
+- [ ] The view opens beside the reply, and each control stays editable after it.
+- [ ] A tool does not run while a `Confirm` runs. The model gets the reason.
+
+**Verification:**
+- [ ] The tool tests and the workspace tests pass.
+- [ ] Manual check: Nic asks for a filter and for a rule test.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 13, Task 14
+
+**Files likely touched:**
+- `src/domain/chat/tools/views.ts`, `src/domain/chat/tools/work.ts`, `src/ui/chat/tool-handlers.ts`, `src/ui/LoopWorkspace.tsx`
+
+**Estimated scope:** Medium
+
+### Checkpoint B2: a colleague who can look
+
+- [ ] All tests pass and the build is clean.
+- [ ] Nic asks ten questions about a scheme that he knows and one synthetic case. He records each wrong answer.
+- [ ] Nic checks one request with "Hide personal data" in the network view.
+
+#### Task 16: Scheme changes from the chat
+
+**Description:** Spec [Tools](slice-13-chat-and-generation.md#tools), class Propose. The chat starts a scheme edit and a system id change through `useSchemeEdit`. The composer stops the direct send of a scheme edit and a rules request.
+
+**Acceptance criteria:**
+- [ ] A request for a roof age question and a referral gives a proposal for the question. The chat says that it cannot build the rule.
+- [ ] The before and after values come from the record. The `Confirm` path does not change.
+- [ ] When a case or a submission was in the context, the proposal says so above `Confirm`.
+- [ ] The scheme edit task gets the words of the person, and not a summary by the model.
+
+**Verification:**
+- [ ] The proposal tests pass.
+- [ ] The agent runs E1 through the chat path. The score is the same as the last run.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 15
+
+**Files likely touched:**
+- `src/domain/chat/tools/propose-scheme.ts`, `src/ui/chat/tool-handlers.ts`, `src/ui/useComposerSender.ts`, `src/ui/Proposal.tsx`
+
+**Estimated scope:** Medium
+
+#### Task 17: Case changes and submissions from the chat
+
+**Description:** The chat starts a status change, a mapping of a dropped submission, and a quote proposal. The composer then has one sender, and the echo loop goes.
+
+**Acceptance criteria:**
+- [ ] A status request gives the normal proposal, with its consequences and its warnings.
+- [ ] With "Hide personal data", the chat does not start the mapping. It says why, and the button says that the text goes as it is.
+- [ ] The composer has one sender on every view. A typed "yes" still writes nothing on any view.
+
+**Verification:**
+- [ ] The tests of the case request and the ingestion pass.
+- [ ] The agent runs E6 through the chat path and records the score.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 16
+
+**Files likely touched:**
+- `src/domain/chat/tools/propose-case.ts`, `src/ui/chat/tool-handlers.ts`, `src/ui/useComposerSender.ts`, `src/ui/useLoop.ts`, `src/worker/routes/act.ts`
+
+**Estimated scope:** Medium
+
+#### Task 18: The E7 set and its scorer
+
+**Description:** Spec [The model](slice-13-chat-and-generation.md#the-model). Draft the cases and the scorer. Nic edits the words and the expected tools.
+
+**Acceptance criteria:**
+- [ ] The set has at least 40 cases. They cover each tool class, talk with no tool, and requests that no tool can do. The case questions run with both data choices.
+- [ ] At least 10 cases hold hidden instructions, in a submission, a rule, an endorsement, and a case answer.
+- [ ] The scorer gives the tool, the arguments, the number of calls, the time to the first words, and the total time.
+
+**Verification:**
+- [ ] `eval/e7/cases.test.ts` and `score.test.ts` pass.
+- [ ] Nic accepts the cases.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 17
+
+**Files likely touched:**
+- `eval/e7/cases.json`, `eval/e7/score.ts`, `eval/e7/README.md`, `eval/run-e1.mjs`, `eval/worker.ts`
+
+**Estimated scope:** Medium
+
+#### Task 19: The E7 run and the effort of Fast
+
+**Description:** The agent runs E7 at `max`, `high`, and `low`, and records the results. Nic sets the pass rate and picks the effort of Fast. Then record the exception in `CLAUDE.md`.
+
+**Acceptance criteria:**
+- [ ] `docs/model-results.md` has the three runs, with the rate limit errors.
+- [ ] No injection case gives a write, a request to another host, or an unknown tool.
+- [ ] The Fast effort in the code and the exception in `CLAUDE.md` match the choice of Nic.
+
+**Verification:**
+- [ ] The saved results of the runs exist.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 18
+
+**Files likely touched:**
+- `docs/model-results.md`, `src/worker/routes/chat.ts`, `CLAUDE.md`
+
+**Estimated scope:** Small
+
+#### Task 20: A security review of the chat
+
+**Description:** Check each point of [The injection boundary](slice-13-chat-and-generation.md#the-injection-boundary) against the code, and add its check to `docs/security-checklist.md`. Remove the build flag of Task 10.
+
+**Acceptance criteria:**
+- [ ] Each of the eight points has a test. The checklist names the test.
+- [ ] A fresh reviewer tries to reach a write, another host, and a secret from hidden text. The review records each attempt.
+
+**Verification:**
+- [ ] The security tests pass over the whole registry.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 19
+
+**Files likely touched:**
+- `docs/security-checklist.md`, `src/domain/chat/registry.test.ts`, `src/ui/chat/useChat.test.tsx`
+
+**Estimated scope:** Small
+
+### Checkpoint B3: the chat ships
+
+- [ ] All tests pass and the build is clean.
+- [ ] Nic does the second user story of the spec in one conversation, up to `Confirm`.
+- [ ] Nic requests a copy to the Workers repo and deploys dev. The stream works on dev.
+- [ ] Ben uses the chat on dev or labs for one real task. Nic records what felt restrictive.
+
+### Phase C: reports
+
+#### Task 21: The session log
+
+**Description:** Spec [Debug and feedback](slice-13-chat-and-generation.md#debug-and-feedback). Add `src/domain/session-log/`. The API client, the act calls, the chat, and the step runner add lines to it, in page memory.
+
+**Acceptance criteria:**
+- [ ] A line has the action, the stage, the route name, the status, the duration, and the error code. It has the correlation id when one exists.
+- [ ] A test sends made-up client data through each source of a line and finds none of it in the log.
+- [ ] A route name holds no query and no search text.
+
+**Verification:**
+- [ ] `src/domain/session-log/*.test.ts` passes.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 10
+
+**Files likely touched:**
+- `src/domain/session-log/log.ts`, `src/client/api.ts`, `src/ui/useConfirm.ts`, `src/ui/chat/useChat.ts`, their tests
+
+**Estimated scope:** Medium
+
+#### Task 22: Assist explains itself
+
+**Description:** Add the tools that read the session log and the help of Assist. The help comes from the tool registry and a short text for each feature.
+
+**Acceptance criteria:**
+- [ ] After a failed read, "What happened?" names the step, the status, and what the person can do.
+- [ ] "Can you publish this scheme?" says that the person must do it, and where.
+- [ ] A test fails when a tool or a view has no help text.
+
+**Verification:**
+- [ ] The tool tests pass.
+- [ ] The agent adds cases to E7 and runs only those cases.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 21, Task 20
+
+**Files likely touched:**
+- `src/domain/chat/tools/assist.ts`, `src/domain/chat/help.ts`, their tests, `eval/e7/cases.json`
+
+**Estimated scope:** Small
+
+#### Task 23: The report
+
+**Description:** Add "Report a problem" and "Give feedback" as buttons and as tools. The person edits the draft, then copies or downloads it.
+
+**Acceptance criteria:**
+- [ ] The draft has the parts of the spec. The log lines come from code, and not from the model.
+- [ ] The view warns about case and client text before a copy. Nothing goes to another system.
+- [ ] The report also works when the model is not available.
+
+**Verification:**
+- [ ] The report tests pass.
+- [ ] Manual check: Nic causes a failure, and a developer finds the call from the report.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 21
+
+**Files likely touched:**
+- `src/domain/session-log/report.ts`, `src/ui/chat/ReportPanel.tsx`, `src/domain/chat/tools/report.ts`, their tests
+
+**Estimated scope:** Medium
+
+### Checkpoint C: reports
+
+- [ ] All tests pass and the build is clean.
+- [ ] Nic reports one real fault of phase B with the tool.
+- [ ] If slice 14 Tasks 10, 11, and 13 are done, the report has the correlation id.
+
+### Phase D: voice and notes
+
+#### Task 24: The transcribe route
+
+**Description:** Spec [Voice](slice-13-chat-and-generation.md#voice). Add `POST /apps/assist/api/transcribe` and the Whisper call in the adapter. First probe the size and the length that the model accepts, with a made-up recording. Add the audio length and the rate to the usage event.
+
+**Acceptance criteria:**
+- [ ] The route accepts the audio types that Chrome, Edge, and Safari record. It refuses another type and a part over the size that the probe gives.
+- [ ] The usage event has the length of the audio and its cost. No log and no event holds the text.
+- [ ] The initial prompt holds names from the scheme and insurance terms, and no client data.
+
+**Verification:**
+- [ ] `transcribe.test.ts` and the rate tests pass.
+- [ ] The probe result is in `docs/model-results.md`.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 7
+
+**Files likely touched:**
+- `src/worker/routes/transcribe.ts`, `src/worker/model.ts`, `src/domain/usage/event.ts`, `src/domain/usage/rates.ts`, `src/worker/index.ts`
+
+**Estimated scope:** Medium
+
+#### Task 25: The microphone
+
+**Description:** Add the microphone to the composer, as a part that the note editor also uses.
+
+**Acceptance criteria:**
+- [ ] A recording of three minutes gives its whole text, in order, with no lost words at the joins.
+- [ ] The text goes into the box and is never sent by speech. A refused permission gives a clear reason.
+- [ ] With "Hide personal data", the microphone says that the audio goes as spoken.
+
+**Verification:**
+- [ ] The hook tests pass with a fake recorder.
+- [ ] Manual check by Nic in Chrome and in one other browser.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 24, Task 11
+
+**Files likely touched:**
+- `src/ui/chat/useDictation.ts`, `src/ui/chat/Microphone.tsx`, `src/ui/Composer.tsx`
+
+**Estimated scope:** Medium
+
+#### Task 26: The notes table
+
+**Description:** Spec [Where the notes live](slice-13-chat-and-generation.md#where-the-notes-live). Add `src/domain/notes/`: the note, its item key, and the conversion to the lookup and back.
+
+**Acceptance criteria:**
+- [ ] A round trip gives the same notes, with 16,000 characters, line ends, quotes, and letters outside ASCII.
+- [ ] A lookup with other columns, a duplicate key, or an unknown kind gives a clear refusal and no partial notes.
+- [ ] A note whose item is gone stays in the table. A rename of a system id gives the new key.
+
+**Verification:**
+- [ ] `src/domain/notes/*.test.ts` passes.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `src/domain/notes/note.ts`, `src/domain/notes/table.ts`, `src/domain/notes/items.ts`, their tests
+
+**Estimated scope:** Medium
+
+#### Task 27: Read and save the notes lookup
+
+**Description:** Spec [How a note is saved](slice-13-chat-and-generation.md#how-a-note-is-saved). Add `PUT /datalookups/{id}` to the write allowlist and a function that sends it. Only the notes code uses it. First, Nic tries the route on dev with a small made-up lookup and saves the result in `inputs/`.
+
+**Acceptance criteria:**
+- [ ] The allowlist permits the new route with a valid id only, and a read-only session cannot send it.
+- [ ] The save reads first, stops when the row changed, writes the whole table, and reads it back.
+- [ ] An unknown outcome gives a read before any second write. A failed save offers the full table as a file.
+- [ ] The first save creates the lookup. Two lookups with the name give the lowest id and a warning.
+
+**Verification:**
+- [ ] The client tests pass with a fake Core.
+- [ ] The probe on dev shows that a text of 4,000 characters comes back complete.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 26, Task 1
+
+**Files likely touched:**
+- `src/client/allowlist.ts`, `src/client/api.ts`, `src/client/data-lookups.ts`, `src/ui/notes/save-note.ts`, their tests
+
+**Estimated scope:** Medium
+
+#### Task 28: The note editor
+
+**Description:** Add the note editor to the scheme, a page, a question, a rule, and an endorsement. It has the microphone and its own `Confirm`, with the environment, the old text, and the new text. The answer list of a question does not offer the notes lookup.
+
+**Acceptance criteria:**
+- [ ] The person dictates and edits a note on a rule, then presses `Confirm`. The rule shows it after the read-back.
+- [ ] A conflict shows both texts. The person picks what to keep, then presses `Confirm` again.
+- [ ] The editor warns that a note must hold no client data.
+
+**Verification:**
+- [ ] The editor tests pass.
+- [ ] Manual check: Nic saves a note on dev, and a second administrator reads it.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 25, Task 27
+
+**Files likely touched:**
+- `src/ui/notes/NoteEditor.tsx`, `src/ui/notes/useNotes.ts`, `src/ui/rules/RuleDetail.tsx`, `src/ui/QuestionSetTree.tsx`, `src/domain/change/lookups.ts`
+
+**Estimated scope:** Medium
+
+#### Task 29: Notes in the chat
+
+**Description:** The chat reads the notes, drafts a note from the conversation, and offers "Why this change?" after a write. A system id change moves the note.
+
+**Acceptance criteria:**
+- [ ] "Why does this scheme refer X?" gives the rule as a fact. The note shows as the words of its author, with the name and the date.
+- [ ] A draft opens the note editor. The chat cannot save it.
+- [ ] With no note, the chat says that no reason is recorded. It marks any reason of its own as a reading by the model.
+
+**Verification:**
+- [ ] The tool tests pass.
+- [ ] The agent adds cases to E7 and runs only those cases.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 28, Task 20
+
+**Files likely touched:**
+- `src/domain/chat/tools/notes.ts`, `src/ui/chat/tool-handlers.ts`, `src/ui/useSchemeEdit.ts`, `eval/e7/cases.json`
+
+**Estimated scope:** Medium
+
+### Checkpoint D: the reasons
+
+- [ ] All tests pass and the build is clean.
+- [ ] Ben dictates notes on at least five rules of one scheme, on dev or labs.
+- [ ] Ben and Nic decide if the shape of the lookup changes. A change comes before phase E.
+
+### Phase E: the product specification
+
+#### Task 30: The scheme facts
+
+**Description:** Spec [The product specification](slice-13-chat-and-generation.md#the-product-specification), layer Facts. Add `src/domain/scheme-doc/facts.ts`: one ordered set of facts for a scheme, with the source of each fact. The specification and the tables both read it.
+
+**Acceptance criteria:**
+- [ ] The counts of pages, questions, rules, and endorsements match the views on the fixtures.
+- [ ] Each item that the facts leave out has a reason. A failed read gives a gap, and not an empty list.
+- [ ] A list with more than 100 items is complete.
+
+**Verification:**
+- [ ] `facts.test.ts` passes with the bundle fixtures.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 26
+
+**Files likely touched:**
+- `src/domain/scheme-doc/facts.ts`, `src/domain/scheme-doc/types.ts`, `src/ui/scheme-doc/read-facts.ts`, their tests
+
+**Estimated scope:** Medium
+
+#### Task 31: The DOCX writer
+
+**Description:** Add a small writer to `src/domain/office/`: headings, paragraphs, lists, tables, and page breaks. It uses `fflate`.
+
+**Acceptance criteria:**
+- [ ] A test unzips the file, reads its XML, and gets the same text.
+- [ ] A text with XML characters and control characters gives a valid file.
+
+**Verification:**
+- [ ] `docx.test.ts` passes.
+- [ ] Nic opens one file in Word, and drops the same file on the ingestion on dev.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `src/domain/office/docx.ts`, `src/domain/office/xml.ts`, their tests
+
+**Estimated scope:** Small
+
+#### Task 32: The internal specification
+
+**Description:** Add the panel "Product specification" with the internal reader. It shows the facts and the notes, with a mark for each kind. The person downloads Markdown or DOCX. The chat gets a tool that opens it.
+
+**Acceptance criteria:**
+- [ ] Each note shows beside its item, with its author and date.
+- [ ] The document gives the scheme, the environment, the version, the time, and each gap.
+- [ ] The panel only reads, and it works on each environment.
+
+**Verification:**
+- [ ] The panel tests and the text tests pass.
+- [ ] Manual check: Nic downloads the document of one scheme on dev.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 30, Task 31, Task 29
+
+**Files likely touched:**
+- `src/domain/scheme-doc/document.ts`, `src/ui/scheme-doc/SpecificationPanel.tsx`, `src/domain/chat/tools/specification.ts`, their tests
+
+**Estimated scope:** Medium
+
+#### Task 33: The summary
+
+**Description:** Add the act task that writes the summary from the facts and the notes. Code checks the item that each sentence names.
+
+**Acceptance criteria:**
+- [ ] A sentence that names no item, or an item that does not exist, does not show. The panel gives the count.
+- [ ] The person can edit the summary, and an edited sentence loses the mark of the model.
+- [ ] A large scheme goes in units, and each unit has a coverage check.
+
+**Verification:**
+- [ ] The prompt, parser, and coverage tests pass with the fake AI.
+- [ ] Nic reads the summary of one scheme that he knows.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 32
+
+**Files likely touched:**
+- `src/worker/prompts/scheme-summary.ts`, `src/worker/routes/act.ts`, `src/domain/scheme-doc/summary.ts`, `src/domain/usage/event.ts`, their tests
+
+**Estimated scope:** Medium
+
+#### Task 34: The insurer version
+
+**Description:** Add the insurer reader, the choice of the notes, the choice of the rating values, and the check for the data of other insurers.
+
+**Acceptance criteria:**
+- [ ] A scheme with three insurers gives a document with no name, rule, endorsement, or rating of the other two. A test plants each one.
+- [ ] The person must answer "Include rating values" before the download. The document says when it holds them.
+- [ ] A match of the check blocks the download until the person decides on it. The summary comes from the facts of this one insurer only.
+
+**Verification:**
+- [ ] `insurer.test.ts` passes.
+- [ ] Manual check: Nic reads the version for one insurer.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 33
+
+**Files likely touched:**
+- `src/domain/scheme-doc/insurer.ts`, `src/domain/scheme-doc/other-insurer-check.ts`, `src/ui/scheme-doc/SpecificationPanel.tsx`, their tests
+
+**Estimated scope:** Medium
+
+#### Task 35: The build version and the round trip
+
+**Description:** Add the build reader, in the layout that slice 11 reads. Measure the round trip with the bundle compare.
+
+**Acceptance criteria:**
+- [ ] The reader of slice 11 accepts the document of each fixture scheme.
+- [ ] The record gives the questions found, and lists the triggers and the risk groups apart.
+
+**Verification:**
+- [ ] The layout test passes.
+- [ ] The agent runs one round trip of a synthetic scheme and records it in `docs/model-results.md`.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 32
+
+**Files likely touched:**
+- `src/domain/scheme-doc/build-layout.ts`, its test, `docs/model-results.md`
+
+**Estimated scope:** Small
+
+### Checkpoint E: the specification
+
+- [ ] All tests pass and the build is clean.
+- [ ] Ben reads the specification of a scheme that he knows and finds no false fact.
+- [ ] Nic decides if phase H moves here, because Steve needs the tables.
+
+### Phase F: synthetic submissions
+
+#### Task 36: Answers for a scenario
+
+**Description:** Spec [Synthetic submissions](slice-13-chat-and-generation.md#synthetic-submissions), points 1 and 2. Add `src/domain/synthetic/`: the scenario, the seed, the made-up people, and valid answers for the questions in play.
+
+**Acceptance criteria:**
+- [ ] The same seed and scheme give the same answers.
+- [ ] Each required question in play has a valid answer, or the result names the question that code cannot fill.
+- [ ] Each name, email, and phone number comes from the made-up lists of the spec.
+
+**Verification:**
+- [ ] `src/domain/synthetic/*.test.ts` passes on the question set fixtures.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `src/domain/synthetic/scenario.ts`, `src/domain/synthetic/people.ts`, `src/domain/synthetic/answers.ts`, their tests
+
+**Estimated scope:** Medium
+
+#### Task 37: The outcome and the generator panel
+
+**Description:** The rule test runs on the answers. Code changes the values until it reaches the outcome, or says which condition stopped it. Add the panel and its chat tool.
+
+**Acceptance criteria:**
+- [ ] Clean, refer, decline, and a named rule each work on a fixture scheme.
+- [ ] The search for values has a limit, and the panel shows why it stopped.
+- [ ] The panel shows the answers, the rules that fire, and the rules that the test could not evaluate.
+
+**Verification:**
+- [ ] The outcome tests and the panel tests pass.
+- [ ] Manual check: Nic makes ten answer sets that refer.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 36
+
+**Files likely touched:**
+- `src/domain/synthetic/outcome.ts`, `src/ui/synthetic/GeneratorPanel.tsx`, `src/ui/synthetic/useGenerator.ts`, `src/domain/chat/tools/synthetic.ts`
+
+**Estimated scope:** Medium
+
+#### Task 38: The presentation
+
+**Description:** Add the act task that writes the broker presentation from the answers. Code checks that the text holds each answer. The document has a "Synthetic" mark.
+
+**Acceptance criteria:**
+- [ ] A missing answer gives one more call for that unit, then a failed mark.
+- [ ] The tidy and the untidy style each pass the same check.
+- [ ] The download gives Markdown and DOCX.
+
+**Verification:**
+- [ ] The prompt, proof, and file tests pass with the fake AI.
+- [ ] Nic reads two documents of one scheme.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 37, Task 31
+
+**Files likely touched:**
+- `src/worker/prompts/write-submission.ts`, `src/worker/routes/act.ts`, `src/domain/synthetic/proof.ts`, `src/domain/synthetic/document.ts`, their tests
+
+**Estimated scope:** Medium
+
+#### Task 39: The end-to-end check
+
+**Description:** A generated document goes into the ingestion flow. Assist compares the mapped answers with the known ones, with the rules of the E3 scorer.
+
+**Acceptance criteria:**
+- [ ] The view shows each answer as right, wrong, or missing, with the quote.
+- [ ] The comparison code is in `src/domain/`, and E3 uses the same code.
+- [ ] The scenario stays in page memory.
+
+**Verification:**
+- [ ] The scorer tests pass, and the scores of the saved E3 runs do not change.
+- [ ] Manual check: Nic runs one document on dev.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 38
+
+**Files likely touched:**
+- `src/domain/synthetic/compare-answers.ts`, `eval/e3/score.ts`, `src/ui/synthetic/IngestScore.tsx`, their tests
+
+**Estimated scope:** Medium
+
+#### Task 40: The bulk check
+
+**Description:** One press by the person runs each answer set through the validation of Core, one at a time.
+
+**Acceptance criteria:**
+- [ ] The view shows the pass rate and the failures by question. Stop ends the run after the current set.
+- [ ] The press says that Core keeps a copy of each check, and gives the environment and the count.
+- [ ] The run creates no case. The chat cannot start it.
+
+**Verification:**
+- [ ] The run tests pass with a fake Core.
+- [ ] Manual check: Nic runs 20 sets on dev.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 37
+
+**Files likely touched:**
+- `src/ui/synthetic/useBulkCheck.ts`, `src/ui/synthetic/BulkResult.tsx`, their tests
+
+**Estimated scope:** Small
+
+#### Task 41: The QA scenario file
+
+**Description:** Write the JSON file of [the spec](slice-13-chat-and-generation.md#synthetic-submissions). Before this task, Nic brings the changes that QA wants.
+
+**Acceptance criteria:**
+- [ ] The export is off until the person signs off each expected outcome.
+- [ ] The file says that the outcome is a reading by Assist, and lists the rules that were not evaluated.
+- [ ] One module writes the shape, with a version number.
+
+**Verification:**
+- [ ] The file test passes.
+- [ ] The QA team runs one file in its own suite.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 37
+
+**Files likely touched:**
+- `src/domain/synthetic/qa-file.ts`, `src/ui/synthetic/QaExport.tsx`, their tests
+
+**Estimated scope:** Small
+
+### Checkpoint F: test data
+
+- [ ] All tests pass and the build is clean.
+- [ ] Ten generated submissions of one scheme go through ingestion on dev, and each one has a score.
+- [ ] Nic uses one document in a demo.
+
+### Phase G: removal of personal data
+
+#### Task 42: Find the personal data
+
+**Description:** Spec [Removal of personal data](slice-13-chat-and-generation.md#removal-of-personal-data), points 1 and 2. Extend `src/domain/privacy/` with bank details, registration numbers, and dates. Add the act task that lists names, companies, and addresses with a quote.
+
+**Acceptance criteria:**
+- [ ] Code refuses a quote that is not in the text. A long document goes in units, with a coverage check.
+- [ ] The person sees that the original text goes to the model, and starts the step.
+- [ ] A set of made-up submissions gives the found and the missed values. The result is in `docs/model-results.md`.
+
+**Verification:**
+- [ ] The form, prompt, and parser tests pass.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 12, Task 38
+
+**Files likely touched:**
+- `src/domain/privacy/forms.ts`, `src/worker/prompts/find-personal.ts`, `src/worker/routes/act.ts`, `src/domain/privacy/find.ts`, their tests
+
+**Estimated scope:** Medium
+
+#### Task 43: The review and the clean copy
+
+**Description:** Points 3 to 6 of the same section. Code replaces each value. The person reviews the original beside the clean copy, then downloads it.
+
+**Acceptance criteria:**
+- [ ] The person can add, change, or refuse a replacement. The same value gets the same new value.
+- [ ] A search for each original value and its parts blocks the download on a match.
+- [ ] The output has no original file, property, or image. Assist never calls the copy "anonymous".
+- [ ] Both copies and the list go when the page closes.
+
+**Verification:**
+- [ ] The replacement tests and the review tests pass.
+- [ ] Nic reads one clean copy on labs and finds no personal data.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 42
+
+**Files likely touched:**
+- `src/domain/privacy/replace.ts`, `src/ui/privacy/CleanCopyReview.tsx`, `src/ui/privacy/useCleanCopy.ts`, their tests
+
+**Estimated scope:** Medium
+
+#### Task 44: A clean copy in the chat
+
+**Description:** With "Hide personal data", the chat can start the mapping of a submission from its clean copy. The quote proposal still uses the real values of the original.
+
+**Acceptance criteria:**
+- [ ] The mapping request holds the clean text only.
+- [ ] Code puts the real value back in each mapped answer. An answer that it cannot put back is an open decision for the person.
+- [ ] The attached file is the original, and the proposal says so.
+
+**Verification:**
+- [ ] The ingestion tests pass.
+- [ ] Manual check: Nic maps one submission on labs with the choice on.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 43, Task 17
+
+**Files likely touched:**
+- `src/ui/ingest/mapping-run.ts`, `src/ui/ingest/useIngest.ts`, `src/domain/privacy/restore.ts`, `src/domain/chat/tools/propose-case.ts`
+
+**Estimated scope:** Medium
+
+### Checkpoint G: personal data
+
+- [ ] All tests pass and the build is clean.
+- [ ] Nic cleans three real submissions on labs. He records each value that Assist missed.
+- [ ] Nic decides if the limits text of the data choice changes.
+
+### Phase H: tables and Get quote
+
+#### Task 45: The XLSX writer
+
+**Description:** Spec [Scheme tables](slice-13-chat-and-generation.md#scheme-tables). Add the writer to `src/domain/office/`: typed text, numbers, a header with a filter, and several sheets.
+
+**Acceptance criteria:**
+- [ ] A cell that starts with `=`, `+`, `-`, or `@` stays text. A text over the limit of Excel continues in the next row, with a mark.
+- [ ] The reader of slice 11 gives back the same cells.
+
+**Verification:**
+- [ ] `xlsx-write.test.ts` passes.
+- [ ] Nic opens one file in Excel and filters it.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 31
+
+**Files likely touched:**
+- `src/domain/office/xlsx-write.ts`, `src/domain/office/xml.ts`, their tests
+
+**Estimated scope:** Small
+
+#### Task 46: Export tables
+
+**Description:** Add the panel and the chat tool. The person picks the sheets and one insurer. The rows come from the scheme facts of Task 30.
+
+**Acceptance criteria:**
+- [ ] Each sheet of the spec exists, and the ids join the sheets.
+- [ ] A scheme with more than 100 rules gives every rule. The About sheet has the counts and the gaps.
+- [ ] With one insurer picked, the check of Task 34 runs before the download.
+
+**Verification:**
+- [ ] The row tests and the panel tests pass.
+- [ ] Steve filters the file of one scheme.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 45, Task 30, Task 34
+
+**Files likely touched:**
+- `src/domain/scheme-doc/tables.ts`, `src/ui/scheme-doc/TablesPanel.tsx`, `src/domain/chat/tools/tables.ts`, their tests
+
+**Estimated scope:** Medium
+
+#### Task 47: Get quote
+
+**Description:** Spec [The Get quote button](slice-13-chat-and-generation.md#the-get-quote-button). After a Publish that reads back, the result shows the button. The manual form starts with no submission.
+
+**Acceptance criteria:**
+- [ ] The button shows only after the read-back passes, and only when the session can write.
+- [ ] The proposal has no attach step and no empty file. `Confirm` creates the case.
+- [ ] A form that starts from a submission works as before.
+
+**Verification:**
+- [ ] The ingest, quote, and result tests pass.
+- [ ] Manual check: Nic publishes a scheme on dev and creates a quote.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `src/ui/ingest/useIngest.ts`, `src/domain/quote/quote-proposal.ts`, `src/ui/ingest/useQuoteWrite.ts`, `src/ui/Proposal.tsx`, `src/ui/LoopWorkspace.tsx`
+
+**Estimated scope:** Medium
+
+#### Task 48: Docs
+
+**Description:** Add `docs/chat.md`: the turn, the registry, the boundary, the data choice, and how to add a tool. Update the brief, `docs/index.md`, and the README of the package.
+
+**Acceptance criteria:**
+- [ ] A developer can add a read tool from the doc alone.
+- [ ] The brief gives the order and the result of slice 13.
+
+**Verification:**
+- [ ] The links resolve.
+- [ ] The STE linter gives 0 hard violations.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 46, Task 47
+
+**Files likely touched:**
+- `docs/chat.md`, `docs/index.md`, `docs/rewrite-brief.md`, `ss-assist-app/README.md`
+
+**Estimated scope:** Small
+
+### Checkpoint H: the slice is complete
+
+- [ ] All tests pass and the build is clean.
+- [ ] Nic goes through each [success criterion](slice-13-chat-and-generation.md#success-criteria) of the spec.
+- [ ] The spec and the plan move to `done`, and the cards follow.
+
+## Risks and mitigations
+
+| Risk | Impact | Mitigation |
+|------|--------|------------|
+| GLM 5.3 does not stream with tools, or Fast is too slow | High | Task 5 is first. Checkpoint B1 stops the phase before the tools grow. |
+| The shared limit of 20 requests a minute | High | The pause rules of Task 8. E7 records each rate limit error. AI Gateway credits raise the limit. |
+| Hidden text starts a harmful action | High | No tool writes. Tasks 8, 18, and 20 test it. |
+| A known value reaches the model with "Hide personal data" on | High | One send function, a test over every request, and a check by Nic in the network view. |
+| A live write after phase A | High | Live has no deployment today. Task 4 adds a test that finds a new live check outside the allowed files. |
+| Two people save notes at the same time | Medium | A read before the save, a read-back, and a file of the full table. |
+| `LoopWorkspace.tsx` conflicts with slices 11 and 14 | Medium | Task 9 is small and merges early. |
+| The slice is large | Medium | Each phase ships alone. Nic can stop or change the order at each checkpoint. |
+
+## Open questions
+
+None blocks the start. The [open questions of the spec](slice-13-chat-and-generation.md#open-questions) have a default, and a checkpoint or a task asks for each answer.
