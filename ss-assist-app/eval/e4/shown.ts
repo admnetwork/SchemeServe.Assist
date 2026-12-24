@@ -37,11 +37,13 @@ export function choicesOf({ own }: Entry): Choice[] | null {
   return (own.options ?? []).map(({ key, value }) => ({ label: key ?? "", value: value ?? "" }));
 }
 
-// failed: the question shows in a wrong case. not-judged: the scorer cannot tell.
-export type ShownProblem = { state: "failed" | "not-judged"; why: string };
+// failed: the question shows, or does not show, in a wrong case. hides: it does not show when it must. not-judged: the
+// scorer cannot tell.
+export type ShownProblem = { state: "failed" | "not-judged"; why: string; hides: boolean };
 
-// The questions that control the entry, and the answers that show it. With no control, the entry must always show.
-export type Control = { entry: Entry; shows: (answer: string) => boolean };
+// The questions that control the entry, and the answers that show it. With no control, the entry must always show. With
+// optional, the entry can show for these answers, and it does not have to.
+export type Control = { entry: Entry; shows: (answer: string) => boolean; optional?: boolean };
 
 const QUOTE_TYPES: readonly QuoteType[] = ["FirstPremium", "Adjustment", "Renewal"];
 // An answer that is not a choice and that no rule names.
@@ -49,8 +51,8 @@ const OTHER_ANSWER = "(another answer)";
 const MAX_COMBINATIONS = 5_000;
 const TEXT_TESTS: readonly Rule["testType"][] = ["EQUAL", "NOT_EQUAL", "CONTAINS", "NOT_CONTAINS", "MULTI_CONTAINS"];
 
-const failed = (why: string): ShownProblem => ({ state: "failed", why });
-const notJudged = (why: string): ShownProblem => ({ state: "not-judged", why });
+const failed = (why: string, hides: boolean): ShownProblem => ({ state: "failed", why, hides });
+const notJudged = (why: string): ShownProblem => ({ state: "not-judged", why, hides: false });
 
 // The answers of a question that enters text, which can change the result of the rule. Null when code cannot know them.
 function typedAnswers({ testType, testValueType, testValue }: Rule): string[] | null {
@@ -130,7 +132,7 @@ export function playOf(set: QuestionSet, entries: readonly Entry[]): Play {
       visited.add(next);
       for (const rule of rulesOf(next)) {
         const tested = testedEntry(rule, quoteType);
-        if (tested === undefined) return failed(`A trigger tests ${rule.testQuestionName}, which the set does not have.`);
+        if (tested === undefined) return failed(`A trigger tests ${rule.testQuestionName}, which the set does not have.`, true);
         const domain = domainOf(tested);
         waiting.push(tested);
         if (choicesOf(tested) !== null) continue;
@@ -147,6 +149,7 @@ export function playOf(set: QuestionSet, entries: readonly Entry[]): Play {
     // Core knows a row of a table only from an answer, so the entry gets an empty one.
     const target = { name: fullName(entry) + row, mark: markOf(entry.page) };
     let canShow = false;
+    let showsTooOften: ShownProblem | null = null;
     for (let index = 0; index < count; index += 1) {
       let left = index;
       const cells = tests.map((test) => {
@@ -159,28 +162,34 @@ export function playOf(set: QuestionSet, entries: readonly Entry[]): Play {
       if (cells.some(({ name, answer, entry: tested }) => answer !== "" && !isShown(name, tested.page) && !unknown.has(name))) continue;
       if (unknown.has(target.name) || unknown.has(target.mark)) return notJudged(reasons[0] ?? "SchemeServe cannot tell if it shows.");
       const shows = isShown(target.name, entry.page);
-      const expected = controls.length === 0 || controls.some((control) => cells.some((cell) => cell.entry === control.entry && control.shows(cell.answer)));
-      if (expected && shows) canShow = true;
-      if (shows === expected) continue;
+      const isMet = (list: readonly Control[]) => list.some((control) => cells.some((cell) => cell.entry === control.entry && control.shows(cell.answer)));
+      const must = controls.length === 0 || isMet(controls.filter(({ optional }) => !optional));
+      if (must && shows) canShow = true;
+      if (shows === must || (shows && (showsTooOften !== null || isMet(controls)))) continue;
       const given = cells.map(({ name, answer }) => (answer === "" ? `${name} has no answer` : `${name} is ${answer}`)).join(" and ");
-      return failed(`It ${shows ? "shows" : "does not show"} when ${given || "no question has an answer"}.`);
+      const problem = failed(`It ${shows ? "shows" : "does not show"} when ${given || "no question has an answer"}.`, !shows);
+      // A question that does not show is the worse fault, so the search for one continues.
+      if (problem.hides) return problem;
+      showsTooOften = problem;
     }
-    return canShow ? null : failed("No answer that a person can give shows it.");
+    return showsTooOften ?? (canShow ? null : failed("No answer that a person can give shows it.", true));
   };
 
   return {
     problemOf(entry, controls) {
       const { page, parent, own } = entry;
-      if (page.isPostQuote) return failed("It is on a page that shows after the quote.");
-      if ([page, own, ...(parent === null ? [] : [parent])].some((item) => !item.showOnFirstPremiumQuote || !item.showOnMtaQuote || !item.showOnRenewalQuote)) return failed("It does not show for each quote type.");
-      if (controls.length > 0 && rulesOf(entry).length === 0) return failed("It has no condition.");
+      if (page.isPostQuote) return failed("It is on a page that shows after the quote.", true);
+      if ([page, own, ...(parent === null ? [] : [parent])].some((item) => !item.showOnFirstPremiumQuote || !item.showOnMtaQuote || !item.showOnRenewalQuote)) return failed("It does not show for each quote type.", true);
+      if (controls.length > 0 && rulesOf(entry).length === 0) return failed("It has no condition.", false);
       if (parent !== null && !isMultiRow(parent.controlType)) return notJudged("Its table has a type with no rows.");
+      let first: ShownProblem | null = null;
       for (const quoteType of QUOTE_TYPES) {
         if (!scopes.get(quoteType)!.questions.some(({ name }) => name === fullName(entry))) return notJudged("SchemeServe does not check a question of this type.");
         const problem = problemIn(quoteType, entry, controls);
-        if (problem !== null) return problem;
+        if (problem?.hides) return problem;
+        first ??= problem;
       }
-      return null;
+      return first;
     },
   };
 }

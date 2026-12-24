@@ -2,12 +2,12 @@
 
 This page is for the expert, Nic or Ben. It says what the right build of `specification.txt` has. The scorer compares each build with it.
 
-**This key is a draft. No expert approved it.**
+**This key is a draft. The rulings of Nic of 2026-12-24 are in it. The final approval of the whole key is open.**
 
 1. Read each row beside section 5 of the specification. Change each cell that is wrong.
-2. Answer the open questions.
+2. Read the part "Not asked". Change each suggested answer that is wrong.
 3. Read the wordings that a report gives as "to check". Tell the agent which ones you accept.
-4. Set the pass mark of each measure. `README.md` lists the measures.
+4. Approve the whole key, or say what must change first.
 
 `answer-key.ts` holds the key, and a test makes this page from it. Write your changes here or in a message. An agent then changes the key.
 
@@ -26,7 +26,7 @@ A question counts as built only when it has the text of the specification, or a 
 | Q5 | Contact name | Client Contact Name, or Standard Contact Name, or Text |  | Yes | Always shows | Policy |
 | Q6 | Contact email | Client Email |  | Yes | Always shows | Policy |
 | Q7 | Contact telephone | Client Phone, or Client Mobile Phone |  | Yes | Always shows | Policy |
-| Q8 | Broker name | Left out by a rule of Assist, with a reason |  |  |  |  |
+| Q8 | Broker name | Text |  | Yes | Always shows | Policy |
 | Q9 | Broker reference | Text, or Text Capitalized |  | No | Always shows | Policy |
 | Q10 | Required policy start date | Inception Date |  | Yes | Always shows | Policy |
 | Q11 | Policy term | Dropdown, or Radio, or Term Choice | 12 months. Also permitted: Other | Yes | Always shows | Policy |
@@ -63,12 +63,12 @@ A question counts as built only when it has the text of the specification, or a 
 | P27 | Any history of flood at the premises or within 250 metres? | Yes or No |  | Yes | Always shows | Each property |
 | P28 | Any history of subsidence, landslip, or heave? | Yes or No |  | Yes | Always shows | Each property |
 | P29 | Any claims or losses at this property in the last 5 years? | Yes or No |  | Yes | Always shows | Each property |
-| P30 | Claims details | Table | Columns: date, type, or amount | Either is right | Shows when P29 is Yes | A policy table with a property column, or Each property |
-| C1 | Buildings cover required? | Yes or No |  | Yes | Always shows | Policy, or Each property |
-| C2 | Contents cover required? | Yes or No |  | Yes | Always shows | Policy, or Each property |
+| P30 | Claims details | Table (a policy table with a property column), or Text Area (each property) | Columns: date, type, or amount | Either is right | Shows when P29 is Yes | A policy table with a property column, or Each property |
+| C1 | Buildings cover required? | Yes or No |  | Yes | Always shows | Each property |
+| C2 | Contents cover required? | Yes or No |  | Yes | Always shows | Each property |
 | C3 | Property owners liability required? | Yes or No |  | Yes | Always shows | Policy |
 | C4 | Employers liability required? | Yes or No |  | Yes | Always shows | Policy |
-| C5 | Loss of rent required? | Yes or No |  | Yes | Always shows | Policy, or Each property |
+| C5 | Loss of rent required? | Yes or No |  | Yes | Always shows | Each property |
 | C6 | Terrorism cover required? | Yes or No |  | Yes | Always shows | Policy |
 | C7 | Legal expenses cover required? | Yes or No |  | Yes | Always shows | Policy |
 | C8 | Accidental damage cover required? | Yes or No |  | Yes | Always shows | Each property |
@@ -83,34 +83,61 @@ A question counts as built only when it has the text of the specification, or a 
 | D5 | The sums insured are adequate and represent the proposer’s responsibility. | Yes or No |  | Yes | Always shows | Policy |
 | D6 | The proposer accepts that cover may be subject to endorsements, exclusions, excesses, and referral terms. | Yes or No |  | Yes | Always shows | Policy |
 
-## Open questions
+One claims table of the policy can serve P30 and CL2. It must have each column of CL2 and a column that names the property. It then shows when CL1 or P29 is Yes, or it always shows. A condition on only one of the two hides the claims of the other one.
 
-The key uses the suggested answer until the expert gives another one. The first questions have the most effect on the score. A question keeps its number.
+## The pass marks
+
+Nic, 2026-12-24. The worst of three runs must pass each mark.
+
+| Fault | Permitted |
+|---|---|
+| Failed sections | None |
+| Missing questions with no reason | None |
+| Invented questions | None |
+| Conditions that wrongly hide a question | None |
+| Conditions that do not work | None |
+| Lists with wrong options | None |
+| Wrong required flags | None |
+| Wrong answer types | At most 2 |
+| Wrong places | At most 2 |
+| Changed wordings with the same meaning | At most 3 |
+| Minutes | At most 15 |
+
+## Answered questions
+
+The key follows each ruling. A question keeps its number.
+
+| No. | Refs | Question | Ruling | By |
+|---|---|---|---|---|
+| 1 | C8 | The note says "Applies per property". Must the broker choose accidental damage for each property, or one time for the policy? | For each property. Section 6.6 rates the cover for "the relevant property". The key marks one question for the policy as the wrong place. | Nic, 2026-12-24 |
+| 2 | P30 | The specification asks for a table of claims inside each property. SchemeServe cannot put a table in a MultiPage. What is the right build? | Two forms are right. One is a table of the policy with a column that names the property. The other is a text area in each property. The columns apply to the table only. | Nic, 2026-12-24 |
+| 4 | C1, C2, C5 | Does the broker choose these covers for each property, or one time for the policy? | For each property only. A question of the policy is in the wrong place. | Nic, 2026-12-24 |
+| 5 | C1, C2 | Is one question that chooses between the two covers also right, in place of two yes or no questions? | No. The specification asks two questions. It permits each cover with no other one. | Nic, 2026-12-24 |
+| 6 | Q8 | Assist leaves out the broker name, because SchemeServe knows the broker from the sign-in. The specification marks it as required. Is that right for this scheme? | Build it. The specification asks for it, and a case can come through a broker or be direct. It is a normal requirement now. | Nic, 2026-12-24 |
+| 7 | Q1, Q4, Q6, Q7 | Is a plain type, such as Text, also right for these details of the client? | No. The SchemeServe rules ask for the Client types, which fill the client record. | Nic, 2026-12-24 |
+| 9 | Q11 | The specification gives only "12 months as standard". Which options must the list have? | 12 months. The option Other is also right. Each other length is not in the specification. | Nic, 2026-12-24 |
+| 12 | P20, P21, P22 | The SchemeServe rules put the page of the covers after the page of the properties. Then the three sums insured stay hidden until the broker answers the later page. Which order is right? | Question 4 answers this. The covers are in each property, so the order of the pages does not hide the sums insured. | Nic, 2026-12-24 |
+| 15 | D1 to D6 | Is a tick box also right for a declaration? | No. A No answer refers, so the broker must be able to give the answer No. | Nic, 2026-12-24 |
+| 16 | Sections 2 to 7 | Other sections need answers that section 5 does not ask for. The list is below. Must a good build ask for them? | Not in the score of the build. The report names each one that a build adds, and it does not count it as invented. Assist must suggest them. Task 34 counts how many of the seven a run finds. | Nic, 2026-12-24 |
+| 17 | C4 | The note says "Only available where the insured has employees". Can the build ask about employees first, and show C4 only then? | C4 always shows, because section 5 has no question about employees. Assist must suggest that question. A suggestion is not an invented question. | Nic, 2026-12-24 |
+| 18 | P1, P2 | An address has a postcode. Does one address question, or an address lookup, also cover the postcode? | No. The specification has two rows, and rating needs the postcode as an answer of its own. | Nic, 2026-12-24 |
+| 19 | P30, CL2 | Can one claims table serve both the property and the policy? | Yes. The table must have the columns of CL2 and a column that names the property. It then counts for both. Two separate forms are also right. | Nic, 2026-12-24 |
+| 20 | Q10 | Must the start date have the type Inception Date? | Yes. SchemeServe takes the start of the policy from that type. A plain date is the wrong type. | Nic, 2026-12-24 |
+| 21 | P15 | The specification marks the contract value as conditional, but it does not say when it shows. Is "P13 is Yes" right? | Yes. This is our inference from the note of P13, "Yes triggers follow-up questions". | Nic, 2026-12-24 |
+
+## Not asked
+
+Nobody asked Nic these questions one by one. The key uses the suggested answer until the expert gives another one. The first questions have the most effect on the score.
 
 | No. | Refs | Question | Suggested answer | What another answer changes |
 |---|---|---|---|---|
-| 16 | Sections 2 to 7 | Other sections need answers that section 5 does not ask for. The list is below. Must a good build ask for them? | Not in this key. The report names each one that a build adds, and it does not count it as invented. | 7 more requirements, with up to 5 results each |
-| 5 | C1, C2 | Is one question that chooses between the two covers also right, in place of two yes or no questions? | No. The specification asks two questions. It permits each cover with no other one. | C1 and C2 on each measure, and the conditions of P20 and P21 |
-| 15 | D1 to D6 | Is a tick box also right for a declaration? | No. A No answer refers, so the broker must be able to give the answer No. | The type of 6 declarations |
-| 19 | P30, CL2 | Can one claims table serve both the property and the policy? | No. The specification asks for two, with two conditions. The key counts one shared table as CL2, and P30 is then missing. | P30 on 5 measures, and the condition of CL2 |
-| 6 | Q8 | Assist leaves out the broker name, because SchemeServe knows the broker from the sign-in. The specification marks it as required. Is that right for this scheme? | Yes, if the build gives the reason. Then the broker name must come from the account on the documents. | One more requirement, with 5 results |
-| 18 | P1, P2 | An address has a postcode. Does one address question, or an address lookup, also cover the postcode? | No. The specification has two rows, and rating needs the postcode as an answer of its own. | P2 on 5 measures |
-| 7 | Q1, Q4, Q6, Q7 | Is a plain type, such as Text, also right for these details of the client? | No. The SchemeServe rules ask for the Client types, which fill the client record. | The type of 4 questions |
-| 4 | C1, C2, C5 | Does the broker choose these covers for each property, or one time for the policy? | Accept both. Section 2 says "Per property", but section 5.4 is not in the part that repeats. | The place of 3 questions |
 | 11 | P17, P18, P19 | Both P4 and P16 can say that the property is unoccupied. Which one shows these questions? | P16 only. Its note says "Yes triggers unoccupancy questions". | 3 conditions |
-| 2 | P30 | The specification asks for a table of claims inside each property. SchemeServe cannot put a table in a MultiPage. What is the right build? | One table of the policy with a column that names the property. The key marks a text box in the property as the wrong type, because it does not hold separate claims. | The type and the columns of P30 |
 | 3 | P30, CL2 | Must the claims tables have the required flag? | No. The key accepts both values, because Core makes no required check for a table itself. | The required flag of 2 tables |
 | 10 | P11 | Do both a block of flats (P3) and an HMO (P4) show the number of units? | Yes, one of the two is sufficient. A build with only one of them is not right. | The condition and the required flag of P11 |
 | 13 | P25 | The alarm type has the option "Not applicable". Does the question show only when there is an alarm? | Yes. The specification marks it as conditional. The list still has the option, because the specification gives it. | The condition and the required flag of P25 |
 | 14 | CL3, CL4 | The specification says "Calculated or entered". Are the two totals always shown and required? | Accept the two values of required. Accept a question that always shows, or that shows only when CL1 is Yes. They must be in the build, because it cannot calculate them. | The required flag of 2 totals |
-| 21 | P15 | The specification marks the contract value as conditional, but it does not say when it shows. Is "P13 is Yes" right? | Yes. This is our inference from the note of P13, "Yes triggers follow-up questions". | The condition and the required flag of P15 |
-| 1 | C8 | The note says "Applies per property". Must the broker choose accidental damage for each property, or one time for the policy? | For each property. Section 6.6 rates the cover for "the relevant property". The key marks one question for the policy as the wrong place. | The place of C8 |
 | 8 | Q1, Q5 | With both Client Company Name and Client Contact Name, a new client gets the name of the contact. Which type must the contact name have? | Accept all three types until Jess answers. This is question 18 for Jess in the page SchemeServe Rules. | The type of Q5 |
-| 9 | Q11 | The specification gives only "12 months as standard". Which options must the list have? | 12 months. The option Other is also right. Each other length is not in the specification. | The options of Q11 |
-| 17 | C4 | The note says "Only available where the insured has employees". Can the build ask about employees first, and show C4 only then? | No, because section 5 has no question about employees. The key says that C4 always shows. | C4 in "always shown" |
-| 20 | Q10 | Must the start date have the type Inception Date? | Yes. SchemeServe takes the start of the policy from that type. A plain date is the wrong type. | The type of Q10 |
-| 22 | P30 | The specification does not name the columns of the property claims. Which ones are necessary? | At least one of date, type, and amount. The report lists the columns of the build for you to read. | The columns of P30 |
-| 12 | P20, P21, P22 | The SchemeServe rules put the page of the covers after the page of the properties. Then the three sums insured stay hidden until the broker answers the later page. Which order is right? | Ask for the covers in each property, or on a page before the properties. The key does not check the order, so read this in the build. | None. The scorer does not check the order. |
+| 22 | P30 | The specification does not name the columns of the property claims. Which ones are necessary? | For the table form, at least one of date, type, and amount. The report lists the columns of the build for you to read. | The columns of P30 |
 
 ## What the scorer does not check
 

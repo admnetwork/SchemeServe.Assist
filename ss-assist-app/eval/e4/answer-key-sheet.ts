@@ -1,6 +1,7 @@
 // The review sheet of the answer key: answer-key.md for the expert, in plain English.
 
-import { ANSWER_KEY, KEY_APPROVAL, NOT_CHECKED, OPEN_QUESTIONS, SUPPORTED_QUESTIONS, type KeyItem, type Place, type ShowWhen } from "./answer-key";
+import { PASS_MARKS } from "./pass-marks";
+import { ANSWER_KEY, KEY_APPROVAL, NOT_CHECKED, OPEN_QUESTIONS, RULED, RULINGS, SUPPORTED_QUESTIONS, type KeyItem, type Place, type ShowWhen } from "./answer-key";
 
 // The labels of the SchemeServe editor for the types of the key.
 const LABELS: Readonly<Record<string, string>> = {
@@ -21,7 +22,8 @@ const LABELS: Readonly<Record<string, string>> = {
 };
 const PLACES: Readonly<Record<Place, string>> = { page: "Policy", property: "Each property", "property-table": "A policy table with a property column" };
 
-const typesOf = ({ types }: KeyItem) => (types.some((type) => type === "YesNo") ? "Yes or No" : types.map((type) => LABELS[type] ?? type).join(", or "));
+const labelsOf = (types: KeyItem["types"]) => (types.some((type) => type === "YesNo") ? "Yes or No" : types.map((type) => LABELS[type] ?? type).join(", or "));
+const typesOf = ({ types, typesAt }: KeyItem) => (typesAt ? Object.entries(typesAt).map(([place, own]) => `${labelsOf(own)} (${PLACES[place as Place].toLowerCase()})`).join(", or ") : labelsOf(types));
 const caseOf = ({ ref, answers }: ShowWhen) => `${ref} is ${answers.join(" or ")}`;
 const casesOf = (cases: readonly ShowWhen[]) => cases.map(caseOf).join(", or ");
 
@@ -44,9 +46,7 @@ function conditionOf({ showWhen, mayShowWhen }: KeyItem): string {
 }
 
 function rowOf(item: KeyItem): string {
-  const cells = item.leftOutByRule
-    ? ["Left out by a rule of Assist, with a reason", "", "", "", ""]
-    : [typesOf(item), optionsOf(item), requiredOf(item), conditionOf(item), item.places.map((place) => PLACES[place]).join(", or ")];
+  const cells = [typesOf(item), optionsOf(item), requiredOf(item), conditionOf(item), item.places.map((place) => PLACES[place]).join(", or ")];
   return `| ${[item.ref, [item.text, ...(item.accepted ?? []).map((wording) => `Also: ${wording}`)].join("<br>"), ...cells].join(" | ")} |`;
 }
 
@@ -56,12 +56,12 @@ export function answerKeySheet(): string {
     "",
     "This page is for the expert, Nic or Ben. It says what the right build of `specification.txt` has. The scorer compares each build with it.",
     "",
-    KEY_APPROVAL ? `${KEY_APPROVAL.by} approved this key on ${KEY_APPROVAL.date}.` : "**This key is a draft. No expert approved it.**",
+    KEY_APPROVAL ? `${KEY_APPROVAL.by} approved this key on ${KEY_APPROVAL.date}.` : "**This key is a draft. The rulings of Nic of 2026-12-24 are in it. The final approval of the whole key is open.**",
     "",
     "1. Read each row beside section 5 of the specification. Change each cell that is wrong.",
-    "2. Answer the open questions.",
+    "2. Read the part \"Not asked\". Change each suggested answer that is wrong.",
     "3. Read the wordings that a report gives as \"to check\". Tell the agent which ones you accept.",
-    "4. Set the pass mark of each measure. `README.md` lists the measures.",
+    "4. Approve the whole key, or say what must change first.",
     "",
     "`answer-key.ts` holds the key, and a test makes this page from it. Write your changes here or in a message. An agent then changes the key.",
     "",
@@ -75,9 +75,27 @@ export function answerKeySheet(): string {
     "|---|---|---|---|---|---|---|",
     ...ANSWER_KEY.map(rowOf),
     "",
-    "## Open questions",
+    "One claims table of the policy can serve P30 and CL2. It must have each column of CL2 and a column that names the property. It then shows when CL1 or P29 is Yes, or it always shows. A condition on only one of the two hides the claims of the other one.",
     "",
-    "The key uses the suggested answer until the expert gives another one. The first questions have the most effect on the score. A question keeps its number.",
+    "## The pass marks",
+    "",
+    `${RULED}. The worst of three runs must pass each mark.`,
+    "",
+    "| Fault | Permitted |",
+    "|---|---|",
+    ...PASS_MARKS.map(({ name, most }) => `| ${name} | ${most === 0 ? "None" : `At most ${most}`} |`),
+    "",
+    "## Answered questions",
+    "",
+    "The key follows each ruling. A question keeps its number.",
+    "",
+    "| No. | Refs | Question | Ruling | By |",
+    "|---|---|---|---|---|",
+    ...RULINGS.map(({ no, refs, question, ruling }) => `| ${no} | ${refs} | ${question} | ${ruling} | ${RULED} |`),
+    "",
+    "## Not asked",
+    "",
+    "Nobody asked Nic these questions one by one. The key uses the suggested answer until the expert gives another one. The first questions have the most effect on the score.",
     "",
     "| No. | Refs | Question | Suggested answer | What another answer changes |",
     "|---|---|---|---|---|",

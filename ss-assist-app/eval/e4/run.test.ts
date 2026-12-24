@@ -168,7 +168,7 @@ describe("runCommand, the eval:e4 command offline", () => {
     expect(ai.calls).toHaveLength(4);
     expect(JSON.parse(JSON.stringify(saved))).toEqual({ sameInputs: true, complete: true, failedSections: [], durationMs: expect.any(Number), keyScore, passMarks: expect.any(Array) });
     expect(saved.passMarks.map(({ id }) => id)).toEqual(PASS_MARKS.map(({ id }) => id));
-    expect(savedScoreText(saved)).toContain("\n  - PASS. Failed sections: 0. The mark is 0.\n  - FAIL. Missing questions with no reason: 12. The mark is 0.\n");
+    expect(savedScoreText(saved)).toContain("\n  - PASS. Failed sections: 0. The mark is 0.\n  - FAIL. Missing questions with no reason: 12. The mark is 0. Q2, Q3, Q4,");
     expect(savedScoreText(saved)).toContain("Built: 3 of 63\nTo check: 0\nMissing, and the build says why: 48\n");
     await expect(scoreSavedRun("")).rejects.toThrow("The file has no line of a run.");
   });

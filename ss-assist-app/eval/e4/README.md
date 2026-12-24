@@ -8,6 +8,7 @@ E4 measures the build of a question set from a written specification. Spec: `doc
 - `answer-key.ts` is the answer key, and `answer-key.md` is its review sheet for the expert. A test makes the sheet from the key.
 - `build.ts` makes the input of each call and the report.
 - `score-key.ts` compares a build with the answer key. `shown.ts` tells when a question shows. `saved.ts` scores a saved run.
+- `pass-marks.ts` holds the pass marks, and it judges one run against them.
 - `score.ts` compares a build with the expected set.
 - `score-key.test.ts` and `score.test.ts` check the scorers. `perfect-build.ts` is a right build for the first one. `run.test.ts` checks the run with the fake AI binding.
 
@@ -33,7 +34,7 @@ Each call uses `response_format` with `strict: true`, the model's default effort
 
 The answer key decides the quality of a build. [Model Quality](../../../docs/model-quality.md) gives the method. The key comes from the text of the specification only, and never from the expected set. It has one item for each of the 63 numbered requirements of sections 5.1 to 5.6.
 
-The key is a draft until Nic or Ben approves it. The expert reads `answer-key.md`, answers its open questions, and sets the pass mark of each measure. Then put the name and the date in `KEY_APPROVAL`. To write the sheet again after a change of the key, run `npx vitest run eval/e4/answer-key.test.ts -u`.
+The key is a draft until Nic or Ben approves the whole of it. Nic answered 15 of its 22 questions on 2026-12-24, and `RULINGS` holds the answers. `OPEN_QUESTIONS` holds the 7 that nobody asked him one by one. The final approval is open. To record it, put the name and the date in `KEY_APPROVAL`. To write the sheet again after a change of the key, run `npx vitest run eval/e4/answer-key.test.ts -u`.
 
 ### The measures
 
@@ -41,24 +42,47 @@ Each measure is apart from the others. The report gives no average. Each total c
 
 | Measure | Of | A requirement passes when |
 |---|---|---|
-| `built` | 62 | The build has a question with the text of the specification, or with a wording that the expert accepts. |
-| `type` | 62 | The control type is an accepted one. A yes or no question can be a list with exactly Yes and No. |
+| `built` | 63 | The build has a question with the text of the specification, or with a wording that the expert accepts. |
+| `type` | 63 | The control type is an accepted one. For P30, it depends on the place. A yes or no question can be a list with exactly Yes and No. |
 | `options` | 8 | The list has each option, and no option that the specification does not give. |
-| `columns` | 8 | The policy claims table has a column for each of its 7 names. One column can hold the amount paid and the amount outstanding. The table of the property claims has a date, a type, or an amount. |
-| `required` | 58 | The required flag has the value of the key. |
+| `columns` | 8 | The policy claims table has a column for each of its 7 names. One column can hold the amount paid and the amount outstanding. The table of the property claims has a date, a type, or an amount. With a text box in each property, that one does not apply, and the total is 7. |
+| `required` | 59 | The required flag has the value of the key. |
 | `condition` | 13 | The question shows for the answers of the key, and in no other case. |
-| `alwaysShown` | 49 | No answer hides the question, and it shows for each quote type. |
-| `place` | 62 | The question is in the policy, in each property, or in a policy table that names the property, as the key says. |
+| `alwaysShown` | 50 | No answer hides the question, and it shows for each quote type. |
+| `place` | 63 | The question is in the policy, in each property, or in a policy table that names the property, as the key says. |
 
-These lists have no pass mark in the key:
+The report also has these lists:
 
 - `toCheck` holds each question that is possibly a requirement, with the expected text and the built text.
 - `missingWithReason` and `missingWithoutReason` hold the requirements that the build does not have. The first list shows what the build says. The sentence is for you to read, and it excuses nothing.
+- `wronglyHidden` holds each built question that does not show in a case when it must. A question for which the scorer cannot tell is also there.
 - `invented` holds each question and column that no part of the specification supports. A second copy of a requirement is also there, and `copyOf` names the requirement.
 - `supported` holds each question that another section of the specification supports. It is not in the 63, so it does not count as built.
 - `propertyClaimsColumns` holds the columns of the table of the property claims. The specification does not name them.
 - `otherLabels` holds each option whose label is not the answer.
-- `leftOutByRule` holds the broker name (Q8). A rule of Assist leaves it out, so it is in no measure. It is the only question that a reason can excuse.
+
+### The pass marks
+
+Nic approved each mark on 2026-12-24. The worst of three runs must pass each one. `pnpm eval:e4:score` prints the result of each mark.
+
+| Fault | Permitted |
+|---|---|
+| Failed sections, or a run that is not complete | None |
+| Missing questions with no reason | None |
+| Invented questions | None |
+| Conditions that wrongly hide a question | None |
+| Conditions that do not work | None of the 13 |
+| Lists with wrong options | None |
+| Wrong required flags | None |
+| Wrong answer types | At most 2 |
+| Wrong places | At most 2 |
+| Changed wordings with the same meaning | At most 3 |
+| Time of the build | At most 15 minutes |
+
+- A requirement that is missing or not judged counts as a fault of each measure that it is in.
+- A changed wording is a question to check, or one with an accepted wording. The scorer cannot judge the meaning. So the mark gives "TO CHECK" until a person accepts each wording. More than 3 fail.
+- The time is the sum of all the calls, with each attempt. The calls run one after the other.
+- These results have no mark of their own: the columns of the claims tables, a missing question that has a reason, and `otherLabels`.
 
 ### The rules of the key scorer
 
@@ -67,6 +91,9 @@ These lists have no pass mark in the key:
 3. **To check, in the other measures.** The scorer also judges the other measures of a question to check. The question can control a condition too. So one unclear wording lowers `built` only. Read these results as those of the question that the scorer found.
 4. **One to one.** Each question matches at most one requirement. The scorer takes the best total for the whole set (`assignment.ts`). The order of the questions, the page titles, and the form names have no effect.
 5. **Claims.** Two pairs of requirements have almost the same words: P29 with CL1, and P30 with CL2. The place separates them. A column of the property table never matches the policy claims table (CL2). A policy table with no property column never matches the claims of a property (P30).
+   - P30 can be a table of the policy with a column that names the property, or a text area in each property.
+   - One table of the policy can serve P30 and CL2. It must have each column of CL2 and a column that names the property.
+   - The shared table must show when CL1 is Yes and when P29 is Yes, or it must always show. A trigger outside the MultiPage can test P29, and it matches when one property matches (`SchemeServe.QuoteApi/BLL/RuleEvaluationService.cs:47-67` at 8274e3ec7). So with a condition on CL1 only, P30 fails.
 6. **Condition.** `shown.ts` tries the answers of each question that a trigger tests, for each quote type. `questionsInPlay`, the port of Core in the app, tells what shows. It tries each question with no answer, and it tries two properties. A question that shows before its control has an answer fails. When the controlling question is missing, the scorer does not judge the condition.
 7. **Hidden pages.** A question on a hidden page counts as hidden, because the person cannot see it. This is different from Core. In Core, a question whose own trigger is true stays in play on a hidden page.
 8. **Options.** SchemeServe gets `value` as the answer, and it checks that one (`SchemeServe.QuoteApi/DAL/ValidationData.cs:366` at 8274e3ec7). `key` is the label (`SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs:687`). The scorer checks `value`. A label fails only when it is another option of the list.

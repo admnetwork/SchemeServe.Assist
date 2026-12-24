@@ -958,37 +958,51 @@ The model, the method, and the specification are the same as in run 4. The promp
 - The model left out the broker name and gave the reason. It also named each referral and decline rule that it could not build.
 - The text measure compares with the wording of one finished scheme. So Slice 11 Task 30 made an answer key from the specification.
 
-### Run 5 against the answer key
+### Runs 5 and 6 against the answer key
 
-An agent scored the saved replies on 2026-12-24 with `pnpm eval:e4:score`, with no model call. The key is a draft that no expert approved, and it has no pass marks. `ss-assist-app/eval/e4/README.md` gives the rules of each measure. Each total comes from the key.
+An agent scored the saved replies of the two runs on 2026-12-24 with `pnpm eval:e4:score`, with no model call. The key has the rulings that Nic gave on the same day. He approved the pass marks, and the final approval of the whole key is open. `ss-assist-app/eval/e4/README.md` gives the rules of each measure.
 
-| Measure | Result | What does not pass |
+Run 6 is a trial run with the prompt of Task 31, which builds conditions. It is not a gate run. No run has the rulings in its prompt yet. Task 33 adds them.
+
+| Measure | Run 5 | Run 6 |
 |---|---|---|
-| Built | 60 / 62 | Q4 and CL2 are "to check". |
-| Type | 61 / 62 | P30, the claims details of a property. The specification asks for a table, and the build has a text box. |
-| Options | 8 / 8 | |
-| Columns of the claims tables | 7 / 8 | P30. Not judged, because its type is wrong. |
-| Required | 47 / 58 | Q3, P11, P14, P15, P17 to P22, and P25. Not judged, because their condition is wrong. |
-| Condition | 0 / 13 | Q3, P11, P14, P15, P17 to P22, P25, P30, and CL2. None has a trigger. |
-| Always shown | 49 / 49 | |
-| Place | 61 / 62 | C8, accidental damage. The specification says that it applies per property, and the build asks one time for the policy. |
-| Missing | 0 | |
-| Invented | 0 | |
-| Left out by a rule | 1, with a reason | Q8, the broker name. |
+| Built | 60 / 63 | 61 / 63 |
+| Type | 62 / 63 | 62 / 63 |
+| Options | 8 / 8 | 8 / 8 |
+| Columns of the policy claims table | 7 / 7 | 7 / 7 |
+| Required | 47 / 59 | 35 / 59 |
+| Condition | 0 / 13 | 10 / 13 |
+| Always shown | 49 / 50 | 49 / 50 |
+| Place | 58 / 63 | 58 / 63 |
+| To check | Q4, CL2 | CL2 |
+| Missing, with a reason | Q8 | Q8 |
+| Missing with no reason | 0 | 0 |
+| Invented | 0 | 0 |
 
-The two questions to check:
+| Pass mark | Permitted | Run 5 | Run 6 |
+|---|---|---|---|
+| Failed sections | 0 | 0, pass | 0, pass |
+| Missing questions with no reason | 0 | 0, pass | 0, pass |
+| Invented questions | 0 | 0, pass | 0, pass |
+| Conditions that wrongly hide a question | 0 | 0, pass | 0, pass |
+| Conditions that do not work | 0 | 13, **fail** | 3, **fail** |
+| Lists with wrong options | 0 | 0, pass | 0, pass |
+| Wrong required flags | 0 | 12, **fail** | 24, **fail** |
+| Wrong answer types | 2 | 1, pass | 1, pass |
+| Wrong places | 2 | 5, **fail** | 5, **fail** |
+| Changed wordings with the same meaning | 3 | 2, to check | 1, to check |
+| Minutes | 15 | 10.4, pass | 10.6, pass |
 
-| Ref | Expected | Built |
-|---|---|---|
-| Q4 | Correspondence address | Correspondence address (may differ from the property address) |
-| CL2 | Claims table | Claims |
-
-- The conditions are the one large gap. No operation could add a trigger in this run. Task 31 adds them.
-- An expert decides the two questions to check. The note of Q4 in the specification is "May differ from property address", without "the".
-- P30 and C8 depend on open questions of the key. Nic or Ben decides them.
-- Each of the 8 lists has the right answers, but 24 of the labels are names, such as `BlockOfFlats` for "Block of flats". Core uses `key` as the text of the option. Since 2026-12-24, code sets the label to the answer. So the scorer now reads these replies with no wrong label.
-- The build has the page of the covers after the page of the properties. When P20 to P22 depend on the covers, they stay hidden until the person answers the later page. No measure checks this.
-- An earlier version of the scorer gave 62 of 62 for "Built" and 47 of 47 for "Required". A review found that it also gave a full score to wrong builds. It accepted a question with the opposite meaning, and its totals became smaller with the build. Do not use those results.
+- **Broker name.** The two builds leave out Q8, because a rule in the prompt says so. Nic changed that rule. Q8 is one of the faults of type, required, and place.
+- **Places.** The two builds ask for C1, C2, C5, and C8 one time for the policy. Nic ruled that each property has them.
+- **Conditions in run 5.** No operation could add a condition in this run.
+- **Conditions in run 6.** P20 to P22 have none, because they depend on questions of a later section.
+- **Required in run 5.** The scorer did not judge 11 questions, because their condition is wrong.
+- **Required in run 6.** 19 property questions and C4 are optional, and the specification requires them. The scorer did not judge P20 to P22.
+- **Wordings.** A person must decide them. CL2 has the text "Claims" in place of "Claims table". Q4 of run 5 has the text "Correspondence address (may differ from the property address)". The note in the specification does not have the word "the".
+- **Labels.** In run 5, 24 option labels were names, such as `BlockOfFlats`. Since 2026-12-24, code sets the label to the answer. So the scorer now reads these replies with no wrong label.
+- **Time.** The calls of run 6 took 55, 80, 127, 191, 43, 86, and 49 seconds. The longest one is the property section.
+- Do not compare these results with an earlier score of run 5. The key and the scorer changed.
 
 ### The calls of run 5
 

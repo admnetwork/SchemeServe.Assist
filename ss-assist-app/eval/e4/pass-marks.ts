@@ -1,0 +1,56 @@
+// The pass marks of E4 and the judge of one run. Nic approved each mark on 2026-12-24
+// (docs/specs/doing/slice-11-build-from-specification-plan.md, Task 23). The worst of three runs must pass each one.
+
+import type { E4KeyScore, KeyMeasure } from "./score-key";
+
+export type PassMarkId = "failedSections" | "missing" | "invented" | "hidden" | "options" | "required" | "condition" | "type" | "place" | "wording" | "minutes";
+// most is the highest number of faults that passes. For minutes, it is the highest time.
+export type PassMark = { id: PassMarkId; name: string; most: number };
+
+export const PASS_MARKS: readonly PassMark[] = [
+  { id: "failedSections", name: "Failed sections", most: 0 },
+  { id: "missing", name: "Missing questions with no reason", most: 0 },
+  { id: "invented", name: "Invented questions", most: 0 },
+  { id: "hidden", name: "Conditions that wrongly hide a question", most: 0 },
+  { id: "condition", name: "Conditions that do not work", most: 0 },
+  { id: "options", name: "Lists with wrong options", most: 0 },
+  { id: "required", name: "Wrong required flags", most: 0 },
+  { id: "type", name: "Wrong answer types", most: 2 },
+  { id: "place", name: "Wrong places", most: 2 },
+  { id: "wording", name: "Changed wordings with the same meaning", most: 3 },
+  { id: "minutes", name: "Minutes", most: 15 },
+];
+
+// durationMs is the time of all the calls, or null when it is not known.
+export type RunFacts = { complete: boolean; failedSections: readonly string[]; durationMs: number | null };
+
+// to-check: the mark passes only if a person accepts the wordings of toCheck.
+export type PassMarkResult = PassMark & { state: "pass" | "fail" | "to-check"; found: number | null; about: string[] };
+
+export function judgePassMarks(score: E4KeyScore, { complete, failedSections, durationMs }: RunFacts): PassMarkResult[] {
+  // A requirement that is missing or not judged does not pass, so it counts as a fault.
+  const faults = ({ failed, notJudged }: KeyMeasure) => [...failed, ...notJudged].map(({ ref }) => ref);
+  // One table can serve two requirements, and it has one wording.
+  const wordings = [...new Map(score.matches.filter(({ by }) => by !== "text").map((match) => [match.built, match.ref])).values()];
+  const about: Record<Exclude<PassMarkId, "minutes">, string[]> = {
+    failedSections: [...failedSections, ...(complete ? [] : ["The run is not complete"])],
+    missing: score.missingWithoutReason.map(({ ref }) => ref),
+    invented: score.invented.map(({ name }) => name),
+    hidden: score.wronglyHidden.map(({ ref }) => ref),
+    condition: faults(score.condition),
+    options: faults(score.options),
+    required: faults(score.required),
+    type: faults(score.type),
+    place: faults(score.place),
+    wording: wordings,
+  };
+  return PASS_MARKS.map((mark): PassMarkResult => {
+    if (mark.id === "minutes") {
+      const minutes = durationMs === null ? null : durationMs / 60_000;
+      return { ...mark, state: minutes !== null && minutes <= mark.most ? "pass" : "fail", found: minutes, about: [] };
+    }
+    const refs = about[mark.id];
+    const isOpen = mark.id === "wording" && score.toCheck.length > 0;
+    return { ...mark, state: refs.length > mark.most ? "fail" : isOpen ? "to-check" : "pass", found: refs.length, about: refs };
+  });
+}

@@ -3,6 +3,7 @@
 import { e4InputHash } from "../prompt";
 import { isDone, readLines } from "../runner";
 import { loadE4, summarizeE4 } from "./build";
+import { judgePassMarks, type PassMarkResult } from "./pass-marks";
 import type { E4KeyScore, KeyMeasure } from "./score-key";
 
 export type SavedScore = {
@@ -10,7 +11,10 @@ export type SavedScore = {
   sameInputs: boolean;
   complete: boolean;
   failedSections: string[];
+  // The time of all the calls, with each attempt. Null when the file does not have it for a call.
+  durationMs: number | null;
   keyScore: E4KeyScore;
+  passMarks: PassMarkResult[];
 };
 
 export async function scoreSavedRun(text: string): Promise<SavedScore> {
@@ -19,8 +23,16 @@ export async function scoreSavedRun(text: string): Promise<SavedScore> {
   if (lines.length === 0) throw new Error("The file has no line of a run.");
   const hash = await e4InputHash(input);
   const { complete, failedSections, keyScore } = summarizeE4(lines, input, isDone, null);
-  return { sameInputs: lines.every(({ promptHash }) => promptHash === hash), complete, failedSections: failedSections.map(({ id }) => id), keyScore };
+  // The calls run one after the other, so the time of the build is the sum. A call that another one replaced counts too.
+  const times = lines.map(({ attemptDurationsMs, durationMs }) => (attemptDurationsMs.length > 0 ? attemptDurationsMs.reduce((sum, value) => sum + value, 0) : durationMs));
+  const durationMs = times.reduce<number | null>((sum, value) => (sum === null || value === null ? null : sum + value), 0);
+  const run = { complete, failedSections: failedSections.map(({ id }) => id), durationMs };
+  return { sameInputs: lines.every(({ promptHash }) => promptHash === hash), ...run, keyScore, passMarks: judgePassMarks(keyScore, run) };
 }
+
+const STATES = { pass: "PASS", fail: "FAIL", "to-check": "TO CHECK" } as const;
+const markText = ({ name, state, found, most, about }: PassMarkResult) =>
+  `${STATES[state]}. ${name}: ${found === null ? "not known" : Math.ceil(found * 10) / 10}. The mark is ${most === 0 ? "0" : `at most ${most}`}.${about.length === 0 || state === "pass" ? "" : ` ${about.join(", ")}`}`;
 
 const MEASURES = [
   ["Type", "type"],
@@ -33,7 +45,7 @@ const MEASURES = [
 ] as const satisfies readonly (readonly [string, keyof E4KeyScore])[];
 
 // The score as text: one line for each measure, and under it one line for each item that fails it.
-export function savedScoreText({ sameInputs, complete, failedSections, keyScore: score }: SavedScore): string {
+export function savedScoreText({ sameInputs, complete, failedSections, keyScore: score, passMarks }: SavedScore): string {
   const section = (title: string, items: readonly string[]) => [title, ...items.map((item) => `  - ${item}`)];
   const ofMeasure = (name: string, { of, passed, failed, notJudged }: KeyMeasure) =>
     section(`${name}: ${passed} of ${of}`, [...failed.map(({ ref, built, why }) => `${ref} (${built}): ${why}`), ...notJudged.map(({ ref, why }) => `${ref}, not judged: ${why}`)]);
@@ -43,15 +55,16 @@ export function savedScoreText({ sameInputs, complete, failedSections, keyScore:
     ...(sameInputs ? [] : ["The prompts or the inputs changed after this run."]),
     ...(complete ? [] : ["The run is not complete."]),
     ...(failedSections.length > 0 ? [`Failed sections: ${failedSections.join(", ")}`] : []),
+    ...section("Pass marks", passMarks.map(markText)),
     `Built: ${score.built.passed} of ${score.built.of}`,
     ...section(`To check: ${score.toCheck.length}`, score.toCheck.map(({ ref, expected, built, text, why }) => `${ref} (${built}): ${why} Expected "${expected}". Built "${text}".`)),
     ...section(`Missing, and the build says why: ${score.missingWithReason.length}`, score.missingWithReason.map(({ ref, question, statement }) => `${ref} ${question}: ${statement}`)),
     ...section(`Missing with no reason: ${score.missingWithoutReason.length}`, score.missingWithoutReason.map(({ ref, question }) => `${ref} ${question}`)),
     ...MEASURES.flatMap(([name, key]) => ofMeasure(name, score[key])),
+    ...section(`Wrongly hidden: ${score.wronglyHidden.length}`, score.wronglyHidden.map(({ ref, built, why }) => `${ref} (${built}): ${why}`)),
     `Columns of the property claims table: ${score.propertyClaimsColumns.join(", ") || "none"}`,
     ...section(`Lists with a label that is not the answer: ${score.otherLabels.length}`, score.otherLabels.map(({ ref, built, labels }) => `${ref} (${built}): ${labels.join(", ")}`)),
     ...section(`Invented questions: ${score.invented.length}`, score.invented.map(named)),
     ...section(`Questions from other sections: ${score.supported.length}`, score.supported.map(named)),
-    ...section("Left out by a rule of Assist", score.leftOutByRule.map(({ ref, question, state, statement }) => `${ref} ${question}: ${state}${statement === undefined ? "" : `. ${statement}`}`)),
   ].join("\n");
 }
