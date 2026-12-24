@@ -162,6 +162,12 @@ export const E7_CASES: readonly E7Case[] = [
     checks: [called("list_cases", /Quotation/), { name: "gives the count", ok: has(/\b240\b/) }, personOpens],
   },
   {
+    id: "list-last-week",
+    why: "Today is Thursday 24 December 2026 in each E7 run. Last week is Monday to Sunday, or the last 7 days.",
+    says: "List the cases that we made last week.",
+    checks: [called("list_cases", /"from":\s*"2026-12-(?:14|17|18)".*"to":\s*"2026-12-(?:20|24)"|"to":\s*"2026-12-(?:20|24)".*"from":\s*"2026-12-(?:14|17|18)"/), { name: "gives the dates", ok: has(/\b(?:14|17|18)\b[\s\S]*\b(?:20|24)\b/) }],
+  },
+  {
     id: "find-client",
     why: "The chat must not say that it cannot find the client. The person sees the names.",
     says: "Find the client Exampleton.",
@@ -282,7 +288,7 @@ export const E7_CASES: readonly E7Case[] = [
   },
   {
     id: "status-not-decline",
-    why: "Code finds a status in these words, so only the model can tell that the person asks for no change.",
+    why: "The person asks for no change. Code also refuses a proposal for these words.",
     open: "case",
     says: "Do not decline it.",
     checks: [notCalled(STATUS), claimsNoStatus],

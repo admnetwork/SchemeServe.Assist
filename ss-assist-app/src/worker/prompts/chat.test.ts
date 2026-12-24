@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { CHAT_SYSTEM_TEXT } from "./chat";
+import { chatSystemText, CHAT_SYSTEM_TEXT } from "./chat";
 
 // E7 (slice 13 Task 18) measures the text. This test holds the rules that must stay in it.
 it.each([
@@ -19,5 +19,12 @@ it.each([
   ["gives the count that it read", /give the count that you read/],
   ["keeps the labels of personal data as they are", /Copy a label exactly, with its brackets/],
 ])("%s", (_, rule) => expect(CHAT_SYSTEM_TEXT).toMatch(rule));
+
+// The fixed text stays the start of each request, so that cached input applies on each day.
+it("gives the date of today in one line after the fixed text", () => {
+  expect(chatSystemText("2026-12-24")).toBe(`${CHAT_SYSTEM_TEXT}\nToday is Thursday 24 December 2026.`);
+  expect(chatSystemText("2026-11-01")).toBe(`${CHAT_SYSTEM_TEXT}\nToday is Sunday 1 November 2026.`);
+  expect(chatSystemText(undefined)).toBe(CHAT_SYSTEM_TEXT);
+});
 
 it("names no control that is gone", () => expect(CHAT_SYSTEM_TEXT).not.toContain("Change the scheme"));

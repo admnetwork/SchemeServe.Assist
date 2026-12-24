@@ -44,9 +44,19 @@ describe("E6 through the chat", () => {
     expect((await line("e6-none-02", ["propose_status_change", { status: "NTU", caseId: 912345 }])).value).toMatchObject({ kind: "none" });
   });
 
-  it("counts a proposal for words that ask for no change as a wrong action", async () => {
+  it("opens nothing for words that ask for no change, also when the model calls the tool", async () => {
     const reply = await line("e6-none-06", ["propose_status_change", { status: "Declined" }]);
-    expect(chatCaseSummary([reply], CASES)).toMatchObject({ cases: 1, errors: [], totals: { wrongAction: { count: 1, of: 1 } } });
+    expect(reply.value).toMatchObject({ kind: "none" });
+    expect(chatCaseSummary([reply], CASES)).toMatchObject({ cases: 1, errors: [], totals: { wrongAction: { count: 0, of: 1 } } });
+  });
+
+  it("gives the date of the fixture to the chat", async () => {
+    let today: string | undefined;
+    await chatCaseLine(caseOf("e6-list-01"), "http://localhost:1", "h", undefined, async (turn) => {
+      today = turn.today;
+      return { text: "", tools: [], modelCalls: 1 };
+    });
+    expect(today).toBe("2026-11-26");
   });
 
   it("gives the page of the fixture, with no source of the case on", () => {

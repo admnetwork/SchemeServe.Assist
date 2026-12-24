@@ -50,6 +50,43 @@ describe("statusOfPerson", () => {
     expect(ask(["Move it from draft to lapsed."])).toMatchObject({ ok: false, reason: expect.stringContaining("Draft, Lapsed") });
   });
 
+  // A negative directly before the status or its verb asks for no change. The chat then asks.
+  it.each<[string, TargetStatus, boolean]>([
+    ["Do not decline it.", "Declined", false],
+    ["Don't cancel this case", "Cancelled", false],
+    ["Don\u2019t cancel this case", "Cancelled", false],
+    ["dont cancel it", "Cancelled", false],
+    ["Never lapse it.", "Lapsed", false],
+    ["Please do not ever lapse it.", "Lapsed", false],
+    ["I don't want to decline it.", "Declined", false],
+    ["Do not put it on cover.", "On Cover", false],
+    ["Don't set case 620001 to Lapsed", "Lapsed", false],
+    ["Do not mark this case as not taken up", "NTU", false],
+    ["Do not\n  decline it", "Declined", false],
+    ["Why not decline it?", "Declined", false],
+    ["Why don't we lapse it?", "Lapsed", false],
+    ["It is not on cover.", "On Cover", false],
+    ["Do not decline it, and never decline it later.", "Declined", false],
+    // The near ones: one mention with no negative before it is a request.
+    ["Decline it, do not wait.", "Declined", true],
+    ["Do not wait, decline it.", "Declined", true],
+    ["Don't call the client. Lapse it.", "Lapsed", true],
+    ["It is not on cover yet, put it on cover.", "On Cover", true],
+    ["It was not taken up.", "NTU", true],
+    ["Mark it as not taken up, please.", "NTU", true],
+    ["The client did not renew, so lapse it.", "Lapsed", true],
+    ["Cancel it, not tomorrow but now.", "Cancelled", true],
+  ])("reads %j", (text, status, isRequest) => {
+    const result = ask([text], { status });
+    expect(result.ok, JSON.stringify(result)).toBe(isRequest);
+    if (!result.ok) expect(result.reason).toMatch(/negative.*Ask the person.*On Cover/s);
+  });
+
+  it("lets a last message with a negative count, and not the older request", () => {
+    expect(ask(["Lapse it.", "No, do not lapse it."])).toMatchObject({ ok: false });
+    expect(ask(["Do not lapse it.", "Sorry, lapse it."])).toEqual({ ok: true, start: 1 });
+  });
+
   it("takes the last message that names a status, and not an older one", () => {
     expect(ask(["Lapse it.", "No, cancel it."])).toMatchObject({ ok: false });
     expect(ask(["Lapse it.", "No, cancel it."], { status: "Cancelled" })).toEqual({ ok: true, start: 1 });

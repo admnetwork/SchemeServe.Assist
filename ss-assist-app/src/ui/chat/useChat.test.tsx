@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { localToday } from "../case/useCaseRequest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callOf, done, openReply, reply, say, storedChoice, turnChatOn, type OpenReply } from "../../../test/chat-page";
 import { deferred, fakeAccessToken, fakeFetch, json, tokenResponse, type FakeFetch, type FetchCall, type FetchHandler } from "../../../test/fake-fetch";
@@ -165,6 +166,7 @@ describe("a conversation about a scheme", () => {
     expect(JSON.parse(String(chatCalls(api)[0].init.body))).toEqual({
       messages: [{ role: "user", content: REQUEST }],
       mode: "fast",
+      today: localToday(),
       tools: ["find_scheme", "open_scheme", "read_open_scheme", "read_question_set", "search_scheme", "read_rules", "read_endorsements", "read_lookups", "read_ratings", "read_checks", "read_case", "read_case_answers", "read_submission", "read_submission_facts", "show_rules", "show_rule", "show_warnings", "compare_insurers", "show_insurer_change", "compare_schemes", "list_cases", "search_clients", "open_case", "open_panel", "test_rules", "compare_versions", "make_answer_sets", "propose_scheme_change", "report_problem", "give_feedback", "propose_status_change", "map_submission", "propose_quote"],
     });
     const last = messagesOf(chatCalls(api)[2]);
@@ -251,6 +253,27 @@ describe("a conversation about a scheme", () => {
 
 // The scheme that a message of read_open_scheme gives.
 const openIn = (message: ChatTurnMessage | undefined) => dataOf<{ scheme: { schemeId: number } | null }>(message?.content ?? "").scheme;
+
+describe("the date of today", () => {
+  it("goes with each request from the clock of the person, also after midnight, and never into the conversation", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(2026, 11, 24, 23, 59));
+      const api = server([[say("First reply."), done()]]);
+      await start(api);
+      send("Hello");
+      await log().findByText("First reply.");
+      await idle();
+      vi.setSystemTime(new Date(2026, 11, 25, 0, 1));
+      send("And now?");
+      await log().findByText("Made-up last reply.");
+      expect(chatCalls(api).map(({ init }) => JSON.parse(String(init.body)).today)).toEqual(["2026-12-24", "2026-12-25"]);
+      expect(JSON.stringify(messagesOf(chatCalls(api)[1]))).not.toMatch(/2026-12-2|December/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe("a change of the open scheme by hand", () => {
   it("reaches the model with the next message, as data that is not a text of the person", async () => {

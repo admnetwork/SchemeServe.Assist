@@ -412,6 +412,16 @@ describe("the case lists", () => {
     expect(log().textContent).toContain("Listed the cases of the scheme: the page shows 1 of 240");
   });
 
+  it("shows the exact dates of a list to the person, in the tool line and in the filters", async () => {
+    const api = server([ask("c1", "list_cases", { from: "2026-12-14", to: "2026-12-20" })]);
+    await start(api);
+    await openScheme();
+    await send("List the cases of last week");
+    expect(log().textContent).toContain("Listed the cases of the scheme, created from 14 December 2026 to 20 December 2026: the page shows");
+    expect(panel().getAllByText(/14\/12\/2026/).length).toBeGreaterThan(0);
+    expect(panel().getAllByText(/20\/12\/2026/).length).toBeGreaterThan(0);
+  });
+
   it("searches the clients, names the search in the tool line, and gives no name back", async () => {
     const api = server([ask("c1", "search_clients", { text: "Exampleton" })]);
     await start(api);

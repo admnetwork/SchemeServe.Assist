@@ -140,6 +140,18 @@ describe("list_cases", () => {
     expect(note).toContain("Do not say that you cannot find a case.");
   });
 
+  it.each([
+    [{ from: "2026-12-14", to: "2026-12-20" }, "created from 14 December 2026 to 20 December 2026"],
+    [{ dateType: "RenewalDate", from: "2026-12-01" }, "renewal due from 1 December 2026"],
+    [{ dateType: "ModifiedLastDate", to: "2026-12-20" }, "last modified up to 20 December 2026"],
+    [{ dateType: "InceptionDate", from: "2026-12-01", to: "2026-12-31" }, "inception from 1 December 2026 to 31 December 2026"],
+  ])("shows the dates of %j to the person, and gives them to the model", async (dates, words) => {
+    const outcome = await run("list_cases", dates, { listCases: ok({ shown: 1, total: 1, notReadable: 0 }) });
+    expect(outcome.line).toBe(`Listed the cases of the scheme, ${words}: the page shows 1 of 1`);
+    expect(dataOf(outcome.text)).toMatchObject({ dates });
+    expect(noteOf(outcome.text)).toContain("Tell the person these dates.");
+  });
+
   it("clears the filters with no argument, and refuses a wrong one", async () => {
     const listCases = ok({ shown: 0, total: 0, notReadable: 0 });
     await run("list_cases", {}, { listCases });
