@@ -216,6 +216,13 @@ describe("ruleStep", () => {
       expect(calls(fake)).toEqual(["GET /rules/12"]);
     });
 
+    // The set save and Publish are complete when this step runs, so the person must correct the rule.
+    it("says that the rule still has the old system id, and that the person must correct it", async () => {
+      const { api } = core(holding(LOADED), {}, cookieSession("acme.schemeserve.com"));
+      const outcome = await ruleStep({ api, environment: "live", step: step() });
+      expect(outcome.message).toContain("Rule 12 still has the old system id. You must correct Rule 12 in SchemeServe.");
+    });
+
     it("patches a rule on live when no action has a parameter", async () => {
       const { api, fake } = core(holding(PLAIN), {}, cookieSession("acme.schemeserve.com"));
       expect(await ruleStep({ api, environment: "live", step: step() })).toMatchObject({ state: "done" });
