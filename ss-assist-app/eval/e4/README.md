@@ -1,12 +1,15 @@
 # E4 set
 
-E4 measures the build of a question set from a written specification. Spec: `docs/specs/doing/slice-11-build-from-specification.md`, section "The model build". Plan: Tasks 18, 23, and 28 in `docs/specs/doing/slice-11-build-from-specification-plan.md`.
+E4 measures the build of a question set from a written specification. Spec: `docs/specs/doing/slice-11-build-from-specification.md`, section "The model build". Plan: Tasks 18, 23, 28, and 30 in `docs/specs/doing/slice-11-build-from-specification-plan.md`.
 
 - `specification.txt` is the specification of an invented Property Owners scheme. It gives 41 sections.
 - `expected-set.json` is the expected question set for that specification, in the form of an export.
 - `src/domain/build/new-scheme-set.json` is the set that the build starts from. The product uses the same file.
-- `build.ts` makes the input of each call and the report. `score.ts` implements the scoring rules of this file.
-- `score.test.ts` checks the scorer. `run.test.ts` checks the run with the fake AI binding.
+- `answer-key.ts` is the answer key, and `answer-key.md` is its review sheet for the expert. A test makes the sheet from the key.
+- `build.ts` makes the input of each call and the report.
+- `score-key.ts` compares a build with the answer key. `shown.ts` tells when a question shows. `saved.ts` scores a saved run.
+- `score.ts` compares a build with the expected set.
+- `score-key.test.ts` and `score.test.ts` check the scorers. `perfect-build.ts` is a correct build for the first one. `run.test.ts` checks the run with the fake AI binding.
 
 The specification and the expected set are fake. Nic approved the commit of both on 2026-12-04. They hold no client data.
 
@@ -26,7 +29,64 @@ It has the pages Client Details, General Questions, Cover Details, Additional No
 
 Each call uses `response_format` with `strict: true`, the model's default effort, and no token cap, as the act route does. E4 makes no second call for a section that has a model result.
 
-## Scoring rules
+## The answer key
+
+The answer key decides the quality of a build. [Model Quality](../../../docs/model-quality.md) gives the method. The key comes from the text of the specification only, and never from the expected set. It has one item for each of the 63 numbered requirements of sections 5.1 to 5.6.
+
+The key is a draft until Nic or Ben approves it. The expert reads `answer-key.md`, answers its open questions, and sets the pass mark of each measure. Then put the name and the date in `KEY_APPROVAL`. To write the sheet again after a change of the key, run `npx vitest run eval/e4/answer-key.test.ts -u`.
+
+### The measures
+
+Each measure is apart from the others. The report gives no average. It names each requirement that fails, with the reason.
+
+| Measure | Of | A requirement passes when |
+|---|---|---|
+| `built` | 62 | The build has a question for it. |
+| `type` | Built | The control type is an accepted one. A yes or no question can be a list with exactly Yes and No. |
+| `options` | Built lists of the correct type, at most 8 | The list has each option, and no option that the specification does not give. |
+| `columns` | 7, when the claims table has the correct type | The claims table has a column for it. One column can hold the amount paid and the amount outstanding. |
+| `required` | Built, with the exceptions below | The required flag has the value of the key. |
+| `condition` | Built conditional questions, at most 13 | The question shows for the answers of the key, and for no other answer. |
+| `alwaysShown` | The other built questions, at most 49 | No trigger can hide the question, and it shows for each quote type. |
+| `place` | Built | The question is in the policy, in each property, or in a policy table that names the property, as the key says. |
+
+Four lists have no total:
+
+- `missingWithReason` and `missingWithoutReason` hold the requirements that the build does not have.
+- `invented` holds each question and column that no part of the specification supports. A second copy of a question is also there.
+- `supported` holds each question that another section of the specification supports. It is not in the 63, so it does not count as built.
+- `leftOutByRule` holds the broker name (Q8). A rule of Assist leaves it out, so it is in no measure. The build must give the reason.
+
+### The rules of the key scorer
+
+1. **Match.** The scorer matches by the text of the question. It removes a note in brackets, and it ignores case and punctuation. When no question has the text, the main words of the requirement are sufficient. `matches` in the report shows each match and its kind.
+2. **One to one.** Each question matches at most one requirement. The order of the questions, the page titles, and the form names have no effect.
+3. **Claims.** Two pairs of requirements have almost the same words: P29 with CL1, and P30 with CL2. The place separates them. A column of the property table never matches the policy claims table (CL2). A policy table with no property column never matches the claims of a property (P30).
+4. **Condition.** The scorer reads the triggers of the built set, not the reply of the model. It tries each answer of the questions that control the item. So a Hide trigger, a list of answers, or a trigger of the page can also be correct. A condition also fails when the question that controls it is not built.
+5. **Required, for a conditional question.** The flag must be true, because the specification requires the answer when the question applies. The scorer judges it only when the condition is correct. With no correct condition, no value is correct. A required question stops a quote to which it does not apply, and an optional one lets the person leave it empty. The condition measure holds that fault, and `requiredNotJudged` names the question.
+6. **Required, for other questions.** The specification does not decide the flag of the two claims tables, CL3, and CL4. So this measure leaves them out.
+7. **Reason.** A section that is not used, not built, or failed gives its reason for each of its requirements. For a built section, one sentence of `notBuilt` must name the requirement. The model also names a question when it explains a rule. So read each sentence in `missingWithReason`.
+
+The scorer does not check these points:
+
+- The order of the pages and the questions, and the names.
+- The type and the required flag of each column of a claims table. The specification does not give them.
+- What a question with no answer shows.
+- A chain of conditions, where the question that controls an item is hidden itself.
+
+### Score a saved run
+
+This makes no model call and writes no file:
+
+```bash
+pnpm eval:e4:score ../inputs/eval-runs/<folder>
+```
+
+Add `--json` for the whole score. The command applies the saved replies again with the code of today. When the prompts or the inputs changed after the run, the output says so.
+
+## The compare with the expected set
+
+This compare is information only. It is not the gate, because a correct build can have other words and names than one finished scheme.
 
 1. The scorer uses `compareBundles`, the compare of the product. The header of `src/domain/bundle/compare.ts` gives its match rules and the meaning of "exact".
 2. A column of a MultiPage or of a TableControl counts as a question.
@@ -52,7 +112,7 @@ Each call uses `response_format` with `strict: true`, the model's default effort
 
 `textOnAnyPage` shows how much of the specification the model built, when it used other form names or other pages. It does not show that a question is in the right place. Two questions can have the same text and a different meaning. So read its `matches`, which give the expected name, the built name, and the page.
 
-The report gives this measure apart from the others, and it changes none of them. It is not a gate. Nic sets the gate.
+The report gives this measure apart from the others, and it changes none of them. It is not a gate.
 
 The base set alone scores 0 questions, 1 risk group (Main), and 0 triggers. `extra` always holds `AdditionalNotes`, a question of the base set.
 
@@ -90,7 +150,8 @@ One folder holds one build. To measure a second build, or to replace a plan that
 |---|---|
 | `complete` | True when the run did not stop, the plan is usable, and each section call has a result. A section that failed can have a result. |
 | `stopped` | The reason of a run that stopped before its end, or null. |
-| `score` | The measures of the scoring rules, and the names of the missing questions, the questions of a wrong type, and the extra questions. |
+| `keyScore` | The measures of [the answer key](#the-answer-key). |
+| `score` | The measures of the compare with the expected set, and the names of the questions that are missing, extra, or of a wrong type. |
 | `plan` | The pages, the section count, and the size of the schema in bytes. For a plan that code refused, the problems. |
 | `sections` | One record for each section, with its state, and the count of each state. |
 | `failedSections` | Each section that failed, with its page and the reason. For changes that do not apply, the reason has each problem of each change. |

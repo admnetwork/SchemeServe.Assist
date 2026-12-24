@@ -13,6 +13,7 @@ import type { BuildPlanInput } from "../../src/worker/prompts/build-plan";
 import type { E1Line } from "../runner";
 import expectedJson from "./expected-set.json";
 import { scoreSet, type E4Score } from "./score";
+import { scoreKey, type E4KeyScore } from "./score-key";
 import specification from "./specification.txt?raw";
 
 export type E4Input = { sections: SpecSection[]; base: QuestionSet; expected: Record<string, unknown> };
@@ -115,6 +116,9 @@ export type E4Summary = {
   stopped: string | null;
   models: string[];
   promptHashes: string[];
+  // The build against the answer key of the specification. It decides the quality.
+  keyScore: E4KeyScore;
+  // The build against one finished scheme. It is information only.
   score: E4Score;
   plan: { state: "ok" | "failed"; error?: string; problems: PlanProblem[]; sections: number; schemaBytes: number; pages: PlanPage[] };
   sections: { count: number; byState: Record<E4SectionState, number>; items: E4SectionRecord[] };
@@ -165,6 +169,7 @@ export function summarizeE4(lines: readonly E1Line[], input: E4Input, hasResult:
     stopped,
     models: distinct(lines.map(({ model }) => model)),
     promptHashes: distinct(lines.map(({ promptHash }) => promptHash)),
+    keyScore: scoreKey(build?.set ?? input.base, items),
     score: scoreSet(input.expected, build?.set ?? input.base),
     plan: {
       state: read.ok ? "ok" : "failed",

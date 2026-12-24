@@ -954,7 +954,34 @@ The model, the method, and the specification are the same as in run 4. The promp
 - 15 of the 16 questions with another type are yes or no questions. The model gives `YesNo`, and the expected set has `Radio`. The other one is a postcode, which the model gives the type `Postcode`.
 - The model built the proposer name and the correspondence address with the expected types. They do not match by text, because the model put the note of the specification in the question text. So the text measure is 2 too low here.
 - The model left out the broker name and gave the reason. It also named each referral and decline rule that it could not build.
-- The text measure compares with the wording of one finished scheme. An agent compared the saved replies with the 63 numbered requirements of the specification on 2026-12-24. The build has 62 of the 63, and a rule of Assist leaves out the other one, the broker name. 61 of the 62 have a suitable type. None of the 13 conditional questions has its condition. No expert checked this reading. Slice 11 Task 30 makes it a scored measure.
+- The text measure compares with the wording of one finished scheme. So Slice 11 Task 30 made an answer key from the specification.
+
+### Run 5 against the answer key
+
+An agent scored the saved replies on 2026-12-24 with `pnpm eval:e4:score`, with no model call. The key is a draft that no expert approved, and it has no pass marks. `ss-assist-app/eval/e4/README.md` gives the rules of each measure.
+
+| Measure | Result | What fails |
+|---|---|---|
+| Built | 62 / 62 | |
+| Type | 61 / 62 | P30, the claims details of a property. The specification asks for a table, and the build has a text box. |
+| Options | 8 / 8 | |
+| Columns of the claims table | 7 / 7 | |
+| Required | 47 / 47 | The scorer did not judge 11 more questions, because their condition is wrong. |
+| Condition | 0 / 13 | Q3, P11, P14, P15, P17 to P22, P25, P30, and CL2. None has a trigger. |
+| Always shown | 49 / 49 | |
+| Place | 61 / 62 | C8, accidental damage. The specification says that it applies per property, and the build asks one time for the policy. |
+| Missing, with a reason or with none | 0 and 0 | |
+| Invented | 0 | |
+| Left out by a rule | 1, with a reason | Q8, the broker name. |
+
+- The conditions are the one large gap. No operation could add a trigger in this run. Task 31 adds them.
+- P30 and C8 depend on open questions of the key. Nic or Ben decides them.
+- 61 of the 62 matches have the exact text of the specification, without the notes in brackets. The other one is the claims table, with the text "Claims".
+- The first version of the scorer did not match that table, and it gave 61 of 62 for "Built". The word "table" in the specification tells the type, so the scorer now takes it from the type.
+- The build has the page of the covers after the page of the properties. When P20 to P22 depend on the covers, they stay hidden until the person answers the later page. No measure checks this.
+
+### The calls of run 5
+
 - The Property Schedule call took 224 s. The limit is about 235 s. In runs 3 and 4 it took 117 s and 96 s. A longer section can fail, and the person must then press "Run again".
 
 ## The chat probe of GLM 5.3: 2026-12-24

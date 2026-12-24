@@ -116,13 +116,23 @@ describe("scoreKey", () => {
 
     it.each([
       ["its ref", "P28 needs an expert."],
-      ["its words", "The rest is built. The history of subsidence needs an expert."],
+      ["its text", "The rest is built. Any history of subsidence, landslip, or heave: this needs an expert."],
     ])("counts a sentence with %s", (_name, reason) => {
       expect(faultsAfter(without, reasons(reason))).toEqual({ ...NO_FAULTS, missingWithReason: ["P28"] });
     });
 
-    it.each([["another question", "P2 needs an expert."], ["no question", "Some questions are not built."]])("does not count a sentence about %s", (_name, reason) => {
+    it.each([
+      ["another question", "P2 needs an expert."],
+      ["no question", "Some questions are not built."],
+      ["a rule that uses the answer", "The referrals for flood history, subsidence history, and claims are not built."],
+    ])("does not count a sentence about %s", (_name, reason) => {
       expect(faultsAfter(without, reasons(reason))).toEqual({ ...NO_FAULTS, missingWithoutReason: ["P28"] });
+    });
+
+    it("counts a sentence with the main words of the question together, and not in separate parts", () => {
+      const security = (set: QuestionSet) => remove(set, "P26");
+      expect(faultsAfter(security, reasons("The minimum level of security protections needs an expert."))).toEqual({ ...NO_FAULTS, missingWithReason: ["P26"] });
+      expect(faultsAfter(security, reasons("The rules for security, alarms, and flood protections are not built."))).toEqual({ ...NO_FAULTS, missingWithoutReason: ["P26"] });
     });
 
     it("counts the reason of a section that is not built for each of its questions", () => {
@@ -174,6 +184,16 @@ describe("the match of the key scorer", () => {
       for (const [ref, text] of Object.entries(words)) find(set, ref).text = text;
     };
     expect(faultsAfter(change)).toEqual(NO_FAULTS);
+  });
+
+  it("does not need the word table in the text of a table", () => {
+    expect(faultsAfter((set) => void (find(set, "CL2").text = "Claims"))).toEqual(NO_FAULTS);
+    // A question of another type with that text is not a claims table.
+    const heading = (set: QuestionSet) => {
+      remove(set, "CL2");
+      page(set, "PageE").questions.push(newQuestion(field("Heading", "Claims", "TextArea")));
+    };
+    expect(faultsAfter(heading)).toEqual({ ...NO_FAULTS, missingWithoutReason: ["CL2"], invented: ["Claims"] });
   });
 
   it("never gives the policy claims table to the claims of a property, or the other way", () => {

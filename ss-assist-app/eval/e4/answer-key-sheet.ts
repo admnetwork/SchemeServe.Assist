@@ -1,0 +1,91 @@
+// The review sheet of the answer key: answer-key.md for the expert, in plain English.
+
+import { ANSWER_KEY, KEY_APPROVAL, OPEN_QUESTIONS, SUPPORTED_QUESTIONS, type KeyItem, type Place, type ShowWhen } from "./answer-key";
+
+// The labels of the SchemeServe editor for the types of the key.
+const LABELS: Readonly<Record<string, string>> = {
+  "Client.CompanyName": "Client Company Name",
+  "Client.ContactName": "Client Contact Name",
+  "Standard.ContactName": "Standard Contact Name",
+  "Client.Address": "Client Address",
+  "Client.Email": "Client Email",
+  "Client.Phone": "Client Phone",
+  "Client.MobilePhone": "Client Mobile Phone",
+  ePostcode_Address_Lookup: "Postcode Address Lookup",
+  InceptionDate: "Inception Date",
+  TermChoice: "Term Choice",
+  TextArea: "Text Area",
+  TextCapitalized: "Text Capitalized",
+  TableControl: "Table",
+  DropDown: "Dropdown",
+};
+const PLACES: Readonly<Record<Place, string>> = { page: "Policy", property: "Each property", "property-table": "A policy table with a property column" };
+
+const typesOf = ({ types }: KeyItem) => (types.some((type) => type === "YesNo") ? "Yes or No" : types.map((type) => LABELS[type] ?? type).join(", or "));
+const caseOf = ({ ref, answers }: ShowWhen) => `${ref} is ${answers.join(" or ")}`;
+const casesOf = (cases: readonly ShowWhen[]) => cases.map(caseOf).join(", or ");
+
+function optionsOf({ options, otherOptions, columns }: KeyItem): string {
+  if (columns) return `Columns: ${columns.map(({ name }) => name).join(", ")}`;
+  if (!options) return "";
+  const names = options.map(([name]) => name).join(", ");
+  return otherOptions ? `${names}. Also permitted: ${otherOptions.map(([name]) => name).join(", ")}` : names;
+}
+
+function requiredOf({ required, showWhen }: KeyItem): string {
+  if (required === "either") return "Either is right";
+  if (!required) return "No";
+  return showWhen ? "Yes, when it shows" : "Yes";
+}
+
+function conditionOf({ showWhen, mayShowWhen }: KeyItem): string {
+  if (showWhen) return `Shows when ${casesOf(showWhen)}`;
+  return mayShowWhen ? `Always shows, or shows when ${casesOf(mayShowWhen)}` : "Always shows";
+}
+
+function rowOf(item: KeyItem): string {
+  const cells = item.leftOutByRule
+    ? ["Left out by a rule of Assist, with a reason", "", "", "", ""]
+    : [typesOf(item), optionsOf(item), requiredOf(item), conditionOf(item), item.places.map((place) => PLACES[place]).join(", or ")];
+  return `| ${[item.ref, item.text, ...cells].join(" | ")} |`;
+}
+
+export function answerKeySheet(): string {
+  return `${[
+    "# The answer key of E4",
+    "",
+    "This page is for the expert, Nic or Ben. It says what the right build of `specification.txt` has. The scorer compares each build with it.",
+    "",
+    KEY_APPROVAL ? `${KEY_APPROVAL.by} approved this key on ${KEY_APPROVAL.date}.` : "**This key is a draft. No expert approved it.**",
+    "",
+    "1. Read each row beside section 5 of the specification. Change each cell that is wrong.",
+    "2. Answer the open questions.",
+    "3. Set the pass mark of each measure. `README.md` lists the measures.",
+    "",
+    "`answer-key.ts` holds the key, and a test makes this page from it. Write your changes here or in a message. An agent then changes the key.",
+    "",
+    "## The requirements",
+    "",
+    "The key does not check form names, page titles, or the order of the questions. The specification does not give them.",
+    "",
+    "| Ref | Question | Accepted type | Options | Required | Condition | Place |",
+    "|---|---|---|---|---|---|---|",
+    ...ANSWER_KEY.map(rowOf),
+    "",
+    "## Open questions",
+    "",
+    "The key uses the suggested answer until the expert gives another one.",
+    "",
+    "| No. | Refs | Question | Suggested answer |",
+    "|---|---|---|---|",
+    ...OPEN_QUESTIONS.map(({ refs, question, suggested }, index) => `| ${index + 1} | ${refs} | ${question} | ${suggested} |`),
+    "",
+    "## Questions from other sections",
+    "",
+    "A build can have these questions. They do not count as built, and they do not count as invented.",
+    "",
+    "| Question | Sections |",
+    "|---|---|",
+    ...SUPPORTED_QUESTIONS.map(({ about, sections }) => `| ${about} | ${sections} |`),
+  ].join("\n")}\n`;
+}

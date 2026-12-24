@@ -14,6 +14,7 @@
     "eval:e1": "node eval/run-e1.mjs",
     "eval:e3": "node eval/run-e1.mjs --set e3",
     "eval:e4": "node eval/run-e1.mjs --set e4",
+    "eval:e4:score": "node eval/score-e4.mjs",
     "eval:e5": "node eval/run-e1.mjs --set e5",
     "eval:e6": "node eval/run-e1.mjs --set e6",
     "eval:e7": "node eval/run-e7.mjs",

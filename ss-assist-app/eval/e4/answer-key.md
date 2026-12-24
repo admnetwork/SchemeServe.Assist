@@ -1,0 +1,118 @@
+# The answer key of E4
+
+This page is for the expert, Nic or Ben. It says what the right build of `specification.txt` has. The scorer compares each build with it.
+
+**This key is a draft. No expert approved it.**
+
+1. Read each row beside section 5 of the specification. Change each cell that is wrong.
+2. Answer the open questions.
+3. Set the pass mark of each measure. `README.md` lists the measures.
+
+`answer-key.ts` holds the key, and a test makes this page from it. Write your changes here or in a message. An agent then changes the key.
+
+## The requirements
+
+The key does not check form names, page titles, or the order of the questions. The specification does not give them.
+
+| Ref | Question | Accepted type | Options | Required | Condition | Place |
+|---|---|---|---|---|---|---|
+| Q1 | Proposer name | Client Company Name |  | Yes | Always shows | Policy |
+| Q2 | Proposer type | Dropdown, or Radio | Individual, Partnership, Limited company, Charity, Trust, Other | Yes | Always shows | Policy |
+| Q3 | Company registration number | Text, or Text Capitalized |  | Yes, when it shows | Shows when Q2 is Limited company | Policy |
+| Q4 | Correspondence address | Client Address |  | Yes | Always shows | Policy |
+| Q5 | Contact name | Client Contact Name, or Standard Contact Name, or Text |  | Yes | Always shows | Policy |
+| Q6 | Contact email | Client Email |  | Yes | Always shows | Policy |
+| Q7 | Contact telephone | Client Phone, or Client Mobile Phone |  | Yes | Always shows | Policy |
+| Q8 | Broker name | Left out by a rule of Assist, with a reason |  |  |  |  |
+| Q9 | Broker reference | Text, or Text Capitalized |  | No | Always shows | Policy |
+| Q10 | Required policy start date | Inception Date |  | Yes | Always shows | Policy |
+| Q11 | Policy term | Dropdown, or Radio, or Term Choice | 12 months. Also permitted: Other | Yes | Always shows | Policy |
+| Q12 | Has cover previously been declined, cancelled, voided, or had special terms imposed? | Yes or No |  | Yes | Always shows | Policy |
+| Q13 | Has the proposer, director, partner, or trustee had any criminal convictions, insolvency, bankruptcy, CCJ, or IVA? | Yes or No |  | Yes | Always shows | Policy |
+| Q14 | Has the proposer ever had insurance refused or cancelled for fraud, misrepresentation, or non-disclosure? | Yes or No |  | Yes | Always shows | Policy |
+| Q15 | Are all properties owned by the proposer or held under a legally recognised insurable interest? | Yes or No |  | Yes | Always shows | Policy |
+| P1 | Property address | Address, or Postcode Address Lookup |  | Yes | Always shows | Each property |
+| P2 | Property postcode | Postcode |  | Yes | Always shows | Each property |
+| P3 | Property type | Dropdown, or Radio | House, Flat, Block of flats, Mixed use, Shop with flat, Office, Warehouse, Other | Yes | Always shows | Each property |
+| P4 | Occupancy type | Dropdown, or Radio | Owner occupied, Let residential, Let commercial, Mixed occupancy, HMO, Unoccupied, Other | Yes | Always shows | Each property |
+| P5 | Tenant type | Dropdown, or Radio | Professional, Student, DSS/housing benefit, Asylum seeker/refugee, Commercial tenant, Family member, Vacant, Other | Yes | Always shows | Each property |
+| P6 | Year built | Number |  | Yes | Always shows | Each property |
+| P7 | Construction type | Dropdown, or Radio | Standard brick/stone/concrete with slate/tile roof, Timber frame, Flat roof, Non-standard, Other | Yes | Always shows | Each property |
+| P8 | Percentage of flat roof | Percentage |  | Yes | Always shows | Each property |
+| P9 | Listed building status | Dropdown, or Radio | Not listed, Grade II, Grade II*, Grade I | Yes | Always shows | Each property |
+| P10 | Number of storeys | Number |  | Yes | Always shows | Each property |
+| P11 | Number of units | Number |  | Yes, when it shows | Shows when P3 is Block of flats, or P4 is HMO | Each property |
+| P12 | Is the property in a good state of repair? | Yes or No |  | Yes | Always shows | Each property |
+| P13 | Is the property undergoing building works? | Yes or No |  | Yes | Always shows | Each property |
+| P14 | Description of building works | Text Area |  | Yes, when it shows | Shows when P13 is Yes | Each property |
+| P15 | Contract value of works | Money |  | Yes, when it shows | Shows when P13 is Yes | Each property |
+| P16 | Is the property unoccupied? | Yes or No |  | Yes | Always shows | Each property |
+| P17 | If unoccupied, how many consecutive days has it been or will it be unoccupied? | Number |  | Yes, when it shows | Shows when P16 is Yes | Each property |
+| P18 | Is the property inspected at least every 7 days while unoccupied? | Yes or No |  | Yes, when it shows | Shows when P16 is Yes | Each property |
+| P19 | Are all services isolated while unoccupied except those needed for alarms/heating? | Yes or No |  | Yes, when it shows | Shows when P16 is Yes | Each property |
+| P20 | Buildings sum insured | Money |  | Yes, when it shows | Shows when C1 is Yes | Each property |
+| P21 | Contents sum insured | Money |  | Yes, when it shows | Shows when C2 is Yes | Each property |
+| P22 | Loss of rent sum insured | Money |  | Yes, when it shows | Shows when C5 is Yes | Each property |
+| P23 | Declared rebuild value based on professional valuation within last 5 years? | Yes or No |  | Yes | Always shows | Each property |
+| P24 | Is there a burglar alarm? | Yes or No |  | Yes | Always shows | Each property |
+| P25 | Alarm type | Dropdown, or Radio | Bells only, Monitored, Police response, Not applicable | Yes, when it shows | Shows when P24 is Yes | Each property |
+| P26 | Are minimum security protections in place? | Yes or No |  | Yes | Always shows | Each property |
+| P27 | Any history of flood at the premises or within 250 metres? | Yes or No |  | Yes | Always shows | Each property |
+| P28 | Any history of subsidence, landslip, or heave? | Yes or No |  | Yes | Always shows | Each property |
+| P29 | Any claims or losses at this property in the last 5 years? | Yes or No |  | Yes | Always shows | Each property |
+| P30 | Claims details | Table |  | Either is right | Shows when P29 is Yes | A policy table with a property column, or Each property |
+| C1 | Buildings cover required? | Yes or No |  | Yes | Always shows | Policy, or Each property |
+| C2 | Contents cover required? | Yes or No |  | Yes | Always shows | Policy, or Each property |
+| C3 | Property owners liability required? | Yes or No |  | Yes | Always shows | Policy |
+| C4 | Employers liability required? | Yes or No |  | Yes | Always shows | Policy |
+| C5 | Loss of rent required? | Yes or No |  | Yes | Always shows | Policy, or Each property |
+| C6 | Terrorism cover required? | Yes or No |  | Yes | Always shows | Policy |
+| C7 | Legal expenses cover required? | Yes or No |  | Yes | Always shows | Policy |
+| C8 | Accidental damage cover required? | Yes or No |  | Yes | Always shows | Each property |
+| CL1 | Has the proposer had any property, liability, or tenant-related claims in the last 5 years? | Yes or No |  | Yes | Always shows | Policy |
+| CL2 | Claims table | Table | Columns: date, type, amount paid, amount outstanding, status, description, remedial action | Either is right | Shows when CL1 is Yes | Policy, or A policy table with a property column |
+| CL3 | Total incurred claims in last 5 years | Money |  | Either is right | Always shows, or shows when CL1 is Yes | Policy |
+| CL4 | Number of claims in last 5 years | Number |  | Either is right | Always shows, or shows when CL1 is Yes | Policy |
+| D1 | The proposer has answered all questions honestly and to the best of their knowledge. | Yes or No |  | Yes | Always shows | Policy |
+| D2 | All properties are maintained in a good state of repair. | Yes or No |  | Yes | Always shows | Policy |
+| D3 | All properties comply with statutory obligations, including gas, electrical, fire, and tenancy requirements where applicable. | Yes or No |  | Yes | Always shows | Policy |
+| D4 | No property is used for excluded or hazardous activities unless disclosed. | Yes or No |  | Yes | Always shows | Policy |
+| D5 | The sums insured are adequate and represent the proposer’s responsibility. | Yes or No |  | Yes | Always shows | Policy |
+| D6 | The proposer accepts that cover may be subject to endorsements, exclusions, excesses, and referral terms. | Yes or No |  | Yes | Always shows | Policy |
+
+## Open questions
+
+The key uses the suggested answer until the expert gives another one.
+
+| No. | Refs | Question | Suggested answer |
+|---|---|---|---|
+| 1 | C8 | The note says "Applies per property". Must the broker choose accidental damage for each property, or one time for the policy? | For each property. Section 6.6 rates the cover for "the relevant property". The key marks one question for the policy as the wrong place. |
+| 2 | P30 | The specification asks for a table of claims inside each property. SchemeServe cannot put a table in a MultiPage. What is the right build? | One table of the policy with a column that names the property. The key marks a text box in the property as the wrong type, because it does not hold separate claims. |
+| 3 | P30, CL2 | Must the claims tables have the required flag? | No. The key accepts both values, because Core makes no required check for a table itself. |
+| 4 | C1, C2, C5 | Does the broker choose these covers for each property, or one time for the policy? | Accept both. Section 2 says "Per property", but section 5.4 is not in the part that repeats. |
+| 5 | C1, C2 | Is one list with "Buildings only" and "Buildings and contents" also right? | No. The specification asks two questions, and it permits contents with no buildings. |
+| 6 | Q8 | Assist leaves out the broker name, because SchemeServe knows the broker from the sign-in. The specification marks it as required. Is that right for this scheme? | Yes, if the build gives the reason. Then the broker name must come from the account on the documents. |
+| 7 | Q1, Q4, Q6, Q7 | Is a plain type, such as Text, also right for these details of the client? | No. The SchemeServe rules ask for the Client types, which fill the client record. |
+| 8 | Q1, Q5 | With both Client Company Name and Client Contact Name, a new client gets the name of the contact. Which type must the contact name have? | Accept all three types until Jess answers. This is question 18 for Jess in the page SchemeServe Rules. |
+| 9 | Q11 | The specification gives only "12 months as standard". Which options must the list have? | 12 months. The option Other is also right. Each other length is not in the specification. |
+| 10 | P11 | Do both a block of flats (P3) and an HMO (P4) show the number of units? | Yes, one of the two is sufficient. A build with only one of them is not right. |
+| 11 | P17, P18, P19 | Both P4 and P16 can say that the property is unoccupied. Which one shows these questions? | P16 only. Its note says "Yes triggers unoccupancy questions". |
+| 12 | P20, P21, P22 | The SchemeServe rules put the page of the covers after the page of the properties. Then the three sums insured stay hidden until the broker answers the later page. Which order is right? | Ask for the covers in each property, or on a page before the properties. The key does not check the order, so read this in the build. |
+| 13 | P25 | The alarm type has the option "Not applicable". Does the question show only when there is an alarm? | Yes. The specification marks it as conditional. The list still has the option, because the specification gives it. |
+| 14 | CL3, CL4 | The specification says "Calculated or entered". Are the two totals always shown and required? | Accept the two values of required. Accept a question that always shows, or that shows only when CL1 is Yes. They must be in the build, because it cannot calculate them. |
+| 15 | D1 to D6 | Is a tick box also right for a declaration? | No. A No answer refers, so the broker must be able to give the answer No. |
+| 16 | Sections 2 to 7 | Other sections need answers that section 5 does not ask for. The list is below. Must a good build ask for them? | Not in this key. The report names each one that a build adds, and it does not count it as invented. |
+
+## Questions from other sections
+
+A build can have these questions. They do not count as built, and they do not count as invented.
+
+| Question | Sections |
+|---|---|
+| The limit of the property owners liability | 5.4 (C3), 6.4 |
+| The employees of the insured and the kind of their work | 5.4 (C4), 6.5, 7.1 (R21) |
+| The country of the property | 2, 7.1 (R3), 7.2 (DCL3, DCL4) |
+| A property that awaits demolition | 3, 7.2 (DCL5) |
+| A property that is derelict, or not wind and watertight | 7.2 (DCL6) |
+| A prohibited use of the property | 3, 7.2 (DCL7) |
+| The renovation or management plan of an unoccupied property | 7.2 (DCL9) |
