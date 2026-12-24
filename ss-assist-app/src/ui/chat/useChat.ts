@@ -9,10 +9,11 @@ import { UNKNOWN_LABEL, type ChatPrivacy } from "../../domain/chat/hide-request"
 import { CHAT_TOOLS, runCall, type ToolOutcome } from "../../domain/chat/registry";
 import { MAX_CALLS_PER_MESSAGE, type ChatMode, type ChatTurnMessage } from "../../domain/chat/request";
 import { keepShared, sourcesOf, START_SHARES, type CallStamp, type Shares, type Stamp } from "../../domain/chat/sources";
+import { claimsProposal, noProposalResult } from "../../domain/chat/proposal-claim";
 import { conversationOf } from "../../domain/chat/said";
 import type { ChatPorts, ChatState, SentCheck, OpenScheme, Personal, ToolCall } from "../../domain/chat/tool";
 import { openCase as openCaseTool } from "../../domain/chat/tools/views";
-import { openScheme as openSchemeTool, openSchemeKey, openSchemeMessages } from "../../domain/chat/tools/scheme";
+import { openScheme as openSchemeTool, openSchemeKey, openSchemeMessages, readOpenScheme } from "../../domain/chat/tools/scheme";
 import { afterReply, continueTurn, MAX_CALLS_AT_ONCE, MAX_MODEL_CALLS, NEW_TURN, pauseBeforeRest, type CallContext, type PauseReason, type PauseStep, type RunStep, type TurnState } from "../../domain/chat/turn";
 import { knownValues, LABEL_KINDS, type KnownValue } from "../../domain/privacy/known-values";
 import { createLabels } from "../../domain/privacy/labels";
@@ -80,6 +81,8 @@ export const CHAT_TEXT = {
     `Assist sent nothing to the model. It could not read all of case ${caseId}, so it cannot hide the personal data of that case. Open the case again, or choose "Use real data" and send a new message.${isOpen ? "" : " You can also start a new conversation."}`,
   // With "Hide personal data", the words of the person for a scheme edit hold a value that code hides (slice 13 Task 16). The text
   // names the kinds, and never the value.
+  // The reply says that a proposal is open, and none is.
+  noProposal: "No proposal is open for this message. Ask again, or say the change in one message.",
   // inQuestion is true when only the question that the person answered holds one.
   schemeChanged: "Assist did not go on, because you opened another scheme or closed the scheme after your message. Write the request again for the scheme that is open now.",
   wordsHoldData: (kinds: readonly string[], inQuestion = false) =>
@@ -141,6 +144,8 @@ type Turn = {
   said: string;
   message: ChatTurnMessage;
   proposed?: number;
+  // True after the model heard that its reply names a proposal that does not exist. It hears so one time in a turn.
+  corrected?: boolean;
   // The count of the model calls and the earlier tool calls.
   state: TurnState;
   // The text of the model call that runs now.
@@ -225,6 +230,13 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
   const isKnown = useRef(true);
   // The cases of this conversation that Assist could not read. A good read of the case, or a new conversation, removes one.
   const unread = useRef(new Set<number>());
+  // The numbers of the proposals of this conversation.
+  const made = useRef(new Set<number>());
+  const stateNow = useCallback((): ChatState => {
+    const { proposals, ...now } = latest.current.state();
+    const own = proposals?.filter(({ number }) => made.current.has(number)) ?? [];
+    return own.length > 0 ? { ...now, proposals: own } : now;
+  }, []);
   // The open scheme of each message of the person. A tool of its turn can change it.
   const homes = useRef(new WeakMap<ChatTurnMessage, number | undefined>());
   // The sources with personal data that a request of this conversation held. A reply can repeat the data after its source goes off,
@@ -269,7 +281,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
   // after a write. With no open scheme, the model hears so only after a scheme was open or after a write.
   // An import makes many writes. The model hears once that a write runs, and once that it ended.
   const tellScheme = useCallback((always: boolean) => {
-    const now = latest.current.state();
+    const now = stateNow();
     const key = openSchemeKey(now);
     const writes = writeCount(session);
     const before = told.current;
@@ -283,7 +295,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
     const share = (now.shares ?? START_SHARES).scheme;
     // With the scheme off, the text has nothing of the scheme, so it can stay.
     if (share !== 0) stamps.current.results.set(messages[1], { shares: { scheme: share }, canHide: true });
-  }, [session]);
+  }, [session, stateNow]);
 
   // The open scheme, the sources, and the writes at this moment, for the test of a repeated call.
   const contextNow = useCallback((): CallContext => {
@@ -389,14 +401,17 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
           const reason = check({ request: words.join("\n"), ...(answered === undefined ? {} : { answered }) });
           if (reason !== undefined) return { ok: false, refused: reason };
           const shown = await shared.proposeScheme(words, answered, check);
-          if (shown.ok) turn.proposed = shown.data.proposal;
+          if (shown.ok) {
+            turn.proposed = shown.data.proposal;
+            made.current.add(shown.data.proposal);
+          }
           return shown;
         },
       };
       // The history has the texts with their real values, as the page showed them.
       const { said, replied } = conversationOf(history.current);
       const saidFrom = firstHere();
-      const outcome = await runCall(call, { ...latest.current.state(), hide: hides(), said, saidFrom, replied, proposed: turn.proposed }, { ...ports, views });
+      const outcome = await runCall(call, { ...stateNow(), hide: hides(), said, saidFrom, replied, proposed: turn.proposed }, { ...ports, views });
       if (endsPage(outcome)) return { outcome };
       if (!isShared()) return refuse(NO_DATA.changed);
       const personal: Personal | undefined = outcome.state === "done" ? outcome.personal : undefined;
@@ -406,7 +421,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       if (sources.length === 0 || sources.some((name) => before[name] === 0)) return { outcome };
       return { outcome, stamp: { shares: Object.fromEntries(sources.map((name) => [name, before[name]])), canHide: personal?.complete ?? true } };
     },
-    [dataNow, labels, whyNot, firstHere],
+    [dataNow, labels, whyNot, firstHere, stateNow],
   );
 
   // Run the calls of one reply, in order. False when the turn ended.
@@ -523,8 +538,18 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
           if (!isCurrent(turn) || asked === undefined) return;
           reply.set({ thinkingSince: undefined });
           if (asked.length === 0) {
+            const claims = turn.proposed === undefined && latest.current.state().draft === undefined && claimsProposal(turn.text);
+            if (claims && !turn.corrected) {
+              // The model goes on one time with the truth. The result has the form of the page's own results.
+              turn.corrected = true;
+              const id = `claim-${history.current.length}`;
+              history.current.push({ role: "assistant", content: turn.text, calls: [{ id, name: readOpenScheme.name, arguments: "{}" }] }, { role: "tool", callId: id, content: noProposalResult(latest.current.state()) });
+              reply.addText("\n\n");
+              next = undefined;
+              continue;
+            }
             keepText(turn);
-            rest(turn, undefined, CHAT_TEXT.status.complete);
+            rest(turn, claims ? CHAT_TEXT.noProposal : undefined, CHAT_TEXT.status.complete);
             jobs.end(turn.job, "not-confirmed");
             return;
           }
@@ -662,6 +687,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
     isKnown.current = true;
     unread.current.clear();
     used.current.clear();
+    made.current.clear();
     wait(undefined);
     setBusy(false);
     setStatus("");

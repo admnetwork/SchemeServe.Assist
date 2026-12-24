@@ -29,7 +29,7 @@ const QUESTION = {
 
 // The scheme edit does not get the open proposal. So the model must say if the last message adds to it.
 const openProposal = (draft: number): [string, string] => [
-  `Proposal ${draft} is open, and you gave no from. The new proposal stands alone. If the last message adds to proposal ${draft}, give the first words of the message that asked for it. If the last message is a request of its own, give its first words.`,
+  `Proposal ${draft} is open, and you gave no from. The new proposal takes its place, so it must have all of the changes. Give the first words of the message that asked for proposal ${draft}. If that message is not in this conversation, give the first words of the last message.`,
   `Not done: the chat did not say if your message adds to proposal ${draft}.`,
 ];
 
@@ -51,7 +51,8 @@ export const proposeScheme: ChatTool<Args> = {
   description: [
     `Open a proposal for a change of the open scheme. It can ${canBuildText()}. It cannot build ${cannotBuildText()}.`,
     "Assist sends the words of the person, and not your words. With no argument, it sends the last message of the person. When the request started in an earlier message, give the first words of that message in from, exactly as the person wrote them. Assist then sends each message of the person from that one to the last.",
-    "While a proposal is open, from is required. If the person adds to the proposal, such as \"make it required\", from is the start of the message of that proposal, because the new proposal stands alone. If the last message is a request of its own, from is the start of the last message.",
+    "The scheme edit sees more than you: the data lookups of the account, and the insurers of the scheme and of the account. If the person names a lookup or an insurer that you cannot find, call the tool, and do not ask first. If the person names none, ask.",
+    "While a proposal is open, from is required. from is then the start of the message of that proposal, also when the last message asks for another change of the scheme. The new proposal takes the place of the open one and has all of the changes. After a proposal is saved, not-saved, or closed, leave from out, because the last message is a new request. Give from only when nobody can understand the last message without the earlier one, such as \"you missed two of them\".",
     "If you suggested a detail, the person must say it or choose it first. When the last message answers a question of your reply directly before it, such as \"1\", \"the first one\", or \"yes\", set answersQuestion to true, and give the start of the request in from. Assist then sends that reply too, as the question that the person answered.",
     "Call it one time for a request, also when the request has a part that Assist cannot build. It writes nothing.",
   ].join(" "),
@@ -93,7 +94,7 @@ export const proposeScheme: ChatTool<Args> = {
         ...(blocked ? ["The proposal has an issue that blocks Confirm. The page shows the issue, so ask the person to read it."] : []),
         ...(canConfirm ? [] : ["The proposal has no Confirm in this session."]),
         ...(draft === undefined ? [] : [`Proposal ${draft} is still in "This session". The person can select it there.`]),
-        `If the person adds to this proposal, call the tool with from "${words[0].slice(0, START_LENGTH).trim()}".`,
+        `If the person asks for more while this proposal is open, call the tool with from "${words[0].slice(0, START_LENGTH).trim()}".`,
       ];
       return {
         state: "done",

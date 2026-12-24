@@ -1,5 +1,5 @@
 import type { ApiClient } from "../../client/api";
-import type { ChatViews, ComparedRule, ListShown, Panel, RulesActionRequest, RulesShown, Shown, VersionRef } from "../../domain/chat/tool";
+import type { ChatProposal, ChatViews, ComparedRule, ListShown, Panel, RulesActionRequest, RulesShown, Shown, VersionRef } from "../../domain/chat/tool";
 import { safeLines } from "../../domain/chat/withheld";
 import type { EnvironmentName } from "../../domain/environments";
 import { recordText } from "../../domain/rule-test/case";
@@ -52,6 +52,8 @@ export type ChatPage = Readonly<{
   panels: Readonly<Record<Panel, (() => void) | string>>;
   // The number of the proposal that waits for the person. Undefined when none does.
   draft: number | undefined;
+  // The proposals that the chat made in this session.
+  proposals: readonly ChatProposal[];
   // Why the page takes no scheme edit now. Undefined when it takes one.
   editBlocked: () => string | undefined;
   // The scheme edit of the page (slice 13 Task 16). It stops at the proposal.

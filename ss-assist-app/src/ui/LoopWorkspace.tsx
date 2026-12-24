@@ -57,7 +57,7 @@ import type { SourceItem } from "./chat/SourcesPanel";
 import { chatViews, type ChatPage } from "./chat/tool-handlers";
 import { useChat, type KnownCase } from "./chat/useChat";
 import { useSources } from "./chat/useSources";
-import type { ChatState, SubmissionData } from "../domain/chat/tool";
+import type { ChatProposal, ChatState, SubmissionData } from "../domain/chat/tool";
 import { Composer } from "./Composer";
 import { namesForSpeech } from "../domain/voice/names";
 import { MICROPHONE_OFF, useDictation } from "./voice/useDictation";
@@ -753,6 +753,23 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     const isDraft = (item: (typeof loop.proposals)[number]) => item.proposal.id !== item.scheme?.openId && !confirmer.runs.has(item.proposal.id);
     return loop.proposals.filter(({ proposal: { id } }) => edit.isCurrent(id)).at(-1) ?? (shown && isDraft(shown) ? shown : undefined);
   };
+  // The draft that a new request of the chat replaces. A proposal with a finished run is not open, also when its save failed.
+  const chatDraft = (): number | undefined => {
+    const open = openDraft();
+    return open && confirmer.runs.get(open.proposal.id)?.kind !== "finished" ? open.number : undefined;
+  };
+  // What became of each proposal of the chat. The step that saves the question set decides. With no such step, all steps decide.
+  const chatProposals = (): ChatProposal[] => {
+    const open = chatDraft();
+    const stateOf = ({ number, proposal: { id, change } }: (typeof loop.proposals)[number]): ChatProposal["state"] => {
+      const run = confirmer.runs.get(id);
+      if (run?.kind !== "finished") return number === open || run ? "open" : "closed";
+      const { steps } = run.run.result;
+      const save = change.steps.findIndex(({ operation }) => operation === "question-set.save");
+      return (save === -1 ? steps : steps.slice(save, save + 1)).every(({ state }) => state === "done") ? "saved" : "not-saved";
+    };
+    return loop.proposals.filter(({ fromChat }) => fromChat !== undefined).map((item) => ({ number: item.number, state: stateOf(item) }));
+  };
   const chatBlock = (): string | undefined => {
     if (scheme.openingChoice()) return CHAT_OPEN_TEXT.opening;
     if (importOff || buildHeld || requests.busy || caseRequest.busy || resume.continuing || ingestRuns || exportReads) return CHAT_OPEN_TEXT.running;
@@ -839,7 +856,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     onStart: () => {
       chatOpened.current = scheme.openCount();
     },
-    state: () => ({ environment, scheme: scheme.openChoice(), opening: scheme.openingChoice(), openBlocked: chatBlockNow.current(), viewBlocked: chatPage.current?.blocked(), writing: chatPage.current?.writing, draft: chatPage.current?.draft, openId: scheme.openCount(), shares: sources.now(), ...caseOfChat(), submission: submissionNow() }),
+    state: () => ({ environment, scheme: scheme.openChoice(), opening: scheme.openingChoice(), openBlocked: chatBlockNow.current(), viewBlocked: chatPage.current?.blocked(), writing: chatPage.current?.writing, draft: chatPage.current?.draft, proposals: chatPage.current?.proposals, openId: scheme.openCount(), shares: sources.now(), ...caseOfChat(), submission: submissionNow() }),
     openScheme: async (choice, client, signal) => {
       // The person can start other work while the tool reads the scheme record.
       if (signal.aborted || chatBlockNow.current() !== undefined || sources.now().scheme === 0) return false;
@@ -1067,7 +1084,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     environment,
     writing: chatWriting,
     blocked: chatViewBlock,
-    draft: openDraft()?.number,
+    draft: chatDraft(),
+    proposals: chatProposals(),
     editBlocked: chatEditBlock,
     edit: edit.sendFromChat,
     scheme: subjectRef,

@@ -121,6 +121,8 @@ const WRITTEN = "The page sent a write or a check to SchemeServe after the earli
 
 const WRITING = "The page writes to SchemeServe now. No tool runs until the write ends. The page tells you when it ends.";
 
+const PROPOSALS = "proposals has each proposal that you opened in this conversation. open: it waits for the Confirm of the person. saved: the question set has its change now. not-saved: its save failed, or Assist does not know its end. closed: it is not open any more, and nothing was saved.";
+
 const NOT_SHARED = "The person does not share the open scheme with you. Do not say which scheme is open. If you need it, ask the person to turn on \"Open scheme\" in the \"Can see\" panel below the message box.";
 
 const isShared = ({ shares }: ChatState): boolean => (shares ?? START_SHARES).scheme !== 0;
@@ -130,12 +132,13 @@ function openNow(state: ChatState, written = false, writing = false): string {
   const withWrites = (text: string): string => [text, ...(written ? [WRITTEN] : []), ...(writing ? [WRITING] : [])].join(" ");
   // With the source off, the text does not say if a scheme is open.
   if (!isShared(state)) return sourceText({ source: "the page of Assist", environment, note: withWrites(NOT_SHARED), data: {} });
-  const note = scheme ? OPEN_NOW : opening ? OPENING_NOW : NONE_NOW;
+  const { proposals = [] } = state;
+  const note = [scheme ? OPEN_NOW : opening ? OPENING_NOW : NONE_NOW, ...(proposals.length > 0 ? [PROPOSALS] : [])].join(" ");
   return sourceText({
     source: "the page of Assist",
     environment,
     note: withWrites(note),
-    data: { scheme: scheme ? schemeData(scheme) : null, ...(!scheme && opening ? { opening: schemeData(opening) } : {}) },
+    data: { scheme: scheme ? schemeData(scheme) : null, ...(!scheme && opening ? { opening: schemeData(opening) } : {}), ...(proposals.length > 0 ? { proposals } : {}) },
   });
 }
 

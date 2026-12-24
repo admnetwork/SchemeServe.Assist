@@ -188,11 +188,15 @@ async function failureReason(response: Response, elapsedMs: number): Promise<str
 // One call to the act route. It carries the request, the curated context, and the record of the previous proposal on the
 // same scheme when one exists (slice 2a Task 9), and no token. For a mixed request, request is the other words, and
 // listChanges are the system id changes of the list items (slice 15 Task 5).
+// Each key of the act body, with its decision. "checked": the check for hidden values reads it. "scheme": it holds the configuration of
+// the scheme only, so the check does not read it. A word of a question can be the same as a client name, and the check then stops
+// each request. A key with no decision does not compile here, and a test compares the keys with those of the Worker.
+export const BODY_KEYS = { task: "checked", request: "checked", previous: "checked", listChanges: "checked", answered: "checked", context: "scheme" } as const;
+type ActBody = Partial<Record<keyof typeof BODY_KEYS, unknown>>;
+
 async function runAct(send: FetchLike, request: string, context: CuratedContext, previous?: PreviousProposal, listChanges?: readonly ChangeSystemId[], { signal, answered, check }: { signal?: AbortSignal; answered?: string; check?: SentCheck } = {}): Promise<Outcome> {
-  const sent = { task: "scheme-edit", request, ...(previous === undefined ? {} : { previous }), ...(listChanges === undefined ? {} : { listChanges }), ...(answered === undefined ? {} : { answered }) };
-  // The check reads all of the body but the context, so a new field cannot go past it. The context is the question set of the
-  // scheme, its insurers, and its lookups. A word there can be the same as a client name, and it is no text of the person.
-  const reason = check?.(sent);
+  const body: ActBody = { task: "scheme-edit", request, context, ...(previous === undefined ? {} : { previous }), ...(listChanges === undefined ? {} : { listChanges }), ...(answered === undefined ? {} : { answered }) };
+  const reason = check?.(Object.fromEntries(Object.entries(body).filter(([key]) => BODY_KEYS[key as keyof typeof BODY_KEYS] !== "scheme")));
   if (reason !== undefined) return { kind: "refused", reason };
   let response: Response;
   const started = Date.now();
@@ -204,19 +208,19 @@ async function runAct(send: FetchLike, request: string, context: CuratedContext,
       redirect: "error",
       ...(signal ? { signal } : {}),
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ ...sent, context }),
+      body: JSON.stringify(body),
     });
   } catch {
     return { kind: "failed", reason: TEXT.unreachable };
   }
   if (response.status !== 200) return { kind: "failed", reason: await failureReason(response, Date.now() - started), status: response.status };
-  let body: unknown;
+  let given: unknown;
   try {
-    body = JSON.parse(await response.text());
+    given = JSON.parse(await response.text());
   } catch {
     return { kind: "failed", reason: TEXT.unreadableReply };
   }
-  const reply = readReply(body);
+  const reply = readReply(given);
   return reply ? { kind: "reply", reply } : { kind: "failed", reason: TEXT.unreadableReply };
 }
 

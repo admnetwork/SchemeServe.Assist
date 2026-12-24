@@ -565,7 +565,7 @@ function runModel(model: Model, request: ModelRequest): Promise<ModelReply | Act
 // proposal on the same scheme, with names only (slice 2a Task 9). It can hold listChanges: the system id changes of the
 // list items of a mixed request, with names only (slice 15 Task 5). It can hold answered: the question of the chat that the last
 // message of the request answers (slice 13 Task 16). It holds no other key.
-const SCHEME_EDIT_KEYS: readonly string[] = ["task", "request", "context", "previous", "listChanges", "answered"];
+export const SCHEME_EDIT_KEYS: readonly string[] = ["task", "request", "context", "previous", "listChanges", "answered"];
 
 async function schemeEdit(body: Record<string, unknown>, model: Model): Promise<ActResult> {
   if (Object.keys(body).some((key) => !SCHEME_EDIT_KEYS.includes(key)))
