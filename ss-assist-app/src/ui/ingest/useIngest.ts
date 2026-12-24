@@ -1350,12 +1350,12 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   );
 
   // The write of the current submission starts. The caller gives the result to the function that this returns: true when
-  // SchemeServe has the record and Assist read it back. Run again is a way to go on after a failure, so the job then stays open.
-  const beginWrite = useCallback((): ((good: boolean) => void) => {
+  // SchemeServe made the record. Run again is a way to go on after a failure, so the job then stays open.
+  const beginWrite = useCallback((): ((made: boolean) => void) => {
     const own = job.current;
     const canGoOn = state.kind === "ready" && state.submission.kind === "quote-request" && state.loaded.adjust === null;
-    return (good) => {
-      if (good) jobs.end(own, "confirmed");
+    return (made) => {
+      if (made) jobs.end(own, "confirmed");
       else if (!canGoOn) jobs.end(own, "failed");
       else if (job.current === own) writeFailed.current = true;
     };

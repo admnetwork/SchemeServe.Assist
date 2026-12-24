@@ -42,6 +42,21 @@ Any other key, at any level, gets 400. A prompt that is too large for the model 
 
 In the echo body, each source is a summary with only `name` (no more than 80 characters), `environment`, `path`, `readAt`, `size`, and an optional `fields` list. The browser builds each summary from fixed names and paths and from the field names and counts of a read. It never builds a summary from record values. Any other key gets 400.
 
+## The usage route
+
+`POST /apps/assist/api/usage` takes one job summary as `application/json`: `{jobId, workflow, outcome, browserMs, browserEvents}` and the optional `browserInput` fields. The Worker adds the site, the user, the environment, the host, and the times. The browser ignores each status.
+
+| Status | Condition |
+|---|---|
+| 204 | The summary is good. The Worker delivers one `job-summary` event. Local dev mode delivers nothing. |
+| 400 | The body has another key or a bad value, or is above 4 KiB. |
+| 401 | The request has no valid session. |
+| 403 | The origin, the access group, or the token is not allowed, or the session has no account id. |
+| 405 | The method is not POST. |
+| 415 | The media type is not `application/json`. |
+| 429 | The user sent more than 30 summaries in one minute. |
+| 503 | The access check is not available, or the binding `USAGE_RATE_LIMIT` is absent or fails. |
+
 ## Run E1
 
 E1 measures one change to a question set on GLM 5.3. Spec: `docs/specs/done/slice-1-domain-library.md`, "The run". Nic runs it, or an agent session with Nic's approval. See `docs/model-results.md`.

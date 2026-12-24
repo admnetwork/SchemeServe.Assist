@@ -28,18 +28,16 @@ export const USAGE_ROUTE = "/apps/assist/api/usage";
 // act and convert calls through send, and ends it. A job that ended, or that is not of this workflow, changes nothing.
 export type Jobs = {
   open(input?: BrowserInput): JobContext;
-  // Keep the latest input of an open job. leave sends it.
+  // Replace the input of an open job. The summary always takes the input of the last open or update, on each way to end.
   update(job: JobContext): void;
   // The send of withJob. It also counts the calls of the job, and the replies that name a usage event.
   send(job: JobContext | null | undefined): FetchLike;
-  // End the job and send its summary. The input of the summary is that of job.
+  // End the job and send its summary.
   end(job: JobContext | null | undefined, outcome: JobOutcome): void;
   // End the job. It sends a summary only when the job made an act or a convert call.
   endIfCalled(job: JobContext, outcome: JobOutcome): void;
   // The page closes: end each open job as abandoned.
   leave(): void;
-  // Drop each open job with no summary.
-  forget(): void;
 };
 
 type OpenJob = { job: JobContext; startedAt: number; calls: number; events: number };
@@ -101,7 +99,7 @@ export function createJobs(
       if (!job || open === undefined) return;
       openJobs.delete(job.jobId);
       // The grammar of the header leaves out an input that the Worker refuses.
-      const input = parseJobContext(formatJobContext(job));
+      const input = parseJobContext(formatJobContext(open.job));
       if (input === null || !sameIdentity(session)) return;
       const browserMs = Math.min(USAGE_NUMBER_MAX, Math.max(0, Math.round(clock() - open.startedAt)));
       void post({ ...input, workflow, outcome, browserMs, browserEvents: open.events });
@@ -113,7 +111,6 @@ export function createJobs(
     leave() {
       for (const { job } of [...openJobs.values()]) jobs.end(job, "abandoned");
     },
-    forget: () => openJobs.clear(),
   };
   return jobs;
 }

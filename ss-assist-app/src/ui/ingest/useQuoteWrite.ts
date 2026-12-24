@@ -500,9 +500,9 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
         return;
       }
       const step = run.result.steps[0];
-      // The job of the ingestion ends here (slice 14 Task 12). A held quote has a record, so it counts as confirmed. A
-      // record that Assist could not read again has no check, so its read-back failed.
-      writeEnded?.((step?.state === "done" || step?.state === "held") && step.check !== undefined);
+      // The job of the ingestion ends here (slice 14 Task 12). SchemeServe made the record of a
+      // done and of a held quote, so both are confirmed, also when Assist could not read the answers again.
+      writeEnded?.(step?.state === "done" || step?.state === "held");
       if (!step?.message) return;
       const reply = QUOTE_WRITE_TEXT.reply(STATE_WORD[step.state], step.message.split("\n")[0]);
       const attached = run.result.steps.find((result) => result.n === 2);

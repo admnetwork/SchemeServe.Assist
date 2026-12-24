@@ -15,6 +15,7 @@ import {
 } from "../../domain/ingest/submission";
 import { unreadBlock } from "../../domain/ingest/pdf-layout";
 import { parseQuoteRequest, type QuoteRequestRefusal } from "../../domain/quote/quote-request";
+import type { JobOutcome } from "../../domain/usage/event";
 import type { BrowserInput, JobContext } from "../../domain/usage/job-context";
 import { openJob, type Jobs } from "../usage/job";
 import type { ConvertRefusal, ConvertResult } from "./convert-file";
@@ -123,7 +124,7 @@ export function quoteRequestCaseOffText(caseId: number, reason: string | null): 
 }
 
 // With no jobs prop, a job has an id only, and it sends no summary.
-const NO_SUMMARIES: Pick<Jobs, "open" | "endIfCalled"> = { open: openJob, endIfCalled: () => undefined };
+const NO_SUMMARIES: Pick<Jobs, "open" | "update" | "endIfCalled"> = { open: openJob, update: () => undefined, endIfCalled: () => undefined };
 
 const NO_SCHEME_OPEN = "Open a scheme before you drop a quote request.";
 
@@ -185,7 +186,7 @@ export type SubmissionDropProps = {
   // Converts a PDF or a DOCX to text through the Worker. With no convert, the drop refuses a PDF or a DOCX.
   convert?: (file: File, kind: ConvertKind, job: JobContext) => Promise<ConvertResult>;
   // Opens each job. It also ends the job of a drop that gives no submission (slice 14 Task 12).
-  jobs?: Pick<Jobs, "open" | "endIfCalled">;
+  jobs?: Pick<Jobs, "open" | "update" | "endIfCalled">;
 };
 
 export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onSample, convert, adjustment, renewal, jobs = NO_SUMMARIES }: SubmissionDropProps) {
@@ -225,14 +226,20 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
     onSubmission(submission, how, target, { ...job, browserInputChars: submission.characters });
   }
 
-  // The person left the drop during its conversion, so no submission starts. The job ends (slice 14 Task 12).
+  // End the job of a drop that gives no submission (slice 14 Task 12). job has the pages of the conversions.
+  function endDrop(job: JobContext, outcome: JobOutcome) {
+    jobs.update(job);
+    jobs.endIfCalled(job, outcome);
+  }
+
+  // The person left the drop during its conversion, so no submission starts.
   function endStale(job: JobContext, converted: boolean) {
-    jobs.endIfCalled(job, converted ? "not-confirmed" : "failed");
+    endDrop(job, converted ? "not-confirmed" : "failed");
   }
 
   // The refusal of a drop after its job opened.
   function refuseJob(job: JobContext, text: string) {
-    jobs.endIfCalled(job, "failed");
+    endDrop(job, "failed");
     setRefusal(text);
   }
 
