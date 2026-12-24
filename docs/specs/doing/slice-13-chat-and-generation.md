@@ -522,7 +522,7 @@ The end-to-end test has these rules:
 - An answer that failed the proof does not count. An answer on a page whose model call failed does not count.
 - An extra answer is one that the document does not have. The page shows it first, because a wrong case can come from it.
 - An untidy document can have the rows of a table in another order. So the comparison takes the number of a row from its first place in the document.
-- When the place of a row is not certain, the row does not count. This applies to two equal rows, to a row that failed the proof, and to the rows after a place where the text does not show the row.
+- When the place of a row is not certain, the row does not count. This applies to two equal rows and to a row that failed the proof. It also applies to the rows after a place where the text does not show the row.
 - A right answer can be missing from the request, because its question is not in play or the review asks the person first. The first line gives the count of these.
 - "Yes" is not right for a tick box. The document says Yes for a tick, but Core has the text "checked" (`SchemeServe.QuoteApi/DAL/ValidationData.cs:263` and `:275`). Core does not check the value of a tick box, so it takes "Yes" with no error (`ValidationData.cs:320-359`). But a text rule compares the whole text, and a true or false rule reads "true" only (`BLL/RuleEvaluationService.cs:427` and `:315`). So a rule on the tick does not fire. The ingestion does not change "Yes" to "checked" today.
 - The comparison reads the mapping before the person changes the review.

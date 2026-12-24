@@ -26,7 +26,7 @@ const REASON_TEXT: Readonly<Record<Exclude<ApartAnswer["reason"], "proof">, stri
   typed: "You typed this answer, so Assist did not send it to the model.",
   "not-mapped": "The model call for its page failed.",
   "equal-row": "The table has two equal rows, so Assist cannot tell which one the ingestion gives.",
-  "row-place": "Assist cannot tell the place of this row in the document, because the document failed the check of this row or of a row before it.",
+  "row-place": "Assist cannot tell the place of this row in the document. This row, or a row before it, failed the check.",
   "not-in-set": "The question set of the ingestion does not have this question.",
 };
 
