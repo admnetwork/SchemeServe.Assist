@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { cookieLiveSession, ownLiveSession } from "../../../test/live-session";
+import { cookieLiveSession, ownLiveSession } from "../../../test/live-sessions";
 import { fakeFetch, json } from "../../../test/fake-fetch";
 import type { Session } from "../../client/session";
 import type { Proposal } from "../../domain/proposal";

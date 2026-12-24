@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import answersRaw from "../../../test/fixtures/case/answers.json?raw";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
-import { ownLiveSession } from "../../../test/live-session";
+import { ownLiveSession } from "../../../test/live-sessions";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { REFERRED_NO_READABLE_REASON } from "../../domain/case/referrals";
 import { READ_BACK_TEXT } from "../../domain/case/status-read-back";

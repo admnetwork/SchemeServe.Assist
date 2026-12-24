@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
-import { ownLiveSession } from "../../../test/live-session";
+import { ownLiveSession } from "../../../test/live-sessions";
 import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { SESSION_ENDED_MESSAGE } from "../../client/cookie-session";
 import { SEARCH_SIZE } from "../../client/schemes";

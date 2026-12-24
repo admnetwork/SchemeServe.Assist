@@ -1,7 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import type { FetchLike } from "../src/client/auth";
+import { signIn, type FetchLike } from "../src/client/auth";
+import { openCookieSession } from "../src/client/cookie-session";
+import type { Session } from "../src/client/session";
 import { App } from "../src/ui/App";
-import { fakeAccessToken, json, tokenResponse } from "./fake-fetch";
+import { fakeAccessToken, fakeFetch, json, tokenResponse } from "./fake-fetch";
 
 // The two sessions on live (slice 13 spec, "Writes on live"): a cookie session can write, and the own login cannot.
 // The SchemeServe double of a test answers for dev. This page sends each call to live, and the double gets it with the
@@ -37,4 +39,17 @@ export async function startOnLive(mode: LiveSession, api: { fetch: FetchLike }):
   }
   await screen.findByText("Test Person");
   return urls;
+}
+
+// The session alone, for a test of a hook or of LoopWorkspace that does not need the whole app.
+export function cookieLiveSession(): Session {
+  const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.schemeserve.com" });
+  if (!opened.ok) throw new Error("no session");
+  return opened.session;
+}
+
+export async function ownLiveSession(): Promise<Session> {
+  const signedIn = await signIn({ environment: "live", username: "test", password: "synthetic", accountId: 7 }, { fetch: fakeFetch(() => tokenResponse()).fetch });
+  if (!signedIn.ok) throw new Error("no session");
+  return signedIn.session;
 }

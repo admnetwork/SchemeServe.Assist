@@ -2,7 +2,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, header, json } from "../../../test/fake-fetch";
-import { cookieLiveSession, ownLiveSession } from "../../../test/live-session";
+import { cookieLiveSession, ownLiveSession } from "../../../test/live-sessions";
 import { setOf } from "../../../test/property-owners-set";
 import { openCookieSession } from "../../client/cookie-session";
 import { openSession, StaleSessionError, type Session } from "../../client/session";

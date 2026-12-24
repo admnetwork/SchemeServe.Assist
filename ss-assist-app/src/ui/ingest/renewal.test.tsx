@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
-import { ownLiveSession } from "../../../test/live-session";
+import { ownLiveSession } from "../../../test/live-sessions";
 import { col, page, q, setOf } from "../../../test/property-owners-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import type { Disposition } from "../../domain/ingest/facts";
@@ -585,6 +585,12 @@ describe("live", () => {
     fireEvent.click(button);
     await resultShows("Done");
     expect(renewalCalls(api, LIVE).map((call) => [call.init.method, call.url])).toEqual([["POST", "https://api.schemeserve.com/quote/renewal"]]);
+    // Step 2 attaches the file once, after the quote, also on live.
+    const documents = "https://api.schemeserve.com/documents/";
+    await waitFor(() => expect(api.calls.some((call) => call.url === documents)).toBe(true));
+    await settle();
+    const writes = api.calls.filter((call) => call.init.method === "POST" && ["https://api.schemeserve.com/quote/renewal", documents].includes(call.url));
+    expect(writes.map((call) => call.url)).toEqual(["https://api.schemeserve.com/quote/renewal", documents]);
   });
 
   it("shows no proposal and sends no renewal in an own session", async () => {
