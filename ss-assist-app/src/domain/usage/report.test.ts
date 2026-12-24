@@ -237,6 +237,12 @@ describe("usageReport: order and repeated rows", () => {
     expect(siteWorkflows[0]).toMatchObject({ jobs: 1, modelCalls: 1, neurons: 1000 });
   });
 
+  it("gives the events that the tables use, each one time and from the oldest", () => {
+    const late = makeCall(1, { startedAt: "2026-12-10T10:02:00.000Z" });
+    const early = makeCall(2);
+    expect(usageReport({ events: [late, early, { ...late }] }).events).toEqual([early, late]);
+  });
+
   it("does not let a repeated row complete a job", () => {
     const { jobs, jobsNotComplete } = usageReport({ events: [makeCall(1), makeCall(1), makeSummary(2, { browserEvents: 2 })] });
     expect(jobs).toEqual([]);

@@ -417,6 +417,58 @@ it("sends only the Arden search, and writes nothing to browser storage", async (
   expect(setItem).not.toHaveBeenCalled();
 });
 
+describe("Export CSV", () => {
+  const events = [makeCall(1), makeSummary(2), makeCall(3, { jobId: JOB_B }), makeSummary(4, { jobId: JOB_B })];
+  const exportButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Export CSV" });
+
+  // Opens the page with a double of the download. The text of each file is in files.
+  async function openExport(handler: FetchHandler) {
+    const files: { name: string; text: string; type?: string }[] = [];
+    const api = fakeFetch(handler);
+    // The option keeps the BOM in the text.
+    const download = (name: string, bytes: Uint8Array, type?: string) => void files.push({ name, text: new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes), type });
+    render(<UsagePage session={usageSession()} fetch={api.fetch} onSessionEnded={() => {}} download={download} />);
+    expect(screen.queryByRole("button", { name: "Export CSV" })).toBeNull();
+    choose();
+    fireEvent.click(showButton());
+    await waitFor(() => expect(readStatus()).toMatch(/^Assist read /));
+    return { api, files };
+  }
+
+  it("makes one file of the report, and sends and stores nothing", async () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    const { api, files } = await openExport(fakeArden(events.map(usageRow)));
+    const calls = api.calls.length;
+    fireEvent.click(exportButton());
+    expect(files).toHaveLength(1);
+    expect(files[0]).toMatchObject({ name: "assist-usage-dev-2026-12-10-to-2026-12-10.csv", type: "text/csv;charset=utf-8" });
+    expect(files[0]!.text).toMatch(/^\uFEFFTable,Environment,/);
+    expect(files[0]!.text).toContain(JOB_A);
+    expect(api.calls).toHaveLength(calls);
+    expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it("works during the Core count and after it, with the figures that the page shows", async () => {
+    const hold = deferred<Response>();
+    const arden = fakeArden(events.map(usageRow));
+    const { files } = await openExport((url, init) => (isCoreSearch(searchBody(init)) ? hold.promise : arden(url, init)));
+    fireEvent.click(countButton());
+    fireEvent.click(exportButton());
+    expect(files[0]!.text).toMatch(/not counted,not counted/);
+    expect(files[0]!.text).toMatch(/\r\nWarning,.*did not end/);
+    await act(async () => hold.resolve(searchPage([])));
+    await waitFor(() => expect(coreStatus()).toMatch(/2 of 2 jobs/));
+    fireEvent.click(exportButton());
+    expect(files[1]!.text).not.toMatch(/not counted,not counted/);
+    expect(files[1]!.text).not.toMatch(/\r\nWarning,/);
+  });
+
+  it("shows no button when the page has no figures", async () => {
+    await openExport(fakeArden([]));
+    expect(screen.queryByRole("button", { name: "Export CSV" })).toBeNull();
+  });
+});
+
 it("works with the keyboard and a screen reader", async () => {
   await show([makeCall(1), makeSummary(2), makeCall(3, { jobId: JOB_B })]);
   expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Usage" }));
