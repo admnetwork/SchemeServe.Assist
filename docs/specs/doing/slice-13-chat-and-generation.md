@@ -630,7 +630,7 @@ The mapping of a clean copy (Task 44):
 - Code puts the real value back in each answer, from the place of its quote. The model never does it. An answer is sure only when each word of it is a whole new value with one original, or text that did not change.
 - Each other answer is an open decision with no value, and the original text is beside it. The review shows the count of these decisions.
 - The evidence of each answer is the original text at its own place.
-- Code searches each answer that Assist adds for each made-up value. A match blocks Confirm. The person gives another answer, or says that the answer is right.
+- Code searches each answer that Assist adds for each made-up value. A match blocks the write. The person gives another answer, or says that the answer is right.
 - The attached file is the original, and the proposal says so.
 - A change of the choice stops a mapping that runs. A change to "Use real data" removes the clean copy and its review, and the page asks first. A change in another tab cannot ask, so it removes neither.
 - After a change to "Hide personal data", a review of the original text stays, and it sends nothing more to a model. The page says so, and it says how to go on.
