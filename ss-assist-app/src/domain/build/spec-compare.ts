@@ -210,6 +210,7 @@ function contextOf(checklist: Checklist, build: SpecBuild): Context {
 
 // Controls that show a text and take no answer.
 const NO_QUESTION: readonly (ControlType | null)[] = ["Title", "SmallTitle", "Spacer", "DownloadDocument"];
+const isTextOnly = ({ field }: BuiltField) => NO_QUESTION.includes(parseControlType(field.controlType));
 
 // The faults of the questions that are in one of the two lists only.
 function compareLists({ section, state, paired, several }: SectionPairs, { sections }: Context): Pick<SectionComparison, "faults" | "leftOut" | "unsure"> {
@@ -229,7 +230,9 @@ function compareLists({ section, state, paired, several }: SectionPairs, { secti
   const used: BuiltField[] = [];
   for (const item of paired.items) {
     const place = { id: item.id, text: item.text };
-    const similar = candidates.filter((one) => canBeSame(item.text, one.text) || (isSeveral(item) && isBox(one)));
+    const near = candidates.filter((one) => canBeSame(item.text, one.text) || (isSeveral(item) && isBox(one)));
+    // One shared word can also be a rewording, such as "Number of helpers" and "How many helpers work there?".
+    const similar = near.length > 0 ? near : candidates.filter((one) => !used.includes(one) && !isTextOnly(one) && [...contentWords(one.text)].some((word) => contentWords(item.text).has(word)));
     const elsewhere = pairUp([item], others);
     const found = [...elsewhere.matches.map(({ built }) => built), ...elsewhere.repeated.flatMap(({ built }) => built)];
     const given = reason === null ? null : statementFor(item, reason);
@@ -243,8 +246,9 @@ function compareLists({ section, state, paired, several }: SectionPairs, { secti
 
   const left = candidates.filter((one) => !used.includes(one) && !isPlace(used)(one));
   const named = new Set<BuiltField>();
-  for (const [index, { text, question }] of section.notRead.entries()) {
-    if (question === undefined) continue;
+  for (const [index, { kind, text }] of section.notRead.entries()) {
+    // A row with a text in its first cell only is a heading.
+    if (kind !== "row" || /^\|?\s*[^|\s][^|]*\|[\s|]*$/.test(text)) continue;
     const built = left.filter((one) => !named.has(one) && canComeFrom(one.text, text));
     for (const one of built) named.add(one);
     result.unsure.push({ why: "unread-text", item: { id: `${section.sectionId}/row:${index + 1}`, text }, built: built.map(shown) });
@@ -254,7 +258,7 @@ function compareLists({ section, state, paired, several }: SectionPairs, { secti
   for (const one of left) {
     if (named.has(one) || partOf(wholeTables)(one) || pairUp(missingElsewhere, [one]).built.length === 0) continue;
     // The text that code did not read can ask for the question in other words.
-    if (section.notRead.length > 0 || NO_QUESTION.includes(parseControlType(one.field.controlType))) result.unsure.push({ why: "unread-text", item: null, built: [shown(one)] });
+    if (section.notRead.length > 0 || isTextOnly(one)) result.unsure.push({ why: "unread-text", item: null, built: [shown(one)] });
     else result.faults.push({ kind: "invented", ...shown(one) });
   }
   return result;
@@ -395,7 +399,7 @@ export function expectedRequired({ item, built, tableCanBeEmpty }: Match, record
   const conditions = ownConditions(built, records);
   if (conditions.some(({ state }) => state === "not-built") || (conditions.length === 0 && isConditional(item))) return { value: false, kept: "no-condition" };
   // With a doubt, code leaves the setting of the build.
-  if (conditions.length === 0 && item.doubt?.canHide) return built.field.required ? null : { value: false, kept: "no-condition" };
+  if (conditions.length === 0 && item.doubt?.canHide && !isInTableControl(built.table) && !tableCanBeEmpty) return built.field.required ? null : { value: false, kept: "no-condition" };
   const { table, name } = built;
   if (table === null || (!isInTableControl(table) && !tableCanBeEmpty)) return { value: true, kept: null };
   const columns = table.columns.map(({ formName }) => `${table.formName ?? ""}_${formName ?? ""}`);

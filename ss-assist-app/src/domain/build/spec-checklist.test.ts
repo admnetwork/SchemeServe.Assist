@@ -170,8 +170,8 @@ describe("the text that code does not read", () => {
     expect(found.map(({ ref }) => ref)).toEqual(["K2"]);
     expect(notRead).toEqual([
       { kind: "row", text: "| Part A |  |  |" },
-      { kind: "row", text: "|  | Outdoor runs |  |", question: "Outdoor runs" },
-      { kind: "row", text: "| K1 | Name | alias | Text |", question: "Name" },
+      { kind: "row", text: "|  | Outdoor runs |  |" },
+      { kind: "row", text: "| K1 | Name | alias | Text |" },
     ]);
   });
 

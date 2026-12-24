@@ -51,8 +51,7 @@ export type ChecklistItem = {
 // - text: the text outside the tables.
 // - table: a table that is not a clear list of questions.
 // - row: a row of a list of questions with no clear question, such as the heading of a group or a row with too many cells.
-// question is the text in the question column of a row, when it has one.
-export type NotRead = { kind: "text" | "table" | "row"; text: string; question?: string };
+export type NotRead = { kind: "text" | "table" | "row"; text: string };
 export type ChecklistSection = { sectionId: string; title: string; items: ChecklistItem[]; notRead: NotRead[] };
 // One entry for each section of the specification, in order.
 export type Checklist = { sections: ChecklistSection[] };
@@ -290,10 +289,7 @@ function readSection({ id: sectionId, title }: SpecSection, lines: readonly stri
     for (const row of rows) {
       const cells = cellsOf(row);
       if (isQuestionRow(headings, cells, columns)) items.push(itemOf(headings, cells, columns, { id: `${sectionId}/item:${items.length + 1}`, sectionId }));
-      else if (cells.some((cell) => cell !== "")) {
-        const question = cells[columns.question ?? columns.field!] ?? "";
-        notRead.push({ kind: "row", text: row.trim(), ...(question === "" ? {} : { question }) });
-      }
+      else if (cells.some((cell) => cell !== "")) notRead.push({ kind: "row", text: row.trim() });
     }
   }
   return { sectionId, title, items, notRead };
@@ -309,12 +305,32 @@ export function specChecklist(sections: readonly SpecSection[]): Checklist {
   return { sections: withClearDoubts(read) };
 }
 
+// The note of another question that says when to ask this one, such as "If yes, ask K2" in the row of K1. A row with its own
+// condition or doubt names the other question for that, so it gives nothing here.
+function noteFrom({ id, ref }: ChecklistItem, all: readonly ChecklistItem[]): string | null {
+  if (ref === null || !/\p{L}.*\d|\d\.\d/u.test(ref)) return null;
+  const names = new RegExp(`(?<![\\p{L}\\p{N}.])${ref.replace(/[^\p{L}\p{N}]/gu, "\\$&")}(?![\\p{L}\\p{N}]|\\.\\p{N})`, "iu");
+  const found = all.find((other) => other.id !== id && other.condition === null && other.doubt === undefined && other.notes !== null && names.test(other.notes) && /\b(yes|no|if|when|where|unless|ask|opens?|shows?|leads? to)\b/i.test(other.notes) && !RULE_WORDS.test(other.notes));
+  return found?.notes ?? null;
+}
+
+const ABOUT_SECTION = /\b(this|these|the following) (section|part|page|questions?|table|fields?)\b|\bthis (is|applies)\b/i;
+
+// The words of the title, or of the text that code did not read, that can limit when all questions of the section show.
+function sectionLimit({ title, notRead }: ChecklistSection): string | null {
+  const sentences = notRead.filter(({ kind }) => kind === "text").flatMap(({ text }) => text.split(/(?<=[.;!?])\s+|\n/).map((sentence) => sentence.trim()));
+  const limits = (text: string) => hasConditionWords(text) && !RULE_WORDS.test(text);
+  return limits(title) ? title : (sentences.find((sentence) => limits(sentence) && ABOUT_SECTION.test(sentence)) ?? null);
+}
+
 // A doubt that code can read as an answer of another question is a condition, such as "Only asked where K1 is Yes".
 function withClearDoubts(sections: readonly ChecklistSection[]): ChecklistSection[] {
   const all = sections.flatMap(({ items }) => items);
   return sections.map((section) => ({
     ...section,
-    items: section.items.map(({ doubt, ...item }) => {
+    items: section.items.map(({ doubt: own, ...item }) => {
+      const words = item.condition === null && !own?.canHide ? (noteFrom(item, all) ?? sectionLimit(section)) : null;
+      const doubt = words === null ? own : { text: words, canHide: true };
       if (doubt === undefined) return item;
       return doubt.canHide && resolveCondition(doubt.text, item, all) !== null ? { ...item, condition: doubt.text } : { ...item, doubt };
     }),

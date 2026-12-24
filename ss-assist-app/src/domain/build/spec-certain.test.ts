@@ -75,7 +75,7 @@ describe("a condition outside the required column", () => {
   });
 
   it("does not hold a question back for a note about something else", () => {
-    const body = list("H1 | Any pets kept? | Yes/No | Yes | If yes, ask H2", "H2 | Cover level | Text | Yes | Only offered where the owner is resident", "H3 | Colour | Text | Yes | Required for rating");
+    const body = list("H1 | Any pets kept? | Yes/No | Yes | If yes, ask for the chip", "H2 | Cover level | Text | Yes | Only offered where the owner is resident", "H3 | Colour | Text | Yes | Required for rating");
     const reply = { operations: [q("Pets", "Any pets kept?", YES, { required: false }), q("Level", "Cover level", "Text", { required: false }), q("Colour", "Colour", "Text", { required: false })] };
     expect(after(body, reply).flags).toMatchObject({ Pets: true, Level: true, Colour: true });
     expect(notes(one(body, reply))).toContainEqual(["condition", "Only offered where the owner is resident"]);
@@ -90,8 +90,7 @@ describe("a condition that the build has and the row does not give", () => {
   it.each([["Yes leads to H2", undefined], ["", "Pets (only where kept)"], ["", undefined]])("is a doubt, never a fault: note %j, title %j", (note, title) => {
     const found = one(first(note), { operations, conditions }, title);
     expect(found.faults).toEqual([]);
-    expect(found.notChecked).toMatchObject([{ name: "PetNames", what: "condition" }]);
-    if (note !== "") expect(found.notChecked[0]!.text).toContain(note);
+    expect(found.notChecked).toContainEqual(expect.objectContaining({ name: "PetNames", what: "condition", text: expect.stringContaining(note) }));
   });
 
   it("is a doubt when an earlier section gives it", () => {

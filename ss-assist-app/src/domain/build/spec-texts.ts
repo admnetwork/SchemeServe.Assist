@@ -77,7 +77,7 @@ function splitOutsideBrackets(text: string, separator: "," | ";"): string[] {
   for (const [index, letter] of [...text].entries()) {
     if (letter === "(") depth += 1;
     if (letter === ")") depth -= 1;
-    const isNumber = letter === "," && /\d,\d/.test([...text].slice(index - 1, index + 2).join(""));
+    const isNumber = letter === "," && /^\d,\d{3}(?!\d)/.test([...text].slice(index - 1, index + 5).join(""));
     if (letter === separator && depth <= 0 && !isNumber) parts.push("");
     else parts[parts.length - 1] += letter;
   }
@@ -137,7 +137,7 @@ const NOT_WORD = String.raw`(?![\p{L}\p{N}]|\.\p{N})`;
 const REF_LIST = String.raw`(?:\p{L}{0,3}\d+(?:\.\d+)*)`;
 
 // The sentence with "@" in the place of the question, or null when the sentence does not name the question. A reference
-// needs a letter or two dots, because a number can have another meaning. A text of one word needs quotation marks.
+// needs a letter or two dots, because a number can have another meaning. With one dot, it must start the sentence. A text of one word needs quotation marks.
 function withMark({ ref, text }: { ref: string | null; text: string }, sentence: string): string | null {
   const refParts = /^(.*?)(\d+)$/.exec(ref ?? "");
   let marked = sentence.replace(/["“”]/g, '"');
@@ -148,6 +148,7 @@ function withMark({ ref, text }: { ref: string | null; text: string }, sentence:
     if (lead !== "") marked = marked.replace(range, (all, from: string, to: string) => (Number(from) <= Number(last) && Number(last) <= Number(to) ? "@" : all));
   }
   if (ref !== null && (/\p{L}.*\d/u.test(ref) || /^\d+(\.\d+){2,}$/.test(ref))) marked = marked.replace(new RegExp(String.raw`(?<![\p{L}\p{N}.])${escaped(ref)}${NOT_WORD}`, "giu"), "@");
+  if (ref !== null && /^\d+\.\d+$/.test(ref)) marked = marked.replace(new RegExp(String.raw`^${escaped(ref)}${NOT_WORD}`, "u"), "@");
   const words = withoutNote(text).match(/[\p{L}\p{N}]+/gu) ?? [];
   const body = words.map(escaped).join(String.raw`[^\p{L}\p{N}]+`);
   if (words.length > 1) marked = marked.replace(new RegExp(String.raw`(?<![\p{L}\p{N}])${body}(?![\p{L}\p{N}])\??`, "giu"), "@");
@@ -161,11 +162,11 @@ const ABSENT = String.raw`(?:left out|omitted|skipped|excluded|dropped|not (?:be
 const STOP = String.raw`(?=\s*(?:$|[.,;:!?(–-])|\s+(?:because|as|since|here|on purpose|by|from (?:this|the) (?:page|build|section|question set))\b)`;
 const THE = String.raw`(?:(?:the|a|an|question|questions|field|column)\s+)*`;
 const SUBJECT = String.raw`^(?:[^@]*[,:]\s*|(?:and|but|so)\s+)?${THE}(?:${REF_LIST}\s*(?:,|and|&)\s*(?:and\s+)?)*@(?:\s*\([^)]*\))?(?:\s*(?:,|and|&)\s*(?:and\s+)?${REF_LIST})*(?:\s+(?:question|field))?`;
-const KNOWN = String.raw`schemeserve (?:already )?(?:knows|has|holds|gives|fills|asks)`;
+const KNOWN = String.raw`schemeserve (?:(?:already )?(?:knows|fills)|already (?:has|holds|gives|asks))`;
 const LEFT_OUT = [
   String.raw`${SUBJECT}\s+(?:is|are|was|were|has been|have been)\s+(?:deliberately |therefore |also )?${ABSENT}${STOP}`,
   String.raw`${SUBJECT}\s+(?:is|are)\s+(?:calculated|derived)\b`,
-  String.raw`${SUBJECT}\s+(?:gives?|needs?|makes?|has|have)\s+no (?:change|question|field)\b`,
+  String.raw`${SUBJECT}\s+(?:gives?|makes?)\s+no (?:change|question|field)\b`,
   String.raw`${SUBJECT}\s*(?::|-|–|—)\s*(?:${ABSENT}${STOP}|${KNOWN}\b)`,
   String.raw`^(?:i|we)\s+(?:(?:have |deliberately )?(?:left out|omitted|skipped|excluded)|(?:did not|didn't|have not|haven't)\s+(?:build|built|add|added|include|included|create|created|ask|asked))\s+${THE}@${STOP}`,
 ].map((source) => new RegExp(source, "iu"));
