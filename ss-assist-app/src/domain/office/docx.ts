@@ -46,6 +46,8 @@ export type DocxDocument = {
   title: string;
   // The created and modified time of the file. With no date, it is FIXED_DATE.
   date?: Date;
+  // The text at the top of each page.
+  header?: DocxText;
   blocks: readonly DocxBlock[];
 };
 
@@ -53,6 +55,9 @@ export const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordproc
 
 // The author property. It never names a person or a computer.
 const AUTHOR = "SchemeServe Assist";
+// The id of the header part. officePackage gives the ids in the order of the parts of the document, and the header is last.
+const HEADER_ID = "rId4";
+const R = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
 const FIXED_DATE = new Date(Date.UTC(2000, 0, 1));
 
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
@@ -164,7 +169,7 @@ function table({ head, rows, widths }: DocxTable): string {
 const styled = (id: string) => `<w:pStyle w:val="${id}"/>`;
 
 // The document part, and the number of ordered lists in it. Ordered list n has the list id BULLET_LIST + n.
-function documentXml(blocks: readonly DocxBlock[]): { xml: string; orderedLists: number } {
+function documentXml(blocks: readonly DocxBlock[], hasHeader: boolean): { xml: string; orderedLists: number } {
   let orderedLists = 0;
   const body = blocks.map((block) => {
     switch (block.kind) {
@@ -188,7 +193,7 @@ function documentXml(blocks: readonly DocxBlock[]): { xml: string; orderedLists:
   if (orderedLists > MAX_ORDERED_LISTS) throw new Error(`A document can have at most ${MAX_ORDERED_LISTS} ordered lists. This one has ${orderedLists}.`);
   const { width, height, margin, edge } = PAGE;
   const section =
-    `<w:sectPr><w:pgSz w:w="${width}" w:h="${height}"/><w:pgMar w:top="${margin}" w:right="${margin}" w:bottom="${margin}" w:left="${margin}"` +
+    `<w:sectPr>${hasHeader ? `<w:headerReference ${R} w:type="default" r:id="${HEADER_ID}"/>` : ""}<w:pgSz w:w="${width}" w:h="${height}"/><w:pgMar w:top="${margin}" w:right="${margin}" w:bottom="${margin}" w:left="${margin}"` +
     ` w:header="${edge}" w:footer="${edge}" w:gutter="0"/></w:sectPr>`;
   return { xml: `<w:document ${W}><w:body>${body.join("")}${section}</w:body></w:document>`, orderedLists };
 }
@@ -255,8 +260,8 @@ function corePropertiesXml(title: string, date: Date): string {
 
 // The bytes of the .docx. The same input gives the same bytes. It throws on a table that it cannot write in full, on a
 // column that is too narrow for text, and on more ordered lists than Word permits.
-export function writeDocx({ title, date = FIXED_DATE, blocks }: DocxDocument): Uint8Array<ArrayBuffer> {
-  const { xml, orderedLists } = documentXml(blocks);
+export function writeDocx({ title, date = FIXED_DATE, header, blocks }: DocxDocument): Uint8Array<ArrayBuffer> {
+  const { xml, orderedLists } = documentXml(blocks, header !== undefined);
   const main = "word/document.xml";
   const type = (name: string) => `application/vnd.openxmlformats-officedocument.wordprocessingml.${name}+xml`;
   const relation = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -271,5 +276,6 @@ export function writeDocx({ title, date = FIXED_DATE, blocks }: DocxDocument): U
     { path: "word/styles.xml", contentType: type("styles"), xml: stylesXml(), relationship: { from: main, type: `${relation}/styles` } },
     { path: "word/settings.xml", contentType: type("settings"), xml: SETTINGS_XML, relationship: { from: main, type: `${relation}/settings` } },
     { path: "word/numbering.xml", contentType: type("numbering"), xml: numberingXml(orderedLists), relationship: { from: main, type: `${relation}/numbering` } },
+    ...(header === undefined ? [] : [{ path: "word/header1.xml", contentType: type("header"), xml: `<w:hdr ${W}>${paragraph(header)}</w:hdr>`, relationship: { from: main, type: `${relation}/header` } }]),
   ]);
 }

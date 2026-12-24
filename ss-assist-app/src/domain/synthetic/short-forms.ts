@@ -1,0 +1,26 @@
+// The short forms of the untidy style (slice 13 Task 38). The prompt gives this list to the model, and the proof reads the
+// same list. So a short form cannot hide the question that a value belongs to.
+export const SHORT_FORMS: Readonly<Record<string, string>> = {
+  bldg: "building",
+  bldgs: "buildings",
+  conts: "contents",
+  si: "sum insured",
+  bi: "business interruption",
+  el: "employers liability",
+  pl: "public liability",
+  xs: "excess",
+  "t/o": "turnover",
+  prev: "previous",
+  constr: "construction",
+  prop: "proposer",
+  addr: "address",
+  "p/code": "postcode",
+  tel: "telephone",
+  yr: "year",
+  yrs: "years",
+  occ: "occupancy",
+  descr: "description",
+  incep: "inception",
+  ren: "renewal",
+  req: "required",
+};

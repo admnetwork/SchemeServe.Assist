@@ -96,7 +96,7 @@ describe("a value that is absent or wrong", () => {
   });
 
   it("finds an answer that no statement gives", () => {
-    expect(prove([ROOF, FLOORS], [text(say("Roof: slate", "a7"))]).answers).toEqual([{ id: "a7", state: "held" }, { id: "a6", state: "missing" }].sort((a, b) => [ROOF, FLOORS].findIndex(({ id }) => id === a.id) - [ROOF, FLOORS].findIndex(({ id }) => id === b.id)));
+    expect(prove([ROOF, FLOORS], [text(say("Roof: slate", "a7"))]).answers).toEqual([{ id: "a7", state: "held" }, { id: "a6", state: "missing" }]);
   });
 
   it("does not take a value from the words of the question", () => {

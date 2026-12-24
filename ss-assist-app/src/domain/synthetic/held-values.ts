@@ -1,4 +1,7 @@
-import { isPlain, safeRule, safeTestValue } from "../chat/withheld";
+import type { SchemeRules } from "../chat/tool";
+import { isPlain, safeAnswer, safeRule, safeTestValue } from "../chat/withheld";
+import { upper } from "../ingest/rule-match";
+import { parseControlType } from "../question-set/control-types";
 import type { QuestionSet, Rule as SetRule } from "../question-set/types";
 import type { Rule, RuleAction, RuleCondition } from "../rules/types";
 import { literalsOf } from "./literals";
@@ -40,4 +43,36 @@ export function heldValues(rules: readonly Rule[], set: QuestionSet, choices?: R
     return [...conditions.flatMap(literalsOf), ...parameters];
   });
   return new Set([...values, ...heldOfSet(set, choices)].filter((value) => value !== "" && !isPlain(value)));
+}
+
+// The held values from this length on count at each place of a text. A shorter one, such as "POST", is in many normal words,
+// so it counts as a whole word only. One character is no secret.
+const LONG_VALUE = 6;
+
+function holdsOne(values: readonly string[]): (text: string) => boolean {
+  const long = values.filter((value) => value.length >= LONG_VALUE).map(upper);
+  const short = values.filter((value) => value.length > 1 && value.length < LONG_VALUE).map((value) => upper(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const words = short.length === 0 ? null : new RegExp(`(?<![\\p{L}\\p{N}])(?:${short.join("|")})(?![\\p{L}\\p{N}])`, "u");
+  return (text) => long.some((value) => upper(text).includes(value)) || (words !== null && words.test(upper(text)));
+}
+
+// The folded names of the hidden questions and columns that have a default.
+function hiddenDefaults(set: QuestionSet): Set<string> {
+  const nameOf = (item: { controlType: string | null; defaultValue?: string | null }, name: string) => (parseControlType(item.controlType) === "Hidden" && item.defaultValue ? [upper(name)] : []);
+  return new Set(set.questionPages.flatMap(({ questions }) => questions.flatMap((question) => [...nameOf(question, question.formName ?? ""), ...question.columns.flatMap((column) => nameOf(column, `${question.formName}_${column.formName}`))])));
+}
+
+// What the model can get of the answers of a set. shown gives the answer, with a mark in the place of each secret that code
+// finds, or null when the whole answer stays back.
+export function answerGuard({ rules, set }: { rules: Pick<SchemeRules, "rules" | "choiceQuestions" | "questionTexts">; set: QuestionSet }) {
+  const isHeldText = holdsOne([...heldValues(rules.rules, set, rules.choiceQuestions)]);
+  // A person never types the answer of a hidden question, so its default can be a value of the scheme only.
+  const hidden = hiddenDefaults(set);
+  const shown = (questionName: string, value: string): string | null => {
+    const name = questionName.replace(/_Row#\d+$/, "");
+    const isChoice = rules.choiceQuestions?.has(name) ?? false;
+    if ((value !== "" && hidden.has(upper(name))) || isHeldText(value) || safeTestValue(name, value, isChoice) !== value) return null;
+    return safeAnswer(questionName, rules.questionTexts.get(name) ?? null, value, isChoice);
+  };
+  return { isHeldText, shown };
 }

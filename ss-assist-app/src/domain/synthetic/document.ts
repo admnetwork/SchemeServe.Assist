@@ -1,0 +1,127 @@
+import { escapeMarkdown } from "../bundle/summary";
+import { writeDocx, type DocxBlock, type DocxText } from "../office/docx";
+import { localDate } from "../quote/quote-answers";
+import type { SectionBlock, WritingStyle } from "./presentation";
+import { isProven, proveSection, type SectionProof } from "./proof";
+import type { SubmissionItem } from "./submission-items";
+
+// The document of a made-up presentation (slice 13 Task 38). One list of blocks gives the page, the Markdown, and the DOCX,
+// so the three have the same text. The proof runs on the same sections that go into the document.
+
+export const SYNTHETIC_MARK = "Synthetic: made-up test data. Not a real risk, person, or company.";
+
+export const FAILED_TEXT = "This document failed the check of Assist.";
+
+// blocks is null when the section has no text: the call failed, or the person stopped the work.
+export type WrittenSection = { title: string; items: readonly SubmissionItem[]; blocks: SectionBlock[] | null };
+
+export type Presentation = {
+  schemeId: number;
+  // The number of the answer set in its request.
+  setNumber: number;
+  style: WritingStyle;
+  created: Date;
+  sections: readonly WrittenSection[];
+  // The answers that the person typed. Code writes them.
+  typed: readonly SubmissionItem[];
+  // How many answers the document leaves out, because they can hold a secret.
+  withheld: number;
+};
+
+const typedSection = (typed: readonly SubmissionItem[]): WrittenSection => ({
+  title: "More details",
+  items: typed,
+  blocks: [...new Set(typed.map(({ row }) => (row === null ? "" : `${row.table} ${row.number}`)))].map((title) => ({
+    kind: "list",
+    title: title || null,
+    statements: typed.filter(({ row }) => (row === null ? "" : `${row.table} ${row.number}`) === title).map(({ id, label, values }) => ({ text: `${label}: ${values.join(", ")}`, ids: [id] })),
+  })),
+});
+
+const sectionsOf = ({ sections, typed }: Pick<Presentation, "sections" | "typed">) => (typed.length > 0 ? [...sections, typedSection(typed)] : [...sections]);
+
+// The proof of the whole document, one for each section, and one more for the answers that the person typed. A text of one
+// section can go against an answer of another section.
+export function provePresentation(document: Pick<Presentation, "sections" | "typed">): SectionProof[] {
+  const sections = sectionsOf(document);
+  const all = sections.flatMap(({ items }) => items);
+  const proofs = sections.map(({ blocks, items }) => proveSection(blocks ?? [], items, all));
+  const against = new Set(proofs.flatMap(({ extras }) => extras.map(({ id }) => id)));
+  return proofs.map(({ answers, extras }) => ({ extras, answers: answers.map(({ id, state }) => ({ id, state: state === "held" && against.has(id) ? "against" : state })) }));
+}
+
+export const isWhole = (document: Pick<Presentation, "sections" | "typed">): boolean => provePresentation(document).every(isProven);
+
+const LONG_DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" });
+
+// A page of the DOCX holds at most 20 columns of text. More than this many are hard to read.
+const MAX_COLUMNS = 12;
+
+function tablesOf({ head, rows }: Extract<SectionBlock, { kind: "table" }>): DocxBlock[] {
+  return Array.from({ length: Math.ceil(head.length / MAX_COLUMNS) }, (_, index) => {
+    const part = <T>(cells: readonly T[]) => cells.slice(index * MAX_COLUMNS, (index + 1) * MAX_COLUMNS);
+    return { kind: "table", head: part(head), rows: rows.map((row) => part(row).map(({ text }) => text)) };
+  });
+}
+
+function blocksOf(block: SectionBlock): DocxBlock[] {
+  const title: DocxBlock[] = block.title === null ? [] : [{ kind: "heading", level: 3, text: block.title }];
+  if (block.kind === "table") return [...title, ...tablesOf(block)];
+  const texts = block.statements.map(({ text }) => text);
+  return [...title, block.kind === "list" ? { kind: "list", ordered: false, items: texts } : { kind: "paragraph", text: texts.map((text) => (/[.!?:;]$/.test(text) ? text : `${text}.`)).join(" ") }];
+}
+
+export function documentBlocks(document: Presentation): DocxBlock[] {
+  const sections = sectionsOf(document);
+  const proofs = provePresentation(document);
+  const labels = new Map(sections.flatMap(({ items }) => items.map(({ id, label, row }) => [id, row === null ? label : `${row.table} ${row.number}: ${label}`] as const)));
+  const failed = proofs.flatMap(({ answers }) => answers.filter(({ state }) => state !== "held").map(({ id }) => labels.get(id)!));
+  const extras = proofs.reduce((sum, proof) => sum + proof.extras.length, 0);
+  return [
+    { kind: "heading", level: 1, text: "Broker presentation" },
+    { kind: "paragraph", text: SYNTHETIC_MARK },
+    { kind: "paragraph", text: `Created: ${LONG_DATE.format(document.created)}` },
+    ...(failed.length === 0 && extras === 0
+      ? []
+      : ([{ kind: "paragraph", text: [{ text: FAILED_TEXT, bold: true }, ` ${[...(failed.length > 0 ? ["It does not prove the answers in this list."] : []), ...(extras > 0 ? [`It has ${extras} ${extras === 1 ? "text" : "texts"} that no answer gives.`] : [])].join(" ")}`] }] satisfies DocxBlock[])),
+    ...(failed.length === 0 ? [] : ([{ kind: "list", ordered: false, items: failed }] satisfies DocxBlock[])),
+    ...(document.withheld === 0 ? [] : ([{ kind: "paragraph", text: `Assist left out ${document.withheld} ${document.withheld === 1 ? "answer" : "answers"} that can hold a password or a key.` }] satisfies DocxBlock[])),
+    ...sections.flatMap(({ title, blocks }): DocxBlock[] => [
+      { kind: "heading", level: 2, text: title },
+      { kind: "paragraph", text: SYNTHETIC_MARK },
+      ...(blocks === null ? ([{ kind: "paragraph", text: "This section has no text." }] satisfies DocxBlock[]) : blocks.flatMap(blocksOf)),
+    ]),
+  ];
+}
+
+export const plainOf = (text: DocxText): string => (typeof text === "string" ? text : text.map((run) => (typeof run === "string" ? run : run.text)).join(""));
+
+// Markdown reads some signs at the start of a line as a list, a head, or a line across the page.
+const markdownLine = (text: DocxText) => escapeMarkdown(plainOf(text)).replace(/&/g, "\\&").replace(/^([-+=~])/, "\\$1").replace(/^(\d+)([.)])(?=\s|$)/, "$1\\$2");
+
+export function documentMarkdown(document: Presentation): string {
+  const cells = (row: readonly DocxText[], width: number) => `| ${Array.from({ length: width }, (_, index) => escapeMarkdown(plainOf(row[index] ?? "")).replace(/&/g, "\\&")).join(" | ")} |`;
+  const parts = documentBlocks(document).map((block): string => {
+    switch (block.kind) {
+      case "heading":
+        return `${"#".repeat(block.level)} ${markdownLine(block.text)}`;
+      case "paragraph":
+        return markdownLine(block.text);
+      case "list":
+        return block.items.map((item) => `- ${markdownLine(item)}`).join("\n");
+      case "table":
+        return [cells(block.head, block.head.length), `|${" --- |".repeat(block.head.length)}`, ...block.rows.map((row) => cells(row, block.head.length))].join("\n");
+      case "pageBreak":
+        return "---";
+    }
+  });
+  return `${parts.join("\n\n")}\n`;
+}
+
+export function documentDocx(document: Presentation): Uint8Array<ArrayBuffer> {
+  return writeDocx({ title: "Synthetic broker presentation", date: document.created, header: SYNTHETIC_MARK, blocks: documentBlocks(document) });
+}
+
+export function documentFileName(document: Presentation, extension: "md" | "docx"): string {
+  return `synthetic-submission-${document.schemeId}-set-${document.setNumber}-${localDate(document.created)}${isWhole(document) ? "" : "-failed-check"}.${extension}`;
+}

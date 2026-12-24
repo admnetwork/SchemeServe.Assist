@@ -1,17 +1,14 @@
 import type { QuoteType } from "../../ingest/set-behaviour";
 import type { ParseIssue } from "../../question-set/parse";
-import { upper } from "../../ingest/rule-match";
-import { parseControlType } from "../../question-set/control-types";
-import type { QuestionSet } from "../../question-set/types";
 import type { RuleCondition } from "../../rules/types";
-import { heldParts, heldValues } from "../../synthetic/held-values";
+import { answerGuard, heldParts } from "../../synthetic/held-values";
 import { makeSets, MAX_SETS, readGenerator, requestProblem, type GeneratorData, type MadeSet, type SetRequest } from "../../synthetic/make-sets";
 import { blockerText, countText, firedRules, FIXED_NOTE_TEXT, NOT_SURE_TEXT, openRules, READING_TEXT, reasonsForChat, STOP_TEXT, VERDICT_TEXT, verdictCounts } from "../../synthetic/outcome-words";
 import type { ScenarioOutcome } from "../../synthetic/scenario";
 import { counted, pageFrom, PAGE_CHARS } from "../index-text";
 import { sourceText } from "../source-text";
 import { readArgs, type ChatTool, type SchemeRules } from "../tool";
-import { safeAnswer, safeRule, safeTestValue } from "../withheld";
+import { safeRule } from "../withheld";
 import { failed, FROM_SCHEMA, idSchema, MAX_ID, needsScheme, onOpenScheme, optionalNumber, pastEnd, refused } from "./common";
 import { ruleLine } from "./rules";
 
@@ -60,32 +57,13 @@ function cut<K extends string, T>(key: K, list: readonly T[], limit: number) {
 // A list of rules always says how many it shows.
 const cutRules = <K extends string, T>(key: K, list: readonly T[], limit: number) => ({ ...cut(key, list, limit), [`${key}Shown`]: `${Math.min(limit, list.length)} of ${list.length}` });
 
-// The held values from this length on count at each place of a text. A shorter one, such as "POST", is in many normal words,
-// so it counts as a whole word only. One character is no secret.
-const LONG_VALUE = 6;
-
-function holdsOne(values: readonly string[]): (text: string) => boolean {
-  const long = values.filter((value) => value.length >= LONG_VALUE).map(upper);
-  const short = values.filter((value) => value.length > 1 && value.length < LONG_VALUE).map((value) => upper(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const words = short.length === 0 ? null : new RegExp(`(?<![\\p{L}\\p{N}])(?:${short.join("|")})(?![\\p{L}\\p{N}])`, "u");
-  return (text) => long.some((value) => upper(text).includes(value)) || (words !== null && words.test(upper(text)));
-}
-
-// The folded names of the hidden questions and columns that have a default.
-function hiddenDefaults(set: QuestionSet): Set<string> {
-  const nameOf = (item: { controlType: string | null; defaultValue?: string | null }, name: string) => (parseControlType(item.controlType) === "Hidden" && item.defaultValue ? [upper(name)] : []);
-  return new Set(set.questionPages.flatMap(({ questions }) => questions.flatMap((question) => [...nameOf(question, question.formName ?? ""), ...question.columns.flatMap((column) => nameOf(column, `${question.formName}_${column.formName}`))])));
-}
-
 // The words of the sets for the model. Each text is one of these:
 // - a fixed text of Assist, with names, ids, and numbers.
 // - the words of a rule or a condition, and the reason of the rule test, only when safeRule holds nothing of it back.
 // - an answer that safeTestValue and safeAnswer let through.
 // said is a second check: a text or an answer that has a held value of the scheme does not show.
 function setsOf({ rules: data, set }: GeneratorData) {
-  const isHeldText = holdsOne([...heldValues(data.rules, set, data.choiceQuestions)]);
-  // A person never types the answer of a hidden question, so its default can be a value of the scheme only.
-  const hidden = hiddenDefaults(set);
+  const { isHeldText, shown } = answerGuard({ rules: data, set });
   const said = (value: string) => (isHeldText(value) ? HELD : value);
   const heldIds = new Map<number, ReadonlySet<RuleCondition>>();
   const hasHeldPart = (rule: SchemeRules["rules"][number]) => safeRule(rule, data.choiceQuestions).withheld.size > 0;
@@ -98,11 +76,8 @@ function setsOf({ rules: data, set }: GeneratorData) {
     return { id: rule.ruleId, summary: summary === undefined ? undefined : said(summary) };
   };
   const answerOf = (questionName: string, value: string) => {
-    const name = questionName.replace(/_Row#\d+$/, "");
-    const isChoice = data.choiceQuestions?.has(name) ?? false;
-    const isOut = (value !== "" && hidden.has(upper(name))) || isHeldText(value) || safeTestValue(name, value, isChoice) !== value;
-    const shown = isOut ? null : safeAnswer(questionName, data.questionTexts.get(name) ?? null, value, isChoice);
-    return shown === null ? { name: questionName, withheld: true } : { name: questionName, value: shown };
+    const text = shown(questionName, value);
+    return text === null ? { name: questionName, withheld: true } : { name: questionName, value: text };
   };
 
   return (made: MadeSet, isWhole: boolean, limit: number) => {

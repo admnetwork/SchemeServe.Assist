@@ -14,10 +14,10 @@ export const USAGE_NUMBER_MAX = 1_000_000_000;
 
 export const EVENT_KINDS = ["model-call", "conversion", "job-summary"] as const;
 export const ENVIRONMENT_NAMES = ["dev", "labs", "beta", "live"] as const satisfies readonly EnvironmentName[];
-export const WORKFLOWS = ["ingestion", "scheme-edit", "rules", "case", "build", "export", "import", "echo", "chat", "voice"] as const;
+export const WORKFLOWS = ["ingestion", "scheme-edit", "rules", "case", "build", "export", "import", "echo", "chat", "voice", "synthetic"] as const;
 export const BROWSER_INPUT_KINDS = ["text", "markdown", "pasted", "bundle", "quote-request", "pdf", "docx"] as const;
 
-// The 10 tasks of the act route (src/worker/routes/act.ts). The echo task has no task key in its body.
+// The 11 tasks of the act route (src/worker/routes/act.ts). The echo task has no task key in its body.
 export const ACT_TASKS = [
   "scheme-edit",
   "rules-request",
@@ -29,9 +29,10 @@ export const ACT_TASKS = [
   "read-page",
   "build-plan",
   "build-page",
+  "write-submission",
 ] as const;
 
-// The task of a model call: one of the 10 act tasks, echo, chat, or transcribe. The adapter names the echo task "echo" (act.ts).
+// The task of a model call: one of the 11 act tasks, echo, chat, or transcribe. The adapter names the echo task "echo" (act.ts).
 // chat is the one task of the chat route (src/worker/routes/chat.ts), and transcribe is the one task of the transcribe
 // route (src/worker/routes/transcribe.ts).
 export const MODEL_TASKS = [...ACT_TASKS, "echo", "chat", "transcribe"] as const;

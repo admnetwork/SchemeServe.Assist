@@ -43,6 +43,9 @@
 //   and the id of the page, and the text of the section only. Code reads each operation with the slice 2 readers
 //   (src/domain/build/spec-build.ts). The route does not apply the operations. The browser applies them with
 //   recordSection, which runs the checks and records the coverage.
+// - task "write-submission": the route calls GLM 5.3 once, at its default effort, for the text of one section of a made-up
+//   presentation (slice 13 Task 38). The body holds made-up answers and the words of their questions only. The route
+//   checks the form of the reply. The browser proves the text against the answers (src/domain/synthetic/proof.ts).
 // It logs no request body, no field of the context, no image, no model text, and no token. It stores nothing.
 
 import { isEnvironmentName } from "../../domain/environments";
@@ -81,6 +84,8 @@ import { checkPlanCoverage, parsePlan, type PlanProblem, type SpecPlan } from ".
 import { buildPlanRequest, readBuildPlanInput } from "../prompts/build-plan";
 import { isEmptyReply, parseSectionReply, type SectionReply } from "../../domain/build/spec-build";
 import { buildPageRequest, readBuildPageInput } from "../prompts/build-page";
+import { parseBlocks, type SectionBlock } from "../../domain/synthetic/presentation";
+import { readWriteSubmissionInput, writeSubmissionRequest } from "../prompts/write-submission";
 
 export type ActResult = { status: number; body: unknown };
 
@@ -150,6 +155,10 @@ export type BuildPlanReply = { plan: SpecPlan | null; problems: PlanProblem[]; m
 // reason. issues then holds one blocking issue. The browser records a null reply as a failed section (recordSection in
 // spec-build.ts).
 export type BuildPageReply = { reply: SectionReply | null; model: string; durationMs: number; issues: Issue[] };
+
+// The reply of the write-submission task. blocks is null when the model reply is not the text of a section, and issues then
+// holds one blocking issue. The browser reads the blocks again and proves them.
+export type WriteSubmissionReply = { blocks: SectionBlock[] | null; model: string; durationMs: number; issues: Issue[] };
 
 // One body limit for every task. Slice 0 sized 256 KiB for the echo body, which holds no scheme data.
 // The curated context of a large question set can be larger. Nic chose one limit of 10 MiB for all tasks on
@@ -295,6 +304,13 @@ const EMPTY_BUILD_PAGE: Issue = {
   blocking: true,
 };
 
+const UNREADABLE_SUBMISSION: Issue = {
+  id: "act:unreadable-submission",
+  title: "The model did not give a text that Assist can read",
+  reason: "The reply of the model is not one section of a presentation in the expected form. The section has no text. Write the presentation again.",
+  blocking: true,
+};
+
 const LOCAL_ACCOUNT_NOTE: Issue = {
   id: "local:account",
   title: "No verified account in local dev",
@@ -428,7 +444,8 @@ export async function act(
     if (body.task === "read-page") return readPage(body, model, observer);
     if (body.task === "build-plan") return buildPlan(body, model);
     if (body.task === "build-page") return buildPageTask(body, model);
-    return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, read-page, build-plan, or build-page, or absent for the echo task.");
+    if (body.task === "write-submission") return writeSubmission(body, model);
+    return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, read-page, build-plan, build-page, or write-submission, or absent for the echo task.");
   }
   if (Object.keys(body).some((key) => key !== "message" && key !== "sources" && key !== "environment"))
     return bad("The request body can hold only message, sources, and environment.");
@@ -889,5 +906,24 @@ async function buildPageTask(body: Record<string, unknown>, model: Model): Promi
   const parsed = parseSectionReply(reply.value, { needsConditions: true });
   const issue = !parsed.ok ? UNREADABLE_BUILD_PAGE : isEmptyReply(parsed.reply) ? EMPTY_BUILD_PAGE : null;
   const result: BuildPageReply = { reply: parsed.ok && issue === null ? parsed.reply : null, model: reply.model, durationMs: reply.durationMs, issues: issue === null ? [] : [issue] };
+  return { status: 200, body: result };
+}
+
+// The write-submission task. The body holds exactly task, style, section, items, and again. An item holds its id, the words
+// of its question, its kind, its values, and its row, so a case, a scheme id, or an option list gives 400. The route sends no
+// effort and no token cap. It keeps no copy and logs no field.
+async function writeSubmission(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  const input = readWriteSubmissionInput(body, ["task"]);
+  if (typeof input === "string") return bad(input);
+  const request = writeSubmissionRequest(input);
+  if (estimatedTokens(request.messages as ChatMessage[]) > MODEL_WINDOW_TOKENS) {
+    return error(413, "too_large_for_model", "The section is too large for one model call.");
+  }
+  const reply = await runModel(model, request);
+  if ("status" in reply) return reply;
+
+  const value = isObject(reply.value) ? reply.value.blocks : undefined;
+  const blocks = parseBlocks(value, input.items.map(({ id }) => id));
+  const result: WriteSubmissionReply = { blocks, model: reply.model, durationMs: reply.durationMs, issues: blocks === null ? [UNREADABLE_SUBMISSION] : [] };
   return { status: 200, body: result };
 }
