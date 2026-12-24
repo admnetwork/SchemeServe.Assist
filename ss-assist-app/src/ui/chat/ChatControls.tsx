@@ -14,6 +14,8 @@ export type ChatControl = {
   // Absent when there is nothing to stop, to take, or to clear.
   stop?: () => void;
   offer?: ChatOffer;
+  // True while the person must make the data choice first. The offer then waits.
+  offerOff?: boolean;
   reset?: () => void;
   // The choice between the chat and a scheme edit. Absent when no scheme edit is possible. Temporary until Task 16.
   change?: { on: boolean; set: (on: boolean) => void };
@@ -62,12 +64,12 @@ function ChatButton({ label, onClick, disabled, input }: ChatButtonProps) {
 
 // composerBusy is true while any request of the composer runs. An offer then waits.
 export function ChatControls({ chat, composerBusy, input }: { chat: ChatControl; composerBusy: boolean; input: RefObject<HTMLTextAreaElement> }) {
-  const { stop, offer, reset } = chat;
+  const { stop, offer, offerOff, reset } = chat;
   return (
     <>
       {reset && <ChatButton key="reset" label="New conversation" onClick={reset} input={input} />}
       <span className="spacer" />
-      {offer && <ChatButton key={offer.label} label={offer.label} onClick={offer.take} disabled={composerBusy} input={input} />}
+      {offer && <ChatButton key={offer.label} label={offer.label} onClick={offer.take} disabled={composerBusy || offerOff} input={input} />}
       {stop && <ChatButton key="stop" label="Stop" onClick={stop} input={input} />}
     </>
   );

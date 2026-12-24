@@ -256,9 +256,10 @@
   color: var(--text-strong);
 }
 
+/* The minimum keeps the conversation in view beside the open data choice. The dock then scrolls. */
 .dock__messages {
   position: relative;
-  min-height: 0;
+  min-height: 96px;
   overflow-y: auto;
 }
 

@@ -699,7 +699,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     onSessionEnded,
     loop,
     mode: chatSettings.mode,
-    data: chatSettings.data,
+    dataNow: chatSettings.dataNow,
     onStart: () => {
       chatOpened.current = scheme.openCount();
     },
@@ -1341,7 +1341,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         conversation={
           <Conversation environment={environment} messages={loop.messages} chat={chatOn} />
         }
-        composer={<Composer draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, settings: composer.toChat ? chatSettings : undefined, change: canChange ? { on: changeChosen, set: (on) => setChangeFor(on ? subjectSchemeId : undefined) } : undefined } : undefined} />}
+        composer={<Composer draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, offerOff: chatSettings.data === undefined, settings: composer.toChat ? chatSettings : undefined, change: canChange ? { on: changeChosen, set: (on) => setChangeFor(on ? subjectSchemeId : undefined) } : undefined } : undefined} />}
         lastReply={lastReply}
         messageCount={1 + loop.messages.length}
         context={

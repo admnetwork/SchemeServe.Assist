@@ -34,6 +34,7 @@ export const CHAT_TEXT = {
   fast: "Try in Fast",
   deepCut: "The Deep reply stopped before its end.",
   deepTime: "The Deep reply reached its time limit.",
+  deepLost: "The connection ended before the end of the Deep reply.",
   cut: "The reply stopped before its end. Send a message to go on.",
   unexpected: `Assist stopped because of an unexpected error. ${AGAIN}`,
   sessionEnded: "The session ended, so this reply stopped.",
@@ -96,8 +97,8 @@ type ChatOptions = {
   loop: Pick<Loop, "addChat" | "dropChat" | "setDraft">;
   // The mode of the next message.
   mode: ChatMode;
-  // The data choice of the person. Without it, no message goes out.
-  data: DataChoice | undefined;
+  // The data choice of the person at this moment. Without it, no turn starts or goes on after a wait.
+  dataNow: () => DataChoice | undefined;
   // The state of the page at the moment of a tool call.
   state: () => ChatState;
   // Open the scheme in the workspace. True when it is open. client reads only. The abort of signal cancels the open.
@@ -106,7 +107,7 @@ type ChatOptions = {
   onStart?: () => void;
 };
 
-export function useChat({ session, fetch, onSessionEnded, loop, mode, data, state, openScheme, onStart }: ChatOptions) {
+export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, state, openScheme, onStart }: ChatOptions) {
   const jobs = useJobs("chat", session, fetch);
   const [busy, setBusy] = useState(false);
   const [waiting, setWaiting] = useState<Waiting | undefined>(undefined);
@@ -220,9 +221,9 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, data, stat
               asked = event.calls;
             } else {
               const cut = event.type === "end";
-              if (turn.mode === "deep" && (cut || event.error === "time-limit")) {
+              if (turn.mode === "deep" && (cut || event.error === "time-limit" || event.error === "lost")) {
                 const partial = keepText(turn);
-                rest(turn, cut ? CHAT_TEXT.deepCut : CHAT_TEXT.deepTime, CHAT_TEXT.status.failed);
+                rest(turn, cut ? CHAT_TEXT.deepCut : event.error === "lost" ? CHAT_TEXT.deepLost : CHAT_TEXT.deepTime, CHAT_TEXT.status.failed);
                 wait({ kind: "fast", turn, partial, outcome: "failed" });
                 return;
               }
@@ -301,7 +302,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, data, stat
 
   const send = useCallback(
     async (text: string) => {
-      if (data === undefined || current.current || text.trim() === "") return;
+      if (current.current || text.trim() === "" || dataNow() === undefined) return;
       const waits = waitingRef.current;
       if (waits) {
         closeCalls(waits.turn, NO_RESULT.newMessage);
@@ -315,12 +316,12 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, data, stat
       addChat(reply);
       await run({ job: jobs.open(), reply, controller: new AbortController(), mode, state: NEW_TURN, text: "", parts: new Map() });
     },
-    [addChat, setDraft, closeCalls, jobs, run, mode, data],
+    [addChat, setDraft, closeCalls, jobs, run, mode, dataNow],
   );
 
   const take = useCallback(() => {
     const waits = waitingRef.current;
-    if (!waits || current.current) return;
+    if (!waits || current.current || dataNow() === undefined) return;
     if (waits.kind === "pause") {
       const { calls, turn } = continueTurn(waits.step);
       waits.turn.state = turn;
@@ -334,7 +335,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, data, stat
     }
     waits.turn.mode = "fast";
     void run(waits.turn);
-  }, [run]);
+  }, [run, dataNow]);
 
   const reset = useCallback(() => {
     leave();

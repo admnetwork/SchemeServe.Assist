@@ -14,7 +14,7 @@ const TEXT = {
   real: "The model gets the text and the answers as they are.",
   hide: "Not available yet. This version hides nothing. In a later version, code finds the known values and the common forms, such as an email. It can miss a name in free text.",
   place:
-    "Assist stores no case data and no client data on its server. The model runs on Cloudflare. Cloudflare states that it does not train on the content, and that it does not keep the content after the reply.",
+    "Assist stores no case data and no client data on its server. The model runs on Cloudflare. Cloudflare states that it does not train on the content. It states that it keeps the content only as long as it needs it to give the reply, with limited exceptions, for example for legal duties. It can keep computed data of a prompt in a cache, and it does not state for how long.",
 } as const;
 
 const MODE_NAMES: Readonly<Record<ChatMode, string>> = { fast: "Fast", deep: "Deep" };
@@ -34,12 +34,15 @@ function keepDraft(event: KeyboardEvent) {
 export function ChatSettings({ settings: { mode, setMode, data, setData }, busy }: ChatSettingsProps) {
   const id = useId();
   // The question is open until the person picks, and stays open after the pick, so that the focus keeps its place.
-  // The start of a turn folds it.
+  // The start of a turn folds it. It opens again when a change in another tab leaves no choice.
   const [open, setOpen] = useState(data === undefined);
   const shown = open || data === undefined;
   useEffect(() => {
     if (busy) setOpen(false);
   }, [busy]);
+  useEffect(() => {
+    if (data === undefined) setOpen(true);
+  }, [data]);
 
   return (
     <div className="chat-settings" onKeyDown={keepDraft}>
