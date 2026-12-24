@@ -223,6 +223,16 @@ A row above the composer shows what the chat can see. The person adds and remove
 "Share everything open" turns on every source with one press. The choice stays until the subject changes.
 Code sends an index of a large source first, such as names and counts. The model reads the detail with a tool. Code never cuts a source without a mark.
 
+Rules of the sources (Task 14):
+
+- Only the person changes a switch. No tool turns on a source.
+- With the open scheme off, each scheme tool refuses the call. This includes the tools that find and open a scheme.
+- When a source goes off or changes, its earlier results leave the history. The texts of the person and the replies of the model stay.
+- If a source changes during a read, the result does not go to the model.
+- The case tools do not give the client record, the documents, the notes, or the diary. The results name these parts.
+- Code holds back passwords, keys, and bank or card numbers that it finds by their labels.
+- With "Hide personal data", the chat cannot read a submission. The case tools give no data if code could not read the client, the answers, or the question set.
+
 ### Tools
 
 One registry in `src/domain/chat/` defines each tool: its name, its description, its argument schema, its class, and its needs.

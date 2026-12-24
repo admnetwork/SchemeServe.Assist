@@ -411,18 +411,18 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** Spec [Sources](slice-13-chat-and-generation.md#sources). Add the sources row and the read tools for a case and a submission.
 
 **Acceptance criteria:**
-- [ ] The case and the submission are off until the person turns them on. A read with the source off asks for it and gives no data.
-- [ ] "Share everything open" turns on each source. A change of the scheme or the case sets the choices back.
-- [ ] `read_open_scheme` obeys the source switch of the open scheme. With the source off, the model gets no name, id, or version of the scheme. This applies also to the statement that the page adds to each message.
-- [ ] With "Hide personal data", the text of a case tool holds labels in place of each known value.
-- [ ] Before the chat reads a case, Nic decides if a different user on the same browser must make the data choice again.
+- [x] The case and the submission are off until the person turns them on. A read with the source off asks for it and gives no data.
+- [x] "Share everything open" turns on each source. A change of the scheme or the case sets the choices back.
+- [x] `read_open_scheme` obeys the source switch of the open scheme. With the source off, the model gets no name, id, or version of the scheme. This applies also to the statement that the page adds to each message.
+- [x] With "Hide personal data", the text of a case tool holds labels in place of each known value.
+- [ ] Before the chat reads a case, Nic decides if a different user on the same browser must make the data choice again. The code asks again until he decides. The browser keeps the environment, the account id, and the user id with the choice.
 - [ ] The sources are one button in the line below the message box, such as "Can see: scheme, case". It opens a panel with the switches.
 - [ ] With "Hide personal data" and a case that is not read in full, no audio goes out.
 
 **Verification:**
-- [ ] The source tests and the tool tests pass.
-- [ ] Manual check on dev, with a synthetic case.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] The source tests and the tool tests pass.
+- [ ] Manual check on dev, with a synthetic case. Nic does this check.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 12
 
