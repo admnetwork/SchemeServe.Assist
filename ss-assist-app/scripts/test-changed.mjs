@@ -18,9 +18,13 @@ const LISTS_TREE = /readdir(Sync)?\(|import\.meta\.glob/;
 const READS_FILE = /readFile(Sync)?\(|\?raw/;
 // A change to one of these can change each test.
 const REACHES_ALL = new Set(["package.json", "pnpm-lock.yaml", "tsconfig.json", "vitest.config.ts", "test/no-native-canvas.ts"]);
+// vitest runs each test when it gets one of these names. The tests do not load vite.config.ts, because vitest.config.ts exists.
+const VITE_CONFIG = "vite.config.ts";
 const MIN_FREE_MB = 3000;
 // More test files than this is a heavy run, so it goes in the queue.
 const MAX_FILES = 250;
+
+const BY_NAME = "Run the test files of your change by name. The gate on main runs the rest.";
 
 /** Selects the files to give to `vitest related`. `sources` maps each code file of the package to its text. */
 export function selectFiles(changed, sources) {
@@ -36,7 +40,14 @@ export function selectFiles(changed, sources) {
       if (!REACHES_ALL.has(source) && (text.includes(name) || (folder && text.includes(folder))) && (!code || READS_FILE.test(text))) files.add(source);
     }
   }
+  files.delete(VITE_CONFIG);
   return { all, files: [...files].sort() };
+}
+
+/** Says if two texts of package.json differ in more than the scripts. A script cannot change a unit test. */
+export function packageReachesTests(before, after) {
+  const rest = (text) => JSON.stringify({ ...JSON.parse(text), scripts: undefined });
+  return rest(before) !== rest(after);
 }
 
 /** Counts the test files that vitest selects, without a run. */
@@ -59,7 +70,9 @@ async function main(args) {
   const untracked = lines(git("ls-files", "-z", "--others", "--exclude-standard"));
   // Some tests read a guide in docs/ of the repo, such as docs/schemeserve-rules.md. No test reads a spec.
   const docs = lines(git("diff", "-z", "--name-only", "--no-renames", base, "--", ":/docs", ":(top,exclude)docs/specs"));
-  const changed = [...lines(git("diff", "-z", "--name-only", "--no-renames", "--relative", base)), ...untracked, ...docs];
+  const changed = [...lines(git("diff", "-z", "--name-only", "--no-renames", "--relative", base)), ...untracked, ...docs].filter(
+    (file) => file !== "package.json" || packageReachesTests(git("show", `${base}:./package.json`), readFileSync(path.join(root, file), "utf8")),
+  );
   if (changed.length === 0) {
     console.log("test:changed: this branch changes no file of the package.");
     return 0;
@@ -67,7 +80,7 @@ async function main(args) {
   const code = [...lines(git("ls-files", "-z")), ...untracked].filter((file) => CODE.test(file) && existsSync(path.join(root, file)));
   const { all, files } = selectFiles(changed, new Map(code.map((file) => [file, readFileSync(path.join(root, file), "utf8")])));
   if (all.length > 0) {
-    console.error(`test:changed: ${all.join(", ")} can change each test. No test ran. Run the full suite in the queue: pnpm test.`);
+    console.error(`test:changed: ${all.join(", ")} can change each test. No test ran. ${BY_NAME}`);
     return 3;
   }
   const count = await countTests(root, files);
@@ -77,7 +90,7 @@ async function main(args) {
     return 0;
   }
   if (count > MAX_FILES && !process.env.HARNESS_HEAVY_HELD) {
-    console.error(`test:changed: more than ${MAX_FILES} test files is a heavy run. No test ran. Run this command through run-heavy.sh.`);
+    console.error(`test:changed: more than ${MAX_FILES} test files is a heavy run. No test ran. ${BY_NAME}`);
     return 3;
   }
   const free = Math.floor(freemem() / 1024 / 1024);

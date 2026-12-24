@@ -42,7 +42,7 @@ One full suite at a time can run on this machine. When each task ran the full su
 
 - `pnpm test:changed` compares the branch with `main`, and includes files that are not committed. vitest selects the tests that import a changed file.
 - The script adds the tests that read a changed file as text, and the tests that list the source tree. vitest cannot see those links.
-- Exit code 3 means that no test ran, because the change reaches more than 250 test files or each test. Run the command that the message names, in the queue.
+- Exit code 3 means that no test ran, because the change reaches more than 250 test files or each test. Run the test files of your change by name. Do not run the full suite for the branch, because the gate on `main` runs the same tests.
 - Exit code 75 means that no test ran, because too little memory was free.
 - `pnpm gate` runs the build, all unit tests, and e2e. It records the commit that passed. If other sessions wait for the same commit, they get that result and do not run it again.
 - `main` can have a failure that the selected tests did not find. If the gate fails, fix `main` before other merges. Compare with the last commit in `.git/assist-gate-passed`.

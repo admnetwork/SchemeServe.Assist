@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { selectFiles } from "./test-changed.mjs";
+import { packageReachesTests, selectFiles } from "./test-changed.mjs";
 
 const sources = new Map([
   ["src/a.ts", "export const a = 1;"],
@@ -34,11 +34,28 @@ describe("selectFiles", () => {
     expect(selectFiles(["docs/other.md"], readers).files).toEqual([]);
   });
 
+  it("does not give vite.config.ts to vitest, because vitest then runs each test", () => {
+    const withConfig = new Map([...sources, ["vite.config.ts", "export default {};"]]);
+    expect(selectFiles(["vite.config.ts", "src/a.ts"], withConfig)).toEqual(selectFiles(["src/a.ts"], sources));
+  });
+
   it("leaves out a deleted code file, which vitest cannot load", () => {
     expect(selectFiles(["src/gone.ts"], sources).files).toEqual(["src/guard.test.ts"]);
   });
 
   it("names a changed file that can change each test", () => {
     expect(selectFiles(["vitest.config.ts", "src/a.ts"], sources).all).toEqual(["vitest.config.ts"]);
+  });
+});
+
+describe("packageReachesTests", () => {
+  const text = (value) => JSON.stringify({ scripts: { a: "x" }, devDependencies: { vitest: "5.1.0" }, ...value });
+
+  it("ignores a change of the scripts only", () => {
+    expect(packageReachesTests(text({}), text({ scripts: { a: "x", b: "y" } }))).toBe(false);
+  });
+
+  it("finds a change of a dependency", () => {
+    expect(packageReachesTests(text({}), text({ devDependencies: { vitest: "5.1.1" } }))).toBe(true);
   });
 });
