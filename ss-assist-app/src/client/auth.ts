@@ -2,6 +2,7 @@ import { canSend } from "./allowlist";
 import { identityClaims, isAccountId, isFullToken } from "./claims";
 import { ENVIRONMENTS, isEnvironmentName, type EnvironmentName } from "./environments";
 import { openSession, type Session } from "./session";
+import { loggedFetch } from "./session-log";
 import { bindToken } from "./token-access";
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
@@ -132,7 +133,7 @@ function ownSession(
   // SchemeServe.AuthApi/Controllers/AuthorisationController.cs:164-183
   // SchemeServe.BaseApi/Auth/Models/RefreshTokenRequest.cs:5
   async function renew(held: Tokens): Promise<boolean> {
-    const answer = await requestToken(send, `${base}/auth/refresh`, {
+    const answer = await requestToken(loggedFetch(session, send), `${base}/auth/refresh`, {
       headers: { ...JSON_HEADERS, authorization: `Bearer ${held.access}` },
       body: JSON.stringify({ RefreshToken: held.refresh }),
     });

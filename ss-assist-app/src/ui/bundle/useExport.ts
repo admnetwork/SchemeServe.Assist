@@ -9,6 +9,7 @@ import { pacedReads, READ_RETRIES, ReadStoppedError, type RetryReason } from "..
 import { getRule, getRules, rulesPath } from "../../client/rules";
 import { getQuestionSet, getScheme, type QuestionSetVersion } from "../../client/schemes";
 import { StaleSessionError, type Session } from "../../client/session";
+import { loggedFetch } from "../../client/session-log";
 import { batchOverLimit, DEFAULT_BATCH_LIMITS, type BatchLimits } from "../../domain/bundle/batch";
 import { riskGroupChoices } from "../../domain/bundle/cut";
 import { ruleListEntries } from "../../domain/bundle/rules";
@@ -560,7 +561,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         for (const [index, { documentTemplateId }] of templates.entries()) {
           if (!isCurrent()) return { kind: "dropped" };
           progress(`Assist read ${index} of ${templates.length} templates.`, { done: index, total: templates.length });
-          const result = await readTemplate(api, fetch, documentTemplateId, environment, isCurrent);
+          const result = await readTemplate(api, loggedFetch(session, fetch), documentTemplateId, environment, isCurrent);
           if (result.ok) templateReads.set(documentTemplateId, result.data);
           else if (result.kind === "stopped") return { kind: "dropped" };
           else if (result.kind === "bad-path") templateReads.set(documentTemplateId, "unreadable");

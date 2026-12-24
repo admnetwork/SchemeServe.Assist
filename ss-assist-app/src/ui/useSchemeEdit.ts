@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
+import { loggedFetch } from "../client/session-log";
 import { curatedContext, previousProposal, readPreviousProposal, type CuratedContext, type PreviousProposal } from "../domain/change/context";
 import { planCoverage } from "../domain/change/coverage";
 import { notSchemeEditAlone, oldSystemId, parseOneChange, type ChangeSystemId, type NotSchemeEditReason, type OneChange } from "../domain/change/one-change";
@@ -714,7 +715,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         running.current = true;
         setBusy(true);
         try {
-          outside = await readOutsidePlaces(api, fetch, used.schemeId, identity.environment, () => current() && isOpenBase(used));
+          outside = await readOutsidePlaces(api, loggedFetch(session, fetch), used.schemeId, identity.environment, () => current() && isOpenBase(used));
           // Slice 15 Task 9: the endorsement step plans from the single read of each endorsement that names an old
           // system id.
           const systemIds = changes.flatMap((change) =>

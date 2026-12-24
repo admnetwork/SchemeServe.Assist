@@ -594,13 +594,20 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** Spec [Debug and feedback](slice-13-chat-and-generation.md#debug-and-feedback). Add `src/domain/session-log/`. The API client, the act calls, the chat, and the step runner add lines to it, in page memory.
 
 **Acceptance criteria:**
-- [ ] A line has the action, the stage, the route name, the status, the duration, and the error code. It has the correlation id when one exists.
-- [ ] A test sends made-up client data through each source of a line and finds none of it in the log.
-- [ ] A route name holds no query and no search text.
+- [x] A line has the action, the stage, the route name, the status, the duration, and the error code. It has the correlation id when one exists.
+- [x] A test sends made-up client data through each source of a line and finds none of it in the log.
+- [x] A route name holds no query and no search text.
 
 **Verification:**
-- [ ] `src/domain/session-log/*.test.ts` passes.
+- [x] `src/domain/session-log/*.test.ts` passes.
 - [ ] `pnpm test` and `pnpm build` pass.
+
+**Built (2026-12-24):**
+- The log belongs to the session object, in `src/client/session-log.ts`. `sessionLog(session)` gives the lines and the count of the older lines that went away. The log keeps the last 500 lines.
+- `src/client/api.ts` adds one line for each SchemeServe request, and for each call that it refuses. `loggedFetch` adds the lines of the Assist calls, the token refresh, and the template files.
+- The route names are a fixed list in `src/domain/session-log/routes.ts`. A URL that is not in the list gets the name "other".
+- A line also has its time, because the report of Task 23 needs it. It has no check id.
+- Core gives its correlation id in the reply header `x-ss-correlationid`, but its CORS policy does not expose the header. So a line has the id only when the call has a job, or when the browser can read the header.
 
 **Dependencies:** Task 10
 

@@ -81,6 +81,10 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - The browser keeps the data choice with the environment, the account id, and the user id. It keeps no name and no email. Another user must choose again.
 - A failure line of the sink holds four keys: the service, the code, and two ids. It holds no payload, token, or error text.
 - The usage page keeps no body, header, or query string of a Core record.
+- The session log (`src/domain/session-log/`) stays in page memory and ends with the session. No storage, request, or usage event holds a line of it.
+- A line of the session log has fixed fields only. Each field is a value of a fixed list, a number in a range, a GUID, or a name of the tool registry. Do not add a field with free text.
+- A route name of the session log comes from the list in `routes.ts`, never from the URL. An error text of SchemeServe never goes in the log.
+- A failure of the session log never stops a request, a write, or the chat.
 
 ## Dependencies
 

@@ -232,7 +232,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // The compare reads its own sets. It reads the lookups and insurers of the edit base, and never changes the base.
   const versions = useCompareVersions({ session, fetch, onSessionEnded, base: scheme.editBase });
   // The runs of Confirm live here, above Workspace, so a result stays when the person selects another proposal.
-  const confirmer = useConfirm(session.identity);
+  const confirmer = useConfirm(session.identity, session);
   // The proposals whose Load again the person used. Part 4 then hides it.
   const [loadedAgain, setLoadedAgain] = useState<ReadonlySet<string>>(() => new Set());
   // The one open case of the workspace. The subject bar shows its chip whenever a case is open.

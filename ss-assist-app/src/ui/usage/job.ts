@@ -1,6 +1,7 @@
 import { createApiClient, type ApiClient } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
+import { loggedFetch } from "../../client/session-log";
 import type { StepResult } from "../../domain/proposal";
 import { USAGE_NUMBER_MAX, type JobOutcome, type JobSummaryBody, type Workflow } from "../../domain/usage/event";
 import { formatJobContext, JOB_HEADER, parseJobContext, USAGE_EVENT_HEADER, type BrowserInput, type JobContext } from "../../domain/usage/job-context";
@@ -85,7 +86,7 @@ export function createJobs(
   // page closes.
   async function post(body: JobSummaryBody): Promise<void> {
     try {
-      await fetch(USAGE_ROUTE, {
+      await loggedFetch(session, fetch, { stage: workflow, correlationId: body.jobId })(USAGE_ROUTE, {
         method: "POST",
         credentials: "same-origin",
         cache: "no-store",
@@ -109,7 +110,8 @@ export function createJobs(
       if (open !== undefined) open.job = job;
     },
     send(job) {
-      const send = withJob(fetch, job);
+      // Each act, convert, chat, and transcribe call goes through here, so this is the one place for its log line.
+      const send = loggedFetch(session, withJob(fetch, job), { stage: workflow, correlationId: job?.jobId });
       const open = job ? openJobs.get(job.jobId) : undefined;
       if (open === undefined) return send;
       return async (url, init) => {

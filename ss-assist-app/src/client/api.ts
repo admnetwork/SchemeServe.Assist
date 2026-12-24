@@ -3,6 +3,7 @@ import { canSend } from "./allowlist";
 import type { FetchLike } from "./auth";
 import { isKnownBase } from "./environments";
 import type { Session, SessionIdentity } from "./session";
+import { startLine } from "./session-log";
 import { tokenOf } from "./token-access";
 import { countWrite } from "./write-count";
 
@@ -178,22 +179,46 @@ export function createApiClient(session: Session, options: ApiClientOptions = {}
   const send = options.fetch ?? defaultFetch;
   const correlationId = SEND_CORRELATION_ID && isGuid(options.jobId) ? options.jobId : undefined;
 
+  // The line of the session log for one request (slice 13 Task 21). It has the route name and the result, and no text.
+  // Core gives its correlation id in this header of the reply (SchemeServe.BaseApi/Middleware/RequestInfoHeader.cs:37).
+  // Its CORS policy exposes no header (SchemeServe.BaseApi/Startup.cs:293-299), so the browser can hide it from the page.
+  // The id that the client sent is the same id.
+  function addLine(log: ReturnType<typeof startLine>, method: Method, route: string, result: ErrorBodyResult | HttpTextFailure, reply?: Response): void {
+    log(() => {
+      const given = reply?.headers.get(CORRELATION_HEADER);
+      return {
+        kind: "request",
+        method,
+        url: route,
+        stage: !result.ok && NOT_SENT_FAILURES.has(result.kind as ApiFailureKind) ? "not-sent" : "sent",
+        status: result.status,
+        correlationId: isGuid(given) ? given : correlationId,
+        ...(result.ok ? {} : { code: result.kind }),
+      };
+    });
+  }
+
   async function call<T>(
     method: Method,
     path: string,
     body: unknown,
     callOptions: CallOptions & { errorBody?: boolean; errorText?: boolean } = {},
   ): Promise<ErrorBodyResult<T> | HttpTextFailure> {
+    const refuse = (kind: ApiFailureKind): ApiResult<T> => {
+      const result = { ok: false, kind } as const;
+      addLine(startLine(session), method, path, result);
+      return result;
+    };
     const identity = session.current();
-    if (identity === undefined) return { ok: false, kind: "signed-out" };
-    if (!isKnownBase(identity.base)) return { ok: false, kind: "unknown-base" };
-    if (!isSafePath(path)) return { ok: false, kind: "bad-path" };
-    if (isAuthRoute(path)) return { ok: false, kind: "auth-route" };
+    if (identity === undefined) return refuse("signed-out");
+    if (!isKnownBase(identity.base)) return refuse("unknown-base");
+    if (!isSafePath(path)) return refuse("bad-path");
+    if (isAuthRoute(path)) return refuse("auth-route");
     const route = callOptions.collection ? withTrailingSlash(path) : path;
     const url = urlFor(identity.base, route);
-    if (url === undefined) return { ok: false, kind: "bad-path" };
-    if (!canSend(identity, method, route)) return { ok: false, kind: "read-only" };
-    if (body instanceof RawFile && !HEADER_SAFE.test(body.name)) return { ok: false, kind: "bad-path" };
+    if (url === undefined) return refuse("bad-path");
+    if (!canSend(identity, method, route)) return refuse("read-only");
+    if (body instanceof RawFile && !HEADER_SAFE.test(body.name)) return refuse("bad-path");
 
     const errorBody: ErrorRead = callOptions.errorText === true ? "any" : callOptions.errorBody === true ? "bad-request" : "none";
     const first = await attempt<T>(identity, method, url, body, errorBody);
@@ -239,12 +264,22 @@ export function createApiClient(session: Session, options: ApiClientOptions = {}
 
   type Attempt<T> = { kind: "done"; result: ErrorBodyResult<T> | HttpTextFailure } | { kind: "unauthorized"; token: string; result: ApiResult<T> };
 
-  async function attempt<T>(
+  // Each request goes through here, so the session log has one line for each request.
+  async function attempt<T>(...[identity, method, url, body, errorBody]: [SessionIdentity, Method, string, unknown, ErrorRead]): Promise<Attempt<T>> {
+    const log = startLine(session);
+    let reply: Response | undefined;
+    const done = await request<T>(identity, method, url, body, errorBody, (response) => void (reply = response));
+    addLine(log, method, url, done.result, reply);
+    return done;
+  }
+
+  async function request<T>(
     identity: SessionIdentity,
     method: Method,
     url: string,
     body: unknown,
     errorBody: ErrorRead,
+    onReply: (response: Response) => void,
   ): Promise<Attempt<T>> {
     // Core treats a call without Authorization as a guest. So send no call without a token.
     const token = tokenOf(session);
@@ -265,6 +300,7 @@ export function createApiClient(session: Session, options: ApiClientOptions = {}
     let response: Response;
     try {
       response = await send(url, init);
+      onReply(response);
     } catch (error) {
       // A redirect also lands here, because redirect is "error".
       session.assertCurrent(identity);

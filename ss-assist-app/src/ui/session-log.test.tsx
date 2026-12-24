@@ -28,6 +28,21 @@ function devSession(): Session {
 const linesOf = (session: Session) => sessionLog(session).lines.map(({ at: _at, ms: _ms, ...rest }) => rest);
 const toolLines = (session: Session) => linesOf(session).filter(({ action }) => action === "tool");
 
+// Make each new line of the log throw. The result mends the log and gives the count of the lines that threw.
+function breakLog(): () => number {
+  const freeze = Object.freeze;
+  let thrown = 0;
+  const spy = vi.spyOn(Object, "freeze").mockImplementation(((value: unknown) => {
+    if (typeof value !== "object" || value === null || !("action" in value && "stage" in value)) return freeze(value);
+    thrown += 1;
+    throw new Error("synthetic");
+  }) as typeof Object.freeze);
+  return () => {
+    spy.mockRestore();
+    return thrown;
+  };
+}
+
 let chatOff: () => void;
 beforeEach(() => {
   chatOff = turnChatOn();
@@ -68,12 +83,11 @@ describe("the steps of a write", () => {
   it("does the write also when the log fails", async () => {
     const session = devSession();
     const { result } = renderHook(() => useConfirm(session.identity, session));
-    vi.spyOn(performance, "now").mockImplementation(() => {
-      throw new Error("synthetic");
-    });
+    const mend = breakLog();
     let run: Awaited<ReturnType<typeof result.current.confirm>>;
     await act(async () => void (run = await result.current.confirm(steps(), [runs[1], runs[1], runs[1]], () => true)));
     expect(run!.result.steps.map(({ state }) => state)).toEqual(["done", "done", "done"]);
+    expect(mend()).toBe(3);
     expect(linesOf(session)).toEqual([]);
   });
 });
@@ -114,19 +128,16 @@ describe("the chat", () => {
   });
 
   it("gives the code of a reply that failed inside the stream", async () => {
-    const { session } = await talk([[say(CLIENT), { type: "error", error: "time-limit" } as ChatEvent]]);
+    const { session } = await talk([[say(CLIENT), { type: "error", error: "time-limit", message: CLIENT }]]);
     expect(linesOf(session)).toContainEqual({ action: "chat", stage: "reply", code: "time-limit", correlationId: expect.any(String) });
     expect(JSON.stringify(sessionLog(session))).not.toMatch(CLIENT_TEXT);
   });
 
   it("answers also when the log fails", async () => {
-    const push = vi.spyOn(Object, "freeze").mockImplementation(((value: unknown) => {
-      if (typeof value === "object" && value !== null && "action" in value && "stage" in value) throw new Error("synthetic");
-      return value;
-    }) as typeof Object.freeze);
+    const mend = breakLog();
     const { session } = await talk([[done(callOf("c1", "find_scheme", { text: "a" }))]]);
     expect(screen.getByTestId("chat-status").textContent).toBe("The reply is complete.");
-    push.mockRestore();
+    expect(mend()).toBeGreaterThan(2);
     expect(linesOf(session)).toEqual([]);
   });
 });

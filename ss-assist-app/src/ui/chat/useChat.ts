@@ -3,6 +3,7 @@ import type { ApiClient } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
 import { readOnlyApi } from "../../client/read-client";
 import { StaleSessionError, type Session } from "../../client/session";
+import { startLine } from "../../client/session-log";
 import { writeCount } from "../../client/write-count";
 import { UNKNOWN_LABEL, type ChatPrivacy } from "../../domain/chat/hide-request";
 import { CHAT_TOOLS, runCall, type ToolOutcome } from "../../domain/chat/registry";
@@ -13,6 +14,7 @@ import { openScheme as openSchemeTool, openSchemeKey, openSchemeMessages } from 
 import { afterReply, continueTurn, MAX_CALLS_AT_ONCE, MAX_MODEL_CALLS, NEW_TURN, pauseBeforeRest, type CallContext, type PauseReason, type PauseStep, type RunStep, type TurnState } from "../../domain/chat/turn";
 import { knownValues, type KnownValue } from "../../domain/privacy/known-values";
 import { createLabels } from "../../domain/privacy/labels";
+import { errorCodeOf, type ErrorCode } from "../../domain/session-log/log";
 import type { JobOutcome } from "../../domain/usage/event";
 import type { JobContext } from "../../domain/usage/job-context";
 import type { Loop } from "../useLoop";
@@ -281,6 +283,9 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
     return true;
   }, []);
 
+  // A reply that did not end well, for the session log.
+  const logReply = useCallback((turn: Turn, code: ErrorCode) => startLine(session)(() => ({ kind: "chat", code, correlationId: turn.job.jobId })), [session]);
+
   // The turn runs no more. The reply shows the note.
   const rest = useCallback((turn: Turn, note: string | undefined, said: string) => {
     current.current = undefined;
@@ -339,9 +344,12 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       for (const call of calls) {
         const part = turn.parts.get(call.id);
         if (part !== undefined) turn.reply.setTool(part, { state: "running" });
+        const log = startLine(session);
         const { outcome, stamp }: { outcome: ToolOutcome; stamp?: Stamp } = turn.unknown.has(call.id)
           ? { outcome: { callId: call.id, state: "refused", ...UNKNOWN_LABEL } }
           : await runShared(turn, call, ports);
+        // The log takes the state and the name of the registry, and no argument or result.
+        log(() => ({ kind: "tool", name: call.name, tools: CHAT_TOOLS, ...(outcome.state === "failed" ? { status: outcome.failure.status, code: errorCodeOf(outcome.failure.kind) } : outcome.state === "refused" ? { code: "refused" } : {}) }));
         if (endsPage(outcome)) {
           // Also after Stop: the session of the page is over, and not only the turn.
           if (mounted.current) latest.current.onSessionEnded();
@@ -378,6 +386,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
         jobs.end(turn.job, "failed");
       };
       const pause = (step: PauseStep) => {
+        logReply(turn, step.reason);
         rest(turn, CHAT_TEXT.paused[step.reason], CHAT_TEXT.status.paused);
         wait({ kind: "pause", turn, step, outcome: "not-confirmed" });
       };
@@ -415,6 +424,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
               turn.unknown = event.unknown;
             } else {
               const cut = event.type === "end";
+              logReply(turn, cut ? "cut" : event.error);
               if (turn.mode === "deep" && (cut || event.error === "time-limit" || event.error === "lost")) {
                 const partial = keepText(turn);
                 rest(turn, cut ? CHAT_TEXT.deepCut : event.error === "lost" ? CHAT_TEXT.deepLost : CHAT_TEXT.deepTime, CHAT_TEXT.status.failed);
@@ -451,6 +461,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       } catch (error) {
         // A stale session belongs to a page that is already gone.
         if (error instanceof StaleSessionError || !isCurrent(turn)) return;
+        logReply(turn, "unexpected");
         closeCalls(turn, NO_RESULT.failed);
         fail(CHAT_TEXT.unexpected);
       } finally {
@@ -461,7 +472,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
         }
       }
     },
-    [jobs, isCurrent, runCalls, tellScheme, contextNow, keepText, closeCalls, rest, wait, dataNow, labels, whyNot],
+    [jobs, isCurrent, runCalls, tellScheme, contextNow, keepText, closeCalls, rest, wait, dataNow, labels, whyNot, logReply],
   );
 
   // End the turn that runs, and the turn that waits. Nothing of them comes later. A stop keeps the text so far.
@@ -493,10 +504,11 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
     const turn = current.current;
     if (!turn) return;
     leave();
+    logReply(turn, "stopped");
     keepText(turn);
     closeCalls(turn, NO_RESULT.stopped);
     rest(turn, CHAT_TEXT.stopped, CHAT_TEXT.status.stopped);
-  }, [leave, keepText, closeCalls, rest]);
+  }, [leave, keepText, closeCalls, rest, logReply]);
 
   const send = useCallback(
     async (text: string) => {
