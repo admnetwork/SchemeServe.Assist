@@ -36,6 +36,7 @@ import accountInsurersJson from "./e1/account-insurers.json";
 import insurersJson from "./e1/insurers.json";
 import lookupsJson from "./e1/lookups.json";
 import setJson from "./e1/question-set.json";
+import { chatPathBody, chatPathHash, chatPathLine, chatPathSummary, type ChatPathLine, type ChatPathSummary } from "./e1/chat";
 import { scoreRun, type CaseScore, type E1Case, type E1Reply, type E1Totals } from "./e1/score";
 import e5CasesJson from "./e5/cases.json";
 import e5ContextJson from "./e5/context.json";
@@ -419,7 +420,7 @@ export type ConfigurationSummary<Totals = E1Totals, Score = CaseScore> = {
   errors: Partial<Record<ModelErrorKind, number>>;
 };
 
-export type E1Summary = { cases: number; configurations: ConfigurationSummary[] };
+export type E1Summary = { cases: number; configurations: ConfigurationSummary[]; chat?: ChatPathSummary };
 
 // The nearest-rank percentile of sorted values.
 function percentile(sorted: readonly number[], p: number): number | null {
@@ -597,6 +598,8 @@ export type RunArgs = {
   lookups?: string;
   // E3 only: the reasoning effort of the GLM calls. Absent means no reasoning_effort, so the model default max applies.
   effort?: ReasoningEffort;
+  // E1 only: "chat" gives each request to the chat first, and its words to the E1 call (eval/e1/chat.ts).
+  path?: "chat";
 };
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -670,6 +673,10 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
       case "--out":
         args.outDir = value;
         break;
+      case "--path":
+        if (value !== "chat") throw new Error("--path takes chat.");
+        args.path = value;
+        break;
       case "--question-set":
         args.questionSet = value;
         break;
@@ -681,7 +688,7 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
         args.effort = value;
         break;
       default:
-        throw new Error("Use --set, --base, --methods, --interval-ms, --max-setup-errors, --out, --question-set, --lookups, or --effort.");
+        throw new Error("Use --set, --path, --base, --methods, --interval-ms, --max-setup-errors, --out, --question-set, --lookups, or --effort.");
     }
   }
   if (methods?.includes(CLEF_CONFIGURATION) && args.set !== "e6" && args.set !== "e3") throw new Error("--methods clef needs --set e6 or --set e3.");
@@ -689,7 +696,9 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
   if ((args.questionSet !== undefined || args.lookups !== undefined) && args.set !== "e3") throw new Error("--question-set and --lookups need --set e3.");
   if (args.effort !== undefined && args.set !== "e3") throw new Error("--effort needs --set e3.");
   if (args.set === "e4" && methods?.some((config) => !E4_CONFIGURATIONS.includes(config))) throw new Error("--set e4 takes response_format:strict-on only.");
-  args.configurations = methods ?? defaultConfigurations(args.set);
+  if (args.path !== undefined && args.set !== "e1") throw new Error("--path chat needs --set e1.");
+  // The chat path uses the method of the act route.
+  args.configurations = methods ?? (args.path === "chat" ? E4_CONFIGURATIONS : defaultConfigurations(args.set));
   return args;
 }
 
@@ -706,9 +715,34 @@ export type CommandIo = Pick<RunOptions, "fetch" | "now" | "sleep" | "progress">
 };
 
 // The files of one set in the output folder. E1 keeps the names of its first runs.
-function filesOf(evalSet: EvalSet, outDir: string): { resultsFile: string; summaryFile: string } {
+function filesOf(evalSet: EvalSet | "e1-chat", outDir: string): { resultsFile: string; summaryFile: string } {
   const dir = outDir.replace(/\/+$/, "");
   return { resultsFile: `${dir}/${evalSet}.jsonl`, summaryFile: `${dir}/${evalSet === "e1" ? "summary.json" : `${evalSet}-summary.json`}` };
+}
+
+// The first part of --path chat: the chat gets the request of each case, one case at a time. A second run with the same folder
+// keeps each line with no error.
+async function chatPath(args: RunArgs, outDir: string, io: CommandIo, cases: readonly E1Case[]): Promise<Map<string, ChatPathLine>> {
+  const file = `${outDir.replace(/\/+$/, "")}/e1-chat-words.jsonl`;
+  const chatHash = await chatPathHash();
+  const text = io.read(file) ?? "";
+  const lines = text.split("\n").filter((line) => line.trim() !== "").map((line) => JSON.parse(line) as ChatPathLine);
+  if (lines.some((line) => line.chatHash !== chatHash)) throw new Error("The words file holds lines of another chat prompt. Use a new output folder.");
+  const routes = new Map(lines.map((line) => [line.caseId, line]));
+  let failures = 0;
+  for (const c of cases) {
+    if (routes.has(c.id) && routes.get(c.id)?.error === undefined) continue;
+    const started = io.now();
+    const line = await chatPathLine(c, args.baseUrl, chatHash, io.fetch);
+    io.append(file, `${JSON.stringify(line)}\n`);
+    routes.set(c.id, line);
+    io.progress(`e1 chat: ${c.id}, ${line.error ?? (line.words === null ? "no call" : line.sameWords ? "the words of the case" : "other words")}`);
+    failures = line.error === undefined ? 0 : failures + 1;
+    if (failures >= args.maxSetupErrors) throw new Error(`The run stops after ${failures} chat errors in a row. Check the eval Worker, then run again to resume.`);
+    // The chat can make some model calls for one case. This keeps the run below the limit of 20 requests a minute.
+    await io.sleep(Math.max(0, args.intervalMs * line.modelCalls - (io.now() - started)));
+  }
+  return routes;
 }
 
 // The command of pnpm eval:e1, pnpm eval:e3, pnpm eval:e4, pnpm eval:e5, and pnpm eval:e6. It runs the set of args against the eval Worker, appends
@@ -717,7 +751,7 @@ function filesOf(evalSet: EvalSet, outDir: string): { resultsFile: string; summa
 export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): Promise<{ resultsFile: string; summaryFile: string }> {
   // E4 measures the time of long calls, so it runs alone. The check comes before any call and any file.
   if (args.set === "e4") refuseOtherRuns(io.processes(), io.ownPid);
-  const files = filesOf(args.set, outDir);
+  const files = filesOf(args.path === "chat" ? "e1-chat" : args.set, outDir);
   const existing = readLines(io.read(files.resultsFile) ?? "");
   const run = (
     cases: readonly { id: string }[],
@@ -820,8 +854,18 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     summary = summarizeE6(lines, args.configurations, cases);
   } else if (args.set === "e1") {
     const { cases, set, nameIndex, lookups, lookupIds: ids, insurers, accountInsurers } = loadE1();
-    const lines = await run(cases, await e1PromptHash(set, lookups, insurers, accountInsurers), args.configurations, existing, e1ExtraBody({ cases, set }));
-    summary = summarize(lines, args.configurations, cases, set, nameIndex, ids, insurers, accountInsurers);
+    const hash = await e1PromptHash(set, lookups, insurers, accountInsurers);
+    const bodyOf = e1ExtraBody({ cases, set });
+    if (args.path === "chat") {
+      const routes = await chatPath(args, outDir, io, cases);
+      const sent = cases.filter(({ id }) => routes.get(id)?.words);
+      const lines = await run(sent, hash, args.configurations, existing, (id) => chatPathBody(routes.get(id), bodyOf(id)));
+      // The score covers the cases that reached the scheme edit. chat names the other cases.
+      summary = { ...summarize(lines, args.configurations, sent, set, nameIndex, ids, insurers, accountInsurers), chat: chatPathSummary([...routes.values()], cases) };
+    } else {
+      const lines = await run(cases, hash, args.configurations, existing, bodyOf);
+      summary = summarize(lines, args.configurations, cases, set, nameIndex, ids, insurers, accountInsurers);
+    }
   } else {
     const { cases, context } = loadE5();
     const lines = await run(cases, await e5PromptHash(context.worker as RulesRequestContext));

@@ -65,7 +65,10 @@ const VIEWS: ChatViews = {
   openPanel: async (panel) => ({ ok: true, data: { panel } }),
 };
 
-export function ports(): ChatPorts {
+// The proposal of each change request of E7. onWords gets the words of the person that the tool sends.
+export const PROPOSAL = 3;
+
+export function ports(onWords: (words: readonly string[]) => void = () => {}): ChatPorts {
   const names = new Map(INSURERS.map(({ insurerId, name }) => [insurerId, name]));
   const rules = rulesOf(RULES, { insurerNames: names });
   const read = portsWith({
@@ -79,5 +82,9 @@ export function ports(): ChatPorts {
     listInsurers: answers(INSURERS as never),
     listRiskGroups: answers([]),
   });
-  return { ...read, views: VIEWS };
+  const proposeScheme: ChatViews["proposeScheme"] = async (words) => {
+    onWords(words);
+    return { ok: true, data: { proposal: PROPOSAL, changes: ["Add question RoofAge"], blocked: false, canConfirm: true } };
+  };
+  return { ...read, views: { ...VIEWS, proposeScheme } };
 }

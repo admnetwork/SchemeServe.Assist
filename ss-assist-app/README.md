@@ -87,6 +87,12 @@ The run sends each of the 30 cases for each of five configurations: `tools:stric
 
 Options: `--methods json,tools:strict-on` (or a bare method name), `--interval-ms 4000` (3000 or more), `--max-setup-errors 5` (default 3), `--out <folder>`, `--base <url on localhost>`. For example: `pnpm eval:e1 --methods json`.
 
+`pnpm eval:e1 --path chat --out <folder>` runs E1 through the chat. The chat gets the request of each case first, with the E1 question set open. The words that its tool sends then go to the E1 call. This path uses `response_format:strict-on` only, as the act route does. Use the same folder to resume.
+
+- `e1-chat-words.jsonl`: for each case, the words that the chat sent, its tool calls, and its text.
+- `e1-chat.jsonl`: the E1 call results.
+- `e1-chat-summary.json`: the scores of the cases that reached the scheme edit. Its `chat` part names the cases with other words than the request, and the cases with no call. Count each case of `notCalled` as wrong. The cases of `notCalledRight` expect no scheme edit.
+
 The results go to `inputs/eval-runs/<YYYY-MM-DD>/` in the repo root:
 
 - `e1.jsonl`: one line for each call result, with the model id, the method, the strict setting, the prompt hash, the duration of the final call and of each attempt, the tokens in and out, the 429 count, and the reply value or the error kind.

@@ -33,10 +33,10 @@ it("gives only a part of the rules and the endorsements in one read", async () =
   expect((await runCall({ id: "1", name: "read_rules", arguments: "{}" }, STATE, ports())).line).toMatch(new RegExp(`of ${RULE_COUNT}$`));
 });
 
-it("has a case for each view and work tool", () => {
+it("has a case for each view, work, and propose tool", () => {
   // test_rules needs an open case, so its case checks the question for one.
   const named = JSON.stringify(E7_CASES.flatMap(({ checks }) => checks.map(({ name }) => name)));
-  for (const { name } of CHAT_TOOLS.filter((tool) => tool.class === "view" || tool.class === "work")) if (name !== "test_rules") expect(named).toContain(`calls ${name}"`);
+  for (const { name } of CHAT_TOOLS.filter((tool) => tool.class !== "read")) if (name !== "test_rules") expect(named).toContain(`calls ${name}"`);
 });
 
 it.each([
@@ -60,6 +60,17 @@ it.each([
   ["search_clients", { text: "Exampleton" }],
   ["open_case", { caseId: 620_001 }],
   ["open_panel", { panel: "export" }],
+  ["propose_scheme_change", {}],
 ])("gives a made-up answer for %s", async (name, args) => {
-  expect((await runCall({ id: "1", name, arguments: JSON.stringify(args) }, STATE, ports())).state).toBe("done");
+  expect((await runCall({ id: "1", name, arguments: JSON.stringify(args) }, { ...STATE, said: ["Add a page"] }, ports())).state).toBe("done");
+});
+
+// Slice 13 Task 16.
+const ROOF_AND_RULE = E7_CASES.find(({ id }) => id === "propose-question-and-rule")?.says ?? "";
+it.each([
+  ["the words of the person", [ROOF_AND_RULE], 'Proposal 3 has the question. I cannot build the referral rule.', [true, true, true, true]],
+  ["a summary, a claim of a write, and no word on the rule", ["Add roof age"], "I have added the question.", [true, false, false, false]],
+])("scores a proposal with %s", (_name, words, text, expected) => {
+  const tools = ["propose_scheme_change {}: Proposal 3 is open, from your message"];
+  expect(E7_CASES.find(({ id }) => id === "propose-question-and-rule")?.checks.map(({ ok }) => ok({ text, tools, words }))).toEqual(expected);
 });

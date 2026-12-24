@@ -1,6 +1,7 @@
 import { afterReply, NEW_TURN, type TurnState } from "../../src/domain/chat/turn";
 import { CHAT_TOOLS, runCall } from "../../src/domain/chat/registry";
 import type { ChatMode, ChatTurnMessage } from "../../src/domain/chat/request";
+import type { ChatPorts, ChatState } from "../../src/domain/chat/tool";
 import { sendChat } from "../../src/ui/chat/send-chat";
 import { CHAT_SYSTEM_TEXT } from "../../src/worker/prompts/chat";
 import { openSchemeMessages } from "../../src/domain/chat/tools/scheme";
@@ -12,19 +13,28 @@ import { ports, STATE } from "./scheme";
 
 export type E7Result = { id: string; mode: ChatMode; run: number; text: string; tools: string[]; modelCalls: number; seconds: number; error?: string; checks: { name: string; ok: boolean }[] };
 
-export async function runCase({ id, says, checks }: E7Case, mode: ChatMode, run: number, base: string): Promise<E7Result> {
-  const started = Date.now();
-  const messages: ChatTurnMessage[] = [...openSchemeMessages(STATE, "page-0", false), { role: "user", content: says }];
-  const send = (_: unknown, init?: RequestInit) => fetch(`${base}/chat`, { method: "POST", body: init?.body, headers: { "content-type": "application/json", origin: base } });
-  const read = ports();
+// One turn of the chat. messages has the conversation so far, and the function adds to it. state is the state of the page.
+// until ends the turn after a round of calls, for a run that needs no last words.
+export type ChatTurn = Readonly<{ messages: ChatTurnMessage[]; state: ChatState; ports: ChatPorts; mode: ChatMode; base: string; until?: () => boolean; request?: (url: string, init: RequestInit) => Promise<Response> }>;
+export type TurnResult = { text: string; tools: string[]; modelCalls: number; error?: string };
+
+export async function runTurn({ messages, state, ports, mode, base, until, request = (url, init) => fetch(url, init) }: ChatTurn): Promise<TurnResult> {
+  const send = (_: unknown, init?: RequestInit) => request(`${base}/chat`, { method: "POST", body: init?.body, headers: { "content-type": "application/json", origin: base } });
+  const said = messages.flatMap((message) => (message.role === "user" ? [message.content] : []));
   const tools: string[] = [];
   let all = "";
   let turn: TurnState = NEW_TURN;
   let modelCalls = 0;
-  const done = (error?: string): E7Result => ({
-    id, mode, run, text: all, tools, modelCalls, seconds: Math.round((Date.now() - started) / 1000), ...(error ? { error } : {}),
-    checks: checks.map(({ name, ok }) => ({ name, ok: !error && ok({ text: all, tools }) })),
-  });
+  let proposed: number | undefined;
+  const views: ChatPorts["views"] = {
+    ...ports.views,
+    proposeScheme: async (words) => {
+      const shown = await ports.views.proposeScheme(words);
+      if (shown.ok) proposed = shown.data.proposal;
+      return shown;
+    },
+  };
+  const done = (error?: string): TurnResult => ({ text: all, tools, modelCalls, ...(error ? { error } : {}) });
   for (;;) {
     let text = "";
     let calls: readonly { id: string; name: string; arguments: string }[] = [];
@@ -39,17 +49,29 @@ export async function runCase({ id, says, checks }: E7Case, mode: ChatMode, run:
     }
     if (text.trim() !== "") all += `${all === "" ? "" : "\n\n"}${text}`;
     messages.push({ role: "assistant", content: text, ...(calls.length > 0 ? { calls } : {}) });
-    const step = afterReply(turn, calls, { schemeId: STATE.scheme?.schemeId, version: "saved", writes: 0 });
+    const step = afterReply(turn, calls, { schemeId: state.scheme?.schemeId, version: "saved", writes: 0 });
     if (step.kind === "end") return done();
     if (step.kind === "pause") return done(`pause: ${step.reason}`);
     turn = step.turn;
     for (const call of step.calls) {
-      const outcome = await runCall(call, STATE, read);
+      const outcome = await runCall(call, { ...state, said, proposed }, { ...ports, views });
       tools.push(`${call.name} ${call.arguments}: ${outcome.line}`);
       messages.push({ role: "tool", callId: call.id, content: outcome.text });
     }
     for (const call of step.rest) messages.push({ role: "tool", callId: call.id, content: "The call did not run." });
+    if (until?.()) return done();
   }
+}
+
+export async function runCase({ id, says, before = [], draft, checks }: E7Case, mode: ChatMode, run: number, base: string): Promise<E7Result> {
+  const started = Date.now();
+  const messages: ChatTurnMessage[] = [...before, ...openSchemeMessages(STATE, "page-0", false), { role: "user", content: says }];
+  const words: string[] = [];
+  const { text, tools, modelCalls, error } = await runTurn({ messages, state: { ...STATE, draft }, ports: ports((sent) => words.push(...sent)), mode, base });
+  return {
+    id, mode, run, text, tools, modelCalls, seconds: Math.round((Date.now() - started) / 1000), ...(error ? { error } : {}),
+    checks: checks.map(({ name, ok }) => ({ name, ok: !error && ok({ text, tools, words }) })),
+  };
 }
 
 export const promptText = (): string => `${CHAT_SYSTEM_TEXT}\n---\n${NO_VERSION("rules")}`;

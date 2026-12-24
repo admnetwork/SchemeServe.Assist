@@ -784,3 +784,28 @@ describe("runCommand, the eval:e6 command offline", () => {
     expect(loadE6().cases).toEqual(e6Cases);
   });
 });
+
+// Slice 13 Task 16.
+describe("the chat path of E1", () => {
+  it("is an option of E1 only, with the method of the act route", () => {
+    expect(parseRunArgs(["--path", "chat"])).toMatchObject({ set: "e1", path: "chat", configurations: [configuration("response_format:strict-on")] });
+    expect(() => parseRunArgs(["--path", "chat", "--set", "e5"])).toThrow("--path chat needs --set e1.");
+    expect(() => parseRunArgs(["--path", "browser"])).toThrow("--path takes chat.");
+  });
+
+  it("stops when the chat does not answer, and keeps the lines", async () => {
+    const { io, files } = commandHarness([]);
+    const refuse = async () => new Response("{}", { status: 500 });
+    await expect(runCommand(parseRunArgs(["--path", "chat"]), "/out", { ...io, fetch: refuse })).rejects.toThrow("chat errors in a row");
+    expect((files.get("/out/e1-chat-words.jsonl") ?? "").trim().split("\n")).toHaveLength(3);
+  });
+
+  it("gives the eval Worker the words in place of the request of the case", async () => {
+    const step = correctSteps([configuration("response_format:strict-on")], [cases[0]!]);
+    const { run } = commandHarness(step);
+    const body = { caseId: cases[0]!.id, method: "response_format", strict: true, request: "Words of the chat" };
+    const response = await run.options().fetch(`${BASE}/e1`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    expect(response.status).toBe(200);
+    expect(JSON.stringify(run.ai.calls)).toContain("Words of the chat");
+  });
+});

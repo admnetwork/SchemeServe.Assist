@@ -246,13 +246,17 @@ const SETS: Readonly<Record<string, EvalSet>> = {
 // Return the request, or a fixed text that says why the body is not valid.
 function readBody(body: unknown, evalSet: EvalSet): CallRequest | string {
   if (!isObject(body)) return "The body must be an object with caseId, method, and strict.";
-  const keys = evalSet.takesPrevious === true ? ["caseId", "method", "strict", "previous"] : ["caseId", "method", "strict"];
+  const keys = evalSet.takesPrevious === true ? ["caseId", "method", "strict", "previous", "request"] : ["caseId", "method", "strict"];
   if (Object.keys(body).some((key) => !keys.includes(key))) return `The body can hold only ${keys.join(", ")}.`;
-  const c = evalSet.cases.find((item) => item.id === body.caseId);
+  const found = evalSet.cases.find((item) => item.id === body.caseId);
+  // The words that the chat sent in place of the request of the case (eval/e1/chat.ts).
+  const own = Object.hasOwn(body, "request");
+  if (own && (typeof body.request !== "string" || body.request.trim() === "")) return "request must be text that is not empty.";
+  const c = found && own ? { ...found, request: body.request as string } : found;
   if (c === undefined) return `caseId is not an ${evalSet.name} case id.`;
   // A follow-up case needs the record of the previous proposal. Another case must not have one.
   let previous: PreviousProposal | undefined;
-  if (c.previous !== undefined) {
+  if (c.previous !== undefined && !(own && !Object.hasOwn(body, "previous"))) {
     if (!Object.hasOwn(body, "previous")) return "A follow-up case needs previous.";
     const read = readPreviousProposal(body.previous);
     if (!read.ok) return read.message;
