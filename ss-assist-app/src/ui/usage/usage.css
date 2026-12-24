@@ -1,8 +1,64 @@
-/* The usage page (slice 14 Task 16). Colours come from the tokens only. A wide table scrolls in its own area, so the
-   page does not scroll sideways. */
+/* The usage page (slice 14 Task 16). Colours come from the tokens only. The page takes the width of its panel, and a table
+   shows its main figures only, so that no table needs a sideways scroll. */
 
 .usage {
   min-width: 0;
+  max-width: 1400px;
+  gap: 16px;
+}
+
+/* The environment tag stays on the line of the title. */
+.usage .proposal__header {
+  flex-direction: row;
+  align-items: center;
+}
+
+.usage-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  margin: 0;
+}
+
+.usage-totals dt,
+.usage-table__detail dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.usage-totals dd {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.usage__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 16px;
+}
+
+.usage-about {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.usage-about > summary {
+  width: fit-content;
+  line-height: 24px;
+  cursor: pointer;
+}
+
+.usage-about p,
+.usage-about ul {
+  max-width: 920px;
+  margin: 4px 0 0;
+}
+
+.usage-about ul {
+  padding-left: 18px;
 }
 
 .usage .proposal-part {
@@ -76,15 +132,13 @@
   padding: 6px 8px;
   text-align: left;
   vertical-align: top;
-  white-space: nowrap;
   color: var(--text);
 }
 
-.usage-table thead th {
-  min-width: 96px;
+.usage-table thead tr > * {
+  vertical-align: bottom;
   border-bottom: 1px solid var(--border);
   font-weight: 700;
-  white-space: normal;
 }
 
 .usage-table tbody th {
@@ -97,6 +151,33 @@
 
 .usage-table .usage-table__number {
   text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-table__more {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--text);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.usage-table__time {
+  white-space: nowrap;
+}
+
+.usage-table__detail dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px 20px;
+  margin: 0;
+}
+
+.usage-table__detail dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .usage-table__mark {
@@ -105,8 +186,7 @@
   color: var(--muted);
 }
 
-.usage-table thead .usage-table__mark,
-.usage-table tbody th .usage-table__mark {
+.usage-table tbody .usage-table__mark {
   display: block;
 }
 

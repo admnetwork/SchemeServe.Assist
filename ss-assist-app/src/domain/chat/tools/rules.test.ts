@@ -3,7 +3,7 @@ import rulesRaw from "../../../../test/fixtures/rules/scheme-rules.json?raw";
 import { answers, callFor, dataOf, fails, noteOf, OPEN, portsWith, rawRule, rulesOf, THATCH } from "../../../../test/chat-reads";
 import { runCall } from "../registry";
 import { ALL_CONDITIONS, NO_DELETED_MARKER } from "../../rules/readings";
-import { RULE_LEFT_OUT, RULE_USE } from "./rules";
+import { RULE_LEFT_OUT, RULE_USE, ruleCounts } from "./rules";
 
 const FIXTURE = JSON.parse(rulesRaw) as Record<string, unknown>[];
 type Part = { type: string; words?: string; operator?: string; testValue?: string; parameters?: { name: string; value: string }[]; withheld?: boolean };
@@ -51,14 +51,39 @@ describe("read_rules, the index", () => {
   });
 
   it("gives a large list in pages, and takes from as text", async () => {
-    const many = Array.from({ length: 600 }, (_, n) => rawRule(6000 + n, [{ type: "Get Answer", values: { QuestionName: "RoofType" }, testValue: "Thatched" }], [{ type: "Refer" }]));
+    const many = Array.from({ length: 4000 }, (_, n) => rawRule(6000 + n, [{ type: "Get Answer", values: { QuestionName: "RoofType" }, testValue: "Thatched" }], [{ type: "Refer" }]));
     const first = await read({}, many);
     const { length } = dataOf<Index>(first.text).rules;
-    expect(length).toBeLessThan(600);
-    expect(noteOf(first.text)).toContain(`It has rules 1 to ${length} of 600. For more, call the tool again with from ${length + 1}.`);
-    expect(first.line).toBe(`Read rules 1 to ${length} of 600`);
+    expect(length).toBeLessThan(4000);
+    expect(noteOf(first.text)).toContain(`It has rules 1 to ${length} of 4000. For more, call the tool again with from ${length + 1}.`);
+    expect(first.line).toBe(`Read rules 1 to ${length} of 4000`);
     const next = await read({ from: String(length + 1) }, many);
     expect(dataOf<Index>(next.text).rules[0]).toMatchObject({ id: 6000 + length });
+  });
+
+  it("gives each of 1,013 rules in one read, with the counts of each insurer by code", async () => {
+    const many = Array.from({ length: 1013 }, (_, n) => rawRule(6000 + n, [{ type: "Get Answer", values: { QuestionName: "RoofType" }, testValue: "Thatched" }], [{ type: n < 13 ? "Decline" : "Refer" }]));
+    const { text, line } = await read({}, many);
+    const data = dataOf<Index & { counts: { all: object; insurers: object[] } }>(text);
+    expect(data.rules).toHaveLength(1013);
+    expect(line).toBe("Read 1013 rules");
+    expect(data.counts.insurers).toHaveLength(2);
+    expect(data.counts.insurers[1]).toMatchObject({ rules: 0 });
+    for (const counts of [data.counts.all, data.counts.insurers[0]]) expect(counts).toMatchObject({ rules: 1013, rulesWithAction: { Refer: 1000, Decline: 13 } });
+    expect(noteOf(text)).toContain("do not count the list yourself");
+  });
+
+  it("counts the rules that are off, and names an insurer of the scheme with no rule", () => {
+    const data = rulesOf([rawRule(1, [], [{ type: "Refer" }], { insurerId: 41 }), rawRule(2, [], [{ type: "Refer" }], { insurerId: 41, enabled: false })], {
+      insurerNames: new Map([[41, "Synthetic Mutual"], [43, "Placeholder Legal"]]),
+    });
+    const counts = (insurerIds: number[] | null) => ruleCounts({ ...data, checkSources: { ...data.checkSources, insurerIds } });
+    expect(counts([41, 43])).toMatchObject({
+      all: { rules: 2, on: 1, off: 1 },
+      insurers: [{ insurer: "Synthetic Mutual", rules: 2, off: 1 }, { insurer: "Placeholder Legal", rules: 0 }],
+      insurersWithNoRule: 1,
+    });
+    expect(counts(null).insurersWithNoRule).toBe("not known");
   });
 
   it("says which rules and which other parts it did not read", async () => {

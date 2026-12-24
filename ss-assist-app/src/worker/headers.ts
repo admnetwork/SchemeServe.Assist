@@ -66,9 +66,13 @@ export function withSecurityHeaders(response: Response, bases: readonly string[]
 
 // After a passed access check, the answer depends on the cookie. A shared cache must not keep it.
 // A hashed file under /assets/ may stay in the browser cache. HTML and API answers must not.
+// no-transform on a page stops Cloudflare from adding its Web Analytics script (static.cloudflareinsights.com), which the
+// policy refuses, so the console showed an error on each load
+// (https://developers.cloudflare.com/web-analytics/get-started/).
 export function withPrivateCache(response: Response, immutable: boolean): Response {
   const headers = new Headers(response.headers);
-  headers.set("Cache-Control", immutable ? "private, max-age=31536000, immutable" : "private, no-store");
+  const isPage = (headers.get("Content-Type") ?? "").toLowerCase().startsWith("text/html");
+  headers.set("Cache-Control", immutable ? "private, max-age=31536000, immutable" : `private, no-store${isPage ? ", no-transform" : ""}`);
   const vary = headers.get("Vary");
   if (!vary?.split(",").some((value) => value.trim().toLowerCase() === "cookie")) {
     headers.set("Vary", vary ? `${vary}, Cookie` : "Cookie");

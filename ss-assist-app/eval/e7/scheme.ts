@@ -1,8 +1,8 @@
 import type { ChatPorts, ChatState, ChatViews, RulesShown } from "../../src/domain/chat/tool";
 import { answers, NO_VIEWS, portsWith, rawRule, rulesOf, validSet } from "../../test/chat-reads";
 
-// The made-up scheme of E7 (slice 13 Task 18). It has the size of a large real scheme, so that no first read of the rules
-// or the endorsements gives the whole list. All names, numbers, and wordings are made up.
+// The made-up scheme of E7 (slice 13 Task 18). It has the size of a large real scheme, so that a review needs a
+// long read of the rules and the endorsements. All names, numbers, and wordings are made up.
 
 const INSURERS = [
   { insurerId: 41, name: "Synthetic Mutual" },

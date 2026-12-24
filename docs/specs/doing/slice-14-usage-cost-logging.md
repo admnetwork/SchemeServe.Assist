@@ -563,6 +563,19 @@ The feature that ends the slice. An AdmSuperUser opens "Usage" in Assist on dev.
 Each figure shows its class and its source, by the rules of [Who measures each number](#who-measures-each-number).
 The USD figure says "estimate" and names the date of the rate table.
 
+The layout (Nic, 2026-12-24):
+
+- The totals of the period come first. The page uses the width of its panel.
+- A table shows its main figures only, so that nobody must scroll it sideways. "Details" on a row shows its other figures.
+- "About this table" gives the class and the source of each figure.
+
+A day that Core cannot read:
+
+- Core reads the log table of the whole platform with no page limit. A search of a busy day can thus end in a 500.
+- After a 5xx, the browser reads the day in parts of 6 hours, and then in hours.
+- A part that still fails is a named gap. The other days show. The read stops after 3 such days in sequence.
+- "Count Core calls" searches only the days of the jobs of each group.
+
 Access:
 
 - Core allows the search only for an AdmSuperUser (`ArdenQueryController.cs:39-42`). A person in `Administrators` only gets a message that the page needs an AdmSuperUser. The menu item shows only for an AdmSuperUser.

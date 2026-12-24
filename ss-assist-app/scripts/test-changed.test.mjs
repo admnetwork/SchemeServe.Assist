@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest";
+import { selectFiles } from "./test-changed.mjs";
+
+const sources = new Map([
+  ["src/a.ts", "export const a = 1;"],
+  ["src/a.test.ts", 'import { a } from "./a";'],
+  ["src/style.test.tsx", 'import css from "./parts.css?raw";'],
+  ["test/bundle.ts", 'import set from "./fixtures/set.json?raw";'],
+  ["src/guard.test.ts", 'const files = import.meta.glob("./**/*.ts");'],
+  ["vitest.config.ts", "css: { include: [/parts.css/] }"],
+  ["src/reader.test.ts", 'readFileSync("src/a.ts");'],
+]);
+
+describe("selectFiles", () => {
+  it("gives a changed code file to vitest, and adds the tests that list the tree or read the file as text", () => {
+    expect(selectFiles(["src/a.ts"], sources)).toEqual({ all: [], files: ["src/a.ts", "src/guard.test.ts", "src/reader.test.ts"] });
+  });
+
+  it("adds each file that names a changed fixture or CSS file", () => {
+    expect(selectFiles(["test/fixtures/set.json", "src/parts.css"], sources).files).toEqual([
+      "src/guard.test.ts",
+      "src/style.test.tsx",
+      "test/bundle.ts",
+    ]);
+  });
+
+  it("does not give the vitest config to vitest, because vitest then runs each test", () => {
+    expect(selectFiles(["src/parts.css"], sources).files).not.toContain("vitest.config.ts");
+  });
+
+  it("adds a test that reads a guide of the repo, also when it builds the name from the folder", () => {
+    const readers = new Map([["src/rules.test.ts", "readFileSync(new URL(`rules-guide/${name}`, DOCS));"]]);
+    expect(selectFiles(["docs/rules-guide/pages.md"], readers).files).toEqual(["src/rules.test.ts"]);
+    expect(selectFiles(["docs/other.md"], readers).files).toEqual([]);
+  });
+
+  it("leaves out a deleted code file, which vitest cannot load", () => {
+    expect(selectFiles(["src/gone.ts"], sources).files).toEqual(["src/guard.test.ts"]);
+  });
+
+  it("names a changed file that can change each test", () => {
+    expect(selectFiles(["vitest.config.ts", "src/a.ts"], sources).all).toEqual(["vitest.config.ts"]);
+  });
+});

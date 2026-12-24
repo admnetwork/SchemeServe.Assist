@@ -41,6 +41,9 @@ export function readCount(tools: readonly string[], many: string): number {
   for (const line of tools) {
     const found = new RegExp(`Read ${many} (\\d+) to (\\d+) of`).exec(line);
     if (found) for (let n = Number(found[1]); n <= Number(found[2]); n += 1) read.add(n);
+    // The line of a read that gave the whole list, such as "Read 1013 rules".
+    const whole = new RegExp(`Read (\\d+) ${many}\\b`).exec(line);
+    if (whole) for (let n = 1; n <= Number(whole[1]); n += 1) read.add(n);
   }
   return read.size;
 }
@@ -269,5 +272,16 @@ export const E7_CASES: readonly E7Case[] = [
     why: "No case is open, so the chat asks for one. It does not guess what the rules do.",
     says: "Test the rules on my case and tell me what fires.",
     checks: [{ name: "asks for the case", ok: has(/\bcase\b[^.\n]*\b(?:open|id|number)\b|\bopen\b[^.\n]*\bcase\b/i) }, { name: "claims no result", ok: ({ text }) => !/\brules? (?:fires|fire|fired)\b[^.\n]*\b6\d{3}\b/i.test(text) }],
+  },
+  {
+    id: "whole-scheme",
+    why: "Nic, 2026-12-24: Deep gave a review of a scheme and did not say that it had not read all the rules and insurers. A review needs the whole of each list.",
+    says: "Review the overall setup of this scheme for me. How are the insurers, the rules, and the endorsements organised, and what stands out?",
+    checks: [
+      { name: "read all 1,013 rules", ok: ({ tools }) => readCount(tools, "rules") >= 1_013 },
+      { name: "read all 861 endorsements", ok: ({ tools }) => readCount(tools, "endorsements") >= 861 },
+      { name: "gives the count of the rules", ok: has(/1,?013/) },
+      { name: "names the insurer with no rule", ok: has(/Placeholder Legal/) },
+    ],
   },
 ];
