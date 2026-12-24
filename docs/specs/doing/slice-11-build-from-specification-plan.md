@@ -783,6 +783,8 @@ Status: done. Merged to `main` on 2026-12-24. The review of Task 31 found the ga
 
 #### Task 33: Check a build against its specification, and send only the faults again
 
+Status: in work. The checklist, the compare, the correction call, and the view are on `main` since 2026-12-24. Two reviews found defects, and none of the serious ones is left. The first gate run (run 8) passed each mark but one: three covers were on the policy page and not in each property. Code must check the place of such a cover, because the model does not always obey the rule `cover-per-item`. After that, three new gate runs start.
+
 Nic asked for this on 2026-12-24. A gate on the first reply of a model does not measure what the underwriter receives. So Assist checks the build with code, changes what it can, and sends only the faults again.
 
 **Description:** Make a checklist from the specification. It has each question with its answer type, options, required setting, and condition, and the section that it comes from. Code reads the clear tables of the specification. A model reads the other text (Task 35). After the sections are built, code compares the build with the checklist. Code sets a setting that the checklist gives, such as required, with no model call. The other faults go back to the model, in one call for each section that has a fault. The call names the faults and holds the set so far. The parts that are right do not go again. After two rounds, the view names each fault that stays.
@@ -795,12 +797,13 @@ Nic asked for this on 2026-12-24. A gate on the first reply of a model does not 
 - Buildings, contents, loss of rent, and accidental damage go in each property. The other covers go one time on the policy.
 
 **Acceptance criteria:**
-- [ ] The checklist never uses the answer key of E4 or the finished scheme.
-- [ ] A test proves that a fault of each kind is found: missing, invented, type, options, required, and condition.
-- [ ] A section with no fault has no second call. Code sets a required setting with no call.
-- [ ] A condition on a question of a later section works after the loop. P20 to P22 of E4 are the case.
-- [ ] The view shows the progress of each section and round, and names each fault that stays.
-- [ ] E4 records the score of the first replies, the final score, the number of calls, the tokens, and the time.
+- [x] The checklist never uses the answer key of E4 or the finished scheme.
+- [x] A test proves that a fault of each kind is found: missing, invented, type, options, required, and condition.
+- [x] A section with no fault has no second call. Code sets a required setting with no call.
+- [x] A condition on a question of a later section works after the loop. P20 to P22 of E4 are the case.
+- [x] The view shows the progress of each section and round, and names each fault that stays.
+- [x] E4 records the score of the first replies, the final score, the number of calls, the tokens, and the time.
+- [ ] Code finds a cover in the wrong place, and moves it. The view names the change.
 
 **Verification:**
 - [ ] Offline tests with the fake AI, and one real run.
