@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { strFromU8, unzipSync } from "fflate";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { officePackage, type OfficePart } from "./package";
 
 const PARTS: OfficePart[] = [
@@ -16,6 +16,8 @@ function parse(xml: string): Element {
 function relationships(xml: string) {
   return [...parse(xml).children].map((one) => [one.getAttribute("Id"), one.getAttribute("Type"), one.getAttribute("Target")]);
 }
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("officePackage", () => {
   const entries = unzipSync(officePackage(PARTS));
@@ -42,8 +44,17 @@ describe("officePackage", () => {
     expect(strFromU8(entries["word/styles.xml"])).toBe('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styles/>');
   });
 
-  it("gives each entry the fixed time 1 January 2000", () => {
-    const bytes = officePackage(PARTS);
+  // A zip holds the local time. So a fixed time that is made in UTC gives other bytes in another time zone.
+  // The module makes its time when it loads, so each zone loads it again.
+  it.each([
+    ["UTC", 0],
+    ["Asia/Tokyo", -540],
+    ["America/New_York", 300],
+  ])("gives each entry the fixed time 1 January 2000 in the time zone %s", async (zone, offset) => {
+    vi.stubEnv("TZ", zone);
+    expect(new Date(2000, 0, 1).getTimezoneOffset()).toBe(offset);
+    vi.resetModules();
+    const bytes = (await import("./package")).officePackage(PARTS);
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     // The time and the date of the first local file header, in the DOS form.
     expect(view.getUint16(10, true)).toBe(0);

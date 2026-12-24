@@ -202,12 +202,27 @@ describe("writeDocx: the blocks", () => {
 
   it("refuses a table that it cannot write in full", () => {
     const table = (head: string[], rows: string[][], widths?: number[]) => () => writeDocx({ title: "t", blocks: [{ kind: "table", head, rows, widths }] });
-    expect(table([], [])).toThrow("A table needs 1 to 63 columns. This one has 0.");
-    expect(table(Array.from({ length: 64 }, () => "x"), [])).toThrow("This one has 64.");
+    expect(table([], [])).toThrow("A table needs at least one column.");
     expect(table(["A"], [["x", "lost"]])).toThrow("Row 1 of a table has 2 cells for 1 columns.");
     for (const widths of [[1], [1, 0], [1, -1], [1, Number.NaN], [1, Number.POSITIVE_INFINITY]]) {
       expect(table(["A", "B"], [], widths)).toThrow("A table needs one width above 0 for each column.");
     }
+  });
+
+  // The text width is 9026. A column needs 436: the cell margins of 216, and one character of 11 points.
+  it("refuses a column that is too narrow for text, and names it", () => {
+    const table = (head: string[], widths?: number[]) => () => writeDocx({ title: "t", blocks: [{ kind: "table", head, rows: [], widths }] });
+    expect(table(["A", "B"], [8590, 436])).not.toThrow();
+    expect(table(["A", "B"], [8591, 435])).toThrow('Column 2 of a table ("B") is too narrow for text. Its width is 435 of 9026, and it needs 436.');
+    expect(table(["A", "B", "C"], [1, 1e-300, 1])).toThrow('Column 2 of a table ("B") is too narrow for text. Its width is 0 ');
+    // The sum of these widths is over the largest number.
+    expect(table(["A", "B"], [1e308, 1e308])).toThrow('Column 1 of a table ("A") is too narrow for text.');
+  });
+
+  it("writes at most 20 equal columns", () => {
+    const table = (count: number) => () => writeDocx({ title: "t", blocks: [{ kind: "table", head: Array.from({ length: count }, () => "x"), rows: [] }] });
+    expect(table(20)).not.toThrow();
+    expect(table(21)).toThrow("is too narrow for text.");
   });
 
   it("makes a page break", () => {
