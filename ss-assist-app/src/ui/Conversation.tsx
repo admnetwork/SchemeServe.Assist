@@ -1,5 +1,7 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import type { EnvironmentName } from "../client/environments";
+import { ChatReplyView } from "./chat/ChatReplyView";
+import { useFollow } from "./chat/useFollow";
 import { Greeting } from "./EmptyPanels";
 import { MethodBadge } from "./parts/MethodBadge";
 import type { Message } from "./useLoop";
@@ -7,6 +9,8 @@ import type { Message } from "./useLoop";
 type ConversationProps = {
   environment: EnvironmentName;
   messages: Message[];
+  // True when the page has the chat (slice 13 Task 10).
+  chat?: boolean;
 };
 
 export const FOLD_TEXT = {
@@ -54,7 +58,9 @@ function Bubble({ message, folded }: { message: Message; folded?: ReactNode }) {
 // The messages of this session. A proposal shows in the proposal panel, so the conversation has no proposal links.
 // The "This session" strip of the proposal panel selects an earlier proposal.
 // The older history lines of a request fold above its latest line. The person opens them with the button.
-export function Conversation({ environment, messages }: ConversationProps) {
+export function Conversation({ environment, messages, chat = false }: ConversationProps) {
+  const list = useRef<HTMLOListElement>(null);
+  useFollow(list, messages.length, chat);
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const baseId = useId();
   const toggle = (fold: string) =>
@@ -65,11 +71,19 @@ export function Conversation({ environment, messages }: ConversationProps) {
       return next;
     });
   return (
-    <ol className="messages" role="log" aria-live="polite" aria-label="Messages" data-clarity-mask="true">
+    <ol ref={list} className="messages" role="log" aria-live="polite" aria-label="Messages" data-clarity-mask="true">
       <li>
-        <Greeting environment={environment} />
+        <Greeting environment={environment} chat={chat} />
       </li>
       {rowsOf(messages).map(({ message, older }) => {
+        // The text of a chat reply comes in many parts, so its item is not live. See ChatReplyView.
+        if (typeof message.chat === "object") {
+          return (
+            <li key={`message:${message.id}`} className="message-bubble" aria-live="off">
+              <ChatReplyView reply={message.chat} />
+            </li>
+          );
+        }
         const fold = message.fold;
         const expanded = fold !== undefined && open.has(fold);
         // A fold row keeps its key when a new line of the request arrives, so the focus on its button stays.

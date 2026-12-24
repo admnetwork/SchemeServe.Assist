@@ -1,0 +1,331 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ApiClient } from "../../client/api";
+import type { FetchLike } from "../../client/auth";
+import { chatReads, readClientOf, readOnlyApi } from "../../client/read-client";
+import { StaleSessionError, type Session } from "../../client/session";
+import { CHAT_TOOLS, runCall, type ToolOutcome } from "../../domain/chat/registry";
+import type { ChatMode, ChatTurnMessage } from "../../domain/chat/request";
+import type { ChatState, OpenScheme, ToolCall } from "../../domain/chat/tool";
+import { afterReply, continueTurn, MAX_MODEL_CALLS, NEW_TURN, type PauseReason, type PauseStep, type TurnState } from "../../domain/chat/turn";
+import type { JobOutcome } from "../../domain/usage/event";
+import type { JobContext } from "../../domain/usage/job-context";
+import type { Loop } from "../useLoop";
+import { useJobs } from "../usage/useJobs";
+import { createReply, type ChatReply } from "./chat-reply";
+import { sendChat, type SendErrorKind } from "./send-chat";
+
+// The conversation with Assist (slice 13 Task 10). Spec: docs/specs/doing/slice-13-chat-and-generation.md, "One turn".
+// The browser runs the loop: one model call, then the tool calls of its reply, then the next model call. The tools read and
+// show only. The history is in page memory, and nothing writes it to browser storage.
+//
+// Only the current turn can change anything. Stop, a new conversation, a new session, and an unmount end the turn at once.
+// After each wait, a turn that ended does nothing more.
+
+const AGAIN = "Send a message to try again.";
+
+export const CHAT_TEXT = {
+  stopped: "You stopped this reply.",
+  paused: {
+    "model-calls": `Assist paused after ${MAX_MODEL_CALLS} model calls.`,
+    "repeated-call": "Assist paused, because the model asked for the same thing twice.",
+  } satisfies Record<PauseReason, string>,
+  continue: "Continue",
+  fast: "Try in Fast",
+  deepCut: "The Deep reply stopped before its end.",
+  deepTime: "The Deep reply reached its time limit.",
+  cut: "The reply stopped before its end. Send a message to go on.",
+  unexpected: `Assist stopped because of an unexpected error. ${AGAIN}`,
+  errors: {
+    "time-limit": "The reply reached its time limit. Ask a smaller question.",
+    "rate-limited": "The model is busy. Wait a minute, then send a message to try again.",
+    unavailable: `The model is not available. ${AGAIN}`,
+    "no-binding": "The model is not set up on this server.",
+    "bad-reply": `The model gave a reply that Assist cannot read. ${AGAIN}`,
+    "bad-request": "The model refused the request. Start a new conversation.",
+    "too-large": "The conversation is too large. Start a new conversation.",
+    failed: `The model call failed. ${AGAIN}`,
+    lost: `The connection ended before the end of the reply. ${AGAIN}`,
+    unreachable: `Assist could not reach the Assist server. ${AGAIN}`,
+    refused: "The Assist server refused the message. Reload the page if it happens again.",
+  } satisfies Record<SendErrorKind, string>,
+  // The status line for a screen reader.
+  status: {
+    started: "Assist started a reply.",
+    complete: "The reply is complete.",
+    stopped: "The reply stopped.",
+    paused: "The reply paused.",
+    failed: "The reply failed.",
+  },
+  notRun: "Did not run",
+} as const;
+
+// The results that code gives to the model for a call with no result of its own.
+const NO_RESULT = {
+  stopped: "The person stopped the turn. The result of this call is not known.",
+  newMessage: "This call did not run. The person sent a new message in place of Continue.",
+  failed: "Assist stopped because of an unexpected error. The result of this call is not known.",
+} as const;
+
+type Turn = {
+  job: JobContext;
+  reply: ChatReply;
+  controller: AbortController;
+  // The count of the model calls and the earlier tool calls.
+  state: TurnState;
+  // The text of the model call that runs now.
+  text: string;
+  // The part of each call of the last model reply, by the id of the call.
+  parts: Map<string, number>;
+};
+
+// A turn that waits for the person. outcome is the outcome of its usage job when the person does not go on.
+type Waiting = { turn: Turn; outcome: JobOutcome } & ({ kind: "pause"; step: PauseStep } | { kind: "fast"; partial: boolean });
+
+// A choice of the person after a turn stopped early. take starts it.
+export type ChatOffer = { label: string; take: () => void };
+
+type ChatOptions = {
+  session: Session;
+  fetch: FetchLike;
+  onSessionEnded: () => void;
+  loop: Pick<Loop, "addChat" | "dropChat" | "setDraft">;
+  // The mode of the next message. Task 11 gives the choice to the person.
+  mode: ChatMode;
+  // The state of the page at the moment of a tool call.
+  state: () => ChatState;
+  // Open the scheme in the workspace. True when it is open. client reads only. The abort of signal cancels the open.
+  openScheme: (scheme: OpenScheme, client: ApiClient, signal: AbortSignal) => Promise<boolean>;
+  // The person starts a turn, or lets it go on.
+  onStart?: () => void;
+};
+
+export function useChat({ session, fetch, onSessionEnded, loop, mode, state, openScheme, onStart }: ChatOptions) {
+  const jobs = useJobs("chat", session, fetch);
+  const [busy, setBusy] = useState(false);
+  const [waiting, setWaiting] = useState<Waiting | undefined>(undefined);
+  const [status, setStatus] = useState("");
+  const [started, setStarted] = useState(false);
+  // The conversation for the model. Each assistant message with calls has a result for each call before the next request.
+  const history = useRef<ChatTurnMessage[]>([]);
+  const current = useRef<Turn | undefined>(undefined);
+  const waitingRef = useRef<Waiting | undefined>(undefined);
+  const latest = useRef({ onSessionEnded, state, openScheme, onStart });
+  latest.current = { onSessionEnded, state, openScheme, onStart };
+  const { addChat, dropChat, setDraft } = loop;
+
+  const wait = useCallback((next: Waiting | undefined) => {
+    waitingRef.current = next;
+    setWaiting(next);
+  }, []);
+
+  // Give a result to each call of the last assistant message that has none.
+  const closeCalls = useCallback((turn: Turn, result: string) => {
+    const messages = history.current;
+    let at = messages.length - 1;
+    while (at >= 0 && messages[at].role !== "assistant") at -= 1;
+    const asked = messages[at];
+    if (asked?.role !== "assistant" || !asked.calls) return;
+    const answered = new Set(messages.slice(at + 1).map((message) => (message.role === "tool" ? message.callId : "")));
+    for (const { id } of asked.calls) {
+      if (answered.has(id)) continue;
+      messages.push({ role: "tool", callId: id, content: result });
+      const part = turn.parts.get(id);
+      if (part !== undefined) turn.reply.setTool(part, { state: "not-run", line: CHAT_TEXT.notRun, result });
+    }
+  }, []);
+
+  // Keep the text of the reply that did not end. An empty text goes nowhere, because the Worker refuses it.
+  const keepText = useCallback((turn: Turn): boolean => {
+    const { text } = turn;
+    turn.text = "";
+    if (text.trim() === "") return false;
+    history.current.push({ role: "assistant", content: text });
+    return true;
+  }, []);
+
+  // The turn runs no more. The reply shows the note.
+  const rest = useCallback((turn: Turn, note: string | undefined, said: string) => {
+    current.current = undefined;
+    turn.reply.set({ open: false, thinkingSince: undefined, note });
+    setBusy(false);
+    setStatus(said);
+  }, []);
+
+  const isCurrent = useCallback((turn: Turn) => current.current === turn && !turn.controller.signal.aborted && session.current() === session.identity, [session]);
+
+  // Run the calls of one reply, in order. False when the turn ended.
+  const runCalls = useCallback(
+    async (turn: Turn, calls: readonly ToolCall[]): Promise<boolean> => {
+      const client = jobs.clientOf(turn.job);
+      const reads = chatReads(readClientOf(client));
+      const views = { openScheme: (scheme: OpenScheme) => (isCurrent(turn) ? latest.current.openScheme(scheme, readOnlyApi(client), turn.controller.signal) : Promise.resolve(false)) };
+      for (const call of calls) {
+        const part = turn.parts.get(call.id);
+        if (part !== undefined) turn.reply.setTool(part, { state: "running" });
+        const outcome: ToolOutcome = await runCall(call, latest.current.state(), { reads, views });
+        if (outcome.state === "failed" && (outcome.failure.kind === "session-ended" || outcome.failure.kind === "signed-out")) {
+          if (current.current === turn) latest.current.onSessionEnded();
+          return false;
+        }
+        if (!isCurrent(turn)) return false;
+        history.current.push({ role: "tool", callId: call.id, content: outcome.text });
+        if (part !== undefined) turn.reply.setTool(part, { state: outcome.state, line: outcome.line, result: outcome.text });
+      }
+      return true;
+    },
+    [jobs, isCurrent],
+  );
+
+  // The turn from here to its end or its next pause. calls are the tool calls that run first.
+  const run = useCallback(
+    async (turn: Turn, runMode: ChatMode, calls: readonly ToolCall[] = []): Promise<void> => {
+      current.current = turn;
+      latest.current.onStart?.();
+      setBusy(true);
+      wait(undefined);
+      setStatus(CHAT_TEXT.status.started);
+      turn.reply.set({ open: true, note: undefined });
+      const { reply } = turn;
+      const send = jobs.send(turn.job);
+      const fail = (note: string) => {
+        keepText(turn);
+        rest(turn, note, CHAT_TEXT.status.failed);
+        jobs.end(turn.job, "failed");
+      };
+      try {
+        let next = calls;
+        for (;;) {
+          if (!(await runCalls(turn, next))) return;
+          turn.text = "";
+          reply.set({ thinkingSince: Date.now() });
+          const body = { messages: history.current, mode: runMode, tools: CHAT_TOOLS.map((tool) => tool.name) };
+          let asked: readonly ToolCall[] | undefined;
+          for await (const event of sendChat(send, body, turn.controller.signal)) {
+            if (!isCurrent(turn)) return;
+            if (event.type === "thinking") {
+              if (reply.get().thinkingSince === undefined) reply.set({ thinkingSince: Date.now() });
+            } else if (event.type === "text") {
+              turn.text += event.text;
+              reply.addText(event.text);
+            } else if (event.type === "end" && event.end === "complete") {
+              asked = event.calls;
+            } else {
+              const cut = event.type === "end";
+              if (runMode === "deep" && (cut || event.error === "time-limit")) {
+                const partial = keepText(turn);
+                rest(turn, cut ? CHAT_TEXT.deepCut : CHAT_TEXT.deepTime, CHAT_TEXT.status.failed);
+                wait({ kind: "fast", turn, partial, outcome: "failed" });
+                return;
+              }
+              return fail(cut ? CHAT_TEXT.cut : CHAT_TEXT.errors[event.error]);
+            }
+          }
+          if (!isCurrent(turn) || asked === undefined) return;
+          reply.set({ thinkingSince: undefined });
+          if (asked.length === 0) {
+            keepText(turn);
+            rest(turn, undefined, CHAT_TEXT.status.complete);
+            jobs.end(turn.job, "not-confirmed");
+            return;
+          }
+          history.current.push({ role: "assistant", content: turn.text, calls: asked });
+          turn.text = "";
+          turn.parts = new Map(asked.map((call) => [call.id, reply.addTool(call.name, call.arguments)]));
+          const step = afterReply(turn.state, asked);
+          if (step.kind === "pause") {
+            rest(turn, CHAT_TEXT.paused[step.reason], CHAT_TEXT.status.paused);
+            wait({ kind: "pause", turn, step, outcome: "not-confirmed" });
+            return;
+          }
+          if (step.kind === "end") return;
+          turn.state = step.turn;
+          next = step.calls;
+        }
+      } catch (error) {
+        // A stale session belongs to a page that is already gone.
+        if (error instanceof StaleSessionError || !isCurrent(turn)) return;
+        closeCalls(turn, NO_RESULT.failed);
+        fail(CHAT_TEXT.unexpected);
+      }
+    },
+    [jobs, isCurrent, runCalls, keepText, closeCalls, rest, wait],
+  );
+
+  // End the turn that runs, and the turn that waits. Nothing of them comes later. A stop keeps the text so far.
+  const leave = useCallback(
+    (outcome?: JobOutcome) => {
+      const turn = current.current;
+      if (turn) {
+        current.current = undefined;
+        turn.controller.abort();
+        jobs.end(turn.job, outcome ?? "not-confirmed");
+      }
+      const waits = waitingRef.current;
+      if (waits) jobs.end(waits.turn.job, outcome ?? waits.outcome);
+    },
+    [jobs],
+  );
+
+  // A new session gives a new workspace, so an unmount covers it too.
+  useEffect(() => () => leave("abandoned"), [leave]);
+
+  const stop = useCallback(() => {
+    const turn = current.current;
+    if (!turn) return;
+    leave();
+    keepText(turn);
+    closeCalls(turn, NO_RESULT.stopped);
+    rest(turn, CHAT_TEXT.stopped, CHAT_TEXT.status.stopped);
+  }, [leave, keepText, closeCalls, rest]);
+
+  const send = useCallback(
+    async (text: string) => {
+      if (current.current || text.trim() === "") return;
+      const waits = waitingRef.current;
+      if (waits) {
+        closeCalls(waits.turn, NO_RESULT.newMessage);
+        jobs.end(waits.turn.job, waits.outcome);
+      }
+      setDraft("");
+      setStarted(true);
+      history.current.push({ role: "user", content: text });
+      const reply = createReply();
+      addChat(text);
+      addChat(reply);
+      await run({ job: jobs.open(), reply, controller: new AbortController(), state: NEW_TURN, text: "", parts: new Map() }, mode);
+    },
+    [addChat, setDraft, closeCalls, jobs, run, mode],
+  );
+
+  const take = useCallback(() => {
+    const waits = waitingRef.current;
+    if (!waits || current.current) return;
+    if (waits.kind === "pause") {
+      const { calls, turn } = continueTurn(waits.step);
+      waits.turn.state = turn;
+      void run(waits.turn, mode, calls);
+      return;
+    }
+    // The model answers the same history again, so the cut text goes out of it.
+    if (waits.partial) {
+      history.current.pop();
+      waits.turn.reply.dropText();
+    }
+    void run(waits.turn, "fast");
+  }, [run, mode]);
+
+  const reset = useCallback(() => {
+    leave();
+    history.current = [];
+    wait(undefined);
+    setBusy(false);
+    setStatus("");
+    setStarted(false);
+    dropChat();
+  }, [leave, wait, dropChat]);
+
+  const offer = useMemo<ChatOffer | undefined>(() => waiting && { label: waiting.kind === "pause" ? CHAT_TEXT.continue : CHAT_TEXT.fast, take }, [waiting, take]);
+
+  // stop is absent while no turn runs, and reset is absent before the first message.
+  return { busy, send, status, offer, stop: busy ? stop : undefined, reset: started ? reset : undefined };
+}

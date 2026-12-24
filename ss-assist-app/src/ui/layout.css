@@ -353,6 +353,8 @@
 .composer__actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .composer__note {
@@ -501,4 +503,113 @@
 
 .workspace.narrow .parts-list__text {
   grid-column: 2;
+}
+
+/* A chat reply (slice 13 Task 10) */
+.chat-reply {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-reply__note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* The text of the model holds long names and wide tables. It never makes the panel wider. */
+.chat-markdown {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chat-markdown p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.chat-markdown ul,
+.chat-markdown ol {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.chat-markdown li {
+  white-space: pre-wrap;
+}
+
+.chat-markdown code,
+.chat-markdown pre,
+.chat-tool__details pre {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.chat-markdown pre,
+.chat-tool__details pre {
+  margin: 0;
+  padding: 8px;
+  border-radius: 5px;
+  background: var(--surface);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-markdown__table {
+  overflow-x: auto;
+}
+
+.chat-markdown table {
+  border-collapse: collapse;
+}
+
+.chat-markdown th,
+.chat-markdown td {
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  overflow-wrap: normal;
+  text-align: left;
+  vertical-align: top;
+}
+
+.chat-tool__line {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-tool__line::before {
+  content: "▸ ";
+  content: "▸ " / "";
+}
+
+.chat-tool__line[aria-expanded="true"]::before {
+  content: "▾ ";
+  content: "▾ " / "";
+}
+
+.chat-tool--refused .chat-tool__line,
+.chat-tool--failed .chat-tool__line {
+  color: var(--warning-text);
+}
+
+.chat-tool__details {
+  max-height: 320px;
+  overflow-y: auto;
+  position: relative;
+  font-size: 12px;
+}
+
+.chat-tool__details p {
+  margin: 4px 0;
+  color: var(--muted);
 }

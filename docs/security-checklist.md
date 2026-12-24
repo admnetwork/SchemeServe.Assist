@@ -41,6 +41,8 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - `X-Assist-Job` has one strict grammar. A bad header gives an event with no job, and never refuses the request.
 - `POST /apps/assist/api/usage` has the access and origin checks of the act route. It also has strict keys, closed lists, a limit of 4 KiB, and a rate limit for each user.
 - `POST /apps/assist/api/chat` has the access, origin, and size checks of the act route. The body holds messages, a mode, and tool names only. A system message, a tool definition, an effort, or another key gives 400.
+- The text of a chat reply is untrusted. `src/ui/chat/Markdown.tsx` makes React elements from a fixed list only. A link, an image, and raw HTML show as plain text.
+- A tool call of the model must match a strict schema. A chat tool gets a client that refuses each write.
 - The usage page checks each Arden row with the event schema. It counts a row that fails and leaves it out.
 - A text cell of a CSV file cannot start a formula.
 
@@ -50,6 +52,7 @@ Usage logging ([Usage Logging](usage-logging.md)):
 
 - A usage event, a job header, and a job summary hold ids, counts, sizes, times, and names from closed lists only. They hold no text of a submission, a prompt, a reply, or a file name.
 - The chat route logs the kind and the numbers of a failure only. An error to the browser holds a fixed text, and no text of the platform or of the model's reasoning.
+- The conversation of the chat stays in page memory. A new conversation, a new sign-in, and a closed page remove it.
 - A failure line of the sink holds four keys: the service, the code, and two ids. It holds no payload, token, or error text.
 - The usage page keeps no body, header, or query string of a Core record.
 

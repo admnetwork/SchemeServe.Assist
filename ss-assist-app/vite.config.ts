@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import { parsePort } from "./scripts/ports.mjs";
+import { CHAT_META_NAME, CHAT_META_ON } from "./src/domain/chat/flag";
 
 // Node runs this file. The package has no @types/node, so declare the one global it reads.
 declare const process: { env: Record<string, string | undefined> };
@@ -11,6 +12,14 @@ const workerPort = parsePort(process.env.ASSIST_WORKER_PORT, 8788, "ASSIST_WORKE
 
 export default defineConfig({
   base: "/apps/assist/",
+  // Vite serves the page in local dev, so it writes the chat flag that the UI Worker of dev writes. A build has no flag.
+  plugins: [
+    {
+      name: "assist-chat-flag",
+      apply: "serve",
+      transformIndexHtml: () => [{ tag: "meta", attrs: { name: CHAT_META_NAME, content: CHAT_META_ON }, injectTo: "head" }],
+    },
+  ],
   build: { outDir: "dist", emptyOutDir: true },
   server: {
     // Core maps an Origin that contains "localhost" to a dev site, and answers 404 for 127.0.0.1

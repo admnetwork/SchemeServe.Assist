@@ -16,6 +16,7 @@ import {
 } from "../client/cookie-session";
 import { isEnvironmentName, type EnvironmentName } from "../client/environments";
 import { StaleSessionError, type Session } from "../client/session";
+import { CHAT_META_NAME, CHAT_META_ON } from "../domain/chat/flag";
 import { loadClarity, pageClarityProjectId, startClarity, type ClarityLoader } from "./clarity";
 import { DebugProvider, hasAssistGroup } from "./debug";
 import { LoopWorkspace, type SessionHistory } from "./LoopWorkspace";
@@ -143,8 +144,14 @@ function useSessionTime(session: Session | undefined, onEnded: (session: Session
   return time;
 }
 
+// True when the page has the chat flag. The flag does not change during the life of the page.
+function pageHasChat(): boolean {
+  return document.querySelector(`meta[name="${CHAT_META_NAME}"]`)?.getAttribute("content") === CHAT_META_ON;
+}
+
 export function App({ fetch, page, clarity }: AppProps = {}) {
   const send = fetch ?? browserFetch;
+  const [chat] = useState(pageHasChat);
   const [view, setView] = useState<View>({ kind: "checking" });
   const [user, setUser] = useState<User>({ status: "loading" });
   // The proposals in the loop of this session, for History. A sign-out or an ended session empties it,
@@ -278,6 +285,7 @@ export function App({ fetch, page, clarity }: AppProps = {}) {
               fetch={send}
               onSessionEnded={() => sessionEnded(view.session)}
               onHistory={setHistory}
+              chat={chat}
             />
           </div>
         </ReadOnlyProvider>

@@ -35,7 +35,10 @@ export type ComposerSenderInput = {
   statusProposal: boolean;
   // True while a build is open. The build stays open while the import view shows.
   buildOpen: boolean;
-  senders: { echo: ComposerSend; schemeEdit: ComposerSend; rules: ComposerSend; cases: ComposerSend };
+  // True while a case is open. The chat reads no case yet (Task 14), so the senders of today stay.
+  caseOpen: boolean;
+  // chat is absent when the page has no chat flag. The choice is then the choice of slice 12.
+  senders: { echo: ComposerSend; schemeEdit: ComposerSend; rules: ComposerSend; cases: ComposerSend; chat?: ComposerSend };
   setDraft: (text: string) => void;
   say: (speaker: "you" | "assist", text: string) => void;
 };
@@ -43,7 +46,7 @@ export type ComposerSenderInput = {
 // With a note, the composer sends nothing. The note says why.
 export type ComposerSender = { onSend: ComposerSend; note?: string };
 
-export function useComposerSender({ viewKind, scheme, rulesRead, statusProposal, buildOpen, senders, setDraft, say }: ComposerSenderInput): ComposerSender {
+export function useComposerSender({ viewKind, scheme, rulesRead, statusProposal, buildOpen, caseOpen, senders, setDraft, say }: ComposerSenderInput): ComposerSender {
   // A fixed reply calls no model and changes nothing.
   const replyWith = (reply: string, text: string) => {
     setDraft("");
@@ -60,7 +63,9 @@ export function useComposerSender({ viewKind, scheme, rulesRead, statusProposal,
   // With the rules view open, the composer sends a request in words about the rules.
   if (viewKind === "rules" && rulesRead) return { onSend: senders.rules };
 
-  const byScheme = senderOfScheme(scheme, senders);
+  // With no case open, the chat gets the message, with each state of the scheme. It only reads, so it needs no Saved version.
+  // So a scheme edit in words has no sender until the chat can propose one (Task 16).
+  const byScheme = senders.chat && !caseOpen ? { onSend: senders.chat } : senderOfScheme(scheme, senders);
   if (viewKind !== "ingest") return byScheme;
   // With the submission view open, a typed yes gets a fixed reply. Only the controls of the review close a decision.
   return {

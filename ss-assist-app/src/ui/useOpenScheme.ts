@@ -33,6 +33,7 @@ const TEXT = {
   schemeUnreadable: "Assist could not read the scheme from SchemeServe.",
   setUnreadable: "Assist could not read the question set from SchemeServe.",
   unexpected: "Assist stopped because of an unexpected error.",
+  cancelled: "Assist stopped the open of the scheme, because the chat reply stopped. Select a version to open it again.",
   parseTitle: "Assist cannot read this question set",
   parseReason: "SchemeServe sent the question set in a form that Assist does not expect. Assist runs no checks on it.",
   readAgainParse: "SchemeServe sent the question set in a form that Assist does not expect.",
@@ -332,6 +333,9 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   // Only the last open counts. A result of an earlier open, or of an earlier version, is dropped.
   const latest = useRef(0);
   const nextId = useRef(1);
+  // The scheme that is open now, or undefined while an open runs and after a failed open. A chat turn reads it between two
+  // renders.
+  const openNow = useRef<SchemeChoice | undefined>(undefined);
   const mounted = useRef(false);
   const endedRef = useRef(onSessionEnded);
   endedRef.current = onSessionEnded;
@@ -351,6 +355,7 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
     // client is the client of the usage job that opens the scheme (slice 14 Task 13). An open by hand has no job.
     async (choice: SchemeChoice, client: ApiClient = api): Promise<OpenSchemeRef | undefined> => {
       const request = ++latest.current;
+      openNow.current = undefined;
       setSubject(choice);
       setStatus("opening");
       setOpenedSet(undefined);
@@ -419,6 +424,7 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
         }
         setOpenedSet({ schemeId: choice.schemeId, version: choice.version, set: opened.questionSet ?? null });
         setStatus("opened");
+        openNow.current = choice;
         return opened.scheme;
       }
       // The session list refused the id. Stop with a blocking issue, so the view does not stay on "Opening".
@@ -554,11 +560,25 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   // A retired base stays retired.
   const clear = useCallback(() => {
     latest.current += 1;
+    openNow.current = undefined;
     setSubject(undefined);
     setStatus("opening");
     setOpenedSet(undefined);
     changeBase(undefined);
   }, [changeBase]);
 
-  return { subject, status, openedSet, editBase, currentBase, isOpenBase, isRetired, retireBase, replaceBase, freshBase, open, changeVersion, clear };
+  const openChoice = useCallback(() => openNow.current, []);
+
+  // A count that changes with each open and each clear, so that a chat turn can tell its own open from an open by hand.
+  const openCount = useCallback(() => latest.current, []);
+
+  // Stop the open in progress. The chip then shows "Not opened", and a click on the version opens the scheme again.
+  const cancelOpen = useCallback(() => {
+    if (!mounted.current || openNow.current !== undefined) return;
+    latest.current += 1;
+    setStatus("failed");
+    stop("Load", loopIssue("Load", TEXT.cancelled), []);
+  }, [stop]);
+
+  return { subject, status, openChoice, openCount, cancelOpen, openedSet, editBase, currentBase, isOpenBase, isRetired, retireBase, replaceBase, freshBase, open, changeVersion, clear };
 }

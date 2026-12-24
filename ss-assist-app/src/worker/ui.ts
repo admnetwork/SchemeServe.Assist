@@ -4,6 +4,7 @@
 // This Worker binds no key. The API Worker makes each access decision.
 
 import { CLARITY_META_NAME, isClarityProjectId } from "../domain/clarity";
+import { CHAT_META_NAME, CHAT_META_ON } from "../domain/chat/flag";
 import { ENVIRONMENTS, environmentFromHostname, isEnvironmentName } from "../domain/environments";
 import { isLocalDev } from "./access";
 import {
@@ -28,6 +29,8 @@ export interface UiEnv {
   DEPLOYMENT_ENV: string;
   // The Clarity project id. Absent means that Clarity is off.
   CLARITY_PROJECT_ID?: string;
+  // "true" turns the chat on (slice 13 Task 10). Each other value leaves it off.
+  CHAT_ENABLED?: string;
 }
 
 // The page gate. Send only the Cookie and the Origin of the request to the session route. The access check refuses an
@@ -60,14 +63,15 @@ async function pageGate(request: Request, env: UiEnv, url: URL): Promise<Respons
   return text(UNAVAILABLE_TEXT, 503);
 }
 
-// Write the Clarity project id into the head of a page. The id holds letters and digits only, so it needs no escape.
+// Write meta tags into the head of a page. A Clarity id holds letters and digits only, and each other part is a fixed text,
+// so no part needs an escape.
 // The body changes, so the length and the tag of the built file no longer apply.
-async function withClarityId(response: Response, id: string): Promise<Response> {
+async function withMeta(response: Response, tags: readonly { name: string; content: string }[]): Promise<Response> {
   const html = await response.text();
   const headers = new Headers(response.headers);
   headers.delete("Content-Length");
   headers.delete("ETag");
-  const body = html.replace("</head>", `<meta name="${CLARITY_META_NAME}" content="${id}" /></head>`);
+  const body = html.replace("</head>", `${tags.map(({ name, content }) => `<meta name="${name}" content="${content}" />`).join("")}</head>`);
   return new Response(body, { status: response.status, statusText: response.statusText, headers });
 }
 
@@ -143,7 +147,11 @@ export default {
     const serveAppShell = response.status === 200 && (path === "/" || path === "/index.html");
     // The assets layer also serves the page for a path that is no file, such as /cases/1.
     const isPage = serveAppShell || (response.status === 200 && (response.headers.get("Content-Type") ?? "").toLowerCase().startsWith("text/html"));
-    if (clarityId !== undefined && isPage) response = await withClarityId(response, clarityId);
+    const tags = [
+      ...(clarityId === undefined ? [] : [{ name: CLARITY_META_NAME, content: clarityId }]),
+      ...(env.CHAT_ENABLED === "true" ? [{ name: CHAT_META_NAME, content: CHAT_META_ON }] : []),
+    ];
+    if (tags.length > 0 && isPage) response = await withMeta(response, tags);
     return withSecurityHeaders(withPrivateCache(response, isHashedAsset(path, response)), bases, serveAppShell, clarityId !== undefined);
   },
 };

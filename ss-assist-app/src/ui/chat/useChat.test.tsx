@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callOf, done, openReply, reply, say, turnChatOn, type OpenReply } from "../../../test/chat-page";
-import { deferred, fakeAccessToken, fakeFetch, json, type FakeFetch, type FetchCall, type FetchHandler } from "../../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, json, tokenResponse, type FakeFetch, type FetchCall, type FetchHandler } from "../../../test/fake-fetch";
 import { jobIdsOf, summariesOf } from "../../../test/usage-jobs";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { readChatRequest, type ChatTurnMessage } from "../../domain/chat/request";
@@ -445,6 +445,56 @@ describe("an open scheme and unsaved work", () => {
     expect(writes(api)).toEqual([]);
   });
 
+  it("does not open a scheme while a write runs", async () => {
+    off();
+    const { replies, handler } = held();
+    const lock = deferred<Response>();
+    const api = server([handler], { [ACT_URL]: () => json(200, typedChange), [`${DEV}/interfaceaccess/access`]: () => lock.promise });
+    const { ChatFlagSwitch } = await import("../../../test/chat-switch");
+    render(<ChatFlagSwitch fetch={api.fetch} />);
+    await openByHand();
+    send("Make the shop name optional.");
+    await panel().findByRole("heading", { name: /^Proposal 2/ });
+    fireEvent.click(screen.getByRole("button", { name: "Turn the chat on" }));
+    send("Open the marine scheme");
+    await waitFor(() => expect(replies).toHaveLength(1));
+    fireEvent.click(panel().getByRole("button", { name: /^Confirm/ }));
+    await waitFor(() => expect(api.calls.some((call) => call.url.includes("/interfaceaccess"))).toBe(true));
+    replies[0].send(done(callOf("c1", "open_scheme", { schemeId: 66 })));
+    await log().findByText("Made-up last reply.");
+    expect(log().getByRole("button", { name: /^Assist is busy with other work/ })).toBeTruthy();
+    expect(api.calls.some((call) => call.url === `${DEV}/schemes/66`)).toBe(false);
+  });
+
+  it("does not open a scheme over an open build", async () => {
+    const { replies, handler } = held();
+    const api = server([handler]);
+    await start(api);
+    send("Open the marine scheme");
+    await waitFor(() => expect(replies).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: /^Build from a source/ }));
+    replies[0].send(done(callOf("c1", "open_scheme", { schemeId: 66 })));
+    await log().findByText("Made-up last reply.");
+    expect(log().getByRole("button", { name: /^A build is open\./ })).toBeTruthy();
+    expect(api.calls.some((call) => call.url === `${DEV}/schemes/66`)).toBe(false);
+  });
+
+  it("cancels the open of a scheme when the person stops the turn", async () => {
+    const wait = deferred<Response>();
+    const api = server([[done(OPEN)]], { [`${DEV}/questionsets/scheme/55/saved`]: () => wait.promise });
+    await start(api);
+    send("Open it");
+    await waitFor(() => expect(api.calls.some((call) => call.url === `${DEV}/questionsets/scheme/55/saved`)).toBe(true));
+    fireEvent.click(button("Stop") as HTMLButtonElement);
+    await act(async () => {
+      wait.resolve(new Response(validRaw, { status: 200 }));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(panel().queryByRole("heading", { name: /^Proposal 1/ })).toBeNull();
+    expect(log().getByText(/^Assist stopped the open of the scheme/)).toBeTruthy();
+    expect(chatCalls(api)).toHaveLength(1);
+  });
+
   it("sends a typed yes beside an open scheme to the chat, and writes nothing", async () => {
     const api = server();
     await start(api);
@@ -528,6 +578,28 @@ describe("a turn that must not go on", () => {
     await log().findByText("Made-up last reply.");
     expect(messagesOf(chatCalls(api)[1])).toEqual([{ role: "user", content: "New text" }]);
     expect(log().queryByText("Old reply")).toBeNull();
+  });
+});
+
+describe("a new sign-in", () => {
+  it("ends the turn of the old session, and shows nothing of it", async () => {
+    const { replies, handler } = held();
+    const api = server([handler], { [SESSION_URL]: () => json(200, { mode: "local" }), [`${DEV}/auth/token`]: () => tokenResponse(), [`${DEV}/auth/refresh`]: () => json(401, {}) });
+    render(<App fetch={api.fetch} page={{ cookie: "", hostname: "localhost" }} />);
+    fireEvent.change(await screen.findByLabelText("User name"), { target: { value: "test.person" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "made-up" } });
+    fireEvent.change(screen.getByLabelText("Account id"), { target: { value: "7" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in to dev" }));
+    await screen.findByText("Test Person");
+    send("Private old text");
+    await waitFor(() => expect(replies).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: /Sign out/ }));
+    await waitFor(() => expect(replies[0].closed()).toBe(true));
+    replies[0].send(say("Late words"), done(FIND));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText("Late words")).toBeNull();
+    expect(screen.queryByText("Private old text")).toBeNull();
+    expect(chatCalls(api)).toHaveLength(1);
   });
 });
 

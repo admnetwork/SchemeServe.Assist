@@ -1,4 +1,5 @@
-import type { KeyboardEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent } from "react";
+import { CHAT_NOTE, ChatControls, type ChatControl } from "./chat/ChatControls";
 
 export const COMPOSER_NOTE = "Replies point to a proposal. Only its Confirm button writes.";
 
@@ -10,12 +11,22 @@ type ComposerProps = {
   // A note that says why the composer sends nothing now, such as "Open the Saved version to make a change.".
   // With a note, Send stays off.
   note?: string;
+  // The controls of the chat. Absent when the page has no chat (slice 13 Task 10).
+  chat?: ChatControl;
 };
 
 // The composer. The draft comes from useLoop, so it stays when Workspace mounts the composer again.
 // Enter sends. Shift+Enter adds a line. A typed reply is a message. It never confirms a proposal.
-export function Composer({ draft, busy, onDraft, onSend, note }: ComposerProps) {
+export function Composer({ draft, busy, onDraft, onSend, note, chat }: ComposerProps) {
+  const input = useRef<HTMLTextAreaElement>(null);
+  const sendButton = useRef<HTMLButtonElement>(null);
   const canSend = !busy && note === undefined && draft.trim() !== "";
+
+  // A click on Send starts the turn and turns Send off. The focus goes back to the message box, and not to nowhere.
+  const chatBusy = chat?.busy === true;
+  useEffect(() => {
+    if (chatBusy && document.activeElement === sendButton.current) input.current?.focus();
+  }, [chatBusy]);
 
   function submit() {
     if (canSend) onSend(draft);
@@ -38,6 +49,7 @@ export function Composer({ draft, busy, onDraft, onSend, note }: ComposerProps) 
     >
       <div className="composer__box">
         <textarea
+          ref={input}
           className="composer__input"
           aria-label="Message to Assist"
           rows={2}
@@ -47,8 +59,8 @@ export function Composer({ draft, busy, onDraft, onSend, note }: ComposerProps) 
           onKeyDown={keyDown}
         />
         <div className="composer__actions">
-          <span className="spacer" />
-          <button type="submit" className="primary-button primary-button--small" disabled={!canSend}>
+          {chat ? <ChatControls chat={chat} composerBusy={busy} input={input} /> : <span className="spacer" />}
+          <button ref={sendButton} type="submit" className="primary-button primary-button--small" disabled={!canSend}>
             Send
           </button>
         </div>
@@ -57,7 +69,7 @@ export function Composer({ draft, busy, onDraft, onSend, note }: ComposerProps) 
       <p className="composer__note composer__note--strong" role="status">
         {note ?? ""}
       </p>
-      <p className="composer__note">{COMPOSER_NOTE}</p>
+      <p className="composer__note">{chat ? CHAT_NOTE : COMPOSER_NOTE}</p>
     </form>
   );
 }

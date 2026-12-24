@@ -1,0 +1,54 @@
+import { useId, useState } from "react";
+import type { ToolPart } from "./chat-reply";
+
+// One tool call of a chat reply, as one line that opens (slice 13 Task 10). The open line shows the arguments that the
+// model gave and the result that went to the model, as plain text.
+
+// The name of each tool while it has no result. A name that is not here is a name that the model made up.
+const LABELS: Readonly<Record<string, string>> = {
+  find_scheme: "Find a scheme",
+  open_scheme: "Open a scheme",
+  read_question_set: "Read the questions",
+};
+
+const STATE_WORDS = { waiting: "not started", running: "in progress" } as const;
+
+function lineOf({ name, state, line }: ToolPart): string {
+  if (state === "waiting" || state === "running") return `${Object.hasOwn(LABELS, name) ? LABELS[name] : "Unknown tool"}: ${STATE_WORDS[state]}`;
+  return line;
+}
+
+// The arguments in a form that is easy to read, or the text as the model gave it.
+function argumentsText(args: string): string {
+  try {
+    return JSON.stringify(JSON.parse(args), null, 2);
+  } catch {
+    return args;
+  }
+}
+
+export function ToolLine({ part }: { part: ToolPart }) {
+  const [open, setOpen] = useState(false);
+  const detailsId = useId();
+  return (
+    <div className={`chat-tool chat-tool--${part.state}`}>
+      <button type="button" className="chat-tool__line" aria-expanded={open} aria-controls={open ? detailsId : undefined} onClick={() => setOpen(!open)}>
+        {lineOf(part)}
+      </button>
+      {open && (
+        <div id={detailsId} className="chat-tool__details">
+          <p>Sent by the model:</p>
+          <pre>
+            {part.name} {argumentsText(part.args)}
+          </pre>
+          {part.result !== "" && (
+            <>
+              <p>Given to the model:</p>
+              <pre>{part.result}</pre>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

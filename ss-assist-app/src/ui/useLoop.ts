@@ -7,6 +7,7 @@ import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
 import type { PlainCoverage, PlainEdit } from "./scheme-edit-proposal";
 import type { PlannedChanges } from "./planned-changes";
+import type { ChatReply } from "./chat/chat-reply";
 import { useJobs } from "./usage/useJobs";
 
 // The echo loop of slice 0. The state lives in memory only. Nothing here writes to browser storage.
@@ -47,6 +48,9 @@ export type Message = {
   // The history lines of one request share a fold key. The conversation shows the latest line of a key and folds the
   // older lines (plan docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 7).
   fold?: string;
+  // The chat has this message (slice 13 Task 10). "you" is a message of the person. A ChatReply is a turn of Assist. It
+  // holds its own text, so that a part of a reply does not render the workspace. The field text is then empty.
+  chat?: "you" | ChatReply;
 };
 
 // The sources are the summaries that the browser read. Part 1 shows them, not the copy in the Worker reply.
@@ -276,6 +280,16 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     if (fold !== undefined) message.fold = fold;
     setMessages((current) => [...current, message]);
   }, []);
+
+  // The messages of a chat turn: the text of the person, or the reply of Assist.
+  const addChat = useCallback((entry: string | ChatReply) => {
+    const id = nextMessage.current++;
+    const message: Message = typeof entry === "string" ? { id, speaker: "you", text: entry, chat: "you" } : { id, speaker: "assist", text: "", chat: entry };
+    setMessages((current) => [...current, message]);
+  }, []);
+
+  // A new conversation of the chat. The messages of the other loops stay.
+  const dropChat = useCallback(() => setMessages((current) => current.filter((message) => message.chat === undefined)), []);
 
   const send = useCallback(
     async (text: string) => {
@@ -528,6 +542,8 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     stop,
     add,
     say,
+    addChat,
+    dropChat,
     leftOut,
     setIncluded,
     showRules,

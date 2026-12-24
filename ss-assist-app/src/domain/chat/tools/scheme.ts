@@ -87,8 +87,16 @@ export const openScheme: ChatTool<{ schemeId: number; version: OpenScheme["versi
     if (version === undefined) issues.push({ path: "$.version", message: `expected one of ${VERSIONS.join(", ")}` });
     return isId && version !== undefined ? { ok: true, args: { schemeId, version } } : { ok: false, issues };
   },
-  blocked: ({ openBlocked }) => openBlocked ?? "",
-  async run({ schemeId, version }, { environment }, { reads, views }) {
+  // The run looks at openBlocked, because a call for the scheme that is open drops nothing.
+  blocked: () => "",
+  async run({ schemeId, version }, { environment, scheme: open, openBlocked }, { reads, views }) {
+    const opened = (scheme: OpenScheme): ToolResult => ({
+      state: "done",
+      text: sourceText({ source: "the scheme record", environment, note: "The scheme is open.", data: scheme }),
+      line: `Opened scheme ${schemeId}`,
+    });
+    if (open?.schemeId === schemeId && open.version === version) return opened(open);
+    if (openBlocked) return { state: "refused", text: `The call was refused. ${openBlocked}`, line: openBlocked };
     const record = await reads.getScheme(schemeId);
     // Core gives 404 for an id that does not exist, and 403 for a scheme that the person may not read.
     if (!record.ok && record.kind === "http" && (record.status === 404 || record.status === 403)) {
@@ -102,10 +110,6 @@ export const openScheme: ChatTool<{ schemeId: number; version: OpenScheme["versi
     if (record.data.schemeId !== schemeId) return failed("Assist could not read the scheme.", { kind: "bad-json" });
     const scheme: OpenScheme = { schemeId, name: typeof record.data.name === "string" ? record.data.name : "", version };
     if (!(await views.openScheme(scheme))) return failed("The scheme did not open.", { kind: "not-opened" });
-    return {
-      state: "done",
-      text: sourceText({ source: "the scheme record", environment, note: "The scheme is open.", data: scheme }),
-      line: `Opened scheme ${schemeId}`,
-    };
+    return opened(scheme);
   },
 };

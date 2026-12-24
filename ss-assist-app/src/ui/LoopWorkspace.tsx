@@ -47,12 +47,14 @@ import { renewalOffer } from "./ingest/renewal-offer";
 import { SubmissionSource } from "./ingest/SubmissionSource";
 import { useIngest } from "./ingest/useIngest";
 import { useQuoteWrite } from "./ingest/useQuoteWrite";
+import { dockLine } from "./chat/chat-reply";
+import { useChat } from "./chat/useChat";
 import { Composer } from "./Composer";
 import { CompareVersions } from "./CompareVersions";
 import { ContextPart } from "./ContextPart";
 import { RulesControlProvider, SourceReaderProvider, type RulesControl } from "./parts/source-reader";
 import { Conversation } from "./Conversation";
-import { greetingText, NothingRead } from "./EmptyPanels";
+import { chatGreetingText, greetingText, NothingRead } from "./EmptyPanels";
 import { LoopFailure, LoopProgress, ProposalView, type SessionItem } from "./Proposal";
 import { readBackFieldLabel } from "./plain-read-back";
 import { QuestionSetTree } from "./QuestionSetTree";
@@ -106,6 +108,8 @@ export type LoopWorkspaceProps = {
   // Tests give a width and a storage double. The page measures the element and uses localStorage.
   width?: number;
   storage?: PanelStorage | null;
+  // True when the page has the chat (slice 13 Task 10). See src/domain/chat/flag.ts.
+  chat?: boolean;
 };
 
 // The subject bar and the workspace with the loops of this session: the echo loop, open a scheme, scheme edit, the
@@ -121,13 +125,26 @@ const TEXT = {
   usage: "The usage page reads log records only. It reads no scheme and no case.",
 } as const;
 
+// Why the chat does not open a scheme now. An open by hand has a control for each case, so the person decides there.
+const CHAT_OPEN_TEXT = {
+  running: "Assist is busy with other work, so the chat does not open a scheme now. Wait until that work ends.",
+  byHand: "You opened a scheme during this reply, so the chat does not open another one.",
+  build: "A build is open. The chat does not open a scheme, because the build can then be lost.",
+  bundle: "A bundle is loaded. The chat does not open a scheme, because the import then closes.",
+  submission: "A submission is open. The chat does not open another scheme, because the submission then closes. Use Open or find.",
+  endorsements: "An endorsement file is loaded. The chat does not open another scheme, because the file then closes. Use Open or find.",
+  openCase: "A case is open. The chat does not open another scheme, because the case then closes. Use Open or find.",
+  proposal: (number: number) =>
+    `Proposal ${number} waits for Confirm. Assist does not open a scheme in the chat, because the proposal then stops. Confirm it, or use Open or find.`,
+} as const;
+
 type FindReads = { sources: Source[]; notRead: string[] };
 
 // The reads of the find panel for Context: the case records of the scheme, then the client search.
 function joinContext(a: FindReads, b: FindReads): FindReads {
   return { sources: [...a.sources, ...b.sources], notRead: [...a.notRead, ...b.notRead] };
 }
-export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width, storage }: LoopWorkspaceProps) {
+export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width, storage, chat: chatOn = false }: LoopWorkspaceProps) {
   const loop = useLoop({ session, fetch, onSessionEnded });
   const scheme = useOpenScheme({ session, fetch, onSessionEnded, loop });
   // Browser storage of the import and of the write plan: the import map, the kept choices of the mapping review, and
@@ -584,7 +601,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       : undefined;
 
   const replies = loop.messages.filter((message) => message.speaker === "assist");
-  const lastReply = replies.length > 0 ? replies[replies.length - 1].text : greetingText(environment);
+  const lastMessage = replies.length > 0 ? replies[replies.length - 1] : undefined;
+  const firstText = chatOn ? chatGreetingText(environment) : greetingText(environment);
+  // A chat reply shows in the dock after its end only. See chat-reply.ts.
+  const lastReply = typeof lastMessage?.chat === "object" ? dockLine(lastMessage.chat) : (lastMessage?.text ?? firstText);
   // useMemo keeps the same list while the proposals are the same, so the History report below runs only on a change.
   const items: SessionItem[] = useMemo(
     () => loop.proposals.map(({ number, proposal }) => ({ id: proposal.id, number, title: proposal.title })),
@@ -649,18 +669,65 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   });
 
   const { subject } = scheme;
+  const ingestRuns = ingest.state.kind === "loading" || ingest.state.kind === "mapping" || ingest.retrying.size > 0;
+  const exportReads = scheme.subject !== undefined && exporter.stateFor(scheme.subject.schemeId).status === "reading";
+  // Slice 13 Task 10: the chat. It opens a scheme with the open of this page, and never over work that the open drops.
+  const chatOpened = useRef(0);
+  const chatBlock = (): string | undefined => {
+    if (importOff || buildHeld || requests.busy || caseRequest.busy || resume.continuing || ingestRuns || exportReads) return CHAT_OPEN_TEXT.running;
+    if (scheme.openCount() !== chatOpened.current) return CHAT_OPEN_TEXT.byHand;
+    if (buildOpen) return CHAT_OPEN_TEXT.build;
+    if (importer.state.status !== "empty") return CHAT_OPEN_TEXT.bundle;
+    if (cases.openCase) return CHAT_OPEN_TEXT.openCase;
+    if (ingest.state.kind !== "empty") return CHAT_OPEN_TEXT.submission;
+    if (subjectSchemeId !== undefined && endorsementLoader.stateFor(subjectSchemeId).status !== "idle") return CHAT_OPEN_TEXT.endorsements;
+    const waits = loop.proposals.find(({ proposal: { id } }) => edit.canConfirm(id) && edit.isCurrent(id) && !edit.isRetired(id));
+    return waits && CHAT_OPEN_TEXT.proposal(waits.number);
+  };
+  // The turn asks at the moment of a call, so it reads the last render.
+  const chatBlockNow = useRef(chatBlock);
+  chatBlockNow.current = chatBlock;
+  const chat = useChat({
+    session,
+    fetch,
+    onSessionEnded,
+    loop,
+    // The mode at the first use. Task 11 adds the choice.
+    mode: "fast",
+    onStart: () => {
+      chatOpened.current = scheme.openCount();
+    },
+    state: () => ({ environment, scheme: scheme.openChoice(), openBlocked: chatBlockNow.current() }),
+    openScheme: async (choice, client, signal) => {
+      // The person can start other work while the tool reads the scheme record.
+      if (signal.aborted || chatBlockNow.current() !== undefined) return false;
+      const opening = scheme.open(choice, client);
+      const count = scheme.openCount();
+      chatOpened.current = count;
+      const cancel = () => {
+        if (scheme.openCount() === count) scheme.cancelOpen();
+      };
+      signal.addEventListener("abort", cancel);
+      const opened = await opening;
+      signal.removeEventListener("abort", cancel);
+      // The next call reads the state of the page, so let the page render the open scheme first.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return opened !== undefined;
+    },
+  });
   const composer = useComposerSender({
     viewKind: view.kind,
     scheme,
     rulesRead: rules.data !== undefined,
     statusProposal: shown !== undefined && statusChange.isStatusProposal(shown.proposal.id),
     buildOpen,
-    senders: { echo: loop.send, schemeEdit: edit.send, rules: requests.send, cases: caseRequest.send },
+    caseOpen: cases.openCase !== undefined,
+    senders: { echo: loop.send, schemeEdit: edit.send, rules: requests.send, cases: caseRequest.send, ...(chatOn ? { chat: chat.send } : {}) },
     setDraft: loop.setDraft,
     say: loop.say,
   });
   const composerBusy =
-    loop.busy || edit.busy || requests.busy || caseRequest.busy || (subject !== undefined && scheme.status === "opening");
+    loop.busy || edit.busy || requests.busy || caseRequest.busy || chat.busy || (subject !== undefined && scheme.status === "opening");
 
   const loadedCase = ruleTest.view.kind === "loaded" ? ruleTest.view : undefined;
   // The run of a test request starts once its case is loaded. A read that fails or is refused ends the wait, and the
@@ -732,8 +799,6 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // "Start" in the subject bar (slice 7 Task 16). It clears the subject, the open case, and the proposal column, so the
   // start cards show again. The proposals of the session stay. It shows while any of the three is open. It is off as
   // "Import a bundle" is, and also while a request in words, a submission run, or an export read is in progress.
-  const ingestRuns = ingest.state.kind === "loading" || ingest.state.kind === "mapping" || ingest.retrying.size > 0;
-  const exportReads = scheme.subject !== undefined && exporter.stateFor(scheme.subject.schemeId).status === "reading";
   const startOff = importOff || composerBusy || ingestRuns || exportReads || buildHeld;
   // "Load endorsements" (slice 11 Task 3): an open scheme, in a session that can write. It shows, but is off, while any run or
   // a bundle export read is in progress, because the load reads through the queue of the export.
@@ -1204,6 +1269,12 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
 
   return (
     <>
+      {/* The chat says here when a reply starts and ends. The text of the reply is not live. */}
+      {chatOn && (
+        <p className="visually-hidden" role="status" data-testid="chat-status">
+          {chat.status}
+        </p>
+      )}
       <SubjectBar
         session={session}
         fetch={fetch}
@@ -1254,9 +1325,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         width={width}
         storage={storage}
         conversation={
-          <Conversation environment={environment} messages={loop.messages} />
+          <Conversation environment={environment} messages={loop.messages} chat={chatOn} />
         }
-        composer={<Composer draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} />}
+        composer={<Composer draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? chat : undefined} />}
         lastReply={lastReply}
         messageCount={1 + loop.messages.length}
         context={

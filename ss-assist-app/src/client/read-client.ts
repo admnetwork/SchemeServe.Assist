@@ -11,10 +11,16 @@ export function readClientOf(api: ApiClient): ReadClient {
 }
 
 // The read functions of src/client take an ApiClient. This client gives them one that refuses each write and sends
-// nothing. The chat also opens a scheme with it.
-export function refuseWrites(client: ReadClient): ApiClient {
+// nothing.
+function refuseWrites(client: ReadClient): ApiClient {
   const refuse = () => Promise.resolve({ ok: false, kind: "read-only" } as const);
   return { get: client.get, post: refuse, put: refuse, patch: refuse, delete: refuse };
+}
+
+// The client that opens a scheme for the chat, from the client of the usage job. The open of a scheme reads only, and this
+// client makes sure of it.
+export function readOnlyApi(api: ApiClient): ApiClient {
+  return refuseWrites(readClientOf(api));
 }
 
 // The reads that a chat tool can use.
