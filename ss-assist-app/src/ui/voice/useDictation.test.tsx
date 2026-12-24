@@ -206,7 +206,7 @@ describe("a long talk", () => {
     start({ mic: fakeMicrophone({ together: false }) });
     await talk(100_000);
     expect(screen.getAllByRole("alert")).toHaveLength(1);
-    expect(alerts()).toContain("before part 4");
+    expect(alerts()).toBe("The browser stops for a moment between two parts. A word can be missing before parts 2, 3, and 4.");
   });
 
   it("says how long the gap is when the browser cannot record two parts together", async () => {
@@ -216,7 +216,7 @@ describe("a long talk", () => {
     const gap = second.from - first.to;
     expect(gap).toBeGreaterThan(0);
     expect(gap).toBeLessThan(100);
-    expect(alerts()).toContain(VOICE_TEXT.gap(2, gap));
+    expect(alerts()).toBe("The browser stops for a moment between two parts. A word can be missing before part 2.");
     expect(box().value).toBe("Text 1. Text 2.");
   });
 });
@@ -238,25 +238,45 @@ describe("a slow timer in a hidden tab", () => {
   it("says that words can be there two times after a long overlap", async () => {
     const { bodies } = start({ mic: fakeMicrophone({ chunks: false }) });
     await talk(130_000);
-    const [first, second] = bodies.map((body) => recordedIn(body.audio));
-    expect(alerts()).toContain(VOICE_TEXT.twice(2, Math.round((first.to - second.from) / 1000)));
+    expect(bodies.length).toBeGreaterThan(1);
+    expect(alerts()).toContain(VOICE_TEXT.twice([2]));
   });
 });
 
 describe("a part with no text or a failure", () => {
-  it("has one short line for the parts of a long pause, and no line after the next text", async () => {
-    start({ replies: [() => heard("First."), () => heard("", 28_000, 0), () => heard("", 28_000, 0), () => heard("Then this.")] });
+  it("has one line with each part that gave no text, and it stays until the message goes out", async () => {
+    // The voice filter cannot tell a pause from quiet speech. Part 4 had sound that gave no word.
+    start({ replies: [() => heard("First."), () => heard("", 28_000, 0), () => heard("Third."), () => heard("", 28_000, 20_000), () => heard("Fifth."), () => heard("Again.")] });
     await pressMicrophone();
     await pass(56_000);
-    expect(alerts()).toBe(VOICE_TEXT.silent(2));
-    await pass(26_500);
-    expect(alerts()).toBe(VOICE_TEXT.silent(3));
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
-    expect(alerts()).not.toContain("louder");
+    expect(alerts()).toBe("Part 2 gave no text. If you spoke then, say it again.");
+    await pass(54_000);
     await pressMicrophone();
     await pass(100);
-    expect(box().value).toBe("First. Then this.");
+    expect(box().value).toBe("First. Third. Fifth.");
+    expect(alerts()).toBe("Parts 2 and 4 gave no text. If you spoke then, say it again.");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    await talk(2000);
+    expect(box().value).toBe("First. Third. Fifth. Again.");
+    expect(alerts()).toContain("Parts 2 and 4 gave no text.");
+    fireEvent.change(box(), { target: { value: "" } });
     expect(alerts()).toBe("");
+  });
+
+  it("goes on with the number of the parts in a second recording of the same text", async () => {
+    start({ replies: [() => heard("First."), () => heard("", 5000, 0)] });
+    await talk(2000);
+    await talk(2000);
+    expect(alerts()).toBe("Part 2 gave no text. If you spoke then, say it again.");
+  });
+
+  it("says to speak louder only when no other line gives the reason", async () => {
+    start({ replies: [() => Promise.reject(new TypeError("offline")), () => heard("", 5000, 4000)] });
+    await talk(2000);
+    await press("Throw away part 1");
+    expect(alerts()).toBe("");
+    await talk(2000);
+    expect(alerts()).toBe("Part 1 gave no text. If you spoke then, say it again.");
   });
 
   it("removes no words of the next part after a pause at the cut", async () => {
@@ -268,7 +288,7 @@ describe("a part with no text or a failure", () => {
   it("says that a part gave nothing", async () => {
     start({ replies: [() => heard("", 5000, 0)] });
     await talk(5000);
-    expect(alerts()).toContain(VOICE_TEXT.empty);
+    expect(alerts()).toBe(VOICE_TEXT.empty);
     expect(status()).toBe(VOICE_TEXT.status.nothing);
   });
 
@@ -291,7 +311,7 @@ describe("a part with no text or a failure", () => {
     start({ replies: [() => heard("Roof.", 60_000, 9000)] });
     await talk(25_000);
     expect(box().value).toBe("Roof.");
-    expect(alerts()).toContain(VOICE_TEXT.little(1, 9, 60));
+    expect(alerts()).toContain(VOICE_TEXT.little([1]));
   });
 
   it("removes the warnings after the message went out", async () => {

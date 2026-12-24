@@ -23,46 +23,62 @@ describe("afterOverlap", () => {
     expect(afterOverlap(before, text)).toEqual({ text: rest, broken });
   });
 
-  // Each pair has the form of a join in the dictation probe: a word that the cut broke or that the model read in another way.
   // The number is the count of the words of the part that start in the overlap.
   it.each([
-    ["an end mark at the cut", "I want the message to be a little...", "I want the message to be a little more friendly.", 8, "little more friendly.", "little..."],
-    ["other words at the start", "and that is where most of our losses...", "And this is where most of our losses are from.", 9, "losses are from.", "losses..."],
-    ["another last word", "when the turnover goes up, and the wages take...", "Then the turnover goes up, and the wages stay the same.", 9, "stay the same.", "take..."],
-    ["two other last words", "the water must be off, or the escape of water.", "Water must be off, or the escape on water cover stops.", 8, "on water cover stops.", "of water."],
+    ["an end mark at the cut", "I want the message to be a little...", "want the message to be a little more friendly.", 7, "little more friendly.", "little..."],
     ["a filler at the start", "and somebody checks the store,", "Erm, somebody checks the store at night", 5, "at night", ""],
-    ["a broken word with a mark", "When there is no plan we decline, and I would like the word-", "When we decline, and I would like the wording of it", 8, "wording of it", "word-"],
-    ["a sign after the figure", "the excess is 50", "excess is 50% of the loss", 3, "50% of the loss", "50"],
-  ])("joins at the shared words with %s", (_, before, text, count, rest, broken) => {
+    ["a broken word with a mark", "we decline, and I would like the word-", "We decline, and I would like the wording of it", 8, "wording of it", "word-"],
+    ["a figure with no sign at the cut", "the excess is 50", "excess is 50% of the loss", 3, "50% of the loss", "50"],
+    ["a comma between thousands", "the limit is 1,000", "limit is 1000 pounds", 3, "pounds", ""],
+    ["a sign and an end mark", "the limit is £50.", "limit is £50, and no more", 3, "£50, and no more", "£50."],
+    ["a cut word at the two edges", "the indemnity limit is fi", "demnity limit is five hundred", 4, "five hundred", "fi"],
+    ["one word more than the count", "we go to the yard and", "the yard and then out", 2, "then out", ""],
+  ])("joins at the same words with %s", (_, before, text, count, rest, broken) => {
     expect(afterOverlap(before, text, count)).toEqual({ text: rest, broken });
   });
 
   // A word that is there two times is a smaller fault than a word or a figure that goes away with no sign.
+  const TWO_COVERS = ["The contents cover is fifty thousand pounds.", "The stock cover is fifty thousand pounds, and the tools are extra."] as const;
   it.each([
-    ["a pause at the cut, and a sentence of the same form", "The contents cover is fifty thousand pounds.", "The stock cover is fifty thousand pounds, and the tools are extra.", 0],
+    ["a pause at the cut, and a sentence of the same form", ...TWO_COVERS, 0],
+    ["the same sentences and a wrong count of 1", ...TWO_COVERS, 1],
+    ["the same sentences and a wrong count of 8", ...TWO_COVERS, 8],
+    ["the same sentences and no word times", ...TWO_COVERS, null],
     ["one word in the overlap", "the contents cover is fifty thousand pounds", "pounds. The stock cover is fifty thousand pounds and", 1],
     ["a pause in a list", "the first excess is 250 pounds, the second excess is 500 pounds", "The third excess is 500 pounds, and the last one is nil", 0],
+    ["the same list and a wrong count", "the second excess is 500 pounds", "The third excess is 500 pounds, and the last is nil", 6],
     ["the same words again after a pause", "Do not bind the case.", "Do not bind the case. I mean it.", 0],
     ["another figure in digits", "so the sum insured is 15,000 pounds for stock", "The sum insured is 50,000 pounds for stock and", 8],
     ["another figure in words", "so the sum insured is fifteen thousand pounds now", "The sum insured is fifty thousand pounds now and", 8],
     ["not and now", "the flat roof is not covered by this policy", "The flat roof is now covered by this policy because", 9],
     ["not and now at the start", "is not covered by this policy at any time", "Now covered by this policy at any time unless", 8],
     ["can and can't", "the client can cancel the policy at any time", "The client can't cancel the policy at any time unless", 9],
-    ["a last word that can be a figure", "we agreed that the limit for this is fifteen", "we agreed that the limit for this is fifty thousand", 9],
+    ["fifteen and fifty at the cut", "we agreed that the limit for this is fifteen", "we agreed that the limit for this is fifty thousand", 9],
     ["not in one text", "we say that the flat roof of the shop is covered", "say that the flat roof of the shop is not covered", 9],
     ["a no that only the next text has", "wants a plan for the water, and a named person.", "There is no plan for the water, and a named person who signs it.", 11],
-    ["another word between the shared words", "so we ask once for the whole site, and...", "We ask once for the pole site, and then about the shed.", 8],
+    ["another word between the same words", "so we ask once for the whole site, and...", "We ask once for the pole site, and then about the shed.", 8],
     ["a figure with other digits", "the limit is 1.5", "limit is 15 million", 3],
     ["another sentence on the same case", "please do not bind the case today", "Please do not close the case today either", 7],
+    ["figures with a hyphen at the cut", "we said that the limit for tools is thirty-five", "said that the limit for tools is forty-five thousand", 8],
+    ["figures with a hyphen at the start", "so forty-five thousand is the limit for the", "thirty-five thousand is the limit for the tools", 8],
+    ["a hyphen in one text", "the limit for the tools is fifty-five", "limit for the tools is fifty five thousand", 7],
+    ["another month", "the cover for the shop starts on the first of March", "cover for the shop starts on the first of May next year", 11],
+    ["another day", "the cover for the shop starts on the first", "cover for the shop starts on the third of May", 9],
+    ["double and triple", "the limit for the whole site is double", "limit for the whole site is triple now", 7],
+    ["another date", "it starts for the shop on 1/12/2026", "starts for the shop on 11/2/2026 at noon", 6],
+    ["a fraction", "the share of the loss is 1/2", "share of the loss is 12 percent", 6],
+    ["a time", "the shop opens at 1:30", "shop opens at 130 High Street", 4],
+    ["a percent sign that goes away", "the excess is 50%", "excess is 50 of the loss", 3],
+    ["a percent sign between the same words", "the excess is 50% of the", "excess is 50 of the loss", 5],
+    ["another money sign", "the excess is £50 for the", "excess is $50 for the shop", 5],
+    ["another size of money", "limit is £5 for all", "limit is £5m for all claims", 5],
+    ["excluded and included", "for the shop the flood cover is excluded", "the shop the flood cover is included now", 7],
+    ["another first word", "and that is where most of our losses...", "And this is where most of our losses are from.", 9],
+    ["another last word", "when the turnover goes up, and the wages take...", "When the turnover goes up, and the wages stay the same.", 9],
+    ["another small word", "the water must be off, or the escape of water.", "Water must be off, or the escape on water cover stops.", 8],
+    ["two words more than the count", "we go to the yard and then", "the yard and then out", 2],
   ])("keeps both texts with %s", (_, before, text, count) => {
     expect(afterOverlap(before, text, count)).toEqual({ text, broken: "" });
-  });
-
-  it("removes only the exact words of the two ends when the model gave no word times", () => {
-    expect(afterOverlap("The roof is flat and the limit is", "the limit is five million.", null)).toEqual({ text: "five million.", broken: "" });
-    const before = "when the turnover goes up, and the wages take...";
-    const text = "Then the turnover goes up, and the wages stay the same.";
-    expect(afterOverlap(before, text, null)).toEqual({ text, broken: "" });
   });
 
   it.each([
@@ -91,9 +107,9 @@ describe("the join of many made-up lists", () => {
   const pick = <T,>(items: readonly T[]): T => items[upTo(items.length)]!;
   const AMOUNTS = ["fifty thousand", "fifty five thousand", "fifteen thousand", "250", "500", "1,000", "1.5 million", "15 million", "15,000", "50,000"];
   const THINGS = ["contents", "stock", "tools", "buildings", "glass", "money"];
-  const MISREAD = ["the", "plan", "not", "now", "15,000", "fifty", "a", "no", "can", "can't"];
-  const CAREFUL = /^(no|not|never|nil|\S*n't|fif\w+|five|thousand|million|[\d.,]+)$/;
-  const plain = (word: string) => word.toLowerCase().replace(/[.,!?-]+$/, "");
+  const MISREAD = ["the", "plan", "not", "now", "15,000", "fifty", "a", "no", "can", "can't", "thirty-five", "forty-five", "1/12/2026", "11/2/2026", "£50", "$50", "50%", "50", "March", "May", "excluded", "included"];
+  // The words are the same without the letter case, the marks at the end, and the comma between thousands.
+  const plain = (word: string) => word.toLowerCase().replace(/[.,!?-]+$/, "").replace(/,(?=\d{3})/g, "");
 
   function list(): string[] {
     const form = upTo(4);
@@ -111,7 +127,7 @@ describe("the join of many made-up lists", () => {
     ["one or two words in the overlap", 2, 0],
     ["many words in the overlap", 8, 0],
     ["words that the model read in another way", 8, 3],
-  ])("removes no word after the overlap, and no figure and no negation with no copy left: %s", (_, most, misread) => {
+  ])("removes no word after the overlap, and no word with no copy left: %s", (_, most, misread) => {
     seed = 7;
     for (let n = 0; n < 3000; n += 1) {
       const words = list();
@@ -136,10 +152,11 @@ describe("the join of many made-up lists", () => {
       expect(gone, said).toBeLessThanOrEqual(count + 1);
       expect(next.slice(gone), said).toEqual(rest);
       if (gone > count) expect(plain(kept[kept.length - 1]!), said).toBe(plain(next[count]!));
-      const left = new Set([...kept, ...rest].map(plain));
-      const lost = [...before, ...next].map(plain).filter((word) => CAREFUL.test(word) && !left.has(word));
-      // A figure that the cut broke, such as "15" of "15,000", gives its place to the whole figure.
-      expect(lost.filter((word) => !rest[0]?.startsWith(word)), said).toEqual([]);
+      // Each word that goes away has an equal copy in the box, or its full form when the cut broke it.
+      const left = [...kept, ...rest].map(plain);
+      const removed = [...broken.split(" ").filter(Boolean), ...next.slice(0, gone)].map(plain);
+      const cutWords = [plain(before[cut - 1]!), plain(next[0]!)];
+      for (const word of removed) expect(left.includes(word) || (cutWords.includes(word) && left.some((full) => full.startsWith(word) || full.endsWith(word))), `${word}: ${said}`).toBe(true);
     }
   }, 20_000);
 });
