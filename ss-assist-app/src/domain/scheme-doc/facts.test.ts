@@ -515,7 +515,14 @@ describe("the mark of a condition", () => {
     ["a normal question", NORMAL, "none"],
     ["an amount that a person gives", { type: "Get Answer", values: { QuestionName: "VoluntaryExcess" }, testValue: "5000" }, "none"],
     ["a premium", { type: "Get Answer", values: { QuestionName: "BasicPremiumTotal" }, testValue: "5000" }, "commercial"],
-    ["a question with a charge", { type: "Table Row Count", values: { QuestionName: "StockItems" }, testValue: "3" }, "commercial"],
+    ["a question with a charge", { type: "Table Row Count", values: { QuestionName: "StockItems" }, testValue: "3" }, "none"],
+    ["a column of a question with a charge", { type: "Get Table Column (by name)", values: { QuestionName: "StockItems", ColumnName: "Value" }, testValue: "5000" }, "none"],
+    ["a column index of a question with a charge", { type: "Get Table Column", values: { QuestionName: "StockItems", ColumnIndex: "2" }, testValue: "5000" }, "none"],
+    ["a formula of a question with a charge", formula("[StockItems_Row#1_Value] > 5000"), "none"],
+    ["the amount of a charge", { type: "Get Answer", values: { QuestionName: "StockCharge" }, testValue: "3" }, "commercial"],
+    ["a question of the Calculation group", { type: "Get Answer", values: { QuestionName: "Hazard" }, testValue: "3" }, "commercial"],
+    ["a rating figure", { type: "Get Answer", values: { QuestionName: "SiteTotal" }, testValue: "3" }, "commercial"],
+    ["a name with a money word", { type: "Get Answer", values: { QuestionName: "MinimumPremium" }, testValue: "3" }, "commercial"],
     ["a column with a rate", { type: "Get Multipage Child (by name)", values: { QuestionName: "Venue", ColumnName: "SiteRate" }, testValue: "3" }, "commercial"],
     ["a normal column", { type: "Get Multipage Child (by name)", values: { QuestionName: "Venue", ColumnName: "Town" }, testValue: "x" }, "none"],
     ["a column index of a table with a rate", { type: "Get Multipage", values: { QuestionName: "Venue", ColumnIndex: "2" }, testValue: "x" }, "commercial"],
@@ -533,6 +540,22 @@ describe("the mark of a condition", () => {
 
   it.each(cases)("is decided for %s", (_name, condition, reason) => {
     expect(reasonOf([condition], [REFER], FIGURES)).toBe(reason);
+  });
+
+  // The words of the name count, and not a part of a word. A load and a discount are also normal words of a risk.
+  it.each([
+    ["MaximumFloorLoad", "none"], ["LoadingBay", "none"], ["LoadBearingWalls", "none"], ["DiscountStore", "none"], ["CorporateClient", "none"], ["RateableValue", "none"],
+    ["Description", "none"], ["Taxi", "none"], ["Coffee", "none"], ["Decommissioning", "none"],
+    ["TargetPremium", "commercial"], ["target_rate", "commercial"], ["PolicyFee2", "commercial"], ["BrokerCommission", "commercial"], ["IPTTotal", "commercial"], ["LocalTax", "commercial"],
+  ])("reads the words of the name %s", (name, reason) => {
+    const named = ok(set((made) => void made.questionPages[0].questions.push({ ...made.questionPages[0].questions[0], formName: name })));
+    expect(reasonOf([{ type: "Get Answer", values: { QuestionName: name }, testValue: "3" }], [REFER], { questionSet: named, publishedSet: named })).toBe(reason);
+  });
+
+  it("is unknown for a question with a charge when Assist did not read a set", () => {
+    const rows: Part = { type: "Table Row Count", values: { QuestionName: "StockItems" }, testValue: "3" };
+    expect(reasonOf([rows], [REFER], { publishedSet: http(500) })).toBe("unknown");
+    expect(reasonOf([ALWAYS], [setAnswer("StockItems", "Yes")], { publishedSet: http(500) })).toBe("commercial");
   });
 
   it("is internal for each type that has no words", () => {
@@ -554,6 +577,9 @@ describe("the mark of a trigger", () => {
   it.each([
     ["a normal answer", {}, "none"],
     ["a premium", { testQuestionName: "BasicPremiumTotal", testValue: "5000" }, "commercial"],
+    ["a question with a charge", { testQuestionName: "StockItems", testParameterColumnIndex: 2, testValue: "5000" }, "none"],
+    ["a column alone of a question with a charge", { testQuestionName: "Value", testValue: "5000" }, "none"],
+    ["the amount of a charge", { testQuestionName: "StockCharge", testValue: "3" }, "commercial"],
     ["a table with a rate", { testQuestionName: "Venue", testParameterColumnIndex: 2 }, "commercial"],
     ["a bare column with a rate", { testQuestionName: "SiteRate" }, "commercial"],
     ["another field that is a premium", { testValueType: "Field", testValue: "MinimumPremium" }, "commercial"],
