@@ -4,7 +4,6 @@ import { afterOverlap, insertSpoken, isLittleSpeech, movePlace } from "./spoken-
 describe("afterOverlap", () => {
   it.each([
     ["the words of the overlap once", "The roof is flat and the limit is", "the limit is five million.", "five million."],
-    ["one shared word", "We ask for the", "The age of the roof.", "age of the roof."],
     ["another case and other marks", "It covers fire, theft", "Fire theft, and flood.", "and flood."],
     ["a whole part that is only the overlap", "and that is the end.", "That is the end.", ""],
     ["a first word that the cut broke", "the indemnity limit is", "demnity limit is five.", "five."],
@@ -17,6 +16,8 @@ describe("afterOverlap", () => {
     ["no shared words", "The roof is flat.", "Now the walls."],
     ["a different first word", "the roof limit is", "Our limit is five."],
     ["one shared word that is not at the end", "check the roof", "The walls."],
+    ["one shared word", "Is it flat", "Flat roofs cost more."],
+    ["the same start of two sentences", "The roof is flat.", "The roof is old."],
     ["no text before", "", "The walls."],
   ])("removes nothing with %s", (_, before, text) => {
     expect(afterOverlap(before, text)).toBe(text);

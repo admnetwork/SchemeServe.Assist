@@ -452,6 +452,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
 
   const offer = useMemo<ChatOffer | undefined>(() => waiting && { label: waiting.kind === "pause" ? CHAT_TEXT.continue : CHAT_TEXT.fast, take }, [waiting, take]);
 
+  // whyNot also stops the audio of the microphone (slice 13 Task 25).
   // stop is absent while no turn runs, and reset is absent before the first message.
-  return { busy, send, status, offer, stop: busy ? stop : undefined, reset: started ? reset : undefined };
+  return { busy, send, whyNot, status, offer, stop: busy ? stop : undefined, reset: started ? reset : undefined };
 }

@@ -53,6 +53,8 @@ import { useChatSettings } from "./chat/chat-settings";
 import { DATA_CHOICE_NOTE } from "./chat/ChatSettings";
 import { useChat, type KnownCase } from "./chat/useChat";
 import { Composer } from "./Composer";
+import { namesForSpeech } from "../domain/voice/names";
+import { MICROPHONE_OFF, useDictation } from "./voice/useDictation";
 import { CompareVersions } from "./CompareVersions";
 import { ContextPart } from "./ContextPart";
 import { RulesControlProvider, SourceReaderProvider, type RulesControl } from "./parts/source-reader";
@@ -758,6 +760,22 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     say: loop.say,
   });
   const canChange = composer.choice === true;
+  // The microphone of the composer (slice 13 Task 25). When the text goes to the chat, the audio has the rules of the chat: no
+  // audio goes out before the data choice, and none with "Hide personal data" while the chat cannot hide the text.
+  const dictation = useDictation({
+    session,
+    fetch,
+    value: loop.draft,
+    onValue: loop.setDraft,
+    schemeId: subjectSchemeId,
+    names: () => namesForSpeech(scheme.openedSet?.schemeId === subjectSchemeId ? scheme.openedSet?.set : undefined),
+    blocked: () => {
+      if (!composer.toChat) return undefined;
+      const data = chatSettings.dataNow();
+      return data === undefined ? MICROPHONE_OFF : data === "hide" ? chat.whyNot() : undefined;
+    },
+  });
+  const voice = { dictation, off: composer.toChat && chatSettings.data === undefined ? MICROPHONE_OFF : undefined, asSpoken: chatSettings.data === "hide" };
   const composerBusy =
     loop.busy || edit.busy || requests.busy || caseRequest.busy || chat.busy || (subject !== undefined && scheme.status === "opening");
 
@@ -1359,7 +1377,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         conversation={
           <Conversation environment={environment} messages={loop.messages} chat={chatOn} />
         }
-        composer={<Composer draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, offerOff: chatSettings.data === undefined, settings: composer.toChat ? chatSettings : undefined, change: canChange ? { on: changeChosen, set: (on) => setChangeFor(on ? subjectSchemeId : undefined) } : undefined } : undefined} />}
+        composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, offerOff: chatSettings.data === undefined, settings: composer.toChat ? chatSettings : undefined, change: canChange ? { on: changeChosen, set: (on) => setChangeFor(on ? subjectSchemeId : undefined) } : undefined } : undefined} />}
         lastReply={lastReply}
         messageCount={1 + loop.messages.length}
         context={

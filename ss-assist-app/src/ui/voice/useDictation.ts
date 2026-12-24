@@ -1,0 +1,341 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { FetchLike } from "../../client/auth";
+import type { Session } from "../../client/session";
+import type { JobContext } from "../../domain/usage/job-context";
+import { afterOverlap, insertSpoken, isLittleSpeech, movePlace } from "../../domain/voice/spoken-text";
+import { useJobs } from "../usage/useJobs";
+import { recordingBrowser, startTalk, type AccessProblem, type RecordedPart, type RecordingBrowser, type Talk } from "./recording";
+import { sendAudio, type SendProblem } from "./send-audio";
+
+// Speech to text for one box (slice 13 Task 25). Spec: docs/specs/doing/slice-13-chat-and-generation.md, "Voice".
+// The text goes into the box, and the person reads it, changes it, and sends it. This hook sends no message and confirms
+// nothing. The caller keeps its Send or its Confirm off while busy is true.
+//
+// The audio is in page memory only, and nothing writes it to browser storage. A part goes away when its text comes, or when
+// the person throws it away. Another scheme, a new session, a closed page, and an unmount stop the microphone and remove all.
+
+export const VOICE_TEXT = {
+  asSpoken: 'The microphone sends the audio to the model as spoken. "Hide personal data" does not change it. It applies only to the text of a chat message.',
+  status: {
+    asking: "The browser asks for the microphone. Allow it to start.",
+    on: "Recording. Press Escape to stop.",
+    writing: "The microphone is off. Assist writes the text.",
+    done: "The text is in the box. Read it before you send it.",
+    nothing: "The microphone is off. No new text came.",
+  },
+  access: {
+    refused: "The browser does not permit the microphone for this page. Allow the microphone in the site settings of the browser, then try again.",
+    policy: "This page has no permission to use the microphone. A setting of the site or of its frame blocks it. Tell your administrator.",
+    none: "The browser finds no microphone. Connect one, then try again.",
+    inUse: "The browser cannot use the microphone. Another program can have it. Close that program, then try again.",
+    failed: "The microphone did not start. Try again.",
+  } satisfies Record<AccessProblem, string>,
+  lost: "The microphone went away, so the recording stopped. Assist keeps the speech until that time.",
+  broken: "The browser stopped the recording. Assist keeps the speech until that time. Press the microphone to go on.",
+  otherScheme: "The recording stopped, because you opened another scheme. Assist removed the audio that had no text yet.",
+  empty: (part: number) => `Part ${part} gave no text. The model found no speech in it. Speak louder or nearer to the microphone, and say it again.`,
+  little: (part: number, speech: number, audio: number) => `The model used only ${speech} of the ${audio} seconds of part ${part}. It can miss quiet speech. Compare the text with what you said.`,
+  gap: (part: number, ms: number) => `The browser stopped for ${ms} ms before part ${part}. A word can be missing there.`,
+  failed: {
+    "rate-limited": "The model is busy. Wait a minute, then try again.",
+    "time-limit": "The model reached its time limit.",
+    unavailable: "The model is not available now.",
+    "unreadable-audio": "The model cannot read this recording. Say it again.",
+    unsupported_type: "Assist cannot read the type of recording that this browser makes. Use Chrome, Edge, or Safari.",
+    too_large: "The recording is too large. Say it again.",
+    refused: "The Assist server refused the recording. Your sign-in can be over.",
+    unreachable: "Assist could not reach the Assist server.",
+    failed: "The model did not write this part.",
+  } satisfies Record<SendProblem, string>,
+} as const;
+
+// The reason of the composer before the data choice of the chat.
+export const MICROPHONE_OFF = "The microphone is off. First choose how the chat uses personal data.";
+
+// A second try cannot help.
+const FINAL: readonly SendProblem[] = ["unreadable-audio", "unsupported_type", "too_large"];
+
+type Part = RecordedPart & { number: number; state: "sending" | "failed" | "ready"; text: string };
+
+export type FailedPart = { number: number; message: string; canRetry: boolean };
+
+type View = {
+  phase: "off" | "asking" | "on";
+  startedAt: number;
+  // True while a text or the last part is still to come.
+  writing: boolean;
+  failed: readonly FailedPart[];
+  // Problems that need no action, in the order of the parts.
+  notes: readonly string[];
+  error?: string;
+  // How the last recording ended. Undefined before the first one.
+  end?: "done" | "nothing";
+};
+
+const OFF: View = { phase: "off", startedAt: 0, writing: false, failed: [], notes: [] };
+
+type DictationOptions = {
+  session: Session;
+  fetch: FetchLike;
+  // The text of the box, and its setter.
+  value: string;
+  onValue: (text: string) => void;
+  // The scheme of the box. A change stops the microphone and removes the audio.
+  schemeId?: number;
+  // The names for the spelling, from the question set only. See namesForSpeech.
+  names: () => readonly string[];
+  // Why no audio can go out now. Undefined when it can. Each part asks before it goes out.
+  blocked?: () => string | undefined;
+  // Tests give a double. Null: the browser cannot record.
+  browser?: RecordingBrowser | null;
+};
+
+export type Dictation = Omit<View, "end"> & {
+  supported: boolean;
+  // True while the microphone is on, and while a part has no text yet. The box is not complete.
+  busy: boolean;
+  status: string;
+  // Start, or stop and keep the text.
+  toggle: () => void;
+  // Stop, and remove the audio with no text.
+  drop: () => void;
+  retry: (part: number) => void;
+  discard: (part: number) => void;
+  // The element of the box. Microphone gives it, also after a new mount.
+  attach: (element: HTMLTextAreaElement | null) => () => void;
+};
+
+const seconds = (ms: number) => Math.round(ms / 1000);
+
+export function useDictation({ session, fetch, value, onValue, schemeId, names, blocked, browser: given }: DictationOptions): Dictation {
+  const jobs = useJobs("voice", session, fetch);
+  const [browser] = useState(() => (given === undefined ? recordingBrowser() : given));
+  const [view, setView] = useState<View>(OFF);
+  const latest = useRef({ onValue, names, blocked });
+  latest.current = { onValue, names, blocked };
+
+  const talk = useRef<Talk | undefined>(undefined);
+  const job = useRef<JobContext | undefined>(undefined);
+  const controller = useRef(new AbortController());
+  // The parts with no text in the box yet, in order.
+  const parts = useRef<Part[]>([]);
+  const count = useRef(0);
+  const wrote = useRef(false);
+  // The text of the part before the first one of parts, for the words of the overlap.
+  const before = useRef("");
+  const messages = useRef(new Map<number, FailedPart>());
+
+  // The box: its text now, the place of the next text, and its element.
+  const text = useRef(value);
+  const place = useRef(0);
+  const element = useRef<HTMLTextAreaElement | null>(null);
+  const isUsed = useRef(false);
+  const caret = useRef<[number, number] | undefined>(undefined);
+
+  useLayoutEffect(() => {
+    if (value !== text.current) {
+      place.current = movePlace(text.current, value, place.current);
+      text.current = value;
+      // The message went out, or the person cleared the box. The lines on its text then say nothing.
+      if (value === "") setView((now) => ({ ...now, notes: [], end: undefined }));
+    }
+    // React moved the caret to the end when it set the new text.
+    if (caret.current) element.current?.setSelectionRange(...caret.current);
+    caret.current = undefined;
+  }, [value]);
+
+  const show = useCallback((change: Partial<View> = {}) => {
+    setView((now) => ({
+      ...now,
+      writing: talk.current !== undefined || parts.current.some(({ state }) => state === "sending"),
+      failed: parts.current.flatMap(({ number }) => messages.current.get(number) ?? []),
+      ...change,
+    }));
+  }, []);
+  const note = useCallback((line: string) => setView((now) => ({ ...now, notes: [...now.notes, line] })), []);
+
+  const write = useCallback((spoken: string) => {
+    if (spoken === "") return;
+    const at = place.current;
+    const { value: next, end } = insertSpoken(text.current, at, spoken);
+    const move = (position: number) => (position < at ? position : position === at ? end : position + next.length - text.current.length);
+    const box = element.current;
+    // Two texts can come before the next render, and the caret is then in the first one.
+    const [from, to] = caret.current ?? (box && isUsed.current ? [box.selectionStart, box.selectionEnd] : [at, at]);
+    caret.current = [move(from), move(to)];
+    text.current = next;
+    place.current = end;
+    wrote.current = true;
+    latest.current.onValue(next);
+  }, []);
+
+  // Put each text in the box that has no earlier part without a text. Then end the job when nothing is left.
+  const settle = useCallback(() => {
+    while (parts.current[0]?.state === "ready") {
+      const [part] = parts.current.splice(0, 1);
+      write(part.overlaps ? afterOverlap(before.current, part.text) : part.text);
+      before.current = part.text;
+    }
+    const isDone = talk.current === undefined && parts.current.length === 0;
+    if (isDone && job.current) {
+      jobs.endIfCalled(job.current, "not-confirmed");
+      job.current = undefined;
+    }
+    show(isDone ? { end: wrote.current ? "done" : "nothing" } : {});
+  }, [jobs, show, write]);
+
+  const send = useCallback(
+    async (part: Part): Promise<void> => {
+      const fail = (message: string, canRetry: boolean) => {
+        part.state = "failed";
+        messages.current.set(part.number, { number: part.number, message, canRetry });
+        show();
+      };
+      const why = latest.current.blocked?.();
+      if (why !== undefined) return fail(why, true);
+      part.state = "sending";
+      messages.current.delete(part.number);
+      show();
+      const { signal } = controller.current;
+      const result = await sendAudio(jobs.send(job.current), part, latest.current.names(), signal);
+      // The person threw the part away, or everything stopped, or the session ended.
+      if (signal.aborted || !parts.current.includes(part) || session.current() !== session.identity) return;
+      if (!result.ok) return fail(VOICE_TEXT.failed[result.problem], !FINAL.includes(result.problem));
+      const { answer } = result;
+      part.text = answer.text;
+      part.blob = new Blob();
+      part.state = "ready";
+      if (answer.text === "") note(VOICE_TEXT.empty(part.number));
+      else if (isLittleSpeech(answer.audioMs, answer.speechMs)) note(VOICE_TEXT.little(part.number, seconds(answer.speechMs ?? 0), seconds(answer.audioMs ?? 0)));
+      settle();
+    },
+    [jobs, session, show, note, settle],
+  );
+
+  const take = useCallback(
+    (recorded: RecordedPart) => {
+      count.current += 1;
+      const part: Part = { ...recorded, number: count.current, state: "sending", text: "" };
+      parts.current.push(part);
+      if (recorded.gapMs !== undefined) note(VOICE_TEXT.gap(part.number, recorded.gapMs));
+      if (recorded.blob.size > 0) return void send(part);
+      part.state = "ready";
+      note(VOICE_TEXT.empty(part.number));
+      settle();
+    },
+    [send, note, settle],
+  );
+
+  // Stop everything. No audio stays, and no text comes later.
+  const drop = useCallback(
+    (error?: string) => {
+      const wasOpen = talk.current !== undefined || parts.current.length > 0;
+      talk.current?.drop();
+      talk.current = undefined;
+      controller.current.abort();
+      parts.current = [];
+      messages.current.clear();
+      if (job.current) jobs.endIfCalled(job.current, "abandoned");
+      job.current = undefined;
+      if (wasOpen) setView({ ...OFF, error, end: error === undefined ? "nothing" : undefined });
+    },
+    [jobs],
+  );
+
+  const start = useCallback(() => {
+    if (!browser || talk.current || parts.current.length > 0) return;
+    const why = latest.current.blocked?.();
+    if (why !== undefined) return setView({ ...OFF, error: why });
+    const box = element.current;
+    place.current = box && isUsed.current ? box.selectionEnd : text.current.length;
+    controller.current = new AbortController();
+    count.current = 0;
+    before.current = "";
+    wrote.current = false;
+    job.current = jobs.open();
+    setView({ ...OFF, phase: "asking" });
+    const over = (error?: string) => {
+      talk.current = undefined;
+      setView((now) => ({ ...now, phase: "off", error }));
+      settle();
+    };
+    talk.current = startTalk(browser, {
+      started: () => setView((now) => ({ ...now, phase: "on", startedAt: Date.now() })),
+      part: take,
+      ended: (reason) => over(reason && VOICE_TEXT[reason]),
+      refused: (problem) => over(VOICE_TEXT.access[problem]),
+    });
+  }, [browser, jobs, take, settle]);
+
+  const stop = useCallback(() => {
+    if (!talk.current) return;
+    setView((now) => ({ ...now, phase: "off", writing: true }));
+    talk.current.stop();
+  }, []);
+
+  const isOn = view.phase !== "off";
+  // Escape stops the recording from each place of the page. A control that used the key itself keeps it.
+  useEffect(() => {
+    if (!isOn) return;
+    const keyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
+      stop();
+    };
+    document.addEventListener("keydown", keyDown);
+    return () => document.removeEventListener("keydown", keyDown);
+  }, [isOn, stop]);
+
+  const schemeNow = useRef(schemeId);
+  useEffect(() => {
+    if (schemeNow.current === schemeId) return;
+    schemeNow.current = schemeId;
+    drop(VOICE_TEXT.otherScheme);
+  }, [schemeId, drop]);
+
+  useEffect(() => {
+    const leave = () => drop();
+    window.addEventListener("pagehide", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      drop();
+    };
+  }, [drop]);
+
+  const find = (number: number) => parts.current.find((part) => part.number === number && part.state === "failed");
+  const attach = useCallback((box: HTMLTextAreaElement | null) => {
+    element.current = box;
+    // The caret of a box that nobody used is at the start, and the text must then go to the end.
+    isUsed.current = box !== null && document.activeElement === box;
+    const used = () => void (isUsed.current = true);
+    box?.addEventListener("focus", used);
+    return () => {
+      box?.removeEventListener("focus", used);
+      if (element.current === box) element.current = null;
+    };
+  }, []);
+
+  const { end, ...shown } = view;
+  const isWriting = !isOn && view.writing;
+  return {
+    ...shown,
+    supported: browser !== null,
+    busy: isOn || view.writing || view.failed.length > 0,
+    status: isOn ? VOICE_TEXT.status[view.phase === "on" ? "on" : "asking"] : isWriting ? VOICE_TEXT.status.writing : view.failed.length === 0 && end ? VOICE_TEXT.status[end] : "",
+    toggle: isOn ? stop : start,
+    drop: () => drop(),
+    retry: (number) => {
+      const part = find(number);
+      if (part) void send(part);
+    },
+    discard: (number) => {
+      const part = find(number);
+      if (!part) return;
+      messages.current.delete(number);
+      parts.current = parts.current.filter((other) => other !== part);
+      before.current = "";
+      settle();
+    },
+    attach,
+  };
+}

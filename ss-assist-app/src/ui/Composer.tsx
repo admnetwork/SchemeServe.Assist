@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 import { ChangeChoice, CHAT_NOTE, ChatControls, type ChatControl } from "./chat/ChatControls";
 import { ChatSettings, DATA_CHOICE_NOTE } from "./chat/ChatSettings";
+import { Microphone } from "./voice/Microphone";
+import type { Dictation } from "./voice/useDictation";
 
 export const COMPOSER_NOTE = "Replies point to a proposal. Only its Confirm button writes.";
 
@@ -14,16 +16,19 @@ type ComposerProps = {
   note?: string;
   // The controls of the chat. Absent when the page has no chat (slice 13 Task 10).
   chat?: ChatControl;
+  // The microphone. Absent when the page has no chat (slice 13 Task 25). While it is busy, the text is not complete, so Send
+  // stays off.
+  voice?: { dictation: Dictation; off?: string; asSpoken: boolean };
 };
 
 // The composer. The draft comes from useLoop, so it stays when Workspace mounts the composer again.
 // Enter sends. Shift+Enter adds a line. A typed reply is a message. It never confirms a proposal.
-export function Composer({ draft, busy, onDraft, onSend, note, chat }: ComposerProps) {
+export function Composer({ draft, busy, onDraft, onSend, note, chat, voice }: ComposerProps) {
   const input = useRef<HTMLTextAreaElement>(null);
   const sendButton = useRef<HTMLButtonElement>(null);
   const noteId = useId();
   const footNote = chat && !chat.change?.on ? CHAT_NOTE : COMPOSER_NOTE;
-  const canSend = !busy && note === undefined && draft.trim() !== "";
+  const canSend = !busy && note === undefined && !voice?.dictation.busy && draft.trim() !== "";
 
   // A click on Send starts the turn and turns Send off. The focus goes back to the message box, and not to nowhere.
   const chatBusy = chat?.busy === true;
@@ -69,6 +74,7 @@ export function Composer({ draft, busy, onDraft, onSend, note, chat }: ComposerP
             Send
           </button>
         </div>
+        {voice && <Microphone {...voice} input={input} />}
       </div>
       {/* The status element stays in the page, so a screen reader announces each new note. The data choice is in view below,
           so its note is for a screen reader only. */}

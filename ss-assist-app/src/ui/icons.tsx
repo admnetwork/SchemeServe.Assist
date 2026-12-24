@@ -149,3 +149,11 @@ export function CaseMarkIcon({ name, size = 14 }: { name: keyof typeof CASE_MARK
     </svg>
   );
 }
+
+export function MicrophoneIcon() {
+  return (
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" className="icon">
+      <path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" />
+    </svg>
+  );
+}

@@ -43,6 +43,7 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - `POST /apps/assist/api/chat` has the access, origin, and size checks of the act route. The body holds messages, a mode, and tool names only. A system message, a tool definition, an effort, or another key gives 400.
 - `POST /apps/assist/api/transcribe` has the access and origin checks of the act route, a limit of 4 MiB of audio, and strict keys. The first bytes of a recording must match its type. No log, error, or usage event holds the audio, the text, or a name.
 - The names in a transcribe request must come from the question set. The Worker cannot tell a name from client data.
+- `namesForSpeech` in `src/domain/voice/names.ts` makes these names. It gets the question set only, so it cannot use an answer or a client.
 - The text of a chat reply is untrusted. `src/ui/chat/Markdown.tsx` makes React elements from a fixed list only. A link, an image, and raw HTML show as plain text.
 - A tool call of the model must match a strict schema. A chat tool gets a client that refuses each write.
 - The usage page checks each Arden row with the event schema. It counts a row that fails and leaves it out.
@@ -60,6 +61,9 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - A label never brings back the name of another person of the case. `src/domain/privacy/people.test.ts` checks this over many made-up families.
 - The labels of personal data stay in page memory. A new conversation, a new session, and a closed page clear them. No storage, log, or usage event holds a label or its value.
 - A real value that Assist puts in a reply shows as plain text. Its marks never become Markdown or HTML.
+- The audio of the microphone stays in page memory until its text comes or the person throws it away. No storage holds it. Another scheme, a new session, and a closed page stop the microphone and remove the audio.
+- While the microphone is on, the page shows a sign with the time. Speech sends no message and confirms nothing.
+- The Workers send no `Permissions-Policy` header, so the page can ask for the microphone. A header that is added later must have `microphone=(self)`.
 - The conversation of the chat stays in page memory. A new conversation, a new sign-in, and a closed page remove it.
 - A failure line of the sink holds four keys: the service, the code, and two ids. It holds no payload, token, or error text.
 - The usage page keeps no body, header, or query string of a Core record.

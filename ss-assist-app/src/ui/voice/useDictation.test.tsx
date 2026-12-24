@@ -41,7 +41,7 @@ function start({ replies = [], mic = fakeMicrophone(), draft = "", ...rest }: Se
       <form onSubmit={sent}>
         <textarea ref={input} aria-label="Box" value={value} onChange={(event) => setValue(event.target.value)} />
         <Microphone dictation={dictation} input={input} off={rest.off} asSpoken={rest.asSpoken} />
-        <output>{dictation.busy ? "busy" : "free"}</output>
+        <i>{dictation.busy ? "busy" : "free"}</i>
       </form>
     );
   }
@@ -80,7 +80,7 @@ describe("a recording", () => {
     await pass(3000);
     expect(microphone().getAttribute("aria-pressed")).toBe("true");
     expect(status()).toBe(VOICE_TEXT.status.on);
-    expect(screen.getByRole("timer").textContent).toBe("0:02");
+    expect(screen.getByRole("timer").textContent).toBe("0:03");
     expect(screen.getByText("busy")).toBeTruthy();
     await press("Microphone");
     expect(mic.isOn()).toBe(false);
@@ -112,6 +112,7 @@ describe("a recording", () => {
     act(() => box().setSelectionRange(0, 0));
     await talk(3000);
     expect(box().value).toBe("Before spoken");
+    expect(box().selectionStart).toBe(13);
   });
 
   it("follows the changes of the person during the recording", async () => {
@@ -149,7 +150,7 @@ describe("a recording", () => {
 
 describe("a long talk", () => {
   it("records three minutes in complete parts, with no time between two parts", async () => {
-    const { mic, bodies } = start({ replies: [() => heard("one two three"), () => heard("two three four five"), () => heard("four five six"), () => heard("six seven")] });
+    const { mic, bodies } = start({ replies: [() => heard("one two three"), () => heard("two three four five"), () => heard("four five six"), () => heard("five six seven")] });
     await talk(180_000);
     expect(bodies.length).toBe(4);
     const times = bodies.map((body) => recordedIn(body.audio));
@@ -206,13 +207,23 @@ describe("a part with no text or a failure", () => {
     expect(alerts()).toContain(VOICE_TEXT.little(1, 9, 60));
   });
 
+  it("removes the warnings after the message went out", async () => {
+    start({ replies: [() => heard("Roof.", 60_000, 9000)] });
+    await talk(50_000);
+    fireEvent.change(box(), { target: { value: "Roof, flat." } });
+    expect(alerts()).not.toBe("");
+    fireEvent.change(box(), { target: { value: "" } });
+    expect(alerts()).toBe("");
+    expect(status()).toBe("");
+  });
+
   it("keeps a failed part, and puts its text before the later part after Try again", async () => {
     const { bodies } = start({ replies: [() => json(429, { error: "rate-limited" }), () => heard("Second."), () => heard("First.")] });
     await talk(70_000);
     expect(box().value).toBe("");
     expect(alerts()).toContain(VOICE_TEXT.failed["rate-limited"]);
     expect(screen.getByText("busy")).toBeTruthy();
-    await press("Try part 1 again");
+    await press("Try again, part 1");
     await pass(100);
     expect(bodies[2].audio).toBe(bodies[0].audio);
     expect(box().value).toBe("First. Second.");
@@ -237,7 +248,7 @@ describe("a part with no text or a failure", () => {
     start({ replies: [() => json(code, { error })] });
     await talk(2000);
     expect(alerts()).toContain(VOICE_TEXT.failed[error]);
-    expect(screen.queryByRole("button", { name: "Try part 1 again" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again, part 1" })).toBeNull();
     expect(screen.getByRole("button", { name: "Throw away part 1" })).toBeTruthy();
   });
 
@@ -363,7 +374,7 @@ describe("the permission and the rules of the chat", () => {
     expect(bodies).toHaveLength(0);
     expect(alerts()).toContain("Not now.");
     why = undefined;
-    await press("Try part 1 again");
+    await press("Try again, part 1");
     await pass(100);
     expect(box().value).toBe("Text 1.");
   });
