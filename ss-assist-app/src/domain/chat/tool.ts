@@ -87,6 +87,7 @@ export type ChatViews = Readonly<{
 export type ChatPorts = Readonly<{ reads: ChatReads; views: ChatViews; plainText: (html: string) => string }>;
 
 // The open case, as the page has it in memory (useOpenCase). A part that Assist did not read is null, and notRead says why.
+// unnamed is the count of the answers that SchemeServe sent with no question name. Assist did not read them.
 export type CaseData = Readonly<{
   openId: string;
   caseId: number;
@@ -94,7 +95,7 @@ export type CaseData = Readonly<{
   record: CaseRecord;
   history: ParsedHistory | null;
   referrals: Readonly<{ parsed: ParsedReferrals; reasons: ReferralReasons }> | null;
-  answers: Readonly<{ ok: true; answers: readonly CaseAnswer[] }> | Readonly<{ ok: false; text: string }>;
+  answers: Readonly<{ ok: true; answers: readonly CaseAnswer[]; unnamed?: number }> | Readonly<{ ok: false; text: string }>;
   // detail is null when only the names of the client parsed. No tool gives the client. Code uses it to hide personal data.
   client: Readonly<{ kind: "read"; detail: ClientDetail | null }> | Readonly<{ kind: "not-read"; clientId: number | null }>;
   notRead: readonly string[];

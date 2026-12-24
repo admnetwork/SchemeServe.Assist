@@ -8,6 +8,8 @@ export type SourcesState = {
   now: () => Shares;
   set: (name: SourceName, on: boolean) => void;
   shareAll: (names: readonly SourceName[]) => void;
+  // Run an open of a scheme by a tool of the chat. It cannot turn the scheme on.
+  byTool: <T>(open: () => Promise<T>) => Promise<T>;
 };
 
 // subjects reads what is open now, and not what the last render showed.
@@ -17,8 +19,10 @@ export function useSources(subjects: () => Subjects): SourcesState {
   const latest = useRef(subjects);
   latest.current = subjects;
 
+  const tools = useRef(0);
+
   const now = useCallback((): Shares => {
-    state.current = forSubjects(state.current, latest.current());
+    state.current = forSubjects(state.current, latest.current(), tools.current > 0);
     return state.current.shares;
   }, []);
   const change = useCallback(
@@ -31,5 +35,19 @@ export function useSources(subjects: () => Subjects): SourcesState {
   );
   const set = useCallback((name: SourceName, on: boolean) => change((before) => setSource(before, name, on)), [change]);
   const all = useCallback((names: readonly SourceName[]) => change((before) => shareAll(before, names)), [change]);
-  return { now, set, shareAll: all };
+  const byTool = useCallback(
+    async <T,>(open: () => Promise<T>): Promise<T> => {
+      now();
+      tools.current += 1;
+      try {
+        return await open();
+      } finally {
+        // Take in what the open changed, also when it failed, before a change by hand counts again.
+        now();
+        tools.current -= 1;
+      }
+    },
+    [now],
+  );
+  return { now, set, shareAll: all, byTool };
 }

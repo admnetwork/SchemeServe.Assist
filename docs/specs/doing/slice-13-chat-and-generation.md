@@ -227,10 +227,10 @@ Rules of the sources (Task 14):
 
 - Only the person changes a switch. No tool turns on a source.
 - With the open scheme off, each scheme tool refuses the call. This includes the tools that find and open a scheme.
-- When a source goes off or changes, its earlier results leave the history. The texts of the person and the replies of the model stay.
-- If a source changes during a read, the result does not go to the model.
+- When a source goes off or changes, its earlier results leave the history. The arguments of each call from that time go too, because they can hold a value of the source. The texts of the person and the replies of the model stay.
+- If a source changes during a read, the result does not go to the model. A scheme that the chat opens never turns the scheme source on.
 - The case tools do not give the client record, the documents, the notes, or the diary. The results name these parts.
-- Code holds back passwords, keys, and bank or card numbers that it finds by their labels.
+- Code holds back passwords, keys, access codes, and bank or card numbers that it finds by their labels. It also finds a card number by its check digit.
 - With "Hide personal data", the chat cannot read a submission. The case tools give no data if code could not read the client, the answers, or the question set.
 
 ### Tools
@@ -270,7 +270,7 @@ Before the first message, Assist asks the person to choose. Neither choice is pr
 
 1. The browser keeps the choice, because it is a setting. The composer always shows it, and the person can change it at any time. The question closes at the pick, and one line below the message box names the choice (Nic, 2026-12-24).
 2. The known values are the names, addresses, emails, phone numbers, and dates of birth of the open case and client. Code finds them by the reserved name and the control type of the answer.
-3. Code also finds each email, phone number, and postcode by its form, in every text that goes to the model.
+3. Code also finds each email, phone number, postcode, and National Insurance number by its form, in every text that goes to the model.
 4. The browser replaces each value before the request leaves. The same value always gets the same label.
 5. The browser puts the real values back in the reply and in the arguments of a tool call. The list of labels stays in page memory.
 6. A label never reaches a proposal, a write, or a search in SchemeServe.

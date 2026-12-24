@@ -20,6 +20,8 @@ export const LABEL_KINDS = [
   ...(["Client postcode", "Client email", "Client phone", "Client date of birth"] as const),
   // Another person or another address of the case, such as a director or a risk address.
   ...(["Contact name", "Contact first name", "Contact last name", "Address", "Street", "Town", "County", "Postcode", "Email", "Phone", "Date of birth"] as const),
+  // Code finds it by its form only.
+  "National Insurance number",
   // A text of a person or a source that looks like a label.
   "Quoted text",
 ] as const;

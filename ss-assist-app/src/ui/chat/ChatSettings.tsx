@@ -25,7 +25,7 @@ const TEXT = {
     "The model gets a label in place of each value that code finds. The real values come back in the reply.",
     "Code knows only the cases that Assist read in this conversation.",
     "Code finds the name of the client of the case. In the answers, it finds the names, addresses, emails, phone numbers, and dates of birth that have their own kind of question.",
-    "In each text, it finds an email, a UK postcode, and a phone number by the usual form.",
+    "In each text, it finds an email, a UK postcode, a phone number, and a National Insurance number by the usual form.",
     "It can miss a short form, a wrong spelling, and a name that is a common word in small letters. It can miss a part of a firm name in small letters.",
     "The chat cannot read a submission with this choice, because code cannot hide the data of a whole document yet.",
     "In a case, the chat does not get an answer whose question is not in the Published question set.",

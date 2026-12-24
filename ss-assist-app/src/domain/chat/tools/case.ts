@@ -175,13 +175,19 @@ export const readCaseAnswers: ChatTool<{ text?: string; from?: number }> = {
     const page = pageFrom(found, from, "answer");
     if (!page) return pastEnd(found.length);
     const personal = personalOf(openCase, set);
+    const { unnamed = 0 } = openCase.answers;
     return {
       state: "done",
       text: sourceText({
         source: "the answers of the open case",
         environment,
         note: [
-          page.note,
+          ...(unnamed > 0
+            ? [
+                `This list is not complete. SchemeServe also sent ${counted(unnamed, "answer")} with no question name, and Assist did not read ${unnamed === 1 ? "it" : "them"}.`,
+                page.complete ? `The list has ${counted(page.total, "answer")}.` : page.note,
+              ]
+            : [page.note]),
           ...(wanted === undefined ? [] : [`Only the answers that match the text are in the list. The case has ${counted(all.length, "answer")}.`]),
           "The answers are those of the latest record. question is the text of the Published question set. deletedRow is true for a table row that the person deleted.",
           "withheld is true where code held back a value. It can be a password, a key, or bank details.",

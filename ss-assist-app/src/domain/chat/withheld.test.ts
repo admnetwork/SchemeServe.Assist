@@ -234,6 +234,7 @@ describe("safeAnswer", () => {
     ["CardSecurityCode", null, "123"],
     ["MemorableWord", null, "bluebird"],
     ["Q20", "What is the answer to your security question?", "bluebird"],
+    ["SecurityCode", "Security code", "9876"],
     ["AlarmCode", null, "482"],
     ["Q21", "Alarm PIN", "4821"],
     ["DoorCode", null, "C482"],
@@ -257,6 +258,7 @@ describe("safeAnswer", () => {
     ["CreditCard", "Credit card turnover", "250000"],
     ["AlarmCode", "Is there an alarm code?", "Yes"],
     ["Discount", "Discount number of items", "1200"],
+    ["Discard", "Discard number of items", "1200"],
     ["Long", "Company registration numbers", "4000 0000 0000 0001"],
   ])("keeps %s (%s)", (name, text, value) => expect(safeAnswer(name, text, value, false)).toBe(value));
 
@@ -272,6 +274,8 @@ describe("safeLines", () => {
     ["Authorization: Bearer abcdef123456", 'Authorization: "withheld"'],
     ["Send Bearer abcdef123456 now", 'Send Bearer "withheld" now'],
     ["Pay to sort code 12-34-56 account 12345678", 'Pay to sort code "withheld" account "withheld"'],
+    ["acc 12345678 sc 12-34-56", 'acc "withheld" sc "withheld"'],
+    ["Sort 12-34-56", 'Sort "withheld"'],
     ["A/C number 12345678", 'A/C number "withheld"'],
     ["Bank acc no: 12345678", 'Bank acc no: "withheld"'],
     ["Bank details: 12-34-56 12345678", 'Bank details: "withheld"'],

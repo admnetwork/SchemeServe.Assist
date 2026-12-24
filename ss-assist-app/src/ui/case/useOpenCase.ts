@@ -47,7 +47,7 @@ export const CASE_CLIENT_SOURCE_ID = "case-client";
 export type CaseReferrals = { parsed: ParsedReferrals; reasons: ReferralReasons };
 
 // The answers of the latest record. When Assist could not read them, text says why. The text is also a not-read line.
-export type CaseAnswersRead = { ok: true; answers: CaseAnswer[] } | { ok: false; text: string };
+export type CaseAnswersRead = { ok: true; answers: CaseAnswer[]; unnamed?: number } | { ok: false; text: string };
 
 // The client of the latest record. name is the name for the person, in React state only. It is null when the client
 // record has no name in its name fields. detail has the fields of the record for "Hide personal data", and no view shows them. It is
@@ -295,7 +295,7 @@ export async function loadOpenCase(
   let answers: CaseAnswersRead;
   if (answersRead.ok) {
     const { answers: list, unread: unnamed } = answersRead.data;
-    answers = { ok: true, answers: list };
+    answers = { ok: true, answers: list, ...(unnamed > 0 ? { unnamed } : {}) };
     sources.push({
       id: CASE_ANSWERS_SOURCE_ID,
       name: `Answers, record ${caseRecordId}`,

@@ -7,7 +7,7 @@ import { writeCount } from "../../client/write-count";
 import { UNKNOWN_LABEL, type ChatPrivacy } from "../../domain/chat/hide-request";
 import { CHAT_TOOLS, runCall, type ToolOutcome } from "../../domain/chat/registry";
 import type { ChatMode, ChatTurnMessage } from "../../domain/chat/request";
-import { keepShared, START_SHARES, type SourceName, type Stamp } from "../../domain/chat/sources";
+import { keepShared, START_SHARES, type CallStamp, type Shares, type Stamp } from "../../domain/chat/sources";
 import type { ChatPorts, ChatState, OpenScheme, Personal, ToolCall } from "../../domain/chat/tool";
 import { openScheme as openSchemeTool, openSchemeKey, openSchemeMessages } from "../../domain/chat/tools/scheme";
 import { afterReply, continueTurn, MAX_MODEL_CALLS, NEW_TURN, type CallContext, type PauseReason, type PauseStep, type TurnState } from "../../domain/chat/turn";
@@ -30,8 +30,9 @@ import { sendChat, type SendErrorKind } from "./send-chat";
 // After each wait, a turn that ended does nothing more.
 //
 // The history has the real values. With "Hide personal data", sendChat puts labels in each request, and this hook keeps the
-// labels in page memory (slice 13 Task 12). Each result of the history has a stamp of its source (slice 13 Task 14). Before each
-// request, the results of a source that the person does not share now go out of the history for good. A new conversation, a new session, and an unmount clear them.
+// labels in page memory (slice 13 Task 12). Each result of the history has a stamp of its source, and each
+// reply with calls has a stamp of what its request could hold (slice 13 Task 14). Before each request, the results and the
+// arguments of a source that the person does not share now go out of the history for good. A new conversation, a new session, and an unmount clear them.
 
 const AGAIN = "Send a message to try again.";
 
@@ -150,6 +151,8 @@ type ChatOptions = {
 
 const NO_CASE = () => undefined;
 
+const isTool = (name: string): boolean => CHAT_TOOLS.some((tool) => tool.name === name);
+
 // True when the session of the page is over.
 const endsPage = (outcome: ToolOutcome): boolean => outcome.state === "failed" && (outcome.failure.kind === "session-ended" || outcome.failure.kind === "signed-out");
 
@@ -162,8 +165,8 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
   // The conversation for the model. Each assistant message with calls has a result for each call before the next request.
   const history = useRef<ChatTurnMessage[]>([]);
   // What the history says to the model: the open scheme as openSchemeKey, and the count of the writes at that time.
-  // The source of each tool result of the history.
-  const stamps = useRef(new WeakMap<ChatTurnMessage, Stamp>());
+  // The stamps of the messages of the history, by the message.
+  const stamps = useRef({ results: new WeakMap<ChatTurnMessage, Stamp>(), calls: new WeakMap<ChatTurnMessage, CallStamp>() });
   const told = useRef<{ scheme?: string; writes?: number }>({});
   const current = useRef<Turn | undefined>(undefined);
   const waitingRef = useRef<Waiting | undefined>(undefined);
@@ -224,7 +227,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
     history.current.push(...messages);
     const share = (now.shares ?? START_SHARES).scheme;
     // With the scheme off, the text has nothing of the scheme, so it can stay.
-    if (share !== 0) stamps.current.set(messages[1], { source: "scheme", share, canHide: true });
+    if (share !== 0) stamps.current.results.set(messages[1], { source: "scheme", share, canHide: true });
   }, [session]);
 
   // The open scheme, the sources, and the writes at this moment, for the test of a repeated call.
@@ -268,36 +271,26 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
 
   const isCurrent = useCallback((turn: Turn) => current.current === turn && !turn.controller.signal.aborted && session.current() === session.identity, [session]);
 
-  // The source of the tool, and the number of its share now.
-  const shareOf = useCallback((name: string): { source: SourceName; share: number } | undefined => {
-    const tool = CHAT_TOOLS.find((candidate) => candidate.name === name);
-    return tool && { source: tool.source, share: (latest.current.state().shares ?? START_SHARES)[tool.source] };
-  }, []);
-
-  // A result that came while its source was off has no data of the source, so it needs no stamp.
-  const stampOf = useCallback(
-    (name: string, outcome: ToolOutcome): Stamp | undefined => {
-      const from = shareOf(name);
-      if (!from || from.share === 0) return undefined;
-      return { ...from, canHide: outcome.state !== "done" || (outcome.personal?.complete ?? true) };
-    },
-    [shareOf],
-  );
-
   // Run one call with the sources of this moment. When the person turned the source off, or opened another case, during the
-  // read, the result does not go out. The known values of a result get their labels before the result enters the history.
+  // read, the result does not go out, and a scheme does not open. The known values of a result get their labels before the
+  // result enters the history. stamp is absent when the text has no data.
   const runShared = useCallback(
-    async (turn: Turn, call: ToolCall, ports: ChatPorts): Promise<ToolOutcome> => {
+    async (turn: Turn, call: ToolCall, ports: ChatPorts): Promise<{ outcome: ToolOutcome; stamp?: Stamp }> => {
       const hides = () => turn.hide || dataNow() !== "real";
-      const before = shareOf(call.name)?.share;
-      const outcome = await runCall(call, { ...latest.current.state(), hide: hides() }, ports);
-      if (endsPage(outcome)) return outcome;
-      if (shareOf(call.name)?.share !== before) return { callId: call.id, state: "refused", ...NO_DATA.changed };
+      const source = CHAT_TOOLS.find(({ name }) => name === call.name)?.source;
+      const shareNow = () => (source === undefined ? 0 : (latest.current.state().shares ?? START_SHARES)[source]);
+      const share = shareNow();
+      const views: ChatPorts["views"] = { openScheme: async (scheme) => shareNow() === share && ports.views.openScheme(scheme) };
+      const outcome = await runCall(call, { ...latest.current.state(), hide: hides() }, { ...ports, views });
+      if (endsPage(outcome)) return { outcome };
+      const refuse = (result: (typeof NO_DATA)[keyof typeof NO_DATA]) => ({ outcome: { callId: call.id, state: "refused", ...result } as const });
+      if (shareNow() !== share) return refuse(NO_DATA.changed);
       const personal: Personal | undefined = outcome.state === "done" ? outcome.personal : undefined;
       if (personal?.data) labels.know(knownValues(personal.data));
-      return personal && !personal.complete && hides() ? { callId: call.id, state: "refused", ...NO_DATA.notHidden } : outcome;
+      if (personal && !personal.complete && hides()) return refuse(NO_DATA.notHidden);
+      return source === undefined || share === 0 ? { outcome } : { outcome, stamp: { source, share, canHide: personal?.complete ?? true } };
     },
-    [dataNow, labels, shareOf],
+    [dataNow, labels],
   );
 
   // Run the calls of one reply, in order. False when the turn ended.
@@ -309,8 +302,8 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       for (const call of calls) {
         const part = turn.parts.get(call.id);
         if (part !== undefined) turn.reply.setTool(part, { state: "running" });
-        const outcome: ToolOutcome = turn.unknown.has(call.id)
-          ? { callId: call.id, state: "refused", ...UNKNOWN_LABEL }
+        const { outcome, stamp }: { outcome: ToolOutcome; stamp?: Stamp } = turn.unknown.has(call.id)
+          ? { outcome: { callId: call.id, state: "refused", ...UNKNOWN_LABEL } }
           : await runShared(turn, call, ports);
         if (endsPage(outcome)) {
           // Also after Stop: the session of the page is over, and not only the turn.
@@ -320,15 +313,14 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
         if (!isCurrent(turn)) return false;
         const message: ChatTurnMessage = { role: "tool", callId: call.id, content: outcome.text };
         history.current.push(message);
-        const stamp = turn.unknown.has(call.id) ? undefined : stampOf(call.name, outcome);
-        if (stamp) stamps.current.set(message, stamp);
+        if (stamp) stamps.current.results.set(message, stamp);
         // The result of open_scheme gives the scheme to the model.
         if (call.name === openSchemeTool.name && outcome.state === "done") told.current = { ...told.current, scheme: openSchemeKey(latest.current.state()) };
         if (part !== undefined) turn.reply.setTool(part, { state: outcome.state, line: outcome.line, result: outcome.text });
       }
       return true;
     },
-    [jobs, isCurrent, session, runShared, stampOf],
+    [jobs, isCurrent, session, runShared],
   );
 
   // The turn from here to its end or its next pause. calls are the tool calls that run first.
@@ -358,7 +350,9 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
           let asked: readonly ToolCall[] | undefined;
           // A change to "Hide personal data" covers this call too. A change to real data waits for the next message.
           if (dataNow() !== "real") turn.hide = true;
-          history.current = keepShared(history.current, stamps.current, latest.current.state().shares ?? START_SHARES, turn.hide);
+          const shares: Shares = latest.current.state().shares ?? START_SHARES;
+          const sent: CallStamp = { shares, hidden: turn.hide };
+          history.current = keepShared(history.current, stamps.current, shares, turn.hide, isTool);
           const body = { messages: history.current, mode: turn.mode, tools: CHAT_TOOLS.map((tool) => tool.name) };
           const reason = turn.hide ? whyNot() : undefined;
           // With no labels, sendChat sends nothing.
@@ -394,7 +388,9 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
             jobs.end(turn.job, "not-confirmed");
             return;
           }
-          history.current.push({ role: "assistant", content: turn.text, calls: asked });
+          const message: ChatTurnMessage = { role: "assistant", content: turn.text, calls: asked };
+          history.current.push(message);
+          stamps.current.calls.set(message, sent);
           turn.text = "";
           turn.parts = new Map(asked.map((call) => [call.id, reply.addTool(call.name, call.arguments)]));
           for (const part of turn.parts.values()) reply.setTool(part, { hidden: turn.hide });

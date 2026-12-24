@@ -41,42 +41,54 @@ export function shareAll(state: SourceState, names: readonly SourceName[] = SOUR
 
 // The choices for what is open now. Another scheme or another case sets each choice back to the start. Another
 // submission turns off the submission only. A scheme that was on keeps its number, so its earlier results stay.
-export function forSubjects(state: SourceState, subjects: Subjects): SourceState {
+// byTool is true while a tool of the chat opens a scheme. A tool never turns a source on, so a scheme that is off stays off.
+export function forSubjects(state: SourceState, subjects: Subjects, byTool = false): SourceState {
   const before = state.subjects;
   const newSubmission = before.submissionId !== subjects.submissionId;
   if (before.schemeId !== subjects.schemeId || before.caseId !== subjects.caseId) {
-    const last = state.shares.scheme === 0 ? state.last + 1 : state.last;
-    return { subjects, last, shares: { scheme: state.shares.scheme || last, case: 0, submission: 0 } };
+    if (state.shares.scheme !== 0 || byTool) return { ...state, subjects, shares: { ...state.shares, case: 0, submission: 0 } };
+    const last = state.last + 1;
+    return { subjects, last, shares: { scheme: last, case: 0, submission: 0 } };
   }
   return newSubmission ? { ...state, subjects, shares: { ...state.shares, submission: 0 } } : state;
 }
 
-// Where a tool result of the history came from. canHide is false when code cannot hide all of its personal data.
+// Where the data of a tool result came from. canHide is false when code cannot hide all of its personal data.
 export type Stamp = Readonly<{ source: SourceName; share: number; canHide: boolean }>;
+
+// What the model could see when it made the calls of a reply: the shares of the request, and if the request had labels. The
+// arguments of a call can hold a value of each source of that time, whatever its tool is and whatever its result is.
+export type CallStamp = Readonly<{ shares: Shares; hidden: boolean }>;
+
+type Of<Value> = Readonly<Pick<WeakMap<ChatTurnMessage, Value>, "get">>;
+export type Stamps = Readonly<{ results: Of<Stamp>; calls: Of<CallStamp> }>;
 
 const REMOVED = {
   source: "Assist removed this result, because its source is off now, or another one is open. Do not use an earlier text about it as a fact.",
   hide: "Assist removed this result, because it cannot hide all the personal data in it. Do not use an earlier text about it as a fact.",
 } as const;
 
-// The history with only the results that the person shares now. The arguments of the call of a removed result go too,
-// because they can hold a value of the source. The texts of the person and the replies of the model stay.
+// True when the arguments can hold a value that must not go out now. Code finds a personal value of a case by the parts of
+// the case that it knows, so arguments from a time with the real data of a case or a submission go too.
+function mustGo({ shares: then, hidden }: CallStamp, now: Shares, hide: boolean): boolean {
+  return SOURCE_NAMES.some((name) => then[name] !== 0 && then[name] !== now[name]) || (hide && !hidden && (then.case !== 0 || then.submission !== 0));
+}
+
+// The history with only the results that the person shares now, and only the arguments of calls that can hold no value of a
+// source that went off. The texts of the person and the replies of the model stay.
 // A changed message is a new object, because hide-request.ts keeps the hidden form of each message.
-export function keepShared(history: ChatTurnMessage[], stamps: Readonly<Pick<WeakMap<ChatTurnMessage, Stamp>, "get">>, shares: Shares, hide: boolean): ChatTurnMessage[] {
-  let kept = history;
-  history.forEach((message, index) => {
-    const stamp = message.role === "tool" ? stamps.get(message) : undefined;
-    if (message.role !== "tool" || !stamp) return;
-    const isShared = stamp.share === shares[stamp.source];
-    if (isShared && (stamp.canHide || !hide)) return;
-    if (kept === history) kept = [...history];
-    kept[index] = { ...message, content: isShared ? REMOVED.hide : REMOVED.source };
-    // An id can come again in a later reply, so the call is in the nearest reply before the result.
-    let at = index - 1;
-    while (at >= 0 && history[at].role !== "assistant") at -= 1;
-    const asked = kept[at];
-    if (asked?.role !== "assistant" || !asked.calls) return;
-    kept[at] = { ...asked, calls: asked.calls.map((call) => (call.id === message.callId ? { ...call, arguments: "{}" } : call)) };
+export function keepShared(history: ChatTurnMessage[], stamps: Stamps, shares: Shares, hide: boolean, isTool: (name: string) => boolean = () => true): ChatTurnMessage[] {
+  const kept = history.map((message): ChatTurnMessage => {
+    if (message.role === "tool") {
+      const stamp = stamps.results.get(message);
+      if (!stamp) return message;
+      if (stamp.share !== shares[stamp.source]) return { ...message, content: REMOVED.source };
+      return hide && !stamp.canHide ? { ...message, content: REMOVED.hide } : message;
+    }
+    const stamp = stamps.calls.get(message);
+    if (message.role !== "assistant" || !message.calls || !stamp || !mustGo(stamp, shares, hide)) return message;
+    // The model can make up a name of a tool that holds a value.
+    return { ...message, calls: message.calls.map((call) => ({ ...call, name: isTool(call.name) ? call.name : "unknown_tool", arguments: "{}" })) };
   });
-  return kept;
+  return kept.some((message, index) => message !== history[index]) ? kept : history;
 }

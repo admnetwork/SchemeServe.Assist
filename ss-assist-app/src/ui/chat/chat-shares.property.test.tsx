@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { callOf, done, reply, say } from "../../../test/chat-page";
 import { fakeFetch, json } from "../../../test/fake-fetch";
 import { question, setWithPages } from "../../../test/question-set-builder";
-import { openSession } from "../../client/session";
+import { openSession, type Session } from "../../client/session";
 import { readChatRequest, type ChatTurnMessage } from "../../domain/chat/request";
 import type { SourceName } from "../../domain/chat/sources";
 import type { ChatState } from "../../domain/chat/tool";
@@ -53,7 +53,8 @@ async function play(seed: number): Promise<{ requests: number; seen: Set<string>
     for (const [value, source, id, share] of body.matchAll(VALUE)) {
       const name = source as SourceName;
       seen.add(name);
-      if (shares[name] !== Number(share) || subject[name] !== Number(id)) found.push(`seed ${seed}, request ${requests}: ${value}`);
+      // A result about an earlier scheme stays while the scheme source stays on (Task 13).
+      if (shares[name] !== Number(share) || (name !== "scheme" && subject[name] !== Number(id))) found.push(`seed ${seed}, request ${requests}: ${value}`);
       if (data === "hide" && name === "submission") found.push(`seed ${seed}, request ${requests}: ${value} with hidden data`);
     }
     const parsed = readChatRequest(JSON.parse(body));
@@ -71,7 +72,7 @@ async function play(seed: number): Promise<{ requests: number; seen: Set<string>
     return reply(done(...calls));
   });
 
-  const session = openSession({ mode: "own", environment: "dev", accountId: 7, userId: 42, token: () => Promise.resolve("made-up") } as unknown as Parameters<typeof openSession>[0]);
+  const session = { ...openSession({ mode: "own", environment: "dev", accountId: 7, userId: 42 }), signOut: () => undefined } as unknown as Session;
   const loop = { addChat: () => undefined, dropChat: () => undefined, setDraft: () => undefined };
   const dataNow = () => data;
   const hook = renderHook(() => {

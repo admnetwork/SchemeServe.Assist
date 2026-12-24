@@ -1,11 +1,12 @@
 import { afterEscape, DIGIT, fold, LETTER, OTHER, type Folded } from "./fold";
 
-// The personal data that code finds by its form (slice 13 Task 12): an email, a phone number, a UK postcode, and a date.
+// The personal data that code finds by its form (slice 13 Task 12): an email, a phone number, a UK postcode, a
+// National Insurance number, and a date.
 // Spec: docs/specs/doing/slice-13-chat-and-generation.md, "Hide personal data", point 3. Phase G adds more forms here.
 // A form must not match scheme data without need, such as a rate, a sum, a system id, or a version.
 
 // start and end are places in the original text. id is the same for the same value in another writing.
-export type Found = { kind: "Email" | "Phone" | "Postcode"; start: number; end: number; id: string };
+export type Found = { kind: "Email" | "Phone" | "Postcode" | "National Insurance number"; start: number; end: number; id: string };
 
 const spanOf = ({ from, to }: Folded, start: number, end: number) => ({ start: from[start], end: to[end - 1] });
 
@@ -134,11 +135,21 @@ function findPostcodes(folded: Folded, found: Found[]) {
   }
 }
 
+// Two letters, six digits, and a letter from A to D, also with a space or a "-" between the parts.
+const INSURANCE = /(?:(?<![a-z0-9_])|(?<=\\[nrtbf]))[a-z]{2}[ -]?\d{2}[ -]?\d{2}[ -]?\d{2}[ -]?[a-d](?![a-z0-9_])/g;
+
+function findInsuranceNumbers(folded: Folded, found: Found[]) {
+  for (const { 0: value, index } of folded.text.matchAll(INSURANCE)) {
+    found.push({ kind: "National Insurance number", ...spanOf(folded, index, index + value.length), id: `insurance:${value.replace(/[ -]/g, "")}` });
+  }
+}
+
 export function findForms(folded: Folded): Found[] {
   const found: Found[] = [];
   findEmails(folded, found);
   findPhones(folded, found);
   findPostcodes(folded, found);
+  findInsuranceNumbers(folded, found);
   return found;
 }
 

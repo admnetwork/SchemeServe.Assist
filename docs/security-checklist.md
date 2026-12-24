@@ -69,8 +69,8 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - The Workers send no `Permissions-Policy` header, so the page can ask for the microphone. A later header must have `microphone=(self)`.
 - The conversation of the chat stays in page memory. A new conversation, a new sign-in, and a closed page remove it.
 - `runCall` in `src/domain/chat/registry.ts` refuses each tool whose source is off. Only the sources row changes a source, and no tool can.
-- `keepShared` in `src/domain/chat/sources.ts` removes the results of a source that is off from each chat request. `useChat` drops a result if its source changed during the read.
-- The chat tools hold back passwords, keys, and bank or card numbers of a case or a submission. `src/domain/chat/withheld.ts` finds them by their labels, so it can miss one with no label.
+- `keepShared` in `src/domain/chat/sources.ts` removes the results of a source that is off from each chat request. It also removes the arguments of each call that the model made while the source was on. `useChat` drops a result if its source changed during the read.
+- The chat tools hold back passwords, keys, access codes, and bank or card numbers of a case or a submission. `src/domain/chat/withheld.ts` finds them by their labels, so it can miss one with no label.
 - With "Hide personal data", no result of a submission goes to the model. A case result goes only if code read the client, the answers, and the question set.
 - The browser keeps the data choice with the environment, the account id, and the user id. It keeps no name and no email. Another user must choose again.
 - A failure line of the sink holds four keys: the service, the code, and two ids. It holds no payload, token, or error text.

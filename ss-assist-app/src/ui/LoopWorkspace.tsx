@@ -750,19 +750,21 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     state: () => ({ environment, scheme: scheme.openChoice(), opening: scheme.openingChoice(), openBlocked: chatBlockNow.current(), openId: scheme.openCount(), shares: sources.now(), ...caseOfChat(), submission: submissionNow() }),
     openScheme: async (choice, client, signal) => {
       // The person can start other work while the tool reads the scheme record.
-      if (signal.aborted || chatBlockNow.current() !== undefined) return false;
-      const opening = scheme.open(choice, client);
-      const count = scheme.openCount();
-      chatOpened.current = count;
-      const cancel = () => {
-        if (scheme.openCount() === count) scheme.cancelOpen();
-      };
-      signal.addEventListener("abort", cancel);
-      const opened = await opening;
-      signal.removeEventListener("abort", cancel);
-      // The next call reads the state of the page, so let the page render the open scheme first.
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      return opened !== undefined;
+      if (signal.aborted || chatBlockNow.current() !== undefined || sources.now().scheme === 0) return false;
+      return sources.byTool(async () => {
+        const opening = scheme.open(choice, client);
+        const count = scheme.openCount();
+        chatOpened.current = count;
+        const cancel = () => {
+          if (scheme.openCount() === count) scheme.cancelOpen();
+        };
+        signal.addEventListener("abort", cancel);
+        const opened = await opening;
+        signal.removeEventListener("abort", cancel);
+        // The next call reads the state of the page, so let the page render the open scheme first.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        return opened !== undefined;
+      });
     },
   });
   // Temporary until Task 16, when the chat can propose a scheme edit. The person can choose the scheme edit of today for the
@@ -1420,7 +1422,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         conversation={
           <Conversation environment={environment} messages={loop.messages} chat={chatOn} />
         }
-        composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, offerOff: chatSettings.data === undefined, settings: composer.toChat ? chatSettings : undefined, change, sources: composer.toChat && sourceItems.length > 0 ? { items: sourceItems, set: sources.set, shareAll: sources.shareAll } : undefined } : undefined} />}
+        composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, offerOff: chatSettings.data === undefined, settings: composer.toChat ? chatSettings : undefined, change, sources: (composer.toChat || chat.busy || chat.offer) && sourceItems.length > 0 ? { items: sourceItems, set: sources.set, shareAll: sources.shareAll } : undefined } : undefined} />}
         lastReply={lastReply}
         messageCount={1 + loop.messages.length}
         context={
