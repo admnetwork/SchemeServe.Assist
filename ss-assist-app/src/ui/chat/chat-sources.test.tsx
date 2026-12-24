@@ -616,6 +616,35 @@ describe("a case with Hide personal data", () => {
     expect(texts(api)).toEqual([]);
   });
 
+  // The model made these calls with real data. Code does not know each value of a submission or of a case.
+  it.each([
+    ["the submission", "read_submission", "slate barn"],
+    ["the case", "read_case_answers", "Zed Nobodyson"],
+  ])("puts no value of %s in the address of a request after a change to hidden data in a pause", async (_name, tool, value) => {
+    localStorage.setItem(DATA, storedChoice("real"));
+    const calls = Array.from({ length: 21 }, (_, index) => callOf(`c${index}`, "find_scheme", { text: index === 20 ? value : `word${index}` }));
+    const api = server([ask("r1", tool), [done(...calls)]], { "/cases/caserecords/620002/answers": () => json(200, [{ questionName: "Unknown", value: "Zed Nobodyson called" }]) });
+    await start(api);
+    if (tool === "read_submission") {
+      await openScheme();
+      await addSubmission();
+      turn("Submission");
+    } else {
+      await openCase();
+      turn("Open case");
+    }
+    send("Read it");
+    await waitFor(() => expect(button("Continue")).toBeTruthy());
+    press("Personal data: real data");
+    fireEvent.click(screen.getByRole("button", { name: "Hide personal data" }));
+    expect(button("Personal data: hidden")).toBeTruthy();
+    press("Continue");
+    await log().findByText("Made-up reply 3.");
+    expect(api.calls.map((call) => decodeURIComponent(call.url)).filter((url) => url.startsWith(DEV) && url.replaceAll("+", " ").includes(value))).toEqual([]);
+    expect(resultOf(api, 2, "c20")).toMatch(/^The call was refused\. Its arguments go into the address of a request/);
+    expect(texts(api)[2]).not.toContain(value);
+  }, 15_000);
+
   it("removes a submission, and an answer of an unknown question, that the model got with real data", async () => {
     localStorage.setItem(DATA, storedChoice("real"));
     const api = server([[done(callOf("c1", "read_submission"), callOf("c2", "read_case_answers"))]]);

@@ -231,6 +231,12 @@ describe("safeAnswer", () => {
     ["Commission", "Commission account", "12345678"],
     ["AccountManager", "Account manager phone", "12-34-56 12345678"],
     ["CreditCard", "Credit card", "4000 0000 0000 0000"],
+    ["Account", "Account", "01-02-19"],
+    ["BankStart", "Bank account start date", "01-02-19"],
+    ["Q22", "Account manager start date", "01-02-19 12345678"],
+    ["Q23", "Account premium", "12-34-56 12345678"],
+    ["Q24", "Account premium, account to pay", "12345678"],
+    ["Notes", "Notes", "GB82 WEST 1234 5698 7654 32"],
     ["LongNumber", "The number on the front", "4111 1111 1111 1111"],
     ["Q19", "CVV", "123"],
     ["CardSecurityCode", null, "123"],
@@ -266,6 +272,11 @@ describe("safeAnswer", () => {
     ["Paid_On_Account", null, "125000"],
     ["AccountManager", "Account manager phone", "020 7946 0000"],
     ["BankAccountOpened", "Bank account opened on", "2019-01-20"],
+    ["Q22", "Account manager start date", "01-02-19"],
+    ["Q23", "Account start date", "01-02-19"],
+    ["Q24", "Account period", "01-02-26 - 31-01-27"],
+    ["Q25", "Account premium", "1250000"],
+    ["Q26", "Account policy number", "12345678"],
   ])("keeps %s (%s)", (name, text, value) => expect(safeAnswer(name, text, value, false)).toBe(value));
 
   it("keeps an answer of a fixed list", () => expect(safeAnswer("PasswordPolicy", null, "Yes, for each user", true)).toBe("Yes, for each user"));
@@ -281,10 +292,10 @@ describe("safeLines", () => {
   });
 
   // A line of one part many times, and then text. Each expression must read it in a time that grows with its length.
-  it.each(["-", " ", "|", "|-", "| ", ": ", "- ", ":", "\t", "a", "1", "1 ", "12-34-56 ", "2019-01-20, ", "account ", "account: ", "sort code ", "sort code 12-34-56 / ", "password ", "password: ", "alarm code is ", "account 2: ", "on account ", "12-34-56, ", "bearer ", "AB12 "])("reads a line of 20,000 marks of %j and then text in a short time", (part) => {
+  it.each(["-", " ", "|", "|-", "| ", ": ", "- ", ":", "\t", "a", "1", "1 ", "12-34-56 ", "2019-01-20, ", "account ", "account: ", "sort code ", "sort code 12-34-56 / ", "password ", "password: ", "alarm code is ", "account 2: ", "on account ", "12-34-56, ", "bearer ", "AB12 ", "GB82 WEST ", "bank: 12-34-56 ", "BACS 12 34 56 ", "sort code 12.", "account premium ", "01-02-26 ", "account from 01-02-26, ", "an 123456 "])("reads a line of 20,000 marks of %j and then text in a short time", (part) => {
     const line = part.repeat(Math.ceil(20_000 / part.length));
     const start = performance.now();
-    for (const text of [`${line}x`, `password:${line}x`, `| Password | b |\n${line}x\n| a | b |`, `Bank details\n${line}x`]) {
+    for (const text of [`${line}x`, `password:${line}x`, `| Password | b |\n${line}x\n| a | b |`, `Bank details\n${line}x`, `Phone, Account\n${line}x, ${line}x`]) {
       safeLines(text.split("\n"));
       safeAnswer("Notes", null, text, false);
       safeAnswer("BankDetails", "Bank details of the password", text, false);
@@ -334,6 +345,31 @@ describe("safeLines", () => {
     ["The alarm code is 4821", 'The alarm code is "withheld"'],
     ["Alarm code 4821", 'Alarm code "withheld"'],
     ["The PIN is 482199.", 'The PIN is "withheld".'],
+    ["Bank: 12-34-56 / 12345678", 'Bank: "withheld" / "withheld"'],
+    ["Bank: 01-02-26 / 12345678", 'Bank: "withheld" / "withheld"'],
+    ["BACS 12 34 56 12345678", 'BACS "withheld"'],
+    ["Bank transfer: 12-34-56 12345678", 'Bank transfer: "withheld"'],
+    ["SC 123456 AN 12345678", 'SC "withheld" AN "withheld"'],
+    ["AN 12345678 SC 123456", 'AN "withheld" SC "withheld"'],
+    ["Sort-code:12.34.56", 'Sort-code:"withheld"'],
+    ["Sort code 12/34/56 acc 12345678", 'Sort code "withheld" acc "withheld"'],
+    ["Pay GB82 WEST 1234 5698 7654 32 today", 'Pay "withheld" today'],
+    ["Pay GB82WEST12345698765432, then DE89370400440532013000", 'Pay "withheld", then "withheld"'],
+    // The form of a date and of a sort code: the label or the account number beside it decides.
+    ["Sort code 01-02-26", 'Sort code "withheld"'],
+    ["Account 01-02-26", 'Account "withheld"'],
+    ["Bank account from 01-02-26", 'Bank account from "withheld"'],
+    ["Account 12345678, 01-02-26", 'Account "withheld", "withheld"'],
+    ["Account manager 01-02-26 12345678", 'Account manager "withheld"'],
+    ["Account manager 12345678, 01-02-26", 'Account manager "withheld", "withheld"'],
+    ["Account period 01-02-26, 12345678", 'Account period "withheld", "withheld"'],
+    // The exclusions do not let these out.
+    ["Account opened 12345678", 'Account opened "withheld"'],
+    ["Premium account 12345678", 'Premium account "withheld"'],
+    ["Account premium, account 12345678", 'Account premium, account "withheld"'],
+    ["Account for the premium 12345678", 'Account for the premium "withheld"'],
+    ["Account premium 12-34-56 12345678", 'Account premium "withheld"'],
+    ["Account premium 1250000 sort code 12-34-56", 'Account premium "withheld" sort code "withheld"'],
   ])("holds back the value of %s", (line, safe) => expect(safeLines([line])).toEqual({ lines: [safe], held: 1 }));
 
   it("holds back a value on the line after its label", () => {
@@ -348,6 +384,18 @@ describe("safeLines", () => {
     expect(safeLines(["Sort code:", "12-34-56", "Password:", "hunter-two", "Roof: thatch"])).toEqual({ lines: ["Sort code:", '"withheld"', "Password:", '"withheld"', "Roof: thatch"], held: 2 });
   });
 
-  it.each(["Password policy: Yes", "Do you keep a token? No", "Roof built 1987, 12-34 High Street", "The accounts show 2,000,000", "Bearer of the certificate", "Password policy: changed every 90 days", "Private key holders: the manager and the owner", "Tokens: 500 vouchers", "Number of accounts: 1200000", "Account no longer 20 years old", "Do you have a bank account? Yes, since 2001", "Turnover on account 2023: 1,250,000", "The password is changed each month", "Paid on account 125000 of the premium", "The account ends 2019-01-20", "Account number valid from 20-01-2019", "Account manager phone: 020 7946 0000", "The access code changes on 2026-01-20", "Alarm code 2026-01-20 change", "Account 2: 2019-01-20", "Account 2: 125000", "Paid on account 2: 12345678", "Paid on account 12345678, 125000 premium", "Paid on account 125000, 20-01-26", "AC: 12345678 units"])("keeps %s", (line) =>
+  it("holds back only the columns of a bank number when a row has the columns of its heads", () => {
+    expect(safeLines(["Contact phone, Account, Premium", "02079460000, A1, 1250000", "02079460000, 12345678, 1250000"]).lines.slice(1)).toEqual(["02079460000, A1, 1250000", '02079460000, "withheld", 1250000']);
+    expect(safeLines(["| Contact phone | Account | Premium |", "|---|---|---|", "| 020 7946 0000 | 12345678 | 1250000 |"]).lines[2]).toBe('| 020 7946 0000 | "withheld" | 1250000 |');
+    // A row with other columns, or with a sort code in another column, can have the number in each place.
+    expect(safeLines(["Contact phone, Account, Premium", "A Fake, 02079460000, 12345678, 1250000"]).lines[1]).toBe('A Fake, "withheld", "withheld", "withheld"');
+    expect(safeLines(["Account, Branch, Notes", "A1, 12-34-56, 12345678"]).lines[1]).toBe('A1, "withheld", "withheld"');
+    expect(safeLines(["Account, Notes", "12345678, acc 87654321"]).lines[1]).toBe('"withheld", acc "withheld"');
+    expect(safeLines(["Account, Sort", "12345678, 01-02-26"]).lines[1]).toBe('"withheld", "withheld"');
+    expect(safeLines(["Sort code", "12.34.56"]).lines[1]).toBe('"withheld"');
+    expect(safeLines(["Card number, Expiry, Code", "4111 1111 1111 1111, 12/29, 123"]).lines[1]).toBe('"withheld", 12/29, "withheld"');
+  });
+
+  it.each(["Password policy: Yes", "Do you keep a token? No", "Roof built 1987, 12-34 High Street", "The accounts show 2,000,000", "Bearer of the certificate", "Password policy: changed every 90 days", "Private key holders: the manager and the owner", "Tokens: 500 vouchers", "Number of accounts: 1200000", "Account no longer 20 years old", "Do you have a bank account? Yes, since 2001", "Turnover on account 2023: 1,250,000", "The password is changed each month", "Paid on account 125000 of the premium", "The account ends 2019-01-20", "Account number valid from 20-01-2019", "Account manager phone: 020 7946 0000", "The access code changes on 2026-01-20", "Alarm code 2026-01-20 change", "Account 2: 2019-01-20", "Account 2: 125000", "Paid on account 2: 12345678", "Paid on account 12345678, 125000 premium", "Paid on account 125000, 20-01-26", "AC: 12345678 units", "Client on account 1250000, 01-02-26", "Account 1: 12500000", "Account manager 01-02-26 125000", "Account premium: 1250000", "Account premium 1250000, 01-02-26", "Account period 01-02-26 - 31-01-27", "Account from 01-02-26, 31-01-27", "Account opened 01-02-26", "Account policy number 12345678", "Bank holiday 01-02-26", "Ref GB83 WEST 1234 5698 7654 32", "Plan AB12 with some more words in it"])("keeps %s", (line) =>
     expect(safeLines([line])).toEqual({ lines: [line], held: 0 }));
 });

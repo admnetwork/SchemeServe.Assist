@@ -21,7 +21,7 @@ const SCHEME = { schemeId: 55, name: "Synthetic cargo", description: "Test only"
 const MARINE = { ...SCHEME, schemeId: 66, name: "Synthetic marine" };
 const CASE_ROW = { caseRecordId: 790001, caseId: 620001, schemeId: 55, clientId: 5, status: "Quotation", type: "First Premium", masterAccountId: 7 };
 const RECORD = { ...CASE_ROW, lcid: 2057, questionSetId: 9, caseRecordRiskGroups: [], tags: [], agentId: 6, schemeSiteId: 1, referred: false, totalPremium: 120, inceptionDate: "2026-01-01T00:00:00", expiryDate: "2026-12-31T00:00:00" };
-const SET = setWithPages([question("Born", "Client.DOB"), question("Site", "Address"), question("Rows", "TableControl", [column("Code", "Postcode")])]);
+const SET = setWithPages([question("Born", "Client.DOB"), question("Site", "Address"), question("Premises", "Address"), question("Rows", "TableControl", [column("Code", "Postcode")])]);
 const ANSWERS = [
   { questionId: 1, questionName: "Born", value: "1 February 1980", questionType: "Client.DOB" },
   { questionId: 2, questionName: "Site_AddressLine1", value: "9 Sample Close", questionType: "Address" },
@@ -31,7 +31,7 @@ const PRIVATE = /priya|exampleton|1980|sample close|1632960123/i;
 type Next = ChatEvent[] | ((init: RequestInit) => Response);
 
 const PRIYA = { clientId: 5, name: "Mrs Priya Exampleton", title: "Mrs", firstname: "Priya", surname: "Exampleton", phoneNo: "1632960123" };
-type CaseReads = { answers?: () => Response | Promise<Response>; client?: () => Response | Promise<Response> };
+type CaseReads = { answers?: () => Response | Promise<Response>; client?: () => Response | Promise<Response>; set?: () => Response | Promise<Response> };
 
 function server(replies: Next[] = [], reads: CaseReads = {}) {
   let n = 0;
@@ -44,7 +44,7 @@ function server(replies: Next[] = [], reads: CaseReads = {}) {
     if (path === `${DEV}/schemes/55`) return json(200, SCHEME);
     if (path === `${DEV}/schemes/66`) return json(200, MARINE);
     if (path === `${DEV}/datalookups/`) return json(200, page([]));
-    if (path.startsWith(`${DEV}/questionsets/scheme/`)) return json(200, SET);
+    if (path.startsWith(`${DEV}/questionsets/scheme/`)) return reads.set ? reads.set() : json(200, SET);
     if (path === `${DEV}/cases/caserecords/`) return json(200, page([CASE_ROW]));
     if (path === `${DEV}/cases/caserecords/790001`) return json(200, RECORD);
     if (path === `${DEV}/cases/caserecords/790001/answers`) return reads.answers ? reads.answers() : json(200, ANSWERS);
@@ -435,6 +435,50 @@ describe("a case that Assist did not read", () => {
     expect(await log().findByText("Assist sent nothing to the model, because it still reads case 620001. Wait until the case is open. Then send the message again.")).toBeTruthy();
     expect(texts(api)).toHaveLength(1);
   });
+
+  // Code finds this address by the question set, so it does not know it while the case is not read.
+  const NOT_CHECKED =
+    "The call was refused. Its arguments go into the address of a request, which SchemeServe keeps in its log, and Assist cannot check them for personal data. If you still need it, make a new call with a text or an id that is not personal data.";
+  const PREMISES = [...ANSWERS, { questionId: 3, questionName: "Premises", value: "7 Hidden Row" }];
+  const inAddress = (api: FakeFetch) => api.calls.map((call) => decodeURIComponent(call.url)).filter((url) => url.startsWith(DEV) && url.replaceAll("+", " ").includes("Hidden Row"));
+
+  it("puts no value in the address of a request after a pause in which a case opened and its question set was not read", async () => {
+    const calls = Array.from({ length: 21 }, (_, index) => callOf(`c${index}`, "find_scheme", { text: index === 20 ? "7 Hidden Row" : `word${index}` }));
+    const api = server([[done(...calls)]], { set: failed, answers: () => json(200, PREMISES) });
+    await start(api);
+    send("Find a scheme for 7 Hidden Row");
+    await waitFor(() => expect(button("Continue")).toBeTruthy());
+    expect(searches(api)).toHaveLength(20);
+    await openCase();
+    press("Continue");
+    expect(await log().findByText(notRead())).toBeTruthy();
+    expect(inAddress(api)).toEqual([]);
+    expect(log().getByRole("button", { name: "Not sent: Assist could not check the address of a request for personal data." })).toBeTruthy();
+    expect(texts(api)).toHaveLength(1);
+  }, 15_000);
+
+  it("puts no value in the address of a request while Assist still reads the case, and tells the model why", async () => {
+    const { replies, handler } = held();
+    let give = (_response: Response) => {};
+    const api = server([handler], { answers: () => new Promise<Response>((resolve) => (give = resolve)) });
+    await start(api);
+    send("Find a scheme for 7 Hidden Row");
+    await waitFor(() => expect(replies).toHaveLength(1));
+    press("Open or find");
+    fireEvent.click(await screen.findByRole("button", { name: "Case id" }));
+    fireEvent.change(screen.getByLabelText("Case id"), { target: { value: "620001" } });
+    fireEvent.click(screen.getByRole("button", { name: "Open case" }));
+    await waitFor(() => expect(api.calls.some((call) => call.url.endsWith("/790001/answers"))).toBe(true));
+    act(() => replies[0].send(...same("c1", "7 Hidden Row")));
+    expect(await log().findByText(/^Assist sent nothing to the model, because it still reads case 620001\./)).toBeTruthy();
+    expect(inAddress(api)).toEqual([]);
+    await act(async () => give(json(200, PREMISES)));
+    await screen.findByRole("heading", { name: "Case 620001: no proposal open" });
+    send("Go on");
+    await log().findByText("Made-up reply 2.");
+    expect(messages(api, 1).find((message) => message.role === "tool" && message.callId === "c1")?.content).toBe(NOT_CHECKED);
+    expect(texts(api)[1]).not.toMatch(/Hidden Row/);
+  }, 15_000);
 
   it("hides the first name and the last name of the client record, also when its name is a company", async () => {
     const api = server([], { client: () => json(200, { clientId: 5, name: "Quill Bakes Ltd", title: "Ms", firstname: "Odile", surname: "Fakenham" }) });
