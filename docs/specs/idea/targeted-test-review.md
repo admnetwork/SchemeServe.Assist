@@ -42,11 +42,13 @@ This is good evidence for the high-risk code. It is not evidence for the files t
 | `reads-test-files` | A test that loads the whole source tree, test files included | 8 | 8 |
 | `jsdom-not-needed` | A jsdom file with no sign that it uses a page | 5 | 5 |
 
+Four of the five files in `jsdom-not-needed` parse HTML, so they do need jsdom. The fifth now runs in node. The real waits prove that nothing is sent during a delay, and they stay.
+
 The finder cannot see a mock that is the only thing tested, or an important behaviour with no test. Steps 3 and 4 cover those.
 
 ## What to do next
 
-1. **Make the tests faster**. Fix `reads-test-files`, `jsdom-not-needed`, `real-wait`, and `wall-time`. Then profile the 20 slowest UI files. They used about 630 of 1,000 seconds of worker time in a run for a chat change. This step removes no check.
+1. **Make the tests faster**. Part of this is complete (2026-12-24). See [Faster UI tests](../../testing-patterns.md#faster-ui-tests). What remains is to profile the 20 slowest UI files again.
 2. **Read the lists that can hide an error**. Start with `computed-expected`, `computed-table`, and `loop-no-count`. Read only the test and the function that it tests.
 3. **Break the source for each priority rule that has no such proof yet**. Start with tokens, browser storage, and the rule that the Worker never calls SchemeServe. The review has the table of rules.
 4. **Take a small random sample of the files that nobody read**. Read 5 files of each large folder in full, and break the source once for each file. The result shows if the lists miss a kind of fault.
@@ -74,4 +76,3 @@ python3 tools/test-review/mut.py <source> <old> <new> <test files>          # br
 ## Open questions
 
 - Who decides on a test that a batch marks for removal: Nic for each one, or Nic for each list?
-- Does step 1 become its own task now, before the review continues?

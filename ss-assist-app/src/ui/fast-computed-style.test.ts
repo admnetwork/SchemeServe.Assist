@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
+// @ts-expect-error jsdom 30 has no types, and the package does not have @types/jsdom.
 import { JSDOM } from "jsdom";
 import { cpuTimer } from "../../test/cpu-time";
 
