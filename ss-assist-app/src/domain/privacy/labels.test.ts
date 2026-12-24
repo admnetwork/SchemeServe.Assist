@@ -155,7 +155,7 @@ describe("hide: an address in one line with no comma", () => {
 });
 
 describe("hide: a very long value", () => {
-  it.each([["Flat 1 ", "address1"], ["14 Willow Lane ", "address1"], ["Zeb and ", "name"], ["a, ", "firstname"], ["Quill T/A ", "name"]] as const)("reads a long row of %j in a short time, and hides it as a whole", (word, field) => {
+  it.each([["Flat 1 ", "address1"], ["14 Willow Lane ", "address1"], ["Zeb and ", "name"], ["Zebedeequill ", "firstname"], ["Quill T/A ", "name"]] as const)("reads a long row of %j in a short time, and hides it as a whole", (word, field) => {
     const text = word.repeat(Math.ceil(20_000 / word.length)).trim();
     const start = performance.now();
     const labels = labelsOf({ client: { [field]: text } });

@@ -147,9 +147,11 @@ describe("words that are no value", () => {
     expect(values).toEqual([]);
   });
 
-  it("keeps a last name that is also a title, inside the full name", () => {
+  it("keeps a last name that is also a title", () => {
     const labels = labelsOf({ firstname: "John", surname: "Lord" });
-    expect(labels.hide("John Lord, J Lord, my Lord")).toBe("[Client name 1], [Client name 2], my Lord");
+    expect(labels.hide("John Lord, J Lord, my lord")).toBe("[Client name 1], [Client name 2], my lord");
+    expect(labels.hide("Mr Lord had a claim")).toBe("Mr [Client last name 1] had a claim");
+    expect(labelsOf({ name: "Mrs Jane Lady" }).hide("Mrs Lady")).toBe("Mrs [Client last name 1]");
   });
 
   it("keeps the other parts of a value", () => {
@@ -184,8 +186,8 @@ describe("many made-up families and firms", () => {
     };
   }
 
-  // wholes: the texts that the case gives as one value.
-  function caseOf(pick: (count: number) => number): { people: Person[]; wholes: string[]; data: PersonalData } {
+  // wholes: the texts that the case gives as one value. small is false for a firm, because its words count with a capital letter.
+  function caseOf(pick: (count: number) => number): { people: Person[]; wholes: string[]; small: boolean; data: PersonalData } {
     const last = LAST[pick(LAST.length)];
     const people = Array.from({ length: 2 + pick(3) }, () => ({ first: FIRST[pick(FIRST.length)], last: pick(3) === 0 ? LAST[pick(LAST.length)] : last }));
     const [one, two, ...others] = people;
@@ -202,13 +204,19 @@ describe("many made-up families and firms", () => {
       () => ({ client: { name: `${together} ${one.last}` }, wholes: [`${together} ${one.last}`], used: one.first.includes(" ") ? [] : pair() }),
       () => ({ client: { name: `${full(one)} ${["T/A", "trading as", "t.a."][pick(3)]} ${firm}` }, wholes: [firm], used: [] }),
       () => ({ client: { name: firm }, wholes: [firm], used: [one] }),
+      () => ({ client: { name: `${full(one)} Services` }, wholes: [`${full(one)} Services`], used: [] }),
+      () => ({ client: { name: `${one.last} & Sons Ltd.` }, wholes: [`${one.last} & Sons Ltd.`], used: [one] }),
+      () => ({ client: { name: `${full(one)}.` }, wholes: [`${full(one)}.`], used: [] }),
+      () => ({ client: { name: `${full(one)} (Decd)` }, wholes: [`${full(one)} (Decd)`], used: [] }),
+      () => ({ client: { firstname: one.first, surname: `${one.last}.` }, wholes: [], used: [] }),
     ];
     const { client, wholes, used } = forms[pick(forms.length)]();
-    const isFirmOnly = client?.name === firm;
+    const isFirmOnly = used.includes(one);
+    const small = !client?.name?.toString().includes(" Services") && !isFirmOnly;
     const rows = [...(used.includes(two) ? [] : [two]), ...others];
     const answers = rows.flatMap((person, n) => row(n, person.first, person.last));
     const real = isFirmOnly || (client?.name === `${together} ${one.last}` && one.first.includes(" ")) ? people.slice(1) : people;
-    return { people: real, wholes, data: { client, answers } };
+    return { people: real, wholes, small, data: { client, answers } };
   }
 
   it("brings back the text as it was, or the full name of the only person that it can mean", () => {
@@ -248,12 +256,12 @@ describe("many made-up families and firms", () => {
   it("hides each name with each mark between the people", () => {
     for (let seed = 1; seed <= 1000; seed += 1) {
       const pick = random(seed * 7);
-      const { people, wholes, data } = caseOf(pick);
+      const { people, wholes, small, data } = caseOf(pick);
       const labels = createLabels();
       labels.know(knownValues(data));
       const text = [...wholes, ...people.flatMap((person) => [full(person), ...short(person), ...initial(person)])].join([", ", " ", "\n", " & ", ". ", "/"][pick(6)]);
       expect(labels.hide(text), `seed ${seed}, ${JSON.stringify(data)}, ${text}`).not.toMatch(PRIVATE);
-      expect(labels.hide(text.toLowerCase()), `seed ${seed}, small letters, ${JSON.stringify(data)}`).not.toMatch(PRIVATE);
+      if (small) expect(labels.hide(text.toLowerCase()), `seed ${seed}, small letters, ${JSON.stringify(data)}`).not.toMatch(PRIVATE);
     }
   });
 });

@@ -146,6 +146,7 @@ describe("the first use", () => {
     const details = screen.getByText("What code finds, and what it misses").closest("details") as HTMLDetailsElement;
     expect(details.open).toBe(false);
     expect(details.textContent).toContain("a UK postcode");
+    expect(details.textContent).toContain("It can miss a part of a firm name in small letters.");
     expect(details.textContent).not.toContain("a director or a broker");
     expect(describedBy(radio("Hide personal data") as HTMLElement).split(" ").length).toBeLessThan(120);
   });
