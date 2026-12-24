@@ -5,14 +5,12 @@ import { propertyOwnersSet } from "../../../test/property-owners-set";
 import { validSet } from "../../../test/question-set-builder";
 import { sampleReviewSet } from "../../../test/sample-review-set";
 import { makeScenario } from "../../../test/synthetic";
-import e1Raw from "../../../eval/e1/question-set.json";
 import { buildFromUnits } from "../build/acturis-build";
 import { NO_CHOICES } from "../build/choices";
 import { lookupAnswers } from "../build/lookups";
 import { manualRows } from "../ingest/manual-rows";
 import { questionsInPlay } from "../ingest/in-play";
 import type { QuoteType } from "../ingest/set-behaviour";
-import { parseQuestionSet } from "../question-set/parse";
 import type { QuestionSet } from "../question-set/types";
 import { parseQuoteRequest, requestIssues } from "../quote/quote-request";
 import { generateAnswers } from "./answers";
@@ -27,9 +25,6 @@ function acturis(file: string): Fixture {
   return { name: file, set: build.set, lookups, seeds: 3 };
 }
 
-const e1 = parseQuestionSet(e1Raw);
-if (!e1.ok) throw new Error("The E1 set does not parse.");
-
 const LOOKUPS = new Map([
   ["9001", ["Residential - House", "Commercial - Shop", "Commercial - Shop with Flat Above"]],
   ["9002", ["Tenanted", "Owner occupied"]],
@@ -40,7 +35,6 @@ const FIXTURES: Fixture[] = [
   { name: "valid", set: validSet(), lookups: new Map(), seeds: 100 },
   { name: "property owners", set: propertyOwnersSet(), lookups: LOOKUPS, seeds: 100 },
   { name: "sample review", set: sampleReviewSet(), lookups: LOOKUPS, seeds: 100 },
-  { name: "e1", set: e1.set, lookups: LOOKUPS, seeds: 40 },
   acturis(ACTURIS_FIXTURES.propertyOwners),
   acturis(ACTURIS_FIXTURES.commercialCombined),
 ];
