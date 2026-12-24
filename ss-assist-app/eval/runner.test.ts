@@ -823,6 +823,7 @@ describe("the chat path of E1", () => {
 });
 
 describe("the parts set beside E1", () => {
+
   const strict = [configuration("response_format:strict-on")];
 
   it("scores each expected reply as correct, and writes its own files", async () => {

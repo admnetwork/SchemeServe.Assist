@@ -70,7 +70,29 @@ describe("propose_scheme_change", () => {
     expect(without.sent).toEqual([]);
     expect(without.outcome.text).toContain("first words of the message that asked for proposal 2");
     expect((await propose({ from: "Add a roof" }, { ...STATE, draft: 2 })).sent).toEqual([["Add a roof age question.", "Make it required."]]);
-    expect(noteOf((await propose({ from: "Add a roof" })).outcome.text)).toContain('with from "Add a roof age question."');
+    const known: ChatState = { ...STATE, draft: 2, proposals: [{ number: 2, state: "open", message: 1 }] };
+    expect((await propose({}, known)).outcome.text).toContain("fromMessage 1");
+    expect((await propose({ fromMessage: 1 }, known)).sent).toEqual([["Add a roof age question.", "Make it required."]]);
+    for (const args of [{ fromMessage: 0 }, { fromMessage: 1.5 }, { fromMessage: "1" }, { fromMessage: 1, from: "Add a roof" }, { fromMessage: 9 }]) expect((await propose(args, known)).sent, JSON.stringify(args)).toEqual([]);
+  });
+
+  it("names the message of the request by its number, with none of its words", async () => {
+    const { outcome } = await propose({ from: "Add a roof" });
+    expect(noteOf(outcome.text)).toContain("with fromMessage 1.");
+    expect(noteOf((await propose({})).outcome.text)).toContain("with fromMessage 2.");
+    expect(outcome.text).not.toContain("roof age question");
+  });
+
+  it("names each change of the open proposal that the new one does not have, to the model and the person", async () => {
+    const open: ChatState = { ...STATE, draft: 1, proposals: [{ number: 1, state: "open", message: 1, changes: ["Change question ShopName", "Add question RoofAge"] }] };
+    const { outcome } = await propose({ fromMessage: 1 }, open);
+    expect(noteOf(outcome.text)).toContain("does not have 1 change of proposal 1: Change question ShopName");
+    expect(outcome.line).toBe("Proposal 2 is open, from 2 of your messages. It does not have 1 change of proposal 1");
+  });
+
+  it("names a page that the words of the person do not name", async () => {
+    const { outcome } = await propose({}, STATE, { ok: true, data: { ...PROPOSED, notNamed: ["Shop details"] } });
+    expect(noteOf(outcome.text)).toContain('do not name this page of the proposal: "Shop details"');
   });
 
   it("gives the reason of the page", async () => {
@@ -112,6 +134,15 @@ describe("an answer to a question of the chat", () => {
       expect(sent).toEqual([]);
       expect(outcome.text).toContain("asks no question");
     }
+  });
+
+  it("does not go to another scheme than the one of the question", async () => {
+    for (const args of [{ answersQuestion: true }, {}, { answersQuestion: false }]) {
+      const { sent, outcome } = await propose(args, { ...answer("1"), saidFrom: 1 });
+      expect(sent, JSON.stringify(args)).toEqual([]);
+      expect(outcome.text).toContain("about another scheme");
+    }
+    expect((await propose({}, { ...answer("Make the roof question optional."), saidFrom: 1 }))).toMatchObject({ sent: [["Make the roof question optional."]], questions: [undefined] });
   });
 
   it("opens nothing for a typed yes beside an open proposal", async () => {

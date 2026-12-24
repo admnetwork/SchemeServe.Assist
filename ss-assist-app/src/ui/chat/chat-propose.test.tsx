@@ -393,7 +393,61 @@ describe("a message about another scheme", () => {
   });
 });
 
+describe("an answer to a question about another scheme", () => {
+  it("gives no proposal on the scheme that is open now", async () => {
+    const api = server([[say("1. remove RoofType, or 2. keep it?"), done()], propose("c1", { answersQuestion: true })], { ...OTHER, [ACT_URL]: () => edit(ROOF_AGE) });
+    await start(api);
+    await openScheme();
+    await send("What can I do with RoofType?");
+    await openOther();
+    await send("1");
+    expect(resultOf(api, "c1")).toContain("about another scheme");
+    expect(acts(api)).toEqual([]);
+  });
+});
+
+describe("the page of a new question", () => {
+  const NO_PAGE = "Add a question for the roof age to the property page.";
+
+  it("shows above Confirm when the words do not name it, and the model hears it", async () => {
+    const api = server([propose("c1")], { [ACT_URL]: () => edit(ROOF_AGE) });
+    await start(api);
+    await openScheme();
+    await send(NO_PAGE);
+    await proposal(2);
+    const note = panel().getByText(/^Your words do not name the page/);
+    expect(inOrder(note, confirm())).toBe(true);
+    expect(resultOf(api, "c1")).toContain("do not name this page of the proposal");
+    expect(resultOf(api, "c1")).toContain("Add question RoofAge on the page");
+  });
+
+  it("blocks the proposal when the page does not exist", async () => {
+    const api = server([propose("c1")], { [ACT_URL]: () => edit({ ...ROOF_AGE, page: "PageProperty" }) });
+    await start(api);
+    await openScheme();
+    await send(NO_PAGE);
+    await proposal(2);
+    fireEvent.click(confirm());
+    expect(confirm().getAttribute("aria-disabled")).toBe("true");
+    expect(writes(api)).toEqual([]);
+    expect(resultOf(api, "c1")).toContain("has an issue that blocks Confirm");
+  });
+});
+
 describe("a scheme change with Hide personal data", () => {
+  it("gives the model no part of a name that a result cut", async () => {
+    const api = server([propose("c1"), [say("There."), done()], [say("Hello."), done()]], { [ACT_URL]: () => edit(ROOF_AGE) });
+    await start(api);
+    await openScheme();
+    await openCase();
+    await send("Add one question on the first page of the set for Mrs Exampleton.");
+    await proposal(2);
+    press(/^Personal data:/);
+    press("Hide personal data");
+    await send("Hello");
+    expect(JSON.stringify(messages(api))).not.toContain("Exampl");
+  });
+
   it("sends no earlier words of real data, also not in a record of the last proposal", async () => {
     const api = server([propose("c1"), [say("There."), done()], propose("c2", { from: "Make it" }), [say("There."), done()], propose("c3", { from: "Add a question about" })], { [ACT_URL]: () => edit(ROOF_AGE) });
     await start(api);
@@ -519,13 +573,13 @@ describe("the state of the proposals of the conversation", () => {
     await send(REQUEST);
     await proposal(2);
     await send("Is it open now?");
-    expect(states(api)).toContain('"proposals":[{"number":2,"state":"open"}]');
+    expect(states(api)).toContain('"proposals":[{"number":2,"state":"open","message":1}]');
     // The server of this test refuses each write.
     fireEvent.click(confirm());
     await waitFor(() => expect(panel().queryByRole("button", { name: /^Confirm/ })).toBeNull());
     await waitFor(() => expect(composer().disabled).toBe(false));
     await send("And now?");
-    expect(states(api)).toContain('"proposals":[{"number":2,"state":"not-saved"}]');
+    expect(states(api)).toContain('"proposals":[{"number":2,"state":"not-saved","message":1}]');
     press("New conversation");
     await send("What is open now?");
     expect(states(api)).toBeUndefined();
@@ -556,7 +610,7 @@ describe("the state of a proposal that the person saved, or that another one rep
     await panel().findByRole("list", { name: "Results" });
     await waitFor(() => expect(composer().disabled).toBe(false));
     await send("What is the state now?");
-    expect(last(api)).toContain('"proposals":[{"number":2,"state":"closed"},{"number":3,"state":"saved"}]');
+    expect(last(api)).toContain('"proposals":[{"number":2,"state":"closed","message":1},{"number":3,"state":"saved","message":1}]');
     await send("Make the question RoofType optional.");
     // No proposal is open, so the tool needs no from, and the saved request does not go again.
     expect(acts(api).at(-1)?.request).toBe("Make the question RoofType optional.");

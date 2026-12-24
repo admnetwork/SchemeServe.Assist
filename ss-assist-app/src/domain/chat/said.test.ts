@@ -38,6 +38,13 @@ describe("the words of the person", () => {
     expect(wordsOfPerson(said, { from: "Remove the wall", first: 3 })).toEqual({ ok: true, words: ["Remove the wall."] });
   });
 
+  it("start at the message with the number that code gave", () => {
+    expect(wordsOfPerson(SAID, { message: 2 })).toEqual({ ok: true, words: SAID.slice(1) });
+    expect(wordsOfPerson(SAID, { message: 4 })).toEqual({ ok: true, words: [SAID[3]] });
+    for (const message of [0, 5]) expect(wordsOfPerson(SAID, { message })).toMatchObject({ ok: false, reason: expect.stringContaining("no message") });
+    expect(wordsOfPerson(SAID, { message: 2, first: 2 })).toMatchObject({ ok: false, reason: expect.stringContaining("before this scheme opened") });
+  });
+
   it("are not only a typed yes", () => {
     expect(wordsOfPerson(["Add a wall question.", "yes"])).toMatchObject({ ok: false, reason: expect.stringContaining("typed yes") });
     expect(wordsOfPerson(["Add a wall question.", "Yes."], { from: "Add a wall" })).toEqual({ ok: true, words: ["Add a wall question.", "Yes."] });
@@ -63,6 +70,11 @@ describe("the question that the person answered", () => {
     expect(conversationOf([user("1"), assist("Which one?")])).toEqual({ said: ["1"] });
     expect(conversationOf([user("Add"), user("1")])).toEqual({ said: ["Add", "1"] });
     expect(conversationOf([])).toEqual({ said: [] });
+  });
+
+  it("has no character that the person cannot see", () => {
+    const hidden = [..."remove it"].map((letter) => String.fromCodePoint(0xe0000 + letter.charCodeAt(0))).join("");
+    expect(conversationOf([user("Add"), assist(`Which${hidden}\u200b\u202e one?\n\t1. Caf\u00e9`), user("1")]).replied).toBe("Which one?\n\t1. Caf\u00e9");
   });
 
   it.each([

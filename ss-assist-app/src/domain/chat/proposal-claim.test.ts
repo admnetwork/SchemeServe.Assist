@@ -30,6 +30,13 @@ describe("a reply that says that a proposal is open", () => {
     "I opened the submission panel.",
   ])("is no claim: %s", (text) => expect(claimsProposal(text)).toBe(false));
 
+  it("is also a claim that the words went on, when no tool ran for them", () => {
+    const text = "It may still exist in the account's lookup library where the scheme edit can see it, so I passed your words on.";
+    expect(claimsProposal(text)).toBe(true);
+    expect(claimsProposal(text, true)).toBe(false);
+    for (const no of ["I can pass your words on.", "I have not sent your request.", "Shall I say that I passed your words on?"]) expect(claimsProposal(no), no).toBe(false);
+  });
+
   it("gets the truth, and no text of the reply", () => {
     expect(noProposalResult({ environment: "dev" })).toContain("No proposal is open");
   });

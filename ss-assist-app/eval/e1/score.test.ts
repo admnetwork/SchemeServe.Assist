@@ -1,3 +1,4 @@
+import partsJson from "./parts.json";
 import { describe, expect, it } from "vitest";
 import type { InsurerList, SchemeInsurer } from "../../src/domain/change/insurers";
 import { lookupIds, type DataLookup } from "../../src/domain/change/lookups";
@@ -913,4 +914,14 @@ describe("scoreCase for scheme.add-insurer", () => {
       problems: [{ kind: "account-insurers-not-read" }],
     });
   });
+});
+
+it("takes any page that exists for a request that names a page that does not (parts.json)", () => {
+  const c = (partsJson as E1Case[]).find(({ id }) => id === "e1-part-10")!;
+  const isRight = (page: string) => {
+    const reply = value({ ...(c.expected as object), page });
+    const { valid, target, afterValue } = scoreCase(c, reply, set, nameIndex, lookups, insurers, accountInsurers);
+    return valid && target && afterValue;
+  };
+  expect([isRight("PageBusiness"), isRight("PageCover"), isRight("PageVehicles")]).toEqual([true, true, false]);
 });

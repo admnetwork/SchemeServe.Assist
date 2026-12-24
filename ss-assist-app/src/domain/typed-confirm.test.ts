@@ -14,3 +14,10 @@ describe("a short yes", () => {
     expect(isTypedConfirm("yes please")).toBe(false);
   });
 });
+
+it("reads a very long text in a short time", () => {
+  const start = performance.now();
+  for (const text of [`yes${" ".repeat(20_000)}x`, `${" ,".repeat(20_000)}please x`]) expect(isShortYes(text)).toBe(false);
+  expect(performance.now() - start).toBeLessThan(200);
+  expect(isShortYes(`yes${" ".repeat(200)}please`)).toBe(true);
+});
