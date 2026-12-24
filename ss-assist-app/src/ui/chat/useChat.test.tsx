@@ -698,9 +698,10 @@ describe("the choice between Ask and Change the scheme", () => {
     expect(choice("Ask")).toBeNull();
   });
 
-  it("does not show in a session that cannot write", async () => {
+  it("shows in a session that cannot write, and drafts a proposal with no Confirm, as before the chat", async () => {
     const live = "https://api.schemeserve.com";
     const api = server([], {
+      ...BOTH,
       [SESSION_URL]: () => json(200, { mode: "local" }),
       [`${live}/auth/token`]: () => tokenResponse(),
       [`${live}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
@@ -716,8 +717,14 @@ describe("the choice between Ask and Change the scheme", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Sign in to live/ }));
     await screen.findByText("Test Person");
     await openByHand();
-    expect(choice("Ask")).toBeNull();
-    expect(log().queryByText(/select "Change the scheme"/)).toBeNull();
+    expect(choice("Ask")?.checked).toBe(true);
+    expect(log().getByText(/select "Change the scheme".*I then show the change as a proposal\.$/)).toBeTruthy();
+    fireEvent.click(choice("Change the scheme") as HTMLInputElement);
+    send("Make the shop name optional.");
+    await panel().findByRole("heading", { name: /^Proposal 2/ });
+    expect(chatCalls(api)).toEqual([]);
+    expect(panel().queryByRole("button", { name: /^Confirm/ })).toBeNull();
+    expect(writes(api).filter((call) => !call.url.endsWith("/auth/token"))).toEqual([]);
   });
 });
 
