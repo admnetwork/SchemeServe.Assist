@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { planSchema, type SpecPlan } from "../../src/domain/build/spec-plan";
 import { sectionReplySchema, specNameIndex, type BuildChange } from "../../src/domain/build/spec-build";
+import { correctionReplySchema } from "../../src/domain/build/spec-correct";
+import { correctionInputOf } from "../../src/domain/build/spec-correct-loop";
+import { buildCorrectMessages } from "../../src/worker/prompts/build-correct";
 import { buildPageMessages } from "../../src/worker/prompts/build-page";
 import { buildPlanMessages } from "../../src/worker/prompts/build-plan";
+import { correction, version } from "../../test/spec-kennel";
 import { FakeAi, choicesReply, platformError, withUsage, type FakeAiStep } from "../../test/fake-ai";
 import { e4InputHash, e4PromptHash } from "../prompt";
 import { parseRunArgs, readLines, runCommand, type CommandIo, type E1Line } from "../runner";
 import worker from "../worker";
-import { buildOf, loadE4, type E4Summary } from "./build";
+import { buildOf, correctionsOf, loadE4, type E4Summary } from "./build";
 import { PASS_MARKS } from "./pass-marks";
 import { KEY_APPROVAL } from "./answer-key";
 import { savedScoreText, scoreSavedRun } from "./saved";
@@ -60,12 +64,22 @@ function step(value: unknown): FakeAiStep {
   return { reply: withUsage(choicesReply(JSON.stringify(value)), 1000, 50) };
 }
 
-function harness(steps: FakeAiStep[], files: Map<string, string> = new Map(), processes = "") {
+// The steps are for the plan and the sections. fixes are for the correction calls. With no fix left, a correction call gets
+// a reply that changes nothing, and with an empty round the correction ends.
+function harness(steps: FakeAiStep[], files: Map<string, string> = new Map(), processes = "", fixSteps: FakeAiStep[] = []) {
   const ai = new FakeAi(steps);
+  const fixes = new FakeAi(fixSteps);
+  let left = fixSteps.length;
+  const binding = {
+    run: (model: string, inputs: Record<string, unknown>) => {
+      if ((inputs.response_format as { json_schema: { name: string } }).json_schema.name !== "build_correct") return ai.run(model, inputs);
+      return left-- > 0 ? fixes.run(model, inputs) : Promise.resolve(withUsage(choicesReply(JSON.stringify(correction({}))), 500, 20));
+    },
+  };
   let clock = 0;
   const progress: string[] = [];
   const io: CommandIo = {
-    fetch: (url, init) => worker.fetch(new Request(url, init), { AI: ai, AI_MODEL: MODEL }),
+    fetch: (url, init) => worker.fetch(new Request(url, init), { AI: binding, AI_MODEL: MODEL }),
     now: () => clock,
     sleep: async (ms) => {
       clock += ms;
@@ -78,9 +92,11 @@ function harness(steps: FakeAiStep[], files: Map<string, string> = new Map(), pr
     ownPid: 1,
   };
   const run = (...argv: string[]) => runCommand(parseRunArgs(["--set", "e4", ...argv]), OUT, io);
-  const lines = (): E1Line[] => readLines(files.get(`${OUT}/e4.jsonl`) ?? "");
+  const all = (): E1Line[] => readLines(files.get(`${OUT}/e4.jsonl`) ?? "");
+  // The lines of the plan and the sections.
+  const lines = (): E1Line[] => all().filter(({ caseId }) => !caseId.startsWith("fix-"));
   const summary = () => JSON.parse(files.get(`${OUT}/e4-summary.json`) ?? "null") as E4Summary;
-  return { ai, files, progress, run, lines, summary };
+  return { ai, fixes, files, progress, run, all, lines, summary };
 }
 
 function messagesOf(ai: FakeAi, call: number): unknown {
@@ -145,8 +161,9 @@ describe("runCommand, the eval:e4 command offline", () => {
       { sectionId: REFERRAL, title: "7.1 Referral Rules", state: "not-built", page: "Policy Details", reason: "The section holds rules." },
     ]);
     expect(report.failedSections).toEqual([]);
-    expect(report.calls.map(({ id, error }) => [id, error])).toEqual([["plan", null], [PROPOSER_CALL, null], [POLICY_CALL, null], [REFERRAL_CALL, null]]);
-    for (const call of report.calls) expect(call).toMatchObject({ durationMs: expect.any(Number), attempts: 1, promptTokens: 1000, completionTokens: 50 });
+    const calls = report.calls.filter(({ id }) => !id.startsWith("fix-"));
+    expect(calls.map(({ id, error }) => [id, error])).toEqual([["plan", null], [PROPOSER_CALL, null], [POLICY_CALL, null], [REFERRAL_CALL, null]]);
+    for (const call of calls) expect(call).toMatchObject({ durationMs: expect.any(Number), attempts: 1, promptTokens: 1000, completionTokens: 50 });
     expect(report.score.questions).toMatchObject({ of: 76, found: 3, byFormName: 3, sameType: 2 });
     expect(report.score.riskGroups).toMatchObject({ of: 8, found: 1 });
     expect(report.score.triggers).toEqual({ of: 20, built: 0 });
@@ -167,7 +184,7 @@ describe("runCommand, the eval:e4 command offline", () => {
 
     const saved = await scoreSavedRun(files.get("/out/e4.jsonl")!);
     expect(ai.calls).toHaveLength(4);
-    expect(JSON.parse(JSON.stringify(saved))).toEqual({ sameInputs: true, complete: true, failedSections: [], durationMs: expect.any(Number), keyScore, passMarks: expect.any(Array) });
+    expect(JSON.parse(JSON.stringify(saved))).toEqual({ sameInputs: true, complete: true, failedSections: [], durationMs: expect.any(Number), keyScore, passMarks: expect.any(Array), firstKeyScore: summary().firstKeyScore, correction: summary().correction });
     expect(saved.passMarks.map(({ id }) => id)).toEqual(PASS_MARKS.map(({ id }) => id));
     expect(savedScoreText(saved)).toContain("\n  - PASS. Failed sections: 0. The mark is 0.\n  - FAIL. Missing questions with no reason: 12. The mark is 0. Q2, Q3, Q4,");
     expect(savedScoreText(saved)).toContain("Built: 3 of 63\nTo check: 0\nMissing, and the build says why: 48\n");
@@ -214,7 +231,7 @@ describe("runCommand, the eval:e4 command offline", () => {
     expect(resumed.failedSections).toEqual([]);
     expect(resumed.score.questions.found).toBe(3);
     // The time of each call stays, also of the call that failed.
-    expect(resumed.calls.map(({ id }) => id)).toEqual(["plan", PROPOSER_CALL, POLICY_CALL, REFERRAL_CALL, POLICY_CALL]);
+    expect(resumed.calls.map(({ id }) => id).filter((id) => !id.startsWith("fix-"))).toEqual(["plan", PROPOSER_CALL, POLICY_CALL, REFERRAL_CALL, POLICY_CALL]);
   });
 
   it("reads the build in the order of the lines, because a section that ran again saw the later sections", async () => {
@@ -333,6 +350,70 @@ describe("runCommand, the eval:e4 command offline", () => {
   });
 });
 
+describe("the correction of the faults", () => {
+  // Section 5.1 has the wrong type for one question, and it leaves out others.
+  const EMAIL = "Contact email";
+  const wrong = { ...PROPOSER_REPLY, operations: [PROPOSER_REPLY.operations[0]!, addQuestion("Page1", "ContactEmail", "Number", EMAIL)] };
+  const STEPS = () => [step(PLAN), step(wrong), step(POLICY_REPLY), step(REFERRAL_REPLY)];
+  const FIX = correction({ questions: [version("ContactEmail", EMAIL, "Text")], reasons: [{ fault: "missing:section-7/item:2", reason: "The proposer type is on the case." }] });
+
+  it("sends the faults of each section with the request of the product, and never the answer key", async () => {
+    const { fixes, run, all } = harness(STEPS(), new Map(), "", [step(FIX)]);
+    await run();
+    const ids = all().map(({ caseId }) => caseId).filter((id) => id.startsWith("fix-"));
+    expect(ids.slice(0, 3)).toEqual(["fix-1~round-1~section-7", "fix-2~round-1~section-8", "fix-3~round-2~section-7"]);
+    const start = correctionsOf(PLAN, all().filter(({ caseId }) => !caseId.startsWith("fix-")), input);
+    const sent = correctionInputOf(start, input.sections)!;
+    expect(fixes.calls[0]!.inputs.messages).toEqual(buildCorrectMessages(sent));
+    expect(fixes.calls[0]!.inputs.response_format).toEqual({ type: "json_schema", json_schema: { name: "build_correct", schema: correctionReplySchema("Page1"), strict: true } });
+    expect(sent.faults.map(({ id }) => id)).toContain("type:section-7/item:7");
+    expect(JSON.stringify(sent)).not.toMatch(/KEY_APPROVAL|RULINGS|"accepted"/);
+  });
+
+  it("reports the score of the first replies, the final score, and the calls of the correction", async () => {
+    const { files, run, summary } = harness(STEPS(), new Map(), "", [step(FIX)]);
+    await run();
+    const { firstKeyScore, keyScore, correction: report, complete, calls } = summary();
+    expect(complete).toBe(true);
+    expect(firstKeyScore.type.passed).toBe(1);
+    expect(keyScore.type.passed).toBe(2);
+    expect(report).toMatchObject({ state: "ended", rounds: 2, calls: calls.length - 4, promptTokens: 1000 + 500 * (calls.length - 5), completionTokens: 50 + 20 * (calls.length - 5), corrected: [expect.stringContaining(EMAIL)] });
+    expect(report.open.find(({ id }) => id === "missing:section-7/item:2")).toMatchObject({ reason: "The proposer type is on the case." });
+    // The reason of the model counts as a reason for the missing question.
+    expect(keyScore.missingWithReason.length).toBe(firstKeyScore.missingWithReason.length + 1);
+    const text = savedScoreText(await scoreSavedRun(files.get("/out/e4.jsonl")!));
+    expect(text).toMatch(/Correction: \d+ calls in 2 rounds/);
+    expect(text).toContain("Built: 3 of 63 (first replies: 3)");
+    expect(text).toMatch(/Type: 2 of 63 \(first replies: 1\)/);
+  });
+
+  it("goes on with the next correction call after a stop", async () => {
+    const first = harness(STEPS(), new Map(), "", [step(FIX), { error: platformError(504) }]);
+    await expect(first.run("--max-setup-errors", "1")).rejects.toThrow("run again to resume");
+    expect(first.summary()).toMatchObject({ complete: false, correction: { state: "stopped" } });
+    const count = first.all().length;
+    const second = harness([], first.files);
+    await second.run();
+    expect(second.all()[count]!.caseId).toBe("fix-3~round-2~section-7");
+    expect(second.summary()).toMatchObject({ complete: true, correction: { state: "ended" } });
+  });
+
+  it("makes no correction call while a section has no result", async () => {
+    const { all, run } = harness([step(PLAN), step(wrong), { error: platformError(504) }, step(REFERRAL_REPLY)]);
+    await run();
+    expect(all().some(({ caseId }) => caseId.startsWith("fix-"))).toBe(false);
+  });
+
+  it("scores an old run that has no correction call, and says so", async () => {
+    const { files, run } = harness(STEPS());
+    await run();
+    const old = files.get("/out/e4.jsonl")!.split("\n").filter((line) => !line.includes("fix-")).join("\n");
+    const saved = await scoreSavedRun(old);
+    expect(saved).toMatchObject({ complete: true, correction: { state: "not-run", calls: 0 } });
+    expect(savedScoreText(saved)).toContain("The run has no correction call. The final score has the changes of code only.");
+  });
+});
+
 describe("parseRunArgs --set e4", () => {
   it("runs the method of the act route only", () => {
     expect(parseRunArgs(["--set", "e4"]).configurations.map((item) => item.key)).toEqual(["response_format:strict-on"]);
@@ -370,6 +451,8 @@ describe("eval worker, POST /e4", () => {
     ["an effort", { ...plan, effort: "low" }],
     ["the text of a section in the plan call", { ...plan, sections: [{ id: "section-1", ...page.section }] }],
     ["a section call with no index", { ...page, index: undefined }],
+    ["a correction call with no fault", { ...page, caseId: "fix-1~round-1~section-1", faults: [], questions: [], controls: [] }],
+    ["round 0", { ...page, caseId: "fix-1~round-0~section-1", faults: [{ id: "a", question: null, text: "b" }], questions: [], controls: [] }],
   ])("refuses %s with 400 and makes no call", async (_name, body) => {
     const own = env([]);
     expect((await worker.fetch(post(body), own)).status).toBe(400);
