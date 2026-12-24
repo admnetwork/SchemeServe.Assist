@@ -101,7 +101,7 @@ function keyOf(row: unknown): string | undefined {
 // Reads one search to its end and adds its rows to read. It gives a failure, or undefined.
 // Core has no LIMIT today, so the first reply holds every row and Skip and Size have no effect (LogsApi/DAL/ArdenDb.cs:
 // 149-172). When Core pages again, the loop reads on with Skip until it has the total.
-// The loop ends: the total stays the same, and each page adds a row or stops the loop.
+// The loop ends: the total stays the same, and each page after the first adds a row or stops the loop.
 async function readSearch<T>(
   api: ApiClient,
   period: LogPeriod,
@@ -115,7 +115,7 @@ async function readSearch<T>(
   let firstTotal: number | undefined;
   for (;;) {
     if (!isCurrent()) return { ok: false, kind: "stopped" };
-    const result = await api.post(SEARCH_PATH, {
+    const body = {
       // Core reads both limits as inclusive (LogsApi/DAL/LogsSql.cs:103-104). Postgres keeps microseconds.
       StartDate: `${period.from}T00:00:00.000Z`,
       EndDate: `${period.to}T23:59:59.999999Z`,
@@ -124,7 +124,14 @@ async function readSearch<T>(
       Size: MAX_PAGE_SIZE,
       // The oldest row comes first, so a new row does not move the rows of the next page.
       SortDirection: "ASC",
-    });
+    };
+    let result = await api.post(SEARCH_PATH, body);
+    // The client got a new token after a 401, but it never sends a POST again, because a write may have landed. This
+    // route writes nothing, so the same search goes once more. A second 401 is a failure.
+    if (!result.ok && result.kind === "unauthorized-after-send") {
+      if (!isCurrent()) return { ok: false, kind: "stopped" };
+      result = await api.post(SEARCH_PATH, body);
+    }
     if (!result.ok) return result;
     const page = toPage(result.data);
     if (page === undefined) return { ok: false, kind: "bad-json", status: result.status };
@@ -151,7 +158,6 @@ async function readSearch<T>(
     if (repeated) return gap("repeated-row", page.total);
     if (received > page.total || (firstTotal !== undefined && page.total !== firstTotal)) return gap("total-mismatch", page.total);
     if (received === page.total) return undefined;
-    if (page.items.length === 0) return gap("empty-page", page.total);
     firstTotal = page.total;
   }
 }
