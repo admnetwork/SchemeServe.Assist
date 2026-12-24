@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { answers, callFor, dataOf, fails, noteOf, OPEN, portsWith, rulesOf } from "../../../../test/chat-reads";
-import { page, q, setOf } from "../../../../test/property-owners-set";
-import { answerIs, formulaIs, REFER, schemeRule, smallSet } from "../../../../test/outcome-scheme";
+import { col, page, q, rule, setOf, show, yesNo } from "../../../../test/property-owners-set";
+import type { PageTrigger, Question, QuestionTrigger, Rule as ValidatorRule } from "../../question-set/types";
+import type { Rule } from "../../rules/types";
+import { answerIs, DECLINE, formulaIs, REFER, schemeRule, smallSet } from "../../../../test/outcome-scheme";
 import { makeSets, readGenerator } from "../../synthetic/make-sets";
 import { PAGE_CHARS } from "../index-text";
 import { runCall } from "../registry";
@@ -20,7 +22,7 @@ type Made = { sets: { number: number; outcome: string; verdict: string; answerCo
 describe("make_answer_sets", () => {
   it("gives the same result as the panel", async () => {
     const outcome = await run({ outcome: "refer", count: 2, seed: "5" });
-    expect(outcome).toMatchObject({ state: "done", line: "Made 2 made-up answer sets: 2 reached the outcome" });
+    expect(outcome).toMatchObject({ state: "done", line: "Made 2 made-up answer sets: 2 reached the outcome. 2 valid, 0 not valid, 0 unknown" });
     const { sets } = dataOf<Made>(outcome.text);
     const ports = portsWith(READS);
     const read = await readGenerator(OPEN.scheme!, ports.reads, () => false);
@@ -89,6 +91,72 @@ describe("make_answer_sets", () => {
       expect(outcome.state).toBe("done");
       expect(outcome.text).not.toContain("synthetic-value");
     }
+  });
+
+  // A test value of a validator can be the secret itself, and a pattern holds it in another form.
+  it.each([
+    ["a pattern", [rule("AdminPassword", "REGEX", "String", "^zzmark-value$")], {}],
+    ["a .NET pattern", [rule("AdminPassword", "REGEX", "String", "(?i)^zzmark-value$")], {}],
+    ["a value that is too long", [rule("AdminPassword", "EQUAL", "String", "zzmark-value")], { maxWordLength: 5 }],
+    ["two validators that oppose", [rule("AdminPassword", "EQUAL", "String", "zzmark-value"), rule("AdminPassword", "NOT_EQUAL", "String", "zzmark-value")], {}],
+  ])("gives no test value of a validator of a secret question, from %s", async (_label, rules, over) => {
+    const set = setOf([page("Page1", [q("AdminPassword", "Text", { required: true, ...over })], [], { validators: [{ rules }] })]);
+    const outcome = await run({ outcome: "clean" }, OPEN, { ...READS, getQuestionSet: answers(set) });
+    expect(dataOf<{ sets: { reasons: { name: string }[] }[] }>(outcome.text).sets[0]!.reasons.map(({ name }) => name)).toContain("AdminPassword");
+    expect(outcome.text).not.toMatch(/zzmark/i);
+  });
+
+  // The marker is in each place of a scheme that can hold a secret. No place may bring it into the result.
+  const MARK = "zzmark-value";
+  const SECRET_IS = rule("AdminPassword", "EQUAL", "String", MARK);
+  type Place = { questions?: Question[]; triggers?: QuestionTrigger[]; pageTriggers?: PageTrigger[]; validators?: ValidatorRule[]; rules?: Rule[]; lookup?: string[][] };
+  const PLACES: Record<string, () => Place> = {
+    "a rule condition": () => ({ rules: [schemeRule(11, [answerIs("AdminPassword", MARK)], [REFER]), schemeRule(12, [answerIs("AdminPassword", MARK, "Not_Equal_To"), answerIs("Notes", "^[a-z-]{6,20}$", "Regular_Expression")], [DECLINE])] }),
+    "a formula": () => ({ rules: [schemeRule(13, [formulaIs(`[AdminPassword] = "${MARK}" OR [Notes] = "${MARK}"`)], [REFER]), schemeRule(14, [formulaIs(`[AdminPassword] = = "${MARK}"`)], [DECLINE])] }),
+    "a header": () => ({ rules: [schemeRule(15, [answerIs("Notes", `Bearer ${MARK}-0123456789`)], [REFER])] }),
+    "a call of a service": () => ({ rules: [schemeRule(16, [answerIs("ListedYN", "Yes")], [REFER, { type: "Send Http Post", values: { Url: `https://example.com/${MARK}` } }])] }),
+    "a Set Answer action": () => ({ rules: [schemeRule(17, [answerIs("ListedYN", "Yes")], [REFER, { type: "Set Answer", values: { QuestionName: "AdminPassword", Value: MARK } }]), schemeRule(18, [answerIs("AdminPassword", MARK)], [DECLINE])] }),
+    "a validator": () => ({ validators: [rule("AdminPassword", "REGEX", "String", `^${MARK}$`), rule("AdminPassword", "NOT_EQUAL", "String", MARK, MARK)] }),
+    "a question trigger": () => ({ triggers: [show("Notes", SECRET_IS)] }),
+    "a page trigger": () => ({ pageTriggers: [{ pageName: "Page2", action: "Show", rules: [SECRET_IS] }] }),
+    "a default": () => ({ questions: [q("ApiKey", "Text", { required: true, defaultValue: MARK }), q("AccessKey", "Hidden", { defaultValue: MARK })] }),
+    "a column": () => ({ questions: [q("Logins", "TableControl", { required: true, columns: [col("ApiKey", "Text", { required: true, defaultValue: MARK })] })], validators: [rule("Logins_ApiKey", "REGEX", "String", `^${MARK}$`)] }),
+    "a lookup": () => ({ questions: [q("ClientSecret", "FileLookup", { required: true, fileLookup: "71" })], lookup: [[MARK], [`${MARK}-2`]] }),
+  };
+  const OUTCOMES = [{ outcome: "clean" }, { outcome: "refer" }, { outcome: "decline" }];
+
+  it.each([...Object.keys(PLACES).map((name) => [name, [name]] as const), ["all places", Object.keys(PLACES)] as const])("gives no secret from %s", { timeout: 20_000 }, async (_label, names) => {
+    const places = names.map((name) => PLACES[name]!());
+    const all = <K extends keyof Place>(key: K) => places.flatMap((place) => (place[key] ?? []) as NonNullable<Place[K]>[number][]);
+    const own = all("questions") as Question[];
+    const set = setOf(
+      [
+        page("Page1", [q("AdminPassword", "Text", { required: true }), q("ListedYN", "Radio", { required: true, options: yesNo() }), q("Notes", "Text", { required: true }), ...own], all("triggers") as QuestionTrigger[], { validators: [{ rules: all("validators") as ValidatorRule[] }] }),
+        page("Page2", [q("Motto", "Text", { required: true })]),
+      ],
+      all("pageTriggers") as PageTrigger[],
+    );
+    const rules = all("rules") as Rule[];
+    const rows = all("lookup") as string[][];
+    const reads = {
+      ...READS,
+      getQuestionSet: answers(set),
+      loadRules: answers({ ...rulesOf([]), rules, total: rules.length }),
+      getLookupRows: answers({ dataLookupId: 71, displayName: MARK, columns: ["A"], rows, rowCount: rows.length }),
+    };
+    for (const args of [...OUTCOMES, ...rules.map(({ ruleId }) => ({ outcome: "rule", ruleId }))]) {
+      for (const seed of ["1", "2", "3"]) {
+        const outcome = await run({ ...args, count: 2, seed }, OPEN, reads);
+        expect(outcome.state).toBe("done");
+        expect(JSON.stringify(outcome)).not.toMatch(/zzmark/i);
+      }
+    }
+  });
+
+  it("counts each verdict in the line of the chat", async () => {
+    const set = setOf([page("Page1", [q("Photo", "FileUpload", { required: true }), q("BuildingSum", "Money", { required: true })])]);
+    const outcome = await run({ outcome: "refer", count: 2 }, OPEN, { ...READS, getQuestionSet: answers(set) });
+    expect(outcome).toMatchObject({ state: "done", line: "Made 2 made-up answer sets: 2 reached the outcome. 0 valid, 2 not valid, 0 unknown" });
   });
 
   it("cuts the lists of rules, and says how many it shows", async () => {

@@ -136,6 +136,7 @@ describe("reachOutcome", () => {
       const result = await reach(rules, { kind: "clean" }, {}, {}, seed);
       expect(result).toMatchObject({ state: "not reached", answers: { verdict: "valid" } });
       expect(result.blockers.some((blocker) => blocker.kind === "opposes" && [blocker.ruleId, blocker.otherId].sort().join() === "1,2")).toBe(true);
+      expect(result.blockers.filter(({ kind }) => kind === "fired")).toEqual([]);
     }
   });
 

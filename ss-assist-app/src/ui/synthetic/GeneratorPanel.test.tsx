@@ -114,14 +114,15 @@ describe("the generator panel", () => {
 
   it("shows unknown apart from valid, with each reason one time", async () => {
     const [first] = smallSet().questionPages;
-    const set = setOf([{ ...first!, questions: [...first!.questions, q("Roof", "FileLookup", { required: true, fileLookup: "71" })] }]);
+    const set = setOf([{ ...first!, questions: [...first!.questions, q("Roof", "FileLookup", { fileLookup: "71", defaultValue: "Slate" })] }]);
     await openPanel(server({ set, rules: [], over: (path) => (path === "/datalookups/71" ? json(500, {}) : undefined) }));
     expect(panel().getByText("Assist did not read data lookup 71.")).toBeTruthy();
     press("Make");
     await done();
     const [made] = sets();
+    expect(within(made!).getByText("Unknown")).toBeTruthy();
     expect(within(made!).queryByText("Valid")).toBeNull();
-    expect(within(made!).getByText(/^(?:Not valid|Unknown)$/)).toBeTruthy();
+    expect(within(made!).queryByText("Not valid")).toBeNull();
     expect(within(within(made!).getByRole("list", { name: "Reasons" })).getAllByText("Roof")).toHaveLength(1);
   });
 
