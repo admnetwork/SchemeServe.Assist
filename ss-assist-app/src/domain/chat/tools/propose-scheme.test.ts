@@ -158,6 +158,40 @@ describe("an answer to a question of the chat", () => {
     expect((await propose({ answersQuestion: false }, { ...answer("Make the roof question optional."), saidFrom: 1 }))).toMatchObject({ sent: [["Make the roof question optional."]], questions: [undefined] });
   });
 
+  // Each way to call the tool. "earlier" and "last" are the message that the start points at. Assist gave the number 1 only.
+  const PAGE = "On the page Shop details, and yes, it is required.";
+  const REQ = "Add a roof age question.";
+  const STARTS = { none: {}, "from earlier": { from: "Add a roof" }, "from last": { from: "On the page" }, "number earlier": { fromMessage: 1 }, "number last": { fromMessage: 2 } } as const;
+  const GOES = { nothing: { sent: [], questions: [] }, last: { sent: [[PAGE]], questions: [undefined] }, both: { sent: [[REQ, PAGE]], questions: [undefined] }, "last and question": { sent: [[PAGE]], questions: [ASKED] }, "both and question": { sent: [[REQ, PAGE]], questions: [ASKED] } } as const;
+  it.each<[keyof typeof STARTS, "question" | "statement", keyof typeof GOES, keyof typeof GOES, keyof typeof GOES]>([
+    // start, the reply before, and what goes with the flag missing, false, and true
+    ["none", "question", "nothing", "last", "nothing"],
+    ["from earlier", "question", "both", "both", "both and question"],
+    ["from last", "question", "nothing", "last", "last and question"],
+    ["number earlier", "question", "both", "both", "both and question"],
+    ["number last", "question", "nothing", "nothing", "nothing"],
+    ["none", "statement", "last", "last", "nothing"],
+    ["from earlier", "statement", "both", "both", "nothing"],
+    ["from last", "statement", "last", "last", "nothing"],
+    ["number earlier", "statement", "both", "both", "nothing"],
+    ["number last", "statement", "nothing", "nothing", "nothing"],
+  ])("with the start %s after a %s: missing sends %s, false sends %s, true sends %s", async (start, before, missing, no, yes) => {
+    const state: ChatState = { ...answer(PAGE, before === "question" ? ASKED : "I can propose that."), proposals: [{ number: 1, state: "closed", message: 1 }] };
+    for (const [flag, goes] of [[undefined, missing], [false, no], [true, yes]] as const) {
+      const { sent, questions } = await propose({ ...STARTS[start], ...(flag === undefined ? {} : { answersQuestion: flag }) }, state);
+      expect({ sent, questions }, String(flag)).toEqual(GOES[goes]);
+    }
+  });
+
+  it("tells the model about the question when the start is the answer itself, and refuses a number that Assist did not give", async () => {
+    expect((await propose({ from: "On the page" }, answer(PAGE))).outcome.text).toContain("Your reply before the last message asks a question");
+    for (const fromMessage of [1, 2]) {
+      const { sent, outcome } = await propose({ fromMessage, answersQuestion: false }, answer(PAGE));
+      expect(sent).toEqual([]);
+      expect(outcome.text).toContain("no result of Assist gave this number");
+    }
+  });
+
   it("opens nothing for a typed yes beside an open proposal", async () => {
     expect((await propose({ from: "Add a roof", answersQuestion: true }, { ...answer("yes"), draft: 2 })).sent).toEqual([]);
   });
