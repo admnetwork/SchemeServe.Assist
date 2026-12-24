@@ -710,6 +710,8 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] The conflict check uses `noteOf`. A save on a question or a page needs a question set that was read.
 - [ ] The CSV file that Assist offers has quotes around each cell.
 - [ ] The probe on dev has a cell with 4,000 characters, an emoji, `\r\n`, and spaces at the end. It has a cell with an ISO time, one with `/Date(1)/`, and one that starts with `'=`. It also shows the type name that Core sends back.
+- [ ] SchemeServe lets only a master user create a lookup. Another person gets a clear message when the scheme has no notes lookup.
+- [ ] Assist reads the rows after a refused save, and never the file of the lookup. By the code of Core, that file can hold the refused rows.
 
 **Verification:**
 - [ ] The client tests pass with a fake Core.
@@ -1120,14 +1122,14 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** Spec [Scheme tables](slice-13-chat-and-generation.md#scheme-tables). Add the writer to `src/domain/office/`: typed text, numbers, a header with a filter, and several sheets.
 
 **Acceptance criteria:**
-- [ ] A cell that starts with `=`, `+`, `-`, or `@` stays text. A text over the limit of Excel continues in the next row, with a mark.
-- [ ] The reader of slice 11 gives back the same cells.
-- [ ] The task says how its test reads the file. `readWorkbook` refuses a workbook with no "Risk capture" sheet.
+- [x] A cell that starts with `=`, `+`, `-`, or `@` stays text. A text over the limit of Excel continues in the next row, with a mark.
+- [x] The reader of slice 11 gives back the same cells.
+- [x] The task says how its test reads the file. `readWorkbook` refuses a workbook with no "Risk capture" sheet.
 
 **Verification:**
-- [ ] `xlsx-write.test.ts` passes.
+- [x] `xlsx-write.test.ts` passes.
 - [ ] Nic opens one file in Excel and filters it.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 31
 
@@ -1144,6 +1146,8 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] Each sheet of the spec exists, and the ids join the sheets.
 - [ ] A scheme with more than 100 rules gives every rule. The About sheet has the counts and the gaps.
 - [ ] With one insurer picked, the check of Task 34 runs before the download.
+- [ ] The counts on the About sheet come from the items, and not from the rows. When a long text continues in a second row, the About sheet says so and gives both counts.
+- [ ] A parameter, a sum insured, and a code go to the sheet as text, the same as in the source.
 
 **Verification:**
 - [ ] The row tests and the panel tests pass.
