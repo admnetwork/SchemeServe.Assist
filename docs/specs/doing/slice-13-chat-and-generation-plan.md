@@ -945,13 +945,15 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** Spec [Synthetic submissions](slice-13-chat-and-generation.md#synthetic-submissions), points 1 and 2. Add `src/domain/synthetic/`: the scenario, the seed, the made-up people, and valid answers for the questions in play.
 
 **Acceptance criteria:**
-- [ ] The same seed and scheme give the same answers.
-- [ ] Each required question in play has a valid answer, or the result names the question that code cannot fill.
-- [ ] Each name, email, and phone number comes from the made-up lists of the spec.
+- [x] The same seed and scheme give the same answers.
+- [x] Each required question in play has a valid answer, or the result names the question that code cannot fill.
+- [x] Each name, email, and phone number comes from the made-up lists of the spec.
 
 **Verification:**
-- [ ] `src/domain/synthetic/*.test.ts` passes on the question set fixtures.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `src/domain/synthetic/*.test.ts` passes on the question set fixtures.
+- [x] `pnpm test` and `pnpm build` pass.
+
+**Known limits:** The verdict does not know a column that Core leaves out for one quote type. A fixed empty answer over a column default goes out for the first row only. A follow-up must remove both limits before Task 37.
 
 **Dependencies:** None
 
@@ -968,6 +970,8 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] Clean, refer, decline, and a named rule each work on a fixture scheme.
 - [ ] The search for values has a limit, and the panel shows why it stopped.
 - [ ] The panel shows the answers, the rules that fire, and the rules that the test could not evaluate.
+- [ ] The panel shows the verdict: valid, not valid, or unknown. It shows each reason one time, from `unfilled`, `fixedIssues`, `failures`, and `changing`. It also reads `stable`.
+- [ ] The panel shows the notes on fixed values, such as a phone number that can be real.
 
 **Verification:**
 - [ ] The outcome tests and the panel tests pass.
