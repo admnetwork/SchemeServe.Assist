@@ -476,13 +476,13 @@ H: 45 -> 46    47    48 (docs, last)
 
 **Point for Nic:** when the last message answers a question of the chat, the scheme edit also gets that question. The model of the chat wrote it. This is an exception to the fourth criterion. The proposal shows the question above `Confirm`.
 
-**Not checked on the model:** the tests use a fixed reply for the first criterion. The E7 cases `propose-*` and the set `pnpm eval:e1 --cases parts` check it on the model.
+**Known limit:** the prompt of the scheme edit has no rule for a request with a question and a referral. In the runs, the scheme edit gave the question each time. If it refuses the whole request, the chat says that the request is no change to the question set.
 
-**Known limit:** the prompt of the scheme edit has no rule for a request with a question and a referral. The model of the edit can refuse the whole request. The chat then says that the request is no change to the question set.
+**Known limit:** a request beside an open proposal can lose changes of that proposal (`e1-part-09`). The tool line gives the count of the lost changes.
 
 **Verification:**
 - [x] The proposal tests pass.
-- [ ] The agent runs E1 through the chat path. The score is the same as the last run.
+- [x] The agent runs E1 through the chat path. The score is the same as the last run. See [model results](../../model-results.md#scheme-changes-from-the-chat-task-16-2026-12-24).
 - [ ] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 15

@@ -40,6 +40,7 @@ timestamp: 2026-12-24T00:00:00Z
 - [The dictation probe: 2026-12-24](#the-dictation-probe-2026-12-24)
 - [The made-up presentation: 2026-12-24](#the-made-up-presentation-2026-12-24)
 - [Choices](#choices)
+- [Scheme changes from the chat (Task 16): 2026-12-24](#scheme-changes-from-the-chat-task-16-2026-12-24)
 
 ## How to read this page
 
@@ -1307,3 +1308,23 @@ The set now has 20 cases. The 12 new ones ask for a view, a comparison, a list, 
 - The 3 failed checks are replies that left out one of two or three names: "Export", "Import a bundle", or "Change the scheme". The advice in them was still right.
 - The longest reply took 28 seconds. The 12 new cases took 1 to 12 seconds.
 - The comparison in this run is a fixed answer of the test. It did not agree with the rules that the model read. Each of the 3 replies said so.
+
+## Scheme changes from the chat (Task 16): 2026-12-24
+
+The person asks the chat for a change. The chat calls its tool, and the scheme edit gets the words of the person. The runs use GLM 5.3 and Fast mode. The second run is on the code of `70c96a08`. A later fix and two corrections of the cases came after it. They are below.
+
+| Set | First run, `aee4b6eb` | Second run, `70c96a08` |
+|-----|-----------------------|------------------------|
+| E1 through the chat, 83 cases: right of those that reached the scheme edit | 76 of 76 | 76 of 76 |
+| Requests in parts, direct | 8 of 9 | 8 of 10 |
+| Requests in parts, through the chat | 7 of 8 | 8 of 10 |
+| E7, 3 replies for each case | 83 of 96 replies, 32 cases | 37 of 39 replies, the 13 cases for a scheme change |
+
+- In the second run of E1, 7 cases did not reach the scheme edit. In 5 of them, no scheme edit was right. In 2, the request named no insurer, and the chat asked for it.
+- Most of the 13 failed replies of the first E7 run were faults of the cases. One example is a request about a question that the made-up scheme does not have.
+- `e1-part-09`: with a request beside an open proposal, the new proposal had only the changes of the named page. The tool line gives the count of the lost changes.
+- `e1-part-10`: the person named a page that does not exist. The scheme edit added that page and put the question on it. The proposal shows the new page, so the case now accepts this answer.
+- `propose-rule-only`, 2 of 3: one reply said that the scheme already has the rule. That is a good reply, so the check now accepts it.
+- `propose-two-messages`, 2 of 3: this is a fault of the product. The model sent only the last message, which gives the page. The scheme edit then has no word of the roof age. E7 uses a fixed proposal, so the reply looked right.
+- The fix came after these runs. After a question of the chat, an answer now goes only with the message where the request starts. The names of a proposal also moved into the marked data of the result. No run in this table has this code.
+- The raw results are in `inputs/eval-runs/`, in the folders that end with `t16b` and `t16c`.
