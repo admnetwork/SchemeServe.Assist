@@ -13,6 +13,7 @@ import type { ReviewModel } from "../ingest/review";
 import type { Submission } from "../ingest/submission";
 import type { PersonalData } from "../privacy/known-values";
 import type { ListSchemeCasesRequest } from "../case/case-request";
+import type { TargetStatus } from "../case/statuses";
 import type { CaseAnswer, CaseRecord } from "../rule-test/case";
 import type { InsurerNames } from "../rules/insurer-label";
 import type { ReportWords } from "../session-log/report";
@@ -167,7 +168,16 @@ export type ChatViews = Readonly<{
   openReport(draft: ReportWords): Promise<Shown<{ kept: boolean }>>;
   // Open "Give feedback".
   openFeedback(): Promise<Shown<Readonly<Record<string, never>>>>;
+  // Open the proposal of the status picker. It writes nothing to SchemeServe.
+  proposeStatus(wanted: StatusWanted): Promise<Shown<StatusProposed>>;
 }>;
+
+// Without caseId, the change is for the open case. words are the messages of the person that name the change, for the proposal.
+// message is the number of the first one, from 1. answered is the question of the chat that the last message answers.
+export type StatusWanted = Readonly<{ status: TargetStatus; caseId?: number; words: readonly string[]; message: number; answered?: string }>;
+// warnings counts the warnings that the proposal shows at the start. The names of them can tell what the record holds, so the
+// tool does not get them.
+export type StatusProposed = Readonly<{ proposal: number; warnings: number; blocked: boolean }>;
 
 // The proposal of a scheme edit. changes has a short name of each change, in order. blocked is true when an issue blocks its
 // Confirm. canConfirm is false in a session that cannot write. notNamed has the title of each page that gets a new question, and that
@@ -234,8 +244,10 @@ export type ChatState = Readonly<{
   proposed?: number;
   // The proposals that the chat made in this conversation, and what became of each one.
   proposals?: readonly ChatProposal[];
-  // The number of the proposal that waits for the person now.
+  // The number of the scheme proposal that waits for the person now.
   draft?: number;
+  // The number of the status proposal that waits for the person now. A person can also open one with the status picker.
+  openStatus?: number;
 }>;
 
 // The personal data of a result, for "Hide personal data". complete is false when code cannot find all of it. Such a result

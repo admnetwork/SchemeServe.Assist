@@ -5,11 +5,12 @@ import type { StatusCheckInput } from "../../domain/checks/case/types";
 import { buildStatusProposal } from "../../domain/case/status-proposal";
 import type { TargetStatus } from "../../domain/case/statuses";
 import type { Method } from "../../domain/proposal";
+import { validateProposal } from "../../domain/validate-proposal";
 import { isReferred, recordText } from "../../domain/rule-test/case";
 import type { JobContext } from "../../domain/usage/job-context";
 import { changeMade, type Jobs } from "../usage/job";
 import type { ConfirmRun, StepFn } from "../useConfirm";
-import type { Loop } from "../useLoop";
+import type { FromChat, Loop } from "../useLoop";
 import { statusStep, STATUS_TEXT, type StatusRunDetail } from "./status-step";
 import { CASE_RECORD_SOURCE_ID, type OpenCase } from "./useOpenCase";
 
@@ -38,6 +39,9 @@ export type RequestPick = {
   job: JobContext;
   reply: (facts: { caseId: number; referred: boolean; ready: boolean }) => string;
 };
+
+// A pick by a tool of the chat (slice 13 Task 17). The person named the status, and the proposal shows the words.
+export type ChatPick = { openCase: OpenCase; fromChat: FromChat };
 
 // What a pick knows about the case. Ids and the record's status only, in memory.
 type StatusPick = {
@@ -82,8 +86,8 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
   // Build the proposal for one target and add it to the session. It sends no call. It gives the proposal id, or
   // undefined when it builds no proposal.
   const pick = useCallback(
-    (target: TargetStatus, via?: RequestPick): string | undefined => {
-      const openCase = via?.openCase ?? openCaseNow;
+    (target: TargetStatus, via?: RequestPick, chat?: ChatPick & { job: JobContext; shown: (number: number, ready: boolean, warnings: number) => void }): string | undefined => {
+      const openCase = via?.openCase ?? chat?.openCase ?? openCaseNow;
       if (!openCase || readOnly) return undefined;
       const { record } = openCase;
       const read = recordText(record, "Status");
@@ -107,7 +111,7 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
       const last = lastPick.current;
       if (last !== null && !writing.current.has(last)) jobs.end(picks.current.get(last)?.job, "not-confirmed");
       picks.current.set(proposal.id, {
-        job: via?.job,
+        job: via?.job ?? chat?.job,
         openId: openCase.openId,
         caseId: openCase.caseId,
         caseRecordId: record.caseRecordId,
@@ -120,7 +124,9 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
       lastPick.current = proposal.id;
       const caseId = openCase.caseId;
       const reply = via ? { text: (ready: boolean) => via.reply({ caseId, referred, ready }), method: via.method } : undefined;
-      loop.add({ proposal, sources: openCase.sources }, reply);
+      const number = loop.add({ proposal, sources: openCase.sources, ...(chat ? { fromChat: chat.fromChat } : {}) }, reply);
+      const warnings = proposal.action.checks?.filter(({ state }) => state === "failed").length ?? 0;
+      if (number !== undefined) chat?.shown(number, validateProposal(proposal, session.identity).length === 0, warnings);
       return proposal.id;
     },
     [openCaseNow, readOnly, session.identity, jobs, loop],

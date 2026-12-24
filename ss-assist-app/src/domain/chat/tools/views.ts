@@ -324,7 +324,7 @@ export const searchClients: ChatTool<{ text: string }> = {
   },
 };
 
-const TURN_ON = 'The person can turn on "Open case" in the "Can see" panel below the message box. You cannot turn it on.';
+export const TURN_ON = 'The person can turn on "Open case" in the "Can see" panel below the message box. You cannot turn it on.';
 
 export const openCase: ChatTool<{ caseId: number }> = {
   name: "open_case",

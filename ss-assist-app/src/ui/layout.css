@@ -438,13 +438,6 @@
   color: var(--muted);
 }
 
-/* Who gets the message, when it is not the chat or a tool changed the view. */
-.composer__to {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-strong);
-}
-
 /* Why the composer sends nothing now. */
 .composer__note--strong {
   font-size: 12px;

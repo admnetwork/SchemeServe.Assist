@@ -1,5 +1,6 @@
 import type { ApiClient } from "../../client/api";
-import type { ChatProposal, ChatViews, ComparedRule, ListShown, Panel, RulesActionRequest, RulesShown, Shown, VersionRef } from "../../domain/chat/tool";
+import type { ChatProposal, ChatViews, ComparedRule, ListShown, Panel, RulesActionRequest, RulesShown, Shown, StatusProposed, VersionRef } from "../../domain/chat/tool";
+import type { TargetStatus } from "../../domain/case/statuses";
 import { safeLines } from "../../domain/chat/withheld";
 import type { EnvironmentName } from "../../domain/environments";
 import { recordText } from "../../domain/rule-test/case";
@@ -10,6 +11,7 @@ import type { FindTab } from "../case/FindCase";
 import { listFilters, type useCaseList } from "../case/useCaseList";
 import type { useClientSearch } from "../case/useClientSearch";
 import type { OpenCase } from "../case/useOpenCase";
+import type { ChatPick } from "../case/useStatusChange";
 import type { RulesComparison } from "../rules/request-text";
 import { rulesRequestContext, testChoices, viewRequestContext } from "../rules/rules-request";
 import { coverageLine } from "../rules/test-text";
@@ -46,8 +48,6 @@ export type ChatPage = Readonly<{
   // Each one shows its panel, and closes the scheme search. False when a run keeps the view.
   showFind: (tab: FindTab) => boolean;
   showCompare: () => void;
-  // A tool opened this view. A view that already showed stays with the person who opened it.
-  tookView: (view: Loop["view"]["kind"]) => void;
   openCaseById: (caseId: number, client: ApiClient, signal: AbortSignal) => Promise<OpenCase | { failed: string } | undefined>;
   // The forms below the message box: "Report a problem" and "Give feedback". They change no view, so blocked does not stop them.
   forms: FormActions;
@@ -61,6 +61,10 @@ export type ChatPage = Readonly<{
   editBlocked: () => string | undefined;
   // The scheme edit of the page (slice 13 Task 16). It stops at the proposal.
   edit: ReturnType<typeof useSchemeEdit>["sendFromChat"];
+  // The number of the status proposal that can still be confirmed.
+  openStatus: number | undefined;
+  // The pick of the status picker (slice 13 Task 17). It stops at the proposal. A text says why the session makes none.
+  pickStatus: ((status: TargetStatus, pick: ChatPick) => StatusProposed | undefined) | string;
 }>;
 
 export const VIEW_TEXT = {
@@ -143,7 +147,7 @@ function comparedVersions({ plain }: Compared) {
 export function chatViews(page: () => ChatPage, client: ApiClient, signal: AbortSignal, isCurrent: () => boolean, used: () => FromChat["used"]): Omit<ChatViews, "openScheme"> {
   // Open the rules view of the open scheme. The data is that of the view that shows then.
   async function openRules(): Promise<Shown<RulesData>> {
-    const { scheme, blocked, rules, view, tookView } = page();
+    const { scheme, blocked, rules, view } = page();
     const reason = blocked();
     if (reason !== undefined) return refused(reason);
     if (!scheme) return refused(VIEW_TEXT.noScheme);
@@ -157,7 +161,6 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
     // The view shows the rules at once, and the data comes with the same render.
     const data = await waitFor(shown, () => isCurrent() && (page().view === "rules" || page().view === "running"));
     if (!data) return refused(VIEW_TEXT.left);
-    if (view !== "rules") tookView("rules");
     return { ok: true, data };
   }
 
@@ -240,7 +243,7 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
   };
 
   const compareVersions: ChatViews["compareVersions"] = async (from, to) => {
-    const { scheme, blocked, versions, showCompare, view, tookView } = page();
+    const { scheme, blocked, versions, showCompare } = page();
     const reason = blocked();
     if (reason !== undefined) return refused(reason);
     if (!scheme) return refused(VIEW_TEXT.noScheme);
@@ -248,7 +251,6 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
     const keyOf = (version: VersionRef) => (typeof version === "number" ? `history:${version}` : version);
     const started = versions.start(schemeId, client, { from: keyOf(from), to: keyOf(to) });
     showCompare();
-    if (view !== "compare") tookView("compare");
     const list = await started;
     if (!list || list.status === "reading") return refused(VIEW_TEXT.left);
     const choiceOf = (version: VersionRef): VersionChoice | undefined => {
@@ -270,10 +272,8 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
   };
 
   function openFind(tab: FindTab): boolean {
-    const { view, showFind, tookView } = page();
-    const shows = showFind(tab);
-    if (shows && view !== "find") tookView("find");
-    return shows;
+    const { showFind } = page();
+    return showFind(tab);
   }
 
   const listCases: ChatViews["listCases"] = async (request) => {
@@ -316,9 +316,8 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
   };
 
   const openCase: ChatViews["openCase"] = async (caseId) => {
-    const { view, openCaseById, tookView } = page();
+    const { openCaseById } = page();
     const result = await openCaseById(caseId, client, signal);
-    if (result && !("failed" in result) && view !== "case") tookView("case");
     await pause(0);
     if (!result) return refused(VIEW_TEXT.left);
     return "failed" in result ? notRead(result.failed) : { ok: true, data: { schemeId: result.record.schemeId } };
@@ -327,11 +326,10 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
   const openPanel: ChatViews["openPanel"] = async (panel) => {
     const reason = page().blocked();
     if (reason !== undefined) return refused(reason);
-    const { panels, view, tookView } = page();
+    const { panels } = page();
     const control = panels[panel];
     if (typeof control === "string") return refused(control);
     control();
-    if (view !== VIEW_OF[panel]) tookView(VIEW_OF[panel]);
     const shown = await waitFor(() => (page().view === VIEW_OF[panel] ? true : undefined), isCurrentFor(PANEL_WAIT_MS, isCurrent));
     return shown ? { ok: true, data: { panel } } : refused(VIEW_TEXT.left);
   };
@@ -359,7 +357,29 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
     return { ok: true, data: {} };
   };
 
-  return { showRules, testRules, compareVersions, listCases, searchClients, openCase, openPanel, proposeScheme, openReport, openFeedback };
+  const proposeStatus: ChatViews["proposeStatus"] = async ({ status, caseId, words, answered }) => {
+    const reason = page().blocked();
+    if (reason !== undefined) return refused(reason);
+    const canPick = page().pickStatus;
+    if (typeof canPick === "string") return refused(canPick);
+    let target = page().openCase;
+    if (caseId !== undefined && target?.caseId !== caseId) {
+      const result = await page().openCaseById(caseId, client, signal);
+      // The next lines read the state of the page, so let the page render the case first.
+      await pause(0);
+      if (result && "failed" in result) return notRead(`Assist made no proposal. ${result.failed}`);
+      target = result;
+    }
+    // The person can open another case during the read.
+    if (!isCurrent() || !target || page().openCase?.openId !== target.openId) return refused(VIEW_TEXT.left);
+    const { pickStatus } = page();
+    if (typeof pickStatus === "string") return refused(pickStatus);
+    const made = pickStatus(status, { openCase: target, fromChat: { words, used: used(), kind: "status", ...(answered === undefined ? {} : { answered }) } });
+    await pause(0);
+    return made ? { ok: true, data: made } : refused(VIEW_TEXT.left);
+  };
+
+  return { showRules, testRules, compareVersions, listCases, searchClients, openCase, openPanel, proposeScheme, openReport, openFeedback, proposeStatus };
 }
 
 const VIEW_OF: Readonly<Record<Panel, Loop["view"]["kind"]>> = {
@@ -413,5 +433,6 @@ export function guardViews(views: ChatViews, isShared: () => boolean): ChatViews
     proposeScheme: guard(views.proposeScheme),
     openReport: guard(views.openReport),
     openFeedback: guard(views.openFeedback),
+    proposeStatus: guard(views.proposeStatus),
   };
 }
