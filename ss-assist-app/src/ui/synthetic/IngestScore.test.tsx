@@ -6,7 +6,10 @@ import { smallSet } from "../../../test/outcome-scheme";
 import { q } from "../../../test/property-owners-set";
 import type { Disposition } from "../../domain/ingest/facts";
 import { SYNTHETIC_MARK } from "../../domain/synthetic/document";
+import type { AnswerComparison, ComparedAnswer } from "../../domain/synthetic/compare-answers";
 import { App } from "../App";
+import { IngestScore } from "./IngestScore";
+import type { IngestScore as Score } from "./useIngestScore";
 
 // A made-up document goes through the real ingestion flow, and Assist compares the result (slice 13 Task 39). The fake act
 // route writes the document and maps it. All names, values, and ids are made up.
@@ -187,5 +190,45 @@ describe("the test of the ingestion with a made-up document", () => {
     expect(panel().queryByRole("button", { name: TEST_BUTTON })).toBeNull();
     expect(panel().getByText(/not on live/)).toBeTruthy();
     expect(bodiesOf(api, "extract-facts")).toEqual([]);
+  });
+});
+
+describe("the result line of the test", () => {
+  const base = { label: "Roof", known: ["Slate"], given: [{ value: "Slate", quote: "Roof: Slate", isSent: true }], stated: "Roof: Slate" };
+  const right: ComparedAnswer = { ...base, state: "right", isAsked: false, isTickText: false };
+  const apart: AnswerComparison["apart"][number] = { ...base, reason: "proof", proof: "wrong" };
+  const extra = { label: "Trade", given: base.given, isInDocument: false };
+  const lineOf = (comparison: AnswerComparison | "none") => {
+    const score = { document: { setNumber: 1 }, comparison, isOtherSet: false } as unknown as Score;
+    render(<IngestScore score={score} />);
+    const line = screen.getByRole("status");
+    return { text: line.textContent, isGood: !line.className.includes("--failed") };
+  };
+
+  it("gives the count of the answers that do not count", () => {
+    expect(lineOf({ answers: [right], apart: [apart, apart, apart, apart], extras: [] })).toEqual({ text: "1 of 1 answer right, 0 wrong, 0 missing. 0 extra answers. 4 answers do not count.", isGood: true });
+  });
+
+  it("says one answer in the singular, and says nothing when each answer counts", () => {
+    expect(lineOf({ answers: [right], apart: [apart], extras: [] }).text).toMatch(/ 1 answer does not count\.$/);
+    cleanup();
+    expect(lineOf({ answers: [right], apart: [], extras: [] }).text).not.toContain("not count");
+  });
+
+  it("does not have the good style when no answer counted", () => {
+    expect(lineOf({ answers: [], apart: [apart], extras: [] })).toEqual({ text: "0 of 0 answers right, 0 wrong, 0 missing. 0 extra answers. 1 answer does not count.", isGood: false });
+    cleanup();
+    expect(lineOf("none").isGood).toBe(false);
+  });
+
+  it("does not have the good style with an extra, a wrong, or a missing answer", () => {
+    for (const comparison of [
+      { answers: [right], apart: [], extras: [extra] },
+      { answers: [right, { ...right, state: "wrong" as const }], apart: [], extras: [] },
+      { answers: [right, { ...right, state: "missing" as const, given: [] }], apart: [], extras: [] },
+    ]) {
+      expect(lineOf(comparison).isGood).toBe(false);
+      cleanup();
+    }
   });
 });

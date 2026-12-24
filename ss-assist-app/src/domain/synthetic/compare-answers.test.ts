@@ -179,11 +179,25 @@ describe("compareAnswers", () => {
       expect(result.extras.map(({ label }) => label)).toEqual(["Claims 3: Cause", "Claims 3: Amount"]);
     });
 
-    it("does not count two equal rows, and counts the other row", () => {
+    it("compares two equal rows, because both places expect the same values", () => {
       const rows = [STORM, { ...FIRE, number: 3 }, { ...STORM, number: 1 }];
-      const result = compare(documentOfRows(rows), read(rows));
-      expect(result.answers.map(({ label, state }) => [label, state])).toEqual([["Claims 3: Cause", "right"], ["Claims 3: Amount", "right"]]);
-      expect(result.apart.map(({ label, reason }) => [label, reason])).toEqual([["Claims 1: Cause", "equal-row"], ["Claims 1: Amount", "equal-row"], ["Claims 2: Cause", "equal-row"], ["Claims 2: Amount", "equal-row"]]);
+      const right = compare(documentOfRows(rows), read(rows));
+      expect(right.answers.map(({ state }) => state)).toEqual(Array(6).fill("right"));
+      expect([right.apart, right.extras]).toEqual([[], []]);
+      const wrong = compare(documentOfRows([STORM, { ...STORM, number: 1 }]), [
+        { quote: "Cause: Storm", value: "Theft", to: cause(0) },
+        { quote: "Amount: 900", value: "1", to: amount(0) },
+        { quote: "Amount: 900", value: "2", to: amount(1) },
+      ]);
+      expect(wrong.answers.map(({ label, state }) => [label, state])).toEqual([["Claims 1: Cause", "wrong"], ["Claims 1: Amount", "wrong"], ["Claims 2: Cause", "missing"], ["Claims 2: Amount", "wrong"]]);
+      expect(wrong.apart).toEqual([]);
+    });
+
+    it("compares the other cells of a table with one row when one cell failed the proof", () => {
+      const rows = [{ ...FIRE, text: "Cause: Thatch" }];
+      const result = compare(documentOfRows(rows), [{ quote: "Cause: Thatch", value: "Thatch", to: cause(0) }, { quote: "Amount: 500", value: "500", to: amount(0) }]);
+      expect(result.apart.map(({ label, reason }) => [label, reason])).toEqual([["Claims 1: Cause", "proof"]]);
+      expect(result.answers.map(({ label, state }) => [label, state])).toEqual([["Claims 1: Amount", "right"]]);
       expect(result.extras).toEqual([]);
     });
 
