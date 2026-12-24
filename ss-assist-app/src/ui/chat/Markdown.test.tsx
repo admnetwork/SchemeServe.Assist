@@ -2,6 +2,7 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { Markdown } from "./Markdown";
+import { literalText, plainText } from "./markdown-blocks";
 
 // The Markdown of a chat reply (slice 13 Task 10, and "The injection boundary", point 4). The text is from a model, so no
 // part of it becomes an address or HTML. All texts are made up.
@@ -64,5 +65,20 @@ describe("Markdown", () => {
     expect(container.querySelector("p")).toBe(one);
     expect(container.querySelector("tbody tr")).toBe(row);
     expect(container.querySelectorAll("tbody tr")).toHaveLength(3);
+  });
+});
+
+describe("a real value in place of a label", () => {
+  const VALUES = ["**Bold** `x` | y", "- item", "1. first", "# head", "| a | b |\n|---|---|", "```", "<img src=x onerror=alert(1)>", "[a](https://example.com)", "a\\|b"];
+
+  it.each(VALUES)("shows %j as plain text, and never as structure or HTML", (value) => {
+    for (const [before, after, tag] of [["", "", "P"], ["**", "**", "STRONG"], ["`", "`", "CODE"], ["- ", "", "LI"], ["| h |\n|---|\n| ", " |", "TD"], ["```\n", "\n```", "CODE"]]) {
+      const root = show(`${before}${literalText(value)}${after}`);
+      const holder = [...root.querySelectorAll(tag)].at(-1);
+      expect(holder?.textContent).toBe(value.replace(/\s+/g, " "));
+      expect(holder?.children).toHaveLength(0);
+      cleanup();
+    }
+    expect(plainText(literalText(value))).toBe(value.replace(/\s+/g, " "));
   });
 });

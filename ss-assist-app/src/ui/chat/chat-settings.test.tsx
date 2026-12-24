@@ -35,8 +35,17 @@ describe("useChatSettings", () => {
     expect(read(storage).current).toMatchObject({ mode: "deep", data: "real" });
   });
 
-  // "hide" is not available in this version. It must never turn into real data.
-  it.each(["hide", "", "REAL", " real", "true", '"real"', "null", "toString"])("counts the stored data choice %j as no choice, and leaves it", (value) => {
+  it("keeps Hide personal data, and reads it again", () => {
+    const { kept, storage } = storageOf();
+    const first = read(storage);
+    act(() => first.current.setData("hide"));
+    expect(kept.get(DATA)).toBe("hide");
+    expect(read(storage).current.data).toBe("hide");
+    expect(read(storage).current.dataNow()).toBe("hide");
+  });
+
+  // A value that this version does not know must never turn into real data.
+  it.each(["HIDE", "", "REAL", " real", "true", '"real"', "null", "toString"])("counts the stored data choice %j as no choice, and leaves it", (value) => {
     const { kept, storage } = storageOf({ [DATA]: value, [MODE]: "deep" });
     expect(read(storage).current).toMatchObject({ mode: "deep", data: undefined });
     expect(kept.get(DATA)).toBe(value);
@@ -95,7 +104,7 @@ describe("useChatSettings", () => {
   it("reads the choice of another tab at the event, and at each use", () => {
     const { kept, storage } = storageOf({ [DATA]: "real" });
     const settings = read(storage);
-    kept.set(DATA, "hide");
+    kept.set(DATA, "other");
     act(() => void window.dispatchEvent(new StorageEvent("storage", { key: "other" })));
     expect(settings.current.data).toBe("real");
     act(() => void window.dispatchEvent(new StorageEvent("storage", { key: DATA })));

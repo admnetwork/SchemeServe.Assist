@@ -108,15 +108,16 @@ describe("the first use", () => {
     expect(modes(api)).toEqual(["fast"]);
   });
 
-  it("shows Hide personal data as not available, and never as chosen", async () => {
-    await start(server());
-    const hide = radio("Hide personal data") as HTMLInputElement;
-    expect(hide.disabled).toBe(true);
-    hide.click();
-    expect(hide.checked).toBe(false);
-    expect(describedBy(hide)).toContain("Not available yet. This version hides nothing.");
-    expect(button("Send")?.disabled).toBe(true);
-    expect(localStorage.getItem(DATA)).toBeNull();
+  it("sends after the person picks Hide personal data, and keeps the choice", async () => {
+    const api = server();
+    await start(api);
+    pick("Hide personal data");
+    expect(radio("Hide personal data")?.checked).toBe(true);
+    expect(localStorage.getItem(DATA)).toBe("hide");
+    send("Hello");
+    await screen.findByText("Made-up reply 1.");
+    expect(button("Personal data: hidden")).toBeTruthy();
+    expect(bodies(api)).toHaveLength(1);
   });
 
   it("states what the model gets, the limits, and the place of the data", async () => {
@@ -124,12 +125,16 @@ describe("the first use", () => {
     expect(describedBy(radio("Use real data") as HTMLElement)).toBe("The model gets the text and the answers as they are.");
     const text = describedBy(screen.getByRole("group", { name: "Personal data in the chat" }));
     for (const part of [
+      "The model gets a label, such as [Client name 1], in place of each value that code finds.",
       "It can miss a name in free text.",
+      "Assist cannot take back what the model already got.",
+      "This choice is for the chat only.",
       "Assist stores no case data and no client data on its server.",
       "Cloudflare states that it does not train on the content. It states that it keeps the content only as long as it needs it to give the reply, with limited exceptions, for example for legal duties.",
       "It can keep computed data of a prompt in a cache, and it does not state for how long.",
     ])
       expect(text).toContain(part);
+    expect(text).not.toContain("Not available yet");
   });
 
   it("does not send a draft when the person presses Enter on a setting", async () => {
@@ -177,8 +182,8 @@ describe("the choice after the first use", () => {
     expect(modes(api)).toEqual(["deep", "deep"]);
   });
 
-  it("asks again when the stored choice is Hide personal data, which this version does not have", async () => {
-    localStorage.setItem(DATA, "hide");
+  it("asks again when the stored choice is one that this version does not have", async () => {
+    localStorage.setItem(DATA, "other");
     const api = server();
     await start(api);
     expect(radio("Use real data")?.checked).toBe(false);
@@ -285,7 +290,7 @@ describe("a change in another tab", () => {
     localStorage.setItem(DATA, "real");
     const api = server();
     await start(api);
-    otherTab("hide");
+    otherTab("other");
     expect(radio("Use real data")?.checked).toBe(false);
     send("Hello");
     expect(bodies(api)).toEqual([]);
@@ -297,7 +302,7 @@ describe("a change in another tab", () => {
     localStorage.setItem(DATA, "real");
     const api = server();
     await start(api);
-    localStorage.setItem(DATA, "hide");
+    localStorage.setItem(DATA, "other");
     send("Hello");
     expect(await screen.findByText(REASON)).toBeTruthy();
     expect(composer().value).toBe("Hello");
@@ -316,7 +321,7 @@ describe("a change in another tab", () => {
     await start(api);
     send("First");
     await waitFor(() => expect(open).toHaveLength(1));
-    otherTab("hide");
+    otherTab("other");
     open[0].send(done(callOf("c1", "find_scheme", { text: "Synthetic" })));
     await screen.findByText("Made-up reply 2.");
     expect(modes(api)).toHaveLength(2);
@@ -328,7 +333,7 @@ describe("a change in another tab", () => {
     await start(api);
     send("First");
     await waitFor(() => expect(button("Continue")).toBeTruthy());
-    otherTab("hide");
+    otherTab("other");
     expect(button("Continue")?.disabled).toBe(true);
     pick("Use real data");
     press("Continue");

@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import { callOf, done, reply, say } from "../../../test/chat-page";
+import { fakeFetch, json } from "../../../test/fake-fetch";
+import type { ChatPrivacy } from "../../domain/chat/hide-request";
+import type { ChatRequestBody } from "../../domain/chat/request";
+import type { ChatEvent } from "../../domain/chat/stream";
+import { knownValues } from "../../domain/privacy/known-values";
+import { createLabels } from "../../domain/privacy/labels";
+import { sendChat, type SentEvent } from "./send-chat";
+
+// The one function that sends a chat request, with "Hide personal data" (slice 13 Task 12). All people are made up.
+
+const BODY: ChatRequestBody = { messages: [{ role: "user", content: "Is Priya Exampleton insured?" }], mode: "fast", tools: ["find_scheme"] };
+
+function hiding(): ChatPrivacy & { data: "hide" } {
+  const labels = createLabels();
+  labels.know(knownValues({ client: { firstname: "Priya", surname: "Exampleton" } }));
+  return { data: "hide", labels };
+}
+
+async function send(events: ChatEvent[] | Response, privacy: ChatPrivacy, body = BODY) {
+  const api = fakeFetch(() => (events instanceof Response ? events : reply(...events)));
+  const sent: SentEvent[] = [];
+  for await (const event of sendChat(api.fetch, body, new AbortController().signal, privacy)) sent.push(event);
+  const text = sent.map((event) => (event.type === "text" ? event.text : "")).join("");
+  return { calls: api.calls, sent, text, last: sent.at(-1) };
+}
+
+describe("sendChat with Hide personal data", () => {
+  it("sends labels, and gives the reply with the real values", async () => {
+    const { calls, text } = await send([say("Yes, **[Client na"), say("me 1]** is"), say(" insured."), done()], hiding());
+    expect(String(calls[0].init.body)).toContain("Is [Client name 1] insured?");
+    expect(String(calls[0].init.body)).not.toContain("Priya");
+    expect(text).toBe("Yes, **Priya Exampleton** is insured.");
+  });
+
+  it("gives the real values in the arguments of a call, for a search and for a proposal", async () => {
+    const { last } = await send([done(callOf("c1", "find_scheme", { text: "[client name 1]" }), callOf("c2", "propose_change", { note: "For [Client name 1]" }))], hiding());
+    expect(last).toMatchObject({ type: "end", end: "complete" });
+    if (last?.type !== "end" || last.end !== "complete") throw new Error("no end");
+    expect(last.calls.map((call) => JSON.parse(call.arguments))).toEqual([{ text: "Priya Exampleton" }, { note: "For Priya Exampleton" }]);
+    expect(last.unknown.size).toBe(0);
+  });
+
+  it("names each call that holds a label with no value", async () => {
+    const { last } = await send([done(callOf("c1", "find_scheme", { text: "[Client name 8]" }), callOf("c2", "find_scheme", { text: "x" }))], hiding());
+    expect(last?.type === "end" && last.end === "complete" && [...last.unknown]).toEqual(["c1"]);
+  });
+
+  it("gives the text that waits before a cut and before an error", async () => {
+    for (const end of [{ type: "end", end: "cut" }, { type: "error", error: "failed", message: "Synthetic." }] as ChatEvent[]) {
+      const { sent, text } = await send([say("Ask [Client name 1]"), end], hiding());
+      expect(text).toBe("Ask Priya Exampleton");
+      expect(sent.at(-1)?.type).toBe(end.type);
+    }
+  });
+
+  it("sends nothing when the hiding fails, and never falls back to real data", async () => {
+    const broken = hiding();
+    const labels = { ...broken.labels, hideData: () => { throw new Error("Priya Exampleton"); } } as typeof broken.labels;
+    for (const privacy of [{ data: "hide", labels }, { data: "hide", labels: undefined }] as ChatPrivacy[]) {
+      const { calls, sent } = await send([say("Never"), done()], privacy);
+      expect(calls).toEqual([]);
+      expect(sent).toEqual([{ type: "error", error: "not-hidden" }]);
+    }
+  });
+
+  it("gives no text of the server for a request that is too large", async () => {
+    const { sent } = await send(json(413, { error: "too_large", message: "Priya Exampleton" }), hiding());
+    expect(sent).toEqual([{ type: "error", error: "too-large" }]);
+  });
+});
+
+describe("sendChat with real data", () => {
+  it("changes nothing, also for a text that looks like a label", async () => {
+    const { calls, text, last } = await send([say("[Client name 1] is a label"), done(callOf("c1", "find_scheme", { text: "[Client name 1]" }))], { data: "real" });
+    expect(JSON.parse(String(calls[0].init.body))).toEqual(BODY);
+    expect(text).toBe("[Client name 1] is a label");
+    expect(last).toMatchObject({ calls: [{ arguments: '{"text":"[Client name 1]"}' }] });
+  });
+});
+
+describe("the path to the chat route", () => {
+  const sources = import.meta.glob<string>(["../../**/*.{ts,tsx}", "!../../**/*.test.{ts,tsx}", "!../../worker/**"], { query: "?raw", import: "default", eager: true });
+  const code = (text: string) => text.replace(/^\s*\/\/.*$/gm, "");
+
+  it("is in send-chat.ts only, and only useChat.ts sends", () => {
+    const using = (part: RegExp) =>
+      Object.entries(sources)
+        .filter(([, text]) => part.test(code(text)))
+        .map(([path]) => path.split("/").at(-1));
+    expect(using(/api\/chat|CHAT_ROUTE/)).toEqual(["send-chat.ts"]);
+    expect(using(/\bsendChat\(/).sort()).toEqual(["send-chat.ts", "useChat.ts"]);
+    // One fetch, and its body comes from outgoingText.
+    const [text] = Object.entries(sources).filter(([path]) => path.endsWith("/send-chat.ts")).map(([, source]) => code(source));
+    expect(text.match(/\bbody: /g)).toHaveLength(1);
+    expect(text.match(/JSON\.stringify/g)).toBeNull();
+  });
+});

@@ -1,0 +1,264 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { callOf, done, openReply, reply, say, turnChatOn, type OpenReply } from "../../../test/chat-page";
+import { fakeAccessToken, fakeFetch, json, type FakeFetch } from "../../../test/fake-fetch";
+import { column, question, setWithPages } from "../../../test/question-set-builder";
+import { readChatRequest, type ChatTurnMessage } from "../../domain/chat/request";
+import type { ChatEvent } from "../../domain/chat/stream";
+import { App } from "../App";
+
+// "Hide personal data" in the whole app (slice 13 Task 12). All people, addresses, and schemes are made up.
+
+const CHAT_URL = "/apps/assist/api/chat";
+const DEV = "https://api.dev.schemeserve.com";
+const DATA = "ss-assist.chat-data";
+const HIDE_NOT_DONE = "Assist could not hide the personal data, so it sent nothing to the model. Start a new conversation.";
+
+const page = (items: unknown[]) => ({ skip: 0, size: 100, sortBy: null, sortDirection: 0, totalItemCount: items.length, items });
+const SCHEME = { schemeId: 55, name: "Synthetic cargo", description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7 };
+const CASE_ROW = { caseRecordId: 790001, caseId: 620001, schemeId: 55, clientId: 5, status: "Quotation", type: "First Premium", masterAccountId: 7 };
+const RECORD = { ...CASE_ROW, lcid: 2057, questionSetId: 9, caseRecordRiskGroups: [], tags: [], agentId: 6, schemeSiteId: 1, referred: false, totalPremium: 120, inceptionDate: "2026-01-01T00:00:00", expiryDate: "2026-12-31T00:00:00" };
+const SET = setWithPages([question("Born", "Client.DOB"), question("Site", "Address"), question("Rows", "TableControl", [column("Code", "Postcode")])]);
+const ANSWERS = [
+  { questionId: 1, questionName: "Born", value: "1 February 1980", questionType: "Client.DOB" },
+  { questionId: 2, questionName: "Site_AddressLine1", value: "9 Sample Close", questionType: "Address" },
+];
+const PRIVATE = /priya|exampleton|1980|sample close/i;
+
+type Next = ChatEvent[] | ((init: RequestInit) => Response);
+
+function server(replies: Next[] = []) {
+  let n = 0;
+  return fakeFetch((url, init) => {
+    const parsed = new URL(url, "https://assist.invalid");
+    const path = url.startsWith("/") ? parsed.pathname : parsed.origin + parsed.pathname;
+    if (path === "/apps/assist/api/session") return json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 });
+    if (path === `${DEV}/users/self`) return json(200, { firstname: "Test", surname: "Person" });
+    if (path === `${DEV}/schemes/`) return json(200, page([SCHEME]));
+    if (path === `${DEV}/schemes/55`) return json(200, SCHEME);
+    if (path === `${DEV}/datalookups/`) return json(200, page([]));
+    if (path.startsWith(`${DEV}/questionsets/scheme/55/`)) return json(200, SET);
+    if (path === `${DEV}/cases/caserecords/`) return json(200, page([CASE_ROW]));
+    if (path === `${DEV}/cases/caserecords/790001`) return json(200, RECORD);
+    if (path === `${DEV}/cases/caserecords/790001/answers`) return json(200, ANSWERS);
+    if (path === `${DEV}/clients/5`) return json(200, { clientId: 5, name: "Mrs Priya Exampleton", title: "Mrs", firstname: "Priya", surname: "Exampleton" });
+    if (path === CHAT_URL) {
+      const next = replies[n];
+      n += 1;
+      if (next === undefined) return reply(say(`Made-up reply ${n}.`), done());
+      return typeof next === "function" ? next(init) : reply(...next);
+    }
+    return json(404, { error: "not_found" });
+  });
+}
+
+function held() {
+  const replies: OpenReply[] = [];
+  return { replies, handler: (init: RequestInit) => (replies.push(openReply(init.signal)), replies[replies.length - 1].response) };
+}
+
+async function start(api: FakeFetch) {
+  const view = render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} />);
+  await screen.findByText("Test Person");
+  return view;
+}
+
+const composer = () => screen.getByLabelText("Message to Assist") as HTMLTextAreaElement;
+const button = (name: string) => screen.queryByRole("button", { name }) as HTMLButtonElement | null;
+const press = (name: string) => fireEvent.click(button(name) as HTMLButtonElement);
+const pick = (name: string) => fireEvent.click(screen.getByRole("radio", { name }));
+const log = () => within(screen.getByRole("log", { name: "Messages" }));
+const idle = () => waitFor(() => expect(button("Stop")).toBeNull());
+const texts = (api: FakeFetch) => api.calls.filter((call) => call.url === CHAT_URL).map((call) => String(call.init.body));
+const messages = (api: FakeFetch, at: number) => (JSON.parse(texts(api)[at]) as { messages: ChatTurnMessage[] }).messages;
+const searches = (api: FakeFetch) => api.calls.filter((call) => call.url.startsWith(`${DEV}/schemes/?`)).map((call) => decodeURIComponent(call.url));
+const same = (id: string, text = "Synthetic") => [done(callOf(id, "find_scheme", { text }))];
+
+function send(text: string) {
+  fireEvent.change(composer(), { target: { value: text } });
+  fireEvent.keyDown(composer(), { key: "Enter" });
+}
+
+async function openCase() {
+  const panel = () => within(screen.getByRole("region", { name: "Proposal" }));
+  press("Open or find");
+  fireEvent.click(await panel().findByRole("button", { name: "Case id" }));
+  fireEvent.change(panel().getByLabelText("Case id"), { target: { value: "620001" } });
+  fireEvent.click(panel().getByRole("button", { name: "Open case" }));
+  await panel().findByRole("heading", { name: "Case 620001: no proposal open" });
+}
+
+let off = () => {};
+beforeEach(() => {
+  localStorage.clear();
+  localStorage.setItem(DATA, "hide");
+  off = turnChatOn();
+});
+afterEach(() => {
+  cleanup();
+  off();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+describe("a conversation with Hide personal data", () => {
+  it("hides the values of the open case, and shows the real values to the person", async () => {
+    const api = server([
+      [say("**[Client na"), say("me 1]** was born on [Client date of birth 1]."), done()],
+      [say("Next."), done()],
+    ]);
+    await start(api);
+    await openCase();
+    send("When was PRIYA EXAMPLETON of 9 Sample Close born? 01/02/1980?");
+    const name = await log().findByText("Priya Exampleton");
+    expect(name.tagName).toBe("STRONG");
+    expect(name.closest("p")?.textContent).toBe("Priya Exampleton was born on 1 February 1980.");
+    expect(log().getByText(/When was PRIYA EXAMPLETON/)).toBeTruthy();
+    await idle();
+    send("Write to a.person@example.com and call 07700 900123");
+    await log().findByText("Next.");
+    for (const text of texts(api)) {
+      expect(text).not.toMatch(PRIVATE);
+      expect(readChatRequest(JSON.parse(text))).toMatchObject({ ok: true });
+    }
+    expect(messages(api, 1).map((message) => message.content)).toEqual([
+      "When was [Client name 1] of [Address 1] born? [Client date of birth 1]?",
+      "**[Client name 1]** was born on [Client date of birth 1].",
+      "Write to [Email 1] and call [Phone 1]",
+    ]);
+  });
+
+  it("searches SchemeServe with the real value, and gives the result with labels to the model", async () => {
+    const api = server([same("c1", "[Client last name 1]")]);
+    await start(api);
+    await openCase();
+    send("Find the scheme of Exampleton");
+    await log().findByText("Made-up reply 2.");
+    expect(searches(api).at(-1)).toContain("Exampleton");
+    expect(texts(api).join()).not.toMatch(PRIVATE);
+    const line = log().getByRole("button", { name: "Found 1 scheme" });
+    fireEvent.click(line);
+    const details = document.getElementById(line.getAttribute("aria-controls") ?? "");
+    expect(details?.textContent).toContain("Exampleton");
+    expect(details?.textContent).toContain("The model wrote labels. Assist put the real values here:");
+    expect(details?.textContent).toContain("Given to the model, with a label for each value that code found:");
+  });
+
+  it("refuses a call with a label that code did not give, and sends no search", async () => {
+    const api = server([same("c1", "[Client name 9]")]);
+    await start(api);
+    send("Find it");
+    await log().findByText("Made-up reply 2.");
+    expect(searches(api)).toEqual([]);
+    expect(log().getByRole("button", { name: "Refused a label that Assist does not know" })).toBeTruthy();
+    expect(messages(api, 1).at(-1)?.content).toMatch(/^The call was refused\. The arguments hold a label that Assist does not know\./);
+  });
+
+  it("does not turn a label that the person wrote into a real value", async () => {
+    const api = server([[say("[Client name 1] and [Quoted text 1]"), done()]]);
+    await start(api);
+    await openCase();
+    send("What does [Client name 1] mean, Priya Exampleton?");
+    expect(await log().findByText("Priya Exampleton and [Client name 1]")).toBeTruthy();
+    expect(messages(api, 0)[0].content).toBe("What does [Quoted text 1] mean, [Client name 1]?");
+  });
+
+  it("forgets the labels at New conversation, and hides the open case again", async () => {
+    const api = server();
+    await start(api);
+    await openCase();
+    send("a@example.com");
+    await log().findByText("Made-up reply 1.");
+    await idle();
+    press("New conversation");
+    send("b@example.com of Priya");
+    await log().findByText("Made-up reply 2.");
+    expect(messages(api, 1)).toEqual([{ role: "user", content: "[Email 1] of [Client first name 1]" }]);
+  });
+
+  it("writes no value and no label to the storage, the console, or a usage event", async () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((name) => vi.spyOn(console, name));
+    const api = server();
+    await start(api);
+    await openCase();
+    setItem.mockClear();
+    send("Ask Priya Exampleton");
+    await log().findByText("Made-up reply 1.");
+    await idle();
+    expect(setItem).not.toHaveBeenCalled();
+    for (const spy of spies) expect(JSON.stringify(spy.mock.calls)).not.toMatch(/Priya|Client name/);
+    const other = api.calls.filter((call) => call.url.startsWith("/") && call.url !== CHAT_URL).map((call) => String(call.init.body ?? ""));
+    expect(other.join()).not.toMatch(/Priya|Client name/);
+  });
+});
+
+describe("a change of the choice", () => {
+  it("covers the whole conversation from the next message", async () => {
+    localStorage.setItem(DATA, "real");
+    const api = server([[say("Priya Exampleton has a roof."), done()]]);
+    await start(api);
+    await openCase();
+    send("Tell me about Priya Exampleton");
+    await log().findByText("Priya Exampleton has a roof.");
+    await idle();
+    expect(texts(api)[0]).toContain("Priya Exampleton");
+    press("Personal data: real data");
+    pick("Hide personal data");
+    expect(button("Personal data: hidden")).toBeTruthy();
+    send("Go on");
+    await log().findByText("Made-up reply 2.");
+    expect(texts(api)[1]).not.toMatch(PRIVATE);
+    expect(messages(api, 1)).toHaveLength(3);
+  });
+
+  it("hides each later model call of the turn that runs", async () => {
+    localStorage.setItem(DATA, "real");
+    const { replies, handler } = held();
+    const api = server([handler]);
+    await start(api);
+    send("Ask a@example.com");
+    await waitFor(() => expect(replies).toHaveLength(1));
+    press("Personal data: real data");
+    pick("Hide personal data");
+    act(() => replies[0].send(...same("c1")));
+    await log().findByText("Made-up reply 2.");
+    expect(texts(api)[0]).toContain("a@example.com");
+    expect(texts(api)[1]).not.toContain("a@example.com");
+  });
+
+  it("does not show real data to the model in the middle of a turn, also after Continue", async () => {
+    const { replies, handler } = held();
+    const api = server([handler, same("c2")]);
+    await start(api);
+    send("Ask a@example.com");
+    await waitFor(() => expect(replies).toHaveLength(1));
+    press("Personal data: hidden");
+    pick("Use real data");
+    act(() => replies[0].send(...same("c1")));
+    await waitFor(() => expect(button("Continue")).toBeTruthy());
+    press("Continue");
+    await log().findByText("Made-up reply 3.");
+    expect(texts(api).join()).not.toContain("a@example.com");
+    await idle();
+    send("Next");
+    await log().findByText("Made-up reply 4.");
+    expect(texts(api)[3]).toContain("a@example.com");
+  });
+});
+
+describe("a hiding that fails", () => {
+  it("sends nothing, and says so", async () => {
+    const api = server();
+    await start(api);
+    const broken = vi.spyOn(String.prototype, "matchAll").mockImplementation(() => {
+      throw new Error("made-up failure");
+    });
+    send("Ask Client Priya Exampleton");
+    broken.mockRestore();
+    expect(await log().findByText(HIDE_NOT_DONE)).toBeTruthy();
+    expect(texts(api)).toEqual([]);
+  });
+});
