@@ -50,7 +50,7 @@ export function smallSet() {
         q("BuildingSum", "Money", { required: true }),
         q("ListedYN", "Radio", { required: true, options: yesNo() }),
         q("Notes", "TextArea"),
-        q("Stock", "Table", { columns: [col("Kind", "Radio", { required: true, options: yesNo() }), col("Value", "Number", { required: true })] }),
+        q("Stock", "TableControl", { columns: [col("Kind", "Radio", { required: true, options: yesNo() }), col("Value", "Number", { required: true })] }),
       ],
       [show("ClaimCount", rule("ClaimsYN", "EQUAL", "String", "Yes"))],
     ),
