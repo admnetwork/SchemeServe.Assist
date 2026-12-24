@@ -94,7 +94,7 @@ Use a `makeX({ ...overrides })` builder for each domain type. Each test then sta
 Never fix a bug without a failing test first (see `.agent/skills/test-driven-development/SKILL.md`):
 
 1. Write a test that reproduces the reported bug — it must fail against the current code.
-2. Run it and confirm it fails (RED).
+2. Run it and check it fails (RED).
 3. Commit the failing test on its own — this commit is the reviewable evidence that the test actually reproduces the bug.
 4. Implement the fix.
 5. Confirm the test now passes (GREEN), and that the full suite still passes.
