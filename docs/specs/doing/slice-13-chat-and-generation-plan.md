@@ -1006,16 +1006,16 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** The rule test runs on the answers. Code changes the values until it reaches the outcome, or says which condition stopped it. Add the panel and its chat tool.
 
 **Acceptance criteria:**
-- [ ] Clean, refer, decline, and a named rule each work on a fixture scheme.
-- [ ] The search for values has a limit, and the panel shows why it stopped.
-- [ ] The panel shows the answers, the rules that fire, and the rules that the test could not evaluate.
-- [ ] The panel shows the verdict: valid, not valid, or unknown. It shows each reason one time, from `unfilled`, `fixedIssues`, `failures`, and `changing`. It also reads `stable`.
-- [ ] The panel shows the notes on fixed values, such as a phone number that can be real.
+- [x] Clean, refer, decline, and a named rule each work on a fixture scheme.
+- [x] The search for values has a limit, and the panel shows why it stopped.
+- [x] The panel shows the answers, the rules that fire, and the rules that the test could not evaluate.
+- [x] The panel shows the verdict: valid, not valid, or unknown. It shows each reason one time, from `unfilled`, `fixedIssues`, `failures`, and `changing`. It also reads `stable`.
+- [x] The panel shows the notes on fixed values, such as a phone number that can be real.
 
 **Verification:**
-- [ ] The outcome tests and the panel tests pass.
+- [x] The outcome tests and the panel tests pass.
 - [ ] Manual check: Nic makes ten answer sets that refer.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 36
 
