@@ -46,6 +46,12 @@ describe("scoreSuggestions", () => {
 });
 
 describe("suggestionsText", () => {
+  it("gives the whole rule of a suggestion", () => {
+    const text = suggestionsText({ state: "ok", durationMs: 0, promptTokens: 0, completionTokens: 0, score: score([SUGGESTED[3]!]) }).join("\n");
+    expect(text).toContain("| Rule ref | Decline trigger | Decline reason |");
+    expect(text).toContain("| DCL5 | Property is awaiting demolition | Outside scheme appetite |");
+  });
+
   it("gives the words of the model for a quote that is not in the specification, and the question that is the same", () => {
     const [first, second] = [SUGGESTED[1]!, SUGGESTED[2]!];
     const text = suggestionsText({ state: "ok", durationMs: 0, promptTokens: 0, completionTokens: 0, score: score([{ ...first, quote: "Refer each zebra" }, second, second]) }).join("\n");

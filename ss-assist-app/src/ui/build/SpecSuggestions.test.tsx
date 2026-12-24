@@ -72,11 +72,14 @@ it("shows each suggestion with its rule, its section, and its reason, and puts n
   await build(() => sectionReply(SUGGESTED));
   await finished();
   expect(row(AGE.question).getByText(AGE.quote)).toBeTruthy();
+  // The whole sentence, with the words of the reply marked.
+  expect(row(AGE.question).getByText(AGE.quote).tagName).toBe("MARK");
+  expect(row(AGE.question).getByRole("blockquote").textContent).toBe(`${AGE.quote}.`);
   expect(row(AGE.question).getByText(/"2\. Premises"/)).toBeTruthy();
   expect(within(row(AGE.question).getByRole("group", { name: "Assist says" })).getByText(AGE.reason)).toBeTruthy();
   expect(row(AGE.question).getByText(/Text of Premises.*optional/i)).toBeTruthy();
   expect(pages()).toContain("1 question");
-  expect(screen.queryByText(SPEC_BUILD_TEXT.acceptedFor(CRIME.question, "4. Notes for the team"))).toBeNull();
+  expect(screen.queryByText(SPEC_BUILD_TEXT.acceptedFor(CRIME.question, "4. Notes for the team", `${CRIME.quote}.`))).toBeNull();
   // Text from the reply is never HTML.
   expect(document.querySelector("b, i")).toBeNull();
 });
@@ -98,14 +101,14 @@ it("adds a suggestion after Accept, says so in the coverage, and removes it afte
   fireEvent.click(accept(CRIME.question));
   expect(document.activeElement).toBe(undo(CRIME.question));
   expect(row(CRIME.question).getByText(SUGGEST_TEXT.accepted)).toBeTruthy();
-  expect(screen.getByText(SPEC_BUILD_TEXT.acceptedFor(CRIME.question, "4. Notes for the team"))).toBeTruthy();
+  expect(screen.getByText(SPEC_BUILD_TEXT.acceptedFor(CRIME.question, "4. Notes for the team", `${CRIME.quote}.`))).toBeTruthy();
   expect(pages()).toContain("You accepted 1 suggested question for this page.");
   fireEvent.click(button(STEP_TEXT.import));
   await waitFor(() => expect(onImport).toHaveBeenCalledTimes(1));
   expect(textOf(onImport.mock.calls[0]![0])).toContain("criminal");
   fireEvent.click(undo(CRIME.question));
   expect(document.activeElement).toBe(accept(CRIME.question));
-  expect(screen.queryByText(SPEC_BUILD_TEXT.acceptedFor(CRIME.question, "4. Notes for the team"))).toBeNull();
+  expect(screen.queryByText(SPEC_BUILD_TEXT.acceptedFor(CRIME.question, "4. Notes for the team", `${CRIME.quote}.`))).toBeNull();
   fireEvent.click(button(STEP_TEXT.import));
   await waitFor(() => expect(onImport).toHaveBeenCalledTimes(2));
   expect(textOf(onImport.mock.calls[1]![0])).not.toContain("criminal");
@@ -245,7 +248,7 @@ it("tells the person to compare an accepted question with a question that a late
 });
 
 it("shows the words of the model for a rule that is not in the specification, and names the question that the build asks", async () => {
-  const same = { ...CRIME, question: "Text of the TradingName" };
+  const same = { ...CRIME, question: "text of tradingname?" };
   await build(() => sectionReply({ suggestions: [LOST, same], notes: [] }));
   await finished();
   const list = screen.getByRole("list", { name: SUGGEST_TEXT.dropped(2) });

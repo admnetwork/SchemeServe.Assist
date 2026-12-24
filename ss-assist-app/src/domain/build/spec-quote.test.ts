@@ -73,6 +73,12 @@ describe("specQuoteFinder", () => {
     expect(performance.now() - startedAt).toBeLessThan(10_000);
   });
 
+  it("reads a quote with many signs in a short time", () => {
+    const startedAt = performance.now();
+    for (const signs of ["'", " ", ".", "'.", "**", "&"]) expect(find(`a${signs.repeat(1500)}b`)).toBeNull();
+    expect(performance.now() - startedAt).toBeLessThan(2_000);
+  });
+
   it("does not fail on an entity with no character", () => {
     expect(specQuoteFinder("Refer &#99999999; dogs")("Refer &#99999999; dogs")).toEqual({ start: 0, end: 22 });
   });
