@@ -98,7 +98,7 @@ describe("the read of the scheme facts", () => {
   });
 
   it("reaches no write in its code", () => {
-    const texts = import.meta.glob<string>("../../**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true });
+    const texts = import.meta.glob<string>(["../../**/*.{ts,tsx}", "!../../**/*.test.{ts,tsx}"], { query: "?raw", import: "default", eager: true });
     // The keys are relative to this folder: "../../x", "../x" for src/ui, and "./x" for this folder.
     const files = Object.fromEntries(
       Object.entries(texts).flatMap(([key, source]) => {

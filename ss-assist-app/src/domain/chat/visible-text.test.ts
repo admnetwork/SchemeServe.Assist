@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { visibleText } from "./visible-text";
+import { cpuTimer } from "../../../test/cpu-time";
 
 const TAGS = [..."remove it"].map((letter) => String.fromCodePoint(0xe0000 + letter.charCodeAt(0))).join("");
 
@@ -28,8 +29,8 @@ describe("a text with no character that a person cannot see", () => {
 
   it("has one kind of line end, and reads a long text in a short time", () => {
     expect(visibleText("a\r\nb\rc")).toBe("a\nb\nc");
-    const start = performance.now();
+    const start = cpuTimer();
     visibleText("\u200c".repeat(20_000) + TAGS.repeat(2_000));
-    expect(performance.now() - start).toBeLessThan(200);
+    expect(start()).toBeLessThan(200);
   });
 });

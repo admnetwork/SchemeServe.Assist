@@ -5,7 +5,7 @@ import { errorCodeOf } from "../domain/session-log/log";
 // Each error code of the Worker is in the list of the session log (slice 13 Task 21). A code that is not there shows as
 // "other", so the log does not say what failed. Add a new code to ERROR_CODES in src/domain/session-log/log.ts.
 
-const files = import.meta.glob<string>("./**/*.ts", { query: "?raw", import: "default", eager: true });
+const files = import.meta.glob<string>(["./**/*.ts", "!./**/*.test.ts"], { query: "?raw", import: "default", eager: true });
 const sources = Object.entries(files).filter(([file]) => !file.includes(".test."));
 
 // The forms that give a code to the browser: {error: "code"}, a refusal with a status and a code, a status table, and the

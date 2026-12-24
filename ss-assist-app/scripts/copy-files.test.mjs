@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -148,6 +148,54 @@ describe("copy-to-workers.sh", () => {
   it("bundles both Wrangler configs in the copy with build:dev", () => {
     const script = readFileSync(join(scriptDir, "copy-to-workers.sh"), "utf8");
     expect(script).toMatch(/\(cd "\$dest" && npm run build:dev\)/);
+  });
+});
+
+describe("gate.sh --passed", () => {
+  let repo;
+  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd: repo, encoding: "utf8" }).trim();
+  const passed = () => spawnSync("bash", [join(repo, "app/scripts/gate.sh"), "--passed"], { encoding: "utf8" });
+  const commit = (path, text) => {
+    mkdirSync(dirname(join(repo, path)), { recursive: true });
+    writeFileSync(join(repo, path), text);
+    git("add", "-A");
+    git("commit", "-qm", "change");
+  };
+  // The key of the pass is in the record that the gate writes. The test takes it from the same commands.
+  const record = () => {
+    const key = execFileSync("bash", ["-c", "{ git rev-parse HEAD:./; git ls-tree -r HEAD :/docs | grep -vE 'docs/(specs/|favro-map)'; } | git hash-object --stdin"], { cwd: join(repo, "app"), encoding: "utf8" }).trim();
+    writeFileSync(join(repo, ".git/assist-gate-passed"), `${key} ${git("rev-parse", "HEAD")} 2026-12-24 19:00\n`);
+  };
+
+  beforeEach(() => {
+    repo = mkdtempSync(join(tmpdir(), "gate-"));
+    execFileSync("git", ["init", "-q"], { cwd: repo });
+    commit("docs/guide.md", "one");
+    commit("app/scripts/gate.sh", readFileSync(join(scriptDir, "gate.sh"), "utf8"));
+  });
+  afterEach(() => rmSync(repo, { recursive: true, force: true }));
+
+  it("exits 1 when no pass is recorded, so the copy runs the tests", () => {
+    expect(passed().status).toBe(1);
+  });
+
+  it("exits 0 for the content that passed, and after a commit that changes only a spec", () => {
+    record();
+    expect(passed().status).toBe(0);
+    commit("docs/specs/idea/x.md", "a spec");
+    expect(passed().status).toBe(0);
+  });
+
+  it.each(["app/src/a.ts", "docs/guide.md"])("exits 1 after a change of %s", (path) => {
+    record();
+    commit(path, "two");
+    expect(passed().status).toBe(1);
+  });
+
+  it("does not exit 0 with an uncommitted file", () => {
+    record();
+    writeFileSync(join(repo, "app/new.ts"), "x");
+    expect(passed().status).not.toBe(0);
   });
 });
 

@@ -164,7 +164,7 @@ describe("startClarity", () => {
 
 describe("Clarity code split", () => {
   // A static import puts Clarity in the main chunk. Only the dynamic import in clarity.ts may name the package.
-  const files = import.meta.glob<string>("../**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true });
+  const files = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}"], { query: "?raw", import: "default", eager: true });
 
   it("has no static import of @microsoft/clarity in any source file", () => {
     for (const [file, text] of Object.entries(files)) {

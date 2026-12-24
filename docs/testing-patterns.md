@@ -10,6 +10,7 @@ timestamp: 2026-11-25T00:00:00Z
 
 - [Where tests live and how to run them](#where-tests-live-and-how-to-run-them)
 - [Which tests to run](#which-tests-to-run)
+- [Faster UI tests](#faster-ui-tests)
 - [Mocking external dependencies](#mocking-external-dependencies)
 - [Managing test state and fixtures](#managing-test-state-and-fixtures)
 - [Asserting on domain-specific value types](#asserting-on-domain-specific-value-types)
@@ -46,6 +47,13 @@ One full suite at a time can run on this machine. When each task ran the full su
 - Exit code 75 means that no test ran, because too little memory was free.
 - `pnpm gate` runs the build, all unit tests, and e2e. It records the commit that passed. If other sessions wait for the same commit, they get that result and do not run it again.
 - `main` can have a failure that the selected tests did not find. If the gate fails, fix `main` before other merges. Compare with the last commit in `.git/assist-gate-passed`.
+
+## Faster UI tests
+
+- `test/fast-computed-style.ts` is a setup file. `getByRole` asks jsdom for the whole style of each element, and reads only `display` and `visibility`. The file answers those two from a cache, and sends each other question to jsdom.
+- After an update of jsdom, run the UI tests one time with `ASSIST_CHECK_STYLES=1`. It compares each answer with jsdom and fails if they differ.
+- A test with a time limit uses `cpuTimer()` from `test/cpu-time.ts`. It measures processor time, so a busy machine does not fail the test.
+- A test that reads the source tree with `import.meta.glob` leaves out the test files, unless it checks them too. They are most of the text.
 
 ## Mocking external dependencies
 

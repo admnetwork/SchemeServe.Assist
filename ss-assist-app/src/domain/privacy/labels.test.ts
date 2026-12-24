@@ -3,6 +3,7 @@ import questionSetRaw from "../../../test/fixtures/question-sets/valid.json?raw"
 import rulesRaw from "../../../test/fixtures/rules/scheme-rules.json?raw";
 import { knownValues, type PersonalData } from "./known-values";
 import { createLabels, type Labels } from "./labels";
+import { cpuTimer } from "../../../test/cpu-time";
 
 // Labels in place of personal data, and their return. All people, numbers, and addresses are made up.
 
@@ -157,10 +158,10 @@ describe("hide: an address in one line with no comma", () => {
 describe("hide: a very long value", () => {
   it.each([["Flat 1 ", "address1"], ["14 Willow Lane ", "address1"], ["Zeb and ", "name"], ["Zebedeequill ", "firstname"], ["Quill T/A ", "name"]] as const)("reads a long row of %j in a short time, and hides it as a whole", (word, field) => {
     const text = word.repeat(Math.ceil(20_000 / word.length)).trim();
-    const start = performance.now();
+    const start = cpuTimer();
     const labels = labelsOf({ client: { [field]: text } });
     expect(labels.hide(`x ${text} y`)).toMatch(/^x \[Client [a-z ]+ 1\],? y$/);
-    expect(performance.now() - start).toBeLessThan(1000);
+    expect(start()).toBeLessThan(1000);
   });
 });
 
@@ -355,9 +356,9 @@ describe("the speed", () => {
     const row = (n: number) => ({ question: `Does roof ${n} have thatch?`, value: `Firaa Lasbb called 020 7946 0958 about item ${n}`, rate: n / 7, id: 620001 + n, when: "2026-05-01T00:00:00" });
     const text = JSON.stringify(Array.from({ length: 6600 }, (_, n) => row(n)));
     expect(text.length).toBeGreaterThan(1_048_576);
-    const start = performance.now();
+    const start = cpuTimer();
     const hidden = labels.hideData(text);
-    const time = performance.now() - start;
+    const time = start();
     console.info(`Hid ${text.length} characters in ${Math.round(time)} ms.`);
     expect(hidden).not.toContain("Firaa");
     // The limit is wide, because the test machine is shared. The measured time is in the report of the task.
@@ -368,10 +369,10 @@ describe("the speed", () => {
     "reads %s in a short time",
     (_name, text) => {
       const labels = labelsOf();
-      const start = performance.now();
+      const start = cpuTimer();
       labels.hide(text);
       labels.restore(text);
-      expect(performance.now() - start).toBeLessThan(3000);
+      expect(start()).toBeLessThan(3000);
     },
   );
 });
