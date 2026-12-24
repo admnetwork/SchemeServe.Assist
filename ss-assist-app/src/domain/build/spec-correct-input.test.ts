@@ -30,7 +30,7 @@ describe("correctionInput", () => {
 
   it("gives the questions with a fault, with the conditions that they have and that depend on them", () => {
     const { questions } = input();
-    expect(questions.find(({ name }) => name === "AlarmType")).toEqual({ name: "AlarmType", text: "Alarm type", type: "DropDown", options: ["None", "Bell", "Linked"], conditions: [], controls: [{ show: "Firm", test: "is", answers: ["Linked"] }] });
+    expect(questions.find(({ name }) => name === "AlarmType")).toEqual({ name: "AlarmType", text: "Alarm type", type: "DropDown", options: ["None", "Bell", "Linked"], conditions: [], controls: [{ show: "Firm", test: "is", answers: ["Linked"], otherConditions: [] }] });
     expect(questions.find(({ name }) => name === "Firm")?.conditions).toEqual([{ question: "AlarmType", test: "is", answers: ["Linked"] }]);
   });
 
@@ -61,5 +61,16 @@ describe("correctionInput", () => {
   it("names the answers that have no tick box, and not the answers of the first tick box", () => {
     const { faults } = inputOf(rows("K2 | Services | Checkboxes: Boarding, grooming, training | Yes | "), q("Boarding", "Boarding", "CheckBox"), q("Grooming", "Grooming", "CheckBox"));
     expect(faults).toMatchObject([{ question: "Boarding", text: 'The specification asks "Services" with one tick box for each answer. These answers have no tick box: "training".' }]);
+  });
+
+  it("gives each other condition of a question that depends on a question with a fault", () => {
+    const body = rows("K1 | Alarm type | Dropdown | Yes | None, monitored", "K2 | Kennel size | Dropdown | Yes | Small, large", "K3 | Monitoring firm | Text | Yes | Ask when it applies");
+    const checklist = checklistOf(body);
+    const build = kennel({
+      operations: [q("AlarmType", "Alarm type", "DropDown", list("None", "Linked")), q("Size", "Kennel size", "DropDown", list("Small", "Large")), q("Firm", "Monitoring firm")],
+      conditions: [when("AlarmType", ["Linked"], "Firm"), when("Size", ["Large"], "Firm")],
+    });
+    const { questions } = correctionInput(build, checklist, sectionsOf(body)[0]!, sendableFaults(compareBuild(checklist, build), "section-1"));
+    expect(questions).toMatchObject([{ name: "AlarmType", controls: [{ show: "Firm", answers: ["Linked"], otherConditions: [{ question: "Size", test: "is", answers: ["Large"] }] }] }]);
   });
 });

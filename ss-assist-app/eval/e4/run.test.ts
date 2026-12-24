@@ -399,6 +399,20 @@ describe("the correction of the faults", { timeout: 30_000 }, () => {
     expect(second.summary()).toMatchObject({ complete: true, correction: { state: "ended" } });
   });
 
+  it("stops after 3 failed correction calls in a row, as the product, and a second run goes on", async () => {
+    // Three sections have faults. The first call corrects one, so a second round is due.
+    const failed: FakeAiStep = { error: platformError(504) };
+    const plan = { pages: [...PLAN.pages, { title: "Property", sectionIds: ["section-9"] }], notUsed: PLAN.notUsed.filter(({ sectionId }) => sectionId !== "section-9") };
+    const steps = [step(plan), ...STEPS().slice(1), step({ operations: [], notBuilt: "Not now." })];
+    const first = harness(steps, new Map(), "", [step(FIX), failed, failed, failed]);
+    await expect(first.run()).rejects.toThrow("3 failed correction calls in a row");
+    expect(first.fixes.calls).toHaveLength(4);
+    expect(first.summary()).toMatchObject({ complete: false, stopped: expect.stringContaining("3 failed correction calls in a row"), correction: { state: "stopped", calls: 4 } });
+    const second = harness([], first.files);
+    await second.run();
+    expect(second.summary()).toMatchObject({ complete: true, correction: { state: "ended" } });
+  });
+
   it("makes no correction call while a section has no result", async () => {
     const { all, run } = harness([step(PLAN), step(wrong), { error: platformError(504) }, step(REFERRAL_REPLY)]);
     await run();

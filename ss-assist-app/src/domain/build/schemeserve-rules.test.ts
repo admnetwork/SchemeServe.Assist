@@ -64,6 +64,15 @@ describe("promptRules", () => {
     expect(section).not.toContain(order);
   });
 
+  it("gives the rules of a section to the correction call, with no field that its reply does not have", () => {
+    const correction = promptRules("correction");
+    expect(correction).not.toContain("notBuilt");
+    for (const { id, text, calls, prompt } of RULES) if (prompt === "list" && calls.includes("section") && !text.includes("notBuilt")) expect(correction, id).toContain(text);
+    expect(correction).toContain("use Client.CompanyName");
+    expect(correction).toContain("Do not add a question for the premium");
+    expect(correction).toContain("each column of a TableControl");
+  });
+
   it("stays compact", () => {
     expect(plan.length).toBeLessThan(2000);
     expect(section.length).toBeLessThan(5000);

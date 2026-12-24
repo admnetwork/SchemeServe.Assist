@@ -178,9 +178,18 @@ describe("a missing question", () => {
   });
 
   it("refuses a question that the specification does not ask for", () => {
-    const result = correct(checklist, start(), { operations: [q("Fax", "Fax line")] });
-    expect(result.notKept).toMatchObject({ kind: "worse", faults: [{ kind: "invented", name: "Fax" }] });
-    expect(result.build).toBe(result.start);
+    const result = correct(checklist, start(), { operations: [q("Fax", "Fax line"), q("Dogs", "Number of dogs", "Number"), q("Dogs2", "Number of dogs", "Number")] });
+    expect(result.refused).toEqual([{ what: "add", name: "Fax", text: "Fax line", why: "no-missing" }, { what: "add", name: "Dogs2", text: "Number of dogs", why: "no-missing" }]);
+    expect(result.notKept).toBeNull();
+    expect(pageNames(result.build)).toEqual(["KennelName", "Dogs", "Alias", "Vet"]);
+  });
+
+  it("adds a table with only the columns that the specification asks for", () => {
+    const table = addTable("PageKennel", "Pack", [], { text: "Pack", columns: [item("Dogs", { text: "Number of dogs", controlType: "Number" }), item("Fax", { text: "Fax line" })], keyColumn: "Fax" });
+    const result = correct(checklist, start(), { operations: [table] });
+    expect(result.refused).toEqual([{ what: "add", name: "Pack_Fax", text: "Fax line", why: "no-missing" }]);
+    expect(result.notKept).toBeNull();
+    expect((fieldOf(result.build, "Pack") as { columns: unknown[] }).columns).toHaveLength(1);
   });
 
   it("refuses each added question when the section has no missing question", () => {
@@ -276,5 +285,106 @@ describe("the schema and the parser of the reply", () => {
     expect(ok(correction({ remove: [1] }))).toBe(false);
     expect(ok(correction({ reasons: [{ fault: "x", reason: " " }] }))).toBe(false);
     expect(ok(correction({ operations: [{ op: "add-option", formName: "A", option: { key: "a", value: "a" } }] }))).toBe(false);
+  });
+});
+
+describe("the tick boxes of one question", () => {
+  it("are optional after a list becomes tick boxes, and the change has a record", () => {
+    const checklist = checklistOf(rows("K1 | Services | Checkboxes: Boarding, grooming | Yes | "));
+    const result = correct(checklist, kennel({ operations: [q("Services", "Services", "DropDown", list("Boarding", "Grooming"))] }), {
+      questions: [version("Services", "Services: boarding", "CheckBox")],
+      operations: [q("Grooming", "Services: grooming", "CheckBox")],
+    });
+    expect(result.notKept).toBeNull();
+    expect([fieldOf(result.build, "Services")?.required, fieldOf(result.build, "Grooming")?.required]).toEqual([false, false]);
+    expect(result.required).toMatchObject([{ name: "Services", required: false }]);
+  });
+});
+
+describe("a question with two conditions and no fault", () => {
+  const checklist = checklistOf(rows("K1 | Alarm type | Dropdown | Yes | None, bell, monitored", "K2 | Kennel size | Dropdown | Yes | Small, large", "K3 | Monitoring firm | Text | Yes | Ask when it applies"));
+  const start = () =>
+    kennel({
+      operations: [q("AlarmType", "Alarm type", "DropDown", list("None", "Bell", "Linked")), q("Size", "Kennel size", "DropDown", list("Small", "Large")), q("Firm", "Monitoring firm")],
+      conditions: [when("AlarmType", ["Linked"], "Firm"), when("Size", ["Large"], "Firm")],
+    });
+  const questions = [version("AlarmType", "Alarm type", "DropDown", "None", "Bell", "Monitored")];
+
+  it("keeps the condition on the question that did not change", () => {
+    const result = correct(checklist, start(), { questions, conditions: [when("AlarmType", ["Monitored"], "Firm")] });
+    expect(result.notKept).toBeNull();
+    expect(triggersOf(result.build, "Firm").flat(1)).toEqual(expect.arrayContaining([["AlarmType", "Monitored"], ["Size", "Large"]]));
+    expect(result.changes.at(-1)).toMatchObject({ kind: "condition", before: expect.stringContaining('"Kennel size" is Large'), after: expect.stringContaining('"Kennel size" is Large') });
+  });
+
+  it("refuses a new condition on that question, and says nothing when the reply only repeats it", () => {
+    const again = correct(checklist, start(), { questions, conditions: [when("AlarmType", ["Monitored"], "Firm"), when("Size", ["Large"], "Firm")] });
+    expect(again.refused).toEqual([]);
+    expect(triggersOf(again.build, "Firm")).toHaveLength(2);
+    const other = correct(checklist, start(), { questions, conditions: [when("AlarmType", ["Monitored"], "Firm"), when("Size", ["Small"], "Firm")] });
+    expect(other.refused).toEqual([{ what: "condition", name: "Firm", why: "no-fault" }]);
+    expect(triggersOf(other.build, "Firm").flat(1)).toContainEqual(["Size", "Large"]);
+  });
+});
+
+describe("the parts of a question that a fault permits", () => {
+  it("are not the type or the options for a condition fault", () => {
+    const start = kennel({ operations: [q("AlarmType", "Alarm type", "DropDown", list("None", "Bell", "Monitored")), q("Firm", "Monitoring firm"), q("KennelName", "Kennel name")] });
+    const result = correct(ALARM, start, { questions: [version("Firm", "Monitoring firm", "TextArea")], conditions: [when("AlarmType", ["Monitored"], "Firm")] });
+    expect(result.refused).toEqual([{ what: "question", name: "Firm", why: "no-fault" }]);
+    expect(result.notKept).toBeNull();
+    expect(fieldOf(result.build, "Firm")?.controlType).toBe("Text");
+    expect(triggersOf(result.build, "Firm")).toHaveLength(1);
+  });
+
+  it("are only the options for an options fault", () => {
+    const result = correct(ALARM, alarmBuild("None", "Bell", "Linked"), { questions: [version("AlarmType", "Kind of alarm", "Radio", "None", "Bell", "Monitored")], conditions: [when("AlarmType", ["Monitored"], "Firm")] });
+    expect(result.refused).toEqual([{ what: "question", name: "AlarmType", why: "no-fault", parts: ["text", "type"] }]);
+    expect(result.notKept).toBeNull();
+    expect(fieldOf(result.build, "AlarmType")).toMatchObject({ text: "Alarm type", controlType: "DropDown", options: [{ value: "None" }, { value: "Bell" }, { value: "Monitored" }] });
+  });
+
+  it("are the type and the options that it needs for a type fault", () => {
+    const checklist = checklistOf(rows("K1 | Breed size | Dropdown | Yes | Small, large"));
+    const result = correct(checklist, kennel({ operations: [q("Size", "Breed size")] }), { questions: [version("Size", "Size", "DropDown", "Small", "Large")] });
+    expect(result.refused).toEqual([{ what: "question", name: "Size", why: "no-fault", parts: ["text"] }]);
+    expect(fieldOf(result.build, "Size")).toMatchObject({ text: "Breed size", controlType: "DropDown", options: [{ value: "Small" }, { value: "Large" }] });
+  });
+
+  it("are none for an invented question that does not become a missing one", () => {
+    const checklist = checklistOf(rows("K1 | Kennel name | Text | Yes | "));
+    const result = correct(checklist, kennel({ operations: [q("KennelName", "Kennel name"), q("Fax", "Fax line")] }), { questions: [version("Fax", "Telex line", "Number")] });
+    expect(result.refused).toEqual([{ what: "question", name: "Fax", why: "no-fault" }]);
+    expect(result.build).toBe(result.start);
+  });
+});
+
+describe("a change with a reason for the same fault", () => {
+  it("is refused, and the reason stays", () => {
+    const start = kennel({ operations: [q("AlarmType", "Alarm type", "Number"), q("Firm", "Monitoring firm"), q("KennelName", "Kennel name")] });
+    const reasons = ["type:section-1/item:1", "condition:section-1/item:2"].map((fault) => ({ fault, reason: "The build is right." }));
+    const result = correct(ALARM, start, { questions: [version("AlarmType", "Alarm type", "DropDown", "None", "Bell", "Monitored")], conditions: [when("AlarmType", ["Monitored"], "Firm")], reasons });
+    expect(result.refused).toEqual([{ what: "question", name: "AlarmType", why: "has-reason" }, { what: "condition", name: "Firm", why: "has-reason" }]);
+    expect(result.reasons).toEqual(reasons);
+    expect(result.build).toBe(result.start);
+  });
+});
+
+describe("a bare name", () => {
+  const checklist = checklistOf(rows("K1 | Kennel name | Text | Yes | ", "K2 | Alias | Text | No | "));
+  const table = (name: string) => addTable("PageKennel", name, [], { text: name, columns: [item("Alias", { text: `${name} nickname` }), item("Tag", { text: `${name} tag` })] });
+
+  it("is the question with that name, and not a column with a fault", () => {
+    const result = correct(checklist, kennel({ operations: [q("KennelName", "Kennel name"), q("Alias", "Alias"), table("Dogs")] }), { remove: ["Alias"] });
+    expect(result.refused).toEqual([{ what: "remove", name: "Alias", why: "not-invented" }]);
+    expect(result.build).toBe(result.start);
+  });
+
+  it("is refused when it fits the columns of two tables", () => {
+    const body = checklistOf(rows("K1 | Kennel name | Text | Yes | ", "K2 | Dogs tag | Text | Yes | ", "K3 | Dogs weight | Text | Yes | "));
+    const dogs = addTable("PageKennel", "Dogs", [], { text: "Dogs", columns: [item("Alias", { text: "Nickname" }), item("Tag", { text: "Dogs tag" }), item("Weight", { text: "Dogs weight" })] });
+    const result = correct(body, kennel({ operations: [q("KennelName", "Kennel name"), dogs, table("Cats")] }), { remove: ["Alias"] });
+    expect(result.refused).toEqual([{ what: "remove", name: "Alias", why: "unclear-name" }]);
+    expect(result.build).toBe(result.start);
   });
 });

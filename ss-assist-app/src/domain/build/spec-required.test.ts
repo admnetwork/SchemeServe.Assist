@@ -89,3 +89,30 @@ describe("setRequired", () => {
     expect(setRequired(build, SPEC("K1 | Number of dogs boarded | Text | Yes | "))).toEqual({ build, changes: [], kept: [] });
   });
 });
+
+describe("the tick boxes of a question with more than one answer", () => {
+  const checklist = SPEC("K1 | Services | Checkboxes: Boarding, grooming | Yes | ");
+  const boxes = (...conditions: Condition[]) => record(start(), "section-1", [page, q("OpenYN", "Open", true, "YesNo"), q("Boarding", "Boarding", true, "CheckBox"), q("Grooming", "Grooming", true, "CheckBox")], conditions);
+
+  it("are each optional, and each change has a record", () => {
+    expect(compareBuild(checklist, boxes())[0]!.faults).toContainEqual(expect.objectContaining({ kind: "required", name: "Boarding", expected: false, built: true }));
+    const result = setRequired(boxes(), checklist);
+    expect(requiredOf(result.build)).toMatchObject({ Boarding: false, Grooming: false });
+    expect(result.changes.map(({ name, required }) => [name, required])).toEqual([["Boarding", false], ["Grooming", false]]);
+    expect(compareBuild(checklist, result.build)[0]!.faults.filter(({ kind }) => kind === "required")).toEqual([]);
+    expect(setRequired(result.build, checklist).changes).toEqual([]);
+  });
+
+  it("stay optional when a condition shows them", () => {
+    const { build } = setRequired(boxes(yes("OpenYN", "Boarding", "Grooming")), checklist);
+    expect(requiredOf(build)).toMatchObject({ Boarding: false, Grooming: false });
+    const later = record(build, "section-2", [q("Notes", "Notes", false)]);
+    expect(requiredOf(later)).toMatchObject({ Boarding: false, Grooming: false });
+  });
+
+  it("do not include one tick box that a person must tick", () => {
+    const one = SPEC("K1 | I accept the terms | Checkbox | Yes | ");
+    const { build } = setRequired(record(start(), "section-1", [page, q("Terms", "I accept the terms", true, "CheckBox")]), one);
+    expect(requiredOf(build)).toEqual({ Terms: true });
+  });
+});

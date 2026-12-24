@@ -12,7 +12,7 @@ const INPUT: CorrectionInput = {
   pageId: "PageKennel",
   section: { title: "1. Alarm", text: "1. Alarm\nThe firm applies where the alarm is monitored.\n" },
   faults: [{ id: "condition:section-1/item:2", question: "Firm", text: "The question always shows." }, { id: "missing:section-1/item:3", question: null, text: "No question asks it." }],
-  questions: [{ name: "Firm", text: "Monitoring firm", type: "Text", options: [], conditions: [{ question: "OldYN", test: "is", answers: ["Yes"] }], controls: [{ show: "Fee", test: "is", answers: ["Yes"] }] }],
+  questions: [{ name: "Firm", text: "Monitoring firm", type: "Text", options: [], conditions: [{ question: "OldYN", test: "is", answers: ["Yes"] }], controls: [{ show: "Fee", test: "is", answers: ["Yes"], otherConditions: [{ question: "PaidYN", test: "is", answers: ["No"] }] }] }],
   controls: [{ name: "AlarmType", text: "Alarm type", type: "DropDown", options: ["None", "Monitored"] }],
   index: { pages: [{ id: "PageKennel", title: "Kennel", questions: ["AlarmType", "Firm", { table: "Dogs", type: "MultiPage", columns: ["Name"] }] }], otherNames: ["Main_Total"] },
 };
@@ -23,7 +23,7 @@ describe("the fixed part", () => {
 
   it("has the schema and the SchemeServe rules of a section, and is the first message", () => {
     expect(fixed).toContain(JSON.stringify(CORRECTION_REPLY_SCHEMA));
-    expect(fixed).toContain(promptRules("section"));
+    expect(fixed).toContain(promptRules("correction"));
     expect(buildCorrectMessages(INPUT)[0]).toEqual({ role: "system", content: fixed });
   });
 
@@ -42,6 +42,11 @@ describe("the fixed part", () => {
     expect(fixed).toMatch(/A missing question and a question that the specification does not ask for can be one question in two wordings/);
     expect(fixed).toMatch(/one tick box for each answer/);
     expect(fixed).not.toContain("alwaysShow");
+  });
+
+  it("names no field that the reply does not have", () => {
+    expect(fixed).not.toContain("notBuilt");
+    expect(fixed).toContain("each column of a TableControl");
   });
 
   it("gives examples that the parser reads", () => {
@@ -74,6 +79,7 @@ describe("readBuildCorrectInput", () => {
     ["a question with another key", { questions: [{ ...INPUT.questions[0], required: true }] }],
     ["a control with a wrong option", { controls: [{ ...INPUT.controls[0], options: [1] }] }],
     ["a condition with a wrong test", { questions: [{ ...INPUT.questions[0], conditions: [{ question: "A", test: "like", answers: [] }] }] }],
+    ["a dependent question with no other conditions", { questions: [{ ...INPUT.questions[0], controls: [{ show: "Fee", test: "is", answers: ["Yes"] }] }] }],
     ["a page id that is not in the index", { pageId: "PageOther" }],
     ["a section with another key", { section: { ...INPUT.section, id: "section-1" } }],
     ["an index with a question text", { index: { pages: [{ id: "P", title: "T", questions: [{ text: "x" }] }], otherNames: [] } }],

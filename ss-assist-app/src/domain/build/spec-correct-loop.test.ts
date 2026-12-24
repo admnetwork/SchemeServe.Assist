@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { checklistOf, correction, fieldOf, kennel, list, q, rows, sectionsOf, version, when } from "../../../test/spec-kennel";
-import type { SpecBuild } from "./spec-build";
+import { parseSectionReply, recordSection, type SpecBuild } from "./spec-build";
 import { parseCorrectionReply } from "./spec-correct";
-import { MAX_ROUNDS, correctionInputOf, openFaults, recordCorrection, roundPlace, startCorrections, type CorrectionState } from "./spec-correct-loop";
+import { MAX_ROUNDS, canCorrect, correctionInputOf, openFaults, recordCorrection, roundPlace, startCorrections, type CorrectionState } from "./spec-correct-loop";
 
 // The rounds of the correction of a build (slice 11 Task 33). All values are synthetic.
 
@@ -69,10 +69,10 @@ describe("the rounds", () => {
   });
 
   it("does not send a fault again when the model gave a reason", () => {
-    let state = answer(start(), { reasons: [{ fault: "condition:section-1/item:2", reason: "The firm always applies." }] });
-    state = answer(state, ALARM);
+    const state = answer(answer(start(), { reasons: [{ fault: "condition:section-1/item:2", reason: "The firm always applies." }] }), {});
     expect(state.next).toBeNull();
-    expect(openFaults(state)).toEqual([{ sectionId: "section-1", id: "condition:section-1/item:2", text: expect.stringContaining("Monitoring firm"), reason: "The firm always applies." }]);
+    expect(startCorrections(state.build, checklist, state).next).toEqual({ round: 1, sectionId: "section-2" });
+    expect(openFaults(state)).toEqual([{ sectionId: "section-1", id: "condition:section-1/item:2", text: expect.stringContaining("Monitoring firm"), reason: "The firm always applies.", cause: null }, expect.objectContaining({ sectionId: "section-2", reason: null, cause: "no-reason" })]);
   });
 
   it("keeps both wordings of one question when the model says that they are the same", () => {
@@ -118,5 +118,50 @@ describe("a new start", () => {
     expect(state.calls).toHaveLength(2);
     expect(state.required).toEqual(old.required);
     expect(openFaults(state)[0]).toMatchObject({ reason: "It always applies." });
+  });
+});
+
+describe("a reason holds for the set that it saw", () => {
+  const REASON = { reasons: [{ fault: "condition:section-1/item:2", reason: "The alarm type has no such answer." }] };
+
+  it("sends the fault again in the next round when a later correction changed a question", () => {
+    const state = answer(answer(start(), REASON), ALARM);
+    expect(state.next).toEqual({ round: 2, sectionId: "section-1" });
+    const last = answer(state, FIRM);
+    expect(last.next).toBeNull();
+    expect(openFaults(last)).toEqual([]);
+  });
+
+  it("sends the fault again when a section that ran again added the question that the condition needs", () => {
+    const bodies = [BODIES[0]!, BODIES[1]!];
+    const pages = kennel({ operations: [q("KennelName", "Kennel name"), q("Firm", "Monitoring firm")] }, { notBuilt: "Nothing." });
+    const list2 = checklistOf(...bodies);
+    let state = answer(answer(startCorrections(pages, list2), REASON), { reasons: [{ fault: "missing:section-2/item:1", reason: "It is on the case." }] });
+    expect(state.next).toBeNull();
+    expect(canCorrect(state)).toBe(false);
+    const parsed = parseSectionReply({ operations: [q("AlarmType", "Alarm type", "DropDown", list("None", "Monitored"))], conditions: [], notBuilt: null });
+    if (!parsed.ok) throw new Error("The reply is wrong.");
+    state = startCorrections(recordSection(state.build, "section-2", { reply: parsed.reply }), list2, state);
+    expect(state.next).toEqual({ round: 1, sectionId: "section-1" });
+  });
+
+  it("holds after the last round when nothing changed since", () => {
+    let state = answer(answer(start(), REASON), ALARM);
+    state = answer(state, REASON);
+    expect(state.next).toBeNull();
+    expect(canCorrect(state)).toBe(false);
+  });
+});
+
+describe("the cause of a fault with no reason", () => {
+  const causeAfter = (first: (state: CorrectionState) => CorrectionState) => openFaults(first(start())).find(({ id }) => id === "condition:section-1/item:2")?.cause;
+
+  it("is the last call of its section", () => {
+    expect(causeAfter((state) => state)).toBe("not-tried");
+    expect(causeAfter((state) => recordCorrection(state, { failure: "call-failed" }, 1))).toBe("call-failed");
+    expect(causeAfter((state) => recordCorrection(state, { failure: "unreadable" }, 1))).toBe("unreadable");
+    expect(causeAfter((state) => answer(state, FIRM))).toBe("not-kept");
+    expect(causeAfter((state) => answer(state, { questions: [version("Firm", "Monitoring firm", "Number")] }))).toBe("refused");
+    expect(causeAfter((state) => answer(state, {}))).toBe("no-reason");
   });
 });

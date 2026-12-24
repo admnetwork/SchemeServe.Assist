@@ -7,7 +7,8 @@ import { addPage, planReply, sectionReply, specAct, type ActBody } from "../../.
 import { checklistOf, correction, kennel, list, q, rows, sectionsOf, version, when } from "../../../test/spec-kennel";
 import { buildIds } from "../../domain/build/built-bundle";
 import { TICK_TEXT } from "../../domain/build/spec-compare";
-import { startCorrections } from "../../domain/build/spec-correct-loop";
+import { parseCorrectionReply } from "../../domain/build/spec-correct";
+import { recordCorrection, startCorrections, type CorrectionState } from "../../domain/build/spec-correct-loop";
 import { BuildPanel } from "./BuildPanel";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
 import { CORRECTION_TEXT, SpecCorrection } from "./SpecCorrection";
@@ -96,8 +97,11 @@ it("lets the person try again when a fault has no reason, and says which correct
 });
 
 function show(body: string, ...operations: object[]) {
-  const corrections = startCorrections(kennel({ operations }), checklistOf(body));
-  render(<SpecCorrection corrections={corrections} sections={sectionsOf(body)} off={false} canCorrectAgain={false} onCorrectAgain={() => undefined} />);
+  showState(startCorrections(kennel({ operations }), checklistOf(body)), body);
+}
+
+function showState(corrections: CorrectionState, ...bodies: string[]) {
+  render(<SpecCorrection corrections={corrections} sections={sectionsOf(...bodies)} off={false} canCorrectAgain={false} onCorrectAgain={() => undefined} />);
 }
 
 it("says what SchemeServe does with a tick box that Assist made required", () => {
@@ -112,4 +116,60 @@ it("shows a row that Assist cannot read, also when the build has nothing for it"
   expect(text).toContain("Assist cannot read this row of the specification");
   expect(text).toContain("Ask for the vet");
   expect(text).not.toMatch(/The build has \./);
+});
+
+it("names each section that Assist did not check, and says why, also with no change and no call", () => {
+  const bodies = [rows("K1 | Kennel name | Text | Yes | "), "Ask the vet about the dogs.\n", rows("K2 | Alias | Text | Yes | "), rows("K3 | Fax | Text | Yes | ")];
+  const build = kennel({ operations: [q("KennelName", "Kennel name")] }, { operations: [q("Vet", "Vet name")] });
+  build.pages[0]!.sections.push({ sectionId: "section-3", state: "failed", failure: { kind: "unreadable" } } as (typeof build.pages)[0]["sections"][0]);
+  showState(startCorrections(build, checklistOf(...bodies)), ...bodies);
+  expect(items(CORRECTION_TEXT.unchecked)).toEqual([
+    'Assist can read no table of questions in "2. Part".',
+    'Assist has no result for "3. Part".',
+    'The plan does not use "4. Part".',
+  ]);
+  expect(screen.queryByText(CORRECTION_TEXT.clean)).toBeNull();
+  expect(screen.getByText(CORRECTION_TEXT.cleanInPart)).toBeTruthy();
+});
+
+it("says that no section was compared when the compare failed", () => {
+  const body = rows("K1 | Kennel name | Text | Yes | ");
+  showState(startCorrections(kennel({ operations: [q("KennelName", "Kennel name")] }), { sections: [] }), body);
+  expect(items(CORRECTION_TEXT.unchecked)).toEqual(['Assist could not compare "1. Part".']);
+  expect(screen.queryByText(CORRECTION_TEXT.clean)).toBeNull();
+});
+
+const FIRM_BODY = rows("K1 | Kennel name | Text | Yes | ", "K2 | Monitoring firm | Text | Conditional | Required where alarm type is monitored", "K3 | Alarm type | Dropdown | Yes | None, monitored");
+const firmState = (...alarm: string[]) => startCorrections(kennel({ operations: [q("KennelName", "Kennel name"), q("Firm", "Monitoring firm"), q("AlarmType", "Alarm type", "DropDown", list(...alarm))], conditions: [when("AlarmType", ["Monitored"], "Firm")] }), checklistOf(FIRM_BODY));
+function reply(state: CorrectionState, fields: object): CorrectionState {
+  const parsed = parseCorrectionReply(correction(fields));
+  if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
+  return recordCorrection(state, { reply: parsed.reply }, 1);
+}
+
+it("gives the real cause when a call failed or when code refused the correction", () => {
+  showState(recordCorrection(firmState("None", "Linked"), { failure: "call-failed" }, 1), FIRM_BODY);
+  const text = screen.getByRole("list", { name: CORRECTION_TEXT.open }).textContent;
+  expect(text).toContain(CORRECTION_TEXT.causes["call-failed"]);
+  expect(text).not.toContain(CORRECTION_TEXT.causes["no-reason"]);
+});
+
+it("uses the text of a question and not its form name, in the faults and in the corrections that are not used", () => {
+  const state = reply(firmState("None", "Linked"), {
+    questions: [version("AlarmType", "Alarm type", "DropDown"), version("NoSuchName", "What?")],
+    remove: ["KennelName"],
+    reasons: [{ fault: "condition:section-1/item:2", reason: "AlarmType has no such answer." }],
+  });
+  showState(state, FIRM_BODY);
+  const all = document.body.textContent ?? "";
+  expect(all).toContain('"Monitored" is not an answer of "Alarm type"');
+  expect(all).toContain('"Alarm type" has no such answer.');
+  expect(all).toContain("a question that the build does not have");
+  expect(all).not.toMatch(/AlarmType|KennelName|NoSuchName/);
+});
+
+it("explains a system name that SchemeServe keeps", () => {
+  const body = rows("K1 | Kennel name | Text | Yes | ");
+  showState(reply(startCorrections(kennel({ operations: [q("Fax", "Fax line")] }), checklistOf(body)), { operations: [q("Quote", "Kennel name")] }), body);
+  expect(items(CORRECTION_TEXT.notUsed).join()).toContain('SchemeServe keeps the system name "Quote" for its own use, so "Kennel name" cannot have it.');
 });
