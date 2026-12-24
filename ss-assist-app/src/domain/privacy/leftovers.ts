@@ -1,10 +1,10 @@
 import { textOfDocx, withoutMarks, type CleanDocument, type Shown } from "./clean-file";
 import { isCommonWord } from "./common-words";
-import type { PersonalKind } from "./find";
+import { MODEL_KINDS, type PersonalKind } from "./find";
 import { DIGIT, fold, LETTER, OTHER } from "./fold";
 import { dateOf } from "./made-up-values";
 import { isTradeWord } from "./trade-words";
-import { decide, isWordOfText, plainOf, TITLES, type Choices, type CleanCopy, type Decided, type Edit, type ReviewValue, type SourceText } from "./replace";
+import { cleanCopy, decide, isWordOfText, plainOf, TITLES, type Choices, type CleanCopy, type Decided, type Edit, type ReviewValue, type SourceText } from "./replace";
 
 // The search of a clean copy for each original value and its parts (slice 13 Task 43). Spec:
 // docs/specs/doing/slice-13-chat-and-generation.md, "Removal of personal data", point 5.
@@ -137,8 +137,9 @@ function* wordMatches({ text, classes, upper }: Read, needles: readonly Needle[]
         // "JPatel" and "PATELJ", when the list has no first name with a J. In small letters, too many normal words have this form.
         else {
           const isAllCapitals = upper.subarray(start, end).every((one) => one === 1);
-          const isName = isCapital && endsHere && before.length === 1 && upper[start] === 1;
-          if (isName || (isAllCapitals && !isWord && !isCommon && before.length + after.length === 1)) yield { ...match, from: start, to: end, isWord: true, why: "joined" };
+          // The last letter is small, so "TONeil" for "O'Neil" counts too.
+          const isName = upper[from] === 1 && upper[to - 1] === 0 && endsHere && before.length === 1 && upper[start] === 1;
+          if (isName || (isAllCapitals && !isCommon && before.length + after.length === 1)) yield { ...match, from: start, to: end, isWord: true, why: "joined" };
         }
       }
     }
@@ -223,6 +224,26 @@ function* partMatches({ text, classes, upper }: Read, { initials, ends, births }
 const MARKS_AND_TAGS = /<\/?[a-z][^<>]{0,300}>|\]\([^()\n]*\)|[*_`~\\[]/gi;
 
 export function findLeftovers(source: SourceText, copy: CleanCopy, document: CleanDocument, values: readonly ReviewValue[], choices: Choices): Leftover[] {
+  const { active, stays } = decide(values, choices);
+  return search(copy, document, values, stays, needlesOf(values, active, source, copy), partsOf(values, active, source, copy));
+}
+
+// The names of the values that the person keeps, at other places. They do not block the download, because such a name has no
+// new text. A normal word counts only after a title or beside a name. leftovers has the places that block.
+export function findKeptWords(source: SourceText, copy: CleanCopy, document: CleanDocument, values: readonly ReviewValue[], choices: Choices, leftovers: readonly Leftover[]): Leftover[] {
+  const { stays } = decide(values, choices);
+  const kept = values.map((value) => ({ ...value, lead: undefined, places: stays.get(value.key)! })).filter(({ kind, places }) => places.length > 0 && (MODEL_KINDS as readonly string[]).includes(kind));
+  if (kept.length === 0) return [];
+  // The words that the copy would replace without the decision of the person.
+  const words = cleanCopy(source, kept, new Map(), 0);
+  return search(copy, document, values, stays, needlesOf(kept, stays, source, words), partsOf(kept, stays, source, words)).filter(({ start, end, text, isWord, isName, inNew, why }) => {
+    if (inNew || leftovers.some((one) => start < one.end && one.start < end)) return false;
+    const isCapital = /^\P{L}*\p{Lu}/u.test(text);
+    return !isWord || isName || why === "initials" || (isCapital && (why === "joined" || !isCommonWord(plainOf(text))));
+  });
+}
+
+function search(copy: CleanCopy, document: CleanDocument, values: readonly ReviewValue[], stays: Decided["stays"], needles: readonly Needle[], parts: Parts): Leftover[] {
   // The edits with their places in the copy.
   let moved = 0;
   const edits = copy.edits.map((edit) => {
@@ -248,12 +269,9 @@ export function findLeftovers(source: SourceText, copy: CleanCopy, document: Cle
     return edit !== undefined && at < edit.copyEnd ? edit : undefined;
   };
   // Each place that the person left as it is.
-  const { active, stays } = decide(values, choices);
   const left = [...stays.values()].flat();
   const kindOf = new Map(values.map(({ key, kind }) => [key, kind]));
 
-  const needles = needlesOf(values, active, source, copy);
-  const parts = partsOf(values, active, source, copy);
   const whole: Shown = { text: copy.text, at: Array.from({ length: copy.text.length }, (_, at) => at) };
   const bare = withoutMarks(whole, MARKS_AND_TAGS);
   const found: (Omit<Leftover, "line"> & { copyStart: number; copyEnd: number })[] = [];

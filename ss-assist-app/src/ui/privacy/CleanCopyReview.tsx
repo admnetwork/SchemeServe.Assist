@@ -1,7 +1,7 @@
 import { memo, useId, useMemo, useState } from "react";
 import { cleanDocument, cleanDocx, cleanFileName } from "../../domain/privacy/clean-file";
 import { MODEL_KINDS, type ModelKind, type PersonalValue } from "../../domain/privacy/find";
-import { findLeftovers, type Leftover, type Why } from "../../domain/privacy/leftovers";
+import { findKeptWords, findLeftovers, type Leftover, type Why } from "../../domain/privacy/leftovers";
 import { cleanCopy, decide, isReplaced, piecesOf, readSource, reviewValues, type Choice, type CleanCopy, type Decided, type ReviewValue, type SourceText } from "../../domain/privacy/replace";
 import { DOCX_MIME } from "../../domain/office/docx";
 import { downloadFile } from "../bundle/download";
@@ -21,7 +21,7 @@ const TEXT = {
   blocked: "The copy still has original text at these places, so there is no download yet.",
   notSearched:
     "The check looks for each value, each word of a name, a last name with an initial, initials in capital letters, the last 4 to 6 digits of a number, and the day and month of a birth. " +
-    "The check does not look for a nickname, a wrong spelling, a year of birth alone, a day of birth such as 3.5 or 3-5, initials in small letters, a short last name in small letters with an initial that is not in the list, a short name in one word with another word, a name that two table cells divide, a job or an event that shows who a person is, or a text in an image.",
+    "The check does not look for a nickname, a wrong spelling, a year of birth alone, a day of birth such as 3.5 or 3-5, initials in small letters, a short last name in small letters with an initial that is not in the list, a short name in one word with another word, a name that two table cells divide, a name of three letters or fewer in small letters beside a mark (such as tom*lee*), a job or an event that shows who a person is, or a text in an image.",
   rare: "A new number can, in a rare case, belong to a real company or person. Do not call it, pay it, or look it up.",
   inNew: "The new text in the list holds an original value. Give it another text.",
 } as const;
@@ -44,11 +44,12 @@ const BY_TEXT = { code: "Code", model: "Model", person: "You" } as const;
 
 // One list shows this many items. The page says how many more there are.
 const MAX_ITEMS = 50;
+const MAX_KEPT_WORDS = 20;
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
 type Open = { parts: readonly string[]; quotes: readonly string[]; images: number };
 type Props = { document: PersonalDocument; found: readonly PersonalValue[]; review: CleanCopyState; open: Open };
-type OpenProps = Omit<Props, "found"> & { source: SourceText; values: readonly ReviewValue[]; copy: CleanCopy; decided: Decided };
+type OpenProps = Omit<Props, "found"> & { source: SourceText; values: readonly ReviewValue[]; copy: CleanCopy; decided: Decided; keptWords: readonly Leftover[] };
 
 export function CleanCopyReview({ document, found, review, open }: Props) {
   const id = useId();
@@ -65,6 +66,7 @@ export function CleanCopyReview({ document, found, review, open }: Props) {
   // The search reads the same blocks that the writer of the DOCX gets.
   const file = useMemo(() => cleanDocument(copy.text), [copy]);
   const leftovers = useMemo(() => findLeftovers(source, copy, file, values, choices), [source, copy, file, values, choices]);
+  const keptWords = useMemo(() => findKeptWords(source, copy, file, values, choices, leftovers), [source, copy, file, values, choices, leftovers]);
   const blocked = leftovers.filter((one) => !(one.isWord && allowed.has(one.id)));
   const kept = leftovers.filter((one) => one.isWord && allowed.has(one.id));
   const isReady = blocked.length === 0 && copy.same.length === 0;
@@ -93,7 +95,7 @@ export function CleanCopyReview({ document, found, review, open }: Props) {
       {blocked.length > 0 && <Leftovers source={source} values={values} leftovers={blocked} review={review} />}
       {kept.length > 0 && <KeptWords source={source} kept={kept} review={review} />}
       <p className="synthetic__hint">{TEXT.notSearched}</p>
-      <OpenPoints document={document} source={source} values={values} copy={copy} decided={decided} review={review} open={open} />
+      <OpenPoints document={document} source={source} values={values} copy={copy} decided={decided} keptWords={keptWords} review={review} open={open} />
       <label>
         <input type="checkbox" checked={isSigned} onChange={(event) => review.sign(event.target.checked ? copy.text : null)} /> I read the whole copy, and I saw no personal data in it. A change of the copy removes this mark.
       </label>
@@ -403,7 +405,7 @@ function linesOf(source: SourceText, text: string, places: readonly { start: num
 
 type Point = { text: string; items?: readonly string[] };
 
-function OpenPoints({ document, source, values, copy, decided, review: { choices }, open }: OpenProps) {
+function OpenPoints({ document, source, values, copy, decided, keptWords, review: { choices }, open }: OpenProps) {
   const id = useId();
   const points = useMemo(() => {
     const listOf = (all: readonly ReviewValue[]) => all.map(({ key, text }) => linesOf(source, text, decided.stays.get(key)!));
@@ -424,10 +426,17 @@ function OpenPoints({ document, source, values, copy, decided, review: { choices
       (comments > 0 || properties) && { text: `The copy leaves out ${[...(comments > 0 ? [plural(comments, "comment", "comments")] : []), ...(properties ? ["the properties of the file"] : [])].join(" and ")}.` },
       others.length > 0 && { text: `${plural(others.length, "value stays as it is", "values stay as they are")}, because you refused the replacement.`, items: listOf(others) },
       places.length > 0 && { text: "You kept the original at these places.", items: places.map(({ value, kept }) => linesOf(source, value.text, kept)) },
+      keptWords.length > 0 && {
+        text: `${plural(keptWords.length, "place has", "places have")} a word of a value that you kept. To replace one, put the name in "Text to add" and add it to the list.`,
+        items: [
+          ...keptWords.slice(0, MAX_KEPT_WORDS).map(({ text, line, value }) => `${oneLine(text)}: line ${line}. You kept ${oneLine(values.find(({ key }) => key === value)!.text)}.`),
+          ...(keptWords.length > MAX_KEPT_WORDS ? [`${plural(keptWords.length - MAX_KEPT_WORDS, "more place is", "more places are")} not in this list.`] : []),
+        ],
+      },
       dates.length > 0 && { text: `${plural(dates.length, "date stays as it is", "dates stay as they are")}. If one is a date of birth, replace it in the list.`, items: listOf(dates) },
     ];
     return all.filter((point): point is Point => point !== false);
-  }, [document, source, values, copy, decided, choices, open]);
+  }, [document, source, values, copy, decided, keptWords, choices, open]);
   if (points.length === 0) return null;
   return (
     <>

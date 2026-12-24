@@ -54,6 +54,8 @@ describe("the texts that the search finds", () => {
     ["RSMITH", "word"],
     ["KWEN", "word"],
     ["SMITHR", "word"],
+    // It can also be "Smith Y", so the person decides.
+    ["THE SMITHY", "word"],
     ["JPatel", "word"],
     ["the TPatels", "word"],
     ["JBaker", "word"],
@@ -139,7 +141,7 @@ describe("the normal texts that the search leaves", () => {
     "Built in 1980 with a flat roof.",
     "Section 3.5 and clause 5.3.1 apply.",
     "The johnny lock is new.",
-    "BAKERY AND SMITHY",
+    "THE BAKERY AND THE OVEN",
     "The awen and the switch are old.",
     "The jsmithson lock is new.",
     "The work takes 3-5 days, and 3.5 metres.",
