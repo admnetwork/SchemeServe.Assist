@@ -332,7 +332,7 @@ More fields of a `model-call` and of a `conversion`:
 | `status` | The HTTP status of the reply of the route | - |
 | `model` | A model id of the rate table, or `toMarkdown` | - |
 | `effort` | `max`, `high`, `low`, or absent | The effort that the request set. |
-| `outcome` | `ok`, or a kind of `ModelError`: `rate-limited`, `unavailable`, `no-binding`, `bad-reply`, `bad-request`, `too-large`, `failed` | For a conversion: `ok`, `not-convertible`, `too-long`, `failed`. |
+| `outcome` | `ok`, or a kind of `ModelError`: `rate-limited`, `unavailable`, `no-binding`, `bad-reply`, `bad-request`, `too-large`, `failed`. For a chat stream (slice 13), also `cut` or `stopped` | For a conversion: `ok`, `not-convertible`, `too-long`, `failed`. |
 | `platformStatus`, `platformCode` | Numbers or absent | As the adapter keeps them today (`model.ts:326-335`). No platform text. |
 | `durationMs` | Whole number | The duration of the platform call. |
 | `wallMs` | Whole number | From the start of the route to its reply. The platform call is I/O, so the clock moves. |

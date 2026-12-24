@@ -43,6 +43,9 @@
 // strict is sent only when the caller sets it. The GLM 5.3 input schema (sync-input.json of the model page) gives
 // tools[].function.strict the default false. It gives no default for response_format.json_schema.strict.
 
+import type { ToolDefinition } from "../domain/chat/registry";
+import type { ToolCall } from "../domain/chat/tool";
+import { ChatStreamReader, type ChatStreamEnd } from "./chat-stream";
 import { decisionInputs, readDecisionReply, type DecisionReply, type DecisionRequest } from "./decision";
 
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
@@ -106,12 +109,48 @@ export type ModelReply = {
   completionTokens?: number;
 };
 
+// One message of a chat (slice 13). calls are the tool calls of an earlier reply. A tool message holds the result of the
+// call with the id callId. The adapter changes each one to the form of the platform.
+export type ConversationMessage =
+  | { role: "system" | "user"; content: string }
+  | { role: "assistant"; content: string; calls?: readonly ToolCall[] }
+  | { role: "tool"; callId: string; content: string };
+
+export type ChatRequest = {
+  task: string;
+  messages: readonly ConversationMessage[];
+  tools: readonly ToolDefinition[];
+  effort?: ReasoningEffort;
+};
+
+// What the caller gives to follow a chat call.
+// - onOpen: the platform accepted the call, and its stream starts. A failure before this point can still set a status.
+// - onText: the next text of the reply. The adapter waits for its promise before it reads more.
+// - signal: an abort stops the read.
+// The adapter never gives the reasoning text.
+export type ChatListener = {
+  onOpen?(): void;
+  onText(text: string): void | Promise<void>;
+  signal?: AbortSignal;
+};
+
+// How a chat stream ended.
+// - complete: the whole reply came. calls has each tool call, with arguments that are a JSON object. The registry
+//   still checks the name and the arguments of each call.
+// - cut: the stream ended before the reply was complete. It can have lost a part of the text or a tool call.
+// - stopped: the caller aborted.
+export type ChatEnd = ChatStreamEnd | { end: "stopped" };
+
+// text is the text so far. Each token count is present only when the platform gave it.
+export type ChatReply = ChatEnd & { text: string; model: string; durationMs: number; promptTokens?: number; completionTokens?: number };
+
 // The report of one platform call (slice 14, The usage event). The adapter gives one report for each call of
 // env.AI.run: on a reply, on a platform error, and on a bad reply. A request that code refuses before the call gives
 // no report. A report holds only names, counts, and durations. It never holds prompt text, reply text, or platform text.
 // - task: the task of a ModelRequest. A Clef call has no task here, because a DecisionRequest names none.
 // - effort: the effort that the request set. It is absent when the request set none.
-// - outcome: "ok", or the kind of the ModelError that the call gives.
+// - outcome: "ok", or the kind of the ModelError that the call gives. A chat stream can also be "cut" or "stopped"
+//   (ChatEnd). A stream with an incomplete end has only the sum of the tokens of the parts that came.
 // - promptBytes: the UTF-8 bytes of the JSON of the messages. For a Clef call, of the state and the questions.
 // - Each token count is present only when the platform gives it as a whole number.
 // - platformStatus and platformCode: the numbers of a platform error, as the ModelError keeps them.
@@ -119,7 +158,7 @@ export type ModelCallReport = {
   model: string;
   task?: string;
   effort?: ReasoningEffort;
-  outcome: "ok" | ModelErrorKind;
+  outcome: "ok" | ModelErrorKind | "cut" | "stopped";
   durationMs: number;
   promptBytes: number;
   promptTokens?: number;
@@ -135,6 +174,9 @@ export type ModelObserver = (report: ModelCallReport) => void;
 
 export interface Model {
   run(request: ModelRequest): Promise<ModelReply>;
+  // One streamed chat call. It gives a ModelError for a platform failure and for a reply that Assist cannot read, also
+  // after onText had some text. An error of onOpen or onText stops the call and comes back unchanged.
+  chat(request: ChatRequest, listener: ChatListener): Promise<ChatReply>;
 }
 
 // A decision call that reads a probability for each answer of a fixed list. See decision.ts.
@@ -423,8 +465,63 @@ function platformDetail(error: unknown): PlatformDetail {
   return detail;
 }
 
-function platformError(error: unknown): ModelError {
+export function platformError(error: unknown): ModelError {
   return new ModelError(errorKind(error), platformDetail(error));
+}
+
+// The OpenAI-compatible form of a chat message. An assistant message with calls and no text has the content null, as in
+// the probe of slice 13 Task 5.
+function platformMessage(message: ConversationMessage): Record<string, unknown> {
+  if (message.role === "tool") return { role: "tool", tool_call_id: message.callId, content: message.content };
+  const { role, content } = message;
+  if (message.role !== "assistant" || message.calls === undefined || message.calls.length === 0) return { role, content };
+  return {
+    role,
+    content: content === "" ? null : content,
+    tool_calls: message.calls.map(({ id, name, arguments: args }) => ({ id, type: "function", function: { name, arguments: args } })),
+  };
+}
+
+const STOPPED = Symbol("stopped");
+
+function rethrowAsPlatformError(error: unknown): never {
+  throw platformError(error);
+}
+
+// Close a stream that nobody reads more. A failure to close changes nothing.
+function discard(stream: { cancel(): Promise<void> }): void {
+  stream.cancel().catch(() => undefined);
+}
+
+// Read the stream of one chat call to its end. An abort stops each wait: for the platform, for the next chunk, and for
+// onText. STOPPED is first in each race, so that a fast stream cannot hide an abort.
+async function receive(call: Promise<unknown>, reader: ChatStreamReader, { onOpen, onText, signal }: ChatListener): Promise<ChatEnd> {
+  const stopped = new Promise<typeof STOPPED>((resolve) => signal?.addEventListener("abort", () => resolve(STOPPED), { once: true }));
+
+  const reply = await Promise.race([stopped, call.catch(rethrowAsPlatformError)]);
+  if (reply === STOPPED) {
+    call.then((late) => late instanceof ReadableStream && discard(late), () => undefined);
+    return { end: "stopped" };
+  }
+  if (!(reply instanceof ReadableStream)) throw new ModelError("bad-reply");
+
+  const source: ReadableStreamDefaultReader<unknown> = reply.getReader();
+  try {
+    onOpen?.();
+    while (!reader.done) {
+      const chunk = await Promise.race([stopped, source.read().catch(rethrowAsPlatformError)]);
+      if (chunk === STOPPED) return { end: "stopped" };
+      if (chunk.done) break;
+      const step = reader.push(chunk.value);
+      if (!step.ok) throw step.error === undefined ? new ModelError("bad-reply") : platformError(isObject(step.error) ? step.error : { message: step.error });
+      if (step.text !== "" && (await Promise.race([stopped, onText(step.text)])) === STOPPED) return { end: "stopped" };
+    }
+  } finally {
+    discard(source);
+  }
+  const end = reader.end();
+  if (end === null) throw new ModelError("bad-reply");
+  return end;
 }
 
 // observer is optional. With no observer, the adapter works exactly as it does with one. The observer never changes
@@ -460,6 +557,41 @@ export function workersAiModel(env: ModelEnv, clock: () => number = Date.now, ob
       notify(observer, { ...base, outcome, durationMs, ...chatTokens(reply) });
       if (read === null) throw new ModelError("bad-reply");
       return { ...read, model, durationMs, ...readUsage(reply) };
+    },
+
+    async chat({ task, messages, tools, effort }: ChatRequest, listener: ChatListener): Promise<ChatReply> {
+      const ai = env.AI;
+      if (ai === undefined) throw new ModelError("no-binding");
+      const model = env.AI_MODEL;
+      if (typeof model !== "string" || model === "") throw new ModelError("failed");
+      if (listener.signal?.aborted) return { end: "stopped", text: "", model, durationMs: 0 };
+
+      const sent = messages.map(platformMessage);
+      const inputs = {
+        messages: sent,
+        ...(tools.length === 0 ? {} : { tools, tool_choice: "auto" }),
+        stream: true,
+        stream_options: { include_usage: true },
+        ...(effort === undefined ? {} : { reasoning_effort: effort }),
+      };
+      const base = { model, task, ...(effort === undefined ? {} : { effort }), promptBytes: observer === undefined ? 0 : utf8Bytes(sent) };
+
+      const reader = new ChatStreamReader();
+      const started = clock();
+      let end: ChatEnd;
+      try {
+        end = await receive((async () => ai.run(model, inputs))(), reader, listener);
+      } catch (error) {
+        const durationMs = elapsed(clock, started);
+        // An error that is not a ModelError comes from the listener, so the caller stopped the call.
+        const report = error instanceof ModelError ? errorReport(base, durationMs, error) : { ...base, outcome: "stopped" as const, durationMs };
+        notify(observer, { ...report, ...chatTokens({ usage: reader.usage() }) });
+        throw error;
+      }
+      const durationMs = elapsed(clock, started);
+      const reply = { usage: reader.usage() };
+      notify(observer, { ...base, outcome: end.end === "complete" ? "ok" : end.end, durationMs, ...chatTokens(reply) });
+      return { ...end, text: reader.text, model, durationMs, ...readUsage(reply) };
     },
   };
 }
