@@ -170,6 +170,24 @@ export type ChatViews = Readonly<{
   openFeedback(): Promise<Shown<Readonly<Record<string, never>>>>;
   // Open the proposal of the status picker. It writes nothing to SchemeServe.
   proposeStatus(wanted: StatusWanted): Promise<Shown<StatusProposed>>;
+  // Start the mapping of the submission in the page with the model. It returns before the end.
+  mapSubmission(): Promise<Shown<Readonly<Record<string, never>>>>;
+  // Show the quote of the page, or open the form for a new one. It writes nothing to SchemeServe.
+  proposeQuote(): Promise<Shown<QuoteShown>>;
+}>;
+
+// The quote of the page, with counts only. opened: this call opened the form. form: no submission is there. waits: a proposal waits
+// for Confirm. confirmed: the person confirmed it.
+export type QuoteShown = Readonly<{
+  opened: boolean;
+  form: boolean;
+  stage: SubmissionData["stage"];
+  openDecisions: number;
+  openFacts: number;
+  issues: number;
+  check: "checking" | "valid" | "invalid" | "not-checked" | "stale";
+  waits: boolean;
+  confirmed: boolean;
 }>;
 
 // Without caseId, the change is for the open case. words are the messages of the person that name the change, for the proposal.
@@ -248,6 +266,8 @@ export type ChatState = Readonly<{
   draft?: number;
   // The number of the status proposal that waits for the person now. A person can also open one with the status picker.
   openStatus?: number;
+  // True while a quote proposal waits for the person.
+  openQuote?: boolean;
 }>;
 
 // The personal data of a result, for "Hide personal data". complete is false when code cannot find all of it. Such a result

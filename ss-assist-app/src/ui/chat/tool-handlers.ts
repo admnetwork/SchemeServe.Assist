@@ -1,5 +1,5 @@
 import type { ApiClient } from "../../client/api";
-import type { ChatProposal, ChatViews, ComparedRule, ListShown, Panel, RulesActionRequest, RulesShown, Shown, StatusProposed, VersionRef } from "../../domain/chat/tool";
+import type { ChatProposal, ChatViews, ComparedRule, ListShown, Panel, QuoteShown, RulesActionRequest, RulesShown, Shown, StatusProposed, VersionRef } from "../../domain/chat/tool";
 import type { TargetStatus } from "../../domain/case/statuses";
 import { safeLines } from "../../domain/chat/withheld";
 import type { EnvironmentName } from "../../domain/environments";
@@ -67,6 +67,8 @@ export type ChatPage = Readonly<{
   // Why the signed-in user cannot set the status (domain/case/status-access.ts). With no case, only the access group decides.
   statusRefusal: (status: TargetStatus, openCase?: OpenCase) => string | undefined;
   pickStatus: ((status: TargetStatus, pick: ChatPick) => StatusProposed | undefined) | string;
+  // The submission panel (slice 13 Task 17). A text of map says why no mapping can start. quote is undefined with nothing open.
+  submission: Readonly<{ map: (() => void) | string; startForm: () => void; quote: Omit<QuoteShown, "opened"> | undefined }>;
 }>;
 
 export const VIEW_TEXT = {
@@ -336,6 +338,26 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
     return shown ? { ok: true, data: { panel } } : refused(VIEW_TEXT.left);
   };
 
+  const mapSubmission: ChatViews["mapSubmission"] = async () => {
+    const shown = await openPanel("submission");
+    if (!shown.ok) return shown;
+    const { map } = page().submission;
+    if (typeof map === "string") return refused(map);
+    map();
+    await pause(0);
+    return { ok: true, data: {} };
+  };
+
+  const proposeQuote: ChatViews["proposeQuote"] = async () => {
+    const shown = await openPanel("submission");
+    if (!shown.ok) return shown;
+    const { quote, startForm } = page().submission;
+    if (quote) return { ok: true, data: { ...quote, opened: false } };
+    startForm();
+    const form = await waitFor(() => page().submission.quote, isCurrentFor(PANEL_WAIT_MS, isCurrent));
+    return form ? { ok: true, data: { ...form, opened: true } } : refused(VIEW_TEXT.left);
+  };
+
   const proposeScheme: ChatViews["proposeScheme"] = async (words, answered, check) => {
     const { blocked, editBlocked, edit } = page();
     const reason = blocked() ?? editBlocked();
@@ -386,7 +408,7 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
     return made ? { ok: true, data: made } : refused(VIEW_TEXT.left);
   };
 
-  return { showRules, testRules, compareVersions, listCases, searchClients, openCase, openPanel, proposeScheme, openReport, openFeedback, proposeStatus };
+  return { showRules, testRules, compareVersions, listCases, searchClients, openCase, openPanel, proposeScheme, openReport, openFeedback, proposeStatus, mapSubmission, proposeQuote };
 }
 
 const VIEW_OF: Readonly<Record<Panel, Loop["view"]["kind"]>> = {
@@ -441,5 +463,7 @@ export function guardViews(views: ChatViews, isShared: () => boolean): ChatViews
     openReport: guard(views.openReport),
     openFeedback: guard(views.openFeedback),
     proposeStatus: guard(views.proposeStatus),
+    mapSubmission: guard(views.mapSubmission),
+    proposeQuote: guard(views.proposeQuote),
   };
 }

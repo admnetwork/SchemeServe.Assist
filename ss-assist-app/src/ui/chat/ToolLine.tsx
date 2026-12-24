@@ -37,6 +37,8 @@ const LABELS: Readonly<Record<string, string>> = {
   report_problem: "Draft a report of a problem",
   give_feedback: "Open the feedback form",
   propose_status_change: "Propose a status",
+  map_submission: "Map the submission",
+  propose_quote: "Show the quote",
 };
 
 // With "Hide personal data", the line shows the real values, and the model has labels.

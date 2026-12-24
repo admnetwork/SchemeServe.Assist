@@ -558,8 +558,8 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
           if (!isCurrent(turn) || asked === undefined) return;
           reply.set({ thinkingSince: undefined });
           if (asked.length === 0) {
-            const { draft, openStatus } = latest.current.state();
-            const claims = turn.proposed === undefined && draft === undefined && openStatus === undefined && claimsProposal(turn.text, turn.calledPropose);
+            const { draft, openStatus, openQuote } = latest.current.state();
+            const claims = turn.proposed === undefined && draft === undefined && openStatus === undefined && !openQuote && claimsProposal(turn.text, turn.calledPropose);
             if (claims && !turn.corrected) {
               // The model goes on one time with the truth. The result has the form of the page's own results.
               turn.corrected = true;

@@ -44,7 +44,7 @@ import { IngestColumn } from "./ingest/IngestColumn";
 import { adjustmentOffer } from "./ingest/adjustment-offer";
 import { renewalOffer } from "./ingest/renewal-offer";
 import { SubmissionSource } from "./ingest/SubmissionSource";
-import { useIngest } from "./ingest/useIngest";
+import { INGEST_TEXT, useIngest } from "./ingest/useIngest";
 import { useQuoteWrite } from "./ingest/useQuoteWrite";
 import { knownValues } from "../domain/privacy/known-values";
 import { dockLine } from "./chat/chat-reply";
@@ -184,6 +184,7 @@ const CHAT_VIEW_TEXT = {
   noScheme: "The page offers this panel only with no scheme open. To close the scheme, the person selects Start.",
   readOnly: "This session cannot write, so the page does not offer this panel.",
   noCase: "No case is open.",
+  quoteRuns: "The person confirmed the quote of this submission, so no new mapping starts.",
   noStatus: "This session cannot write, so Assist does not change a status.",
 } as const;
 
@@ -885,7 +886,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     onStart: () => {
       chatOpened.current = scheme.openCount();
     },
-    state: () => ({ environment, scheme: scheme.openChoice(), opening: scheme.openingChoice(), openBlocked: chatBlockNow.current(), viewBlocked: chatPage.current?.blocked(), writing: chatPage.current?.writing, draft: chatPage.current?.draft, openStatus: chatPage.current?.openStatus, proposals: chatPage.current?.proposals, openId: scheme.openCount(), shares: sources.now(), ...caseOfChat(), submission: submissionNow() }),
+    state: () => ({ environment, scheme: scheme.openChoice(), opening: scheme.openingChoice(), openBlocked: chatBlockNow.current(), viewBlocked: chatPage.current?.blocked(), writing: chatPage.current?.writing, draft: chatPage.current?.draft, openStatus: chatPage.current?.openStatus, openQuote: chatPage.current?.submission.quote?.waits, proposals: chatPage.current?.proposals, openId: scheme.openCount(), shares: sources.now(), ...caseOfChat(), submission: submissionNow() }),
     openScheme: async (choice, client, signal) => {
       // The person can start other work while the tool reads the scheme record.
       if (signal.aborted || chatBlockNow.current() !== undefined || sources.now().scheme === 0) return false;
@@ -925,6 +926,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       return result;
     });
   }
+  // The quote of the page for the chat: counts only (slice 13 Task 17).
+  const quoteWaits = quoteWrite.proposal !== null && !quoteWrite.confirmed && !quoteWrite.outdated;
+  const quoteNow = (): ChatPage["submission"]["quote"] => {
+    const now = ingest.state;
+    if (now.kind === "empty") return undefined;
+    const { openDecisions = 0, openFacts = 0, openRequestIssues = 0 } = ingest.quote ?? {};
+    return { form: now.submission === null, stage: now.kind, openDecisions, openFacts, issues: openRequestIssues, check: ingest.check.kind, waits: quoteWaits, confirmed: quoteWrite.confirmed };
+  };
   // Why no scheme edit can start now. The words of the person belong to the scheme that was open when the person sent them.
   const chatEditBlock = (): string | undefined => {
     if (scheme.openCount() !== chatOpened.current) return CHAT_EDIT_TEXT.byHand;
@@ -1132,6 +1141,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
           if (!made) caseJobs.end(job, "not-confirmed");
           return made;
         },
+    submission: {
+      map: quoteWrite.confirmed || quoteWrite.running ? CHAT_VIEW_TEXT.quoteRuns : ingest.mapOffer === undefined ? INGEST_TEXT.mapNothing : (ingest.mapOffer.off ?? (() => ingest.mapOpen(true))),
+      startForm: () => ingest.startForm(true),
+      quote: quoteNow(),
+    },
     scheme: subjectRef,
     openCase: cases.openCase,
     view: view.kind,
