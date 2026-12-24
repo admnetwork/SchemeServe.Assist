@@ -1071,9 +1071,9 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** A generated document goes into the ingestion flow. Assist compares the mapped answers with the known ones, with the rules of the E3 scorer.
 
 **Acceptance criteria:**
-- [ ] The view shows each answer as right, wrong, or missing, with the quote.
-- [ ] The comparison code is in `src/domain/`, and E3 uses the same code.
-- [ ] The scenario stays in page memory.
+- [x] The view shows each answer as right, wrong, or missing, with the quote.
+- [x] The comparison code is in `src/domain/`, and E3 uses the same code.
+- [x] The scenario stays in page memory.
 
 **Verification:**
 - [ ] The scorer tests pass, and the scores of the saved E3 runs do not change.

@@ -514,6 +514,16 @@ The names and companies come from a made-up list. Emails use `example.com`. Phon
 | Bulk test quotes | Many answer sets with no prose. One press by the person runs each through Core's validation. Assist shows the pass rate and the failures by question. |
 | QA scenario | A JSON file for each scenario. See below. |
 
+The end-to-end test has these rules:
+
+- One button on the finished document starts it. The text goes in as a normal submission, so the same model calls apply. A case still needs a press of the `Confirm` button. The page shows the "Synthetic" mark.
+- The known answers stay in page memory. They never go to the model.
+- The text for the model leaves out the answers that a person typed. The comparison shows them apart.
+- An answer that failed the proof does not count. An answer on a page whose model call failed does not count.
+- An extra answer is one that the document does not have. The page shows it first, because a wrong case can come from it.
+- The comparison reads the mapping before the person changes the review.
+- It is for new business only. It is not on live, as the sample submission is not.
+
 A QA scenario file holds:
 
 1. The name and the purpose of the scenario, such as "Refer: claims above the limit".
