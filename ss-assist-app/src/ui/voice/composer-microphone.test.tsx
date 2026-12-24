@@ -77,6 +77,8 @@ describe("the microphone of the composer", () => {
     fireEvent.click(microphone() as HTMLButtonElement);
     await wait(100);
     expect(foot.firstElementChild?.contains(screen.getByRole("timer"))).toBe(true);
+    // This class keeps the line in view in a dock that scrolls.
+    expect(foot.closest("form")?.className).toBe("composer composer--recording");
     // The line then says that no text came.
     fireEvent.click(screen.getByRole("button", { name: "Throw away the recording" }));
     expect(foot.textContent).not.toBe(usual);
