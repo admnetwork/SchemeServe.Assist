@@ -18,7 +18,7 @@ import { StatusResult } from "./case/StatusResult";
 import { confirmTail, STATUS_TEXT } from "./case/status-step";
 import { useStatusChange } from "./case/useStatusChange";
 import { useCaseRequest } from "./case/useCaseRequest";
-import { CASE_REQUEST_TEXT, isTypedConfirm, proposeReply } from "./case/case-request-text";
+import { CASE_REQUEST_TEXT, proposeReply } from "./case/case-request-text";
 import { NO_FILTERS } from "./case/useCaseList";
 import type { OpenCase } from "./case/useOpenCase";
 import type { TargetStatus } from "../domain/case/statuses";
@@ -73,6 +73,7 @@ import { SubjectBar } from "./SubjectBar";
 import { SAVE_TEXT } from "./save-step";
 import { isStepIncluded } from "./scheme-edit-proposal";
 import { useCompareVersions } from "./useCompareVersions";
+import { useComposerSender } from "./useComposerSender";
 import { useConfirm } from "./useConfirm";
 import { useLoop, type OpenSchemeRef } from "./useLoop";
 import { useOpenScheme } from "./useOpenScheme";
@@ -113,13 +114,7 @@ export type LoopWorkspaceProps = {
 // All loops add to the one session list in useLoop.
 
 const TEXT = {
-  openSaved: "Open the Saved version to make a change.",
-  setUnreadable: "Assist could not read this question set, so it cannot make a change.",
   noSubmission: "No submission yet.",
-  // Slice 5 Task 11. A typed yes in the submission view confirms nothing and accepts no choice of Clef.
-  ingestTypedYes: "A typed yes does not confirm and does not accept a choice of Clef. Use the controls of each decision.",
-  // Slice 11 Task 22. Another loop would take the place of the build view and lose a build of several minutes.
-  buildTyped: "A typed message does not confirm, and it does not change the build. Use the controls of the build.",
   notExported: "No export yet.",
   notImported: "No bundle loaded yet.",
   noEndorsementFile: "No endorsement file loaded yet.",
@@ -653,46 +648,17 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     panel.current?.querySelector<HTMLElement>("h1[tabindex='-1']")?.focus();
   });
 
-  // The composer sends a scheme edit when a Saved set is open, and the echo message when no scheme is open.
-  // A change applies to the Saved version only, so with the Published version open it sends nothing.
-  let onSend = loop.send;
-  let composerNote: string | undefined;
-  const subject = scheme.subject;
-  if (subject?.version === "published") composerNote = TEXT.openSaved;
-  else if (subject && scheme.editBase && scheme.isRetired(scheme.editBase)) composerNote = SAVE_TEXT.reload;
-  else if (subject && scheme.editBase) onSend = edit.send;
-  else if (subject && scheme.status !== "opening") composerNote = TEXT.setUnreadable;
-  // With the rules view open, the composer sends a request in words about the rules.
-  if (view.kind === "rules" && rules.data) {
-    onSend = requests.send;
-    composerNote = undefined;
-  }
-  // With the find panel, the case view, or a status proposal, the composer sends a request in words on cases.
-  if (view.kind === "find" || view.kind === "case" || (shown !== undefined && statusChange.isStatusProposal(shown.proposal.id))) {
-    onSend = caseRequest.send;
-    composerNote = undefined;
-  }
-  // With the submission view open, a typed yes gets a fixed reply. It calls no model, sends nothing, and changes no
-  // decision. Only the controls of the review close a decision.
-  if (view.kind === "ingest") {
-    const next = onSend;
-    onSend = async (text: string) => {
-      if (!isTypedConfirm(text)) return next(text);
-      loop.setDraft("");
-      loop.say("you", text);
-      loop.say("assist", TEXT.ingestTypedYes);
-    };
-  }
-  // With the build view open, or the import view of a build, each message gets a fixed reply. It calls no model, and the
-  // build stays.
-  if (view.kind === "build" || (view.kind === "import" && buildOpen)) {
-    onSend = async (text: string) => {
-      loop.setDraft("");
-      loop.say("you", text);
-      loop.say("assist", TEXT.buildTyped);
-    };
-    composerNote = undefined;
-  }
+  const { subject } = scheme;
+  const composer = useComposerSender({
+    viewKind: view.kind,
+    scheme,
+    rulesRead: rules.data !== undefined,
+    statusProposal: shown !== undefined && statusChange.isStatusProposal(shown.proposal.id),
+    buildOpen,
+    senders: { echo: loop.send, schemeEdit: edit.send, rules: requests.send, cases: caseRequest.send },
+    setDraft: loop.setDraft,
+    say: loop.say,
+  });
   const composerBusy =
     loop.busy || edit.busy || requests.busy || caseRequest.busy || (subject !== undefined && scheme.status === "opening");
 
@@ -1289,7 +1255,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         conversation={
           <Conversation environment={environment} messages={loop.messages} />
         }
-        composer={<Composer draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={onSend} note={composerNote} />}
+        composer={<Composer draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} />}
         lastReply={lastReply}
         messageCount={1 + loop.messages.length}
         context={
