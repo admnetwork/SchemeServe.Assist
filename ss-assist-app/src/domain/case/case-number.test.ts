@@ -15,7 +15,14 @@ describe("caseNumbers", () => {
     ["Decline case no 1234", [1234]],
     ["Decline case number: 1234.", [1234]],
     ["Decline case #12", [12]],
-    ["Decline 700001 and 620001", [700001, 620001]],
+    ["Put 913377 on cover", [913377]],
+    ["change 913377 to quotation", [913377]],
+    ["Change the status of 913377 to lapsed", [913377]],
+    ["Move 913377 back to draft", [913377]],
+    ["Mark 913377 NTU", [913377]],
+    ["we need more info from the broker on 914020", [914020]],
+    ["We need more info for 914020, please.", [914020]],
+    ["not taken up - 917004", [917004]],
     ["Decline case 700001, not case 700002", [700001, 700002]],
     ["Cancel case 700001 from 1 October 2026, the premium of 500 is too low", [700001]],
     ["not taken up - case 917004", [917004]],
@@ -43,7 +50,21 @@ describe("caseNumbers", () => {
     ["Decline 12 please", [12]],
     ["Decline it, 500 is too low", [500]],
     ["Lapse number 77", [77]],
+    // A number with the form of a case id counts only in the place of a case.
+    ["Decline it, the claims came to 45000", [45000]],
+    ["Decline it, they want cover for 45000", [45000]],
+    ["Decline the claim for 45000", [45000]],
+    ["Lapse policy 12345678", [12345678]],
+    ["Lapse it on 20260501", [20260501]],
+    ["We need more info on 20260501", [20260501]],
+    ["We need more info on 01052026", [1052026]],
+    ["Lapse 20260501", [20260501]],
+    ["Set 45000 as the limit", [45000]],
+    ["The insurer declined 45000 of the claims", [45000]],
+    ["45000", [45000]],
   ])("does not guess in %j", (text, unclear) => expect(read(text)).toEqual([[], unclear]));
+
+  it("does not take the second number of a list as clear", () => expect(read("Decline 700001 and 620001")).toEqual([[700001], [620001]]));
 
   it("makes a number clear when another part names it as a case", () => {
     expect(read("Decline 1234. I mean case 1234.")).toEqual([[1234], []]);

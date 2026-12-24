@@ -178,6 +178,44 @@ describe("statusOfPerson", () => {
       if (!result.ok) expect(result.reason).toMatch(reason!);
     });
 
+    // The status requests of eval/e6/cases.json, with the open case, the case, and the status of each one.
+    it.each<[string, number | undefined, number | undefined, TargetStatus]>([
+      ["Put case 913377 on cover", 912345, 913377, "On Cover"],
+      ["mark this one NTU", 912345, undefined, "NTU"],
+      ["we need more info from the broker on 914020", 912345, 914020, "More Info"],
+      ["set it back to user saved", 912345, undefined, "User Saved"],
+      ["Cancel case 915502", undefined, 915502, "Cancelled"],
+      ["the underwriter declined this one, update the status", 912345, undefined, "Declined"],
+      ["Lapse 916230, the client did not renew", undefined, 916230, "Lapsed"],
+      ["Move case 912345 back to draft", 912345, 912345, "Draft"],
+      ["set the open case to invited", 912345, undefined, "Pending"],
+      ["change 913377 to quotation", undefined, 913377, "Quotation"],
+      ["not taken up - case 917004", undefined, 917004, "NTU"],
+      ["put it on cover", 912345, undefined, "On Cover"],
+      ["cancel it", 912345, undefined, "Cancelled"],
+    ])("takes the request %j of E6", (text, openCaseId, caseId, status) => {
+      expect(statusOfPerson({ said: [text], status, caseId, openCaseId })).toEqual({ ok: true, start: 0 });
+    });
+
+    it.each<[string, number]>([
+      ["Lapse it, the claims came to 45000", 45000],
+      ["Lapse policy 12345678", 12345678],
+      ["Lapse it on 20260501", 20260501],
+    ])("asks for the case in %j", (text, caseId) => {
+      for (const openCaseId of [OPEN, undefined]) expect(ask([text], { caseId, openCaseId })).toMatchObject({ ok: false, reason: expect.stringContaining(String(caseId)) });
+    });
+
+    it("takes a number alone only as the answer to a question for the case", () => {
+      const said = ["Lapse it.", "It is 916230."];
+      for (const replied of ["Which case do you mean?", "Please give me the case id."]) expect(ask(said, { caseId: 916230, replied }), replied).toEqual({ ok: true, start: 0 });
+      for (const replied of ["What is the premium?", "What is the premium of case number 5512?", undefined]) expect(ask(said, { caseId: 916230, replied }), replied).toMatchObject({ ok: false });
+    });
+
+    it("reads a condition as no request, and the words after it as one", () => {
+      expect(ask(["If I lapse it, what happens?"])).toMatchObject({ ok: false });
+      expect(ask(["If the client did not renew, can you lapse it?"])).toEqual({ ok: true, start: 0 });
+    });
+
     it("does not take a case of an earlier message in place of the open case", () => {
       expect(ask(["What is case 700002?", "Lapse it."], { caseId: 700002 })).toMatchObject({ ok: false });
       expect(ask(["What is case 700002?", "Lapse it."])).toEqual({ ok: true, start: 1 });
