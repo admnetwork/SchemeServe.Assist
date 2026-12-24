@@ -1,9 +1,9 @@
 ---
 type: Reference
 title: Model Results
-description: The measured results of each evaluation set run, with the model, the output method, the measures, the duration, and the choice for each task. No case or client data.
+description: The measured results of each evaluation set run and of the chat probe. Each record has the model, the method, the measures, the duration, and the choice for each task. No case or client data.
 tags: [model, evaluation, glm, results]
-timestamp: 2026-12-02T00:00:00Z
+timestamp: 2026-12-24T00:00:00Z
 ---
 
 # Model Results
@@ -35,6 +35,7 @@ timestamp: 2026-12-02T00:00:00Z
 - [E4 run 3, one call for each section: 2026-12-23](#e4-run-3-one-call-for-each-section-2026-12-23)
 - [E4 run 4, the prompt of main: 2026-12-23](#e4-run-4-the-prompt-of-main-2026-12-23)
 - [E4 run 5, the SchemeServe rules: 2026-12-24](#e4-run-5-the-schemeserve-rules-2026-12-24)
+- [The chat probe of GLM 5.3: 2026-12-24](#the-chat-probe-of-glm-53-2026-12-24)
 - [Choices](#choices)
 
 ## How to read this page
@@ -952,6 +953,87 @@ The model, the method, and the specification are the same as in run 4. The promp
 - The model built the proposer name and the correspondence address with the expected types. They do not match by text, because the model put the note of the specification in the question text. So the text measure is 2 too low here.
 - The model left out the broker name and gave the reason. It also named each referral and decline rule that it could not build.
 - The Property Schedule call took 224 s. The limit is about 235 s. In runs 3 and 4 it took 117 s and 96 s. A longer section can fail, and the person must then press "Run again".
+
+## The chat probe of GLM 5.3: 2026-12-24
+
+The probe asks if GLM 5.3 can carry the chat of slice 13 (Task 5). It has no score. [Slice 13](specs/doing/slice-13-chat-and-generation.md#the-model) gives the reason for it.
+
+| Item | Value |
+|---|---|
+| Model | `@cf/zai-org/glm-5.3` |
+| Method | `stream: true` with four function tools and `tool_choice` `auto`. No output cap. |
+| Run by | An agent session, through the eval Worker (`pnpm eval:chat-probe`). |
+| Prompt hash | `cbf14f354934c0b8695cb93b19424c84cb305e52a54c81770d32a5c529bc040e` |
+| Calls | 79, all ok: 15 answers, 15 conversations of 4 calls, 3 answers without the token option, and one long reply. Three smoke calls came before them. |
+| Pacing | One call at a time, with 3.5 s or more between two starts. The order of the efforts changed in each run. |
+| Raw results | `inputs/eval-runs/2026-12-24-chat-probe/` and `inputs/eval-runs/2026-12-24-chat-probe-smoke/` |
+
+The scheme and each tool result are made up.
+
+### The five questions
+
+| Question | Answer | Evidence |
+|---|---|---|
+| Does `stream` work with `tools`? | Yes | All 42 replies with a tool call that were long enough to measure came in parts, over 0.05 to 0.87 s. Three more replies had 14 tokens in one or two parts, which is too short to measure. In all 15 plain answers with tools on offer, the text came in many parts, about 30 for each answer. |
+| Can one reply hold text and several calls? | Yes | The first reply of all 15 conversations held a sentence and more than one call. |
+| Does a `tool` message work over three rounds? | Yes | All 15 conversations passed three rounds. Each one gave a code that only the last tool result held. |
+| Does the last part of a stream hold the token counts? | Yes | 76 of 76 streams with `stream_options.include_usage`, and 3 of 3 without it. |
+| Does a stream at `max` pass 235 seconds? | Not proven | The one long reply ended by itself after 187.1 s. See [The long reply](#the-long-reply). |
+
+### Times
+
+Each time is the median, with the least and the most, on the clock of the eval Worker. At the runner, the first text of an answer or a conversation call came less than 0.05 s later in the median.
+
+| Effort | Runs | Answer: first text | Answer: total | Answer: tokens out | Conversation of 4 calls: model time |
+|---|---|---|---|---|---|
+| `max` | 5 | 0.9 s (0.6 to 1.3) | 1.7 s (1.2 to 2.1) | 237 | 4.0 s (2.6 to 4.9) |
+| `high` | 5 | 0.4 s (0.2 to 0.8) | 1.2 s (1.0 to 1.6) | 127 | 2.6 s (1.8 to 3.1) |
+| `low` | 5 | 0.2 s (0.2 to 0.7) | 0.9 s (0.6 to 1.1) | 118 | 2.5 s (1.7 to 3.4) |
+
+The first tool call of a conversation came after 0.7 s at `max`, 0.8 s at `high`, and 0.7 s at `low`.
+
+### The long reply
+
+The question asked for a guide of 250 questions at `max`, with no tools.
+
+| Run | First text | Total | Tokens in | Tokens out | Result |
+|---|---|---|---|---|---|
+| 1 | 167.0 s | 187.1 s | 317 | 29,374 | A normal end. The model wrote 27 of the 250 questions and offered the others in later messages. |
+| 2, with a larger question | Not run yet | | | | |
+
+- The model gave only reasoning for the first 167 s. The reasoning parts never stopped for more than 0.3 s.
+- The model chose to stop. No limit cut the reply.
+- Run 2 asks for 200 worked premium cases, so its prompt hash is different.
+
+### The stream shape
+
+The adapter reads server-sent events: `data: {...}` for each part, then `data: [DONE]`.
+
+- The text is in `choices[0].delta.content`. The first part has the role and an empty text.
+- The reasoning is in `delta.reasoning` and again in `delta.reasoning_content`, with the same text.
+- A tool call comes in pieces in `delta.tool_calls[]`, with an `index` for each call. The `id` and the `name` are on the first piece only. The arguments are JSON text, in one or more pieces. One part can end one call and start the next one.
+- `finish_reason` is `stop` or `tool_calls`. It is on the last part with content, or on a part with an empty `delta`.
+- Each part has a `usage` with the tokens of that part only. After the finish reason comes a part with no choices. The last part is `{ response: "", usage }`, with the total of the call.
+- The platform gave no separate count of reasoning tokens.
+
+No reply had content in another shape. No tool call had broken arguments or no id.
+
+### Limits of the test
+
+- The prompts are small, with 643 tokens in for an answer. A real scheme makes the prompt larger, so the first text can come later.
+- The prompt cache was warm. In the median, 576 of the 643 tokens came from the cache. The first message of a real chat can have fewer cached tokens.
+- The questions are easy. They need little reasoning, so the efforts are closer together here than for a hard question.
+- Each tool takes one text argument. The probe does not test nested arguments, which failed with `tools` in E1 and E6.
+- Only one long call ran, and it did not reach 235 s.
+- The runs show times and shapes. They do not show the quality of an answer. E7 measures that.
+
+### What it means for the product
+
+- The chat can stream its text and its tool calls in one request. It does not need the fallback that shows a reply only when it is complete.
+- At `max`, a hard question can show only reasoning for almost three minutes. So the chat must show that the model is thinking, with the time so far. The reasoning parts come all the time, so the browser can tell a busy model from a dead stream.
+- A normal end does not prove a complete answer. The model can do a part of a large task and offer the rest. A large task needs units with a coverage check, as in the other slices.
+- The adapter must take the token total from the last part. If a stream is cut, only the sum of the parts is available.
+- The time limit of a Deep reply stays open until the second long call. The chat must handle a stream that stops near 235 s.
 
 ## Choices
 
