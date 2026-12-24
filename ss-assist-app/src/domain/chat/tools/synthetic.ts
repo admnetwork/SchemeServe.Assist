@@ -59,8 +59,8 @@ function cut<K extends string, T>(key: K, list: readonly T[], limit: number) {
 const cutRules = <K extends string, T>(key: K, list: readonly T[], limit: number) => ({ ...cut(key, list, limit), [`${key}Shown`]: `${Math.min(limit, list.length)} of ${list.length}` });
 
 // The words of the sets for the model. Each text is one of these:
-// - a fixed text of Assist, with names, ids, and numbers;
-// - the words of a rule or a condition, and the reason of the rule test, only when safeRule holds nothing of it back;
+// - a fixed text of Assist, with names, ids, and numbers.
+// - the words of a rule or a condition, and the reason of the rule test, only when safeRule holds nothing of it back.
 // - an answer that safeTestValue and safeAnswer let through.
 // said is a second check: a text or an answer that has a held value of the scheme does not show.
 function setsOf({ rules: data, set }: GeneratorData) {
