@@ -509,7 +509,7 @@ H: 45 -> 46    47    48 (docs, last)
 
 **Verification:**
 - [x] The tests of the case request and the ingestion pass.
-- [ ] The agent runs E6 through the chat path and records the score.
+- [x] The agent runs E6 through the chat path and records the score.
 - [ ] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 16
