@@ -4,7 +4,6 @@ import { BLOCKED_UNITS, COLUMNS, extraRule, MANIFEST, OFFSET, RECORDS, RESOLVING
 import { acturisBundle } from "../../../test/acturis-bundle";
 import { baseSet, makeUnits } from "../../../test/acturis-units";
 import { buildFromUnits } from "../../domain/build/acturis-build";
-import { NO_CHOICES } from "../../domain/build/choices";
 import { BUILT_SCHEME, builtBundle, SOURCE_ID_TEXT } from "../../../test/built-bundle";
 import { cookieLiveSession } from "../../../test/live-sessions";
 import { createApiClient, type ApiClient } from "../../client/api";
@@ -22,6 +21,7 @@ import { withTemplatePicks } from "../../domain/bundle/template-pick";
 import { referenceSettings } from "../../domain/build/reference-settings";
 import { SCHEME_FIELDS, SCHEME_SETTING_KEYS } from "../../domain/bundle/scheme-record";
 import { validSet } from "../../../test/question-set-builder";
+import { ON_LOOKUPS } from "../../../test/lookup-choices";
 import { ratingRecord } from "../../domain/bundle/ratings";
 import { unzipSync } from "fflate";
 import { RATING_FILES_TEXT, type RatingFiles } from "./rating-files-step";
@@ -2298,7 +2298,7 @@ describe("importRuns: a built bundle", () => {
     );
     const base = baseSet();
     const riskGroups = base.riskGroups.map((group) => ({ ...group, defaultInsurer: 8107 }));
-    const build = buildFromUnits({ units, base: { ...base, riskGroups }, choices: NO_CHOICES });
+    const build = buildFromUnits({ units, base: { ...base, riskGroups }, choices: ON_LOOKUPS });
     const { manifest, records } = await acturisBundle(build);
     const core = fakeCore();
     const { result, map } = await run(core, setup({ leftOutUnits: [], publish: true }, records, manifest), emptyImportMap(manifest.bundleId, "dev"));

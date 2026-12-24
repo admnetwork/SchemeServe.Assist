@@ -5,10 +5,10 @@ import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { referenceBundle, zipOf } from "../../../test/reference-bundle";
+import { ON_LOOKUPS } from "../../../test/lookup-choices";
 import { addEntry, emptyImportMap, saveImportMap } from "../../domain/bundle/import-map";
 import { mappingKey } from "../../domain/bundle/mapping";
 import { acturisResult } from "../../domain/build/acturis-result";
-import { NO_CHOICES } from "../../domain/build/choices";
 import { App } from "../App";
 import { TARGET_CHOICE_TEXT } from "../bundle/TargetChoice";
 import { reusedLookupText } from "../bundle/MappingReview";
@@ -42,7 +42,7 @@ const TARGET_LOOKUP = builtLookupName();
 function builtLookupName(): string {
   const read = readSourceBytes(PROPERTY_OWNERS);
   if (!read.ok) throw new Error(read.reason);
-  return acturisResult({ source: read.source, choices: NO_CHOICES }).build.lookups[0].name;
+  return acturisResult({ source: read.source, choices: ON_LOOKUPS }).build.lookups[0].name;
 }
 
 async function openBuild() {
@@ -80,6 +80,7 @@ it("warns in the build when the stored import map of its bundle holds a scheme t
 
 it("drops the mapping review for the next import, and warns of a reused lookup only when the import map does not hold it", async () => {
   await openBuild();
+  fireEvent.change(panel().getByRole("combobox", { name: "Choice for Long lists" }), { target: { value: "lookup" } });
   const id = await openImport();
   const map = async () => {
     press("Map to dev");

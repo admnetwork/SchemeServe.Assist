@@ -1,15 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { baseSet, makeUnits, type UnitFields } from "../../../test/acturis-units";
 import { deepFreeze } from "../../../test/deep-freeze";
+import { ON_LOOKUPS } from "../../../test/lookup-choices";
 import type { QuestionSet } from "../question-set/types";
 import { buildFromUnits } from "./acturis-build";
-import { LONG_LIST_ABOVE, NO_CHOICES, type BuildChoices } from "./choices";
+import { LONG_LIST_ABOVE, type BuildChoices } from "./choices";
 import { coverageOf } from "./coverage";
 import { ANSWER_REASONS, LOOKUP_ANSWER_LIMIT, LOOKUP_NAME_LIMIT } from "./lookups";
 
 // The long lists of an Acturis build as lookups (slice 11 Task 12).
 
-function build(rows: UnitFields[], choices: BuildChoices = NO_CHOICES) {
+function build(rows: UnitFields[], choices: BuildChoices = ON_LOOKUPS) {
   return buildFromUnits({ units: makeUnits(...rows), base: baseSet(), choices });
 }
 
@@ -73,7 +74,7 @@ describe("the choice of Text", () => {
   it("keeps the lookup while one question uses it, with the same name and id", () => {
     const rows = [TRADE, { ...TRADE, question: "Other trade" }];
     const both = build(rows);
-    const one = build(rows, { groups: {}, questions: { [id(2)]: { kind: "option", option: "text" } } });
+    const one = build(rows, { ...ON_LOOKUPS, questions: { [id(2)]: { kind: "option", option: "text" } } });
     expect(both.lookups[0].unitIds).toEqual([id(2), id(3)]);
     expect(one.lookups).toEqual([{ ...both.lookups[0], unitIds: [id(3)] }]);
     expect(items(one.set).map((item) => item.controlType)).toEqual(["Text", "FileLookup"]);
@@ -174,7 +175,7 @@ describe("the coverage of the answer rows", () => {
   it("gives each answer row of each lookup question a record, with its row in the lookup", () => {
     const units = makeUnits({ question: "Name" }, TRADE, TRADE);
     units[1].answerRows = [" Baker ", "Butcher", "", "Baker"].map((answer, at) => ({ row: 10 + at, answer, follows: "" }));
-    const { answers, lookups } = buildFromUnits({ units, base: baseSet(), choices: NO_CHOICES });
+    const { answers, lookups } = buildFromUnits({ units, base: baseSet(), choices: ON_LOOKUPS });
     const [{ sourceId }] = lookups;
     const own = { questionId: id(3), lookupId: sourceId };
     expect(answers.slice(0, 4)).toEqual([
@@ -190,6 +191,6 @@ describe("the coverage of the answer rows", () => {
 
   it("does not change its input", () => {
     const units = deepFreeze(makeUnits(TRADE));
-    expect(buildFromUnits({ units, base: baseSet(), choices: NO_CHOICES }).lookups).toHaveLength(1);
+    expect(buildFromUnits({ units, base: baseSet(), choices: ON_LOOKUPS }).lookups).toHaveLength(1);
   });
 });

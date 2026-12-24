@@ -150,8 +150,9 @@ export const CHOICE_GROUPS = [
     id: "long-list",
     title: "Long lists",
     conventions: ["power-list-lookup", "long-drop-down-lookup", "lookup-shape"],
-    // Nic decides whether the default stays "lookup" (Task 12). To change it, change this line, the tests, and the docs.
-    defaultOption: "lookup",
+    // Nic chose "text" on 2026-12-24. Core refuses a quote when the answer of a visible lookup question is empty or is not
+    // in the list (docs/core-issues/r24-empty-table-lookup-column-fails.md). To change it, change this line, the tests, and the docs.
+    defaultOption: "text",
     // FileLookup is the drop-down on a lookup. Core clears the lookup of a DropDown question
     // (SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs:108-113, :1043-1046).
     options: [

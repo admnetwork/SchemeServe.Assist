@@ -3,6 +3,7 @@ import { referenceSet } from "../../../test/acturis-reference";
 import { ACTURIS_FIXTURES, loadActurisFixture, makeUnits } from "../../../test/acturis-units";
 import { builtPlan } from "../../../test/built-plan";
 import { loadedFile, REFERENCE_LOOKUP, REFERENCE_LOOKUP_ID, referenceFile, referenceLookup, setOnLookup, zipOf } from "../../../test/reference-bundle";
+import { ON_LOOKUPS } from "../../../test/lookup-choices";
 import { batchOverLimit, DEFAULT_BATCH_LIMITS } from "../bundle/batch";
 import { checkBundle } from "../bundle/check";
 import { addDoneBatch, addEntry, emptyImportMap } from "../bundle/import-map";
@@ -35,7 +36,7 @@ async function loadReference(options?: Parameters<typeof referenceFile>[0]): Pro
   return read.reference;
 }
 
-function contentOf(source: ActurisSource, { reference, choices = NO_CHOICES, schemeName = "Synth" }: { reference?: LoadedReference; choices?: BuildChoices; schemeName?: string } = {}) {
+function contentOf(source: ActurisSource, { reference, choices = ON_LOOKUPS, schemeName = "Synth" }: { reference?: LoadedReference; choices?: BuildChoices; schemeName?: string } = {}) {
   return builtContent({ build: acturisResult({ source, choices, reference }).build, reference, file: FILE, schemeName });
 }
 
@@ -121,9 +122,13 @@ describe.each([
 ])("$file, from the workbook to the import plan", ({ file, name, lookups }) => {
   const source = loadActurisFixture(file);
 
-  it.each([false, true])("gives a plan that can go on, and the zip gives the same bundle and plan (reference: %s)", async (withReference) => {
+  it.each([
+    { withReference: false, choices: ON_LOOKUPS, count: lookups },
+    { withReference: true, choices: ON_LOOKUPS, count: lookups },
+    { withReference: true, choices: NO_CHOICES, count: 0 },
+  ])("gives a plan that can go on, and the zip gives the same bundle and plan (reference: $withReference, lookups: $count)", async ({ withReference, choices, count }) => {
     const reference = withReference ? await loadReference() : undefined;
-    const { build } = acturisResult({ source, choices: NO_CHOICES, reference });
+    const { build } = acturisResult({ source, choices, reference });
     const bundle = await builtBundle(builtContent({ build, reference, file, schemeName: name }), ID);
     const plan = builtPlan(bundle.files, bundle.manifest);
     expect(plan.blocked).toEqual([]);
@@ -134,7 +139,7 @@ describe.each([
     // A scheme step that fails also stops the lookups, so the import leaves no lookup without a scheme.
     const schemeStep = plan.steps.find((step) => step.kind === "scheme");
     for (const step of plan.steps.filter((item) => item.kind === "lookups")) expect(step.dependsOn).toContain(schemeStep?.n);
-    expect(plan.steps.filter((step) => step.kind === "lookups").reduce((sum, step) => sum + step.count, 0)).toBe(lookups);
+    expect(plan.steps.filter((step) => step.kind === "lookups").reduce((sum, step) => sum + step.count, 0)).toBe(count);
 
     const zip = await zipOf(bundle);
     const read = await readBundleFiles([loadedFile("built.zip", zip)]);

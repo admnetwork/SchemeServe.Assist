@@ -4,6 +4,7 @@ import { FIXED_PAGE_IDS, REFERENCE_SOURCE, referencePage, referenceSet, rule, wi
 import { ACTURIS_FIXTURES, loadActurisFixture, makeUnits, type UnitFields } from "../../../test/acturis-units";
 import { deepFreeze } from "../../../test/deep-freeze";
 import { column, question } from "../../../test/question-set-builder";
+import { ON_LOOKUPS } from "../../../test/lookup-choices";
 import { checkBundle } from "../bundle/check";
 import { questionSetRecords } from "../bundle/question-set";
 import { ALL_CHECKS, runChecks } from "../checks/run-checks";
@@ -17,7 +18,7 @@ import { FIXED_PAGE_TITLES, addFixedPages, buildWithFixedPages, selectFixedPages
 
 const TRADE: UnitFields = { question: "Trade" };
 
-function build(rows: UnitFields[], set: QuestionSet = referenceSet(), choices: BuildChoices = NO_CHOICES) {
+function build(rows: UnitFields[], set: QuestionSet = referenceSet(), choices: BuildChoices = ON_LOOKUPS) {
   const units = makeUnits(...rows);
   return { ...buildWithFixedPages({ units, reference: { source: REFERENCE_SOURCE, set }, choices }), units };
 }
@@ -385,7 +386,7 @@ describe("product-columns-not-copied", () => {
 
 describe.each(Object.values(ACTURIS_FIXTURES))("the build of %s with a synthetic reference set", (file) => {
   const { units } = loadActurisFixture(file);
-  const result = buildWithFixedPages({ units, reference: { source: REFERENCE_SOURCE, set: referenceSet() }, choices: NO_CHOICES });
+  const result = buildWithFixedPages({ units, reference: { source: REFERENCE_SOURCE, set: referenceSet() }, choices: ON_LOOKUPS });
 
   it("passes each fail check, with no problem", () => {
     const { set, fixedPages, problems } = result;

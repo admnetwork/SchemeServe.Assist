@@ -56,7 +56,7 @@ describe("groupRows", () => {
   it("keeps the own choice of a question when the group changes, and counts it, also when it is left out", () => {
     const own = setQuestion(setQuestion(NO_CHOICES, id(3), { kind: "option", option: "text" }), id(4), { kind: "leave-out", reason: "Not used." });
     expect(short(setGroup(own, "short-drop-down", "drop-down"))[0]).toEqual(["short-drop-down", 2, "drop-down", 2]);
-    const { set } = buildFromUnits({ units, base: baseSet(), choices: setGroup(own, "short-drop-down", "drop-down") });
+    const { set } = buildFromUnits({ units, base: baseSet(), choices: setGroup(setGroup(own, "short-drop-down", "drop-down"), "long-list", "lookup") });
     expect(set.questionPages[0].questions.map((question) => question.controlType)).toEqual(["Text", "Text", "FileLookup"]);
   });
 

@@ -3,6 +3,7 @@ import { REFERENCE_SOURCE, referenceSet, rule, withFixedPage } from "../../../te
 import { ACTURIS_FIXTURES, loadActurisFixture, makeUnits, type UnitFields } from "../../../test/acturis-units";
 import { readReferenceBundle, type LoadedReference } from "./reference-bundle";
 import { referenceFile, referenceLookup, setOnLookup } from "../../../test/reference-bundle";
+import { ON_LOOKUPS } from "../../../test/lookup-choices";
 import { acturisResult } from "./acturis-result";
 import { NO_CHOICES, type BuildChoices } from "./choices";
 import { handOver, HAND_OVER_TEXT, suggestedSchemeName } from "./hand-over";
@@ -92,7 +93,7 @@ describe("what blocks the import and the download", () => {
     const source = sourceOf([{ question: "Trade", type: "Drop Down", answers: LONG }]);
     const read = await readReferenceBundle([await referenceFile({ set: setOnLookup(), lookups: [referenceLookup(2, 812, "synth product - trade")] })]);
     if (!read.ok) throw new Error("expected a reference");
-    expect(state({ source, loaded: read.reference })).toMatchObject({ canGo: false, reasons: [HAND_OVER_TEXT.sameLookup("Synth Product - Trade")] });
+    expect(state({ source, loaded: read.reference, choices: ON_LOOKUPS })).toMatchObject({ canGo: false, reasons: [HAND_OVER_TEXT.sameLookup("Synth Product - Trade")] });
   });
 });
 
@@ -147,12 +148,12 @@ describe("what does not block", () => {
 
   it("is a lookup. The warning gives the limits, and counts the answers with a slash", () => {
     const source = sourceOf([{ question: "Trade", type: "Drop Down", answers: [...LONG, "Bar / Grill"] }]);
-    const { canGo, lookupWarning } = state({ source });
+    const { canGo, lookupWarning } = state({ source, choices: ON_LOOKUPS });
     expect(canGo).toBe(true);
     expect(lookupWarning?.lead).toMatch(/^This build has 1 lookup\./);
     expect(lookupWarning?.cases).toEqual([HAND_OVER_TEXT.lookupEmpty, HAND_OVER_TEXT.lookupOther, HAND_OVER_TEXT.lookupSlash(1)]);
     expect(state().lookupWarning).toBeUndefined();
-    expect(state({ source, choices: { ...NO_CHOICES, groups: { "long-list": "text" } } }).lookupWarning).toBeUndefined();
+    expect(state({ source, choices: NO_CHOICES }).lookupWarning).toBeUndefined();
   });
 });
 

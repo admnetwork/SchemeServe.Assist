@@ -3,7 +3,7 @@ type: Reference
 title: "Acturis Conventions"
 description: The named conventions of the Acturis build, each with its source and the strength of its evidence. They are defaults that the person can change. It also lists the questions that Nic answered.
 tags: [reference, standards, slice-11, acturis]
-timestamp: 2026-12-23T00:00:00Z
+timestamp: 2026-12-24T00:00:00Z
 ---
 
 # Acturis Conventions
@@ -60,7 +60,7 @@ When a default is in doubt, it accepts whatever Acturis sends and loses no data.
 | Key question of a MultiPage | The first Address, or the first question that can identify a row | Another question of the MultiPage |
 | Link text of a MultiPage | "Add another" and the name of the part | Another text |
 | System id of a MultiPage | The full name of the part | Another valid name |
-| Long lists | Lookup | Text |
+| Long lists | Text | Lookup |
 | Page split | One page for each section | Two or more sections on one page |
 
 The key question, the link text, and the system id are suggested values, as Nic decided on 2026-12-23. When the source gives one of them, the value of the source wins. An Acturis workbook gives none of them.
@@ -102,6 +102,7 @@ These parts are not choices, because they are SchemeServe limits or safety rules
 ### `power-list-lookup`
 
 - Rule: Hold the answers of a Power List as a lookup in the bundle. The question is a DropDown on that lookup. Assist can update the rows later.
+- Default: Text since 2026-12-24. Nic decided it, because of the first limit below. This rule applies when the person chooses "Drop-down on a lookup". With Text, the coverage gives each answer row as "not built" with its reason.
 - Source: James's own answer to question 3 gives the lookup. Nic's answer of 2026-12-03 gives the DropDown.
 - Control type: SchemeServe calls a drop-down on a lookup `FileLookup`. The save clears the lookup of a question with the type DropDown (`SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs:108-113`, `:1043-1046`).
 - Limit: Core refuses a quote in these cases, for each visible question and column on a lookup. A question that is not required has the same limit (`SchemeServe.QuoteApi/DAL/ValidationData.cs:110-115`, `:337-341`). The choice "Text" prevents each one.
@@ -262,7 +263,7 @@ These parts are not choices, because they are SchemeServe limits or safety rules
 
 ### `long-drop-down-lookup`
 
-- Rule: A Drop Down with more than 100 answers is held as a lookup, as a Power List is.
+- Rule: A Drop Down with more than 100 answers follows `power-list-lookup`. It is Text by default, and a lookup when the person chooses it.
 - Source: Nic, 2026-12-16.
 - Limit: Nic agreed to a lookup for a very long list. The number 100 is from the fixtures: the longest other Drop Down has 41 answers, and the shortest Power List has 417.
 - Cases: the previous commercial occupant type in Property Owners, with 975 answers.
@@ -422,7 +423,7 @@ Assist chose these details. Nic did not confirm them one by one:
 
 | Subject | James | Reference set | Build |
 |---|---|---|---|
-| Long lists | A lookup | Trade and Occupancy are two Text columns each: the description and the Acturis value. The previous insurer and the safe model are Text with no value. The set has no lookup. | A lookup |
+| Long lists | A lookup | Trade and Occupancy are two Text columns each: the description and the Acturis value. The previous insurer and the safe model are Text with no value. The set has no lookup. | Text by default (Nic, 2026-12-24). The person can choose a lookup. |
 | Repeated parts | A table with one column for each question. The question names the commercial occupants inside the premises. | One column for each question, but a nested repeat has numbered copies of its columns | A table for the outermost repeated part. A nested repeat gets numbered columns, as Nic confirmed. |
 
 The set agrees with James's answers on triggers and fixed pages.
@@ -441,7 +442,7 @@ Nic answered questions 1 to 13 on 2026-12-16, and questions 14 to 18 on 2026-12-
 | # | Question | Answer | Convention |
 |---|---|---|---|
 | 1 | What does a short Drop Down become? | Text. Acturis is the master of these values, and the underwriters only read them. | `type-drop-down` |
-| 2 | Is a Drop Down with a very long list a lookup? | Yes, as for a Power List | `long-drop-down-lookup` |
+| 2 | Is a Drop Down with a very long list a lookup? | Yes, as for a Power List. Since 2026-12-24 the default of both is Text. | `long-drop-down-lookup` |
 | 3 | What does a dynamic type become? | Text | `type-dynamic` |
 | 4 | What happens to a row with no question and no type? | Not built, with the reason "the row has no question" | `row-without-question` |
 | 5 | What is the row limit of a MultiPage? | The limit of the workbook, such as 280 premises | `multipage-row-limit` |

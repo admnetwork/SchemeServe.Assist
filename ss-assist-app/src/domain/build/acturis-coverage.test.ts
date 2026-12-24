@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { REFERENCE_SOURCE, referenceSet } from "../../../test/acturis-reference";
 import { ACTURIS_FIXTURES, baseSet, loadActurisFixture, makeUnits, type UnitFields } from "../../../test/acturis-units";
+import { ON_LOOKUPS } from "../../../test/lookup-choices";
 import { buildFromUnits } from "./acturis-build";
 import { COVERAGE_FAULTS, acturisCoverage } from "./acturis-coverage";
 import { readActurisWorkbook } from "./acturis-read";
@@ -20,7 +21,7 @@ function sourceOf(units: QuestionUnit[]): ActurisSource {
   return { cover, units, failed: [], blank: [], counts: { questionRows: units.length, answerRows: units.flatMap((unit) => unit.answerRows).length } };
 }
 
-const buildOf = (source: ActurisSource, choices: BuildChoices = NO_CHOICES) => buildFromUnits({ units: source.units, base: baseSet(), choices });
+const buildOf = (source: ActurisSource, choices: BuildChoices = ON_LOOKUPS) => buildFromUnits({ units: source.units, base: baseSet(), choices });
 
 const ROWS: UnitFields[] = [
   { question: "Trade" },
@@ -112,7 +113,7 @@ describe("the answer rows of a long list", () => {
 
   it("are not built when a lookup cannot hold the list", () => {
     const list = sourceOf(makeUnits({ question: "Kind", type: "Power List", answers: ["Baker", "Baker [retail]"] }));
-    const { states, blocked } = reasons(list, NO_CHOICES);
+    const { states, blocked } = reasons(list, ON_LOOKUPS);
     expect(states).toEqual(Array(2).fill(ANSWER_REASONS.noLookup('An answer has the character "]". SchemeServe refuses a quote with that answer on a lookup.')));
     expect(blocked).toBe(false);
     // The person chose Text, so the limit of the lookup is not the reason.
@@ -129,7 +130,7 @@ describe("the answer rows of a long list", () => {
     // No row gives the repeat limit of the part "Safe", so the build fails the question.
     const unknown = sourceOf(makeUnits({ question: "Trade" }, { part: ["Safe", "Inner"], question: "Kind", type: "Power List", answers: ["A", "B", "", "C"] }));
     expect(buildOf(unknown).answers.map((answer) => answer.state)).toEqual(Array(4).fill("failed"));
-    expect(reasons(unknown, NO_CHOICES)).toEqual({ total: 4, states: failed, blocked: true });
+    expect(reasons(unknown, ON_LOOKUPS)).toEqual({ total: 4, states: failed, blocked: true });
     const build = buildOf(source);
     const records = build.records.map((record) => (record.unitId === "risk-capture:3" ? { unitId: record.unitId, state: "failed" as const, reason: "A name clashes." } : record));
     expect(acturisCoverage(source, { ...build, records }).answers.units.map((unit) => unit.reason)).toEqual(failed);
@@ -137,7 +138,7 @@ describe("the answer rows of a long list", () => {
 
   it("do not include the answers of a short list", () => {
     const short = sourceOf(makeUnits({ question: "Basis", type: "Drop Down", answers: ["A", "B"] }));
-    expect(reasons(short, NO_CHOICES)).toEqual({ total: 0, states: [], blocked: false });
+    expect(reasons(short, ON_LOOKUPS)).toEqual({ total: 0, states: [], blocked: false });
   });
 });
 
@@ -333,6 +334,7 @@ describe.each([
 
   it.each<[string, BuildChoices, number]>([
     ["the defaults", NO_CHOICES, 0],
+    ["the long lists on lookups", ON_LOOKUPS, 0],
     ["questions that are left out", { groups: {}, questions }, leftOut.length],
     ["one of each repeat", { groups: {}, questions: {}, repeats: oneOfEach }, 0],
     ["the last option of each group", { groups: lastOptions, questions: {} }, 0],
@@ -359,7 +361,7 @@ describe.each([
     expect(coverage.open).toHaveLength(notBuilt + triggers + answersNotBuilt);
     expect(coverage.openGroups.reduce((sum, group) => sum + group.count, 0)).toBe(coverage.open.length);
     expect(coverage.openGroups.length).toBeLessThanOrEqual(source.units.length * 2);
-    if (choices === NO_CHOICES) expect(coverage.answers.counts).toEqual({ ...NO_COUNTS, built: answerRows - merged, merged });
-    if (choices.groups["long-list"] === "text") expect(coverage.answers.counts).toEqual({ ...NO_COUNTS, "not-built": answerRows });
+    if (choices === ON_LOOKUPS) expect(coverage.answers.counts).toEqual({ ...NO_COUNTS, built: answerRows - merged, merged });
+    if (choices === NO_CHOICES || choices.groups["long-list"] === "text") expect(coverage.answers.counts).toEqual({ ...NO_COUNTS, "not-built": answerRows });
   });
 });

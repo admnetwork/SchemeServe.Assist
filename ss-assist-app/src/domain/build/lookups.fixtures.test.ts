@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { acturisBundle } from "../../../test/acturis-bundle";
 import { ACTURIS_FIXTURES, baseSet, loadActurisFixture } from "../../../test/acturis-units";
+import { ON_LOOKUPS } from "../../../test/lookup-choices";
 import { DEFAULT_BATCH_LIMITS } from "../bundle/batch";
 import { checkBundle } from "../bundle/check";
 import type { SourceIdSlot } from "../bundle/types";
 import { buildFromUnits } from "./acturis-build";
-import { NO_CHOICES } from "./choices";
 import { coverageOf } from "./coverage";
 import { unitId } from "./units";
 
@@ -37,7 +37,7 @@ describe.each([
   },
 ])("the lookups of $file", ({ file, lookups, controls, answers }) => {
   const { units } = loadActurisFixture(file);
-  const build = buildFromUnits({ units, base: baseSet(), choices: NO_CHOICES });
+  const build = buildFromUnits({ units, base: baseSet(), choices: ON_LOOKUPS });
   const rowsOf = (body: unknown) => (body as { rows: { rowNumber: number; items: string[] }[] }).rows;
 
   it("has one lookup for each different list, with one row for each different answer", () => {

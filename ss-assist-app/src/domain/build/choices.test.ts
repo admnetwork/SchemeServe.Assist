@@ -26,7 +26,7 @@ describe("CHOICE_GROUPS", () => {
       ["number-column", "number", ["number", "text"]],
       ["percentage-column", "percentage", ["percentage", "text"]],
       ["multiple-answers", "check-boxes-off", ["check-boxes-off", "check-boxes-on", "text"]],
-      ["long-list", "lookup", ["lookup", "text"]],
+      ["long-list", "text", ["lookup", "text"]],
     ]);
   });
 
@@ -59,10 +59,10 @@ describe("CHOICE_GROUPS", () => {
 describe("the group of a question", () => {
   it.each([
     ["a Drop Down of 100 answers", dropDown(Array.from({ length: 100 }, (_, n) => `A${n}`)), "short-drop-down:text:default"],
-    ["a Drop Down of 101 answers", dropDown(Array.from({ length: 101 }, (_, n) => `A${n}`)), "long-list:lookup:default"],
+    ["a Drop Down of 101 answers", dropDown(Array.from({ length: 101 }, (_, n) => `A${n}`)), "long-list:text:default"],
     ["a Yes/No row", dropDown(["No", "Yes"]), "fixed"],
     ["a Drop Down with Yes only", dropDown(["Yes"]), "short-drop-down:text:default"],
-    ["a Power List", { question: "Kind", type: "Power List" as const, answers: ["A"] }, "long-list:lookup:default"],
+    ["a Power List", { question: "Kind", type: "Power List" as const, answers: ["A"] }, "long-list:text:default"],
     ["a Currency", { question: "Sum", type: "Currency 0.dp" as const }, "currency-question:text:default"],
     ["a Number", { question: "Count", type: "Number 0.dp" as const }, "number-question:text:default"],
     ["a Percentage", { question: "Share", type: "Percentage 2.dp" as const }, "percentage-question:text:default"],

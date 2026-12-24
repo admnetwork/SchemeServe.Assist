@@ -333,7 +333,9 @@ Nic decided on 2026-12-23 that each MultiPage gets a suggested key question, lin
 
 Status: done. Merged to `main` on 2026-12-23. With the defaults, Property Owners builds 189 of 190 units, with 88 questions, 376 columns, and 3 lookups. Commercial Combined builds 334 of 338 units, with 151 questions, 471 columns, and 3 lookups. The other units have no question. `ActurisBuild.lookups` holds the lookups, and `ActurisBuild.answers` holds one record for each answer row of a lookup question. The control type is `FileLookup`, because Core clears the lookup of a `DropDown`. No real import ran.
 
-**Open for Nic:** Core now refuses a quote when the answer of a visible lookup question is empty, missing, or not in the list. [Acturis Conventions](../../acturis-conventions.md#power-list-lookup) gives the cases. Assist recommends "Text" as the default until Core fixes R24 and R25. The default is "Lookup" until Nic decides. Nic must decide before Task 15.
+**Decided by Nic on 2026-12-24:** the default is Text. The person can still choose the lookup. The counts in the status above are from the old default.
+
+**The reason:** Core now refuses a quote when the answer of a visible lookup question is empty, missing, or not in the list. [Acturis Conventions](../../acturis-conventions.md#power-list-lookup) gives the cases.
 
 **Description:** A Power List, or a Drop Down with more than 100 answers, becomes a lookup record in the bundle. The person can choose Text for all long lists, or for one question. Its question becomes a drop-down on that lookup. Both follow the answer to open question 3. The slice 7 import creates the lookup, or reuses one of the same exact name. The lookup splits into parts by the slice 7 row limit.
 

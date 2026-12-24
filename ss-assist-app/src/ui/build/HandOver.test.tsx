@@ -178,11 +178,14 @@ describe("the import and the download", () => {
   it("say what a scheme with no reference does not have, and give the lookup warning", async () => {
     await open();
     expect(screen.getByText(HAND_OVER_TEXT.noFixedPages)).toBeTruthy();
-    expect(screen.getByText(HAND_OVER_TEXT.lookupEmpty)).toBeTruthy();
-    fireEvent.change(screen.getByRole("combobox", { name: "Choice for Long lists" }), { target: { value: "text" } });
+    // The default is Text, so the warning shows only after the person chooses the lookup.
     expect(screen.queryByText(HAND_OVER_TEXT.lookupEmpty)).toBeNull();
+    chooseLookup();
+    expect(screen.getByText(HAND_OVER_TEXT.lookupEmpty)).toBeTruthy();
   });
 });
+
+const chooseLookup = () => fireEvent.change(screen.getByRole("combobox", { name: "Choice for Long lists" }), { target: { value: "lookup" } });
 
 // The next hash waits until the test calls the function that this gives.
 function slowHash(): () => void {
@@ -302,6 +305,7 @@ describe("the reference scheme", () => {
 describe("the built set", () => {
   it("keeps the questions and the columns out of the page until the person opens them", async () => {
     await open();
+    chooseLookup();
     const set = within(screen.getByRole("region", { name: "Built question set" }));
     const pages = within(set.getByRole("list", { name: "Built pages" }));
     expect(pages.getAllByRole("listitem").map((page) => page.getAttribute("aria-label"))).toEqual(["Client Details", "Staff"]);
