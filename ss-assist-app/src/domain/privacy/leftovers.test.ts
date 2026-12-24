@@ -43,6 +43,10 @@ describe("findLeftovers", () => {
     expect(check(text, items)).toEqual([[found, 2, "value"]]);
   });
 
+  it("finds the last name with no O and no apostrophe", () => {
+    expect(check("Pat O'Mockley\nask Mockley", [{ kind: "Person", quote: "Pat O'Mockley" }])).toEqual([["Mockley", 2, "value"]]);
+  });
+
   it("takes a normal word as a question for the person, and only as a whole word", () => {
     expect(check("Rose Baker\nThe baker rose early. A bakery.", [{ kind: "Person", quote: "Rose Baker" }])).toEqual([
       ["baker", 2, "word"],

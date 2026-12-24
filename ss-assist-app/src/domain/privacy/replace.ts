@@ -190,8 +190,9 @@ function unitsOf(source: SourceText, place: { start: number; end: number }, kind
     if (names.length === 0) units.at(-1)!.role = "map";
   } else if (kind === "Company" || kind === "Address") {
     for (const unit of units) {
-      const { key } = unit;
-      if (SMALL.has(key) || LEGAL.has(key) || (kind === "Company" ? FIRM.has(key) || isTradeWord(key) : ADDRESS.has(key) || /^\d+(?:st|nd|rd|th)$/.test(key))) unit.role = "keep";
+      const { key, raw } = unit;
+      if (kind === "Company" && key.length === 1 && raw !== key) unit.role = "initial";
+      else if (SMALL.has(key) || LEGAL.has(key) || (kind === "Company" ? FIRM.has(key) || isTradeWord(key) : ADDRESS.has(key) || /^\d+(?:st|nd|rd|th)$/.test(key))) unit.role = "keep";
       else if (/^\d+[a-z]?$/.test(key) && kind === "Address") unit.role = "number";
       else if (/\d/.test(key)) unit.role = "reference";
       else if (key.length === 1) unit.role = kind === "Company" ? "initial" : "keep";
@@ -302,14 +303,14 @@ export function cleanCopy(source: SourceText, values: readonly ReviewValue[], ch
 
   const numbers = new Map<string, string>();
   const newNumber = (key: string) => {
-    const [, digits, letter] = /^(\d+)([a-z]?)$/.exec(key)!;
+    const digits = /^\d+/.exec(key)?.[0];
     if (!numbers.has(digits!)) {
       const used = new Set(numbers.values());
       let next = digits!.length === 1 ? 1 : 10 ** (Math.min(digits!.length, 6) - 1);
       while (used.has(String(next)) || String(next) === digits) next += 1;
       numbers.set(digits!, String(next));
     }
-    return numbers.get(digits!)! + letter;
+    return numbers.get(digits!)!;
   };
   const codes = new Map<string, string>();
   const memo = (key: string, make: () => string) => {
@@ -376,7 +377,7 @@ export function cleanCopy(source: SourceText, values: readonly ReviewValue[], ch
       let out: string;
       if (role === "map") out = inCaseOf(raw, isForced ? forcedWord(key) : newWord(key));
       else if (role === "initial") out = inCaseOf(raw, initial(key, last));
-      else if (role === "number") out = inCaseOf(raw, newNumber(key));
+      else if (role === "number") out = newNumber(key) + raw.replace(/\d/g, "");
       else if (role === "reference") out = memo(`word:${key}`, () => makeUp.reference(key.toUpperCase()));
       // The last name of a person can also be a normal word of a firm or an address.
       else if (kind !== "Person" && parts.has(key) && !SMALL.has(key) && !LEGAL.has(key)) out = inCaseOf(raw, newWord(key));

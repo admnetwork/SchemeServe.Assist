@@ -66,6 +66,12 @@ describe("the names of a clean copy", () => {
     expect(copy.text).toMatch(/^(\S+) (\S+), \1 \2, \*\*\1\*\* \2, and (?!Ostler)\S+ &amp; (?!Vane)\S+$/);
   });
 
+  it("replaces one letter of a firm or a flat in its own letter case, and a name in a script with no capitals", () => {
+    expect(make("A&B Motors", [company("A&B Motors")]).copy.text).toMatch(/^(?!A)[A-Z]&(?!B)[A-Z] Motors$/);
+    expect(make("Flat 2A, Marlby Road", [address("Flat 2A, Marlby Road")]).copy.text).toMatch(/^Flat \dA, [A-Z][a-z]+ Road$/);
+    expect(make("李小龙 called", [person("李小龙")]).copy.text).toMatch(/^[A-Z][a-z]+ called$/);
+  });
+
   it("replaces each character of two values that share a word", () => {
     const { copy } = make("Kofi Brandreth & Daughters", [person("Kofi Brandreth"), company("Brandreth & Daughters")]);
     expect(copy.text).toMatch(/^(?!Kofi)\S+ (?!Brandreth)\S+ & Daughters$/);

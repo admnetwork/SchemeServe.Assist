@@ -154,7 +154,7 @@ function hash(text: string): number {
 export function inCaseOf(original: string, text: string): string {
   const letters = original.replace(/[^\p{L}]/gu, "");
   if (letters.length > 1 && letters === letters.toUpperCase() && letters !== letters.toLowerCase()) return text.toUpperCase();
-  return letters !== "" && letters === letters.toLowerCase() ? text.toLowerCase() : text;
+  return letters !== letters.toUpperCase() && letters === letters.toLowerCase() ? text.toLowerCase() : text;
 }
 
 // The new characters at the places of the old ones, so that spaces and marks stay. Null when the counts differ.

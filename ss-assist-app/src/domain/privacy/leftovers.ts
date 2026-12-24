@@ -36,6 +36,8 @@ function needlesOf(values: readonly ReviewValue[], choices: Choices, source: Sou
       const bare = value.kind === "Person" ? text.replace(TITLE, "") : text;
       const plain = plainOf(bare);
       add(plain, value, value.kind, !/[^\p{L}\p{M}\d]/u.test(bare.trim()) && isNormal(plain));
+      // "O'Mockley" also gives "Mockley".
+      if (value.kind === "Person") for (const [, tail] of fold(bare).text.matchAll(/'(\p{L}{3,})/gu)) add(tail!, value, value.kind, isNormal(tail!));
       if (value.kind === "Phone") add(plain.replace(/^(?:00)?44/, "").replace(/^0+/, ""), value, value.kind, false, true);
       if (value.kind === "Email" || value.kind === "Website") {
         const [local = "", domain = ""] = value.kind === "Email" ? fold(text).text.split("@") : ["", fold(text).text.replace(/^(?:https?:\/\/)?(?:www\.)?/, "").split("/")[0]];
