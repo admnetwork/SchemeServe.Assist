@@ -172,9 +172,9 @@ describe("statusStep", () => {
 // Review of slice 5 Task 13: the Confirm text of a status change and the email warning come from two places. On each
 // environment the box must hold exactly one sentence about the recipients of the emails.
 describe("confirmTail and the email warning", () => {
-  it("names the recipients once on dev, labs, and beta, with the warning that EMAIL_OPERATIONS adds", () => {
+  it("names the recipients once on each environment, with the warning that EMAIL_OPERATIONS adds", () => {
     expect(EMAIL_OPERATIONS.has("case.set-status")).toBe(true);
-    for (const environment of ["dev", "labs", "beta"] as const) {
+    for (const environment of ["dev", "labs", "beta", "live"] as const) {
       const warning = EMAIL_OPERATIONS.has("case.set-status") ? emailWarning(environment) : null;
       const text = `${STATUS_TEXT.confirmLead} ${environment}${confirmTail(environment)}${warning === null ? "" : ` ${warning}`}`;
       const sentences = text.split(/(?<=\.)\s+/).filter((sentence) => /recipients/.test(sentence));
@@ -183,7 +183,7 @@ describe("confirmTail and the email warning", () => {
   });
 
   it("uses one list of the environments where the emails are real", () => {
-    expect([...REAL_EMAIL_ENVIRONMENTS].sort()).toEqual(["beta", "labs"]);
+    expect([...REAL_EMAIL_ENVIRONMENTS].sort()).toEqual(["beta", "labs", "live"]);
     for (const environment of ["dev", "labs", "beta", "live"] as const) {
       expect(emailWarning(environment) !== null).toBe(REAL_EMAIL_ENVIRONMENTS.has(environment));
       const check = emailsAreReal.run({ caseRecordId: 1, status: "Quotation", referred: false, target: "On Cover", environment });

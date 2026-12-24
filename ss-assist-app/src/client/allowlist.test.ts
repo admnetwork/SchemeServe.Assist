@@ -1,23 +1,101 @@
 import { describe, expect, it } from "vitest";
 import { canCheck, canSend, canWrite, CHECK_ROUTES, READ_POST_ROUTES, WRITE_ROUTES } from "./allowlist";
+import { ENVIRONMENTS, type EnvironmentName } from "./environments";
+import { openSession, type SessionMode } from "./session";
 
 const dev = { environment: "dev", base: "https://api.dev.schemeserve.com", readOnly: false } as const;
-// A live session is always read-only (session.ts, openSession).
+// A session of the own login on live. It is read-only (session.ts, openSession).
 const live = { environment: "live", base: "https://api.schemeserve.com", readOnly: true } as const;
 
 describe("canWrite", () => {
-  it("allows a known base that is not live and not read-only", () => {
+  it("allows a known base that is not read-only", () => {
     expect(canWrite(dev)).toBe(true);
   });
 
+  it("allows live when the session is not read-only", () => {
+    expect(canWrite({ ...live, readOnly: false })).toBe(true);
+  });
+
   it.each([
-    ["live", live],
+    ["the own login on live", live],
     ["a read-only session", { ...dev, readOnly: true }],
     ["an unknown base", { ...dev, base: "https://api.dev.schemeserve.com.evil.test" }],
     ["a base with a trailing slash", { ...dev, base: "https://api.dev.schemeserve.com/" }],
     ["a live base under another name", { ...dev, base: "https://api.schemeserve.com" }],
   ])("refuses %s", (_name, session) => {
     expect(canWrite(session)).toBe(false);
+  });
+
+  const NAMES = Object.keys(ENVIRONMENTS) as EnvironmentName[];
+  const MISMATCHES = NAMES.flatMap((environment) => NAMES.filter((other) => other !== environment).map((other) => [other, environment] as const));
+
+  it.each(MISMATCHES)("refuses the base of %s under the name of %s", (other, environment) => {
+    expect(canWrite({ environment, base: ENVIRONMENTS[other].base, readOnly: false })).toBe(false);
+  });
+});
+
+// Slice 13 Task 1: the sessions that openSession makes, in each mode on each environment. Only the own login on live
+// cannot write.
+describe("canSend in each mode on each environment", () => {
+  const LOCK_ID = "QUJD";
+  const WRITES: readonly (readonly ["POST" | "PATCH", string])[] = [
+    ["POST", "/questionsets/scheme/12/"],
+    ["POST", "/questionsets/scheme/12:publish"],
+    ["POST", "/interfaceaccess/access"],
+    ["POST", `/interfaceaccess/access/${LOCK_ID}:release`],
+    ["POST", "/quote/900003:setstatus"],
+    ["POST", "/quote/"],
+    ["POST", "/quote/adjustment"],
+    ["POST", "/quote/renewal"],
+    ["POST", "/fileuploads/upload"],
+    ["POST", "/documents/"],
+    ["POST", "/schemes/"],
+    ["POST", "/insurers/"],
+    ["POST", "/datalookups/"],
+    ["POST", "/datalookups/fromfile"],
+    ["POST", "/endorsements/"],
+    ["POST", "/rules/"],
+    ["POST", "/documenttemplates/"],
+    ["POST", "/documenttemplates/12:uploaddocument"],
+    ["PATCH", "/endorsements/12"],
+    ["PATCH", "/rules/12"],
+    ["PATCH", "/emails/templates/12"],
+    ["POST", "/ratings/"],
+  ];
+  const CASES: readonly (readonly [SessionMode, EnvironmentName, boolean])[] = [
+    ["cookie", "dev", true],
+    ["cookie", "labs", true],
+    ["cookie", "beta", true],
+    ["cookie", "live", true],
+    ["own", "dev", true],
+    ["own", "labs", true],
+    ["own", "beta", true],
+    ["own", "live", false],
+  ];
+
+  it("has one sample for each write route", () => {
+    expect(WRITES).toHaveLength(WRITE_ROUTES.length);
+    for (const route of WRITE_ROUTES) {
+      expect(WRITES.filter(([method, path]) => method === route.method && route.pattern.test(path)), String(route.pattern)).toHaveLength(1);
+    }
+  });
+
+  it.each(CASES)("a %s session on %s can write: %s", (mode, environment, writes) => {
+    const { identity } = openSession({ mode, environment, accountId: 7, userId: 42 });
+    expect(canWrite(identity)).toBe(writes);
+    for (const [method, path] of WRITES) expect(canSend(identity, method, path), `${method} ${path}`).toBe(writes);
+  });
+
+  it.each(CASES)("a %s session on %s can run a check and the log search", (mode, environment) => {
+    const { identity } = openSession({ mode, environment, accountId: 7, userId: 42 });
+    expect(canCheck(identity)).toBe(true);
+    expect(canSend(identity, "POST", "/quote/0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01:validate-all")).toBe(true);
+    expect(canSend(identity, "POST", "/logs/search/adm")).toBe(true);
+  });
+
+  it("a cookie session on live still cannot send a route that is not in the list", () => {
+    const { identity } = openSession({ mode: "cookie", environment: "live", accountId: 7, userId: 42 });
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) expect(canSend(identity, method, "/schemes/9")).toBe(false);
   });
 });
 
@@ -193,7 +271,7 @@ describe("canSend with the edit lock routes", () => {
     },
   );
 
-  it.each(["/interfaceaccess/access", `/interfaceaccess/access/${ACCESS_ID}:release`])("refuses POST %s on live, read-only, and an unknown base", (path) => {
+  it.each(["/interfaceaccess/access", `/interfaceaccess/access/${ACCESS_ID}:release`])("refuses POST %s on live with the own login, read-only, and an unknown base", (path) => {
     expect(canSend(live, "POST", path)).toBe(false);
     expect(canSend({ ...dev, readOnly: true }, "POST", path)).toBe(false);
     expect(canSend({ ...dev, base: "https://example.test" }, "POST", path)).toBe(false);
@@ -257,7 +335,7 @@ describe("canSend with the status route", () => {
     expect(canSend(session, "POST", "/quote/2147483647:setstatus")).toBe(true);
   });
 
-  it("refuses the route on live, on a read-only session, and on an unknown base", () => {
+  it("refuses the route on live with the own login, on a read-only session, and on an unknown base", () => {
     expect(canSend(live, "POST", "/quote/900003:setstatus")).toBe(false);
     expect(canSend({ ...dev, readOnly: true }, "POST", "/quote/900003:setstatus")).toBe(false);
     expect(canSend({ ...beta, readOnly: true }, "POST", "/quote/900003:setstatus")).toBe(false);
@@ -297,7 +375,7 @@ describe("canSend with the status route", () => {
 
 // Slice 5 Task 1: the validation check. POST /quote/{requestId}:validate-all (QA/Controllers/ValidationController.cs:117-127,
 // prefix from SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:62). It is a check, not a business write, so it
-// is allowed on live. No other POST is allowed on live.
+// is allowed on a read-only session on live.
 describe("canSend with the check route", () => {
   const labs = { environment: "labs", base: "https://api.labs.schemeserve.com", readOnly: false } as const;
   const beta = { environment: "beta", base: "https://api.beta.schemeserve.com", readOnly: false } as const;
@@ -319,7 +397,7 @@ describe("canSend with the check route", () => {
     expect(canSend(session, "POST", "/quote/0B7C2F4E-1A2D-4C3B-9E8F-5A6B7C8D9E01:validate-all")).toBe(true);
   });
 
-  // Nic's decision, 2026-11-27: canCheck ignores readOnly, because every live session is read-only.
+  // Nic's decision, 2026-11-27: canCheck ignores readOnly, because a check is not a business write.
   it("allows the check on a read-only session", () => {
     expect(canCheck({ ...dev, readOnly: true })).toBe(true);
     expect(canSend({ ...dev, readOnly: true }, "POST", CHECK)).toBe(true);
@@ -394,9 +472,8 @@ describe("canSend with the new quote route", () => {
     expect(canSend(session, "POST", "/quote/")).toBe(true);
   });
 
-  it("refuses POST /quote/ on live and on a read-only session", () => {
+  it("refuses POST /quote/ on live with the own login and on a read-only session", () => {
     expect(canSend(live, "POST", "/quote/")).toBe(false);
-    expect(canSend({ ...live, readOnly: false }, "POST", "/quote/")).toBe(false);
     expect(canSend({ ...dev, readOnly: true }, "POST", "/quote/")).toBe(false);
     expect(canSend({ ...beta, readOnly: true }, "POST", "/quote/")).toBe(false);
     expect(canSend({ ...dev, base: "https://example.test" }, "POST", "/quote/")).toBe(false);
@@ -437,9 +514,8 @@ describe("canSend with the attach routes", () => {
     for (const path of ROUTES) expect(canSend(session, "POST", path)).toBe(true);
   });
 
-  it.each(ROUTES)("refuses POST %s on live, on a read-only session, and on an unknown base", (path) => {
+  it.each(ROUTES)("refuses POST %s on live with the own login, on a read-only session, and on an unknown base", (path) => {
     expect(canSend(live, "POST", path)).toBe(false);
-    expect(canSend({ ...live, readOnly: false }, "POST", path)).toBe(false);
     expect(canSend({ ...dev, readOnly: true }, "POST", path)).toBe(false);
     expect(canSend({ ...labs, readOnly: true }, "POST", path)).toBe(false);
     expect(canSend({ ...dev, base: "https://example.test" }, "POST", path)).toBe(false);
@@ -484,9 +560,8 @@ describe("canSend with the adjustment route", () => {
     expect(canSend(session, "POST", ROUTE)).toBe(true);
   });
 
-  it("refuses it on live, on a read-only session, and on an unknown base", () => {
+  it("refuses it on live with the own login, on a read-only session, and on an unknown base", () => {
     expect(canSend(live, "POST", ROUTE)).toBe(false);
-    expect(canSend({ ...live, readOnly: false }, "POST", ROUTE)).toBe(false);
     expect(canSend({ ...dev, readOnly: true }, "POST", ROUTE)).toBe(false);
     expect(canSend({ ...labs, readOnly: true }, "POST", ROUTE)).toBe(false);
     expect(canSend({ ...dev, base: "https://example.test" }, "POST", ROUTE)).toBe(false);
@@ -525,9 +600,8 @@ describe("canSend with the renewal route", () => {
     expect(canSend(session, "POST", ROUTE)).toBe(true);
   });
 
-  it("refuses it on live, on a read-only session, and on an unknown base", () => {
+  it("refuses it on live with the own login, on a read-only session, and on an unknown base", () => {
     expect(canSend(live, "POST", ROUTE)).toBe(false);
-    expect(canSend({ ...live, readOnly: false }, "POST", ROUTE)).toBe(false);
     expect(canSend({ ...dev, readOnly: true }, "POST", ROUTE)).toBe(false);
     expect(canSend({ ...beta, readOnly: true }, "POST", ROUTE)).toBe(false);
     expect(canSend({ ...dev, base: "https://example.test" }, "POST", ROUTE)).toBe(false);
@@ -567,9 +641,8 @@ describe("canSend with the create routes", () => {
       expect(canSend(session, "POST", route)).toBe(true);
     });
 
-    it("is refused on live, on a read-only session, and on an unknown base", () => {
+    it("is refused on live with the own login, on a read-only session, and on an unknown base", () => {
       expect(canSend(live, "POST", route)).toBe(false);
-      expect(canSend({ ...live, readOnly: false }, "POST", route)).toBe(false);
       expect(canSend({ ...dev, readOnly: true }, "POST", route)).toBe(false);
       expect(canSend({ ...beta, readOnly: true }, "POST", route)).toBe(false);
       expect(canSend({ ...dev, base: "https://example.test" }, "POST", route)).toBe(false);
@@ -618,9 +691,8 @@ describe("canSend with the lookup file route", () => {
     expect(canSend(session, "POST", ROUTE)).toBe(true);
   });
 
-  it("is refused on live, on a read-only session, and on an unknown base", () => {
+  it("is refused on live with the own login, on a read-only session, and on an unknown base", () => {
     expect(canSend(live, "POST", ROUTE)).toBe(false);
-    expect(canSend({ ...live, readOnly: false }, "POST", ROUTE)).toBe(false);
     expect(canSend({ ...dev, readOnly: true }, "POST", ROUTE)).toBe(false);
     expect(canSend({ ...beta, readOnly: true }, "POST", ROUTE)).toBe(false);
     expect(canSend({ ...dev, base: "https://example.test" }, "POST", ROUTE)).toBe(false);
@@ -656,9 +728,8 @@ describe("canSend with the template routes", () => {
     for (const path of ROUTES) expect(canSend(session, "POST", path), path).toBe(true);
   });
 
-  it.each(ROUTES)("refuses POST %s on live, on a read-only session, and on an unknown base", (path) => {
+  it.each(ROUTES)("refuses POST %s on live with the own login, on a read-only session, and on an unknown base", (path) => {
     expect(canSend(live, "POST", path)).toBe(false);
-    expect(canSend({ ...live, readOnly: false }, "POST", path)).toBe(false);
     expect(canSend({ ...dev, readOnly: true }, "POST", path)).toBe(false);
     expect(canSend({ ...dev, base: "https://example.test" }, "POST", path)).toBe(false);
     expect(canSend({ ...dev, base: "https://api.schemeserve.com" }, "POST", path)).toBe(false);
@@ -771,9 +842,8 @@ describe("canSend with the endorsement update", () => {
     expect(canSend(session, "PATCH", "/endorsements/2147483647")).toBe(true);
   });
 
-  it("refuses PATCH on live, on a read-only session, and on an unknown base", () => {
+  it("refuses PATCH on live with the own login, on a read-only session, and on an unknown base", () => {
     expect(canSend(live, "PATCH", ROUTE)).toBe(false);
-    expect(canSend({ ...live, readOnly: false }, "PATCH", ROUTE)).toBe(false);
     expect(canSend({ ...dev, readOnly: true }, "PATCH", ROUTE)).toBe(false);
     expect(canSend({ ...dev, base: "https://example.test" }, "PATCH", ROUTE)).toBe(false);
     expect(canSend({ ...dev, base: "https://api.schemeserve.com" }, "PATCH", ROUTE)).toBe(false);
@@ -821,9 +891,8 @@ describe("canSend with the rule update", () => {
     expect(canSend(session, "PATCH", "/rules/2147483647")).toBe(true);
   });
 
-  it("refuses PATCH on live, on a read-only session, and on an unknown base", () => {
+  it("refuses PATCH on live with the own login, on a read-only session, and on an unknown base", () => {
     expect(canSend(live, "PATCH", ROUTE)).toBe(false);
-    expect(canSend({ ...live, readOnly: false }, "PATCH", ROUTE)).toBe(false);
     expect(canSend({ ...dev, readOnly: true }, "PATCH", ROUTE)).toBe(false);
     expect(canSend({ ...dev, base: "https://example.test" }, "PATCH", ROUTE)).toBe(false);
     expect(canSend({ ...dev, base: "https://api.schemeserve.com" }, "PATCH", ROUTE)).toBe(false);
@@ -857,9 +926,8 @@ describe("canSend with the rating create", () => {
     expect(canSend(session, "POST", ROUTE)).toBe(true);
   });
 
-  it("refuses POST on live, on a read-only session, and on an unknown base", () => {
+  it("refuses POST on live with the own login, on a read-only session, and on an unknown base", () => {
     expect(canSend(live, "POST", ROUTE)).toBe(false);
-    expect(canSend({ ...live, readOnly: false }, "POST", ROUTE)).toBe(false);
     expect(canSend({ ...dev, readOnly: true }, "POST", ROUTE)).toBe(false);
     expect(canSend({ ...dev, base: "https://example.test" }, "POST", ROUTE)).toBe(false);
     expect(canSend({ ...dev, base: "https://api.schemeserve.com" }, "POST", ROUTE)).toBe(false);

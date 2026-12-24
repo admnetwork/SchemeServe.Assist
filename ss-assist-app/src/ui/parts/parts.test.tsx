@@ -231,15 +231,15 @@ describe("ConfirmBox email warning", () => {
   const warning = (environment: string) =>
     `On ${environment} the emails that the platform sends are real: they go to the scheme's own recipients, not to a test inbox.`;
 
-  it.each(["labs", "beta"] as const)("gives the full warning on %s, in words that fit a status change and a quote", (environment) => {
+  it.each(["labs", "beta", "live"] as const)("gives the full warning on %s, in words that fit a status change and a quote", (environment) => {
     expect(emailWarning(environment)).toBe(warning(environment));
   });
 
-  it.each(["dev", "live"] as const)("gives no warning on %s", (environment) => {
-    expect(emailWarning(environment)).toBeNull();
+  it("gives no warning on dev", () => {
+    expect(emailWarning("dev")).toBeNull();
   });
 
-  it.each(["labs", "beta"] as const)("shows the warning on %s after the text, in the same sentence run", (environment) => {
+  it.each(["labs", "beta", "live"] as const)("shows the warning on %s after the text, in the same sentence run", (environment) => {
     render(<ConfirmBox count={1} environment={environment} state={{ kind: "blocked", reason: "Wait" }} text="Writes 1 change." emails />);
     expect(screen.getByText(/^Writes 1 change\./).textContent).toBe(`Writes 1 change. ${warning(environment)}`);
   });
@@ -261,11 +261,48 @@ describe("ConfirmBox email warning", () => {
   });
 
   it("names no recipient", () => {
-    for (const environment of ["labs", "beta"] as const) {
+    for (const environment of ["labs", "beta", "live"] as const) {
       const text = emailWarning(environment)!;
       expect(text).not.toMatch(/@/);
       expect(text).not.toMatch(/\b(broker|client|agent|insurer|underwriter|customer)s?\b/i);
     }
+  });
+});
+
+// Slice 13 Task 1: a write on live affects real customers, so the box says it for each kind of write.
+describe("ConfirmBox on live", () => {
+  const LIVE_NOTE = "This is live. The change affects real customers.";
+
+  it("shows the live text and names live on the enabled button", () => {
+    const onConfirm = vi.fn();
+    render(<ConfirmBox count={1} environment="live" state={{ kind: "enabled", onConfirm }} />);
+    expect(screen.getByText(LIVE_NOTE)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm 1 change on live" }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the live text and the email warning for a write that sends emails", () => {
+    render(<ConfirmBox count={1} environment="live" state={{ kind: "blocked", reason: "Wait" }} text="Writes 1 change." emails />);
+    expect(screen.getByText(LIVE_NOTE)).toBeTruthy();
+    expect(screen.getByText(/^Writes 1 change\./).textContent).toBe(`Writes 1 change. ${emailWarning("live")}`);
+  });
+
+  it("shows the live text and no email warning for a save", () => {
+    render(<ConfirmBox count={1} unit="step" environment="live" state={{ kind: "blocked", reason: "Wait" }} save="Saves 1 change." />);
+    expect(screen.getByText(LIVE_NOTE)).toBeTruthy();
+    expect(screen.queryByText(/emails that the platform sends are real/)).toBeNull();
+  });
+
+  it("keeps the live text after Confirm", () => {
+    render(<ConfirmBox count={1} environment="live" state={{ kind: "confirmed" }} />);
+    expect(screen.getByText(LIVE_NOTE)).toBeTruthy();
+    expect(screen.getByText("Confirmed")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it.each(["dev", "labs", "beta"] as const)("shows no live text on %s", (environment) => {
+    render(<ConfirmBox count={1} environment={environment} state={{ kind: "blocked", reason: "Wait" }} text="Writes 1 change." emails />);
+    expect(screen.queryByText(/real customers/)).toBeNull();
   });
 });
 
