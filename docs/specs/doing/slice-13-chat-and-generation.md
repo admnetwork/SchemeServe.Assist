@@ -335,6 +335,13 @@ The date of today (Task 17):
 - The Worker writes it as one line after the fixed part of the system message. The fixed part stays the same, so cached input still applies.
 - A list of cases with "last week" or "this month" gets exact dates from the model. The tool line and the filters of the list show these dates to the person.
 
+The fact of the open case (Task 17):
+
+- Each request says if a case is open in the page, and if "Open case" is on. The page sends two booleans, and the Worker writes one line after the date.
+- No case id, no status, and no other data of the case goes with them.
+- With "Open case" off, the line says that a status change of the open case needs no read.
+- The note of `show_rules`, `show_warnings`, and `list_cases` names the filters that are set, or says that none is set.
+
 The rules of `map_submission` and `propose_quote` (Task 17):
 
 - `map_submission` starts the mapping of a submission that has none, because the person chose to answer by hand or the mapping failed. It returns at once. It does not start over an answer of the person, because the mapping removes the answers.

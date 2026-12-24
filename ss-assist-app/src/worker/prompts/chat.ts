@@ -1,4 +1,5 @@
 import { dayAndDate } from "../../domain/case/date-words";
+import type { CaseFacts } from "../../domain/chat/request";
 import { canBuildText, cannotBuildText } from "../../domain/change/can-build";
 
 // The fixed part of the system message of the chat (slice 13 Task 7). It is the same for each request, so that cached input applies.
@@ -27,5 +28,16 @@ export const CHAT_SYSTEM_TEXT = [
   "When the person wants to report a fault of Assist, call report_problem with a draft of the words. For an opinion or an idea about Assist, call give_feedback. Both forms also have a button below the message box: \"Report a problem\" and \"Give feedback\". The person copies or downloads the file and sends it. Assist sends it to nobody, so never say that you sent or filed a report.",
 ].join("\n");
 
-// The date comes last, so that the start of the request stays the same on each day. today is a calendar date that the route checked.
-export const chatSystemText = (today: string | undefined): string => (today === undefined ? CHAT_SYSTEM_TEXT : `${CHAT_SYSTEM_TEXT}\nToday is ${dayAndDate(today)}.`);
+const CASE_OPEN = "A case is open in the page.";
+const CASE_OFF = `${CASE_OPEN} "Open case" is off, so you cannot read the case. The person can turn it on in the "Can see" panel below the message box. A status change of the open case needs no read: call propose_status_change with no caseId.`;
+
+function caseLine({ caseOpen, caseShared }: CaseFacts): string[] {
+  if (caseOpen === undefined) return [];
+  if (!caseOpen) return ["No case is open in the page."];
+  return [caseShared ? CASE_OPEN : CASE_OFF];
+}
+
+// The date and the fact of the open case come last, so that the start of the request stays the same. today is a calendar date, and the
+// facts are booleans. The route checked them.
+export const chatSystemText = (today: string | undefined, facts: CaseFacts = {}): string =>
+  [CHAT_SYSTEM_TEXT, ...(today === undefined ? [] : [`Today is ${dayAndDate(today)}.`]), ...caseLine(facts)].join("\n");

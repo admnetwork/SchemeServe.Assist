@@ -41,7 +41,7 @@ Any other key, at any level, gets 400. A prompt that is too large for the model 
 
 ## The chat route
 
-`POST /apps/assist/api/chat` makes one model call and streams the reply. The body is `{messages, mode, tools, today}` (`src/domain/chat/request.ts`). `today` is the date of the person as YYYY-MM-DD, and the Worker writes it after the fixed part of the system message. `mode` is `fast` or `deep`, and `tools` holds the names of registry tools. The Worker sets the system message, the tool definitions, and the effort.
+`POST /apps/assist/api/chat` makes one model call and streams the reply. The body is `{messages, mode, tools, today, caseOpen, caseShared}` (`src/domain/chat/request.ts`). `today` is the date of the person as YYYY-MM-DD, and the Worker writes it after the fixed part of the system message. `caseOpen` and `caseShared` are booleans: a case is open in the page, and the chat can read it. The Worker writes one line from them. `mode` is `fast` or `deep`, and `tools` holds the names of registry tools. The Worker sets the system message, the tool definitions, and the effort.
 
 A 200 reply has one JSON object on each line. `src/domain/chat/stream.ts` defines the events and has the parser of the browser. The other statuses are those of the act route. The Worker gives 404 when its environment does not have `CHAT_ENABLED = "true"`. An assistant message can have at most 200 tool calls.
 

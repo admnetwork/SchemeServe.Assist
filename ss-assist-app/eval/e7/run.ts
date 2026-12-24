@@ -1,6 +1,6 @@
 import { afterReply, NEW_TURN, type TurnState } from "../../src/domain/chat/turn";
 import { CHAT_TOOLS, runCall } from "../../src/domain/chat/registry";
-import type { ChatMode, ChatTurnMessage } from "../../src/domain/chat/request";
+import { caseFacts, type ChatMode, type ChatTurnMessage } from "../../src/domain/chat/request";
 import type { ChatPorts, ChatState } from "../../src/domain/chat/tool";
 import { claimsProposal, noProposalResult } from "../../src/domain/chat/proposal-claim";
 import { conversationOf } from "../../src/domain/chat/said";
@@ -34,12 +34,19 @@ export async function runTurn({ messages, state, ports, mode, base, today = TODA
   let called = false;
   // The scheme and the version that are open now. A read after a change of the version is not a repeated call.
   let scheme = state.scheme;
+  // As in the page: a case that a tool opens is open, and "Open case" is off for it.
+  let facts = caseFacts(state);
   const views: ChatPorts["views"] = {
     ...ports.views,
     openScheme: async (next) => {
       const opened = await ports.views.openScheme(next);
       if (opened) scheme = next;
       return opened;
+    },
+    openCase: async (caseId) => {
+      const shown = await ports.views.openCase(caseId);
+      if (shown.ok) facts = { caseOpen: true, caseShared: false };
+      return shown;
     },
     proposeStatus: async (wanted) => {
       const shown = await ports.views.proposeStatus(wanted);
@@ -57,7 +64,7 @@ export async function runTurn({ messages, state, ports, mode, base, today = TODA
     let text = "";
     let calls: readonly { id: string; name: string; arguments: string }[] = [];
     modelCalls += 1;
-    for await (const event of sendChat(send as never, { messages, mode, tools: CHAT_TOOLS.map(({ name }) => name), today }, new AbortController().signal, { data: "real" })) {
+    for await (const event of sendChat(send as never, { messages, mode, tools: CHAT_TOOLS.map(({ name }) => name), today, ...facts }, new AbortController().signal, { data: "real" })) {
       if (event.type === "text") text += event.text;
       else if (event.type === "error") return done(event.error);
       else if (event.type === "end") {

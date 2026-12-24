@@ -7,7 +7,7 @@ import { startLine } from "../../client/session-log";
 import { writeCount } from "../../client/write-count";
 import { UNKNOWN_LABEL, type ChatPrivacy } from "../../domain/chat/hide-request";
 import { CHAT_TOOLS, runCall, type ToolOutcome } from "../../domain/chat/registry";
-import { MAX_CALLS_PER_MESSAGE, type ChatMode, type ChatTurnMessage } from "../../domain/chat/request";
+import { caseFacts, MAX_CALLS_PER_MESSAGE, type ChatMode, type ChatTurnMessage } from "../../domain/chat/request";
 import { keepShared, sourcesOf, START_SHARES, type CallStamp, type Shares, type Stamp } from "../../domain/chat/sources";
 import { claimsProposal, noProposalResult } from "../../domain/chat/proposal-claim";
 import { conversationOf } from "../../domain/chat/said";
@@ -526,7 +526,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
           const sent: CallStamp = { shares, hidden: turn.hide };
           history.current = keepShared(history.current, stamps.current, shares, turn.hide, isTool);
           for (const message of history.current) for (const name of PERSONAL_SOURCES) if (stamps.current.results.get(message)?.shares[name]) used.current.add(name);
-          const body = { messages: history.current, mode: turn.mode, tools: CHAT_TOOLS.map((tool) => tool.name), today: localToday() };
+          const body = { messages: history.current, mode: turn.mode, tools: CHAT_TOOLS.map((tool) => tool.name), today: localToday(), ...caseFacts(latest.current.state()) };
           const reason = turn.hide ? whyNot() : undefined;
           // With no labels, sendChat sends nothing.
           const privacy: ChatPrivacy = turn.hide ? { data: "hide", labels: reason === undefined ? labels : undefined } : { data: "real" };

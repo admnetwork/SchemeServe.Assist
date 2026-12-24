@@ -40,7 +40,7 @@ Usage logging ([Usage Logging](usage-logging.md)):
 
 - `X-Assist-Job` has one strict grammar. A bad header gives an event with no job, and never refuses the request.
 - `POST /apps/assist/api/usage` has the access and origin checks of the act route. It also has strict keys, closed lists, a limit of 4 KiB, and a rate limit for each user.
-- `POST /apps/assist/api/chat` has the access, origin, and size checks of the act route. The body holds messages, a mode, tool names, and the date of today only. The date must be a calendar date, because the Worker puts it in the system message. A system message, a tool definition, an effort, or another key gives 400.
+- `POST /apps/assist/api/chat` has the access, origin, and size checks of the act route. The body holds messages, a mode, tool names, the date of today, and two booleans on the open case only. The date must be a calendar date, because the Worker puts it in the system message. The booleans say if a case is open and if the chat can read it. The Worker writes the text for them, and no data of the case goes with them. A system message, a tool definition, an effort, or another key gives 400.
 - The chat route and the transcribe route exist only in an environment with `CHAT_ENABLED = "true"` in `wrangler.api.toml`. Each other environment gives 404 before it reads the body.
 - The chat route and the transcribe route have a rate limit for each user. The Worker checks the session and the limit before it reads the body. A lost binding gives 503. The check itself logs nothing.
 - `readChatRequest` in `src/domain/chat/request.ts` must stay linear in the size of the body. One assistant message has at most 200 calls.
