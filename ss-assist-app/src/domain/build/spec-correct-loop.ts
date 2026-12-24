@@ -5,10 +5,12 @@ import { compareBuild, type Fault } from "./spec-compare";
 import { applyCorrection, faultId, sendableFaults, type CorrectionChange, type CorrectionReply, type NotKept, type Refused } from "./spec-correct";
 import { correctionInput, type CorrectionInput } from "./spec-correct-input";
 import { faultWords, withoutNames } from "./spec-fault-words";
+import { moveCovers, type PlaceDoubt, type PlaceMove } from "./spec-place";
 import { setRequired, type RequiredChange, type RequiredKept } from "./spec-required";
 import type { SpecSection } from "./spec-sections";
 
-// The rounds of the correction of a built specification (slice 11 Task 33). Code sets required, compares the build with the
+// The rounds of the correction of a built specification (slice 11 Task 33). Code moves the covers that belong in each item
+// (spec-place.ts), sets required, compares the build with the
 // checklist, and the model gets one call for each section that has a fault. Then the same again, at most MAX_ROUNDS times.
 //
 // The module makes no call. The caller makes the call for next with correctionInputOf, and gives the outcome to
@@ -53,6 +55,9 @@ export type CorrectionState = {
   required: RequiredChange[];
   // The questions that a rule of SchemeServe keeps optional.
   kept: RequiredKept[];
+  // The covers that code moved to a MultiPage, and those that it did not move but that belong there.
+  moves: PlaceMove[];
+  notMoved: PlaceDoubt[];
   changes: (CorrectionChange & { sectionId: string; round: number })[];
   corrected: { sectionId: string; id: string; text: string }[];
   // The replies that code did not use, or not all of it. call is the place of the call in calls.
@@ -141,13 +146,29 @@ function mergeRequired(old: readonly RequiredChange[], next: readonly RequiredCh
   return [...byName.values()];
 }
 
+// The changes that code makes with no model call. The place comes first, because the required setting depends on it.
+function followSpecification(from: SpecBuild, checklist: Checklist) {
+  const { build: placed, moves, doubts } = moveCovers(from, checklist);
+  return { ...setRequired(placed, checklist), moves, notMoved: doubts };
+}
+
+// The records of the correction with the new name of each question that moved.
+function withNewNames<T extends Pick<CorrectionState, "answers" | "required" | "changes">>(state: T, moves: readonly PlaceMove[]): T {
+  if (moves.length === 0) return state;
+  const names = new Map(moves.map(({ from, name }) => [from, name]));
+  const renamed = <R extends { name: string }>(record: R): R => ({ ...record, name: names.get(record.name) ?? record.name });
+  const ids = new Map(moves.map(({ from, name }) => [`invented:${from}`, `invented:${name}`]));
+  const answers = Object.fromEntries(Object.entries(state.answers).map(([id, answer]) => [ids.get(id) ?? id, answer]));
+  return { ...state, answers, required: state.required.map(renamed), changes: state.changes.map(renamed) };
+}
+
 // Start with round 1. old is the state of an earlier correction of this build, when a section ran again or the person asked
 // for another try. Its reasons, changes, and calls stay.
 export function startCorrections(from: SpecBuild, checklist: Checklist, old?: CorrectionState): CorrectionState {
-  const { build, changes, kept } = setRequired(from, checklist);
-  const none = { answers: {}, changes: [], corrected: [], problems: [], calls: [] };
-  const { answers, changes: oldChanges, corrected, problems, calls } = old ?? none;
-  return withNext({ build, checklist, next: null, done: [], progress: false, answers, required: mergeRequired(old?.required ?? [], changes), kept, changes: oldChanges, corrected, problems, calls }, 1);
+  const { build, changes, kept, moves, notMoved } = followSpecification(from, checklist);
+  const none = { answers: {}, required: [], moves: [], changes: [], corrected: [], problems: [], calls: [] };
+  const { answers, required, moves: oldMoves, changes: oldChanges, corrected, problems, calls } = withNewNames(old ?? none, moves);
+  return withNext({ build, checklist, next: null, done: [], progress: false, answers, required: mergeRequired(required, changes), kept, moves: [...oldMoves, ...moves], notMoved, changes: oldChanges, corrected, problems, calls }, 1);
 }
 
 // The place of the next call in its round, for the progress text.
@@ -177,17 +198,27 @@ export function recordCorrection(state: CorrectionState, outcome: CorrectionOutc
   const words = new Map(openFaults(state).map(({ id, text }) => [id, text]));
   const result = applyCorrection({ build: state.build, checklist: state.checklist, sectionId, faults, reply: outcome.reply });
   const isCorrected = result.corrected.length > 0;
-  const seen = seenOf(result.build);
+  const placed = followSpecification(result.build, state.checklist);
+  const seen = seenOf(placed.build);
+  const records = withNewNames(
+    {
+      answers: { ...state.answers, ...Object.fromEntries(result.reasons.map(({ fault, reason }) => [fault, { reason, seen, call: state.calls.length }])) },
+      required: mergeRequired(state.required, result.required),
+      changes: [...state.changes, ...result.changes.map((change) => ({ ...change, sectionId, round }))],
+    },
+    placed.moves,
+  );
   return withNext(
     {
       ...state,
-      build: result.build,
+      ...records,
+      build: placed.build,
       done,
       progress: state.progress || isCorrected,
-      answers: { ...state.answers, ...Object.fromEntries(result.reasons.map(({ fault, reason }) => [fault, { reason, seen, call: state.calls.length }])) },
-      required: mergeRequired(state.required, result.required),
-      kept: setRequired(result.build, state.checklist).kept,
-      changes: [...state.changes, ...result.changes.map((change) => ({ ...change, sectionId, round }))],
+      required: mergeRequired(records.required, placed.changes),
+      kept: placed.kept,
+      moves: [...state.moves, ...placed.moves],
+      notMoved: placed.notMoved,
       corrected: [...state.corrected, ...result.corrected.map((fault) => ({ sectionId, id: faultId(fault), text: words.get(faultId(fault)) ?? "" }))],
       problems: result.notKept === null && result.refused.length === 0 ? state.problems : [...state.problems, { call: state.calls.length, sectionId, round, notKept: result.notKept, refused: result.refused }],
       calls: callWith(result.notKept !== null ? "not-kept" : isCorrected ? "corrected" : "no-change"),

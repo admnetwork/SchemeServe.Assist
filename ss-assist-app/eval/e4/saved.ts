@@ -47,11 +47,13 @@ const MEASURES = [
   ["Place", "place"],
 ] as const satisfies readonly (readonly [string, keyof E4KeyScore])[];
 
-function correctionText({ state, rounds, calls, replayed, durationMs, promptTokens, completionTokens, requiredChanges, corrected, open, notKept }: E4Correction): string[] {
+function correctionText({ state, rounds, calls, replayed, durationMs, promptTokens, completionTokens, moves, notMoved, requiredChanges, corrected, open, notKept }: E4Correction): string[] {
   const list = (title: string, items: readonly string[]) => [`${title}: ${items.length}`, ...items.map((item) => `  - ${item}`)];
   return [
     calls === 0 ? (state === "not-run" ? "The run has no correction call. The final score has the changes of code only." : "Correction: no call was necessary.") : `Correction: ${calls} calls in ${rounds} rounds, ${Math.ceil(durationMs / 6000) / 10} minutes, ${promptTokens} prompt tokens, ${completionTokens} completion tokens`,
     ...(replayed < calls ? [`Only the first ${replayed} correction replies apply, because the code changed after the run.`] : []),
+    ...list("Covers that code moved to each item", moves),
+    ...list("Covers that code did not move", notMoved),
     ...list("Required settings that code changed", requiredChanges),
     ...list("Corrected faults", corrected),
     ...list("Faults that stay", open.map(({ text, reason, cause }) => `${text} ${reason === null ? "No reason." : `The model says${cause == null ? "" : " (from before a change of the questions)"}: ${reason}`}`)),

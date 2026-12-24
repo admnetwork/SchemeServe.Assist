@@ -166,6 +166,9 @@ export type E4Correction = {
   durationMs: number;
   promptTokens: number;
   completionTokens: number;
+  // The covers that code moved to a MultiPage, and those that it did not move but that belong there.
+  moves: string[];
+  notMoved: string[];
   requiredChanges: string[];
   corrected: string[];
   open: OpenFault[];
@@ -233,6 +236,8 @@ function correctionReport(state: CorrectionState | null, lines: readonly E1Line[
     durationMs: sum(timeOf),
     promptTokens: sum(({ promptTokens }) => promptTokens),
     completionTokens: sum(({ completionTokens }) => completionTokens),
+    moves: (state?.moves ?? []).map(({ from, name, isClear }) => `${from} is now ${name}${isClear ? "" : ", and the specification does not say its place clearly"}`),
+    notMoved: (state?.notMoved ?? []).map(({ name, why }) => `${name}: ${why}`),
     requiredChanges: (state?.required ?? []).map(({ name, required }) => `${name}: ${required ? "required" : "optional"}`),
     corrected: (state?.corrected ?? []).map(({ text }) => text),
     open: state === null ? [] : openFaults(state),
