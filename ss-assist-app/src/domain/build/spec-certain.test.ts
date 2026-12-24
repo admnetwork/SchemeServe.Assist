@@ -403,3 +403,16 @@ describe("other doubts", () => {
     expect(one(list("H2 | Floor area | Number | Yes | "), { notBuilt })).toMatchObject({ leftOut: [], faults: [{ kind: "missing", statement: notBuilt }] });
   });
 });
+
+describe("words with no if or when", () => {
+  it.each([["Skip this for shops with no owner", false], ["Dogs: mandatory. Cats: leave blank", false], ["Assumes H1 = Yes", false], ["Shop owners only", true]])("are a doubt in the notes: %s", (note, required) => {
+    const body = list("H1 | Any pets kept? | Yes/No | Yes | ", `H2 | Names | Text | Yes | ${note}`);
+    const reply = { operations: [q("Pets", "Any pets kept?", YES), q("PetNames", "Names", "Text", { required: false })] };
+    expect(notes(one(body, reply)).filter(([what]) => what === "condition")).toHaveLength(1);
+    expect(after(body, reply).flags).toMatchObject({ PetNames: required });
+  });
+
+  it.each(["Floor area is not built as a number.", "Floor area was left out by the old scheme.", "Floor area is calculated into the rate, and I built it."])("do not leave a question out: %s", (notBuilt) => {
+    expect(one(list("H2 | Floor area | Number | Yes | "), { notBuilt })).toMatchObject({ leftOut: [], faults: [{ kind: "missing", statement: notBuilt }] });
+  });
+});
