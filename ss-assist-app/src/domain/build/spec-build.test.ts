@@ -42,6 +42,8 @@ function addQuestion(formName: string, controlType = "Text", page = "PagePropert
 
 const ADD_SELECT: QuestionOperation = { ...addQuestion("WallType"), question: { ...addQuestion("WallType", "DropDown").question, options: [{ key: "1", value: "Brick" }] } };
 const ADD_OPTION: AddOption = { op: "add-option", formName: "WallType", option: { key: "2", value: "Timber" } };
+// The same change after the parser gave the option its answer as the label.
+const LABELLED_OPTION: AddOption = { ...ADD_OPTION, option: { key: "Timber", value: "Timber" } };
 
 type TableQuestion = TableOperation["question"];
 type Column = TableQuestion["columns"][number];
@@ -102,14 +104,35 @@ function outcomeOf(value: SectionReply, options?: BuildOptions) {
 }
 
 describe("parseSectionReply", () => {
+  it("gives each option its answer as the label, for a question, a column, a new column, and a new option", () => {
+    const names = [{ key: "BlockOfFlats", value: "Block of flats" }, { key: "House", value: "House" }];
+    const labels = [{ key: "Block of flats", value: "Block of flats" }, { key: "House", value: "House" }];
+    const column = (options: Column["options"]): Column => ({ ...newColumn("Kind", "DropDown"), options });
+    const question = addQuestion("WallType", "DropDown");
+    const replyWith = (options: typeof names) =>
+      reply({ ...question, question: { ...question.question, options } }, addTable([column(options)]), addColumns("Tenants", column(options)), { ...ADD_OPTION, option: options[0] });
+    expect(parseSectionReply(structuredClone(replyWith(names)))).toEqual({ ok: true, reply: replyWith(labels) });
+  });
+
   it("reads each operation, a table, and the columns of a table, with no reason when the changes build everything", () => {
-    const value = reply(addPage(), addQuestion("YearBuilt"), ADD_OPTION, addTable(TENANT_COLUMNS), addColumns("Tenants", newColumn("Email")));
+    const value = reply(addPage(), addQuestion("YearBuilt"), LABELLED_OPTION, addTable(TENANT_COLUMNS), addColumns("Tenants", newColumn("Email")));
     expect(parseSectionReply(structuredClone(value))).toEqual({ ok: true, reply: value });
+  });
+
+  it("gives a condition the answer when it names an option by its key, for a question and for a column", () => {
+    const options = [{ key: "BlockOfFlats", value: "Block of flats" }, { key: "House", value: "Flat" }, { key: "Flat", value: "House" }];
+    const question = addQuestion("WallType", "DropDown");
+    const operations = [{ ...question, question: { ...question.question, options } }, addTable([{ ...newColumn("Kind", "DropDown"), options }])];
+    const ask = (question: string, ...answers: string[]) => ({ show: ["Notes"], question, test: "is", answers });
+    const conditions = [ask("WallType", "BlockOfFlats", "Flat"), ask("Kind", "blockofflats"), ask("Tenants_Kind", "BlockOfFlats"), ask("Other", "BlockOfFlats")];
+    const read = parseSectionReply({ operations, conditions, notBuilt: null });
+    // "Flat" is an answer and also the key of another option, so it stays.
+    expect(read.ok && read.reply.conditions?.map(({ answers }) => answers)).toEqual([["Block of flats", "Flat"], ["Block of flats"], ["Block of flats"], ["BlockOfFlats"]]);
   });
 
   it("reads the reason for the part that the section does not build, also beside operations", () => {
     expect(parseSectionReply({ operations: [], notBuilt: " The section is a cover note. " })).toEqual({ ok: true, reply: { operations: [], notBuilt: "The section is a cover note." } });
-    const value = { operations: [ADD_OPTION], notBuilt: "A trigger." };
+    const value = { operations: [LABELLED_OPTION], notBuilt: "A trigger." };
     expect(parseSectionReply(value)).toEqual({ ok: true, reply: value });
   });
 

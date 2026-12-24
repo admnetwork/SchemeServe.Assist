@@ -984,7 +984,7 @@ The two questions to check:
 - The conditions are the one large gap. No operation could add a trigger in this run. Task 31 adds them.
 - An expert decides the two questions to check. The note of Q4 in the specification is "May differ from property address", without "the".
 - P30 and C8 depend on open questions of the key. Nic or Ben decides them.
-- Each of the 8 lists has the right answers, but 24 of the labels are names, such as `BlockOfFlats` for "Block of flats". The question editor shows `key` as the label. The scorer reports these labels, and no measure counts them. Find out what the broker sees before you accept them.
+- Each of the 8 lists has the right answers, but 24 of the labels are names, such as `BlockOfFlats` for "Block of flats". Core uses `key` as the text of the option. Since 2026-12-24, code sets the label to the answer. So the scorer now reads these replies with no wrong label.
 - The build has the page of the covers after the page of the properties. When P20 to P22 depend on the covers, they stay hidden until the person answers the later page. No measure checks this.
 - An earlier version of the scorer gave 62 of 62 for "Built" and 47 of 47 for "Required". A review found that it also gave a full score to wrong builds. It accepted a question with the opposite meaning, and its totals became smaller with the build. Do not use those results.
 

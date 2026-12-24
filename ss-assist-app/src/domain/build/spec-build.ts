@@ -214,6 +214,44 @@ function readOperation(value: unknown, path: string): Parsed<BuildChange> {
   return { ok: true, value: change };
 }
 
+type HasOptions = { options?: readonly { key: string; value: string }[] };
+
+// The label of each option is its answer. SchemeServe shows the key as the text of the option
+// (QSA/BLL/QuestionSetSerializerService.cs:687), and the model gave keys such as "BlockOfFlats". A specification gives one
+// text for an answer, so code sets the key and the model cannot change it.
+function withLabels(operation: BuildChange): BuildChange {
+  const label = <T extends { key: string; value: string }>(option: T): T => (isBlank(option.value) ? option : { ...option, key: option.value });
+  const all = <T extends HasOptions>(field: T): T => (field.options === undefined ? field : { ...field, options: field.options.map(label) });
+  if (operation.op === "add-option") return { ...operation, option: label(operation.option) };
+  if (operation.op === "add-question") return { ...operation, question: all(operation.question) };
+  if (operation.op === "add-table") return { ...operation, question: { ...operation.question, columns: operation.question.columns.map(all) } };
+  if (operation.op === "add-columns") return { ...operation, columns: operation.columns.map(all) };
+  return operation;
+}
+
+// The conditions with the answers in place of the keys, because a condition of the reply can name an option by the key that
+// withLabels replaces. An answer that is also the value of an option stays.
+function withAnswers(conditions: readonly SpecCondition[], operations: readonly BuildChange[]): SpecCondition[] {
+  const options = operations.flatMap((operation): { name: string; key: string; value: string }[] => {
+    const all = (name: string, { options: list = [] }: HasOptions) => list.map(({ key, value }) => ({ name, key, value }));
+    if (operation.op === "add-option") return [{ name: operation.formName, ...operation.option }];
+    if (operation.op === "add-question") return all(operation.question.formName, operation.question);
+    const [table, columns] = operation.op === "add-table" ? [operation.question.formName, operation.question.columns] : operation.op === "add-columns" ? [operation.formName, operation.columns] : ["", []];
+    return columns.flatMap((column) => [...all(column.formName, column), ...all(`${table}_${column.formName}`, column)]);
+  });
+  const plain = (text: string) => text.trim().toLowerCase().replace(/\s+/g, " ");
+  const same = (a: string, b: string) => plain(a) === plain(b);
+  return conditions.map((condition) => {
+    const own = options.filter(({ name }) => same(name, condition.question));
+    const answerOf = (answer: string) => {
+      if (own.some(({ value }) => same(value, answer))) return answer;
+      const values = new Set(own.filter(({ key, value }) => same(key, answer) && !isBlank(value)).map(({ value }) => value));
+      return values.size === 1 ? [...values][0]! : answer;
+    };
+    return { ...condition, answers: condition.answers.map(answerOf) };
+  });
+}
+
 // Read a section reply strictly: only operations, conditions, and notBuilt. Each operation is a change of a build op that a
 // slice 2 reader reads. notBuilt is a reason that is not blank, or null. A reply can leave out conditions, because the
 // saved replies of E4 before Task 31 have none. needsConditions is true for a reply of the model: with no such field, the
@@ -232,7 +270,8 @@ export function parseSectionReply(value: unknown, { needsConditions = false } = 
     const reason = typeof notBuilt === "string" && notBuilt.trim() !== "" ? notBuilt.trim() : null;
     if (notBuilt !== null && reason === null) issues.push({ path: "$.notBuilt", message: "expected a string that is not blank, or null" });
     if (issues.length > 0) return { ok: false, issues };
-    return { ok: true, reply: { operations: read.flatMap((item) => (item.ok ? [item.value] : [])), ...(conditions.length === 0 ? {} : { conditions }), notBuilt: reason } };
+    const changes = read.flatMap((item) => (item.ok ? [item.value] : []));
+    return { ok: true, reply: { operations: changes.map(withLabels), ...(conditions.length === 0 ? {} : { conditions: withAnswers(conditions, changes) }), notBuilt: reason } };
   } catch {
     // A getter or a proxy in the input can throw. Fixed text only.
     return { ok: false, issues: [{ path: "$", message: "could not be read" }] };
