@@ -38,6 +38,7 @@ timestamp: 2026-12-24T00:00:00Z
 - [The chat probe of GLM 5.3: 2026-12-24](#the-chat-probe-of-glm-53-2026-12-24)
 - [The speech probe of Whisper: 2026-12-24](#the-speech-probe-of-whisper-2026-12-24)
 - [The dictation probe: 2026-12-24](#the-dictation-probe-2026-12-24)
+- [The made-up presentation: 2026-12-24](#the-made-up-presentation-2026-12-24)
 - [Choices](#choices)
 
 ## How to read this page
@@ -1256,6 +1257,22 @@ The person can see a word that is there two times. A word that is gone has no si
 | Do not use | `tools` with GLM 5.3, strict on or off. | Strict off sends nested values as text, and in E6 lists and case ids as text. Strict on hangs to the time limit. |
 
 E1 gates slice 2. On each of the six runs above, GLM 5.3 passes the gate with the chosen method. Nic accepted the second run on 2026-11-26 for the slice 2 UI. He also asked for a harder set, because underwriters' requests will be harder: see [E1 with harder requests](specs/idea/e1-hard-requests.md).
+
+## The made-up presentation: 2026-12-24
+
+The set is `pnpm eval:submission`, on commit 72b683a5. It writes two made-up sets of answers in the two styles, one time each. Code reads each text and proves each answer. The data is synthetic.
+
+| Set | Style | Answers | Failed | Extra texts | Calls | Slowest call |
+|---|---|---|---|---|---|---|
+| Shop | Tidy | 25 | 0 | 0 | 4 | 55.5 s |
+| Shop | Untidy | 25 | 0 | 0 | 5 | 52.7 s |
+| Property | Tidy | 6 | 0 | 0 | 3 | 15.2 s |
+| Property | Untidy | 6 | 0 | 0 | 3 | 52.5 s |
+
+- One section of the untidy shop needed its second call. The second text passed.
+- The slowest call is far below the limit of about 235 s. The largest section here has fewer than 20 answers, so this run does not prove the limit of 20 answers.
+- One run of each document does not show how often the proof refuses a good text.
+- Some values are possible but not realistic, such as a voluntary excess near the buildings sum insured. They come from the answer sets, and not from this task.
 
 ## The chat: advice and honest counts (E7, first cases), 2026-12-24
 
