@@ -18,6 +18,8 @@ const READS_TREE = /readFileSync|readdirSync|readFile\(|import\.meta\.glob/;
 // A change to one of these can change each test.
 const REACHES_ALL = new Set(["package.json", "pnpm-lock.yaml", "tsconfig.json", "vitest.config.ts", "test/no-native-canvas.ts"]);
 const MIN_FREE_MB = 3000;
+// More test files than this is a heavy run, so it goes in the queue.
+const MAX_FILES = 250;
 
 /** Selects the files to give to `vitest related`. `sources` maps each code file of the package to its text. */
 export function selectFiles(changed, sources) {
@@ -29,12 +31,23 @@ export function selectFiles(changed, sources) {
       continue;
     }
     const name = path.basename(file);
-    for (const [source, text] of sources) if (text.includes(name)) files.add(source);
+    for (const [source, text] of sources) if (!REACHES_ALL.has(source) && text.includes(name)) files.add(source);
   }
   return { all, files: [...files].sort() };
 }
 
-function main(args) {
+/** Counts the test files that vitest selects, without a run. */
+async function countTests(root, files) {
+  const { createVitest } = await import("vitest/node");
+  const vitest = await createVitest("test", { root, watch: false, related: files.map((file) => path.join(root, file)) });
+  try {
+    return (await vitest.getRelevantTestSpecifications()).length;
+  } finally {
+    await vitest.close();
+  }
+}
+
+async function main(args) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const git = (...rest) => execFileSync("git", rest, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 });
   const lines = (text) => text.split("\0").filter(Boolean);
@@ -52,20 +65,25 @@ function main(args) {
     console.error(`test:changed: ${all.join(", ")} can change each test. No test ran. Run the full suite in the queue: pnpm test.`);
     return 3;
   }
+  const count = await countTests(root, files);
+  console.log(`test:changed: ${changed.length} changed files since ${base.slice(0, 8)} reach ${count} test files.`);
   if (args.includes("--list")) {
     console.log(files.join("\n"));
     return 0;
+  }
+  if (count > MAX_FILES && !process.env.HARNESS_HEAVY_HELD) {
+    console.error(`test:changed: more than ${MAX_FILES} test files is a heavy run. No test ran. Run this command through run-heavy.sh.`);
+    return 3;
   }
   const free = Math.floor(freemem() / 1024 / 1024);
   if (free < MIN_FREE_MB) {
     console.error(`test:changed: only ${free} MB of memory is free. No test ran. Try again later, or use run-heavy.sh.`);
     return 75;
   }
-  console.log(`test:changed: ${changed.length} changed files since ${base.slice(0, 8)}.`);
   const workers = process.env.VITEST_MAX_WORKERS ?? "3";
   const vitest = path.join(root, "node_modules/vitest/vitest.mjs");
   const run = spawnSync(process.execPath, [vitest, "related", "--run", `--maxWorkers=${workers}`, ...files], { cwd: root, stdio: "inherit" });
   return run.status ?? 1;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)));
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(await main(process.argv.slice(2)));

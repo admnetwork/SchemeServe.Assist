@@ -7,6 +7,7 @@ const sources = new Map([
   ["src/style.test.tsx", 'import css from "./parts.css?raw";'],
   ["test/bundle.ts", 'import set from "./fixtures/set.json?raw";'],
   ["src/guard.test.ts", 'const files = import.meta.glob("./**/*.ts");'],
+  ["vitest.config.ts", "css: { include: [/parts.css/] }"],
   ["scripts/reader.mjs", 'readFileSync("x");'],
 ]);
 
@@ -21,6 +22,10 @@ describe("selectFiles", () => {
       "src/style.test.tsx",
       "test/bundle.ts",
     ]);
+  });
+
+  it("does not give the vitest config to vitest, because vitest then runs each test", () => {
+    expect(selectFiles(["src/parts.css"], sources).files).not.toContain("vitest.config.ts");
   });
 
   it("leaves out a deleted code file, which vitest cannot load", () => {
