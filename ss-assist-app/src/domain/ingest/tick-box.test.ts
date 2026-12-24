@@ -98,7 +98,7 @@ describe("checkMapping: the stored form of a tick box", () => {
     expect(checked.answers.map((answer) => answer.value)).toEqual(["Post", "Yes"]);
   });
 
-  // Assist keeps the options when a Radio or a DropDown becomes a CheckBox. Core does not read them (VD:338).
+  // Assist keeps the options when a Radio or a DropDown becomes a CheckBox. Core does not read them (VD:347).
   it.each<[string, Destination, string]>([
     ["Yes and No", { kind: "question", name: "Listed" }, "Listed"],
     ["another order and case, with a select prompt", { kind: "question", name: "Old" }, "Old"],
