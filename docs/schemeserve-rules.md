@@ -151,7 +151,7 @@ This list covers only the parts of the files about question sets. The Core lines
 
 ### Questions for Jess
 
-18. **A client that can be a person or a company.** 02 "Client-Linked Question Types" asks for conditional questions or for the decision of the product owner. With both client types, a new client gets the name of the contact, also when the client is a company. See difference 6. Which question must a new product have? Assist uses one `Client.CompanyName` question until Jess answers.
+18. **A client that can be a person or a company.** See 02 "Client-Linked Question Types". It asks for conditional questions, or for the decision of the product owner. With both client types, a new client gets the name of the contact, also when the client is a company. See difference 6. Which question must a new product have? Assist uses one `Client.CompanyName` question until Jess answers.
 19. **`YN` for yes or no questions.** Is it a rule for each new product, or only for a product that has it already?
 
 ## Open points for Nic
