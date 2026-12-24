@@ -59,7 +59,7 @@ describe("before the press", () => {
     expect(acts(api)).toHaveLength(0);
     paste(TEXT);
     expect(panel().getByText(/The original text goes to the model, with each name and each number in it\./)).toBeTruthy();
-    expect(panel().getByText(/On dev, use a made-up document only\./)).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Proposal" }).textContent).not.toMatch(/made-up document/);
     await new Promise((done) => setTimeout(done, 30));
     expect(acts(api)).toHaveLength(0);
     press("Send the original text and find");
@@ -103,7 +103,7 @@ describe("the result", () => {
     await open(server(() => list(["Person", "Janet Testley"])));
     paste(TEXT);
     press("Send the original text and find");
-    expect((await panel().findByRole("alert")).textContent).toMatch(/not whole/);
+    expect((await panel().findByRole("alert")).textContent).toMatch(/not whole\. Look at the quotes below\./);
     expect(within(panel().getByRole("list", { name: "Quotes that are not in the text" })).getByText(/Janet Testley/)).toBeTruthy();
   });
 
@@ -255,7 +255,7 @@ describe("images and short lists", () => {
     await open(server(() => list(["Person", "Jane Testley"])));
     paste("![]()\nJane Testley");
     press("Send the original text and find");
-    expect((await panel().findByRole("alert")).textContent).toMatch(/not whole/);
+    expect((await panel().findByRole("alert")).textContent).toMatch(/not whole\. Look at the note about the images below\./);
     expect(panel().getByText(/The text has the mark of 1 image/)).toBeTruthy();
   });
 

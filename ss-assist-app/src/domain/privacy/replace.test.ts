@@ -29,6 +29,39 @@ describe("the names of a clean copy", () => {
     expect(copy.text).not.toMatch(/jane|penworth/i);
   });
 
+  it("gives the plural of a last name the plural of its new name", () => {
+    const { copy } = make("Jane Penworth called. The Penworths own it. PENWORTHS' van. The Joneses and Gwen Jones left.", [person("Penworths"), person("Jane Penworth"), person("Joneses"), person("Gwen Jones")]);
+    const [, last, other] = /^\S+ (\S+) called\. The \1s own it\. \S+S' van\. The \S+ and \S+ (\S+) left\.$/.exec(copy.text)!;
+    expect(copy.text).toContain(`${last!.toUpperCase()}S' van`);
+    expect(copy.text).toContain(`The ${other}s and`);
+  });
+
+  it("does not read a last name that ends with an s as the plural of another name", () => {
+    const { copy } = make("Tom Roberts met Robert. Sue Robert left.", [person("Tom Roberts"), person("Robert"), person("Sue Robert")]);
+    const [, roberts, robert] = /^\S+ (\S+) met (\S+)\. \S+ \2 left\.$/.exec(copy.text)!;
+    expect(roberts).not.toBe(`${robert}s`);
+  });
+
+  it("gives the plural of a name the text that the person typed for the name", () => {
+    const { copy } = make("Jane Penworth called. The Penworths left.", [person("Jane Penworth"), person("Penworths")], (values) => [[valueOf(values, "Jane Penworth"), { typed: "Mary Quillby" }]]);
+    expect(copy.text).toBe("Mary Quillby called. The Quillbys left.");
+  });
+
+  it("reads a name that marks of bold text break as one word", () => {
+    const { copy } = make("Jane left. J**ane** left. **J**ane left. J*an*e left.", [person("Jane")]);
+    const [, name] = /^(\S+) left/.exec(copy.text)!;
+    expect(copy.text).toBe(`${name} left. **${name}** left. **${name}** left. *${name}* left.`);
+  });
+
+  it("shows the text and the count of a value outside longer values", () => {
+    const { values, copy } = make("Mrs Jane Penworth called. Mail jane@quillby.example. Jane left. Jane met Mrs Jane Penworth.", [person("Jane"), person("Jane Penworth")]);
+    const jane = valueOf(values, "Jane");
+    expect(jane.places).toHaveLength(5);
+    expect(jane.inLonger).toBe(3);
+    expect(copy.newText.get(jane.key)).toMatch(/^[A-Z][a-z]+$/);
+    expect(valueOf(values, "Mrs Jane Penworth").inLonger).toBe(0);
+  });
+
   it("gives two values two new values, also for 300 names", () => {
     const names = Array.from({ length: 300 }, (_, index) => `F${"abcdefghijklmnopqrst"[index % 20]}zo L${"abcdefghijklmnopqrst"[Math.floor(index / 20)]}zu`);
     const { copy, values } = make(names.join("\n"), names.map(person));

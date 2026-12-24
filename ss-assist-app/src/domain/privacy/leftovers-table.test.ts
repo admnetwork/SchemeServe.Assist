@@ -44,7 +44,23 @@ describe("the texts that the search finds", () => {
     ["MsWen", "word"],
     ["Penworths", "value"],
     ["Penworthshire", "value"],
+    // A last name with an initial, in each letter case.
+    ["APATEL", "value"],
+    ["apatel", "value"],
+    ["Ask APatel now", "value"],
+    ["PATELA", "value"],
+    ["patela2", "value"],
+    ["PATELJ", "word"],
+    ["jsmith", "word"],
+    ["JSMITH", "word"],
+    ["SmithJ", "word"],
+    ["RBaker", "word"],
+    ["gjones", "value"],
+    ["LWen", "word"],
+    ["lwen", "word"],
     // Marks and tags inside a name.
+    ["Pa[tel](link)", "value"],
+    ["P a t e l", "value"],
     ["J**ane** left", "value"],
     ["Ja__ne__ left", "value"],
     ["J*an*e left", "value"],
@@ -115,6 +131,9 @@ describe("the normal texts that the search leaves", () => {
     "Built in 1980 with a flat roof.",
     "Section 3.5 and clause 5.3.1 apply.",
     "The johnny lock is new.",
+    "BAKERY AND SMITHY",
+    "The awen and the switch are old.",
+    "The jsmithson lock is new.",
     "The work takes 3-5 days, and 3.5 metres.",
   ])("leaves %s", (text) => {
     expect(search(text).map((one) => one.text)).toEqual([]);

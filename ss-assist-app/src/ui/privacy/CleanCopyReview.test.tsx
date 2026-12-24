@@ -79,6 +79,20 @@ describe("the review of a clean copy", { timeout: 20_000 }, () => {
     expect(panel().getByText("The document does not have this text as whole words.")).toBeTruthy();
   });
 
+  it("shows short buttons, and gives the screen reader the whole name", async () => {
+    await search("Mrs Jane Penworth called. Jane left.", [["Person", "Jane Penworth"], ["Person", "Jane"]]);
+    expect(button("Keep the original of Mrs Jane Penworth").textContent).toBe("Keep the original");
+    expect(button("Show the places of Mrs Jane Penworth").textContent).toBe("Show the places");
+    press("Keep the original of Mrs Jane Penworth");
+    expect(button("Replace Mrs Jane Penworth").textContent).toBe("Replace");
+  });
+
+  it("says which places of a value are in a longer value", async () => {
+    await search("Mrs Jane Penworth called. Jane left.", [["Person", "Jane Penworth"], ["Person", "Jane"]]);
+    const row = within(button("Keep the original of Jane").closest("tr")!);
+    expect(row.getAllByRole("cell")[2]!.textContent).toBe("1, and 1 in a longer value");
+  });
+
   it("removes an added value again", async () => {
     await search("Jane met Zed.", [["Person", "Jane"]]);
     fireEvent.change(panel().getByLabelText("Text to add"), { target: { value: "Zed" } });
@@ -122,7 +136,7 @@ describe("the check before the download", { timeout: 20_000 }, () => {
     press("Keep baker in line 2");
     expect(button("Download DOCX").disabled).toBe(true);
     press("Keep baker in line 3");
-    expect(panel().getByText(/You kept 2 places with a normal word that is also a part of a value\./)).toBeTruthy();
+    expect(panel().getByText(/You kept the text at 2 places\./)).toBeTruthy();
     fireEvent.click(signOff());
     expect(button("Download DOCX").disabled).toBe(false);
   });
@@ -139,13 +153,13 @@ describe("the check before the download", { timeout: 20_000 }, () => {
     const list = within(panel().getByRole("list", { name: "Original text in the copy" }));
     expect(list.getAllByRole("listitem")).toHaveLength(1);
     expect(list.getByText(/Line 3/)).toBeTruthy();
-    const kept = () => within(panel().getByRole("list", { name: "Normal words that you kept" }));
+    const kept = () => within(panel().getByRole("list", { name: "Places that you kept" }));
     expect(kept().getAllByRole("listitem").map((item) => item.textContent!.match(/Line \d/)![0])).toEqual(["Line 2", "Line 4", "Line 5"]);
     press("Ask again about baker in line 4");
     expect(kept().getAllByRole("listitem")).toHaveLength(2);
     expect(list.getAllByRole("listitem")).toHaveLength(2);
     press("Ask again about each place");
-    expect(panel().queryByRole("list", { name: "Normal words that you kept" })).toBeNull();
+    expect(panel().queryByRole("list", { name: "Places that you kept" })).toBeNull();
   });
 
   it("finds a name that marks of bold text break, because the DOCX does not show the marks", async () => {
@@ -167,9 +181,20 @@ describe("the check before the download", { timeout: 20_000 }, () => {
     expect(open.getByText("Gideon: line 7")).toBeTruthy();
   });
 
+  it("gives the reason of each question", async () => {
+    await search("Rose Baker, account number 12345678.\nthe baker\nending 5678\nsigned RB", [["Person", "Rose Baker"]]);
+    const list = within(panel().getByRole("list", { name: "Original text in the copy" }));
+    const [word, number, letters] = list.getAllByRole("listitem").map((item) => item.textContent);
+    expect(word).toMatch(/This is also a normal word\./);
+    expect(number).toMatch(/This can also be another number\./);
+    expect(letters).toMatch(/These letters can also mean something else\./);
+  });
+
   it("says what the check does not look for, and that a new number can be real in a rare case", async () => {
     await search("Jane called.", [["Person", "Jane"]]);
-    expect(panel().getByText(/The check does not look for/)).toBeTruthy();
+    const limits = panel().getByText(/The check does not look for/).textContent!;
+    expect(limits).toMatch(/such as 3\.5 or 3-5/);
+    expect(limits).toMatch(/initials in small letters/);
     expect(panel().getByText(/A new number can, in a rare case, belong to a real company or person/)).toBeTruthy();
   });
 

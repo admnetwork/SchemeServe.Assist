@@ -48,6 +48,28 @@ describe("findLeftovers", () => {
     expect(check("Pat O'Mockley\nask Mockley", [{ kind: "Person", quote: "Pat O'Mockley" }])).toEqual([["Mockley", 2, "value"]]);
   });
 
+  it.each([
+    ["Pia Müller", "ask Mueller", "Mueller"],
+    ["Pia Mueller", "ask Müller", "Müller"],
+    ["Kim Lee", "from KLee", "KLee"],
+    ["Tom Green", "from TGreen", "TGreen"],
+    ["Ann Mary Lee", "from amlee", "amlee"],
+  ])("finds another form of %s", (name, text, found) => {
+    expect(check(`${name}\n${text}`, [{ kind: "Person", quote: name }]).map(([one]) => one)).toEqual([found]);
+  });
+
+  it("reads no initial from another word", () => {
+    expect(check("Tom Green\nIt isn't green.", [{ kind: "Person", quote: "Tom Green" }])).toEqual([["green", 2, "word"]]);
+  });
+
+  it("says why a place is a question", () => {
+    const text = "Rose Baker, account number 12345678, dob 03/05/1980\nthe baker\nending 5678\nRB\non 3 May";
+    const source = readSource(text, false);
+    const values = reviewValues(findPersonal(text, [{ kind: "Person", quote: "Rose Baker" }]).values);
+    const copy = cleanCopy(source, values, new Map(), 7);
+    expect(findLeftovers(source, copy, cleanDocument(copy.text), values, new Map()).map(({ why }) => why)).toEqual(["word", "number", "initials", "date"]);
+  });
+
   it("takes a normal word as a question for the person, and only as a whole word", () => {
     expect(check("Rose Baker\nThe baker rose early. A bakery.", [{ kind: "Person", quote: "Rose Baker" }])).toEqual([
       ["baker", 2, "word"],
