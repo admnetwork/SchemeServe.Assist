@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { referenceSet } from "../../../test/acturis-reference";
+import { REFERENCE_SOURCE, referenceSet } from "../../../test/acturis-reference";
 import { builtBundle, builtInput } from "../../../test/built-bundle";
 import { changedJson } from "../../../test/bundle";
 import { loadedFile, referenceBundle, referenceFile } from "../../../test/reference-bundle";
@@ -17,7 +17,7 @@ describe("readComparedBundle", () => {
     expect(read.bundle.source).toMatchObject({ environment: "labs", questionSetVersion: "saved" });
     expect(read.bundle.origin).toBeUndefined();
     expect(read.bundle.records.filter(({ unit }) => unit.kind === "page")).toHaveLength(referenceSet().questionPages.length);
-    expect(read.bundle).toMatchObject({ riskGroupCut: [], unmoved: [] });
+    expect(read.bundle).toMatchObject({ bundleId: REFERENCE_SOURCE.bundleId, riskGroupCut: [], unmoved: [] });
   });
 
   it("takes a bundle that Assist built, with its origin", async () => {

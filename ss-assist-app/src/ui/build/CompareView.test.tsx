@@ -4,16 +4,21 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeUnits } from "../../../test/acturis-units";
 import { NO_CALLS, noHandOver } from "../../../test/build-hand-over";
 import { changedJson } from "../../../test/bundle";
-import { column, largeSearchSet, question, setWithPages } from "../../../test/question-set-builder";
-import { referenceBundle, zipOf } from "../../../test/reference-bundle";
+import { column, largeSearchSet, question, setWithPages, validSet } from "../../../test/question-set-builder";
+import { referenceBundle, referenceFile, zipOf } from "../../../test/reference-bundle";
 import { PLAN, REPLIES, SPEC, modelFailure, planReply, sectionReply, specAct } from "../../../test/spec-build";
-import type { LoadedReference } from "../../domain/build/reference-bundle";
+import { acturisResult } from "../../domain/build/acturis-result";
+import { NO_CHOICES } from "../../domain/build/choices";
+import { readReferenceBundle, type LoadedReference } from "../../domain/build/reference-bundle";
+import type { ActurisSource } from "../../domain/build/units";
+import { CALCULATION_PAGE_NAMES } from "../../domain/question-set/calculation-page";
 import type { Question, QuestionSet } from "../../domain/question-set/types";
 import { BuildPanel } from "./BuildPanel";
 import { COMPARE_TEXT, CompareView, type CurrentBuild } from "./CompareView";
 import { STEP_TEXT } from "./HandOverStep";
 import type * as ReadModule from "./read-view";
 import { REFERENCE_TEXT } from "./ReferenceStep";
+import { SPEC_BUILD_TEXT } from "./SpecBuild";
 import { SPEC_PLAN_TEXT } from "./SpecPlan";
 
 // The compare view (slice 11 Task 17). Synthetic sets only.
@@ -45,13 +50,19 @@ const FINISHED = titled(
 );
 const BUILT = titled(["Premises", [q("Same", "Same question"), q("Req", "Required question", { required: false }), q("Kind", "Kind question", { controlType: "Date" }), q("NewName", "Moved name")]], ["Losses", [q("Added", "Added question")]]);
 
-const current = (set: QuestionSet, fields: Partial<CurrentBuild> = {}): CurrentBuild => ({ set, file: "Synth.xlsx", state: "Synthetic state.", ...fields });
+const current = (set: QuestionSet, fields: Partial<CurrentBuild> = {}): CurrentBuild => ({ set, file: "Synth.xlsx", fileKind: "acturis", state: "Synthetic state.", ...fields });
 
 async function filesOf(options: Parameters<typeof referenceBundle>[0], change?: (files: Map<string, Uint8Array>) => void): Promise<File[]> {
   const bundle = await referenceBundle(options);
   if (change === undefined) return [new File([(await zipOf(bundle)) as BlobPart], "finished.zip")];
   change(bundle.files);
   return [...bundle.files].map(([name, bytes]) => new File([bytes as BlobPart], name));
+}
+
+async function loadedReference(options: Parameters<typeof referenceBundle>[0]): Promise<LoadedReference> {
+  const read = await readReferenceBundle([await referenceFile(options)]);
+  if (!read.ok) throw new Error(read.kind);
+  return read.reference;
 }
 
 const load = (label: string, files: File[]) => fireEvent.change(screen.getByLabelText(label), { target: { files } });
@@ -125,11 +136,44 @@ describe("the result", () => {
   });
 
   it("names the question of a column", async () => {
-    const table = (name: string) => ({ ...question("Properties", "MultiPage", [{ ...column(name), text: "Use of the property" }]), text: "Your properties" });
-    await open(titled(["Premises", [table("Use")]]), titled(["Premises", [table("Use")]]));
+    const table = (name: string) => ({ ...question(name, "MultiPage", [{ ...column("Use"), text: "Use of the property" }]), text: "Your properties" });
+    await open(titled(["Premises", [table("Properties")]]), titled(["Premises", [table("Sites")]]));
     expect(counts("Columns")).toEqual(["1", "1"]);
     press(/Open the 2 items of Premises/);
-    expect(line("Use of the property")).toContain("Properties");
+    const cells = within(screen.getByText("Use of the property").closest("tr")!).getAllByRole("cell").map((cell) => cell.textContent);
+    expect(cells[1]).toBe("Properties > Use");
+    expect(cells[3]).toContain("System id in the build: Sites > Use");
+    expect(cells[3]).toContain("Different fields: Question of the column");
+  });
+
+  it("names the page of the build, when a question moved to another page", async () => {
+    await open(titled(["Premises", [q("A", "Moved question"), q("B", "Other question")]]), titled(["Claims", [q("A", "Moved question")]], ["Premises", [q("B", "Other question")]]));
+    press(/Open the 2 items of Premises/);
+    expect(line("Moved question")).toContain('On the page "Claims".');
+    expect(line("Other question")).not.toContain("On the page");
+  });
+
+  it("gives plain words for a common field, and the name of Core for another field", async () => {
+    await open(titled(["Premises", [q("A", "Synth question", { helpText: "Old", tag: "x" })]]), titled(["Premises", [q("A", "Synth question", { helpText: "New", tag: "y" })]]));
+    press(/Open the 1 item of Premises/);
+    expect(line("Synth question")).toMatch(/Different fields: (Help text, tag|tag, Help text)/);
+  });
+
+  it("does not show a difference between two blank values", async () => {
+    const page = (text: string | null, title: string) => titled([title, [{ ...q("A", ""), text }, q("B", "Marker")]]);
+    await open(page(null, " "), page("", ""));
+    expect(filters()[1]).toBe("Exact 2");
+    press(/Open the 2 items/);
+    expect(screen.queryByText(/in the build:|On the page/)).toBeNull();
+  });
+
+  it("does not count two blank types as another type", async () => {
+    const table = (controlType: string | null) => ({ ...question("P", "MultiPage", [{ ...column("Use"), text: "Use", controlType }]), text: "Properties" });
+    await open(titled(["Premises", [table(null)]]), titled(["Premises", [table("")]]));
+    expect(filters().slice(1, 4)).toEqual(["Exact 2", "Other fields differ 0", "Other type 0"]);
+    expect(summary()).toContain("2 have the same type and 2 are exact");
+    press(/Open the 2 items/);
+    expect(screen.queryByText(/Type in the build/)).toBeNull();
   });
 
   it("shows each page that is not counted, on both sides", async () => {
@@ -149,6 +193,44 @@ describe("the result", () => {
   it("says that a risk group cut can show questions as missing", async () => {
     await open(FINISHED, BUILT, { cut: ["Buildings", "Contents"] });
     expect(screen.getByText(COMPARE_TEXT.cut("finished scheme", ["Buildings", "Contents"]))).toBeTruthy();
+  });
+
+  it("counts a trigger with no target on neither side, and lists it", async () => {
+    const base = titled(["Premises", [q("A", "A")]]);
+    const [trigger] = validSet().pageTriggers;
+    const built = { ...base, pageTriggers: [{ ...trigger, pageName: "Page1" }, { ...trigger, pageName: "Gone" }] };
+    await open(base, built);
+    expect(counts("Page triggers")[1]).toBe("1");
+    expect(screen.getByRole("list", { name: COMPARE_TEXT.leftOut("built side") }).textContent).toMatch(/Page trigger for "Gone"/);
+  });
+
+  describe("the calculation page", () => {
+    const withPage = (names: string[]) => {
+      const set = titled(["Premises", [q("Same", "Same question")]], ["Cover Details", names.map((name) => q(name, `Text of ${name}`))]);
+      return { ...set, questionPages: set.questionPages.map((page, index) => (index === 1 ? { ...page, questionPageId: "PageCalculation" } : page)) };
+    };
+    const without = titled(["Premises", [q("Same", "Same question")]]);
+
+    it("says that SchemeServe adds it, with the count of its standard questions, and gives no note about renamed pages", async () => {
+      await open(withPage([...CALCULATION_PAGE_NAMES]), without);
+      expect(filters()[4]).toBe("Missing 9");
+      expect(screen.getByText(COMPARE_TEXT.calculationPage(9))).toBeTruthy();
+      expect(screen.queryByText(COMPARE_TEXT.missingNote)).toBeNull();
+      press("Exact 1");
+      expect(screen.queryByText(COMPARE_TEXT.calculationPage(9))).toBeNull();
+    });
+
+    it("does not count another question of the page", async () => {
+      await open(withPage([...CALCULATION_PAGE_NAMES, "SynthOwn"]), without);
+      expect(screen.getByText(COMPARE_TEXT.calculationPage(9))).toBeTruthy();
+      expect(screen.getByText(COMPARE_TEXT.missingNote)).toBeTruthy();
+    });
+
+    it("says nothing when the built side has the page", async () => {
+      await open(withPage([...CALCULATION_PAGE_NAMES]), withPage(["IPT"]));
+      expect(filters()[4]).toBe("Missing 8");
+      expect(screen.queryByText(/SchemeServe adds/)).toBeNull();
+    });
   });
 
   it("puts every item of a large set in a page group", async () => {
@@ -219,12 +301,62 @@ describe("the two sides", () => {
   });
 
   it("can use the reference scheme of the build, and keeps it when the build drops it", async () => {
-    const reference = { set: FINISHED, source: { schemeName: "Synth Ref", bundleId: "b", schemeId: 1 }, exported: { environment: "labs", questionSetVersion: "saved", readAt: "2026-12-20T10:00:00.000Z" }, unmovedPages: [] } as unknown as LoadedReference;
+    const reference = { set: FINISHED, source: { schemeName: "Synth Ref", bundleId: "b", schemeId: 1 }, exported: { environment: "labs", questionSetVersion: "saved", readAt: "2026-12-20T10:00:00.000Z" }, unmoved: [] } as unknown as LoadedReference;
     const view = render(<CompareView build={current(BUILT)} reference={reference} />);
     press(COMPARE_TEXT.useReference("Synth Ref"));
     expect(filters()[1]).toBe("Exact 1");
     view.rerender(<CompareView build={current(BUILT)} />);
     expect(filters()[1]).toBe("Exact 1");
+  });
+
+  it("lists the triggers and the validators that the reference scheme lost at its export", async () => {
+    const lost = { kind: "page" as const, sourceId: "Page1", item: "validator" as const, name: "Gone", reason: "Synthetic reason." };
+    const reference = await loadedReference({ set: FINISHED, unmoved: [lost, { kind: "page", sourceId: 6, reason: "No id." }, { kind: "rule", sourceId: 1, reason: "Not this." }] });
+    render(<CompareView build={current(BUILT)} reference={reference} />);
+    press(COMPARE_TEXT.useReference("Synth Reference"));
+    const list = within(screen.getByRole("list", { name: COMPARE_TEXT.leftOut("finished scheme") })).getAllByRole("listitem").map((item) => item.textContent);
+    expect(list).toEqual(['Validator for "Gone": Synthetic reason.', "Page 7 of the set: No id."]);
+  });
+
+  describe("a compare with the scheme that the build copied from", () => {
+    it.each(["acturis", "specification"] as const)("says so for a build of the kind %s, from the button and from the file", async (fileKind) => {
+      const reference = await loadedReference({ set: FINISHED });
+      const view = render(<CompareView build={current(BUILT, { fileKind })} reference={reference} />);
+      press(COMPARE_TEXT.useReference("Synth Reference"));
+      expect(screen.getByText(COMPARE_TEXT.copied[fileKind])).toBeTruthy();
+      press(COMPARE_TEXT.remove);
+      load(COMPARE_TEXT.finishedInput, await filesOf({ set: FINISHED }));
+      await compared();
+      expect(screen.getByText(COMPARE_TEXT.copied[fileKind])).toBeTruthy();
+      view.rerender(<CompareView build={current(BUILT, { fileKind })} />);
+      expect(screen.queryByText(COMPARE_TEXT.copied[fileKind])).toBeNull();
+    });
+
+    it("says nothing for another bundle", async () => {
+      const reference = await loadedReference({ set: FINISHED });
+      render(<CompareView build={current(BUILT)} reference={{ ...reference, source: { ...reference.source, bundleId: "another" } }} />);
+      load(COMPARE_TEXT.finishedInput, await filesOf({ set: FINISHED }));
+      await compared();
+      expect(screen.queryByText(COMPARE_TEXT.copied.acturis)).toBeNull();
+    });
+
+    it("says that it can apply to an export on the built side", async () => {
+      const reference = await loadedReference({ set: FINISHED });
+      render(<CompareView build={current(BUILT)} reference={reference} />);
+      press(COMPARE_TEXT.useReference("Synth Reference"));
+      load(COMPARE_TEXT.builtInput, await filesOf({ set: BUILT }));
+      expect(await screen.findByText(COMPARE_TEXT.copied.export)).toBeTruthy();
+      expect(screen.queryByText(COMPARE_TEXT.copied.acturis)).toBeNull();
+    });
+  });
+
+  it("clears the message of a refused file", async () => {
+    render(<CompareView build={current(BUILT)} />);
+    load(COMPARE_TEXT.finishedInput, [new File(["x"], "a.txt")]);
+    await screen.findByRole("alert");
+    press(COMPARE_TEXT.clear);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).toBe(button(COMPARE_TEXT.chooseFinished));
   });
 
   it("uses the last file when two loads overlap", async () => {
@@ -269,6 +401,40 @@ describe("in the build panel", () => {
     expect(button(REFERENCE_TEXT.choose)).toBeTruthy();
     expect(request).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
+  });
+
+  it("follows a changed choice of a workbook build", async () => {
+    const units = makeUnits({ question: "Trade", type: "Drop Down", answers: ["Baker", "Butcher"] }, { question: "Name" });
+    const source: ActurisSource = { cover: { category: null, policyType: null, productTarget: null }, units, failed: [], blank: [], counts: { questionRows: units.length, answerRows: units.reduce((sum, unit) => sum + unit.answerRows.length, 0) } };
+    mocks.source = source;
+    render(<BuildPanel handOver={noHandOver()} {...NO_CALLS} />);
+    fireEvent.change(screen.getByLabelText("Source workbook"), { target: { files: [new File(["x"], "Synth.xlsx")] } });
+    await screen.findByRole("heading", { name: STEP_TEXT.title });
+    load(COMPARE_TEXT.finishedInput, await filesOf({ set: acturisResult({ source, choices: NO_CHOICES }).build.set }));
+    await compared();
+    expect(filters().slice(1, 4)).toEqual(["Exact 2", "Other fields differ 0", "Other type 0"]);
+    fireEvent.change(screen.getByRole("combobox", { name: "Choice for Short drop-downs" }), { target: { value: "drop-down" } });
+    expect(filters().slice(1, 4)).toEqual(["Exact 1", "Other fields differ 0", "Other type 1"]);
+  });
+
+  it("follows each built section of a specification", async () => {
+    let good = false;
+    const api = specAct({ section: (body) => (!good && body.section.title === "2. Premises" ? modelFailure(3046) : sectionReply(REPLIES[body.section.title])) });
+    render(<BuildPanel handOver={noHandOver()} send={api.fetch} onSessionEnded={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Source specification"), { target: { files: [new File([SPEC], "synth.txt")] } });
+    fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.make }));
+    fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm }));
+    load(COMPARE_TEXT.finishedInput, await filesOf({ set: FINISHED }));
+    await compared();
+    await waitFor(() => expect(screen.getByText(/^Current build: /).textContent).toMatch(/2 failed/));
+    press(/^Only in the build/);
+    press(/items? of Client Details/);
+    expect(screen.getByText("Text of TradingName")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /items? of Premises \(PagePremises\)/ })).toBeNull();
+    good = true;
+    press(`${SPEC_BUILD_TEXT.runAgain}: 2. Premises`);
+    fireEvent.click(await screen.findByRole("button", { name: /items? of Premises \(PagePremises\)/ }));
+    expect(screen.getByText("Text of Street")).toBeTruthy();
   });
 
   it("compares a specification build that is not finished, with its state", async () => {
