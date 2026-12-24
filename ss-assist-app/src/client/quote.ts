@@ -107,7 +107,7 @@ function isDate(value: string): boolean {
 export type CreateQuoteResult = ApiResult<QuoteReply> | RefusedWithMessage;
 
 // The write call for a new business quote. POST /quote/ (QA/Controllers/QuoteController.cs:33-38). It is an entry in
-// WRITE_ROUTES in allowlist.ts, so canWrite refuses it on live and on a read-only session. The body is a
+// WRITE_ROUTES in allowlist.ts, so canWrite refuses it on a read-only session. The body is a
 // NewQuoteRequestWithAnswers (QA/Models/CaseRecordCreation/NewQuoteRequest.cs:8-20). Assist uses this route, not
 // POST /quote/{requestId}, because that route adds to an answer list that is never created (docs/core-issues R13).
 // The answers come from quoteAnswers. The client sends the write once. It never sends it again after a failure.
@@ -138,7 +138,7 @@ export async function createQuote(api: ApiClient, quote: NewQuote): Promise<Crea
 export type NewAdjustment = { caseId: number; answers: readonly QuoteAnswer[]; inceptionDate?: string; expiryDate?: string };
 
 // The write call for an adjustment. POST /quote/adjustment (QA/Controllers/QuoteController.cs:61-68). It is an entry in
-// WRITE_ROUTES in allowlist.ts, so canWrite refuses it on live and on a read-only session. The body is an
+// WRITE_ROUTES in allowlist.ts, so canWrite refuses it on a read-only session. The body is an
 // AdjustmentRequestWithAnswers (QA/Models/CaseRecordCreation/AdjustmentRequest.cs:8-18). Assist uses this route, not
 // POST /quote/{requestId}/adjustment, because that route adds to an answer list that is never created (R13).
 // Core takes each answer that is not sent from the latest record, then from the default (CaseRecordCreationService.cs:
@@ -164,7 +164,7 @@ export async function createAdjustment(api: ApiClient, adjustment: NewAdjustment
 export type NewRenewal = { caseId: number; answers: readonly QuoteAnswer[] };
 
 // The write call for a renewal. POST /quote/renewal (QA/Controllers/QuoteController.cs:91-98). It is an entry in
-// WRITE_ROUTES in allowlist.ts, so canWrite refuses it on live and on a read-only session. Assist uses this route, not
+// WRITE_ROUTES in allowlist.ts, so canWrite refuses it on a read-only session. Assist uses this route, not
 // POST /quote/{requestId}/renewal, because that route adds to an answer list that is never created (R13).
 // Core takes each answer that is not sent from the renewal record, then from the default (CaseRecordCreationService.cs:
 // 486-507). The reply is a CaseResponse, as for createQuote. The client sends the write once, and never again after a

@@ -378,8 +378,8 @@ export function patchEndorsementTokens(api: ApiClient, id: number, ops: readonly
 }
 
 // The template writes of an import, slice 7 Task 14. Source: ../SchemeServe.Core at e4dafc793. DTA is
-// SchemeServe.DocumentTemplatesApi. Each one is a business write in WRITE_ROUTES, so canWrite refuses it on live, on a
-// read-only session, and on an unknown base. The browser sends each one once, with the user's own token.
+// SchemeServe.DocumentTemplatesApi. Each one is a business write in WRITE_ROUTES, so canWrite refuses it on a
+// read-only session and on an unknown base. The browser sends each one once, with the user's own token.
 
 // The body of POST /documenttemplates/: DocumentTemplateInput (DTA/Models/DocumentTemplate.cs:60-102). Name is required,
 // up to 200 (:65). Type is PDF, DOC, DOCX, or QSD (:44-50, :96), and sets the file extension of the template

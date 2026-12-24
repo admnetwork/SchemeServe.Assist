@@ -6,7 +6,7 @@ import type { RefusedWithMessage } from "./quote";
 import { isId } from "./schemes";
 
 // The attach calls of slice 5 Task 15. Both are writes, in WRITE_ROUTES in allowlist.ts, so canWrite refuses them on
-// live, on a read-only session, and on an unknown base. The browser sends them with the user's own token.
+// a read-only session and on an unknown base. The browser sends them with the user's own token.
 //
 // 1. uploadFile: POST /fileuploads/upload with the raw file and its name in the file-name header
 //    (FileUploadsApi/Controllers/FileUploadsController.cs:37-66). Core stores the file and a status row, and answers 202

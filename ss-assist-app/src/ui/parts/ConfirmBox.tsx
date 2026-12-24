@@ -13,6 +13,9 @@ export function emailWarning(environment: EnvironmentName): string | null {
     : null;
 }
 
+// The box on live shows this text for each kind of write (slice 13 spec, "Writes on live").
+const LIVE_NOTE = "This is live. The change affects real customers.";
+
 // Only the enabled state carries a handler. A blocked box can never write.
 export type ConfirmState =
   | { kind: "enabled"; onConfirm: () => void }
@@ -51,8 +54,8 @@ type ConfirmBoxProps = {
   // What the write does, in plain words, beside the button. A status change says that the rules run and where
   // documents and emails go (artboards C04 and C05).
   text?: ReactNode;
-  // True when the write can make the platform send emails, such as a status change or a new quote. On labs and beta
-  // the box then adds the email warning after the text.
+  // True when the write can make the platform send emails, such as a status change or a new quote. On labs,
+  // beta, and live the box then adds the email warning after the text.
   emails?: boolean;
 };
 
@@ -63,7 +66,8 @@ type ConfirmBoxProps = {
 // runs save and then publish (spec "Decisions for this slice").
 export function ConfirmBox({ count, environment, state, unit = "change", save, publish, text, emails = false }: ConfirmBoxProps) {
   const warning = emails ? emailWarning(environment) : null;
-  if (state.kind === "confirmed" && save === undefined && publish === undefined && text === undefined && warning === null) {
+  const live = environment === "live";
+  if (state.kind === "confirmed" && !live && save === undefined && publish === undefined && text === undefined && warning === null) {
     return (
       <div className="confirm-box confirm-box--confirmed">
         <span className="confirm-box__confirmed">Confirmed</span>
@@ -80,6 +84,11 @@ export function ConfirmBox({ count, environment, state, unit = "change", save, p
   return (
     <div className={state.kind === "confirmed" ? "confirm-box confirm-box--confirmed" : "confirm-box"}>
       <div className="confirm-box__row">
+        {live && (
+          <div className="confirm-box__step">
+            <p className="confirm-box__step-text">{LIVE_NOTE}</p>
+          </div>
+        )}
         {save !== undefined && (
           <div className="confirm-box__step">
             <p className="confirm-box__step-title">{publish ? `Step 1 of ${publish.of ?? 2}: save` : "Save"}</p>

@@ -86,7 +86,9 @@ export function openSession(fields: {
     accountId: fields.accountId,
     userId: fields.userId,
     revision: ++lastRevision,
-    readOnly: fields.environment === "live",
+    // The one rule for writes on live: the own login never writes there. A cookie session has the rights of its user.
+    // Every other check reads readOnly (slice 13 spec, "Writes on live").
+    readOnly: fields.mode === "own" && fields.environment === "live",
     ...(fields.accessGroup === undefined ? {} : { accessGroup: fields.accessGroup }),
   });
   let current: SessionIdentity | undefined = identity;

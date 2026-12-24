@@ -130,19 +130,19 @@ function isWriteRoute(method: string, path: string): boolean {
 
 // The base must also be the table's base for the named environment.
 // Without this check, a live base under the name "dev" could get a write.
+// It does not name live. openSession in session.ts sets readOnly for the own login on live.
 export function canWrite(session: WriteScope): boolean {
   return (
     isKnownBase(session.base) &&
     Object.hasOwn(ENVIRONMENTS, session.environment) &&
     ENVIRONMENTS[session.environment].base === session.base &&
-    session.environment !== "live" &&
     !session.readOnly
   );
 }
 
 // A check needs the same binding of base and environment as a write. It allows every environment, live included.
-// It does not read readOnly. Every live session is read-only (session.ts, openSession), and the check is not a
-// business write. Nic decided this on 2026-11-27 (slice 5 Task 1, option A).
+// It does not read readOnly, because the check is not a business write. The own login on live is read-only (session.ts,
+// openSession), and it can still run a check. Nic decided this on 2026-11-27 (slice 5 Task 1, option A).
 export function canCheck(session: WriteScope): boolean {
   return (
     isKnownBase(session.base) &&
