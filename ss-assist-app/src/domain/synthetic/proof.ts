@@ -12,7 +12,9 @@ import type { ItemKind, SubmissionItem } from "./submission-items";
 // 3. It has no second value of the same kind, no other option of the question, and no "not".
 // 4. For a row of a table, the reader can tell which row it is.
 // Each other value in the text is an extra: no answer gives it. When code is not sure, the answer is not proven.
-// Limit: code finds a wrong name or a wrong free text only when the value is absent. It does not understand a sentence.
+// Limits: code does not understand a sentence. After the right value, it finds a second free text when that text is an option of
+// the question, the value of another answer, or a name. It does not find a value that is also a word of a question, such as
+// "Flat", because such a word is normal in a sentence.
 
 // held: proven. missing: no statement has the value. wrong: a statement has another value. against: one statement has the
 // value, and another value goes against it. unclear: the text does not say which question the value belongs to. row: the text
@@ -59,21 +61,33 @@ function valuePattern(value: string): RegExp {
 }
 
 // What the proof needs of an answer, made one time for each answer.
-type Known = { item: SubmissionItem; words: string[]; label: RegExp | null; values: RegExp[]; table: string[]; valueKey: string };
-const cache = new WeakMap<SubmissionItem, Known>();
+// weights: 1 for a word of one question only, and less for each other question that has it.
+type Known = { item: SubmissionItem; words: string[]; weights: ReadonlyMap<string, number>; label: RegExp | null; values: RegExp[]; table: string[]; valueKey: string };
 function known(item: SubmissionItem): Known {
-  const old = cache.get(item);
-  if (old) return old;
   const label = normal(item.label).replace(/[\s?:.]+$/, "");
-  const made: Known = {
+  return {
     item,
     words: [...new Set(wordsOf(item.label))],
+    weights: new Map(),
     label: label === "" ? null : new RegExp(`${EDGE}${escaped(label).replace(/ /g, "\\s+")}(?![\\p{L}\\p{N}])\\??`, "iu"),
     values: item.kind === "text" ? item.values.map(valuePattern) : [],
     table: item.row === null ? [] : wordsOf(item.row.table),
     valueKey: `${item.kind}|${item.values.join("|").toLowerCase()}`,
   };
-  cache.set(item, made);
+}
+
+// One proof runs for each section with the same answers, so the page keeps the last ones.
+const cache = new WeakMap<object, Known[]>();
+function knownAll(items: readonly SubmissionItem[]): Known[] {
+  const old = cache.get(items);
+  if (old) return old;
+  const all = items.map(known);
+  // The rows of one table have the same words. They count one time.
+  const labels = [...new Map(all.map((one) => [one.words.join(" "), one.words])).values()];
+  const weightOf = new Map<string, number>();
+  for (const word of new Set(labels.flat())) weightOf.set(word, 1 / labels.filter((words) => words.some((other) => sameWord(word, other))).length);
+  const made = all.map((one) => ({ ...one, weights: weightOf }));
+  cache.set(items, made);
   return made;
 }
 
@@ -122,12 +136,13 @@ function claimsOf(text: string, declared: readonly Known[], all: readonly Known[
 
 const blank = (text: string, spans: readonly Span[]) => spans.reduce((rest, { from, to }) => rest.slice(0, from) + "\u0001".repeat(to - from) + rest.slice(to), text);
 
-type Score = readonly [count: number, share: number];
-const scoreOf = ({ words }: Known, text: readonly string[]): Score => {
-  const count = words.filter((word) => text.some((other) => sameWord(word, other))).length;
-  return [count, words.length === 0 ? 0 : count / words.length];
+// How well a text fits a question. A word that many questions have, such as "premises", says less than a rare one.
+type Score = readonly [weight: number, share: number];
+const scoreOf = ({ words, weights }: Known, text: readonly string[]): Score => {
+  const found = words.filter((word) => text.some((other) => sameWord(word, other)));
+  return [found.reduce((sum, word) => sum + (weights.get(word) ?? 1), 0), words.length === 0 ? 0 : found.length / words.length];
 };
-const compare = (a: Score, b: Score) => a[0] - b[0] || a[1] - b[1];
+const compare = (a: Score, b: Score) => (Math.abs(a[0] - b[0]) > 1e-9 ? a[0] - b[0] : a[1] - b[1]);
 
 function isValue(said: Said, { kind, unit, values }: SubmissionItem): boolean {
   const value = values[0] ?? "";
@@ -156,9 +171,10 @@ function hasUnknownName(rest: string, all: readonly Known[]): boolean {
 
 type Read = { states: Map<string, ProofState>; extras: Extra[]; rowMarks: Set<number> };
 
-// Read one statement. context is the head and the question cells beside a cell of a table. rows are the numbers that can name a
+// Read one statement. context is the head and the question cells beside a cell of a table. title is the title of the block. It
+// helps only when the statement has no word of the question, because it is often the name of a table. rows are the numbers that can name a
 // row at this place.
-function readStatement({ text: raw, ids }: Statement, context: string, all: readonly Known[], rows: ReadonlySet<number> = new Set()): Read {
+function readStatement({ text: raw, ids }: Statement, context: string, all: readonly Known[], rows: ReadonlySet<number> = new Set(), title = ""): Read {
   const text = normal(raw);
   const declared = all.filter(({ item }) => ids.includes(item.id));
   const claims = claimsOf(text, declared, all);
@@ -215,25 +231,34 @@ function readStatement({ text: raw, ids }: Statement, context: string, all: read
       continue;
     }
     // Two different values of one kind: the question of each one stands before its value, and after the value before it.
-    const mixed = declared.filter((other) => other !== one && other.item.kind === item.kind && other.valueKey !== one.valueKey).flatMap((other) => places.get(other)!);
-    const end = Math.max(...own.map((span) => span.to));
-    const start = mixed.length === 0 ? 0 : Math.max(0, ...mixed.filter((span) => span.to <= own[0]!.from).map((span) => span.to));
-    const cues = wordsOf(`${context} ${mixed.length === 0 ? cueText : cueText.slice(start, end)}`);
-    const score = scoreOf(one, cues);
-    const hasLabel = one.words.length === 0 && one.label !== null && one.label.test(normal(`${context} ${cueText}`));
-    const isRival = (other: Known) => {
-      if (other === one || other.item.kind !== item.kind || other.valueKey === one.valueKey) return false;
-      if (other.item.row !== null && other.item.row.table === item.row?.table && other.item.row.number !== item.row.number) return false;
-      const difference = compare(scoreOf(other, cues), score);
-      // A free text, such as a name, says enough about itself when two questions fit it as well.
-      return difference > 0 || (difference === 0 && score[0] > 0 && (item.kind !== "text" || item.options.length > 0));
+    const sameKind = declared.filter((other) => other.item.kind === item.kind).flatMap((other) => places.get(other)!);
+    const isMixed = declared.some((other) => other.item.kind === item.kind && other.valueKey !== one.valueKey && places.get(other)!.length > 0);
+    const from = Math.min(...own.map((span) => span.from));
+    const parts = !isMixed
+      ? [cueText]
+      : item.kind === "text"
+        ? [cueText.slice(Math.max(0, ...sameKind.filter((span) => span.to <= from).map((span) => span.to)), Math.max(...own.map((span) => span.to)))]
+        : own.map((place) => cueText.slice(Math.max(0, ...sameKind.filter((span) => span.to <= place.from).map((span) => span.to)), place.to));
+    const isClear = (part: string) => {
+      const near = `${context} ${part}`;
+      const nearWords = wordsOf(near);
+      const cues = scoreOf(one, nearWords)[0] > 0 ? nearWords : wordsOf(`${title} ${near}`);
+      const score = scoreOf(one, cues);
+      const hasLabel = one.words.length === 0 && one.label !== null && one.label.test(normal(`${title} ${context} ${cueText}`));
+      if (score[0] === 0 && !hasLabel) return false;
+      return !all.some((other) => {
+        if (other === one || other.item.kind !== item.kind || other.valueKey === one.valueKey) return false;
+        if (other.item.row !== null && other.item.row.table === item.row?.table && other.item.row.number !== item.row.number) return false;
+        const difference = compare(scoreOf(other, cues), score);
+        // A free text, such as a name, says enough about itself when two questions fit it as well.
+        return difference > 0 || (difference === 0 && score[0] > 0 && (item.kind !== "text" || item.options.length > 0));
+      });
     };
-    if ((score[0] === 0 && !hasLabel) || all.some(isRival)) states.set(item.id, "unclear");
-    else states.set(item.id, hasOther || isNegated ? "against" : "held");
+    states.set(item.id, !parts.some(isClear) ? "unclear" : hasOther || isNegated ? "against" : "held");
   }
 
   // The values that no named answer explains, and the question that each one speaks about.
-  const words = wordsOf(`${context} ${text}`);
+  const words = wordsOf(`${title} ${context} ${text}`);
   const about = (kind: ItemKind): string | null => {
     const scored = all.filter(({ item }) => item.kind === kind && !ids.includes(item.id)).map((one) => ({ one, score: scoreOf(one, words) }));
     const best = scored.sort((a, b) => compare(b.score, a.score))[0];
@@ -246,13 +271,20 @@ function readStatement({ text: raw, ids }: Statement, context: string, all: read
     if (one.item.options.length === 0 || ids.includes(one.item.id) || scoreOf(one, words)[1] < 0.5) continue;
     if (otherOptions(one.item, rest).length > 0 && !one.values.some((pattern) => rest.search(pattern) >= 0)) extras.push({ text: raw, id: one.item.id });
   }
-  if (extras.length === 0 && hasUnknownName(rest, all)) extras.push({ text: raw, id: null });
+  // The text of another answer, which this statement does not name. A value of question words only, such as "Shop", does not count.
+  const isStrange = ({ item }: Known) => {
+    const value = normal(item.values.join(" "));
+    if (item.kind !== "text" || ids.includes(item.id) || value.length < 4 || PLAIN_OPTIONS.has(value.toLowerCase())) return false;
+    if (wordsOf(value).every((word) => all.some((other) => other.words.some((one) => sameWord(word, one)) || other.table.some((one) => sameWord(word, one))))) return false;
+    return new RegExp(valuePattern(value).source, "u").test(rest);
+  };
+  if (extras.length === 0 && (hasUnknownName(rest, all) || all.some(isStrange))) extras.push({ text: raw, id: null });
   return { states, extras: extras.filter((extra, index) => extras.findIndex(({ id }) => id === extra.id) === index), rowMarks };
 }
 
 // Prove the blocks of one section. own are the answers of the section, and all are those of the whole document.
 export function proveSection(blocks: readonly SectionBlock[], own: readonly SubmissionItem[], all: readonly SubmissionItem[]): SectionProof {
-  const items = all.map(known);
+  const items = knownAll(all);
   const byId = new Map(items.map((one) => [one.item.id, one]));
   const found = new Map<string, ProofState[]>();
   const extras: Extra[] = [];
@@ -288,7 +320,7 @@ export function proveSection(blocks: readonly SectionBlock[], own: readonly Subm
     };
     if (block.kind !== "table") {
       for (const statement of block.statements) {
-        const read = readStatement(statement, block.title ?? "", items, rows);
+        const read = readStatement(statement, "", items, rows, block.title ?? "");
         take(read);
         if (statement.ids.length === 0 && read.extras.length === 0) extras.push({ text: statement.text, id: null });
         checkRow(statement.ids, new Set([...titleMarks, ...read.rowMarks]));
@@ -310,7 +342,7 @@ export function proveSection(blocks: readonly SectionBlock[], own: readonly Subm
         if (!isName && read.extras.length === 0) extras.push({ text, id: null });
       }
       row.forEach((cell, index) => {
-        if (cell.ids.length > 0) take(readStatement(cell, [block.head[index] ?? "", ...names.map(({ text }) => text)].join(" "), items, numbers));
+        if (cell.ids.length > 0) take(readStatement(cell, [block.head[index] ?? "", ...names.map(({ text }) => text)].join(" "), items, numbers, block.title ?? ""));
       });
       checkRow(ids, marks);
     }

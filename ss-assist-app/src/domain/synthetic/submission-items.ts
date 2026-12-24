@@ -44,7 +44,7 @@ export type SubmissionPlan = {
 export const MAX_SECTION_ITEMS = 20;
 
 const words = (name: string) => name.replace(/_/g, " ").replace(/(\p{Ll}|\d)(\p{Lu})/gu, "$1 $2").trim();
-const clean = (text: string | null | undefined) => plainText(text ?? "").replace(/\s+/gu, " ").trim();
+const plain = (text: string | null | undefined) => plainText(text ?? "").replace(/\s+/gu, " ").trim();
 
 function kindOf(type: string | null, value: string): Pick<SubmissionItem, "kind" | "unit"> {
   const control = parseControlType(type);
@@ -60,6 +60,9 @@ type Draft = Omit<SubmissionItem, "id"> & { page: string; name: string; typed: b
 
 export function submissionPlan(data: Pick<GeneratorData, "set" | "rules" | "lookups">, made: Pick<MadeSet, "answers">, request: { quoteType: QuoteType; fixed?: Record<string, string> }): SubmissionPlan {
   const scope = quoteScope(data.set, request.quoteType);
+  const { shown, isHeldText } = answerGuard(data);
+  // The words of a question set go to the model too. A text that has a held value of the scheme gives its system id only.
+  const clean = (text: string | null | undefined) => (isHeldText(plain(text)) ? "" : plain(text));
   // The question and the part of each answer name with no row.
   const known = new Map<string, { scoped: ScopedQuestion; part: string | null }>();
   for (const scoped of scope.questions) {
@@ -67,7 +70,6 @@ export function submissionPlan(data: Pick<GeneratorData, "set" | "rules" | "look
     known.set(upper(scoped.name), { scoped, part: null });
   }
   const options = choiceOptionsOf(data.set, data.lookups);
-  const { shown } = answerGuard(data);
   const fixed = new Set(Object.keys(request.fixed ?? {}).map((name) => upper(rowName(name))));
 
   // Two tables with the same words get their system ids too.

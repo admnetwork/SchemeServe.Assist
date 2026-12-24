@@ -10,6 +10,7 @@ export const SHORT_FORMS: Readonly<Record<string, string>> = {
   pl: "public liability",
   xs: "excess",
   "t/o": "turnover",
+  ncd: "no claims discount",
   prev: "previous",
   constr: "construction",
   prop: "proposer",

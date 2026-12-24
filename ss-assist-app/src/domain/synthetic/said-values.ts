@@ -42,8 +42,8 @@ const NUMBER_WORD = new RegExp(`${EDGE}(${WORDS.join("|")})${END}`, "giu");
 const NUMBER_SIGN = /(?<![\p{L}\p{N}])nos?(?:\.\s*of\b|\s+of\b|\.\s*(?=\d))/giu;
 const NEGATIVE = "not|no|none|nil|never|without|neither|nor|cannot|false";
 const ANSWER = new RegExp(`${EDGE}(?:(yes|true)|(${NEGATIVE}))${END}|(n't)${END}`, "giu");
-// A capital Y or N is an answer only at the start, or after a sign that ends the question.
-const LETTER = /(?:^|[:?=-]\s*)([YN])(?=[\s.,;)]|$)/gu;
+// A capital Y or N is an answer only after a sign that ends the question, or at the end of a part of the text.
+const LETTER = /(?:(?:^|[:?=-]\s*)([YN])(?=[\s.,;)]|$)|(?<=\s)([YN])(?=[.,;)]|$))/gu;
 
 const blank = (text: string, from: number, to: number) => text.slice(0, from) + "\u0001".repeat(to - from) + text.slice(to);
 
@@ -53,15 +53,15 @@ function numberOf(match: RegExpMatchArray, text: string): Pick<Extract<Said, { k
   const end = start + match[0].length;
   const unit = match[1] ? "money" : null;
   const suffix = (match[3] ?? match[4] ?? "").toLowerCase().replace(/\s/g, "");
-  const unread = { numbers: [], unit } as const;
+  const unread = { numbers: [] as number[], unit };
   // A part of a code, a fraction, a range, or a time is not a number of its own.
-  if (/[\p{L}\p{N}]$/u.test(text.slice(0, start)) || /\d[/:.,-]$/.test(text.slice(0, start)) || /^[/:-]\d/.test(text.slice(end))) return { ...unread };
+  if (/[\p{L}\p{N}]$/u.test(text.slice(0, start)) || /\d[/:.,-]$/.test(text.slice(0, start)) || /^[/:-]\d/.test(text.slice(end))) return unread;
   if (suffix === "" || PLAIN_UNITS.has(suffix)) return { numbers: [value], unit };
   if (suffix === "%" || suffix === "percent") return { numbers: unit === null ? [value] : [], unit: "percent" };
   if (suffix === "pounds" || suffix === "gbp") return { numbers: [value], unit: "money" };
   // With no pound sign, "5m" can also be 5 metres.
   if (suffix === "m") return { numbers: unit === null ? [value * 1e6, value] : [value * 1e6], unit };
-  return Object.hasOwn(SCALE, suffix) ? { numbers: [value * SCALE[suffix]!], unit } : { ...unread };
+  return Object.hasOwn(SCALE, suffix) ? { numbers: [value * SCALE[suffix]!], unit } : unread;
 }
 
 // The values of a text, in the order of the text. Code puts a sign in the place of the parts that it already read.
@@ -79,6 +79,6 @@ export function saidValues(text: string): Said[] {
   for (const match of rest.matchAll(NUMBER)) found.push({ kind: "number", from: match.index, to: match.index + match[0].length, ...numberOf(match, rest) });
   for (const match of rest.matchAll(NUMBER_WORD)) found.push({ kind: "number", from: match.index, to: match.index + match[0].length, numbers: [WORDS.indexOf(match[1]!.toLowerCase()) + 2], unit: null });
   for (const match of rest.matchAll(ANSWER)) found.push({ kind: "yes-no", from: match.index, to: match.index + match[0].length, yes: match[1] !== undefined });
-  for (const match of rest.matchAll(LETTER)) found.push({ kind: "yes-no", from: match.index + match[0].length - 1, to: match.index + match[0].length, yes: match[1] === "Y" });
+  for (const match of rest.matchAll(LETTER)) found.push({ kind: "yes-no", from: match.index + match[0].length - 1, to: match.index + match[0].length, yes: (match[1] ?? match[2]) === "Y" });
   return found.sort((a, b) => a.from - b.from);
 }

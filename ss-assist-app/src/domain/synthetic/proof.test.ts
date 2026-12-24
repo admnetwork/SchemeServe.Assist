@@ -147,6 +147,27 @@ describe("two answers in one statement", () => {
   });
 });
 
+describe("the words that many questions have", () => {
+  const roof = item("a1", "Is the roof slate, tile, or flat?", "text", "Flat felt", { options: ["Slate", "Tile", "Flat", "Flat felt"] });
+  const address = item("a2", "Address of the premises", "text", "1 Mocksworth Close");
+  const flood = item("a3", "Has the premises flooded in the last 10 years?", "yes-no", "No");
+  const alarm = item("a4", "Does the premises have an intruder alarm?", "yes-no", "Yes");
+  const sprinklers = item("a5", "Does the premises have sprinklers?", "yes-no", "No");
+  const all = [roof, address, flood, alarm, sprinklers, FLOORS];
+  const states = (text: string, ...own: SubmissionItem[]) => prove(own, [{ kind: "text", title: null, statements: [say(text, ...own.map(({ id }) => id))] }], all).answers.map((one) => one.state);
+
+  it("do not hide the question of an answer", () => {
+    expect(states("The premises has 2 floors, with a flat felt roof.", FLOORS, roof)).toEqual(["held", "held"]);
+  });
+
+  it("proves three answers of yes or no in one statement, and finds a swap", () => {
+    expect(states("Flooded in the last 10 years? No. Does the premises have an intruder alarm? Yes. Does the premises have sprinklers? No.", flood, alarm, sprinklers)).toEqual(["held", "held", "held"]);
+    expect(states("Intruder alarm Y, sprinklers N", alarm, sprinklers)).toEqual(["held", "held"]);
+    expect(states("Intruder alarm N, sprinklers Y", alarm, sprinklers)).not.toContain("held");
+    expect(states("Flooded in the last 10 years? No. Intruder alarm? No. Sprinklers? Yes.", flood, alarm, sprinklers).slice(1)).not.toContain("held");
+  });
+});
+
 describe("a text that no answer gives", () => {
   it.each(["The building is in good repair.", "The proposer has traded for 12 years.", "Contact Grace Trialby.", "No other cover is needed."])("reports: %s", (sentence) => {
     const { extras } = prove([ROOF], [text(say("Roof: slate", "a7"), say(sentence))]);
@@ -155,6 +176,12 @@ describe("a text that no answer gives", () => {
 
   it("reports a number, a date, or a name beside a right answer", () => {
     for (const more of ["built in 1920", "seen on 3 March 2025", "seen by Grace Trialby"]) expect(prove([ROOF], [text(say(`Roof: slate, ${more}`, "a7"))]).extras).toHaveLength(1);
+  });
+
+  it("reports the text of another answer that the statement does not name", () => {
+    const walls = item("a1", "Construction of the walls", "text", "Brick", { options: ["Brick", "Stone"] });
+    expect(prove([ROOF], [text(say("Roof: Slate, or Brick", "a7"))], [ROOF, walls]).extras).toHaveLength(1);
+    expect(prove([ROOF, walls], [text(say("Roof: Slate, walls: Brick", "a7", "a1"))], [ROOF, walls])).toMatchObject({ answers: [{ state: "held" }, { state: "held" }], extras: [] });
   });
 
   it("reports a value in the title of a block", () => {
@@ -182,6 +209,13 @@ describe("the rows of a table", () => {
     expect(states(list("Previous claims 1")).slice(0, 2)).toEqual(["held", "held"]);
     expect(states(list("Previous claims 2")).slice(0, 2)).toEqual(["row", "row"]);
     expect(states(list(null)).slice(0, 2)).toEqual(["row", "row"]);
+  });
+
+  it("does not take the name of a table for the words of another question", () => {
+    const own = row("a1", "Description", 1, "Shed", "text");
+    const other = item("a2", "Previous claims", "text", "See below");
+    const block: SectionBlock = { kind: "list", title: "Previous claims 1", statements: [say("Description: Shed", "a1")] };
+    expect(prove([own], [block], [own, other]).answers[0]!.state).toBe("held");
   });
 
   it("proves a table of questions and answers with the question in its own cell", () => {

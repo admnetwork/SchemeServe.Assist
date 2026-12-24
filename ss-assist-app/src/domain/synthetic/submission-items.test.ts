@@ -52,6 +52,14 @@ describe("submissionPlan", () => {
     expect(JSON.stringify([made.sections, made.typed])).not.toMatch(/tiger-lily|MARKER-HIDDEN|SECRETWORD/);
   });
 
+  it("does not give the words of a question that have a held value of a rule", () => {
+    const rule = schemeRule(1, [{ type: "Get Answer", values: { QuestionName: "PortalPassword" }, test: "SECRETWORD" }], [{ type: "Refer" }]);
+    const set = setOf([page("Page1", [q("RoofType", "Text", { required: true, text: "Not SECRETWORD" })], [], { pageTitle: "Page of SECRETWORD" })]);
+    const { sections } = plan({}, set, [rule]).plan;
+    expect(sections[0]!.items[0]!.label).toBe("Roof Type");
+    expect(JSON.stringify(sections)).not.toContain("SECRETWORD");
+  });
+
   it("keeps an answer that the person typed out of the sections, because the sections go to the model", () => {
     const { plan: made } = plan({ Turnover: "123456" });
     expect(JSON.stringify(made.sections)).not.toContain("123456");
