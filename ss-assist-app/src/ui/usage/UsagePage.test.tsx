@@ -6,7 +6,8 @@ import { coreRow, fakeArden, guid, isCoreSearch, makeCall, makeConversion, makeS
 import type { Session } from "../../client/session";
 import { JOB_GROUP_SIZE } from "../../client/logs";
 import type { UsageEvent } from "../../domain/usage/event";
-import { UsagePage, USAGE_TEXT } from "./UsagePage";
+import { UsagePage } from "./UsagePage";
+import { USAGE_TEXT } from "./usage-text";
 
 // The usage page (slice 14 Task 16). Synthetic rows only.
 

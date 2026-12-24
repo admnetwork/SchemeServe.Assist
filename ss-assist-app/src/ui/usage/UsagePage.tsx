@@ -1,61 +1,37 @@
 import { memo, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { FetchLike } from "../../client/auth";
 import { isAdmSuperUser } from "../../client/claims";
-import type { LogGap } from "../../client/logs";
 import type { Session } from "../../client/session";
-import type { CallFigures, CoreFigures, Distribution, FigureName, FigureSource, IngestionJobRow, JobNotCompleteRow, JobRow, ModelFigures, ModelRow, SiteWorkflowRow, SourcedNumber, UsageReport } from "../../domain/usage/report";
+import type { CallFigures, CoreFigures, FigureName, FigureSource, IngestionJobRow, JobNotCompleteRow, JobRow, ModelFigures, ModelRow, SiteWorkflowRow, SourcedNumber, UsageReport } from "../../domain/usage/report";
+import { downloadFile } from "../bundle/download";
 import { EnvTag } from "../EnvTag";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
+import { usageCsv, usageCsvName } from "./usage-csv";
 import { countText, FIGURE_LABELS, markText, NOT_KNOWN, SOURCE_TEXT, usdText } from "./usage-figures";
 import { checkPeriod, defaultPeriod, MAX_PERIOD_DAYS } from "./usage-period";
-import { NEEDS_SUPER_USER, useUsageReport, type CoreCount, type UsageReady, type UsageState } from "./useUsageReport";
+import {
+  coreGapText,
+  coreText,
+  coreUnmatchedText,
+  distributionMark,
+  distributionRows,
+  gapText,
+  isOverNotCompleteLimit,
+  isWhole,
+  mixedRatesText,
+  priceText,
+  unmatchedText,
+  USAGE_TEXT,
+  type DistributionRow,
+} from "./usage-text";
+import { useUsageReport, type CoreCount, type UsageReady, type UsageState } from "./useUsageReport";
 
 // The usage page (docs/specs/doing/slice-14-usage-cost-logging.md, The usage page). It shows what the model calls of
 // Assist cost, and the load of each job on Core. It reads the log records of the environment of the session, and it
 // writes nothing. useUsageReport holds the rows in memory.
 
-export const USAGE_TEXT = {
-  title: "Usage",
-  needsSuperUser: NEEDS_SUPER_USER,
-  lead: "This page shows the cost of the model calls of Assist, and the load of each job on Core. It writes nothing.",
-  period: `Each day is a UTC day. The page reads one day at a time, and at most ${MAX_PERIOD_DAYS} days.`,
-  empty: "There are no usage records in this period.",
-  noneRead: "The page could read no usage record of this period, so the cost is not known.",
-  statusNotWhole: "The read is not whole. The page gives the reason.",
-  notWhole: "The read is not whole. The true cost can be higher than the figures.",
-  notComplete: "More than 1 job in 100 is not complete. Do not use this period to set a price before you know the cause.",
-  marks:
-    "The head of each column gives the class and the source of its figure. The site, the user, and the times are measured. The browser makes each job id.",
-  noNeurons: "A call with no neurons has no known cost, so the cost leaves it out. A conversion never has neurons.",
-  models: "Cost for each model",
-  modelsNote: "The total is over each site of the report.",
-  noModels: "No model call is in this period.",
-  siteWorkflows: "Cost for each site and workflow",
-  siteWorkflowsNote: "A call with no job is not in the tables of jobs. The workflow of a call is measured. The browser reports the workflow of a job with no call.",
-  jobs: "Complete jobs",
-  noJobs: "No job of this period is complete.",
-  distributions: "Ingestion cost distributions",
-  distributionsNote:
-    "The figures are for the complete ingestion jobs with a model call. The cost is measured. The size can come from the browser. Some jobs have a model call of unknown cost. Their figure can be lower than the true cost.",
-  noIngestion: "No ingestion job of this period is complete.",
-  ingestionJobs: "Ingestion jobs",
-  mappingUnits:
-    "The count of mapping units is approximate. It is the count of mapping calls that passed. It leaves out a unit that failed, and it can count a unit twice after a new try.",
-  notCompleteJobs: "Jobs that are not complete",
-  notCompleteNote:
-    "The complete jobs and the ingestion figures leave these jobs out. The cost for each model, and for each site and workflow, includes their calls. A job that still runs, or that crosses the start or the end of the period, can also show here.",
-  core: "Load on Core",
-  count: "Count Core calls",
-  coreNote:
-    "The Core records of a job are load on Core. They are not a Cloudflare cost. One call of the browser can give more than one record. The count is a heavy read, so it starts only when you select the button.",
-  notCounted: "not counted",
-} as const;
-
-// The limit of the spec (Limits, item 2): at most 1 job in 100 is not complete.
-const NOT_COMPLETE_LIMIT = 0.01;
-
-type UsagePageProps = { session: Session; fetch: FetchLike; onSessionEnded: () => void };
+type UsagePageProps = { session: Session; fetch: FetchLike; onSessionEnded: () => void; download?: typeof downloadFile };
 
 export function UsagePage(props: UsagePageProps) {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -77,6 +53,12 @@ export function UsagePage(props: UsagePageProps) {
 
 function UsageReads(props: UsagePageProps) {
   const { state, report, search, countCore } = useUsageReport(props);
+  const { session, download = downloadFile } = props;
+  const exportCsv = (ready: UsageReady, shown: UsageReport) => {
+    const { environment } = session.identity;
+    const text = usageCsv({ environment, ready, report: shown });
+    download(usageCsvName(environment, ready.query), new TextEncoder().encode(text), "text/csv;charset=utf-8");
+  };
   return (
     <>
       <p className="compare__lead">{USAGE_TEXT.lead}</p>
@@ -87,7 +69,7 @@ function UsageReads(props: UsagePageProps) {
         </p>
         {state.status === "reading" && <Progress label="Days read" done={state.done} total={state.total} />}
       </div>
-      {state.status === "ready" && report && <ReportView ready={state} report={report} onCount={() => void countCore()} />}
+      {state.status === "ready" && report && <ReportView ready={state} report={report} onCount={() => void countCore()} onExport={() => exportCsv(state, report)} />}
     </>
   );
 }
@@ -145,10 +127,6 @@ function PeriodForm({ onSearch }: { onSearch: (query: UsageReady["query"]) => vo
   );
 }
 
-function isWhole({ gaps, unmatched }: UsageReady): boolean {
-  return gaps.length === 0 && unmatched === 0;
-}
-
 function readText(state: UsageState): string {
   switch (state.status) {
     case "idle":
@@ -175,16 +153,11 @@ function Progress({ label, done, total }: { label: string; done: number; total: 
   );
 }
 
-function gapText({ from, reason, received, total }: LogGap): string {
-  if (reason === "empty-page") return `${from}: Arden gave ${received} of ${total} rows.`;
-  if (reason === "repeated-row") return `${from}: Arden gave a row twice, so another row can be absent.`;
-  return `${from}: the number of rows changed during the read. Do the search again.`;
-}
+type ReportViewProps = { ready: UsageReady; report: UsageReport; onCount: () => void; onExport: () => void };
 
-function ReportView({ ready, report, onCount }: { ready: UsageReady; report: UsageReport; onCount: () => void }) {
+function ReportView({ ready, report, onCount, onExport }: ReportViewProps) {
   const { query, unmatched, gaps } = ready;
   const { rates } = report;
-  const jobs = report.jobs.length + report.jobsNotComplete.length;
   const site = query.siteId === undefined ? "every site" : `site ${query.siteId}`;
   return (
     <>
@@ -202,26 +175,21 @@ function ReportView({ ready, report, onCount }: { ready: UsageReady; report: Usa
             </ul>
           </div>
         )}
-        {unmatched > 0 && (
-          <p className="banner banner--unknown-outcome usage__line">
-            {plural(unmatched, "usage row does", "usage rows do")} not have the form that Assist expects. The page cannot read such a row, so it is not in the figures. The true
-            cost can be higher.
-          </p>
-        )}
-        {jobs > 0 && report.jobsNotComplete.length / jobs > NOT_COMPLETE_LIMIT && <p className="banner banner--unknown-outcome usage__line">{USAGE_TEXT.notComplete}</p>}
-        {rates.mixedRateDates && (
-          <p className="banner banner--unknown-outcome usage__line">
-            The calls of this period used more than one rate table: {rates.eventRateDates.join(", ")}. Two calls with the same tokens can have different costs.
-          </p>
-        )}
+        {unmatched > 0 && <p className="banner banner--unknown-outcome usage__line">{unmatchedText(unmatched)}</p>}
+        {isOverNotCompleteLimit(report) && <p className="banner banner--unknown-outcome usage__line">{USAGE_TEXT.notComplete}</p>}
+        {rates.mixedRateDates && <p className="banner banner--unknown-outcome usage__line">{mixedRatesText(rates)}</p>}
         {ready.events.length === 0 ? (
           <p className="proposal-part__text">{isWhole(ready) ? USAGE_TEXT.empty : USAGE_TEXT.noneRead}</p>
         ) : (
           <>
             <p className="compare__note">{USAGE_TEXT.marks}</p>
-            <p className="compare__note">
-              USD is an estimate. It is the neurons at ${rates.usdPer1000Neurons} for each 1,000 neurons, from the rate table of {rates.priceDate}. {USAGE_TEXT.noNeurons}
-            </p>
+            <p className="compare__note">{priceText(rates)}</p>
+            <div>
+              <button type="button" className="small-button" onClick={onExport}>
+                {USAGE_TEXT.export}
+              </button>
+            </div>
+            <p className="compare__note">{USAGE_TEXT.exportNote}</p>
           </>
         )}
       </section>
@@ -298,26 +266,12 @@ const JobTables = memo(function JobTables({ report }: { report: UsageReport }) {
   );
 });
 
-function coreText({ run, countedJobIds }: CoreCount, jobs: number): string {
-  const counted = `The page has the Core calls of ${countedJobIds.length} of ${plural(jobs, "job", "jobs")}.`;
-  switch (run.status) {
-    case "idle":
-      return "";
-    case "reading":
-      return `Assist is reading the Core records of ${plural(run.total, "job", "jobs")}.`;
-    case "failed":
-      return `The count stopped. ${run.reason} ${counted}`;
-    case "done":
-      return counted;
-  }
-}
-
 function CorePart({ core, jobs, onCount }: { core: CoreCount; jobs: number; onCount: () => void }) {
   const titleId = useId();
   const { run } = core;
   const off = run.status === "reading" || core.countedJobIds.length === jobs;
   const text = coreText(core, jobs);
-  const jobsNotWhole = new Set(core.gaps.flatMap((gap) => gap.jobIds ?? [])).size;
+  const gapWarning = coreGapText(core);
   return (
     <section className="proposal-part" aria-labelledby={titleId}>
       <h2 id={titleId} className="proposal-part__title">
@@ -343,18 +297,8 @@ function CorePart({ core, jobs, onCount }: { core: CoreCount; jobs: number; onCo
         </p>
         {run.status === "reading" && <Progress label="Jobs read" done={run.done} total={run.total} />}
       </div>
-      {jobsNotWhole > 0 && (
-        <p className="banner banner--unknown-outcome usage__line">
-          The count of {plural(jobsNotWhole, "job", "jobs")} is not whole, because Arden did not give each row. The page shows such a job as not counted. Select {USAGE_TEXT.count} to
-          read it again.
-        </p>
-      )}
-      {core.unmatched > 0 && (
-        <p className="compare__note">
-          {plural(core.unmatched, "row", "rows")} of the Core search did not have the form of an API call, so the page does not count {core.unmatched === 1 ? "it" : "them"}. The status
-          row of a background task has no method, so such a row is usual.
-        </p>
-      )}
+      {gapWarning !== undefined && <p className="banner banner--unknown-outcome usage__line">{gapWarning}</p>}
+      {core.unmatched > 0 && <p className="compare__note">{coreUnmatchedText(core.unmatched)}</p>}
     </section>
   );
 }
@@ -578,24 +522,13 @@ function ingestionColumns(date: string): Column<IngestionJobRow>[] {
   ];
 }
 
-type DistributionRow = Distribution & { figure: FigureName; label: string };
-
-function distributionRows(ingestion: UsageReport["ingestion"]): DistributionRow[] {
-  return [
-    { figure: "usdEstimate", label: "USD for each job", ...ingestion.usdPerJob },
-    { figure: "usdPerPage", label: FIGURE_LABELS.usdPerPage, ...ingestion.usdPerPage },
-    { figure: "usdPer1000Chars", label: FIGURE_LABELS.usdPer1000Chars, ...ingestion.usdPer1000Chars },
-    { figure: "usdPerMappingUnit", label: FIGURE_LABELS.usdPerMappingUnit, ...ingestion.usdPerMappingUnit },
-  ];
-}
-
 function distributionColumns(date: string): Column<DistributionRow>[] {
   return [
     {
       label: "Cost",
       cell: (row) => (
         <>
-          {row.label} <span className="usage-table__mark">{row.figure === "usdPer1000Chars" ? charsMark(row, date) : markText(row.figure, date)}</span>
+          {row.label} <span className="usage-table__mark">{distributionMark(row, date)}</span>
         </>
       ),
     },
@@ -605,10 +538,4 @@ function distributionColumns(date: string): Column<DistributionRow>[] {
     figure("jobsWithBrowserSize", date, (row) => count(row.jobsWithBrowserSize)),
     figure("jobsWithUnpricedCalls", date, (row) => count(row.jobsWithUnpricedCalls)),
   ];
-}
-
-// The character counts of the jobs can have two sources. The row then names both.
-function charsMark({ jobs, jobsWithBrowserSize }: DistributionRow, date: string): string {
-  const sources = [...(jobsWithBrowserSize < jobs ? [SOURCE_TEXT.measured] : []), ...(jobsWithBrowserSize > 0 ? [SOURCE_TEXT.browser] : [])];
-  return markText("usdPer1000Chars", date).replace("source in each row", sources.length > 0 ? sources.join(" and ") : NOT_KNOWN);
 }

@@ -146,6 +146,9 @@ export type Distribution = {
 };
 
 export type UsageReport = {
+  // The events that the tables use: each event id one time, in the order of the start. The CSV writes them, so that its
+  // records add up to its sums.
+  events: UsageEvent[];
   // The cost of each model that has a call, in the order of the rate table. A person compares these neurons with the
   // Workers AI dashboard (spec, Success criteria, item 10).
   models: {
@@ -214,6 +217,7 @@ export function usageReport({ events, core }: UsageReportInput): UsageReport {
   const withModelCall = ingestionJobs.filter((job) => job.modelCalls > 0);
   const eventRateDates = [...new Set(calls.map((call) => call.rates))].sort();
   return {
+    events: rows,
     models: modelTable(calls),
     siteWorkflows: siteWorkflowRows(calls, complete, notComplete),
     jobs: complete,

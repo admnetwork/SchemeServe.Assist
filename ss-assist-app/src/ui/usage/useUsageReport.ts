@@ -7,11 +7,10 @@ import type { CoreRecord } from "../../domain/usage/core-record";
 import type { UsageEvent } from "../../domain/usage/event";
 import { usageReport, type UsageReport } from "../../domain/usage/report";
 import { daysOfPeriod, MAX_PERIOD_DAYS, shiftDay } from "./usage-period";
+import { NEEDS_SUPER_USER } from "./usage-text";
 
 // The reads of the usage page (docs/specs/doing/slice-14-usage-cost-logging.md, The usage page). The rows stay in React
 // state only. Each read is a search that writes nothing.
-
-export const NEEDS_SUPER_USER = "The usage page needs an AdmSuperUser. SchemeServe gives its log records only to an AdmSuperUser.";
 
 type FailureKind = LogFailure["kind"] | "unexpected";
 

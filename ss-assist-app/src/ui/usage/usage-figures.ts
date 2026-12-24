@@ -46,7 +46,10 @@ export const SOURCE_TEXT: Readonly<Record<FigureSource, string>> = { measured: "
 
 // The class, the source, and the value of a figure. rateDate is the date of the rate table that holds the USD price.
 export function markText(name: FigureName, rateDate: string): string {
-  const mark: FigureMark = FIGURE_MARKS[name];
+  return markWords(FIGURE_MARKS[name], rateDate);
+}
+
+export function markWords(mark: FigureMark, rateDate: string): string {
   const parts: string[] = mark.class === null ? [] : [CLASS_TEXT[mark.class]];
   parts.push(mark.source === "in-result" ? "source in each row" : SOURCE_TEXT[mark.source]);
   if (mark.value === "computed") parts.push("computed");

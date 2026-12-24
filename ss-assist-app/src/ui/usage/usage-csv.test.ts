@@ -142,8 +142,8 @@ describe("the form of the file", () => {
       expect(head).toContain(`${label} [${markText(name, DATE)}]`);
     }
     expect(head.find((text) => text.startsWith("USD estimate"))).toMatch(/estimate, rate table of 2026-12-04/);
-    // Only the columns that say what a row is have no mark.
-    expect(head.filter((text) => !text.endsWith("]"))).toEqual(["Table", "Environment", "Item", "Value"]);
+    // Only the columns that say what a row is, and the columns that give a source, have no mark.
+    expect(head.filter((text) => !text.endsWith("]"))).toEqual(["Table", "Environment", "Item", "Value", "Source of the workflow", "Source of the cost figure", "Source of the input characters"]);
   });
 
   it("gives the environment, the period, and the site in the file name", () => {
@@ -303,8 +303,8 @@ describe("what the file says about itself", () => {
     expect(about("Last day (UTC)")).toBe("2026-12-11");
     expect(about("Site filter")).toBe("every site");
     expect(about("USD")).toMatch(/estimate.*\$0\.011.*2026-12-04/);
-    expect(about("not known")).toMatch(/not zero/);
-    expect(about("not counted")).toMatch(/not zero/);
+    expect(about("not known")).toMatch(/Do not read it as zero/);
+    expect(about("not counted")).toMatch(/Do not read it as zero/);
     expect(about("Empty cell")).toBeTruthy();
     expect(about("Count of the Core calls")).toMatch(/1 of 1 job/);
     expect(warnings).toEqual([]);
