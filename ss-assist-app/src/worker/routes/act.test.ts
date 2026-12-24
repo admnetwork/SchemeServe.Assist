@@ -35,7 +35,7 @@ beforeAll(async () => {
   token = await signToken(pair, validClaims({ MasterAccountId: "7" }));
 });
 
-function makeEnv(steps: FakeAiStep[] = [{ reply: responseReply("You said hello.") }], withAi = true): { env: Env; ai: FakeAi } {
+function makeEnv(steps: FakeAiStep[] = [{ reply: choicesReply("{}") }], withAi = true): { env: Env; ai: FakeAi } {
   const ai = new FakeAi(steps);
   const env: Env = {
     DEPLOYMENT_ENV: "dev",
@@ -49,17 +49,9 @@ function makeEnv(steps: FakeAiStep[] = [{ reply: responseReply("You said hello."
   return { env, ai };
 }
 
-const SOURCE = {
-  name: "Signed-in user",
-  environment: "dev",
-  path: "/users/self",
-  readAt: "2026-11-25T10:00:00Z",
-  fields: ["id", "firstName", "lastName", "email"],
-  size: { fields: 4 },
-};
-
+// A good body of one task, for the tests of what each task shares.
 function body(overrides: Record<string, unknown> = {}): string {
-  return JSON.stringify({ message: "Say hello back", sources: [SOURCE], ...overrides });
+  return JSON.stringify({ task: "case-request", request: "Say hello back", context: { today: "2026-11-26", schemeId: 9901, caseId: 912345 }, ...overrides });
 }
 
 type PostOptions = {
@@ -90,49 +82,23 @@ function post(site: string, options: PostOptions = {}): Request {
 }
 
 describe("POST /apps/assist/api/act", () => {
-  it("returns a valid proposal from the model reply on a dev host", async () => {
+  // The echo task of slice 0 is gone (slice 13 Task 17). Each body names its task.
+  it.each([
+    ["the body of the old echo task", JSON.stringify({ message: "Say hello back", sources: [] })],
+    ["the task echo", JSON.stringify({ task: "echo", message: "Say hello back", sources: [] })],
+    ["an empty object", "{}"],
+  ])("gives 400 for %s, and calls no model", async (_name, raw) => {
     const { env, ai } = makeEnv();
-    const response = await worker.fetch(post(DEV), env);
+    const response = await worker.fetch(post(DEV, { raw }), env);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "bad_request", message: expect.stringMatching(/^task must be /) });
+    expect(ai.calls).toEqual([]);
+  });
+
+  it("forbids a cache of the reply", async () => {
+    const response = await worker.fetch(post(DEV), makeEnv().env);
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("private, no-store");
-    const proposal = (await response.json()) as Proposal;
-    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
-    expect(proposal.title).toBe("Say hello back");
-    expect(proposal.environment).toBe("dev");
-    expect(proposal.accountId).toBe("7");
-    expect(proposal.context.sources).toEqual([{ id: "source-1", ...SOURCE }]);
-    expect(proposal.context.notRead).toEqual([]);
-    expect(proposal.action.method).toEqual({ kind: "model", model: MODEL, task: "echo", durationMs: expect.any(Number) });
-    expect(proposal.action.evidence).toEqual([{ kind: "model-reply", quote: "You said hello." }]);
-    expect(proposal.action.issues).toEqual([]);
-    expect(proposal.change).toEqual({ steps: [] });
-    expect(proposal.result).toBeNull();
-    expect(ai.calls).toHaveLength(1);
-    const messages = ai.calls[0]!.inputs.messages as { role: string; content: string }[];
-    expect(messages.at(-1)).toEqual({ role: "user", content: "Say hello back" });
-  });
-
-  // T9d (Nic, 2026-11-27): only extract-facts and map-submission set an effort. The echo task sends none.
-  it("sends no reasoning_effort and no token cap on the echo task", async () => {
-    const { env, ai } = makeEnv();
-    await worker.fetch(post(DEV), env);
-    for (const key of ["max_tokens", "max_completion_tokens", "reasoning_effort", "reasoning"]) {
-      expect(ai.calls[0]!.inputs).not.toHaveProperty(key);
-    }
-  });
-
-  it("reads a chat completion reply too", async () => {
-    const { env } = makeEnv([{ reply: choicesReply("Hello again.") }]);
-    const proposal = (await (await worker.fetch(post(DEV), env)).json()) as Proposal;
-    expect(proposal.action.evidence[0]!.quote).toBe("Hello again.");
-  });
-
-  it("uses the first line of the message as the title, and shortens a long one", async () => {
-    const { env } = makeEnv();
-    const long = `${"word ".repeat(40)}\nsecond line`;
-    const proposal = (await (await worker.fetch(post(DEV, { raw: body({ message: long }) }), env)).json()) as Proposal;
-    expect(proposal.title.length).toBeLessThanOrEqual(80);
-    expect(proposal.title).not.toContain("second line");
   });
 
   it("gives 403 when the token has no MasterAccountId", async () => {
@@ -142,46 +108,6 @@ describe("POST /apps/assist/api/act", () => {
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({ error: "no_account" });
     expect(ai.calls).toEqual([]);
-  });
-
-  it("in local dev mode uses dev, account 0, and a note", async () => {
-    const { env } = makeEnv();
-    const response = await worker.fetch(post(LOCAL, { origin: VITE }), env);
-    expect(response.status).toBe(200);
-    const proposal = (await response.json()) as Proposal;
-    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
-    expect(proposal.environment).toBe("dev");
-    expect(proposal.accountId).toBe("0");
-    expect(proposal.action.issues).toEqual([expect.objectContaining({ id: "local:account", blocking: false })]);
-  });
-
-  it.each(["labs", "beta", "live"])("in local dev mode takes the environment %s from the body", async (name) => {
-    const { env } = makeEnv();
-    const response = await worker.fetch(post(LOCAL, { origin: VITE, raw: body({ environment: name }) }), env);
-    expect(response.status).toBe(200);
-    const proposal = (await response.json()) as Proposal;
-    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
-    expect(proposal.environment).toBe(name);
-  });
-
-  it.each([
-    ["an unknown name", "prod"],
-    ["a name in another case", "LABS"],
-    ["a value that is not text", 3],
-  ])("in local dev mode gives 400 for an environment with %s", async (_name, value) => {
-    const { env, ai } = makeEnv();
-    const response = await worker.fetch(post(LOCAL, { origin: VITE, raw: body({ environment: value }) }), env);
-    expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ error: "bad_request" });
-    expect(ai.calls).toEqual([]);
-  });
-
-  it("outside local dev mode ignores the environment in the body", async () => {
-    const { env } = makeEnv();
-    const response = await worker.fetch(post(DEV, { raw: body({ environment: "live" }) }), env);
-    expect(response.status).toBe(200);
-    const proposal = (await response.json()) as Proposal;
-    expect(proposal.environment).toBe("dev");
   });
 
   it.each([
@@ -208,38 +134,12 @@ describe("POST /apps/assist/api/act", () => {
   it.each([
     ["not JSON", "{"],
     ["an array", "[]"],
-    ["no message", JSON.stringify({ sources: [] })],
-    ["an empty message", body({ message: "   " })],
-    ["a message that is not a string", body({ message: 5 })],
-    ["no sources", JSON.stringify({ message: "hi" })],
-    ["sources that are not a list", body({ sources: {} })],
-    ["an unknown top-level key", body({ extra: 1 })],
-    ["a source with an unknown key", body({ sources: [{ ...SOURCE, email: "someone@example.com" }] })],
-    ["a source with a values key", body({ sources: [{ ...SOURCE, values: { firstName: "A" } }] })],
-    ["a source with an id", body({ sources: [{ ...SOURCE, id: "s9" }] })],
-    ["a source with no name", body({ sources: [{ ...SOURCE, name: "" }] })],
-    ["a source name longer than 80 characters", body({ sources: [{ ...SOURCE, name: "n".repeat(81) }] })],
-    ["a source with an unknown environment", body({ sources: [{ ...SOURCE, environment: "prod" }] })],
-    ["a source path with a query", body({ sources: [{ ...SOURCE, path: "/users/self?email=a" }] })],
-    ["a source path that is not a path", body({ sources: [{ ...SOURCE, path: "users" }] })],
-    ["a source with a bad readAt", body({ sources: [{ ...SOURCE, readAt: "yesterday" }] })],
-    ["a size with a text value", body({ sources: [{ ...SOURCE, size: { fields: "Smith" } }] })],
-    ["a size with a negative count", body({ sources: [{ ...SOURCE, size: { fields: -1 } }] })],
-    ["a field name that looks like a value", body({ sources: [{ ...SOURCE, fields: ["someone@example.com"] }] })],
-    ["fields that are not a list", body({ sources: [{ ...SOURCE, fields: "id" }] })],
-    ["a source that is not an object", body({ sources: ["x"] })],
   ])("gives 400 for %s", async (_name, raw) => {
     const { env, ai } = makeEnv();
     const response = await worker.fetch(post(DEV, { raw }), env);
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: "bad_request", message: expect.any(String) });
     expect(ai.calls).toEqual([]);
-  });
-
-  it("accepts a source name of 80 characters", async () => {
-    const { env } = makeEnv();
-    const response = await worker.fetch(post(DEV, { raw: body({ sources: [{ ...SOURCE, name: "n".repeat(80) }] }) }), env);
-    expect(response.status).toBe(200);
   });
 
   it.each([
@@ -278,7 +178,7 @@ describe("POST /apps/assist/api/act", () => {
 
   it("gives 413 for a large body with no Content-Length", async () => {
     const { env, ai } = makeEnv();
-    const raw = body({ message: "x".repeat(10 * 1024 * 1024) });
+    const raw = body({ request: "x".repeat(10 * 1024 * 1024) });
     const response = await worker.fetch(post(DEV, { raw }), env);
     expect(response.status).toBe(413);
     expect(ai.calls).toEqual([]);
@@ -309,20 +209,13 @@ describe("POST /apps/assist/api/act", () => {
     expect(ai.calls).toEqual([]);
   });
 
-  it("reads an echo body above the old limit of 256 KiB, and then applies the message limit", async () => {
+  it("reads a body above the old limit of 256 KiB, and then applies the message limit", async () => {
     const { env, ai } = makeEnv();
-    const raw = body({ message: "x".repeat(256 * 1024) });
+    const raw = body({ request: "x".repeat(256 * 1024) });
     const response = await worker.fetch(post(DEV, { raw }), env);
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: "bad_request" });
     expect(ai.calls).toEqual([]);
-  });
-
-  it("accepts a source with no fields list", async () => {
-    const { env } = makeEnv();
-    const { fields: _fields, ...source } = SOURCE;
-    const response = await worker.fetch(post(DEV, { raw: body({ sources: [source] }) }), env);
-    expect(response.status).toBe(200);
   });
 
   it.each(["GET", "PUT", "DELETE"])("gives 405 for %s", async (method) => {
@@ -374,9 +267,9 @@ describe("act logging", () => {
     ];
     const { env } = makeEnv(steps);
     for (let i = 0; i < steps.length; i += 1) {
-      await worker.fetch(post(DEV, { raw: body({ message }) }), env);
+      await worker.fetch(post(DEV, { raw: body({ request: message }) }), env);
     }
-    await worker.fetch(post(DEV, { raw: body({ message, extra: modelText }) }), env);
+    await worker.fetch(post(DEV, { raw: body({ request: message, extra: modelText }) }), env);
 
     const secrets = [message, modelText, token, ...token.split(".").filter((part) => part.length > 20)];
     for (const spy of spies) {
@@ -575,7 +468,7 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
       editBody({ context: { ...editContext(), pages: [{ ...editContext().pages[0], questions: [{ ...editContext().pages[0]!.questions[0], riskGroup: "Main" }] }] } }),
     ],
     ["a column with an extra key", editBody({ context: contextWithColumnKey() })],
-    ["sources beside the context", editBody({ sources: [SOURCE] })],
+    ["sources beside the context", editBody({ sources: [] })],
     ["a message beside the request", editBody({ message: "hi" })],
     ["an environment", editBody({ environment: "dev" })],
     ["an unknown top-level key", editBody({ extra: 1 })],
@@ -952,7 +845,7 @@ describe("POST /apps/assist/api/act, task rules-request", () => {
     ["an empty request", rulesBody({ request: "  " })],
     ["a request that is not text", rulesBody({ request: 3 })],
     ["a request longer than 20,000 characters", rulesBody({ request: "x".repeat(20_001) })],
-    ["sources beside the context", rulesBody({ sources: [SOURCE] })],
+    ["sources beside the context", rulesBody({ sources: [] })],
     ["an environment", rulesBody({ environment: "dev" })],
   ])("gives 400 for %s, and calls no model", async (_name, raw) => {
     const { env, ai } = makeEnv();
@@ -1053,7 +946,7 @@ function caseDataBodies(build: (overrides: Record<string, unknown>) => string, c
     ...inContext({ clients: [{ name: "Calloway Lettings Ltd" }] }),
     ...inContext({ clientName: "Calloway Lettings Ltd" }),
     ...inContext({ status: "Quotation" }),
-    ["sources beside the request", build({ sources: [SOURCE] })],
+    ["sources beside the request", build({ sources: [] })],
     ["an environment", build({ environment: "dev" })],
     ["no request", build({ request: undefined })],
     ["an empty request", build({ request: "  " })],

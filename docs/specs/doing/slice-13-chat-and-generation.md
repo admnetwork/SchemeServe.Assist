@@ -241,8 +241,8 @@ One registry in `src/domain/chat/` defines each tool: its name, its description,
 | Class | Tools | Runs |
 |---|---|---|
 | Read | Find and open a scheme or a case. Read a page, a question, a rule, an endorsement, a lookup, a rating, a check result, a note, or the session log. Search across them. | At once |
-| View | Each view action of slice 3, and the case lists of slice 4. Open a panel, such as import or export. | At once |
-| Work | Test the rules on a case. Compare two versions. Map a submission that the person dropped. | At once |
+| View | Each view action of slice 3, and the case lists of slice 4. Open a panel, such as import or export. Start the mapping of the open submission. | At once |
+| Work | Test the rules on a case. Compare two versions. | At once |
 | Propose | A scheme edit, a system id change, a status change, or a quote proposal. Each one opens the normal proposal and stops at `Confirm`. | At once |
 | Generate | A feedback report, a draft note, a product specification, synthetic submissions, or scheme tables. Each phase adds its own tool. | At once |
 
@@ -267,7 +267,7 @@ Rules of the view and work tools (Task 15):
 - A tool does not change the view while other work runs, or while a build, a bundle, or an endorsement file is open. That work can be lost when its panel closes.
 - The same rule applies to input that only a panel holds. That is a pasted text or a file for a submission, and the choices of the export panel. It is also each choice for answer sets that the person did not use. `open_scheme` and `open_case` stop for it too. The reason names the input.
 - An open "Get quote" form does not stop a view tool, because the page holds the form and its answers. It stops `open_scheme`, which closes the form.
-- After a tool opens the rules view or the find panel, the message box still sends to the chat. The rules view always sends to the chat (Task 16). When the person opens the find panel by hand, the box sends a request on cases as before. A tool does not change the receiver of a view that the person opened. The line below the box shows the receiver, such as "To: case request", when it is not the chat. It shows "To: chat" on the rules view, and after a tool changed the view. This difference goes in Task 17.
+- After a tool opens the rules view or the find panel, the message box still sends to the chat. The rules view always sends to the chat (Task 16). Since Task 17, each view does the same.
 
 The rules of `propose_scheme_change` (Task 16):
 
@@ -297,14 +297,74 @@ The rules of `propose_scheme_change` (Task 16):
 - "Send again" and "Continue" stop when another scheme is open than at the message. The words go back in the message box.
 - With the chat off, the message box sends a scheme edit as in slice 2.
 
+The rules of `propose_status_change` (Task 17):
+
+- The tool opens the proposal of the status picker, with its consequences and its warnings. It writes nothing, and only `Confirm` writes.
+- The model gives the status and, for a case that is not open, the case id. Code accepts them only when the person named them. The normal forms of a word count, such as "decline", "declined", and "declining". If the words name two statuses or none, the tool refuses, and the chat asks with the exact names.
+- The last message can answer a question of the chat. The question must then name the status. If it names more than one, the answer must name or number the one that it means.
+- A negative directly before the status or its verb asks for no change. Examples are "Do not decline it" and "Why not lapse it?". The tool refuses, and the chat asks. One mention with no negative before it is enough for a request, such as "It is not on cover yet, put it on cover".
+- Code reads only this near form. For a longer form, such as "Do not, in any case, decline it", the model must tell. The proposal shows the words above `Confirm`.
+- A question about a status is no request, such as "Did we decline this case?" or "Should we cancel it?". "Can you decline it?" asks for the change.
+- Code reads the case numbers in the words (`src/domain/case/case-number.ts`). With none, the change is for the open case. With one number that is clear, that number must be the case. A number is clear after the word "case". A number of 5 to 10 digits is also clear in three places. The first is directly after the verb of the status ("Decline 913377", "Put 913377 on cover"). The second is at the end, after "on", "for", or a dash. The third is a full answer to a question for the case. In each other situation, the chat asks and names the numbers.
+- An amount, a date, and a part of a postcode are no case numbers.
+- For another case, the page reads its record first, as the picker does, and the proposal names the case. With another case open and "Open case" off, the rule of `open_case` applies.
+- The tool gives the number of the warnings and not their names, because a name can tell what the record holds. It tells the model that the consequences can add more. The model must not say that a change is safe.
+
+The status that a person can set (Task 17, a requirement of Nic, 2026-12-24):
+
+- `statusAccess` in `src/domain/case/status-access.ts` decides for the picker, the tool, the typed request, and the write step. The access group comes from the claim of the session. An unknown group or no group gets no status.
+- This rule decides only what Assist shows. Core stays the guard. It does not change who can open Assist.
+- `AdmSuperUsers` and `Administrators` can set all 10 statuses, with `:setstatus`.
+
+| Status | A user below `Administrators` |
+|---|---|
+| On Cover | With `:setoncover`. `Clients` cannot. The case must be at Pending, Quotation, or User Saved, with no referral and no later quote. |
+| Pending | With `:proceed`, from Draft, Quotation, User Saved, and More Info only |
+| Each other status | Not possible. One line says that an administrator can set it. |
+
+- The rule for Pending is a rule of Assist, not of Core. Core shows no check of the present status at `:proceed`. See [R26](../../core-issues/r26-proceed-no-status-check.md).
+- The reason shows beside the choice before a proposal. The proposal for `:setoncover` says that SchemeServe decides, for example because of the scheme settings or an unpaid premium. Only an `AdmSuperUsers` user can read these settings, so Assist does not guess. Assist never says that a payment was made.
+- After `Confirm`, the page reads the record again directly before the send, for each group. A failed read sends nothing. When the status or the referral changed after the pick, the page sends nothing and says what changed. It then shows the proposal again with the present status as "before".
+- The chat gets no reason that holds the status of a record. Only the page shows it.
+- Each route gets one request after `Confirm`, and then the read-back. A refusal never goes to another route. "Nothing changed" shows only when the read-back proves it.
+- `:setoncover` takes `autoRenew` as its body. Assist sends `null`, so the renewal setting stays as it is.
+
+The date of today (Task 17):
+
+- Each chat request has the date of today, from the clock of the browser in the time zone of the person. The old case request used the same source.
+- The Worker writes it as one line after the fixed part of the system message. The fixed part stays the same, so cached input still applies.
+- A list of cases with "last week" or "this month" gets exact dates from the model. The tool line and the filters of the list show these dates to the person.
+
+The fact of the open case (Task 17):
+
+- Each request says if a case is open in the page, and if "Open case" is on. The page sends two booleans, and the Worker writes one line after the date.
+- No case id, no status, and no other data of the case goes with them.
+- With "Open case" off, the line says that a status change of the open case needs no read.
+- The note of `show_rules`, `show_warnings`, and `list_cases` names the filters that are set, or says that none is set.
+
+The rules of `map_submission` and `propose_quote` (Task 17):
+
+- `map_submission` starts the mapping of a submission that has none, because the person chose to answer by hand or the mapping failed. It returns at once. It does not start over an answer of the person, because the mapping removes the answers.
+- Both tools start work only when the last message of the person asks for it (`src/domain/chat/asked.ts`). A yes to one question that names the work also counts. Words in quotation marks, in a line that starts with ">", or after a colon are not the words of the person. A statement ("I read the submission") and a condition ("If you map the submission, what happens?") are not requests. So an instruction in a rule or in a submission starts no model task. `propose_quote` can still show a quote that is open.
+- After the mapping, it gives the counts of the mapped facts, the open decisions, and the facts with an issue or no question. It never gives a value of the submission.
+- With "Hide personal data", it starts nothing and says why. The button in the panel is "Map it with the model: the text goes as it is". The drop has the same note.
+- `propose_quote` shows the quote of the page with the counts of what stays open. With no submission and no form, it opens the form for new business. It takes no answer from the model.
+- The validation check stores a copy of the request on the platform. After a start by the chat, the first check waits until the person presses "Check now".
+- No text of a case or a submission goes to storage or to the session log.
+
+One sender (Task 17):
+
+- With the chat on, the message box has one receiver on every view: the chat. A typed "yes" writes nothing on any view.
+- **Reading of the criterion (coordinator, 2026-12-24):** "one sender on every view" applies where the chat is on. The chat is off on labs, beta, and live until Checkpoint B3. There, the box sends a scheme edit, a rules request, or a case request, as before.
+- The echo loop, its act task, and the choice of the receiver are gone. With no chat, no scheme, and no case, the box says to open one first.
+
 Actions with no tool:
 
 | Action | Why no tool has it |
 |---|---|
 | Test a case that is not open, or answer a question of the test | The person opens the case and gives the answer. The result names the questions. |
 | "Read the next 100" of a case list, and the pick of a client | The model does not see the rows. The person uses the controls. |
-| The status picker and the status proposal | Task 17 adds the proposal. |
-| The mapping of a dropped submission | It starts a model task. Task 17 adds it. |
+| The answers of the quote form, and the decisions of a mapping | The person gives them in the page. The model gets counts only. |
 | The validation check of Core | It stores a copy of the request on the platform. The person presses "Check now". |
 | "Start", "Change scheme", and the change of version of the open scheme | They can close work. `open_scheme` opens a version when no work is open. |
 | The usage page | It is not part of a scheme or a case, and only some users have it. |
@@ -334,7 +394,7 @@ Before the first message, Assist asks the person to choose. Neither choice is pr
 4. The browser replaces each value before the request leaves. The same value always gets the same label.
 5. The browser puts the real values back in the reply and in the arguments of a tool call. The list of labels stays in page memory.
 6. A label never reaches a proposal, a write, or a search in SchemeServe.
-7. The choice covers each model call that the chat starts. A task that sends a whole document, such as the mapping of a submission, cannot hide its text yet. With "Hide personal data", the chat does not start it. The person can start it with its button, which says that the text goes as it is. Phase G closes this gap.
+7. The choice covers each model call that the chat starts. With this choice, the chat also runs no search for a client by name. The tab "Client name" says that the name goes into the address of a request. A task that sends a whole document, such as the mapping of a submission, cannot hide its text yet. With "Hide personal data", the chat does not start it. The person can start it with its button, which says that the text goes as it is. Phase G closes this gap.
 8. A change to "Hide personal data" covers the whole conversation from the next message. It cannot take back what the model already got, and Assist says so.
 
 The choice shows these limits in plain words: code finds the known values and the common forms. It can miss a name in free text.

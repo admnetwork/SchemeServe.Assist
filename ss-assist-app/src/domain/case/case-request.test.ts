@@ -10,7 +10,7 @@ import {
 } from "./case-request";
 
 // A synthetic curated context. No value comes from inputs/.
-const context: CaseRequestContext = { environment: "dev", canWrite: true, schemeId: 55, caseId: 900001 };
+const context: CaseRequestContext = { environment: "dev", canWrite: true, accessGroup: "Administrators", schemeId: 55, caseId: 900001 };
 
 // One valid request of each kind, with every field.
 const VALID: Record<CaseRequest["kind"], Record<string, unknown>> = {

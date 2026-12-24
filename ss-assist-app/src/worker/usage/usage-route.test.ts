@@ -96,7 +96,7 @@ const clef = (labels: string[]): FakeAiStep => ({
 });
 
 // The tasks of the act route. chat.test.ts covers the chat route.
-const ROUTE_TASKS = [...ACT_TASKS, "echo"] as const;
+const ROUTE_TASKS = ACT_TASKS;
 type RouteTask = (typeof ROUTE_TASKS)[number];
 
 type Case = { body: Record<string, unknown>; step: FakeAiStep; model?: string; fields?: Partial<ModelCallEvent> };
@@ -141,10 +141,9 @@ const CASES: Record<RouteTask, () => Case> = {
     step: glm({}),
   }),
   "find-personal": () => ({ body: { text: SUBMISSION }, step: glm({}), fields: { submissionChars: SUBMISSION_CHARS } }),
-  echo: () => ({ body: { message: "Say hello", sources: [] }, step: glm("Hello.") }),
 };
 
-const rawOf = (task: RouteTask, body: Record<string, unknown>): string => JSON.stringify(task === "echo" ? body : { task, ...body });
+const rawOf = (task: RouteTask, body: Record<string, unknown>): string => JSON.stringify({ task, ...body });
 const SIZE_FIELDS = ["submissionChars", "fileBytes", "fileKind", "unitPages", "facts", "effort"] as const;
 
 describe("the usage event of each act task", () => {
@@ -201,7 +200,7 @@ describe("the usage event of each act task", () => {
   });
 
   it("gives an event for a failed call, with the platform numbers and no token count", async () => {
-    const response = await send("act", new FakeAi([{ error: platformError(429, "3040: Capacity temporarily exceeded") }]), rawOf("echo", CASES.echo().body));
+    const response = await send("act", new FakeAi([{ error: platformError(429, "3040: Capacity temporarily exceeded") }]), rawOf("case-request", CASES["case-request"]().body));
     expect(response.status).toBe(429);
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ outcome: "rate-limited", status: 429, platformStatus: 429, platformCode: 3040 });
@@ -213,10 +212,10 @@ describe("the usage event of each act task", () => {
 
 describe("a route that throws after the model call", () => {
   it("still gives the event of the call, with status 500", async () => {
-    // The echo task makes its proposal id after the model call.
-    vi.spyOn(crypto, "randomUUID").mockImplementationOnce(() => { throw new Error("private text"); });
-    await expect(send("act", new FakeAi([CASES.echo().step]), rawOf("echo", CASES.echo().body))).rejects.toThrow();
-    expect(events).toMatchObject([{ task: "echo", outcome: "ok", status: 500, responseBytes: 0 }]);
+    // The route logs a model error after the call.
+    vi.spyOn(console, "warn").mockImplementationOnce(() => { throw new Error("private text"); });
+    await expect(send("act", new FakeAi([{ error: platformError(429) }]), rawOf("case-request", CASES["case-request"]().body))).rejects.toThrow();
+    expect(events).toMatchObject([{ task: "case-request", outcome: "rate-limited", status: 500, responseBytes: 0 }]);
   });
 });
 
@@ -308,7 +307,7 @@ describe("the job of an event", () => {
   const jobOf = (event: object) => Object.fromEntries(Object.entries(event).filter(([key]) => JOB_FIELDS.includes(key)));
 
   it("a good header fills the job and the browser fields of a model call", async () => {
-    const response = await send("act", new FakeAi([CASES.echo().step]), rawOf("echo", CASES.echo().body), { job: GOOD });
+    const response = await send("act", new FakeAi([CASES["case-request"]().step]), rawOf("case-request", CASES["case-request"]().body), { job: GOOD });
     expect(response.status).toBe(200);
     expect(events).toHaveLength(1);
     expect(jobOf(events[0]!)).toEqual(FIELDS);
@@ -331,7 +330,7 @@ describe("the job of an event", () => {
     ["a number over the limit", `job=${JOB};bytes=1000000001`],
     ["a header of 8 KB", `${GOOD};${"x".repeat(8192)}`],
   ])("%s gives an event with no job and no browser input, and the same reply status", async (_name, job) => {
-    const act = await send("act", new FakeAi([CASES.echo().step]), rawOf("echo", CASES.echo().body), { job });
+    const act = await send("act", new FakeAi([CASES["case-request"]().step]), rawOf("case-request", CASES["case-request"]().body), { job });
     const step = { reply: markdownReply(docxData(SYNTHETIC_LINE)) };
     const converted = await send("convert", new FakeMarkdown([step]), syntheticDocx(), { type: CONVERT_MIME.docx, job });
     expect([act.status, converted.status]).toEqual([200, 200]);
@@ -348,7 +347,7 @@ describe("a request with no platform call", () => {
   it.each([
     ["a bad body", () => send("act", new FakeAi([]), "{}"), 400],
     ["an unknown task", () => send("act", new FakeAi([]), JSON.stringify({ task: "other" })), 400],
-    ["no AI binding", () => send("act", undefined, rawOf("echo", CASES.echo().body)), 502],
+    ["no AI binding", () => send("act", undefined, rawOf("case-request", CASES["case-request"]().body)), 502],
     ["an empty file", () => send("convert", new FakeMarkdown([]), "", { type: CONVERT_MIME.docx }), 422],
     ["a file of another type", () => send("convert", new FakeMarkdown([]), "x", { type: "text/plain" }), 415],
   ])("%s gives no event", async (_name, run, status) => {
@@ -379,8 +378,8 @@ describe("a broken sink", () => {
     sink = { deliver: () => new Promise(() => {}) };
     const tasks: Promise<unknown>[] = [];
     const headers = new Headers({ "Content-Type": "application/json", Origin: DEV, Cookie: `ss_access=${token}` });
-    const request = new Request(`${DEV}${API}/act`, { method: "POST", headers, body: rawOf("echo", CASES.echo().body) });
-    const response = await worker.fetch(request, envOf(new FakeAi([CASES.echo().step])), { waitUntil: (task) => void tasks.push(task) });
+    const request = new Request(`${DEV}${API}/act`, { method: "POST", headers, body: rawOf("case-request", CASES["case-request"]().body) });
+    const response = await worker.fetch(request, envOf(new FakeAi([CASES["case-request"]().step])), { waitUntil: (task) => void tasks.push(task) });
     expect(response.status).toBe(200);
     // The route, and the delivery.
     expect(tasks).toHaveLength(2);
@@ -392,7 +391,7 @@ describe("a browser that leaves during the model call", () => {
     const { promise, resolve } = deferred<unknown>();
     const tasks: Promise<unknown>[] = [];
     const headers = new Headers({ "Content-Type": "application/json", Origin: DEV, Cookie: `ss_access=${token}` });
-    const request = new Request(`${DEV}${API}/act`, { method: "POST", headers, body: rawOf("echo", CASES.echo().body) });
+    const request = new Request(`${DEV}${API}/act`, { method: "POST", headers, body: rawOf("case-request", CASES["case-request"]().body) });
     const run = vi.fn(() => promise);
     void worker.fetch(request, envOf({ run }), { waitUntil: (task) => void tasks.push(task) });
     await vi.waitFor(() => expect(run).toHaveBeenCalled());

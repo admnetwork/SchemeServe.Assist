@@ -31,7 +31,7 @@ export function noProposalResult({ environment }: Pick<ChatState, "environment">
   return sourceText({
     source: "the page of Assist",
     environment,
-    note: "Your reply says that a proposal is open, or that you sent the request on. No proposal is open, because you did not call propose_scheme_change for this message. If the person asked for a change that Assist can build, call the tool now. If not, tell the person that no proposal is open. Do not repeat your reply.",
+    note: "Your reply says that a proposal is open, or that you sent the request on. No proposal is open, because you did not call propose_scheme_change or propose_status_change for this message. If the person asked for a change that Assist can build, call the tool now. If not, tell the person that no proposal is open. Do not repeat your reply.",
     data: { openProposal: null },
   });
 }

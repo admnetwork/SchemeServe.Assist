@@ -7,6 +7,7 @@ import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from ".
 import { SEARCH_SIZE } from "../client/schemes";
 import type { OneChange } from "../domain/change/one-change";
 import type { Proposal } from "../domain/proposal";
+import { pickProposal } from "../../test/history";
 import { App } from "./App";
 
 // Slice 7 Task 16: "Start" in the subject bar clears the subject, the open case, and the proposal column. The start
@@ -29,19 +30,6 @@ function scheme() {
 
 function page(items: unknown[]) {
   return { skip: 0, size: SEARCH_SIZE, sortBy: null, sortDirection: 0, totalItemCount: items.length, items };
-}
-
-function echo(message: string): Proposal {
-  return {
-    id: `p-${message}`,
-    title: message,
-    environment: "dev",
-    accountId: "7",
-    context: { sources: [], notRead: [] },
-    action: { method: { kind: "code" }, coverage: [], evidence: [], questions: [], issues: [] },
-    change: { steps: [] },
-    result: null,
-  };
 }
 
 // The reply of the Worker to a scheme edit request.
@@ -74,7 +62,6 @@ function routes(extra: Record<string, FetchHandler> = {}) {
     [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
     [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, JSON.parse(validRaw)),
     [`${DEV}/datalookups/`]: () => json(200, { ...page([]), size: 100 }),
-    [ACT_URL]: (_url, init) => json(200, echo(String(JSON.parse(String(init.body)).message))),
     ...extra,
   };
   return fakeFetch((url, init) => {
@@ -157,9 +144,12 @@ describe("Start in the subject bar", () => {
 
   it("shows with a proposal and no subject, and a click shows the start cards again", async () => {
     const api = await start();
-    fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "Hello" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    await proposalPanel().findByRole("heading", { name: "Proposal 1: Hello" });
+    await openScheme();
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    fireEvent.click(startButton() as HTMLElement);
+    await act(async () => {});
+    pickProposal(1);
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
 
     const callsBefore = api.calls.length;
     fireEvent.click(startButton() as HTMLElement);
@@ -265,9 +255,10 @@ describe("Start in the subject bar", () => {
     await act(async () => {});
     expect(lookupReads()).toHaveLength(2);
 
-    // With no edit base, a request goes to the echo loop, not to a scheme edit.
+    // With no edit base, a request does not go to a scheme edit.
     request("Hello");
-    expect(await proposalPanel().findByRole("heading", { name: "Proposal 2: Hello" })).toBeTruthy();
+    expect(screen.getByText("Open a scheme or a case first.")).toBeTruthy();
+    expect(api.calls.some((call) => call.url === ACT_URL)).toBe(false);
     expect(screen.queryByRole("group", { name: "Open scheme" })).toBeNull();
   });
 });

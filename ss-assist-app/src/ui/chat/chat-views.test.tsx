@@ -216,14 +216,13 @@ describe("the panel for answer sets", () => {
   const made = () => panel().queryAllByRole("article", { name: /^Answer set \d+/ });
   const finished = () => waitFor(() => expect(made()).toHaveLength(1), { timeout: 8_000 });
 
-  it("opens by a tool, names the chat as the receiver, and keeps the sets when another tool changes the view", async () => {
+  it("opens by a tool, and keeps the sets when another tool changes the view", async () => {
     const api = server([ask("c1", "open_panel", { panel: "answer-sets" }), [say("There."), done()], ask("c2", "show_rules"), [say("Rules."), done()], ask("c3", "open_scheme", { schemeId: 40055, version: "published" }), [say("No."), done()]]);
     await start(api);
     await openScheme();
     await send("Open the answer sets");
     expect(resultOf(api, "c1")).toContain("The page shows the panel");
     await region();
-    expect(screen.getByText("To: chat")).toBeTruthy();
     fireEvent.click(panel().getByRole("button", { name: "Make" }));
     await finished();
     await send("Show the rules");
@@ -351,31 +350,29 @@ describe("the receiver of the message box", () => {
     });
     await start(api);
     await openScheme();
-    expect(screen.queryByText(/^To: /)).toBeNull();
     fireEvent.change(composer(), { target: { value: "Show insurer 41" } });
     fireEvent.keyDown(composer(), { key: "Enter" });
     await waitFor(() => expect(button("Stop")).not.toBeNull());
     fireEvent.click(screen.getAllByRole("button", { name: RULES_BUTTON })[0]);
     await panel().findByRole("heading", { name: /^Rules of/ });
-    expect(screen.getByText("To: chat")).toBeTruthy();
     fireEvent.change(composer(), { target: { value: "hide the rules of insurer 42" } });
     await act(async () => held.resolve(reply(...ask("c1", "show_rules", { insurer: 41 }))));
     await waitFor(() => expect(button("Stop")).toBeNull(), { timeout: 8_000 });
-    expect(screen.getByText("To: chat")).toBeTruthy();
     fireEvent.keyDown(composer(), { key: "Enter" });
     await waitFor(() => expect(chats).toBe(3));
     expect(acts).toEqual([]);
   });
 
-  it("is the chat in a view that a tool opened, and the box says so", async () => {
-    const api = server([ask("c1", "show_rules"), [say("There."), done()], ask("c2", "compare_versions")]);
+  // Slice 13 Task 17. Before, a request in the find panel went to the case request.
+  it("is the chat in the find panel that the person opened", async () => {
+    const api = server([[say("Made-up answer."), done()]]);
     await start(api);
     await openScheme();
-    await send("Show the rules");
-    expect(screen.getByText("To: chat")).toBeTruthy();
-    expect(composer().getAttribute("aria-describedby")).not.toBeNull();
-    await send("What changed?");
-    expect(screen.getByText("To: chat")).toBeTruthy();
+    press("Open or find");
+    await panel().findByRole("heading", { name: /^Find a case/ });
+    await send("yes");
+    expect(within(screen.getByRole("log", { name: "Messages" })).getByText("Made-up answer.")).toBeTruthy();
+    expect(api.calls.some(({ url }) => url === "/apps/assist/api/act")).toBe(false);
   });
 });
 
@@ -415,6 +412,16 @@ describe("the case lists", () => {
     expect(log().textContent).toContain("Listed the cases of the scheme: the page shows 1 of 240");
   });
 
+  it("shows the exact dates of a list to the person, in the tool line and in the filters", async () => {
+    const api = server([ask("c1", "list_cases", { from: "2026-12-14", to: "2026-12-20" })]);
+    await start(api);
+    await openScheme();
+    await send("List the cases of last week");
+    expect(log().textContent).toContain("Listed the cases of the scheme, created from 14 December 2026 to 20 December 2026: the page shows");
+    expect(panel().getAllByText(/14\/12\/2026/).length).toBeGreaterThan(0);
+    expect(panel().getAllByText(/20\/12\/2026/).length).toBeGreaterThan(0);
+  });
+
   it("searches the clients, names the search in the tool line, and gives no name back", async () => {
     const api = server([ask("c1", "search_clients", { text: "Exampleton" })]);
     await start(api);
@@ -442,6 +449,18 @@ describe("the case lists", () => {
     expect(resultOf(api, "c1")).toContain('turn on "Open case"');
     expect(resultOf(api, "c2")).toContain("does not share the open case");
     expect(resultOf(api, "c1")).not.toMatch(/quotation|thatched/i);
+  });
+
+  it("tells the Worker at each request if a case is open, and if the chat can read it", async () => {
+    const api = server([ask("c1", "open_case", { caseId: 620001 }), [say("It is open."), done()], [say("I see it."), done()]]);
+    const facts = () => api.calls.filter(({ url }) => url.endsWith("/api/chat")).map(({ init }) => JSON.parse(String(init.body))).map(({ caseOpen, caseShared }) => [caseOpen, caseShared]);
+    await start(api);
+    await send("Open case 620001");
+    expect(facts()).toEqual([[false, false], [true, false]]);
+    fireEvent.click(screen.getByRole("button", { name: /^Can see: / }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Open case" }));
+    await send("And now?");
+    expect(facts().at(-1)).toEqual([true, true]);
   });
 });
 

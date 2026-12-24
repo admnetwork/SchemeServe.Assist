@@ -8,7 +8,7 @@ import { fakeFetch, header, json, type FetchHandler } from "../../test/fake-fetc
 import { TARGET_STATUSES } from "../domain/case/statuses";
 import { NOT_SENT_KINDS } from "../domain/case/status-read-back";
 import { createApiClient, NOT_SENT_FAILURES } from "./api";
-import { createAdjustment, createQuote, createRenewal, initialise, setStatus, validateAll } from "./quote";
+import { createAdjustment, createQuote, createRenewal, initialise, proceed, setOnCover, setStatus, validateAll } from "./quote";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
 
@@ -137,6 +137,32 @@ describe("setStatus", () => {
     const { api, fake } = client(() => json(200, reply()), "dev", true);
     expect(await setStatus(api, 900003, "User Saved")).toEqual({ ok: false, kind: "read-only" });
     expect(fake.calls).toHaveLength(0);
+  });
+});
+
+// Slice 13 Task 17.
+describe.each([
+  ["setOnCover", setOnCover, "setoncover", "null"],
+  ["proceed", proceed, "proceed", undefined],
+] as const)("%s", (_name, send, route, body) => {
+  it("sends one POST, and never the autoRenew setting", async () => {
+    const { api, fake } = client(() => json(200, reply()));
+    expect(await send(api, 900003)).toMatchObject({ ok: true, status: 200 });
+    expect(fake.calls.map(({ url, init }) => [url, init.method, init.body])).toEqual([[`${DEV}/quote/900003:${route}`, "POST", body]]);
+  });
+
+  it.each([400, 403, 500])("gives the message of a %i, and sends nothing more", async (status) => {
+    const { api, fake } = client(() => json(status, { title: "Synthetic refusal" }));
+    expect(await send(api, 900003)).toEqual({ ok: false, kind: "http", status, message: "Synthetic refusal" });
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it("sends nothing for a bad id or a read-only session", async () => {
+    const { api, fake } = client(() => json(200, reply()));
+    expect(await send(api, 0)).toEqual({ ok: false, kind: "bad-path" });
+    const live = client(() => json(200, reply()), "live");
+    expect(await send(live.api, 900003)).toEqual({ ok: false, kind: "read-only" });
+    expect([...fake.calls, ...live.fake.calls]).toEqual([]);
   });
 });
 

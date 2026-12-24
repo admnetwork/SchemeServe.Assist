@@ -1,4 +1,4 @@
-import { CHAT_SYSTEM_TEXT } from "../../src/worker/prompts/chat";
+import { chatSystemText } from "../../src/worker/prompts/chat";
 import { CHAT_TOOLS } from "../../src/domain/chat/registry";
 import type { ChatTurnMessage } from "../../src/domain/chat/request";
 import type { ChatPorts, ChatState } from "../../src/domain/chat/tool";
@@ -81,7 +81,9 @@ export async function chatPathLine(c: E1Case, base: string, chatHash: string, re
 
 // The hash of the chat prompt and the tools, so that a run does not go on with the lines of another prompt.
 export async function chatPathHash(): Promise<string> {
-  const text = `${CHAT_SYSTEM_TEXT}\n${JSON.stringify(CHAT_TOOLS.map(({ name, description, schema }) => ({ name, description, schema })))}`;
+  // The lines of the page after the fixed text are a part of the prompt too.
+  const pages = [{ caseOpen: false, caseShared: false }, { caseOpen: true, caseShared: false }, { caseOpen: true, caseShared: true }].map((facts) => chatSystemText(undefined, facts));
+  const text = `${pages.join("\n")}\n${JSON.stringify(CHAT_TOOLS.map(({ name, description, schema }) => ({ name, description, schema })))}`;
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }

@@ -109,4 +109,4 @@ Never fix a bug without a failing test first (see `.agent/skills/test-driven-dev
 
 The failing-test commit, kept separate from the fix, is what makes a bug fix reviewable rather than just trusted.
 
-`/build` applies the same rule to each new behaviour. The RED commit is `test(<scope>): failing test for <behavior>`, such as `test(ui): failing test for the echo loop`. A doc-only task has no RED commit (`.agent/commands/build.md`).
+`/build` applies the same rule to each new behaviour. The RED commit is `test(<scope>): failing test for <behavior>`, such as `test(ui): failing test for the status picker`. A doc-only task has no RED commit (`.agent/commands/build.md`).

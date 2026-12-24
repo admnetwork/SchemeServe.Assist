@@ -102,8 +102,8 @@ function workerAct(steps: ConstructorParameters<typeof FakeAi>[0]): { handler: F
   return { handler, ai };
 }
 
-async function start(api = routes()) {
-  render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} />);
+async function start(api = routes(), accessGroup = "Administrators") {
+  render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken({ AccessGroup: accessGroup })}`, hostname: "acme.dev.schemeserve.com" }} />);
   await screen.findByText("Test Person");
   return api;
 }
@@ -514,13 +514,26 @@ describe("the scheme-edit proposal", () => {
     expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/`)).every((call) => call.init.method === "GET")).toBe(true);
   });
 
-  it("does not send a request with no scheme open as a scheme edit", async () => {
-    const api = await start(routes({ [ACT_URL]: (_url, init) => json(200, { body: String(init.body) }) }));
+  it("sends nothing with no scheme open, and says why", async () => {
+    const api = await start();
     await request("Say hello");
+    expect(await screen.findByText("Open a scheme or a case first.")).toBeTruthy();
+    expect(actCalls(api)).toHaveLength(0);
+  });
+
+  // Slice 14 Task 16. The usage page must not take the place of a run.
+  it("keeps Usage off while a scheme edit runs", async () => {
+    const held = deferred<Response>();
+    const api = await start(routes({ ...SUPER_USER, [ACT_URL]: () => held.promise }), "AdmSuperUsers");
+    await openScheme();
+    const usage = screen.getByRole<HTMLButtonElement>("button", { name: "Usage" });
+    expect(usage.disabled).toBe(false);
+    await request();
     await waitFor(() => expect(actCalls(api)).toHaveLength(1));
-    const body = JSON.parse(String(actCalls(api)[0].init.body)) as Record<string, unknown>;
-    expect(body.task).toBeUndefined();
-    expect(body.message).toBe("Say hello");
+    expect(usage.disabled).toBe(true);
+    expect(usage.title).toMatch(/busy/);
+    held.resolve(json(500, {}));
+    await waitFor(() => expect(usage.disabled).toBe(false));
   });
   // Review findings of Task 8.
 
@@ -635,11 +648,11 @@ describe("the scheme-edit proposal", () => {
     expect(region.querySelector("pre")?.getAttribute("tabindex")).toBe("0");
   });
 
-  it("keeps the composer status element in the page with no note", async () => {
+  it("keeps the composer status element in the page when its note changes", async () => {
     await start();
     const form = screen.getByLabelText("Message to Assist").closest("form") as HTMLFormElement;
     const status = within(form).getByRole("status");
-    expect(status.textContent).toBe("");
+    expect(status.textContent).toBe("Open a scheme or a case first.");
     await openScheme("Published");
     expect(within(form).getByRole("status")).toBe(status);
     expect(status.textContent).toBe("Open the Saved version to make a change.");

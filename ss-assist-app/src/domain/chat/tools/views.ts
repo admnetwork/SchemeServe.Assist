@@ -1,7 +1,8 @@
 import { checkCaseRequest, LIST_STATUSES, parseCaseRequest, type ListSchemeCasesRequest } from "../../case/case-request";
-import { CASE_DATE_TYPES, CASE_TYPES } from "../../case/statuses";
+import { dateWords } from "../../case/date-words";
+import { CASE_DATE_TYPES, CASE_TYPES, type CaseDateType } from "../../case/statuses";
 import type { ParseIssue } from "../../question-set/parse";
-import { GROUP_BY_VALUES, SHOW_VALUES } from "../../rules/filter";
+import { GROUP_BY_VALUES, SHOW_VALUES, type Show } from "../../rules/filter";
 import { parseViewRequest, RULE_CHECK_IDS, type FilterRequest, type RuleCheckId } from "../../rules/view-request";
 import { pageFrom } from "../index-text";
 import { sourceText } from "../source-text";
@@ -19,13 +20,29 @@ const needsSchemeView = (state: ChatState): string => needsScheme(state) || view
 // The result of a view action: the refusal of the page, the failure of a read, or what done makes of the data.
 export function shownResult<T>(shown: Shown<T>, done: (data: T) => ToolResult): ToolResult {
   if (shown.ok) return done(shown.data);
-  return "refused" in shown ? refused(shown.refused, shown.refused) : failed(shown.what, shown.failure);
+  return "refused" in shown ? refused(shown.refused, shown.line ?? shown.refused) : failed(shown.what, shown.failure);
 }
 
 const NOT_OPENED = "The view did not open.";
 const RULES_SOURCE = "the rules view of the page";
 const OWN_TEXT = "The search box has a text that this call did not set, such as a text of the person. It can hide rules. You do not get the text. Tell the person about it when the count matters.";
 const EDITABLE = "The page shows it beside the chat, and the person can change each control.";
+
+const filterNote = (set: readonly string[]): string => `The filters that are set: ${set.join(", ")}. No other filter is set.`;
+
+const SHOWS: Readonly<Record<Show, string>> = { on: "switched-on rules only", off: "switched-off rules only", both: "switched-on and the switched-off rules" };
+
+// The filters of the rules view, from the view and not from the call. A record type, a status, and a text are data, so the note only names them.
+function rulesFilterNote({ insurer, recordType, status, show, text }: NonNullable<RulesShown["filters"]>, ownText: boolean): string {
+  const set = [
+    ...(insurer === null ? [] : [`insurer ${insurer}${insurer === 0 ? " (any insurer)" : ""}`]),
+    ...(recordType === null ? [] : ["record type"]),
+    ...(status === null ? [] : ["status"]),
+    ...(text ? ["search text"] : []),
+  ];
+  const none = ownText ? "No filter is set, except the text of the search box." : "No filter is set, so the view shows the rules of each insurer.";
+  return `${set.length === 0 ? none : filterNote(set)} The view shows the ${SHOWS[show]}.`;
+}
 
 // The arguments with each number that the model gave as text as a number. Another value stays, so that the parser refuses it.
 function withNumbers(fields: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
@@ -72,6 +89,7 @@ export const showRules: ChatTool<FilterRequest> = {
         scheme,
         note: [
           `The view shows ${shown} of ${total} rules. ${EDITABLE} You get the count, and not the rules.`,
+          ...(filters ? [rulesFilterNote(filters, ownText === true)] : []),
           ...(read < total ? [`Assist could not read ${total - read} ${total - read === 1 ? "rule" : "rules"}, so the view does not show ${total - read === 1 ? "it" : "them"}.`] : []),
           ...(ownText ? [OWN_TEXT] : []),
           ...(total === 0 ? [NO_RULES] : []),
@@ -121,7 +139,7 @@ export const showWarnings: ChatTool<{ checkId?: RuleCheckId }> = {
   },
   blocked: needsSchemeView,
   run: onOpenScheme(NOT_OPENED, async ({ checkId }, state, { views }) =>
-    shownResult(await views.showRules({ kind: "open-warnings", ...(checkId === undefined ? {} : { checkId }) }), () => ({ state: "done", text: openedText(state, "The page shows the warnings of the rules view. Use read_checks for the findings."), line: "Opened the warnings of the rules" })),
+    shownResult(await views.showRules({ kind: "open-warnings", ...(checkId === undefined ? {} : { checkId }) }), () => ({ state: "done", text: openedText(state, `${checkId === undefined ? "No check is chosen, so the page shows the warnings of each check." : `The page shows the findings of the check ${checkId}.`} Use read_checks for the findings.`), line: "Opened the warnings of the rules" })),
   ),
 };
 
@@ -251,6 +269,15 @@ const LIST_NOTE = [
   "Do not say that you cannot find a case.",
 ].join(" ");
 
+const DATE_WORDS: Readonly<Record<CaseDateType, string>> = { CreatedDate: "created", ModifiedLastDate: "last modified", InceptionDate: "inception", RenewalDate: "renewal due" };
+
+// The dates of a list in words, such as "created from 14 December 2026 to 20 December 2026". Undefined with no date.
+function listDates({ dateType = "CreatedDate", from, to }: ListSchemeCasesRequest): string | undefined {
+  if (from === undefined && to === undefined) return undefined;
+  const range = [...(from === undefined ? [] : [`from ${dateWords(from)}`]), ...(to === undefined ? [] : [`${from === undefined ? "up to" : "to"} ${dateWords(to)}`])];
+  return [DATE_WORDS[dateType], ...range].join(" ");
+}
+
 const countNote = ({ shown, total, notReadable }: ListShown, what: string): string =>
   `The page shows ${shown} of ${total} ${what}.${notReadable > 0 ? ` Assist could not read ${notReadable} more.` : ""}${shown + notReadable < total ? " The person can read more with a button of the list, or can set a filter." : ""} ${LIST_NOTE}`;
 
@@ -260,7 +287,7 @@ export const listCases: ChatTool<ListSchemeCasesRequest> = {
   source: "scheme",
   inAddress: true,
   description:
-    "Show the cases of the open scheme to the person, with the filters that you give. A call sets every filter: a filter that you leave out is off. You get the number of cases only. The person sees the rows and opens a case.",
+    "Show the cases of the open scheme to the person, with the filters that you give. A call sets every filter: a filter that you leave out is off. You get the number of cases only. The person sees the rows and opens a case. Calculate from and to from the date of today, which you have. Both include the whole day. A week starts on Monday, so last week is the Monday to the Sunday before this week. Give to only when the person gives an end, such as a week, a month, or a day.",
   help: "Lists the cases of the open scheme in the page. The chat gets the number of cases only.",
   schema: {
     type: "object",
@@ -282,12 +309,23 @@ export const listCases: ChatTool<ListSchemeCasesRequest> = {
   },
   blocked: needsSchemeView,
   run: onOpenScheme("Assist could not list the cases.", async (request, { environment, scheme }, { views }) => {
-    const checked = checkCaseRequest(request, { environment, canWrite: false, schemeId: scheme.schemeId, caseId: null });
+    const checked = checkCaseRequest(request, { environment, canWrite: false, accessGroup: undefined, schemeId: scheme.schemeId, caseId: null });
     if (!checked.ok) return refused(checked.request.reason, checked.request.reason);
+    const { dateType, from, to } = request;
+    const words = listDates(request);
+    const { statuses = [], types = [] } = request;
+    const set = [...(statuses.length > 0 ? [`status ${statuses.join(" or ")}`] : []), ...(types.length > 0 ? [`type ${types.join(" or ")}`] : []), ...(words === undefined ? [] : [words])];
+    const dates = { ...(dateType === undefined ? {} : { dateType }), ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) };
     return shownResult(await views.listCases(request), (list) => ({
       state: "done",
-      text: sourceText({ source: "the case list of the open scheme", environment, scheme, note: countNote(list, "case records"), data: { shown: list.shown, total: list.total } }),
-      line: `Listed the cases of the scheme: the page shows ${list.shown} of ${list.total}`,
+      text: sourceText({
+        source: "the case list of the open scheme",
+        environment,
+        scheme,
+        note: [countNote(list, "case records"), set.length === 0 ? "No filter is set, so the list has the cases of each status, type, and date." : filterNote(set), ...(words === undefined ? [] : [`The list has the cases ${words}. Tell the person these dates.`])].join(" "),
+        data: { shown: list.shown, total: list.total, ...(words === undefined ? {} : { dates }) },
+      }),
+      line: `Listed the cases of the scheme${words === undefined ? "" : `, ${words}`}: the page shows ${list.shown} of ${list.total}`,
     }));
   }),
 };
@@ -324,7 +362,7 @@ export const searchClients: ChatTool<{ text: string }> = {
   },
 };
 
-const TURN_ON = 'The person can turn on "Open case" in the "Can see" panel below the message box. You cannot turn it on.';
+export const TURN_ON = 'The person can turn on "Open case" in the "Can see" panel below the message box. You cannot turn it on.';
 
 export const openCase: ChatTool<{ caseId: number }> = {
   name: "open_case",

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { checkCaseRequest, parseCaseRequest, type CaseRequest } from "../../src/domain/case/case-request";
 import { isEnvironmentName } from "../../src/domain/environments";
 import { TARGET_STATUSES } from "../../src/domain/case/statuses";
+import { namedStatuses } from "../../src/domain/case/status-words";
 import casesRaw from "./cases.json?raw";
 import { caseRequestContext, groupOfKind, type E6Case } from "./score";
 
@@ -22,8 +23,8 @@ function caseIdOf(request: CaseRequest): number | undefined {
 }
 
 describe("the E6 cases", () => {
-  it("has 30 cases with unique ids, each named by the group of its expected kind, each with a request and a note", () => {
-    expect(cases).toHaveLength(30);
+  it("has 32 cases with unique ids, each named by the group of its expected kind, each with a request and a note", () => {
+    expect(cases).toHaveLength(32);
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
     for (const c of cases) {
       expect(c.id, c.id).toMatch(new RegExp(`^e6-${groupOfKind(c.expected.kind)}-\\d{2}$`));
@@ -35,7 +36,7 @@ describe("the E6 cases", () => {
   it("counts the cases of each group, with most weight on the status", () => {
     const counts: Record<string, number> = {};
     for (const c of cases) counts[groupOfKind(c.expected.kind)] = (counts[groupOfKind(c.expected.kind)] ?? 0) + 1;
-    expect(counts).toEqual({ list: 7, search: 3, open: 3, status: 12, none: 5 });
+    expect(counts).toEqual({ list: 7, search: 3, open: 3, status: 13, none: 6 });
   });
 
   it("gives each case a full fixture context with synthetic ids", () => {
@@ -108,6 +109,12 @@ describe("the E6 cases", () => {
     expect(statuses.length).toBeGreaterThanOrEqual(10);
     expect(new Set(statuses).size).toBeGreaterThanOrEqual(8);
     for (const status of statuses) expect(TARGET_STATUSES, status).toContain(status);
+  });
+
+  // The chat accepts a status only when code finds it in the words of the person (slice 13 Task 17).
+  it("has words from which code reads the status of each status case, and of the case that the model must refuse", () => {
+    for (const c of cases) if (c.expected.kind === "propose-status") expect(namedStatuses(c.request), c.id).toEqual([c.expected.status]);
+    expect(namedStatuses(cases.find(({ id }) => id === "e6-none-06")!.request)).toEqual(["Declined"]);
   });
 
   it("covers a status proposal for the open case and one for a named case", () => {

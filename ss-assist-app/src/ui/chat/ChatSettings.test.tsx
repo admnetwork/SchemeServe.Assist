@@ -401,13 +401,12 @@ describe("the other senders", () => {
     expect(bodies(api)).toEqual([]);
   });
 
-  it("shows no setting when the page has no chat, and sends with no data choice", async () => {
+  it("shows no setting when the page has no chat, and asks for no data choice", async () => {
     off();
     const api = server();
     await start(api);
     expect(settings()).toEqual([null, null, null]);
     expect(composer().hasAttribute("aria-describedby")).toBe(false);
-    send("Hello");
-    await waitFor(() => expect(api.calls.some((call) => call.url === ACT_URL)).toBe(true));
+    expect(screen.getByText("Open a scheme or a case first.")).toBeTruthy();
   });
 });

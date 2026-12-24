@@ -3,6 +3,7 @@ import type { ConsequencesCount, StatusCheckInput, StatusCheckResult } from "../
 import { ENVIRONMENTS, type EnvironmentName } from "../environments";
 import type { Issue, Proposal, Step } from "../proposal";
 import type { CaseRecordRow } from "./record-list";
+import { statusAccess } from "./status-access";
 import { isTargetStatus } from "./statuses";
 
 // The status proposal. Spec: docs/specs/done/slice-4-case-status.md, "Module structure". Plan Task 8.
@@ -10,15 +11,19 @@ import { isTargetStatus } from "./statuses";
 // before is the record's status. after is the target label. Neither comes from model text.
 
 // The fields of the latest record that the proposal reads. A CaseRecordRow has them.
-export type StatusRecord = Pick<CaseRecordRow, "caseId" | "caseRecordId" | "status" | "referred">;
+// laterQuote: see hasLaterQuote in status-access.ts.
+export type StatusRecord = Pick<CaseRecordRow, "caseId" | "caseRecordId" | "status" | "referred"> & { laterQuote?: boolean };
 
 // Where the change goes. A SessionIdentity has these fields.
-export type StatusSession = Readonly<{ environment: EnvironmentName; accountId: number; readOnly: boolean }>;
+export type StatusSession = Readonly<{ environment: EnvironmentName; accountId: number; readOnly: boolean; accessGroup?: string }>;
 
 const TEXT = {
   unknownTargetTitle: "Assist cannot set this status",
   unknownTargetReason:
     "Core accepts only Quotation, Cancelled, Declined, Draft, Lapsed, More Info, NTU, On Cover, Pending, and User Saved.",
+  accessTitle: "You cannot set this status",
+  decidesTitle: "SchemeServe makes the last check",
+  decidesReason: "SchemeServe decides if you can put this case on cover, for example because of the scheme settings or an unpaid premium.",
   liveTitle: "Live is read-only",
   liveReason: "Assist does not change a status on live.",
 } as const;
@@ -28,7 +33,7 @@ const TEXT = {
 // seven status warnings show in part 2.
 export function buildStatusProposal(record: StatusRecord, target: string, session: StatusSession): Proposal {
   const { caseId, caseRecordId, status, referred } = record;
-  const { environment, readOnly } = session;
+  const { environment, readOnly, accessGroup } = session;
   const accountId = String(session.accountId);
   const issues: Issue[] = [];
   let steps: Step[] = [];
@@ -38,9 +43,13 @@ export function buildStatusProposal(record: StatusRecord, target: string, sessio
     issues.push({ id: "case-status:unknown-target", title: TEXT.unknownTargetTitle, reason: TEXT.unknownTargetReason, blocking: true });
   } else {
     checks = runStatusChecks({ caseRecordId, status, referred, target, environment });
+    const access = statusAccess(accessGroup, { status: status || null, referred, laterQuote: record.laterQuote ?? false }, target);
     if (readOnly) {
       issues.push({ id: "case-status:live", title: TEXT.liveTitle, reason: TEXT.liveReason, blocking: false });
+    } else if (!access.ok) {
+      issues.push({ id: "case-status:access", title: TEXT.accessTitle, reason: access.reason, blocking: true });
     } else {
+      if (access.schemeServeDecides) issues.push({ id: "case-status:scheme-serve-decides", title: TEXT.decidesTitle, reason: TEXT.decidesReason, blocking: false });
       steps = [
         {
           n: 1,

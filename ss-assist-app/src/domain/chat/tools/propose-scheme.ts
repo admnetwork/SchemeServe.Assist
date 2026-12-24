@@ -1,10 +1,10 @@
 import { canBuildText, cannotBuildText } from "../../change/can-build";
-import { isShortYes } from "../../typed-confirm";
 import { counted } from "../index-text";
 import { needsQuestion, wordsOfPerson } from "../said";
 import { sourceText } from "../source-text";
 import { readArgs, type ChatState, type ChatTool } from "../tool";
 import { needsScheme, onOpenScheme, refused } from "./common";
+import { yesBeside } from "./propose-case";
 import { shownResult, viewBlocked } from "./views";
 
 // The tool that starts a scheme edit (slice 13 Task 16). The page calls the same loop as before the chat, and the loop stops at the
@@ -52,8 +52,7 @@ function proposeBlocked(state: ChatState): string {
   if (reason !== "") return reason;
   if (state.scheme?.version === "published") return "The Published version is open. To make a change, the person must open the Saved version.";
   if (state.proposed !== undefined) return `Proposal ${state.proposed} is already open for this message. Wait for the next message of the person.`;
-  if (state.draft !== undefined && isShortYes(state.said?.at(-1) ?? "")) return `A typed yes does not confirm. To write proposal ${state.draft}, the person must select its Confirm button. For another change, the person must write it.`;
-  return viewBlocked(state);
+  return yesBeside(state) || viewBlocked(state);
 }
 
 type Args = { from?: string; fromMessage?: number; answersQuestion?: boolean };

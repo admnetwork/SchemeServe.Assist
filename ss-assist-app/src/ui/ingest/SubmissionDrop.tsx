@@ -57,6 +57,7 @@ export const DROP_TEXT = {
     `The model maps it to the questions of ${scheme}. Assist then shows the facts and each decision for you. Nothing is written until you press Confirm in part 3.`,
   how: "How Assist reads the submission",
   byModel: "Map it with the model",
+  byModelNote: "The model gets the text as it is. Assist hides no personal data in it.",
   byHand: "Answer the required questions by hand",
   byHandNote: "By hand, no model reads the submission. Assist shows each required question that has no answer.",
   kinds: `Text or Markdown, .txt or .md, a PDF or DOCX file, which Assist converts to text, or an email, .eml or .msg, with its attachments. A PDF does not leave the browser. An image of each page that Assist cannot read goes to the vision model, for one request, when the model maps the submission. This includes each PDF of a bundle. Drop several files of one submission together. Up to ${LIMIT} characters in all. Or drop or paste the JSON body of a quote call, .json, on its own. Code reads it with no model call.`,
@@ -473,6 +474,7 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
             <input type="radio" name={modeName} value={value} checked={mode === value} onChange={() => setMode(value)} /> {label}
           </label>
         ))}
+        {mode === "model" && <p className="submission-drop__small">{DROP_TEXT.byModelNote}</p>}
         {mode === "manual" && <p className="submission-drop__small">{DROP_TEXT.byHandNote}</p>}
       </fieldset>
       <h3 className="submission-drop__heading">{DROP_TEXT.purpose}</h3>

@@ -53,6 +53,8 @@ const ROUTES = [
   ["POST", "/quote/adjustment", "write"],
   ["POST", "/quote/renewal", "write"],
   ["POST", "/quote/{id}:setstatus", "write"],
+  ["POST", "/quote/{id}:setoncover", "write"],
+  ["POST", "/quote/{id}:proceed", "write"],
   ["POST", "/quote/{requestId}:validate-all", "check"],
   ["GET", "/ratings", "read"],
   ["GET", "/ratings/{id}", "read"],

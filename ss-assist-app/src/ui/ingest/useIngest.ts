@@ -89,6 +89,8 @@ export const INGEST_TEXT = {
   checkFailed: "Assist did not run the check.",
   readOnly: "This session is read only.",
   unexpected: "Assist stopped because of an unexpected error.",
+  mapNothing: "No submission waits for a mapping.",
+  mapAnswered: "The person gave answers by hand. A mapping would remove them.",
   noPageRead: "The vision model read no page of the PDF, so the submission has no text to map. Paste the text, or answer the required questions by hand.",
   // A quote request whose kind or CaseId is not the purpose or the case of the start (quote request plan Task 25).
   requestOtherCase: "The quote request is not for the open case and the purpose that you picked. Remove it and drop it again.",
@@ -228,7 +230,8 @@ export type CheckState =
   | { kind: "checking"; answerCount: number }
   | { kind: "valid"; at: string; answerCount: number }
   | { kind: "invalid"; at: string; answerCount: number; questions: InvalidQuestion[] }
-  | { kind: "not-checked"; anyway: boolean; open: number; text: string | null; before: string | null }
+  // held is true when the chat started the load, so the first check waits for the person.
+  | { kind: "not-checked"; anyway: boolean; open: number; text: string | null; before: string | null; held: boolean }
   | { kind: "stale"; at: string; text: string | null };
 
 type Options = {
@@ -514,6 +517,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
   const [checking, setChecking] = useState(false);
   const draftNow = useRef(draftState);
   draftNow.current = draftState;
+  // True from a start by the chat to the first check of the person. The check stores a copy on the platform (slice 13 Task 17).
+  const [held, setHeld] = useState(false);
   // Every question name that a check named since the load.
   const [named, setNamed] = useState<ReadonlySet<string>>(() => new Set());
   const [lookups, setLookups] = useState<ReadonlyMap<number, LookupState>>(() => new Map());
@@ -595,6 +600,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     setFailure(null);
     setSent(null);
     setChecking(false);
+    setHeld(false);
     setNamed(new Set());
     setLookups(new Map());
     setSources([]);
@@ -908,7 +914,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
   // The check by itself: once after the load, then after each change once no decision is open. A change waits
   // CHECK_DELAY_MS, and a later change starts the wait again. A check is sent once for the same answers.
   const sentKey = sent?.key ?? null;
-  const due = loaded !== undefined && !outdated && defaultsRead === null && sentKey !== key && (sent === null || openCount === 0);
+  const due = loaded !== undefined && !held && !outdated && defaultsRead === null && sentKey !== key && (sent === null || openCount === 0);
   useEffect(() => {
     if (!due || !loaded) return;
     if (sentKey === null) {
@@ -1040,9 +1046,10 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
   // ownJob is the job of the drop. A start with none, such as the sample, opens one.
   // With no submission, the start is always that of the manual form.
   const start = useCallback(
-    async (submission: Submission | null, mode: StartMode = "model", adjust: AdjustTarget | null = null, ownJob?: JobContext) => {
+    async (submission: Submission | null, mode: StartMode = "model", adjust: AdjustTarget | null = null, ownJob?: JobContext, byChat = false) => {
       if (schemeId === undefined) return;
       reset(ownJob !== undefined && ownJob.jobId === job.current?.jobId);
+      setHeld(byChat);
       job.current = ownJob ?? jobs.open(submission === null ? {} : { browserInputKind: submission.kind, browserInputChars: submission.characters });
       withSubmission.current = submission !== null;
       jobs.update(job.current);
@@ -1341,12 +1348,20 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
   const startSample = useCallback(() => void start(sampleSubmission(), { mapping: SAMPLE_MAPPING, clef: SAMPLE_CLEF }), [start]);
 
   // "Get quote" after a Publish (slice 13 Task 47): the manual form for new business, with no submission.
-  const startForm = useCallback(() => void start(null, "manual"), [start]);
+  const startForm = useCallback((byChat = false) => void start(null, "manual", null, undefined, byChat), [start]);
 
   // The manual form on the submission of a failed model step, with no model call. The submission keeps its job.
   const startByHand = useCallback(() => {
     if (state.kind === "failed") void start(state.submission, "manual", lastAdjust.current, job.current ?? undefined);
   }, [state, start]);
+
+  // The mapping of a submission that has none: the person answers by hand, or the mapping failed (slice 13 Task 17). A start
+  // removes the answers, so it is off after one. Undefined when the page does not offer it.
+  const unmapped = (state.kind === "ready" && state.review === null) || state.kind === "failed" ? (state.submission ?? undefined) : undefined;
+  const mapOffer: { off?: string } | undefined = unmapped === undefined || unmapped.request !== undefined ? undefined : draftState.size > 0 ? { off: INGEST_TEXT.mapAnswered } : {};
+  const mapOpen = (byChat = false) => {
+    if (unmapped !== undefined && mapOffer !== undefined && mapOffer.off === undefined) void start(unmapped, "model", lastAdjust.current, job.current ?? undefined, byChat);
+  };
 
   // Run again on a new business quote request (slice 5 Task 24). It reads :initialise again, so the check gets a new
   // requestId. The submission, the draft, and the left-out items stay, so the picks of useQuoteWrite stay too. While the
@@ -1361,6 +1376,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
       if (schemeId === undefined) return;
       // A reply of an open check is not used.
       checkNumber.current += 1;
+      setHeld(false);
       setChecked(null);
       setFailure(null);
       setChecking(true);
@@ -1449,6 +1465,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
   // "Check now", "Check now anyway", and "Check again".
   const checkNow = useCallback(() => {
     if (!loaded || outdated || defaultsRead !== null) return;
+    setHeld(false);
     void runCheck(loaded, body, key);
   }, [loaded, outdated, body, key, runCheck, defaultsRead]);
 
@@ -1461,8 +1478,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     const text = failure !== null && failure.key === key ? failure.text : null;
     // A check was sent for the current answers, and the platform did not answer it.
     if (checked !== null && sentKey === key) return { kind: "stale", at: checked.at, text };
-    return { kind: "not-checked", anyway: openCount > 0, open: openCount, text, before: checked?.at ?? null };
-  }, [checking, checked, key, failure, sent, sentKey, openCount]);
+    return { kind: "not-checked", anyway: openCount > 0, open: openCount, text, before: checked?.at ?? null, held };
+  }, [checking, checked, key, failure, sent, sentKey, openCount, held]);
 
   stepFailed.current = state.kind === "failed" || defaultsRead?.kind === "failed" || ("text" in check && check.text !== null);
 
@@ -1581,6 +1598,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     startSample,
     startForm,
     startByHand,
+    mapOffer,
+    mapOpen,
     convert,
     jobs,
     beginWrite,

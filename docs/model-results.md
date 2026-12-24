@@ -1453,3 +1453,20 @@ The runs are on commit c700b598. The code now adds a title to a name, and the pr
 - The two last corrections of the code came after these runs. They do not change the prompt.
 - The documents are made up, and no person approved the key. The result does not prove the same for real documents.
 - The raw results are in the folder `2026-12-24-personal-t42-final`.
+
+## E6 through the chat (slice 13 Task 17): 2026-12-24
+
+The set has 32 requests in words on cases. The chat of the product answers each one, with GLM 5.3 and Fast mode.
+
+| Commit | Right | Wrong action |
+|--------|-------|--------------|
+| `e847f5f8` | 29 of 32 | 1 |
+| `fcd6e828` | 31 of 32 | 0 |
+
+- No run proposed a wrong status or a wrong case.
+- In the first run, the chat said that no case was open, but one was open. Code now tells the model if a case is open.
+- The failed case of the last run is "What was changed yesterday?". The chat read it as a question about the scheme.
+- The seven new E7 cases passed in 21 of 21 replies on `e847f5f8`. The other E7 cases passed in 34 of 35 replies.
+- The failed E7 reply named a filter that was not set. The note of the tool now names each filter. On `fcd6e828`, six cases with 3 replies each passed in 18 of 18 replies.
+- One agent wrote most of the cases, and no person approved the key yet.
+- The raw results are in the folders `2026-12-24-e6-chat-t17`, `2026-12-24-e6-chat-t17-b`, `2026-12-24-e7-t17`, `2026-12-24-e7-t17-others`, and `2026-12-24-e7-t17-b`.

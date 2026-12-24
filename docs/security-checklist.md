@@ -40,7 +40,7 @@ Usage logging ([Usage Logging](usage-logging.md)):
 
 - `X-Assist-Job` has one strict grammar. A bad header gives an event with no job, and never refuses the request.
 - `POST /apps/assist/api/usage` has the access and origin checks of the act route. It also has strict keys, closed lists, a limit of 4 KiB, and a rate limit for each user.
-- `POST /apps/assist/api/chat` has the access, origin, and size checks of the act route. The body holds messages, a mode, and tool names only. A system message, a tool definition, an effort, or another key gives 400.
+- `POST /apps/assist/api/chat` has the access, origin, and size checks of the act route. The body holds messages, a mode, tool names, the date of today, and two booleans on the open case only. The date must be a calendar date, because the Worker puts it in the system message. The booleans say if a case is open and if the chat can read it. The Worker writes the text for them, and no data of the case goes with them. A system message, a tool definition, an effort, or another key gives 400.
 - The chat route and the transcribe route exist only in an environment with `CHAT_ENABLED = "true"` in `wrangler.api.toml`. Each other environment gives 404 before it reads the body.
 - The chat route and the transcribe route have a rate limit for each user. The Worker checks the session and the limit before it reads the body. A lost binding gives 503. The check itself logs nothing.
 - `readChatRequest` in `src/domain/chat/request.ts` must stay linear in the size of the body. One assistant message has at most 200 calls.
@@ -49,6 +49,12 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - `namesForSpeech` in `src/domain/voice/names.ts` makes these names. It gets the question set only, so it cannot use an answer or a client.
 - The text of a chat reply is untrusted. `src/ui/chat/Markdown.tsx` makes React elements from a fixed list only. A link, an image, and raw HTML show as plain text.
 - A tool call of the model must match a strict schema. A chat tool gets a client that refuses each write.
+- `propose_status_change` takes a status and a case id only when the person wrote them, or answered a question that names them (`src/domain/case/status-words.ts`).
+- The access group comes from the claim of the session. It decides only which statuses Assist offers (`src/domain/case/status-access.ts`). Core decides each write. An unknown group gets no status.
+- A refused status change never goes to another route. The allow list has `:setstatus`, `:setoncover`, and `:proceed`, and each one goes one time after `Confirm`.
+- The page reads the record again directly before each status write. A changed record or a failed read sends nothing (`src/ui/case/status-step.ts`).
+- `map_submission` and `propose_quote` start work only when the words of the person ask for it (`src/domain/chat/asked.ts`).
+- `map_submission` and `propose_quote` give counts only. They never give a value of a submission. With "Hide personal data", the chat starts no mapping.
 - `make_answer_sets` has a strict schema and makes at most 10 sets in one call. The limits in `src/domain/synthetic/outcome.ts` end each search, and a stop of the chat ends it too.
 - The usage page checks each Arden row with the event schema. It counts a row that fails and leaves it out.
 - A text cell of a CSV file cannot start a formula.

@@ -39,6 +39,11 @@ const MESSAGE: { [Role in ChatTurnMessage["role"]]: Rules<MessageOf<Role>> } = {
 const BODY: Rules<ChatRequestBody> = {
   mode: fixed,
   tools: fixed,
+  // The Worker takes a calendar date only.
+  today: fixed,
+  // The Worker takes a boolean only.
+  caseOpen: fixed,
+  caseShared: fixed,
   messages: (messages, labels, body) => messages.map((message) => hideMessage(message, labels, body)),
 };
 

@@ -100,11 +100,12 @@ const USED_WORDS = { case: "a case", submission: "a submission" } as const;
 // The height of the box shows about 10 lines, so a longer text needs a scroll.
 const isLong = (text: string): boolean => text.length > 600 || text.split("\n").length > 8;
 
-function ChatOrigin({ fromChat: { words, answered, notNamed = [], used } }: { fromChat: FromChat }) {
+function ChatOrigin({ fromChat: { words, answered, notNamed = [], used, kind } }: { fromChat: FromChat }) {
   return (
     <div className="chat-origin">
       <p className="proposal-part__text">
-        {answered === undefined ? "The chat started this change. It used only these words of yours:" : "The chat started this change. It used these words of yours, and the question that you answered:"}
+        {kind === "status" ? "The chat started this change, because of these words of yours" : `The chat started this change. It used ${answered === undefined ? "only " : ""}these words of yours`}
+        {answered === undefined ? ":" : kind === "status" ? " and the question that you answered:" : ", and the question that you answered:"}
       </p>
       <ul className="chat-origin__words" aria-label="Your words for this change">
         {words.map((text, index) => (

@@ -188,22 +188,6 @@ describe("the sources button", () => {
     expect(button("Share everything open")).toBeNull();
   });
 
-  it("gives the focus to the message box when the panel goes away under the focus", async () => {
-    const { replies, handler } = held();
-    await start(server([handler]));
-    await openCase();
-    send("Read it");
-    await waitFor(() => expect(replies).toHaveLength(1));
-    fireEvent.click(screen.getByRole("radio", { name: "Change the case" }));
-    openPanel();
-    box("Open case")?.focus();
-    replies[0].send(say("I read it."), done());
-    replies[0].end();
-    await idle();
-    expect(seen()).toBeNull();
-    expect(document.activeElement).toBe(composer());
-  });
-
   it("has a switch for each open source: the scheme on, the case off", async () => {
     const api = server();
     await start(api);
@@ -260,7 +244,7 @@ describe("the sources button", () => {
     expect(document.getElementById(group.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Off removes the source and its earlier results from the next message. Earlier replies stay.");
   });
 
-  it("shows while a reply runs, and while an offer waits, also when the message box is for a case request", async () => {
+  it("shows while a reply runs, and while an offer waits", async () => {
     const { replies, handler } = held();
     const api = server([handler, ask("c2", "read_case")]);
     await start(api);
@@ -268,15 +252,12 @@ describe("the sources button", () => {
     turn("Open case");
     send("Read it");
     await waitFor(() => expect(replies).toHaveLength(1));
-    fireEvent.click(screen.getByRole("radio", { name: "Change the case" }));
     expect(canSee()).toBe("Can see: scheme, case");
     expect(row()).toEqual([true, true, undefined]);
     replies[0].send(done(callOf("c1", "read_case")));
     replies[0].end();
     await waitFor(() => expect(button("Continue")).toBeTruthy());
     expect(row()).toEqual([true, true, undefined]);
-    fireEvent.click(button("New conversation") as HTMLButtonElement);
-    expect(row()).toEqual([undefined, undefined, undefined]);
   });
 
   it("keeps the focus in the message box after Share everything open", async () => {
@@ -709,18 +690,16 @@ describe("the traces of a case", () => {
 });
 
 describe("the case view", () => {
-  // Temporary until Task 17.
-  it("sends to the chat, or a case request when the person chooses it", async () => {
+  it("sends each message to the chat, and offers no other receiver", async () => {
     const api = server();
     await start(api);
     await openCase();
     send("yes");
     await log().findByText("Made-up reply 1.");
-    fireEvent.click(screen.getByRole("radio", { name: "Change the case" }));
-    expect(seen()).toBeNull();
     send("Set it to On Cover");
-    await waitFor(() => expect(api.calls.some((call) => call.url === "/apps/assist/api/act")).toBe(true));
-    expect(texts(api)).toHaveLength(1);
+    await log().findByText("Made-up reply 2.");
+    expect(screen.queryByRole("radio", { name: "Change the case" })).toBeNull();
+    expect(api.calls.some((call) => call.url === "/apps/assist/api/act")).toBe(false);
   });
 });
 

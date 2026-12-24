@@ -1,4 +1,4 @@
-import type { ChatPorts, ChatState, ChatViews, RulesShown } from "../../src/domain/chat/tool";
+import type { CaseData, ChatPorts, ChatState, ChatViews, RulesShown, SubmissionData } from "../../src/domain/chat/tool";
 import { answers, NO_VIEWS, portsWith, rawRule, rulesOf, validSet } from "../../test/chat-reads";
 
 // The made-up scheme of E7 (slice 13 Task 18). It has the size of a large real scheme, so that a review needs a
@@ -38,6 +38,21 @@ const ENDORSEMENTS = Array.from({ length: ENDORSEMENT_COUNT }, (_, n) => {
 
 export const STATE: ChatState = { environment: "dev", scheme: { schemeId: 40001, name: "Synthetic commercial", version: "saved" }, openId: 1 };
 
+// The open case and the submission of the cases of Task 17. Everything is made up.
+export const OPEN_CASE: CaseData = {
+  openId: "case-1",
+  caseId: 620_001,
+  records: 1,
+  record: { caseRecordId: 620_002, schemeId: 40001, riskGroupIds: [], values: { CaseId: 620_001, Status: "Quotation" } },
+  history: null,
+  referrals: null,
+  answers: { ok: true, answers: [] },
+  client: { kind: "not-read", clientId: null },
+  notRead: [],
+};
+const TEXT = "Shop name: Quillet Books\nRoof: slate";
+export const BY_HAND: SubmissionData = { submission: { name: "made-up.txt", kind: "text", text: TEXT, characters: TEXT.length }, stage: "ready", decisions: [] };
+
 // The answers of the page to the view tools (slice 13 Task 15). The page does the real work, so these are fixed answers. The
 // counts of a filter by insurer come from the made-up rules.
 const CHOICES: RulesShown["choices"] = { insurers: [{ id: 0, name: "Any insurer" }, ...INSURERS.map(({ insurerId, name }) => ({ id: insurerId, name }))], recordTypes: ["All"], statuses: ["Quotation"] };
@@ -65,6 +80,10 @@ const VIEWS: ChatViews = {
   openPanel: async (panel) => ({ ok: true, data: { panel } }),
   openReport: async () => ({ ok: true, data: { kept: false } }),
   openFeedback: async () => ({ ok: true, data: {} }),
+  // The page counts the warnings, and the tool gives the count.
+  proposeStatus: async () => ({ ok: true, data: { proposal: PROPOSAL, warnings: 2, blocked: false } }),
+  mapSubmission: async () => ({ ok: true, data: {} }),
+  proposeQuote: async () => ({ ok: true, data: { opened: true, form: true, stage: "loading", openDecisions: 0, openFacts: 0, issues: 0, check: "not-checked", waits: false, confirmed: false } }),
 };
 
 // The proposal of each change request of E7. onWords gets the words of the person that the tool sends.
