@@ -17,7 +17,7 @@ import type { Rule, RuleAction, RuleCondition, RuleParameter } from "../rules/ty
 // 4. It names a question whose name looks like a secret, such as ApiPassword. Its type is known, so the name of the
 //    question stays, and only the value goes. A cyber scheme can refer on PasswordPolicy, and the model must explain that.
 //    The test value of a condition stays when the question set proves that the answer is one of a fixed list.
-// 5. It is a value for an Authorization header: it starts with Basic or Bearer. This holds for each name.
+// 5. It is a value for an Authorization header: Bearer and a text, or Basic and an encoded word. This holds for each name.
 // 6. It is a formula that names such a question, or that holds a text as in 5. The formula stays, with a mark in place of
 //    each text and long number. When Assist cannot parse the formula, the whole formula goes.
 // The rating engine reads a name with no regard to case (bundle/rating-lookups.ts), so each comparison does that too.
@@ -57,8 +57,14 @@ export function withheldType(kind: ItemKind, name: string | null, typeId?: numbe
   return CALLS_BY_NAME.has(key) || CALLS_A_SERVICE.test(key) || isSecretName(key) || !KNOWN[kind].has(key);
 }
 
-const isAuthorisationValue = (text: string): boolean => /^\s*["']?\s*(?:basic|bearer)\s+\S/i.test(text);
-const holdsSecret = (formula: string): boolean => SECRET_QUESTION.test(formula) || /["']\s*(?:basic|bearer)\s+\S/i.test(formula);
+// After Basic, a header has one encoded word of base64. A normal word stays, because "Basic cover" is a usual answer.
+const isEncoded = (word: string): boolean => /^[\w+/=-]{8,}$/.test(word) && !/^(?:[A-Z]?[a-z-]+|[A-Z-]+)$/.test(word);
+const isAuthorisationValue = (text: string): boolean => {
+  const [, scheme, word] = /^\s*["']?\s*(basic|bearer)\s+([^\s"',;]+)/i.exec(text) ?? [];
+  return scheme !== undefined && word !== undefined && (scheme.toLowerCase() === "bearer" || isEncoded(word));
+};
+const holdsSecret = (formula: string): boolean =>
+  SECRET_QUESTION.test(formula) || [...formula.matchAll(/["']/g)].some(({ index }) => isAuthorisationValue(formula.slice(index)));
 // True for a value that is too short to be a secret: empty, true, false, or a number of three digits or fewer.
 const isPlain = (text: string): boolean => /^\s*(?:true|false|[-\d.]*)\s*$/i.test(text) && text.replace(/\D/g, "").length <= 3;
 
