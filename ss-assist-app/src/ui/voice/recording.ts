@@ -1,4 +1,8 @@
-// The recording of one talk, in parts of about 60 seconds (slice 13 Task 25).
+// The recording of one talk, in parts of about 28 seconds (slice 13 Task 25).
+//
+// Whisper reads 30 seconds at a time. In a longer recording, the text of one window can lead the model wrong in the next one,
+// and it then invents text (docs/model-results.md, "The dictation probe"). So each part fits in one window, also when a check
+// comes some time late.
 //
 // Each part is a complete recording with its own recorder. A later chunk of one recorder has no header, and the model
 // refuses it. The next recorder starts on the same stream before the last one stops, so the two parts share about 2
@@ -12,12 +16,12 @@
 // The audio is in page memory only. After stop, drop, or a lost microphone, each track stops, and the light of the browser
 // goes off.
 
-export const PART_MS = 60_000;
+export const PART_MS = 28_000;
 export const OVERLAP_MS = 2000;
 // A recorder starts in about 50 ms in Chromium, and gives its stop event in a few ms. After this time, the page does not wait.
 const EVENT_LIMIT_MS = 2000;
 const CHECK_MS = 250;
-// Speech in Opus needs about 32 kbit/s, and AAC needs more. A part of 60 seconds then has about 0.5 MB, and the route takes 4 MiB.
+// Speech in Opus needs about 32 kbit/s, and AAC needs more. A part of 28 seconds then has about 0.25 MB, and the route takes 4 MiB.
 const BITS_PER_SECOND = 64_000;
 // The route takes webm, mp4, and ogg (src/domain/voice/transcribe.ts).
 const TYPES = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"];

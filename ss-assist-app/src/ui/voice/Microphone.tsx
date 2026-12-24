@@ -64,7 +64,7 @@ export function MicrophoneButton({ dictation, input, off, asSpoken = false }: Pa
 
 // The left part of the line below the box. The usual note of the box shows while there is nothing to say on the microphone.
 export function MicrophoneLine({ dictation, input, asSpoken = false, note }: PartProps & { note: string }) {
-  const { supported, phase, startedAt, writing, failed, notes, error, status, drop, retry, discard, lineId } = dictation;
+  const { supported, phase, startedAt, writing, failed, notes, error, came, status, drop, retry, discard, lineId } = dictation;
   if (!supported) return <p className="composer__note">{note}</p>;
 
   // The buttons below go away after a press, so the focus goes to the box.
@@ -83,6 +83,12 @@ export function MicrophoneLine({ dictation, input, asSpoken = false, note }: Par
             <span className="microphone__sign">
               <span className="microphone__dot" aria-hidden="true" />
               Recording <Elapsed since={startedAt} />
+            </span>
+          )}
+          {/* A text that comes during the recording must not look like the end. The status says the same to a screen reader. */}
+          {phase === "on" && (
+            <span className="composer__note" aria-hidden="true">
+              {came ? VOICE_TEXT.more : VOICE_TEXT.next}
             </span>
           )}
           {/* The status element stays in the page, so a screen reader announces each change. */}

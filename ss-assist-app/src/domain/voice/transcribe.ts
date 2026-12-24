@@ -1,5 +1,5 @@
 // The body of POST /apps/assist/api/transcribe (slice 13 Task 24): { audio, type, language, names? }. The page and the
-// Worker share the limits. The answer is { text, audioMs, speechMs }.
+// Worker share the limits. The answer is { text, audioMs, speechMs, unsure }.
 //
 // - audio: the whole recording in base64. Whisper takes base64, so the Worker changes nothing. Each part must be a complete
 //   recording: stop the recorder and start it again. A later chunk of MediaRecorder has no header, and Whisper refuses it.
@@ -20,7 +20,7 @@ const FIRST_BYTES: Readonly<Record<"webm" | "mp4" | "ogg", { at: number; text: s
 
 // Our limit, not one of the model: the probe sent 23 MB and 5 minutes, and Whisper accepted both. A part of 60 seconds at
 // 128 kbit/s has 1 to 1.6 MB, so 4 MiB leaves room for a higher bit rate.
-// The 60 seconds are a rule of the page. The Worker limits only the size, so a file with a low bit rate can be much
+// The page sends parts of about 28 seconds (src/ui/voice/recording.ts). The Worker limits only the size, so a file with a low bit rate can be much
 // longer. At about 6 kbit/s, 4 MiB holds about 90 minutes.
 export const MAX_AUDIO_BYTES = 4 * 1024 * 1024;
 
@@ -39,8 +39,9 @@ export type TranscribeLanguage = (typeof TRANSCRIBE_LANGUAGES)[number];
 export type TranscribeRequestBody = { audio: string; type: string; language: TranscribeLanguage; names?: readonly string[] };
 
 // text is empty when the model found no speech. The voice filter can also remove quiet speech. audioMs is the length of the recording, and speechMs is the length that
-// the voice filter kept. Each one is null when the model did not give it.
-export type TranscribeAnswer = { text: string; audioMs: number | null; speechMs: number | null };
+// the voice filter kept. Each one is null when the model did not give it. unsure is true when the marks of the model say that
+// it can have invented or lost words.
+export type TranscribeAnswer = { text: string; audioMs: number | null; speechMs: number | null; unsure: boolean };
 
 export type ReadTranscribeRequest =
   | { ok: true; request: { audio: string; audioBytes: number; language: TranscribeLanguage; names: string[] } }

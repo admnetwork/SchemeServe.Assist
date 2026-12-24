@@ -26,8 +26,8 @@ const isLength = (value: unknown): value is number | null => value === null || (
 
 function readAnswer(body: unknown): TranscribeAnswer | undefined {
   if (typeof body !== "object" || body === null) return undefined;
-  const { text, audioMs, speechMs } = body as Record<string, unknown>;
-  return typeof text === "string" && isLength(audioMs) && isLength(speechMs) ? { text: text.trim(), audioMs, speechMs } : undefined;
+  const { text, audioMs, speechMs, unsure } = body as Record<string, unknown>;
+  return typeof text === "string" && isLength(audioMs) && isLength(speechMs) ? { text: text.trim(), audioMs, speechMs, unsure: unsure === true } : undefined;
 }
 
 export async function sendAudio(send: FetchLike, { blob, type }: { blob: Blob; type: string }, names: readonly string[], signal: AbortSignal): Promise<AudioAnswer> {

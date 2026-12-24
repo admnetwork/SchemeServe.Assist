@@ -37,7 +37,7 @@ describe("afterOverlap", () => {
 
   it.each([
     ["shared words too far from the join", "we refer the case when the oven is old and nobody checks it", "The next point is we refer the case when the roof is flat."],
-    ["three shared words with three others", "the roof of the shop is dry now", "Look at the roof of the shed"],
+    ["four shared words with other words", "the roof of the shop is dry now", "Look at the roof of the shed"],
     ["no shared words", "The roof is flat.", "Now the walls."],
     ["a different first word", "the roof limit is", "Our limit is five."],
     ["one shared word", "Is it flat", "Flat roofs cost more."],

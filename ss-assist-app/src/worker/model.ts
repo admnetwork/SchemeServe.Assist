@@ -197,8 +197,8 @@ export const WHISPER = "@cf/openai/whisper-large-v3-turbo";
 export type TranscribeRequest = { audio: string; language: string; prompt: string };
 
 // text is empty when the recording has no speech. audioMs is the length of the recording, and speechMs is the length that
-// the voice filter kept. Each one is present only when the platform gives it. stopped means that the caller aborted.
-export type TranscribeReply = { end: "complete"; text: string; audioMs?: number; speechMs?: number; model: string; durationMs: number } | { end: "stopped" };
+// the voice filter kept. Each one is present only when the platform gives it. unsure: see isUnsure. stopped means that the caller aborted.
+export type TranscribeReply = { end: "complete"; text: string; audioMs?: number; speechMs?: number; unsure: boolean; model: string; durationMs: number } | { end: "stopped" };
 
 export interface Transcriber {
   transcribe(request: TranscribeRequest, signal?: AbortSignal): Promise<TranscribeReply>;
@@ -693,7 +693,26 @@ function lengthMs(seconds: unknown): number | undefined {
   return typeof seconds === "number" && Number.isFinite(seconds) && seconds >= 0 ? Math.round(seconds * 1000) : undefined;
 }
 
-// The transcription call. vad_filter removes the parts with no speech before Whisper reads the audio. Without it, Whisper
+// The marks of a doubtful segment, from the dictation probe (docs/model-results.md). With a mean log probability of -0.44 or
+// more, a segment had its words right, or with some wrong words, in all recordings but the one with a second voice. Below
+// -0.5, most segments had many wrong or invented words. A long segment with few words had lost the words of quiet speech.
+const DOUBTFUL_LOGPROB = -0.5;
+const LONG_SEGMENT_S = 10;
+
+function isUnsure(segments: unknown): boolean {
+  if (!Array.isArray(segments)) return false;
+  return segments.some((segment: unknown) => {
+    if (!isObject(segment) || typeof segment.text !== "string") return false;
+    const words = segment.text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+    if (words === 0) return false;
+    const { avg_logprob: logprob, start, end } = segment;
+    const seconds = typeof start === "number" && typeof end === "number" ? end - start : 0;
+    return (typeof logprob === "number" && logprob < DOUBTFUL_LOGPROB) || (seconds > LONG_SEGMENT_S && words < seconds);
+  });
+}
+
+// The transcription call. condition_on_previous_text is false, so a wrong text does not lead the model wrong in the next
+// segments. vad_filter removes the parts with no speech before Whisper reads the audio. Without it, Whisper
 // wrote the prompt or "Thank you." for silence, and its no_speech_prob was 0 (the probe of slice 13 Task 24).
 // Source of the inputs, read on 2026-12-24:
 // https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/schema-input.json
@@ -710,7 +729,7 @@ export function workersAiTranscriber(env: ModelEnv, clock: () => number = Date.n
       const started = clock();
       let reply: unknown;
       try {
-        reply = await Promise.race([stopped, (async () => ai.run(WHISPER, { audio, language, initial_prompt: prompt, vad_filter: true }))()]);
+        reply = await Promise.race([stopped, (async () => ai.run(WHISPER, { audio, language, initial_prompt: prompt, vad_filter: true, condition_on_previous_text: false }))()]);
       } catch (error) {
         const failure = chatError(error);
         notify(observer, errorReport(base, elapsed(clock, started), failure));
@@ -730,7 +749,7 @@ export function workersAiTranscriber(env: ModelEnv, clock: () => number = Date.n
       const length = audioMs === undefined ? {} : { audioMs };
       notify(observer, { ...base, outcome: text === null ? "bad-reply" : "ok", durationMs, ...length });
       if (text === null) throw new ModelError("bad-reply");
-      return { end: "complete", text, ...length, ...(speechMs === undefined ? {} : { speechMs }), model: WHISPER, durationMs };
+      return { end: "complete", text, ...length, ...(speechMs === undefined ? {} : { speechMs }), unsure: isUnsure((reply as { segments?: unknown }).segments), model: WHISPER, durationMs };
     },
   };
 }

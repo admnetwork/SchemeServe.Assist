@@ -18,11 +18,16 @@ export const VOICE_TEXT = {
   asSpoken: 'The microphone sends the audio to the model as spoken. "Hide personal data" does not change it. It applies only to the text of a chat message.',
   status: {
     asking: "The browser asks for the microphone. Allow it to start.",
-    on: "Recording. Press Escape to stop.",
+    on: "Recording. Press Escape to stop. Text comes about every 30 seconds.",
+    more: "Text came. The recording goes on.",
     writing: "The microphone is off. Assist writes the text.",
     done: "The text is in the box. Read it before you send it.",
     nothing: "The microphone is off. No new text came.",
   },
+  // The short forms, beside the time of the recording.
+  next: "Text about every 30 s",
+  more: "More text comes",
+  unsure: "Assist is not sure of a part of this text. Read it before you send it.",
   access: {
     refused: "The browser does not permit the microphone for this page. Allow the microphone in the site settings of the browser, then try again.",
     policy: "This page has no permission to use the microphone. A setting of the site or of its frame blocks it. Tell your administrator.",
@@ -73,11 +78,13 @@ type View = {
   // Problems that need no action, in the order of the parts.
   notes: readonly string[];
   error?: string;
+  // True when this recording gave a text and still goes on.
+  came: boolean;
   // How the last recording ended. Undefined before the first one.
   end?: "done" | "nothing";
 };
 
-const OFF: View = { phase: "off", startedAt: 0, writing: false, failed: [], notes: [] };
+const OFF: View = { phase: "off", startedAt: 0, writing: false, failed: [], notes: [], came: false };
 
 type DictationOptions = {
   session: Session;
@@ -161,7 +168,7 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
       ...change,
     }));
   }, []);
-  const note = useCallback((line: string) => setView((now) => ({ ...now, notes: [...now.notes, line] })), []);
+  const note = useCallback((line: string) => setView((now) => (now.notes.includes(line) ? now : { ...now, notes: [...now.notes, line] })), []);
 
   const write = useCallback((spoken: string, broken: string) => {
     if (spoken === "") return;
@@ -175,6 +182,7 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
     text.current = next;
     place.current = end;
     wrote.current = true;
+    setView((now) => ({ ...now, came: true }));
     latest.current.onValue(next);
   }, []);
 
@@ -219,6 +227,7 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
       part.state = "ready";
       if (answer.text === "") note(VOICE_TEXT.empty(part.number));
       else if (isLittleSpeech(answer.audioMs, answer.speechMs)) note(VOICE_TEXT.little(part.number, seconds(answer.speechMs ?? 0), seconds(answer.audioMs ?? 0)));
+      if (answer.text !== "" && answer.unsure) note(VOICE_TEXT.unsure);
       settle();
     },
     [jobs, session, show, note, settle],
@@ -347,7 +356,7 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
     ...shown,
     supported: browser !== null,
     busy: isOn || view.writing || view.failed.length > 0,
-    status: isOn ? VOICE_TEXT.status[view.phase === "on" ? "on" : "asking"] : isWriting ? VOICE_TEXT.status.writing : view.failed.length === 0 && end ? VOICE_TEXT.status[end] : "",
+    status: isOn ? VOICE_TEXT.status[view.phase === "asking" ? "asking" : view.came ? "more" : "on"] : isWriting ? VOICE_TEXT.status.writing : view.failed.length === 0 && end ? VOICE_TEXT.status[end] : "",
     toggle: isOn ? stop : start,
     drop: () => drop(),
     retry: (number) => {

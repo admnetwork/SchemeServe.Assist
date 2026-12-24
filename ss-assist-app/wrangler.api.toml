@@ -29,8 +29,8 @@ persist = true
 # - USAGE_RATE_LIMIT: 30 job summaries (POST /apps/assist/api/usage).
 # - CHAT_RATE_LIMIT: 40 model calls of the chat (POST /apps/assist/api/chat). A turn makes at most 12 calls before it
 #   pauses, so a person can start three full turns in one minute.
-# - TRANSCRIBE_RATE_LIMIT: 20 recordings (POST /apps/assist/api/transcribe). A dictation sends one part a minute, and the
-#   person can also make short recordings and second tries.
+# - TRANSCRIBE_RATE_LIMIT: 20 recordings (POST /apps/assist/api/transcribe). A dictation sends 2 or 3 parts a minute, and
+#   the person can also make short recordings and second tries.
 # Two bindings with the same namespace_id in one Cloudflare account share their
 # counters, so each limit of each environment has its own id. An environment does
 # not inherit these bindings.

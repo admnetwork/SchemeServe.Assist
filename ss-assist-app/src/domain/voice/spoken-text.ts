@@ -4,37 +4,69 @@
 // person says about 5 words. The limit stops a match of words that the overlap cannot hold.
 const MAX_SHARED_WORDS = 10;
 
+// The model can read the words at a cut in two ways. So a match can leave out this many words after the shared words in the
+// text before, and before them in the next text. Each such word needs one more shared word, because a match by chance would
+// remove a word that the person said.
+const MAX_OTHER_WORDS = 3;
+const SHARED_WITH_OTHERS = 4;
+
 // Below this share of speech, the page warns. It is an estimate of ours, and no test with a quiet voice set it.
 const LITTLE_SPEECH = 0.25;
 
 const bare = (word: string) => word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 const wordsOf = (text: string) => text.split(/\s+/).filter((word) => word !== "");
-const same = (a: readonly string[], b: readonly string[]) => a.every((word, at) => bare(word) !== "" && bare(word) === bare(b[at]));
 
-// The text of a part without the words that the part before it also has. It removes two or more words only, and only when the
-// text before ends with them. One shared word stays, because the person can say a word again after a pause. The person sees
-// a word that is there two times, but not a word that is gone.
-// The cut can break the first word after, or the last word before. A match allows for one such word when the broken word is
-// the end or the start of the whole word. broken is the last word before, when the text has the whole word in its place, as
-// "1" for "100,000". It is empty when there is none.
-export function afterOverlap(before: string, text: string): { text: string; broken: string } {
-  const a = wordsOf(before).slice(-MAX_SHARED_WORDS - 1);
-  const b = wordsOf(text);
-  const from = (at: number, broken = "") => ({ text: b.slice(at).join(" "), broken });
-  for (let size = Math.min(MAX_SHARED_WORDS, a.length, b.length); size > 1; size -= 1) {
-    if (same(b.slice(0, size), a.slice(-size))) return from(size);
-    if (a.length > size && b.length > size) {
-      const last = a[a.length - 1];
-      if (bare(last) !== "" && bare(b[size]).startsWith(bare(last)) && same(b.slice(0, size), a.slice(-size - 1, -1))) return from(size, last);
-      const cutStart = bare(b[0]);
-      if (cutStart !== "" && bare(a[a.length - size - 1]).endsWith(cutStart) && same(b.slice(1, size + 1), a.slice(-size))) return from(size + 1);
+// A run of the same words in the two texts. from is the place of its first word in each text. tail counts the words after it
+// in the text before, and head counts the words before it in the next text.
+type Shared = { size: number; from: [number, number]; tail: number; head: number };
+
+function sharedRuns(a: readonly string[], b: readonly string[]): Shared[] {
+  const runs: Shared[] = [];
+  for (let tail = 0; tail <= MAX_OTHER_WORDS; tail += 1) {
+    for (let head = 0; head <= MAX_OTHER_WORDS; head += 1) {
+      const end = a.length - tail;
+      for (let size = Math.min(MAX_SHARED_WORDS, end, b.length - head); size > 1; size -= 1) {
+        if (a.slice(end - size, end).every((word, at) => word === b[head + at])) runs.push({ size, from: [end - size, head], tail, head });
+      }
     }
   }
-  return { text, broken: "" };
+  return runs.sort((one, other) => other.size - one.size || one.tail + one.head - other.tail - other.head);
 }
 
-// Put the text in the box at a place, with a space where two words would touch. The text takes the place of the broken word
-// when the box still has that word there. start and end are the places around the text.
+// The text of a part without the words that the part before it also has, and broken: the end of the text before that the
+// text replaces. broken is empty when nothing goes away. One shared word stays, because the person can say a word again after
+// a pause. The person sees a word that is there two times, but not a word that is gone.
+// - The text before ends with the shared words, and the next text starts with them. The cut can also break the first word
+//   after, or the last word before, as "1" for "100,000".
+// - Or the model read some words at the cut in another way. The next text has the sound after the cut too, so its words stay.
+export function afterOverlap(before: string, text: string): { text: string; broken: string } {
+  const rawA = wordsOf(before);
+  const rawB = wordsOf(text);
+  // The places of the words with a letter or a number. A mark alone, such as "...", is no word.
+  const placesOf = (raw: readonly string[]) => raw.flatMap((word, at) => (bare(word) === "" ? [] : [at]));
+  const atA = placesOf(rawA).slice(-MAX_SHARED_WORDS - MAX_OTHER_WORDS);
+  const atB = placesOf(rawB).slice(0, MAX_SHARED_WORDS + MAX_OTHER_WORDS + 1);
+  const a = atA.map((at) => bare(rawA[at]));
+  const b = atB.map((at) => bare(rawB[at]));
+
+  const runs = sharedRuns(a, b);
+  const isCut = ({ size, from: [inA], tail, head }: Shared) =>
+    (tail === 0 && head === 0) ||
+    (tail === 1 && head === 0 && b[size]?.startsWith(a[a.length - 1]) === true) ||
+    (tail === 0 && head === 1 && inA > 0 && a[inA - 1].endsWith(b[0]));
+  const run = runs.find(isCut) ?? runs.find(({ size, tail, head }) => size >= SHARED_WITH_OTHERS + tail + head);
+  if (run === undefined) return { text, broken: "" };
+
+  // The first word that goes away in each text. The next text gives the last shared word when the cut put an end mark on it.
+  const last = rawA[atA[run.from[0] + run.size - 1]];
+  const inB = atB[run.from[1] + run.size - 1];
+  const hasFalseEnd = run.tail === 0 && /[.!?\u2026-]$/.test(last) && !/[.!?\u2026-]$/.test(rawB[inB]) && inB < rawB.length - 1;
+  const keep = atA[run.from[0] + run.size - 1] + (hasFalseEnd ? 0 : 1);
+  return { text: rawB.slice(inB + (hasFalseEnd ? 0 : 1)).join(" "), broken: rawA.slice(keep).join(" ") };
+}
+
+// Put the text in the box at a place, with a space where two words would touch. The text takes the place of the broken words
+// when the box still has them there. start and end are the places around the text.
 export function insertSpoken(value: string, at: number, text: string, broken = ""): { value: string; start: number; end: number } {
   const whole = value.slice(0, at);
   const kept = whole.slice(0, whole.length - broken.length);
