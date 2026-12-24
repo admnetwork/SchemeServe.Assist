@@ -336,13 +336,13 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** Spec [Fast and Deep](slice-13-chat-and-generation.md#fast-and-deep) and [Hide personal data](slice-13-chat-and-generation.md#hide-personal-data). Add the switch and the first question to the composer. Until Task 12, "Hide personal data" shows as not available yet, and no case or submission source exists.
 
 **Acceptance criteria:**
-- [ ] Send is off until the person picks a data choice. Neither choice is preselected. The text states the limits and the place of the data, as the spec gives them.
-- [ ] The browser keeps both settings and nothing else. A reload shows the same settings.
-- [ ] A Deep reply that fails on time offers Fast and does not change the switch.
+- [x] Send is off until the person picks a data choice. Neither choice is preselected. The text states the limits and the place of the data, as the spec gives them.
+- [x] The browser keeps both settings and nothing else. A reload shows the same settings.
+- [x] A Deep reply that fails on time offers Fast and does not change the switch.
 
 **Verification:**
-- [ ] The composer tests cover the first use, a reload, and a change during a conversation.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] The composer tests cover the first use, a reload, and a change during a conversation.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 10
 
@@ -408,6 +408,7 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] The case and the submission are off until the person turns them on. A read with the source off asks for it and gives no data.
 - [ ] "Share everything open" turns on each source. A change of the scheme or the case sets the choices back.
 - [ ] With "Hide personal data", the text of a case tool holds labels in place of each known value.
+- [ ] Before the chat reads a case, Nic decides if a different user on the same browser must make the data choice again.
 
 **Verification:**
 - [ ] The source tests and the tool tests pass.
