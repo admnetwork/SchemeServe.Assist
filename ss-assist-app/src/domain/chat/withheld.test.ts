@@ -168,8 +168,9 @@ describe("safeRule", () => {
     expect(safeRatingItem("rating action", { name: `SetValue:${secret}`, parameter: null, value: "1", columnIndex: 0 })).toEqual({ name: "SetValue", withheld: true });
   });
 
-  it("keeps the value Basic", () => {
-    expect(safeRule(ruleOf(1, [{ type: "Get Answer", values: { QuestionName: "Level" }, testValue: "Basic" }], [REFER])).withheld.size).toBe(0);
+  // A login header has one long encoded word after Basic. The name of a cover has a normal word there.
+  it.each(["Basic", "Basic cover", "basic cover only", "Basic Buildings", "BASIC CONTENTS", "Basic third-party", "Basic 500"])("keeps the value %s", (testValue) => {
+    expect(safeRule(ruleOf(1, [{ type: "Get Answer", values: { QuestionName: "Level" }, testValue }], [REFER])).withheld.size).toBe(0);
   });
 
   it("keeps a question about a company secretary, and a type with nothing in it", () => {
