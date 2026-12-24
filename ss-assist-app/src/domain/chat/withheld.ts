@@ -199,14 +199,14 @@ const NUMBER_NAME = new RegExp(NUMBER_LABEL, "i");
 const BANK_NAME = new RegExp(BANK_LABEL, "i");
 const FIRST_ACCOUNT = new RegExp(ACCOUNT, "i");
 // The number of "Account manager phone" is a phone number, and that of "Account premium" is an amount.
-const OTHER_FACT = new RegExp(String.raw`phone|manager|${ACCOUNT}[ _-]{1,3}(?:premium|period|policy)(?![a-z])`, "i");
+const OTHER_FACT = new RegExp(String.raw`phone|manager|${ACCOUNT}[ _-]{1,3}(?:premium(?![ _-]{1,3}refund)|period|policy(?![ _-]{1,3}holder))(?![a-z])`, "i");
 const DATE_FACT = /(?<![a-z])(?:start|opened|inception|review|renewal|expiry|ends?|date|from|since|until|due)(?![a-z])/i;
 // What a label with the word "account" speaks about when that is no bank number. Undefined when it can be a bank number, also
-// when the label has a second word for one, as in "Account premium, account".
+// when the label has the word "bank" or a second word for one, as in "Account premium, account".
 function factOf(label: string): "other" | "date" | undefined {
-  const fact = OTHER_FACT.test(label) ? "other" : DATE_FACT.test(label) && !/bank/i.test(label) ? "date" : undefined;
+  const fact = OTHER_FACT.test(label) ? "other" : DATE_FACT.test(label) ? "date" : undefined;
   const rest = label.replace(FIRST_ACCOUNT, " ");
-  return fact && !NUMBER_NAME.test(label) && !FIRST_ACCOUNT.test(rest) ? fact : undefined;
+  return fact && !/bank/i.test(label) && !NUMBER_NAME.test(label) && !FIRST_ACCOUNT.test(rest) ? fact : undefined;
 }
 const isBankName = (name: string): boolean => BANK_NAME.test(name) && factOf(name) === undefined;
 // The heads of columns on one line. "Contact phone | Account" has a head for a bank number and one for a phone number.
@@ -228,13 +228,16 @@ const SHORT_DATE = String.raw`(?:0[1-9]|[12]\d|3[01])([ -])(?:0[1-9]|1[0-2])\1\d
 const isShortDate = (value: string): boolean => new RegExp(`^${SHORT_DATE}$`).test(value.trim());
 const DATES = new RegExp(String.raw`(?<!\d)(?:${SHORT_DATE}|(?:19|20)\d{2}-\d{2}-\d{2}|\d{2}-\d{2}-(?:19|20)\d{2})(?!\d)`, "g");
 const withoutDates = (value: string): string => value.replace(DATES, "/");
+// A number of 8 digits beside a sort code or 6 digits: "12345678 12-34-56" and "123456, 12345678".
+const SIX = String.raw`(?:\d{6}|\d{2}[ -]\d{2}[ -]\d{2})`;
+const EIGHT_AND_SIX = new RegExp(String.raw`(?<!\d)(?:${SIX}[^\w\n£$€]{1,3}\d{8}|\d{8}[^\w\n£$€]{1,3}${SIX})(?!\d)`);
 // True when the number after this label, or the answer of this question, can be a bank number. A sort code, and an account
-// number beside a date, count with each label.
+// number beside a date or a sort code, count with each label.
 function isBankValue(label: string, value: string): boolean {
   const fact = factOf(label);
   if (fact === undefined) return isBankNumber(value);
   const rest = withoutDates(value);
-  return SORT_FORM.test(rest) || (rest !== value && digitsOf(rest) >= 8) || (fact === "date" && digitsOf(rest) >= 6);
+  return SORT_FORM.test(rest) || EIGHT_AND_SIX.test(value) || (rest !== value && digitsOf(rest) >= 8) || (fact === "date" && digitsOf(rest) >= 6);
 }
 // A yes or a no at the start, with no code after it.
 const isYesNo = (value: string): boolean => /^\s*(?:$|(?:yes|no|true|false|none|n\/a|not applicable)(?=$|[\s.,;])[^\d]*$)/i.test(value);
@@ -353,6 +356,8 @@ function holdPair(all: string, before: string, first: string, between: string, s
   const isFact = /on[ _-]account/i.test(before) || factOf(before) !== undefined;
   if (isFact && !isLabelled && (isShortDate(first) ? digitsOf(second) : isShortDate(second) ? digitsOf(first) : 8) < 8) return all;
   const isPair = (isSortCode(first) && (digitsOf(second) >= 7 || isLabelled)) || (isSortCode(second) && (isLabelled || SORT_FORM.test(second)));
+  // "Account premium 12345678, 123456" has an account number, whatever its label says.
+  if (factOf(before) !== undefined && EIGHT_AND_SIX.test(`${first} ${second}`)) return `${before}${HELD}${between}${HELD}`;
   return isPair ? `${before}${HELD}${between}${HELD}` : all;
 }
 
@@ -438,12 +443,14 @@ function underHeads(line: string, heads: Heads): string {
     const safe = holdCards(holdIbans(text)).replace(new RegExp(`${IBAN}|(?<![\\d£$€,.])\\d(?:[ -]?\\d)*(?![\\d,.]\\d)`, "gi"), (value) => (digitsOf(value) >= 6 ? HELD : value));
     return short ? safe.replace(/(?<![\d.])\d{2}\.\d{2}\.\d{2}(?![\d.])/g, HELD) : safe;
   };
+  // A number of exactly 8 digits can be an account number in each column.
+  const holdEight = (text: string): string => text.replace(/(?<![\d£$€,.])\d(?:[ -]?\d)*(?![\d,.]\d)/g, (value) => (digitsOf(value) === 8 && !isDate(value) ? HELD : value));
   const cells = cellsUnder(heads, next);
   let held = holdNumbers(next);
   if (cells) {
     // Each separator of the line, in its order.
     const marks = next.trim().match(new RegExp(heads.row?.mark ?? "", "g")) ?? [];
-    const safe = cells.map((cell, index) => (heads.row?.bank[index] ? holdNumbers(cell) : safeLine(cell)));
+    const safe = cells.map((cell, index) => (heads.row?.bank[index] ? holdNumbers(cell) : holdEight(safeLine(cell))));
     held = `${/^\s*/.exec(next)?.[0] ?? ""}${safe.map((cell, index) => cell + (marks[index] ?? "")).join("")}`;
   }
   // A card security code has three or four digits. It counts only beside another number of the card.
@@ -483,7 +490,7 @@ export function safeAnswer(name: string, text: string | null, value: string, isC
   const has = (test: (part: string) => boolean) => names.some(test);
   if (has(isNumberName) && /\d/.test(value) && !names.some((part) => /^\s*number of\b/i.test(part))) return null;
   const numbers = value.match(new RegExp(`${IBAN}|${NUMBER}`, "gi")) ?? [];
-  if (has((part) => BANK_NAME.test(part) && numbers.some((found) => isBankValue(part, found)))) return null;
+  if (has((part) => BANK_NAME.test(part) && (EIGHT_AND_SIX.test(value) || numbers.some((found) => isBankValue(part, found))))) return null;
   if (has((part) => CARD_NAME.test(part)) && (value.match(new RegExp(NUMBER, "g")) ?? []).some((found) => digitsOf(found) >= 12)) return null;
   // A question that only speaks about a secret does so in its name or in its text.
   if (has((part) => SECRET_LABEL.test(part)) && isSecretValue(names.find(isAbout) ?? name, value)) return null;

@@ -7,7 +7,7 @@ import { writeCount } from "../../client/write-count";
 import { UNKNOWN_LABEL, type ChatPrivacy } from "../../domain/chat/hide-request";
 import { CHAT_TOOLS, runCall, type ToolOutcome } from "../../domain/chat/registry";
 import { MAX_CALLS_PER_MESSAGE, type ChatMode, type ChatTurnMessage } from "../../domain/chat/request";
-import { keepShared, sawRealData, START_SHARES, type CallStamp, type Shares, type Stamp } from "../../domain/chat/sources";
+import { keepShared, START_SHARES, type CallStamp, type Shares, type Stamp } from "../../domain/chat/sources";
 import type { ChatPorts, ChatState, OpenScheme, Personal, ToolCall } from "../../domain/chat/tool";
 import { openScheme as openSchemeTool, openSchemeKey, openSchemeMessages } from "../../domain/chat/tools/scheme";
 import { afterReply, continueTurn, MAX_CALLS_AT_ONCE, MAX_MODEL_CALLS, NEW_TURN, pauseBeforeRest, type CallContext, type PauseReason, type PauseStep, type RunStep, type TurnState } from "../../domain/chat/turn";
@@ -295,7 +295,8 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       // The arguments have the real values here, so a value that code would hide is a label of the model, or its own text.
       if (tool?.inAddress && hides()) {
         // whyNot also learns the values of a case that opened during a pause, so it comes first.
-        const isChecked = whyNot() === undefined && !(turn.asked && sawRealData(turn.asked));
+        // A reply with real data can use a value from an earlier text, also after its source went off.
+        const isChecked = whyNot() === undefined && turn.asked?.hidden === true;
         if (labels.hideData(call.arguments) !== call.arguments) return refuse(NO_DATA.inAddress);
         if (!isChecked) return refuse(NO_DATA.notChecked);
       }

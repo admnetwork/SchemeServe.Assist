@@ -70,7 +70,7 @@ const REMOVED = {
 
 // True when the model made the calls with the real data of a case or a submission. Code finds a personal value of a case by
 // the parts of the case that it knows, so it cannot check the arguments of these calls.
-export const sawRealData = ({ shares, hidden }: CallStamp): boolean => !hidden && (shares.case !== 0 || shares.submission !== 0);
+const sawRealData = ({ shares, hidden }: CallStamp): boolean => !hidden && (shares.case !== 0 || shares.submission !== 0);
 
 // True when the arguments can hold a value that must not go out now.
 function mustGo(stamp: CallStamp, now: Shares, hide: boolean): boolean {

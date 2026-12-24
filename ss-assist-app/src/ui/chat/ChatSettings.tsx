@@ -30,7 +30,7 @@ const TEXT = {
     "The chat cannot read a submission with this choice, because code cannot hide the data of a whole document yet.",
     "In a case, the chat does not get an answer whose question is not in the Published question set, apart from a yes, a no, or a short number.",
     "In a case or a submission, code holds back each password, access code, and bank or card number that it recognizes, with each choice. It does not do so in the text that you type.",
-    "With real data, the model can put case data in the address of a SchemeServe search, and SchemeServe keeps the address in its log.",
+    "With real data, the model can put data of a case or a submission in the address of a SchemeServe request, and SchemeServe keeps the address in its log.",
     "An answer can be less exact. A word of the scheme that is the same as a hidden value gets a label too, for example a town.",
     "A change to this choice covers the whole conversation from the next message. Assist cannot take back what the model already got.",
     "This choice is for the chat only. A request with \"Change the scheme\" or \"Change the case\", and each other model task, sends its text as it is.",
