@@ -716,10 +716,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     },
   });
   // Temporary until Task 16, when the chat can propose a scheme edit. The person can choose the scheme edit of today for the
-  // open scheme. The choice goes back to "Ask" when another scheme opens. A session that cannot write has no choice.
+  // open scheme. The choice goes back to "Ask" when another scheme opens. A read-only session has it too, for a draft with no Confirm.
   const [changeFor, setChangeFor] = useState<number | undefined>(undefined);
   useEffect(() => setChangeFor(undefined), [subjectSchemeId]);
-  const changeChosen = !readOnly && changeFor !== undefined && changeFor === subjectSchemeId;
+  const changeChosen = changeFor !== undefined && changeFor === subjectSchemeId;
   const composer = useComposerSender({
     viewKind: view.kind,
     scheme,
@@ -732,7 +732,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     setDraft: loop.setDraft,
     say: loop.say,
   });
-  const canChange = !readOnly && composer.choice === true;
+  const canChange = composer.choice === true;
   const composerBusy =
     loop.busy || edit.busy || requests.busy || caseRequest.busy || chat.busy || (subject !== undefined && scheme.status === "opening");
 
