@@ -170,6 +170,15 @@ describe("search_clients", () => {
     expect(outcome.text).not.toContain("Unknown Person");
     expect(searchClients).not.toHaveBeenCalled();
   });
+
+  it("offers the search of the page first when the scheme is off, because the search needs no scheme", async () => {
+    const outcome = await run("search_clients", args, {}, { ...OPEN, shares: { scheme: 0, case: 0, submission: 0 } });
+    expect(outcome.state).toBe("refused");
+    const [tab, control] = [outcome.text.indexOf('the tab "Client name" of "Open or find"'), outcome.text.indexOf('"Open scheme"')];
+    expect(tab).toBeGreaterThan(-1);
+    expect(control).toBeGreaterThan(tab);
+    expect(outcome.line).toContain('"Client name"');
+  });
 });
 
 describe("open_case", () => {

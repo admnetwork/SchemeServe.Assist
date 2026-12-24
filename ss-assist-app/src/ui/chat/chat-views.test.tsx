@@ -239,6 +239,7 @@ describe("input that the person did not submit", () => {
     fireEvent.change(panel().getByLabelText("Submission text"), { target: { value: "A long made-up submission" } });
     await send("Show the rules");
     for (const [name] of TOOLS) expect(resultOf(api, name), name).toContain("a text or a file for a submission that the person did not submit");
+    expect(resultOf(api, "show_rules")).toContain('If the text does not show, the person can select "Paste text" again.');
     expect((panel().getByLabelText("Submission text") as HTMLTextAreaElement).value).toBe("A long made-up submission");
   });
 

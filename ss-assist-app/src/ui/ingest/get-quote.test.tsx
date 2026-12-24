@@ -566,14 +566,15 @@ describe("the chat with a form open", { timeout: TIME_LIMIT }, () => {
   let off = () => {};
   afterEach(() => off());
 
-  it("does not open another scheme, and says that a quote form is open", async () => {
+  it("opens no other scheme, and keeps the answers of the form while a tool shows another view", async () => {
     off = turnChatOn();
     localStorage.setItem("ss-assist.chat-data", storedChoice("real"));
     const bodies: string[] = [];
     const api = server({
       "/apps/assist/api/chat": (_url, init) => {
         bodies.push(String(init.body));
-        if (bodies.length === 1) return reply(done(callOf("c1", "open_scheme", { schemeId: OTHER_ID }), callOf("c2", "show_rules")));
+        if (bodies.length === 1) return reply(done(callOf("c1", "open_scheme", { schemeId: OTHER_ID }), callOf("c2", "open_panel", { panel: "export" })));
+        if (bodies.length === 3) return reply(done(callOf("c3", "open_panel", { panel: "submission" })));
         return reply(say("Made-up end."), done());
       },
     });
@@ -597,8 +598,12 @@ describe("the chat with a form open", { timeout: TIME_LIMIT }, () => {
     send("Open the other scheme.");
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect(bodies[1]).toContain("A quote form is open. The chat does not open another scheme, because the form then closes. Use Open or find.");
-    // Slice 13 Task 15: a tool that changes the view stops too.
-    expect(bodies[1]).toContain("A quote form is open. The chat does not change the view, because the answers can then be lost.");
+    // Slice 13 Task 15: the page holds the form, so a tool can show another view.
+    await panel().findByRole("heading", { name: `Export ${SCHEME_NAME}` });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull());
+    send("Go back to the form.");
+    await panel().findByRole("heading", { name: FORM_TITLE });
+    expect(within(panel().getByRole("group", { name: "D1 PolicyholderType" })).getByRole("button", { name: "Company" }).getAttribute("aria-pressed")).toBe("true");
     expect(panel().getByRole("heading", { name: FORM_TITLE })).toBeTruthy();
     expect(within(panel().getByRole("status", { name: "Validation check" })).getByText("Valid")).toBeTruthy();
   });
