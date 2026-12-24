@@ -350,6 +350,25 @@
   font-size: 13px;
 }
 
+/* The choice "Ask" or "Change the scheme". Temporary until slice 13 Task 16. */
+.composer__choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  position: relative;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 12px;
+}
+
+.composer__choice label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
 .composer__actions {
   display: flex;
   align-items: center;

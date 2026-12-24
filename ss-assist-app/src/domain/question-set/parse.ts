@@ -102,10 +102,10 @@ function list<T>(item: Decoder<T>): Decoder<T[]> {
 
 // Reads the known fields of an object. It leaves an unknown field out of the result. When the issues list carries an
 // unknown list, it adds the path of each unknown field to it.
-function object<T>(shape: Shape<T>): Decoder<T> {
+function object<T>(shape: Shape<T>): Decoder<T> & { keys: readonly string[] } {
   const fields: [string, Decoder<unknown> | Optional<unknown>][] = Object.entries(shape);
   const known: ReadonlySet<string> = new Set(Object.keys(shape));
-  return (value, path, issues) => {
+  const decode: Decoder<T> = (value, path, issues) => {
     if (!isRecord(value)) {
       issues.push({ path, message: "expected an object" });
       return INVALID;
@@ -130,6 +130,7 @@ function object<T>(shape: Shape<T>): Decoder<T> {
     // The shape has one decoder for each key of T, and each decoder returned its type.
     return valid ? (out as T) : INVALID;
   };
+  return Object.assign(decode, { keys: Object.keys(shape) });
 }
 
 const text = nullable(string);
@@ -337,6 +338,9 @@ const questionSet = object<QuestionSet>({
   pageTriggers: list(pageTrigger),
   riskGroups: list(riskGroup),
 });
+
+// The names of the fields that Core's model has, as Assist knows it.
+export const QUESTION_SET_FIELDS = { page: questionPage.keys, question: question.keys, column: tableColumn.keys, option: questionOption.keys } as const;
 
 // Checks the JSON from a Core question-set read against Core's model. It never throws.
 // A missing required field or list is an issue. It does not become an empty value.

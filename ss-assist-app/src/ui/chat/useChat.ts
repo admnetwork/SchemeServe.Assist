@@ -35,6 +35,7 @@ export const CHAT_TEXT = {
   deepTime: "The Deep reply reached its time limit.",
   cut: "The reply stopped before its end. Send a message to go on.",
   unexpected: `Assist stopped because of an unexpected error. ${AGAIN}`,
+  sessionEnded: "The session ended, so this reply stopped.",
   errors: {
     "time-limit": "The reply reached its time limit. Ask a smaller question.",
     "rate-limited": "The model is busy. Wait a minute, then send a message to try again.",
@@ -63,6 +64,7 @@ export const CHAT_TEXT = {
 const NO_RESULT = {
   stopped: "The person stopped the turn. The result of this call is not known.",
   newMessage: "This call did not run. The person sent a new message in place of Continue.",
+  sessionEnded: "The session of the person ended. The result of this call is not known.",
   failed: "Assist stopped because of an unexpected error. The result of this call is not known.",
 } as const;
 
@@ -109,6 +111,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, state, ope
   const history = useRef<ChatTurnMessage[]>([]);
   const current = useRef<Turn | undefined>(undefined);
   const waitingRef = useRef<Waiting | undefined>(undefined);
+  const mounted = useRef(false);
   const latest = useRef({ onSessionEnded, state, openScheme, onStart });
   latest.current = { onSessionEnded, state, openScheme, onStart };
   const { addChat, dropChat, setDraft } = loop;
@@ -164,7 +167,8 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, state, ope
         if (part !== undefined) turn.reply.setTool(part, { state: "running" });
         const outcome: ToolOutcome = await runCall(call, latest.current.state(), { reads, views });
         if (outcome.state === "failed" && (outcome.failure.kind === "session-ended" || outcome.failure.kind === "signed-out")) {
-          if (current.current === turn) latest.current.onSessionEnded();
+          // Also after Stop: the session of the page is over, and not only the turn.
+          if (mounted.current) latest.current.onSessionEnded();
           return false;
         }
         if (!isCurrent(turn)) return false;
@@ -246,6 +250,12 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, state, ope
         if (error instanceof StaleSessionError || !isCurrent(turn)) return;
         closeCalls(turn, NO_RESULT.failed);
         fail(CHAT_TEXT.unexpected);
+      } finally {
+        // The turn is over, and nothing above ended it, because the session ended. The composer must not stay busy.
+        if (mounted.current && current.current === turn) {
+          closeCalls(turn, NO_RESULT.sessionEnded);
+          fail(CHAT_TEXT.sessionEnded);
+        }
       }
     },
     [jobs, isCurrent, runCalls, keepText, closeCalls, rest, wait],
@@ -267,7 +277,13 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, state, ope
   );
 
   // A new session gives a new workspace, so an unmount covers it too.
-  useEffect(() => () => leave("abandoned"), [leave]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      leave("abandoned");
+    };
+  }, [leave]);
 
   const stop = useCallback(() => {
     const turn = current.current;

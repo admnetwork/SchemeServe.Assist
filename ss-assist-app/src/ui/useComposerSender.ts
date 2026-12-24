@@ -37,6 +37,8 @@ export type ComposerSenderInput = {
   buildOpen: boolean;
   // True while a case is open. The chat reads no case yet (Task 14), so the senders of today stay.
   caseOpen: boolean;
+  // Temporary until Task 16, when the chat can propose a scheme edit. True when the person chose "Change the scheme".
+  changeScheme: boolean;
   // chat is absent when the page has no chat flag. The choice is then the choice of slice 12.
   senders: { echo: ComposerSend; schemeEdit: ComposerSend; rules: ComposerSend; cases: ComposerSend; chat?: ComposerSend };
   setDraft: (text: string) => void;
@@ -44,9 +46,10 @@ export type ComposerSenderInput = {
 };
 
 // With a note, the composer sends nothing. The note says why.
-export type ComposerSender = { onSend: ComposerSend; note?: string };
+// choice is true while the person can choose the scheme edit in place of the chat. Temporary until Task 16.
+export type ComposerSender = { onSend: ComposerSend; note?: string; choice?: boolean };
 
-export function useComposerSender({ viewKind, scheme, rulesRead, statusProposal, buildOpen, caseOpen, senders, setDraft, say }: ComposerSenderInput): ComposerSender {
+export function useComposerSender({ viewKind, scheme, rulesRead, statusProposal, buildOpen, caseOpen, changeScheme, senders, setDraft, say }: ComposerSenderInput): ComposerSender {
   // A fixed reply calls no model and changes nothing.
   const replyWith = (reply: string, text: string) => {
     setDraft("");
@@ -64,14 +67,21 @@ export function useComposerSender({ viewKind, scheme, rulesRead, statusProposal,
   if (viewKind === "rules" && rulesRead) return { onSend: senders.rules };
 
   // With no case open, the chat gets the message, with each state of the scheme. It only reads, so it needs no Saved version.
-  // So a scheme edit in words has no sender until the chat can propose one (Task 16).
-  const byScheme = senders.chat && !caseOpen ? { onSend: senders.chat } : senderOfScheme(scheme, senders);
+  // Until Task 16, the person can choose the scheme edit of today in place of the chat.
+  const choice = senders.chat !== undefined && !caseOpen && canChangeScheme(scheme);
+  const byScheme: ComposerSender = senders.chat && !caseOpen && !(choice && changeScheme) ? { onSend: senders.chat, choice } : { ...senderOfScheme(scheme, senders), choice };
   if (viewKind !== "ingest") return byScheme;
   // With the submission view open, a typed yes gets a fixed reply. Only the controls of the review close a decision.
   return {
     ...byScheme,
     onSend: async (text) => (isTypedConfirm(text) ? replyWith(TEXT.ingestTypedYes, text) : byScheme.onSend(text)),
   };
+}
+
+// Temporary until Task 16. True when the composer of today can take a scheme edit: a Saved set is open, and Assist can read
+// it. A base that a save retired counts too, because its note then tells the person to load the scheme again.
+function canChangeScheme({ subject, editBase }: ComposerSenderInput["scheme"]): boolean {
+  return subject?.version === "saved" && editBase !== undefined;
 }
 
 // The composer sends a scheme edit when a Saved set is open, and the echo message when no scheme is open.

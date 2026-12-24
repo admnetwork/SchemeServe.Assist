@@ -1,5 +1,5 @@
 import { useEffect, useRef, type KeyboardEvent } from "react";
-import { CHAT_NOTE, ChatControls, type ChatControl } from "./chat/ChatControls";
+import { ChangeChoice, CHAT_NOTE, ChatControls, type ChatControl } from "./chat/ChatControls";
 
 export const COMPOSER_NOTE = "Replies point to a proposal. Only its Confirm button writes.";
 
@@ -47,6 +47,7 @@ export function Composer({ draft, busy, onDraft, onSend, note, chat }: ComposerP
         submit();
       }}
     >
+      {chat?.change && <ChangeChoice {...chat.change} />}
       <div className="composer__box">
         <textarea
           ref={input}
@@ -69,7 +70,7 @@ export function Composer({ draft, busy, onDraft, onSend, note, chat }: ComposerP
       <p className="composer__note composer__note--strong" role="status">
         {note ?? ""}
       </p>
-      <p className="composer__note">{chat ? CHAT_NOTE : COMPOSER_NOTE}</p>
+      <p className="composer__note">{chat && !chat.change?.on ? CHAT_NOTE : COMPOSER_NOTE}</p>
     </form>
   );
 }

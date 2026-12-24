@@ -5,37 +5,135 @@ import { sourceText } from "../source-text";
 import { readArgs, type ChatTool } from "../tool";
 import { failed } from "./scheme";
 
-// The tool that reads the questions of the open scheme (slice 13 Task 10). It gives what the form asks, and it names the
-// parts that it leaves out. JSON leaves out a field with no value.
+// The tool that reads the questions of the open scheme (slice 13 Task 10). It gives what the form asks and its limits, and it
+// names the parts that it leaves out. JSON leaves out a field with no value.
 
 const UNREADABLE = "Assist could not read the question set.";
 
-function optionTexts(options: readonly QuestionOption[] | undefined): (string | null)[] | undefined {
-  return options && options.length > 0 ? options.map(({ key, value }) => value ?? key) : undefined;
+// The parts that the list leaves out, as the note to the model names them.
+export const LEFT_OUT = {
+  triggers: "triggers",
+  validators: "validators",
+  defaults: "default values",
+  charges: "charges, discounts, and loads",
+  rating: "risk groups and rating settings",
+  cancellation: "cancellation settings",
+  documents: "document templates",
+  display: "display settings",
+  ids: "internal ids",
+} as const;
+
+type Use = "shown" | keyof typeof LEFT_OUT;
+
+// The fields that a question and a column of a table have in the same form.
+const CONTROL_USE = {
+  ...{ formName: "shown", text: "shown", controlType: "shown", required: "shown", readOnly: "shown", options: "shown", fileLookup: "shown" },
+  ...{ helpText: "shown", infoText: "shown", linkText: "shown", includeTime: "shown", maxWordLength: "shown", uploadTypes: "shown" },
+  ...{ minDays: "shown", maxDays: "shown", minMonths: "shown", maxMonths: "shown", minYears: "shown", maxYears: "shown" },
+  ...{ minDateOffset: "shown", maxDateOffset: "shown" },
+  ...{ showOnFirstPremiumQuote: "shown", showOnMtaQuote: "shown", showOnRenewalQuote: "shown" },
+  ...{ defaultValue: "defaults", defaultTime: "defaults", defaultChecked: "defaults", defaultModifier: "defaults", defaultRate: "defaults", defaultResult: "defaults" },
+  ...{ privacyDocumentTemplateId: "documents", termsConditionsTemplateId: "documents", downloadDocumentTemplateId: "documents" },
+  ...{ editTime: "display", isDropDownAutoComplete: "display", overrideDropdownCapacityLimit: "display", resetIfHidden: "display", group: "display" },
+  cancellationCalculation: "cancellation",
+} as const satisfies Partial<Record<keyof Question & keyof TableColumn, Use>>;
+
+// The use of each field of Core. A field that is new in the types does not compile here, and a test compares these lists
+// with the fields of the parser. So the note never says less than the list leaves out.
+export const FIELD_USE = {
+  page: {
+    ...{ questionPageId: "shown", pageTitle: "shown", isPostQuote: "shown", isCalculationPage: "shown", isUnwritingPage: "shown", questions: "shown" },
+    ...{ showOnFirstPremiumQuote: "shown", showOnMtaQuote: "shown", showOnRenewalQuote: "shown" },
+    ...{ validators: "validators", questionTriggers: "triggers", stubTitle: "display", pageType: "display" },
+  } satisfies Record<keyof QuestionPage, Use>,
+  question: {
+    ...CONTROL_USE,
+    ...{ columns: "shown", terms: "shown", maxPageLimit: "shown", maxQuestionsPerPage: "shown" },
+    ...{ charges: "charges", modifiers: "charges", isCoverage: "rating", percentageOf: "rating", riskGroup: "rating", riskGroupId: "rating" },
+    ...{ tag: "display", questionId: "ids" },
+  } satisfies Record<keyof Question, Use>,
+  column: {
+    ...CONTROL_USE,
+    includeHour: "shown",
+    ...{ key: "display", sum: "display", width: "display", excludeOnDocuments: "display", excludeValueFromMatrixPageRow: "display", reOrdered: "display" },
+  } satisfies Record<keyof TableColumn, Use>,
+  option: { key: "shown", value: "shown" } satisfies Record<keyof QuestionOption, Use>,
+} as const;
+
+type QuoteTypes = Pick<QuestionPage, "showOnFirstPremiumQuote" | "showOnMtaQuote" | "showOnRenewalQuote">;
+
+// The quote types that show the part, or undefined when each one shows it.
+function quoteTypesOf({ showOnFirstPremiumQuote, showOnMtaQuote, showOnRenewalQuote }: QuoteTypes): string[] | undefined {
+  if (showOnFirstPremiumQuote && showOnMtaQuote && showOnRenewalQuote) return undefined;
+  return [...(showOnFirstPremiumQuote ? ["new business"] : []), ...(showOnMtaQuote ? ["adjustment"] : []), ...(showOnRenewalQuote ? ["renewal"] : [])];
 }
 
-function columnOf({ formName, text, controlType, required, options, fileLookup, helpText }: TableColumn) {
-  return { name: formName, text: text ?? undefined, type: controlType, required, options: optionTexts(options), lookup: fileLookup || undefined, help: helpText || undefined };
+// The value of each option, and its key when that is another text.
+function optionsOf(options: readonly QuestionOption[] | undefined) {
+  if (!options || options.length === 0) return undefined;
+  return options.map(({ key, value }) => (key === null || value === null || key === value ? (value ?? key) : { key, value }));
 }
 
-function questionOf({ formName, text, controlType, required, options, fileLookup, helpText, infoText, columns }: Question) {
+// Core reads an absent limit and a limit of 0 in the same way: no limit.
+function controlOf(control: Question | TableColumn) {
   return {
-    name: formName,
-    text,
-    type: controlType,
-    required,
-    options: optionTexts(options),
-    lookup: fileLookup || undefined,
-    help: helpText || undefined,
-    info: infoText || undefined,
-    columns: columns.length > 0 ? columns.map(columnOf) : undefined,
+    name: control.formName,
+    text: control.text ?? undefined,
+    type: control.controlType,
+    required: control.required,
+    readOnly: control.readOnly || undefined,
+    quoteTypes: quoteTypesOf(control),
+    options: optionsOf(control.options),
+    lookup: control.fileLookup || undefined,
+    help: control.helpText || undefined,
+    info: control.infoText || undefined,
+    linkText: control.linkText || undefined,
+    minDays: control.minDays || undefined,
+    maxDays: control.maxDays || undefined,
+    minMonths: control.minMonths || undefined,
+    maxMonths: control.maxMonths || undefined,
+    minYears: control.minYears || undefined,
+    maxYears: control.maxYears || undefined,
+    minDateOffset: control.minDateOffset || undefined,
+    maxDateOffset: control.maxDateOffset || undefined,
+    includeTime: control.includeTime || undefined,
+    maxWordLength: control.maxWordLength || undefined,
+    uploadTypes: control.uploadTypes || undefined,
+  };
+}
+
+function questionOf(question: Question) {
+  const { columns, terms, maxPageLimit, maxQuestionsPerPage } = question;
+  return {
+    ...controlOf(question),
+    text: question.text,
+    terms: terms.length > 0 ? terms : undefined,
+    maxPageLimit: maxPageLimit || undefined,
+    maxQuestionsPerPage: maxQuestionsPerPage || undefined,
+    columns: columns.length > 0 ? columns.map((column) => ({ ...controlOf(column), includeHour: column.includeHour || undefined })) : undefined,
   };
 }
 
 function pageOf(page: QuestionPage) {
   const kind = page.isCalculationPage ? "calculation" : page.isUnwritingPage ? "underwriting" : undefined;
-  return { id: page.questionPageId, title: page.pageTitle, kind, questions: page.questions.map(questionOf) };
+  return {
+    id: page.questionPageId,
+    title: page.pageTitle,
+    kind,
+    isPostQuote: page.isPostQuote || undefined,
+    quoteTypes: quoteTypesOf(page),
+    questions: page.questions.map(questionOf),
+  };
 }
+
+// The limits: SchemeServe.QuoteApi/DAL/ValidationData.cs:561-611 in Core.
+const NOTE = [
+  "The list has each page and each question.",
+  "quoteTypes is there only for a part that does not show on each quote type.",
+  "minDays, minMonths, and minYears count back into the past. maxDays, maxMonths, and maxYears count forward into the future.",
+  `The list leaves out these parts: ${Object.values(LEFT_OUT).join("; ")}.`,
+  "Do not conclude anything about a part that it leaves out. A validator can also limit an answer. If the person asks about such a part, say that you did not read it.",
+].join(" ");
 
 function count(value: number, one: string): string {
   return `${value} ${one}${value === 1 ? "" : "s"}`;
@@ -71,7 +169,7 @@ export const readQuestionSet: ChatTool<Record<string, never>> = {
       text: sourceText({
         source: `the ${scheme.version} question set of the open scheme`,
         environment,
-        note: `Pages: ${pages}. Questions: ${questions}. The list has each page and each question. It leaves out triggers, validators, defaults, and risk groups.`,
+        note: `Pages: ${pages}. Questions: ${questions}. ${NOTE}`,
         data: { scheme, pages: parsed.set.questionPages.map(pageOf) },
       }),
       line,

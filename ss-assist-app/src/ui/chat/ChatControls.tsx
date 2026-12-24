@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, type RefObject } from "react";
 import type { ChatOffer } from "./useChat";
 
 // The controls of the chat in the composer (slice 13 Task 10): Stop, the offer after a turn that stopped early, and New
@@ -12,7 +12,25 @@ export type ChatControl = {
   stop?: () => void;
   offer?: ChatOffer;
   reset?: () => void;
+  // The choice between the chat and a scheme edit. Absent when no scheme edit is possible. Temporary until Task 16.
+  change?: { on: boolean; set: (on: boolean) => void };
 };
+
+// Temporary until Task 16: "Ask" sends to the chat, and "Change the scheme" sends a scheme edit as before the chat.
+export function ChangeChoice({ on, set }: { on: boolean; set: (on: boolean) => void }) {
+  const name = useId();
+  return (
+    <fieldset className="composer__choice">
+      <legend className="visually-hidden">What the message does</legend>
+      <label>
+        <input type="radio" name={name} checked={!on} onChange={() => set(false)} /> Ask
+      </label>
+      <label>
+        <input type="radio" name={name} checked={on} onChange={() => set(true)} /> Change the scheme
+      </label>
+    </fieldset>
+  );
+}
 
 type ChatButtonProps = { label: string; onClick: () => void; disabled?: boolean; input: RefObject<HTMLTextAreaElement> };
 

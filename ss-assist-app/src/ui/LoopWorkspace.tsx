@@ -715,6 +715,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       return opened !== undefined;
     },
   });
+  // Temporary until Task 16, when the chat can propose a scheme edit. The person can choose the scheme edit of today for the
+  // open scheme. The choice goes back to "Ask" when another scheme opens. A session that cannot write has no choice.
+  const [changeFor, setChangeFor] = useState<number | undefined>(undefined);
+  useEffect(() => setChangeFor(undefined), [subjectSchemeId]);
+  const changeChosen = !readOnly && changeFor !== undefined && changeFor === subjectSchemeId;
   const composer = useComposerSender({
     viewKind: view.kind,
     scheme,
@@ -722,10 +727,12 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     statusProposal: shown !== undefined && statusChange.isStatusProposal(shown.proposal.id),
     buildOpen,
     caseOpen: cases.openCase !== undefined,
+    changeScheme: changeChosen,
     senders: { echo: loop.send, schemeEdit: edit.send, rules: requests.send, cases: caseRequest.send, ...(chatOn ? { chat: chat.send } : {}) },
     setDraft: loop.setDraft,
     say: loop.say,
   });
+  const canChange = !readOnly && composer.choice === true;
   const composerBusy =
     loop.busy || edit.busy || requests.busy || caseRequest.busy || chat.busy || (subject !== undefined && scheme.status === "opening");
 
@@ -1325,9 +1332,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         width={width}
         storage={storage}
         conversation={
-          <Conversation environment={environment} messages={loop.messages} chat={chatOn} />
+          <Conversation environment={environment} messages={loop.messages} chat={chatOn} canChange={canChange} />
         }
-        composer={<Composer draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? chat : undefined} />}
+        composer={<Composer draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, change: canChange ? { on: changeChosen, set: (on) => setChangeFor(on ? subjectSchemeId : undefined) } : undefined } : undefined} />}
         lastReply={lastReply}
         messageCount={1 + loop.messages.length}
         context={

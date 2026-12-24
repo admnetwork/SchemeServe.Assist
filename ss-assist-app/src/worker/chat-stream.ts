@@ -91,6 +91,8 @@ export class ChatStreamReader {
   end(): ChatStreamEnd | null {
     if (this.finish === undefined || this.finish === "length") return { end: "cut" };
     if (this.finish !== "stop" && this.finish !== "tool_calls") return null;
+    // A call of a tool with no argument can have no arguments text. Nobody has measured what GLM 5.3 sends for it.
+    for (const call of this.calls) if (call.arguments.trim() === "") call.arguments = "{}";
     if (!this.calls.every((call) => isObject(parseJson(call.arguments)))) return null;
     if (this.calls.length === 0 && (this.finish === "tool_calls" || this.text.trim() === "")) return null;
     return { end: "complete", calls: this.calls };
