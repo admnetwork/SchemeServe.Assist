@@ -385,13 +385,13 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** Add the read tools for rules, endorsements, lookups, ratings, and check results, and one search across them. Each tool uses the reads and the words that the views use. A large source gives an index first.
 
 **Acceptance criteria:**
-- [ ] "Why does this scheme refer a thatched roof?" gives the rule by name, with its conditions in words.
-- [ ] Each result names its source and its counts. A result that is not complete says so.
-- [ ] A rating read gives the names and the values, and marks the values as commercial data.
+- [x] "Why does this scheme refer a thatched roof?" gives the rule by name, with its conditions in words.
+- [x] Each result names its source and its counts. A result that is not complete says so.
+- [x] A rating read gives the names and the values, and marks the values as commercial data.
 
 **Verification:**
-- [ ] The parser tests and the tool tests pass with the fixtures of slices 3 and 12.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] The parser tests and the tool tests pass with the fixtures of slices 3 and 12.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 10
 
@@ -431,6 +431,8 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] Each view action of slice 3 and each list action of slice 4 has a tool. The spec names each one that is left out.
 - [ ] The view opens beside the reply, and each control stays editable after it.
 - [ ] A tool does not run while a `Confirm` runs. The model gets the reason.
+- [ ] While an import writes, the page tells the model once that writes are in progress. It tells the model to read again when they end.
+- [ ] The check `missing-reference` gives no false warning when SchemeServe hides the endorsements of another master account. The rules view has this fault today.
 
 **Verification:**
 - [ ] The tool tests and the workspace tests pass.
