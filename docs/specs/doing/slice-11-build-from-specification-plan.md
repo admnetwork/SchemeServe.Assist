@@ -740,19 +740,21 @@ Nic approved this task on 2026-12-24.
 
 #### Task 31: Conditional questions in the specification build
 
+Status: done. Merged to `main` on 2026-12-24. No real model call and no import on dev used it yet. Assist does not build some forms of condition. [SchemeServe rules](../../schemeserve-rules.md) lists them. A condition on a question of a later section is a risk: the model does not know that name yet. Task 23 measures it.
+
 Nic approved this task on 2026-12-24. In run 5, none of the 13 conditional questions of the specification had a condition. They always show.
 
 **Description:** The section call can give the condition of a question: the question that controls it, and the answers that show it. Code builds the SchemeServe trigger from that condition. Reuse the trigger code of the Acturis build (Task 13) where the contract is the same. The person sees each condition in the build view before the import.
 
 **Acceptance criteria:**
-- [ ] A question on a page, and a column of a MultiPage, can show only for given answers of another question.
-- [ ] A condition that names a missing question, or an answer that is not an option, gives a clear problem. The question itself is not lost.
-- [ ] A condition that Assist cannot build stays in the coverage with its reason.
-- [ ] A required conditional question does not stop a quote when it is hidden. The code cites the Core file and line.
-- [ ] The chat of slice 2 does not change: the E1 prompt hash is the same.
+- [x] A question on a page, and a column of a MultiPage, can show only for given answers of another question.
+- [x] A condition that names a missing question, or an answer that is not an option, gives a clear problem. The question itself is not lost.
+- [x] A condition that Assist cannot build stays in the coverage with its reason.
+- [x] A required conditional question does not stop a quote when it is hidden. The code cites the Core file and line.
+- [x] The chat of slice 2 does not change: the E1 prompt hash is the same.
 
 **Verification:**
-- [ ] Prompt, parse, and apply tests with the fake AI.
+- [x] Prompt, parse, and apply tests with the fake AI.
 - [ ] Nic imports a build with conditions on dev and sees a question show and hide.
 
 **Dependencies:** Task 13, Task 28, Task 29.
