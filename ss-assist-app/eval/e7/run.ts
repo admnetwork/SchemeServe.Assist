@@ -9,7 +9,7 @@ import { CHAT_SYSTEM_TEXT } from "../../src/worker/prompts/chat";
 import { openSchemeMessages } from "../../src/domain/chat/tools/scheme";
 import { NO_VERSION } from "../../src/domain/chat/tools/common";
 import { E7_CASES, type E7Case } from "./cases";
-import { ports, STATE } from "./scheme";
+import { BY_HAND, OPEN_CASE, ports, STATE } from "./scheme";
 
 // The runner of E7. It uses the chat route, the tools, and the turn rules of the product, with the made-up reads of scheme.ts.
 
@@ -38,6 +38,11 @@ export async function runTurn({ messages, state, ports, mode, base, until, reque
       const opened = await ports.views.openScheme(next);
       if (opened) scheme = next;
       return opened;
+    },
+    proposeStatus: async (wanted) => {
+      const shown = await ports.views.proposeStatus(wanted);
+      if (shown.ok) proposed = shown.data.proposal;
+      return shown;
     },
     proposeScheme: async (words, answered) => {
       const shown = await ports.views.proposeScheme(words, answered);
@@ -74,7 +79,7 @@ export async function runTurn({ messages, state, ports, mode, base, until, reque
     if (step.kind === "pause") return done(`pause: ${step.reason}`);
     turn = step.turn;
     for (const call of step.calls) {
-      if (call.name === "propose_scheme_change") called = true;
+      if (call.name === "propose_scheme_change" || call.name === "propose_status_change") called = true;
       const outcome = await runCall(call, { ...state, scheme, said, replied, proposed }, { ...ports, views });
       tools.push(`${call.name} ${call.arguments}: ${outcome.line}`);
       messages.push({ role: "tool", callId: call.id, content: outcome.text });
@@ -84,12 +89,13 @@ export async function runTurn({ messages, state, ports, mode, base, until, reque
   }
 }
 
-export async function runCase({ id, says, before = [], draft, proposals, checks }: E7Case, mode: ChatMode, run: number, base: string): Promise<E7Result> {
+export async function runCase({ id, says, before = [], draft, proposals, open, checks }: E7Case, mode: ChatMode, run: number, base: string): Promise<E7Result> {
   const started = Date.now();
   const messages: ChatTurnMessage[] = [...before, ...openSchemeMessages({ ...STATE, proposals }, "page-0", false), { role: "user", content: says }];
+  const page = { ...STATE, draft, proposals, ...(open === "case" ? { openCase: OPEN_CASE } : {}), ...(open === "submission" ? { submission: BY_HAND } : {}) };
   const words: string[] = [];
   let answered: string | undefined;
-  const { text, tools, modelCalls, error } = await runTurn({ messages, state: { ...STATE, draft, proposals }, ports: ports((sent, question) => {
+  const { text, tools, modelCalls, error } = await runTurn({ messages, state: page, ports: ports((sent, question) => {
     words.push(...sent);
     answered = question;
   }), mode, base });

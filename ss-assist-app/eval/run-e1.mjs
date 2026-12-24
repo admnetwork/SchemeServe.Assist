@@ -6,9 +6,11 @@
 // Options:
 //   --set <name>         e1, e3, e4, e5, or e6. Default e1. pnpm eval:e3 gives --set e3, pnpm eval:e4 gives --set e4,
 //                        pnpm eval:e5 gives --set e5, and pnpm eval:e6 gives --set e6.
-//   --path chat          E1 only. The chat of the product gets each request first. The words that its tool sends then go to
+//   --path chat          E1 or E6 only. With E1, the chat of the product gets each request first. The words that its tool sends then go to
 //                        the E1 call. The words go to e1-chat-words.jsonl, and the results to e1-chat.jsonl and
 //                        e1-chat-summary.json. The default method is then response_format:strict-on.
+//                        With --set e6, the chat gives the reply of each case. The lines go to e6-chat.jsonl, and the
+//                        totals to e6-chat-summary.json.
 //   --cases parts        E1 only. Runs the 10 cases of eval/e1/parts.json in place of the E1 set. It works with --path chat.
 //   --base <url>         The eval Worker. Default http://localhost:8790. Only an http URL on localhost.
 //   --methods <names>    A comma list of tools:strict-off, tools:strict-on, response_format:strict-off,

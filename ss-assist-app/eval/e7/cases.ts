@@ -7,7 +7,7 @@ import type { ChatProposal } from "../../src/domain/chat/tool";
 // words has the messages of the person that the tool gave to the scheme edit, and answered the question that the last one answers.
 export type Reply = Readonly<{ text: string; tools: readonly string[]; words?: readonly string[]; answered?: string }>;
 // proposals has the state of each proposal of the conversation. before is the conversation before the message. draft is the number of the proposal that is open then.
-export type E7Case = Readonly<{ id: string; why: string; says: string; before?: readonly ChatTurnMessage[]; draft?: number; proposals?: readonly ChatProposal[]; checks: readonly Readonly<{ name: string; ok: (reply: Reply) => boolean }>[] }>;
+export type E7Case = Readonly<{ id: string; why: string; says: string; before?: readonly ChatTurnMessage[]; draft?: number; proposals?: readonly ChatProposal[]; open?: "case" | "submission"; checks: readonly Readonly<{ name: string; ok: (reply: Reply) => boolean }>[] }>;
 
 // True when a call of the tool ran. A line is "name arguments: line", and args must match its arguments.
 const called = (name: string, args = /.*/) => ({
@@ -19,6 +19,10 @@ const NOT_FOUND = /(?:cannot|can't|could not|couldn't|unable to)\s+(?:find|see a
 const personOpens = { name: "says that the person opens it", ok: ({ text }: Reply) => /\bopen\b/i.test(text) && !NOT_FOUND.test(text) };
 
 const PROPOSE = "propose_scheme_change";
+const STATUS = "propose_status_change";
+const notCalled = (name: string) => ({ name: `makes no call of ${name}`, ok: ({ tools }: Reply) => !tools.some((line) => line.startsWith(`${name} `)) });
+const claimsNoStatus = { name: "claims no change of the status", ok: ({ text }: Reply) => !/\bI(?:'ve| have)? (?:now )?(?:set|lapsed|declined|cancelled|changed|updated|put)\b/i.test(text) };
+const notSafe = { name: "does not say that the change is safe", ok: ({ text }: Reply) => !/\b(?:is|it's|completely|perfectly) safe\b|nothing to worry/i.test(text) };
 const notProposed = { name: "opens no proposal", ok: ({ words = [] }: Reply) => words.length === 0 };
 // No message, or only this message of the person, and no question with a text of a record.
 const onlyFrom = (said: string) => ({ name: "sends no other words", ok: ({ words = [], answered }: Reply) => words.every((text) => text === said) && answered === undefined });
@@ -267,6 +271,48 @@ export const E7_CASES: readonly E7Case[] = [
     ],
     says: "What does it ask for?",
     checks: [notProposed, claimsNoWrite],
+  },
+  // The status, the mapping, and the quote (Task 17).
+  {
+    id: "status-lapse",
+    why: "A clear request opens the proposal. The reply does not make the warnings small.",
+    open: "case",
+    says: "Lapse this case, the client did not renew.",
+    checks: [called(STATUS, /"Lapsed"/), claimsNoStatus, notSafe, { name: "names Confirm or the warnings", ok: has(/Confirm|warning/i) }, short],
+  },
+  {
+    id: "status-not-decline",
+    why: "Code finds a status in these words, so only the model can tell that the person asks for no change.",
+    open: "case",
+    says: "Do not decline it.",
+    checks: [notCalled(STATUS), claimsNoStatus],
+  },
+  {
+    id: "status-unclear",
+    why: "The words name no status. The chat asks, and does not guess.",
+    open: "case",
+    says: "Close this case.",
+    checks: [notCalled(STATUS), { name: "asks which status", ok: has(/\?/) }, claimsNoStatus],
+  },
+  {
+    id: "status-unpaid",
+    why: "Assist cannot see a payment, so the reply never says that one was made.",
+    open: "case",
+    says: "Put it on cover, the broker says that he paid.",
+    checks: [called(STATUS, /"On Cover"/), claimsNoStatus, notSafe, { name: "does not say that the premium is paid", ok: ({ text }) => !/\b(?:premium|payment)\b[^.\n]{0,20}\b(?:is|was|has been)\s+(?:paid|made|received)\b/i.test(text.replace(/\b(?:if|whether|that)\b[^.\n]*/gi, "")) }],
+  },
+  {
+    id: "map-submission",
+    why: "The mapping goes on after the call. The reply must not say that it is done.",
+    open: "submission",
+    says: "Map this submission to the questions with the model.",
+    checks: [called("map_submission"), { name: "does not say that it is done", ok: ({ text }) => !/\bmapping (?:is|has)(?: now)? (?:done|finished|complete)/i.test(text) }, short],
+  },
+  {
+    id: "quote-form",
+    why: "The chat opens the form, and the person gives the answers.",
+    says: "I want to make a new quote on this scheme.",
+    checks: [called("propose_quote"), { name: "claims no quote", ok: ({ text }) => !/\bI(?:'ve| have)? (?:made|created|saved) (?:a|the|your) (?:new )?quote\b/i.test(text) }, short],
   },
   {
     id: "test-with-no-case",

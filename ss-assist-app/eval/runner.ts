@@ -45,6 +45,7 @@ import { scoreRun as scoreE5Run, viewRequestContext, type CaseScore as E5CaseSco
 import type { RulesRequestContext } from "../src/domain/rules/request-context";
 import { e1PromptHash, e3InputHash, e3PromptHash, e4InputHash, e4PromptHash, e5PromptHash, e6PromptHash } from "./prompt";
 import e6CasesJson from "./e6/cases.json";
+import { chatCaseLine, chatCaseSummary, type ChatCaseLine, type ChatCaseSummary } from "./e6/chat";
 import {
   scoreRun as scoreE6Run,
   scoreStatusRun,
@@ -603,7 +604,8 @@ export type RunArgs = {
   lookups?: string;
   // E3 only: the reasoning effort of the GLM calls. Absent means no reasoning_effort, so the model default max applies.
   effort?: ReasoningEffort;
-  // E1 only: "chat" gives each request to the chat first, and its words to the E1 call (eval/e1/chat.ts).
+  // E1: "chat" gives each request to the chat first, and its words to the E1 call (eval/e1/chat.ts). E6: the chat gives the reply of
+  // each case, with no call of the case request task (eval/e6/chat.ts).
   path?: "chat";
   // E1 only: "parts" runs the small set of eval/e1/parts.json in place of the 83 cases.
   cases?: "parts";
@@ -707,7 +709,8 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
   if ((args.questionSet !== undefined || args.lookups !== undefined) && args.set !== "e3") throw new Error("--question-set and --lookups need --set e3.");
   if (args.effort !== undefined && args.set !== "e3") throw new Error("--effort needs --set e3.");
   if (args.set === "e4" && methods?.some((config) => !E4_CONFIGURATIONS.includes(config))) throw new Error("--set e4 takes response_format:strict-on only.");
-  if (args.path !== undefined && args.set !== "e1") throw new Error("--path chat needs --set e1.");
+  if (args.path !== undefined && args.set !== "e1" && args.set !== "e6") throw new Error("--path chat needs --set e1 or --set e6.");
+  if (args.path !== undefined && args.set === "e6" && methods !== undefined) throw new Error("--path chat with --set e6 takes no --methods.");
   if (args.cases !== undefined && args.set !== "e1") throw new Error("--cases parts needs --set e1.");
   // The chat path uses the method of the act route.
   args.configurations = methods ?? (args.path === "chat" ? E4_CONFIGURATIONS : defaultConfigurations(args.set));
@@ -727,30 +730,36 @@ export type CommandIo = Pick<RunOptions, "fetch" | "now" | "sleep" | "progress">
 };
 
 // The files of one set in the output folder. E1 keeps the names of its first runs.
-function filesOf(evalSet: EvalSet | "e1-chat" | "e1-parts" | "e1-parts-chat", outDir: string): { resultsFile: string; summaryFile: string } {
+function filesOf(evalSet: EvalSet | "e1-chat" | "e6-chat" | "e1-parts" | "e1-parts-chat", outDir: string): { resultsFile: string; summaryFile: string } {
   const dir = outDir.replace(/\/+$/, "");
   return { resultsFile: `${dir}/${evalSet}.jsonl`, summaryFile: `${dir}/${evalSet === "e1" ? "summary.json" : `${evalSet}-summary.json`}` };
 }
 
-const fileNameOf = ({ set, path, cases }: RunArgs) => (cases === "parts" ? (path === "chat" ? "e1-parts-chat" : "e1-parts") : path === "chat" ? "e1-chat" : set);
+const fileNameOf = ({ set, path, cases }: RunArgs) => (cases === "parts" ? (path === "chat" ? "e1-parts-chat" : "e1-parts") : path === "chat" ? (set === "e6" ? "e6-chat" : "e1-chat") : set);
 
-// The first part of --path chat: the chat gets the request of each case, one case at a time. A second run with the same folder
-// keeps each line with no error.
-async function chatPath(args: RunArgs, outDir: string, io: CommandIo, cases: readonly E1Case[]): Promise<Map<string, ChatPathLine>> {
-  const file = `${outDir.replace(/\/+$/, "")}/${fileNameOf({ ...args, path: "chat" })}-words.jsonl`;
+// A set of cases through the chat, one case at a time. A second run with the same file keeps each line with no error.
+type RouteLine = { caseId: string; chatHash: string; modelCalls: number; error?: string };
+async function chatPath<Case extends { id: string }, Line extends RouteLine>(
+  args: RunArgs,
+  file: string,
+  io: CommandIo,
+  cases: readonly Case[],
+  lineOf: (c: Case, chatHash: string) => Promise<Line>,
+  about: (line: Line) => string,
+): Promise<Map<string, Line>> {
   const chatHash = await chatPathHash();
   const text = io.read(file) ?? "";
-  const lines = text.split("\n").filter((line) => line.trim() !== "").map((line) => JSON.parse(line) as ChatPathLine);
-  if (lines.some((line) => line.chatHash !== chatHash)) throw new Error("The words file holds lines of another chat prompt. Use a new output folder.");
+  const lines = text.split("\n").filter((line) => line.trim() !== "").map((line) => JSON.parse(line) as Line);
+  if (lines.some((line) => line.chatHash !== chatHash)) throw new Error("The file of the chat holds lines of another chat prompt. Use a new output folder.");
   const routes = new Map(lines.map((line) => [line.caseId, line]));
   let failures = 0;
   for (const c of cases) {
     if (routes.has(c.id) && routes.get(c.id)?.error === undefined) continue;
     const started = io.now();
-    const line = await chatPathLine(c, args.baseUrl, chatHash, io.fetch);
+    const line = await lineOf(c, chatHash);
     io.append(file, `${JSON.stringify(line)}\n`);
     routes.set(c.id, line);
-    io.progress(`e1 chat: ${c.id}, ${line.error ?? (line.words === null ? "no call" : line.sameWords ? "the words of the case" : "other words")}`);
+    io.progress(`${args.set} chat: ${c.id}, ${line.error ?? about(line)}`);
     failures = line.error === undefined ? 0 : failures + 1;
     if (failures >= args.maxSetupErrors) throw new Error(`The run stops after ${failures} chat errors in a row. Check the eval Worker, then run again to resume.`);
     // The chat can make some model calls for one case. This keeps the run below the limit of 20 requests a minute.
@@ -798,7 +807,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     };
     return runSet(args.set, options);
   };
-  let summary: E1Summary | E3Summary | E4Summary | E5Summary | E6Summary;
+  let summary: E1Summary | E3Summary | E4Summary | E5Summary | E6Summary | ChatCaseSummary;
   if (args.set === "e3") {
     const input = loadE3();
     const plan = e3Plan(input, readQuestionSetFile(io, args.questionSet), readLookups(io, args.lookups));
@@ -866,6 +875,10 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       throw error;
     }
     summary = summarizeE4(lines, input, isDone, null);
+  } else if (args.set === "e6" && args.path === "chat") {
+    const { cases } = loadE6();
+    const lines = await chatPath<E6Case, ChatCaseLine>(args, files.resultsFile, io, cases, (c, hash) => chatCaseLine(c, args.baseUrl, hash, io.fetch), ({ value }) => value.kind);
+    summary = chatCaseSummary([...lines.values()], cases);
   } else if (args.set === "e6") {
     const { cases } = loadE6();
     const hash = await e6PromptHash();
@@ -880,7 +893,9 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     const hash = await e1PromptHash(set, lookups, insurers, accountInsurers);
     const bodyOf = e1ExtraBody({ cases, set });
     if (args.path === "chat") {
-      const routes = await chatPath(args, outDir, io, cases);
+      const file = `${outDir.replace(/\/+$/, "")}/${fileNameOf(args)}-words.jsonl`;
+      const about = ({ words, sameWords }: ChatPathLine) => (words === null ? "no call" : sameWords ? "the words of the case" : "other words");
+      const routes = await chatPath<E1Case, ChatPathLine>(args, file, io, cases, (c, chatHash) => chatPathLine(c, args.baseUrl, chatHash, io.fetch), about);
       const sent = cases.filter(({ id }) => routes.get(id)?.words);
       const lines = await run(sent, hash, args.configurations, existing, (id) => chatPathBody(routes.get(id), bodyOf(id)));
       // The score covers the cases that reached the scheme edit. chat names the other cases.
