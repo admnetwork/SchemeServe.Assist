@@ -763,7 +763,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // words of that view, and the box names its receiver. Temporary until Task 17, when the chat gets each message.
   const [viewByChat, setViewByChat] = useState<typeof view.kind | undefined>(undefined);
   useEffect(() => {
-    if (view.kind !== "running" && view.kind !== viewByChat) setViewByChat(undefined);
+    // Clear only the value of this render. A tool can set the next view before this effect runs, and that value must stay.
+    if (view.kind !== "running" && view.kind !== viewByChat) setViewByChat((now) => (now === viewByChat ? undefined : now));
   }, [view.kind, viewByChat]);
   const { accountId, userId } = session.identity;
   const chatSettings = useChatSettings(mapStorage, `${environment}/${accountId}/${userId}`);
