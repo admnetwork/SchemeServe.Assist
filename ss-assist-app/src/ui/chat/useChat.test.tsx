@@ -114,6 +114,9 @@ async function openCase() {
   await panel().findByRole("heading", { name: "Case 620001: no proposal open" });
 }
 
+const OPEN_PROPOSAL = "Proposal 2 is not finished. The chat does not open another scheme, because the proposal then stops. To leave the proposal, select Start, or use Open or find.";
+const CHANGE_HINT = 'To change the open scheme, select "Change the scheme". Assist then shows the change as a proposal.';
+
 const idle = () => waitFor(() => expect(button("Stop")).toBeNull());
 const chatCalls = (api: FakeFetch) => api.calls.filter((call) => call.url === CHAT_URL);
 const messagesOf = (call: FetchCall) => (JSON.parse(String(call.init.body)) as { messages: ChatTurnMessage[] }).messages;
@@ -469,7 +472,7 @@ describe("an open scheme and unsaved work", () => {
 
     send("yes");
     await log().findByText("Made-up last reply.");
-    const refused = "Proposal 2 waits for Confirm. Assist does not open a scheme in the chat, because the proposal then stops. Confirm it, or use Open or find.";
+    const refused = OPEN_PROPOSAL;
     expect(log().getByRole("button", { name: refused })).toBeTruthy();
     expect(messagesOf(chatCalls(api)[1]).at(-1)?.content).toContain(refused);
     expect(api.calls.some((call) => call.url === `${DEV}/schemes/66`)).toBe(false);
@@ -477,6 +480,21 @@ describe("an open scheme and unsaved work", () => {
     expect((panel().getByRole("button", { name: /^Confirm/ }) as HTMLButtonElement).disabled).toBe(false);
     // A typed yes beside an open proposal writes nothing.
     expect(writes(api)).toEqual([]);
+  });
+
+  it("does not open another scheme over a proposal that Assist cannot apply", async () => {
+    off();
+    const unknown = { ...typedChange, changes: [{ op: "update-question", formName: "MadeUpName", field: "required", value: false }] };
+    const api = server([[done(callOf("c1", "open_scheme", { schemeId: 66 }))]], { [ACT_URL]: () => json(200, unknown) });
+    const { ChatFlagSwitch } = await import("../../../test/chat-switch");
+    render(<ChatFlagSwitch fetch={api.fetch} />);
+    await openByHand();
+    send("Make the made-up name optional.");
+    await panel().findByRole("heading", { name: /^Proposal 2/ });
+    fireEvent.click(screen.getByRole("button", { name: "Turn the chat on" }));
+    send("Open the marine scheme");
+    await log().findByText("Made-up last reply.");
+    expect(log().getByRole("button", { name: OPEN_PROPOSAL })).toBeTruthy();
   });
 
   it("does not open a scheme while a write runs", async () => {
@@ -654,11 +672,16 @@ describe("the choice between Ask and Change the scheme", () => {
   it("shows with an open Saved scheme only, starts on Ask, and says it in the greeting", async () => {
     await start(server([], BOTH));
     expect(choice("Ask")).toBeNull();
-    expect(log().queryByText(/select "Change the scheme"/)).toBeNull();
+    expect(screen.queryByText(CHANGE_HINT)).toBeNull();
+    const greeting = log().getByText(/^You are signed in on dev\./).textContent;
     await open("Synthetic cargo", 55);
     expect(choice("Ask")?.checked).toBe(true);
     expect(choice("Change the scheme")?.checked).toBe(false);
-    expect(log().getByText(/select "Change the scheme"/)).toBeTruthy();
+    // The hint is beside the choice. The log is live, so its greeting does not change.
+    const group = screen.getByRole("group", { name: "What the message does" });
+    expect(document.getElementById(group.getAttribute("aria-describedby") ?? "")?.textContent).toBe(CHANGE_HINT);
+    expect(log().getByText(/^You are signed in on dev\./).textContent).toBe(greeting);
+    expect(log().queryByText(CHANGE_HINT)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Published" }));
     await panel().findByRole("heading", { name: /^Proposal 2/ });
     expect(choice("Ask")).toBeNull();
@@ -698,9 +721,12 @@ describe("the choice between Ask and Change the scheme", () => {
     expect(choice("Ask")).toBeNull();
   });
 
-  it("shows in a session that cannot write, and drafts a proposal with no Confirm, as before the chat", async () => {
+  it("shows in a session that cannot write, drafts a proposal with no Confirm, and the chat keeps the draft", async () => {
     const live = "https://api.schemeserve.com";
-    const api = server([], {
+    const other = () => reply(done(callOf("c1", "open_scheme", { schemeId: 66 })));
+    const api = server([other, () => reply(say("Made-up answer."), done()), other], {
+      [`${live}/schemes/66`]: () => json(200, scheme(66)),
+      [`${live}/questionsets/scheme/66/saved`]: () => new Response(validRaw, { status: 200 }),
       ...BOTH,
       [SESSION_URL]: () => json(200, { mode: "local" }),
       [`${live}/auth/token`]: () => tokenResponse(),
@@ -718,13 +744,26 @@ describe("the choice between Ask and Change the scheme", () => {
     await screen.findByText("Test Person");
     await openByHand();
     expect(choice("Ask")?.checked).toBe(true);
-    expect(log().getByText(/select "Change the scheme".*I then show the change as a proposal\.$/)).toBeTruthy();
+    expect(screen.getByText(CHANGE_HINT)).toBeTruthy();
     fireEvent.click(choice("Change the scheme") as HTMLInputElement);
     send("Make the shop name optional.");
     await panel().findByRole("heading", { name: /^Proposal 2/ });
     expect(chatCalls(api)).toEqual([]);
     expect(panel().queryByRole("button", { name: /^Confirm/ })).toBeNull();
     expect(writes(api).filter((call) => !call.url.endsWith("/auth/token"))).toEqual([]);
+
+    fireEvent.click(choice("Ask") as HTMLInputElement);
+    send("Open the marine scheme");
+    await log().findByText("Made-up answer.");
+    expect(log().getByRole("button", { name: OPEN_PROPOSAL })).toBeTruthy();
+    expect(api.calls.some((call) => call.url === `${live}/schemes/66`)).toBe(false);
+    expect(panel().getByRole("heading", { name: /^Proposal 2/ })).toBeTruthy();
+
+    // Start clears the draft, as the text says. The chat then opens the scheme.
+    await idle();
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    send("Open the marine scheme");
+    expect(await panel().findByRole("heading", { name: /Open Synthetic marine/ })).toBeTruthy();
   });
 });
 

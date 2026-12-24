@@ -311,6 +311,11 @@ describe("read_question_set", () => {
     expect(outcome.text).toContain("Pages: 3. Questions: 5.");
     for (const part of Object.values(LEFT_OUT)) expect(outcome.text.split("<source-data>")[0]).toContain(part);
     expect(outcome.text).toContain("Do not conclude anything about a part that it leaves out.");
+    // Core gives no meaning for these at 0, and never sends the 0.
+    expect(outcome.text).toContain(
+      "If maxWordLength, maxPageLimit, maxQuestionsPerPage, minDateOffset, or maxDateOffset is absent, it is 0 or not set. SchemeServe does not say what that means, so do not say that there is no limit.",
+    );
+    expect(outcome.text).toContain("With none of the three min fields, the date control sets no limit in the past. With none of the three max fields, it sets no limit in the future.");
   });
 
   type Fields = Record<string, unknown>;
