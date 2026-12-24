@@ -7,8 +7,9 @@
 
 import type { ControlType } from "../../src/domain/question-set/control-types";
 
-// The key is a draft until an expert approves the whole key. RULINGS is not that approval. Put the name and the date here.
-export const KEY_APPROVAL: { by: string; date: string } | null = null;
+// The expert who approved the whole key, and the date. After a change of an answer, set it to null until the expert approves
+// the key again.
+export const KEY_APPROVAL: { by: string; date: string } | null = { by: "Nic", date: "2026-12-24" };
 
 // - page: a question of the policy, on any page.
 // - property: a question of the MultiPage that repeats for each property.

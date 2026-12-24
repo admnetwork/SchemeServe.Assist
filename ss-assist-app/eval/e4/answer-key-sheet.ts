@@ -95,7 +95,7 @@ export function answerKeySheet(): string {
     "",
     "## Not asked",
     "",
-    "Nobody asked Nic these questions one by one. The key uses the suggested answer until the expert gives another one. The first questions have the most effect on the score.",
+    "Nobody asked Nic these questions one by one. Nic approved the whole key with the suggested answers. The key uses them until the expert gives another one. The first questions have the most effect on the score.",
     "",
     "| No. | Refs | Question | Suggested answer | What another answer changes |",
     "|---|---|---|---|---|",

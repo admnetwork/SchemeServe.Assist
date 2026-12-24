@@ -720,19 +720,19 @@ Status: done. Merged to `main` on 2026-12-24. [The SchemeServe rules](../../sche
 
 #### Task 30: The answer key of E4 and its scorer
 
-Nic approved this task on 2026-12-24.
+Status: done on 2026-12-24. Nic approved the whole key and the pass marks. Nic refused a mark that fails each missing question: to ask the underwriter is a good result, and a wrong reason is the fault.
 
 **Description:** Write an answer key from the specification of E4, not from the finished scheme. It has one item for each of the 63 numbered requirements. These are Q1 to Q15, P1 to P30, C1 to C8, CL1 to CL4, and D1 to D6. Each item gives the accepted texts, the accepted types, and the options. It also gives its condition, its table, its columns, and if it is required. An item can say that Assist leaves it out by a rule, such as the broker name. A second scorer in `eval/e4/` compares a build with the key. The compare with the finished scheme stays as information and is not a gate.
 
 **Acceptance criteria:**
-- [ ] The scorer gives a separate result for each measure: built, type, options, required, condition, and place. It also counts the invented questions, and each missing requirement that has no reason.
-- [ ] A test proves that a perfect build gets the full score. It also proves that one fault of each kind lowers only its own measure.
-- [ ] The scorer reads the saved replies of run 5 with no model call. Model Results holds that score.
-- [ ] Nic or Ben reviews and approves the key, and sets the pass marks before the three runs of Task 23.
+- [x] The scorer gives a separate result for each measure: built, type, options, required, condition, and place. It also counts the invented questions, and each missing requirement that has no reason.
+- [x] A test proves that a perfect build gets the full score. It also proves that one fault of each kind lowers only its own measure.
+- [x] The scorer reads the saved replies of run 5 with no model call. Model Results holds that score.
+- [x] Nic or Ben reviews and approves the key, and sets the pass marks before the three runs of Task 23.
 
 **Verification:**
-- [ ] Offline scorer tests.
-- [ ] The key in a form that Nic or Ben can read and change.
+- [x] Offline scorer tests.
+- [x] The key in a form that Nic or Ben can read and change.
 
 **Dependencies:** Task 18, Task 29.
 **Files likely touched:** `eval/e4/`, `docs/model-results.md`.
@@ -843,6 +843,7 @@ Nic asked for this on 2026-12-24. It does not hold the gate runs of Task 23.
 | Measure | Pass mark |
 |---|---|
 | Failed sections, missing questions with no reason, invented questions | 0 |
+| Missing questions with a wrong reason | 0. A person reads each reason. |
 | Conditions that wrongly hide a question | 0 |
 | Options, and required or optional | All |
 | Wrong answer type | At most 2 |

@@ -34,7 +34,7 @@ Each call uses `response_format` with `strict: true`, the model's default effort
 
 The answer key decides the quality of a build. [Model Quality](../../../docs/model-quality.md) gives the method. The key comes from the text of the specification only, and never from the expected set. It has one item for each of the 63 numbered requirements of sections 5.1 to 5.6.
 
-The key is a draft until Nic or Ben approves the whole of it. Nic answered 15 of its 22 questions on 2026-12-24, and `RULINGS` holds the answers. `OPEN_QUESTIONS` holds the 7 that nobody asked him one by one. The final approval is open. To record it, put the name and the date in `KEY_APPROVAL`. To write the sheet again after a change of the key, run `npx vitest run eval/e4/answer-key.test.ts -u`.
+Nic approved the whole key on 2026-12-24, and `KEY_APPROVAL` records it. Nic answered 15 of its 22 questions on 2026-12-24, and `RULINGS` holds the answers. `OPEN_QUESTIONS` holds the 7 that nobody asked him one by one. After a change of an answer, set `KEY_APPROVAL` to null until Nic or Ben approves the key again. To write the sheet again after a change of the key, run `npx vitest run eval/e4/answer-key.test.ts -u`.
 
 ### The measures
 
@@ -69,6 +69,7 @@ Nic approved each mark on 2026-12-24. The worst of three runs must pass each one
 |---|---|
 | Failed sections, or a run that is not complete | None |
 | Missing questions with no reason | None |
+| Missing questions with a wrong reason | None |
 | Invented questions | None |
 | Conditions that wrongly hide a question | None |
 | Conditions that do not work | None of the 13 |
@@ -79,10 +80,11 @@ Nic approved each mark on 2026-12-24. The worst of three runs must pass each one
 | Changed wordings with the same meaning | At most 3 |
 | Time of the build | At most 15 minutes |
 
-- A requirement that is missing or not judged counts as a fault of each measure that it is in.
+- A requirement that is missing with no reason, or not judged, counts as a fault of each measure that it is in.
+- To ask the underwriter for clarification is a good result (Nic, 2026-12-24). So a missing question with a reason gives "TO CHECK", and it counts in no other mark. A person reads each reason. It is wrong when the specification is clear and the build could make the question.
 - A changed wording is a question to check, or one with an accepted wording. The scorer cannot judge the meaning. So the mark gives "TO CHECK" until a person accepts each wording. More than 3 fail.
 - The time is the sum of all the calls, with each attempt. The calls run one after the other.
-- These results have no mark of their own: the columns of the claims tables, a missing question that has a reason, and `otherLabels`.
+- These results have no mark of their own: the columns of the claims tables, and `otherLabels`.
 
 ### The rules of the key scorer
 

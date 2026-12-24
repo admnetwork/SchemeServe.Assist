@@ -3,13 +3,14 @@
 
 import type { E4KeyScore, KeyMeasure } from "./score-key";
 
-export type PassMarkId = "failedSections" | "missing" | "invented" | "hidden" | "options" | "required" | "condition" | "type" | "place" | "wording" | "minutes";
+export type PassMarkId = "failedSections" | "missing" | "reasons" | "invented" | "hidden" | "options" | "required" | "condition" | "type" | "place" | "wording" | "minutes";
 // most is the highest number of faults that passes. For minutes, it is the highest time.
 export type PassMark = { id: PassMarkId; name: string; most: number };
 
 export const PASS_MARKS: readonly PassMark[] = [
   { id: "failedSections", name: "Failed sections", most: 0 },
   { id: "missing", name: "Missing questions with no reason", most: 0 },
+  { id: "reasons", name: "Missing questions with a wrong reason", most: 0 },
   { id: "invented", name: "Invented questions", most: 0 },
   { id: "hidden", name: "Conditions that wrongly hide a question", most: 0 },
   { id: "condition", name: "Conditions that do not work", most: 0 },
@@ -24,17 +25,21 @@ export const PASS_MARKS: readonly PassMark[] = [
 // durationMs is the time of all the calls, or null when it is not known.
 export type RunFacts = { complete: boolean; failedSections: readonly string[]; durationMs: number | null };
 
-// to-check: the mark passes only if a person accepts the wordings of toCheck.
+// to-check: a person decides. For the wording, the person accepts each text of toCheck. For the reasons, the person says if
+// each reason is right: to ask the underwriter is a good result, unless the build could clearly make the question.
 export type PassMarkResult = PassMark & { state: "pass" | "fail" | "to-check"; found: number | null; about: string[] };
 
 export function judgePassMarks(score: E4KeyScore, { complete, failedSections, durationMs }: RunFacts): PassMarkResult[] {
-  // A requirement that is missing or not judged does not pass, so it counts as a fault.
-  const faults = ({ failed, notJudged }: KeyMeasure) => [...failed, ...notJudged].map(({ ref }) => ref);
+  // A requirement that is missing or not judged does not pass, so it counts as a fault. A missing one with a reason counts
+  // in the mark for the reasons only.
+  const explained = score.missingWithReason.map(({ ref }) => ref);
+  const faults = ({ failed, notJudged }: KeyMeasure) => [...failed, ...notJudged].map(({ ref }) => ref).filter((ref) => !explained.includes(ref));
   // One table can serve two requirements, and it has one wording.
   const wordings = [...new Map(score.matches.filter(({ by }) => by !== "text").map((match) => [match.built, match.ref])).values()];
   const about: Record<Exclude<PassMarkId, "minutes">, string[]> = {
     failedSections: [...failedSections, ...(complete ? [] : ["The run is not complete"])],
     missing: score.missingWithoutReason.map(({ ref }) => ref),
+    reasons: explained,
     invented: score.invented.map(({ name }) => name),
     hidden: score.wronglyHidden.map(({ ref }) => ref),
     condition: faults(score.condition),
@@ -50,6 +55,7 @@ export function judgePassMarks(score: E4KeyScore, { complete, failedSections, du
       return { ...mark, state: minutes !== null && minutes <= mark.most ? "pass" : "fail", found: minutes, about: [] };
     }
     const refs = about[mark.id];
+    if (mark.id === "reasons") return { ...mark, state: refs.length > 0 ? "to-check" : "pass", found: refs.length, about: refs };
     const isOpen = mark.id === "wording" && score.toCheck.length > 0;
     return { ...mark, state: refs.length > mark.most ? "fail" : isOpen ? "to-check" : "pass", found: refs.length, about: refs };
   });

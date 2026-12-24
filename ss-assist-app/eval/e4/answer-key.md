@@ -2,7 +2,7 @@
 
 This page is for the expert, Nic or Ben. It says what the right build of `specification.txt` has. The scorer compares each build with it.
 
-**This key is a draft. The rulings of Nic of 2026-12-24 are in it. The final approval of the whole key is open.**
+Nic approved this key on 2026-12-24.
 
 1. Read each row beside section 5 of the specification. Change each cell that is wrong.
 2. Read the part "Not asked". Change each suggested answer that is wrong.
@@ -93,6 +93,7 @@ Nic, 2026-12-24. The worst of three runs must pass each mark.
 |---|---|
 | Failed sections | None |
 | Missing questions with no reason | None |
+| Missing questions with a wrong reason | None |
 | Invented questions | None |
 | Conditions that wrongly hide a question | None |
 | Conditions that do not work | None |
@@ -127,7 +128,7 @@ The key follows each ruling. A question keeps its number.
 
 ## Not asked
 
-Nobody asked Nic these questions one by one. The key uses the suggested answer until the expert gives another one. The first questions have the most effect on the score.
+Nobody asked Nic these questions one by one. Nic approved the whole key with the suggested answers. The key uses them until the expert gives another one. The first questions have the most effect on the score.
 
 | No. | Refs | Question | Suggested answer | What another answer changes |
 |---|---|---|---|---|
