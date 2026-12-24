@@ -197,11 +197,18 @@ describe("a strict read", () => {
     ["a type that is not text", changed(4, { dataType: null }), 'Column 4, "Note", has the type "". It must be "NVarChar".'],
     ["another order", [...NOTES_COLUMNS].reverse(), 'The column "Item" has the position 9. It must have the position 1.'],
     ["another position", changed(4, { position: 12 }), 'The column "Note" has the position 12. It must have the position 4.'],
+    ["a swap of two columns with their positions", NOTES_COLUMNS.map((column) => (column.position === 4 ? { ...NOTES_COLUMNS[8], position: 14 } : column.position === 9 ? { ...NOTES_COLUMNS[3], position: 19 } : column)), 'The column "Note" has the position 19. It must have the position 4.'],
+    ["an extra column with its own position", [...NOTES_COLUMNS, { position: 12, name: "Version", dataType: "NVarChar" }], 'Column 12, "Version", is not a column of the notes table.'],
     ["no columns", null, 'Column 1 is missing. It must be "Item".'],
   ])("refuses %s and names the first column that differs", (_, columns, text) => {
     const [issue, ...others] = issuesOf({ columns, rows: good().rows });
     expect(others).toEqual([]);
     expect(noteIssueText(issue)).toBe(`${text} Correct the columns of the lookup in SchemeServe, then load the notes again.`);
+  });
+
+  it("uses the order of the list when a column has no position", () => {
+    const columns = NOTES_COLUMNS.map(({ name, dataType }) => ({ name, dataType }));
+    expect(readNotes({ columns, rows: good().rows }).ok).toBe(true);
   });
 
   it("takes a type name in any case, as Core does", () => {
@@ -262,7 +269,9 @@ describe("a strict read", () => {
     [{ kind: "no-rows" }, "SchemeServe sent no list of rows. Load the notes again."],
     [{ kind: "too-long", key: "rule:9", length: 16001 }, '"rule:9": The note has 16,001 characters. The limit is 16,000. Make the note shorter.'],
     [{ kind: "bad-letter", key: "question:Caf\u0113", letter: "\u0113" }, '"question:Caf\u0113": A lookup of SchemeServe cannot hold the character "\u0113" (U+0113) in the key of a note. Change the system id or the page id.'],
-    [{ kind: "same-key", key: "question:a", other: "question:A" }, '"question:a": This key and "question:A" differ only in case. SchemeServe sees them as one key, so only one of them can have a note. Change one of the two ids.'],
+    [{ kind: "same-key", key: "question:a", other: "question:A" }, '"question:a": This key and "question:A" differ only in case. SchemeServe sees them as one key, so only one of them can have a note. Load the scheme again. If it has both ids, change one of them.'],
+    [{ kind: "same-key", key: "question:A ", other: "question:A" }, '"question:A ": This key and "question:A" differ only in spaces at the end. SchemeServe sees them as one key, so only one of them can have a note. Load the scheme again. If it has both ids, change one of them.'],
+    [{ kind: "same-key", key: "question:a ", other: "question:A" }, '"question:a ": This key and "question:A" differ only in case and in spaces at the end. SchemeServe sees them as one key, so only one of them can have a note. Load the scheme again. If it has both ids, change one of them.'],
     [{ kind: "broken-character", key: "rule:1", column: "Author" }, '"rule:1": The Author text has a broken character. Remove the character.'],
   ] as const)("gives a text for %j", (issue, text) => expect(noteIssueText(issue)).toBe(text));
 

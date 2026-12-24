@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { QuestionSet } from "../question-set/types";
 import type { Note, NoteItem } from "./note";
-import { noteMoveText, noteState, putNote, renameNotes, shortItemName } from "./items";
+import { noteMoveText, noteOf, noteState, putNote, renameNotes, shortItemName } from "./items";
 import { notesTable, readNotes } from "./table";
 
 // All data here is made up.
@@ -47,6 +47,23 @@ describe("noteState", () => {
   });
 });
 
+describe("noteOf", () => {
+  const notes = [question("A", "a"), question("B", "b"), makeNote({ kind: "page", id: "C" })];
+  it.each([
+    ["the exact id", "A", itemsOf("A", "B"), "a"],
+    ["an id that differs only in case, when no item has the old case", "a", itemsOf("a", "B"), "a"],
+    ["no note when two real items differ only in case", "a", itemsOf("a", "A"), undefined],
+    ["no note when Assist did not read the set", "a", { ...scheme, set: null }, undefined],
+    ["the exact id when Assist did not read the set", "A", { ...scheme, set: null }, "a"],
+    ["no note of another kind", "C", itemsOf("C"), undefined],
+  ])("finds %s", (_, id, items, text) => {
+    const found = noteOf(notes, { kind: "question", id }, items);
+    expect(found?.text).toBe(text);
+    // A save replaces the note that noteOf finds, and no other note.
+    expect(putNote(notes, question(id, "new"), items)).toHaveLength(found === undefined ? 4 : 3);
+  });
+});
+
 describe("putNote", () => {
   it("replaces the note of the same item only", () => {
     const [a, b] = [question("A"), question("B")];
@@ -73,57 +90,63 @@ describe("putNote", () => {
 describe("renameNotes", () => {
   it("gives the note the new key and changes nothing else", () => {
     const other = makeNote({ kind: "page", id: "RoofAge" });
-    expect(renameNotes([question("RoofAge", "why"), other], [rename("RoofAge", "RoofYears")], scheme)).toEqual({ notes: [question("RoofYears", "why"), other], moved: 1, problems: [] });
+    expect(renameNotes([question("RoofAge", "why"), other], [rename("RoofAge", "RoofYears")], setOf("RoofAge"))).toEqual({ notes: [question("RoofYears", "why"), other], moved: 1, problems: [] });
   });
 
   it("moves nothing for a question with no note, or for a column", () => {
     const notes = [question("Claims")];
     const changes = [rename("RoofAge", "RoofYears"), { op: "change-system-id", formName: "Claims", column: "Date", newName: "Day" } as const];
-    expect(renameNotes(notes, changes, itemsOf("RoofAge", "Claims"))).toEqual({ notes, moved: 0, problems: [] });
+    expect(renameNotes(notes, changes, setOf("RoofAge", "Claims"))).toEqual({ notes, moved: 0, problems: [] });
   });
 
   it("moves a swap and a chain together", () => {
     const notes = [question("A", "a"), question("B", "b")];
-    expect(renameNotes(notes, [rename("A", "B"), rename("B", "A")], itemsOf("A", "B"))).toEqual({ notes: [question("B", "a"), question("A", "b")], moved: 2, problems: [] });
-    expect(renameNotes(notes, [rename("A", "B"), rename("B", "C")], itemsOf("A", "B"))).toEqual({ notes: [question("B", "a"), question("C", "b")], moved: 2, problems: [] });
+    expect(renameNotes(notes, [rename("A", "B"), rename("B", "A")], setOf("A", "B"))).toEqual({ notes: [question("B", "a"), question("A", "b")], moved: 2, problems: [] });
+    expect(renameNotes(notes, [rename("A", "B"), rename("B", "C")], setOf("A", "B"))).toEqual({ notes: [question("B", "a"), question("C", "b")], moved: 2, problems: [] });
   });
 
   it("changes only the case of a name", () => {
-    expect(renameNotes([question("RoofAge")], [rename("RoofAge", "roofAge")], scheme)).toEqual({ notes: [question("roofAge")], moved: 1, problems: [] });
+    expect(renameNotes([question("RoofAge")], [rename("RoofAge", "roofAge")], setOf("RoofAge"))).toEqual({ notes: [question("roofAge")], moved: 1, problems: [] });
   });
 
   it("moves a note whose key differs from the item only in case", () => {
-    expect(renameNotes([question("roofage")], [rename("RoofAge", "RoofYears")], scheme).notes).toEqual([question("RoofYears")]);
-    const two = itemsOf("RoofAge", "roofage");
+    expect(renameNotes([question("roofage")], [rename("RoofAge", "RoofYears")], setOf("RoofAge")).notes).toEqual([question("RoofYears")]);
+    const two = setOf("RoofAge", "roofage");
     expect(renameNotes([question("roofage")], [rename("RoofAge", "RoofYears")], two)).toEqual({ notes: [question("roofage")], moved: 0, problems: [] });
   });
 
   it.each(["RoofYears", "roofyears"])("keeps both notes when the key %s has a note already, and moves the others", (taken) => {
     const notes = [question("RoofAge", "a"), question(taken, "b"), question("Claims", "c")];
-    expect(renameNotes(notes, [rename("RoofAge", "RoofYears"), rename("Claims", "Losses")], itemsOf("RoofAge", "Claims"))).toEqual({
+    expect(renameNotes(notes, [rename("RoofAge", "RoofYears"), rename("Claims", "Losses")], setOf("RoofAge", "Claims"))).toEqual({
       notes: [notes[0], notes[1], question("Losses", "c")],
       moved: 1,
-      problems: [{ kind: "taken", from: "question:RoofAge", to: "question:RoofYears", other: `question:${taken}` }],
+      problems: [
+        { kind: "taken", from: "question:RoofAge", to: "question:RoofYears", other: `question:${taken}` },
+        { kind: "other-item", note: `question:${taken}`, was: null, now: { before: "RoofAge", after: "RoofYears" } },
+      ],
     });
   });
 
   it("moves no part of a chain when one move of it cannot apply", () => {
     const notes = ["A", "B", "C", "X"].map((id) => question(id, id));
-    const result = renameNotes(notes, [rename("A", "B"), rename("B", "C"), rename("C", "X")], itemsOf("A", "B", "C"));
+    const result = renameNotes(notes, [rename("A", "B"), rename("B", "C"), rename("C", "X")], setOf("A", "B", "C"));
     expect(result).toEqual({
       notes,
       moved: 0,
       problems: [
         { kind: "linked", from: "question:A", to: "question:B" },
         { kind: "linked", from: "question:B", to: "question:C" },
+        { kind: "other-item", note: "question:B", was: { before: "B", after: "C" }, now: { before: "A", after: "B" } },
         { kind: "taken", from: "question:C", to: "question:X", other: "question:X" },
+        { kind: "other-item", note: "question:C", was: { before: "C", after: "X" }, now: { before: "B", after: "C" } },
+        { kind: "other-item", note: "question:X", was: null, now: { before: "C", after: "X" } },
       ],
     });
   });
 
   it("refuses two notes with one new key", () => {
     const notes = [question("A"), question("B")];
-    const { problems, ...rest } = renameNotes(notes, [rename("A", "C"), rename("B", "c")], itemsOf("A", "B"));
+    const { problems, ...rest } = renameNotes(notes, [rename("A", "C"), rename("B", "c")], setOf("A", "B"));
     expect(rest).toEqual({ notes, moved: 0 });
     expect(problems).toEqual([
       { kind: "taken", from: "question:A", to: "question:C", other: "question:B" },
@@ -133,16 +156,77 @@ describe("renameNotes", () => {
 
   it("takes the letters of Windows-1252, and names another letter", () => {
     for (const id of ["Pr\u20ac", "R\u2019s"]) {
-      const { notes, problems } = renameNotes([question("RoofAge")], [rename("RoofAge", id)], scheme);
+      const { notes, problems } = renameNotes([question("RoofAge")], [rename("RoofAge", id)], setOf("RoofAge"));
       expect(problems).toEqual([]);
       expect(notesTable(notes).ok).toBe(true);
     }
-    expect(renameNotes([question("RoofAge")], [rename("RoofAge", "Caf\u0113")], scheme)).toEqual({
+    expect(renameNotes([question("RoofAge")], [rename("RoofAge", "Caf\u0113")], setOf("RoofAge"))).toEqual({
       notes: [question("RoofAge")],
       moved: 0,
       problems: [{ kind: "bad-letter", from: "question:RoofAge", to: "question:Caf\u0113", letter: "\u0113" }],
     });
-    expect(renameNotes([question("RoofAge")], [rename("RoofAge", "a".repeat(900))], scheme).problems[0].kind).toBe("bad-key");
+    expect(renameNotes([question("RoofAge")], [rename("RoofAge", "a".repeat(900))], setOf("RoofAge")).problems[0].kind).toBe("bad-key");
+  });
+
+  it("reports an old note that the renamed question would show, also when no note moves", () => {
+    const notes = [question("B", "old")];
+    expect(renameNotes(notes, [rename("A", "B")], setOf("A"))).toEqual({
+      notes,
+      moved: 0,
+      problems: [{ kind: "other-item", note: "question:B", was: null, now: { before: "A", after: "B" } }],
+    });
+  });
+
+  it("reports a note that loses its question because two ids now differ only in case", () => {
+    const notes = [question("roofage")];
+    expect(renameNotes(notes, [rename("Claims", "ROOFAGE")], setOf("RoofAge", "Claims"))).toEqual({
+      notes,
+      moved: 0,
+      problems: [{ kind: "other-item", note: "question:roofage", was: { before: "RoofAge", after: "RoofAge" }, now: null }],
+    });
+  });
+
+  it("keeps the text and the owner of each generated note, or reports the note", () => {
+    // A fixed seed, so a failure repeats.
+    let seed = 79;
+    const next = (limit: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return Math.floor((seed / 2 ** 32) * limit);
+    };
+    const names = ["A", "a", "B", "b", "C", "c", "D", "E", "\u0113"];
+    const some = (chance: number) => names.map((name) => ({ name, order: next(1000), take: next(100) < chance })).filter(({ take }) => take).sort((a, b) => a.order - b.order).map(({ name }) => name);
+    // The place of the question that a note belongs to, or -1. It does not use the code under test.
+    const owner = (id: string, ids: readonly string[]) => {
+      if (ids.includes(id)) return ids.indexOf(id);
+      const alike = ids.filter((other) => other.toLowerCase() === id.toLowerCase());
+      return alike.length === 1 ? ids.indexOf(alike[0]) : -1;
+    };
+    let reported = 0;
+    let moved = 0;
+    for (let run = 0; run < 5000; run += 1) {
+      const before = some(50);
+      const after = before.map((name) => (next(2) === 0 ? names[next(names.length)] : name));
+      if (new Set(after).size < after.length) continue;
+      const ids = some(50).filter((id, index, all) => id !== "\u0113" && all.findIndex((other) => other.toLowerCase() === id.toLowerCase()) === index);
+      const notes = ids.map((id, index) => question(id, `text ${index}`));
+      const changes = before.flatMap((name, index) => (after[index] === name ? [] : [rename(name, after[index])]));
+      const result = renameNotes(notes, changes, setOf(...before));
+      expect(result.notes.map(({ text }) => text)).toEqual(notes.map(({ text }) => text));
+      expect(notesTable(result.notes).ok).toBe(true);
+      const keys = new Set(result.problems.map((problem) => (problem.kind === "other-item" ? problem.note : problem.from)));
+      const changedOwner = notes.filter(({ item }, index) => owner(item.id, before) !== owner(result.notes[index].item.id, after));
+      expect([...keys].sort(), JSON.stringify({ before, after, ids })).toEqual(changedOwner.map(({ item }) => `question:${item.id}`).sort());
+      // The text of a note that shows on a question is wrong only when an "other-item" entry names the note.
+      for (const [index, { item }] of notes.entries()) {
+        const now = owner(result.notes[index].item.id, after);
+        if (now < 0 || now === owner(item.id, before)) continue;
+        expect(result.problems).toContainEqual(expect.objectContaining({ kind: "other-item", note: `question:${item.id}`, now: { before: before[now], after: after[now] } }));
+      }
+      reported += keys.size;
+      moved += result.moved;
+    }
+    expect(reported).toBeGreaterThan(500);
+    expect(moved).toBeGreaterThan(500);
   });
 
   it.each([
@@ -150,6 +234,9 @@ describe("renameNotes", () => {
     [{ kind: "linked", from: "question:A", to: "question:B" }, 'The note of "question:A" did not move to "question:B". It moves together with another note that cannot move.'],
     [{ kind: "bad-key", from: "question:A", to: "question:B" }, 'The note of "question:A" did not move to "question:B". The new key is not valid. Use a shorter system id.'],
     [{ kind: "bad-letter", from: "question:A", to: "question:\u0113", letter: "\u0113" }, 'The note of "question:A" did not move to "question:\u0113". A lookup of SchemeServe cannot hold the character "\u0113" (U+0113) in the key of a note. Use a system id with no such character.'],
+    [{ kind: "other-item", note: "question:B", was: null, now: { before: "A", after: "B" } }, 'The note "question:B" belonged to a question that is gone. After the change, it would show on the question "B", which was "A". Decide which text to keep before you save the change.'],
+    [{ kind: "other-item", note: "question:B", was: { before: "B", after: "C" }, now: { before: "A", after: "B" } }, 'The note "question:B" belonged to the question "B", which becomes "C". After the change, it would show on the question "B", which was "A". Decide which text to keep before you save the change.'],
+    [{ kind: "other-item", note: "question:a", was: { before: "A", after: "A" }, now: null }, 'The note "question:a" belonged to the question "A". After the change, it would show on no question, because two system ids differ only in case. Use another system id.'],
   ] as const)("gives a text for %j", (problem, text) => expect(noteMoveText(problem)).toBe(text));
 });
 
