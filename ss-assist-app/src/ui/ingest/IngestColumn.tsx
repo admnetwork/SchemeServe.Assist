@@ -311,14 +311,6 @@ function progressText(progress: MappingProgress, atWork: string): string {
   return `Clef is choosing options: ${progress.done} of ${plural(progress.total, "decision", "decisions")} done${atWork}.`;
 }
 
-// The text of the working line. The reads of the pages can go on after the reads of the scheme, so they come first.
-export function ingestText(state: Extract<Ingest["state"], { kind: "loading" | "mapping" }>, reads: Ingest["pageReads"]): (atWork: string) => string {
-  if (state.kind === "mapping") return (atWork) => progressText(state.progress, atWork);
-  const open = reads.filter(({ status }) => status === "waiting" || status === "reading").length;
-  if (open === 0) return () => INGEST_COLUMN_TEXT.reading;
-  return (atWork) => `Reading the pages with the vision model: ${reads.length - open} of ${plural(reads.length, "page", "pages")} done${atWork}.`;
-}
-
 export type IngestColumnProps = {
   ingest: Ingest;
   schemeName: string;
@@ -468,8 +460,11 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
             {state.kind === "cleaning" && clean}
             {state.kind !== "cleaning" && "submission" in state && <UnreadPagesNote pages={state.submission?.unreadPages} reads={ingest.pageReads} />}
             {(state.kind === "loading" || state.kind === "mapping") && (
-              // One line for both states, so the time counts from the drop to the end of the mapping.
-              <WorkingLine text={ingestText(state, ingest.pageReads)} progress={ingest.jobs.progress} />
+              // One line for both states, so the time counts from the drop to the end of the mapping. The note of the pages has its
+              // own line while the vision model reads, so this one is then hidden, and its time goes on.
+              <div hidden={state.kind === "loading" && ingest.pageReads.some(({ status }) => status === "waiting" || status === "reading")}>
+                <WorkingLine text={(atWork) => (state.kind === "loading" ? INGEST_COLUMN_TEXT.reading : progressText(state.progress, atWork))} progress={ingest.jobs.progress} />
+              </div>
             )}
             {state.kind === "failed" && (
               <>

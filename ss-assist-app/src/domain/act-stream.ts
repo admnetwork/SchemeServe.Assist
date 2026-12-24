@@ -8,8 +8,8 @@ import { USAGE_EVENT_HEADER } from "./usage/job-context";
 // from before this form ignores the header, and wholeActReply gives its JSON reply unchanged.
 //
 // Form: one JSON object on each line, in UTF-8, with the media type ACT_STREAM_TYPE, as for the chat (chat/stream.ts).
-// - working: the reply is still open. It can come many times. With a phase, a part of the reply of the model came just now, and
-//   the phase tells its kind (slice 11 Task 38). It never tells the text of the reasoning or of the reply, or how long it is.
+// - working: the reply is still open. It can come many times. With a phase, it tells what the model
+//   does now (slice 11 Task 38). It never tells the text of the reasoning or of the reply, or how long it is.
 //   With no phase, nothing is known of the model. A page from before the phase ignores it.
 // - result: the last line. It is the envelope of the reply: its status, its body, and the id of its usage event.
 // A refusal before the model call is a normal reply with its own status.
@@ -22,8 +22,10 @@ export type ActEnvelope = { status: number; body: unknown; usageEvent?: string }
 
 export const ACT_WORKING_LINE = `${JSON.stringify({ type: "working" })}\n`;
 
-// thinking: a part with reasoning came. writing: a part of the reply came.
-export type ModelPhase = "thinking" | "writing";
+// The phases of a call, in order. waiting: the call went out, and no part came yet. thinking: a part with reasoning came just now.
+// writing: a part of the reply came just now.
+export const MODEL_PHASES = ["waiting", "thinking", "writing"] as const;
+export type ModelPhase = (typeof MODEL_PHASES)[number];
 
 export const actPhaseLine = (phase: ModelPhase): string => `${JSON.stringify({ type: "working", phase })}\n`;
 
@@ -40,7 +42,7 @@ function readLine(line: string): ActEnvelope | ModelPhase | "working" | null {
     return null;
   }
   const { type, phase, status, body, usageEvent } = value ?? {};
-  if (type === "working") return phase === "thinking" || phase === "writing" ? phase : type;
+  if (type === "working") return MODEL_PHASES.find((known) => known === phase) ?? type;
   if (type !== "result" || typeof status !== "number" || body === undefined) return null;
   return typeof usageEvent === "string" ? { status, body, usageEvent } : { status, body };
 }

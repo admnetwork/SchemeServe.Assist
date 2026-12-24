@@ -6,7 +6,7 @@
 // When the browser leaves, the model call stops, in both forms. The signs are those of the chat (chat.ts): request.signal, and a
 // cancel of the reply stream. A call of Clef has no stream, so it ends at its own end.
 
-import { ACT_WORKING_LINE, actPhaseLine, actResultLine, wantsActStream, type ActEnvelope, type ModelPhase } from "../../domain/act-stream";
+import { ACT_WORKING_LINE, actPhaseLine, actResultLine, MODEL_PHASES, wantsActStream, type ActEnvelope, type ModelPhase } from "../../domain/act-stream";
 import type { AccessAllowed, AccessEnv } from "../access";
 import { ModelError, type Decider, type Model } from "../model";
 import type { RouteObserver } from "../usage/collector";
@@ -18,7 +18,7 @@ export type HeldReply = { held: ReadableStream<Uint8Array>; done: Promise<unknow
 
 // A stream with a working line now and after each SILENCE_MS, and then the envelope. A result that fails breaks the stream, so
 // the reader gets an error.
-// follow gets the function that takes each phase of the model. A line goes out when the writing starts. Each other line waits
+// follow gets the function that takes each phase of the model. A line goes out when the next phase starts. Each other line waits
 // THINKING_MS after the one before it, so many parts, or parts that change the phase each time, give few lines.
 export function heldStream(result: Promise<ActEnvelope>, onCancel?: () => void, follow?: (tell: (phase: ModelPhase) => void) => void): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
@@ -32,8 +32,8 @@ export function heldStream(result: Promise<ActEnvelope>, onCancel?: () => void, 
       const work = () => controller.enqueue(encoder.encode(ACT_WORKING_LINE));
       const tell = (phase: ModelPhase) => {
         const now = Date.now();
-        const startsToWrite = phase === "writing" && told !== "writing";
-        if (ended || (!startsToWrite && now - toldAt < THINKING_MS)) return;
+        const isNext = told === undefined || MODEL_PHASES.indexOf(phase) > MODEL_PHASES.indexOf(told);
+        if (ended || (!isNext && now - toldAt < THINKING_MS)) return;
         told = phase;
         toldAt = now;
         controller.enqueue(encoder.encode(actPhaseLine(phase)));
@@ -92,6 +92,7 @@ export async function actReply(
     {
       run: (call) => {
         open("open");
+        tell("waiting");
         return model.run(call, signal, (phase) => tell(phase));
       },
       chat: model.chat,
