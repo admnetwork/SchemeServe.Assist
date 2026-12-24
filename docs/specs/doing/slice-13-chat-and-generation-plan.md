@@ -130,16 +130,17 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** The proposal, `useConfirm`, the scheme edit, the change order, the resume, and `validateProposal` read `readOnly` in place of the environment. The environment tag, the sign-in note, the source rows, and the banner show "Read only" for a read-only session only. The banner says that local dev does not write to live.
 
 **Acceptance criteria:**
-- [ ] With a cookie session on live, a scheme edit has its steps and its `Confirm`. Publish works as on beta.
-- [ ] With an own session on live, the proposal has no step and no `Confirm`, as today.
-- [ ] A search finds no comparison with `"live"` in these files.
-- [ ] The resume of an unfinished write has a test with both sessions on live. Its Continue button shows the live text.
-- [ ] A failed load or act in a cookie session on live does not say that the session is read-only.
+- [x] With a cookie session on live, a scheme edit has its steps and its `Confirm`. Publish works as on beta.
+- [x] With an own session on live, the proposal has no step and no `Confirm`, as today.
+- [x] A search finds no comparison with `"live"` in these files.
+- [x] The resume of an unfinished write has a test with both sessions on live. Its Continue button shows the live text.
+- [x] A failed load or act in a cookie session on live does not say that the session is read-only.
+- [x] On live, Assist refuses to patch a rule whose actions have parameters, at the proposal and before the patch (`live-rule-patch.ts`). Core has an error in `UpdateParameters` that can change an unrelated rule.
 
 **Verification:**
-- [ ] The tests of each changed file cover both sessions.
+- [x] The tests of each changed file cover both sessions.
 - [ ] Manual check: in `pnpm dev`, live still shows "Read only" and has no write control.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 1
 
@@ -176,6 +177,8 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] With a cookie session on live, the import, the build, and the endorsement load show. With an own session on live, they do not.
 - [ ] A test reads the source files and fails on a new comparison with `"live"` outside a short list of allowed files.
 - [ ] The `Confirm` buttons of the import and of the endorsement load show the live text. They do not use `ConfirmBox`, so they need it separately.
+- [ ] Each caller of `validateProposal` gives the session, and `NO_STEPS_WITHOUT_SESSION` is gone.
+- [ ] The allowed files of the source test include `IngestColumn.tsx`. It hides the sample submission on live, because each check there saves a copy.
 
 **Verification:**
 - [ ] The tests of each changed file cover both sessions.
