@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { choicesReply } from "../../../test/fake-ai";
@@ -17,17 +17,6 @@ import { SPEC_PLAN_TEXT } from "./SpecPlan";
 // The whole path of a specification build in the app (slice 11 Task 22): the start card, the specification of E4, the real
 // act route with a fake AI binding, and the import panel. The specification is fake, and Nic approved it for tests.
 
-const SPECIFICATION = readFileSync(resolve("eval/e4/specification.txt"), "utf8");
-const SECTIONS = specSections(SPECIFICATION);
-const idOf = (number: string) => SECTIONS.find(({ title }) => title.startsWith(`${number} `))!.id;
-const BUILT = ["5.1", "5.2", "5.3", "5.4", "5.5", "5.6"].map(idOf);
-const PLAN = {
-  pages: [
-    { title: "Client Details", sectionIds: BUILT.slice(0, 2) },
-    { title: "Property Risk", sectionIds: BUILT.slice(2) },
-  ],
-  notUsed: SECTIONS.filter(({ id }) => !BUILT.includes(id)).map(({ id }) => ({ sectionId: id, reason: "It asks no question." })),
-};
 const REPLIES = [
   { operations: [addQuestion("Page1", "TradingName"), addQuestion("Page1", "ProposerType", { controlType: "DropDown", options: [{ key: "Company", value: "Company" }, { key: "Person", value: "Person" }] })], notBuilt: null },
   { operations: [addQuestion("Page1", "PolicyTerm")], notBuilt: null },
@@ -46,7 +35,21 @@ afterEach(() => {
 
 const panel = () => within(screen.getByRole("region", { name: "Proposal" }));
 
-it("builds the E4 specification from the start card to the import panel, and a typed yes starts no page call", async () => {
+// The copy in the Workers repo has no eval/ folder, so this test runs in the Assist repo only.
+const inAssistRepo = existsSync(resolve("../docs/rewrite-brief.md"));
+
+it.skipIf(!inAssistRepo)("builds the E4 specification from the start card to the import panel, and a typed yes starts no page call", async () => {
+  const SPECIFICATION = readFileSync(resolve("eval/e4/specification.txt"), "utf8");
+  const SECTIONS = specSections(SPECIFICATION);
+  const idOf = (number: string) => SECTIONS.find(({ title }) => title.startsWith(`${number} `))!.id;
+  const BUILT = ["5.1", "5.2", "5.3", "5.4", "5.5", "5.6"].map(idOf);
+  const PLAN = {
+    pages: [
+      { title: "Client Details", sectionIds: BUILT.slice(0, 2) },
+      { title: "Property Risk", sectionIds: BUILT.slice(2) },
+    ],
+    notUsed: SECTIONS.filter(({ id }) => !BUILT.includes(id)).map(({ id }) => ({ sectionId: id, reason: "It asks no question." })),
+  };
   const names: string[] = [];
   let next = 0;
   const run = async (_model: string, inputs: Record<string, unknown>) => {
