@@ -392,6 +392,35 @@ describe("the review", () => {
     expect(screen.queryByRole("list", { name: SPEC_BUILD_TEXT.ruleNotes })).toBeNull();
   });
 
+  it("shows each condition before the import, and the reason for each one that Assist did not build", async () => {
+    const operations = [
+      addQuestion("Page1", "MooredYN", { controlType: "YesNo" }),
+      addQuestion("Page1", "MooringName"),
+      addQuestion("Page1", "EnginePower", { controlType: "Number" }),
+      addQuestion("Page1", "EngineNote"),
+      addQuestion("Page1", "BerthNote"),
+    ];
+    const conditions = [
+      { show: ["MooringName"], question: "MooredYN", test: "is", answers: ["Yes"] },
+      { show: ["EngineNote"], question: "EnginePower", test: "at-least", answers: ["50"] },
+      { show: ["BerthNote"], question: "Berth", test: "is", answers: ["Yes"] },
+    ];
+    const api = specAct({ section: ({ section: { title } }) => sectionReply(title === "1. Proposer" ? { operations, conditions, notBuilt: null } : REPLIES[title]) });
+    const { imported } = await toBuild(api);
+    await finished();
+    const texts = (name: string) => within(screen.getByRole("list", { name })).getAllByRole("listitem").map((item) => item.textContent);
+    expect(texts(SPEC_BUILD_TEXT.conditions)).toEqual([expect.stringMatching(/^MooringName shows when MooredYN is Yes\..*1\. Proposer/), expect.stringMatching(/^EngineNote shows when EnginePower is 50 or more\./)]);
+    expect(texts(SPEC_BUILD_TEXT.openConditions)).toEqual([expect.stringMatching(/^BerthNote shows when Berth is Yes\..*no question "Berth".*1\. Proposer/)]);
+    // The section itself says it too, beside its other open parts.
+    expect(section("1. Proposer").getByText(/no question "Berth"/)).toBeTruthy();
+    // A condition that is not built does not block the import.
+    expect(status()).toContain(SPEC_BUILD_TEXT.ready);
+    press(STEP_TEXT.import);
+    await waitFor(() => expect(imported).toHaveLength(1));
+    const pages = [...imported[0]!.files.values()].map((bytes) => new TextDecoder().decode(bytes)).join();
+    expect(pages).toMatch(/"targetQuestion":\s*"MooringName"/);
+  });
+
   it("starts from the whole reference scheme, and says when a column goes in one of its tables", async () => {
     const reply = { operations: [addColumns("SynthPeople", "Age")], notBuilt: null };
     const api = specAct({

@@ -1,6 +1,6 @@
 import { promptRules } from "../../domain/build/schemeserve-rules";
 import { describe, expect, it } from "vitest";
-import { SECTION_REPLY_SCHEMA, sectionReplySchema } from "../../domain/build/spec-build";
+import { SECTION_REPLY_SCHEMA, parseSectionReply, sectionReplySchema } from "../../domain/build/spec-build";
 import { RESERVED_NAMES } from "../../domain/question-set/reserved-names";
 import {
   BUILD_PAGE_OUTPUT_NAME,
@@ -52,7 +52,9 @@ describe("buildPageFixedPart", () => {
 
   it("asks for a reason for each part that gives no change, also beside changes", () => {
     const line = fixed.split("\n").find((item) => item.includes('"notBuilt" is null when'))!;
-    for (const word of ["a rule", "a trigger", "a risk group"]) expect(line).toContain(word);
+    for (const word of ["a referral or decline rule", "a validation", "a risk group"]) expect(line).toContain(word);
+    // The build can make a condition since Task 31.
+    expect(line).not.toContain("a trigger");
     expect(line).toMatch(/Give the changes for each other part/);
   });
 
@@ -119,6 +121,19 @@ describe("buildPageFixedPart", () => {
     expect(line).toContain("PageUnderwriting");
     expect(line).toMatch(/never add a question/i);
     expect(line).toMatch(/same title/);
+  });
+
+  it("tells how to give a condition, with a question, a column, and a number, and what a condition cannot do", () => {
+    const line = fixed.split("\n").find((item) => item.includes('"conditions" says'))!;
+    for (const field of ['"show"', '"question"', '"test"', '"answers"', '"is"', '"more-than"', '"at-least"']) expect(line).toContain(field);
+    expect(line).toMatch(/Add the question as an operation too/);
+    expect(line).toMatch(/A question outside a TableControl cannot depend on a column of it/);
+    expect(line).toMatch(/name the condition in "notBuilt"/);
+    expect(line).toMatch(/empty list/);
+    // Each example is a condition that the reader takes.
+    const examples = [...line.matchAll(/\{"show".*?\]\}/g)].map(([text]) => JSON.parse(text) as unknown);
+    expect(examples).toHaveLength(3);
+    expect(parseSectionReply({ operations: [], conditions: examples, notBuilt: "None." }).ok).toBe(true);
   });
 
   it("holds the SchemeServe rules of the section call, and none of the plan call", () => {

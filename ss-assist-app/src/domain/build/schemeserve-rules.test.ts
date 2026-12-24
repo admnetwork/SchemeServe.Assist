@@ -91,7 +91,9 @@ describe("the meaning of the rules", () => {
       "required-by-default",
       [
         'Set "required" to true for each question that the specification asks in every case, unless it says that the answer is optional.',
-        'Set "required" to false for a question that depends on another answer',
+        "For a question that you give a condition in \"conditions\", set it to true when a person must answer it when it shows, because SchemeServe asks for no answer of a hidden question.",
+        'When you cannot give its condition, set it to false and name the condition in "notBuilt".',
+        "The condition of a column on another column of its table permits true",
         "Set it to false for each column of a TableControl",
         "Set it to false for each column of a MultiPage that a person can leave empty",
       ],
