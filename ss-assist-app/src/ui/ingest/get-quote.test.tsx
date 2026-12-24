@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { lockRoutes } from "../../../test/edit-lock-double";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { callOf, done, reply, say, storedChoice, turnChatOn } from "../../../test/chat-page";
 import { page, q, setOf } from "../../../test/property-owners-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import type { OneChange } from "../../domain/change/one-change";
@@ -27,6 +28,8 @@ const REQUEST = "Make the broker name required.";
 const CHANGE: OneChange = { op: "update-question", formName: "BrokerName", field: "required", value: true };
 const FORM_TITLE = "New quote: answer the required questions";
 const OPEN_REASON = "A submission or a form is open. Remove it before you start a new quote.";
+const SECOND = "Second request.";
+const OUTDATED = "A Publish of this scheme ran after Assist read its questions and defaults. Read them again before you confirm.";
 const TIME_LIMIT = 20_000;
 
 type Json = Record<string, unknown>;
@@ -69,6 +72,9 @@ function server(extra: Record<string, FetchHandler> = {}) {
   let saved = withoutId(questionSet());
   let published = questionSet();
   let sent: Answer[] = [];
+  // Each publish makes a new template id, as Core does.
+  let nextId = QUESTION_SET_ID;
+  const publishedNames = () => (published.questionPages as { questions: { formName: string }[] }[]).flatMap((item) => item.questions.map((question) => question.formName));
   const scheme = { schemeId: SCHEME_ID, name: SCHEME_NAME, description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, insurers: [], viaAgent: false };
   const other = { ...scheme, schemeId: OTHER_ID, name: OTHER_NAME };
   const table: Record<string, FetchHandler> = {
@@ -88,33 +94,33 @@ function server(extra: Record<string, FetchHandler> = {}) {
       return json(200, saved);
     },
     [`${DEV}/questionsets/scheme/${SCHEME_ID}:publish`]: () => {
-      published = { ...saved, questionSetId: QUESTION_SET_ID };
+      published = { ...saved, questionSetId: ++nextId };
       saved = published;
       return json(200, published);
     },
-    [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, published),
+    ...Object.fromEntries([0, 1, 2, 3].map((n) => [`${DEV}/questionsets/${QUESTION_SET_ID + n}`, () => json(200, published)])),
     [`${DEV}/datalookups/`]: () => json(200, pageOf([], 100)),
     ...lockRoutes(DEV),
     [`${DEV}/quote/schemes/${SCHEME_ID}:initialise`]: () =>
       json(200, {
         requestId: REQUEST_ID,
         schemeId: SCHEME_ID,
-        questionSetId: QUESTION_SET_ID,
+        questionSetId: published.questionSetId,
         answers: [
           { questionName: "PolicyholderType", value: "- Select -" },
           { questionName: "BrokerName", value: "Synthetic Default Broker" },
           { questionName: "InsuredName", value: INSURED },
-        ],
+        ].filter((answer) => publishedNames().includes(answer.questionName)),
         quoteType: "First Premium",
         quoteStage: "Quote",
       }),
     [`${DEV}/quote/${REQUEST_ID}:validate-all`]: (_url, init) => {
       const { answers } = JSON.parse(String(init.body)) as { answers: Answer[] };
-      const valid = answers.some((answer) => answer.questionName === "PolicyholderType" && answer.value !== "");
+      const valid = !publishedNames().includes("PolicyholderType") || answers.some((answer) => answer.questionName === "PolicyholderType" && answer.value !== "");
       return json(200, {
         requestId: REQUEST_ID,
         schemeId: SCHEME_ID,
-        questionSetId: QUESTION_SET_ID,
+        questionSetId: published.questionSetId,
         status: valid ? "Valid" : "Invalid",
         pages: { Page1: { isVisible: true, isValid: valid } },
         questions: { PolicyholderType: valid ? { isVisible: true, isValid: true } : { isVisible: true, isValid: false, validationError: "This question is required" } },
@@ -356,5 +362,216 @@ describe("Get quote after a Publish", { timeout: TIME_LIMIT }, () => {
     fireEvent.click(panel().getByRole("button", { name: /^Confirm/ }));
     await panel().findByRole("list", { name: "Results" });
     expect(getQuote()).toBeNull();
+  });
+
+  it("moves the focus to the title when the form opens, and when the person removes it", async () => {
+    const api = server();
+    await publish(api);
+    await waitFor(() => expect(getQuote()?.disabled).toBe(false));
+    getQuote()!.focus();
+    fireEvent.click(getQuote()!);
+    const title = await panel().findByRole("heading", { name: FORM_TITLE });
+    expect(document.activeElement).toBe(title);
+    await answerForm();
+    const remove = panel().getByRole("button", { name: "Remove the form" });
+    remove.focus();
+    fireEvent.click(remove);
+    expect(document.activeElement).toBe(panel().getByRole("heading", { name: "Quote from a submission: no proposal open" }));
+  });
+
+  it("is off with a reason while other work runs", async () => {
+    let answer = () => {};
+    let acts = 0;
+    const wait = new Promise<void>((resolve) => (answer = resolve));
+    const api = server({
+      "/apps/assist/api/act": async () => {
+        acts += 1;
+        if (acts > 1) await wait;
+        return json(200, { changes: [CHANGE], model: "@cf/zai-org/glm-5.3", durationMs: 1500, issues: [] });
+      },
+    });
+    await publish(api);
+    fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: SECOND } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    backToPublish();
+    const button = await waitFor(() => {
+      const found = getQuote();
+      expect(found?.disabled).toBe(true);
+      return found!;
+    });
+    expect(button.getAttribute("aria-describedby")).toBe(panel().getByText("Assist is busy with other work. Wait for it to finish.").id);
+    await act(async () => answer());
+  });
+});
+
+// Review of Task 47, point 3: a Publish makes the check of an open form or an open submission old.
+describe("a Publish while a form or a submission is open", { timeout: TIME_LIMIT }, () => {
+  // The act double gives CHANGE first, then the given change.
+  function twoChanges(second: OneChange, extra: Record<string, FetchHandler> = {}) {
+    let acts = 0;
+    return server({ "/apps/assist/api/act": () => json(200, { changes: [acts++ === 0 ? CHANGE : second], model: "@cf/zai-org/glm-5.3", durationMs: 1500, issues: [] }), ...extra });
+  }
+
+  async function dropByHand() {
+    fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));
+    fireEvent.click(await panel().findByLabelText("Answer the required questions by hand"));
+    fireEvent.change(panel().getByLabelText("Submission file"), { target: { files: [new File(["Synthetic submission text."], "synthetic.md", { type: "text/markdown" })] } });
+  }
+
+  // Publish the second change, then go back to the form.
+  async function publishAgain(api: Api, n = 3) {
+    fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: SECOND } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await panel().findByRole("heading", { name: `Proposal ${n}: ${SECOND}` });
+    fireEvent.click(panel().getByRole("button", { name: /^Confirm/ }));
+    await panel().findByRole("list", { name: "Results" });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(callsTo(api, `/questionsets/scheme/${SCHEME_ID}:publish`)).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));
+  }
+
+  const confirm = () => panel().getByRole("button", { name: /^Confirm/ }) as HTMLButtonElement;
+  const readAgain = () => panel().getByRole("button", { name: "Read and check again" });
+  const INSURED_REQUIRED: OneChange = { op: "update-question", formName: "InsuredName", field: "required", value: true };
+
+  it.each(["form", "submission"])("turns Confirm off for a %s until the person reads and checks again, and keeps the answers", async (kind) => {
+    const api = twoChanges(INSURED_REQUIRED);
+    if (kind === "form") await openForm(api);
+    else {
+      await publish(api);
+      await dropByHand();
+    }
+    await answerForm();
+    expect(confirm().disabled).toBe(false);
+    await publishAgain(api);
+
+    expect(panel().getByText(OUTDATED)).toBeTruthy();
+    expect(confirm().disabled).toBe(true);
+    expect(panel().getByText("The scheme changed after the check")).toBeTruthy();
+    fireEvent.click(confirm());
+    expect(callsTo(api, "/quote/")).toHaveLength(0);
+    const checks = callsTo(api, `/quote/${REQUEST_ID}:validate-all`).length;
+
+    readAgain().focus();
+    fireEvent.click(readAgain());
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    expect(document.activeElement).toBe(panel().getAllByRole("heading", { level: 1 })[0]);
+    expect(panel().queryByText(OUTDATED)).toBeNull();
+    expect(callsTo(api, `/quote/schemes/${SCHEME_ID}:initialise`)).toHaveLength(2);
+    const sent = callsTo(api, `/quote/${REQUEST_ID}:validate-all`);
+    expect(sent.length).toBe(checks + 1);
+    const body = JSON.parse(String(sent.at(-1)!.init.body)) as { questionSetId: number; answers: Answer[] };
+    expect(body.questionSetId).toBe(QUESTION_SET_ID + 2);
+    expect(body.answers).toContainEqual({ questionName: "PolicyholderType", value: "Company" });
+    expect(panel().queryByText(/Assist removed/)).toBeNull();
+    fireEvent.click(confirm());
+    await panel().findByRole("group", { name: "Quote result" });
+    expect(callsTo(api, "/quote/")).toHaveLength(1);
+  });
+
+  it("names each answer whose question is not in the new set, and does not send it", async () => {
+    const api = twoChanges({ op: "remove-question", formName: "PolicyholderType" });
+    await openForm(api);
+    await answerForm();
+    await publishAgain(api);
+    fireEvent.click(readAgain());
+    expect(await panel().findByText("The new question set does not have these questions, so Assist removed your answers: PolicyholderType.")).toBeTruthy();
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    fireEvent.click(confirm());
+    await panel().findByRole("group", { name: "Quote result" });
+    const { answers } = JSON.parse(String(callsTo(api, "/quote/")[0]!.init.body)) as { answers: Answer[] };
+    expect(answers.map((answer) => answer.questionName)).not.toContain("PolicyholderType");
+  });
+
+  it("sends no check by itself while the questions are old", async () => {
+    const api = twoChanges(INSURED_REQUIRED);
+    await openForm(api);
+    await answerForm();
+    await publishAgain(api);
+    const checks = () => callsTo(api, `/quote/${REQUEST_ID}:validate-all`).length;
+    const before = checks();
+    fireEvent.click(within(panel().getByRole("group", { name: "D1 PolicyholderType" })).getByRole("button", { name: "Individual" }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    });
+    expect(checks()).toBe(before);
+    expect(panel().getByText(OUTDATED)).toBeTruthy();
+  });
+
+  it("after a failed read, keeps Confirm away and offers Try again", async () => {
+    let reads = 0;
+    const good = server();
+    const path = `${DEV}/quote/schemes/${SCHEME_ID}:initialise`;
+    const api = twoChanges(INSURED_REQUIRED, {
+      [path]: async (url, init) => {
+        reads += 1;
+        if (reads === 2) return json(500, {});
+        const response = await good.fetch(url, init);
+        const body = (await response.json()) as Json;
+        return json(200, { ...body, questionSetId: reads === 1 ? QUESTION_SET_ID + 1 : QUESTION_SET_ID + 2 });
+      },
+    });
+    await openForm(api);
+    await answerForm();
+    await publishAgain(api);
+    fireEvent.click(readAgain());
+    expect((await panel().findByRole("alert")).textContent).toContain("Assist could not read the scheme defaults for new business.");
+    expect(panel().queryByRole("button", { name: /^Confirm/ })).toBeNull();
+    fireEvent.click(panel().getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    expect(panel().queryByText(OUTDATED)).toBeNull();
+  });
+
+  it("does not ask for a new read after the quote is made", async () => {
+    const api = twoChanges(INSURED_REQUIRED);
+    await openForm(api);
+    await answerForm();
+    fireEvent.click(confirm());
+    await panel().findByRole("group", { name: "Quote result" });
+    await publishAgain(api);
+    expect(panel().queryByText(OUTDATED)).toBeNull();
+    expect(panel().getByRole("group", { name: "Quote result" })).toBeTruthy();
+  });
+});
+
+describe("the chat with a form open", { timeout: TIME_LIMIT }, () => {
+  let off = () => {};
+  afterEach(() => off());
+
+  it("does not open another scheme, and says that a quote form is open", async () => {
+    off = turnChatOn();
+    localStorage.setItem("ss-assist.chat-data", storedChoice("real"));
+    const bodies: string[] = [];
+    const api = server({
+      "/apps/assist/api/chat": (_url, init) => {
+        bodies.push(String(init.body));
+        if (bodies.length === 1) return reply(done(callOf("c1", "open_scheme", { schemeId: OTHER_ID })));
+        return reply(say("Made-up end."), done());
+      },
+    });
+    render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} />);
+    await screen.findByText("Test Person");
+    await openScheme(SCHEME_NAME, SCHEME_ID, 1);
+    const send = (text: string) => {
+      fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: text } });
+      fireEvent.keyDown(screen.getByLabelText("Message to Assist"), { key: "Enter" });
+    };
+    fireEvent.click(screen.getByRole("radio", { name: "Change the scheme" }));
+    send(REQUEST);
+    await panel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
+    fireEvent.click(panel().getByRole("button", { name: /^Confirm/ }));
+    await waitFor(() => expect(getQuote()?.disabled).toBe(false));
+    fireEvent.click(getQuote()!);
+    await panel().findByRole("heading", { name: FORM_TITLE });
+    await answerForm();
+    const ask = screen.queryByRole("radio", { name: /^Ask/ });
+    if (ask) fireEvent.click(ask);
+    send("Open the other scheme.");
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toContain("A quote form is open. The chat does not open another scheme, because the form then closes. Use Open or find.");
+    expect(panel().getByRole("heading", { name: FORM_TITLE })).toBeTruthy();
+    expect(within(panel().getByRole("status", { name: "Validation check" })).getByText("Valid")).toBeTruthy();
   });
 });

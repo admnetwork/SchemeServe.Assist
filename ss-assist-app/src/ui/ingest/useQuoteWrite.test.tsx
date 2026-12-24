@@ -257,3 +257,19 @@ describe("useQuoteWrite with no submission", () => {
     expect(result.current.client).toBeNull();
   });
 });
+
+// Slice 13 Task 47, review: a Publish after the check.
+describe("useQuoteWrite with an outdated check", () => {
+  it("keeps the proposal and starts no run", async () => {
+    const fake = fakeFetch(() => json(200, { schemeId: 55, viaAgent: false }));
+    const confirm = vi.fn(async () => undefined);
+    const confirmer = { runs: new Map(), running: false, confirm } as unknown as ReturnType<typeof useConfirm>;
+    const session = devSession();
+    const loop = { say: vi.fn() };
+    const ingest = { quote: QUOTE, check: VALID, outdated: true };
+    const { result } = renderHook(() => useQuoteWrite({ session, fetch: fake.fetch, onSessionEnded: () => {}, loop, confirmer, ingest }));
+    expect(result.current.proposal).not.toBeNull();
+    act(() => result.current.confirm());
+    expect(confirm).not.toHaveBeenCalled();
+  });
+});
