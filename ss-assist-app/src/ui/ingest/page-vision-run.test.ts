@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { fakeFetch, json } from "../../../test/fake-fetch";
+import { deferred, fakeFetch, json } from "../../../test/fake-fetch";
 import { bundleText, fileSections, type BundlePart } from "../../domain/ingest/file-bundle";
 import { visionHeader } from "../../domain/ingest/page-vision";
 import { unreadBlock, type UnreadPage } from "../../domain/ingest/pdf-layout";
 import { SUBMISSION_MAX_CHARACTERS, type Submission } from "../../domain/ingest/submission";
 import { ACT_ROUTE } from "../useLoop";
 import type { PageImages, RenderedPage } from "./page-render";
-import { readUnreadPages, VISION_CALL_LIMIT_MS, VISION_PARALLEL_LIMIT, wantsVision, type PageRead } from "./page-vision-run";
+import { readUnreadPages, VISION_PARALLEL_LIMIT, wantsVision, type PageRead } from "./page-vision-run";
 
 // Slice 5 Task 18c (Nic's decisions of 2026-11-28): the browser sends an image of each page not read to the read-page
 // task, at most 2 at a time, one request for each page. Code checks each reply against the option words of the page.
@@ -228,26 +228,38 @@ describe("readUnreadPages", () => {
     expect(result!.submission.visionPages?.[0]?.checked).toBe(false);
   });
 
-  // Review O3: a page call past 240 s stays not read, with a fixed reason.
-  it("stops a page call after 240 s and leaves the page not read", async () => {
+  // Nic, 2026-12-24: the limit of 240 s came from the time limit of a call that does not stream. Only the person stops a page.
+  it("waits for a slow page with no time limit, and reads it", async () => {
     vi.useFakeTimers();
     try {
-      expect(VISION_CALL_LIMIT_MS).toBe(240_000);
-      const api = fakeFetch(
-        (_url, init) =>
-          new Promise<Response>((_resolve, reject) => {
-            init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
-          }),
-      );
+      const reply = deferred<Response>();
+      const api = fakeFetch(() => reply.promise);
       const { promise } = run({ api, text: submission([FIRST, unreadBlock(PAGES[1]!)].join("\n\n"), [PAGES[1]!]) });
-      await vi.advanceTimersByTimeAsync(239_000);
+      await vi.advanceTimersByTimeAsync(3_600_000);
       expect(api.calls).toHaveLength(1);
-      await vi.advanceTimersByTimeAsync(2_000);
-      const result = await promise;
-      expect(result!.reads[0]).toMatchObject({ status: "not-read", failure: "timed-out" });
+      expect(api.calls[0]!.init.signal!.aborted).toBe(false);
+      reply.resolve(json(200, { lines: ["Alarm [ ] None [x] CCTV"], model: "vision", durationMs: 1, issues: [] }));
+      expect((await promise)!.reads[0]).toMatchObject({ status: "read", failure: null });
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("stops a page call in flight when the person stops, and sends no other page", async () => {
+    const controller = new AbortController();
+    const api = fakeFetch(
+      (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        }),
+    );
+    const { promise } = run({ api, signal: controller.signal });
+    await vi.waitFor(() => expect(api.calls.length).toBeGreaterThan(0));
+    const sent = api.calls.length;
+    controller.abort();
+    expect(await promise).toBeNull();
+    expect(api.calls).toHaveLength(sent);
+    expect(api.calls.filter(({ init }) => init.signal?.aborted !== true)).toEqual([]);
   });
 });
 
