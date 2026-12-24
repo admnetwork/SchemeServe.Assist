@@ -40,11 +40,10 @@ describe("questionTextIndex", () => {
 describe("choiceQuestionNames", () => {
   it("has each question and column with a fixed list of answers, and no name that another type shares", () => {
     const set = validSet();
-    const [name, type, third, fourth] = set.questionPages[0].questions;
+    const [name, type] = set.questionPages[0].questions;
     Object.assign(name, { formName: "Policy", controlType: "YesNo" });
     Object.assign(type, { formName: "Level", controlType: "DropDown" });
-    Object.assign(third, { formName: "Shared", controlType: "Radio" });
-    Object.assign(fourth, { formName: "Shared", controlType: "Text" });
+    set.questionPages[0].questions.push({ ...name, formName: "Shared", controlType: "Radio" }, { ...name, formName: "Shared", controlType: "Text" });
     const table = set.questionPages.flatMap(({ questions }) => questions).find(({ columns }) => columns.length > 0);
     if (!table) throw new Error("The fixture has no table");
     Object.assign(table, { formName: "Logins" });

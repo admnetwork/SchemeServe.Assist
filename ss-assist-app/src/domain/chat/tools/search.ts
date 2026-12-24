@@ -5,11 +5,26 @@ import { counted, pageFrom } from "../index-text";
 import { sourceText } from "../source-text";
 import { readArgs, type ChatPorts, type ChatReads, type ChatTool, type OpenScheme, type ReadResult, type ToolFailure } from "../tool";
 import { safeRule } from "../withheld";
-import { schemeChecks } from "./checks";
+import { CHECK_LEFT_OUT, schemeChecks } from "./checks";
 import { endsSession, failed, failureText, FROM_SCHEMA, needsScheme, onOpenScheme, optionalNumber, pastEnd } from "./common";
-import { endorsementItem, insurerNamesFor, LOOKUP_BLOCK, lookupBlock, lookupsOfScheme, NO_RATINGS, ratingRows, ratingScope, readOneRating, riskGroupNamesFor } from "./library";
+import {
+  ENDORSEMENT_LEFT_OUT,
+  endorsementItem,
+  insurerNamesFor,
+  LOOKUP_BLOCK,
+  LOOKUP_LEFT_OUT,
+  lookupBlock,
+  lookupsOfScheme,
+  NO_ENDORSEMENTS,
+  NO_RATINGS,
+  RATING_LEFT_OUT,
+  ratingRows,
+  ratingScope,
+  readOneRating,
+  riskGroupNamesFor,
+} from "./library";
 import { LEFT_OUT, questionPages } from "./question-set";
-import { NO_RULES, ruleLine } from "./rules";
+import { NO_RULES, RULE_LEFT_OUT, ruleLine } from "./rules";
 
 // One search across the sources of the open scheme (slice 13 Task 13). It searches what the read tools show, with the reads
 // that they use. So a second call for a hit sends no new read in the same turn. The match is that of the rules view: a part
@@ -86,6 +101,10 @@ async function readEach<T>(ids: readonly number[], read: (id: number) => Promise
   return { read: answers, gaps };
 }
 
+// The parts that a read tool shows or leaves out, and that no search covers.
+const notSearched = (...parts: string[]): string => `Not in the search: ${parts.join("; ")}.`;
+const UNKNOWN_FIELD = "a field that this tool does not know";
+
 const heldBack = (count: number): string[] => (count === 0 ? [] : [`Code held back the parameters or the value of ${counted(count, "item")}, so they are not in the search.`]);
 
 const searchQuestions: Search = async (query, scheme, { reads, plainText }) => {
@@ -106,7 +125,7 @@ const searchQuestions: Search = async (query, scheme, { reads, plainText }) => {
     ];
   });
   const count = pages.reduce((sum, { questions }) => sum + questions.length, 0);
-  return { kind: "searched", hits, count, of: count, gaps: [], notes: [`This is the ${scheme.version} question set. These parts are not in the search: ${Object.values(LEFT_OUT).join("; ")}.`] };
+  return { kind: "searched", hits, count, of: count, gaps: [], notes: [`This is the ${scheme.version} question set.`, notSearched(...Object.values(LEFT_OUT), "the yes/no settings, such as required")] };
 };
 
 const searchRules: Search = async (query, scheme, { reads }) => {
@@ -114,7 +133,7 @@ const searchRules: Search = async (query, scheme, { reads }) => {
   if (!read.ok) return failure(read);
   const { data } = read;
   const names = { questionTexts: data.questionTexts, insurerLabel: (id: number) => insurerLabel(id, data.insurerNames) };
-  const safe = data.rules.map(safeRule);
+  const safe = data.rules.map((rule) => safeRule(rule, data.choiceQuestions));
   return {
     kind: "searched",
     hits: safe.flatMap((item) => {
@@ -130,7 +149,7 @@ const searchRules: Search = async (query, scheme, { reads }) => {
       ...(data.notRead.length > 0 ? [`Assist did not read these parts: ${data.notRead.join(" ")}`] : []),
       ...heldBack(safe.reduce((sum, { withheld }) => sum + withheld.size, 0)),
     ],
-    notes: ["The names of the parameters are not in the search."],
+    notes: [notSearched(...Object.values(RULE_LEFT_OUT), "the names of the parameters", "if a rule is on or off", "the place in the run order")],
   };
 };
 
@@ -144,7 +163,14 @@ const searchEndorsements: Search = async (query, scheme, { reads, plainText }) =
     const item = endorsementItem(raw, insurers.names);
     return hit(query, strings({ ...item, body: raw.body }, "", plainText), { source: "endorsements", id: item.id, name: item.title, code: item.code });
   });
-  return { kind: "searched", hits, count: items.length, of: reported, gaps: [...(items.length === reported ? [] : ["The list from SchemeServe is not complete."]), ...insurers.notes] };
+  return {
+    kind: "searched",
+    hits,
+    count: items.length,
+    of: reported,
+    gaps: [...(reported === 0 ? [NO_ENDORSEMENTS] : []), ...(items.length === reported ? [] : ["The list from SchemeServe is not complete."]), ...insurers.notes],
+    notes: [notSearched(...Object.values(ENDORSEMENT_LEFT_OUT), UNKNOWN_FIELD)],
+  };
 };
 
 const searchLookups: Search = async (query, scheme, { reads }) => {
@@ -164,7 +190,7 @@ const searchLookups: Search = async (query, scheme, { reads }) => {
     return hit(query, fields, { source: "lookups", id, name: name ?? table?.displayName });
   });
   const gaps = [...each.gaps, ...(long > 0 ? [`In ${counted(long, "lookup")}, it searched the first ${LOOKUP_BLOCK} rows only.`] : []), ...named.notes];
-  return { kind: "searched", hits, count: each.read.size, of: named.lookups.length, gaps, notes: ["These are the lookups that the question set names. A rule or a rating can name another lookup."] };
+  return { kind: "searched", hits, count: each.read.size, of: named.lookups.length, gaps, notes: ["These are the lookups that the question set names. A rule or a rating can name another lookup.", notSearched(...Object.values(LOOKUP_LEFT_OUT))] };
 };
 
 const searchRatings: Search = async (query, scheme, { reads }) => {
@@ -198,8 +224,8 @@ const searchRatings: Search = async (query, scheme, { reads }) => {
     const fields = [...scopes.flatMap((item) => strings(item, "", (text) => text)), ...rows];
     return hit(query, fields, { source: "ratings", id, name: [scope.recordType, scope.riskGroup, scope.insurer].filter((text) => text !== undefined).join(", ") });
   });
-  const values = "A hit in a rating gives the place only, because the values are commercial data. Read the rating for them. The draft ratings are not in the search.";
-  return { kind: "searched", hits, count: each.read.size, of: ids.length, gaps: [...(ids.length === 0 ? [NO_RATINGS] : []), ...each.gaps, ...insurers.notes, ...groups.notes, ...heldBack(held)], notes: [values] };
+  const values = "A hit in a rating gives the place only, because the values are commercial data. Read the rating for them.";
+  return { kind: "searched", hits, count: each.read.size, of: ids.length, gaps: [...(ids.length === 0 ? [NO_RATINGS] : []), ...each.gaps, ...insurers.notes, ...groups.notes, ...heldBack(held)], notes: [values, notSearched(...Object.values(RATING_LEFT_OUT), "the draft ratings", UNKNOWN_FIELD)] };
 };
 
 const searchChecks: Search = async (query, scheme, { reads }) => {
@@ -207,7 +233,8 @@ const searchChecks: Search = async (query, scheme, { reads }) => {
   if (!checked.ok) return failure(checked.failure);
   const hits = checked.rows.flatMap(({ result }) => {
     const findings = result.findings.map((finding, index) => ({ place: `finding ${index + 1}`, text: `${finding.target} ${finding.message}`.toLowerCase() }));
-    return hit(query, [{ place: "title", text: result.title.toLowerCase() }, ...findings], { source: "checks", id: result.id, name: result.title });
+    const reason = result.state === "not evaluated" ? strings(result.reason, "reason", (text) => text) : [];
+    return hit(query, [{ place: "title", text: result.title.toLowerCase() }, ...reason, ...findings], { source: "checks", id: result.id, name: result.title });
   });
   const notRun = checked.rows.filter(({ result }) => result.state === "not evaluated").length;
   return {
@@ -216,7 +243,10 @@ const searchChecks: Search = async (query, scheme, { reads }) => {
     count: checked.rows.length,
     of: checked.rows.length,
     gaps: checked.missing.map(({ note }) => `${note}.`),
-    notes: notRun > 0 ? [`${counted(notRun, "check")} gave no result, so no finding of ${notRun === 1 ? "it" : "them"} is in the search.`] : [],
+    notes: [
+      ...(notRun > 0 ? [`${counted(notRun, "check")} gave no result, so no finding of ${notRun === 1 ? "it" : "them"} is in the search.`] : []),
+      notSearched(...Object.values(CHECK_LEFT_OUT), "the state of a check", "the rule ids of a finding"),
+    ],
   };
 };
 

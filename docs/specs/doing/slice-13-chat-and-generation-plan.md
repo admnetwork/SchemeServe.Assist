@@ -407,6 +407,7 @@ H: 45 -> 46    47    48 (docs, last)
 **Acceptance criteria:**
 - [ ] The case and the submission are off until the person turns them on. A read with the source off asks for it and gives no data.
 - [ ] "Share everything open" turns on each source. A change of the scheme or the case sets the choices back.
+- [ ] `read_open_scheme` obeys the source switch of the open scheme. With the source off, the model gets no name, id, or version of the scheme. This applies also to the statement that the page adds to each message.
 - [ ] With "Hide personal data", the text of a case tool holds labels in place of each known value.
 - [ ] Before the chat reads a case, Nic decides if a different user on the same browser must make the data choice again.
 

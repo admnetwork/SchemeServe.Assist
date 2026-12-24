@@ -1,6 +1,7 @@
 // The question texts of the Published set, by form name, for the rule words.
 // Each question form name maps to its text, and each "<question>_<column>" name maps to the column text.
 // The caller passes a plain-text function, because domain code has no DOM. The UI passes plainText.
+import type { ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import type { QuestionTexts } from "./words";
 
@@ -26,4 +27,21 @@ export function questionTextIndex(set: QuestionSet, toPlain: (html: string) => s
     }
   }
   return new Map([...found].filter((entry): entry is [string, string] => entry[1] !== null));
+}
+
+// The control types whose answer is one of a fixed list, and never a text that a person makes up.
+const CHOICE_TYPES: ReadonlySet<string> = new Set<ControlType>(["YesNo", "YesNoDropDown", "DropDown", "Radio", "CheckBox"]);
+
+// The names of the questions and the columns with a fixed list of answers, in the form of questionTextIndex. A name that
+// a question of another type shares is left out.
+export function choiceQuestionNames(set: QuestionSet): ReadonlySet<string> {
+  const names = new Set<string>();
+  const others = new Set<string>();
+  const add = (name: string, type: string | null) => void (type !== null && CHOICE_TYPES.has(type) ? names : others).add(name);
+  for (const { formName, controlType, columns } of set.questionPages.flatMap((page) => page.questions)) {
+    if (formName === null) continue;
+    add(formName, controlType);
+    for (const column of columns) if (column.formName !== null) add(`${formName}_${column.formName}`, column.controlType);
+  }
+  return new Set([...names].filter((name) => !others.has(name)));
 }

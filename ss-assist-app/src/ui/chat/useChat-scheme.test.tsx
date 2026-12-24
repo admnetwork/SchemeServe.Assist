@@ -22,11 +22,11 @@ const OUT_OF_DATE = "They can be out of date, so read again";
 type Step = { events: ChatEvent[]; before?: (page: Page) => void };
 type Page = { state: ChatState; write: () => void };
 
-function show(steps: Step[], scheme: OpenScheme | undefined = A) {
+function show(steps: Step[], scheme: OpenScheme | null = A) {
   const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
   if (!opened.ok) throw new Error("no session");
   const { session } = opened;
-  const page: Page = { state: { environment: "dev", scheme, openId: 1 }, write: () => countWrite(session) };
+  const page: Page = { state: { environment: "dev", scheme: scheme ?? undefined, openId: 1 }, write: () => countWrite(session) };
   const sent: ChatTurnMessage[][] = [];
   const api = fakeFetch((url, init) => {
     if (!url.endsWith("/chat")) return url.includes("/rules") ? json(200, []) : json(404, {});
@@ -81,7 +81,7 @@ describe("a write between two turns", () => {
   });
 
   it("is told also when no scheme is open now", async () => {
-    const { result, sent, page } = show([], undefined);
+    const { result, sent, page } = show([], null);
     await act(() => result.current.send("One"));
     expect(sent[0]).toHaveLength(1);
     page.write();

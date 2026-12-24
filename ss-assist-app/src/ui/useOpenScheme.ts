@@ -312,6 +312,8 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   // The scheme that is open now, or undefined while an open runs and after a failed open. A chat turn reads it between two
   // renders.
   const openNow = useRef<SchemeChoice | undefined>(undefined);
+  // The scheme of the open that runs now.
+  const openingNow = useRef<SchemeChoice | undefined>(undefined);
   const mounted = useRef(false);
   const endedRef = useRef(onSessionEnded);
   endedRef.current = onSessionEnded;
@@ -332,6 +334,7 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
     async (choice: SchemeChoice, client: ApiClient = api): Promise<OpenSchemeRef | undefined> => {
       const request = ++latest.current;
       openNow.current = undefined;
+      openingNow.current = choice;
       setSubject(choice);
       setStatus("opening");
       setOpenedSet(undefined);
@@ -348,6 +351,7 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
         outcome = error instanceof StaleSessionError ? { kind: "dropped" } : { kind: "failed", issue: loopIssue("Load", TEXT.unexpected), sources: [] };
       }
 
+      if (request === latest.current) openingNow.current = undefined;
       if (!mounted.current) return undefined;
       // A session that ended has no current identity, so check the end before the identity.
       if (outcome.kind === "session-ended") {
@@ -537,6 +541,7 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   const clear = useCallback(() => {
     latest.current += 1;
     openNow.current = undefined;
+    openingNow.current = undefined;
     setSubject(undefined);
     setStatus("opening");
     setOpenedSet(undefined);
@@ -544,6 +549,7 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   }, [changeBase]);
 
   const openChoice = useCallback(() => openNow.current, []);
+  const openingChoice = useCallback(() => openingNow.current, []);
 
   // A count that changes with each open and each clear, so that a chat turn can tell its own open from an open by hand.
   const openCount = useCallback(() => latest.current, []);
@@ -552,9 +558,10 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   const cancelOpen = useCallback(() => {
     if (!mounted.current || openNow.current !== undefined) return;
     latest.current += 1;
+    openingNow.current = undefined;
     setStatus("failed");
     stop("Load", loopIssue("Load", TEXT.cancelled), []);
   }, [stop]);
 
-  return { subject, status, openChoice, openCount, cancelOpen, openedSet, editBase, currentBase, isOpenBase, isRetired, retireBase, replaceBase, freshBase, open, changeVersion, clear };
+  return { subject, status, openChoice, openingChoice, openCount, cancelOpen, openedSet, editBase, currentBase, isOpenBase, isRetired, retireBase, replaceBase, freshBase, open, changeVersion, clear };
 }

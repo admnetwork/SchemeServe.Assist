@@ -8,7 +8,7 @@ import { readArgs, wholeNumber, type ChatPorts, type ChatState, type OpenScheme,
 // The largest value of a C# int. Core binds an id to an int. MAX_ID in src/client/allowlist.ts has the same value.
 export const MAX_ID = 2_147_483_647;
 
-export const needsScheme = ({ scheme }: ChatState): string => (scheme ? "" : "No scheme is open. Open a scheme first.");
+export const needsScheme = ({ scheme, opening }: ChatState): string => (scheme ? "" : opening ? "A scheme opens now. Wait until it is open." : "No scheme is open. Open a scheme first.");
 
 // The rules, endorsements, and ratings of a scheme are records of their own. No version is on them.
 export const NO_VERSION = (many: string): string => `The ${many} have no Saved or Published version. They can differ from the version of the question set that is open.`;

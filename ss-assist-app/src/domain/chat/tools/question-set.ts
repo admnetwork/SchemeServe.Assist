@@ -3,7 +3,7 @@ import { summarizeQuestionSet } from "../../question-set/summary";
 import type { Question, QuestionOption, QuestionPage, QuestionSet, TableColumn } from "../../question-set/types";
 import { sourceText } from "../source-text";
 import { readArgs, type ChatTool } from "../tool";
-import { failed, onOpenScheme } from "./common";
+import { failed, needsScheme, onOpenScheme } from "./common";
 
 // The tool that reads the questions of the open scheme (slice 13 Task 10). It gives what the form asks and its limits, and it
 // names the parts that it leaves out. JSON leaves out a field with no value.
@@ -162,7 +162,7 @@ export const readQuestionSet: ChatTool<Record<string, never>> = {
     const read = readArgs(value, []);
     return read.ok ? { ok: true, args: {} } : read;
   },
-  blocked: ({ scheme }) => (scheme ? "" : "No scheme is open. Open a scheme first."),
+  blocked: needsScheme,
   run: onOpenScheme(UNREADABLE, async (_args, { environment, scheme }, { reads }) => {
     const read = await reads.getQuestionSet(scheme.schemeId, scheme.version);
     if (!read.ok) return failed(UNREADABLE, read);

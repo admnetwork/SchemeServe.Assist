@@ -12,22 +12,29 @@ import { endsSession, failed, failureText, FROM_SCHEMA, idSchema, needsScheme, N
 // first, and one item with a second call. Each *_USE map says what the tool does with each field, so a field that is new in a
 // type does not compile here. Each *_LEFT_OUT map gives the words of the note.
 
-// The names of a part, such as the insurers. A read that fails gives the ids and a note.
+// The names of a part, such as the insurers. A read that fails gives the ids and a note. A list that has no name for an id
+// gives a note too. Core lists only the records of the master account of the person (InsurersApi/DAL/InsurersDb.cs:56,
+// DataLookupsApi/DAL/DataLookupDb.cs:94, RiskGroupsApi/DAL/RiskGroupDb.cs:150).
 type Names = { ok: true; names: ReadonlyMap<number, string>; notes: string[] } | { ok: false; failure: ToolFailure };
 
-async function namesOf<T>(needed: boolean, what: string, read: () => Promise<ReadResult<readonly T[]>>, entry: (item: T) => [number, string]): Promise<Names> {
-  if (!needed) return { ok: true, names: new Map(), notes: [] };
+async function namesOf<T>(needed: readonly number[], what: string, read: () => Promise<ReadResult<readonly T[]>>, entry: (item: T) => [number, string]): Promise<Names> {
+  if (needed.length === 0) return { ok: true, names: new Map(), notes: [] };
   const result = await read();
-  if (result.ok) return { ok: true, names: new Map(result.data.map(entry).filter(([, name]) => name !== "")), notes: [] };
+  if (result.ok) {
+    const names = new Map(result.data.map(entry).filter(([, name]) => name !== ""));
+    const missing = new Set(needed.filter((id) => !names.has(id))).size;
+    const note = `SchemeServe gave no name for ${missing} of the ${what}. It lists only those of the master account of the person. The list gives the ${missing === 1 ? "id" : "ids"}.`;
+    return { ok: true, names, notes: missing > 0 ? [note] : [] };
+  }
   if (endsSession(result)) return { ok: false, failure: result };
   return { ok: true, names: new Map(), notes: [`Assist could not read the names of the ${what} (${failureText(result)}). The list gives the ids.`] };
 }
 
 export const insurerNamesFor = (ids: readonly unknown[], schemeId: number, reads: ChatReads): Promise<Names> =>
-  namesOf(ids.some((id) => typeof id === "number" && id !== 0), "insurers", () => reads.listInsurers(schemeId), ({ insurerId, name }) => [insurerId, name]);
+  namesOf(ids.filter((id): id is number => typeof id === "number" && id !== 0), "insurers", () => reads.listInsurers(schemeId), ({ insurerId, name }) => [insurerId, name]);
 
 export const riskGroupNamesFor = (entries: readonly RatingEntry[], schemeId: number, reads: ChatReads): Promise<Names> =>
-  namesOf(entries.some(({ riskGroupId }) => riskGroupId !== null), "risk groups", () => reads.listRiskGroups(schemeId), ({ riskGroupId, name }) => [riskGroupId, name]);
+  namesOf(entries.flatMap(({ riskGroupId }) => (riskGroupId === null ? [] : [riskGroupId])), "risk groups", () => reads.listRiskGroups(schemeId), ({ riskGroupId, name }) => [riskGroupId, name]);
 
 const joined = (...texts: (string | readonly string[])[]): string => texts.flat().filter((text) => text !== "").join(" ");
 
@@ -72,6 +79,11 @@ export function endorsementItem(raw: Raw, names: InsurerNames) {
 export const missingEndorsements = ({ items, reported }: CountedRecords): string =>
   items.length === reported ? "" : `SchemeServe reported ${counted(reported, "endorsement")}, and Assist read ${items.length}. So the list is not complete.`;
 
+// Core lists the endorsements of the master account of the person, and those of a scheme that is shared with it
+// (EndorsementsApi/DAL/EndorsementLibsDb.cs:59, :66-69).
+export const NO_ENDORSEMENTS =
+  "SchemeServe gave no endorsement. It gives an empty list also for a scheme of another master account that is not shared. So do not say that the scheme has no endorsement.";
+
 const ENDORSEMENTS_UNREADABLE = "Assist could not read the endorsements.";
 
 export const readEndorsements: ChatTool<{ endorsementId?: number; from?: number }> = {
@@ -102,7 +114,8 @@ export const readEndorsements: ChatTool<{ endorsementId?: number; from?: number 
       const raw = items.find((item) => item.endorsementLibId === endorsementId);
       if (!raw) {
         const partly = items.length === reported ? "" : ` Assist read ${items.length} of ${reported}, so the endorsement can still exist.`;
-        return refused(`The library of the open scheme has no endorsement with this id.${partly} Use read_endorsements with no argument to find the id.`, `Found no endorsement ${endorsementId} in the open scheme`);
+        const reason = items.length === 0 ? `${NO_ENDORSEMENTS}${partly}` : `The library of the open scheme has no endorsement with this id.${partly} Use read_endorsements with no argument to find the id.`;
+        return refused(reason, `Found no endorsement ${endorsementId} in the open scheme`);
       }
       const body = plainText(textOrNothing(raw.body) ?? "");
       const parts = Array.from({ length: Math.max(1, Math.ceil(body.length / PAGE_CHARS)) }, (_, index) => body.slice(index * PAGE_CHARS, (index + 1) * PAGE_CHARS));
@@ -126,7 +139,7 @@ export const readEndorsements: ChatTool<{ endorsementId?: number; from?: number 
     if (!page) return pastEnd(items.length);
     return {
       state: "done",
-      text: sourceText({ source, environment, scheme, note: joined(page.note, notes, "The list leaves out the body of each endorsement. Read one endorsement by its id for it."), data: { endorsements: page.items } }),
+      text: sourceText({ source, environment, scheme, note: joined(page.note, items.length === 0 ? NO_ENDORSEMENTS : "", notes, "The list leaves out the body of each endorsement. Read one endorsement by its id for it."), data: { endorsements: page.items } }),
       line: `${readLine(page, "endorsement")}${items.length === reported ? "" : `, but SchemeServe reported ${reported}`}`,
     };
   }),
@@ -164,7 +177,7 @@ export async function lookupsOfScheme(scheme: { schemeId: number; version: "save
   const set = await reads.getQuestionSet(scheme.schemeId, scheme.version);
   if (!set.ok) return { ok: false, failure: set };
   const ids = lookupIdsOfSet(set.data);
-  const names = await namesOf(ids.length > 0, "lookups", () => reads.listLookups(), ({ dataLookupId, displayName }) => [dataLookupId, displayName]);
+  const names = await namesOf(ids, "lookups", () => reads.listLookups(), ({ dataLookupId, displayName }) => [dataLookupId, displayName]);
   if (!names.ok) return names;
   return {
     ok: true,

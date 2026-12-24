@@ -129,6 +129,7 @@ const TEXT = {
 
 // Why the chat does not open a scheme now. An open by hand has a control for each case, so the person decides there.
 const CHAT_OPEN_TEXT = {
+  opening: "A scheme opens now, so the chat does not open another one.",
   running: "Assist is busy with other work, so the chat does not open a scheme now. Wait until that work ends.",
   byHand: "You opened a scheme during this reply, so the chat does not open another one.",
   build: "A build is open. The chat does not open a scheme, because the build can then be lost.",
@@ -676,6 +677,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // Slice 13 Task 10: the chat. It opens a scheme with the open of this page, and never over work that the open drops.
   const chatOpened = useRef(0);
   const chatBlock = (): string | undefined => {
+    if (scheme.openingChoice()) return CHAT_OPEN_TEXT.opening;
     if (importOff || buildHeld || requests.busy || caseRequest.busy || resume.continuing || ingestRuns || exportReads) return CHAT_OPEN_TEXT.running;
     if (scheme.openCount() !== chatOpened.current) return CHAT_OPEN_TEXT.byHand;
     if (buildOpen) return CHAT_OPEN_TEXT.build;
@@ -703,7 +705,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     onStart: () => {
       chatOpened.current = scheme.openCount();
     },
-    state: () => ({ environment, scheme: scheme.openChoice(), openBlocked: chatBlockNow.current(), openId: scheme.openCount() }),
+    state: () => ({ environment, scheme: scheme.openChoice(), opening: scheme.openingChoice(), openBlocked: chatBlockNow.current(), openId: scheme.openCount() }),
     openScheme: async (choice, client, signal) => {
       // The person can start other work while the tool reads the scheme record.
       if (signal.aborted || chatBlockNow.current() !== undefined) return false;

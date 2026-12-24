@@ -109,10 +109,19 @@ export const openScheme: ChatTool<{ schemeId: number; version: OpenScheme["versi
 // source text is. So the Worker needs no new part in the request, and the text cannot look like a text of the person.
 
 const OPEN_NOW = "This scheme is open in the page now. The person can open another one at any time. Each result names its scheme. A result with another scheme or version says nothing about this one, so read again.";
+const OPENING_NOW = "The page opens a scheme now. It is not open yet, so no tool can read it. A result that names a scheme is about a scheme that was open before.";
 const NONE_NOW = "No scheme is open in the page now. A result that names a scheme is about a scheme that was open before.";
 
-function openNow({ environment, scheme }: ChatState): string {
-  return sourceText({ source: "the page of Assist", environment, note: scheme ? OPEN_NOW : NONE_NOW, data: { scheme: scheme ? schemeData(scheme) : null } });
+const WRITTEN = "The page sent a write to SchemeServe after the earlier results. They can be out of date, so read again before you use them.";
+
+function openNow({ environment, scheme, opening }: ChatState, written = false): string {
+  const note = scheme ? OPEN_NOW : opening ? OPENING_NOW : NONE_NOW;
+  return sourceText({
+    source: "the page of Assist",
+    environment,
+    note: written ? `${note} ${WRITTEN}` : note,
+    data: { scheme: scheme ? schemeData(scheme) : null, ...(!scheme && opening ? { opening: schemeData(opening) } : {}) },
+  });
 }
 
 export const readOpenScheme: ChatTool<Record<string, never>> = {
@@ -128,17 +137,21 @@ export const readOpenScheme: ChatTool<Record<string, never>> = {
   },
   blocked: () => "",
   async run(_args, state) {
-    return { state: "done", text: openNow(state), line: state.scheme ? `Scheme ${state.scheme.schemeId} is open` : "No scheme is open" };
+    return { state: "done", text: openNow(state), line: state.scheme ? `Scheme ${state.scheme.schemeId} is open` : state.opening ? `Scheme ${state.opening.schemeId} opens now` : "No scheme is open" };
   },
 };
 
-// A call of read_open_scheme with its result, for the history. id must be new in the history.
-export function openSchemeMessages(state: ChatState, id: string): [ChatTurnMessage, ChatTurnMessage] {
+// A call of read_open_scheme with its result, for the history. id must be new in the history. written is true when the page
+// sent a write after the last such result.
+export function openSchemeMessages(state: ChatState, id: string, written: boolean): [ChatTurnMessage, ChatTurnMessage] {
   return [
     { role: "assistant", content: "", calls: [{ id, name: readOpenScheme.name, arguments: "{}" }] },
-    { role: "tool", callId: id, content: openNow(state) },
+    { role: "tool", callId: id, content: openNow(state, written) },
   ];
 }
 
-// A text that changes when the model must hear of the open scheme again. Undefined with no scheme.
-export const openSchemeKey = ({ scheme }: ChatState): string | undefined => (scheme ? JSON.stringify(schemeData(scheme)) : undefined);
+// A text that changes when the model must hear of the open scheme again. Undefined with no scheme that is open or opens.
+export function openSchemeKey({ scheme, opening }: ChatState): string | undefined {
+  if (scheme) return JSON.stringify(schemeData(scheme));
+  return opening ? `opening ${JSON.stringify(schemeData(opening))}` : undefined;
+}

@@ -123,7 +123,7 @@ export const NO_RULES = "SchemeServe gives an empty list of rules also for a sch
 
 export function rulesNote({ total, notRead }: SchemeRules): string {
   return [
-    `SchemeServe has ${total === 1 ? "1 rule" : `${total} rules`} for this scheme.`,
+    `SchemeServe gave ${total === 1 ? "1 rule" : `${total} rules`} for this scheme.`,
     ...(total === 0 ? [NO_RULES] : []),
     ...(notRead.length > 0 ? [`Assist did not read these parts: ${notRead.join(" ")}`] : []),
   ].join(" ");
@@ -165,12 +165,12 @@ export const readRules: ChatTool<{ ruleId?: number; from?: number }> = {
       }
       return {
         state: "done",
-        text: sourceText({ source: SOURCE, environment, scheme, note: `One rule. ${rulesNote(data)} ${RULES_VERSION} ${RULE_NOTE}`, data: { rule: oneRule(safeRule(rule), data) } }),
+        text: sourceText({ source: SOURCE, environment, scheme, note: `One rule. ${rulesNote(data)} ${RULES_VERSION} ${RULE_NOTE}`, data: { rule: oneRule(safeRule(rule, data.choiceQuestions), data) } }),
         line: `Read rule ${ruleId}${parts(data)}`,
       };
     }
 
-    const page = pageFrom(data.rules.map((rule) => indexItem(safeRule(rule), data)), from, "rule");
+    const page = pageFrom(data.rules.map((rule) => indexItem(safeRule(rule, data.choiceQuestions), data)), from, "rule");
     if (!page) return pastEnd(data.rules.length);
     return {
       state: "done",

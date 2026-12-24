@@ -36,6 +36,8 @@ export type SchemeRules = Readonly<{
   problems: readonly RuleProblem[];
   insurerNames: InsurerNames;
   questionTexts: QuestionTexts;
+  // The questions with a fixed list of answers, by name (choiceQuestionNames). Absent when Assist did not read the set.
+  choiceQuestions?: ReadonlySet<string>;
   checkSources: Omit<RuleCheckInput, "rules">;
   notRead: readonly string[];
 }>;
@@ -75,10 +77,10 @@ export type ChatViews = Readonly<{
 export type ChatPorts = Readonly<{ reads: ChatReads; views: ChatViews; plainText: (html: string) => string }>;
 
 // What the chat knows when a call comes. environment is the environment of the session, never an argument of a call.
-// scheme is the open scheme of the page. openBlocked says why the chat must not open a scheme now, such as a proposal that
+// scheme is the open scheme of the page. opening is the scheme that the page opens now, and scheme is then absent. openBlocked says why the chat must not open a scheme now, such as a proposal that
 // waits for Confirm. It is a fixed text of code, for the person and the model.
 // openId changes with each open and each clear of a scheme, so that a read of an earlier open is not used again.
-export type ChatState = Readonly<{ environment: EnvironmentName; scheme?: OpenScheme; openBlocked?: string; openId?: number }>;
+export type ChatState = Readonly<{ environment: EnvironmentName; scheme?: OpenScheme; opening?: OpenScheme; openBlocked?: string; openId?: number }>;
 
 // text goes to the model. line is the one line that the person sees, as plain text.
 // "refused": code did not accept the call. "failed": the call was good, but a read or a view failed.

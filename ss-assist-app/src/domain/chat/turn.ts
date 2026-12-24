@@ -29,21 +29,40 @@ function canonical(value: unknown): string {
   return `{${fields.map(([key, field]) => `${JSON.stringify(key)}:${canonical(field)}`).join(",")}}`;
 }
 
-// The key of a call: its name and its arguments. The id is not in it, because each call has a new id.
-function keyOf(call: ToolCall): string {
-  let args = call.arguments;
-  try {
-    args = canonical(JSON.parse(call.arguments));
-  } catch {
-    // Arguments that are not JSON count as their text.
-  }
-  return JSON.stringify([call.name, args]);
+// What the answer of a read depends on: the open scheme, and the count of the writes of the session. Each is that of the time
+// of the reply. The same read for another scheme, or after a write, is not a repeated call.
+export type CallContext = Readonly<{ schemeId?: number; version?: string; opening?: boolean; writes: number }>;
+
+const NO_CONTEXT: CallContext = { writes: 0 };
+
+// The arguments of these tools say the whole question, so the same call is a repeat with each open scheme.
+const WITH_NO_CONTEXT: ReadonlySet<string> = new Set(["find_scheme", "open_scheme"]);
+
+// The keys of the calls of one reply: the name, the arguments, and the context. The id is not in a key, because each call has
+// a new id. A call after an open_scheme of the same reply has the context of that scheme.
+function keysOf(calls: readonly ToolCall[], context: CallContext): string[] {
+  let at = context;
+  return calls.map((call) => {
+    let args = call.arguments;
+    let given: unknown;
+    try {
+      given = JSON.parse(call.arguments);
+      args = canonical(given);
+    } catch {
+      // Arguments that are not JSON count as their text.
+    }
+    if (call.name === "open_scheme" && typeof given === "object" && given !== null) {
+      const { schemeId, version } = given as Record<string, unknown>;
+      at = { writes: at.writes, schemeId: Number(schemeId), version: typeof version === "string" ? version : "saved" };
+    }
+    return JSON.stringify(WITH_NO_CONTEXT.has(call.name) ? [call.name, args] : [call.name, args, at.schemeId, at.version, at.opening === true, at.writes]);
+  });
 }
 
 // The next step after one model reply with these tool calls. At a pause, no call of the reply runs.
-export function afterReply(turn: TurnState, calls: readonly ToolCall[]): TurnStep {
+export function afterReply(turn: TurnState, calls: readonly ToolCall[], context: CallContext = NO_CONTEXT): TurnStep {
   if (calls.length === 0) return { kind: "end" };
-  const seen = [...turn.seen, ...calls.map(keyOf)];
+  const seen = [...turn.seen, ...keysOf(calls, context)];
   if (new Set(seen).size !== seen.length) return { kind: "pause", reason: "repeated-call", calls, turn };
   const modelCalls = turn.modelCalls + 1;
   if (modelCalls >= MAX_MODEL_CALLS) return { kind: "pause", reason: "model-calls", calls, turn };
@@ -51,6 +70,6 @@ export function afterReply(turn: TurnState, calls: readonly ToolCall[]): TurnSte
 }
 
 // The step after the person presses Continue: run the calls of the pause, with a new count and the same earlier calls.
-export function continueTurn({ calls, turn }: PauseStep): RunStep {
-  return { kind: "run", calls, turn: { modelCalls: 0, seen: [...new Set([...turn.seen, ...calls.map(keyOf)])] } };
+export function continueTurn({ calls, turn }: PauseStep, context: CallContext = NO_CONTEXT): RunStep {
+  return { kind: "run", calls, turn: { modelCalls: 0, seen: [...new Set([...turn.seen, ...keysOf(calls, context)])] } };
 }
