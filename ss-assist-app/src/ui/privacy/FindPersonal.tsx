@@ -116,7 +116,7 @@ export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props
   );
 }
 
-type SearchProps = { document: PersonalDocument; run: PersonalRun | null; onFind: () => void; onStop: () => void; onRemove: () => void; line: RefObject<HTMLParagraphElement | null> };
+type SearchProps = { document: PersonalDocument; run: PersonalRun | null; onFind: () => void; onStop: () => void; onRemove: () => void; line: RefObject<HTMLParagraphElement> };
 
 function Search({ document, run, onFind, onStop, onRemove, line }: SearchProps) {
   const isWorking = run?.status === "working";
@@ -164,7 +164,7 @@ function Search({ document, run, onFind, onStop, onRemove, line }: SearchProps) 
   );
 }
 
-function Result({ document, run, line }: { document: PersonalDocument; run: PersonalRun; line: RefObject<HTMLParagraphElement | null> }) {
+function Result({ document, run, line }: { document: PersonalDocument; run: PersonalRun; line: RefObject<HTMLParagraphElement> }) {
   const id = useId();
   const { values, refused } = useMemo(() => findPersonal(document.text, run.parts.flatMap(({ items }) => items ?? [])), [document, run]);
   const open = run.parts.filter(({ state }) => state !== "answered");
