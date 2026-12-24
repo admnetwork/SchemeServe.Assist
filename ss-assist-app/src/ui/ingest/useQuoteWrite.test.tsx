@@ -224,3 +224,36 @@ describe("previousRunText", () => {
     expect(previousRunText("outcome unknown", undefined)).toBe("Previous run: outcome unknown. SchemeServe may have made the quote.");
   });
 });
+
+// Slice 13 Task 47: a form with no submission.
+describe("useQuoteWrite with no submission", () => {
+  function hookOf(first: QuoteInput | null) {
+    const fake = fakeFetch(() => json(200, { schemeId: 55, viaAgent: false }));
+    const confirm = vi.fn(async (_proposal: unknown, _runs: StepFn[]) => ({ result: { steps: [{ n: 1, state: "failed", message: "Synthetic" }], readBack: [], sideEffects: [] }, loadAgain: false }));
+    const confirmer = { runs: new Map(), running: false, confirm } as unknown as ReturnType<typeof useConfirm>;
+    const session = devSession();
+    const loop = { say: vi.fn() };
+    const hook = renderHook(({ quote }) => useQuoteWrite({ session, fetch: fake.fetch, onSessionEnded: () => {}, loop, confirmer, ingest: { quote, check: VALID, runAgain: () => true } }), { initialProps: { quote: first } });
+    return { ...hook, confirm, loop };
+  }
+
+  it("gives one step to the runner, and the reply names no attach", async () => {
+    const { result, confirm, loop } = hookOf({ ...QUOTE, submission: null });
+    expect(result.current.proposal?.title).toBe("New business from your answers");
+    expect(result.current.proposal?.change.steps.map((step) => step.operation)).toEqual(["quote.create"]);
+    act(() => result.current.confirm());
+    await waitFor(() => expect(loop.say).toHaveBeenCalledWith("assist", "Failed. Synthetic"));
+    expect(confirm.mock.calls[0]![1].map((run) => run.operation)).toEqual(["quote.create"]);
+    expect(result.current.runAgain).toBeUndefined();
+  });
+
+  it("starts again for the next form, with no pick and no confirmed proposal", async () => {
+    const { result, rerender } = hookOf({ ...QUOTE, submission: null, jobId: "11111111-1111-4111-8111-111111111111" });
+    act(() => result.current.pickClient({ clientId: 700001, name: "Synthetic Trading Ltd" } as never));
+    act(() => result.current.confirm());
+    await waitFor(() => expect(result.current.confirmed).toBe(true));
+    rerender({ quote: { ...QUOTE, submission: null, jobId: "22222222-2222-4222-8222-222222222222" } });
+    await waitFor(() => expect(result.current.confirmed).toBe(false));
+    expect(result.current.client).toBeNull();
+  });
+});

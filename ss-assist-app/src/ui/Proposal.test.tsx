@@ -391,3 +391,31 @@ describe("ContextPart", () => {
     expect(screen.getByText("Nothing read yet.")).toBeTruthy();
   });
 });
+
+// Slice 13 Task 47.
+describe("Get quote in the result", () => {
+  const steps = [makeStep({ n: 1, operation: "question-set.save" }), makeStep({ n: 2, operation: "question-set.publish", dependsOn: [1] })];
+  function show(publish: Record<string, unknown>, readOnly = false, given = true) {
+    const run = { result: { steps: [{ n: 1, state: "done", check: "matches" }, { n: 2, ...publish }], readBack: [], sideEffects: [] }, loadAgain: false };
+    const open = vi.fn();
+    const progress = { kind: "finished", run } as unknown as ConfirmProgress;
+    render(<ProposalView proposal={makeProposal({ change: { steps } })} number={1} session={session} readOnly={readOnly} progress={progress} getQuote={given ? { open, off: false } : undefined} />);
+    return { open, button: screen.queryByRole("button", { name: "Get quote" }) };
+  }
+
+  it("shows after a Publish whose read-back matches, and calls its handler", () => {
+    const { button, open } = show({ state: "done", check: "matches" });
+    fireEvent.click(button!);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([{ state: "done" }, { state: "failed", check: "differs" }, { state: "outcome unknown" }, { state: "not run" }])("does not show for a Publish with %j", (publish) => {
+    expect(show(publish).button).toBeNull();
+  });
+
+  it("does not show in a read-only session, or with no handler", () => {
+    expect(show({ state: "done", check: "matches" }, true).button).toBeNull();
+    cleanup();
+    expect(show({ state: "done", check: "matches" }, false, false).button).toBeNull();
+  });
+});
