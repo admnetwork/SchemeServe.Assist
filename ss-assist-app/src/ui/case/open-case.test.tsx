@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import answersRaw from "../../../test/fixtures/case/answers.json?raw";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { startOnLive, type LiveSession } from "../../../test/live-sessions";
 import type { ApiClient } from "../../client/api";
 import { SEARCH_SIZE } from "../../client/schemes";
 import type { SessionIdentity } from "../../client/session";
@@ -1100,14 +1101,26 @@ describe("the client of the case", () => {
   });
 });
 
-// Artboard C09: the case open on live. The case reads as on dev. Nothing offers a change.
+// Artboard C09: the case open on live with the own login. The case reads as on dev. Nothing offers a change.
+// A cookie session on live can write, so it shows the case as on dev (slice 13 spec, "Writes on live").
 describe("the case on live", () => {
-  async function openOnLive() {
-    const api = await start(routes({}, LIVE, "live"), "acme.schemeserve.com");
+  async function openOnLive(mode: LiveSession = "own") {
+    await startOnLive(mode, routes());
     openCase(String(CASE_ID));
     await caseOpen();
-    return api;
   }
+
+  it("shows the picker and no read-only text or label in a cookie session", async () => {
+    await openOnLive("cookie");
+    expect(proposalPanel().getByRole("group", { name: "Set the status of the latest record" })).toBeTruthy();
+    expect(within(proposalPanel().getByRole("list", { name: "The loop" })).queryByText("not available on live")).toBeNull();
+    expect(proposalPanel().queryByText(/Live is read only/)).toBeNull();
+    expect(proposalPanel().queryByText(/No status control on live/)).toBeNull();
+    const sources = within(contextPanel().getByRole("list", { name: "Sources" }));
+    expect(sources.getByRole("listitem", { name: "Documents on the case" })).toBeTruthy();
+    expect(sources.queryByText("Read only")).toBeNull();
+    expect(await within(screen.getByRole("log")).findByText(/^Case 620001 is open\. .* Pick a status to build a proposal\.$/)).toBeTruthy();
+  });
 
   it("says that Apply is not available on live, and that the status cannot be changed from Assist", async () => {
     await openOnLive();
@@ -1128,7 +1141,7 @@ describe("the case on live", () => {
   it("marks each case source as read only", async () => {
     await openOnLive();
     const sources = within(contextPanel().getByRole("list", { name: "Sources" }));
-    for (const name of ["Latest record", "History", "Answers", "Referrals"]) {
+    for (const name of ["Latest record", "History", "Answers", "Referrals", "Documents on the case"]) {
       const mark = within(sources.getByRole("listitem", { name })).getByText("Read only");
       // The lock icon comes before the words, as C09.
       expect(mark.firstElementChild?.tagName.toLowerCase()).toBe("svg");
@@ -1311,12 +1324,12 @@ describe("the documents on the case", () => {
   });
 
   it("lists the documents on live, because the list is a GET", async () => {
-    const api = await start(routes({ [`${LIVE}/documents/`]: documentList(2) }, LIVE, "live"), "acme.schemeserve.com");
+    const urls = await startOnLive("own", routes({ [`${DEV}/documents/`]: documentList(2) }));
     openCase(String(CASE_ID));
     await caseOpen();
     expect(documentsCard().getByText("Read only")).toBeTruthy();
     fireEvent.click(documentsCard().getByRole("button", { name: `Show ${DOCUMENTS}` }));
     expect(await documentsCard().findByText("Documents 1 to 2 of 2.")).toBeTruthy();
-    expect(documentCalls(api, LIVE).map((call) => call.url)).toEqual([`${LIVE}/documents/?Cases=${CASE_ID}&Skip=0&Size=50&SortBy=DocumentId&SortDirection=ASC`]);
+    expect(urls.filter((url) => url.startsWith(`${LIVE}/documents/`))).toEqual([`${LIVE}/documents/?Cases=${CASE_ID}&Skip=0&Size=50&SortBy=DocumentId&SortDirection=ASC`]);
   });
 });

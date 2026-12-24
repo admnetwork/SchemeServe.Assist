@@ -563,7 +563,7 @@ describe("Confirm", () => {
 });
 
 describe("live", () => {
-  it("shows the renewal step and the email warning in a cookie session, with no read-only text", async () => {
+  it("shows the renewal step with the email warning in a cookie session, and Confirm sends one write to live", async () => {
     const api = routes({ environment: "live" });
     await start(api, LIVE_HOST);
     await openScheme();
@@ -573,13 +573,18 @@ describe("live", () => {
     drop();
     await (await checkStatus()).findByText("Valid");
     await proposalPanel().findByRole("listitem", { name: "Step 1: Create the renewal" });
-    expect(proposalPanel().getByRole("button", { name: /^Confirm 2 changes on live$/ })).toBeTruthy();
+    const button = proposalPanel().getByRole("button", { name: "Confirm 2 changes on live" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    expect(proposalPanel().queryByText("Live is read only")).toBeNull();
     expect(proposalPanel().getByText("This is live. The change affects real customers.")).toBeTruthy();
     expect(proposalPanel().getByText(/On live the emails that the platform sends are real/)).toBeTruthy();
     expect(proposalPanel().queryByText(INGEST_COLUMN_TEXT.liveCheck)).toBeNull();
     expect(proposalPanel().queryByText(INGEST_COLUMN_TEXT.noWrite)).toBeNull();
     expect(proposalPanel().queryByText("not available on live")).toBeNull();
     expect(renewalCalls(api, LIVE)).toHaveLength(0);
+    fireEvent.click(button);
+    await resultShows("Done");
+    expect(renewalCalls(api, LIVE).map((call) => [call.init.method, call.url])).toEqual([["POST", "https://api.schemeserve.com/quote/renewal"]]);
   });
 
   it("shows no proposal and sends no renewal in an own session", async () => {

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import pageRaw from "../../../test/fixtures/case/record-page.json?raw";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { startOnLive } from "../../../test/live-sessions";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
@@ -484,6 +485,19 @@ describe("the case records of the open scheme", () => {
     expect(sources.getByText(SCHEME_NAME)).toBeTruthy();
     expect(sources.getByText("1 scheme, name and id only")).toBeTruthy();
     expect(sources.getByText("No case is open, so no answers or referrals were read.")).toBeTruthy();
+  });
+
+  it.each([
+    ["shows no Read only label on live in a cookie session", "cookie", 0],
+    ["shows the Read only label on live in an own session", "own", 1],
+  ] as const)("%s", async (_name, mode, labels) => {
+    await startOnLive(mode, routes());
+    await openScheme();
+    openFind();
+    await waitFor(() => expect(recordRows()).toHaveLength(3));
+    const sources = within(contextPanel().getByRole("list", { name: "Sources" }));
+    const row = sources.getByText("1 scheme, name and id only").closest("li")!;
+    expect(within(row).queryAllByText("Read only")).toHaveLength(labels);
   });
 
   it("opens the case of a picked row", async () => {

@@ -477,6 +477,25 @@ describe("only the Confirm button writes", () => {
   });
 });
 
+describe("the case on live with a cookie session", () => {
+  it("shows the picker, and takes one status change through Confirm to one write, with the live text and the email warning", async () => {
+    const api = server({ env: "live" });
+    await caseOnScheme(api, "live");
+    await pick("User Saved");
+    expect(proposalPanel().queryByText("Live is read only")).toBeNull();
+    expect(part("Change").getByText("This is live. The change affects real customers.")).toBeTruthy();
+    expect(part("Change").getByText(/On live the emails that the platform sends are real/)).toBeTruthy();
+    expect(confirmButton().disabled).toBe(false);
+    expect(setStatusCalls(api)).toHaveLength(0);
+    fireEvent.click(confirmButton());
+    const row = await result();
+    expect(row.getByText("done")).toBeTruthy();
+    expect(row.getByText("The record read again has the status User Saved.")).toBeTruthy();
+    expect(setStatusCalls(api).map((call) => [call.init.method, call.url])).toEqual([["POST", `https://api.schemeserve.com${SET_STATUS_PATH}`]]);
+    expect(JSON.parse(String(setStatusCalls(api)[0].init.body))).toEqual({ status: "User Saved" });
+  });
+});
+
 describe("the case on live with the own login", () => {
   it("shows no picker and no Confirm, and sends no call other than GET", async () => {
     const api = server({ env: "live" });
