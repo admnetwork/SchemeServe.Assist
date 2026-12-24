@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { col, page, q, setOf, yesNo } from "../../../test/property-owners-set";
+import { col, page, propertyOwnersSet, q, setOf, yesNo } from "../../../test/property-owners-set";
+import { makeScenario } from "../../../test/synthetic";
 import { checkMapping } from "../ingest/check-mapping";
 import type { Destination, Disposition, Fact, MappedValue } from "../ingest/facts";
+import { generateAnswers } from "./answers";
 import { compareAnswers } from "./compare-answers";
 import { submissionText, type Presentation } from "./document";
-import type { SubmissionItem } from "./submission-items";
+import type { GeneratorData } from "./make-sets";
+import { submissionPlan, type SubmissionItem } from "./submission-items";
 
 // The comparison of an ingestion with the known answers of a made-up document (slice 13 Task 39). All values are made up.
 
@@ -183,5 +186,30 @@ describe("compareAnswers", () => {
     const result = compare(document, []);
     expect(result.answers.map(({ label }) => label)).toEqual(["Roof"]);
     expect(result.apart).toMatchObject([{ label: "Turnover", reason: "typed" }]);
+  });
+
+  it("gives a whole score to an ingestion that maps each answer of a made set, and a missing answer for each one that it leaves out", { timeout: 20_000 }, () => {
+    for (const seed of ["one", "two", "three"]) {
+      const set = propertyOwnersSet();
+      const data = { set, lookups: new Map(), notRead: [], rules: { rules: [], problems: [], insurerNames: new Map(), questionTexts: new Map(), choiceQuestions: new Set(), checkSources: {} } } as unknown as GeneratorData;
+      const plan = submissionPlan(data, { answers: generateAnswers(set, makeScenario({ seed })) }, { quoteType: "FirstPremium" });
+      const items = plan.sections.flatMap((section) => section.items);
+      const lineOf = ({ label, row, values }: SubmissionItem) => `${row ? `${row.table} ${row.number}: ` : ""}${label}: ${values.join(" ")}`;
+      const document: Presentation = {
+        ...documentOf([]),
+        sections: plan.sections.map(({ title, items: own }) => ({ title, items: own, blocks: [{ kind: "list", title: null, statements: own.map((item) => ({ text: lineOf(item), ids: [item.id] })) }] })),
+      };
+      const mapped = (skip: number) => {
+        const used = items.filter((_, index) => index !== skip);
+        const facts = used.map((item, index): Fact => ({ id: `f${index}`, topic: "t", label: "l", value: item.values.join(" "), source: "submission", quote: lineOf(item) }));
+        const dispositions = used.map((item, index): Disposition => ({ factId: `f${index}`, state: "mapped", ...item.target, conversion: "Made up" }));
+        return compareAnswers(document, checkMapping({ facts, dispositions }, submissionText(document), set, "FirstPremium"), set, "FirstPremium", new Set());
+      };
+      const whole = mapped(-1);
+      expect(whole.extras, seed).toEqual([]);
+      expect(whole.answers.length, seed).toBeGreaterThan(5);
+      expect(whole.answers.filter(({ state }) => state !== "right"), seed).toEqual([]);
+      expect(mapped(0).answers.filter(({ state }) => state !== "right").map(({ state }) => state), seed).toEqual(["missing"]);
+    }
   });
 });
