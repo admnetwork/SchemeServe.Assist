@@ -774,7 +774,7 @@ describe("the Raw form control", () => {
     await openScheme();
     await openRules();
     fireEvent.click(proposalPanel().getByRole("checkbox", { name: "Raw form" }));
-    expect(setItem.mock.calls.map(([key]) => key).filter((key) => key !== PANEL_SIZES_KEY)).toEqual([]);
+    expect(setItem.mock.calls.map((call: unknown[]) => call[0]).filter((key: unknown) => key !== PANEL_SIZES_KEY)).toEqual([]);
   });
 });
 
