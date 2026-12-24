@@ -12,14 +12,14 @@ import { xmlText } from "./xml";
 //   and 15 digits in a number.
 //   https://support.microsoft.com/en-us/office/excel-specifications-and-limits-1672b34d-7043-467e-8e27-269d656771c3
 // - The names of the sheets: https://support.microsoft.com/en-us/office/rename-a-worksheet-3f1f7148-ee83-404d-8ef0-9ff99fbad1f9
-// - quotePrefix: ISO/IEC 29500-1, 18.8.45, xf.
+// - quotePrefix: ISO/IEC 29500-1, xf (Format).
 //   https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.spreadsheet.cellformat
 
 // A text stays text, also "007" and "=1+1". An empty text is an empty cell. An id with more than 15 digits must be a text.
 export type XlsxCell = string | number;
 
 export type XlsxSheet = {
-  // 1 to 31 characters. The writer refuses a name that Excel does not permit. It never changes a name.
+  // 1 to 31 characters. The writer refuses a name that Excel or XML does not permit. It never changes a name.
   name: string;
   // The text of the head row, one for each column. The row has a filter and stays in view.
   head: readonly string[];
@@ -35,7 +35,8 @@ const MAX_TEXT = 32_767;
 const MAX_LINE_FEEDS = 253;
 const MAX_NAME = 31;
 
-// Excel keeps 15 digits of a number. From here up, it can show other digits than the caller gave.
+// The limit of this writer for a number, above and below 0. Excel keeps 15 digits, so it can change a digit of a longer
+// whole number, such as a long id.
 const NUMBER_LIMIT = 1e15;
 
 // The text in one part of a long text. The rest of the cell is for the two marks and their two line feeds.
@@ -53,10 +54,10 @@ const MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const RELATION = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 // The index of each cell format in cellXfs of the styles part.
-const FORMAT = { head: 1, number: 2, text: 3, quotedText: 4 };
+const FORMAT = { head: 1, number: 2, text: 3 };
 
 // Excel reads _x0041_ in a text as the character with that code. So the writer escapes the underscore that starts such a
-// form. Source: ISO/IEC 29500-1, 22.9.2.19, ST_Xstring.
+// form. The type of the text is ST_Xstring in sml.xsd.
 const excelText = (text: string) => xmlText(text.replace(/_(?=x[0-9A-Fa-f]{4}_)/g, "_x005F_"));
 
 function columnName(index: number): string {
@@ -104,14 +105,14 @@ function continuedRows(row: readonly XlsxCell[]): (readonly XlsxCell[])[] {
   return Array.from({ length: count }, (_, index) => cells.map((parts) => (parts.length === 1 ? parts[0] : (parts[index] ?? ""))));
 }
 
-// A cell of the type inlineStr is always text, and never a formula. But when a person edits the cell, Excel reads the
-// text again, and "=1+1" becomes a formula. quotePrefix is the apostrophe that a person types to prevent that. It is not
-// part of the text. xml:space keeps the spaces at the ends of a text. Excel writes it also, but sml.xsd does not list it.
-function cellXml(cell: XlsxCell, reference: string, format?: number): string {
+// A cell of the type inlineStr is always text, and never a formula. But when a person edits the cell, Excel reads the text
+// again. Then "=1+1" becomes a formula, "007" becomes 7, and "1/2" becomes a date. So each text of the body has quotePrefix,
+// the apostrophe that a person types to prevent that. It is not part of the text.
+// xml:space keeps the spaces at the ends of a text. Excel writes it also, but sml.xsd does not list it.
+function cellXml(cell: XlsxCell, reference: string, format = FORMAT.text): string {
   if (cell === "") return "";
   if (typeof cell === "number") return `<c r="${reference}" s="${FORMAT.number}"><v>${cell}</v></c>`;
-  const style = format ?? (/^[=+\-@]/.test(cell) ? FORMAT.quotedText : FORMAT.text);
-  return `<c r="${reference}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${excelText(cell)}</t></is></c>`;
+  return `<c r="${reference}" s="${format}" t="inlineStr"><is><t xml:space="preserve">${excelText(cell)}</t></is></c>`;
 }
 
 const lineWidth = (cell: XlsxCell) => String(cell).split("\n").reduce((most, line) => Math.max(most, line.length), 0);
@@ -128,7 +129,7 @@ function sheetPart({ name, head, rows }: XlsxSheet, isFirst: boolean): { xml: st
     row.forEach((cell, column) => {
       // The comparison is also false for NaN.
       if (typeof cell === "number" && !(Math.abs(cell) < NUMBER_LIMIT)) {
-        throw new Error(`The sheet "${name}", row ${index + 1}, column "${head[column]}": Excel cannot hold the number ${cell} exactly.`);
+        throw new Error(`The sheet "${name}", row ${index + 1}, column "${head[column]}": the number ${cell} is not between -1e15 and 1e15. Pass such a value as text.`);
       }
     });
   });
@@ -165,11 +166,11 @@ function checkNames(sheets: readonly XlsxSheet[]): void {
   const seen = new Set<string>();
   for (const { name } of sheets) {
     const key = name.toLowerCase();
-    // "History" is a name that Excel keeps for itself.
-    if (name.trim() === "" || name.length > MAX_NAME || /[\\/?*:[\]\u0000-\u001F]|^'|'$/.test(name) || key === "history") {
+    // "History" is a name that Excel keeps for itself. \p{Cs} is a lone surrogate, which XML does not permit.
+    if (name.trim() === "" || name.length > MAX_NAME || /[\\/?*:[\]\u0000-\u001F\uFFFE\uFFFF]|\p{Cs}|^'|'$/u.test(name) || key === "history") {
       throw new Error(
         `Excel does not permit the sheet name "${name}". A name has 1 to ${MAX_NAME} characters, and none of \\ / ? * : [ ]. ` +
-          `It has no apostrophe at its start or its end, and it is not "History".`,
+          `It has no apostrophe at its start or its end, no control character or broken character, and it is not "History".`,
       );
     }
     if (seen.has(key)) throw new Error(`Two sheets have the name "${name}".`);
@@ -202,10 +203,9 @@ const STYLES_XML = (() => {
     '<fill><patternFill patternType="solid"><fgColor rgb="FFE7ECF3"/><bgColor indexed="64"/></patternFill></fill></fills>' +
     '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-    '<cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+    '<cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
     format('fontId="1" fillId="2" applyFont="1" applyFill="1"', wrap) +
     format('fontId="0" fillId="0"') +
-    format('fontId="0" fillId="0"', wrap) +
     format('fontId="0" fillId="0" quotePrefix="1"', wrap) +
     '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'
   );
