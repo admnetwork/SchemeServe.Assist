@@ -698,6 +698,13 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] Manual check by Nic in Chrome and in one other browser.
 - [x] `pnpm test` and `pnpm build` pass.
 
+**After the first use on dev (2026-12-24):**
+
+A recording now goes out in parts of 28 seconds. Each part is one window of the speech model. The page names each part with no text or with doubtful text. The join of two parts removes only equal words. In noise, a few words can thus show two times.
+
+- [ ] Nic or Ben dictates a similar text again on dev, near the microphone and far from it.
+- [ ] After that trial, Nic decides if the join must cut both texts by the time of each word.
+
 **Known limit:** The page can stop for more than two seconds just as the recording ends. The last quarter of a second can then be lost with no message.
 
 **Dependencies:** Task 24, Task 11
