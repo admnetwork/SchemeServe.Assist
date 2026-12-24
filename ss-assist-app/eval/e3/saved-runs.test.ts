@@ -47,7 +47,7 @@ vi.mock("./score", async (importOriginal) => {
 const plain = (_: string, value: unknown) => (value instanceof Map ? [...value] : value);
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value, plain)).digest("hex").slice(0, 16);
 
-// Score each case of a run by itself. An older run has no reply for a case that came later, and the scorer then leaves that
+// Score each case of a run by itself, in the units of at most 40 questions of these runs. An older run has no reply for a case that came later, and the scorer then leaves that
 // case out.
 function scored(run: string) {
   const parsed = parseQuestionSet(JSON.parse(readFileSync(join(INPUTS, E3_DEFAULT_QUESTION_SET), "utf8")));
@@ -59,7 +59,7 @@ function scored(run: string) {
   spy.mockClear();
   for (const one of cases.cases) {
     const input = { cases: { ...cases, cases: [one] }, submissions };
-    summarizeE3(lines, E3_DEFAULT_CONFIGURATIONS, input, e3Plan(input, parsed.set, lookups));
+    summarizeE3(lines, E3_DEFAULT_CONFIGURATIONS, input, e3Plan(input, parsed.set, lookups, undefined, 40));
   }
   return { cases: spy.mock.calls.length, input: hash(spy.mock.calls), result: hash(spy.mock.results.map(({ value }) => value)) };
 }

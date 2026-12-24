@@ -11,7 +11,6 @@ import {
   joinUnits,
   runUnits,
   sliceForModel,
-  UNIT_MAX_QUESTIONS,
   UNIT_OUTPUT_RESERVE_TOKENS,
   UNIT_PARALLEL_LIMIT,
   UNIT_RESERVED_TOKENS,
@@ -182,38 +181,45 @@ describe("sliceForModel with the fact list", () => {
   it("counts the fact list of the extract-facts task in each unit", () => {
     const c = contextOfCounts([10]);
     const facts = [{ id: "fact-1", label: "Start date", value: "1 June 2026", quote: "Start date: 1 June 2026" }];
-    const slice = sliceForModel(c, SUBMISSION, LARGE_WINDOW, UNIT_MAX_QUESTIONS, facts);
+    const slice = sliceForModel(c, SUBMISSION, LARGE_WINDOW, undefined, facts);
     if (!slice.ok) throw new Error("The slice failed.");
     expect(slice.units[0]!.tokens).toBe(estimateTokens(SUBMISSION) + estimateTokens(factListText(facts)) + estimateTokens(JSON.stringify(slice.units[0]!.context)) + OVERHEAD);
     // A window that the unit fits with no facts, and does not fit with them.
     const tight = slice.units[0]!.tokens - 1;
     expect(sliceForModel(c, SUBMISSION, tight).ok).toBe(true);
-    expect(sliceForModel(c, SUBMISSION, tight, UNIT_MAX_QUESTIONS, facts).ok).toBe(false);
+    expect(sliceForModel(c, SUBMISSION, tight, undefined, facts).ok).toBe(false);
   });
 });
 
 describe("sliceForModel, small units of whole pages", () => {
-  // The first real E3 run of 2026-11-27 sent the whole context of 232 questions in one call, and each call timed out.
-  it("holds at most 40 questions in a unit", () => {
-    expect(UNIT_MAX_QUESTIONS).toBe(40);
-  });
-
-  it("gives units of at most 40 questions, of whole pages in set order, with every page once", () => {
+  // Nic, 2026-12-24: the limit of 40 questions came from the time limit of a call that does not stream.
+  it("has no limit of questions by default, so the window of the model sets the units", () => {
     const c = contextOfCounts([10, 25, 5, 40, 3, 12, 30, 0]);
     const slice = sliceForModel(c, SUBMISSION, LARGE_WINDOW);
     if (!slice.ok) throw new Error("The slice failed.");
+    expect(slice.units.map((unit) => unit.pageIds)).toEqual([c.pages.map((p) => p.pageId)]);
+    const tight = sliceForModel(c, SUBMISSION, slice.units[0]!.tokens - 1);
+    if (!tight.ok) throw new Error("The slice failed.");
+    expect(tight.units.length).toBeGreaterThan(1);
+    expect(tight.coverage.map((entry) => entry.pageId)).toEqual(c.pages.map((p) => p.pageId));
+  });
+
+  it("gives units of at most the given number of questions, of whole pages in set order, with every page once", () => {
+    const c = contextOfCounts([10, 25, 5, 40, 3, 12, 30, 0]);
+    const slice = sliceForModel(c, SUBMISSION, LARGE_WINDOW, 40);
+    if (!slice.ok) throw new Error("The slice failed.");
     expect(slice.units.map((unit) => unit.pageIds)).toEqual([["P1", "P2", "P3"], ["P4"], ["P5", "P6"], ["P7", "P8"]]);
     for (const unit of slice.units) {
-      expect(unit.context.pages.reduce((sum, p) => sum + p.questions.length, 0)).toBeLessThanOrEqual(UNIT_MAX_QUESTIONS);
+      expect(unit.context.pages.reduce((sum, p) => sum + p.questions.length, 0)).toBeLessThanOrEqual(40);
       expect(unit.context.pages.map((p) => p.pageId)).toEqual(unit.pageIds);
       expect(unit.tokens).toBe(estimateTokens(SUBMISSION) + estimateTokens(JSON.stringify(unit.context)) + OVERHEAD);
     }
     expect(slice.coverage.map((entry) => entry.pageId)).toEqual(c.pages.map((p) => p.pageId));
   });
 
-  it("gives a page with more than 40 questions a unit of its own, and never splits it", () => {
+  it("gives a page with more questions a unit of its own, and never splits it", () => {
     const c = contextOfCounts([5, 171, 5, 41]);
-    const slice = sliceForModel(c, SUBMISSION, LARGE_WINDOW);
+    const slice = sliceForModel(c, SUBMISSION, LARGE_WINDOW, 40);
     if (!slice.ok) throw new Error("The slice failed.");
     expect(slice.units.map((unit) => unit.pageIds)).toEqual([["P1"], ["P2"], ["P3"], ["P4"]]);
     expect(slice.units[1]!.context.pages[0]!.questions).toHaveLength(171);
@@ -247,7 +253,7 @@ const unitDispositions = (unitId: string): Disposition[] => [{ factId: "fact-1",
 
 describe("runUnits", () => {
   const c = contextOfCounts([40, 40, 40, 40, 40, 40, 40]);
-  const slice = sliceForModel(c, SUBMISSION, LARGE_WINDOW);
+  const slice = sliceForModel(c, SUBMISSION, LARGE_WINDOW, 40);
   if (!slice.ok) throw new Error("The slice failed.");
 
   it("runs the units in parallel, at most 4 at a time", async () => {
@@ -337,7 +343,7 @@ describe("joinUnits", () => {
     ],
     lookups: {},
   };
-  const slice = sliceForModel(c, SUBMISSION, LARGE_WINDOW);
+  const slice = sliceForModel(c, SUBMISSION, LARGE_WINDOW, 40);
   if (!slice.ok) throw new Error("The slice failed.");
   const q1 = { kind: "question", name: "Q1" } as const;
   const roof = { kind: "cell", table: "MP", column: "Roof", row: 0 } as const;
@@ -405,7 +411,7 @@ describe("joinUnits", () => {
 
   it("keeps a cover date in the first unit when no page of the job asks the date", () => {
     const noDate: MappingContext = { pages: c.pages.slice(0, 2), lookups: {} };
-    const two = sliceForModel(noDate, SUBMISSION, LARGE_WINDOW);
+    const two = sliceForModel(noDate, SUBMISSION, LARGE_WINDOW, 40);
     if (!two.ok) throw new Error("The slice failed.");
     const cover = { kind: "cover", field: "inceptionDate" } as const;
     const joined = joinUnits(FACTS, two, [

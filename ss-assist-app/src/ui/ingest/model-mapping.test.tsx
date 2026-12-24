@@ -76,6 +76,9 @@ const SUBMISSION_TEXT = `${SAMPLE_SUBMISSION_TEXT}${TRADE_LINE}\n${SHOP_LINE}\n$
 const TRADE_LOOKUP_ID = 9060;
 const TRADE_LOOKUP_PATH = `/datalookups/${TRADE_LOOKUP_ID}`;
 
+// The units of these tests have at most 40 questions, so that a job has more than one unit.
+vi.mock("../../domain/ingest/units", async (original) => ({ ...(await original<typeof import("../../domain/ingest/units")>()), UNIT_MAX_QUESTIONS: 40 }));
+
 // The sample set, and a last page of 41 extra questions with a long list. A page with more than 40 questions is a unit
 // of its own, so the job has two units: the three sample pages, then the extra page.
 // With late, the extra page also has a required gate, a kind that the gate shows with the default "Shop", and a shop
