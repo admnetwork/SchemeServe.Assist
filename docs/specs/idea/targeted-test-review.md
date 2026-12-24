@@ -79,7 +79,7 @@ The sample is small, and the reviewer read each test before the choice of the br
 
 1. **Make the tests faster**. Part of this is complete (2026-12-24). See [Faster UI tests](../../testing-patterns.md#faster-ui-tests). What remains is to profile the 20 slowest UI files again.
 2. **Read the lists that can hide an error**. This is complete (2026-12-24). See "Results so far".
-3. **Break the source by a script, not by an agent**. The random sample shows that only a break of the product finds a missing case. A script makes small breaks in the source files with the highest risk: it removes a condition, turns a comparison around, or removes a guard. It runs only the tests that can reach each file. A person or an agent reads only the breaks that no test caught. Start with one file to measure the time and the share of useful results. Include tokens, browser storage, and the rule that the Worker never calls SchemeServe.
+3. **Break the source by a script, not by an agent**. The trial is complete (2026-12-24). [Tests that we can trust](test-trust-plan.md) has the numbers and the next tasks.
 4. **Take a small random sample of the files that nobody read**. This is complete (2026-12-24). See "Results so far".
 5. **Tidy the tests of low value**. Merge `prompt-sentence` and `constant-copy` into tables. This has the lowest priority, because it saves almost no time.
 
