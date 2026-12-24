@@ -5,6 +5,7 @@ import { cookieLiveSession, ownLiveSession } from "../../../test/live-sessions";
 import { fakeFetch, json } from "../../../test/fake-fetch";
 import type { Session } from "../../client/session";
 import type { Proposal } from "../../domain/proposal";
+import { useJobs } from "../usage/useJobs";
 import type { OpenCase } from "./useOpenCase";
 import { useStatusChange } from "./useStatusChange";
 
@@ -31,7 +32,10 @@ function pickOn(session: Session) {
     add: vi.fn(({ proposal }: { proposal: Proposal }) => void added.push(proposal)),
     say: vi.fn(),
   } as unknown as Parameters<typeof useStatusChange>[0]["loop"];
-  const { result } = renderHook(() => useStatusChange({ session, fetch: fake.fetch, loop, openCase: OPEN_CASE, isOpen: () => true, readCaseAgain: () => {} }));
+  const { result } = renderHook(() => {
+    const jobs = useJobs("case", session, fake.fetch);
+    return useStatusChange({ session, jobs, loop, openCase: OPEN_CASE, isOpen: () => true, readCaseAgain: async () => {} });
+  });
   let id: string | undefined;
   act(() => {
     id = result.current.pick("User Saved");

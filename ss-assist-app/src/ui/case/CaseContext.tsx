@@ -284,7 +284,8 @@ function ClientName({ openCase }: { openCase: OpenCase }) {
 export type CaseColumnProps = {
   state: OpenCaseState;
   questions: CaseQuestions;
-  // True in a read-only session, which is the own login on live. Apply is then not available, and the place of the status control says why (artboard C09).
+  // True in a read-only session, which is the own login on live. Apply is then not available, and the place of
+  // the status control says why (artboard C09).
   readOnly: boolean;
   // Opens the rules view on its Test tab with this case. Absent when the scheme of the case is not open yet.
   onTestRules?: () => void;
