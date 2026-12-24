@@ -25,6 +25,7 @@ export const UNFILLED_TEXT = {
   password: "Assist does not make a password.",
   "outside-service": "The answer comes from a service outside the question set.",
   "set-by-scheme": "The person cannot change the question, and it has no default.",
+  "bad-default": "The person cannot change the question, and its default is not valid.",
   "no-known-value": "Assist does not know the form of the answer for this question type.",
   "in-play-unknown": "Assist cannot tell if the question is in play.",
   "fixed-answer": "The fixed answer is not valid.",
@@ -166,6 +167,18 @@ function dateCandidates(random: Random, request: ValueRequest, context: ValueCon
   return [...fromCover, ...drawn, ...near].filter((date) => (limit.first === null || date >= limit.first) && (limit.last === null || date <= limit.last));
 }
 
+// The date limits of Core on one value. Core reads an empty date as the year 1 (RES:193-216), so an empty date fails a
+// minimum limit. A date within one day of a limit depends on the time of the check.
+export function dateLimit(value: string, limits: DateLimits, today: string): Match {
+  const { first, last } = dateWindow([limits], today);
+  if (value === "") return first === null ? MATCH.yes : MATCH.no;
+  if (first === null && last === null) return MATCH.yes;
+  if (!isDate(value)) return { known: false, reason: "Code reads only a date as yyyy-MM-dd." };
+  if ((first === null || value >= first) && (last === null || value <= last)) return MATCH.yes;
+  const isNear = (first !== null && value === addDays(first, -1)) || (last !== null && value === addDays(last, 1));
+  return isNear ? { known: false, reason: "The date is on the limit, so the time of the check decides." } : MATCH.no;
+}
+
 // ---- Numbers ----
 
 const plain = (value: number) => String(Number(value.toFixed(4)));
@@ -195,11 +208,11 @@ function numberCandidates(random: Random, request: ValueRequest, context: ValueC
 type TextKind = "email" | "phone" | "mobile" | "postcode" | "firstName" | "surname" | "person" | "company" | "address" | "description" | "title" | "count" | "birth" | "sortCode" | "register" | "other";
 
 // The words of a number that a register or a bank gives, such as "Company registration number" and "VAT No".
-const REGISTERS = String.raw`\b(?:company|companies house|charity|vat|tax|paye|fca|firm|registration|registered|national insurance|ni|nhs|passport|licen[cs]e|bank|account|card|policy)`;
+const REGISTERS = String.raw`\b(?:company|companies house|charity|charity commission|vat|tax|paye|fca|firm|registration|registered|national insurance|ni|nhs|passport|licen[cs]e|bank|account|card|policy)`;
 const REGISTER_NUMBER = new RegExp(
   [
     String.raw`${REGISTERS}(?:[\s./#-]+\w+){0,3}?[\s./#-]+(?:number(?!\s+of\b)|ref(?:erence)?\b)`,
-    String.raw`${REGISTERS}(?:[\s./#-]+(?:reg|registration|registered|house|account|policy))*[\s./#-]+no\b`,
+    String.raw`${REGISTERS}(?:[\s./#-]+(?:reg|registration|registered|house|account|policy))*[\s./#-]+nos?\b`,
     String.raw`\b(?:vrn|utr|frn|crn|nino|iban)\b`,
   ].join("|"),
   "i",
@@ -315,6 +328,16 @@ function lookupOf(rule: Rule, context: ValueContext): readonly string[] | undefi
 function readLookup(raw: string, { lookups }: ValueContext): readonly string[] | undefined {
   const id = lookupIdOf(raw);
   return lookups.get(raw) ?? (id === null ? undefined : lookups.get(String(id)));
+}
+
+// The lookup check of a question type (VD:415-445, RES:256-300). An empty value fails, because Core finds no route for it
+// (docs/core-issues/r24-empty-table-lookup-column-fails.md).
+export function lookupMatch(raw: string, value: string, context: ValueContext): Match {
+  if (value === "") return MATCH.no;
+  const options = readLookup(raw, context);
+  if (options === undefined) return { known: false, reason: UNFILLED_TEXT["lookup-not-read"] };
+  if (sendable(options).some((option) => upper(option) === upper(value))) return MATCH.yes;
+  return options.some((option) => upper(option).includes(upper(value))) ? { known: false, reason: "The value is only a part of an entry of the lookup." } : MATCH.no;
 }
 
 const isTrue = (match: Match) => match.known && match.value;
@@ -460,6 +483,22 @@ function usesDefault(request: ValueRequest): boolean {
   return !hasText || ["other", "register"].includes(textKind(request));
 }
 
+// The default as an answer that the question takes, or null. Core refuses its own default when it is not an option
+// (VD:345-373) or not an entry of the lookup (VD:415-445).
+function validDefault(request: ValueRequest, context: ValueContext): string | null {
+  const { type } = request;
+  const value = request.fallback!;
+  if (type === "CheckBox") return value === "checked" ? value : null;
+  if (type !== null && DATE_TYPES.includes(type)) return isDate(value) ? value : null;
+  if (type !== null && (isNumberControl(type) || MORE_NUMBER_TYPES.includes(type))) return /^-?\d+(?:\.\d+)?$/.test(value) ? value : null;
+  const isLookup = type !== null && LOOKUP_TYPES.includes(type);
+  if (!isLookup && request.options === null) return value;
+  const read = isLookup ? (request.lookupId === null ? undefined : readLookup(request.lookupId, context)) : request.options!;
+  // Assist cannot check a lookup that it did not read, so the default does not go out.
+  const options = isLookup ? sendable(read ?? []) : (read ?? []).filter((option) => !isPlaceholder(option) && !option.includes("|"));
+  return options.find((option) => foldOption(option) === foldOption(value)) ?? null;
+}
+
 // Why a value must not go out, or null. A register number can belong to a real company, so a question that asks for one
 // takes a text only.
 function blockedBy(request: ValueRequest, value: string): "register-number" | "real-contact" | null {
@@ -479,8 +518,11 @@ export function makeValue(request: ValueRequest, context: ValueContext, refused:
   const values = "values" in made ? [...made.values] : [];
   // Half of the seeds keep the default of the question. When no other value passes, each seed keeps it.
   if (usesDefault(request)) {
-    if (random() < 0.5) values.unshift(request.fallback!);
-    else values.push(request.fallback!);
+    const isFirst = random() < 0.5;
+    const value = validDefault(request, context);
+    if (value === null && (request.type === "Hidden" || request.readOnly)) return { ok: false, reason: "bad-default", detail: null };
+    if (value !== null && isFirst) values.unshift(value);
+    else if (value !== null) values.push(value);
   }
   if (values.length === 0 && !("values" in made)) return { ok: false, ...made };
   const short = values.filter((value) => request.maxLength <= 0 || value.length <= request.maxLength);
@@ -505,7 +547,9 @@ export function checkFixed(request: ValueRequest, value: string, context: ValueC
   const rules = context.rules.get(upper(request.baseName)) ?? [];
   const broken = rules.find((rule) => isFalse(holds(rule, value, context)));
   if (value === "") {
-    if (request.required || (type !== null && LOOKUP_TYPES.includes(type))) return { ok: false, reason: "fixed-answer", detail: "The question needs an answer." };
+    // Core reads the limits of the first entry only: the question, or the table of a column.
+    const isEarly = request.limits[0] !== undefined && isFalse(dateLimit(value, request.limits[0], context.today));
+    if (request.required || isEarly || (type !== null && LOOKUP_TYPES.includes(type))) return { ok: false, reason: "fixed-answer", detail: "The question needs an answer." };
     return broken === undefined ? { ok: true, value } : { ok: false, reason: "fixed-answer", detail: ruleText(broken) };
   }
   const isChoice = request.options !== null && (request.part === null || request.part === "Title");

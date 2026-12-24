@@ -428,6 +428,22 @@ describe("the verdict on the answers that Core reads", () => {
     expect(run(files, { rows: { T: 3 } }).verdict).toBe("invalid");
   });
 
+  // Core gives row 0 of a table no state (IVS:96-129), but a rule for row 0 of a multi-page still reads its value.
+  it("reads the value of row 0 of a table for the same row of a multi-page, and gives that row no state", () => {
+    const columns = [col("P", "Text"), col("Q", "Text")];
+    const read = setOf([page("Page1", [q("T", "TableControl", { columns }), q("M", "MultiPage", { columns: [col("P", "Text", { required: true })] })], [show("M_P", rule("T_P", "EQUAL", "String", ""))])]);
+    const hidden = setOf([
+      page("Page1", [q("C", "Text"), q("T", "TableControl", { columns }), q("M", "MultiPage", { columns: [col("P", "Text", { required: true })] })], [
+        hide("T_Q", rule("C", "NOT_EQUAL", "String", "")),
+        show("M_P", rule("T_Q", "NOT_EQUAL", "String", "Yes")),
+      ]),
+    ]);
+    for (const seed of seeds) {
+      expect(run(read, { seed, rows: { T: 2, M: 1 } })).toMatchObject({ verdict: "valid", failures: [] });
+      expect(run(hidden, { seed, rows: { T: 2, M: 1 } })).toMatchObject({ verdict: "invalid", failures: [{ name: "M_P_Row#0", problem: "fails", rule: "required" }] });
+    }
+  });
+
   it("gives a name in changing only when no other list has it", () => {
     const set = setOf([
       page("Page1", [q("A", "Radio", { options: options("Yes") }), q("B", "Radio", { options: options("Yes") }), q("T", "TableControl", { columns: [col("K", "Text", { required: true })] })], [
