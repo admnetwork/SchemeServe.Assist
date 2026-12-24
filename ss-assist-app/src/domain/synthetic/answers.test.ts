@@ -232,6 +232,22 @@ describe("triggers on a row, with the result worked out by hand", () => {
     expect(names(type, "Shop", "Shop", "House")).toEqual(["T_Kind_Row#0", "T_Kind_Row#1", "T_Kind_Row#2", "T_Rooms_Row#2", "T_Trade_Row#0", "T_Trade_Row#1", "T_Note_Row#2", "Survey"]);
   });
 
+  // Core always reads row 0 of a multi-page, and never reads row 0 of a table (GetMultiRowIndexes, IVS:84-100). So a rule
+  // from outside the table reads the later rows only. The quote still writes row 0, so its own columns keep their answers.
+  it("lets row 0 of a multi-page, and not of a table, bring a question outside it into play", () => {
+    expect(names("MultiPage", "Shop", "House")).toEqual(["T_Kind_Row#0", "T_Kind_Row#1", "T_Rooms_Row#1", "T_Trade_Row#0", "T_Note_Row#1", "Survey"]);
+    expect(names("TableControl", "Shop", "House")).toEqual(["T_Kind_Row#0", "T_Kind_Row#1", "T_Rooms_Row#1", "T_Trade_Row#0", "T_Note_Row#1"]);
+    expect(names("MultiPage", "Shop")).toEqual(["T_Kind_Row#0", "T_Trade_Row#0", "Survey"]);
+    expect(names("TableControl", "Shop")).toEqual(["T_Kind_Row#0", "T_Trade_Row#0"]);
+  });
+
+  it("names only the required column that Core asks for in row 0 of a multi-page with no rows", () => {
+    // T_Kind has no answer, so the rules of T_Rooms and T_Trade are false.
+    const result = run(set("MultiPage"), { rows: { T: 0 } });
+    expect(result.answers).toEqual([]);
+    expect(result.unfilled).toEqual([{ name: "T", required: true, reason: "too-few-rows", detail: "0 of 1: T_Kind" }]);
+  });
+
   it("names only the required column that Core asks for when a table has one row", () => {
     // Core then checks the bare names. T_Kind has no answer, so the rules of T_Rooms and T_Trade are false.
     const result = run(set("TableControl"), { rows: { T: 1 }, fixed: { "T_Kind_Row#0": "House" } });
