@@ -219,3 +219,16 @@ it("gives the person a cover that Assist did not move", () => {
   expect(texts).toContain('"Hull cover required?" is asked one time for the policy, but "Hull sum insured" is asked for each item of "Boats".');
   expect(texts).not.toMatch(/BoatsTbl|HullYN/);
 });
+
+it("names a cover that the specification gives to each item, and one with no clear table", () => {
+  for (const [note, title, text] of [
+    ["Applies per boat", CORRECTION_TEXT.changed, '"Legal cover required?" is now asked for each item of "Boats", because the specification asks it for each item.'],
+    ["Applies per vessel", CORRECTION_TEXT.notMoved, '"Legal cover required?" is asked one time for the policy, but the specification asks it for each item. Assist did not move it, because it is not clear which table has these items.'],
+  ] as const) {
+    const bodies = [rows("B1 | Boat name | Text | Yes | "), rows(`C1 | Legal cover required? | Yes/No | Yes | ${note}`)];
+    const build = kennel({ operations: [addTable("PageKennel", "BoatsTbl", [], { text: "Boats", columns: [item("BoatName", { text: "Boat name" })] })] }, { operations: [q("LegalYN", "Legal cover required?", "YesNo")] });
+    render(<SpecCorrection corrections={startCorrections(build, checklistOf(...bodies))} sections={sectionsOf(...bodies)} off={false} canCorrectAgain={false} onCorrectAgain={vi.fn()} />);
+    expect(items(title).join("\n")).toContain(text);
+    cleanup();
+  }
+});

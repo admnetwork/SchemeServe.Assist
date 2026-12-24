@@ -45,7 +45,7 @@ describe("a cover with its sum insured in each item", () => {
     expect(conditionRecords(build).map(({ question, target, state }) => [question, target, state])).toEqual([["Boats_HullYN", "Boats_HullSI", "built"], ["Boats_TrailerYN", "Boats_TrailerValue", "built"]]);
     expect(conditionsOf(build)[0]!.conditions[0]).toMatchObject({ question: "Boats_HullYN" });
     const { state } = findSection(build, "section-2");
-    expect(state.state === "built" && state.items).toContainEqual({ sectionId: "section-2", kind: "column", formName: "Boats", column: "HullYN" });
+    expect(state.state === "built" && state.items).toContainEqual({ sectionId: "section-2", kind: "column", formName: "Boats", column: "HullYN", isMoved: true });
     expect(state.state === "built" && state.items.some((one) => one.kind === "question" && one.formName === "HullYN")).toBe(false);
     expect(compareBuild(checklist, build).flatMap(({ matches }) => matches).map(({ name }) => name)).toContain("Boats_HullYN");
     expect(compareBuild(checklist, build).flatMap(({ faults }) => faults).filter(({ kind }) => kind !== "required")).toEqual([]);
@@ -128,6 +128,15 @@ describe("a question that stays on its page", () => {
   it.each([
     "One cover for the whole policy",
     "Applies at policy level",
+    "One answer covers every boat",
+    "Same for each boat",
+    "One cover for the whole fleet",
+    "Blanket cover",
+    "Blanket basis for all boats",
+    "Asked once",
+    "Policy cover",
+    "Flat premium, one cover for the whole policy",
+    "Refer if selected: the cover is for the whole policy",
     "Policy-wide",
     "The sum insured is for all boats together",
     "One limit for the whole policy, not per boat",
@@ -139,6 +148,7 @@ describe("a question that stays on its page", () => {
 
   it("is for the policy in the text of the specification", () => {
     stays(marina(), checklistOf(BOATS, `These covers are for the whole policy.\n\n${COVERS}`));
+    stays(marina(), checklistOf(BOATS, `Covers are chosen once for the policy.\n\n${COVERS}`));
     stays(marina(), checklistOf(`The hull cover is for the whole policy.\n\n${BOATS}`, COVERS));
   });
 });
@@ -146,11 +156,11 @@ describe("a question that stays on its page", () => {
 describe("the words of the specification", () => {
   const moveOf = (note: string, before = "") => moveCovers(marina(), checklistOf(BOATS, `${before}${rows(`${HULL}${note}`)}`)).moves.find(({ from }) => from === "HullYN");
 
-  it.each(["Applies per boat", "Asked for each boat, not for the whole policy"])("are clear for each item: %s", (note) => {
+  it.each(["Applies per boat", "Asked once for each boat", "One answer for each boat", "Asked for each boat, not for the whole policy"])("are clear for each item: %s", (note) => {
     expect(moveOf(note)).toMatchObject({ isClear: true });
   });
 
-  it.each(["", "Refer if selected", "Per boat or for the whole policy", "A discount applies to the whole policy", "Asked for the policy term"])("are not clear, so the cover moves and the result says so: %s", (note) => {
+  it.each(["", "Refer if selected", "Per boat or for the whole policy", "A discount applies to the whole policy", "Asked for the policy term", "The premium is for the whole policy", "This policy covers fire"])("are not clear, so the cover moves and the result says so: %s", (note) => {
     expect(moveOf(note)).toMatchObject({ isClear: false });
   });
 
@@ -181,6 +191,88 @@ describe("a move that is not possible gives a doubt", () => {
     const build = marina(SHOWN, covers(), [boats(column("Hull", "Hull cover required?", "YesNo"))]);
     expect(moveCovers(build, checklist)).toMatchObject({ moves: [{ from: "TrailerYN" }], doubts: [{ name: "HullYN", why: "asked-there" }] });
   });
+});
+
+describe("a cover in other words", () => {
+  it("does not stop the move of the other covers, in each order", () => {
+    const words = { HullYN: "Is hull cover required?", TrailerYN: "Trailer cover required?" };
+    const list1 = checklistOf(rows(...BOATS.split("\n").slice(2, 5).map((row) => row.slice(2, -2)), "B4 | Tender value | Money | Conditional | Required if tender cover required is yes"), rows(HULL, "C2 | Trailer cover required? | Yes/No | Yes | ", "C4 | Tender cover required? | Yes/No | Yes | "));
+    const reworded = onCovers("HullYN", words.HullYN);
+    const others = [onCovers("TrailerYN", words.TrailerYN), onCovers("TenderYN", "Tender cover required?")];
+    for (const order of [[reworded, ...others], [...others, reworded], [others[0]!, reworded, others[1]!]]) {
+      const build = marina([...SHOWN, when("TenderYN", ["Yes"], "Boats_TenderValue")], [addPage("PageCovers", "Covers"), ...order], [boats(column("TenderValue", "Tender value", "Money"))]);
+      const { build: next, moves, doubts } = moveCovers(build, list1);
+      expect(doubts).toEqual([]);
+      expect(moves.map(({ from }) => from).sort()).toEqual(["HullYN", "TenderYN", "TrailerYN"]);
+      const matched = compareBuild(list1, next).flatMap(({ matches }) => matches).map(({ name }) => name);
+      expect(matched).toEqual(expect.arrayContaining(["Boats_TrailerYN", "Boats_TenderYN"]));
+    }
+  });
+
+  it("stays when the row that it can come from is for the policy", () => {
+    const build = marina([SHOWN[0]!], [addPage("PageCovers", "Covers"), onCovers("HullYN", "Is hull cover required?")]);
+    expect(movesOf(build, checklistOf(BOATS, rows(`${HULL}One cover for the whole policy`)))).toEqual([]);
+  });
+});
+
+describe("a cover that the specification gives to each item, with no sum insured", () => {
+  const effects = (note: string) => checklistOf(BOATS, rows(`C1 | Accidental damage cover required? | Yes/No | Yes | ${note}`));
+  const one = (first: object[] = [boats()], conditions: Reply["conditions"] = []) => marina(conditions, [addPage("PageCovers", "Covers"), onCovers("DamageYN", "Accidental damage cover required?")], first);
+  const trailers = table("Trailers", "Trailers", column("Plate", "Plate"));
+
+  it("goes at the end of the only MultiPage that has such items", () => {
+    for (const first of [[boats()], [trailers, boats()]]) {
+      const { build, moves, doubts } = moveCovers(one(first), effects("Applies per boat"));
+      expect(doubts).toEqual([]);
+      expect(moves).toEqual([{ sectionId: "section-2", from: "DamageYN", name: "Boats_DamageYN", text: "Accidental damage cover required?", tableText: "Boats", because: null, isClear: true }]);
+      expect(columnsOf(build)?.at(-1)).toBe("DamageYN");
+    }
+  });
+
+  it("stays with a doubt when the MultiPage is not clear", () => {
+    expect(moveCovers(one([boats(), trailers]), effects("Applies per item"))).toMatchObject({ moves: [], doubts: [{ name: "DamageYN", tableText: null, why: "which-table" }] });
+    expect(moveCovers(one(), effects("Applies per vessel"))).toMatchObject({ moves: [], doubts: [{ name: "DamageYN", why: "which-table" }] });
+  });
+
+  it("stays with a doubt when a question outside the table needs it", () => {
+    expect(moveCovers(one([boats(), q("Surveyor", "Name of the surveyor")], [when("DamageYN", ["Yes"], "Surveyor")]), effects("Applies per boat"))).toMatchObject({ moves: [], doubts: [{ name: "DamageYN", why: "used-elsewhere" }] });
+  });
+
+  it("stays with no doubt when the words are about something else", () => {
+    for (const note of ["", "Applies per policy", "Applies per year", "Rated per boat", "Not asked per boat"]) expect(moveCovers(one(), effects(note)), note).toMatchObject({ moves: [], doubts: [] });
+  });
+});
+
+describe("a question that is not a cover", () => {
+  it.each([
+    ["Is the proposer VAT registered?", "Trailer value"],
+    ["Is this a fleet policy?", "Fleet value"],
+  ])("stays also when an amount depends on it: %s", (text, amount) => {
+    const build = kennel({ operations: [table("Boats", "Boats", column("BoatName", "Boat name"), column("Amount", amount, "Money"))] }, { operations: [q("AskedYN", text, "YesNo")], conditions: [when("AskedYN", ["Yes"], "Boats_Amount")] });
+    expect(moveCovers(build, checklistOf(rows("B1 | Boat name | Text | Yes | "), rows(`P1 | ${text} | Yes/No | Yes | `)))).toMatchObject({ build, moves: [], doubts: [] });
+  });
+
+  it("is a cover when it shares its subject with the amount, or when its section is about covers", () => {
+    const build = (text: string, amount: string) => kennel({ operations: [table("Boats", "Boats", column("Amount", amount, "Money"))] }, { operations: [q("AskedYN", text, "YesNo")], conditions: [when("AskedYN", ["Yes"], "Boats_Amount")] });
+    expect(movesOf(build("Hull?", "Hull sum insured"), checklistOf("Text.", "Text."))).toHaveLength(1);
+    const list1 = checklistOf("Text.", rows("P1 | Theft? | Yes/No | Yes | "));
+    expect(movesOf(build("Theft?", "Outboard value"), list1)).toEqual([]);
+    expect(movesOf(build("Theft?", "Outboard value"), { sections: list1.sections.map((section, index) => (index === 1 ? { ...section, title: "Optional covers" } : section)) })).toHaveLength(1);
+  });
+});
+
+it("a doubtful total outside the table that depends on the cover stops the move, with a doubt", () => {
+  const list1 = checklistOf(BOATS, rows(HULL, "C5 | Total hull sum insured for the marina | Money | Conditional | Required if hull cover required is yes"));
+  const build = marina([SHOWN[0]!], [addPage("PageCovers", "Covers"), onCovers("HullYN", "Hull cover required?"), onCovers("Total", "Total hull sum insured of all", "Money")]);
+  expect(moveCovers(build, list1)).toMatchObject({ moves: [], doubts: [{ name: "HullYN", why: "unsure-dependent" }] });
+});
+
+it("a cover in a MultiPage that can be empty is optional", () => {
+  const empty = checklistOf(`List the boats, if there are any.\n\n${BOATS}`, COVERS);
+  const state = startCorrections(marina(), empty);
+  expect(state.moves).toHaveLength(2);
+  expect(fieldOf(state.build, "Boats_HullYN")).toMatchObject({ required: false });
+  expect(state.kept).toContainEqual(expect.objectContaining({ name: "Boats_HullYN", reason: "table-can-be-empty" }));
 });
 
 describe("the correction", () => {
