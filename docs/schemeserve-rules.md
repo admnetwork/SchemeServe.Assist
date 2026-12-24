@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: "SchemeServe Rules"
-description: The SchemeServe rules of a specification build, from the grounding files of Jess, v23, and where the files differ from Core or from themselves.
+description: The rules that a specification build uses, their sources in the files of Jess, and the differences from Core.
 tags: [reference, standards, slice-11, question-set]
 timestamp: 2026-12-24T00:00:00Z
 ---
