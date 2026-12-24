@@ -1145,9 +1145,10 @@
    "task:slice-11-build-from-specification-plan.md#28",
    "task:slice-11-build-from-specification-plan.md#29",
    "task:slice-11-build-from-specification-plan.md#30",
-   "task:slice-11-build-from-specification-plan.md#31"
+   "task:slice-11-build-from-specification-plan.md#31",
+   "task:slice-11-build-from-specification-plan.md#33"
   ],
-  "hash": "062546d30c10b963",
+  "hash": "1f904ce4473eb6fc",
   "path": "docs/specs/doing/slice-11-build-from-specification-plan.md",
   "sequentialId": 9685,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9685"
@@ -1242,7 +1243,7 @@
  },
  "task:slice-11-build-from-specification-plan.md#31": {
   "cardId": "8bf5ea90ed91bd61bfa759ba",
-  "column": "done",
+  "column": "Done",
   "deps": [
    "task:slice-11-build-from-specification-plan.md#13",
    "task:slice-11-build-from-specification-plan.md#28",
@@ -1261,6 +1262,30 @@
   "path": "docs/specs/doing/slice-11-build-from-specification-plan.md",
   "sequentialId": 9976,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9976"
+ },
+ "task:slice-11-build-from-specification-plan.md#33": {
+  "cardId": "663f9a39699117f62d67bb08",
+  "column": null,
+  "deps": [
+   "task:slice-11-build-from-specification-plan.md#28",
+   "task:slice-11-build-from-specification-plan.md#30",
+   "task:slice-11-build-from-specification-plan.md#31"
+  ],
+  "hash": "428964c8a339fe48",
+  "path": "docs/specs/doing/slice-11-build-from-specification-plan.md",
+  "sequentialId": 9977,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9977"
+ },
+ "task:slice-11-build-from-specification-plan.md#34": {
+  "cardId": "07d05e56e488045d5aa724d1",
+  "column": null,
+  "deps": [
+   "task:slice-11-build-from-specification-plan.md#33"
+  ],
+  "hash": "7054d4130a8324c1",
+  "path": "docs/specs/doing/slice-11-build-from-specification-plan.md",
+  "sequentialId": 9978,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9978"
  },
  "task:slice-11-build-from-specification-plan.md#4": {
   "cardId": "2308e68f8394cbf4cc84c147",

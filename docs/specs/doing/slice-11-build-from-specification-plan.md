@@ -781,6 +781,50 @@ Status: done. Merged to `main` on 2026-12-24. The review of Task 31 found the ga
 **Files likely touched:** `src/domain/bundle/import-set.ts`, its test.
 **Estimated scope:** S.
 
+#### Task 33: Check a build against its specification, and send only the faults again
+
+Nic asked for this on 2026-12-24. A gate on the first reply of a model does not measure what the underwriter receives. So Assist checks the build with code, corrects what it can, and sends only the faults again.
+
+**Description:** Make a checklist from the specification. It has each question with its answer type, options, required setting, and condition, and the section that it comes from. Code reads the clear tables of the specification. A model reads the other text. After the sections are built, code compares the build with the checklist. Code corrects a setting that the checklist gives, such as required, with no model call. The other faults go back to the model, in one call for each section that has a fault. The call names the faults and holds the set so far. The parts that are right do not go again. After two rounds, the view names each fault that stays.
+
+**Rules from the interview with Nic:**
+- Build what the specification asks for. When something looks odd, build it, say why it is odd, and let the underwriter decide.
+- Required or optional follows the specification with no exception. This changes the rule `required-by-default` for the columns of a MultiPage. In run 6 it made 19 property questions optional.
+- Build the broker name when the specification asks for it. A case can come through a broker or be direct. This changes the rule `no-broker-identity`.
+- Never assume a policy term of 12 months.
+- Buildings, contents, loss of rent, and accidental damage go in each property. The other covers go one time on the policy.
+
+**Acceptance criteria:**
+- [ ] The checklist never uses the answer key of E4 or the finished scheme.
+- [ ] A test proves that a fault of each kind is found: missing, invented, type, options, required, and condition.
+- [ ] A section with no fault has no second call. A required setting is corrected with no call.
+- [ ] A condition on a question of a later section works after the loop. P20 to P22 of E4 are the case.
+- [ ] The view shows the progress of each section and round, and names each fault that stays.
+- [ ] E4 records the score of the first replies, the final score, the number of calls, the tokens, and the time.
+
+**Verification:**
+- [ ] Offline tests with the fake AI, and one real run.
+- [ ] Nic builds the E4 specification in the UI and reads the result.
+
+**Dependencies:** Task 28, Task 30, Task 31.
+**Files likely touched:** `src/domain/build/`, `src/worker/prompts/`, `src/worker/routes/act.ts`, `src/ui/build/`, `eval/e4/`.
+**Estimated scope:** L. Split it into the checklist, the compare with the code corrections, and the second call.
+
+#### Task 34: Suggest the questions that a specification misses
+
+Nic asked for this on 2026-12-24. It does not hold the gate runs of Task 23.
+
+**Description:** The rating, referral, and decline rules of a specification can need an answer that no question asks for. E4 has seven such cases, and `SUPPORTED_QUESTIONS` in `eval/e4/answer-key.ts` lists them. Assist finds them and suggests a question for each one, with the rule that needs it. A suggestion is not in the build until the person accepts it. Assist also gives a note when the wording and the answer type of a question do not fit, such as a declaration with a tick box.
+
+**Acceptance criteria:**
+- [ ] A suggestion names the rule of the specification that needs the answer.
+- [ ] No suggested question is in the set before the person accepts it.
+- [ ] E4 counts how many of the seven cases each run finds.
+
+**Dependencies:** Task 33.
+**Files likely touched:** `src/domain/build/`, `src/worker/prompts/`, `src/ui/build/`, `eval/e4/`.
+**Estimated scope:** M.
+
 #### Task 23: The E4 run and the gate
 
 **Description:** The agent runs `pnpm eval:e4` alone, with no other test run, against the eval Worker. It records the results in [Model Results](../../model-results.md). Nic sets the gate number. If a page call passes the time limit, split the page by its sections and run again. Do not lower the effort without Nic's approval.
@@ -793,6 +837,19 @@ Status: done. Merged to `main` on 2026-12-24. The review of Task 31 found the ga
 - [ ] The results file and Nic's gate number.
 
 **Decision by Nic on 2026-12-24:** he refused a limit that only catches a worse build. The gate must also prove high quality. So the gate uses the answer key of Task 30, and it waits for the conditions of Task 31. The old gate of 42 by form name is gone. [Model Quality](../../model-quality.md) gives the method.
+
+**Pass marks, approved by Nic on 2026-12-24.** They apply to the final result after the loop of Task 33, for the worst of three runs:
+
+| Measure | Pass mark |
+|---|---|
+| Failed sections, missing questions with no reason, invented questions | 0 |
+| Conditions that wrongly hide a question | 0 |
+| Options, and required or optional | All |
+| Wrong answer type | At most 2 |
+| Wrong place | At most 2 |
+| Changed wording with the same meaning | At most 3 |
+
+Two marks are provisional, because the agent proposed them later and Nic did not confirm the numbers: all 13 conditions work, and a build takes at most 15 minutes. Nic approved 11 of 13 before that.
 
 **State on 2026-12-23:** four runs are done, and Nic must set the measure and the number. Runs 3 and 4 each gave 7 by form name and 43 by text on any page. "Found" was 37 and then 7, because it depends on the page titles of the plan. The specification asks for about 61 of the 76 items.
 
@@ -808,7 +865,7 @@ Status: done. Merged to `main` on 2026-12-24. The review of Task 31 found the ga
 
 **Note from Task 29:** the prompts of the experiment held some of the expected form names. Set the gate from the E4 run with the rules of Task 29, not from the 42.
 
-**Dependencies:** Task 18, Task 21, Task 26, Task 27, Task 28, Task 29, Task 30, Task 31.
+**Dependencies:** Task 18, Task 21, Task 26, Task 27, Task 28, Task 29, Task 30, Task 31, Task 33.
 **Files likely touched:** `docs/model-results.md`.
 **Estimated scope:** S.
 
@@ -834,6 +891,10 @@ Status: done. Merged to `main` on 2026-12-24. The review of Task 31 found the ga
 ### Checkpoint: Complete
 - [ ] Every success criterion of the spec is met, or Nic has recorded why not. Criterion 9, the build by James, is a follow-up and does not hold the slice (Nic, 2026-12-24).
 - [ ] Each phase ended with a feature that Nic used on dev.
+
+## Follow-ups after this slice
+
+- **A table inside each item of a MultiPage.** SchemeServe cannot hold one. Assist can show the rows of a normal table below the item that they belong to, and fill the column that names the item. The person sees a table in each property, and SchemeServe keeps one table. It needs no change in Core. Nic sees it as a selling point (2026-12-24). It belongs with the entry of a case, and submission ingestion can use the same link. Claims at a property are the first case.
 
 ## Risks and mitigations
 
