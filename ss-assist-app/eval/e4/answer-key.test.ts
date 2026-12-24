@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ANSWER_KEY, NOT_CHECKED, NOTES, OPEN_QUESTIONS } from "./answer-key";
+import { ANSWER_KEY, NOT_CHECKED, NOTES, OPEN_QUESTIONS, RULINGS } from "./answer-key";
 import { answerKeySheet } from "./answer-key-sheet";
 
 // The answer key against the specification itself. No test calls a model.
@@ -58,15 +58,17 @@ describe("NOTES", () => {
   });
 });
 
-describe("OPEN_QUESTIONS", () => {
-  // The user has the list of 1 to 16, so a number always means the same question.
-  it("keeps the numbers of the first 16 questions", () => {
-    const refs = Object.fromEntries(OPEN_QUESTIONS.map((question) => [question.no, question.refs]));
+describe("the questions about the key", () => {
+  // The user has the list by number, so a number always means the same question.
+  it("keeps the number of each question, in one of the two lists", () => {
+    const refs = Object.fromEntries([...RULINGS, ...OPEN_QUESTIONS].map((question) => [question.no, question.refs]));
     expect(refs).toMatchObject({ 1: "C8", 2: "P30", 5: "C1, C2", 6: "Q8", 9: "Q11", 10: "P11", 13: "P25", 14: "CL3, CL4", 17: "C4", 18: "P1, P2", 19: "P30, CL2", 20: "Q10", 21: "P15", 22: "P30" });
     expect(Object.keys(refs)).toEqual(Array.from({ length: 22 }, (_, index) => String(index + 1)));
+    expect(RULINGS.length + OPEN_QUESTIONS.length).toBe(22);
   });
 
-  it("starts with the questions that change the most results", () => {
+  it("separates the questions that nobody asked, and starts with those that change the most results", () => {
+    expect(OPEN_QUESTIONS.map(({ no }) => no).sort((a, b) => a - b)).toEqual([3, 8, 10, 11, 13, 14, 22]);
     const results = OPEN_QUESTIONS.map((question) => question.results);
     expect(results).toEqual([...results].sort((a, b) => b - a));
   });
@@ -82,6 +84,9 @@ describe("answer-key.md", () => {
     const sheet = answerKeySheet();
     for (const { ref, text } of ROWS) expect(sheet).toContain(`\n| ${ref} | ${text} |`);
     for (const { question, suggested } of OPEN_QUESTIONS) expect(sheet).toContain(`| ${question} | ${suggested} |`);
+    for (const { question, ruling } of RULINGS) expect(sheet).toContain(`| ${question} | ${ruling} | Nic, 2026-12-24 |`);
+    expect(sheet).toContain("## Not asked");
+    expect(sheet).toContain("The final approval of the whole key is open.");
     for (const text of NOT_CHECKED) expect(sheet).toContain(`\n- ${text}`);
   });
 });

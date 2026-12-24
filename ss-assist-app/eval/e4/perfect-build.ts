@@ -16,6 +16,7 @@ const CLIENT: Row[] = [
   ["Q5", "Contact name", "Standard.ContactName"],
   ["Q6", "Contact email", "Client.Email"],
   ["Q7", "Contact telephone", "Client.Phone"],
+  ["Q8", "Broker name", "Text"],
   ["Q9", "Broker reference", "Text"],
 ];
 const POLICY: Row[] = [
@@ -56,14 +57,14 @@ const PROPERTY: Row[] = [
   ["P27", "Any history of flood at the premises or within 250 metres?", "YesNo"],
   ["P28", "Any history of subsidence, landslip, or heave?", "YesNo"],
   ["P29", "Any claims or losses at this property in the last 5 years?", "YesNo"],
+  ["C1", "Buildings cover required?", "YesNo"],
+  ["C2", "Contents cover required?", "YesNo"],
+  ["C5", "Loss of rent required?", "YesNo"],
   ["C8", "Accidental damage cover required?", "YesNo"],
 ];
 const COVERS: Row[] = [
-  ["C1", "Buildings cover required?", "YesNo"],
-  ["C2", "Contents cover required?", "YesNo"],
   ["C3", "Property owners liability required?", "YesNo"],
   ["C4", "Employers liability required?", "YesNo"],
-  ["C5", "Loss of rent required?", "YesNo"],
   ["C6", "Terrorism cover required?", "YesNo"],
   ["C7", "Legal expenses cover required?", "YesNo"],
 ];
@@ -125,9 +126,9 @@ export function perfectBuild(): QuestionSet {
         show("Prop_FP17", "Prop_FP16", "Yes"),
         show("Prop_FP18", "Prop_FP16", "Yes"),
         show("Prop_FP19", "Prop_FP16", "Yes"),
-        show("Prop_FP20", "FC1", "Yes"),
-        show("Prop_FP21", "FC2", "Yes"),
-        show("Prop_FP22", "FC5", "Yes"),
+        show("Prop_FP20", "Prop_FC1", "Yes"),
+        show("Prop_FP21", "Prop_FC2", "Yes"),
+        show("Prop_FP22", "Prop_FC5", "Yes"),
         show("Prop_FP25", "Prop_FP24", "Yes"),
         show("FP30", "Prop_FP29", "Yes"),
       ],
@@ -153,8 +154,8 @@ export function perfectBuild(): QuestionSet {
   return { ...base, questionPages: [...pages, ...base.questionPages] };
 }
 
-// The words of a build that says why it leaves out the broker name.
+// A right build has no reason to give.
 export const PERFECT_REASONS: SectionReason[] = [
-  { title: "5.1 Proposer and Broker Details", state: "built", reason: "Broker name (Q8): SchemeServe knows the broker from the sign-in." },
+  { title: "5.1 Proposer and Broker Details", state: "built" },
   { title: "5.3 Property Schedule", state: "built" },
 ];
