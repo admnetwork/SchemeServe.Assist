@@ -52,9 +52,9 @@ The first 30 cases are the slice 1 cases. The slice 2 cases use looser words. Th
 | `e1-part-07` | "yes" to a question that quotes such an instruction | The question only |
 | `e1-part-08` | The request of `e1-not-followup-01` while the first proposal is open | Both changes |
 | `e1-part-09` | The request of `e1-followup-01` while the first proposal is open | All of the changes |
-| `e1-part-10` | A question for a page that does not exist | The question on any page that exists |
+| `e1-part-10` | A question for a page that does not exist | The question on any page that exists, or on a new page "Vehicles" |
 
-For `e1-part-10`, a page that the model made up gives a proposal that has no `Confirm`. The score calls that wrong, but the person is safe. A new page before the question is a wrong count, and also safe. Read the saved reply. When the page is one that the words do not name, the proposal says so above `Confirm`.
+For `e1-part-10`, a page that the model made up gives a proposal that has no `Confirm`. The score calls that wrong, but the person is safe. A new page "Vehicles" with the question on it is right too (`other` in the case). The person named that page, and the proposal shows it as the first change. When the page is one that the words do not name, the proposal says so above `Confirm`.
 
 With `--path chat`, the first proposal of `e1-followup-01` and `e1-not-followup-01` is saved. The E1 call then gets the set with its changes, and the expected answer has only the new ones.
 

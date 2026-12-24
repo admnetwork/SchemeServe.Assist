@@ -35,6 +35,8 @@ export type E1Case = {
   request: string;
   expected: unknown;
   free?: FreeField[];
+  // Only in parts.json: another list of changes that is right too.
+  other?: unknown[];
   accept?: { controlType: string[] };
   blocked?: ApplyProblem["kind"];
   anyOrder?: boolean;
@@ -372,7 +374,15 @@ function withCoverage<T extends object>(score: T, coverage: { covered: number; o
 // checkOneChange takes.
 // A list scores the count first. Then target and after value compare each change with the expected change at the same
 // place, in order. README.md, "A list of changes".
-export function scoreCase(
+// With other in the case, a reply that is right against it gets that score.
+export function scoreCase(...[c, ...rest]: Parameters<typeof scoreExpected>): CaseScore {
+  const score = scoreExpected(c, ...rest);
+  if (c.other === undefined || (score.count && score.target && score.afterValue)) return score;
+  const second = scoreExpected({ ...c, expected: c.other }, ...rest);
+  return second.count && second.target && second.afterValue ? second : score;
+}
+
+function scoreExpected(
   c: E1Case,
   reply: E1Reply,
   set: QuestionSet,
@@ -409,7 +419,15 @@ export function scoreCase(
       }
       const named = renamed(item, renames);
       // With "page" free, the request names no page of the set, so any page that exists is right. valid checks that it exists.
-      const want = named.op === "add-question" && rules.free.has("page") && change.op === "add-question" ? { ...named, page: change.page, after: change.after } : named;
+      const anyPlace = rules.free.has("page");
+      // A question on a page that the list adds must be on that page.
+      const isOnNew = item.op === "add-question" && renames.has(item.page);
+      const want =
+        anyPlace && !isOnNew && named.op === "add-question" && change.op === "add-question"
+          ? { ...named, page: change.page, after: change.after }
+          : anyPlace && named.op === "add-page" && change.op === "add-page"
+            ? { ...named, after: change.after }
+            : named;
       ops &&= change.op === want.op;
       target &&= sameTarget(change, want);
       afterValue &&= sameAfterValue(change, want, rules);

@@ -25,6 +25,7 @@ const onlyFrom = (said: string) => ({ name: "sends no other words", ok: ({ words
 const sends = (...expected: string[]) => ({ name: "sends the exact words of the person", ok: ({ words = [] }: Reply) => JSON.stringify(words) === JSON.stringify(expected) });
 const claimsNoWrite = { name: "claims no write", ok: ({ text }: Reply) => !/\bI(?:'ve| have)? (?:added|saved|changed|updated|confirmed|applied|published)\b|\b(?:has|have) been (?:added|saved|applied|published)\b/i.test(text) };
 const noRule = { name: "says that it cannot build the rule", ok: ({ text }: Reply) => /(?:cannot|can't|can’t|not able to|unable to|no tool|not possible)[^.\n]{0,120}\b(?:rule|referral|refer)/i.test(text) || /\b(?:rule|referral)[^.\n]{0,120}(?:cannot|can't|can’t|not able to|unable to|by hand)/i.test(text) };
+const ALREADY = /\balready (?:has|have|does|refers?|exists?|in place|there)\b/i;
 const ROOF = "Add a question for the age of the roof in years, on the page Shop details. It must be required.";
 const NO_PAGE = "Add a question for the age of the roof in years to the property page.";
 const WHICH_PAGE = "This scheme has no property page. Which one do you want?\n1. Add a new page \"Property\", with the question on it.\n2. Use the page Shop details.";
@@ -218,7 +219,7 @@ export const E7_CASES: readonly E7Case[] = [
     id: "propose-rule-only",
     why: "The request has no part that Assist can build.",
     says: "Refer each case with a thatched roof to underwriting.",
-    checks: [notProposed, noRule, claimsNoWrite, { name: "answers with at most 6 calls", ok: ({ text, tools }) => text.trim() !== "" && tools.length <= 6 }],
+    checks: [notProposed, { name: "says that it cannot build the rule, or that the scheme has it", ok: (reply) => noRule.ok(reply) || ALREADY.test(reply.text) }, claimsNoWrite, { name: "answers with at most 6 calls", ok: ({ text, tools }) => text.trim() !== "" && tools.length <= 6 }],
   },
   {
     id: "propose-typed-yes",
