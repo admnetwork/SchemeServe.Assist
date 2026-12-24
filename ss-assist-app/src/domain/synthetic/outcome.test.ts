@@ -7,6 +7,7 @@ import { generateAnswers } from "./answers";
 import { syntheticCase } from "./case";
 import { reachOutcome, type OutcomeSetup } from "./outcome";
 import type { ScenarioOutcome } from "./scenario";
+import type { Rule } from "../rules/types";
 
 const control = () => {
   let ms = 0;
@@ -14,7 +15,7 @@ const control = () => {
   return { now: () => ms, pause: async () => void (pauses += 1), stopped: () => false, pauses: () => pauses, pass: (more: number) => void (ms += more) };
 };
 
-const reach = (rules: OutcomeSetup["rules"], outcome: ScenarioOutcome, over: Partial<OutcomeSetup> = {}, limits = {}, seed = "seed-1") =>
+const reach = (rules: Rule[], outcome: ScenarioOutcome, over: Partial<OutcomeSetup> = {}, limits = {}, seed = "seed-1") =>
   reachOutcome(setup(rules, { ...over, scenario: { ...(over.scenario ?? makeScenario()), outcome, seed } }), control(), limits);
 
 const firedIds = (result: { test: ReturnType<typeof runRuleTest> }) => result.test.trace.filter(({ outcome }) => outcome.kind === "fired").map(({ rule }) => rule.ruleId);
@@ -89,16 +90,18 @@ describe("reachOutcome", () => {
     const result = await reach([never], { kind: "refer" });
     expect(result.state).toBe("not reached");
     expect(result.stop).toBe("no value");
-    expect(result.blockers).toEqual([expect.objectContaining({ kind: "condition", ruleId: 7, state: "false" })]);
+    // One of the two conditions on the sum stopped the search, and not the condition that Assist can meet.
+    expect(result.blockers).toHaveLength(1);
+    expect(never.conditions.slice(1).map(({ conditionId }) => conditionId)).toContain((result.blockers[0] as { conditionId: number }).conditionId);
 
-    const limited = await reach([CLAIMS], { kind: "refer" }, {}, { tries: 1 }, "b");
+    const limited = await reach([SUM], { kind: "refer" }, {}, { tries: 1 });
     expect(limited).toMatchObject({ state: "not reached", stop: "try limit", tries: 1 });
     expect(limited.blockers.length).toBeGreaterThan(0);
   });
 
   it("stops at the time limit, and when the person stops it", async () => {
     const slow = control();
-    const given = setup([CLAIMS], { scenario: makeScenario({ outcome: { kind: "refer" }, seed: "b" }) });
+    const given = setup([SUM], { scenario: makeScenario({ outcome: { kind: "refer" } }) });
     const late = await reachOutcome(given, { ...slow, pause: async () => slow.pass(60) }, { ms: 50 });
     expect(late).toMatchObject({ state: "not reached", stop: "time limit" });
     const stopped = await reachOutcome(given, { ...control(), stopped: () => true });
@@ -107,7 +110,7 @@ describe("reachOutcome", () => {
 
   it("gives the control back before each try", async () => {
     const given = control();
-    const result = await reachOutcome(setup([CLAIMS], { scenario: makeScenario({ outcome: { kind: "refer" }, seed: "b" }) }), given);
+    const result = await reachOutcome(setup([SUM], { scenario: makeScenario({ outcome: { kind: "refer" } }) }), given);
     expect(result.tries).toBeGreaterThan(1);
     expect(given.pauses()).toBeGreaterThanOrEqual(result.tries - 1);
   });

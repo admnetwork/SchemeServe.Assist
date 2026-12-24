@@ -1,0 +1,64 @@
+import type { QuoteType } from "../ingest/set-behaviour";
+import { upper } from "../ingest/rule-match";
+import { compositeSuffixes, isMultiRow, parseControlType } from "../question-set/control-types";
+import type { QuestionSet } from "../question-set/types";
+import type { QuoteAnswer } from "../quote/quote-answers";
+import type { CaseAnswer, CaseRead } from "../rule-test/case";
+import type { Scenario } from "./scenario";
+
+// The case that Core makes from a quote request, for the rule test. No case exists, so the parts that only Core can
+// work out are not read, and the rule test then gives "not evaluated".
+// Source: ../SchemeServe.Core at 8274e3ec7, SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs (CRS).
+
+export const RECORD_TYPE: Readonly<Record<QuoteType, string>> = { FirstPremium: "First Premium", Adjustment: "Adjustment", Renewal: "Renewal" };
+
+// Core stores the answer of the request, or else the default of the question set, also for a question that is not in play
+// (CRS:498-545, CRS:1345-1371). It also stores the counts of the rows of each table (CRS:1523-1550).
+// An adjustment and a renewal take the other answers from the earlier record. Here they have the defaults.
+// The totals of a numeric column are not here. A rule that reads one is then not evaluated.
+export function syntheticCase(set: QuestionSet, answers: readonly QuoteAnswer[], scenario: Pick<Scenario, "schemeId" | "questionSetId" | "quoteType" | "today">, status: string): CaseRead {
+  const sent = new Map(answers.map(({ questionName, value }) => [upper(questionName), value]));
+  const names = [...sent.keys()];
+  const stored: CaseAnswer[] = [];
+  let inception = scenario.today;
+  const store = (questionName: string, fallback: string | null | undefined) => {
+    const value = sent.get(upper(questionName)) ?? fallback;
+    if (value !== null && value !== undefined) stored.push({ questionName, value });
+  };
+  for (const question of set.questionPages.flatMap((page) => page.questions)) {
+    const name = question.formName;
+    if (name === null) continue;
+    store(name, question.defaultValue);
+    for (const suffix of compositeSuffixes(question.controlType)) store(`${name}_${suffix}`, null);
+    if (parseControlType(question.controlType) === "InceptionDate") inception = sent.get(upper(name)) || inception;
+    if (!isMultiRow(question.controlType)) continue;
+    const prefix = upper(`${name}_`);
+    const rows = Math.max(0, ...names.flatMap((item) => (item.startsWith(prefix) ? [Number(/_ROW#(\d+)$/.exec(item)?.[1] ?? -1) + 1] : [])));
+    for (let row = 0; row < rows; row += 1) {
+      for (const column of question.columns) {
+        if (column.formName === null) continue;
+        store(`${name}_${column.formName}_Row#${row}`, column.defaultValue);
+        for (const suffix of compositeSuffixes(column.controlType)) store(`${name}_${column.formName}_${suffix}_Row#${row}`, null);
+      }
+    }
+    stored.push({ questionName: `${name}_RowCount`, value: String(rows) }, { questionName: `${name}_DeletedRowCount`, value: "0" });
+  }
+  return {
+    record: {
+      caseRecordId: 0,
+      schemeId: scenario.schemeId,
+      riskGroupIds: [],
+      values: {
+        Status: status,
+        Type: RECORD_TYPE[scenario.quoteType],
+        InceptionDate: inception,
+        SchemeId: scenario.schemeId,
+        ...(scenario.questionSetId === null ? {} : { QuestionSetId: scenario.questionSetId }),
+      },
+    },
+    answers: stored,
+    matrix: null,
+    // A new case has no endorsement before the rules run. An adjustment and a renewal keep those of the earlier record.
+    endorsements: scenario.quoteType === "FirstPremium" ? [] : null,
+  };
+}

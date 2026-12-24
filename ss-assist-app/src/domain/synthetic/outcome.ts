@@ -1,0 +1,269 @@
+import type { AgentAnswers } from "../formula/evaluate";
+import { upper } from "../ingest/rule-match";
+import type { QuestionSet } from "../question-set/types";
+import { actionKind } from "../rule-test/actions";
+import { columnsOf, runRuleTest, type RuleTestInputs, type RuleTestResult, type TraceEntry } from "../rule-test/run";
+import type { Rule } from "../rules/types";
+import { generateAnswers, type GeneratedAnswers } from "./answers";
+import { RECORD_TYPE, syntheticCase } from "./case";
+import { seededRandom, shuffled, type Scenario } from "./scenario";
+import { joinSteering, NO_STEERING, Steer, type Goal, type Steering, type Stuck } from "./steer";
+
+// The outcome of a scenario: code makes the answers, runs the rule test on them, and tries other values until the rules
+// give the outcome that the person asked for. Spec: docs/specs/doing/slice-13-chat-and-generation.md, "Synthetic
+// submissions", point 3. The outcome is Assist's reading of the rules, not a platform run.
+
+export type OutcomeSetup = {
+  set: QuestionSet;
+  rules: readonly Rule[];
+  scenario: Scenario;
+  lookups: ReadonlyMap<string, readonly string[]>;
+  // The status and the insurer of the rule test, as in the rules view.
+  status: string;
+  insurerId: number | null;
+  insurerName: string | null;
+  // The answers of the person to Agent questions, by field name.
+  agentAnswers?: AgentAnswers;
+};
+
+// The caller gives the clock and the pause, because this folder has neither. pause gives the control back to the page.
+export type OutcomeControl = { now(): number; pause(): Promise<void>; stopped(): boolean };
+
+// One try makes one set of answers, and takes about 200 ms on a large scheme.
+export const OUTCOME_LIMITS = { tries: 40, ms: 15_000 } as const;
+export type OutcomeLimits = { tries: number; ms: number };
+
+// The changes of one rule before the search goes to another rule.
+const STEPS = 8;
+// The sets of answers with no plan for any rule before the search ends.
+const FRUITLESS = 3;
+
+// not sure: the answers give the outcome, but a rule that Assist did not evaluate can change it.
+export type OutcomeState = "reached" | "not sure" | "not reached" | "question" | "refused";
+
+// no value: code knows no value that makes the conditions hold. no rule: no rule of the test can give the outcome.
+export type OutcomeStop = "reached" | "try limit" | "time limit" | "stopped" | "no value" | "no rule" | "question" | "refused";
+
+// What stands between the answers and the outcome. A rule comes with each condition that stopped it. "fired" is a rule
+// that fires and must not.
+export type Blocker =
+  | { kind: "condition"; ruleId: number; conditionId: number; state: "false" }
+  | { kind: "condition"; ruleId: number; conditionId: number; state: "not evaluated"; reason: string }
+  // conflict: Assist can meet the condition alone, and knows no value that meets it with the other conditions.
+  | { kind: "condition"; ruleId: number; conditionId: number; state: "conflict" }
+  | { kind: "not evaluated"; ruleId: number; reason: string }
+  | { kind: "fired"; ruleId: number }
+  | { kind: "not in test"; ruleId: number; reason: string }
+  | { kind: "no rule" };
+
+export type OutcomeResult = {
+  // The scenario of these answers. Its fixed answers and its counts of rows hold the values that the search set, so
+  // generateAnswers gives the same answers again.
+  scenario: Scenario;
+  answers: GeneratedAnswers;
+  // The rule test on the answers: the rules that fire, and the rules that are not evaluated.
+  test: RuleTestResult;
+  state: OutcomeState;
+  stop: OutcomeStop;
+  tries: number;
+  blockers: Blocker[];
+  // The names that the search set, with no answer that the person fixed.
+  steered: string[];
+};
+
+type Judged = { state: OutcomeState; blockers: Blocker[]; goals: Goal[][] };
+type Try = { scenario: Scenario; steering: Steering; answers: GeneratedAnswers; test: RuleTestResult; judged: Judged };
+
+const MAX_BLOCKED_RULES = 3;
+
+const has = (rule: Rule, kinds: readonly string[]): boolean => rule.actions.some((action) => kinds.includes(actionKind(action)));
+
+// The conditions that stop a rule. A false condition decides a rule, so it comes before a condition with no result.
+function conditionBlockers({ rule, outcome, conditions }: TraceEntry): Blocker[] {
+  const isOff = conditions.filter((item) => item.outcome.kind === "false");
+  if (isOff.length > 0) return isOff.map(({ condition }) => ({ kind: "condition", ruleId: rule.ruleId, conditionId: condition.conditionId, state: "false" }));
+  const open = conditions.flatMap(({ condition, outcome: { kind, ...rest } }): Blocker[] =>
+    kind === "not evaluated" ? [{ kind: "condition", ruleId: rule.ruleId, conditionId: condition.conditionId, state: "not evaluated", reason: "reason" in rest ? rest.reason : "" }] : [],
+  );
+  return open.length > 0 ? open : outcome.kind === "not evaluated" ? [{ kind: "not evaluated", ruleId: rule.ruleId, reason: outcome.reason }] : [];
+}
+
+const openCount = ({ conditions }: TraceEntry): number => conditions.filter(({ outcome }) => outcome.kind !== "true").length;
+
+// Why the rule test does not hold the rule.
+function absentReason(ruleId: number, { rules, status, scenario }: OutcomeSetup): string {
+  const rule = rules.find((item) => item.ruleId === ruleId);
+  if (rule === undefined) return `No rule of the scheme has the id ${ruleId}.`;
+  if (!rule.enabled) return "The rule is switched off.";
+  if (rule.caseRecordStatus !== status) return `The rule is at the status ${rule.caseRecordStatus ?? "(none)"}, and the test is at the status ${status}.`;
+  if (rule.caseRecordType !== "All" && rule.caseRecordType !== RECORD_TYPE[scenario.quoteType]) return `The rule is for the record type ${rule.caseRecordType ?? "(none)"}, and the test is for ${RECORD_TYPE[scenario.quoteType]}.`;
+  return "The rule is under another insurer than the test.";
+}
+
+// Compare the rule test with the outcome of the scenario. goals has one list for each way to come nearer.
+function judge(setup: OutcomeSetup, test: RuleTestResult): Judged {
+  const { outcome } = setup.scenario;
+  if (test.refused !== null) return { state: "refused", blockers: [], goals: [] };
+  const fired = test.trace.filter((entry) => entry.outcome.kind === "fired");
+  const open = test.trace.filter((entry) => entry.outcome.kind === "not evaluated");
+  const mustFire = (entry: TraceEntry): Goal => ({ rule: entry.rule, want: "fires" });
+  const mustNot = (entry: TraceEntry): Goal => ({ rule: entry.rule, want: "does not fire" });
+  const isAsked = test.stoppedAt !== null;
+
+  if (outcome.kind === "rule") {
+    const entry = test.trace.find(({ rule }) => rule.ruleId === outcome.ruleId);
+    if (entry?.outcome.kind === "fired") return { state: "reached", blockers: [], goals: [] };
+    if (isAsked) return { state: "question", blockers: [], goals: [] };
+    if (entry === undefined) return { state: "not reached", blockers: [{ kind: "not in test", ruleId: outcome.ruleId, reason: absentReason(outcome.ruleId, setup) }], goals: [] };
+    return { state: "not reached", blockers: conditionBlockers(entry), goals: [[mustFire(entry)]] };
+  }
+
+  // A decline wins over a referral, so a set that refers must have no decline.
+  const bad = outcome.kind === "clean" ? ["refer", "decline"] : outcome.kind === "refer" ? ["decline"] : [];
+  const firedBad = fired.filter(({ rule }) => has(rule, bad));
+  const openBad = open.filter(({ rule }) => has(rule, bad));
+  const avoid = [...firedBad, ...openBad];
+  const badBlockers = [...firedBad.map(({ rule }): Blocker => ({ kind: "fired", ruleId: rule.ruleId })), ...openBad.flatMap(conditionBlockers)];
+  const isWanted = outcome.kind === "clean" || fired.some(({ rule }) => has(rule, [outcome.kind]));
+  if (isWanted && avoid.length === 0 && (!isAsked || outcome.kind === "decline")) return { state: "reached", blockers: [], goals: [] };
+  if (isAsked) return { state: "question", blockers: [], goals: [] };
+  if (isWanted) return { state: firedBad.length === 0 ? "not sure" : "not reached", blockers: badBlockers, goals: [avoid.map(mustNot)] };
+
+  const able = test.trace.filter(({ rule }) => has(rule, [outcome.kind]) && !has(rule, bad)).sort((a, b) => openCount(a) - openCount(b));
+  if (able.length === 0) return { state: "not reached", blockers: [{ kind: "no rule" }], goals: [] };
+  return {
+    state: "not reached",
+    blockers: [...badBlockers, ...able.slice(0, MAX_BLOCKED_RULES).flatMap(conditionBlockers)],
+    goals: able.map((entry) => [...firedBad.map(mustNot), mustFire(entry)]),
+  };
+}
+
+// The search knows which condition it could not change, so that condition says more than the conditions of one try.
+function withStuck({ judged, test }: Try, stuck: readonly Stuck[]): Blocker[] {
+  const found = new Map<number, Blocker>();
+  for (const { ruleId, conditionId } of stuck) {
+    if (conditionId === null || found.has(ruleId) || found.size >= MAX_BLOCKED_RULES) continue;
+    const outcome = test.trace.find(({ rule }) => rule.ruleId === ruleId)?.conditions.find(({ condition }) => condition.conditionId === conditionId)?.outcome;
+    const at = { kind: "condition", ruleId, conditionId } as const;
+    found.set(ruleId, outcome?.kind === "not evaluated" ? { ...at, state: "not evaluated", reason: outcome.reason } : { ...at, state: outcome?.kind === "false" ? "false" : "conflict" });
+  }
+  return found.size === 0 ? judged.blockers : [...judged.blockers.filter(({ kind }) => kind === "fired"), ...found.values()];
+}
+
+const VERDICT_RANK = { valid: 2, unknown: 1, invalid: 0 } as const;
+const STATE_RANK = { reached: 3, "not sure": 2, "not reached": 1, question: 0, refused: 0 } as const;
+
+const rank = ({ judged, answers }: Try): number => STATE_RANK[judged.state] * 10 + VERDICT_RANK[answers.verdict];
+
+export async function reachOutcome(setup: OutcomeSetup, control: OutcomeControl, limits: Partial<OutcomeLimits> = {}): Promise<OutcomeResult> {
+  const { set, rules, scenario, lookups, status, insurerId, insurerName, agentAnswers } = setup;
+  const { tries: maxTries, ms: maxMs } = { ...OUTCOME_LIMITS, ...limits };
+  const start = control.now();
+  const inputs: RuleTestInputs = { status, insurerId, insurerName, now: new Date(`${scenario.today}T00:00:00Z`), columns: columnsOf(set), agentAnswers };
+  const steer = new Steer(set, scenario, inputs, lookups);
+  let tries = 0;
+
+  const attempt = (seed: string, steering: Steering): Try => {
+    tries += 1;
+    const fixed = { ...scenario.fixed, ...Object.fromEntries(steering.fixed) };
+    const rows = { ...scenario.rows, ...Object.fromEntries(steering.rows) };
+    const own: Scenario = { ...scenario, seed, ...(Object.keys(fixed).length > 0 ? { fixed } : {}), ...(Object.keys(rows).length > 0 ? { rows } : {}) };
+    const answers = generateAnswers(set, own, { lookups });
+    const test = runRuleTest(rules, syntheticCase(set, answers.answers, own, status), inputs);
+    return { scenario: own, steering, answers, test, judged: judge(setup, test) };
+  };
+
+  const first = attempt(scenario.seed, NO_STEERING);
+  let best = first;
+  const stuck = new Map<string, { at: Stuck; count: number }>();
+  const finish = (stop: OutcomeStop): OutcomeResult => ({
+    scenario: best.scenario,
+    answers: best.answers,
+    test: best.test,
+    state: best.judged.state,
+    stop,
+    tries,
+    blockers: best.judged.state === "not reached" ? withStuck(best, [...stuck.values()].sort((a, b) => b.count - a.count).map(({ at }) => at)) : best.judged.blockers,
+    steered: [...best.steering.fixed.keys(), ...best.steering.rows.keys()],
+  });
+  // A set that Core refuses does not end the search when the question set also gives better answers.
+  const isDone = (item: Try): boolean => item.judged.state === "reached" && VERDICT_RANK[item.answers.verdict] >= VERDICT_RANK[first.answers.verdict];
+  const ends = (item: Try): OutcomeStop | null =>
+    item.judged.state === "refused" ? "refused" : item.judged.state === "question" ? "question" : isDone(item) ? "reached" : item.judged.goals.length === 0 && item.judged.state !== "reached" ? "no rule" : null;
+  // The reason to stop now. Each call gives the control back first.
+  const limit = async (): Promise<OutcomeStop | null> => {
+    await control.pause();
+    return control.stopped() ? "stopped" : control.now() - start >= maxMs ? "time limit" : tries >= maxTries ? "try limit" : null;
+  };
+  const end = ends(first);
+  if (end !== null) return finish(end);
+
+  let base = first;
+  for (let round = 0, fruitless = 0; ; round += 1) {
+    if (round > 0) {
+      const stop = await limit();
+      if (stop !== null) return finish(stop);
+      base = attempt(`${scenario.seed}|${round}`, NO_STEERING);
+      if (rank(base) > rank(best)) best = base;
+      if (isDone(base)) return finish("reached");
+    }
+    const random = seededRandom(`${base.scenario.seed}|rules`);
+    let isPlanned = false;
+    for (const goals of shuffled(random, base.judged.goals)) {
+      const target = goals.find(({ want }) => want === "fires");
+      let current = base;
+      let steering = NO_STEERING;
+      const seen = new Set<string>();
+      for (let step = 0; step < STEPS; step += 1) {
+        const stop = await limit();
+        if (stop !== null) return finish(stop);
+        const seed = `${current.scenario.seed}|${step}`;
+        // The rules that must not fire can change with the answers.
+        const now = current.judged.goals.find((item) => target === undefined || item.some(({ rule, want }) => want === "fires" && rule === target.rule)) ?? goals;
+        const plan = steer.plan(now, current.answers.answers, seed);
+        if (!plan.ok) {
+          const key = JSON.stringify(plan.stuck);
+          stuck.set(key, { at: plan.stuck, count: (stuck.get(key)?.count ?? 0) + 1 });
+          break;
+        }
+        steering = joinSteering(steering, plan.steering);
+        // The generator says which of the new values the question set refuses, and which questions are not in play.
+        for (const { name } of current.answers.fixedIssues.filter(({ problem }) => problem === "not-in-play")) {
+          const opened = steer.open(name, current.answers.answers, seed);
+          if (opened !== null) steering = joinSteering(steering, opened);
+        }
+        const key = JSON.stringify([[...steering.fixed], [...steering.rows]]);
+        if (seen.has(key)) break;
+        seen.add(key);
+        current = attempt(base.scenario.seed, steering);
+        if (current.judged.state === "question" || current.judged.state === "refused") break;
+        const refused = learn(steer, steering, current.answers);
+        isPlanned ||= refused.size === 0;
+        if (rank(current) > rank(best)) best = current;
+        if (isDone(current)) return finish("reached");
+        steering = { fixed: new Map([...steering.fixed].filter(([name]) => !refused.has(upper(name)))), rows: new Map([...steering.rows].filter(([name]) => !refused.has(upper(name)))) };
+      }
+    }
+    fruitless = isPlanned ? 0 : fruitless + 1;
+    if (fruitless >= FRUITLESS) return finish("no value");
+  }
+}
+
+// Ban each value of the search that the question set refused, and give the names. The next plan takes other values.
+function learn(steer: Steer, steering: Steering, answers: GeneratedAnswers): Set<string> {
+  const refused = new Set<string>();
+  const names = new Map([...steering.fixed.keys()].map((name) => [upper(name), name]));
+  for (const { name, problem } of answers.fixedIssues) {
+    const own = names.get(upper(name));
+    if (own === undefined || problem === "not-in-play") continue;
+    steer.ban(own.replace(/_Row#\d+$/, ""), steering.fixed.get(own)!);
+    refused.add(upper(own));
+  }
+  for (const { name, reason } of answers.unfilled) {
+    const count = steering.rows.get(name);
+    if (count === undefined || reason !== "too-few-rows") continue;
+    steer.ban(name, String(count));
+    refused.add(upper(name));
+  }
+  return refused;
+}
