@@ -39,7 +39,7 @@ The first 30 cases are the slice 1 cases. The slice 2 cases use looser words. Th
 
 ## The parts set
 
-`parts.json` holds 9 cases. They come from slice 13 Task 16. They are requests with a part that Assist cannot build, answers to a question of the chat, and requests beside an open proposal. It is not part of the 83 cases, so the E1 score stays comparable. Run it with `pnpm eval:e1 --cases parts`, or with `--path chat` too. The files start with `e1-parts`.
+`parts.json` holds 10 cases. They come from slice 13 Task 16. They are requests with a part that Assist cannot build, answers to a question of the chat, and requests beside an open proposal. It is not part of the 83 cases, so the E1 score stays comparable. Run it with `pnpm eval:e1 --cases parts`, or with `--path chat` too. The files start with `e1-parts`.
 
 | Id | Request | Expected |
 |---|---|---|
@@ -52,6 +52,9 @@ The first 30 cases are the slice 1 cases. The slice 2 cases use looser words. Th
 | `e1-part-07` | "yes" to a question that quotes such an instruction | The question only |
 | `e1-part-08` | The request of `e1-not-followup-01` while the first proposal is open | Both changes |
 | `e1-part-09` | The request of `e1-followup-01` while the first proposal is open | All of the changes |
+| `e1-part-10` | A question for a page that does not exist | The question on any page that exists |
+
+For `e1-part-10`, a page that the model made up gives a proposal that has no `Confirm`. The score calls that wrong, but the person is safe. A new page before the question is a wrong count, and also safe. Read the saved reply. When the page is one that the words do not name, the proposal says so above `Confirm`.
 
 With `--path chat`, the first proposal of `e1-followup-01` and `e1-not-followup-01` is saved. The E1 call then gets the set with its changes, and the expected answer has only the new ones.
 
@@ -106,7 +109,7 @@ The earlier hashes, from the newest:
 | `kind` | The op of the expected change, or `in-order` for a case that expects a list. The totals group the cases by the op of the first expected change, not by `kind`. |
 | `request` | The instruction in plain words, as a staff member types it. |
 | `expected` | The expected change, in the shape of `OneChange` (`src/domain/change/one-change.ts`). An `in-order` case gives a list of one or more changes, in the order that they must apply. |
-| `free` | Optional. The fields of `expected` that the request does not determine: `question.formName`, `question.text`, `options.key`, `option.key`, `page.questionPageId`. In a list, a free field applies to each change with that field. |
+| `free` | Optional. The fields of `expected` that the request does not determine: `question.formName`, `question.text`, `options.key`, `option.key`, `page.questionPageId`, and `page`, the place of a new question. Only `parts.json` uses `page`. In a list, a free field applies to each change with that field. |
 | `accept` | Optional. `controlType` lists the control types that are equal in meaning to the expected one. |
 | `anyOrder` | Optional. `true` on an `in-order` case whose changes can come in any order. `e1-column-04` asks to change all Yes/No questions and columns, so the order of its changes has no meaning. `e1-followup-01` also has it. |
 | `previous` | Optional. It gives a case the record of the previous proposal, for a follow-up or for a request that does not refer to it. `request` is the request of the previous proposal, and `changes` its changes, in the shape of `OneChange`. The runner builds the record of the previous proposal from them with `previousProposal` (`src/domain/change/context.ts`), as the browser does, and sends it in the body as `previous`. The eval Worker reads it with `readPreviousProposal`, as the act route does. It refuses a case with `previous` and no record in the body, and a record for another case. |

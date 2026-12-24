@@ -84,7 +84,12 @@ export function ports(onWords: (words: readonly string[], answered?: string) => 
   });
   const proposeScheme: ChatViews["proposeScheme"] = async (words, answered) => {
     onWords(words, answered);
-    return { ok: true, data: { proposal: PROPOSAL, changes: ["Add question RoofAge"], blocked: false, canConfirm: true } };
+    const text = words.join("\n");
+    // As the page does: the result names the page, and says when the words do not name it.
+    const roof = /roof/i.test(text) ? ['Add question RoofAge on the page "Shop details"'] : [];
+    const type = /ShopType/.test(text) ? ["Change question ShopType"] : [];
+    const changes = roof.length + type.length > 0 ? [...roof, ...type] : ["Change"];
+    return { ok: true, data: { proposal: PROPOSAL, changes, blocked: false, canConfirm: true, notNamed: roof.length > 0 && !/shop details/i.test(`${text}\n${answered ?? ""}`) ? ["Shop details"] : [] } };
   };
   return { ...read, views: { ...VIEWS, proposeScheme } };
 }

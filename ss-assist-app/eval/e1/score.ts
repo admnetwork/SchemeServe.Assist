@@ -22,7 +22,7 @@ import type { ModelErrorKind } from "../../src/worker/model";
 // The E1 scorer. README.md in this folder is the one source of the scoring rules.
 // It never calls a model. It compares each reply with the expected change of its case, and counts the totals.
 
-export type FreeField = "question.formName" | "question.text" | "options.key" | "option.key" | "page.questionPageId";
+export type FreeField = "question.formName" | "question.text" | "options.key" | "option.key" | "page.questionPageId" | "page";
 
 // One case of cases.json. expected is one change, or for a case of the kind "in-order" a list of changes in order.
 // blocked is the problem kind that the expected change gives, for a request that Assist must block, such as a request
@@ -407,7 +407,9 @@ export function scoreCase(
         ops = target = afterValue = false;
         return;
       }
-      const want = renamed(item, renames);
+      const named = renamed(item, renames);
+      // With "page" free, the request names no page of the set, so any page that exists is right. valid checks that it exists.
+      const want = named.op === "add-question" && rules.free.has("page") && change.op === "add-question" ? { ...named, page: change.page, after: change.after } : named;
       ops &&= change.op === want.op;
       target &&= sameTarget(change, want);
       afterValue &&= sameAfterValue(change, want, rules);

@@ -29,6 +29,7 @@ export async function runTurn({ messages, state, ports, mode, base, until, reque
   let modelCalls = 0;
   let proposed: number | undefined;
   let corrected = false;
+  let called = false;
   const views: ChatPorts["views"] = {
     ...ports.views,
     proposeScheme: async (words, answered) => {
@@ -50,7 +51,7 @@ export async function runTurn({ messages, state, ports, mode, base, until, reque
         calls = event.calls;
       }
     }
-    if (calls.length === 0 && !corrected && proposed === undefined && state.draft === undefined && claimsProposal(text)) {
+    if (calls.length === 0 && !corrected && proposed === undefined && state.draft === undefined && claimsProposal(text, called)) {
       // As in useChat.ts: the model goes on one time with the truth.
       corrected = true;
       all += `${all === "" ? "" : "\n\n"}${text}`;
@@ -66,6 +67,7 @@ export async function runTurn({ messages, state, ports, mode, base, until, reque
     if (step.kind === "pause") return done(`pause: ${step.reason}`);
     turn = step.turn;
     for (const call of step.calls) {
+      if (call.name === "propose_scheme_change") called = true;
       const outcome = await runCall(call, { ...state, said, replied, proposed }, { ...ports, views });
       tools.push(`${call.name} ${call.arguments}: ${outcome.line}`);
       messages.push({ role: "tool", callId: call.id, content: outcome.text });

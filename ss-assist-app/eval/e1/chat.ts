@@ -52,8 +52,8 @@ const PROPOSAL = (request: string): ChatTurnMessage[] => [
 ];
 const stateOf = ({ previous, open }: E1Case): ChatState => ({
   ...STATE,
-  ...(previous ? { proposals: [{ number: 2, state: "saved" as const }] } : {}),
-  ...(open ? { draft: 2, proposals: [{ number: 2, state: "open" as const }] } : {}),
+  ...(previous ? { proposals: [{ number: 2, state: "saved" as const, message: 1 }] } : {}),
+  ...(open ? { draft: 2, proposals: [{ number: 2, state: "open" as const, message: 1 }] } : {}),
 });
 
 export function messagesOf(c: E1Case): ChatTurnMessage[] {
