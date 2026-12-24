@@ -1199,12 +1199,12 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 
 **Evaluation:** `eval/e3/clean.test.ts` proves the restore step with no model. On the nine submissions of E3, code puts each of the 22 changed answers back, with none wrong and none open. `pnpm eval:e3 --clean yes` compares a mapping of the clean copies with a normal E3 run. `--score` gives the saved replies a new score with no model call. That run is open. See `eval/e3/README.md`.
 
-**Open point: answers that the quote does not prove.** The check accepts these answers with no decision. They also occur with the real text, so Task 44 does not correct them:
+**Open point: answers that the quote does not prove.** The check accepts these answers with no decision. They also occur with the real text, so they are not part of Task 44:
 - A quote with two boxes, such as "Alarm [x] Yes [ ] No", and the answer "No".
-- A letter X in a cell of a table, which is not a tick box, and the answer "Yes".
+- A letter X in a cell of a table with the answer "Yes". The X can be a class and not a tick.
 - An empty box glyph, such as "☐", and the answer "Yes".
 - "Reference No: 4" and the answer "No".
-- A quote that does not hold the value of the fact, such as the label "Year built" for 1974. In the 22 saved E3 runs of the real text, 65 of 6,965 answers had such a quote and no decision. Two runs of 2026-11-29 have 63 of them.
+- A quote that does not hold the value of the fact, such as the label "Year built" for 1974. The 22 saved E3 runs of the real text have 6,965 answers. Of these, 65 had such a quote and no decision, and 63 of the 65 are in two runs of 2026-11-29.
 
 **Verification:**
 - [x] The ingestion tests pass.
