@@ -7,7 +7,7 @@ import { openSession, type Session, type SessionMode } from "../../client/sessio
 import { sessionLog } from "../../client/session-log";
 import { bindToken } from "../../client/token-access";
 import type { EnvironmentName } from "../../client/environments";
-import { BULK_TEXT, useBulkCheck, type CheckTarget } from "./useBulkCheck";
+import { BULK_TEXT, useBulkCheck, withBulkCheck, type CheckTarget } from "./useBulkCheck";
 
 // The run of the bulk check with a fake Core (slice 13 Task 40). All names, values, and ids are made up.
 
@@ -33,9 +33,9 @@ function core({ validate, initialise }: Core = {}) {
   return { ...fake, checks: () => fake.calls.filter(({ url }) => url.endsWith(":validate-all")) };
 }
 
-function sessionOf(mode: SessionMode = "cookie", environment: EnvironmentName = "dev") {
+function sessionOf(mode: SessionMode = "cookie", environment: EnvironmentName = "dev", canRefresh = true) {
   const state = openSession({ mode, environment, accountId: 7, userId: 42 });
-  const session: Session = { ...state, signOut: () => state.end(), refresh: async () => true };
+  const session: Session = { ...state, signOut: () => state.end(), ...(canRefresh ? { refresh: async () => true } : {}) };
   bindToken(session, () => "t-1");
   return { session, end: () => state.end() };
 }
@@ -162,8 +162,7 @@ describe("the bulk check", () => {
 
   it("tells the page when a 401 ends the session", async () => {
     const api = core({ validate: () => json(401, {}) });
-    const own = sessionOf();
-    const { press, ended, onSessionEnded } = open(api, targetOf(2), { ...own, session: { ...own.session, refresh: undefined } as Session });
+    const { press, ended, onSessionEnded } = open(api, targetOf(2), sessionOf("cookie", "dev", false));
     press();
     await ended();
     expect(onSessionEnded).toHaveBeenCalledTimes(1);
@@ -257,6 +256,19 @@ describe("where the check is off", () => {
     await ended();
     expect(kinds(now().run)).toEqual(["checked"]);
   });
+});
+
+it("starts no Confirm during a check, and shows the workspace as busy", async () => {
+  const confirm = vi.fn(async () => undefined);
+  const runner = { runs: new Map(), running: false, confirm };
+  const during = withBulkCheck(runner, { running: true, isRunning: () => true });
+  expect(during.running).toBe(true);
+  expect(await during.confirm({} as never, [], () => true)).toBeUndefined();
+  expect(confirm).not.toHaveBeenCalled();
+  const after = withBulkCheck(runner, { running: false, isRunning: () => false });
+  expect(after.running).toBe(false);
+  await after.confirm({} as never, [], () => true);
+  expect(confirm).toHaveBeenCalledTimes(1);
 });
 
 it("keeps no answer, name, or message in the session log or in storage", async () => {

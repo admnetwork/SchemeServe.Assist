@@ -1077,12 +1077,12 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** One press by the person runs each answer set through the validation of Core, one at a time.
 
 **Acceptance criteria:**
-- [ ] The view shows the pass rate and the failures by question. Stop ends the run after the current set.
-- [ ] The press says that Core keeps a copy of each check, and gives the environment and the count.
-- [ ] The run creates no case. The chat cannot start it.
+- [x] The view shows the pass rate and the failures by question. Stop ends the run after the current set.
+- [x] The press says that Core keeps a copy of each check, and gives the environment and the count.
+- [x] The run creates no case. The chat cannot start it.
 
 **Verification:**
-- [ ] The run tests pass with a fake Core.
+- [x] The run tests pass with a fake Core.
 - [ ] Manual check: Nic runs 20 sets on dev.
 - [ ] `pnpm test` and `pnpm build` pass.
 

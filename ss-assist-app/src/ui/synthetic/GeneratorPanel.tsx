@@ -12,16 +12,18 @@ import { insurerLabel } from "../rules/insurer-label";
 import { statusOptions } from "../rules/RuleTest";
 import { plural } from "../text";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
+import { BulkResult, type BulkControl } from "./BulkResult";
 import { pageWork } from "./page-work";
 import "./synthetic.css";
 import type { Generator, GeneratorRun } from "./useGenerator";
 
 // The generator panel of the open scheme (slice 13 Task 37). The person picks an outcome and a count, and Assist makes the
-// answer sets in the browser. Each set shows that it is made up. Nothing here writes to SchemeServe or to browser storage.
+// answer sets in the browser. Each set shows that it is made up. Only the bulk check (BulkResult.tsx) sends the sets to
+// SchemeServe, and only after a press by the person. Nothing goes to browser storage.
 // No design artboard exists, so the panel uses the parts of the export panel.
 
 const TEXT = {
-  lead: "Assist makes up answers for this scheme that give the outcome you choose. It writes nothing to SchemeServe, and the sets go when you open another scheme or close the page.",
+  lead: 'Assist makes up answers for this scheme that give the outcome you choose. It writes nothing to SchemeServe until you press "Check", and the sets go when you open another scheme or close the page.',
   reading: "Assist is reading the question set, the rules, and the data lookups.",
   readAgain: "Read again",
   request: "What to make",
@@ -66,11 +68,12 @@ export type GeneratorPanelProps = {
   version: "saved" | "published";
   environment: EnvironmentName;
   generator: Generator;
+  check: BulkControl;
   // Told while the form has a choice or a text that the last Make did not use.
   onUnsent?: ReportUnsent;
 };
 
-export function GeneratorPanel({ name, version, environment, generator, onUnsent }: GeneratorPanelProps) {
+export function GeneratorPanel({ name, version, environment, generator, check, onUnsent }: GeneratorPanelProps) {
   const { state, read } = generator;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
@@ -96,17 +99,18 @@ export function GeneratorPanel({ name, version, environment, generator, onUnsent
           {state.text}
         </p>
       )}
-      {(state.status === "failed" || (state.status === "ready" && state.run?.working == null)) && (
+      {(state.status === "failed" || (state.status === "ready" && state.run?.working == null && !check.running)) && (
         <button type="button" className="small-button" onClick={() => void read()}>
           {TEXT.readAgain}
         </button>
       )}
-      {state.status === "ready" && <Ready data={state.data} run={state.run} generator={generator} onUnsent={onUnsent} />}
+      {state.status === "ready" && <Ready data={state.data} run={state.run} generator={generator} isChecking={check.running} onUnsent={onUnsent} />}
+      {state.status === "ready" && <BulkResult check={check} data={state.data} environment={environment} />}
     </article>
   );
 }
 
-function Ready({ data, run, generator, onUnsent }: { data: GeneratorData; run: GeneratorRun | null; generator: Generator; onUnsent?: ReportUnsent }) {
+function Ready({ data, run, generator, isChecking, onUnsent }: { data: GeneratorData; run: GeneratorRun | null; generator: Generator; isChecking: boolean; onUnsent?: ReportUnsent }) {
   // The Agent fields that a run asked for, with the values of the person. They come back with the last request.
   const [agent, setAgent] = useState<ReadonlyMap<string, string>>(() => new Map(run?.request.agentAnswers));
   const [problem, setProblem] = useState<string | null>(null);
@@ -125,6 +129,7 @@ function Ready({ data, run, generator, onUnsent }: { data: GeneratorData; run: G
         data={data}
         start={run?.request}
         isWorking={isWorking}
+        isChecking={isChecking}
         asked={[...asked]}
         agent={agent}
         onAgent={(field, value) => setAgent(new Map(agent).set(field, value))}
@@ -144,6 +149,8 @@ type FormProps = {
   // The request of the last run, so that the choices come back with the panel.
   start: SetRequest | undefined;
   isWorking: boolean;
+  // True during the bulk check. New sets then wait.
+  isChecking: boolean;
   asked: readonly string[];
   agent: ReadonlyMap<string, string>;
   onAgent: (field: string, value: string) => void;
@@ -168,7 +175,7 @@ const choicesOf = (request: Partial<SetRequest>, agent: ReadonlyMap<string, stri
     [...agent].filter(([, value]) => value.trim() !== "").sort(([a], [b]) => a.localeCompare(b)),
   ]);
 
-function RequestForm({ data, start, isWorking, asked, agent, onAgent, problem, onProblem, onMake, onStop, onUnsent }: FormProps) {
+function RequestForm({ data, start, isWorking, isChecking, asked, agent, onAgent, problem, onProblem, onMake, onStop, onUnsent }: FormProps) {
   const id = useId();
   const { rules, insurerNames, questionTexts, checkSources } = data.rules;
   const [kind, setKind] = useState<ScenarioOutcome["kind"]>(start?.outcome.kind ?? "clean");
@@ -198,7 +205,7 @@ function RequestForm({ data, start, isWorking, asked, agent, onAgent, problem, o
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (isWorking) return;
+    if (isWorking || isChecking) return;
     if (!fixed.ok) return onProblem(`${TEXT.keepWrong} ${fixed.line}`);
     if (kind === "rule" && ruleId === "") return onProblem(TEXT.noRule);
     const agentAnswers = new Map([...agent].filter(([, value]) => value.trim() !== ""));
@@ -324,7 +331,7 @@ function RequestForm({ data, start, isWorking, asked, agent, onAgent, problem, o
         </p>
       )}
       <div className="export-row">
-        <button type="submit" className="small-button" disabled={isWorking}>
+        <button type="submit" className="small-button" disabled={isWorking || isChecking}>
           Make
         </button>
         {isWorking && (

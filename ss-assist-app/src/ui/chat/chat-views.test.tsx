@@ -237,6 +237,32 @@ describe("the panel for answer sets", () => {
     expect(writes(api)).toEqual([]);
   });
 
+  it("does not start the check with SchemeServe, and runs no tool while it goes on (slice 13 Task 40)", async () => {
+    const id = "00000000-0000-4000-8000-000000000001";
+    const held = deferred<Response>();
+    const api = server([ask("c1", "open_panel", { panel: "answer-sets" }), [say("There."), done()], ask("c2", "show_rules"), [say("I wait."), done()]], {
+      "/quote/schemes/40055:initialise": () => json(200, { requestId: id, schemeId: 40055, questionSetId: 2001, quoteType: "First Premium", quoteStage: "Quote", answers: [] }),
+      [`/quote/${id}:validate-all`]: () => held.promise,
+    });
+    await start(api);
+    await openScheme();
+    press("Make answer sets");
+    await region();
+    choose("Answers to keep", "RoofType = Slate");
+    fireEvent.click(panel().getByRole("button", { name: "Make" }));
+    await finished();
+    await send("Check the answer sets");
+    expect(resultOf(api, "c1")).toContain("The page shows the panel");
+    expect(writes(api)).toEqual([]);
+    press("Check 1 set");
+    await waitFor(() => expect(writes(api)).toHaveLength(1));
+    await send("Show the rules");
+    expect(resultOf(api, "c2")).toContain("Assist checks answer sets with SchemeServe now");
+    await act(async () => held.resolve(json(200, { status: "Valid", questions: {}, pages: {} })));
+    expect(await panel().findByText("1 of 1 valid.")).toBeTruthy();
+    expect(writes(api)).toHaveLength(1);
+  });
+
   it.each([
     ["a choice", () => choose("Outcome", "refer")],
     ["a text", () => choose("Answers to keep", "RoofType = Slate")],

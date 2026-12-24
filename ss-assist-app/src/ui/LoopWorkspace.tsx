@@ -99,6 +99,7 @@ import { NOT_SCHEME_EDIT_TEXT, notSchemeEditRoute } from "./not-scheme-edit";
 import { useJobs } from "./usage/useJobs";
 import { UsagePage } from "./usage/UsagePage";
 import { GeneratorPanel } from "./synthetic/GeneratorPanel";
+import { BULK_TEXT, checkTarget, useBulkCheck, withBulkCheck } from "./synthetic/useBulkCheck";
 import { useGenerator } from "./synthetic/useGenerator";
 import { Workspace, type PanelStorage } from "./Workspace";
 
@@ -175,6 +176,8 @@ const CHAT_VIEW_TEXT = {
   noCase: "No case is open.",
 } as const;
 
+const BULK_OFF = "The check waits until the other work of the page ends.";
+
 type FindReads = { sources: Source[]; notRead: string[] };
 
 // The reads of the find panel for Context: the case records of the scheme, then the client search.
@@ -237,7 +240,13 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // The compare reads its own sets. It reads the lookups and insurers of the edit base, and never changes the base.
   const versions = useCompareVersions({ session, fetch, onSessionEnded, base: scheme.editBase });
   // The runs of Confirm live here, above Workspace, so a result stays when the person selects another proposal.
-  const confirmer = useConfirm(session.identity, session);
+  const stepRunner = useConfirm(session.identity, session);
+  // The answer sets of the open scheme (slice 13 Task 37). They stay in its React state only. It writes nothing.
+  const generator = useGenerator({ session, fetch, onSessionEnded, scheme: scheme.openChoice(), openId: scheme.openCount() });
+  // The check of the answer sets with SchemeServe (slice 13 Task 40). Only its button starts it. While it runs, the page
+  // waits as during a Confirm.
+  const bulkCheck = useBulkCheck({ session, fetch, onSessionEnded, target: checkTarget(scheme.openChoice(), generator.state) });
+  const confirmer = withBulkCheck(stepRunner, bulkCheck);
   // The proposals whose Load again the person used. Part 4 then hides it.
   const [loadedAgain, setLoadedAgain] = useState<ReadonlySet<string>>(() => new Set());
   // The one open case of the workspace. The subject bar shows its chip whenever a case is open.
@@ -321,8 +330,6 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   const quoteWrite = useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer: { ...confirmer, running: confirmer.running || resume.continuing }, ingest });
   // The export of the open scheme. It only reads. The bundle stays in memory until the download starts.
   const exporter = useExport({ session, fetch, onSessionEnded });
-  // The answer sets of the open scheme (slice 13 Task 37). They stay in its React state only. It writes nothing.
-  const generator = useGenerator({ session, fetch, onSessionEnded, scheme: scheme.openChoice(), openId: scheme.openCount() });
   // The import of a bundle (slice 7 Task 6). The files stay in its React state only. It is offered only in a
   // session that can write, with no scheme open.
   const importer = useImport();
@@ -749,7 +756,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   chatBlockNow.current = chatBlock;
   // Slice 13 Task 15. A write stops each tool. Other work stops a tool that changes the view, and so does a panel that loses its
   // content when it closes. A proposal, the open case, and a submission stay in memory.
-  const chatWriting = confirmer.running || importRun.running || endorsementWriter.running || resume.continuing ? CHAT_VIEW_TEXT.writing : undefined;
+  const chatWriting = bulkCheck.running ? BULK_TEXT.chat : confirmer.running || importRun.running || endorsementWriter.running || resume.continuing ? CHAT_VIEW_TEXT.writing : undefined;
   const chatViewBlock = (): string | undefined => {
     if (chatWriting) return chatWriting;
     if (scheme.openingChoice() || cases.stateNow().kind === "reading" || importOff || buildHeld || requests.busy || caseRequest.busy) return CHAT_VIEW_TEXT.running;
@@ -1267,7 +1274,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   } else if (view.kind === "synthetic" && scheme.subject) {
     context = <ContextPart context={{ sources: [], notRead: [TEXT.synthetic] }} />;
     const { schemeId, name, version } = scheme.subject;
-    proposal = <GeneratorPanel key={schemeId} name={name || `scheme ${schemeId}`} version={version} environment={environment} generator={generator} onUnsent={reportUnsent.synthetic} />;
+    proposal = <GeneratorPanel key={schemeId} name={name || `scheme ${schemeId}`} version={version} environment={environment} generator={generator} check={{ ...bulkCheck, off: importOff || resume.continuing ? BULK_OFF : undefined }} onUnsent={reportUnsent.synthetic} />;
   } else if (view.kind === "usage") {
     // The usage page has no proposal. Its rows stay in the page, and go when the person leaves the view.
     context = <ContextPart context={{ sources: [], notRead: [TEXT.usage] }} />;
@@ -1413,7 +1420,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         readOnly={readOnly}
         onConfirm={onConfirm}
         progress={confirmer.runs.get(proposalId)}
-        waitReason={confirmer.running ? SAVE_TEXT.wait : blockReason}
+        waitReason={bulkCheck.running ? BULK_TEXT.wait : confirmer.running ? SAVE_TEXT.wait : blockReason}
         resultDetail={statusDetail ? <StatusResult detail={statusDetail} /> : undefined}
         consequences={
           consequencesView ? (
@@ -1472,17 +1479,19 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       : undefined;
     // One run at a time. A proposal from an older base would undo a later save.
     // A save with an unknown outcome retires its base, so no proposal from it can race that save.
-    const waitReason = confirmer.running
-      ? SAVE_TEXT.wait
-      : !onConfirm
-        ? undefined
-        : edit.isRetired(proposalId)
-          ? SAVE_TEXT.reload
-          : !edit.isCurrent(proposalId)
-            ? SAVE_TEXT.olderBase
-            : edit.isBlockedByWrite(proposalId) || resume.continuing
-              ? WRITE_RESUME_TEXT.blocked
-              : undefined;
+    const waitReason = bulkCheck.running
+      ? BULK_TEXT.wait
+      : confirmer.running
+        ? SAVE_TEXT.wait
+        : !onConfirm
+          ? undefined
+          : edit.isRetired(proposalId)
+            ? SAVE_TEXT.reload
+            : !edit.isCurrent(proposalId)
+              ? SAVE_TEXT.olderBase
+              : edit.isBlockedByWrite(proposalId) || resume.continuing
+                ? WRITE_RESUME_TEXT.blocked
+                : undefined;
     // The read-back rows name a field by its path. The set of the proposal gives each page title and question text.
     const labelSet = questionSet;
     const fieldLabel = labelSet ? (field: string) => readBackFieldLabel(field, labelSet) : undefined;
