@@ -609,6 +609,10 @@ H: 45 -> 46    47    48 (docs, last)
 - A line also has its time, because the report of Task 23 needs it. It has no check id.
 - Core gives its correlation id in the reply header `x-ss-correlationid`, but its CORS policy does not expose the header. So a line has the id only when the call has a job, or when the browser can read the header.
 
+**Open question (Nic):** How does a read with no job get a correlation id in the log? Until Nic decides, the rule of slice 14 stays: such a call sends no id, and its line shows none.
+- Option A: Core exposes the header `x-ss-correlationid` to the browser. This needs a Core request. Core sets the header in `SchemeServe.BaseApi/Middleware/RequestInfoHeader.cs:37`. The CORS policy in `SchemeServe.BaseApi/Startup.cs:293-299` names no exposed header.
+- Option B: Assist sends a new GUID on each call with no job. This needs no Core change, but it changes the decision of slice 14.
+
 **Dependencies:** Task 10
 
 **Files likely touched:**
