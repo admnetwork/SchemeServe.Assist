@@ -97,6 +97,13 @@ describe("afterOverlap", () => {
   });
 });
 
+// The time of a word is not exact, so one more word than the overlap can go. The made-up lists below never give this case.
+it("removes one shared word more than the overlap has, and not two", () => {
+  const [before, next] = ["we cover the stock and tools", "stock and tools in the yard"];
+  expect(afterOverlap(before, next, 2)).toEqual({ text: "in the yard", broken: "" });
+  expect(afterOverlap(before, next, 1)).toEqual({ text: next, broken: "" });
+});
+
 // Two readings of made-up lists of figures, with a cut at each place. A fixed start gives the same cases in each run.
 describe("the join of many made-up lists", () => {
   let seed = 0;
