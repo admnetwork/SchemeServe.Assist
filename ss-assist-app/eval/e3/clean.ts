@@ -46,7 +46,7 @@ export function cleanRun({ cases }: E3Cases, submissions: ReadonlyMap<string, st
     restore: (caseId, mapping) => {
       const { facts, dispositions } = made.get(caseId)!.back.restore(mapping).mapping;
       open.set(caseId, dispositions.filter((item) => item.state === "mapped" && item.notRestored).length);
-      notOffered.set(caseId, dispositions.filter((item) => item.state === "mapped" && item.notOffered).length);
+      notOffered.set(caseId, dispositions.filter((item) => item.state === "mapped" && item.notOffered === "number").length);
       return {
         facts: facts.map(({ place: _place, ...fact }) => fact),
         dispositions: dispositions.map((item): Disposition => {

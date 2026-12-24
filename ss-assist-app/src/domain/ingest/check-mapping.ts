@@ -1235,9 +1235,11 @@ function isCondition(
   return (direct(first) && condition(second)) || (direct(second) && condition(first));
 }
 
-// For an answer with notOffered (slice 13 Task 44): code did not prove it. An option passes the check with a reason only.
-function isWithoutProof(issue: Draft | null, target: Target | null, context: Context): boolean {
-  if (issue !== null) return issue.kind === "unproven-conversion" && issue.formFailed === undefined;
+// For an answer with notOffered (slice 13 Task 44): code did not prove it. An option passes the check with a reason only, so an
+// option with a number that is not in the quote opens here.
+function isWithoutProof(mark: "number" | "text", issue: Draft | null, target: Target | null, context: Context): boolean {
+  if (issue !== null) return (issue.kind === "unproven-conversion" && issue.formFailed === undefined) || (issue.kind === "misfit" && issue.reading === true);
+  if (mark === "text") return false;
   const kind = target === null ? undefined : context.behaviour.get(fold(target.scoped.name))?.options.kind;
   return kind !== undefined && kind !== "none";
 }
@@ -1259,7 +1261,7 @@ function pickOf(fact: Fact, disposition: Extract<Disposition, { state: "mapped" 
     return { pick: { ...own, state: "choose", issue: messageOf({ kind: "join-value", factId: fact.id, blocking: true, name: target.label }) }, target };
   }
   const { answers, issue } = checkMapped(fact, disposition, target, context, null, null);
-  if (disposition.notOffered && isWithoutProof(issue, target, context)) return { pick: { ...own, value: "", conversion: null, state: "choose", issue: NOT_RESTORED_MESSAGE }, target };
+  if (disposition.notOffered && isWithoutProof(disposition.notOffered, issue, target, context)) return { pick: { ...own, value: "", conversion: null, state: "choose", issue: NOT_RESTORED_MESSAGE }, target };
   if (issue === null) return { pick: { ...own, answers: answers.map(({ name, value }) => ({ name, value })), state: "offer", issue: null }, target };
   // A tick reading that code cannot prove is the model's value for the person's accept (Task 9v).
   if (issue.kind === "misfit" && issue.reading === true) return { pick: { ...own, answers: [{ name: issue.name, value: issue.value }], state: "offer", issue: TICK_READING_NOTE }, target };
@@ -1438,6 +1440,8 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     return tickProofs.get(fact.id)!;
   };
   const context: Context = { behaviour, options, tickProven };
+  // The value of the model for a fact that says no answer, when its decision has no value (slice 13 Task 44).
+  const withoutAnswer = new Map<Draft, string>();
   const dispositions: Disposition[] = [];
   let answers: MappedAnswer[] = [];
   const cover: CheckedMapping["cover"] = {};
@@ -1542,8 +1546,9 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
           "cover" in resolved
             ? coverOutcome(fact, checked, resolved.cover, options)
             : checkMapped(fact, checked, resolved.target, context, parts.get(disposition) ?? null, remainders.get(disposition) ?? null, joined !== undefined);
-        if (disposition.notOffered && joined === undefined && isWithoutProof(outcome.issue, "target" in resolved ? resolved.target : null, context)) {
+        if (disposition.notOffered && joined === undefined && isWithoutProof(disposition.notOffered, outcome.issue, "target" in resolved ? resolved.target : null, context)) {
           openWithNoValue();
+          if (outcome.issue?.kind === "unproven-conversion" && outcome.issue.yesNo === "no-answer") withoutAnswer.set(issues.at(-1)!, outcome.issue.value);
           break;
         }
         dispositions.push(outcome.disposition);
@@ -1626,7 +1631,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   // A value that code cannot prove does the same (review of Task 9l).
   // A fact that says no answer needs no decision when another fact clearly gives the same answer. An opposite answer or a
   // limit in one of the facts keeps its decision.
-  const agreed = issues.filter((issue) => issue.kind === "unproven-conversion" && issue.yesNo === "no-answer" && answers.some((answer) => fold(answer.name) === fold(issue.name) && answer.value === issue.value));
+  const agreed = issues.filter((issue) => issue.kind === "unproven-conversion" && (issue.yesNo === "no-answer" || withoutAnswer.has(issue)) && answers.some((answer) => fold(answer.name) === fold(issue.name) && answer.value === (withoutAnswer.get(issue) ?? issue.value)));
   for (const issue of agreed) issues.splice(issues.indexOf(issue), 1);
   const misfitOf = new Map<string, string>();
   for (const issue of issues) if ((issue.kind === "misfit" || issue.kind === "unproven-conversion") && issue.blocking && issue.factId !== null && !misfitOf.has(fold(issue.name))) misfitOf.set(fold(issue.name), issue.factId);
