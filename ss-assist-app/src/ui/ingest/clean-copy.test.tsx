@@ -249,6 +249,23 @@ describe("a submission with Hide personal data", () => {
   });
 });
 
+describe("the proposal of a mapping of a clean copy", () => {
+  it("says that the attached file is the original, and blocks the sign-off while an answer holds a made-up value", async () => {
+    const api = server();
+    await toReview(api);
+    const madeUp = mappingBodies(api)[0]!.submission!.split("\n")[1]!.split(": ")[1]!;
+    const row = (name: string) => within(panel().getByRole("group", { name: new RegExp(`^D\\d+ ${name}`) }));
+    fireEvent.click(row("RoofType").getByRole("button", { name: "Thatched" }));
+    fireEvent.click(row("BrokerFirm").getByRole("button", { name: "Alpha" }));
+    fireEvent.change(row("Area").getByRole("textbox"), { target: { value: "SW1A" } });
+    const blocked = /A made-up value of the clean copy can be in the answer to: Area/;
+    expect(await panel().findByText(CLEAN_TEXT.attach, undefined, { timeout: 8_000 })).toBeTruthy();
+    expect(panel().queryAllByText(blocked)).toEqual([]);
+    fireEvent.change(row("Area").getByRole("textbox"), { target: { value: `near ${madeUp}` } });
+    expect((await panel().findAllByText(blocked, undefined, { timeout: 8_000 })).length).toBeGreaterThan(0);
+  });
+});
+
 describe("a page that code cannot read as text", () => {
   const pdf = (text: string, unread: number[]): unknown => {
     return { ok: true, text, pages: 2, unread: unread.map((number) => ({ page: number, detail: "The page has no text layer." })) };
