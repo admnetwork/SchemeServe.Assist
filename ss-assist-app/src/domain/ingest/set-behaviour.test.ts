@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { OCCUPANCY_LOOKUP, propertyOwnersSet, RESIDENTIAL_LOOKUP } from "../../../test/property-owners-set";
-import { lookupOptions, setBehaviour, type QuestionBehaviour } from "./set-behaviour";
+import { col, OCCUPANCY_LOOKUP, page, propertyOwnersSet, q, RESIDENTIAL_LOOKUP, setOf } from "../../../test/property-owners-set";
+import { lookupOptions, quoteScope, setBehaviour, type QuestionBehaviour } from "./set-behaviour";
 
 function byName(questions: readonly QuestionBehaviour[], name: string): QuestionBehaviour {
   const found = questions.find((question) => question.name === name);
@@ -73,5 +73,36 @@ describe("lookupOptions", () => {
     expect(lookupOptions(rows)).toEqual(["Residential - Flats", "Commercial - Shop"]);
     // A placeholder row is never an option.
     expect(lookupOptions([["-select-", "S"], ...rows, ["- Select -", "S2"]])).toEqual(["Residential - Flats", "Commercial - Shop"]);
+  });
+});
+
+describe("a column that the quote type does not show (VD:123-136)", () => {
+  const set = setOf([
+    page("Page1", [
+      q("T", "MultiPage", {
+        columns: [
+          col("New", "Text", { required: true, showOnMtaQuote: false, showOnRenewalQuote: false }),
+          col("Mta", "Text", { required: true, showOnFirstPremiumQuote: false, showOnRenewalQuote: false }),
+          col("Renewal", "Text", { required: true, showOnFirstPremiumQuote: false, showOnMtaQuote: false }),
+          col("Head", "SmallTitle", { showOnRenewalQuote: false }),
+          col("All", "Text"),
+        ],
+      }),
+      q("Hidden", "TableControl", { columns: [col("C", "Text", { showOnFirstPremiumQuote: false, showOnMtaQuote: false, showOnRenewalQuote: false })] }),
+    ]),
+  ]);
+
+  it.each([
+    ["FirstPremium", ["T_New", "T_All"], ["T_New", "T_Head", "T_All"]],
+    ["Adjustment", ["T_Mta", "T_All"], ["T_Mta", "T_Head", "T_All"]],
+    ["Renewal", ["T_Renewal", "T_All"], ["T_Renewal", "T_All"]],
+  ] as const)("is out of the questions and of the column names for %s", (quoteType, columns, parents) => {
+    const scope = quoteScope(set, quoteType);
+    expect(scope.questions.filter((item) => item.parent !== null).map((item) => item.name)).toEqual(columns);
+    expect([...scope.columnParents.keys()]).toEqual(parents);
+    // Core keeps the table itself, also when it has no column for the quote type (VD:117-119).
+    expect([...scope.multiRow.keys()]).toEqual(["T", "Hidden"]);
+    const behaviour = setBehaviour(set, quoteType).pages.flatMap((item) => item.questions.map((question) => question.name));
+    expect(behaviour).toEqual(["T", ...columns, "Hidden"]);
   });
 });

@@ -334,6 +334,16 @@ describe("checkMapping: the destination", () => {
     expect(result.answers).toEqual([]);
   });
 
+  it("blocks a column that the quote type does not show, and passes it for a quote type that shows it", () => {
+    const set = setOf([page("Page1", [q("T", "MultiPage", { columns: [col("G", "Text", { showOnRenewalQuote: false }), col("K", "Text")] })])]);
+    const f = fact("none known", "Flood detail: none known");
+    const cell: Disposition = mapped(f, { kind: "cell", table: "T", column: "G", row: 0 });
+    const issues = (quoteType: "FirstPremium" | "Adjustment" | "Renewal") => kinds(checkMapping({ facts: [f], dispositions: [cell] }, f.quote, set, quoteType).issues);
+    expect(issues("Renewal")).toContain("not-for-quote-type");
+    expect(issues("FirstPremium")).not.toContain("not-for-quote-type");
+    expect(issues("Adjustment")).not.toContain("not-for-quote-type");
+  });
+
   it("blocks a question that the quote type does not show, and passes it for a quote type that shows it", () => {
     const f = fact("none known", "Flood detail: none known");
     const first = check([f], [mapped(f, question("RenewalReason"))]);

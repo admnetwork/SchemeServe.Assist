@@ -787,3 +787,102 @@ describe("the fixed answers of the caller", () => {
     expect(result.blank).toEqual(["Q"]);
   });
 });
+
+describe("a column that the quote type does not show (VD:123-136)", () => {
+  const types = [
+    ["FirstPremium", { showOnFirstPremiumQuote: false }],
+    ["Adjustment", { showOnMtaQuote: false }],
+    ["Renewal", { showOnRenewalQuote: false }],
+  ] as const;
+
+  it.each(types)("gets no answer for %s, and a page validator on it reads no row", (quoteType, flag) => {
+    const set = setOf([
+      page("Page1", [q("T", "MultiPage", { columns: [col("G", "Number", flag), col("K", "Text")] })], [], { validators: [validator(rule("T_G", "GREATER_THAN", "Decimal", "5"))] }),
+    ]);
+    const result = run(set, { quoteType, rows: { T: 1 } });
+    expect(Object.keys(record(result))).toEqual(["T_K_Row#0"]);
+    expect(result).toMatchObject({ verdict: "invalid", failures: [{ name: "T_G", problem: "fails", rule: "GREATER_THAN 5" }] });
+    for (const [other] of types) if (other !== quoteType) expect(run(set, { quoteType: other, rows: { T: 1 } }).verdict).toBe("valid");
+  });
+
+  it.each(types)("is not required for %s", (quoteType, flag) => {
+    const set = setOf([page("Page1", [q("T", "TableControl", { columns: [col("G", "FileUpload", { required: true, ...flag }), col("K", "Text", { required: true })] })])]);
+    expect(run(set, { quoteType, rows: { T: 2 } })).toMatchObject({ verdict: "valid", unfilled: [] });
+    for (const [other] of types) if (other !== quoteType) expect(run(set, { quoteType: other, rows: { T: 2 } }).verdict).toBe("invalid");
+  });
+});
+
+describe("an empty answer over the default of a column", () => {
+  // POST /quote puts the default in each cell that has no answer (CRCS:1361-1364).
+  it("goes out in each row", () => {
+    const set = setOf([page("Page1", [q("T", "MultiPage", { columns: [col("P", "Radio", { options: yesNo(), defaultValue: "Yes" }), col("K", "Text")] })])]);
+    const result = run(set, { rows: { T: 3 }, fixed: { "T_P_Row#0": "", "T_P_Row#1": "", "T_P_Row#2": "" } });
+    expect(record(result)).toMatchObject({ "T_P_Row#0": "", "T_P_Row#1": "", "T_P_Row#2": "" });
+    expect(result.verdict).toBe("valid");
+  });
+
+  it("does not go out over a column with no default", () => {
+    const set = setOf([page("Page1", [q("T", "MultiPage", { columns: [col("P", "Radio", { options: yesNo() }), col("K", "Text")] })])]);
+    expect(Object.keys(record(run(set, { rows: { T: 2 }, fixed: { "T_P_Row#0": "", "T_P_Row#1": "" } })))).toEqual(["T_K_Row#0", "T_K_Row#1"]);
+  });
+});
+
+describe("an email column", () => {
+  // Core compares T_Mail_Email_Row#n with T_Mail_ConfirmEmail, a name with no row (VD:480-488, RES:171-178).
+  const set = (required: boolean, defaultValue: string | null = null) => setOf([page("Page1", [q("T", "MultiPage", { columns: [col("Mail", "Client.Email", { required, defaultValue }), col("K", "Text")] })])]);
+
+  it("stays empty, because Core refuses each email there", () => {
+    const result = run(set(false), { rows: { T: 2 } });
+    expect(Object.keys(record(result))).toEqual(["T_K_Row#0", "T_K_Row#1"]);
+    expect(result).toMatchObject({ verdict: "valid", blank: ["T_Mail_Email_Row#0", "T_Mail_Email_Row#1"] });
+  });
+
+  it("fails the check with a fixed email", () => {
+    const result = run(set(false), { rows: { T: 1 }, fixed: { "T_Mail_Email_Row#0": "ada.testerby@example.com" } });
+    expect(result).toMatchObject({ verdict: "invalid", failures: [{ name: "T_Mail_Email_Row#0", problem: "fails", rule: "confirm email" }] });
+  });
+
+  it("replaces a default with an empty answer", () => {
+    expect(record(run(set(false, "desk@example.com"), { rows: { T: 1 } }))).toMatchObject({ "T_Mail_Email_Row#0": "", "T_Mail_ConfirmEmail_Row#0": "" });
+  });
+
+  it("is invalid when it is required, because Core reads the name with no part (VD:712-724)", () => {
+    expect(run(set(true), { rows: { T: 1 } })).toMatchObject({ verdict: "invalid", failures: [{ name: "T_Mail_Row#0", problem: "fails", rule: "required" }] });
+  });
+});
+
+describe("a page validator on a title column", () => {
+  const set = setOf([
+    page(
+      "Page1",
+      [q("Gate", "Radio", { options: options("No") }), q("T", "MultiPage", { columns: [col("Head", "SmallTitle"), col("K", "Text")] })],
+      [show("T", rule("Gate", "EQUAL", "String", "Yes"))],
+      { validators: [validator(rule("T_Head", "EQUAL", "String", "x"))] },
+    ),
+  ]);
+
+  it("does not run while the table is hidden, and fails while the table shows", () => {
+    expect(run(set, { rows: { T: 1 } })).toMatchObject({ verdict: "valid", failures: [] });
+    const shown = { ...set, questionPages: set.questionPages.map((item) => ({ ...item, questionTriggers: [] })) };
+    expect(run(shown, { rows: { T: 1 } })).toMatchObject({ verdict: "invalid", failures: [{ name: "T_Head_Row#0", problem: "fails", rule: "EQUAL x" }] });
+  });
+});
+
+describe("triggers that Core cannot work out", () => {
+  const yes = { options: options("Yes"), defaultValue: "Yes" };
+
+  it("is invalid for triggers that change each other without end, and names them (IVS:155-162)", () => {
+    const set = setOf([
+      page("Page1", [q("A", "Radio", yes), q("B", "Radio", yes), q("C", "Text")], [show("B", rule("A", "EQUAL", "String", "Yes")), hide("A", rule("B", "EQUAL", "String", "Yes"))]),
+    ]);
+    const result = run(set);
+    expect(result).toMatchObject({ stable: true, verdict: "invalid", failures: [{ name: "B", problem: "fails", rule: "trigger loop" }] });
+    expect(result.failures[0]!.detail).toContain("B, A");
+    expect(result.unfilled.map((item) => item.name)).toEqual(["A", "C"]);
+  });
+
+  it("is invalid for a page trigger with no page of the set (VD:164-166)", () => {
+    const set = setOf([page("Page1", [q("A", "Text")])], [{ action: "Show", pageName: "Page9", rules: [rule("A", "EQUAL", "String", "Yes")] }]);
+    expect(run(set)).toMatchObject({ verdict: "invalid", failures: [{ name: "Page9", problem: "fails", rule: "trigger" }] });
+  });
+});

@@ -415,3 +415,27 @@ describe("questionsInPlay gives the reason of a question that a trigger shows", 
     expect([...result.questions, ...result.unknown].every((question) => question.shownBy === undefined)).toBe(true);
   });
 });
+
+describe("questionsInPlay, a column that the quote type does not show (VD:123-136)", () => {
+  const flags = { FirstPremium: { showOnFirstPremiumQuote: false }, Adjustment: { showOnMtaQuote: false }, Renewal: { showOnRenewalQuote: false } } as const;
+  const types = ["FirstPremium", "Adjustment", "Renewal"] as const;
+  const tableOf = (type: "MultiPage" | "TableControl", out: (typeof types)[number]) =>
+    setOf([
+      page(
+        "Page1",
+        [q("T", type, { columns: [col("G", "Radio", { required: true, options: yesNo(), ...flags[out] }), col("K", "Text", { required: true })] }), q("D", "Text", { required: true })],
+        [show("D", rule("T_G", "EQUAL", "String", "Yes"))],
+      ),
+    ]);
+
+  it.each(types)("does not ask it for %s, and a rule on it reads no row", (out) => {
+    for (const quoteType of types) {
+      const result = questionsInPlay(tableOf("MultiPage", out), { "T_G_Row#0": "Yes" }, quoteType, { now: NOW });
+      expect(names(result)).toEqual(quoteType === out ? ["T", "T_K_Row#0"] : ["T", "T_G_Row#0", "T_K_Row#0", "D"]);
+    }
+  });
+
+  it.each(types)("still gives a table its row 0 for %s, because the quote writes that row", (out) => {
+    expect(names(questionsInPlay(tableOf("TableControl", out), { "T_G_Row#0": "Yes" }, out, { now: NOW }))).toEqual(["T", "T_K_Row#0"]);
+  });
+});

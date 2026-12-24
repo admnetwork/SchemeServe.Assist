@@ -246,6 +246,31 @@ describe("inPlayDraft", () => {
   });
 });
 
+describe("inPlayDraft, a column that the quote type does not show (VD:123-136)", () => {
+  const set = setOf([
+    page(
+      "Page1",
+      [q("Gate", "Radio", { options: yesNo() }), q("T", "MultiPage", { columns: [col("G", "Text", { showOnMtaQuote: false }), col("A", "Address", { showOnMtaQuote: false }), col("K", "Text")] })],
+      [show("T", rule("Gate", "EQUAL", "String", "Yes"))],
+    ),
+  ]);
+  const cells: [string, string, DraftAnswer["source"]][] = [
+    ["T_G_Row#1", "Synthetic", "request"],
+    ["T_A_Postcode_Row#1", "AB1 2CD", "request"],
+    ["T_K_Row#1", "Synthetic", "request"],
+  ];
+
+  it("keeps its answer while the table is in play", () => {
+    const draft = draftOf([["Gate", "Yes", "person"], ...cells]);
+    expect([...inPlayDraft(set, {}, draft, "Adjustment").keys()]).toEqual(["Gate", "T_G_Row#1", "T_A_Postcode_Row#1", "T_K_Row#1"]);
+  });
+
+  it("removes its answer with the table, because the answer adds a row to the table (CRCS:1257-1310)", () => {
+    const draft = draftOf([["Gate", "No", "person"], ...cells]);
+    expect([...inPlayDraft(set, {}, draft, "Adjustment").keys()]).toEqual(["Gate"]);
+  });
+});
+
 // Slice 5 Task 15: step 2 attaches the submission to the new case record.
 describe("the attach step", () => {
   const ATTACH = { fileName: "synthetic-submission.md", bytes: 2048, visibleToAgentsAndClients: true };
