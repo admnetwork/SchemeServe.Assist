@@ -973,19 +973,19 @@ const caseOf = ({ caseId }: { caseId: string }) => caseId.split(/[~/]/)[0]!;
 
 // The hash of the inputs of one case: the prompts, the effort, the text, and the context of each unit.
 export async function e3CaseHash(plan: Pick<E3Plan, "glm" | "clef">, caseId: string, effort?: ReasoningEffort): Promise<string> {
-  return e3InputHash({ glm: plan.glm.filter((item) => item.caseId === caseId), clef: plan.clef.filter((item) => item.caseId === caseId) }, effort);
+  return e3InputHash({ glm: plan.glm.filter((item) => item.caseId === caseId), clef: plan.clef.filter(({ id }) => caseOf({ caseId: id }) === caseId) }, effort);
 }
 
 // The case hashes of the clean runs of 85d0c86a, by the hash of the run. Their lines have no caseHash. The copy of e3-s3 was wrong
 // ("Yes" became a name), so its hash is not the hash of now.
 const CASE_HASHES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "9f3a76c1515c98696adf2a4a2aa3060a89ce5e774e831f170c1608368d7827f9": {
-    "e3-s1": "49c59dda384f4ffd5d12c08b56527d05d4ca09ad6b363e05dd816de511ba9b42",
-    "e3-s2": "dd3f5da86d38bd7373ce261cd3f931a91f0865380a2403305cf4c8429059e8f0",
-    "e3-s3": "dba43e920337d6cb1f816dce41ab7fca6e36bb9c98d5c03972fd233073838f10",
-    "e3-s4": "33af6f42d6a85497451b59b439c7466bb54223440b60aa05e67972d5a2f16ba2",
-    "e3-s5": "d2fb2c93d363c77d7f80e28d06bd3c681e28635d1521878351b83442d1452606",
-    "e3-s6": "5c0948ac0115d82d4d8d7f9c936ccd27a7251857a5d39a4327fd804c6c12c20a",
+    "e3-s1": "f5cad766775e46e4dad0b7459476beaf7502bea1f97c6356cffe49c487309860",
+    "e3-s2": "061d04ff2ea2ba68d682853d49b2e057dd716947c031b51215e3e06115b7ed75",
+    "e3-s3": "7f6edc66420398715084f8d1e1dcab9ac45a5a47b0d4c66f3c28132a884dee8c",
+    "e3-s4": "7f27d0fec0f6be8eba8140e45210285ef664e15cce7aeab0c9c1d5d1899f077f",
+    "e3-s5": "3b38d594283f26882b9c4540894b34613ecd89f3b4d8f6b503621136a8088286",
+    "e3-s6": "03c97004bfe27a40833af8d01e519a8cd948428bce3adc061dfd36ee386b0c06",
     "e3-s7": "96e13acee744c9ec482f8a852bafd179cfbb2acb0855c7b2933c3fa5ca6b47d3",
     "e3-s8": "506238da5f356b758238e95823e97c6dcb232209fd88c04b9a216e29c7483bf9",
     "e3-s9": "9423176c0534ee9022fb4124659e824eaa050a79b6b75952ccbd14c2faec0c8f",
