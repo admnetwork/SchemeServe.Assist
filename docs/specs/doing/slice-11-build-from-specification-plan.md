@@ -783,9 +783,9 @@ Status: done. Merged to `main` on 2026-12-24. The review of Task 31 found the ga
 
 #### Task 33: Check a build against its specification, and send only the faults again
 
-Nic asked for this on 2026-12-24. A gate on the first reply of a model does not measure what the underwriter receives. So Assist checks the build with code, corrects what it can, and sends only the faults again.
+Nic asked for this on 2026-12-24. A gate on the first reply of a model does not measure what the underwriter receives. So Assist checks the build with code, changes what it can, and sends only the faults again.
 
-**Description:** Make a checklist from the specification. It has each question with its answer type, options, required setting, and condition, and the section that it comes from. Code reads the clear tables of the specification. A model reads the other text. After the sections are built, code compares the build with the checklist. Code corrects a setting that the checklist gives, such as required, with no model call. The other faults go back to the model, in one call for each section that has a fault. The call names the faults and holds the set so far. The parts that are right do not go again. After two rounds, the view names each fault that stays.
+**Description:** Make a checklist from the specification. It has each question with its answer type, options, required setting, and condition, and the section that it comes from. Code reads the clear tables of the specification. A model reads the other text. After the sections are built, code compares the build with the checklist. Code sets a setting that the checklist gives, such as required, with no model call. The other faults go back to the model, in one call for each section that has a fault. The call names the faults and holds the set so far. The parts that are right do not go again. After two rounds, the view names each fault that stays.
 
 **Rules from the interview with Nic:**
 - Build what the specification asks for. When something looks odd, build it, say why it is odd, and let the underwriter decide.
@@ -797,7 +797,7 @@ Nic asked for this on 2026-12-24. A gate on the first reply of a model does not 
 **Acceptance criteria:**
 - [ ] The checklist never uses the answer key of E4 or the finished scheme.
 - [ ] A test proves that a fault of each kind is found: missing, invented, type, options, required, and condition.
-- [ ] A section with no fault has no second call. A required setting is corrected with no call.
+- [ ] A section with no fault has no second call. Code sets a required setting with no call.
 - [ ] A condition on a question of a later section works after the loop. P20 to P22 of E4 are the case.
 - [ ] The view shows the progress of each section and round, and names each fault that stays.
 - [ ] E4 records the score of the first replies, the final score, the number of calls, the tokens, and the time.
@@ -808,13 +808,13 @@ Nic asked for this on 2026-12-24. A gate on the first reply of a model does not 
 
 **Dependencies:** Task 28, Task 30, Task 31.
 **Files likely touched:** `src/domain/build/`, `src/worker/prompts/`, `src/worker/routes/act.ts`, `src/ui/build/`, `eval/e4/`.
-**Estimated scope:** L. Split it into the checklist, the compare with the code corrections, and the second call.
+**Estimated scope:** L. Split it into the checklist, the compare with the code changes, and the second call.
 
 #### Task 34: Suggest the questions that a specification misses
 
 Nic asked for this on 2026-12-24. It does not hold the gate runs of Task 23.
 
-**Description:** The rating, referral, and decline rules of a specification can need an answer that no question asks for. E4 has seven such cases, and `SUPPORTED_QUESTIONS` in `eval/e4/answer-key.ts` lists them. Assist finds them and suggests a question for each one, with the rule that needs it. A suggestion is not in the build until the person accepts it. Assist also gives a note when the wording and the answer type of a question do not fit, such as a declaration with a tick box.
+**Description:** The rating, referral, and decline rules of a specification can need an answer that no question asks for. E4 has seven such cases. `SUPPORTED_QUESTIONS` in `eval/e4/answer-key.ts` lists them. Assist finds them. It suggests a question for each one, with the rule that needs it. A suggestion is not in the build until the person accepts it. Assist also gives a note when the wording and the answer type do not fit. An example is a declaration with a tick box.
 
 **Acceptance criteria:**
 - [ ] A suggestion names the rule of the specification that needs the answer.
@@ -849,7 +849,7 @@ Nic asked for this on 2026-12-24. It does not hold the gate runs of Task 23.
 | Wrong place | At most 2 |
 | Changed wording with the same meaning | At most 3 |
 
-Two marks are provisional, because the agent proposed them later and Nic did not confirm the numbers: all 13 conditions work, and a build takes at most 15 minutes. Nic approved 11 of 13 before that.
+Two marks are provisional. The agent proposed them later, and Nic did not approve the numbers yet. All 13 conditions work, and a build takes at most 15 minutes. Before that, Nic approved 11 of 13.
 
 **State on 2026-12-23:** four runs are done, and Nic must set the measure and the number. Runs 3 and 4 each gave 7 by form name and 43 by text on any page. "Found" was 37 and then 7, because it depends on the page titles of the plan. The specification asks for about 61 of the 76 items.
 
