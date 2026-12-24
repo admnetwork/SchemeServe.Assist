@@ -47,8 +47,8 @@ describe("readBlocks", () => {
       ordered: true,
       from: 3,
       items: [
-        { text: "One\nmore", lists: [{ ordered: false, items: [{ text: "In one", lists: [] }] }] },
-        { text: "Two", lists: [] },
+        { parts: ["One", { ordered: false, items: [{ parts: ["In one"] }] }, "more"] },
+        { parts: ["Two"] },
       ],
     });
   });
@@ -76,12 +76,10 @@ describe("readBlocks", () => {
 
   it("does not nest a list without a limit", () => {
     const deep = Array.from({ length: 5_000 }, (_, n) => `${" ".repeat(n * 2)}- item`).join("\n");
-    let depth = 0;
-    let [list] = readBlocks(deep, false) as { items?: { lists: unknown[] }[] }[];
-    while (list?.items) {
-      depth += 1;
-      list = (list.items.at(-1)?.lists as (typeof list)[])[0];
-    }
+    const depthOf = (value: unknown): number =>
+      typeof value !== "object" || value === null ? 0 : Math.max(0, ...Object.values(value).map(depthOf)) + ("items" in value ? 1 : 0);
+    const depth = depthOf(readBlocks(deep, false));
+    expect(depth).toBeGreaterThan(1);
     expect(depth).toBeLessThanOrEqual(8);
   });
 });
@@ -112,18 +110,17 @@ describe("growBlocks", () => {
     expect(growBlocks(first, "Other", true).blocks).toEqual(readBlocks("Other", true));
   });
 
-  // The limit is wide, because the machine is shared. A read of the whole text for each part takes far longer.
-  it("stays fast with a long reply", () => {
-    const part = "A line about the roof with **bold** and `code`.\n\n- One\n- Two\n\n";
+  // A time limit would fail on a busy machine, so the test looks at the text that the next part reads again.
+  it("reads only the end of a long reply again", () => {
+    const part = "A line about the roof with **bold** and `code`.\n\n- One\n- Two\n\n".repeat(100);
     let text = "";
     let grown: Blocks | undefined;
-    const start = performance.now();
-    for (let n = 0; n < 8_000; n += 1) {
+    for (let n = 0; n < 80; n += 1) {
       text += part;
       grown = growBlocks(grown, text, true);
+      expect(text.length - grown.restAt).toBeLessThan(200);
     }
     expect(grown?.blocks).toHaveLength(16_000);
-    expect(performance.now() - start).toBeLessThan(10_000);
   });
 });
 
