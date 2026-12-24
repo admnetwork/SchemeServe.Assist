@@ -57,6 +57,8 @@ import {
   type ModelOutput,
   type ModelRequest,
   type ReasoningEffort,
+  type ModelCallReport,
+  type ModelObserver,
 } from "../src/worker/model";
 import { CASE_REQUEST_SCHEMA } from "../src/domain/case/case-request-schema";
 import type { DecisionRequest } from "../src/worker/decision";
@@ -325,7 +327,7 @@ async function callClef(env: EvalEnv, decision: DecisionRequest, base: Pick<E1Ca
 }
 
 // The E3 call of one body. A GLM method maps one unit. A Clef method decides one item.
-async function callE3(env: EvalEnv, body: unknown): Promise<Response> {
+async function callE3(env: EvalEnv, body: unknown, observer: ModelObserver): Promise<Response> {
   const refuse = (message: string) => json({ error: "bad_request", message }, 400);
   if (!isObject(body) || typeof body.caseId !== "string") return refuse("The body must be an object with caseId and method.");
   const caseId = body.caseId;
@@ -380,7 +382,7 @@ async function callE3(env: EvalEnv, body: unknown): Promise<Response> {
   }
   const started = Date.now();
   try {
-    const reply = await workersAiModel(env).run({ task: "e3", messages, output, ...(effort === undefined ? {} : { effort }) });
+    const reply = await workersAiModel(env, Date.now, observer).run({ task: "e3", messages, output, ...(effort === undefined ? {} : { effort }) });
     const result: E1CallResult = {
       ...glmBase,
       method,
@@ -412,7 +414,7 @@ async function readPagePromptHash(): Promise<string> {
 }
 
 // The read-page call of one page, with the request of the act route.
-async function callReadPage(env: EvalEnv, body: unknown): Promise<Response> {
+async function callReadPage(env: EvalEnv, body: unknown, observer: ModelObserver): Promise<Response> {
   const refuse = (message: string) => json({ error: "bad_request", message }, 400);
   if (!isObject(body) || typeof body.caseId !== "string" || !PAGE_CASE.test(body.caseId)) return refuse('caseId must be "<name>~page-<n>".');
   const input = readPageInput(body, ["caseId"]);
@@ -423,7 +425,7 @@ async function callReadPage(env: EvalEnv, body: unknown): Promise<Response> {
   if (request.maxTokens <= 0) return json({ error: "too_large_for_model", message: "The option words of the page are too large for one model call." }, 413);
   const started = Date.now();
   try {
-    const reply = await workersAiModel(env).run(request);
+    const reply = await workersAiModel(env, Date.now, observer).run(request);
     const result: E1CallResult = {
       ...base,
       model: reply.model,
@@ -460,7 +462,7 @@ function readE4Request(body: Record<string, unknown>): ModelRequest | string {
 }
 
 // The plan call, a section call, or a correction call of E4, with the request of the act route.
-async function callE4(env: EvalEnv, body: unknown): Promise<Response> {
+async function callE4(env: EvalEnv, body: unknown, observer: ModelObserver): Promise<Response> {
   const refuse = (message: string) => json({ error: "bad_request", message }, 400);
   if (!isObject(body)) return refuse("The body must be an object with caseId, method, and strict.");
   if (body.method !== "response_format" || body.strict !== true) return refuse("method must be response_format, and strict must be true.");
@@ -469,7 +471,7 @@ async function callE4(env: EvalEnv, body: unknown): Promise<Response> {
   const base = { caseId: body.caseId as string, method: "response_format" as const, strict: true, promptHash: await e4PromptHash() };
   const started = Date.now();
   try {
-    const reply = await workersAiModel(env).run(request);
+    const reply = await workersAiModel(env, Date.now, observer).run(request);
     const result: E1CallResult = {
       ...base,
       model: reply.model,
@@ -487,7 +489,7 @@ async function callE4(env: EvalEnv, body: unknown): Promise<Response> {
   }
 }
 
-async function callModel(env: EvalEnv, evalSet: EvalSet, { c, method, strict, previous }: CallRequest): Promise<Response> {
+async function callModel(env: EvalEnv, evalSet: EvalSet, { c, method, strict, previous }: CallRequest, observer: ModelObserver): Promise<Response> {
   const base = { caseId: c.id, method, strict, promptHash: await evalSet.promptHash() };
   if (method === "clef") {
     if (evalSet.decision === undefined) return json({ error: "bad_request", message: `The clef method is not part of ${evalSet.name}.` }, 400);
@@ -496,7 +498,7 @@ async function callModel(env: EvalEnv, evalSet: EvalSet, { c, method, strict, pr
   const started = Date.now();
   try {
     const task = evalSet.name.toLowerCase();
-    const reply = await workersAiModel(env).run({ task, messages: evalSet.messages(c, previous), output: outputOf(evalSet, method, strict) });
+    const reply = await workersAiModel(env, Date.now, observer).run({ task, messages: evalSet.messages(c, previous), output: outputOf(evalSet, method, strict) });
     const result: E1CallResult = {
       ...base,
       model: reply.model,
@@ -515,7 +517,7 @@ async function callModel(env: EvalEnv, evalSet: EvalSet, { c, method, strict, pr
 }
 
 const routes = {
-  async fetch(request: Request, env: EvalEnv): Promise<Response> {
+  async fetch(request: Request, env: EvalEnv, observer: ModelObserver): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/read-page") {
       if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
@@ -525,7 +527,7 @@ const routes = {
       } catch {
         return json({ error: "bad_request", message: "The body must be JSON." }, 400);
       }
-      return callReadPage(env, pageBody);
+      return callReadPage(env, pageBody, observer);
     }
     // E7: the chat route of the product, with no access check. The request must have the origin of this local Worker.
     if (url.pathname === "/chat") {
@@ -540,7 +542,7 @@ const routes = {
     if (actTask !== undefined) {
       const body: unknown = await request.clone().json().catch(() => null);
       if ((body as { task?: unknown } | null)?.task !== actTask) return json({ error: "bad_request", message: `The task must be ${actTask}.` }, 400);
-      const reply = await act(request, { ...env, DEPLOYMENT_ENV: "dev" }, "local", workersAiModel(env), workersAiDecider(env));
+      const reply = await act(request, { ...env, DEPLOYMENT_ENV: "dev" }, "local", workersAiModel(env, Date.now, observer), workersAiDecider(env));
       return json(reply.body, reply.status);
     }
     if (url.pathname === "/chat-probe") {
@@ -561,7 +563,7 @@ const routes = {
       } catch {
         return json({ error: "bad_request", message: "The body must be JSON." }, 400);
       }
-      return callE3(env, e3Body);
+      return callE3(env, e3Body, observer);
     }
     if (url.pathname === "/transcribe-probe") {
       return request.method === "POST" ? transcribeProbeResponse(env, request) : json({ error: "method_not_allowed" }, 405);
@@ -574,7 +576,7 @@ const routes = {
       } catch {
         return json({ error: "bad_request", message: "The body must be JSON." }, 400);
       }
-      return callE4(env, e4Body);
+      return callE4(env, e4Body, observer);
     }
     const evalSet = Object.hasOwn(SETS, url.pathname) ? SETS[url.pathname] : undefined;
     if (evalSet === undefined) return json({ error: "not_found" }, 404);
@@ -587,20 +589,36 @@ const routes = {
     }
     const read = readBody(body, evalSet);
     if (typeof read === "string") return json({ error: "bad_request", message: read }, 400);
-    return callModel(env, evalSet, read);
+    return callModel(env, evalSet, read, observer);
   },
 };
 
+// The tokens of the model call of a request, as the adapter gives them to the usage events of the product.
+type Usage = Pick<ModelCallReport, "model" | "promptTokens" | "cachedPromptTokens" | "completionTokens" | "reasoningTokens">;
+
 // A runner that accepts the streamed form gets a reply that starts at once, because the fetch of Node stops after 300 s with no
-// headers. The envelope has the status and the body of the call (src/domain/act-stream.ts).
-async function held(reply: Promise<Response>): Promise<Response> {
+// headers. The envelope has the status and the body of the call (src/domain/act-stream.ts). Here only, it also has the usage of
+// the model call, beside the body. A request makes at most one model call. The Clef calls have their tokens in the body.
+function held(reply: Promise<Response>, usage: () => Usage | undefined): Response {
   const result = reply.then(async (response) => ({ status: response.status, body: (await response.json()) as unknown }));
-  return new Response(heldStream(result), { headers: { "Content-Type": ACT_STREAM_TYPE } });
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  // heldStream gives one whole line in each chunk.
+  const withUsage = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      const line = JSON.parse(decoder.decode(chunk)) as { type: string };
+      controller.enqueue(line.type === "result" ? encoder.encode(`${JSON.stringify({ ...line, usage: usage() })}\n`) : chunk);
+    },
+  });
+  return new Response(heldStream(result).pipeThrough(withUsage), { headers: { "Content-Type": ACT_STREAM_TYPE } });
 }
 
 export default {
   async fetch(request: Request, env: EvalEnv): Promise<Response> {
-    const reply = routes.fetch(request, env);
-    return wantsActStream(request.headers.get("Accept")) ? held(reply) : reply;
+    let usage: Usage | undefined;
+    const reply = routes.fetch(request, env, ({ model, promptTokens, cachedPromptTokens, completionTokens, reasoningTokens }) => {
+      usage = { model, promptTokens, cachedPromptTokens, completionTokens, reasoningTokens };
+    });
+    return wantsActStream(request.headers.get("Accept")) ? held(reply, () => usage) : reply;
   },
 };

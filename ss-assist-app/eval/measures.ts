@@ -1,4 +1,5 @@
 import type { FetchLike } from "../src/client/auth";
+import { ACT_STREAM_TYPE, wholeActReply } from "../src/domain/act-stream";
 import { UNIT_PARALLEL_LIMIT } from "../src/domain/ingest/units";
 import { neuronsOf, usdOf, type CallCounts } from "../src/domain/usage/rates";
 import { retryWait, UNIT_RETRY } from "../src/ui/ingest/mapping-run";
@@ -9,14 +10,17 @@ import { retryWait, UNIT_RETRY } from "../src/ui/ingest/mapping-run";
 export type CallUsage = { model: string | null } & Pick<CallCounts, "promptTokens" | "cachedPromptTokens" | "completionTokens"> & { reasoningTokens?: number };
 
 // usdFullRate has all input at the full rate, so that a run with no record of its cache compares with one that has it. usd is
-// the cost with the cache. It is null when a call does not give its cached tokens. A call with no tokens adds no cost, so
-// callsWithNoTokens above 0 means that each cost is too low. The completion tokens hold the reasoning tokens.
+// the cost with the cache. A call with no count of its cached tokens, such as a stream that broke, has all its input at the
+// full rate, so callsWithNoCacheCount above 0 means that usd is a high estimate. usd is null when no call has the count. A
+// call with no tokens adds no cost, so callsWithNoTokens above 0 means that each cost is too low. The completion tokens
+// hold the reasoning tokens.
 export type Costs = {
   calls: number;
   callsWithNoTokens: number;
   tokensIn: number;
   tokensOut: number;
   cachedTokensIn: number | null;
+  callsWithNoCacheCount: number;
   reasoningTokens: number | null;
   usdFullRate: number | null;
   usd: number | null;
@@ -32,13 +36,15 @@ export function costsOf(calls: readonly CallUsage[]): Costs {
     const neurons = sumOfAll(list.map(({ model, ...counts }) => neuronsOf(model ?? "", counts)));
     return neurons === null ? null : usdOf(neurons);
   };
-  const cachedTokensIn = sumOfAll(counted.map((call) => call.cachedPromptTokens));
+  const cached = counted.flatMap(({ cachedPromptTokens }) => cachedPromptTokens ?? []);
+  const cachedTokensIn = sumOfAll(cached);
   return {
     calls: calls.length,
     callsWithNoTokens: calls.length - counted.length,
     tokensIn: sum(counted.map((call) => call.promptTokens ?? 0)),
     tokensOut: sum(counted.map((call) => call.completionTokens ?? 0)),
     cachedTokensIn,
+    callsWithNoCacheCount: counted.length - cached.length,
     reasoningTokens: sumOfAll(counted.map((call) => call.reasoningTokens)),
     usdFullRate: usd(counted.map(({ cachedPromptTokens: _cached, ...call }) => call)),
     usd: cachedTokensIn === null ? null : usd(counted),
@@ -65,19 +71,43 @@ export const seconds = (ms: number) => Math.round(ms / 100) / 10;
 
 const isCount = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
 
-// The usage that the eval Worker gives beside the body of an act reply.
+// The usage that the eval Worker gives beside the body in its envelope.
 export function usageOf(envelope: unknown): CallUsage {
   const usage = ((envelope as { usage?: unknown } | null | undefined)?.usage ?? {}) as Record<string, unknown>;
   const counts = Object.fromEntries((["promptTokens", "cachedPromptTokens", "completionTokens", "reasoningTokens"] as const).flatMap((name) => (isCount(usage[name]) ? [[name, usage[name]]] : [])));
   return { model: typeof usage.model === "string" ? usage.model : null, ...counts };
 }
 
-// One call of a runner that uses the run of the browser, with its status, its time, and its usage.
-export type MeasuredCall = { status: number; seconds: number; usage: CallUsage };
+// The reply of the eval Worker, and the usage of its envelope. The usage is on the last line of the stream. A reply of the
+// other form has no usage. It fails as wholeActReply does.
+export async function measuredReply(raw: Response): Promise<{ response: Response; usage: CallUsage }> {
+  if (!(raw.headers.get("Content-Type") ?? "").startsWith(ACT_STREAM_TYPE)) return { response: raw, usage: usageOf(null) };
+  const [response, text] = await Promise.all([wholeActReply(raw.clone()), raw.text()]);
+  return { response, usage: usageOf(JSON.parse(text.trimEnd().split("\n").at(-1)!)) };
+}
 
-export async function measuredCall(send: FetchLike, url: string, init: RequestInit): Promise<{ response: Response; call: MeasuredCall }> {
+// One call of a runner that uses the run of the browser, with its status, its time, and its usage. status is null when the
+// connection broke.
+export type MeasuredCall = { status: number | null; seconds: number; usage: CallUsage };
+
+// send gives the reply of the eval Worker as it came. record gets each call, also one that fails.
+export async function measuredCall(send: FetchLike, url: string, init: RequestInit, record: (call: MeasuredCall) => void): Promise<Response> {
   const started = Date.now();
-  const response = await send(url, init);
-  const envelope: unknown = await response.clone().json().catch(() => null);
-  return { response, call: { status: response.status, seconds: seconds(Date.now() - started), usage: usageOf(envelope) } };
+  const time = () => seconds(Date.now() - started);
+  try {
+    const { response, usage } = await measuredReply(await send(url, init));
+    record({ status: response.status, seconds: time(), usage });
+    return response;
+  } catch (error) {
+    record({ status: null, seconds: time(), usage: usageOf(null) });
+    throw error;
+  }
+}
+
+// The measures of one document for a line of progress text.
+export function costText({ waitSeconds, tokensIn, tokensOut, usdFullRate, usd, callsWithNoCacheCount, callsWithNoTokens }: Costs & { waitSeconds: number }): string {
+  const full = usdFullRate === null ? "cost not known" : `$${usdFullRate.toFixed(4)} at the full rate`;
+  const estimate = callsWithNoCacheCount === 0 ? "" : ` (a high estimate: ${callsWithNoCacheCount} calls with no cached count)`;
+  const real = usd === null ? "" : `, $${usd.toFixed(4)} with the cache${estimate}`;
+  return `waits ${waitSeconds} s, ${tokensIn} tokens in, ${tokensOut} out, ${full}${real}, ${callsWithNoTokens} calls with no tokens`;
 }

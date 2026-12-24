@@ -23,7 +23,7 @@
 // section gets the names of the set so far, so its body comes from the lines before it (e4/build.ts). E4 starts only when no other test run is active.
 // Progress text holds counts only. It never holds request text or a reply.
 
-import { ACT_ACCEPT, wholeActReply } from "../src/domain/act-stream";
+import { ACT_ACCEPT } from "../src/domain/act-stream";
 import type { InsurerList, SchemeInsurer } from "../src/domain/change/insurers";
 import { lookupIds, type DataLookup } from "../src/domain/change/lookups";
 import { parseOneChange, type LoadedLookups, type OneChange } from "../src/domain/change/one-change";
@@ -59,7 +59,7 @@ import {
 import type { E1CallResult, EvalMethod } from "./worker";
 import type { Fact, Mapping } from "../src/domain/ingest/facts";
 import { cleanRun } from "./e3/clean";
-import { costsOf, seconds, unitsWaitMs, type CallUsage, type Costs } from "./measures";
+import { costsOf, measuredReply, seconds, unitsWaitMs, type CallUsage, type Costs } from "./measures";
 import { curatedContext, namedLookupIds, type MappingContext } from "../src/domain/ingest/mapping-context";
 import { longListsOf, matchLongLists } from "../src/domain/ingest/long-lists";
 import { lookupOptions, setBehaviour, type QuestionBehaviour, type QuoteType, type SetBehaviour } from "../src/domain/ingest/set-behaviour";
@@ -144,7 +144,7 @@ export const DEFAULT_MAX_SETUP_ERRORS = 3;
 // One line of the results file: the record of the eval Worker, the configuration, the number of 429 answers
 // before the result, the number of calls for the pair, and the duration that the eval Worker gave for each call.
 // durationMs is the duration of the final call.
-export type E1Line = Omit<E1CallResult, "promptHash" | "durationMs" | "model"> & {
+export type E1Line = Omit<E1CallResult, "promptHash" | "durationMs" | "model"> & Pick<CallUsage, "cachedPromptTokens" | "reasoningTokens"> & {
   configuration: string;
   model: string | null;
   promptHash: string | null;
@@ -299,9 +299,9 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
     if (start > now) await options.sleep(start - now);
   };
 
-  const post = async (body: Record<string, unknown>): Promise<Response> => {
+  const post = async (body: Record<string, unknown>) => {
     try {
-      return await wholeActReply(await options.fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Accept: ACT_ACCEPT }, body: JSON.stringify(body) }));
+      return await measuredReply(await options.fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Accept: ACT_ACCEPT }, body: JSON.stringify(body) }));
     } catch {
       throw new Error(`The eval Worker did not answer at ${options.baseUrl}. Start it with pnpm eval:worker.`);
     }
@@ -314,10 +314,13 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
     let attempts = 0;
     const attemptDurationsMs: number[] = [];
     let result: E1CallResult;
+    let usage: CallUsage;
     for (;;) {
       await pace();
       attempts += 1;
-      const response = await post(body);
+      const reply = await post(body);
+      const { response } = reply;
+      usage = reply.usage;
       const parsed: unknown = await response.json().catch(() => undefined);
       if (options.recordRefusals === true && response.status === 400 && isObject(parsed) && typeof parsed.message === "string") {
         const refused = { caseId: c.id, method: config.method, strict: config.strict ?? null, model: null, promptHash: options.promptHash };
@@ -346,7 +349,8 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
       await options.sleep(wait);
     }
     const caseHash = options.caseHashOf?.(c.id);
-    const line: E1Line = { ...result, configuration: config.key, rateLimited, attempts, attemptDurationsMs, ...(caseHash === undefined ? {} : { caseHash }) };
+    const { model: _model, ...tokens } = usage;
+    const line: E1Line = { ...result, ...tokens, configuration: config.key, rateLimited, attempts, attemptDurationsMs, ...(caseHash === undefined ? {} : { caseHash }) };
     await options.append(`${JSON.stringify(line)}\n`);
     lines.push(line);
     if (isModelResult(line)) {
@@ -1327,7 +1331,7 @@ function e3Measures(lines: readonly E1Line[], config: Configuration, plan: E3Pla
   const costOf = (own: readonly E1Line[]) =>
     costsOf(
       own.flatMap((line): CallUsage[] => {
-        const { model, promptTokens, cachedPromptTokens, completionTokens, reasoningTokens } = line as E1Line & CallUsage;
+        const { model, promptTokens, cachedPromptTokens, completionTokens, reasoningTokens } = line;
         // A line has the tokens of its last call. The calls before it got a 429.
         return [...line.attemptDurationsMs.slice(1).map(() => ({ model })), { model, promptTokens, cachedPromptTokens, completionTokens, reasoningTokens }];
       }),

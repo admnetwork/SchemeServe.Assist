@@ -403,7 +403,7 @@ describe("eval worker, the streamed form", () => {
 
   it("has the tokens that came before a stream broke, and no cached tokens", async () => {
     const { status, body, usage } = await envelopeOf("/personal", personal, { reply: fakeStream([firstPart(900), textPart('{"items":[]}')].map(sse)).stream });
-    expect([status, body.error]).toEqual([503, "unavailable"]);
+    expect([status, body.error]).toEqual([502, "unavailable"]);
     expect(usage).toEqual({ model: MODEL, promptTokens: 900, completionTokens: 2 });
   });
 

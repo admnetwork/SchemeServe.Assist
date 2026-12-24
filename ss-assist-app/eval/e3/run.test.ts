@@ -738,8 +738,8 @@ describe("runCommand, the eval:e3 command offline", () => {
 
   it("saves the cached tokens of each call beside the reply, so that the summary gives the real cost", async () => {
     const usage = { prompt_tokens: 1000, completion_tokens: 100, prompt_tokens_details: { cached_tokens: 600 } };
-    const { io, files } = harness((caseId) => {
-      const step = expectedStep(caseId);
+    const { io, files } = harness((...given) => {
+      const step = expectedStep(...given);
       return step !== undefined && "reply" in step ? { reply: { ...(step.reply as object), usage } } : step;
     });
     await runCommand(parseRunArgs([...ARGS, "--methods", "response_format:strict-on"]), "/run", io);
