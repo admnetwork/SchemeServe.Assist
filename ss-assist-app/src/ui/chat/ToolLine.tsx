@@ -9,6 +9,7 @@ const LABELS: Readonly<Record<string, string>> = {
   find_scheme: "Find a scheme",
   open_scheme: "Open a scheme",
   read_question_set: "Read the questions",
+  search_scheme: "Search the scheme",
   read_rules: "Read the rules",
   read_endorsements: "Read the endorsements",
   read_lookups: "Read the lookups",

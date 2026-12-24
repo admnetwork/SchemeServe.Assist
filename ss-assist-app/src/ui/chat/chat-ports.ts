@@ -47,8 +47,8 @@ async function rulesOf(api: ApiClient, reads: Pick<ChatReads, "getScheme">, { se
 }
 
 // Use a good answer again while no scheme opened and no write of the session started or ended since the read began. A read
-// that failed is not kept.
-function reuse<Args extends unknown[], T>(name: string, read: (...args: Args) => Promise<ReadResult<T>>, { store, session, state }: Options) {
+// that failed is not kept. A turn that ended sends no new read.
+function reuse<Args extends unknown[], T>(name: string, read: (...args: Args) => Promise<ReadResult<T>>, { store, session, state, isCurrent }: Options) {
   const stampNow = () => `${state().openId ?? 0} ${writeCount(session)}`;
   return async (...args: Args): Promise<ReadResult<T>> => {
     const key = JSON.stringify([name, ...args]);
@@ -56,6 +56,7 @@ function reuse<Args extends unknown[], T>(name: string, read: (...args: Args) =>
     const kept = store.get(key);
     // The key holds the name and the arguments of the read, so the answer has the type of this read.
     if (kept?.stamp === stamp) return kept.answer as ReadResult<T>;
+    if (!isCurrent()) return { ok: false, kind: "stopped" };
     const answer = await read(...args);
     if (answer.ok && stampNow() === stamp) store.set(key, { stamp, answer });
     return answer;

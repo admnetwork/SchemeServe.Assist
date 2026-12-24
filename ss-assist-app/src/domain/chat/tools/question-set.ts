@@ -128,6 +128,9 @@ function pageOf(page: QuestionPage) {
   };
 }
 
+// Each page and each question as the tools give them. search_scheme searches the same parts.
+export const questionPages = (set: QuestionSet) => set.questionPages.map(pageOf);
+
 // The limits: SchemeServe.QuoteApi/DAL/ValidationData.cs:561-611 in Core.
 const NOTE = [
   "The list has each page and each question.",
@@ -174,7 +177,7 @@ export const readQuestionSet: ChatTool<Record<string, never>> = {
         source: `the ${scheme.version} question set of the open scheme`,
         environment,
         note: `Pages: ${pages}. Questions: ${questions}. ${NOTE}`,
-        data: { scheme, pages: parsed.set.questionPages.map(pageOf) },
+        data: { scheme, pages: questionPages(parsed.set) },
       }),
       line,
     };

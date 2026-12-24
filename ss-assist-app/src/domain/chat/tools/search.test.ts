@@ -41,7 +41,7 @@ describe("search_scheme", () => {
     const outcome = await search({ text: " THATCH " });
     expect(outcome).toMatchObject({ state: "done", line: "Found 5 matches in 6 sources" });
     expect(hitsOf(outcome.text)).toEqual([
-      { source: "questions", id: "RoofType", name: "What is the roof made of?", page: "Shop details", places: ["options"] },
+      { source: "questions", id: "RoofType", name: "What is the roof made of?", page: "Shop details", places: ["options, value"] },
       { source: "rules", id: 5010, name: "Refers when the answer to “What is the roof made of?” is Thatched", places: ["summary", "condition C1, test value", "condition C1, words"] },
       { source: "endorsements", id: 1, name: "Roof", code: "SYN1", places: ["body"] },
       { source: "lookups", id: 71, name: "Lookup 71", places: ["row 2, column Roof"] },
@@ -100,14 +100,14 @@ describe("search_scheme", () => {
         getRating: async (id) => (id === 1001 ? { ok: false, kind: "http", status: 500 } : { ok: true, data: ratingOf(id, "Slate") }),
         listEndorsements: answers({ items: [], reported: 4 }),
         getLookupRows: answers(lookup(71, Array.from({ length: LOOKUP_BLOCK }, () => ["Slate", null]), LOOKUP_BLOCK + 9)),
-        loadRules: answers({ ...rulesOf([THATCH]), notRead: ["1 rule not read: made-up."] }),
+        loadRules: answers(rulesOf([THATCH, { ruleId: 5013 }], { notRead: ["1 rule not read: made-up."] })),
       },
     );
     const note = noteOf(outcome.text);
     expect(note).toContain(`ratings: searched in part, ${READS_FOR_SOURCE - 1} of ${READS_FOR_SOURCE + 3}. 1 could not be read (http, status 500). 3 were not read, because one search reads ${READS_FOR_SOURCE} at most.`);
     expect(note).toContain("endorsements: searched in part, 0 of 4.");
     expect(note).toContain(`lookups: searched in part, 1 of 1. In 1 lookup, it searched the first ${LOOKUP_BLOCK} rows only.`);
-    expect(note).toContain("rules: searched in part, 1 of 1. Assist did not read these parts: 1 rule not read: made-up.");
+    expect(note).toContain("rules: searched in part, 1 of 2. Assist did not read these parts: 1 rule not read: made-up.");
     expect(outcome.line).toContain("were not searched in full");
   });
 
