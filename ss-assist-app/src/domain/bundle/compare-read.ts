@@ -1,4 +1,5 @@
 import { checkBundle, type BundleCheck } from "./check";
+import { dropLostLinks } from "./cut";
 import { bundleRecords } from "./mapping";
 import { manifestFormat, readBundleFiles, type LoadedFile, type LoadRefusal } from "./read";
 import { KIND_OF_UNIT, type BundleFrom, type BundleRecord, type Manifest, type Unmoved } from "./types";
@@ -27,6 +28,7 @@ export async function readCheckedBundle(list: readonly LoadedFile[]): Promise<Ch
 }
 
 export type ComparedBundle = BundleFrom & {
+  bundleId: string;
   records: BundleRecord[];
   // The names of the risk groups of a cut. The other risk groups are then not in the bundle.
   riskGroupCut: string[];
@@ -47,9 +49,24 @@ export async function readComparedBundle(list: readonly LoadedFile[]): Promise<C
     ok: true,
     bundle: {
       ...from,
+      bundleId: manifest.bundleId,
       records,
       riskGroupCut: manifest.cut.riskGroups.map(({ name, sourceId }) => name || String(sourceId)),
-      unmoved: manifest.unmoved.filter(({ kind }) => KIND_OF_UNIT[kind] === "question-set"),
+      unmoved: questionSetUnmoved(manifest),
     },
   };
+}
+
+export function questionSetUnmoved({ unmoved }: Manifest): Unmoved[] {
+  return unmoved.filter(({ kind }) => KIND_OF_UNIT[kind] === "question-set");
+}
+
+const LOST_TARGET = "Its target is not in the question set, so the compare does not count it. SchemeServe removes such an item when it reads the set.";
+
+// Each trigger and validator of the records whose target does not exist. An export leaves these items out, so an export
+// gives none. A set that Assist built can still hold them. So the two sides have the same count only without them.
+export function lostLinksOf(records: readonly BundleRecord[]): Unmoved[] {
+  const settings = records.find(({ unit }) => unit.kind === "question-set")?.body as Record<string, unknown> | undefined;
+  const questionPages = records.filter(({ unit }) => unit.kind === "page").map(({ body }) => body);
+  return dropLostLinks({ ...settings, questionPages }).lost.map((item) => ({ ...item, reason: LOST_TARGET }));
 }

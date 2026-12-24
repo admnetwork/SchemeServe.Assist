@@ -40,7 +40,8 @@ const q = (formName: string, text: string, fields: Partial<Question> = {}): Ques
 
 function titled(...pages: [title: string, questions: Question[]][]): QuestionSet {
   const set = setWithPages(...pages.map(([, questions]) => questions));
-  return { ...set, questionPages: set.questionPages.map((page, index) => ({ ...page, pageTitle: pages[index][0] })) };
+  // The triggers and validators of the fixture have targets that these pages do not have.
+  return { ...set, pageTriggers: [], questionPages: set.questionPages.map((page, index) => ({ ...page, pageTitle: pages[index][0], questionTriggers: [], validators: [] })) };
 }
 
 // One question for each result: exact, other fields, other type, and missing. One question matches by its text.
@@ -99,7 +100,7 @@ describe("the result", () => {
     await open();
     press(/Open the 4 items of Premises/);
     expect(line("Same question")).toContain(COMPARE_TEXT.results.exact);
-    expect(line("Required question")).toMatch(/Other fields differ.*required/);
+    expect(line("Required question")).toMatch(/Other fields differ.*Different fields: Required/);
     expect(line("Kind question")).toMatch(/Other type.*Date/);
     expect(line("Moved name")).toMatch(/NewName/);
     expect(line("Moved name")).toContain(COMPARE_TEXT.byText);

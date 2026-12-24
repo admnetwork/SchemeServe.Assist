@@ -143,8 +143,9 @@ function referenceNotes(reference: LoadedReference): string[] {
 
 // Each page of the reference scheme that its bundle does not hold, with the reason of the export. sourceId is the position
 // of the page in the scheme, from 0.
-export function notInBase({ unmovedPages }: LoadedReference): string[] {
-  return unmovedPages.map(({ sourceId, name, reason }) => `Page ${Number(sourceId) + 1} of the reference scheme${name === undefined ? "" : `, with the page id "${name}"`}: ${reason}`);
+export function notInBase({ unmoved }: LoadedReference): string[] {
+  const pages = unmoved.filter(({ kind, item }) => kind === "page" && item === undefined);
+  return pages.map(({ sourceId, name, reason }) => `Page ${Number(sourceId) + 1} of the reference scheme${name === undefined ? "" : `, with the page id "${name}"`}: ${reason}`);
 }
 
 function insurerCutNotes(reference: LoadedReference | undefined): string[] {

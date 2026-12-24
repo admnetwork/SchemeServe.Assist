@@ -1,12 +1,15 @@
-import { memo, useId, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { Fragment, memo, useId, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { REFERENCE_READ_TEXT, type LoadedReference } from "../../domain/build/reference-bundle";
 import { compareBundles, type BundleCompare, type CompareItem, type ComparedQuestion, type CompareSide, type SideCounts } from "../../domain/bundle/compare";
-import { readComparedBundle, type ComparedBundle, type ComparedRead } from "../../domain/bundle/compare-read";
+import { lostLinksOf, readComparedBundle, type ComparedBundle, type ComparedRead } from "../../domain/bundle/compare-read";
 import { questionSetRecords } from "../../domain/bundle/question-set";
-import type { IdKind, Unmoved, UnmovedItem } from "../../domain/bundle/types";
+import type { BuiltFileKind, BuiltOrigin, IdKind, Unmoved, UnmovedItem } from "../../domain/bundle/types";
+import { isBlank } from "../../domain/question-set/blank";
+import { CALCULATION_PAGE_ID, CALCULATION_PAGE_NAMES } from "../../domain/question-set/calculation-page";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { ProblemRows, REFUSAL_TEXT } from "../bundle/ImportPanel";
 import { WorkingLine } from "../parts/WorkingLine";
+import { FIELD_LABELS } from "../plain-values";
 import { Disclosure } from "./choice-parts";
 
 // The compare view (slice 11 Task 17): a finished scheme against the current build, or against the export of the new
@@ -33,6 +36,7 @@ export const COMPARE_TEXT = {
   chooseFinished: "Choose the finished scheme",
   useReference: (name: string) => `Compare with the reference scheme "${name}"`,
   remove: "Remove the finished scheme",
+  clear: "Clear the message",
   builtInput: "Export of the new scheme",
   chooseBuilt: "Use the export of the new scheme",
   useCurrent: "Use the current build",
@@ -51,24 +55,33 @@ export const COMPARE_TEXT = {
   results: { exact: "Exact", fields: "Other fields differ", type: "Other type", missing: "Missing", extra: "Only in the build" },
   meaning: "An item is a question, or a column of a table. Exact means that each field is equal. The page and the position do not count. The value of a source id does not count, because it means nothing in another environment.",
   missingNote: "On a page with another title, Assist matches a question by its system id only. So a question can show as missing when the build has it on a renamed page with another system id. Look for it in \"Only in the build\".",
+  calculationPage: (missing: number) =>
+    `The built side has no calculation page. SchemeServe adds that page (${CALCULATION_PAGE_ID}) with its standard questions when it saves the set. So ${items(missing)} of that page ${missing === 1 ? "shows" : "show"} as missing here, and the new scheme gets ${missing === 1 ? "it" : "them"}. To compare ${missing === 1 ? "its" : "their"} fields, use the export of the new scheme.`,
+  copied: {
+    acturis: "This finished scheme is also the reference scheme of the build. The build copied its fixed pages from this scheme, so the questions of those pages match. They do not measure the build.",
+    specification: "This finished scheme is also the reference scheme of the build. The build started from the whole question set of this scheme, so each question that it did not change matches. Those matches do not measure the build.",
+    export: "This finished scheme is also the reference scheme of the build in this view. If the export comes from that build, the questions that Assist copied from this scheme match. They do not measure the build.",
+  } satisfies Record<BuiltFileKind | "export", string>,
   idsNote: (rows: number) => `${items(rows)} with a match ${rows === 1 ? "has" : "have"} a source id that Assist did not compare. The row names the kind of the id. Check that both sides use the same item.`,
   ids: (kinds: readonly IdKind[]) => `Not compared: ${kinds.map((kind) => `${kind.replace(/-/g, " ")} id`).join(", ")}.`,
   byText: "Matched by text.",
   onPage: (title: string) => `On the page "${title}".`,
   differs: "Different fields:",
-  leftOut: (side: SideLabel) => `Not in the compare: pages, triggers, and validators of the ${side} that the bundle cannot hold`,
-  cut: (side: SideLabel, names: readonly string[]) => `The bundle of the ${side} holds only these risk groups: ${names.join(", ")}. So a question of another risk group can show as missing, or as "Only in the build".`,
+  leftOut: (side: SideLabel) => `Not in the compare: pages, triggers, and validators of the ${side} that a bundle cannot hold`,
+  cut: (side: SideLabel, names: readonly string[]) => `The bundle of the ${side} comes from an export with a cut. It holds the main pages, the risk group Main, and only these other risk groups: ${names.join(", ")}. So a question of a risk group that is not in the bundle can show as missing, or as "Only in the build".`,
   pages: "Pages of the compare",
   none: "No item has this result.",
   noTitle: "Page with no title",
 } as const;
 
-export type CurrentBuild = { set: QuestionSet; file: string; state: string };
+export type CurrentBuild = { set: QuestionSet; file: string; fileKind: BuiltFileKind; state: string };
 
 type Props = { build: CurrentBuild | undefined; reference?: LoadedReference };
 
 // One side with the words that name it.
-type Side = CompareSide & { about: string; riskGroupCut: readonly string[]; unmoved: readonly Unmoved[] };
+// - bundleId: absent for the current build, because a build gets its id at the hand-over.
+// - lost: the triggers and validators with no target. The records can hold them, but the counts do not include them.
+type Side = CompareSide & { about: string; bundleId?: string; origin?: BuiltOrigin; riskGroupCut: readonly string[]; unmoved: readonly Unmoved[]; lost: readonly Unmoved[] };
 
 type Load = { status: "none" } | { status: "reading" } | { status: "failed"; read: Exclude<ComparedRead, { ok: true }> } | { status: "loaded"; side: Side };
 
@@ -81,8 +94,27 @@ function aboutExport({ schemeName, schemeId, environment, questionSetVersion, re
   return `"${schemeName}" from ${environment}. Scheme id ${String(schemeId)}, ${questionSetVersion} question set, exported ${day(readAt)}.`;
 }
 
-function referenceSide({ set, source, exported, unmovedPages }: LoadedReference): Side {
-  return { records: questionSetRecords(set).records, about: aboutExport({ ...source, ...exported }), riskGroupCut: [], unmoved: unmovedPages };
+function bundleSide(bundle: ComparedBundle): Side {
+  const { records, bundleId, origin, riskGroupCut, unmoved } = bundle;
+  return { records, bundleId, origin, riskGroupCut, unmoved, about: aboutBundle(bundle), lost: lostLinksOf(records) };
+}
+
+function referenceSide({ set, source, exported, unmoved }: LoadedReference): Side {
+  const { records } = questionSetRecords(set);
+  return { records, bundleId: source.bundleId, about: aboutExport({ ...source, ...exported }), riskGroupCut: [], unmoved, lost: lostLinksOf(records) };
+}
+
+function currentSide(set: QuestionSet): Side {
+  const { records, unmoved } = questionSetRecords(set);
+  return { records, unmoved, about: "", riskGroupCut: [], lost: lostLinksOf(records) };
+}
+
+// The note when the built side copied questions from the finished scheme. An export does not name the reference of its
+// build, so its note is conditional.
+function copiedNote(from: Side, to: Side, build: CurrentBuild | undefined, reference: LoadedReference | undefined): string | undefined {
+  if (to.origin) return to.origin.reference?.bundleId === from.bundleId ? COMPARE_TEXT.copied[to.origin.fileKind] : undefined;
+  if (build === undefined || reference?.source.bundleId !== from.bundleId) return undefined;
+  return COMPARE_TEXT.copied[to.bundleId === undefined ? build.fileKind : "export"];
 }
 
 // The load of one side. A newer load replaces an older one that is still in progress.
@@ -98,7 +130,7 @@ function useLoad() {
     const mine = token.current;
     const read = await readComparedBundle(files);
     if (mine !== token.current) return;
-    setLoad(read.ok ? { status: "loaded", side: { ...read.bundle, about: aboutBundle(read.bundle) } } : { status: "failed", read });
+    setLoad(read.ok ? { status: "loaded", side: bundleSide(read.bundle) } : { status: "failed", read });
   }
   return { load, set, take };
 }
@@ -114,7 +146,7 @@ export const CompareView = memo(
     const from = finished.load.status === "loaded" ? finished.load.side : undefined;
     const isCurrent = other.load.status === "none";
     const set = isCurrent && from !== undefined ? build?.set : undefined;
-    const current = useMemo((): Side | undefined => (set === undefined ? undefined : { ...questionSetRecords(set), about: "", riskGroupCut: [] }), [set]);
+    const current = useMemo((): Side | undefined => (set === undefined ? undefined : currentSide(set)), [set]);
     const to = other.load.status === "loaded" ? other.load.side : current;
     const compare = useMemo(() => (from === undefined || to === undefined ? undefined : compareBundles(from, to)), [from, to]);
     return (
@@ -133,7 +165,7 @@ export const CompareView = memo(
                 {COMPARE_TEXT.useReference(reference.source.schemeName)}
               </button>
             )}
-            {from && (
+            {(from || finished.load.status === "failed") && (
               <button
                 type="button"
                 className="small-button"
@@ -143,7 +175,7 @@ export const CompareView = memo(
                   chooseFinished.current?.focus();
                 }}
               >
-                {COMPARE_TEXT.remove}
+                {from ? COMPARE_TEXT.remove : COMPARE_TEXT.clear}
               </button>
             )}
           </div>
@@ -166,12 +198,12 @@ export const CompareView = memo(
           </div>
           {isCurrent && build !== undefined && <p className="compare__note">{COMPARE_TEXT.builtNote}</p>}
           <p className="compare__note">{COMPARE_TEXT.kinds}</p>
-          {from && to && compare && (compare.ok ? <Result compare={compare} from={from} to={to} /> : <Fault />)}
+          {from && to && compare && (compare.ok ? <Result compare={compare} from={from} to={to} copied={copiedNote(from, to, build, reference)} /> : <Fault />)}
         </section>
       </div>
     );
   },
-  (a, b) => a.reference === b.reference && a.build?.set === b.build?.set && a.build?.file === b.build?.file && a.build?.state === b.build?.state,
+  (a, b) => a.reference === b.reference && a.build?.set === b.build?.set && a.build?.file === b.build?.file && a.build?.fileKind === b.build?.fileKind && a.build?.state === b.build?.state,
 );
 
 // Each side has a question set and passed its checks, so this is a fault of Assist or of a build.
@@ -231,33 +263,48 @@ function FileButton({ buttonRef, text, label, name, onFiles }: FileButtonProps) 
 // Each item of the finished scheme has one of the first four results. An item that only the built side has is "extra". So
 // the first four add up to the finished scheme, and the first three and "extra" add up to the built side.
 type ResultKind = keyof typeof COMPARE_TEXT.results;
-type Row = { result: ResultKind; item: CompareItem; match?: Extract<ComparedQuestion, { found: true }> };
+type Found = Extract<ComparedQuestion, { found: true }>;
+type Row = { result: ResultKind; item: CompareItem; match?: Found };
 
 const RESULT_KINDS: readonly ResultKind[] = ["exact", "fields", "type", "missing", "extra"];
 const TONES: Readonly<Record<ResultKind, string>> = { exact: "matched", fields: "choice", type: "choice", missing: "unresolved", extra: "choice" };
 
 function rowOf(row: ComparedQuestion): Row {
   if (!row.found) return { result: "missing", item: row.reference };
-  return { result: row.exact ? "exact" : row.sameType ? "fields" : "type", item: row.reference, match: row };
+  const { reference, built } = row;
+  // The domain takes a null name and an empty name as two names, and the same for a type. For the person, both are blank.
+  const differs = row.differs.filter((field) => (field !== "formName" && field !== "parent") || !isSame(reference[field], built[field]));
+  const sameType = row.sameType || isSame(reference.controlType, built.controlType);
+  return { result: differs.length === 0 ? "exact" : sameType ? "fields" : "type", item: reference, match: { ...row, differs, sameType } };
+}
+
+function isSame(a: string | null, b: string | null): boolean {
+  return a === b || (isBlank(a) && isBlank(b));
 }
 
 type Compared = Extract<BundleCompare, { ok: true }>;
 
-function Result({ compare, from, to }: { compare: Compared; from: Side; to: Side }) {
+function Result({ compare, from, to, copied }: { compare: Compared; from: Side; to: Side; copied: string | undefined }) {
   const { totals, counts, extra } = compare;
   const [filter, setFilter] = useState<ResultKind | "all">("all");
   const rows = useMemo((): Row[] => [...compare.questions.map(rowOf), ...compare.extra.built.map((item): Row => ({ result: "extra", item }))], [compare]);
   const countOf = (kind: ResultKind) => rows.filter(({ result }) => result === kind).length;
   const shown = useMemo(() => rows.filter(({ result }) => (filter === "all" ? result !== "extra" : result === filter)), [rows, filter]);
+  // Core adds the calculation page only (QSA/BLL/QuestionSetSerializerService.cs:924-936). PageUnderwriting comes with the
+  // set of a new scheme (QuestionSetInput.cs:75), and it has no question.
+  const hasCalculationPage = to.records.some(({ unit }) => unit.kind === "page" && unit.sourceId === CALCULATION_PAGE_ID);
+  const isAdded = ({ result, item }: Row) => !hasCalculationPage && result === "missing" && item.pageId === CALCULATION_PAGE_ID && CALCULATION_PAGE_NAMES.includes(item.formName ?? "");
+  const added = shown.filter(isAdded).length;
   const withIds = rows.filter(({ match }) => match !== undefined && match.idsNotCompared.length > 0).length;
   const builtTotal = counts.built.questions + counts.built.columns;
   return (
     <>
       <p role="status" aria-label={COMPARE_TEXT.resultLabel} className="banner">
         {`The finished scheme has ${count(totals.questions)} questions and columns: ${count(totals.found)} found in the build and ${count(extra.reference.length)} missing. ` +
-          `Of the found items, ${count(totals.sameType)} have the same type and ${count(totals.exact)} are exact. Assist matched ${count(totals.byFormName)} by system id and ${count(totals.byText)} by text. ` +
+          `Of the found items, ${count(totals.found - countOf("type"))} have the same type and ${count(countOf("exact"))} are exact. Assist matched ${count(totals.byFormName)} by system id and ${count(totals.byText)} by text. ` +
           `The built side has ${count(builtTotal)} questions and columns: ${count(totals.found)} with a match and ${count(extra.built.length)} that the finished scheme does not have.`}
       </p>
+      {copied !== undefined && <p className="banner banner--unknown-outcome">{copied}</p>}
       <SizeTable finished={counts.reference} built={counts.built} from={from} to={to} />
       <Warnings side={from} name="finished scheme" />
       <Warnings side={to} name="built side" />
@@ -269,7 +316,8 @@ function Result({ compare, from, to }: { compare: Compared; from: Side; to: Side
           <FilterButton key={kind} text={COMPARE_TEXT.results[kind]} total={countOf(kind)} pressed={filter === kind} onPress={() => setFilter(kind)} />
         ))}
       </div>
-      {shown.some(({ result }) => result === "missing") && <p className="banner banner--unknown-outcome">{COMPARE_TEXT.missingNote}</p>}
+      {added > 0 && <p className="banner banner--unknown-outcome">{COMPARE_TEXT.calculationPage(added)}</p>}
+      {shown.some((row) => row.result === "missing" && !isAdded(row)) && <p className="banner banner--unknown-outcome">{COMPARE_TEXT.missingNote}</p>}
       {shown.length === 0 ? <p className="compare__note">{COMPARE_TEXT.none}</p> : <PageGroups key={filter} rows={shown} withCounts={filter === "all"} />}
     </>
   );
@@ -292,10 +340,14 @@ const SIZES: readonly [name: string, field: keyof SideCounts][] = [
   ["Page triggers", "pageTriggers"],
 ];
 
+// The count that holds each kind of lost item. No count holds the validators.
+const LOST_COUNT: Readonly<Partial<Record<UnmovedItem, keyof SideCounts>>> = { "page-trigger": "pageTriggers", "question-trigger": "questionTriggers" };
+
 const isPage = ({ kind, item }: Unmoved) => kind === "page" && item === undefined;
 
 function SizeTable({ finished, built, from, to }: { finished: SideCounts; built: SideCounts; from: Side; to: Side }) {
-  const rows = [...SIZES.map(([name, field]) => [name, finished[field], built[field]] as const), ["Pages not counted", from.unmoved.filter(isPage).length, to.unmoved.filter(isPage).length] as const];
+  const size = (counts: SideCounts, { lost }: Side, field: keyof SideCounts) => counts[field] - lost.filter(({ item }) => item !== undefined && LOST_COUNT[item] === field).length;
+  const rows = [...SIZES.map(([name, field]) => [name, size(finished, from, field), size(built, to, field)] as const), ["Pages not counted", from.unmoved.filter(isPage).length, to.unmoved.filter(isPage).length] as const];
   return (
     <div className="export-table">
       <table aria-label={COMPARE_TEXT.counts}>
@@ -332,7 +384,9 @@ function unmovedText({ sourceId, item, name, reason }: Unmoved): string {
   return `Page ${Number(sourceId) + 1} of the set${name === undefined ? "" : `, with the page id "${name}"`}: ${reason}`;
 }
 
-function Warnings({ side: { riskGroupCut, unmoved }, name }: { side: Side; name: SideLabel }) {
+function Warnings({ side, name }: { side: Side; name: SideLabel }) {
+  const { riskGroupCut } = side;
+  const unmoved = [...side.unmoved, ...side.lost];
   return (
     <>
       {riskGroupCut.length > 0 && <p className="banner banner--unknown-outcome">{COMPARE_TEXT.cut(name, riskGroupCut)}</p>}
@@ -362,7 +416,7 @@ function PageGroups({ rows, withCounts }: { rows: readonly Row[]; withCounts: bo
   return (
     <ul className="build-list" aria-label={COMPARE_TEXT.pages}>
       {[...groups].map(([pageId, own]) => {
-        const title = own[0].item.pageTitle || COMPARE_TEXT.noTitle;
+        const title = titleOf(own[0].item);
         // Two pages can have one title, so the name for a screen reader also has the page id.
         const name = `${title} (${pageId ?? ""})`;
         return (
@@ -424,17 +478,46 @@ function SystemId({ item: { parent, formName, kind } }: { item: CompareItem }) {
   return <>{kind === "column" ? `${parent ?? ""} > ${formName ?? ""}` : formName}</>;
 }
 
+function titleOf({ pageTitle }: CompareItem): string {
+  return pageTitle === null || isBlank(pageTitle) ? COMPARE_TEXT.noTitle : pageTitle;
+}
+
+// The words for the fields that a compare shows often. Another field keeps its name in Core's JSON. A column has the fields
+// of a question too, so its text is not a "Question text".
+const FIELD_NAMES: Readonly<Record<string, string>> = {
+  ...FIELD_LABELS,
+  text: "Text",
+  parent: "Question of the column",
+  columns: "Columns",
+  options: "Options",
+  key: "Key column",
+  group: "Question group",
+  riskGroup: "Risk group",
+  defaultValue: "Default value",
+  readOnly: "Read only",
+  resetIfHidden: "Reset when hidden",
+  linkText: "Link text",
+  maxPageLimit: "Row limit",
+  charges: "Charges",
+  modifiers: "Modifiers",
+  terms: "Policy terms",
+};
+
+function FieldName({ field }: { field: string }) {
+  return Object.hasOwn(FIELD_NAMES, field) ? <>{FIELD_NAMES[field]}</> : <span className="mono">{field}</span>;
+}
+
 // How the match differs from the item of the finished scheme.
-function Match({ row: { reference, built, matchedBy, sameType, differs, idsNotCompared } }: { row: Extract<ComparedQuestion, { found: true }> }) {
+function Match({ row: { reference, built, matchedBy, sameType, differs, idsNotCompared } }: { row: Found }) {
   const lines: [key: string, line: ReactNode][] = [];
   if (matchedBy === "text") lines.push(["by", COMPARE_TEXT.byText]);
-  if (reference.formName !== built.formName || reference.parent !== built.parent) {
+  if (!isSame(reference.formName, built.formName) || !isSame(reference.parent, built.parent)) {
     lines.push(["id", <>System id in the build: <span className="mono"><SystemId item={built} /></span></>]);
   }
-  if (!sameType) lines.push(["type", `Type in the build: ${built.controlType ?? "none"}`]);
-  if (reference.text !== built.text) lines.push(["text", `Text in the build: ${built.text ?? "none"}`]);
-  if (reference.pageTitle !== built.pageTitle) lines.push(["page", COMPARE_TEXT.onPage(built.pageTitle || COMPARE_TEXT.noTitle)]);
-  if (differs.length > 0) lines.push(["fields", <>{COMPARE_TEXT.differs} <span className="mono">{differs.join(", ")}</span></>]);
+  if (!sameType) lines.push(["type", `Type in the build: ${built.controlType || "none"}`]);
+  if (!isSame(reference.text, built.text)) lines.push(["text", `Text in the build: ${built.text || "none"}`]);
+  if (!isSame(reference.pageTitle, built.pageTitle)) lines.push(["page", COMPARE_TEXT.onPage(titleOf(built))]);
+  if (differs.length > 0) lines.push(["fields", <>{COMPARE_TEXT.differs} {differs.map((field, index) => <Fragment key={field}>{index > 0 && ", "}<FieldName field={field} /></Fragment>)}</>]);
   if (idsNotCompared.length > 0) lines.push(["ids", COMPARE_TEXT.ids(idsNotCompared)]);
   return lines.map(([key, line]) => (
     <p key={key} className="compare__note">

@@ -181,9 +181,9 @@ export function BuildPanel({ handOver: actions, send, onSessionEnded, shown = tr
   // The build that the compare view reads (Task 17), also while it is not finished.
   function comparedBuild(): CurrentBuild | undefined {
     if (state.status === "read" && result && handOverState) {
-      return { set: result.build.set, file: state.file, state: `${stopped ? `${BUILD_TEXT.stopped} ` : ""}${OUTCOME_TEXT.rows(result.coverage.questions)} ${importText(handOverState)}` };
+      return { set: result.build.set, file: state.file, fileKind: "acturis", state: `${stopped ? `${BUILD_TEXT.stopped} ` : ""}${OUTCOME_TEXT.rows(result.coverage.questions)} ${importText(handOverState)}` };
     }
-    return spec.result && specSource && { set: spec.result.build.set, file: specSource.file, state: progressText(spec) };
+    return spec.result && specSource && { set: spec.result.build.set, file: specSource.file, fileKind: "specification", state: progressText(spec) };
   }
   const stages: Stage[] = specSource !== undefined ? specStages(specSource, spec) : [
     {

@@ -1,5 +1,5 @@
 import { joinLookupParts } from "../bundle/batch";
-import { readCheckedBundle, type CheckedRead } from "../bundle/compare-read";
+import { questionSetUnmoved, readCheckedBundle, type CheckedRead } from "../bundle/compare-read";
 import { bundleRecords } from "../bundle/mapping";
 import { questionSetSlots } from "../bundle/question-set";
 import type { LoadedFile } from "../bundle/read";
@@ -22,10 +22,10 @@ export type LoadedReference = ActurisReference & {
   lookups: BundleRecord[];
   // Each lookup that any page uses and the bundle holds, whole. A specification build starts from the whole set.
   setLookups: BundleRecord[];
-  // Each page of the scheme that the export could not put in the bundle: a page with no page id, or with the id of an
-  // earlier page (questionSetRecords in question-set.ts). An entry with an item is a trigger or a validator whose target
-  // does not exist. Core's read removes it too (dropLostLinks in cut.ts), so it is not in the list.
-  unmovedPages: Unmoved[];
+  // Each item of the question set that the export could not put in the bundle. An entry with no item is a page with no page
+  // id, or with the id of an earlier page (questionSetRecords in question-set.ts). An entry with an item is a trigger or a
+  // validator whose target does not exist. Core's read removes it too (dropLostLinks in cut.ts), so the build ignores it.
+  unmoved: Unmoved[];
   // The insurers of an export with an insurer cut. The bundle then holds these only.
   insurerCut: string[];
 };
@@ -72,7 +72,7 @@ export async function readReferenceBundle(list: readonly LoadedFile[]): Promise<
       references: manifest.references,
       lookups: usedLookups(selectFixedPages(parsed.set).base, records),
       setLookups: usedLookups(parsed.set, records),
-      unmovedPages: manifest.unmoved.filter(({ kind, item }) => kind === "page" && item === undefined),
+      unmoved: questionSetUnmoved(manifest),
       insurerCut: manifest.cut.insurers.map(({ name, sourceId }) => name || String(sourceId)),
     },
   };
