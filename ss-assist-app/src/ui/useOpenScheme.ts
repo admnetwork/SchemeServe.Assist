@@ -348,7 +348,8 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
 
   const open = useCallback(
     // It gives the open scheme when the open added its proposal, else undefined.
-    async (choice: SchemeChoice): Promise<OpenSchemeRef | undefined> => {
+    // client is the client of the usage job that opens the scheme (slice 14 Task 13). An open by hand has no job.
+    async (choice: SchemeChoice, client: ApiClient = api): Promise<OpenSchemeRef | undefined> => {
       const request = ++latest.current;
       setSubject(choice);
       setStatus("opening");
@@ -360,7 +361,7 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
 
       let outcome: Outcome;
       try {
-        outcome = await runOpen(api, session.identity, choice, id, current);
+        outcome = await runOpen(client, session.identity, choice, id, current);
       } catch (error) {
         // A stale answer belongs to a session that is already gone. Drop it.
         outcome = error instanceof StaleSessionError ? { kind: "dropped" } : { kind: "failed", issue: loopIssue("Load", TEXT.unexpected), sources: [] };
@@ -386,15 +387,15 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
         // A scheme edit applies to the Saved version only, so only its open reads the lookups, after the open shows.
         if (choice.version === "saved" && opened.questionSet) {
           // A later open, a new session, or an unmount stops each list read before its next page.
-          const read = readLookups(api, current);
+          const read = readLookups(client, current);
           void read.then((result) => {
             if (result === "session-ended" && mounted.current) endedRef.current();
           });
-          const insurers = readInsurers(() => listSchemeInsurers(api, choice.schemeId, current));
+          const insurers = readInsurers(() => listSchemeInsurers(client, choice.schemeId, current));
           void insurers.then((result) => {
             if (result === "session-ended" && mounted.current) endedRef.current();
           });
-          const accountInsurers = readInsurers(() => listAccountInsurers(api, current));
+          const accountInsurers = readInsurers(() => listAccountInsurers(client, current));
           void accountInsurers.then((result) => {
             if (result === "session-ended" && mounted.current) endedRef.current();
           });
@@ -478,9 +479,9 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   // earlier read, it gives that base and sends nothing. For a base that a save made, it reads the Saved set again with a
   // GET. When the read equals the set of the base, the base stays, so a queue of later changes stays too. Otherwise
   // the read becomes the base. A failed read never gives the old base: the caller must say so. A second call for the
-  // same base while the read runs gets the same read.
+  // same base while the read runs gets the same read. client is the client of the usage job that needs the read.
   const freshBase = useCallback(
-    (used: OpenBase): Promise<ReadAgain> => {
+    (used: OpenBase, client: ApiClient = api): Promise<ReadAgain> => {
       // A base that is no longer the open base, or that a save with an unknown outcome retired, gets no read.
       if (editBaseRef.current !== used || retired.current.has(used)) return Promise.resolve({ kind: "changed" });
       const known = fresh.current.get(used);
@@ -502,7 +503,7 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
       const read = (async (): Promise<ReadAgain> => {
         let result: Awaited<ReturnType<typeof getQuestionSet>>;
         try {
-          result = await getQuestionSet(api, used.schemeId, "saved");
+          result = await getQuestionSet(client, used.schemeId, "saved");
         } catch (error) {
           if (error instanceof StaleSessionError || !isCurrent()) return { kind: "changed" };
           return { kind: "failed", detail: "" };

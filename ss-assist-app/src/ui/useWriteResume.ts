@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createApiClient } from "../client/api";
+import { createApiClient, type ApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
 import {
@@ -33,7 +33,8 @@ export type WritePlanEntry = { plan: StoredWritePlan; notStored: boolean };
 
 export type WriteRecorder = {
   // Before step 1 runs. A new plan of the scheme replaces the plan before it.
-  start: (plan: StoredWritePlan) => void;
+  // client is the client of the usage job of the write (slice 14 Task 13). A continue in this page uses it too.
+  start: (plan: StoredWritePlan, client?: ApiClient) => void;
   step: (schemeId: number, n: number, state: StoredStepState, records?: readonly RecordResult[]) => void;
   // The hash of the set that step 1 saved, for a continue of Publish.
   savedHash: (schemeId: number, hash: string) => void;
@@ -71,6 +72,9 @@ export function useWriteResume({ session, fetch, storage, schemeId, onPublished 
     };
   }, []);
 
+  // The client of the write of each stored plan. After a reload there is none, and the calls of a continue have no job id.
+  const clients = useRef(new Map<string, ApiClient>());
+
   const bump = useCallback(() => {
     if (mounted.current) setVersion((value) => value + 1);
   }, []);
@@ -105,7 +109,12 @@ export function useWriteResume({ session, fetch, storage, schemeId, onPublished 
 
   const recorder = useMemo<WriteRecorder>(
     () => ({
-      start: (plan) => persist(plan),
+      start: (plan, client) => {
+        const key = writePlanStorageKey(plan.environment, plan.userId, plan.schemeId);
+        if (client) clients.current.set(key, client);
+        else clients.current.delete(key);
+        persist(plan);
+      },
       step: (id, n, state, records) => {
         const entry = memory.current.get(writePlanStorageKey(environment, userId, id));
         if (entry) persist(withStepResult(entry.plan, n, state, records));
@@ -133,14 +142,15 @@ export function useWriteResume({ session, fetch, storage, schemeId, onPublished 
     setContinuing(true);
     try {
       const id = schemeId;
-      const result = await continueWrite({ api, plan: current.plan, onChange: persist, onPublished: (set, raw) => onPublished?.(id, set, raw) });
+      const client = clients.current.get(writePlanStorageKey(environment, userId, id)) ?? api;
+      const result = await continueWrite({ api: client, plan: current.plan, onChange: persist, onPublished: (set, raw) => onPublished?.(id, set, raw) });
       if (mounted.current) setMessages({ schemeId, messages: result.messages });
       return result.plan;
     } finally {
       running.current = false;
       if (mounted.current) setContinuing(false);
     }
-  }, [api, schemeId, session, entryOf, persist, onPublished]);
+  }, [api, environment, userId, schemeId, session, entryOf, persist, onPublished]);
 
   // Forget the write of the open scheme. Only the person's click on the dismiss button calls it.
   const dismiss = useCallback(() => {

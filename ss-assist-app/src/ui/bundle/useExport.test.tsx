@@ -3,7 +3,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
-import { jobIdOf, jobIdsOf, summariesOf } from "../../../test/usage-jobs";
+import { jobIdOf, jobIdsOf, summariesOf, withoutSummaries } from "../../../test/usage-jobs";
 import { openCookieSession } from "../../client/cookie-session";
 import type { BundleKind, Manifest } from "../../domain/bundle/types";
 import { EXPORT_TEXT, NO_CUT, slowDownText, unexpectedReason, useExport } from "./useExport";
@@ -294,12 +294,14 @@ describe("useExport and 429", () => {
       await vi.advanceTimersByTimeAsync(8000);
     });
     expect(api.callsTo(`${LIVE}/rules/4002`)).toBe(1);
-    const sent = api.fake.calls.length;
+    // The summary of the usage job goes to the Worker, not to SchemeServe.
+    const reads = () => withoutSummaries(api.fake.calls).length;
+    const sent = reads();
     unmount();
     await vi.advanceTimersByTimeAsync(500);
     await pending;
     await vi.advanceTimersByTimeAsync(120_000);
-    expect(api.fake.calls.length).toBe(sent);
+    expect(reads()).toBe(sent);
   });
 
   it("waits after a 429 on the endorsement library and on a lookup page, and reaches the plan", async () => {
@@ -421,7 +423,8 @@ describe("useExport and 429", () => {
       second = result.current.read(SCHEME_ID, "saved", ["question-set"]);
       await vi.advanceTimersByTimeAsync(5000);
     });
-    expect(api.fake.calls).toHaveLength(1);
+    // The summary of the usage job goes to the Worker, not to SchemeServe.
+    expect(withoutSummaries(api.fake.calls)).toHaveLength(1);
     await act(async () => {
       held.resolve(json(200, { schemeId: SCHEME_ID, name: "Synthetic shop", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, primaryCategoryId: 4, insurers: [5] }));
       await vi.runAllTimersAsync();

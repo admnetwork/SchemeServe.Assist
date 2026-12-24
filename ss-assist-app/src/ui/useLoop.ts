@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createApiClient } from "../client/api";
+import type { ApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import { StaleSessionError, type Session } from "../client/session";
 import type { Issue, Method, Proposal, Source } from "../domain/proposal";
@@ -7,6 +7,7 @@ import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
 import type { PlainCoverage, PlainEdit } from "./scheme-edit-proposal";
 import type { PlannedChanges } from "./planned-changes";
+import { useJobs } from "./usage/useJobs";
 
 // The echo loop of slice 0. The state lives in memory only. Nothing here writes to browser storage.
 // Workspace mounts the composer again when the width crosses 1100, so the draft lives here and not in the composer.
@@ -179,6 +180,7 @@ async function errorText(response: Response): Promise<string> {
 
 async function runLoop(
   session: Session,
+  api: ApiClient,
   send: FetchLike,
   message: string,
   setStage: (stage: LoopStage) => void,
@@ -187,7 +189,7 @@ async function runLoop(
   const identity = session.identity;
 
   // 1. Load. The browser reads the user record again for each message, so the time read is true.
-  const read = await createApiClient(session, { fetch: send }).get(USER_PATH);
+  const read = await api.get(USER_PATH);
   if (!read.ok) {
     if (read.kind === "session-ended" || read.kind === "signed-out") return { kind: "session-ended" };
     return failed("Load", TEXT.userUnreadable);
@@ -241,6 +243,8 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
   const [leftOut, setLeftOut] = useState<ReadonlyMap<string, ReadonlySet<number>>>(() => new Map());
 
   // Refs give one request at a time and the next numbers without a wait for a render.
+  // The usage jobs of the echo messages (slice 14 Task 13). An echo proposal has no step, so its job ends at the reply.
+  const jobs = useJobs("echo", session, fetch);
   const running = useRef(false);
   const nextMessage = useRef(1);
   const nextProposal = useRef(1);
@@ -291,9 +295,10 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
         if (current()) setView({ kind: "running", stage: next, startedAt });
       };
 
+      const job = jobs.open();
       let outcome: Outcome;
       try {
-        outcome = await runLoop(session, fetch, text, toStage, seen.current);
+        outcome = await runLoop(session, jobs.clientOf(job), jobs.send(job), text, toStage, seen.current);
       } catch (error) {
         // A stale answer belongs to a session that is already gone. Drop it.
         // Any other error stops the loop with a blocking issue, so the view never stays on "running".
@@ -301,6 +306,7 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
       } finally {
         running.current = false;
       }
+      jobs.end(job, outcome.kind === "failed" ? "failed" : "not-confirmed");
 
       if (!mounted.current) return;
       setBusy(false);
@@ -320,7 +326,7 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
       // The proposal panel shows a ready proposal. Only a proposal with a blocking issue gets a reply.
       if (!outcome.ready) say("assist", `Proposal ${number} has an issue that blocks sign-off.`, proposal.id);
     },
-    [session, fetch, say],
+    [session, jobs, say],
   );
 
   // A reply link selects its proposal. A loop that runs keeps the panel.

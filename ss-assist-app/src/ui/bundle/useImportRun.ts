@@ -10,6 +10,7 @@ import type { LoadedFile } from "../../domain/bundle/read";
 import type { MappingReview, TargetItem } from "../../domain/bundle/mapping";
 import type { BundleRecord, Manifest } from "../../domain/bundle/types";
 import type { Proposal } from "../../domain/proposal";
+import { useJobs } from "../usage/useJobs";
 import type { ConfirmRun, useConfirm } from "../useConfirm";
 import { downloadFile } from "./download";
 import { importResultMarkdown } from "./import-result";
@@ -86,8 +87,10 @@ export const RUN_TEXT = {
 } as const;
 
 export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRITE_PAUSE_MS, locks = browserLocks() }: Options) {
-  const writes = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
-  const queue = useMemo(() => pacedReads(writes), [writes]);
+  // The queue paces the reads of the session. A run sends its reads and its writes with the client of its own usage job
+  // (slice 14 Task 13). A read before a run has no job.
+  const queue = useMemo(() => pacedReads(createApiClient(session, { fetch })), [session, fetch]);
+  const jobs = useJobs("import", session, fetch);
   const [state, setState] = useState<ImportRunState>({ status: "idle" });
   const [map, setMap] = useState<ImportMap | undefined>(undefined);
   const [missing, setMissing] = useState<MissingItem[]>([]);
@@ -198,6 +201,13 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
       if (running.current) return undefined;
       running.current = true;
       setRunningNow(true);
+      const job = jobs.open();
+      let wrote = false;
+      // False only after a run in which no step failed.
+      let failed = true;
+      const writes = jobs.clientOf(job, () => {
+        wrote = true;
+      });
       try {
         const { plan, proposal, manifest, records, review, target } = start;
         // One run of one import at a time across the tabs of the browser (re-review 4).
@@ -215,7 +225,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
             writes,
             // The reads go on when the person leaves the view. Each write still needs the session: after a sign-out the
             // client sends no write (api.ts).
-            reads: queue.reads({ isCurrent: () => true }),
+            reads: queue.reads({ isCurrent: () => true, api: writes }),
             plan,
             manifest,
             records,
@@ -260,6 +270,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
             setState({ status: "refused", reason: RUN_TEXT.busy });
             return undefined;
           }
+          failed = result.result.steps.some(({ state }) => state === "failed" || state === "outcome unknown");
           setMap(built.map());
           setMissing(found);
           setState({ status: "finished", run: result });
@@ -273,9 +284,11 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
       } finally {
         running.current = false;
         setRunningNow(false);
+        // A run that Assist or the runner refused made no call, so it sends no summary.
+        jobs.endIfCalled(job, wrote ? "confirmed" : failed ? "failed" : "not-confirmed");
       }
     },
-    [storage, writes, queue, confirmer, pauseMs, locks, session],
+    [storage, jobs, queue, confirmer, pauseMs, locks, session],
   );
 
   const start = useCallback((input: ImportStart) => run(input), [run]);

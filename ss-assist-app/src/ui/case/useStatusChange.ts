@@ -1,12 +1,13 @@
-import { useCallback, useMemo, useRef, useState } from "react";
-import { createApiClient } from "../../client/api";
-import type { FetchLike } from "../../client/auth";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ApiClient } from "../../client/api";
 import type { Session } from "../../client/session";
 import type { StatusCheckInput } from "../../domain/checks/case/types";
 import { buildStatusProposal } from "../../domain/case/status-proposal";
 import type { TargetStatus } from "../../domain/case/statuses";
 import type { Method } from "../../domain/proposal";
 import { isReferred, recordText } from "../../domain/rule-test/case";
+import type { JobContext } from "../../domain/usage/job-context";
+import { changeMade, type Jobs } from "../usage/job";
 import type { ConfirmRun, StepFn } from "../useConfirm";
 import type { Loop } from "../useLoop";
 import { statusStep, STATUS_TEXT, type StatusRunDetail } from "./status-step";
@@ -33,11 +34,15 @@ export const STATUS_CHANGE_TEXT = {
 export type RequestPick = {
   openCase: OpenCase;
   method: Method;
+  // The usage job of the request. It stays open with the proposal.
+  job: JobContext;
   reply: (facts: { caseId: number; referred: boolean; ready: boolean }) => string;
 };
 
 // What a pick knows about the case. Ids and the record's status only, in memory.
 type StatusPick = {
+  // The usage job of the request in words. A pick by hand has none (slice 14 Task 13).
+  job: JobContext | undefined;
   openId: string;
   caseId: number;
   caseRecordId: number;
@@ -52,20 +57,22 @@ type StatusPick = {
 
 type StatusChangeOptions = {
   session: Session;
-  fetch: FetchLike;
+  // The usage jobs of the case requests.
+  jobs: Jobs;
   loop: Pick<Loop, "add" | "say">;
   openCase: OpenCase | undefined;
   // True while the open with this id is the open case.
   isOpen: (openId: string) => boolean;
-  // Reads the open case again after a run.
-  readCaseAgain: (caseId: number) => void;
+  // Reads the open case again after a run, with the client of its job.
+  readCaseAgain: (caseId: number, client: ApiClient | undefined) => Promise<void>;
 };
 
-export function useStatusChange({ session, fetch, loop, openCase: openCaseNow, isOpen, readCaseAgain }: StatusChangeOptions) {
-  const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
+export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, isOpen, readCaseAgain }: StatusChangeOptions) {
   const picks = useRef(new Map<string, StatusPick>());
   const lastPick = useRef<string | null>(null);
   const nextPick = useRef(1);
+  // The proposal whose run goes. The run ends its job.
+  const writing = useRef<string | null>(null);
   // What each run read, by proposal id, for the result view. In memory only.
   const [details, setDetails] = useState<ReadonlyMap<string, StatusRunDetail>>(() => new Map());
   // The same details for afterRun, which runs before the next render.
@@ -96,7 +103,11 @@ export function useStatusChange({ session, fetch, loop, openCase: openCaseNow, i
         action: via ? { ...built.action, method: via.method, issues } : { ...built.action, issues },
       };
       const items = openCase.history?.page?.items;
+      // This pick replaces the last pick. A write that goes keeps its job.
+      const last = lastPick.current;
+      if (last !== null && last !== writing.current) jobs.end(picks.current.get(last)?.job, "not-confirmed");
       picks.current.set(proposal.id, {
+        job: via?.job,
         openId: openCase.openId,
         caseId: openCase.caseId,
         caseRecordId: record.caseRecordId,
@@ -112,8 +123,15 @@ export function useStatusChange({ session, fetch, loop, openCase: openCaseNow, i
       loop.add({ proposal, sources: openCase.sources }, reply);
       return proposal.id;
     },
-    [openCaseNow, readOnly, environment, session.identity, loop],
+    [openCaseNow, readOnly, environment, session.identity, jobs, loop],
   );
+
+  // The person cannot confirm the last pick when its case is no longer open, so its job ends.
+  useEffect(() => {
+    const id = lastPick.current;
+    const item = id === null || id === writing.current ? undefined : picks.current.get(id);
+    if (item && !isOpen(item.openId)) jobs.end(item.job, "not-confirmed");
+  });
 
   const isStatusProposal = useCallback((id: string) => picks.current.has(id), []);
 
@@ -152,8 +170,10 @@ export function useStatusChange({ session, fetch, loop, openCase: openCaseNow, i
     (id: string): StepFn[] | undefined => {
       const item = picks.current.get(id);
       if (!item) return undefined;
-      const run = () =>
-        statusStep({
+      const api = jobs.clientOf(item.job);
+      const run = () => {
+        writing.current = id;
+        return statusStep({
           api,
           caseId: item.caseId,
           change: { target: item.target, before: item.before, caseRecordId: item.caseRecordId, recordIdsBefore: item.recordIdsBefore ?? [] },
@@ -165,9 +185,10 @@ export function useStatusChange({ session, fetch, loop, openCase: openCaseNow, i
             setDetails((current) => new Map(current).set(id, detail));
           },
         });
+      };
       return [{ operation: "case.set-status", run }];
     },
-    [api],
+    [jobs],
   );
 
   // After the run: one conversation line, then a new read of the case, so the case view shows its status now.
@@ -180,9 +201,15 @@ export function useStatusChange({ session, fetch, loop, openCase: openCaseNow, i
       if (result?.kind === "done") loop.say("assist", STATUS_TEXT.replyDone(result.landed), id);
       else if (result?.kind === "held") loop.say("assist", STATUS_TEXT.replyHeld(result.landed, item.target), id);
       else if (step?.message) loop.say("assist", step.message.split("\n")[0], id);
-      readCaseAgain(item.caseId);
+      // The job ends after the read of the case.
+      const { job } = item;
+      if (changeMade(run.result.steps)) jobs.made(job);
+      void readCaseAgain(item.caseId, job && jobs.clientOf(job)).finally(() => {
+        writing.current = null;
+        jobs.end(job, "failed");
+      });
     },
-    [loop, readCaseAgain],
+    [jobs, loop, readCaseAgain],
   );
 
   return { pick, isStatusProposal, checkInput, blockReason, openProposal, stepRuns, afterRun, details };

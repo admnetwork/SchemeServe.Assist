@@ -5,6 +5,7 @@ import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { lockRoutes } from "../../test/edit-lock-double";
 import { SEARCH_SIZE } from "../client/schemes";
+import { jobIdsOf, summariesOf } from "../../test/usage-jobs";
 import { App } from "./App";
 import { startOnLive } from "../../test/live-sessions";
 import { RULE_STEP_TEXT } from "./rule-step";
@@ -260,6 +261,33 @@ describe("the stored write plan in the workspace", () => {
     await stepResult(3);
     expect(storedPlan()).toBeNull();
     expect(screen.queryByRole("region", { name: WRITE_RESUME_TEXT.heading })).toBeNull();
+  });
+
+  // Slice 14 Task 13.
+  it("keeps the usage job id on a continue in the same page, sends one summary, and has no job id after a reload", async () => {
+    const api = server({ ruleFailsOnce: true });
+    await propose(api);
+    fireEvent.click(confirmButton());
+    await stepResult(3);
+    await waitFor(() => expect(summariesOf(api)).toHaveLength(1));
+    const [summary] = summariesOf(api);
+    // SchemeServe saved the set, so the job is confirmed although the rules step has no clear result.
+    expect(summary).toMatchObject({ workflow: "scheme-edit", outcome: "confirmed" });
+    const stored = localStorage.getItem(KEY) ?? "";
+    const before = api.calls.length;
+    fireEvent.click(earlierWrite().getByRole("button", { name: WRITE_RESUME_TEXT.continue }));
+    await waitFor(() => expect(storedPlan()).toBeNull());
+    expect(new Set(jobIdsOf(api.calls.slice(before)))).toEqual(new Set([summary!.jobId]));
+    expect(summariesOf(api)).toHaveLength(1);
+
+    // The reload, with the plan of before the continue.
+    cleanup();
+    localStorage.setItem(KEY, stored);
+    await openScheme(api);
+    const later = api.calls.length;
+    fireEvent.click(earlierWrite().getByRole("button", { name: WRITE_RESUME_TEXT.continue }));
+    await waitFor(() => expect(storedPlan()).toBeNull());
+    expect(new Set(jobIdsOf(api.calls.slice(later)))).toEqual(new Set([undefined]));
   });
 
   it("forgets the plan only when the person dismisses it", async () => {

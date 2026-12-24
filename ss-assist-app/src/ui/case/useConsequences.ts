@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createApiClient } from "../../client/api";
+import { createApiClient, type ApiClient } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
 import { StaleSessionError, type Session } from "../../client/session";
 import type { TargetStatus } from "../../domain/case/statuses";
@@ -96,7 +96,7 @@ export function useConsequences({ session, fetch, onSessionEnded }: Options) {
   const current = useCallback(() => mounted.current && session.current() === session.identity, [session]);
 
   const readRules = useCallback(
-    (openCase: OpenCase, { rulesData, schemeRef }: CaseRules): Promise<RulesRead | "ended" | "dropped"> => {
+    (openCase: OpenCase, { rulesData, schemeRef }: CaseRules, client: ApiClient): Promise<RulesRead | "ended" | "dropped"> => {
       const schemeId = openCase.record.schemeId;
       if (rulesData && rulesData.scheme.schemeId === schemeId) return Promise.resolve({ kind: "read", data: rulesData });
       const ref: OpenSchemeRef =
@@ -108,7 +108,7 @@ export function useConsequences({ session, fetch, onSessionEnded }: Options) {
       if (known) return known;
       const read = (async (): Promise<RulesRead | "ended" | "dropped"> => {
         try {
-          const outcome = await loadRules(api, session.identity, ref, current);
+          const outcome = await loadRules(client, session.identity, ref, current);
           if (outcome.kind === "session-ended") return "ended";
           if (outcome.kind === "dropped") return "dropped";
           if (outcome.kind === "failed") return { kind: "not-read", text: outcome.issue.reason };
@@ -124,17 +124,17 @@ export function useConsequences({ session, fetch, onSessionEnded }: Options) {
       });
       return read;
     },
-    [api, session, current],
+    [session, current],
   );
 
   const readParts = useCallback(
-    (openCase: OpenCase): Promise<PartsRead | "ended" | "dropped"> => {
+    (openCase: OpenCase, client: ApiClient): Promise<PartsRead | "ended" | "dropped"> => {
       const key = `${session.identity.revision}:${openCase.openId}`;
       const known = partsReads.current.get(key);
       if (known) return known;
       const read = (async (): Promise<PartsRead | "ended" | "dropped"> => {
         try {
-          const outcome = await loadCase(api, session.identity, openCase, current);
+          const outcome = await loadCase(client, session.identity, openCase, current);
           if (outcome.kind === "session-ended") return "ended";
           if (outcome.kind === "dropped") return "dropped";
           if (outcome.kind === "failed") return { kind: "not-read", text: outcome.text };
@@ -151,12 +151,13 @@ export function useConsequences({ session, fetch, onSessionEnded }: Options) {
       });
       return read;
     },
-    [api, session, current],
+    [session, current],
   );
 
-  // Start the reads of one proposal. The proposal id is new for each pick, so each proposal reads once.
+  // Start the reads of one proposal. The proposal id is new for each pick, so each proposal reads once. client is the
+  // client of the usage job of a request in words.
   const start = useCallback(
-    (id: string, openCase: OpenCase, target: TargetStatus, caseRules: CaseRules) => {
+    (id: string, openCase: OpenCase, target: TargetStatus, caseRules: CaseRules, client: ApiClient = api) => {
       setEntries((old) => new Map(old).set(id, { target, rules: null, parts: null, answers: new Map(), questionOrder: [] }));
       const settle = (patch: Partial<Entry>) =>
         setEntries((old) => {
@@ -170,10 +171,10 @@ export function useConsequences({ session, fetch, onSessionEnded }: Options) {
           if (value === "dropped" || !current()) return;
           apply(value);
         });
-      finish(readRules(openCase, caseRules), (rules) => settle({ rules }));
-      finish(readParts(openCase), (parts) => settle({ parts }));
+      finish(readRules(openCase, caseRules, client), (rules) => settle({ rules }));
+      finish(readParts(openCase, client), (parts) => settle({ parts }));
     },
-    [readRules, readParts, current],
+    [api, readRules, readParts, current],
   );
 
   // An answer of the person to an Agent question, for this proposal only. The test runs again at render.

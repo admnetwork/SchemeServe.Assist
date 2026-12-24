@@ -165,7 +165,7 @@ type RuleTestOptions = {
   scheme: OpenSchemeRef | undefined;
   // The open case of the workspace, and the open of useOpenCase.
   openCase: OpenCase | undefined;
-  open: (caseId: number, options: OpenOptions) => Promise<OpenCaseResult>;
+  open: (caseId: number, options: OpenOptions, client?: ApiClient) => Promise<OpenCaseResult>;
   // True while the rules view shows. Only then does the test read the parts of a case that another control opened.
   active: boolean;
 };
@@ -196,60 +196,65 @@ export function useRuleTest({ session, fetch, onSessionEnded, scheme, openCase, 
   const view: CaseView = state && scheme && state.openId === scheme.openId ? state.view : { kind: "none" };
 
   // Read the parts of an open case for the test, and set the view of the scheme open. preset holds the choices of a
-  // request in words. They replace the default choices of the loaded case.
+  // request in words. They replace the default choices of the loaded case. It gives true when a read failed.
   const readParts = useCallback(
-    async (target: OpenCase, schemeOpenId: string, request: number, preset?: Partial<TestChoices>) => {
+    async (target: OpenCase, schemeOpenId: string, request: number, preset?: Partial<TestChoices>, client: ApiClient = api): Promise<boolean> => {
       const current = () =>
         mounted.current && request === latest.current && openIdRef.current === schemeOpenId && session.current() === session.identity;
       let outcome: Outcome;
       try {
-        outcome = await loadCase(api, session.identity, target, current);
+        outcome = await loadCase(client, session.identity, target, current);
       } catch (error) {
         // A stale answer belongs to a session that is already gone. Drop it.
         outcome = error instanceof StaleSessionError ? { kind: "dropped" } : { kind: "failed", caseId: target.caseId, text: RULE_TEST_TEXT.unexpected };
       }
-      if (!mounted.current) return;
-      if (outcome.kind === "session-ended") return endedRef.current();
-      if (outcome.kind === "dropped" || !current()) return;
+      if (!mounted.current) return false;
+      if (outcome.kind === "session-ended") {
+        endedRef.current();
+        return false;
+      }
+      if (outcome.kind === "dropped" || !current()) return false;
       const next: CaseView = outcome.kind === "loaded" && preset ? { ...outcome, choices: { ...outcome.choices, ...preset } } : outcome;
       // The view belongs to this open of the case, so the effect below does not read the same case again.
       setState({ openId: schemeOpenId, view: next, caseOpenId: target.openId });
+      return outcome.kind === "failed";
     },
     [api, session],
   );
 
-  // The case id box: open the case through useOpenCase. A case on another scheme is refused and not opened.
+  // The case id box: open the case through useOpenCase. A case on another scheme is refused and not opened. client is the
+  // client of the usage job of a request in words (slice 14 Task 13). It gives true when a read failed.
   const readCase = useCallback(
-    async (text: string, preset?: Partial<TestChoices>) => {
-      if (!scheme) return;
+    async (text: string, preset?: Partial<TestChoices>, client?: ApiClient): Promise<boolean> => {
+      if (!scheme) return false;
       const schemeOpenId = scheme.openId;
       const request = ++latest.current;
       const before = openCaseIdRef.current;
       const caseId = parseCaseId(text);
       if (caseId === null) {
         setState({ openId: schemeOpenId, view: { kind: "invalid" }, caseOpenId: before });
-        return;
+        return false;
       }
       setState({ openId: schemeOpenId, view: { kind: "reading", caseId } });
       const current = () => mounted.current && request === latest.current && openIdRef.current === schemeOpenId;
 
       let result: OpenCaseResult;
       try {
-        result = await open(caseId, { openSchemeId: scheme.schemeId, otherScheme: "refuse" });
+        result = await open(caseId, { openSchemeId: scheme.schemeId, otherScheme: "refuse" }, client);
       } catch {
         result = { kind: "failed", caseId, text: RULE_TEST_TEXT.unexpected };
       }
-      if (result.kind === "dropped" || !current()) return;
+      if (result.kind === "dropped" || !current()) return false;
       // A failed open closes the workspace case. A refusal keeps the case that was open before.
       if (result.kind === "failed") {
         setState({ openId: schemeOpenId, view: result });
-        return;
+        return true;
       }
       if (result.kind === "other-scheme") {
         setState({ openId: schemeOpenId, view: result, caseOpenId: before });
-        return;
+        return false;
       }
-      await readParts(result.openCase, schemeOpenId, request, preset);
+      return readParts(result.openCase, schemeOpenId, request, preset, client);
     },
     [scheme, open, readParts],
   );

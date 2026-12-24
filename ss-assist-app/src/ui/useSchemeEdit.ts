@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createApiClient } from "../client/api";
+import type { ApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
 import { curatedContext, previousProposal, readPreviousProposal, type CuratedContext, type PreviousProposal } from "../domain/change/context";
@@ -10,6 +10,7 @@ import { isListOnly, modelRequest, readSystemIdList } from "../domain/change/sys
 import type { OutsideReads } from "../domain/change/system-id-references";
 import type { Issue, Method, Source, StepState } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
+import type { JobContext } from "../domain/usage/job-context";
 import { validateProposal } from "../domain/validate-proposal";
 import { droppedText, holdDecision, ORDER_NOTE_ID, ORDER_TEXT, orderNote, runDecision, savedDetail, type RunDecision } from "./change-order";
 import { isTimeLimit, TIME_LIMIT_TEXT } from "./model-time";
@@ -19,6 +20,8 @@ import { buildSchemeEditProposal, requestCoverage, withLookups, type EditBase, t
 import { listIssues, OTHER_WORDS_ISSUE, OTHER_WORDS_UNREADABLE_ISSUE } from "./system-id-list-issues";
 import { readFlaggedEndorsements, readOutsidePlaces } from "./system-id-outside-read";
 import { RUNNER_TEXT, type ConfirmRun, type RunCleanup, type StepFn, type StepRun } from "./useConfirm";
+import { changeMade } from "./usage/job";
+import { useJobs } from "./usage/useJobs";
 import type { WriteRecorder } from "./useWriteResume";
 import { checkSavedUnchanged, WRITE_RESUME_TEXT } from "./write-resume";
 import { parsedSetHash, rawSetHash, storedWritePlan } from "../domain/change/write-plan-store";
@@ -214,6 +217,8 @@ async function runAct(send: FetchLike, request: string, context: CuratedContext,
 // - base is the open base of the proposal. next is the base that its save gave.
 // - saving is true after its save step started, so that its own save does not count as a change of the base.
 type Queue = {
+  // The usage job of the request. Each change of the request is in it.
+  job: JobContext;
   request: string;
   context: CuratedContext;
   model: string;
@@ -243,6 +248,7 @@ type SavedLine = { n: number; of: number; proposal: number; detail: string; fold
 
 // What one proposal of a scheme edit needs to be built and shown.
 type Present = {
+  job: JobContext;
   request: string;
   base: EditBase;
   openBase: OpenBase;
@@ -293,7 +299,7 @@ type SchemeEditOptions = {
   retireBase: (used: OpenBase) => void;
   isRetired: (base: OpenBase) => boolean;
   // The base with a read of the Saved set from Core. A base that a save made gets a new read (plan Task 8 of slice 2a).
-  freshBase: (base: OpenBase) => Promise<ReadAgain>;
+  freshBase: (base: OpenBase, client?: ApiClient) => Promise<ReadAgain>;
   // Task T3b. The reply says that the request is not a scheme edit. Assist makes no proposal. token is the view token
   // of the run, from begin. The handler ends the run view: it opens the drop, or it shows the view from before the run
   // with a fixed reply.
@@ -336,7 +342,12 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
   // evidence of the proposal of the change quotes them. A change keeps its object through the queue, so the key holds.
   // In memory only. It holds the changes of the reply, never a token.
   const quotes = useRef(new WeakMap<OneChange, readonly OneChange[]>());
-  const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
+  // The usage job of each request in words (slice 14 Task 13). It opens at the send. A request that gives no proposal
+  // ends it at once. Else it stays open until no proposal of the request waits for its Confirm. jobOf holds the job of each
+  // proposal with a save, so a late call has the id of its own job. writing holds the proposals whose run goes.
+  const jobs = useJobs("scheme-edit", session, fetch);
+  const jobOf = useRef(new Map<string, JobContext>());
+  const writing = useRef(new Set<string>());
   const { begin, stop, add, say, setDraft } = loop;
   // The handler of the render now. A request that started in an earlier render reads the open scheme of now.
   const notSchemeEdit = useRef(onNotSchemeEdit);
@@ -378,6 +389,11 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       queues.current.delete(id);
       say("assist", droppedText(baseReason(queue.base), queue.n, queue.of));
     }
+    // The person cannot confirm a proposal whose base is no longer open, so its job ends.
+    for (const [id, job] of jobOf.current) {
+      const save = pending.current.get(id);
+      if (save && !writing.current.has(id) && !isOpenBase(save.base)) jobs.end(job, "not-confirmed");
+    }
   });
 
   // Build the proposal of one change, validate it, and add it to the session list. Then keep the later changes as the
@@ -411,6 +427,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       // A proposal outside the contract never shows as a proposal.
       const shape = validateProposal(built.proposal, identity).find((issue) => issue.id === "validate:shape");
       if (shape) {
+        jobs.end(input.job, "failed");
         stop("Act", shape, base.sources);
         return undefined;
       }
@@ -440,10 +457,14 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         ...(planned ? { planned } : {}),
       });
       if (number === undefined) {
+        jobs.end(input.job, "failed");
         stop("Act", loopIssue("Act", TEXT.repeatedId), base.sources);
         return undefined;
       }
+      // This proposal replaces the proposal of an earlier request. A write that goes keeps its job.
+      for (const [other, job] of jobOf.current) if (job !== input.job && !writing.current.has(other)) jobs.end(job, "not-confirmed");
       if (newSet && steps > 0) {
+        jobOf.current.set(id, input.job);
         pending.current.set(id, {
           base: used,
           newSet,
@@ -486,6 +507,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       }
       // The later changes wait for the Confirm of this proposal and a save that passes.
       queues.current.set(id, {
+        job: input.job,
         request: input.request,
         context: input.context,
         model: input.model,
@@ -503,7 +525,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       });
       return undefined;
     },
-    [session, add, stop, say],
+    [session, jobs, add, stop, say],
   );
 
   // Show the proposal of a change, and of each next change that follows at once because the change before it needs no
@@ -515,9 +537,18 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
     [presentOne],
   );
 
-  const send = useCallback(
-    async (text: string) => {
-      if (running.current || !openBase || !text.trim()) return;
+  // End the job of a request, unless a proposal of the request waits for its Confirm.
+  const endUnlessWaits = useCallback(
+    (job: JobContext, outcome: "failed" | "not-confirmed") => {
+      if (![...jobOf.current.values()].includes(job)) jobs.end(job, outcome);
+    },
+    [jobs],
+  );
+
+  const runRequest = useCallback(
+    async (text: string, job: JobContext) => {
+      if (!openBase) return;
+      const api = jobs.clientOf(job);
       running.current = true;
       setBusy(true);
       setDraft("");
@@ -557,7 +588,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       if (!isOpenBase(openBase)) return drop();
       // After a save, the base holds the save response. The request starts from a read of the Saved set from Core, so the
       // context never comes from an older set (plan Task 8 of slice 2a). A failed read stops the request and says so.
-      const again = await freshBase(openBase);
+      const again = await freshBase(openBase, api);
       if (!mounted.current) return;
       if (!current()) {
         running.current = false;
@@ -572,6 +603,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       if (again.kind === "failed") {
         running.current = false;
         setBusy(false);
+        jobs.end(job, "failed");
         return stop("Load", loopIssue("Load", sentence(TEXT.loadAgainFailed, again.detail, TEXT.notSent)), openBase.sources);
       }
       const used = again.base;
@@ -598,7 +630,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         running.current = false;
       } else {
         try {
-          outcome = await runAct(fetch, sent.request, context, prior, sent.listChanges);
+          outcome = await runAct(jobs.send(job), sent.request, context, prior, sent.listChanges);
         } catch {
           outcome = { kind: "failed", reason: TEXT.unexpected };
         } finally {
@@ -611,6 +643,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       if (!current()) return;
       if (!isOpenBase(used)) return drop();
       if (outcome.kind === "failed") {
+        jobs.end(job, "failed");
         // A 400 can come from a record that the Worker refuses. Drop the record, so that it never blocks the next request.
         if (outcome.status === 400) previous.current = undefined;
         return stop("Act", loopIssue("Act", outcome.reason), base.sources);
@@ -700,6 +733,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       }
       // Proposal 1 holds change 1 on the open base. The other changes wait for its save.
       present({
+        job,
         request: text,
         base,
         openBase: used,
@@ -721,7 +755,20 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         ...(outside ? { outside } : {}),
       });
     },
-    [session, fetch, api, openBase, isOpenBase, freshBase, baseReason, begin, stop, say, setDraft, present],
+    [session, fetch, jobs, openBase, isOpenBase, freshBase, baseReason, begin, stop, say, setDraft, present],
+  );
+
+  const send = useCallback(
+    async (text: string) => {
+      if (running.current || !openBase || !text.trim()) return;
+      const job = jobs.open();
+      try {
+        await runRequest(text, job);
+      } finally {
+        endUnlessWaits(job, "not-confirmed");
+      }
+    },
+    [jobs, openBase, runRequest, endUnlessWaits],
   );
 
   // True when the proposal has a save that Confirm can run. A read-only session never writes.
@@ -751,13 +798,14 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       // and each step stores its state before and after it runs. A plan with the set save and Publish only does not
       // go to storage: it has no step to continue after a reload, as in slice 2.
       const schemeId = save.base.schemeId;
+      const api = jobs.clientOf(jobOf.current.get(id));
       const plan = save.writePlan;
       const recorder = plan !== undefined && plan.steps.some((step) => !SET_OPERATIONS.has(step.operation)) ? writes : undefined;
       const recorded = (n: number, run: StepRun): StepRun => {
         if (!recorder || !plan) return run;
         return async () => {
           // The plan holds the hash of the confirmed set, so a continue can tell if a save with no clear result landed.
-          if (n === 1) recorder.start({ ...storedWritePlan(plan, session.identity.environment, session.identity.userId, included), intendedHash: parsedSetHash(save.newSet) });
+          if (n === 1) recorder.start({ ...storedWritePlan(plan, session.identity.environment, session.identity.userId, included), intendedHash: parsedSetHash(save.newSet) }, api);
           recorder.step(schemeId, n, "running");
           let outcome: Awaited<ReturnType<StepRun>>;
           try {
@@ -812,6 +860,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         run: recorded(1, async () => {
           const queue = queues.current.get(id);
           if (queue) queue.saving = true;
+          writing.current.add(id);
           try {
             const outcome = await saveStep({ api, pending: save, isCurrentBase: isOpenBase, onSaved, lock });
             if (outcome.state === "outcome unknown") retireBase(save.base);
@@ -860,15 +909,15 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         : [saveRun, publishRun];
       return { steps, cleanup: lock.release };
     },
-    [api, session, canConfirm, isBlockedByWrite, writes, replaceBase, isOpenBase, retireBase],
+    [jobs, session, canConfirm, isBlockedByWrite, writes, replaceBase, isOpenBase, retireBase],
   );
 
   // After the last save of a request, read the Saved set from Core again (plan Task 8 of slice 2a). The context pane of
   // the proposal and the next request use the read. A failed read says so in the conversation. The next request then
   // reads again before it sends anything. A base that is no longer open gets no read.
   const readAfterSave = useCallback(
-    async (id: string, after: OpenBase) => {
-      const again = await freshBase(after);
+    async (id: string, after: OpenBase, client: ApiClient) => {
+      const again = await freshBase(after, client);
       if (!mounted.current) return;
       if (again.kind === "read") {
         setSavedSets((current) => new Map(current).set(id, again.base.set));
@@ -885,8 +934,8 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
   // It makes no model call. The run ends after the Publish step too, whatever its result. So the next proposal never
   // shows while the publish runs, and two writes of one request never overlap (plan Task 10). An included Publish step
   // that is not "done" drops the later changes too (runDecision).
-  const afterRun = useCallback(
-    async (id: string, run: ConfirmRun) => {
+  const continueAfter = useCallback(
+    async (id: string, run: ConfirmRun, job: JobContext | undefined) => {
       const save = run.result.steps.find((result) => result.n === 1);
       const sayLine = (line: SavedLine) => say("assist", ORDER_TEXT.saved(line.n, line.of, line.proposal, line.detail), undefined, undefined, undefined, line.fold);
       const queue = queues.current.get(id);
@@ -897,7 +946,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         const last = lastLines.current.get(id);
         lastLines.current.delete(id);
         if (last && save?.state === "done") sayLine(last);
-        if (save?.state === "done" && after) await readAfterSave(id, after);
+        if (save?.state === "done" && after) await readAfterSave(id, after, jobs.clientOf(job));
         return;
       }
       queues.current.delete(id);
@@ -951,6 +1000,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       savedLine();
       const [change, ...rest] = queue.changes;
       present({
+        job: queue.job,
         request: queue.request,
         base: withLookups(next, read, identity.environment, insurers, accountInsurers),
         openBase: next,
@@ -971,7 +1021,23 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         ...(queue.planned ? { planned: markChange(queue.planned, n, "saved") } : {}),
       });
     },
-    [session, isOpenBase, baseReason, say, present, readAfterSave],
+    [session, jobs, isOpenBase, baseReason, say, present, readAfterSave],
+  );
+
+  // The run of the proposal ended. The job ends too, unless the next change of the request waits for its Confirm.
+  const afterRun = useCallback(
+    async (id: string, run: ConfirmRun) => {
+      const job = jobOf.current.get(id);
+      jobOf.current.delete(id);
+      writing.current.delete(id);
+      if (changeMade(run.result.steps)) jobs.made(job);
+      try {
+        await continueAfter(id, run, job);
+      } finally {
+        if (job) endUnlessWaits(job, "failed");
+      }
+    },
+    [jobs, continueAfter, endUnlessWaits],
   );
 
   // True when an unclear save retired the base of the proposal.

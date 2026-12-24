@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUNDLE_SCHEME, SYNTH_COLUMNS, syntheticBundle } from "../../../test/bundle";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { withoutSummaries } from "../../../test/usage-jobs";
 import type { EnvironmentName } from "../../domain/environments";
 import { App } from "../App";
 
@@ -137,7 +138,7 @@ describe("The mapping review", () => {
     // The run waits 1 second between two writes (WRITE_PAUSE_MS), and Task 11 adds the save of the question set.
     const result = within(await proposalPanel().findByRole("list", { name: "Result" }, { timeout: 5000 }));
     expect(within(result.getByRole("listitem", { name: "Result of step 1" })).getByText("Done")).toBeTruthy();
-    const posts = api.calls.filter((call) => call.init.method === "POST");
+    const posts = withoutSummaries(api.calls).filter((call) => call.init.method === "POST");
     expect(posts.map((call) => new URL(call.url).pathname)).toEqual(["/schemes/", "/questionsets/scheme/90001/"]);
     const body = JSON.parse(String(posts[0].init.body)) as Record<string, unknown>;
     expect(body).toEqual({ name: BUNDLE_SCHEME, primaryCategoryId: 4, insurers: [1007], colourRef: "" });

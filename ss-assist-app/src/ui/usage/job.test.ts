@@ -31,6 +31,15 @@ describe("the job in the browser", () => {
     expect(init.headers).toEqual({ "content-type": "application/json" });
   });
 
+  it("opens a job that sends no header when the browser gives no id", () => {
+    vi.spyOn(crypto, "randomUUID").mockImplementationOnce(() => {
+      throw new TypeError("synthetic");
+    });
+    const { fetch } = fakeFetch(() => json(200, {}));
+    expect(withJob(fetch, openJob())).toBe(fetch);
+    vi.restoreAllMocks();
+  });
+
   it("sends no header with no job, or with an id that is not a GUID", () => {
     const { fetch } = fakeFetch(() => json(200, {}));
     expect(withJob(fetch, null)).toBe(fetch);
@@ -48,7 +57,7 @@ describe("the jobs of a workflow", () => {
     const identity = { userId: 42 } as Session["identity"];
     const session = { identity, current: vi.fn<Session["current"]>(() => identity), checkCookie: vi.fn<NonNullable<Session["checkCookie"]>>(() => "kept") };
     const fake = fakeFetch((url, init) => (url === USAGE_ROUTE ? new Response(null, { status: 204 }) : handler(url, init)));
-    const jobs = createJobs("ingestion", session, fake.fetch, () => time);
+    const jobs = createJobs("ingestion", session as unknown as Session, fake.fetch, () => time);
     const sent = () => fake.calls.filter((call) => call.url === USAGE_ROUTE);
     const bodies = () => sent().map((call) => JSON.parse(String(call.init.body)) as Record<string, unknown>);
     return { jobs, fake, session, sent, bodies, pass: (ms: number) => void (time += ms) };
@@ -122,7 +131,7 @@ describe("the jobs of a workflow", () => {
   ])("a send that %s changes nothing, and is not tried again", async (_name, reply) => {
     const identity = {} as Session["identity"];
     const send = vi.fn(reply);
-    const jobs = createJobs("ingestion", { identity, current: () => identity }, send);
+    const jobs = createJobs("ingestion", { identity, current: () => identity } as unknown as Session, send);
     const job = jobs.open();
     expect(() => jobs.end(job, "confirmed")).not.toThrow();
     await Promise.resolve();
@@ -167,10 +176,10 @@ describe("the jobs of a workflow", () => {
     const client = own.clientOf(own.open(), onWrite);
     await client.get("/schemes/55");
     status = 400;
-    await client.post("/insurers", {});
+    await client.post("/insurers/", {});
     expect(onWrite).not.toHaveBeenCalled();
     status = 200;
-    await client.post("/insurers", {});
+    await client.post("/insurers/", {});
     expect(onWrite).toHaveBeenCalledTimes(1);
   });
 

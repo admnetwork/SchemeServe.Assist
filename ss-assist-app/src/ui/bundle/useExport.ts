@@ -35,6 +35,8 @@ import { bundleSummary } from "../../domain/bundle/summary";
 import { MANIFEST_FILE, type BundleInsurer, type BundleKind, type BundleProblem, type CutItem, type ManifestBatch } from "../../domain/bundle/types";
 import type { Source, SourceRecord } from "../../domain/proposal";
 import { failureReason } from "../text";
+import type { JobContext } from "../../domain/usage/job-context";
+import { useJobs } from "../usage/useJobs";
 import { downloadFile } from "./download";
 import { readRatingLookups, type RatingsRead } from "./export-ratings";
 
@@ -332,6 +334,10 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
   const sessionApi = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   // One read queue for the session API. Its pause and its wait after a 429 stay for the next export.
   const queue = useMemo(() => pacedReads(sessionApi), [sessionApi]);
+  // Each read of a scheme is one usage job (slice 14 Task 13). It stays open for the choices, until the file is made, a
+  // new read replaces it, or the page closes. Other panels that use the queue have no job.
+  const jobs = useJobs("export", session, fetch);
+  const openJob = useRef<JobContext | undefined>(undefined);
   const [state, setState] = useState<ExportState>({ status: "idle" });
   // The scheme of the last export. A new scheme shows the panel idle again.
   const [schemeId, setSchemeId] = useState<number | undefined>(undefined);
@@ -361,6 +367,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       extras: ExportExtras,
       isCurrent: () => boolean,
       showProgress: (progress: ReadProgress) => void,
+      job: JobContext,
     ): Promise<Outcome> => {
       // The last count. A wait shows beside it.
       let last: ReadProgress = { progress: "" };
@@ -370,6 +377,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       };
       // Every read of the export goes through this one queue. The export sends no write.
       const api = queue.reads({
+        api: jobs.clientOf(job),
         isCurrent,
         onWait: (ms, retry, reason) => showProgress({ ...last, wait: slowDownText(ms, retry, reason) }),
       });
@@ -615,7 +623,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       sources[1] = { ...sources[1], size: { units: built.built.manifest.units.length } };
       return { kind: "done", read: { id, version, environment, input, sources, built: built.built, cut, lookups: lookupPlan } };
     },
-    [queue, session, fetch],
+    [queue, jobs, session, fetch],
   );
 
   // Read the chosen version and kinds, and build the plan with no cut.
@@ -624,6 +632,9 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       const request = ++latest.current;
       const identity = session.identity;
       const current = () => mounted.current && request === latest.current && session.current() === identity;
+      jobs.end(openJob.current, "not-confirmed");
+      const job = jobs.open();
+      openJob.current = job;
       setSchemeId(id);
       lastRead.current = undefined;
       setState({ status: "reading" });
@@ -632,11 +643,12 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       };
       let outcome: Outcome;
       try {
-        outcome = await run(id, version, kinds, extras, current, progress);
+        outcome = await run(id, version, kinds, extras, current, progress, job);
       } catch (error) {
         // The read queue stops with ReadStoppedError when the run is no longer current.
         outcome = error instanceof StaleSessionError || error instanceof ReadStoppedError ? { kind: "dropped" } : { kind: "failed", ...unexpectedFailure(error) };
       }
+      if (outcome.kind !== "done") jobs.end(job, outcome.kind === "failed" ? "failed" : "not-confirmed");
       if (!mounted.current) return;
       if (outcome.kind === "session-ended") {
         // A final state, so the panel does not stay on "reading" if it shows again.
@@ -652,7 +664,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       lastRead.current = outcome.read;
       setState({ status: "ready", plan: planOf(outcome.read), building: false });
     },
-    [session, run],
+    [session, jobs, run],
   );
 
   // Build the bundle again for the chosen cut, from the same reads. No new read.
@@ -660,6 +672,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
     async (id: number, cut: ExportCut) => {
       const last = lastRead.current;
       if (!last || last.id !== id) return;
+      const job = openJob.current;
       const request = ++latest.current;
       const identity = session.identity;
       const current = () => mounted.current && request === latest.current && session.current() === identity && lastRead.current === last;
@@ -695,6 +708,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       }
       if (!current()) return;
       if (built.kind === "failed") {
+        jobs.end(job, "failed");
         lastRead.current = undefined;
         setState({ status: "failed", reason: built.reason, debug: built.debug });
         return;
@@ -704,7 +718,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       lastLimits.current = last.cut.limits;
       setState({ status: "ready", plan: planOf(last), building: false });
     },
-    [session],
+    [session, jobs],
   );
 
   // Give the files of the plan in the chosen shape. It reads nothing and builds nothing new, apart from the zip and
@@ -716,6 +730,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       if (!last || last.id !== id || state.status !== "ready" || state.building || downloading.current) return;
       const { manifest, files } = last.built;
       const given: string[] = [];
+      const job = openJob.current;
       downloading.current = true;
       try {
         const downloads = bundleDownloads(files, manifest, {
@@ -727,7 +742,9 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
           download(item.name, item.bytes, item.type);
           given.push(item.name);
         }
+        jobs.end(job, "confirmed");
       } catch (error) {
+        jobs.end(job, "failed");
         if (!mounted.current) return;
         setState(error instanceof BundleChangedError ? { status: "failed", reason: EXPORT_TEXT.changed } : { status: "failed", ...unexpectedFailure(error) });
         lastRead.current = undefined;
@@ -738,7 +755,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       if (!mounted.current || lastRead.current !== last) return;
       setState({ status: "ready", plan: planOf(last), building: false, done: { shape, files: given, summary } });
     },
-    [state, download],
+    [state, jobs, download],
   );
 
   // A new scheme shows the panel idle. The state of another scheme does not show.

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createApiClient, type ApiFailureKind } from "../../client/api";
+import { createApiClient, type ApiClient, type ApiFailureKind } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
 import { getQuestionSet } from "../../client/schemes";
 import { StaleSessionError, type Session } from "../../client/session";
@@ -74,11 +74,13 @@ type Options = {
   onSessionEnded: () => void;
   openCase: OpenCase | undefined;
   schemeSet: CaseSchemeSet;
+  // The client of the usage job that opened the case, when there is one.
+  clientOf?: (openId: string) => ApiClient | undefined;
   // True while the case view shows. Only then does Assist get the questions.
   active: boolean;
 };
 
-export function useCaseQuestions({ session, fetch, onSessionEnded, openCase, schemeSet, active }: Options): CaseQuestions {
+export function useCaseQuestions({ session, fetch, onSessionEnded, openCase, schemeSet, clientOf, active }: Options): CaseQuestions {
   const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   // The questions of one open of a case. React state only.
   const [state, setState] = useState<{ openId: string; questions: CaseQuestions } | undefined>(undefined);
@@ -122,7 +124,7 @@ export function useCaseQuestions({ session, fetch, onSessionEnded, openCase, sch
     const current = () => mounted.current && request === latest.current && openIdRef.current === openId && session.current() === session.identity;
     const read = async (): Promise<CaseQuestions | "session-ended" | "dropped"> => {
       try {
-        const result = await getQuestionSet(api, schemeId, "published");
+        const result = await getQuestionSet(clientOf?.(openId) ?? api, schemeId, "published");
         if (!result.ok) {
           if (ended(result.kind)) return "session-ended";
           return notRead(schemeId, failureReason("", result.kind, result.status).trim());
@@ -152,7 +154,7 @@ export function useCaseQuestions({ session, fetch, onSessionEnded, openCase, sch
       if (outcome === "dropped" || !current()) return;
       setState({ openId, questions: outcome });
     });
-  }, [api, session, active, openId, schemeId, stateOpenId, setKind, givenSet, givenReason]);
+  }, [api, clientOf, session, active, openId, schemeId, stateOpenId, setKind, givenSet, givenReason]);
 
   return state && state.openId === openId ? state.questions : { kind: "reading" };
 }

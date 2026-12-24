@@ -20,7 +20,9 @@ import { ReferenceStep, type ReferenceState } from "./ReferenceStep";
 import { CONVERT_REFUSAL } from "../ingest/SubmissionDrop";
 import { progressText, SPEC_BUILD_TEXT, SpecBuild as SpecBuildView, specStages } from "./SpecBuild";
 import { readSpecification, specKind, type SpecReadRefusal } from "./spec-read";
+import type { Jobs } from "../usage/job";
 import { useActurisBuild } from "./useActurisBuild";
+import { useBuildJob } from "./useBuildJob";
 import { useSpecBuild, type SpecBuildState, type SpecSource } from "./useSpecBuild";
 
 // The read view of "Build from a source" (slice 11 Task 7). The person drops an Acturis workbook. The browser reads it
@@ -90,9 +92,10 @@ export const NO_ACTIVITY: BuildActivity = { running: false };
 export type BuildHandOver = HandOverActions;
 
 // send makes the calls to the Worker for a specification. shown is false while the import panel takes the place of this panel.
-type Props = { handOver: BuildHandOver; send: FetchLike; onSessionEnded: () => void; shown?: boolean; onActivity?: (activity: BuildActivity) => void };
+// jobs holds the usage jobs of the builds.
+type Props = { handOver: BuildHandOver; send: FetchLike; jobs?: Jobs; onSessionEnded: () => void; shown?: boolean; onActivity?: (activity: BuildActivity) => void };
 
-export function BuildPanel({ handOver: actions, send, onSessionEnded, shown = true, onActivity }: Props) {
+export function BuildPanel({ handOver: actions, send, jobs, onSessionEnded, shown = true, onActivity }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
@@ -104,6 +107,7 @@ export function BuildPanel({ handOver: actions, send, onSessionEnded, shown = tr
   const [firstOnly, setFirstOnly] = useState(false);
   // A newer drop replaces the read of an older one that is still in progress.
   const token = useRef(0);
+  const usage = useBuildJob(jobs, send);
 
   const [reference, setReference] = useState<ReferenceState>({ reading: false });
   const referenceToken = useRef(0);
@@ -137,8 +141,11 @@ export function BuildPanel({ handOver: actions, send, onSessionEnded, shown = tr
       setName(undefined);
     };
     if (isSpec) {
-      const result = await readSpecification(send, file).catch(() => ({ ok: false as const, reason: "failed" as const }));
-      if (mine !== token.current) return;
+      const drop = usage.drop(file);
+      const result = await readSpecification(drop.send, file).catch(() => ({ ok: false as const, reason: "failed" as const }));
+      if (mine !== token.current) return drop.refused("not-confirmed");
+      if (result.ok) drop.accepted(result.text.length);
+      else drop.refused("failed");
       end(result.ok ? { next: { status: "spec", n: mine, source: { file: file.name, read: result } } } : { reason: SPEC_REFUSAL[result.reason] });
       if (!result.ok && result.reason === "session-ended") onSessionEnded();
       return;
@@ -149,7 +156,9 @@ export function BuildPanel({ handOver: actions, send, onSessionEnded, shown = tr
     } catch {
       read = { ok: false, reason: BUILD_TEXT.unreadable };
     }
-    if (mine === token.current) end(read.ok ? { next: { status: "read", n: mine, source: read.source, file: file.name } } : { reason: read.reason });
+    if (mine !== token.current) return;
+    if (read.ok) usage.close();
+    end(read.ok ? { next: { status: "read", n: mine, source: read.source, file: file.name } } : { reason: read.reason });
   }
 
   async function takeReference(files: File[]) {
@@ -170,8 +179,8 @@ export function BuildPanel({ handOver: actions, send, onSessionEnded, shown = tr
   // While Assist reads a reference scheme, handOver blocks both actions, because the build can change at the end of the read.
   const { loaded, reading: readingReference } = reference;
   const { choices, change, undo, defaults, result, stopped } = useActurisBuild(source, loaded);
-  const spec = useSpecBuild({ send, onSessionEnded, source: specSource, reference: loaded });
-  const activity = useSpecActivity(spec, actions);
+  const spec = useSpecBuild({ send: usage.send, onCall: usage.onCall, onSessionEnded, source: specSource, reference: loaded });
+  const activity = useSpecActivity(spec, actions, usage.handedOver);
   useEffect(() => onActivity?.(activity.now), [onActivity, activity.now]);
   const schemeName = name ?? (source !== undefined ? suggestedSchemeName(source) : specSource !== undefined ? suggestedSpecName({ file: specSource.file, kind: specSource.read.kind, text: specSource.read.text }) : "");
   const handOverState = useMemo(() => (result === undefined ? undefined : handOver({ result, stopped, reading: readingReference, schemeName, reference: loaded })), [result, stopped, readingReference, schemeName, loaded]);
@@ -342,7 +351,7 @@ export function BuildPanel({ handOver: actions, send, onSessionEnded, shown = tr
 // The activity of a specification build, and the hand-over actions that record what the person did with it. The last build
 // that the person downloaded or imported is known by its identity: each new result of a section makes a new build. A
 // reason not to build a section is not a new build, and the person can give it again.
-function useSpecActivity({ build, work }: SpecBuildState, actions: BuildHandOver): { now: BuildActivity; actions: BuildHandOver } {
+function useSpecActivity({ build, work }: SpecBuildState, actions: BuildHandOver, onHandOver: () => void): { now: BuildActivity; actions: BuildHandOver } {
   const [downloaded, setDownloaded] = useState<SpecBuild>();
   const [sent, setSent] = useState<{ build: SpecBuild; bundleId: string }>();
   const running = work !== undefined;
@@ -356,9 +365,11 @@ function useSpecActivity({ build, work }: SpecBuildState, actions: BuildHandOver
       download: (...given) => {
         (actions.download ?? downloadFile)(...given);
         setDownloaded(build);
+        onHandOver();
       },
       onImport: (bundle) => {
         if (build !== undefined) setSent({ build, bundleId: bundle.manifest.bundleId });
+        onHandOver();
         actions.onImport(bundle);
       },
     },

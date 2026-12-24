@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createApiClient } from "../../client/api";
+import { createApiClient, type ApiClient } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
 import { CLIENT_SEARCH_PAGE_SIZE, listClientCaseRecords, searchClients } from "../../client/clients";
 import { StaleSessionError, type Session } from "../../client/session";
@@ -160,9 +160,10 @@ export function useClientSearch({ session, fetch, onSessionEnded, jobId }: Clien
     [session],
   );
 
-  // A search replaces the list and the picked client. Only the reply to the last search gives a state.
+  // A search replaces the list and the picked client. Only the reply to the last search gives a state. client is the
+  // client of the usage job of a request in words. It gives true when the search failed.
   const search = useCallback(
-    async (text: string) => {
+    async (text: string, client: ApiClient = api): Promise<boolean> => {
       const query = text.trim();
       const now = current();
       // Blank text sends no call. Core gives every client for an empty search.
@@ -170,12 +171,12 @@ export function useClientSearch({ session, fetch, onSessionEnded, jobId }: Clien
         latestSearch.current += 1;
         latestPick.current += 1;
         change({ ...now, search: { kind: "blank" }, picked: null });
-        return;
+        return false;
       }
       // A 403 is shown once. The same search does not go again.
-      if (now.search.kind === "failed" && now.search.forbidden && now.search.query === query) return;
+      if (now.search.kind === "failed" && now.search.forbidden && now.search.query === query) return false;
       // A read of the same text is in progress. A second press sends no second call.
-      if (now.search.kind === "reading" && now.search.query === query) return;
+      if (now.search.kind === "reading" && now.search.query === query) return false;
       const request = ++latestSearch.current;
       latestPick.current += 1;
       change({ ...now, search: { kind: "reading", query }, picked: null });
@@ -183,16 +184,16 @@ export function useClientSearch({ session, fetch, onSessionEnded, jobId }: Clien
 
       let result: Awaited<ReturnType<typeof searchClients>> | { ok: false; kind: "unexpected" };
       try {
-        result = await searchClients(api, query);
+        result = await searchClients(client, query);
       } catch (error) {
-        if (error instanceof StaleSessionError) return;
+        if (error instanceof StaleSessionError) return false;
         result = { ok: false, kind: "unexpected" };
       }
       if (!result.ok && (result.kind === "session-ended" || result.kind === "signed-out")) {
         if (mounted.current) endedRef.current();
-        return;
+        return false;
       }
-      if (!isCurrent()) return;
+      if (!isCurrent()) return false;
       const base = stateRef.current;
       if (!result.ok) {
         const forbidden = result.kind === "http" && result.status === 403;
@@ -203,7 +204,7 @@ export function useClientSearch({ session, fetch, onSessionEnded, jobId }: Clien
               ? CLIENT_SEARCH_TEXT.forbidden
               : failureReason(CLIENT_SEARCH_TEXT.failed, result.kind, result.status);
         change({ ...base, search: { kind: "failed", query, text: reason, forbidden }, picked: null });
-        return;
+        return true;
       }
       const { page, problems, more } = result.data;
       change({
@@ -219,6 +220,7 @@ export function useClientSearch({ session, fetch, onSessionEnded, jobId }: Clien
         },
         picked: null,
       });
+      return false;
     },
     [api, session, change, current],
   );
@@ -276,5 +278,5 @@ export function useClientSearch({ session, fetch, onSessionEnded, jobId }: Clien
   const shown = state.revision === revision ? state : emptyState(revision);
   const onSearch = useCallback((text: string) => void search(text), [search]);
   const onPick = useCallback((client: ClientRow) => void pick(client), [pick]);
-  return { state: shown, search: onSearch, pick: onPick };
+  return { state: shown, search: onSearch, searchFor: search, pick: onPick };
 }

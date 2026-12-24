@@ -3,6 +3,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { withoutSummaries } from "../../../test/usage-jobs";
 import { openCookieSession } from "../../client/cookie-session";
 import { LOOKUP_UNMOVED_TEXT, RATING_UNMOVED_TEXT } from "../../domain/bundle/scheme";
 import type { BundleKind, Manifest } from "../../domain/bundle/types";
@@ -143,7 +144,7 @@ describe("useExport and the lookups that a rating names", () => {
     expect(manifest.unmoved).toContainEqual(expect.objectContaining({ kind: "lookup", sourceId: "Synth Absent", reason: LOOKUP_UNMOVED_TEXT.ratingMissing }));
     expect(manifest.unmoved).toContainEqual(expect.objectContaining({ kind: "lookup", sourceId: "Synth Twin", reason: LOOKUP_UNMOVED_TEXT.ratingAmbiguous }));
     // Only GET reads. The export sends no write.
-    expect(api.fake.calls.every((call) => (call.init.method ?? "GET") === "GET")).toBe(true);
+    expect(withoutSummaries(api.fake.calls).every((call) => (call.init.method ?? "GET") === "GET")).toBe(true);
   });
 
   it("goes on with a warning when SchemeServe refuses the ratings read, and the bundle records it", async () => {
@@ -286,7 +287,7 @@ describe("useExport with the Ratings kind", () => {
     expect(manifest.unmoved.filter((item) => item.kind === "rating")).toEqual([]);
     // The export reads no lookup without the Lookups kind, and sends no write.
     expect(manifest.lookupSources).toBeUndefined();
-    expect(api.fake.calls.every((call) => (call.init.method ?? "GET") === "GET")).toBe(true);
+    expect(withoutSummaries(api.fake.calls).every((call) => (call.init.method ?? "GET") === "GET")).toBe(true);
   });
 
   it("reads each rating once with the Lookups and the Ratings kinds", async () => {

@@ -11,6 +11,9 @@ import {
 } from "../../domain/case/case-request";
 import type { CaseRequestModelContext } from "../../domain/case/case-request-context";
 import type { Method } from "../../domain/proposal";
+import type { JobOutcome } from "../../domain/usage/event";
+import type { JobContext } from "../../domain/usage/job-context";
+import type { Jobs } from "../usage/job";
 import { ACT_ROUTE, type Loop } from "../useLoop";
 import { CASE_REQUEST_TEXT, isTypedConfirm, listReply, modelReasonReply, refusedReply } from "./case-request-text";
 
@@ -103,17 +106,19 @@ async function runAct(send: FetchLike, request: string, context: CaseRequestMode
   return reply ? { kind: "reply", reply } : { kind: "failed", reason: CASE_REQUEST_TEXT.unreadableReply };
 }
 
-// What the workspace does for each kind. Each handler sets the view and says its own reply with the method.
+// What the workspace does for each kind. Each handler sets the view and says its own reply with the method. Each handler
+// also ends the usage job of the request, or keeps it open with a proposal (slice 14 Task 13).
 export type CaseRequestHandlers = {
-  list: (request: ListSchemeCasesRequest, reply: string, method: Method) => void;
-  search: (text: string, reply: string, method: Method) => void;
-  open: (caseId: number, method: Method) => Promise<void>;
-  propose: (request: ProposeStatusRequest, method: Method) => Promise<void>;
+  list: (request: ListSchemeCasesRequest, reply: string, method: Method, job: JobContext) => void;
+  search: (text: string, reply: string, method: Method, job: JobContext) => void;
+  open: (caseId: number, method: Method, job: JobContext) => Promise<void>;
+  propose: (request: ProposeStatusRequest, method: Method, job: JobContext) => Promise<void>;
 };
 
 type CaseRequestOptions = {
   session: Session;
-  fetch: FetchLike;
+  // The usage jobs of the case requests.
+  jobs: Jobs;
   loop: Pick<Loop, "say" | "setDraft">;
   // The context of the check, from the browser's own state at the time of the send.
   context: () => CaseRequestContext;
@@ -125,7 +130,7 @@ type CaseRequestOptions = {
   handlers: CaseRequestHandlers;
 };
 
-export function useCaseRequest({ session, fetch, loop, context, openProposal, viewKey, handlers }: CaseRequestOptions) {
+export function useCaseRequest({ session, jobs, loop, context, openProposal, viewKey, handlers }: CaseRequestOptions) {
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const mounted = useRef(false);
@@ -147,23 +152,24 @@ export function useCaseRequest({ session, fetch, loop, context, openProposal, vi
   }, []);
 
   // Run a checked request with code.
-  const run = useCallback(async (request: CaseRequest, method: Method) => {
+  const run = useCallback(async (request: CaseRequest, method: Method, job: JobContext) => {
     const run = handlersRef.current;
     switch (request.kind) {
       case "list-scheme-cases":
-        return run.list(request, listReply(request), method);
+        return run.list(request, listReply(request), method, job);
       case "search-clients":
-        return run.search(request.text, CASE_REQUEST_TEXT.search, method);
+        return run.search(request.text, CASE_REQUEST_TEXT.search, method, job);
       case "open-case":
-        return run.open(request.caseId, method);
+        return run.open(request.caseId, method, job);
       case "propose-status":
-        return run.propose(request, method);
+        return run.propose(request, method, job);
       case "none": {
+        jobs.end(job, "not-confirmed");
         const reply = modelReasonReply(request.reason);
         return say("assist", reply.text, undefined, method, reply.quote ?? undefined);
       }
     }
-  }, [say]);
+  }, [jobs, say]);
 
   const send = useCallback(
     async (text: string) => {
@@ -172,7 +178,7 @@ export function useCaseRequest({ session, fetch, loop, context, openProposal, vi
       setBusy(true);
       setDraft("");
       say("you", text);
-      const done = () => {
+      const finish = () => {
         running.current = false;
         if (mounted.current) setBusy(false);
       };
@@ -181,8 +187,15 @@ export function useCaseRequest({ session, fetch, loop, context, openProposal, vi
       const proposalId = proposalRef.current();
       if (proposalId !== undefined && isTypedConfirm(text)) {
         say("assist", CASE_REQUEST_TEXT.typedYes, proposalId);
-        return done();
+        return finish();
       }
+
+      const job = jobs.open();
+      // The request ends here, with no work for a handler.
+      const done = (outcome: JobOutcome = "not-confirmed") => {
+        jobs.end(job, outcome);
+        finish();
+      };
 
       const identity = session.identity;
       const sameSession = () => mounted.current && session.current() === identity;
@@ -191,14 +204,14 @@ export function useCaseRequest({ session, fetch, loop, context, openProposal, vi
       const modelContext: CaseRequestModelContext = { today: localToday(), schemeId: checkContext.schemeId, caseId: checkContext.caseId };
       let outcome: Outcome;
       try {
-        outcome = await runAct(fetch, text, modelContext);
+        outcome = await runAct(jobs.send(job), text, modelContext);
       } catch {
         outcome = { kind: "failed", reason: CASE_REQUEST_TEXT.unexpected };
       }
       if (!sameSession()) return done();
       if (outcome.kind === "failed") {
         say("assist", outcome.reason);
-        return done();
+        return done("failed");
       }
       if (viewKeyRef.current() !== keyAtSend) {
         say("assist", CASE_REQUEST_TEXT.viewChanged);
@@ -222,13 +235,14 @@ export function useCaseRequest({ session, fetch, loop, context, openProposal, vi
           : checked.request;
       try {
         // The composer stays busy while an open reads the case.
-        await run(ready, method);
+        await run(ready, method, job);
       } catch (error) {
+        jobs.end(job, "failed");
         if (!(error instanceof StaleSessionError) && sameSession()) say("assist", CASE_REQUEST_TEXT.unexpected);
       }
-      done();
+      finish();
     },
-    [session, fetch, say, setDraft, run],
+    [session, jobs, say, setDraft, run],
   );
 
   return { busy, send };

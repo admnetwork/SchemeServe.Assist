@@ -41,6 +41,9 @@ export type RunReadOptions = {
   isCurrent: () => boolean;
   // Called before each wait, with the wait in milliseconds, the number of the retry from 1, and the reason.
   onWait?: (ms: number, retry: number, reason: RetryReason) => void;
+  // The client that sends the calls of this run, such as the client of its usage job. The default is the client of the
+  // queue. The pace stays that of the queue.
+  api?: ApiClient;
 };
 
 // "rate-limit": an explicit 429. "unavailable": a network failure, or a 500, 502, 503, or 504.
@@ -84,7 +87,7 @@ export function pacedReads(api: ApiClient, { pauseMs = READ_PAUSE_MS }: PacedRea
   let nextReadAt = 0;
   let tail: Promise<unknown> = Promise.resolve();
 
-  async function read<T>(path: string, options: CallOptions | undefined, { isCurrent, onWait }: RunReadOptions): Promise<ApiResult<T>> {
+  async function read<T>(path: string, options: CallOptions | undefined, { isCurrent, onWait, api: client = api }: RunReadOptions): Promise<ApiResult<T>> {
     const check = () => {
       if (!isCurrent()) throw new ReadStoppedError();
     };
@@ -97,7 +100,7 @@ export function pacedReads(api: ApiClient, { pauseMs = READ_PAUSE_MS }: PacedRea
       }
       let result: ApiResult<T>;
       try {
-        result = await api.get<T>(path, options);
+        result = await client.get<T>(path, options);
       } finally {
         nextReadAt = Date.now() + pause;
       }
@@ -124,7 +127,7 @@ export function pacedReads(api: ApiClient, { pauseMs = READ_PAUSE_MS }: PacedRea
       tail = pending.catch(() => undefined);
       return pending;
     }
-    return { ...api, get };
+    return { ...(run.api ?? api), get };
   }
 
   return { reads };

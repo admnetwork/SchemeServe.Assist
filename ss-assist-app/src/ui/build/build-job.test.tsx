@@ -85,7 +85,7 @@ describe("the job of a specification build", () => {
     await waitFor(() => expect(summariesOf(api)).toHaveLength(1));
     fireEvent.click(await button(SPEC_PLAN_TEXT.make));
     await waitFor(() => expect(calls()).toHaveLength(2));
-    await button(SPEC_PLAN_TEXT.make);
+    await screen.findByText(SPEC_PLAN_TEXT.problems);
     unmount();
     expect(summariesOf(api).map(({ outcome }) => outcome)).toEqual(["not-confirmed", "failed"]);
     expect(jobIdsOf(calls())).toEqual(summariesOf(api).map(({ jobId }) => jobId));

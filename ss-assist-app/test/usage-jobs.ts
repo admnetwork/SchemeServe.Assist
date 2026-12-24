@@ -17,5 +17,10 @@ export function jobIdOf(call: FetchCall): string | undefined {
 
 // The job id of each call, with no summary in the list.
 export function jobIdsOf(calls: readonly FetchCall[]): (string | undefined)[] {
-  return calls.filter((call) => call.url !== USAGE_ROUTE).map(jobIdOf);
+  return withoutSummaries(calls).map(jobIdOf);
+}
+
+// The calls with no summary of a job. The summary goes to the Worker, never to SchemeServe.
+export function withoutSummaries(calls: readonly FetchCall[]): FetchCall[] {
+  return calls.filter((call) => call.url !== USAGE_ROUTE);
 }

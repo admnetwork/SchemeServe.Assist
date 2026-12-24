@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { markCurrentSaved } from "./planned-changes";
+import type { ApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import { isAdmSuperUser } from "../client/claims";
 import type { Session } from "../client/session";
@@ -22,6 +23,7 @@ import { NO_FILTERS } from "./case/useCaseList";
 import type { OpenCase } from "./case/useOpenCase";
 import type { TargetStatus } from "../domain/case/statuses";
 import type { Method } from "../domain/proposal";
+import type { JobOutcome } from "../domain/usage/event";
 import { useConsequences } from "./case/useConsequences";
 import { ConsequencesBlock } from "./case/Consequences";
 import { withConsequenceChecks } from "../domain/case/status-proposal";
@@ -80,6 +82,7 @@ import { WriteResume } from "./WriteResume";
 import { WRITE_RESUME_TEXT } from "./write-resume";
 import { writeFinished } from "../domain/change/write-plan-store";
 import { NOT_SCHEME_EDIT_TEXT, notSchemeEditRoute } from "./not-scheme-edit";
+import { useJobs } from "./usage/useJobs";
 import { UsagePage } from "./usage/UsagePage";
 import { Workspace, type PanelStorage } from "./Workspace";
 
@@ -196,6 +199,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     fetch,
     onSessionEnded,
     openCase: cases.openCase,
+    clientOf: cases.clientOf,
     schemeSet: caseSchemeSet(cases.openCase?.record.schemeId, scheme.subject, scheme.status, scheme.openedSet),
     active: loop.view.kind === "case",
   });
@@ -219,23 +223,28 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     onSessionEnded,
     loop,
     data: loop.view.kind === "rules" ? rules.data : undefined,
-    onTest: (request) => {
+    onTest: async (request, client) => {
       const openId = rules.data?.scheme.openId;
-      if (openId === undefined) return;
+      if (openId === undefined) return false;
       pendingRun.current = { openId, caseId: request.caseId };
-      void ruleTest.readCase(String(request.caseId), testChoices(request));
+      return ruleTest.readCase(String(request.caseId), testChoices(request), client);
     },
   });
   const { environment, readOnly } = session.identity;
   // The status change of the open case. A pick adds a proposal to the session. Only its Confirm writes.
   const openCaseNow = cases.open;
+  // The usage jobs of the requests in words on cases (slice 14 Task 13). A status proposal keeps the job of its request.
+  // A case, a search, and a status that the person picks by hand have no job.
+  const caseJobs = useJobs("case", session, fetch);
   const statusChange = useStatusChange({
     session,
-    fetch,
+    jobs: caseJobs,
     loop,
     openCase: cases.openCase,
     isOpen: cases.isOpen,
-    readCaseAgain: (caseId) => void openCaseNow(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" }),
+    readCaseAgain: async (caseId, client) => {
+      await openCaseNow(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" }, client);
+    },
   });
   // The consequences block of each status proposal: the rule test of the case at the target status. Plan Task 11.
   const consequences = useConsequences({ session, fetch, onSessionEnded });
@@ -287,6 +296,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // every choice. It goes when another view shows. The bundle ids stay for the session of the page, in memory only.
   const [buildOpen, setBuildOpen] = useState(false);
   const buildShown = loop.view.kind === "build";
+  const buildJobs = useJobs("build", session, fetch);
   const [builtIds] = useState(() => buildIds());
   // Slice 11 Task 22: a build of several minutes must not go with no word to the person. While it makes a call, each control
   // that closes it is off. After that, such a control asks first, when the build has results that are only in this page.
@@ -439,22 +449,21 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // The find panel: a picked row or the Case id tab. A case on another scheme, or with no scheme open, opens its scheme too,
   // with the Published question set. Then the case view takes the proposal column again.
   // A request in words passes the method of its model, for the badge of the reply. With quiet, the open says nothing
-  // when it ends, and the caller says what it did. It gives the open case, the reason of a failed open (quiet only), or
-  // undefined.
+  // when it ends, and the caller says what it did. client is the client of the usage job of the request. It gives the open
+  // case, the reason of a failed open, or undefined.
   async function openCaseById(
     caseId: number,
-    options: { method?: Method; quiet?: boolean } = {},
+    options: { method?: Method; quiet?: boolean; client?: ApiClient } = {},
   ): Promise<OpenCase | { failed: string } | undefined> {
     loop.showCase();
-    const result = await cases.open(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" });
+    const result = await cases.open(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" }, options.client);
     if (result.kind === "failed") {
-      if (options.quiet) return { failed: result.text };
-      loop.say("assist", result.text, undefined, options.method);
-      return undefined;
+      if (!options.quiet) loop.say("assist", result.text, undefined, options.method);
+      return { failed: result.text };
     }
     if (result.kind !== "open") return undefined;
     const { otherScheme } = result;
-    if (otherScheme) await scheme.open({ schemeId: otherScheme.schemeId, name: otherScheme.name ?? "", version: "published" });
+    if (otherScheme) await scheme.open({ schemeId: otherScheme.schemeId, name: otherScheme.name ?? "", version: "published" }, options.client);
     // A later open of another case replaced this one while its scheme opened. That open says what it read.
     if (!cases.isOpen(result.openCase.openId)) return undefined;
     if (options.quiet) return result.openCase;
@@ -482,14 +491,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   function pickStatus(target: TargetStatus, via?: Parameters<typeof statusChange.pick>[1]) {
     const openCase = via?.openCase ?? cases.openCase;
     const id = statusChange.pick(target, via);
-    if (id !== undefined && openCase) consequences.start(id, openCase, target, { rulesData: rules.data, schemeRef: caseSchemeRef });
+    if (id !== undefined && openCase) consequences.start(id, openCase, target, { rulesData: rules.data, schemeRef: caseSchemeRef }, via && caseJobs.clientOf(via.job));
     return id;
   }
   // A request in words on cases, while the find panel, the case view, or a status proposal shows (Task 16).
   // Each kind sets the same controls as the person would, so each control stays editable after it.
   const caseRequest = useCaseRequest({
     session,
-    fetch,
+    jobs: caseJobs,
     loop,
     context: () => ({
       environment,
@@ -500,47 +509,58 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     openProposal: statusChange.openProposal,
     viewKey: () => `${loop.view.kind}|${scheme.subject?.schemeId ?? ""}|${cases.openCase?.caseId ?? ""}`,
     handlers: {
-      list: (request, reply, method) => {
-        caseList.setFilter({
+      list: (request, reply, method, job) => {
+        const filters = {
           ...NO_FILTERS,
           ...(request.statuses ? { statuses: request.statuses } : {}),
           ...(request.types ? { types: request.types } : {}),
           ...(request.dateType ? { dateType: request.dateType } : {}),
           ...(request.from !== undefined ? { from: request.from } : {}),
           ...(request.to !== undefined ? { to: request.to } : {}),
-        });
+        };
         setFindTab("scheme");
-        loop.showFind();
+        // The list reads only while the find panel shows. A run that keeps the panel leaves the read to the next show.
+        if (loop.showFind()) void caseList.show(filters, caseJobs.clientOf(job)).then((failed) => caseJobs.end(job, failed ? "failed" : "not-confirmed"));
+        else {
+          caseList.setFilter(filters);
+          caseJobs.end(job, "not-confirmed");
+        }
         loop.say("assist", reply, undefined, method);
       },
-      search: (text, reply, method) => {
+      search: (text, reply, method, job) => {
         setFindTab("client");
         loop.showFind();
-        clientSearch.search(text);
+        void clientSearch.searchFor(text, caseJobs.clientOf(job)).then((failed) => caseJobs.end(job, failed ? "failed" : "not-confirmed"));
         loop.say("assist", reply, undefined, method);
       },
-      open: async (caseId, method) => {
+      open: async (caseId, method, job) => {
         setFinding(false);
-        await openCaseById(caseId, { method });
+        const result = await openCaseById(caseId, { method, client: caseJobs.clientOf(job) });
+        caseJobs.end(job, result && "failed" in result ? "failed" : "not-confirmed");
       },
-      propose: async (request, method) => {
+      propose: async (request, method, job) => {
         const caseId = request.caseId;
+        const stop = (text: string, outcome: JobOutcome = "not-confirmed") => {
+          caseJobs.end(job, outcome);
+          loop.say("assist", text, undefined, method);
+        };
         // useCaseRequest gives the open case id to a request with none. The check refused a request with no case.
-        if (caseId === undefined) return loop.say("assist", CASE_REQUEST_TEXT.noProposal, undefined, method);
+        if (caseId === undefined) return stop(CASE_REQUEST_TEXT.noProposal);
         const open = cases.openCase;
-        const opened = open?.caseId === caseId ? undefined : await openCaseById(caseId, { method, quiet: true });
-        if (opened && "failed" in opened) return loop.say("assist", `${opened.failed} ${CASE_REQUEST_TEXT.noProposal}`, undefined, method);
+        const opened = open?.caseId === caseId ? undefined : await openCaseById(caseId, { method, quiet: true, client: caseJobs.clientOf(job) });
+        if (opened && "failed" in opened) return stop(`${opened.failed} ${CASE_REQUEST_TEXT.noProposal}`, "failed");
         const openCase = opened ?? open;
         // Another open replaced this one, or the open stopped.
         if (!openCase || openCase.caseId !== caseId) {
-          return loop.say("assist", `Case ${caseId} did not open. ${CASE_REQUEST_TEXT.noProposal} Send the request again.`, undefined, method);
+          return stop(`Case ${caseId} did not open. ${CASE_REQUEST_TEXT.noProposal} Send the request again.`);
         }
         const id = pickStatus(request.status, {
           openCase,
           method,
+          job,
           reply: ({ referred, ready }) => proposeReply({ caseId, status: request.status, opened: opened !== undefined, referred, ready }),
         });
-        if (id === undefined) loop.say("assist", `${CASE_REQUEST_TEXT.noProposal} Nothing changed.`, undefined, method);
+        if (id === undefined) stop(`${CASE_REQUEST_TEXT.noProposal} Nothing changed.`);
       },
     },
   });
@@ -1293,7 +1313,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
             )}
             {buildOpen && canImport && (
               <div hidden={!buildShown}>
-                <BuildPanel handOver={buildActions} send={fetch} onSessionEnded={onSessionEnded} shown={buildShown} onActivity={setActivity} />
+                <BuildPanel handOver={buildActions} send={fetch} jobs={buildJobs} onSessionEnded={onSessionEnded} shown={buildShown} onActivity={setActivity} />
               </div>
             )}
             {proposal}

@@ -4,6 +4,7 @@ import { unzipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { withoutSummaries } from "../../../test/usage-jobs";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { checkBundle } from "../../domain/bundle/check";
 import { SCHEME_LEFT_OUT_TEXT } from "../../domain/bundle/scheme-record";
@@ -207,7 +208,7 @@ describe("Export a question set", () => {
     expect(new TextDecoder().decode(files["summary.md"])).toContain("staff names");
 
     // Export only reads.
-    expect(api.calls.filter((call) => (call.init.method ?? "GET") !== "GET")).toEqual([]);
+    expect(withoutSummaries(api.calls).filter((call) => (call.init.method ?? "GET") !== "GET")).toEqual([]);
     expect(api.calls.some((call) => call.url.startsWith(`${LIVE}/questionsets/scheme/${SCHEME_ID}/published`))).toBe(true);
   });
 

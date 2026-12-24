@@ -51,9 +51,10 @@ export type SpecBuildState = Omit<State, "source" | "reference"> & {
   leaveOut: (sectionIds: readonly string[], reason: string | undefined) => void;
 };
 
-type Options = { send: FetchLike; onSessionEnded: () => void; source: SpecSource | undefined; reference: LoadedReference | undefined };
+// onCall tells if the last call failed, for the usage job of the build.
+type Options = { send: FetchLike; onCall?: (failed: boolean) => void; onSessionEnded: () => void; source: SpecSource | undefined; reference: LoadedReference | undefined };
 
-export function useSpecBuild({ send, onSessionEnded, source, reference }: Options): SpecBuildState {
+export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }: Options): SpecBuildState {
   const [held, setState] = useState<State>({ source, reference, planProblems: [], leftOut: {} });
   let state = held;
   if (state.source !== source || state.reference !== reference) {
@@ -63,8 +64,8 @@ export function useSpecBuild({ send, onSessionEnded, source, reference }: Option
   const base = useMemo(() => reference?.set ?? newSchemeSet(), [reference]);
   const latest = useRef(state);
   latest.current = state;
-  const callers = useRef({ send, onSessionEnded });
-  callers.current = { send, onSessionEnded };
+  const callers = useRef({ send, onCall, onSessionEnded });
+  callers.current = { send, onCall, onSessionEnded };
   const run = useRef<AbortController | null>(null);
 
   const abort = useCallback(() => {
@@ -94,10 +95,13 @@ export function useSpecBuild({ send, onSessionEnded, source, reference }: Option
 
   const makePlan = useCallback(() => {
     if (source === undefined || latest.current.build !== undefined) return;
+    // A run keeps the send of its start, so a late call never gets the job of a new file (slice 14 Task 13).
+    const { send, onCall } = callers.current;
     start(async (signal, change) => {
       change((old) => ({ ...old, plan: undefined, planProblems: [], stopped: undefined, work: { step: "plan", startedAt: Date.now() } }));
-      const outcome = await planCall(callers.current.send, signal, source.read.sections, base);
+      const outcome = await planCall(send, signal, source.read.sections, base);
       if (signal.aborted) return;
+      onCall?.(!outcome.ok);
       change((old) => (outcome.ok ? { ...old, plan: outcome.plan } : { ...old, planProblems: outcome.texts }));
       if (!outcome.ok && outcome.ended) callers.current.onSessionEnded();
     });
@@ -106,6 +110,7 @@ export function useSpecBuild({ send, onSessionEnded, source, reference }: Option
   const buildSections = useCallback(
     (from: SpecBuild, sectionIds: readonly string[]) => {
       if (source === undefined || sectionIds.length === 0) return;
+      const { send, onCall } = callers.current;
       start(async (signal, change) => {
         let build = from;
         let failedCalls = 0;
@@ -114,8 +119,9 @@ export function useSpecBuild({ send, onSessionEnded, source, reference }: Option
           const section = source.read.sections.find(({ id }) => id === sectionId);
           // checkPlanCoverage accepted the plan, so each id is a section.
           if (section === undefined) continue;
-          const { outcome, ended } = await sectionCall(callers.current.send, signal, section, build);
+          const { outcome, ended } = await sectionCall(send, signal, section, build);
           if (signal.aborted) return;
+          onCall?.("failure" in outcome);
           build = record(build, sectionId, outcome);
           const next = build;
           change((old) => ({ ...old, build: next }));

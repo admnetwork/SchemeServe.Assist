@@ -40,7 +40,7 @@ function setup(insurer: FetchHandler, confirm: Confirm = confirmAll) {
   const fake = fakeFetch((url, init) => {
     if (url === USAGE_ROUTE) return new Response(null, { status: 204 });
     const { pathname } = new URL(url);
-    if (pathname === "/insurers" && init.method === "POST") return insurer(url, init);
+    if (pathname === "/insurers/" && init.method === "POST") return insurer(url, init);
     if (pathname === "/insurers/") return json(200, { skip: 0, size: 100, totalItemCount: 0, items: [] });
     if (pathname === "/schemes/70002") return json(200, { schemeId: 70002, name: "Synth Home", insurers: [] });
     return json(404, {});

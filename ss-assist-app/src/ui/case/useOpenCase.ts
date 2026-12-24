@@ -360,9 +360,13 @@ export function useOpenCase({ session, fetch, onSessionEnded }: OpenCaseOptions)
     };
   }, []);
 
+  // The client of the usage job that opened the case (slice 14 Task 13). A case that the person opened by hand has none.
+  const opener = useRef<{ openId: string; client: ApiClient } | undefined>(undefined);
+  const clientOf = useCallback((openId: string) => (opener.current?.openId === openId ? opener.current.client : undefined), []);
+
   // A new open replaces the open case at once. Only the last open gives a state.
   const open = useCallback(
-    async (caseId: number, options: OpenOptions): Promise<OpenCaseResult> => {
+    async (caseId: number, options: OpenOptions, client?: ApiClient): Promise<OpenCaseResult> => {
       const request = ++latest.current;
       // A refusal keeps the case that was open before.
       const before = stateRef.current;
@@ -372,7 +376,7 @@ export function useOpenCase({ session, fetch, onSessionEnded }: OpenCaseOptions)
 
       let outcome: Outcome;
       try {
-        outcome = await loadOpenCase(api, session.identity, caseId, options, openId, current);
+        outcome = await loadOpenCase(client ?? api, session.identity, caseId, options, openId, current);
       } catch (error) {
         // A stale answer belongs to a session that is already gone. Drop it.
         outcome = error instanceof StaleSessionError ? { kind: "dropped" } : { kind: "failed", caseId, text: OPEN_CASE_TEXT.unexpected };
@@ -383,6 +387,7 @@ export function useOpenCase({ session, fetch, onSessionEnded }: OpenCaseOptions)
         return { kind: "dropped" };
       }
       if (outcome.kind === "dropped" || !current()) return { kind: "dropped" };
+      if (outcome.kind === "open") opener.current = client && { openId, client };
       if (outcome.kind === "open") change({ kind: "open", openCase: outcome.openCase });
       else if (outcome.kind === "failed") change({ kind: "failed", caseId, text: outcome.text });
       // A refused case is not open. The case that was open before stays open.
@@ -404,5 +409,5 @@ export function useOpenCase({ session, fetch, onSessionEnded }: OpenCaseOptions)
   }, []);
 
   const openCase = state.kind === "open" ? state.openCase : undefined;
-  return { state, openCase, open, close, isOpen };
+  return { state, openCase, open, close, isOpen, clientOf };
 }

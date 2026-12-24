@@ -379,7 +379,7 @@ describe("the job of a rules request", () => {
     const api = server();
     await openRules(api);
     api.acts.push(requestReply({ kind: "compare-schemes", otherSchemeId: OTHER_SCHEME_ID }));
-    await send("Compare");
+    await send(`Compare with scheme ${OTHER_SCHEME_ID}`);
     await ended(api, 1);
     expectOneJob(api, "rules not-confirmed");
     expect(around(api.calls).after.map((call) => call.url).filter((url) => url.includes(`Schemes=${OTHER_SCHEME_ID}`))).toHaveLength(1);
@@ -393,7 +393,7 @@ describe("the job of a rules request", () => {
     api.acts.push(failedReply, requestReply({ kind: "compare-schemes", otherSchemeId: OTHER_SCHEME_ID }));
     await send("First");
     await ended(api, 1);
-    await send("Second");
+    await send(`Compare with scheme ${OTHER_SCHEME_ID}`);
     await ended(api, 2);
     expect(outcomes(api)).toEqual(["rules failed", "rules failed"]);
   });
