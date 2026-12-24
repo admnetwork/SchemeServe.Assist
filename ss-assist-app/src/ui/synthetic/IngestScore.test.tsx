@@ -27,7 +27,7 @@ type Body = { task: string; items: Item[]; submission: string; facts: { id: stri
 
 const nameOf = (label: string) => NAMES[label] ?? label;
 
-function act(body: Body, leave: (label: string) => boolean): Response {
+function act(body: Body, leave: (label: string) => boolean, gate?: string): Response {
   if (body.task === "write-submission") {
     const key = ({ row }: Item) => (row === null ? "" : `${row.table} ${row.number}`);
     const blocks = [...new Set(body.items.map(key))].map((title) => ({
@@ -46,6 +46,7 @@ function act(body: Body, leave: (label: string) => boolean): Response {
     // The start date is right, the sum is wrong, the listed answer is missing, and its value goes to the password.
     const dispositions = body.facts.map(({ id, label, value }): Disposition => {
       const name = nameOf(label);
+      if (name === "ClaimsYN" && gate) return { factId: id, state: "mapped", destination: { kind: "question", name }, value: gate, conversion: "Made up" };
       if (name === "ListedYN") return { factId: id, state: "mapped", destination: { kind: "question", name: "PortalPassword" }, value };
       return { factId: id, state: "mapped", destination: { kind: "question", name }, value: name === "BuildingSum" ? "7" : value, conversion: "Made up" };
     });
@@ -54,13 +55,13 @@ function act(body: Body, leave: (label: string) => boolean): Response {
   return json(502, { error: "bad-reply", message: "x" });
 }
 
-type Options = { quoteType?: string; environment?: "dev" | "live"; leave?: (label: string) => boolean; act?: (body: Body) => Response | undefined };
-function server({ environment = "dev", leave = () => false, act: own }: Options) {
+type Options = { gate?: string; quoteType?: string; environment?: "dev" | "live"; leave?: (label: string) => boolean; act?: (body: Body) => Response | undefined };
+function server({ gate, environment = "dev", leave = () => false, act: own }: Options) {
   return fakeFetch((url, init) => {
     const { pathname, search } = new URL(url, "http://localhost");
     if (pathname === "/apps/assist/api/act") {
       const body = JSON.parse(String(init.body)) as Body;
-      return own?.(body) ?? act(body, leave);
+      return own?.(body) ?? act(body, leave, gate);
     }
     if (pathname === "/apps/assist/api/session") return json(200, { environment, accessGroup: "Administrators", userId: 42 });
     if (pathname === "/users/self") return json(200, { firstname: "Test", surname: "Person" });
@@ -94,6 +95,7 @@ async function writeDocument(options: Options = {}) {
   await panel().findByRole("button", { name: "Download Markdown" });
   return api;
 }
+const section = () => within(panel().getByRole("region", { name: "Test of the ingestion" }));
 const list = (name: string) => within(panel().getByRole("list", { name }));
 
 beforeEach(() => {
@@ -110,9 +112,14 @@ describe("the test of the ingestion with a made-up document", () => {
     const api = await writeDocument();
     const setItem = vi.spyOn(Storage.prototype, "setItem");
     press(TEST_BUTTON);
+    // One status stays in the page from the start, so that a screen reader says the result.
+    const status = section().getByRole("status");
+    expect(status.textContent).toMatch(/when the mapping is done/);
     expect(await panel().findByRole("heading", { name: "Test of the ingestion" })).toBeTruthy();
     expect(panel().getByText(SYNTHETIC_MARK)).toBeTruthy();
     await panel().findByRole("list", { name: "Extra answers" }, { timeout: 5_000 });
+    expect(section().getByRole("status")).toBe(status);
+    expect(status.textContent).toMatch(/ right, 1 wrong, /);
     expect(list("Extra answers").getByText("Portal password")).toBeTruthy();
     expect(list("Extra answers").getByText("Listed building?: No")).toBeTruthy();
     expect(list("Wrong answers").getByText("Buildings sum")).toBeTruthy();
@@ -138,13 +145,23 @@ describe("the test of the ingestion with a made-up document", () => {
     expect(panel().queryByRole("list", { name: "Missing answers" })?.textContent ?? "").not.toContain("Listed building?");
   });
 
+  it("counts the right answers that are not in the request, because their gate is wrong", { timeout: 20_000 }, async () => {
+    await writeDocument({ gate: "No" });
+    press(TEST_BUTTON);
+    await panel().findByRole("list", { name: "Wrong answers" }, { timeout: 5_000 });
+    // The claim count is right, but the wrong answer to "Any claims?" hides its question.
+    expect(section().getByRole("status").textContent).toMatch(/1 right answer is not in the request\./);
+  });
+
   it("removes the comparison with the submission, and lets the person test again", { timeout: 20_000 }, async () => {
     await writeDocument();
     press(TEST_BUTTON);
     await panel().findByRole("list", { name: "Wrong answers" }, { timeout: 5_000 });
     // An open submission stays, so the button is off while one is open.
     press("Make answer sets");
-    expect(await panel().findByRole("button", { name: TEST_BUTTON })).toHaveProperty("disabled", true);
+    const off = await panel().findByRole("button", { name: TEST_BUTTON });
+    expect(off).toHaveProperty("disabled", true);
+    expect(document.getElementById(off.getAttribute("aria-describedby")!)?.textContent).toMatch(/^A submission or a form is open/);
     press("Add a submission");
     fireEvent.click(await panel().findByRole("button", { name: "Remove the submission" }));
     expect(panel().queryByRole("heading", { name: "Test of the ingestion" })).toBeNull();

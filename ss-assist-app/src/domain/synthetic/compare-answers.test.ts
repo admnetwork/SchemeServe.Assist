@@ -21,7 +21,7 @@ const SET = setOf([
     q("Trade", "Text", { text: "Trade" }),
     q("Mail", "Client.Email", { text: "Email" }),
   ]),
-  page("Page2", [q("Claims", "TableControl", { text: "Claims", columns: [col("Amount", "Number", { text: "Amount" }), col("Settled", "Radio", { text: "Settled", options: yesNo() })] })]),
+  page("Page2", [q("Claims", "TableControl", { text: "Claims", columns: [col("Cause", "Text", { text: "Cause" }), col("Amount", "Number", { text: "Amount" }), col("Settled", "Radio", { text: "Settled", options: yesNo() })] })]),
 ]);
 
 const question = (name: string): Destination => ({ kind: "question", name });
@@ -95,13 +95,15 @@ describe("compareAnswers", () => {
     expect(states(compare(documentOf([ROOF]), [{ quote: "The roof is slate", value: "Slate", to: question("Roof") }]))).toEqual({ Roof: "missing" });
   });
 
-  it("reads two forms of one number as one value, and a tick as Yes", () => {
-    const document = documentOf([TURNOVER, { label: "Agreed", destination: question("Agree"), value: "checked", kind: "yes-no", text: "Agreed: Yes" }]);
-    const result = compare(document, [
-      { quote: "Turnover: 250000", value: "250000", to: question("Turnover"), as: "250000.00" },
-      { quote: "Agreed: Yes", value: "Yes", to: question("Agree") },
-    ]);
-    expect(states(result)).toEqual({ Turnover: "right", Agreed: "right" });
+  it("reads two forms of one number as one value", () => {
+    expect(states(compare(documentOf([TURNOVER]), [{ quote: "Turnover: 250000", value: "250000", to: question("Turnover"), as: "250000.00" }]))).toEqual({ Turnover: "right" });
+  });
+
+  it("does not take Yes as right for a tick box, because Core knows a tick as the text checked", () => {
+    const document = documentOf([{ label: "Agreed", destination: question("Agree"), value: "checked", kind: "yes-no", text: "Agreed: Yes" }]);
+    const tick = (as: string) => compare(document, [{ quote: "Agreed: Yes", value: "Yes", to: question("Agree"), as }]).answers[0];
+    expect(tick("Yes")).toMatchObject({ state: "wrong", isTickText: true });
+    expect(tick("No")).toMatchObject({ state: "wrong", isTickText: false });
   });
 
   it("compares each part of a name, through the client type of its question", () => {
@@ -127,6 +129,82 @@ describe("compareAnswers", () => {
     ]);
     expect(result.answers.map(({ label, state }) => [label, state])).toEqual([["Claims 1: Amount", "wrong"], ["Claims 2: Amount", "wrong"]]);
     expect(result.extras).toEqual([]);
+  });
+
+  describe("the rows of a table that the document has in another order", () => {
+    const cause = (row: number): Destination => ({ kind: "cell", table: "Claims", column: "Cause", row });
+    type Row = { number: number; cause: string; sum: string; text?: string };
+    // One block for each row, in the order of the list. The answers have the order of their numbers.
+    const documentOfRows = (rows: readonly Row[]): Presentation => {
+      const cells = [...rows].sort((a, b) => a.number - b.number).flatMap(({ number, cause: what, sum }): Known[] => {
+        const row = { table: "Claims", number };
+        return [
+          { label: "Cause", destination: cause(number - 1), value: what, row },
+          { label: "Amount", destination: amount(number - 1), value: sum, kind: "number", row },
+        ];
+      });
+      const document = documentOf(cells);
+      const items = document.sections[0]!.items;
+      const idOf = (number: number, label: string) => items.find((item) => item.row!.number === number && item.label === label)!.id;
+      const blocks = rows.map(({ number, cause: what, sum, text }) => ({
+        kind: "list" as const,
+        title: `Claims ${number}`,
+        statements: [
+          { text: text ?? `Cause: ${what}`, ids: [idOf(number, "Cause")] },
+          { text: `Amount: ${sum}`, ids: [idOf(number, "Amount")] },
+        ],
+      }));
+      return { ...document, sections: [{ title: "Details", items, blocks }] };
+    };
+    const read = (rows: readonly Row[]): Mapped[] =>
+      rows.flatMap(({ cause: what, sum }, at): Mapped[] => [
+        { quote: `Cause: ${what}`, value: what, to: cause(at) },
+        { quote: `Amount: ${sum}`, value: sum, to: amount(at) },
+      ]);
+    const FIRE = { number: 1, cause: "Fire", sum: "500" };
+    const STORM = { number: 2, cause: "Storm", sum: "900" };
+    const FLOOD = { number: 3, cause: "Flood", sum: "700" };
+
+    it("compares each row by its first place in the document", () => {
+      const rows = [STORM, FIRE];
+      const result = compare(documentOfRows(rows), read(rows));
+      expect(result.answers.map(({ label, state }) => [label, state])).toEqual([["Claims 1: Cause", "right"], ["Claims 1: Amount", "right"], ["Claims 2: Cause", "right"], ["Claims 2: Amount", "right"]]);
+      expect([result.apart, result.extras]).toEqual([[], []]);
+      // The other order is wrong, because the ingestion then mixed the rows.
+      expect(compare(documentOfRows(rows), read([FIRE, STORM])).answers.map(({ state }) => state)).toEqual(["wrong", "wrong", "wrong", "wrong"]);
+    });
+
+    it("still finds a row that the document does not have", () => {
+      const result = compare(documentOfRows([STORM, FIRE]), read([STORM, FIRE, STORM]));
+      expect(result.extras.map(({ label }) => label)).toEqual(["Claims 3: Cause", "Claims 3: Amount"]);
+    });
+
+    it("does not count two equal rows, and counts the other row", () => {
+      const rows = [STORM, { ...FIRE, number: 3 }, { ...STORM, number: 1 }];
+      const result = compare(documentOfRows(rows), read(rows));
+      expect(result.answers.map(({ label, state }) => [label, state])).toEqual([["Claims 3: Cause", "right"], ["Claims 3: Amount", "right"]]);
+      expect(result.apart.map(({ label, reason }) => [label, reason])).toEqual([["Claims 1: Cause", "equal-row"], ["Claims 1: Amount", "equal-row"], ["Claims 2: Cause", "equal-row"], ["Claims 2: Amount", "equal-row"]]);
+      expect(result.extras).toEqual([]);
+    });
+
+    it("does not count a row that failed the proof, and makes no extra answer of it", () => {
+      const rows = [STORM, { ...FIRE, text: "Cause: Thatch" }, FLOOD];
+      const result = compare(documentOfRows(rows), [...read([STORM]), { quote: "Cause: Thatch", value: "Thatch", to: cause(1) }, { quote: "Amount: 500", value: "500", to: amount(1) }]);
+      expect(result.apart.map(({ label, reason }) => [label, reason])).toEqual(expect.arrayContaining([["Claims 1: Cause", "proof"], ["Claims 1: Amount", "row-place"]]));
+      expect(result.extras).toEqual([]);
+      expect(result.answers.filter(({ label }) => label.startsWith("Claims 2")).map(({ state }) => state)).toEqual(["right", "right"]);
+    });
+
+    it("does not count the rows after a place where the text does not show the row", () => {
+      const document = documentOfRows([STORM, FIRE, FLOOD]);
+      const [section] = document.sections;
+      const [first, second, third] = section!.blocks!;
+      const mixed = { ...document, sections: [{ ...section!, blocks: [first!, { ...second!, title: null } as typeof second & object, third!] }] };
+      const result = compare(mixed, read([STORM, FIRE, FLOOD]));
+      expect(result.answers.map(({ label }) => label)).toEqual(["Claims 2: Cause", "Claims 2: Amount"]);
+      expect(new Set(result.apart.map(({ label }) => label))).toEqual(new Set(["Claims 1: Cause", "Claims 1: Amount", "Claims 3: Cause", "Claims 3: Amount"]));
+      expect(result.extras).toEqual([]);
+    });
   });
 
   it("lists an answer that the document does not have, also when it is one part of a known question", () => {
@@ -162,6 +240,19 @@ describe("compareAnswers", () => {
     const wrong = { ...document, sections: [{ ...section!, blocks: [{ ...list, statements: [...list.statements, { text: "Turnover: £987,654", ids: [] }] }] }] };
     const result = compare(wrong, [{ quote: "Turnover: £987,654", value: "£987,654", to: question("Turnover"), as: "987654" }]);
     expect(result.extras).toMatchObject([{ label: "Turnover", isInDocument: true }]);
+  });
+
+  it.each([
+    ["a part of the text", "£987,654", true],
+    ["a short part, which can stand there by chance", "987", false],
+    ["another word", "Slate", false],
+  ])("marks the document as wrong for a quote that is %s", (_, quote, isInDocument) => {
+    const document = documentOf([ROOF]);
+    const [section] = document.sections;
+    const list = section!.blocks![0]!;
+    if (list.kind === "table") throw new Error("The block is a list.");
+    const wrong = { ...document, sections: [{ ...section!, blocks: [{ ...list, statements: [...list.statements, { text: "Turnover: £987,654 last year", ids: [] }] }] }] };
+    expect(compare(wrong, [{ quote, value: quote, to: question("Trade") }]).extras).toMatchObject([{ label: "Trade", isInDocument }]);
   });
 
   it("puts the answers of a page that the model did not map apart", () => {
