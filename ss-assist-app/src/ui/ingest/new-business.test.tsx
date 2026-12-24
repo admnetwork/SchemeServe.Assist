@@ -1062,3 +1062,28 @@ describe("the job id on the SchemeServe calls of a submission", () => {
     expect(ids(coreCalls(api, removed))).toEqual([null]);
   });
 });
+
+// Slice 14 Task 12: the job ends at the read-back of the quote.
+describe("the summary of the job after Confirm", () => {
+  const summaries = (api: Api) =>
+    api.calls.filter((call) => call.url === "/apps/assist/api/usage").map((call) => JSON.parse(String(call.init.body)) as Record<string, unknown>);
+
+  it.each<[string, string, Options]>([
+    ["Done", "confirmed", {}],
+    ["Held", "confirmed", { quote: () => json(200, { caseRecord: caseRecord({ referred: true, totalPremium: 0 }) }) }],
+    ["Failed", "failed", { quote: () => json(200, { validationErrors: [{ questionName: "PolicyholderType", errorMessage: "Synthetic message" }] }) }],
+    ["Outcome unknown", "failed", { quote: () => json(500, {}) }],
+  ])("%s gives one summary, %s, and Remove sends no second one", async (text, outcome, options) => {
+    const api = await toValid(routes(options));
+    expect(summaries(api)).toEqual([]);
+    fireEvent.click(confirmButton()!);
+    await resultShows(text);
+    await waitFor(() => expect(summaries(api)).toHaveLength(1));
+    // By hand, no model reads the submission, so the job has no event.
+    expect(summaries(api)[0]).toMatchObject({ workflow: "ingestion", outcome, browserEvents: 0, browserInputKind: "markdown" });
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Remove the submission" }));
+    window.dispatchEvent(new Event("pagehide"));
+    await settle();
+    expect(summaries(api)).toHaveLength(1);
+  });
+});

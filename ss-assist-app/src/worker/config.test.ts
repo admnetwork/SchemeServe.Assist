@@ -177,6 +177,7 @@ describe("wrangler.toml UI Worker settings", () => {
 
       it("binds no key and no AI", () => {
         expect(settings).not.toHaveProperty("secrets_store_secrets");
+        expect(settings).not.toHaveProperty("ratelimits");
         expect(settings).not.toHaveProperty("ai");
       });
 
@@ -233,6 +234,14 @@ describe("wrangler.api.toml API Worker settings", () => {
           ARDEN_LOG_DISABLED: "false",
           DEPLOYMENT_ENV: environment,
         });
+      });
+
+      // Slice 14 Task 12: at most 30 job summaries of one user in 60 s. A namespace is one set of counters in the
+      // Cloudflare account, so each environment has its own.
+      it("binds the rate limit of the job summaries", () => {
+        expect(settings.ratelimits).toEqual([
+          { name: "USAGE_RATE_LIMIT", namespace_id: `9288000${ENVIRONMENTS.indexOf(environment) + 1}`, simple: { limit: 30, period: 60 } },
+        ]);
       });
 
       it("binds the JWT secrets from the Secrets Store", () => {

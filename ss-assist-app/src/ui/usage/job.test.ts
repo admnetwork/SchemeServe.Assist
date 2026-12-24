@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { fakeFetch, json } from "../../../test/fake-fetch";
+import { describe, expect, it, vi } from "vitest";
+import { deferred, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import type { Session } from "../../client/session";
 import { JOB_HEADER, parseJobContext } from "../../domain/usage/job-context";
-import { openJob, withJob } from "./job";
+import { createJobs, openJob, USAGE_ROUTE, withJob } from "./job";
 
 describe("the job in the browser", () => {
   it("gives each job its own id", () => {
@@ -26,5 +27,108 @@ describe("the job in the browser", () => {
     const { fetch } = fakeFetch(() => json(200, {}));
     expect(withJob(fetch, null)).toBe(fetch);
     expect(withJob(fetch, { jobId: "12345" })).toBe(fetch);
+  });
+});
+
+// Slice 14 Task 12: the jobs of one workflow send one summary each.
+describe("the jobs of a workflow", () => {
+  const EVENT = "0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01";
+  const measured = () => new Response("{}", { headers: { "X-Assist-Usage-Event": EVENT } });
+
+  function setup(handler: FetchHandler = measured) {
+    let time = 1000;
+    const identity = { userId: 42 } as Session["identity"];
+    const session = { identity, current: vi.fn<Session["current"]>(() => identity), checkCookie: vi.fn<NonNullable<Session["checkCookie"]>>(() => "kept") };
+    const fake = fakeFetch((url, init) => (url === USAGE_ROUTE ? new Response(null, { status: 204 }) : handler(url, init)));
+    const jobs = createJobs("ingestion", session, fake.fetch, () => time);
+    const sent = () => fake.calls.filter((call) => call.url === USAGE_ROUTE);
+    const bodies = () => sent().map((call) => JSON.parse(String(call.init.body)) as Record<string, unknown>);
+    return { jobs, fake, session, sent, bodies, pass: (ms: number) => void (time += ms) };
+  }
+
+  it("counts the replies that name a usage event, and sends one summary with the time and the input", async () => {
+    const replies = [measured, () => json(502, {}), measured];
+    const { jobs, sent, bodies, pass } = setup(() => replies.shift()!());
+    const job = jobs.open({ browserInputKind: "docx", browserInputBytes: 9 });
+    for (let index = 0; index < 3; index += 1) await jobs.send(job)("/synthetic", { method: "POST" });
+    pass(2500.4);
+    jobs.end({ ...job, browserInputChars: 12 }, "confirmed");
+    jobs.end(job, "failed");
+    expect(bodies()).toEqual([
+      { jobId: job.jobId, workflow: "ingestion", outcome: "confirmed", browserMs: 2500, browserEvents: 2, browserInputKind: "docx", browserInputBytes: 9, browserInputChars: 12 },
+    ]);
+    expect(sent()[0]!.init).toMatchObject({ method: "POST", credentials: "same-origin", keepalive: true, headers: { "content-type": "application/json" } });
+    // The summary is not an act or a convert call, so it has no job header.
+    expect(new Headers(sent()[0]!.init.headers).has(JOB_HEADER)).toBe(false);
+  });
+
+  it("does not add the reply of one job to another job", async () => {
+    const { jobs, bodies } = setup();
+    const [one, two] = [jobs.open(), jobs.open()];
+    await jobs.send(one)("/synthetic", {});
+    jobs.end(two, "failed");
+    jobs.end(one, "failed");
+    expect(bodies().map((body) => [body.jobId, body.browserEvents])).toEqual([[two.jobId, 0], [one.jobId, 1]]);
+  });
+
+  it("leave sends each open job as abandoned, with its latest input, and no job a second time", () => {
+    const { jobs, bodies } = setup();
+    const [done, open] = [jobs.open(), jobs.open()];
+    jobs.end(done, "confirmed");
+    jobs.update({ ...open, browserInputChars: 5 });
+    jobs.leave();
+    jobs.leave();
+    jobs.update(open);
+    jobs.end(open, "confirmed");
+    expect(bodies().map((body) => [body.jobId, body.outcome, body.browserInputChars])).toEqual([[done.jobId, "confirmed", undefined], [open.jobId, "abandoned", 5]]);
+  });
+
+  it("endIfCalled sends a job with a call, also a failed call, and closes a job with none", async () => {
+    const { jobs, bodies } = setup(() => Promise.reject(new Error("synthetic")));
+    const [quiet, called] = [jobs.open(), jobs.open()];
+    await expect(jobs.send(called)("/synthetic", {})).rejects.toThrow("synthetic");
+    jobs.endIfCalled(quiet, "failed");
+    jobs.endIfCalled(called, "failed");
+    jobs.leave();
+    expect(bodies().map((body) => [body.jobId, body.browserEvents])).toEqual([[called.jobId, 0]]);
+  });
+
+  it.each<[string, (parts: ReturnType<typeof setup>) => void]>([
+    ["the session ended", ({ session }) => session.current.mockReturnValue(undefined)],
+    ["the cookie is of another user or site", ({ session }) => session.checkCookie.mockReturnValue("ended")],
+    ["the workflow forgot the job", ({ jobs }) => jobs.forget()],
+  ])("sends none when %s", (_name, change) => {
+    const parts = setup();
+    const job = parts.jobs.open();
+    change(parts);
+    parts.jobs.end(job, "confirmed");
+    parts.jobs.leave();
+    expect(parts.sent()).toEqual([]);
+  });
+
+  it.each<[string, () => Promise<Response>]>([
+    ["rejects", () => Promise.reject(new Error("synthetic"))],
+    ["throws", () => { throw new Error("synthetic"); }],
+    ["gives a 429", async () => json(429, {})],
+  ])("a send that %s changes nothing, and is not tried again", async (_name, reply) => {
+    const identity = {} as Session["identity"];
+    const send = vi.fn(reply);
+    const jobs = createJobs("ingestion", { identity, current: () => identity }, send);
+    const job = jobs.open();
+    expect(() => jobs.end(job, "confirmed")).not.toThrow();
+    await Promise.resolve();
+    jobs.end(job, "confirmed");
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("a reply that comes after the summary changes nothing", async () => {
+    const reply = deferred<Response>();
+    const { jobs, bodies } = setup(() => reply.promise);
+    const job = jobs.open();
+    const call = jobs.send(job)("/synthetic", {});
+    jobs.end(job, "not-confirmed");
+    reply.resolve(measured());
+    expect((await call).status).toBe(200);
+    expect(bodies()).toMatchObject([{ browserEvents: 0 }]);
   });
 });

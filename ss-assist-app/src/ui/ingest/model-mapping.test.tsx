@@ -177,7 +177,7 @@ type ActOptions = {
   // The reply of the read-page task for a page (Task 18c).
   readPage?: (page: number) => Response | Promise<Response>;
   // The reply of the convert route. When absent, it is the text of the synthetic submission.
-  convert?: () => Response;
+  convert?: () => Response | Promise<Response>;
 };
 
 function extractReply() {
@@ -289,8 +289,8 @@ async function settle(ms = 20) {
 }
 
 // Opens the scheme and the drop, and drops the submission file. The drop goes to the model by default.
-async function drop(api: ReturnType<typeof routes>) {
-  render(<App fetch={api.fetch} page={PAGE} />);
+async function drop<T extends ReturnType<typeof routes>>(api: T, page = PAGE): Promise<T> {
+  render(<App fetch={api.fetch} page={page} />);
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
@@ -303,8 +303,8 @@ async function drop(api: ReturnType<typeof routes>) {
   return api;
 }
 
-async function openReview(api = routes()) {
-  await drop(api);
+async function openReview<T extends ReturnType<typeof routes>>(api: T = routes() as T, page = PAGE): Promise<T> {
+  await drop(api, page);
   await proposalPanel().findByRole("group", { name: "Summary" }, { timeout: 3000 });
   return api;
 }
@@ -1350,5 +1350,159 @@ describe("the job of an ingestion", () => {
     expect(correlation(byHand)).toEqual([job]);
     // The load before the failed step had the same id.
     expect(correlation(api.calls.filter((call) => call.url.includes(":initialise")))).toEqual([job]);
+  });
+});
+
+// Slice 14 Task 12: one ingestion sends one summary. The fake Worker names a usage event in each good act and convert
+// reply, as the real one does.
+describe("the summary of an ingestion", () => {
+  const USAGE_URL = "/apps/assist/api/usage";
+  type Summary = { jobId: string; outcome: string; browserEvents: number } & Record<string, unknown>;
+
+  // counted gives the count of the replies that named an event.
+  function measuredRoutes(options: ActOptions = {}, usage: () => Response | Promise<Response> = () => new Response(null, { status: 204 })) {
+    const inner = routes(options);
+    let events = 0;
+    const fake = fakeFetch(async (url, init) => {
+      if (url === USAGE_URL) return usage();
+      const response = await inner.fetch(url, init);
+      if ((url === ACT_URL || url === CONVERT_URL) && response.ok) {
+        events += 1;
+        response.headers.set("X-Assist-Usage-Event", crypto.randomUUID());
+      }
+      return response;
+    });
+    return { ...fake, counted: () => events };
+  }
+  type Api = ReturnType<typeof measuredRoutes>;
+  const summaryCalls = (api: Api) => api.calls.filter((call) => call.url === USAGE_URL);
+  const summaries = (api: Api) => summaryCalls(api).map((call) => JSON.parse(String(call.init.body)) as Summary);
+  const jobIds = (api: Api) => [...new Set(api.calls.filter((call) => call.url === ACT_URL || call.url === CONVERT_URL).map((call) => /^job=([^;]+)/.exec(new Headers(call.init.headers).get("X-Assist-Job") ?? "")?.[1]))];
+  const remove = () => fireEvent.click(proposalPanel().getByRole("button", { name: "Remove the submission" }));
+  const choose = async (...files: File[]) => fireEvent.change(await proposalPanel().findByLabelText("Submission file"), { target: { files } });
+  const docx = (name: string) => new File([syntheticDocx()], name);
+  const EXTRACT_FAILS = { extract: () => json(502, { error: "unavailable", message: "x" }) };
+
+  // The drop with its first submission removed, and the count of the events and summaries so far.
+  async function emptyDrop(api: Api) {
+    await openReview(api);
+    remove();
+    await proposalPanel().findByLabelText("Submission file");
+    return { summaries: summaries(api).length, events: api.counted() };
+  }
+
+  it("a removal sends one summary, not-confirmed, with the job, the input, and the count of the events", async () => {
+    const api = await openReview(measuredRoutes());
+    await settle();
+    expect(summaries(api)).toEqual([]);
+    remove();
+    window.dispatchEvent(new Event("pagehide"));
+    expect(api.counted()).toBe(6);
+    expect(summaries(api)).toEqual([
+      {
+        jobId: jobIds(api)[0],
+        workflow: "ingestion",
+        outcome: "not-confirmed",
+        browserMs: expect.any(Number),
+        browserEvents: 6,
+        browserInputKind: "markdown",
+        browserInputBytes: new TextEncoder().encode(SUBMISSION_TEXT).length,
+        browserInputChars: [...SUBMISSION_TEXT].length,
+        browserInputFiles: 1,
+      },
+    ]);
+    // No name of a file and no text of the submission.
+    expect(String(summaryCalls(api)[0]!.init.body)).not.toContain("synthetic");
+  });
+
+  it("a failed model step does not end the job, and a removal after it gives failed", async () => {
+    const api = await drop(measuredRoutes(EXTRACT_FAILS));
+    await proposalPanel().findByRole("button", { name: "Answer the required questions by hand" });
+    expect(summaries(api)).toEqual([]);
+    remove();
+    expect(summaries(api)).toMatchObject([{ outcome: "failed", browserEvents: 0 }]);
+  });
+
+  it("the manual form after a failed model step keeps the job open, and a removal then gives not-confirmed", async () => {
+    const api = await drop(measuredRoutes(EXTRACT_FAILS));
+    fireEvent.click(await proposalPanel().findByRole("button", { name: "Answer the required questions by hand" }));
+    await proposalPanel().findByRole("status", { name: "Validation check" });
+    await settle();
+    expect(summaries(api)).toEqual([]);
+    remove();
+    expect(summaries(api)).toMatchObject([{ jobId: jobIds(api)[0], outcome: "not-confirmed" }]);
+  });
+
+  it("pagehide with a job open sends it as abandoned with keepalive, and a later removal sends no second one", async () => {
+    const api = await openReview(measuredRoutes());
+    window.dispatchEvent(new Event("pagehide"));
+    remove();
+    expect(summaries(api)).toMatchObject([{ outcome: "abandoned", browserEvents: 6 }]);
+    expect(summaryCalls(api)[0]!.init.keepalive).toBe(true);
+  });
+
+  it("pagehide during a conversion sends the job of the drop", async () => {
+    const api = measuredRoutes({ convert: () => new Promise<Response>(() => {}) });
+    const before = await emptyDrop(api);
+    await choose(docx("one.docx"));
+    await waitFor(() => expect(jobIds(api)).toHaveLength(2));
+    window.dispatchEvent(new Event("pagehide"));
+    expect(summaries(api).slice(before.summaries)).toMatchObject([{ jobId: jobIds(api)[1], outcome: "abandoned", browserInputKind: "docx", browserEvents: 0 }]);
+  });
+
+  it("a converted file: the summary counts the conversion too", async () => {
+    const api = measuredRoutes();
+    const before = await emptyDrop(api);
+    await choose(docx("one.docx"));
+    await proposalPanel().findByRole("group", { name: "Summary" }, { timeout: 3000 });
+    remove();
+    expect(summaries(api).slice(before.summaries)).toMatchObject([{ browserInputKind: "docx", browserEvents: api.counted() - before.events, outcome: "not-confirmed" }]);
+  });
+
+  it("a drop refused after its conversion made a call sends one summary, failed", async () => {
+    const api = measuredRoutes({ convert: () => json(200, { text: " " }) });
+    const before = await emptyDrop(api);
+    await choose(docx("one.docx"));
+    await proposalPanel().findByRole("alert");
+    expect(summaries(api).slice(before.summaries)).toMatchObject([{ jobId: jobIds(api)[1], outcome: "failed", browserEvents: 1 }]);
+  });
+
+  it("a drop refused with no call sends none, also on pagehide", async () => {
+    const api = measuredRoutes();
+    const before = await emptyDrop(api);
+    await choose(new File(["Synthetic"], "one.exe"));
+    await proposalPanel().findByRole("alert");
+    await choose(new File([" "], "one.txt"), new File([" "], "two.txt"));
+    await settle();
+    await proposalPanel().findByRole("alert");
+    window.dispatchEvent(new Event("pagehide"));
+    expect(summaries(api)).toHaveLength(before.summaries);
+  });
+
+  it("a send that fails shows nothing and is not tried again", async () => {
+    const api = await openReview(measuredRoutes({}, () => Promise.reject(new Error("synthetic"))));
+    remove();
+    await proposalPanel().findByLabelText("Submission file");
+    await settle();
+    expect(proposalPanel().queryByRole("alert")).toBeNull();
+    expect(summaries(api)).toHaveLength(1);
+  });
+
+  it("sends none when the cookie is now of another user", async () => {
+    const page = { ...PAGE };
+    const api = measuredRoutes();
+    await openReview(api, page);
+    page.cookie = `ss_access=${fakeAccessToken({ UserId: "43", exp: Math.floor(Date.now() / 1000) + 600 })}`;
+    remove();
+    window.dispatchEvent(new Event("pagehide"));
+    await settle();
+    expect(summaries(api)).toEqual([]);
+  });
+
+  it("sends none when a 401 ends the session", async () => {
+    const api = await drop(measuredRoutes({ unit: () => json(401, { error: "unauthenticated" }) }));
+    await screen.findByText(SESSION_ENDED_MESSAGE, undefined, { timeout: 3000 });
+    window.dispatchEvent(new Event("pagehide"));
+    expect(summaries(api)).toEqual([]);
   });
 });

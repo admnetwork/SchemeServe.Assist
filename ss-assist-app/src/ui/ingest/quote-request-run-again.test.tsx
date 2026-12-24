@@ -142,9 +142,14 @@ const CHECK = /^\/quote\/([0-9a-f-]+):validate-all$/;
 
 // recordFields gives extra fields for the record of each quote, by its index. initialise can answer a read of
 // :initialise, by its index, in place of the normal reply.
-type Options = { recordFields?: (index: number) => Record<string, unknown>; initialise?: (index: number) => Response | Promise<Response> | undefined };
+type Options = {
+  // The reply of the quote with this index, or undefined for a good one.
+  quote?: (index: number) => Response | undefined;
+  recordFields?: (index: number) => Record<string, unknown>;
+  initialise?: (index: number) => Response | Promise<Response> | undefined;
+};
 
-function routes({ recordFields = () => ({}), initialise = () => undefined }: Options = {}) {
+function routes({ recordFields = () => ({}), initialise = () => undefined, quote = () => undefined }: Options = {}) {
   let sent: Answer[] = [];
   let initialised = 0;
   let quoted = 0;
@@ -167,7 +172,7 @@ function routes({ recordFields = () => ({}), initialise = () => undefined }: Opt
     [`${DEV}/quote/`]: (_url, init) => {
       sent = (JSON.parse(String(init.body)) as Body).answers;
       const index = quoted++;
-      return json(200, { caseRecord: caseRecord(index, recordFields(index)) });
+      return quote(index) ?? json(200, { caseRecord: caseRecord(index, recordFields(index)) });
     },
   };
   for (const { caseRecordId } of RECORDS) {
@@ -465,4 +470,50 @@ describe("Run again on a quote request", () => {
     expect(checked).toContainEqual({ questionName: "PolicyholderTyp", value: "Company" });
     expect(checksFor(api, REQUEST_IDS[0]!)).toHaveLength(before);
   }, 10000);
+});
+
+// Slice 14 Task 12: Run again is a way to go on, so a failed quote does not end the job of a quote request.
+describe("the summary of the job of a quote request", () => {
+  const outcomes = (api: Api) =>
+    api.calls.filter((call) => call.url === "/apps/assist/api/usage").map((call) => (JSON.parse(String(call.init.body)) as { outcome: string }).outcome);
+  const refused = () => json(200, { validationErrors: [{ questionName: "PolicyholderType", errorMessage: "Synthetic message" }] });
+
+  async function failOnce() {
+    const api = routes({ quote: (index) => (index === 0 ? refused() : undefined) });
+    await openDrop(api);
+    dropFiles([requestFile()]);
+    await (await checkStatus()).findByText("Valid");
+    await waitFor(() => expect((confirmButton() as HTMLButtonElement | null)?.disabled).toBe(false));
+    fireEvent.click(confirmButton()!);
+    await within(await proposalPanel().findByRole("group", { name: "Quote result" })).findByText("Failed");
+    await settle();
+    expect(outcomes(api)).toEqual([]);
+    return api;
+  }
+  const remove = () => fireEvent.click(proposalPanel().getByRole("button", { name: "Remove the submission" }));
+
+  it("a failed quote and a removal give one summary, failed", async () => {
+    const api = await failOnce();
+    remove();
+    expect(outcomes(api)).toEqual(["failed"]);
+  });
+
+  it("a failed quote, Run again, and a removal give one summary, not-confirmed", async () => {
+    const api = await failOnce();
+    await runAgain(api, REQUEST_IDS[1]!);
+    remove();
+    expect(outcomes(api)).toEqual(["not-confirmed"]);
+  });
+
+  it("a failed quote, Run again, and a good quote give one summary, confirmed, also after a third run", async () => {
+    const api = await failOnce();
+    await runAgain(api, REQUEST_IDS[1]!);
+    await confirmAndWait();
+    await waitFor(() => expect(outcomes(api)).toEqual(["confirmed"]));
+    await runAgain(api, REQUEST_IDS[2]!);
+    await confirmAndWait();
+    remove();
+    await settle();
+    expect(outcomes(api)).toEqual(["confirmed"]);
+  });
 });
