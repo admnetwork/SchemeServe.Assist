@@ -1203,7 +1203,7 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 
 **The button of Task 17:** The button that mapped the text as it is does not stay with "Hide personal data". The reason: one choice must mean the same in the panel and in the chat. The rule is `needsCleanCopy` in `src/ui/ingest/clean-rule.ts`. A change of that one function brings the old button back.
 
-**Evaluation:** `eval/e3/clean.test.ts` proves the restore step with no model. On the nine submissions of E3, code puts each of the 22 changed answers back, with none wrong and none open. `pnpm eval:e3 --clean yes` compares a mapping of the clean copies with a normal E3 run. `--score` gives the saved replies a new score with no model call. The three runs of each kind on 2026-12-24 show no clear loss: 353 to 357 of 365 with a clean copy, and 355 to 358 with the real text. See [model results](../../model-results.md#e3-with-a-clean-copy-slice-13-task-44-2026-12-24).
+**Evaluation:** `eval/e3/clean.test.ts` proves the restore step with no model. On the nine submissions of E3, code puts each of the 22 changed answers back, with none wrong and none open. `pnpm eval:e3 --clean yes` compares a mapping of the clean copies with a normal E3 run. `--score` gives the saved replies a new score with no model call. The three runs of each kind on 2026-12-24 show no clear loss. A clean copy gives 353 to 357 of 365, and the real text gives 355 to 358. See [model results](../../model-results.md#e3-with-a-clean-copy-slice-13-task-44-2026-12-24).
 
 **Open point: answers that the quote does not prove.** The check accepts these answers with no decision. They also occur with the real text, so they are not part of Task 44:
 - A quote with two boxes, such as "Alarm [x] Yes [ ] No", and the answer "No".
@@ -1221,6 +1221,36 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 
 **Files likely touched:**
 - `src/ui/ingest/mapping-run.ts`, `src/ui/ingest/useIngest.ts`, `src/ui/ingest/clean-rule.ts`, `src/domain/privacy/restore.ts`, `src/domain/chat/tools/ingest.ts`
+
+**Estimated scope:** Medium
+
+#### Task 49: Lookup rows follow the data choice
+
+**Decision (Nic, 2026-12-24):** the person decides if the rows of a lookup go to the model. It is the same choice as for case data: "Use real data" or "Hide personal data". With "Hide personal data", Assist can still read the shape of a lookup and make up data.
+
+**Today:** the mapping never sends the rows of a long lookup, for both choices. The person must find the option when no option matches the text. The chat tool `read_lookups` sends the rows, for both choices.
+
+**Description:** With "Use real data", a value that matches no option of a long list gets one more model call with the full list. "Chippy" can then find "Fish and chip shop". With "Hide personal data", no lookup row goes to the model, in the mapping and in the chat.
+
+**Acceptance criteria:**
+- [ ] With "Use real data", one streamed call gets the full list and only the values with no match. Code accepts a reply only when it is an option of the list.
+- [ ] The person sees the option as a suggestion with its reason. It is never an answer before the person accepts it.
+- [ ] With "Hide personal data", no request holds a lookup row. The person finds the option, as today. Made-up rows cannot help here, because the answer must be a real option.
+- [ ] With "Hide personal data", `read_lookups` gives the names of the columns, the number of rows, and made-up rows of the same form. The text says that they are made up.
+- [ ] With no choice yet, no row goes to the model.
+- [ ] The text of the data choice names the lookup rows.
+- [ ] A list that does not fit the model window goes in parts, and the view says so. Code never cuts it silently.
+- [ ] An evaluation counts the right suggestions, the wrong suggestions, the waiting time, and the cost.
+
+**Verification:**
+- [ ] Tests with the fake AI for both choices and for no choice.
+- [ ] Manual check: Nic maps a submission with a trade that is not in the words of the list.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 44, and Task 36 of slice 11 (each model call streams)
+
+**Files likely touched:**
+- `src/domain/ingest/long-lists.ts`, `src/domain/chat/tools/library.ts`, `src/worker/routes/act.ts`, `src/ui/ingest/`, `src/ui/chat/`
 
 **Estimated scope:** Medium
 
