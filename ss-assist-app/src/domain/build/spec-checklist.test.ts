@@ -27,7 +27,7 @@ describe("the questions of a table", () => {
       sectionId: "section-2",
       title: "2. Kennels",
       items: [
-        { id: "section-2/item:1", sectionId: "section-2", ref: "K1", text: "Kennel type", type: "Dropdown", options: ["Indoor", "outdoor", "day care", "other"], required: "required", condition: null, notes: "Indoor, outdoor, day care, other", other: [] },
+        { id: "section-2/item:1", sectionId: "section-2", ref: "K1", text: "Kennel type", type: "Dropdown", options: ["Indoor", "outdoor", "day care", "other"], required: "required", condition: null, notes: "Indoor, outdoor, day care, other", other: [], optionsAre: { isFromNote: true } },
         { id: "section-2/item:2", sectionId: "section-2", ref: "K2", text: "Licence number", type: "Text", options: null, required: "conditional", condition: "Required where kennel type is day care", notes: "Required where kennel type is day care", other: [] },
         { id: "section-2/item:3", sectionId: "section-2", ref: "K3", text: "Number of runs", type: "Number", options: null, required: "optional", condition: null, notes: "Used for rating", other: [] },
       ],
@@ -170,8 +170,8 @@ describe("the text that code does not read", () => {
     expect(found.map(({ ref }) => ref)).toEqual(["K2"]);
     expect(notRead).toEqual([
       { kind: "row", text: "| Part A |  |  |" },
-      { kind: "row", text: "|  | Outdoor runs |  |" },
-      { kind: "row", text: "| K1 | Name | alias | Text |" },
+      { kind: "row", text: "|  | Outdoor runs |  |", question: "Outdoor runs" },
+      { kind: "row", text: "| K1 | Name | alias | Text |", question: "Name" },
     ]);
   });
 

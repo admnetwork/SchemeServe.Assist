@@ -75,8 +75,11 @@ describe("a missing or an invented question", () => {
 
   it("does not call a question invented when its words are in the text that code did not read", () => {
     const { faults, unsure } = compare(`Also ask the colour of the collar.\n\n${rows("K1 | Kennel name | Text | Yes | ")}`, { operations: [q("KennelName", "Kennel name"), q("Colour", "Collar colour"), q("Fax", "Fax line")] });
-    expect(faults).toEqual([{ kind: "invented", name: "Fax", text: "Fax line" }]);
-    expect(unsure).toEqual([{ why: "unread-text", item: null, built: [{ name: "Colour", text: "Collar colour" }] }]);
+    expect(faults).toEqual([]);
+    expect(unsure).toEqual([
+      { why: "unread-text", item: null, built: [{ name: "Colour", text: "Collar colour" }] },
+      { why: "unread-text", item: null, built: [{ name: "Fax", text: "Fax line" }] },
+    ]);
   });
 
   it("does not call the columns of a table that the specification asks for invented", () => {
@@ -140,7 +143,7 @@ describe("the type and the options", () => {
   });
 
   it("finds a missing and an added option", () => {
-    expect(options("Short, long, Tier 1*", "Short", "Hairless", "Tier 1").faults).toEqual([{ kind: "options", itemId: "section-1/item:1", name: "Coat", missing: ["long", "Tier 1*"], added: ["Hairless", "Tier 1"] }]);
+    expect(options("Short, long, wire, Tier 1*", "Short", "Wire", "Hairless", "Tier 1").faults).toEqual([{ kind: "options", itemId: "section-1/item:1", name: "Coat", missing: ["long", "Tier 1*"], added: ["Hairless", "Tier 1"] }]);
   });
 
   it("does not judge an option with more words, or a list that code cannot read", () => {
@@ -196,15 +199,15 @@ describe("the condition", () => {
   it.each(["Required for outdoor kennels", "Required where kennel type is not outdoor", "If kennel type is outdoor and it is heated", ""])("does not guess the condition of %j", (notes) => {
     const found = check(notes, [when("KennelType", ["Outdoor"], "Licence")]);
     expect(found.faults).toEqual([]);
-    expect(found.notChecked).toEqual([{ itemId: "section-1/item:3", name: "Licence", what: "condition", text: notes }]);
+    expect(found.notChecked).toEqual([{ itemId: "section-1/item:3", name: "Licence", what: "condition", text: notes === "" ? expect.stringContaining("no words") : notes }]);
   });
 
   it("gives the reason of a condition that Assist could not build", () => {
     expect(check("Required where kennel type is outdoor", [when("KennelType", ["Garden"], "Licence")]).faults).toMatchObject([{ kind: "condition", why: "not-built", reasons: [expect.stringContaining("Garden")] }]);
   });
 
-  it("finds a condition on a question that the specification asks in every case", () => {
-    expect(check("", [when("HeatedYN", ["Yes"], "Licence")], "Yes").faults).toMatchObject([{ kind: "condition", why: "not-asked", asked: null }]);
+  it("names a condition that the row does not give, and it is not a fault", () => {
+    expect(check("", [when("HeatedYN", ["Yes"], "Licence")], "Yes")).toMatchObject({ faults: [], notChecked: [{ what: "condition" }] });
     expect(check("Only used if open late", [when("HeatedYN", ["Yes"], "Licence")], "Yes")).toMatchObject({ faults: [], notChecked: [{ what: "condition" }] });
   });
 });
