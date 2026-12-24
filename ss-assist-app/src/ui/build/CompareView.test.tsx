@@ -58,7 +58,7 @@ const summary = () => screen.getByRole("status", { name: COMPARE_TEXT.resultLabe
 const noCompare = () => expect(screen.queryByRole("status", { name: COMPARE_TEXT.resultLabel })).toBeNull();
 const compared = () => screen.findByRole("status", { name: COMPARE_TEXT.resultLabel });
 const filters = () => within(screen.getByRole("group", { name: COMPARE_TEXT.filter })).getAllByRole("button").map((item) => item.textContent);
-const counts = (row: string) => within(within(screen.getByRole("table", { name: COMPARE_TEXT.counts })).getByRole("row", { name: new RegExp(`^${row}`) })).getAllByRole("cell").map((cell) => cell.textContent);
+const counts = (row: string) => within(within(screen.getByRole("table", { name: COMPARE_TEXT.counts })).getByRole("row", { name: new RegExp(`^${row} \\d`) })).getAllByRole("cell").map((cell) => cell.textContent);
 const line = (text: string) => screen.getByText(text).closest("tr")!.textContent ?? "";
 
 async function open(finished: QuestionSet = FINISHED, built: QuestionSet = BUILT, options: Parameters<typeof referenceBundle>[0] = {}) {
@@ -86,7 +86,7 @@ describe("the result", () => {
     press(/Open the 4 items of Premises/);
     expect(line("Same question")).toContain(COMPARE_TEXT.results.exact);
     expect(line("Required question")).toMatch(/Other fields differ.*required/);
-    expect(line("Kind question")).toMatch(/Date.*Other type/);
+    expect(line("Kind question")).toMatch(/Other type.*Date/);
     expect(line("Moved name")).toMatch(/NewName/);
     expect(line("Moved name")).toContain(COMPARE_TEXT.byText);
   });
@@ -154,7 +154,7 @@ describe("the result", () => {
     const total = set.questionPages.flatMap((page) => page.questions).reduce((sum, item) => sum + 1 + item.columns.length, 0);
     const list = within(screen.getByRole("list", { name: COMPARE_TEXT.pages })).getAllByRole("listitem");
     expect(list).toHaveLength(60);
-    expect(list.reduce((sum, item) => sum + Number(/(\d+) items?/.exec(item.textContent ?? "")![1]), 0)).toBe(total);
+    expect(list.reduce((sum, item) => sum + Number(/Open the (\d+) items?/.exec(item.textContent ?? "")![1]), 0)).toBe(total);
     expect(screen.queryByRole("table", { name: /^Items of/ })).toBeNull();
     press(/items of Synthetic page 0 /);
     expect(within(screen.getByRole("table", { name: /^Items of Synthetic page 0/ })).getAllByRole("row")).toHaveLength(1 + 80 + 20 * 4);
@@ -250,7 +250,7 @@ describe("the two sides", () => {
 describe("in the build panel", () => {
   it("compares a workbook build, and changes nothing in the build", async () => {
     const units = makeUnits({ question: "Trade" }, { question: "Name" });
-    mocks.source = { cover: { category: null, policyType: null, productTarget: null }, units, failed: [], blank: [], counts: { questionRows: units.length, answerRows: 0 } };
+    mocks.source = { cover: { category: null, policyType: null, productTarget: null }, units, failed: [], blank: [], counts: { questionRows: units.length, answerRows: units.reduce((sum, unit) => sum + unit.answerRows.length, 0) } };
     const request = vi.fn();
     vi.stubGlobal("fetch", request);
     render(<BuildPanel handOver={noHandOver()} {...NO_CALLS} />);
@@ -261,6 +261,7 @@ describe("in the build panel", () => {
     load(COMPARE_TEXT.finishedInput, await filesOf({ set: FINISHED }));
     await compared();
     expect(status()).toBe(before);
+    expect(screen.queryByRole("list", { name: "Reasons that block the import" })?.textContent).toBeUndefined();
     expect(button(STEP_TEXT.import).disabled).toBe(false);
     expect(button(REFERENCE_TEXT.choose)).toBeTruthy();
     expect(request).not.toHaveBeenCalled();

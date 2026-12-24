@@ -33,6 +33,7 @@ export const SPEC_BUILD_TEXT = {
   planReady: "The plan is ready. Check it, then confirm it.",
   building: (n: number, of: number, title: string) => `Assist builds section ${n} of ${of}: "${title}".`,
   keepOpen: "Keep this page open. If you close or reload it, or load another file or reference, the build stops and Assist loses its results.",
+  inProgress: "The build is in progress.",
   done: "The build ended.",
   notComplete: "The build is not complete.",
   stoppedByPerson: "You stopped the build. The results so far stay.",
@@ -239,10 +240,18 @@ function Status({ spec, sections, reasons, focus, off, onStop, onGoOn }: StatusP
   );
 }
 
-function statusText({ plan, planProblems, build, stopped }: SpecBuildState, counts: Counts, reasons = 0): string {
+function statusText(spec: SpecBuildState, counts: Counts, reasons = 0): string {
+  const { plan, planProblems, build } = spec;
   if (build === undefined) return plan !== undefined ? SPEC_BUILD_TEXT.planReady : planProblems.length > 0 ? SPEC_BUILD_TEXT.noUsablePlan : SPEC_BUILD_TEXT.noPlan;
-  const lead = stopped === "person" ? SPEC_BUILD_TEXT.stoppedByPerson : stopped === "failures" ? SPEC_BUILD_TEXT.stoppedByFailures : counts.notRun > 0 ? SPEC_BUILD_TEXT.notComplete : SPEC_BUILD_TEXT.done;
-  return `${lead} ${SPEC_BUILD_TEXT.counts(counts)} ${reasons === 0 ? SPEC_BUILD_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}`;
+  return `${progressText(spec, counts)} ${reasons === 0 ? SPEC_BUILD_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}`;
+}
+
+// How far the build is. The compare view shows it too (Task 17).
+export function progressText(spec: SpecBuildState, counts: Counts = countsOf(spec)): string {
+  const { work, stopped } = spec;
+  const lead =
+    work !== undefined ? SPEC_BUILD_TEXT.inProgress : stopped === "person" ? SPEC_BUILD_TEXT.stoppedByPerson : stopped === "failures" ? SPEC_BUILD_TEXT.stoppedByFailures : counts.notRun > 0 ? SPEC_BUILD_TEXT.notComplete : SPEC_BUILD_TEXT.done;
+  return `${lead} ${SPEC_BUILD_TEXT.counts(counts)}`;
 }
 
 function SectionList({ spec, sections, off, onRunAgain }: { spec: SpecBuildState; sections: readonly SpecSection[]; off: boolean; onRunAgain: (sectionId: string) => void }) {

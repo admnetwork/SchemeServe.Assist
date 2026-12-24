@@ -48,7 +48,7 @@ export function BuildStatus({ result: { build, coverage }, handOver, focus }: { 
   );
 }
 
-function importText({ canGo, reasons }: HandOver): string {
+export function importText({ canGo, reasons }: HandOver): string {
   return canGo ? OUTCOME_TEXT.ready : OUTCOME_TEXT.blocked(reasons.length);
 }
 

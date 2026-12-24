@@ -1,4 +1,4 @@
-import { sameJson } from "../change/diff";
+import { fieldNames, sameJson } from "../change/diff";
 import { isBlank } from "../question-set/blank";
 import { parseControlType } from "../question-set/control-types";
 import { folded } from "./mapping";
@@ -56,8 +56,10 @@ export type CompareItem = {
 
 export type MatchedBy = "form-name" | "text";
 
+// `differs` holds the name of each field that is not equal, as Core's JSON names it. "parent" is the question of a column.
+// It is empty for an exact match only.
 export type ComparedQuestion =
-  | { found: true; reference: CompareItem; built: CompareItem; matchedBy: MatchedBy; sameType: boolean; exact: boolean; idsNotCompared: IdKind[] }
+  | { found: true; reference: CompareItem; built: CompareItem; matchedBy: MatchedBy; sameType: boolean; exact: boolean; differs: string[]; idsNotCompared: IdKind[] }
   | { found: false; reference: CompareItem; sameType: false; exact: false };
 
 // `questions` does not count the columns. The two together are the total of the side.
@@ -239,13 +241,14 @@ function typeOf({ item }: Entry): string | null {
   return parseControlType(item.controlType) ?? item.controlType;
 }
 
-function isExact(reference: Entry, built: Entry): boolean {
-  return (
-    // The body has the same number in place of each source id, so two names such as Commission_<id> look equal there.
-    reference.item.formName === built.item.formName &&
-    reference.item.parent === built.item.parent &&
-    sameJson(comparable(reference.body), comparable(built.body))
-  );
+function differencesOf(reference: Entry, built: Entry): string[] {
+  const from = comparable(reference.body);
+  const to = comparable(built.body);
+  // Each entry with a match has a name or a text, so its body is an object.
+  const fields = isObject(from) && isObject(to) ? fieldNames(from, to).filter((field) => !sameJson(from[field], to[field])) : [];
+  // The body has the same number in place of each source id, so two names such as Commission_<id> look equal there.
+  if (reference.item.formName !== built.item.formName && !fields.includes("formName")) fields.unshift("formName");
+  return reference.item.parent === built.item.parent ? fields : [...fields, "parent"];
 }
 
 // The totals of a list of compared questions. A caller can give a part of the list, such as the questions of one page.
@@ -306,13 +309,15 @@ export function compareBundles(reference: CompareSide, built: CompareSide): Bund
     const pair = (entry.parent ? columnPairs : questionPairs).get(entry);
     if (!pair) return { found: false, reference: entry.item, sameType: false, exact: false };
     matched.add(pair.built);
+    const differs = differencesOf(entry, pair.built);
     return {
       found: true,
       reference: entry.item,
       built: pair.built.item,
       matchedBy: pair.by,
       sameType: typeOf(entry) === typeOf(pair.built),
-      exact: isExact(entry, pair.built),
+      exact: differs.length === 0,
+      differs,
       idsNotCompared: [...new Set([...entry.idKinds, ...pair.built.idKinds])],
     };
   });

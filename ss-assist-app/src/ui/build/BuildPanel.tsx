@@ -8,16 +8,17 @@ import { rowAccount, type ActurisSource, type FailedUnit, type QuestionUnit, typ
 import { SUBMISSION_MAX_CHARACTERS } from "../../domain/ingest/submission";
 import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
-import { BuildOutcome, BuildStatus, FailedRows } from "./BuildOutcome";
+import { BuildOutcome, BuildStatus, FailedRows, importText, OUTCOME_TEXT } from "./BuildOutcome";
 import { BuiltSetView, FixedPagesView } from "./BuiltSetView";
 import { countChoices } from "./choice-edits";
 import { ChoicesView } from "./ChoicesView";
+import { CompareView, type CurrentBuild } from "./CompareView";
 import { HandOverStep, type HandOverActions } from "./HandOverStep";
 import { MultiPageStep } from "./MultiPageStep";
 import { partTree, readSourceBytes, repeatText, typeCounts, type PartNode, type SourceRead } from "./read-view";
 import { ReferenceStep, type ReferenceState } from "./ReferenceStep";
 import { CONVERT_REFUSAL } from "../ingest/SubmissionDrop";
-import { SPEC_BUILD_TEXT, SpecBuild as SpecBuildView, specStages } from "./SpecBuild";
+import { progressText, SPEC_BUILD_TEXT, SpecBuild as SpecBuildView, specStages } from "./SpecBuild";
 import { readSpecification, specKind, type SpecReadRefusal } from "./spec-read";
 import { useActurisBuild } from "./useActurisBuild";
 import { useSpecBuild, type SpecBuildState, type SpecSource } from "./useSpecBuild";
@@ -174,8 +175,16 @@ export function BuildPanel({ handOver: actions, send, onSessionEnded, shown = tr
   useEffect(() => onActivity?.(activity.now), [onActivity, activity.now]);
   const schemeName = name ?? (source !== undefined ? suggestedSchemeName(source) : specSource !== undefined ? suggestedSpecName({ file: specSource.file, kind: specSource.read.kind, text: specSource.read.text }) : "");
   const handOverState = useMemo(() => (result === undefined ? undefined : handOver({ result, stopped, reading: readingReference, schemeName, reference: loaded })), [result, stopped, readingReference, schemeName, loaded]);
+  const compared = comparedBuild();
   const status = useRef<HTMLParagraphElement>(null);
   const changed = countChoices(choices);
+  // The build that the compare view reads (Task 17), also while it is not finished.
+  function comparedBuild(): CurrentBuild | undefined {
+    if (state.status === "read" && result && handOverState) {
+      return { set: result.build.set, file: state.file, state: `${stopped ? `${BUILD_TEXT.stopped} ` : ""}${OUTCOME_TEXT.rows(result.coverage.questions)} ${importText(handOverState)}` };
+    }
+    return spec.result && specSource && { set: spec.result.build.set, file: specSource.file, state: progressText(spec) };
+  }
   const stages: Stage[] = specSource !== undefined ? specStages(specSource, spec) : [
     {
       name: "Load",
@@ -324,6 +333,8 @@ export function BuildPanel({ handOver: actions, send, onSessionEnded, shown = tr
           </p>
         )}
       </div>
+      {/* It stays for each source, and it also compares two files with no source. */}
+      <CompareView build={compared} reference={loaded} />
     </article>
   );
 }

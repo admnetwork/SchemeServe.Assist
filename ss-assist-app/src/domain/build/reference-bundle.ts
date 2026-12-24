@@ -1,8 +1,8 @@
 import { joinLookupParts } from "../bundle/batch";
-import { checkBundle, type BundleCheck } from "../bundle/check";
+import { readCheckedBundle, type CheckedRead } from "../bundle/compare-read";
 import { bundleRecords } from "../bundle/mapping";
 import { questionSetSlots } from "../bundle/question-set";
-import { manifestFormat, readBundleFiles, type LoadedFile, type LoadRefusal } from "../bundle/read";
+import type { LoadedFile } from "../bundle/read";
 import type { BundleRecord, BundleScheme, BundleSource, Reference, SchemeField, SourceId, Unmoved } from "../bundle/types";
 import { parseQuestionSet } from "../question-set/parse";
 import type { QuestionSet } from "../question-set/types";
@@ -32,9 +32,7 @@ export type LoadedReference = ActurisReference & {
 
 export type ReferenceRead =
   | { ok: true; reference: LoadedReference }
-  | { ok: false; kind: "files"; refusal: LoadRefusal }
-  // The check found problems. The fields are the fields that problemView of the import panel reads.
-  | { ok: false; kind: "bundle"; checked: { files: Map<string, Uint8Array>; check: BundleCheck; format: { name: unknown; version: unknown } | undefined } }
+  | Exclude<CheckedRead, { ok: true }>
   | { ok: false; kind: "unusable"; text: string };
 
 export const REFERENCE_READ_TEXT = {
@@ -45,11 +43,9 @@ export const REFERENCE_READ_TEXT = {
 } as const;
 
 export async function readReferenceBundle(list: readonly LoadedFile[]): Promise<ReferenceRead> {
-  const read = await readBundleFiles(list);
-  if (!read.ok) return { ok: false, kind: "files", refusal: read.refusal };
-  const check = await checkBundle(read.files);
-  const { manifest } = check;
-  if (manifest === undefined || check.problems.length > 0) return { ok: false, kind: "bundle", checked: { files: read.files, check, format: manifestFormat(read.files) } };
+  const read = await readCheckedBundle(list);
+  if (!read.ok) return read;
+  const { manifest } = read;
   if (manifest.origin) return { ok: false, kind: "unusable", text: REFERENCE_READ_TEXT.built };
   // A cut set does not have the questions of the other risk groups. A reference to one of them then looks as if it did not
   // work in the reference scheme, and nothing in the bundle tells the two apart.

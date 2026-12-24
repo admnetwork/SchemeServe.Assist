@@ -721,3 +721,19 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* The rows of the compare view, slice 11 Task 17. A question text can be long, so it wraps. */
+.build-compare td:first-child {
+  min-width: 180px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.build-steps .build-compare td:last-child {
+  min-width: 220px;
+}
+
+.build-compare .mapping-pill {
+  display: inline-block;
+  margin-left: 0;
+}
