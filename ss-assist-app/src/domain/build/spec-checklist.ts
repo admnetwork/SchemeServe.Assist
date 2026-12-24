@@ -189,12 +189,17 @@ const ABOUT_ASKING = /\b(ask(ed)?|required?|show[ns]?|display(ed)?|visible|appl(
 const ABOUT_OWN_ANSWER = /^(?:if|when|where)\s+(?:the answer is\s+|answered\s+)?["“']?(?:yes|no|so|not|ticked|selected)\b["”']?\s*[,:–-]\s*\S/i;
 const HAS_IF = /\b(if|when|where|unless|subject to|depend\w* on|follow[- ]?up|only)\b/i;
 
+// Words that let a person give no answer, or that name an answer of another question.
+const LEFT_EMPTY = /\b(skip|omit|leave (it |this )?(blank|empty)|ignore)\b|=\s*["“']?(yes|no)\b/i;
+// "Shop owners only". A list of answers, such as "Bells only, monitored", has a comma.
+const FOR_SOME = /^[^,;:]+\bonly$/i;
+
 // The doubt about a question that the table does not mark as conditional.
 function findDoubt(notes: string, question: string): ChecklistItem["doubt"] {
   const start = conditionAtStart(question);
   if (start !== null) return { text: start, canHide: !isNoAnswer(start) };
-  const sentences = notes.split(/(?<=[.;])\s+|\n/).map((sentence) => sentence.trim().replace(/[.;]$/, "")).filter((sentence) => hasConditionWords(sentence) && !RULE_WORDS.test(sentence) && !ABOUT_OWN_ANSWER.test(sentence));
-  const canHide = (sentence: string) => ABOUT_ASKING.test(sentence) && HAS_IF.test(sentence);
+  const sentences = notes.split(/(?<=[.;])\s+|\n/).map((sentence) => sentence.trim().replace(/[.;]$/, "")).filter((sentence) => (hasConditionWords(sentence) || LEFT_EMPTY.test(sentence) || FOR_SOME.test(sentence)) && !RULE_WORDS.test(sentence) && !ABOUT_OWN_ANSWER.test(sentence));
+  const canHide = (sentence: string) => LEFT_EMPTY.test(sentence) || (ABOUT_ASKING.test(sentence) && HAS_IF.test(sentence));
   const text = sentences.find(canHide) ?? sentences[0];
   return text === undefined ? undefined : { text, canHide: canHide(text) };
 }

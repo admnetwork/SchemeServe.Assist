@@ -159,13 +159,14 @@ function withMark({ ref, text }: { ref: string | null; text: string }, sentence:
 
 const ABSENT = String.raw`(?:left out|omitted|skipped|excluded|dropped|not (?:been )?(?:built|added|included|created|asked))`;
 // What can follow, so that "is left out of the rating" is not enough.
-const STOP = String.raw`(?=\s*(?:$|[.,;:!?(–-])|\s+(?:because|as|since|here|on purpose|by|from (?:this|the) (?:page|build|section|question set))\b)`;
+const STOP = String.raw`(?=\s*(?:$|[.,;:!?(–-])|\s+(?:because|since|here|on purpose|from (?:this|the) (?:page|build|section|question set))\b)`;
+const CALCULATED = String.raw`(?=\s*(?:$|[.,;:!?(–-])|\s+(?:by|from|in|because|since|as)\b)`;
 const THE = String.raw`(?:(?:the|a|an|question|questions|field|column)\s+)*`;
 const SUBJECT = String.raw`^(?:[^@]*[,:]\s*|(?:and|but|so)\s+)?${THE}(?:${REF_LIST}\s*(?:,|and|&)\s*(?:and\s+)?)*@(?:\s*\([^)]*\))?(?:\s*(?:,|and|&)\s*(?:and\s+)?${REF_LIST})*(?:\s+(?:question|field))?`;
 const KNOWN = String.raw`schemeserve (?:(?:already )?(?:knows|fills)|already (?:has|holds|gives|asks))`;
 const LEFT_OUT = [
   String.raw`${SUBJECT}\s+(?:is|are|was|were|has been|have been)\s+(?:deliberately |therefore |also )?${ABSENT}${STOP}`,
-  String.raw`${SUBJECT}\s+(?:is|are)\s+(?:calculated|derived)\b`,
+  String.raw`${SUBJECT}\s+(?:is|are)\s+(?:calculated|derived)(?![^@]*\bbuil[dt]\b)${CALCULATED}`,
   String.raw`${SUBJECT}\s+(?:gives?|makes?)\s+no (?:change|question|field)\b`,
   String.raw`${SUBJECT}\s*(?::|-|–|—)\s*(?:${ABSENT}${STOP}|${KNOWN}\b)`,
   String.raw`^(?:i|we)\s+(?:(?:have |deliberately )?(?:left out|omitted|skipped|excluded)|(?:did not|didn't|have not|haven't)\s+(?:build|built|add|added|include|included|create|created|ask|asked))\s+${THE}@${STOP}`,
