@@ -710,6 +710,33 @@ describe("runCommand, the eval:e3 command offline", () => {
     expect(() => parseRunArgs(["--score", "/run"])).toThrow(/e3/);
   });
 
+  it("scores the cases with the same inputs, from more than one folder, and names the other cases", async () => {
+    const CLEAN = [...ARGS, "--methods", "response_format:strict-on", "--clean", "yes"];
+    const noFacts = (caseId: string) => (caseId.endsWith("~extract") ? { reply: choicesReply(JSON.stringify({ facts: [] })) } : undefined);
+    const { ai, io, files } = harness(noFacts);
+    await runCommand(parseRunArgs(CLEAN), "/run", io);
+    await runCommand(parseRunArgs([...CLEAN, "--cases", "e3-s3"]), "/one", io);
+    expect(readLines(files.get("/one/e3.jsonl")!).map(({ caseId }) => caseId)).toEqual(["e3-s3~extract"]);
+    const calls = ai.calls.length;
+    // A run of a time when the copy of e3-s3 was another one.
+    const old = readLines(files.get("/run/e3.jsonl")!).map((line) => ({ ...line, promptHash: "old", ...(line.caseId.startsWith("e3-s3") ? { caseHash: "old" } : {}) }));
+    files.set("/old/e3.jsonl", old.map((line) => JSON.stringify(line)).join("\n"));
+    const score = async (folders: string) => {
+      await runCommand(parseRunArgs([...CLEAN, "--score", folders]), "/again", io);
+      return JSON.parse(files.get("/again/e3-summary.json")!) as E3Summary;
+    };
+    const eight = await score("/old");
+    expect([eight.cases, eight.notScored, eight.notRestored?.["e3-s3"]]).toEqual([8, ["e3-s3"], undefined]);
+    const both = await score("/old,/one");
+    const whole = JSON.parse(files.get("/run/e3-summary.json")!) as E3Summary;
+    expect([both.cases, both.notScored, both.notRestored]).toEqual([9, undefined, whole.notRestored]);
+    expect(both.configurations[0]!.totals).toEqual(whole.configurations[0]!.totals);
+    await expect(score("/run,/one")).rejects.toThrow(/Two folders .* e3-s3/);
+    expect(ai.calls).toHaveLength(calls);
+    expect(() => parseRunArgs([...ARGS, "--cases", "e3-s99"])).toThrow(/does not have/);
+    expect(() => parseRunArgs(["--cases", "e3-s3"])).toThrow(/--set e3/);
+  });
+
   it("stops before any call when the question set file does not exist", async () => {
     const { ai, io } = harness(() => undefined, new Map());
     await expect(runCommand(parseRunArgs(ARGS), "/out", io)).rejects.toThrow(/question set/);
