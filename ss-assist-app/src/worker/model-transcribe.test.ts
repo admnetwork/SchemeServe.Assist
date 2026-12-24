@@ -40,6 +40,10 @@ describe("workersAiTranscriber", () => {
     expect(await reply).toMatchObject({ end: "complete", unsure });
   });
 
+  it("gives an empty text when the text has only marks", async () => {
+    expect(await run(new FakeAi([{ reply: whisperReply(" ... ...", 28) }])).reply).toMatchObject({ end: "complete", text: "", unsure: false });
+  });
+
   it("gives an empty text for silence, which is not a bad reply", async () => {
     const { reply, reports } = run(new FakeAi([{ reply: whisperReply("", 5, 0) }]));
     expect(await reply).toMatchObject({ end: "complete", text: "", audioMs: 5000, speechMs: 0 });

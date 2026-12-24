@@ -30,6 +30,7 @@ describe("afterOverlap", () => {
     ["a sentence that the model made of the end", "wants a plan for the water, and a named person.", "There is no plan for the water, and a named person who signs it.", "person who signs it.", "person."],
     ["another last word", "when the turnover goes up, and the wages take...", "Then the turnover goes up, and the wages stay the same.", "stay the same.", "take..."],
     ["two other last words", "the water must be off, or the escape of water.", "Water must be off, or the escape on water cover stops.", "on water cover stops.", "of water."],
+    ["another word between the shared words", "so we ask once for the whole site, and...", "We ask once for the pole site, and then about the shed.", "and then about the shed.", "and..."],
     ["a broken word with a mark", "When there is no plan we decline, and I would like the word-", "When we decline, and I would like the wording of it", "wording of it", "word-"],
   ])("joins at the shared words with %s", (_, before, text, rest, broken) => {
     expect(afterOverlap(before, text)).toEqual({ text: rest, broken });
@@ -40,6 +41,7 @@ describe("afterOverlap", () => {
     ["four shared words with other words", "the roof of the shop is dry now", "Look at the roof of the shed"],
     ["no shared words", "The roof is flat.", "Now the walls."],
     ["a different first word", "the roof limit is", "Our limit is five."],
+    ["another word between few shared words", "the roof is flat", "The wall is flat too."],
     ["one shared word", "Is it flat", "Flat roofs cost more."],
     ["one shared word before a number", "the limit 5", "limit 500"],
     ["the same start of two sentences", "The roof is flat.", "The roof is old."],
