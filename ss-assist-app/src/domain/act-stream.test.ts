@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { ACT_ACCEPT, ACT_STREAM_TYPE, ACT_WORKING_LINE, actResultLine, wantsActStream, wholeActReply } from "./act-stream";
+import { describe, expect, it, vi } from "vitest";
+import { ACT_ACCEPT, ACT_STREAM_TYPE, ACT_WORKING_LINE, actPhaseLine, actResultLine, wantsActStream, wholeActReply } from "./act-stream";
 import { USAGE_EVENT_HEADER } from "./usage/job-context";
 
 // Slice 11 Task 36: the streamed form of an act reply. All values are made up.
@@ -25,6 +25,20 @@ describe("the streamed act reply", () => {
       expect([reply.status, reply.headers.get(USAGE_EVENT_HEADER), reply.headers.get("X-Other"), reply.headers.get("Content-Type")]).toEqual([429, "event-1", "kept", "application/json"]);
       expect(await reply.json()).toEqual(BODY);
     }
+  });
+
+  it("tells the phase of each line that has one, and accepts a line with no phase or with another one", async () => {
+    const other = '{"type":"working","phase":"other"}\n';
+    const text = `${ACT_WORKING_LINE}${actPhaseLine("thinking")}${ACT_WORKING_LINE}${other}${actPhaseLine("writing")}${actResultLine({ status: 200, body: BODY })}`;
+    const onPhase = vi.fn();
+    const reply = await wholeActReply(streamed(text, 30), onPhase);
+    expect(await reply.json()).toEqual(BODY);
+    expect(onPhase.mock.calls).toEqual([["thinking"], ["writing"]]);
+  });
+
+  // An old page reads only the type of a working line.
+  it("keeps the type of a working line in a line with a phase", () => {
+    expect(JSON.parse(actPhaseLine("writing"))).toEqual({ type: "working", phase: "writing" });
   });
 
   it("gives no usage event when the envelope has none", async () => {

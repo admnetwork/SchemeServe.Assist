@@ -1,11 +1,11 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { choicesReply, clefChoiceReply, FakeAi, fakeStream, firstPart, platformError, reasoningPart, sse, SSE_DONE, textPart, totalParts, withUsage, type FakeAiStep } from "../../../test/fake-ai";
 import { AUDIENCE, bundle, ISSUER, makeKeyPair, secret, signToken, validClaims, type TestKeyPair } from "../../../test/jwt";
-import { ACT_ACCEPT, ACT_STREAM_TYPE, ACT_WORKING_LINE, wholeActReply } from "../../domain/act-stream";
+import { ACT_ACCEPT, ACT_STREAM_TYPE, ACT_WORKING_LINE, actPhaseLine, wholeActReply } from "../../domain/act-stream";
 import { USAGE_EVENT_HEADER } from "../../domain/usage/job-context";
 import { waitingPart, runParts } from "../../ui/privacy/personal-run";
 import worker, { type Env } from "../index";
-import { SILENCE_MS } from "./chat";
+import { SILENCE_MS, THINKING_MS } from "./chat";
 
 // Slice 11 Task 36: a long act call keeps the connection to the browser open. The real Worker runs with a fake model and a
 // fake sink. All values are made up.
@@ -63,6 +63,8 @@ describe("POST /apps/assist/api/act, the streamed form", () => {
     const reader = response.body!.getReader();
     const next = async () => new TextDecoder().decode((await reader.read()).value);
     expect(await next()).toBe(ACT_WORKING_LINE);
+    expect(await next()).toBe(actPhaseLine("thinking"));
+    // The model sends nothing more, so no line says that it thinks.
     for (let time = 0; time < 400_000; time += SILENCE_MS) {
       const line = next();
       await vi.advanceTimersByTimeAsync(SILENCE_MS);
@@ -73,6 +75,37 @@ describe("POST /apps/assist/api/act, the streamed form", () => {
     vi.useRealTimers();
     await settled();
     expect(events).toHaveLength(1);
+  });
+
+  // Slice 11 Task 38.
+  it("tells when the model thinks and when it writes, at a limited rate, and never what or how much", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    let platform!: ReadableStreamDefaultController<Uint8Array>;
+    const stream = new ReadableStream<Uint8Array>({ start: (controller) => void (platform = controller) });
+    const put = async (chunk: string) => {
+      platform.enqueue(new TextEncoder().encode(chunk));
+      await vi.advanceTimersByTimeAsync(THINKING_MS / 10);
+    };
+    const { response, settled } = await send([{ reply: stream }]);
+    const text = response.text();
+    await put(sse(firstPart()));
+    for (let index = 0; index < 20; index += 1) await put(sse(reasoningPart("Made-up thought")));
+    for (const piece of NAMES) await put(sse(textPart(piece)));
+    for (const chunk of [sse(textPart("", "stop")), ...totalParts(600, 6, 512).map(sse), SSE_DONE]) await put(chunk);
+    const lines = (await text).trimEnd().split("\n").filter((line) => line !== ACT_WORKING_LINE.trimEnd());
+    vi.useRealTimers();
+    await settled();
+    const count = Math.ceil(NAMES.length / 10);
+    expect(lines.slice(0, -1).map((line) => `${line}\n`)).toEqual([...Array.from({ length: 2 }, () => actPhaseLine("thinking")), ...Array.from({ length: count }, () => actPhaseLine("writing"))]);
+    expect(JSON.parse(lines.at(-1)!)).toMatchObject({ type: "result", status: 200, body: { items: ITEMS } });
+  });
+
+  it("limits the lines when each part changes the phase", async () => {
+    const parts = Array.from({ length: 50 }, () => [sse(reasoningPart("Made-up")), sse(textPart(" "))]).flat();
+    const { response, settled } = await send([{ reply: fakeStream([sse(firstPart()), ...parts, sse(textPart(NAMES, "stop")), SSE_DONE]).stream }]);
+    const text = await response.text();
+    await settled();
+    expect(text.split("\n").filter((line) => line.includes("phase"))).toEqual([actPhaseLine("thinking").trimEnd(), actPhaseLine("writing").trimEnd()]);
   });
 
   // Each step is a function, because a stream can be read one time only.
@@ -119,7 +152,7 @@ describe("POST /apps/assist/api/act, the streamed form", () => {
     const text = response.text();
     await vi.advanceTimersByTimeAsync(3 * SILENCE_MS);
     [sse(textPart(NAMES, "stop")), ...totalParts(600, 6, 512).map(sse), SSE_DONE].forEach(put);
-    expect((await text).split("\n").filter((line) => line.includes("working"))).toHaveLength(4);
+    expect((await text).split("\n").filter((line) => `${line}\n` === ACT_WORKING_LINE)).toHaveLength(4);
     vi.useRealTimers();
     await settled();
     expect(events.map(figures)).toEqual([{ outcome: "ok", promptTokens: "600", cachedPromptTokens: "512", completionTokens: "6", neurons: neuronsFor(600, 512, 6) }]);
@@ -172,7 +205,10 @@ describe("POST /apps/assist/api/act, the streamed form", () => {
     const body = { task: "choose-option", kind: "gate", question: "Loss of rent cover?", evidence: "Rent of £9,000 each year.", options: ["Yes", "No"] };
     const { response } = await send([{ reply: clefChoiceReply({ option_1: 0.9, option_2: 0.1 }) }], { body });
     expect(typeOf(response)).toBe(ACT_STREAM_TYPE);
-    expect(await (await wholeActReply(response)).json()).toMatchObject({ option: "Yes" });
+    // Clef has no stream, so nothing tells a phase.
+    const onPhase = vi.fn();
+    expect(await (await wholeActReply(response, onPhase)).json()).toMatchObject({ option: "Yes" });
+    expect(onPhase).not.toHaveBeenCalled();
   });
 
   it.each<[string, () => Options, number]>([

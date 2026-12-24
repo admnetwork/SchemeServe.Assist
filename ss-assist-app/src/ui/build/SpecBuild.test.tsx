@@ -9,6 +9,8 @@ import { referenceBundle, zipOf } from "../../../test/reference-bundle";
 import { PLAN, REPLIES, SPEC, addColumns, addPage, addQuestion, modelFailure, planReply, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
 import { buildIds, type BuiltBundle } from "../../domain/build/built-bundle";
 import { checkBundle } from "../../domain/bundle/check";
+import { ACT_STREAM_TYPE, actPhaseLine } from "../../domain/act-stream";
+import { PHASE_TEXT } from "../parts/model-progress";
 import { BUILD_TEXT, BuildPanel } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
 import { REFERENCE_TEXT } from "./ReferenceStep";
@@ -176,6 +178,13 @@ describe("the section calls", () => {
     ]);
     expect(calls[1]!.section.text).toContain("Ask each property");
     expect(JSON.stringify(calls[2]!.index)).toContain('"columns":["Street","Use"]');
+  });
+
+  // Slice 11 Task 38.
+  it("say that the model thinks, after the section", async () => {
+    const stream = new ReadableStream<Uint8Array>({ start: (controller) => controller.enqueue(new TextEncoder().encode(actPhaseLine("thinking"))) });
+    await toBuild(specAct({ section: () => new Response(stream, { headers: { "content-type": ACT_STREAM_TYPE } }) }));
+    await waitFor(() => expect(status()).toContain(`${SPEC_BUILD_TEXT.building(1, 3, "1. Proposer")} ${PHASE_TEXT.thinking}`));
   });
 
   it("keep a built section, with its open question and no Run again", async () => {
