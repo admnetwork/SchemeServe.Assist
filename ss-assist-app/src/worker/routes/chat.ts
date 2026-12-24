@@ -27,7 +27,7 @@ import { chatLine, type ChatErrorKind, type ChatEvent } from "../../domain/chat/
 import { isEnvironmentName } from "../../domain/environments";
 import { originAllowed, type AccessAllowed, type AccessEnv } from "../access";
 import { ModelError, type ChatEnd, type ChatRequest, type Model, type ReasoningEffort } from "../model";
-import { CHAT_SYSTEM_TEXT } from "../prompts/chat";
+import { chatSystemText } from "../prompts/chat";
 import { checkLimit, type RateLimiter } from "../rate-limit";
 import type { RouteObserver } from "../usage/collector";
 import { BYTES_PER_TOKEN, isJson, MAX_BODY_BYTES, MODEL_WINDOW_TOKENS, modelErrorStatus, readLimited, type ActResult } from "./act";
@@ -92,8 +92,8 @@ export async function chat(request: Request, env: AccessEnv & ChatLimitEnv, acce
   const read = readChatRequest(body);
   if (!read.ok) return refuse(400, "bad_request", read.message);
 
-  const { messages, mode, tools } = read.request;
-  const call: ChatRequest = { task: "chat", messages: [{ role: "system", content: CHAT_SYSTEM_TEXT }, ...messages], tools, effort: CHAT_EFFORTS[mode] };
+  const { messages, mode, tools, today } = read.request;
+  const call: ChatRequest = { task: "chat", messages: [{ role: "system", content: chatSystemText(today) }, ...messages], tools, effort: CHAT_EFFORTS[mode] };
   // A high estimate, as in act.ts, so that the platform never cuts the conversation.
   const bytes = new TextEncoder().encode(JSON.stringify([call.messages, tools])).length;
   if (bytes / BYTES_PER_TOKEN > MODEL_WINDOW_TOKENS) {

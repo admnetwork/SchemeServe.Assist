@@ -1,6 +1,7 @@
+import { dayAndDate } from "../../domain/case/date-words";
 import { canBuildText, cannotBuildText } from "../../domain/change/can-build";
 
-// The system message of the chat (slice 13 Task 7). It is the same for each request, so that cached input applies.
+// The fixed part of the system message of the chat (slice 13 Task 7). It is the same for each request, so that cached input applies.
 // It holds no source text, no record value, and no text of the person. E7 (Task 18) measures it.
 // Spec: docs/specs/doing/slice-13-chat-and-generation.md, "What it feels like" and "The injection boundary".
 
@@ -25,3 +26,6 @@ export const CHAT_SYSTEM_TEXT = [
   "Use plain, short text. You can use paragraphs, lists, bold text, code, and tables. Do not use links, images, or HTML.",
   "When the person wants to report a fault of Assist, call report_problem with a draft of the words. For an opinion or an idea about Assist, call give_feedback. Both forms also have a button below the message box: \"Report a problem\" and \"Give feedback\". The person copies or downloads the file and sends it. Assist sends it to nobody, so never say that you sent or filed a report.",
 ].join("\n");
+
+// The date comes last, so that the start of the request stays the same on each day. today is a calendar date that the route checked.
+export const chatSystemText = (today: string | undefined): string => (today === undefined ? CHAT_SYSTEM_TEXT : `${CHAT_SYSTEM_TEXT}\nToday is ${dayAndDate(today)}.`);

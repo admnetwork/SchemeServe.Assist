@@ -1,5 +1,6 @@
 import { checkCaseRequest, LIST_STATUSES, parseCaseRequest, type ListSchemeCasesRequest } from "../../case/case-request";
-import { CASE_DATE_TYPES, CASE_TYPES } from "../../case/statuses";
+import { dateWords } from "../../case/date-words";
+import { CASE_DATE_TYPES, CASE_TYPES, type CaseDateType } from "../../case/statuses";
 import type { ParseIssue } from "../../question-set/parse";
 import { GROUP_BY_VALUES, SHOW_VALUES } from "../../rules/filter";
 import { parseViewRequest, RULE_CHECK_IDS, type FilterRequest, type RuleCheckId } from "../../rules/view-request";
@@ -251,6 +252,15 @@ const LIST_NOTE = [
   "Do not say that you cannot find a case.",
 ].join(" ");
 
+const DATE_WORDS: Readonly<Record<CaseDateType, string>> = { CreatedDate: "created", ModifiedLastDate: "last modified", InceptionDate: "inception", RenewalDate: "renewal due" };
+
+// The dates of a list in words, such as "created from 14 December 2026 to 20 December 2026". Undefined with no date.
+function listDates({ dateType = "CreatedDate", from, to }: ListSchemeCasesRequest): string | undefined {
+  if (from === undefined && to === undefined) return undefined;
+  const range = [...(from === undefined ? [] : [`from ${dateWords(from)}`]), ...(to === undefined ? [] : [`${from === undefined ? "up to" : "to"} ${dateWords(to)}`])];
+  return [DATE_WORDS[dateType], ...range].join(" ");
+}
+
 const countNote = ({ shown, total, notReadable }: ListShown, what: string): string =>
   `The page shows ${shown} of ${total} ${what}.${notReadable > 0 ? ` Assist could not read ${notReadable} more.` : ""}${shown + notReadable < total ? " The person can read more with a button of the list, or can set a filter." : ""} ${LIST_NOTE}`;
 
@@ -260,7 +270,7 @@ export const listCases: ChatTool<ListSchemeCasesRequest> = {
   source: "scheme",
   inAddress: true,
   description:
-    "Show the cases of the open scheme to the person, with the filters that you give. A call sets every filter: a filter that you leave out is off. You get the number of cases only. The person sees the rows and opens a case.",
+    "Show the cases of the open scheme to the person, with the filters that you give. A call sets every filter: a filter that you leave out is off. You get the number of cases only. The person sees the rows and opens a case. Calculate from and to from the date of today, which you have. Both include the whole day. A week starts on Monday, so last week is the Monday to the Sunday before this week. Give to only when the person gives an end, such as a week, a month, or a day.",
   help: "Lists the cases of the open scheme in the page. The chat gets the number of cases only.",
   schema: {
     type: "object",
@@ -284,10 +294,19 @@ export const listCases: ChatTool<ListSchemeCasesRequest> = {
   run: onOpenScheme("Assist could not list the cases.", async (request, { environment, scheme }, { views }) => {
     const checked = checkCaseRequest(request, { environment, canWrite: false, accessGroup: undefined, schemeId: scheme.schemeId, caseId: null });
     if (!checked.ok) return refused(checked.request.reason, checked.request.reason);
+    const { dateType, from, to } = request;
+    const words = listDates(request);
+    const dates = { ...(dateType === undefined ? {} : { dateType }), ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) };
     return shownResult(await views.listCases(request), (list) => ({
       state: "done",
-      text: sourceText({ source: "the case list of the open scheme", environment, scheme, note: countNote(list, "case records"), data: { shown: list.shown, total: list.total } }),
-      line: `Listed the cases of the scheme: the page shows ${list.shown} of ${list.total}`,
+      text: sourceText({
+        source: "the case list of the open scheme",
+        environment,
+        scheme,
+        note: [countNote(list, "case records"), ...(words === undefined ? [] : [`The list has the cases ${words}. Tell the person these dates.`])].join(" "),
+        data: { shown: list.shown, total: list.total, ...(words === undefined ? {} : { dates }) },
+      }),
+      line: `Listed the cases of the scheme${words === undefined ? "" : `, ${words}`}: the page shows ${list.shown} of ${list.total}`,
     }));
   }),
 };

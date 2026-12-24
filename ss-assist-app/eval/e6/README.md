@@ -92,7 +92,7 @@ The refusal cases are not in the status-only score, because their expected kind 
 - The tool checks run as in the page. A status that the words of the person do not name opens no proposal, so it gives no reply.
 - A turn with no such call gives `none`. A reply in words, such as a question, is thus correct for a case that expects `none`.
 - The lines go to `e6-chat.jsonl`, with the text and the tools of each turn. The totals go to `e6-chat-summary.json`.
-- The chat does not get `today`, so the relative dates of the list cases measure what the chat does with no date.
+- The chat gets the date `today` of the fixture, as it gets the date of the person in the page.
 
 ## Rules for a new case
 

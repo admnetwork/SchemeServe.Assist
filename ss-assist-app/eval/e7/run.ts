@@ -17,10 +17,12 @@ export type E7Result = { id: string; mode: ChatMode; run: number; text: string; 
 
 // One turn of the chat. messages has the conversation so far, and the function adds to it. state is the state of the page.
 // until ends the turn after a round of calls, for a run that needs no last words.
-export type ChatTurn = Readonly<{ messages: ChatTurnMessage[]; state: ChatState; ports: ChatPorts; mode: ChatMode; base: string; until?: () => boolean; request?: (url: string, init: RequestInit) => Promise<Response> }>;
+export type ChatTurn = Readonly<{ messages: ChatTurnMessage[]; state: ChatState; ports: ChatPorts; mode: ChatMode; base: string; today?: string; until?: () => boolean; request?: (url: string, init: RequestInit) => Promise<Response> }>;
+// The date of a run is fixed, so that each run measures the same request.
+const TODAY = "2026-12-24";
 export type TurnResult = { text: string; tools: string[]; modelCalls: number; error?: string };
 
-export async function runTurn({ messages, state, ports, mode, base, until, request = (url, init) => fetch(url, init) }: ChatTurn): Promise<TurnResult> {
+export async function runTurn({ messages, state, ports, mode, base, today = TODAY, until, request = (url, init) => fetch(url, init) }: ChatTurn): Promise<TurnResult> {
   const send = (_: unknown, init?: RequestInit) => request(`${base}/chat`, { method: "POST", body: init?.body, headers: { "content-type": "application/json", origin: base } });
   const { said, replied } = conversationOf(messages);
   const tools: string[] = [];
@@ -55,7 +57,7 @@ export async function runTurn({ messages, state, ports, mode, base, until, reque
     let text = "";
     let calls: readonly { id: string; name: string; arguments: string }[] = [];
     modelCalls += 1;
-    for await (const event of sendChat(send as never, { messages, mode, tools: CHAT_TOOLS.map(({ name }) => name) }, new AbortController().signal, { data: "real" })) {
+    for await (const event of sendChat(send as never, { messages, mode, tools: CHAT_TOOLS.map(({ name }) => name), today }, new AbortController().signal, { data: "real" })) {
       if (event.type === "text") text += event.text;
       else if (event.type === "error") return done(event.error);
       else if (event.type === "end") {

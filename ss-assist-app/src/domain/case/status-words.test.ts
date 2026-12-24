@@ -73,6 +73,7 @@ describe("statusOfPerson", () => {
     ["Don't call the client. Lapse it.", "Lapsed", true],
     ["It is not on cover yet, put it on cover.", "On Cover", true],
     ["It was not taken up.", "NTU", true],
+    ["Do not forget to lapse it.", "Lapsed", true],
     ["Mark it as not taken up, please.", "NTU", true],
     ["The client did not renew, so lapse it.", "Lapsed", true],
     ["Cancel it, not tomorrow but now.", "Cancelled", true],

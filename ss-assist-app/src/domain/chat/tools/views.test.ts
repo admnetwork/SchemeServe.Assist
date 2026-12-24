@@ -131,8 +131,8 @@ describe("list_cases", () => {
     const listCases = ok({ shown: 100, total: 240, notReadable: 2 });
     const outcome = await run("list_cases", { statuses: ["Quotation"], from: "2026-01-01" }, { listCases });
     expect(listCases).toHaveBeenCalledWith({ kind: "list-scheme-cases", statuses: ["Quotation"], from: "2026-01-01" });
-    expect(outcome).toMatchObject({ state: "done", line: "Listed the cases of the scheme: the page shows 100 of 240" });
-    expect(dataOf(outcome.text)).toEqual({ scheme: OPEN.scheme, shown: 100, total: 240 });
+    expect(outcome).toMatchObject({ state: "done", line: "Listed the cases of the scheme, created from 1 January 2026: the page shows 100 of 240" });
+    expect(dataOf(outcome.text)).toEqual({ scheme: OPEN.scheme, shown: 100, total: 240, dates: { from: "2026-01-01" } });
     const note = noteOf(outcome.text);
     expect(note).toContain("The page shows 100 of 240 case records.");
     expect(note).toContain("Assist could not read 2 more.");

@@ -84,7 +84,7 @@ export async function chatCaseLine(c: E6Case, base: string, chatHash: string, re
   });
   const messages = [...(state.scheme ? openSchemeMessages(state, "page-0", false) : []), { role: "user" as const, content: c.request }];
   // An open of a case can be the first step of a proposal, so the turn goes on after it.
-  const { text, tools, modelCalls, error }: TurnResult = await run({ messages, state, ports, mode: "fast", base, request, until: () => value.kind !== "none" && value.kind !== "open-case" });
+  const { text, tools, modelCalls, error }: TurnResult = await run({ messages, state, ports, mode: "fast", base, today: c.context.today, request, until: () => value.kind !== "none" && value.kind !== "open-case" });
   return { caseId: c.id, chatHash, value, tools, text, modelCalls, ...(error ? { error } : {}) };
 }
 

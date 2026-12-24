@@ -1,7 +1,9 @@
+import { isCalendarDate } from "../case/case-request";
 import { toolDefinitions, type ToolDefinition } from "./registry";
 import type { ToolCall } from "./tool";
 
-// The body of POST /apps/assist/api/chat: { messages, mode, tools }. tools has the names of registry tools.
+// The body of POST /apps/assist/api/chat: { messages, mode, tools, today }. tools has the names of registry tools. today is the date of
+// the person as YYYY-MM-DD. A page of an older version sends none.
 // The Worker sets the system message, the tool definitions, and the effort. So a body that has one of them is refused.
 
 export const CHAT_MODES = ["fast", "deep"] as const;
@@ -21,10 +23,10 @@ export type ChatTurnMessage =
   | { role: "assistant"; content: string; calls?: readonly ToolCall[] }
   | { role: "tool"; callId: string; content: string };
 
-export type ChatRequestBody = { messages: readonly ChatTurnMessage[]; mode: ChatMode; tools: readonly string[] };
+export type ChatRequestBody = { messages: readonly ChatTurnMessage[]; mode: ChatMode; tools: readonly string[]; today?: string };
 
 export type ReadChatRequest =
-  | { ok: true; request: { messages: ChatTurnMessage[]; mode: ChatMode; tools: ToolDefinition[] } }
+  | { ok: true; request: { messages: ChatTurnMessage[]; mode: ChatMode; tools: ToolDefinition[]; today?: string } }
   | { ok: false; message: string };
 
 type Fields = Record<string, unknown>;
@@ -100,12 +102,14 @@ function readMessages(value: unknown): ChatTurnMessage[] | string {
 // Read a body strictly.
 export function readChatRequest(value: unknown): ReadChatRequest {
   const refuse = (message: string): ReadChatRequest => ({ ok: false, message });
-  if (!hasOnly(value, ["messages", "mode", "tools"])) return refuse("The request body can hold only messages, mode, and tools.");
+  if (!hasOnly(value, ["messages", "mode", "tools", "today"])) return refuse("The request body can hold only messages, mode, tools, and today.");
   const mode = CHAT_MODES.find((known) => known === value.mode);
   if (mode === undefined) return refuse("mode must be fast or deep.");
+  const { today } = value;
+  if (today !== undefined && !isCalendarDate(today)) return refuse("today must be a date as YYYY-MM-DD.");
   const read = toolDefinitions(value.tools);
   if (!read.ok) return refuse("tools must be a list of different tool names that Assist has.");
   const messages = readMessages(value.messages);
   if (typeof messages === "string") return refuse(messages);
-  return { ok: true, request: { messages, mode, tools: read.tools } };
+  return { ok: true, request: { messages, mode, tools: read.tools, ...(today === undefined ? {} : { today }) } };
 }

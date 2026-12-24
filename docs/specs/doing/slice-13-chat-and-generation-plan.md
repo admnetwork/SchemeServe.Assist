@@ -507,8 +507,6 @@ H: 45 -> 46    47    48 (docs, last)
 
 **Point for Nic:** a user below `Administrators` can set Pending only from Draft, Quotation, User Saved, and More Info. This is a safe rule of Assist, not a rule of Core. Is the list right? It is `TO_PENDING` in `src/domain/case/status-access.ts`. See [R26](../../core-issues/r26-proceed-no-status-check.md).
 
-**Point for Nic:** the chat does not know the date of today. A request such as "cases from last week" can thus get wrong dates, or a question. The filters of the list show the dates.
-
 **Verification:**
 - [x] The tests of the case request and the ingestion pass.
 - [ ] The agent runs E6 through the chat path and records the score.

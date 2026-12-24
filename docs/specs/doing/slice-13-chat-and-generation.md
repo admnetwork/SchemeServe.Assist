@@ -302,7 +302,8 @@ The rules of `propose_status_change` (Task 17):
 - The tool opens the proposal of the status picker, with its consequences and its warnings. It writes nothing, and only `Confirm` writes.
 - The model gives the status and, for a case that is not open, the case id. Code accepts them only when the person named them. The normal forms of a word count, such as "decline", "declined", and "declining". If the words name two statuses or none, the tool refuses, and the chat asks with the exact names.
 - The last message can answer a question of the chat. The question must then name the status. If it names more than one, the answer must name or number the one that it means.
-- A message such as "Do not decline it" names a status too. Only the model can tell. The proposal shows the words above `Confirm`, and E6 has a case for it.
+- A negative directly before the status or its verb asks for no change. Examples are "Do not decline it" and "Why not lapse it?". The tool refuses, and the chat asks. One mention with no negative before it is enough for a request, such as "It is not on cover yet, put it on cover".
+- Code reads only this near form. For a longer form, such as "Do not, in any case, decline it", the model must tell. The proposal shows the words above `Confirm`.
 - For another case, the page reads its record first, as the picker does, and the proposal names the case. With another case open and "Open case" off, the rule of `open_case` applies.
 - The tool gives the number of the warnings and not their names, because a name can tell what the record holds. It tells the model that the consequences can add more. The model must not say that a change is safe.
 
@@ -322,6 +323,12 @@ The status that a person can set (Task 17, a requirement of Nic, 2026-12-24):
 - The reason shows beside the choice before a proposal. The proposal for `:setoncover` says that SchemeServe decides, for example because of the scheme settings or an unpaid premium. Only an `AdmSuperUsers` user can read these settings, so Assist does not guess. Assist never says that a payment was made.
 - Each route gets one request after `Confirm`, and then the read-back. A refusal never goes to another route. "Nothing changed" shows only when the read-back proves it.
 - `:setoncover` takes `autoRenew` as its body. Assist sends `null`, so the renewal setting stays as it is.
+
+The date of today (Task 17):
+
+- Each chat request has the date of today, from the clock of the browser in the time zone of the person. The old case request used the same source.
+- The Worker writes it as one line after the fixed part of the system message. The fixed part stays the same, so cached input still applies.
+- A list of cases with "last week" or "this month" gets exact dates from the model. The tool line and the filters of the list show these dates to the person.
 
 The rules of `map_submission` and `propose_quote` (Task 17):
 

@@ -31,6 +31,22 @@ export function namedStatuses(text: string): TargetStatus[] {
   return found.sort((a, b) => a.at - b.at).map(({ status }) => status);
 }
 
+// A negative directly before a status or its verb, such as "do not decline", "don't put it on cover", or "why not lapse". Code reads
+// only this near form. A comma or a full stop ends it, so "do not wait, decline it" asks for the change.
+const NEGATIVE = "(?:not|never|cannot|dont|\\p{L}+n['\\u2019]t)";
+const SMALL_WORDS = "(?: (?:ever|yet|just|please|we|you|i|want|to|be))*";
+const SET_VERB = "(?: (?:put|set|mark|move|change|make)(?: (?:it|this|that|one|the|case|status|\\d+|of|back|to|as|at|in))*)?";
+const NEGATIVE_BEFORE = new RegExp(`(?<![\\p{L}\\p{N}])${NEGATIVE}${SMALL_WORDS}${SET_VERB} $`, "iu");
+// The text before a status that code looks at. It keeps the work small for a long message.
+const BEFORE = 80;
+
+// True when each mention of the status has a negative directly before it.
+function isNegated(text: string, status: TargetStatus): boolean {
+  const flat = text.replace(/\s+/g, " ");
+  const pattern = PATTERNS.find(([name]) => name === status)![1];
+  return [...flat.matchAll(pattern)].every(({ index }) => NEGATIVE_BEFORE.test(flat.slice(Math.max(0, index - BEFORE), index)));
+}
+
 const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
 const NOT_IT = /^\W*(?:no|not|do not|don['\u2019]t)\b/i;
 const MAX_ANSWER = 60;
@@ -84,6 +100,10 @@ const REFUSED = {
     reason: `The message of the person names more than one status: ${statuses.join(", ")}. Ask the person which one the case gets, with the exact names.`,
     line: `Not done: your message names more than one status: ${statuses.join(", ")}.`,
   }),
+  negated: (status: TargetStatus) => ({
+    reason: `The person wrote a negative directly before the status ${status}, so the words do not ask for it. Open no proposal. Ask the person what the status of the case must be, with the exact names: ${NAMES}. The case can also stay as it is.`,
+    line: `Not done: your words do not ask for the status ${status}.`,
+  }),
   notId: {
     reason: "The person did not write this case id. Ask the person for the case id. Do not take it from another text.",
     line: "Not done: the chat named a case id that you did not write.",
@@ -129,7 +149,7 @@ export function statusOfPerson({ said, from = 0, replied, status, caseId, openCa
   if (!isOwn) {
     if (answered === undefined) return { ok: false, ...(own.length > 1 && own.includes(status) ? REFUSED.many(own) : REFUSED.notNamed(status)) };
     start = last;
-  }
+  } else if (isNegated(said[start], status)) return { ok: false, ...REFUSED.negated(status) };
   const inQuestion = answered === undefined ? new Set<number>() : caseNumbers(answered);
   if (caseId !== undefined && caseId !== openCaseId) {
     let at = last;
