@@ -27,10 +27,12 @@ type Candidate = { kind: FormKind; from: number; to: number; id?: string };
 const SMALL_WORDS = "(?:(?:no|nos|number|num|nr|ref|reference|code|is|of|the|registration|registered|reg|firm)[^a-z0-9]{1,12}){0,4}";
 const labelled = (words: string, value: string) => new RegExp(`(?<![a-z0-9])(?:${words})[^a-z0-9]{0,12}${SMALL_WORDS}(${value})(?![a-z0-9])`, "g");
 
-const CURRENT_PLATE = "[a-z]{2}\\d{2}[ -]?[a-z]{3}";
+// No plate starts with I, so "in10 day" is not one.
+const CURRENT_PLATE = "[a-hj-z][a-z]\\d{2}[ -]?[a-z]{3}";
 const OLD_PLATE = "[a-z]\\d{1,3} ?[a-z]{3}|[a-z]{3} ?\\d{1,3} ?[a-z]";
 const VEHICLE_WORDS = "registration|reg|vrm|vehicle|van|car|lorry|number ?plate|index";
 
+// Two years with a space, such as "company 2026 2027", are no company number.
 // Each form with its words, in the order of its right to a place. isUpper: the text writes the letters as capitals.
 const LABELLED: readonly { kind: FormKind; form: RegExp; isUpper?: boolean }[] = [
   { kind: "Sort code", form: labelled("sort ?code|s/c", "\\d{2}[ ./-]?\\d{2}[ ./-]?\\d{2}") },
@@ -39,7 +41,7 @@ const LABELLED: readonly { kind: FormKind; form: RegExp; isUpper?: boolean }[] =
   { kind: "VAT number", form: labelled("vat|v\\.a\\.t", "(?:gb ?)?\\d{3}[ -]?\\d{4}[ -]?\\d{2}(?:[ -]?\\d{3})?") },
   { kind: "FCA number", form: labelled("fca|frn|firm reference|financial conduct authority", "\\d{6,7}") },
   { kind: "Charity number", form: labelled("charity|charity commission", "\\d{6,7}(?:-\\d{1,2})?|sco?\\d{5,6}") },
-  { kind: "Company number", form: labelled("company|co\\.? (?:no|number|reg)|companies house|registered in (?:england(?: (?:and|&) wales)?|wales|scotland|northern ireland)|registration|registered|crn", "\\d{6,8}|\\d{4} \\d{4}|[a-z]{2}\\d{6}") },
+  { kind: "Company number", form: labelled("company|co\\.? (?:no|number|reg)|companies house|registered in (?:england(?: (?:and|&) wales)?|wales|scotland|northern ireland)|registration|registered|crn", "\\d{6,8}|(?!(?:19|20)\\d{2} (?:19|20))\\d{4} \\d{4}|[a-z]{2}\\d{6}") },
   { kind: "Passport number", form: labelled("passport", "\\d{9}|[a-z]{1,2}\\d{7}") },
   { kind: "Tax reference", form: labelled("utr|unique taxpayer(?: reference)?", "\\d{5} ?\\d{5}") },
   { kind: "Vehicle registration", form: labelled(VEHICLE_WORDS, CURRENT_PLATE) },

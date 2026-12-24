@@ -1161,6 +1161,10 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 
 **Description:** Points 3 to 6 of the same section. Code replaces each value. The person reviews the original beside the clean copy, then downloads it.
 
+**Notes from Task 42:**
+- One place can go across table cells or rows, such as "Jane |\n| Penworth". A plain replacement then breaks the table.
+- The quote of one letter, such as "B" for a person, also takes the letter in "Class B" and "Plan B". The person must be able to refuse one place.
+
 **Acceptance criteria:**
 - [ ] The person can add, change, or refuse a replacement. The same value gets the same new value.
 - [ ] A search for each original value and its parts blocks the download on a match.

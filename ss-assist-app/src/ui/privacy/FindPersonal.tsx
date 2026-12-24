@@ -49,7 +49,8 @@ const FAILURE_TEXT: Readonly<Record<UnitFailureKind, string>> = {
 const linesOf = ({ number, fromLine, toLine }: PartProgress) => `${number} (lines ${fromLine} to ${toLine})`;
 
 // Two fast presses must not do two actions, because one of them sends the original text. So a press does nothing for this time
-// after the buttons changed. A test can set another time.
+// after the buttons changed. "Stop" has no such time: it must always work at once, and a second press on it finds no button.
+// A test can set another time.
 export const pressGuard = { ms: 600 };
 
 type Props = { session: Session; fetch: FetchLike; onSessionEnded: () => void; onUnsent?: ReportUnsent };
@@ -149,7 +150,7 @@ function Search({ document, run, onFind, onStop, onRemove, line }: SearchProps) 
           </button>
         )}
         {isWorking && (
-          <button key="stop" type="button" className="small-button" onClick={guarded(onStop)}>
+          <button key="stop" type="button" className="small-button" onClick={onStop}>
             Stop
           </button>
         )}

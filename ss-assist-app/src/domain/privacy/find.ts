@@ -211,10 +211,12 @@ export function findPersonal(text: string, items: readonly ModelItem[]): { value
       const letter = isPerson ? INITIAL.exec(flatten(raw).text)?.[1] : undefined;
       return letter === undefined ? [] : initialPlaces(flat, letter);
     }
+    // The text can hold the whole name and the broken name. So both searches run, and a place counts one time.
     const places = placesOf(flat, quote, isPerson);
-    if (places.length > 0) return places;
     const looseQuote = loosen(flatten(quote), quote).text.trim();
-    return looseQuote === "" ? [] : placesOf((loose ??= loosen(flat, text)), looseQuote, isPerson);
+    const more = looseQuote === "" ? [] : placesOf((loose ??= loosen(flat, text)), looseQuote, isPerson);
+    const isNew = (one: { start: number; end: number }) => !places.some(({ start, end }) => one.start < end && start < one.end);
+    return [...places, ...more.filter(isNew)].sort((a, b) => a.start - b.start);
   };
   const refused = new Map<string, ModelItem>();
   const seen = new Set<string>();
