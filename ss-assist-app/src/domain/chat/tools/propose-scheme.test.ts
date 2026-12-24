@@ -68,7 +68,7 @@ describe("propose_scheme_change", () => {
   it("needs the start of the request beside an open proposal, because the scheme edit does not get that proposal", async () => {
     const without = await propose({}, { ...STATE, draft: 2 });
     expect(without.sent).toEqual([]);
-    expect(without.outcome.text).toContain("first words of the message that asked for it");
+    expect(without.outcome.text).toContain("first words of the message that asked for proposal 2");
     expect((await propose({ from: "Add a roof" }, { ...STATE, draft: 2 })).sent).toEqual([["Add a roof age question.", "Make it required."]]);
     expect(noteOf((await propose({ from: "Add a roof" })).outcome.text)).toContain('with from "Add a roof age question."');
   });

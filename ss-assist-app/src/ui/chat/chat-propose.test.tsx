@@ -2,12 +2,15 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callOf, done, reply, say, storedChoice, turnChatOn } from "../../../test/chat-page";
+import { lockRoutes } from "../../../test/edit-lock-double";
 import { noteOf, rawRule } from "../../../test/chat-reads";
 import { deferred, fakeAccessToken, fakeFetch, json, type FakeFetch } from "../../../test/fake-fetch";
 import { question, setWithPages } from "../../../test/question-set-builder";
 import type { ChatTurnMessage } from "../../domain/chat/request";
 import type { ChatEvent } from "../../domain/chat/stream";
+import { SCHEME_EDIT_KEYS } from "../../worker/routes/act";
 import { App } from "../App";
+import { BODY_KEYS } from "../useSchemeEdit";
 
 // A scheme change from the chat in the whole app (slice 13 Task 16). All people, cases, schemes, and texts are made up.
 // Many steps in one app take some seconds on a slow machine.
@@ -462,6 +465,114 @@ describe("an answer to a question of the chat", () => {
     expect(line).toContain("Write the whole request in one message without it");
     expect(line).not.toContain("Exampleton");
     expect(acts(api)).toEqual([]);
+  });
+});
+
+describe("a reply that names a proposal that does not exist", () => {
+  const CLAIM = "I've opened a proposal for it. The proposal waits for your Confirm.";
+  const NONE = "No proposal is open for this message.";
+
+  it("lets the model go on one time, and the proposal then opens", async () => {
+    const api = server([[say(CLAIM), done()], propose("c1"), [say("Proposal 2 is open."), done()]], { [ACT_URL]: () => edit(ROOF_AGE) });
+    await start(api);
+    await openScheme();
+    await send(REQUEST);
+    await proposal(2);
+    expect(acts(api)[0].request).toBe(REQUEST);
+    expect(messages(api).some(({ role, content }) => role === "tool" && content.includes("you did not call propose_scheme_change"))).toBe(true);
+    // The text of Assist is no message of the person.
+    expect(messages(api).filter(({ role }) => role === "user")).toHaveLength(1);
+    expect(log().textContent).not.toContain(NONE);
+  });
+
+  it("shows a line of Assist when the model says it again", async () => {
+    const api = server([[say(CLAIM), done()], [say(CLAIM), done()]]);
+    await start(api);
+    await openScheme();
+    await send(REQUEST);
+    expect(log().textContent).toContain(NONE);
+    expect(api.calls.filter(({ url }) => url === CHAT_URL)).toHaveLength(2);
+    expect(acts(api)).toEqual([]);
+  });
+
+  it("leaves an offer and a true claim as they are", async () => {
+    const api = server([[say("I can open a proposal. Which page?"), done()], propose("c1", { from: "Add a" }), [say(CLAIM), done()], [say("The proposal is still open."), done()]], { [ACT_URL]: () => edit(ROOF_AGE) });
+    await start(api);
+    await openScheme();
+    await send(REQUEST);
+    await send("On the first page of the set.");
+    await proposal(2);
+    await send("What is open now?");
+    expect(api.calls.filter(({ url }) => url === CHAT_URL)).toHaveLength(4);
+    expect(log().textContent).not.toContain(NONE);
+  });
+});
+
+describe("the state of the proposals of the conversation", () => {
+  // The data of the last result that names the open scheme.
+  const states = (api: FakeFetch) => messages(api).filter(({ role, content }) => role === "tool" && content.includes('"proposals"')).at(-1)?.content;
+
+  it("goes to the model with each message, from the page and not from the conversation", async () => {
+    const api = server([propose("c1"), [say("There."), done()], [say("Yes."), done()]], { [ACT_URL]: () => edit(ROOF_AGE) });
+    await start(api);
+    await openScheme();
+    await send(REQUEST);
+    await proposal(2);
+    await send("Is it open now?");
+    expect(states(api)).toContain('"proposals":[{"number":2,"state":"open"}]');
+    // The server of this test refuses each write.
+    fireEvent.click(confirm());
+    await waitFor(() => expect(panel().queryByRole("button", { name: /^Confirm/ })).toBeNull());
+    await waitFor(() => expect(composer().disabled).toBe(false));
+    await send("And now?");
+    expect(states(api)).toContain('"proposals":[{"number":2,"state":"not-saved"}]');
+    press("New conversation");
+    await send("What is open now?");
+    expect(states(api)).toBeUndefined();
+  });
+});
+
+describe("the state of a proposal that the person saved, or that another one replaced", () => {
+  const last = (api: FakeFetch) => messages(api).filter(({ role, content }) => role === "tool" && content.includes('"proposals"')).at(-1)?.content;
+
+  it("says closed for the replaced one and saved after the save, and the next request then goes alone", async () => {
+    let saved: unknown = SET("What is the new roof made of?");
+    const api = server([propose("c1"), [say("There."), done()], propose("c2", { from: "Add a" }), [say("There."), done()], [say("Saved."), done()], propose("c3"), [say("There."), done()]], {
+      [ACT_URL]: () => edit(ROOF_AGE),
+      "/questionsets/scheme/40055/saved": () => json(200, saved),
+      "/questionsets/scheme/40055/": (init) => {
+        saved = JSON.parse(String(init.body));
+        return json(200, saved);
+      },
+      ...Object.fromEntries(Object.entries(lockRoutes("https://dev.invalid", 40055)).map(([url, handler]) => [new URL(url).pathname, (init: RequestInit) => handler(url, init)])),
+    });
+    await start(api);
+    await openScheme();
+    await send(REQUEST);
+    await proposal(2);
+    await send("Make it required.");
+    await proposal(3);
+    fireEvent.click(confirm());
+    await panel().findByRole("list", { name: "Results" });
+    await waitFor(() => expect(composer().disabled).toBe(false));
+    await send("What is the state now?");
+    expect(last(api)).toContain('"proposals":[{"number":2,"state":"closed"},{"number":3,"state":"saved"}]');
+    await send("Make the question RoofType optional.");
+    // No proposal is open, so the tool needs no from, and the saved request does not go again.
+    expect(acts(api).at(-1)?.request).toBe("Make the question RoofType optional.");
+  });
+});
+
+describe("the keys of the act body", () => {
+  it("have a decision for each key that the Worker takes, and the page sends no other key", async () => {
+    expect(Object.keys(BODY_KEYS).sort()).toEqual([...SCHEME_EDIT_KEYS].sort());
+    const api = server([propose("c1")], { [ACT_URL]: () => edit(ROOF_AGE) });
+    await start(api);
+    await openScheme();
+    await send(REQUEST);
+    expect(Object.keys(BODY_KEYS)).toEqual(expect.arrayContaining(Object.keys(acts(api)[0])));
+    // Only the configuration of the scheme goes with no check.
+    expect(Object.entries(BODY_KEYS).filter(([, decision]) => decision !== "checked")).toEqual([["context", "scheme"]]);
   });
 });
 

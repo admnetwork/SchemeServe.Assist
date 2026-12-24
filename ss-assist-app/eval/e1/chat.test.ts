@@ -29,7 +29,7 @@ describe("E1 through the chat", () => {
   });
 
   it("gives a request in two messages as two messages, and expects both", async () => {
-    const two = (partsJson as E1Case[]).find(({ before, answered }) => before !== undefined && answered === undefined)!;
+    const two = (partsJson as E1Case[]).find(({ before, answered, open }) => before !== undefined && answered === undefined && !open)!;
     const said = messagesOf(two).flatMap((message) => (message.role === "user" ? [message.content] : []));
     expect(said).toHaveLength(2);
     expect(said.join("\n")).toBe(two.request);
@@ -43,14 +43,16 @@ describe("E1 through the chat", () => {
 
   it("sends no record of the previous proposal, and the question that the person answered", () => {
     const body = { previous: { request: "a" } };
-    expect(chatPathBody(line(followUp, [followUp.request]), body)).toEqual({ request: followUp.request });
-    expect(chatPathBody({ ...line(followUp, ["1"]), answered: "Which one?" }, body)).toEqual({ request: "1", answered: "Which one?" });
-    expect(chatPathBody(line(followUp, ["a", "b"]), body)).toEqual({ request: "a\nb" });
+    expect(chatPathBody(line(followUp, [followUp.request]), body)).toEqual({ request: followUp.request, saved: true });
+    expect(chatPathBody({ ...line(followUp, ["1"]), answered: "Which one?" }, body)).toEqual({ request: "1", answered: "Which one?", saved: true });
+    expect(chatPathBody(line(followUp, ["a", "b"]), body)).toEqual({ request: "a\nb", saved: true });
   });
 
   it("names the cases that did not reach the scheme edit", () => {
     const summary = chatPathSummary([line(single, null), line(refused, null), line(followUp, ["a", "b"])], CASES);
-    expect(summary).toEqual({ cases: 3, sameWords: 0, otherWords: [{ id: followUp.id, words: ["a", "b"] }], notCalled: [single.id], notCalledRight: [refused.id], errors: [] });
+    expect(summary).toEqual({ cases: 3, sameWords: 0, otherWords: [{ id: followUp.id, words: ["a", "b"] }], notCalled: [single.id], notCalledRight: [refused.id], goodReplies: [], errors: [] });
+    const asks = CASES.find(({ id }) => id === "e1-no-insurer-01")!;
+    expect(chatPathSummary([line(asks, null)], CASES)).toMatchObject({ notCalled: [], goodReplies: [{ id: asks.id }] });
     expect(chatPathSummary([line(single, null, "busy")], CASES).errors).toEqual([single.id]);
   });
 });

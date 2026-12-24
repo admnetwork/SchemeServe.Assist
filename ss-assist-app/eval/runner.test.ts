@@ -801,6 +801,17 @@ describe("the chat path of E1", () => {
     expect((files.get("/out/e1-chat-words.jsonl") ?? "").trim().split("\n")).toHaveLength(3);
   });
 
+  it("gives the edit the set after the save of the first proposal of a follow-up case", async () => {
+    const c = cases.find(({ id }) => id === "e1-not-followup-01")!;
+    const { run } = commandHarness(correctSteps([configuration("response_format:strict-on")], [c]));
+    const post = (body: object) => run.options().fetch(`${BASE}/e1`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ caseId: c.id, method: "response_format", strict: true, ...body }) });
+    expect((await post({ saved: true })).status).toBe(400);
+    expect((await post({ request: c.request, saved: true })).status).toBe(200);
+    const sent = JSON.stringify(run.ai.calls);
+    expect(sent).toContain("Rivers and the sea only.");
+    expect(sent).not.toContain("The previous proposal on this scheme, as names only");
+  });
+
   it("gives the eval Worker the words in place of the request of the case", async () => {
     const step = correctSteps([configuration("response_format:strict-on")], [cases[0]!]);
     const { run } = commandHarness(step);

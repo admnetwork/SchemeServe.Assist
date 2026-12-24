@@ -34,9 +34,9 @@ it("gives only a part of the rules and the endorsements in one read", async () =
 });
 
 it("has a case for each view, work, and propose tool", () => {
-  // test_rules needs an open case, so its case checks the question for one.
+  // test_rules needs an open case, so its case checks the question for one. The tool of the class generate has no case here (Task 37).
   const named = JSON.stringify(E7_CASES.flatMap(({ checks }) => checks.map(({ name }) => name)));
-  for (const { name } of CHAT_TOOLS.filter((tool) => tool.class !== "read")) if (name !== "test_rules") expect(named).toContain(`calls ${name}"`);
+  for (const { name } of CHAT_TOOLS.filter((tool) => tool.class !== "read" && tool.class !== "generate")) if (name !== "test_rules") expect(named).toContain(`calls ${name}"`);
 });
 
 it.each([
