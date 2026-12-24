@@ -61,7 +61,7 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - A label never brings back the name of another person of the case. `src/domain/privacy/people.test.ts` checks this over many made-up families.
 - The labels of personal data stay in page memory. A new conversation, a new session, and a closed page clear them. No storage, log, or usage event holds a label or its value.
 - A real value that Assist puts in a reply shows as plain text. Its marks never become Markdown or HTML.
-- The audio of the microphone stays in page memory until its text comes or the person throws it away. No storage holds it. Another scheme, a new session, and a closed page stop the microphone and remove the audio.
+- The audio of the microphone stays in page memory until its text comes or the person throws it away. No storage holds it. A new session and a closed page stop the microphone and remove the audio. In a box that belongs to one item, another item does the same.
 - While the microphone is on, the page shows a sign with the time. Speech sends no message and confirms nothing.
 - The Workers send no `Permissions-Policy` header, so the page can ask for the microphone. A header that is added later must have `microphone=(self)`.
 - The conversation of the chat stays in page memory. A new conversation, a new sign-in, and a closed page remove it.

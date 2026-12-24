@@ -12,7 +12,7 @@ import { sendAudio, type SendProblem } from "./send-audio";
 // nothing. The caller keeps its Send or its Confirm off while busy is true.
 //
 // The audio is in page memory only, and nothing writes it to browser storage. A part goes away when its text comes, or when
-// the person throws it away. Another scheme, a new session, a closed page, and an unmount stop the microphone and remove all.
+// the person throws it away. A new session, a closed page, an unmount, and a change of item stop the microphone and remove all.
 
 export const VOICE_TEXT = {
   asSpoken: 'The microphone sends the audio to the model as spoken. "Hide personal data" does not change it. It applies only to the text of a chat message.',
@@ -32,7 +32,7 @@ export const VOICE_TEXT = {
   } satisfies Record<AccessProblem, string>,
   lost: "The microphone went away, so the recording stopped. Assist keeps the speech until that time.",
   broken: "The browser stopped the recording. Assist keeps the speech until that time. Press the microphone to go on.",
-  otherScheme: "The recording stopped, because you opened another scheme. Assist removed the audio that had no text yet.",
+  otherItem: "The recording stopped, because you opened another item. Assist removed the audio that had no text yet.",
   empty: (part: number) => `Part ${part} gave no text. The model found no speech in it. Speak louder or nearer to the microphone, and say it again.`,
   little: (part: number, speech: number, audio: number) => `The model used only ${speech} of the ${audio} seconds of part ${part}. It can miss quiet speech. Compare the text with what you said.`,
   gap: (part: number, ms: number) => `The browser stopped for ${ms} ms before part ${part}. A word can be missing there.`,
@@ -80,8 +80,9 @@ type DictationOptions = {
   // The text of the box, and its setter.
   value: string;
   onValue: (text: string) => void;
-  // The scheme of the box. A change stops the microphone and removes the audio.
-  schemeId?: number;
+  // What the box belongs to, such as one question of one scheme. A change stops the microphone and removes the audio. Leave it
+  // out for a box that stays when the page opens something else, as the message box does.
+  item?: string | number;
   // The names for the spelling, from the question set only. See namesForSpeech.
   names: () => readonly string[];
   // Why no audio can go out now. Undefined when it can. Each part asks before it goes out.
@@ -107,7 +108,7 @@ export type Dictation = Omit<View, "end"> & {
 
 const seconds = (ms: number) => Math.round(ms / 1000);
 
-export function useDictation({ session, fetch, value, onValue, schemeId, names, blocked, browser: given }: DictationOptions): Dictation {
+export function useDictation({ session, fetch, value, onValue, item, names, blocked, browser: given }: DictationOptions): Dictation {
   const jobs = useJobs("voice", session, fetch);
   const [browser] = useState(() => (given === undefined ? recordingBrowser() : given));
   const [view, setView] = useState<View>(OFF);
@@ -121,8 +122,8 @@ export function useDictation({ session, fetch, value, onValue, schemeId, names, 
   const parts = useRef<Part[]>([]);
   const count = useRef(0);
   const wrote = useRef(false);
-  // The text of the part before the first one of parts, for the words of the overlap.
-  const before = useRef("");
+  // The last part that went into the box, for the words of the overlap. Only the part with the next number has that overlap.
+  const before = useRef({ number: 0, text: "" });
   const messages = useRef(new Map<number, FailedPart>());
 
   // The box: its text now, the place of the next text, and its element.
@@ -154,11 +155,11 @@ export function useDictation({ session, fetch, value, onValue, schemeId, names, 
   }, []);
   const note = useCallback((line: string) => setView((now) => ({ ...now, notes: [...now.notes, line] })), []);
 
-  const write = useCallback((spoken: string) => {
+  const write = useCallback((spoken: string, broken: string) => {
     if (spoken === "") return;
     const at = place.current;
-    const { value: next, end } = insertSpoken(text.current, at, spoken);
-    const move = (position: number) => (position < at ? position : position === at ? end : position + next.length - text.current.length);
+    const { value: next, start, end } = insertSpoken(text.current, at, spoken, broken);
+    const move = (position: number) => (position < at ? Math.min(position, start) : position === at ? end : position + next.length - text.current.length);
     const box = element.current;
     // Two texts can come before the next render, and the caret is then in the first one.
     const [from, to] = caret.current ?? (box && isUsed.current ? [box.selectionStart, box.selectionEnd] : [at, at]);
@@ -173,8 +174,11 @@ export function useDictation({ session, fetch, value, onValue, schemeId, names, 
   const settle = useCallback(() => {
     while (parts.current[0]?.state === "ready") {
       const [part] = parts.current.splice(0, 1);
-      write(part.overlaps ? afterOverlap(before.current, part.text) : part.text);
-      before.current = part.text;
+      const { number, text: earlier } = before.current;
+      const isNext = part.overlaps && part.number === number + 1;
+      const { text: spoken, broken } = isNext ? afterOverlap(earlier, part.text) : { text: part.text, broken: "" };
+      write(spoken, broken);
+      before.current = { number: part.number, text: part.text };
     }
     const isDone = talk.current === undefined && parts.current.length === 0;
     if (isDone && job.current) {
@@ -250,7 +254,7 @@ export function useDictation({ session, fetch, value, onValue, schemeId, names, 
     place.current = box && isUsed.current ? box.selectionEnd : text.current.length;
     controller.current = new AbortController();
     count.current = 0;
-    before.current = "";
+    before.current = { number: 0, text: "" };
     wrote.current = false;
     job.current = jobs.open();
     setView({ ...OFF, phase: "asking" });
@@ -286,12 +290,12 @@ export function useDictation({ session, fetch, value, onValue, schemeId, names, 
     return () => document.removeEventListener("keydown", keyDown);
   }, [isOn, stop]);
 
-  const schemeNow = useRef(schemeId);
+  const itemNow = useRef(item);
   useEffect(() => {
-    if (schemeNow.current === schemeId) return;
-    schemeNow.current = schemeId;
-    drop(VOICE_TEXT.otherScheme);
-  }, [schemeId, drop]);
+    if (itemNow.current === item) return;
+    itemNow.current = item;
+    drop(VOICE_TEXT.otherItem);
+  }, [item, drop]);
 
   useEffect(() => {
     const leave = () => drop();
@@ -333,7 +337,6 @@ export function useDictation({ session, fetch, value, onValue, schemeId, names, 
       if (!part) return;
       messages.current.delete(number);
       parts.current = parts.current.filter((other) => other !== part);
-      before.current = "";
       settle();
     },
     attach,

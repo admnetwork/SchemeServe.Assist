@@ -11,8 +11,9 @@
 
 export const PART_MS = 60_000;
 export const OVERLAP_MS = 2000;
-// A recorder starts in about 50 ms in Chromium.
-const START_LIMIT_MS = 2000;
+// A recorder starts in about 50 ms in Chromium, and gives its stop event in a few ms. After this time, the page does not wait.
+const EVENT_LIMIT_MS = 2000;
+const CHECK_MS = 250;
 // Speech in Opus needs about 32 kbit/s, and AAC needs more. A part of 60 seconds then has about 0.5 MB, and the route takes 4 MiB.
 const BITS_PER_SECOND = 64_000;
 // The route takes webm, mp4, and ogg (src/domain/voice/transcribe.ts).
@@ -65,7 +66,7 @@ export type Talk = {
   drop: () => void;
 };
 
-type Take = { recorder: MediaRecorder; data: Blob[]; type: string; from?: number; haltedAt?: number; overlaps: boolean; gapMs?: number; dropped: boolean };
+type Take = { recorder: MediaRecorder; data: Blob[]; type: string; begunAt: number; from?: number; haltedAt?: number; overlaps: boolean; gapMs?: number; dropped: boolean; isDone: boolean };
 
 export function startTalk(browser: RecordingBrowser, events: TalkEvents): Talk {
   let stream: MediaStream | undefined;
@@ -75,19 +76,8 @@ export function startTalk(browser: RecordingBrowser, events: TalkEvents): Talk {
   let over = false;
   let ended = false;
   let why: "lost" | "broken" | undefined;
-  const timers = new Set<ReturnType<typeof setTimeout>>();
+  let clock: ReturnType<typeof setInterval> | undefined;
 
-  const after = (ms: number, run: () => void) => {
-    const timer = setTimeout(() => {
-      timers.delete(timer);
-      run();
-    }, ms);
-    timers.add(timer);
-  };
-  const clearTimers = () => {
-    for (const timer of timers) clearTimeout(timer);
-    timers.clear();
-  };
   const halt = (take: Take | undefined) => {
     if (!take || take.recorder.state === "inactive") return;
     take.haltedAt = Date.now();
@@ -106,7 +96,7 @@ export function startTalk(browser: RecordingBrowser, events: TalkEvents): Talk {
     if (ended) return;
     ended = true;
     over = true;
-    clearTimers();
+    clearInterval(clock);
     lightOff();
     events.ended(why);
   };
@@ -115,42 +105,25 @@ export function startTalk(browser: RecordingBrowser, events: TalkEvents): Talk {
   const begin = (from: MediaStream, stoppedAt?: number): Take => {
     const mimeType = TYPES.find((type) => browser.Recorder.isTypeSupported(type));
     const recorder = new browser.Recorder(from, { ...(mimeType === undefined ? {} : { mimeType }), audioBitsPerSecond: BITS_PER_SECOND });
-    const take: Take = { recorder, data: [], type: "", overlaps: false, dropped: false };
+    const take: Take = { recorder, data: [], type: "", begunAt: Date.now(), overlaps: false, dropped: false, isDone: false };
     recorder.addEventListener("start", () => {
       if (take.dropped || over) return;
       take.from = Date.now();
       // The browser sets the real type at the start.
       take.type = recorder.mimeType;
       if (stoppedAt !== undefined) take.gapMs = take.from - stoppedAt;
-      after(PART_MS - OVERLAP_MS, goOn);
-      if (take === next) {
-        take.overlaps = true;
-        after(OVERLAP_MS, () => halt(current));
-      }
+      take.overlaps = take === next;
     });
     recorder.addEventListener("dataavailable", ({ data }) => {
       if (!take.dropped) take.data.push(data);
     });
     recorder.addEventListener("stop", () => {
-      if (!take.dropped) takeEnded(take);
+      if (!take.dropped && !take.isDone) takeEnded(take);
     });
     recorder.start();
     return take;
   };
 
-  // Start the next part beside the current one.
-  const goOn = () => {
-    if (over || !stream || next) return;
-    try {
-      const take = begin(stream);
-      next = take;
-      after(START_LIMIT_MS, () => {
-        if (next === take && take.from === undefined) alone();
-      });
-    } catch {
-      alone();
-    }
-  };
   // The browser does not record two parts together. takeEnded starts the next part.
   const alone = () => {
     forget(next);
@@ -158,10 +131,39 @@ export function startTalk(browser: RecordingBrowser, events: TalkEvents): Talk {
     halt(current);
   };
 
+  // Each check reads the clock and the two recorders, and does the step that is due. So a timer that comes late, for example
+  // after a sleep, or a browser that refuses a recorder, cannot stop the change to the next part.
+  const check = () => {
+    const now = Date.now();
+    if (!current || !stream) return;
+    if (current.haltedAt !== undefined) {
+      if (now - current.haltedAt > EVENT_LIMIT_MS) takeEnded(current);
+      return;
+    }
+    if (over) return;
+    if (next) {
+      if (next.from !== undefined && now - next.from >= OVERLAP_MS) halt(current);
+      else if (now - next.begunAt > OVERLAP_MS + EVENT_LIMIT_MS || (next.from === undefined && now - next.begunAt > EVENT_LIMIT_MS)) alone();
+      return;
+    }
+    if (current.from === undefined) {
+      // The recorder never started.
+      if (now - current.begunAt > EVENT_LIMIT_MS) halt(current);
+      return;
+    }
+    if (now - current.from < PART_MS - OVERLAP_MS) return;
+    try {
+      next = begin(stream);
+    } catch {
+      alone();
+    }
+  };
+
   const takeEnded = (take: Take) => {
-    if (take === next && current?.recorder.state === "recording") {
-      // The current part still has all the speech of this one.
-      next = undefined;
+    take.isDone = true;
+    if (take === next) {
+      // The current part still has all the speech of this one. Or the current part ended too, and it comes first.
+      if (current?.recorder.state === "recording") alone();
       return;
     }
     // The stop event comes some time after the last sound of the recording.
@@ -174,7 +176,10 @@ export function startTalk(browser: RecordingBrowser, events: TalkEvents): Talk {
     if (ended) return;
     current = next;
     next = undefined;
-    if (current) return;
+    if (current) {
+      if (current.isDone) takeEnded(current);
+      return;
+    }
     if (over) return finish();
     // A recorder that ends at once would start again without an end.
     if (!stream || !isLive() || blob.size === 0) {
@@ -192,7 +197,6 @@ export function startTalk(browser: RecordingBrowser, events: TalkEvents): Talk {
   const stop = () => {
     if (over) return;
     over = true;
-    clearTimers();
     // During the overlap, the current part has all the speech of the next one.
     if (current?.recorder.state === "recording") {
       forget(next);
@@ -217,6 +221,7 @@ export function startTalk(browser: RecordingBrowser, events: TalkEvents): Talk {
       }
       try {
         current = begin(given);
+        clock = setInterval(check, CHECK_MS);
         events.started();
       } catch {
         why = "broken";
@@ -236,7 +241,7 @@ export function startTalk(browser: RecordingBrowser, events: TalkEvents): Talk {
     drop: () => {
       over = true;
       ended = true;
-      clearTimers();
+      clearInterval(clock);
       forget(current);
       forget(next);
       lightOff();

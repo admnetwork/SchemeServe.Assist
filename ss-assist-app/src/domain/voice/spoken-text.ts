@@ -14,29 +14,35 @@ const same = (a: readonly string[], b: readonly string[]) => a.every((word, at) 
 // The text of a part without the words that the part before it also has. It removes two or more words only, and only when the
 // text before ends with them. One shared word stays, because the person can say a word again after a pause. The person sees
 // a word that is there two times, but not a word that is gone.
-// The cut can break the last word before, or the first word after. A match allows for one such word when the broken word is
-// the start or the end of the whole word.
-export function afterOverlap(before: string, text: string): string {
+// The cut can break the first word after, or the last word before. A match allows for one such word when the broken word is
+// the end or the start of the whole word. broken is the last word before, when the text has the whole word in its place, as
+// "1" for "100,000". It is empty when there is none.
+export function afterOverlap(before: string, text: string): { text: string; broken: string } {
   const a = wordsOf(before).slice(-MAX_SHARED_WORDS - 1);
   const b = wordsOf(text);
+  const from = (at: number, broken = "") => ({ text: b.slice(at).join(" "), broken });
   for (let size = Math.min(MAX_SHARED_WORDS, a.length, b.length); size > 1; size -= 1) {
-    if (same(b.slice(0, size), a.slice(-size))) return b.slice(size).join(" ");
+    if (same(b.slice(0, size), a.slice(-size))) return from(size);
     if (a.length > size && b.length > size) {
-      const cutEnd = bare(a[a.length - 1]);
-      if (cutEnd !== "" && bare(b[size]).startsWith(cutEnd) && same(b.slice(0, size), a.slice(-size - 1, -1))) return b.slice(size).join(" ");
+      const last = a[a.length - 1];
+      if (bare(last) !== "" && bare(b[size]).startsWith(bare(last)) && same(b.slice(0, size), a.slice(-size - 1, -1))) return from(size, last);
       const cutStart = bare(b[0]);
-      if (cutStart !== "" && bare(a[a.length - size - 1]).endsWith(cutStart) && same(b.slice(1, size + 1), a.slice(-size))) return b.slice(size + 1).join(" ");
+      if (cutStart !== "" && bare(a[a.length - size - 1]).endsWith(cutStart) && same(b.slice(1, size + 1), a.slice(-size))) return from(size + 1);
     }
   }
-  return text;
+  return { text, broken: "" };
 }
 
-// Put the text in the box at a place, with a space where two words would touch. end is the place after the text.
-export function insertSpoken(value: string, at: number, text: string): { value: string; end: number } {
-  const before = value.slice(0, at);
+// Put the text in the box at a place, with a space where two words would touch. The text takes the place of the broken word
+// when the box still has that word there. start and end are the places around the text.
+export function insertSpoken(value: string, at: number, text: string, broken = ""): { value: string; start: number; end: number } {
+  const whole = value.slice(0, at);
+  const kept = whole.slice(0, whole.length - broken.length);
+  const isThere = broken !== "" && whole.endsWith(broken) && (kept === "" || /\s$/.test(kept));
+  const before = isThere ? kept : whole;
   const after = value.slice(at);
   const start = before + (before === "" || /[\s([{"“‘]$/.test(before) ? "" : " ") + text;
-  return { value: start + (after === "" || /^[\s.,;:!?)\]}"”’]/.test(after) ? "" : " ") + after, end: start.length };
+  return { value: start + (after === "" || /^[\s.,;:!?)\]}"”’]/.test(after) ? "" : " ") + after, start: before.length, end: start.length };
 }
 
 // The place of the next text after the person changed the box. A change at the place leaves the place after the change.

@@ -761,13 +761,13 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   });
   const canChange = composer.choice === true;
   // The microphone of the composer (slice 13 Task 25). When the text goes to the chat, the audio has the rules of the chat: no
-  // audio goes out before the data choice, and none with "Hide personal data" while the chat cannot hide the text.
+  // audio goes out before the data choice, and none with "Hide personal data" while the chat cannot hide the text. The recording
+  // goes on when another scheme opens, because the chat can open one, and the draft stays too.
   const dictation = useDictation({
     session,
     fetch,
     value: loop.draft,
     onValue: loop.setDraft,
-    schemeId: subjectSchemeId,
     names: () => namesForSpeech(scheme.openedSet?.schemeId === subjectSchemeId ? scheme.openedSet?.set : undefined),
     blocked: () => {
       if (!composer.toChat) return undefined;
