@@ -155,7 +155,7 @@ describe("an answer to a question of the chat", () => {
       expect(sent, JSON.stringify(args)).toEqual([]);
       expect(outcome.text).toContain("about another scheme");
     }
-    expect((await propose({}, { ...answer("Make the roof question optional."), saidFrom: 1 }))).toMatchObject({ sent: [["Make the roof question optional."]], questions: [undefined] });
+    expect((await propose({ answersQuestion: false }, { ...answer("Make the roof question optional."), saidFrom: 1 }))).toMatchObject({ sent: [["Make the roof question optional."]], questions: [undefined] });
   });
 
   it("opens nothing for a typed yes beside an open proposal", async () => {
@@ -163,6 +163,18 @@ describe("an answer to a question of the chat", () => {
   });
 
   it("sends no question with a message that is clear without it", async () => {
-    expect((await propose({}, answer("Make the roof question optional."))).questions).toEqual([undefined]);
+    expect(await propose({ answersQuestion: false }, answer("Make the roof question optional."))).toMatchObject({ sent: [["Make the roof question optional."]], questions: [undefined] });
+  });
+
+  // E7, 2026-12-24: the model sent only "On the page Shop details, and yes, it is required.", with no word of the request.
+  it("does not send an answer with no message that it belongs to", async () => {
+    for (const args of [{}, { answersQuestion: true }]) {
+      const { sent, outcome } = await propose(args, answer("On the page Shop details, and yes, it is required."));
+      expect(sent).toEqual([]);
+      expect(outcome.text).toContain("start of the request in from");
+    }
+    expect((await propose({ from: "Add a roof" }, answer("On the page Shop details, and yes, it is required."))).sent).toHaveLength(1);
+    const both = await propose({ from: "On the page", answersQuestion: true }, answer("On the page Shop details."));
+    expect(both.sent).toEqual([["On the page Shop details."]]);
   });
 });

@@ -925,3 +925,19 @@ it("takes any page that exists for a request that names a page that does not (pa
   };
   expect([isRight("PageBusiness"), isRight("PageCover"), isRight("PageVehicles")]).toEqual([true, true, false]);
 });
+
+it("takes a new page with the question on it as right too, in e1-part-10", () => {
+  const c = (partsJson as E1Case[]).find(({ id }) => id === "e1-part-10")!;
+  const flags = { showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true };
+  const page = { op: "add-page", after: "PagePremises", page: { questionPageId: "PageVans", pageTitle: "Vehicles", stubTitle: "Vehicles", ...flags } };
+  const isRight = (...changes: unknown[]) => {
+    const { valid, count, target, afterValue } = scoreCase(c, { value: { changes } }, set, nameIndex, lookups, insurers, accountInsurers);
+    return valid && count && target && afterValue;
+  };
+  const on = (id: string) => ({ ...(c.expected as object), page: id });
+  expect(isRight(page, on("PageVans"))).toBe(true);
+  expect(isRight({ ...page, after: "PageHistory" }, on("PageVans"))).toBe(true);
+  // The new page stays empty, or has another name.
+  expect(isRight(page, on("PageCover"))).toBe(false);
+  expect(isRight({ ...page, page: { ...page.page, pageTitle: "Extras" } }, on("PageVans"))).toBe(false);
+});

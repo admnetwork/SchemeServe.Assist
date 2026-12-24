@@ -80,10 +80,13 @@ describe("the question that the person answered", () => {
   it.each([
     ["1", undefined, true], ["1", false, true], ["1", true, false], ["2.", false, true], ["yes", undefined, true], ["yes", false, true],
     ["the first one", undefined, true], ["the first one", true, false], ["Remove RoofType", undefined, true], ["Remove RoofType", false, false],
-    ["Make the roof question optional", undefined, false],
+    ["Make the roof question optional", undefined, true], ["Make the roof question optional", false, false],
+    ["On the page Shop details, and yes, it is required.", undefined, true], ["On the page Shop details, and yes, it is required.", true, false],
   ])("%s with the flag %s needs its question: %s", (last, flag, expected) => {
     expect(needsQuestion(last, "Which one?", flag)).toBe(expected);
     expect(needsQuestion(last, "It is open.", flag)).toBe(false);
+    // With the start of the request, a long message can go without the flag.
+    if (last.length > 20) expect(needsQuestion(last, "Which one?", flag, true)).toBe(false);
     expect(needsQuestion(last, undefined, flag)).toBe(false);
   });
 
