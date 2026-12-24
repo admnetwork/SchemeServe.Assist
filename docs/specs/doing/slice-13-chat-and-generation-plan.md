@@ -416,6 +416,8 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] `read_open_scheme` obeys the source switch of the open scheme. With the source off, the model gets no name, id, or version of the scheme. This applies also to the statement that the page adds to each message.
 - [ ] With "Hide personal data", the text of a case tool holds labels in place of each known value.
 - [ ] Before the chat reads a case, Nic decides if a different user on the same browser must make the data choice again.
+- [ ] The sources are one button in the line below the message box, such as "Can see: scheme, case". It opens a panel with the switches.
+- [ ] With "Hide personal data" and a case that is not read in full, no audio goes out.
 
 **Verification:**
 - [ ] The source tests and the tool tests pass.
@@ -668,17 +670,20 @@ H: 45 -> 46    47    48 (docs, last)
 
 **Acceptance criteria:**
 - [ ] A recording of three minutes gives its whole text, in order, with no lost words at the joins.
-- [ ] The text goes into the box and is never sent by speech. A refused permission gives a clear reason.
-- [ ] With "Hide personal data", the microphone says that the audio goes as spoken.
-- [ ] Each part is a complete recording: the recorder stops and starts again. The page reads `recorder.mimeType` after the start.
-- [ ] The names for the prompt come only from the question set. The limit is 130 bytes for all names, so the page picks the most useful ones.
-- [ ] An empty text, or a low share of speech in `speechMs` against `audioMs`, gives a warning. The filter can remove quiet speech.
+- [x] The text goes into the box and is never sent by speech. A refused permission gives a clear reason.
+- [x] With "Hide personal data", the microphone says that the audio goes as spoken.
+- [x] Each part is a complete recording: the recorder stops and starts again. The page reads `recorder.mimeType` after the start.
+- [x] The names for the prompt come only from the question set. The limit is 130 bytes for all names, so the page picks the most useful ones.
+- [x] An empty text, or a low share of speech in `speechMs` against `audioMs`, gives a warning. The filter can remove quiet speech.
 - [ ] Nic tries a quiet voice, a pause, and 20 names in Chrome. One more person tries Safari or Edge.
+- [ ] Nic speaks for eight minutes in Chrome with the tab hidden, and looks for text that is there two times.
 
 **Verification:**
-- [ ] The hook tests pass with a fake recorder.
+- [x] The hook tests pass with a fake recorder.
 - [ ] Manual check by Nic in Chrome and in one other browser.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
+
+**Known limit:** The page can stop for more than two seconds just as the recording ends. The last quarter of a second can then be lost with no message.
 
 **Dependencies:** Task 24, Task 11
 
