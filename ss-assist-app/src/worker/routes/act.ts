@@ -468,8 +468,9 @@ export async function act(
     result: null,
   };
 
-  // Never return a proposal that fails its checks.
-  if (validateProposal(proposal).length > 0) {
+  // Never return a proposal that fails its checks. The echo proposal has no steps, so the check allows none on any
+  // environment, as for a read-only session.
+  if (validateProposal(proposal, { readOnly: true }).length > 0) {
     return error(500, "invalid_proposal", "Assist made a proposal that failed its checks. Nothing is shown.");
   }
   return { status: 200, body: proposal };

@@ -6,6 +6,7 @@ import type { EnvironmentName } from "../../domain/environments";
 import type { ImportMap } from "../../domain/bundle/import-map";
 import type { Issue } from "../../domain/proposal";
 import { CheckList } from "../CheckList";
+import { liveNote } from "../parts/ConfirmBox";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import type { MissingItem } from "./import-steps";
@@ -306,18 +307,25 @@ function TemplateTypes({ plan, edits, onEdit }: Pick<ImportProposalProps, "plan"
 }
 
 // One missing item, with its own Confirm. The first press asks, the second press creates.
-function MissingRow({ item, environment, disabled, onRecreate }: { item: MissingItem; environment: string; disabled: boolean; onRecreate: (key: string) => void }) {
+function MissingRow({ item, environment, disabled, onRecreate }: { item: MissingItem; environment: EnvironmentName; disabled: boolean; onRecreate: (key: string) => void }) {
   const [asking, setAsking] = useState(false);
+  const liveId = useId();
+  const live = liveNote(environment);
   return (
     <li className="mapping-row mapping-row--unresolved" aria-label={item.label}>
       <div className="mapping-row__head">
         <span className="mapping-row__name">{item.label}</span>
         <span className="compare__note">{`The import map names id ${item.targetId}, and SchemeServe did not find it (step ${item.n}).`}</span>
       </div>
+      {asking && live !== null && (
+        <p id={liveId} className="export-panel__flag export-panel__flag--warning">
+          {live}
+        </p>
+      )}
       <div className="export-row">
         {asking ? (
           <>
-            <button type="button" className="small-button" disabled={disabled} onClick={() => onRecreate(item.key)}>
+            <button type="button" className="small-button" disabled={disabled} aria-describedby={live === null ? undefined : liveId} onClick={() => onRecreate(item.key)}>
               {`Confirm: create ${item.label} on ${environment}`}
             </button>
             <button type="button" className="small-button" onClick={() => setAsking(false)}>
@@ -378,7 +386,7 @@ export function ImportMapPart({ map, saved, running, onDownload, onForget }: { m
   );
 }
 
-function RunResult({ plan, run, environment, mapApart }: { plan: ImportPlan; run: ImportRunView; environment: string; mapApart: boolean }) {
+function RunResult({ plan, run, environment, mapApart }: { plan: ImportPlan; run: ImportRunView; environment: EnvironmentName; mapApart: boolean }) {
   const { state, map } = run;
   const titleOf = (n: number) => plan.steps.find((step) => step.n === n)?.title ?? `Step ${n}`;
   return (
@@ -562,6 +570,9 @@ function readyText(plan: ImportPlan): string {
 export function ImportProposal({ plan, issues, environment, targetInsurers, edits, onEdit, run, mapApart = false }: ImportProposalProps) {
   const titleId = useId();
   const confirmNote = useId();
+  const liveId = useId();
+  // The Confirm buttons of the import do not use ConfirmBox, so each one shows the live text itself.
+  const live = liveNote(environment);
   const ready = issues.length === 0 && plan.ready;
   const included = plan.steps.filter(({ included: on }) => on).length;
   const blockedText = issues.map(({ title }) => title).join(". ");
@@ -635,8 +646,13 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
       <CheckList results={plan.checks} />
 
       {run && run.state.status === "idle" && run.map && run.map.entries.some(({ how }) => how === "created") && <p className="compare__note">{IMPORT_PROPOSAL_TEXT.continues(run.map.entries.length)}</p>}
+      {live !== null && (
+        <p id={liveId} className="export-panel__flag export-panel__flag--warning">
+          {live}
+        </p>
+      )}
       <div className="export-row">
-        <button type="button" className="small-button" disabled={!ready || !run || run.state.status === "running"} aria-describedby={confirmNote} onClick={run?.onConfirm}>
+        <button type="button" className="small-button" disabled={!ready || !run || run.state.status === "running"} aria-describedby={live === null ? confirmNote : `${liveId} ${confirmNote}`} onClick={run?.onConfirm}>
           {`Confirm ${plural(included, "step", "steps")} on ${environment}`}
         </button>
       </div>

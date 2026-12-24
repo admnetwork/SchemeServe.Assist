@@ -34,11 +34,11 @@ export type SubjectBarProps = {
   onSubmission?: () => void;
   // Opens the export panel of the open scheme. Absent when no scheme is open. compareOff turns it off too.
   onExport?: () => void;
-  // Opens the endorsement load of the open scheme (slice 11 Task 3). Give it only on dev, labs, and beta.
+  // Opens the endorsement load of the open scheme (slice 11 Task 3). Give it only in a session that can write.
   onLoadEndorsements?: () => void;
   // True while another run is in progress. Load endorsements is then off.
   loadEndorsementsOff?: boolean;
-  // Opens the import panel. Give it only while no scheme is open, and never on live (slice 7 Task 6, artboard E07).
+  // Opens the import panel. Give it only while no scheme is open, in a session that can write (slice 7 Task 6, artboard E07).
   onImport?: () => void;
   // True while a run is in progress. Import a bundle is then off.
   importOff?: boolean;

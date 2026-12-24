@@ -219,6 +219,8 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
           // A run that creates one item again builds no rating file, so it keeps the files of the last run.
           if (!only) setRatingFiles(undefined);
           const built = importRuns({
+            // The run has its own check of the session. It does not depend on the import entry.
+            readOnly: session.identity.readOnly,
             writes,
             // The reads go on when the person leaves the view. Each write still needs the session: after a sign-out the
             // client sends no write (api.ts).

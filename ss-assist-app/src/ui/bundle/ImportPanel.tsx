@@ -39,7 +39,7 @@ import type { ImportRunner } from "./useImportRun";
 // "Map to <env>" opens the mapping review of Task 7 (MappingReview.tsx). "Build the proposal" opens the import proposal
 // of Task 8 (ImportProposal.tsx) under it. The proposal builds again on each choice and each edit. With a runner
 // (Task 10), the person's Confirm runs the steps of the proposal. Nothing else writes.
-// The panel shows on dev, labs, and beta only. LoopWorkspace does not offer it on live.
+// LoopWorkspace offers the panel only in a session that can write.
 // Task 12: the person can load manifest.json with only the batch files to run now. A loaded batch whose earlier batch
 // is neither loaded nor done in the import map shows as a problem that names each missing batch file. The person can
 // load the import map file of an earlier session. The proposal then adds to the scheme that the map records.
@@ -569,6 +569,8 @@ export function proposalReply(plan: ImportPlan, environment: EnvironmentName): s
 
 export type ImportPanelProps = {
   environment: EnvironmentName;
+  // readOnly of the session. The proposal is then blocked.
+  readOnly: boolean;
   state: ImportState;
   onLoad: (files: File[]) => void;
   // The account of the session, for the destination of each step.
@@ -593,6 +595,7 @@ export type ImportPanelProps = {
 
 export function ImportPanel({
   environment,
+  readOnly,
   state,
   onLoad,
   mapping,
@@ -794,7 +797,7 @@ export function ImportPanel({
     // unverifiedKey stands for the list, so that a new plan with the same ids does not read again.
   }, [unverifiedKey, readRules, targetSchemeId]);
   const proposal = useMemo(() => (plan && whole ? importProposal(plan, { manifest: whole, accountId, sources: [], notRead: [] }) : undefined), [plan, whole, accountId]);
-  const issues = useMemo(() => (proposal ? validateProposal(proposal) : []), [proposal]);
+  const issues = useMemo(() => (proposal ? validateProposal(proposal, { readOnly }) : []), [proposal, readOnly]);
   // The import map of an earlier run of this bundle on this environment, so that the proposal can say so.
   const show = runner?.show;
   const bundleId = whole?.bundleId;

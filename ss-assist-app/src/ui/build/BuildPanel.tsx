@@ -36,7 +36,7 @@ import { useSpecBuild, type SpecBuildState, type SpecSource } from "./useSpecBui
 // - A written specification takes the other path (Task 22). useSpecBuild.ts and SpecBuild.tsx hold it. The two paths share
 //   the drop zone, the reference scheme, the scheme name, and the hand-over.
 // - No write. Only the Confirm of the import panel writes.
-// LoopWorkspace offers the panel with the rule of the import panel: no scheme open, dev, labs, and beta only.
+// LoopWorkspace offers the panel with the rule of the import panel: no scheme open, in a session that can write.
 
 export const BUILD_TEXT = {
   title: "Build from a source: no proposal open",

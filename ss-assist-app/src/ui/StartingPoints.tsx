@@ -47,20 +47,20 @@ const PARTS = [
 const RULES_TITLE = "Update rules";
 const SUBMISSION_TITLE = "Quote a case from a submission";
 
-// The import starting point, slice 7 Task 6 and artboard E07. It shows only with onImport: with no scheme open, on dev,
-// labs, and beta. It never shows on live.
+// The import starting point, slice 7 Task 6 and artboard E07. It shows only with onImport: with no scheme open, in
+// a session that can write.
 const IMPORT_POINT = {
   title: "Import a scheme bundle",
-  example: "Starts with no scheme open. Dev, labs and beta only.",
+  example: "Starts with no scheme open.",
   reads: "Reads the files of an export in the browser",
 } as const;
 
 // The "Build from a source" starting point, slice 11 Task 7. It is the one card for both sources: an Acturis workbook
 // and a written specification (Task 22). It shows after "Change a scheme", and only with onBuild, with the rule of
-// the import point: no scheme open, dev, labs, and beta. It never shows on live.
+// the import point: no scheme open, in a session that can write.
 const BUILD_POINT = {
   title: "Build from a source",
-  example: "Drop an Acturis workbook or a written specification. Starts with no scheme open. Dev, labs and beta only.",
+  example: "Drop an Acturis workbook or a written specification. Starts with no scheme open.",
   reads: "Reads the source, and builds a new question set for review",
 } as const;
 

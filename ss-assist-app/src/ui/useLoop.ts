@@ -101,11 +101,11 @@ export type LoopView =
   | { kind: "ingest" }
   // The export panel of the open scheme. It only reads, so it has no proposal. useExport holds it.
   | { kind: "export" }
-  // The import of a bundle, slice 7 Task 6. It opens with no scheme, on dev, labs, and beta only. useImport holds it.
+  // The import of a bundle, slice 7 Task 6. It opens with no scheme, in a session that can write. useImport holds it.
   | { kind: "import" }
   // The read view of "Build from a source", slice 11 Task 7. It has the rule of the import. BuildPanel holds the read.
   | { kind: "build" }
-  // The endorsement load of the open scheme, slice 11 Task 3. On dev, labs, and beta only. useEndorsementLoad holds it.
+  // The endorsement load of the open scheme, slice 11 Task 3. Only in a session that can write. useEndorsementLoad holds it.
   | { kind: "endorsement-load" }
   // The usage page, slice 14 Task 16. For an AdmSuperUser, with or without a scheme. useUsageReport holds its rows.
   | { kind: "usage" };

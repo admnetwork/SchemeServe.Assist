@@ -7,6 +7,7 @@ import type { EnvironmentName } from "../../domain/environments";
 import type { Source, StepState } from "../../domain/proposal";
 import { STATE_TEXT } from "../bundle/import-result";
 import { WRITE_PAUSE_MS } from "../bundle/useImportRun";
+import { liveNote } from "../parts/ConfirmBox";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { stepTitle, type EndorsementField, type EndorsementLoadReport, type EndorsementReadBack } from "./endorsement-steps";
@@ -87,10 +88,10 @@ export const ENDORSEMENT_LOAD_TEXT = {
 
 const FIELD_LABEL: Record<EndorsementField, string> = { identifier: "Identifier", title: "Title", type: "Type", body: "Wording", insurer: "Insurer" };
 
-// Where "Load endorsements" shows: an open scheme on dev, labs, or beta, never on live or on a read-only session.
+// Where "Load endorsements" shows: an open scheme, in a session that can write.
 // While another run is in progress it shows, but it is off.
-export function endorsementLoadEntry({ environment, readOnly, schemeOpen, busy }: { environment: EnvironmentName; readOnly: boolean; schemeOpen: boolean; busy: boolean }): "hidden" | "off" | "on" {
-  if (readOnly || environment === "live" || !schemeOpen) return "hidden";
+export function endorsementLoadEntry({ readOnly, schemeOpen, busy }: { readOnly: boolean; schemeOpen: boolean; busy: boolean }): "hidden" | "off" | "on" {
+  if (readOnly || !schemeOpen) return "hidden";
   return busy ? "off" : "on";
 }
 
@@ -383,6 +384,9 @@ function RunResult({ state, insurers }: { state: Extract<EndorsementLoadRunState
 
 function LoadProposal({ review, environment, insurers, run }: { review: LoadReview; environment: EnvironmentName; insurers: readonly TargetInsurer[]; run: EndorsementLoadRunView }) {
   const noteId = useId();
+  const liveId = useId();
+  // This Confirm does not use ConfirmBox, so it shows the live text itself.
+  const live = liveNote(environment);
   const { state } = run;
   const count = review.toCreate.length;
   const title = `Step 1: ${stepTitle(count)}`;
@@ -409,12 +413,17 @@ function LoadProposal({ review, environment, insurers, run }: { review: LoadRevi
       )}
       {state.status !== "finished" && state.status !== "error" && (
         <>
+          {live !== null && (
+            <p id={liveId} className="export-panel__flag export-panel__flag--warning">
+              {live}
+            </p>
+          )}
           <div className="export-row">
             <button
               type="button"
               className="small-button"
               disabled={!review.ready || run.off || state.status === "running"}
-              aria-describedby={noteId}
+              aria-describedby={live === null ? noteId : `${liveId} ${noteId}`}
               onClick={() => {
                 if (review.ready && !run.off && state.status !== "running") run.onConfirm(review);
               }}

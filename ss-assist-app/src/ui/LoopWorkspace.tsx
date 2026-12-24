@@ -259,8 +259,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   const quoteWrite = useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer, ingest });
   // The export of the open scheme. It only reads. The bundle stays in memory until the download starts.
   const exporter = useExport({ session, fetch, onSessionEnded });
-  // The import of a bundle (slice 7 Task 6). The files stay in its React state only. It is offered only on dev, labs, and
-  // beta, with no scheme open.
+  // The import of a bundle (slice 7 Task 6). The files stay in its React state only. It is offered only in a
+  // session that can write, with no scheme open.
   const importer = useImport();
   // The mapping review of the loaded bundle (slice 7 Task 7). It reads the target with GET only. The mappings and the
   // choices hold ids and names. Slice 2a Task 13: the choices and the edits stay in browser storage until the import
@@ -684,9 +684,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     const result = runRuleTest(rulesData);
     if (result) sayLine("assist", testReply(result));
   }, [ruleTestView, runRuleTest, sayLine, rulesData, rulesShown]);
-  // The import entry: never on live, and only while no scheme is open (artboard E07).
+  // The import entry: only in a session that can write, and only while no scheme is open (artboard E07).
   // It is off while any run is in progress. With no scheme, the open status stays "opening", so compareOff is no guide.
-  const canImport = !readOnly && environment !== "live";
+  const canImport = !readOnly;
   const onImport =
     canImport && !scheme.subject
       ? () => {
@@ -735,10 +735,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   const ingestRuns = ingest.state.kind === "loading" || ingest.state.kind === "mapping" || ingest.retrying.size > 0;
   const exportReads = scheme.subject !== undefined && exporter.stateFor(scheme.subject.schemeId).status === "reading";
   const startOff = importOff || composerBusy || ingestRuns || exportReads || buildHeld;
-  // "Load endorsements" (slice 11 Task 3): an open scheme on dev, labs, or beta. It shows, but is off, while any run or
+  // "Load endorsements" (slice 11 Task 3): an open scheme, in a session that can write. It shows, but is off, while any run or
   // a bundle export read is in progress, because the load reads through the queue of the export.
   const endorsementLoadOff = compareOff || importOff || exportReads;
-  const endorsementEntry = endorsementLoadEntry({ environment, readOnly, schemeOpen: scheme.subject !== undefined, busy: endorsementLoadOff });
+  const endorsementEntry = endorsementLoadEntry({ readOnly, schemeOpen: scheme.subject !== undefined, busy: endorsementLoadOff });
   const onLoadEndorsements =
     endorsementEntry === "hidden"
       ? undefined
@@ -967,6 +967,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         )}
         <ImportPanel
           environment={environment}
+          readOnly={readOnly}
           settingsReadable={isAdmSuperUser(session.identity.accessGroup)}
           state={importState}
           onLoad={(files) => {

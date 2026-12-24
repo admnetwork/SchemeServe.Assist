@@ -29,7 +29,7 @@ import { plural } from "../text";
 // The before and after values come from the review and the record, never from model text.
 
 export const ENDORSEMENT_STEP_TEXT = {
-  live: "Live is read-only. Assist sent nothing.",
+  readOnly: "This session is read-only. Assist sent nothing.",
   libraryUnreadable: (failure: string) => `Assist could not read the endorsement library of the scheme at Confirm. ${failure} Assist sent nothing.`.trim(),
   libraryIncomplete: "Assist could not read the whole endorsement library of the scheme at Confirm. SchemeServe gave fewer endorsements than it counted. Assist sent nothing.",
   changed: (identifier: string, id: number) =>
@@ -76,7 +76,8 @@ export type EndorsementLoadRunInput = {
   writes: ApiClient;
   // The client for the reads.
   reads: ApiClient;
-  environment: EnvironmentName;
+  // readOnly of the session. The step then sends nothing.
+  readOnly: boolean;
   // The open scheme.
   schemeId: number;
   toCreate: readonly EndorsementToCreate[];
@@ -173,7 +174,7 @@ function compareFields(item: EndorsementToCreate, record: Json | undefined): Rea
 
 // The step function of the load, and the report of its run for the panel.
 export function endorsementLoadRun(input: EndorsementLoadRunInput): { step: StepFn; report: () => EndorsementLoadReport } {
-  const { writes, reads, environment, schemeId, toCreate, onProgress } = input;
+  const { writes, reads, readOnly, schemeId, toCreate, onProgress } = input;
   const gap = input.writeGapMs ?? 0;
   const now = input.now ?? (() => Date.now());
   const sleep = input.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
@@ -210,7 +211,7 @@ export function endorsementLoadRun(input: EndorsementLoadRunInput): { step: Step
       return outcome("failed", reason);
     };
 
-    if (environment === "live") return refuse(ENDORSEMENT_STEP_TEXT.live);
+    if (readOnly) return refuse(ENDORSEMENT_STEP_TEXT.readOnly);
     const allowed = new Set([0, ...input.insurerIds]);
     const keys = new Set<string>();
     for (const item of toCreate) {

@@ -129,9 +129,9 @@ export function rulesNotReadText(count: number): string {
 }
 
 // The reply in the conversation after the rules are read.
-export function rulesReply(data: RulesData, live: boolean): string {
+export function rulesReply(data: RulesData, readOnly: boolean): string {
   const text = `I read ${plural(data.total, "rule", "rules")} of ${data.scheme.name}. The rules view is open, grouped by status in run order. Nothing here changes the scheme.`;
-  return live ? `${text} Live is read only, and this view only reads.` : text;
+  return readOnly ? `${text} Live is read only, and this view only reads.` : text;
 }
 
 // The scheme record's insurer ids first, then the other named insurer ids of the rules, from low to high.
@@ -472,8 +472,7 @@ export function useRules({ session, fetch, onSessionEnded, loop }: RulesOptions)
         stop("Load", outcome.issue, outcome.sources, token);
         return false;
       }
-      const live = session.identity.readOnly || session.identity.environment === "live";
-      if (!showRules(rulesReply(outcome.data, live), token)) return false;
+      if (!showRules(rulesReply(outcome.data, session.identity.readOnly), token)) return false;
       setData(outcome.data);
       return true;
     },

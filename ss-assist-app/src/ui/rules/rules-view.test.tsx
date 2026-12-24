@@ -791,8 +791,8 @@ describe("the Update rules starting point", () => {
     return found;
   }
 
-  // Slice 7 Task 6 adds "Import a scheme bundle", and slice 11 Task 7 adds "Build from a source", on dev, labs, and
-  // beta, with no scheme open.
+  // Slice 7 Task 6 adds "Import a scheme bundle", and slice 11 Task 7 adds "Build from a source", in a session
+  // that can write, with no scheme open.
   it("is active with the submission card, the import and the build on dev", async () => {
     await start();
     const all = cards();

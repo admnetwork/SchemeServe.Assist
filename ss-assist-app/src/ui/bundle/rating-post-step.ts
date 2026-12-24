@@ -56,7 +56,6 @@ import { readLiveRatings, type LiveRating, type LiveRatingsRead } from "./target
 
 // Fixed text from code. Labels come from the plan, ids and record types from SchemeServe reads.
 export const RATING_POST_TEXT = {
-  live: "Live is read-only. Assist posted no rating and built no rating file.",
   posted: (label: string, id: number) => `Assist posted ${label} as rating ${id}. It reads back with the same content.`,
   // Task 10d. Tables count from 1.
   stripped: (tables: readonly { table: number; names: readonly string[] }[], covers: number) =>

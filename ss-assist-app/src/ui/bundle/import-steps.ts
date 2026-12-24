@@ -114,6 +114,7 @@ export const STEP_TEXT = {
   digitsOnly: (name: string) => `Assist cannot read the schemes of the target by the name ${name}, because it is digits only. Rename the new scheme.`,
   bracket: (name: string) => `Assist cannot read the schemes of the target by the name ${name}, because it starts with "[". Rename the new scheme.`,
   matchedChanged: (label: string) => `The import map names another target for ${label} than the mapping review. Assist did not start. Use the mapping of the earlier run, or start again with a new import map.`,
+  readOnly: "This session is read-only. Assist did not start the import, and it wrote nothing.",
   otherMap: "The import map is for another bundle or environment. Assist did not start.",
   noJoin: (name: string) => `The parts of lookup ${name} do not join. Assist did not send it.`,
   sending: (name: string, rows: number) => `Lookup ${name}: sending ${rows} rows in one request`,
@@ -185,6 +186,8 @@ export type ImportProgress = { n: number; title: string; done: number; total: nu
 export type MissingItem = { key: string; label: string; targetId: number; n: number };
 
 export type ImportRunInput = {
+  // readOnly of the session. The import then does not start.
+  readOnly: boolean;
   // The client for the creates. It never sends a write again.
   writes: ApiClient;
   // The client for the reads. It can wait and retry a read (retry.ts).
@@ -400,6 +403,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   const gap = input.writeGapMs ?? 0;
   const now = input.now ?? (() => Date.now());
   const sleep = input.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  if (input.readOnly) return { ok: false, reason: STEP_TEXT.readOnly };
   if (input.map.bundleId !== manifest.bundleId || input.map.environment !== plan.environment) return { ok: false, reason: STEP_TEXT.otherMap };
   const byKey = new Map(review.mappings.map((mapping) => [mapping.key, mapping]));
   const leftOut = new Set(plan.leftOut.map(({ key }) => key));
@@ -1540,12 +1544,10 @@ export function importRuns(input: ImportRunInput): ImportRuns {
 
   // Slice 12 Task 9: the rating files (rating-files-step.ts). The step reads the insurers and the saved set of the target
   // scheme, then maps each kept rating of its batch with the import map. Slice 12 Task 10: first it posts each First
-  // Premium rating that the rule allows (rating-post-step.ts). Only then does it give the files of the other ratings. On
-  // live it sends nothing.
+  // Premium rating that the rule allows (rating-post-step.ts). Only then does it give the files of the other ratings.
   const ratingsStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
     save();
     if (only) return { state: "done", message: STEP_TEXT.onlyOther };
-    if (plan.environment === "live") return { state: "failed", message: RATING_POST_TEXT.live };
     const scheme = entryOf(map, schemeKey);
     if (!scheme) return { state: "failed", message: RATING_FILES_TEXT.noScheme };
     const list = stepRecords(step, "rating");

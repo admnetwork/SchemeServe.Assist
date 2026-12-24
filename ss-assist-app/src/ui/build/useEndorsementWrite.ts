@@ -52,6 +52,7 @@ function keyOf(schemeId: number, loadId: number): string {
 }
 
 export function useEndorsementWrite({ session, fetch, confirmer, queue, storage, pauseMs = WRITE_PAUSE_MS, locks = browserLocks() }: Options) {
+  const { readOnly } = session.identity;
   const writes = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   // The state belongs to one load of one scheme.
   const [state, setState] = useState<{ key: string; value: EndorsementLoadRunState } | undefined>(undefined);
@@ -63,7 +64,7 @@ export function useEndorsementWrite({ session, fetch, confirmer, queue, storage,
   const confirm = useCallback(
     async (start: EndorsementWriteStart): Promise<void> => {
       const { schemeId, environment, loadId, review } = start;
-      if (running.current || !review.ready || environment === "live") return;
+      if (running.current || !review.ready || readOnly) return;
       running.current = true;
       setRunningNow(true);
       const key = keyOf(schemeId, loadId);
@@ -74,7 +75,7 @@ export function useEndorsementWrite({ session, fetch, confirmer, queue, storage,
           const built = endorsementLoadRun({
             writes,
             reads: queue.reads({ isCurrent: () => true }),
-            environment,
+            readOnly,
             schemeId,
             toCreate: review.toCreate,
             insurerIds: start.insurers.map(({ id }) => id),
@@ -104,7 +105,7 @@ export function useEndorsementWrite({ session, fetch, confirmer, queue, storage,
         setRunningNow(false);
       }
     },
-    [writes, queue, confirmer, storage, locks, pauseMs],
+    [readOnly, writes, queue, confirmer, storage, locks, pauseMs],
   );
 
   const stateFor = useCallback((schemeId: number, loadId: number): EndorsementLoadRunState => (state && state.key === keyOf(schemeId, loadId) ? state.value : { status: "idle" }), [state]);
