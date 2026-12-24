@@ -118,7 +118,6 @@ async function openCase() {
 }
 
 const OPEN_PROPOSAL = "Proposal 2 is not finished. The chat does not open another scheme, because the proposal then stops. To leave the proposal, select Start, or use Open or find.";
-const CHANGE_HINT = 'To change the open scheme, select "Change the scheme". Assist then shows the change as a proposal.';
 
 const idle = () => waitFor(() => expect(button("Stop")).toBeNull());
 const chatCalls = (api: FakeFetch) => api.calls.filter((call) => call.url === CHAT_URL);
@@ -598,13 +597,46 @@ describe("a reply that fails", () => {
     ["a lost connection", () => reply(say("A part")), "The connection ended before the end of the reply. Send a message to try again."],
     ["no connection", () => Promise.reject(new TypeError("Private text")), "Assist could not reach the Assist server. Send a message to try again."],
     ["a cut reply", () => reply(say("A part"), { type: "end", end: "cut" }), "The reply stopped before its end. Send a message to go on."],
-  ])("gives a fixed text for %s, with no offer", async (_label, handler, text) => {
+  ])("gives a fixed text for %s, and offers to send again", async (_label, handler, text) => {
     await start(server([handler]));
     send("Go");
     expect(await log().findByText(text)).toBeTruthy();
     await idle();
     expect(button("Continue")).toBeNull();
     expect(button("Try in Fast")).toBeNull();
+    expect(button("Send again")).toBeTruthy();
+  });
+});
+
+// Slice 13 Task 16. The words of the person must not be lost.
+describe("the words of a message that got no reply", () => {
+  it("go again with one button, one time in the history, and without the cut text", async () => {
+    const api = server([[say("A part"), { type: "error", error: "unavailable", message: "Synthetic." }]]);
+    await start(api);
+    send("Add a roof age question.");
+    fireEvent.click(await screen.findByRole("button", { name: "Send again" }));
+    await log().findByText("Made-up last reply.");
+    expect(messagesOf(chatCalls(api)[1])).toEqual([{ role: "user", content: "Add a roof age question." }]);
+    expect(log().getAllByText("Add a roof age question.")).toHaveLength(1);
+    expect(log().queryByText("A part")).toBeNull();
+    await waitFor(() => expect(button("Send again")).toBeNull());
+    // Each try is a usage job of its own.
+    expect(summariesOf(api).map(({ outcome }) => outcome)).toEqual(["failed", "not-confirmed"]);
+  });
+
+  it("go back in the box with a new conversation, and never over a text that the person types", async () => {
+    const tooLarge: Handler = () => json(413, { error: "too_large", message: "Synthetic." });
+    const api = server([tooLarge, tooLarge]);
+    await start(api);
+    send("Add a roof age question.");
+    await screen.findByRole("button", { name: "Send again" });
+    fireEvent.click(button("New conversation") as HTMLButtonElement);
+    expect(composer().value).toBe("Add a roof age question.");
+    send("Another question.");
+    await screen.findByRole("button", { name: "Send again" });
+    fireEvent.change(composer(), { target: { value: "My next thought" } });
+    fireEvent.click(button("New conversation") as HTMLButtonElement);
+    expect(composer().value).toBe("My next thought");
   });
 });
 
@@ -805,84 +837,17 @@ describe("an open scheme and unsaved work", () => {
   });
 });
 
-// Temporary until Task 16, when the chat can propose a scheme edit.
-describe("the choice between Ask and Change the scheme", () => {
-  const choice = (name: string) => screen.queryByRole("radio", { name }) as HTMLInputElement | null;
+// Slice 13 Task 16.
+describe("a scheme change from the chat in a session that cannot write", () => {
   const typed = { changes: [{ op: "update-question", formName: "ShopName", field: "required", value: false }], model: "synthetic", durationMs: 5, issues: [] };
-  const BOTH = { [ACT_URL]: () => json(200, typed), [`${DEV}/schemes/`]: () => json(200, page([scheme(55), scheme(66)])) };
 
-  async function open(name: string, id: number) {
-    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-    const change = screen.queryByRole("button", { name: "Change scheme" });
-    if (change) fireEvent.click(change);
-    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
-    fireEvent.click(screen.getByRole("button", { name: "Find" }));
-    fireEvent.click(await screen.findByRole("button", { name: `Open ${name}, id ${id}` }));
-    await panel().findByRole("heading", { name: new RegExp(`Open ${name}`) });
-  }
-
-  it("shows with an open Saved scheme only, starts on Ask, and says it in the greeting", async () => {
-    await start(server([], BOTH));
-    expect(choice("Ask")).toBeNull();
-    expect(screen.queryByText(CHANGE_HINT)).toBeNull();
-    const greeting = log().getByText(/^You are signed in on dev\./).textContent;
-    await open("Synthetic cargo", 55);
-    expect(choice("Ask")?.checked).toBe(true);
-    expect(choice("Change the scheme")?.checked).toBe(false);
-    // The hint is beside the choice. The log is live, so its greeting does not change.
-    const group = screen.getByRole("group", { name: "What the message does" });
-    expect(document.getElementById(group.getAttribute("aria-describedby") ?? "")?.textContent).toBe(CHANGE_HINT);
-    expect(log().getByText(/^You are signed in on dev\./).textContent).toBe(greeting);
-    expect(log().queryByText(CHANGE_HINT)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Published" }));
-    await panel().findByRole("heading", { name: /^Proposal 2/ });
-    expect(choice("Ask")).toBeNull();
-  });
-
-  it("sends a scheme edit as today, and a typed yes confirms nothing", async () => {
-    const api = server([], BOTH);
-    await start(api);
-    await open("Synthetic cargo", 55);
-    fireEvent.click(choice("Change the scheme") as HTMLInputElement);
-    expect(screen.getByText("Replies point to a proposal. Only its Confirm button writes.")).toBeTruthy();
-    send("Make the shop name optional.");
-    await panel().findByRole("heading", { name: /^Proposal 2/ });
-    send("yes");
-    await waitFor(() => expect(api.calls.filter((call) => call.url === ACT_URL)).toHaveLength(2));
-    await waitFor(() => expect(composer().value).toBe(""));
-    expect(chatCalls(api)).toEqual([]);
-    expect(writes(api)).toEqual([]);
-  });
-
-  it("goes back to Ask when another scheme opens, and stays there for the first one", async () => {
-    await start(server([], BOTH));
-    await open("Synthetic cargo", 55);
-    fireEvent.click(choice("Change the scheme") as HTMLInputElement);
-    await open("Synthetic marine", 66);
-    expect(choice("Ask")?.checked).toBe(true);
-    await open("Synthetic cargo", 55);
-    expect(choice("Ask")?.checked).toBe(true);
-  });
-
-  // The case view has the choice "Change the case" (chat-sources.test.tsx).
-  it("does not show on the case view, and shows on another view with an open case", async () => {
-    await start(server([], CASE_ROUTES));
-    await openByHand();
-    expect(choice("Ask")).toBeTruthy();
-    await openCase();
-    expect(choice("Change the scheme")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Compare versions" }));
-    expect(choice("Ask")?.checked).toBe(true);
-    expect(choice("Change the case")).toBeNull();
-  });
-
-  it("shows in a session that cannot write, drafts a proposal with no Confirm, and the chat keeps the draft", async () => {
+  it("drafts a proposal with no Confirm, and the chat keeps the draft", async () => {
     const live = "https://api.schemeserve.com";
     const other = () => reply(done(callOf("c1", "open_scheme", { schemeId: 66 })));
-    const api = server([other, () => reply(say("Made-up answer."), done()), other], {
+    const api = server([[done(callOf("c0", "propose_scheme_change"))], [say("A made-up draft."), done()], other, () => reply(say("Made-up answer."), done()), other], {
       [`${live}/schemes/66`]: () => json(200, scheme(66)),
       [`${live}/questionsets/scheme/66/saved`]: () => new Response(validRaw, { status: 200 }),
-      ...BOTH,
+      [ACT_URL]: () => json(200, typed),
       [SESSION_URL]: () => json(200, { mode: "local" }),
       [`${live}/auth/token`]: () => tokenResponse(),
       [`${live}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
@@ -900,16 +865,14 @@ describe("the choice between Ask and Change the scheme", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Sign in to live/ }));
     await screen.findByText("Test Person");
     await openByHand();
-    expect(choice("Ask")?.checked).toBe(true);
-    expect(screen.getByText(CHANGE_HINT)).toBeTruthy();
-    fireEvent.click(choice("Change the scheme") as HTMLInputElement);
     send("Make the shop name optional.");
     await panel().findByRole("heading", { name: /^Proposal 2/ });
-    expect(chatCalls(api)).toEqual([]);
+    await log().findByText("A made-up draft.");
+    await idle();
+    expect(messagesOf(chatCalls(api)[1]).at(-1)?.content).toContain("no Confirm in this session");
     expect(panel().queryByRole("button", { name: /^Confirm/ })).toBeNull();
     expect(writes(api).filter((call) => !call.url.endsWith("/auth/token"))).toEqual([]);
 
-    fireEvent.click(choice("Ask") as HTMLInputElement);
     send("Open the marine scheme");
     await log().findByText("Made-up answer.");
     expect(log().getByRole("button", { name: OPEN_PROPOSAL })).toBeTruthy();

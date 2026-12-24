@@ -77,6 +77,7 @@ describe("the registry", () => {
       ["test_rules", "work"],
       ["compare_versions", "work"],
       ["make_answer_sets", "generate"],
+      ["propose_scheme_change", "propose"],
     ]);
   });
 

@@ -573,8 +573,10 @@ describe("the chat with a form open", { timeout: TIME_LIMIT }, () => {
     const api = server({
       "/apps/assist/api/chat": (_url, init) => {
         bodies.push(String(init.body));
-        if (bodies.length === 1) return reply(done(callOf("c1", "open_scheme", { schemeId: OTHER_ID }), callOf("c2", "open_panel", { panel: "export" })));
-        if (bodies.length === 3) return reply(done(callOf("c3", "open_panel", { panel: "submission" })));
+        // The chat makes the proposal (slice 13 Task 16).
+        if (bodies.length === 1) return reply(done(callOf("c0", "propose_scheme_change")));
+        if (bodies.length === 3) return reply(done(callOf("c1", "open_scheme", { schemeId: OTHER_ID }), callOf("c2", "open_panel", { panel: "export" })));
+        if (bodies.length === 5) return reply(done(callOf("c3", "open_panel", { panel: "submission" })));
         return reply(say("Made-up end."), done());
       },
     });
@@ -585,19 +587,18 @@ describe("the chat with a form open", { timeout: TIME_LIMIT }, () => {
       fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: text } });
       fireEvent.keyDown(screen.getByLabelText("Message to Assist"), { key: "Enter" });
     };
-    fireEvent.click(screen.getByRole("radio", { name: "Change the scheme" }));
     send(REQUEST);
     await panel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
+    await screen.findByText("Made-up end.");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull());
     fireEvent.click(panel().getByRole("button", { name: /^Confirm/ }));
     await waitFor(() => expect(getQuote()?.disabled).toBe(false));
     fireEvent.click(getQuote()!);
     await panel().findByRole("heading", { name: FORM_TITLE });
     await answerForm();
-    const ask = screen.queryByRole("radio", { name: /^Ask/ });
-    if (ask) fireEvent.click(ask);
     send("Open the other scheme.");
-    await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1]).toContain("A quote form is open. The chat does not open another scheme, because the form then closes. Use Open or find.");
+    await waitFor(() => expect(bodies).toHaveLength(4));
+    expect(bodies[3]).toContain("A quote form is open. The chat does not open another scheme, because the form then closes. Use Open or find.");
     // Slice 13 Task 15: the page holds the form, so a tool can show another view.
     await panel().findByRole("heading", { name: `Export ${SCHEME_NAME}` });
     await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull());

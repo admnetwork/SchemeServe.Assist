@@ -390,15 +390,14 @@ describe("the other senders", () => {
     await within(screen.getByRole("region", { name: "Proposal" })).findByRole("heading", { name: /Open Synthetic cargo/ });
   }
 
-  it("sends a scheme edit with no data choice, and shows no setting of the chat beside it", async () => {
+  it("sends nothing with a scheme open and no data choice", async () => {
     const api = server();
     await start(api);
     await openScheme();
     expect(screen.getByText(REASON)).toBeTruthy();
-    pick("Change the scheme");
-    expect(settings()).toEqual([null, null, null]);
     send("Make the shop name optional.");
-    await waitFor(() => expect(api.calls.some((call) => call.url === ACT_URL)).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.calls.some((call) => call.url === ACT_URL)).toBe(false);
     expect(bodies(api)).toEqual([]);
   });
 

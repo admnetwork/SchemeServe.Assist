@@ -341,7 +341,7 @@ describe("input that the person did not submit", () => {
 describe("the receiver of the message box", () => {
   const RULES_BUTTON = /^Rules/;
 
-  it("stays the rules request when the person opened the view, also after a tool", async () => {
+  it("is the chat in the rules view that the person opened, also after a tool", async () => {
     const held = deferred<Response>();
     let chats = 0;
     const acts: string[] = [];
@@ -357,14 +357,14 @@ describe("the receiver of the message box", () => {
     await waitFor(() => expect(button("Stop")).not.toBeNull());
     fireEvent.click(screen.getAllByRole("button", { name: RULES_BUTTON })[0]);
     await panel().findByRole("heading", { name: /^Rules of/ });
-    expect(screen.getByText("To: rules request")).toBeTruthy();
+    expect(screen.getByText("To: chat")).toBeTruthy();
     fireEvent.change(composer(), { target: { value: "hide the rules of insurer 42" } });
     await act(async () => held.resolve(reply(...ask("c1", "show_rules", { insurer: 41 }))));
     await waitFor(() => expect(button("Stop")).toBeNull(), { timeout: 8_000 });
-    expect(screen.getByText("To: rules request")).toBeTruthy();
+    expect(screen.getByText("To: chat")).toBeTruthy();
     fireEvent.keyDown(composer(), { key: "Enter" });
-    await waitFor(() => expect(acts).toHaveLength(1));
-    expect(acts[0]).toContain("hide the rules of insurer 42");
+    await waitFor(() => expect(chats).toBe(3));
+    expect(acts).toEqual([]);
   });
 
   it("is the chat in a view that a tool opened, and the box says so", async () => {

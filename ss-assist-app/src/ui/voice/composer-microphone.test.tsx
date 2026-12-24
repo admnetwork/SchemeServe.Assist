@@ -161,9 +161,9 @@ describe("the microphone of the composer", () => {
     giveMicrophone();
     await start();
     expect(screen.queryByText(VOICE_TEXT.asSpoken)).toBeNull();
-    await find();
-    fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 55" }));
-    fireEvent.click(await screen.findByRole("radio", { name: "Change the scheme" }));
+    // The find panel of the person takes a request on cases, until Task 17.
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    await screen.findByRole("button", { name: "Case id" });
     expect(microphone()?.disabled).toBe(false);
     expect(document.getElementById(microphone()?.getAttribute("aria-describedby") ?? "")?.textContent).toBe(VOICE_TEXT.asSpoken);
   });
