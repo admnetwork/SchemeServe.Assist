@@ -63,7 +63,8 @@ describe("search_scheme", () => {
     const data = rulesOf([roof(5010, { insurerId: 41 }), roof(5011, { insurerId: 41, enabled: false }), roof(5012, {}), rawRule(5013, [{ type: "Always Run" }], [{ type: "Decline" }], { insurerId: 42 })], { insurerNames: new Map([[41, "Synthetic Mutual"], [42, "Example Re"]]) });
     const outcome = await search({ text: "thatch", source: "rules" }, { loadRules: answers({ ...data, checkSources: { ...data.checkSources, insurerIds: [41, 42] } }) });
     const { matchedRules, hits } = dataOf<{ matchedRules: unknown; hits: Hit[] }>(outcome.text);
-    expect(matchedRules).toMatchObject({ all: { rules: 3, on: 2, off: 1, rulesWithAction: { Refer: 3 } } });
+    expect(matchedRules).toMatchObject({ all: { rules: 3, on: 2, off: 1, rulesWithAction: { Refer: { rules: 3, on: 2, off: 1 } } } });
+    expect(noteOf(outcome.text)).toMatch(/A rule for \"Any insurer\" also runs for each named insurer.*An insurer with 0 rules has no rule of its own that matches/);
     expect((matchedRules as { insurers: Record<string, unknown>[] }).insurers.map(({ insurer, rules, on, off }) => [insurer, rules, on, off]).sort()).toEqual([["Any insurer", 1, 1, 0], ["Example Re", 0, undefined, undefined], ["Synthetic Mutual", 2, 1, 1]]);
     expect(hits.map(({ id, off }) => [id, off])).toEqual([[5010, undefined], [5011, true], [5012, undefined]]);
     expect(noteOf(outcome.text)).toMatch(/matchedRules .*Use these counts/);
@@ -80,11 +81,18 @@ describe("search_scheme", () => {
     };
     const { note, counts } = await from([41, 42, 43, 44]);
     expect(counts.insurers.map(({ id, rules, notSearchedInFull }) => [id, rules, notSearchedInFull])).toEqual([[42, 2, undefined], [41, 1, undefined], [43, 0, 1], [44, 0, undefined]]);
-    expect(note).toMatch(/notSearchedInFull .*do not say that such an insurer has no rule that matches/);
+    expect(note).toMatch(/notSearchedInFull .*do not say that such an insurer has no rule of its own that matches/);
     const many = (await from(Array.from({ length: 60 }, (_, index) => index + 41))).counts;
     expect(many.insurers).toHaveLength(20);
     expect(many.insurersNotShown).toBe(40);
     expect(many.insurers.slice(0, 3).map(({ id }) => id)).toEqual([42, 41, 43]);
+  });
+
+  it("does not speak of the rules for any insurer when none matches", async () => {
+    const data = rulesOf([{ ...THATCH, insurerId: 41 }], { insurerNames: new Map([[41, "Synthetic Mutual"]]) });
+    const note = noteOf((await search({ text: "thatch", source: "rules" }, { loadRules: answers(data) })).text);
+    expect(note).toContain("matchedRules");
+    expect(note).not.toContain("also runs for each named insurer");
   });
 
   it("says which sources it searched, with the counts, and what no search covers", async () => {

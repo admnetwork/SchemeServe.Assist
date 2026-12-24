@@ -48,8 +48,11 @@ describe("the made-up scheme", () => {
 
   it("gives a reader the right facts", () => {
     expect(ruleFacts()).toContain("1,013 rules: 920 on and 93 off");
-    expect(ruleFacts("Thatched")).toMatch(/254 rules.*Placeholder Legal: no rule/);
-    expect(insurerFacts("Example Re")).toMatch(/405 rules: 368 on and 37 off.*431 endorsements/);
+    expect(ruleFacts()).toContain("400 different endorsements, from SM000 to SM399");
+    const thatched = ruleFacts("Thatched");
+    expect(thatched).toMatch(/254 rules.*Refer: 85 rules: 77 on and 8 off.*Include an endorsement: 169 rules: 153 on.*Placeholder Legal: no rule of its own/);
+    expect(thatched).toContain("46 rules for Any insurer that are on also run for each named insurer. 15 of them refer.");
+    expect(insurerFacts("Example Re")).toMatch(/405 rules: 368 on and 37 off.*431 endorsements.*184 rules for Any insurer that are on also run/);
   });
 });
 

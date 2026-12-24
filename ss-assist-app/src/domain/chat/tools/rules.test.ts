@@ -69,7 +69,9 @@ describe("read_rules, the index", () => {
     expect(line).toBe("Read 1013 rules");
     expect(data.counts.insurers).toHaveLength(2);
     expect(data.counts.insurers[1]).toMatchObject({ rules: 0 });
-    for (const counts of [data.counts.all, data.counts.insurers[0]]) expect(counts).toMatchObject({ rules: 1013, rulesWithAction: { Refer: 1000, Decline: 13 } });
+    for (const counts of [data.counts.all, data.counts.insurers[0]]) expect(counts).toMatchObject({ rules: 1013, rulesWithAction: { Refer: { rules: 1000, on: 1000, off: 0 }, Decline: { rules: 13, on: 13, off: 0 } } });
+    expect(noteOf(text)).toMatch(/Give a number or a range only from counts.*search_scheme/);
+    expect(noteOf(text)).toContain('A rule for "Any insurer" also runs for each named insurer');
     expect(noteOf(text)).toContain("do not count the list yourself");
   });
 
@@ -81,9 +83,19 @@ describe("read_rules, the index", () => {
     expect(counts([41, 43])).toMatchObject({
       all: { rules: 2, on: 1, off: 1 },
       insurers: [{ insurer: "Synthetic Mutual", rules: 2, off: 1 }, { insurer: "Placeholder Legal", rules: 0 }],
-      insurersWithNoRule: 1,
+      insurersWithNoOwnRule: 1,
     });
-    expect(counts(null).insurersWithNoRule).toBe("not known");
+    expect(counts(null).insurersWithNoOwnRule).toBe("not known");
+  });
+
+  it("counts the on and the off rules of each action, and the different endorsements with the first and the last code", async () => {
+    const include = (id: number, value: string, enabled = true) => rawRule(id, [], [{ type: "Include Endorsement", values: { EndorsementValue: value } }], { insurerId: 41, enabled });
+    const rules = [include(1, "SM007"), include(2, "SM399", false), include(3, "SM000, SM007"), include(4, "SM004"), rawRule(5, [], [{ type: "Refer" }], { insurerId: 41 }), rawRule(6, [], [{ type: "Remove Endorsement", values: { EndorsementValue: "ZZ1" } }], { insurerId: 41 })];
+    const { all } = ruleCounts(rulesOf(rules, { insurerNames: new Map([[41, "Synthetic Mutual"]]) }));
+    expect(all.rulesWithAction).toEqual({ "Include Endorsement": { rules: 4, on: 3, off: 1 }, Refer: { rules: 1, on: 1, off: 0 }, "Remove Endorsement": { rules: 1, on: 1, off: 0 } });
+    expect(all.includedEndorsements).toEqual({ different: 4, first: "SM000", last: "SM399" });
+    expect(ruleCounts(rulesOf([rawRule(5, [], [{ type: "Refer" }])])).all.includedEndorsements).toBeUndefined();
+    expect(noteOf((await read({}, rules)).text)).not.toContain("also runs for each named insurer");
   });
 
   it("says which rules and which other parts it did not read", async () => {
