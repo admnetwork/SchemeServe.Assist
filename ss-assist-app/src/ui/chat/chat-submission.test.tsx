@@ -149,7 +149,7 @@ describe("the mapping from the chat", () => {
   it("says at the drop that the text goes to the model as it is, and not for answers by hand", async () => {
     await start(server([]));
     fireEvent.click(button("Add a submission")!);
-    const note = "The model gets the text as it is. Assist hides no personal data in it, also when the chat hides it.";
+    const note = "The model gets the text as it is. Assist hides no personal data in it.";
     expect(await panel().findByText(note)).toBeTruthy();
     fireEvent.click(panel().getByLabelText("Answer the required questions by hand"));
     expect(panel().queryByText(note)).toBeNull();
