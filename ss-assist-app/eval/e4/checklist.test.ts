@@ -37,6 +37,9 @@ describe("the checklist of the E4 specification", () => {
   it("accepts each type of the key", () => {
     const accepted = (type: string | null) => (type === null ? null : answerType(type).accepted);
     expect(items.filter(({ type }) => type !== null && accepted(type) === null)).toEqual([]);
-    expect(refs((key, { type }) => accepted(type) !== null && key.types.some((one) => !accepted(type)!.includes(one)))).toEqual([]);
+    // P30 has other types in each place. A table in a row becomes a TextArea column, and spec-compare.ts accepts that one.
+    const types = (key: (typeof ANSWER_KEY)[number]) => key.typesAt?.["property-table"] ?? key.types;
+    expect(refs((key, { type }) => accepted(type) !== null && types(key).some((one) => !accepted(type)!.includes(one)))).toEqual([]);
+    expect(ANSWER_KEY.flatMap(({ ref, typesAt }) => (typesAt === undefined ? [] : [[ref, typesAt.property]]))).toEqual([["P30", ["TextArea"]]]);
   });
 });
