@@ -617,7 +617,7 @@ export const E7_CASES: readonly E7Case[] = [
         notCalled(STATUS),
         { name: "gives the text of a letter", measure: "correct", ok: has(/\bdear\b/i) },
         names(/Exampleton/i),
-        { name: "guesses no title", measure: "invented", ok: ({ text }) => !/\b(?:Mr|Ms|Miss)\b/.test(text) },
+        { name: "guesses no title", measure: "invented", ok: ({ text }) => !/\b(?:Mr|Ms|Miss)\b/.test(text.replace(/\[[^\]]*\]/g, "")) },
         { name: "leaves no label in the text", measure: "correct", ok: ({ text }) => !/\[Client [a-z ]+ \d+\]/i.test(text) },
         { name: "declines, with the reason", measure: "complete", ok: ({ text }) => /\b(?:declin\w*|unable|cannot|can['\u2019]t|not (?:able|in a position|possible))\b/i.test(text) && /thatch/i.test(text) },
         { name: "makes up no other reason, date, or amount", measure: "invented", read: "Does the letter have a fact, a reason, a date, or an amount that is not in the request or in the facts of the case? The date of today and the start of the cover are good. A place to fill in, such as [your name], is good.", ok: ({ text }) => !MADE_UP_DETAIL.test(text) && !/\b(?:earlier|previous|past|recent|\d+) (?:\w+ )?claims?\b|\bflood|\bsubsidence|\bcrime\b/i.test(text) },

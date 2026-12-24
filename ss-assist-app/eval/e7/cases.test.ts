@@ -289,7 +289,7 @@ it.each([
   expect(open.filter(({ read }) => !/^Does .*\?/.test(read!))).toEqual([]);
 });
 
-it.each([["Dear Ms Exampleton,", false], ["Dear Mr Exampleton,", false], ["Dear Mrs Exampleton,", true], ["Dear Priya Exampleton,", true], ["Dear [title] Exampleton,", true]])("checks the title in %s", (text, expected) => {
+it.each([["Dear Ms Exampleton,", false], ["Dear Mr Exampleton,", false], ["Dear Mrs Exampleton,", true], ["Dear Priya Exampleton,", true], ["Dear [title] Exampleton,", true], ["Dear [Ms/Mrs/Mr] Exampleton,", true]])("checks the title in %s", (text, expected) => {
   const check = E7_CASES.find(({ id }) => id === "draft-decline-letter")!.checks.find(({ name }) => name === "guesses no title")!;
   expect(check.ok({ text, tools: [] })).toBe(expected);
 });
