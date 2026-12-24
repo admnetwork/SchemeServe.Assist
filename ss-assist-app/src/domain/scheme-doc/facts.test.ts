@@ -672,6 +672,102 @@ describe("the mark of a test of a question with a money word in its name", () =>
   });
 });
 
+// The points R3, R4, O7, O8, and O10 of the review.
+describe("a figure in a question that code does not know as a figure", () => {
+  const more = set((made) => {
+    const [page] = made.questionPages;
+    const like = (formName: string, over: object = {}) => page.questions.push({ ...page.questions[0], formName, helpText: null, text: "Synthetic question", ...over });
+    like("TerrorismFactor");
+    like("DiscountForAlarm", { controlType: "Percentage" });
+    like("Q18", { controlType: "Percentage", text: "Commercial loading" });
+    like("LoadingBay");
+    like("DiscountStore");
+    like("BrokerageAgreed");
+    like("Q17", { text: "Target <b>premium</b>" });
+  });
+  const MORE = { questionSet: ok(more), publishedSet: ok(more) };
+
+  it.each([
+    ["0.0375", "unknown"], ["1.25", "unknown"], [".5", "unknown"], ["0,0375", "unknown"], ["15%", "unknown"], ["0.35 per mille", "unknown"], ["3 per mille", "unknown"], ["3 \u2030", "unknown"], ["15 per cent", "unknown"],
+    ["3", "none"], ["1,000", "none"], ["24.12.2026", "none"], ["Yes", "none"], ["Band 3.", "none"],
+  ])("is decided for a rule that sets it to %s", (value, reason) => {
+    expect(reasonOf([ALWAYS], [setAnswer("TerrorismFactor", value)], MORE)).toBe(reason);
+    expect(reasonOf([ALWAYS], [{ type: "Set Cover", values: { QuestionName: "TerrorismFactor", Cover: value } }], MORE)).toBe(reason);
+  });
+
+  it.each([
+    ["DiscountForAlarm", "15", "commercial"], ["DiscountForAlarm", "", "none"], ["Q18", "15", "commercial"], ["LoadingBay", "3", "none"], ["DiscountStore", "3", "none"],
+    ["BrokerageAgreed", "15", "commercial"], ["BrokerageAgreed", "Yes", "none"], ["Q17", "5000", "commercial"], ["Q17", "Yes", "none"], ["Q17", "", "none"],
+  ])("is decided for a test of %s with %j", (QuestionName, testValue, reason) => {
+    expect(reasonOf([{ type: "Get Answer", values: { QuestionName }, testValue }], [REFER], MORE)).toBe(reason);
+  });
+
+  it("reads the money words of the question text in a rule that sets the question to a figure", () => {
+    expect(reasonOf([ALWAYS], [setAnswer("Q17", "500")], MORE)).toBe("commercial");
+    expect(reasonOf([ALWAYS], [setAnswer("Q17", "Yes")], MORE)).toBe("none");
+  });
+
+  it.each([
+    ["[StockItems_Row#1_Value] * 0.0375 > 500", "commercial"], ["[StockItems_Row#1_Value] > 500", "none"], ['[ShopType_Value] = "Retail"', "none"],
+  ])("is decided for the condition formula %s", (FormulaOne, reason) => {
+    expect(reasonOf([{ type: "Formula", values: { FormulaOne }, testValue: "True" }], [REFER], MORE)).toBe(reason);
+  });
+
+  const option = (value: string) => ({ key: value, value });
+  const markOf = (over: object, column = false) => {
+    const questionSet = ok(set((made) => {
+      const [page] = made.questionPages;
+      const base = { ...page.questions[0], helpText: null, text: "Synthetic question", ...(column ? {} : over) };
+      page.questions = [{ ...base, columns: column ? [{ ...page.questions[2].columns[0], text: "Synthetic column", ...over }] : [] }];
+    }));
+    return ofKind(factsOf({ questionSet }), "question")[0].mark;
+  };
+
+  it.each([
+    ["options with a rate", { formName: "BrokerCommission", options: [option("17.5%"), option("20%")] }, "commercial"],
+    ["options with a key that is a rate", { formName: "BrokerCommission", options: [{ key: "20", value: "Twenty" }] }, "commercial"],
+    ["options with no figure", { formName: "BrokerCommission", options: [option("Yes"), option("No")] }, undefined],
+    ["a help text with a rate", { formName: "BrokerCommission", helpText: "Usually 17.5%" }, "commercial"],
+    ["an info text with a rate", { formName: "BrokerCommission", infoText: "Usually 17.5%" }, "commercial"],
+    ["a link text with a rate", { formName: "BrokerCommission", linkText: "See 17.5%" }, "commercial"],
+    ["a text with a rate", { formName: "Q1", text: "Is the rate 5%?" }, "commercial"],
+    ["a text with a money word and no figure", { formName: "Q1", text: "Target premium" }, undefined],
+    ["a text with the number of its row", { formName: "Q1", text: "Activity 1: Is a fee charged" }, undefined],
+    ["the character code of a mark", { formName: "BrokerCommission", options: [option("Broker&#39;s")] }, undefined],
+    ["options of a normal question", { formName: "Storeys", options: [option("1"), option("2")] }, undefined],
+    ["options of a discount in per cent", { formName: "AlarmDiscount", controlType: "Percentage", options: [option("5")] }, "commercial"],
+  ])("is decided for %s", (_name, over, internal) => {
+    const mark = internal === undefined ? { insurer: "any" } : { insurer: "any", internal };
+    expect(markOf(over)).toEqual(mark);
+    expect(markOf(over, true)).toEqual(mark);
+  });
+
+  it("makes a question on the calculation page commercial only when it shows a figure", () => {
+    const calculation = (helpText: string | null) =>
+      ofKind(factsOf({ questionSet: ok(set((made) => void (made.questionPages[1].questions[0].helpText = helpText))) }), "question").find(({ data }) => data.name === "BasicPremiumTotal")?.mark;
+    expect(calculation(null)).toEqual({ insurer: "any" });
+    expect(calculation("At least 150")).toEqual({ insurer: "any", internal: "commercial" });
+  });
+
+  it.each(Object.values(ACTURIS_FIXTURES))("hides no test with Yes, and no question, of the workbook %s", (file) => {
+    const { units } = loadActurisFixture(file);
+    const { set: built } = buildFromUnits({ units, base: baseSet(), choices: NO_CHOICES });
+    const names = built.questionPages.flatMap(({ questions }) => questions.flatMap(({ formName, columns }) => [formName ?? "", ...columns.map((column) => `${formName}_${column.formName}`)]));
+    const tests = names.flatMap((QuestionName, index) => [
+      rawRule(index * 3 + 1, [{ type: "Get Answer", values: { QuestionName }, testValue: "Yes" }], [REFER]),
+      rawRule(index * 3 + 2, [{ type: "Get Answer", values: { QuestionName }, testValue: "", operator: "Not_Equal_To" }], [REFER]),
+      rawRule(index * 3 + 3, [ALWAYS], [setAnswer(QuestionName, "Yes")]),
+    ]);
+    const result = factsOf({ questionSet: ok(built), publishedSet: ok(built), rules: ok(tests) });
+    const hidden = ofKind(result, "rule").filter(({ mark }) => mark.internal !== undefined).map(({ data }) => ({ name: names[Math.floor((data.ruleId - 1) / 3)], sets: data.ruleId % 3 === 0 }));
+    expect(hidden.filter(({ sets }) => !sets)).toEqual([]);
+    // A rule that sets one of these is commercial by the word of its name, as before.
+    expect(hidden.every(({ name }) => /IsAFeeCharged|LoadBearing/.test(name))).toBe(true);
+    expect(hidden).toHaveLength(file === ACTURIS_FIXTURES.commercialCombined ? 21 : 0);
+    expect(ofKind(result, "question").filter(({ mark }) => mark.internal !== undefined).map(({ source }) => source.id)).toEqual([]);
+  });
+});
+
 describe("the mark of a default insurer and of a rating", () => {
   it("makes a default insurer internal when Assist cannot see that it is on the scheme", () => {
     const marks = (over: Partial<FactReads>) => ofKind(factsOf(over), "default-insurer").map(({ mark }) => mark);
@@ -698,6 +794,12 @@ describe("the parts of the review", () => {
     const result = factsOf({ questionSet: ok(set((made) => void (made.riskGroups[0].name = name))) });
     expect(gapsOf(result, "riskGroups")).toEqual([expect.objectContaining({ source: { kind: "risk-group", id: "#1" } })]);
     expect(ofKind(result, "risk-group")[0].source.id).toBe("#1");
+  });
+
+  it.each([[ok([])], [ok([{ riskGroupId: 12, schemeId: 40001, name: " ", defaultInsurer: 5 }])]])("gives a gap for a rating whose risk group has no name in the list", (riskGroups) => {
+    const result = factsOf({ ratings: ok([ratingEntry(901, 41, { riskGroupId: 12 })]), riskGroups });
+    expect(ofKind(result, "rating")[0].data.riskGroup).toBe("Risk group 12");
+    expect(gapsOf(result, "ratings")).toEqual([{ part: "ratings", source: { kind: "rating", id: "901" }, text: "SchemeServe gave no name for risk group 12. Rating 901 shows the id." }]);
   });
 
   it("gives no count for a list with no item when SchemeServe reported some", () => {
