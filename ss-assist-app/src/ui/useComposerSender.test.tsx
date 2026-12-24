@@ -215,4 +215,16 @@ describe("useComposerSender, with the chat", () => {
   it("gives the fixed reply to a typed yes on the submission view", async () => {
     expect((await choose("ingest", { chat: true, scheme: SAVED }, "yes")).log[2]).toBe(`assist: ${INGEST_TYPED_YES}`);
   });
+
+  // Slice 13 Task 11. The data choice stops the chat only.
+  it("gives the note of the chat only when the chat gets the message", async () => {
+    const wait = { chat: true, chatNote: "Synthetic reason." };
+    for (const view of PLAIN_VIEWS) expect((await choose(view, { ...wait, scheme: SAVED })).note).toBe("Synthetic reason.");
+    expect((await choose("proposal", { ...wait, scheme: SAVED, changeScheme: true })).note).toBeUndefined();
+    expect((await choose("proposal", { ...wait, scheme: PUBLISHED, caseOpen: true })).note).toBe(OPEN_SAVED);
+    expect((await choose("rules", { ...wait, scheme: SAVED, rulesRead: true })).note).toBeUndefined();
+    expect((await choose("find", wait)).note).toBeUndefined();
+    expect((await choose("build", { ...wait, buildOpen: true })).note).toBeUndefined();
+    expect((await choose("empty", { chatNote: "Synthetic reason." })).note).toBeUndefined();
+  });
 });

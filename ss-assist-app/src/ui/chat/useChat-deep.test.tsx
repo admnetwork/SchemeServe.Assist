@@ -6,14 +6,15 @@ import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { openCookieSession } from "../../client/cookie-session";
 import type { ChatEvent } from "../../domain/chat/stream";
 import { useLoop } from "../useLoop";
+import type { DataChoice } from "./chat-settings";
 import { useChat } from "./useChat";
 
-// The offer of Fast after a Deep reply that stops early (slice 13, "Fast and Deep"). Task 11 adds the switch, so these
-// tests give the mode to the hook. All texts are made up.
+// The offer of Fast after a Deep reply that stops early (slice 13, "Fast and Deep"). These tests give the
+// settings to the hook. All texts are made up.
 
 afterEach(cleanup);
 
-function show(first: ChatEvent[]) {
+function show(first: ChatEvent[], { data }: { data?: DataChoice } = { data: "real" }) {
   const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
   if (!opened.ok) throw new Error("no session");
   const { session } = opened;
@@ -27,7 +28,7 @@ function show(first: ChatEvent[]) {
   const onSessionEnded = () => {};
   const { result } = renderHook(() => {
     const loop = useLoop({ session, fetch: api.fetch, onSessionEnded });
-    return useChat({ session, fetch: api.fetch, onSessionEnded, loop, mode: "deep", state: () => ({ environment: "dev" }), openScheme: async () => false });
+    return useChat({ session, fetch: api.fetch, onSessionEnded, loop, mode: "deep", data, state: () => ({ environment: "dev" }), openScheme: async () => false });
   });
   return { result, bodies };
 }
@@ -65,5 +66,14 @@ describe("a session that ended", () => {
     expect(result.current.busy).toBe(false);
     expect(result.current.stop).toBeUndefined();
     expect(bodies).toHaveLength(1);
+  });
+});
+
+describe("a message with no data choice", () => {
+  it("does not go out, also when the composer lets it through", async () => {
+    const { result, bodies } = show([say("Never."), done()], {});
+    await act(() => result.current.send("Hello"));
+    expect(bodies).toEqual([]);
+    expect(result.current.busy).toBe(false);
   });
 });

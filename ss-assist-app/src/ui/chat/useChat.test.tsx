@@ -132,6 +132,8 @@ function writes(api: FakeFetch) {
 
 let off = () => {};
 beforeEach(() => {
+  // The person made the data choice before. ChatSettings.test.tsx covers the first use.
+  localStorage.setItem("ss-assist.chat-data", "real");
   off = turnChatOn();
 });
 afterEach(() => {

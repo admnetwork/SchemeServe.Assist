@@ -1,0 +1,294 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { callOf, done, openReply, reply, say, turnChatOn, type OpenReply } from "../../../test/chat-page";
+import { fakeAccessToken, fakeFetch, json, type FakeFetch } from "../../../test/fake-fetch";
+import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
+import type { ChatEvent } from "../../domain/chat/stream";
+import { App } from "../App";
+
+// Fast and Deep, and the data choice, in the whole app (slice 13 Task 11). All names and values are made up.
+
+const CHAT_URL = "/apps/assist/api/chat";
+const ACT_URL = "/apps/assist/api/act";
+const DEV = "https://api.dev.schemeserve.com";
+const MODE = "ss-assist.chat-mode";
+const DATA = "ss-assist.chat-data";
+const REASON = "Send is off. First choose how the chat uses personal data.";
+
+const page = (items: unknown[]) => ({ skip: 0, size: 100, sortBy: null, sortDirection: 0, totalItemCount: items.length, items });
+const SCHEME = { schemeId: 55, name: "Synthetic cargo", description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7 };
+
+type Next = ChatEvent[] | ((init: RequestInit) => Response);
+
+function server(replies: Next[] = []) {
+  let n = 0;
+  return fakeFetch((url, init) => {
+    const parsed = new URL(url, "https://assist.invalid");
+    const path = url.startsWith("/") ? parsed.pathname : parsed.origin + parsed.pathname;
+    if (path === "/apps/assist/api/session") return json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 });
+    if (path === `${DEV}/users/self`) return json(200, { firstname: "Test", surname: "Person" });
+    if (path === `${DEV}/schemes/`) return json(200, page([SCHEME]));
+    if (path === `${DEV}/schemes/55`) return json(200, SCHEME);
+    if (path === `${DEV}/datalookups/`) return json(200, page([]));
+    if (path === `${DEV}/questionsets/scheme/55/saved`) return new Response(validRaw, { status: 200 });
+    if (path === CHAT_URL) {
+      const next = replies[n];
+      n += 1;
+      if (next === undefined) return reply(say(`Made-up reply ${n}.`), done());
+      return typeof next === "function" ? next(init) : reply(...next);
+    }
+    return json(404, { error: "not_found" });
+  });
+}
+
+async function start(api: FakeFetch) {
+  const view = render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} />);
+  await screen.findByText("Test Person");
+  return view;
+}
+
+const composer = () => screen.getByLabelText("Message to Assist") as HTMLTextAreaElement;
+const button = (name: string) => screen.queryByRole("button", { name }) as HTMLButtonElement | null;
+const radio = (name: string) => screen.queryByRole("radio", { name }) as HTMLInputElement | null;
+const pick = (name: string) => fireEvent.click(radio(name) as HTMLInputElement);
+const press = (name: string) => fireEvent.click(button(name) as HTMLButtonElement);
+const idle = () => waitFor(() => expect(button("Stop")).toBeNull());
+const bodies = (api: FakeFetch) => api.calls.filter((call) => call.url === CHAT_URL).map((call) => JSON.parse(String(call.init.body)) as { mode: string });
+const modes = (api: FakeFetch) => bodies(api).map((body) => body.mode);
+const describedBy = (element: Element) =>
+  (element.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .join(" ");
+
+function send(text: string) {
+  fireEvent.change(composer(), { target: { value: text } });
+  fireEvent.keyDown(composer(), { key: "Enter" });
+}
+
+let off = () => {};
+beforeEach(() => {
+  localStorage.clear();
+  off = turnChatOn();
+});
+afterEach(() => {
+  cleanup();
+  off();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+describe("the first use", () => {
+  it("preselects no data choice, keeps Send off, and gives the reason", async () => {
+    const api = server();
+    await start(api);
+    expect(radio("Use real data")?.checked).toBe(false);
+    expect(radio("Hide personal data")?.checked).toBe(false);
+    send("Hello");
+    expect(button("Send")?.disabled).toBe(true);
+    fireEvent.submit(composer().form as HTMLFormElement);
+    expect(composer().value).toBe("Hello");
+    expect(bodies(api)).toEqual([]);
+    expect(screen.getByText(REASON).getAttribute("role")).toBe("status");
+    expect(describedBy(composer())).toBe(REASON);
+    expect(localStorage.getItem(DATA)).toBeNull();
+  });
+
+  it("sends after the person picks real data, and keeps the draft until then", async () => {
+    const api = server();
+    await start(api);
+    send("Hello");
+    pick("Use real data");
+    expect(screen.queryByText(REASON)).toBeNull();
+    expect(composer().value).toBe("Hello");
+    press("Send");
+    await screen.findByText("Made-up reply 1.");
+    expect(modes(api)).toEqual(["fast"]);
+  });
+
+  it("shows Hide personal data as not available, and never as chosen", async () => {
+    await start(server());
+    const hide = radio("Hide personal data") as HTMLInputElement;
+    expect(hide.disabled).toBe(true);
+    hide.click();
+    expect(hide.checked).toBe(false);
+    expect(describedBy(hide)).toContain("Not available yet. This version hides nothing.");
+    expect(button("Send")?.disabled).toBe(true);
+    expect(localStorage.getItem(DATA)).toBeNull();
+  });
+
+  it("states what the model gets, the limits, and the place of the data", async () => {
+    await start(server());
+    expect(describedBy(radio("Use real data") as HTMLElement)).toBe("The model gets the text and the answers as they are.");
+    const text = describedBy(screen.getByRole("group", { name: "Personal data in the chat" }));
+    for (const part of [
+      "It can miss a name in free text.",
+      "Assist stores no case data and no client data on its server.",
+      "Cloudflare states that it does not train on the content, and that it does not keep the content after the reply.",
+    ])
+      expect(text).toContain(part);
+  });
+
+  it("does not send a draft when the person presses Enter on a setting", async () => {
+    await start(server());
+    pick("Use real data");
+    // fireEvent gives false when the page prevents the default action, which is a submit of the form.
+    for (const name of ["Use real data", "Fast", "Deep"]) expect(fireEvent.keyDown(radio(name) as HTMLElement, { key: "Enter" })).toBe(false);
+  });
+});
+
+describe("the choice after the first use", () => {
+  it("always shows, folds when a turn starts, and opens again", async () => {
+    await start(server());
+    pick("Use real data");
+    // The question stays open after the pick, so that the focus stays where it is.
+    expect(radio("Use real data")?.checked).toBe(true);
+    send("Hello");
+    await screen.findByText("Made-up reply 1.");
+    expect(radio("Use real data")).toBeNull();
+    const toggle = button("Personal data: real data") as HTMLButtonElement;
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(document.getElementById(toggle.getAttribute("aria-controls") ?? "")?.contains(radio("Use real data"))).toBe(true);
+    expect(radio("Use real data")?.checked).toBe(true);
+  });
+
+  it("shows the same settings after a reload, and stores nothing else", async () => {
+    const api = server();
+    const view = await start(api);
+    pick("Use real data");
+    pick("Deep");
+    send("Private made-up text");
+    await screen.findByText("Made-up reply 1.");
+    await idle();
+    expect(Object.fromEntries(Object.entries(localStorage))).toEqual({ [MODE]: "deep", [DATA]: "real" });
+    expect(sessionStorage).toHaveLength(0);
+    view.unmount();
+
+    await start(api);
+    expect(radio("Deep")?.checked).toBe(true);
+    expect(button("Personal data: real data")).toBeTruthy();
+    send("Again");
+    await screen.findByText("Made-up reply 2.");
+    expect(modes(api)).toEqual(["deep", "deep"]);
+  });
+
+  it("asks again when the stored choice is Hide personal data, which this version does not have", async () => {
+    localStorage.setItem(DATA, "hide");
+    const api = server();
+    await start(api);
+    expect(radio("Use real data")?.checked).toBe(false);
+    expect(radio("Hide personal data")?.checked).toBe(false);
+    send("Hello");
+    expect(bodies(api)).toEqual([]);
+    expect(screen.getByText(REASON)).toBeTruthy();
+  });
+});
+
+describe("Fast and Deep", () => {
+  beforeEach(() => localStorage.setItem(DATA, "real"));
+
+  it("starts in Fast, and says what Deep costs", async () => {
+    await start(server());
+    expect(radio("Fast")?.checked).toBe(true);
+    expect(radio("Deep")?.checked).toBe(false);
+    const text = describedBy(screen.getByRole("group", { name: "Speed or depth" }));
+    expect(text).toContain("It can think for minutes and usually costs more.");
+    expect(text).toContain("A change applies from the next message.");
+  });
+
+  it("applies a change from the next message, and not to the turn that runs", async () => {
+    const open: OpenReply[] = [];
+    const api = server([
+      (init) => {
+        open.push(openReply(init.signal));
+        return open[0].response;
+      },
+    ]);
+    await start(api);
+    send("First");
+    await waitFor(() => expect(open).toHaveLength(1));
+    expect(radio("Deep")?.disabled).toBe(false);
+    pick("Deep");
+    open[0].send(done(callOf("c1", "find_scheme", { text: "Synthetic" })));
+    await screen.findByText("Made-up reply 2.");
+    expect(modes(api)).toEqual(["fast", "fast"]);
+    await idle();
+    send("Second");
+    await screen.findByText("Made-up reply 3.");
+    expect(modes(api)).toEqual(["fast", "fast", "deep"]);
+  });
+
+  it("keeps the mode of a paused turn after Continue", async () => {
+    const same = (id: string) => [done(callOf(id, "find_scheme", { text: "Synthetic" }))];
+    const api = server([same("c1"), same("c2")]);
+    await start(api);
+    send("First");
+    await waitFor(() => expect(button("Continue")).toBeTruthy());
+    pick("Deep");
+    press("Continue");
+    await screen.findByText("Made-up reply 3.");
+    expect(modes(api)).toEqual(["fast", "fast", "fast"]);
+  });
+
+  it.each<[string, ChatEvent]>([
+    ["reaches its time limit", { type: "error", error: "time-limit", message: "Synthetic." }],
+    ["is cut", { type: "end", end: "cut" }],
+  ])("offers Fast for one reply when a Deep reply %s, and leaves the switch on Deep", async (_name, last) => {
+    localStorage.setItem(MODE, "deep");
+    const same = (id: string) => [done(callOf(id, "find_scheme", { text: "Synthetic" }))];
+    const api = server([[say("A part"), last], same("c1"), same("c2")]);
+    await start(api);
+    send("Hard question");
+    await waitFor(() => expect(button("Try in Fast")).toBeTruthy());
+    expect(radio("Deep")?.checked).toBe(true);
+    press("Try in Fast");
+    // The offer covers the whole reply, also after a pause.
+    await waitFor(() => expect(button("Continue")).toBeTruthy());
+    press("Continue");
+    await screen.findByText("Made-up reply 4.");
+    await idle();
+    expect(radio("Deep")?.checked).toBe(true);
+    expect(localStorage.getItem(MODE)).toBe("deep");
+    send("Next");
+    await screen.findByText("Made-up reply 5.");
+    expect(modes(api)).toEqual(["deep", "fast", "fast", "fast", "deep"]);
+  });
+});
+
+describe("the other senders", () => {
+  const settings = () => [radio("Fast"), radio("Use real data"), screen.queryByText(REASON)];
+
+  async function openScheme() {
+    press("Open or find");
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    press("Find");
+    fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 55" }));
+    await within(screen.getByRole("region", { name: "Proposal" })).findByRole("heading", { name: /Open Synthetic cargo/ });
+  }
+
+  it("sends a scheme edit with no data choice, and shows no setting of the chat beside it", async () => {
+    const api = server();
+    await start(api);
+    await openScheme();
+    expect(screen.getByText(REASON)).toBeTruthy();
+    pick("Change the scheme");
+    expect(settings()).toEqual([null, null, null]);
+    send("Make the shop name optional.");
+    await waitFor(() => expect(api.calls.some((call) => call.url === ACT_URL)).toBe(true));
+    expect(bodies(api)).toEqual([]);
+  });
+
+  it("shows no setting when the page has no chat, and sends with no data choice", async () => {
+    off();
+    const api = server();
+    await start(api);
+    expect(settings()).toEqual([null, null, null]);
+    expect(composer().hasAttribute("aria-describedby")).toBe(false);
+    send("Hello");
+    await waitFor(() => expect(api.calls.some((call) => call.url === ACT_URL)).toBe(true));
+  });
+});
