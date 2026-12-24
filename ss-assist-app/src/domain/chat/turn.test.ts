@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ToolCall } from "./tool";
-import { afterReply, continueTurn, MAX_MODEL_CALLS, NEW_TURN, type CallContext, type PauseStep, type TurnState } from "./turn";
+import { afterReply, continueTurn, MAX_CALLS_AT_ONCE, MAX_MODEL_CALLS, pauseBeforeRest, NEW_TURN, type CallContext, type PauseStep, type TurnState } from "./turn";
 
 function call(args: unknown, name = "find_scheme", id = "call-1"): ToolCall {
   return { id, name, arguments: typeof args === "string" ? args : JSON.stringify(args) };
@@ -144,6 +144,43 @@ describe("continueTurn", () => {
     const calls = [call({ text: "a" }), call({ text: "a" }, "find_scheme", "call-2")];
     const step = continueTurn(pauseAfter(turnAfter(2), calls));
     expect(afterReply(step.turn, [call({ text: "b" })])).toMatchObject({ kind: "run", turn: { modelCalls: 1 } });
+  });
+});
+
+describe("a reply with many calls", () => {
+  const many = (count: number) => Array.from({ length: count }, (_, n) => call({ text: `Synthetic ${n}` }, "find_scheme", `call-${n}`));
+  const ran = (step: ReturnType<typeof afterReply>) => {
+    if (step.kind !== "run") throw new Error(`the reply gave ${step.kind}`);
+    return step;
+  };
+
+  it("runs 20 calls with no pause", () => {
+    expect(MAX_CALLS_AT_ONCE).toBe(20);
+    const step = ran(afterReply(NEW_TURN, many(20)));
+    expect(step.calls).toHaveLength(20);
+    expect(pauseBeforeRest(step)).toBeUndefined();
+  });
+
+  it("runs the first 20 calls, pauses, and runs the next 20 after each Continue", () => {
+    const calls = many(45);
+    let step = ran(afterReply(NEW_TURN, calls));
+    expect(step.calls).toEqual(calls.slice(0, 20));
+    let pause = pauseBeforeRest(step);
+    expect(pause).toMatchObject({ kind: "pause", reason: "many-calls", calls: calls.slice(20) });
+    step = continueTurn(pause as PauseStep);
+    expect(step.calls).toEqual(calls.slice(20, 40));
+    pause = pauseBeforeRest(step);
+    step = continueTurn(pause as PauseStep);
+    expect(step.calls).toEqual(calls.slice(40));
+    expect(pauseBeforeRest(step)).toBeUndefined();
+    // Each call counts as an earlier call.
+    expect(afterReply(step.turn, [calls[44]])).toMatchObject({ kind: "pause", reason: "repeated-call" });
+  });
+
+  it("does not run more than 20 calls after a pause for another reason", () => {
+    const step = continueTurn(pauseAfter(turnAfter(11), many(30)));
+    expect(step.calls).toHaveLength(20);
+    expect(pauseBeforeRest(step)?.calls).toHaveLength(10);
   });
 });
 

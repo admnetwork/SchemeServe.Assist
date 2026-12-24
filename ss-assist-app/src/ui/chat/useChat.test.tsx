@@ -518,6 +518,53 @@ describe("a pause", () => {
     expectGoodRequests(api);
   });
 
+  const many = (count: number) => [done(...Array.from({ length: count }, (_, n) => callOf(`c${n}`, "find_scheme", { text: `Synthetic ${n}` })))];
+  const searches = (api: FakeFetch) => api.calls.filter((call) => call.url.startsWith(`${DEV}/schemes/?`)).length;
+
+  it("comes after 20 calls of one reply, and Continue runs the next ones", async () => {
+    const api = server([many(45)]);
+    await start(api);
+    send(REQUEST);
+    for (const count of [20, 40]) {
+      const go = await screen.findByRole("button", { name: "Continue" });
+      expect(log().getByText("Assist paused after 20 reads, because the model asked for many reads at once.")).toBeTruthy();
+      expect(searches(api)).toBe(count);
+      expect(chatCalls(api)).toHaveLength(1);
+      fireEvent.click(go);
+      await waitFor(() => expect(searches(api)).toBeGreaterThan(count));
+    }
+    await log().findByText("Made-up last reply.");
+    expect(searches(api)).toBe(45);
+    expect(messagesOf(chatCalls(api)[1]).filter((message) => message.role === "tool")).toHaveLength(45);
+    expectGoodRequests(api);
+  });
+
+  it("after 20 calls gives the other calls a result when a new message comes", async () => {
+    const api = server([many(22)]);
+    await start(api);
+    send(REQUEST);
+    await screen.findByRole("button", { name: "Continue" });
+    send("Something else");
+    await log().findByText("Made-up last reply.");
+    expect(searches(api)).toBe(20);
+    expect(messagesOf(chatCalls(api)[1]).filter((message) => message.role === "tool" && message.content.includes("did not run"))).toHaveLength(2);
+    expectGoodRequests(api);
+  });
+
+  it("runs no call of a reply with more than 200, and the conversation goes on", async () => {
+    const api = server([[say("I read all."), ...many(201)]]);
+    await start(api);
+    send(REQUEST);
+    expect(await log().findByText("The model asked for more than 200 reads at once, so Assist ran none of them. Send a message to go on.")).toBeTruthy();
+    await idle();
+    expect(searches(api)).toBe(0);
+    expect(button("Continue")).toBeNull();
+    send("Read less");
+    await log().findByText("Made-up last reply.");
+    expect(messagesOf(chatCalls(api)[1])).toEqual([{ role: "user", content: REQUEST }, { role: "assistant", content: "I read all." }, { role: "user", content: "Read less" }]);
+    expectGoodRequests(api);
+  });
+
   it("comes after 12 model calls", async () => {
     const api = server(Array.from({ length: 12 }, (_, n) => [done(callOf(`c${n}`, "find_scheme", { text: `Synthetic ${n}` }))]));
     await start(api);
@@ -547,6 +594,7 @@ describe("a reply that fails", () => {
     ["a refusal of the server", () => json(413, { error: "too_large", message: "The conversation is too large to send." }), "The conversation is too large. Start a new conversation."],
     ["a rate limit", () => json(429, { error: "rate-limited", message: "Synthetic." }), "The model is busy. Wait a minute, then send a message to try again."],
     ["the limit of the person", () => json(429, { error: "too-many-requests", message: "Synthetic." }), "Your chat made too many model calls in one minute. Wait a minute, then send a message to go on."],
+    ["no check of the limit", () => json(503, { error: "limit_unavailable", message: "Synthetic." }), "The model is not available. Send a message to try again."],
     ["a lost connection", () => reply(say("A part")), "The connection ended before the end of the reply. Send a message to try again."],
     ["no connection", () => Promise.reject(new TypeError("Private text")), "Assist could not reach the Assist server. Send a message to try again."],
     ["a cut reply", () => reply(say("A part"), { type: "end", end: "cut" }), "The reply stopped before its end. Send a message to go on."],

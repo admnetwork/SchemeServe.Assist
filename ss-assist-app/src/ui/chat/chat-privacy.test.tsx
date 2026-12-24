@@ -26,11 +26,11 @@ const ANSWERS = [
   { questionId: 1, questionName: "Born", value: "1 February 1980", questionType: "Client.DOB" },
   { questionId: 2, questionName: "Site_AddressLine1", value: "9 Sample Close", questionType: "Address" },
 ];
-const PRIVATE = /priya|exampleton|1980|sample close/i;
+const PRIVATE = /priya|exampleton|1980|sample close|1632960123/i;
 
 type Next = ChatEvent[] | ((init: RequestInit) => Response);
 
-const PRIYA = { clientId: 5, name: "Mrs Priya Exampleton", title: "Mrs", firstname: "Priya", surname: "Exampleton" };
+const PRIYA = { clientId: 5, name: "Mrs Priya Exampleton", title: "Mrs", firstname: "Priya", surname: "Exampleton", phoneNo: "1632960123" };
 type CaseReads = { answers?: () => Response | Promise<Response>; client?: () => Response | Promise<Response> };
 
 function server(replies: Next[] = [], reads: CaseReads = {}) {
@@ -152,20 +152,53 @@ describe("a conversation with Hide personal data", () => {
     ]);
   });
 
-  it("searches SchemeServe with the real value, and gives the result with labels to the model", async () => {
-    const api = server([same("c1", "[Client last name 1]")]);
+  it("runs a search in the browser with the real value, and gives the result with labels to the model", async () => {
+    const api = server([[done(callOf("c1", "search_scheme", { text: "[Client last name 1]" }))]]);
     await start(api);
     await visitCase();
-    send("Find the scheme of Exampleton");
+    send("Is Exampleton in the scheme?");
     await log().findByText("Made-up reply 2.");
-    expect(searches(api).at(-1)).toContain("Exampleton");
     expect(texts(api).join()).not.toMatch(PRIVATE);
-    const line = log().getByRole("button", { name: "Found 1 scheme" });
+    expect(api.calls.filter((call) => call.url.startsWith(DEV)).map((call) => call.url).join()).not.toMatch(PRIVATE);
+    const line = log().getByRole("button", { name: /^Found / });
     fireEvent.click(line);
     const details = document.getElementById(line.getAttribute("aria-controls") ?? "");
     expect(details?.textContent).toContain("Exampleton");
     expect(details?.textContent).toContain("The request of the model, with the real values:");
     expect(details?.textContent).toContain("Given to the model, with a label for each value that code found:");
+  });
+
+  // SchemeServe keeps the address of a request in its log.
+  it.each<[string, unknown]>([
+    ["find_scheme", { text: "[Client last name 1]" }],
+    ["find_scheme", { text: "Cover of [Client name 1]" }],
+    ["find_scheme", { text: "Exampleton" }],
+    ["find_scheme", { text: "[Client phone 1]" }],
+    ["open_scheme", { schemeId: "[Client phone 1]" }],
+    ["read_lookups", { lookupId: "[Client phone 1]" }],
+  ])("puts no hidden value in the address of a request: %s %j", async (name, args) => {
+    const api = server([[done(callOf("c1", name, args))]]);
+    await start(api);
+    await visitCase();
+    const before = api.calls.length;
+    send("Look for Priya Exampleton, then Exampleton, 1632960123");
+    await log().findByText("Made-up reply 2.");
+    const urls = api.calls.slice(before).map((call) => decodeURIComponent(call.url)).filter((url) => url.startsWith(DEV));
+    expect(urls).toEqual([]);
+    expect(messages(api, 1).at(-1)?.content).toBe(
+      "The call was refused. The arguments hold a hidden personal value, and they go into the address of a request, which SchemeServe keeps in its log. Use a text or an id with no label, or ask the person to open the scheme.",
+    );
+    expect(log().getByRole("button", { name: "Not sent: a hidden personal value cannot go into the address of a request." })).toBeTruthy();
+    expect(texts(api).join()).not.toMatch(PRIVATE);
+  });
+
+  it("still finds a scheme by a text with no hidden value", async () => {
+    const api = server([same("c1", "Synthetic")]);
+    await start(api);
+    await visitCase();
+    send("Find the marine scheme");
+    await log().findByText("Made-up reply 2.");
+    expect(searches(api).at(-1)).toContain("Synthetic");
   });
 
   it("refuses a call with a label that code did not give, and sends no search", async () => {

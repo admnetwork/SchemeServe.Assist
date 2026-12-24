@@ -143,6 +143,13 @@ describe("a recording", () => {
     expect(box().value).toBe("The roof.");
   });
 
+  it("says that the model is not available when the server cannot check the limit", async () => {
+    start({ replies: [() => json(503, { error: "limit_unavailable" })] });
+    await talk(2000);
+    expect(alerts()).toContain("The model is not available now.");
+    expect(screen.getByRole("button", { name: "Try again, part 1" })).toBeTruthy();
+  });
+
   it("writes nothing to browser storage", async () => {
     const write = vi.spyOn(Storage.prototype, "setItem");
     start({ replies: [() => json(503, { error: "unavailable" })] });

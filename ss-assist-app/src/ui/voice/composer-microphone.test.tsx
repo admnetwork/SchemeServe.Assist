@@ -16,6 +16,8 @@ const undo: (() => void)[] = [];
 let sessionOver = false;
 // False: SchemeServe refuses the client record, so Assist does not read the case in full.
 let clientRead = true;
+// The answer of SchemeServe for a question set.
+let setAnswer: () => Response | Promise<Response> = () => json(200, SET);
 
 function giveMicrophone(): FakeMicrophone {
   const mic = fakeMicrophone();
@@ -40,7 +42,7 @@ async function start(text = "The roof is flat.") {
     if (sessionOver && !url.startsWith("/")) return json(401, {});
     if (url.includes("/schemes/?")) return json(200, page([SCHEME]));
     if (url.includes("/schemes/55")) return json(200, SCHEME);
-    if (url.includes("/questionsets/scheme/")) return json(200, SET);
+    if (url.includes("/questionsets/scheme/")) return setAnswer();
     if (url.includes("/datalookups/")) return json(200, page([]));
     if (url.includes("/cases/caserecords/?")) return json(200, page([CASE]));
     if (url.endsWith("/history")) return json(200, page([CASE]));
@@ -63,6 +65,7 @@ beforeEach(() => {
   localStorage.clear();
   sessionOver = false;
   clientRead = true;
+  setAnswer = () => json(200, SET);
   undo.push(turnChatOn());
 });
 afterEach(() => {
@@ -192,6 +195,23 @@ describe("the microphone of the composer", () => {
     fireEvent.click(microphone() as HTMLButtonElement);
     await wait(100);
     expect(mic.isOn()).toBe(true);
+  });
+
+  it("does not start with Hide personal data while the question set of the case opens, and when it could not be read", async () => {
+    const mic = giveMicrophone();
+    localStorage.setItem(DATA, storedChoice("hide"));
+    let give = (_response: Response) => {};
+    setAnswer = () => new Promise<Response>((resolve) => void (give = resolve));
+    const { routes } = await start();
+    await openCase();
+    fireEvent.click(microphone() as HTMLButtonElement);
+    expect(await screen.findByText(/because it still reads case 620001\./)).toBeTruthy();
+    await act(async () => give(json(500, {})));
+    fireEvent.click(microphone() as HTMLButtonElement);
+    expect(await screen.findByText(NOT_READ)).toBeTruthy();
+    await wait(100);
+    expect(mic.tracks).toHaveLength(0);
+    expect(routes()).toEqual([]);
   });
 
   it("holds a part of a recording that ends after such a case opened, and Try again sends it when Assist read the case", async () => {

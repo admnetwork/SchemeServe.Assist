@@ -229,6 +229,7 @@ describe("safeAnswer", () => {
     ["Bacs", "Bank details", "12-34-56 12345678"],
     ["PaymentAccount", "Account to pay", "12345678"],
     ["Commission", "Commission account", "12345678"],
+    ["AccountManager", "Account manager phone", "12-34-56 12345678"],
     ["CreditCard", "Credit card", "4000 0000 0000 0000"],
     ["LongNumber", "The number on the front", "4111 1111 1111 1111"],
     ["Q19", "CVV", "123"],
@@ -280,7 +281,7 @@ describe("safeLines", () => {
   });
 
   // A line of one part many times, and then text. Each expression must read it in a time that grows with its length.
-  it.each(["-", " ", "|", "|-", "| ", ": ", "- ", ":", "\t", "a", "1", "1 ", "12-34-56 ", "2019-01-20, ", "account ", "account: ", "sort code ", "sort code 12-34-56 / ", "password ", "password: ", "alarm code is ", "bearer ", "AB12 "])("reads a line of 20,000 marks of %j and then text in a short time", (part) => {
+  it.each(["-", " ", "|", "|-", "| ", ": ", "- ", ":", "\t", "a", "1", "1 ", "12-34-56 ", "2019-01-20, ", "account ", "account: ", "sort code ", "sort code 12-34-56 / ", "password ", "password: ", "alarm code is ", "account 2: ", "on account ", "12-34-56, ", "bearer ", "AB12 "])("reads a line of 20,000 marks of %j and then text in a short time", (part) => {
     const line = part.repeat(Math.ceil(20_000 / part.length));
     const start = performance.now();
     for (const text of [`${line}x`, `password:${line}x`, `| Password | b |\n${line}x\n| a | b |`, `Bank details\n${line}x`]) {
@@ -322,6 +323,14 @@ describe("safeLines", () => {
     ["Sort 123456, a/c no. 1234567890", 'Sort "withheld", a/c no. "withheld"'],
     ["Account 12345678 / 12-34-56", 'Account "withheld" / "withheld"'],
     ["Commission account 12345678", 'Commission account "withheld"'],
+    ["Paid on account 12345678 sort code 12-34-56", 'Paid on account "withheld" sort code "withheld"'],
+    ["Account manager 12-34-56 12345678", 'Account manager "withheld"'],
+    ["Sort code 12-34-56, 1250000", 'Sort code "withheld", "withheld"'],
+    ["Sort code 12-34-56, 125000 premium", 'Sort code "withheld", 125000 premium'],
+    ["Sort code 12-34-56 account 123456", 'Sort code "withheld" account "withheld"'],
+    ["Account 12345678, 125000 premium", 'Account "withheld", 125000 premium'],
+    ["Account 2: 12345678", 'Account 2: "withheld"'],
+    ["Account 1: 12-34-56 12345678", 'Account 1: "withheld"'],
     ["The alarm code is 4821", 'The alarm code is "withheld"'],
     ["Alarm code 4821", 'Alarm code "withheld"'],
     ["The PIN is 482199.", 'The PIN is "withheld".'],
@@ -332,10 +341,13 @@ describe("safeLines", () => {
     expect(safeLines(["Name on card, card number, CVV", "A Fake, 4111 1111 1111 1111, 123"]).lines[1]).toBe('A Fake, "withheld", "withheld"');
     expect(safeLines(["| Site | User name | Password |", "|---|---|---|", "| Shop | fakeuser | hunter-two |"]).lines[2]).toBe('| Shop | "withheld" | "withheld" |');
     expect(safeLines(["Site   User name   Password", "Shop   fakeuser   hunter-two"]).lines[1]).not.toMatch(/hunter|fakeuser/);
+    expect(safeLines(["Contact phone | Account", "--- | ---", "020 7946 0000 | 12345678"]).lines[2]).not.toContain("12345678");
+    expect(safeLines(["Contact phone, Account", "none, 12345678"]).lines[1]).toBe('none, "withheld"');
+    expect(safeLines(["Account manager phone", "020 7946 0000"]).lines[1]).toBe("020 7946 0000");
     expect(safeLines(["Bank details:", "12-34-56", "12345678"]).lines).toEqual(["Bank details:", '"withheld"', '"withheld"']);
     expect(safeLines(["Sort code:", "12-34-56", "Password:", "hunter-two", "Roof: thatch"])).toEqual({ lines: ["Sort code:", '"withheld"', "Password:", '"withheld"', "Roof: thatch"], held: 2 });
   });
 
-  it.each(["Password policy: Yes", "Do you keep a token? No", "Roof built 1987, 12-34 High Street", "The accounts show 2,000,000", "Bearer of the certificate", "Password policy: changed every 90 days", "Private key holders: the manager and the owner", "Tokens: 500 vouchers", "Number of accounts: 1200000", "Account no longer 20 years old", "Do you have a bank account? Yes, since 2001", "Turnover on account 2023: 1,250,000", "The password is changed each month", "Paid on account 125000 of the premium", "The account ends 2019-01-20", "Account number valid from 20-01-2019", "Account manager phone: 020 7946 0000", "The access code changes on 2026-01-20", "Alarm code 2026-01-20 change", "AC: 12345678 units"])("keeps %s", (line) =>
+  it.each(["Password policy: Yes", "Do you keep a token? No", "Roof built 1987, 12-34 High Street", "The accounts show 2,000,000", "Bearer of the certificate", "Password policy: changed every 90 days", "Private key holders: the manager and the owner", "Tokens: 500 vouchers", "Number of accounts: 1200000", "Account no longer 20 years old", "Do you have a bank account? Yes, since 2001", "Turnover on account 2023: 1,250,000", "The password is changed each month", "Paid on account 125000 of the premium", "The account ends 2019-01-20", "Account number valid from 20-01-2019", "Account manager phone: 020 7946 0000", "The access code changes on 2026-01-20", "Alarm code 2026-01-20 change", "Account 2: 2019-01-20", "Account 2: 125000", "Paid on account 2: 12345678", "Paid on account 12345678, 125000 premium", "AC: 12345678 units"])("keeps %s", (line) =>
     expect(safeLines([line])).toEqual({ lines: [line], held: 0 }));
 });
