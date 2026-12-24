@@ -46,7 +46,7 @@ const NUMBER_WORD = new RegExp(`${EDGE}(${WORDS.join("|")})${END}`, "giu");
 const NUMBER_SIGN = /(?<![\p{L}\p{N}])nos?(?:\.\s*of\b|\s+of\b|\.\s*(?=\d))/giu;
 const NEGATIVE = "not|no|none|nil|never|without|neither|nor|cannot|false";
 const ANSWER = new RegExp(`${EDGE}(?:(yes|true)|(${NEGATIVE}))${END}|(n't)${END}`, "giu");
-// A capital Y or N is an answer only after a sign that ends the question, or at the end of a part of the text.
+// A capital Y or N is an answer after a sign that ends the question, or at the end of a part of the text.
 const LETTER = /(?:(?:^|[:?=-]\s*)([YN])(?=[\s.,;)]|$)|(?<=\s)([YN])(?=[.,;)]|$))/gu;
 
 const blank = (text: string, from: number, to: number) => text.slice(0, from) + "\u0001".repeat(to - from) + text.slice(to);
