@@ -29,8 +29,11 @@ const acts = (api: ReturnType<typeof server>) => api.calls.filter(({ url }) => u
 
 async function open(api: ReturnType<typeof server>, environment = "dev") {
   render(<App page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: `acme.${environment}.schemeserve.com` }} fetch={api.fetch} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Find personal data" }));
-  await panel().findByRole("heading", { name: "Find personal data" });
+  // The page does nothing for a press before its first effects ran (mounted in useLoop.ts), so press until the panel shows.
+  await waitFor(() => {
+    if (panel().queryByRole("heading", { name: "Find personal data" }) === null) fireEvent.click(screen.getByRole("button", { name: "Find personal data" }));
+    panel().getByRole("heading", { name: "Find personal data" });
+  });
 }
 function paste(text: string) {
   fireEvent.change(panel().getByLabelText("Text of the document"), { target: { value: text } });
