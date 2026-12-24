@@ -48,7 +48,7 @@ const NOT_APPLICABLE = /^not applicable(?![\p{L}\p{N}])/u;
 // "None" can say that the thing does not exist, or that the broker gives no answer.
 const NONE = /^(?:none|nil)(?![\p{L}\p{N}])/u;
 
-// True for a tick box or a Yes or No question, when the text of a fact does not clearly say the answer of the model. The
+// For a tick box or a Yes or No question: true when the text of a fact does not clearly say the model's answer. The
 // person then accepts that answer or gives another one. A wrong no to a question about a risk gives a wrong price. False when
 // the text has no such word. Then a condition can give the answer, such as "100% brick" for a question about brick walls (rule
 // 22 of the prompt).
