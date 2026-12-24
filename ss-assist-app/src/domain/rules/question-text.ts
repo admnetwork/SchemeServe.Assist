@@ -7,19 +7,14 @@ import type { QuestionTexts } from "./words";
 // A name with no text is left out. A name that two places share with two texts is left out, because the words
 // cannot tell which text is right. The words then use the form name.
 export function questionTextIndex(set: QuestionSet, toPlain: (html: string) => string): QuestionTexts {
-  const texts = new Map<string, string>();
-  const clash = new Set<string>();
+  // null is a name with two texts.
+  const found = new Map<string, string | null>();
   const add = (name: string | null, raw: string | null | undefined) => {
-    if (name === null || clash.has(name)) return;
+    if (name === null || found.get(name) === null) return;
     const plain = raw ? toPlain(raw) : "";
     if (plain === "") return;
-    const before = texts.get(name);
-    if (before !== undefined && before !== plain) {
-      texts.delete(name);
-      clash.add(name);
-      return;
-    }
-    texts.set(name, plain);
+    const before = found.get(name);
+    found.set(name, before !== undefined && before !== plain ? null : plain);
   };
   for (const page of set.questionPages) {
     for (const question of page.questions) {
@@ -30,5 +25,5 @@ export function questionTextIndex(set: QuestionSet, toPlain: (html: string) => s
       }
     }
   }
-  return texts;
+  return new Map([...found].filter((entry): entry is [string, string] => entry[1] !== null));
 }

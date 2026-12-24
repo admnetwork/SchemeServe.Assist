@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { callFor, dataOf, THATCH, validSet } from "../../../test/chat-reads";
-import { fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { createApiClient } from "../../client/api";
-import { openSession, type Session } from "../../client/session";
-import { bindToken } from "../../client/token-access";
+import { openCookieSession } from "../../client/cookie-session";
 import { runCall } from "../../domain/chat/registry";
 import type { ChatState } from "../../domain/chat/tool";
 import { chatPorts, newReadStore } from "./chat-ports";
@@ -34,8 +33,9 @@ function setup(extra: Record<string, FetchHandler> = {}) {
     ...extra,
   };
   const fake = fakeFetch((url, init) => (table[new URL(url).pathname] ?? table[`${new URL(url).pathname}/`] ?? (() => json(404, {})))(url, init));
-  const session: Session = { ...openSession({ mode: "cookie", environment: "dev", accountId: 7, userId: 42 }), signOut: () => {} };
-  bindToken(session, () => "t-1");
+  const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
+  if (!opened.ok) throw new Error("no session");
+  const { session } = opened;
   const client = createApiClient(session, { fetch: fake.fetch });
   const state: { openId: number } = { openId: 1 };
   const chatState = (): ChatState => ({ environment: "dev", scheme: { schemeId: 40001, name: "Synthetic homes", version: "saved" }, openId: state.openId });

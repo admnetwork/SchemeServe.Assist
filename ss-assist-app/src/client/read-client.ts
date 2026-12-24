@@ -23,8 +23,10 @@ export function readOnlyApi(api: ApiClient): ApiClient {
   return refuseWrites(readClientOf(api));
 }
 
-// The reads that a chat tool can use.
-export function chatReads(client: ReadClient): ChatReads {
+// The reads of a scheme and its question set. src/ui/chat/chat-ports.ts adds the reads that need code of the views.
+export type SchemeReads = Pick<ChatReads, "findSchemes" | "getScheme" | "getQuestionSet">;
+
+export function chatReads(client: ReadClient): SchemeReads {
   const api = refuseWrites(client);
   return {
     findSchemes: (text) => findSchemes(api, text),

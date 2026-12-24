@@ -1,0 +1,53 @@
+import type { ParseIssue } from "../../question-set/parse";
+import { counted, type Page } from "../index-text";
+import { readArgs, wholeNumber, type ChatState, type ParsedArgs, type ToolFailure, type ToolResult } from "../tool";
+
+// The parts that the read tools of a scheme share (slice 13 Task 13).
+
+// The largest value of a C# int. Core binds an id to an int. MAX_ID in src/client/allowlist.ts has the same value.
+export const MAX_ID = 2_147_483_647;
+
+export const needsScheme = ({ scheme }: ChatState): string => (scheme ? "" : "No scheme is open. Open a scheme first.");
+
+// The rules, endorsements, and ratings of a scheme are records of their own. No version is on them.
+export const NO_VERSION = (many: string): string => `The ${many} have no Saved or Published version. They can differ from the version of the question set that is open.`;
+
+export const idSchema = (description: string) => ({ type: "integer", minimum: 1, maximum: MAX_ID, description });
+export const FROM_SCHEMA = idSchema("The number of the first item to give, from 1. Use the number that an earlier result gave.");
+
+// One optional whole number from 1, also as text.
+export function optionalNumber(fields: Record<string, unknown>, key: string, issues: ParseIssue[]): number | undefined {
+  if (!Object.hasOwn(fields, key)) return undefined;
+  const value = wholeNumber(fields[key]);
+  if (value !== undefined && value >= 1 && value <= MAX_ID) return value;
+  issues.push({ path: `$.${key}`, message: `expected an integer from 1 to ${MAX_ID}` });
+  return undefined;
+}
+
+// The arguments of a tool that takes optional whole numbers only.
+export function numberArgs<Key extends string>(value: unknown, keys: readonly Key[]): ParsedArgs<Partial<Record<Key, number>>> {
+  const read = readArgs(value, keys);
+  if (!read.ok) return read;
+  const issues: ParseIssue[] = [];
+  const args: Partial<Record<Key, number>> = {};
+  for (const key of keys) {
+    const number = optionalNumber(read.fields, key, issues);
+    if (number !== undefined) args[key] = number;
+  }
+  return issues.length === 0 ? { ok: true, args } : { ok: false, issues };
+}
+
+export const refused = (reason: string, line: string): ToolResult => ({ state: "refused", text: `The call was refused. ${reason}`, line });
+
+export const pastEnd = (total: number): ToolResult => refused(`The list ends at ${total}. Call the tool with a smaller from.`, "Refused a place after the end of the list");
+
+// "Read 3 rules", or "Read rules 1 to 40 of 120" for a part.
+export function readLine({ complete, from, to, total }: Page<unknown>, one: string, many = `${one}s`): string {
+  return complete ? `Read ${counted(total, one, many)}` : `Read ${many} ${from} to ${to} of ${total}`;
+}
+
+// A failure that ends the session of the page. A tool gives it as its own failure, also when another part was read.
+export const endsSession = ({ kind }: ToolFailure): boolean => kind === "session-ended" || kind === "signed-out";
+
+// The kind of a failure, for a note about a part that was not read.
+export const failureText = ({ kind, status }: ToolFailure): string => (status === undefined ? kind : `${kind}, status ${status}`);

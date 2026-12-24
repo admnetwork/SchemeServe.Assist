@@ -1,11 +1,10 @@
 import type { ParseIssue } from "../../question-set/parse";
 import { sourceText } from "../source-text";
+import { MAX_ID } from "./common";
 import { readArgs, wholeNumber, type ChatTool, type OpenScheme, type ToolFailure, type ToolResult } from "../tool";
 
 // The tools that find and open a scheme.
 
-// The largest value of a C# int. Core binds a scheme id to an int. MAX_ID in src/client/allowlist.ts has the same value.
-const MAX_ID = 2_147_483_647;
 const VERSIONS = ["saved", "published"] as const;
 
 export function failed(what: string, failure: ToolFailure): ToolResult {

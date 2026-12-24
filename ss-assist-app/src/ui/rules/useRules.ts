@@ -89,7 +89,8 @@ export type RulesData = {
 
 type Outcome =
   | { kind: "loaded"; data: RulesData }
-  | { kind: "failed"; issue: Issue; sources: Source[] }
+  // failure is the kind and the status of the read, for the chat tools. The view shows the issue.
+  | { kind: "failed"; issue: Issue; sources: Source[]; failure?: { kind: ApiFailureKind; status?: number } }
   | { kind: "session-ended" }
   | { kind: "dropped" };
 
@@ -283,9 +284,9 @@ export async function loadRules(
   // A session that ended has no current identity, so check the end before the identity.
   if (!read.ok && ended(read.kind)) return { kind: "session-ended" };
   if (!isCurrent()) return { kind: "dropped" };
-  if (!read.ok) return { kind: "failed", issue: rulesIssue(read.kind, read.status), sources: [] };
+  if (!read.ok) return { kind: "failed", issue: rulesIssue(read.kind, read.status), sources: [], failure: { kind: read.kind, status: read.status } };
   if (!Array.isArray(read.data)) {
-    return { kind: "failed", issue: loopIssue("Load", `${TEXT.rulesUnreadable} ${TEXT.rulesNotList}`), sources: [] };
+    return { kind: "failed", issue: loopIssue("Load", `${TEXT.rulesUnreadable} ${TEXT.rulesNotList}`), sources: [], failure: { kind: "bad-json" } };
   }
   const list: unknown[] = read.data;
   const rulesSource: Source = {

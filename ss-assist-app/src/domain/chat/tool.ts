@@ -1,5 +1,10 @@
 import type { EnvironmentName } from "../environments";
+import type { RuleCheckInput } from "../checks/rules/types";
 import type { ParseIssue } from "../question-set/parse";
+import type { InsurerNames } from "../rules/insurer-label";
+import type { RuleProblem } from "../rules/parse";
+import type { Rule } from "../rules/types";
+import type { QuestionTexts } from "../rules/words";
 
 // The parts of a chat tool. Spec: docs/specs/doing/slice-13-chat-and-generation.md, "Tools" and "The injection boundary".
 // The Worker reads the definitions, and the browser runs the calls. So this folder has no network and no client import.
@@ -20,12 +25,26 @@ export type FoundSchemes = Readonly<{ items: readonly Readonly<{ schemeId: numbe
 
 export type OpenScheme = Readonly<{ schemeId: number; name: string; version: "saved" | "published" }>;
 
-// The reads that a tool can use. chatReads in src/client/read-client.ts makes them from a client that has get only.
+// The rules of a scheme as the rules view reads them. notRead has one fixed text for each part that Assist did not read.
+export type SchemeRules = Readonly<{
+  // The number of rules that SchemeServe sent, read or not.
+  total: number;
+  rules: readonly Rule[];
+  problems: readonly RuleProblem[];
+  insurerNames: InsurerNames;
+  questionTexts: QuestionTexts;
+  checkSources: Omit<RuleCheckInput, "rules">;
+  notRead: readonly string[];
+}>;
+
+// The reads that a tool can use. src/client/read-client.ts and src/ui/chat/chat-ports.ts make them from a client that has
+// get only.
 export type ChatReads = Readonly<{
   findSchemes(text: string): Promise<ReadResult<FoundSchemes>>;
   getScheme(schemeId: number): Promise<ReadResult<Readonly<Record<string, unknown>>>>;
   // The question set as Core sent it. The tool parses it.
   getQuestionSet(schemeId: number, version: OpenScheme["version"]): Promise<ReadResult<unknown>>;
+  loadRules(schemeId: number): Promise<ReadResult<SchemeRules>>;
 }>;
 
 // The view actions that a tool can use. The UI gives them. They write nothing.
@@ -34,12 +53,14 @@ export type ChatViews = Readonly<{
   openScheme(scheme: OpenScheme): Promise<boolean>;
 }>;
 
-export type ChatPorts = Readonly<{ reads: ChatReads; views: ChatViews }>;
+// plainText gives the text of an HTML text. The browser gives it, because this folder has no DOM.
+export type ChatPorts = Readonly<{ reads: ChatReads; views: ChatViews; plainText: (html: string) => string }>;
 
 // What the chat knows when a call comes. environment is the environment of the session, never an argument of a call.
 // scheme is the open scheme of the page. openBlocked says why the chat must not open a scheme now, such as a proposal that
 // waits for Confirm. It is a fixed text of code, for the person and the model.
-export type ChatState = Readonly<{ environment: EnvironmentName; scheme?: OpenScheme; openBlocked?: string }>;
+// openId changes with each open and each clear of a scheme, so that a read of an earlier open is not used again.
+export type ChatState = Readonly<{ environment: EnvironmentName; scheme?: OpenScheme; openBlocked?: string; openId?: number }>;
 
 // text goes to the model. line is the one line that the person sees, as plain text.
 // "refused": code did not accept the call. "failed": the call was good, but a read or a view failed.

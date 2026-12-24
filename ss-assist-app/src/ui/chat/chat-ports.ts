@@ -1,0 +1,75 @@
+import type { ApiClient } from "../../client/api";
+import { chatReads, readClientOf, readOnlyApi } from "../../client/read-client";
+import type { Session } from "../../client/session";
+import { writeCount } from "../../client/write-count";
+import type { ChatPorts, ChatReads, ChatState, ChatViews, ReadResult, SchemeRules } from "../../domain/chat/tool";
+import { plainText } from "../plain-text";
+import { loadRules } from "../rules/useRules";
+import { schemeInsurerIds } from "../useOpenScheme";
+
+// The reads of the chat tools (slice 13 Task 13): the reads of read-client.ts, and the reads that use code of the views.
+// Each one goes through a client that refuses a write. read-client.test.ts checks that no read of this file reaches a write.
+
+// The answers of the reads of one run of a turn. The tools of one run often need the same rules, and one load of the
+// rules is many calls. The store lives in page memory, and useChat makes a new one for each run.
+export type ReadStore = Map<string, { stamp: string; answer: unknown }>;
+
+export const newReadStore = (): ReadStore => new Map();
+
+type Options = {
+  // The client of the usage job.
+  client: ApiClient;
+  session: Session;
+  store: ReadStore;
+  // The state of the page now.
+  state: () => ChatState;
+  views: ChatViews;
+  // False when nobody needs the answer. A read of many calls then stops.
+  isCurrent: () => boolean;
+};
+
+// The rules as the rules view reads them. The scheme record gives the insurer ids. Without it, the load says that it
+// did not read the insurers.
+async function rulesOf(api: ApiClient, reads: Pick<ChatReads, "getScheme">, { session, isCurrent }: Options, schemeId: number): Promise<ReadResult<SchemeRules>> {
+  const record = await reads.getScheme(schemeId);
+  if (!record.ok && (record.kind === "session-ended" || record.kind === "signed-out")) return record;
+  const insurerIds = record.ok ? schemeInsurerIds(record.data) : null;
+  // loadRules uses the id and the insurers only. No other part of the page gets this object.
+  const outcome = await loadRules(api, session.identity, { schemeId, name: "", insurerIds, openId: "" }, isCurrent);
+  if (outcome.kind === "loaded") return { ok: true, data: outcome.data };
+  if (outcome.kind === "failed") return { ok: false, ...(outcome.failure ?? { kind: "unexpected" }) };
+  return { ok: false, kind: outcome.kind };
+}
+
+// Use a good answer again while no scheme opened and no write of the session started or ended since the read began. A read
+// that failed is not kept.
+function reuse<Args extends unknown[], T>(name: string, read: (...args: Args) => Promise<ReadResult<T>>, { store, session, state }: Options) {
+  const stampNow = () => `${state().openId ?? 0} ${writeCount(session)}`;
+  return async (...args: Args): Promise<ReadResult<T>> => {
+    const key = JSON.stringify([name, ...args]);
+    const stamp = stampNow();
+    const kept = store.get(key);
+    // The key holds the name and the arguments of the read, so the answer has the type of this read.
+    if (kept?.stamp === stamp) return kept.answer as ReadResult<T>;
+    const answer = await read(...args);
+    if (answer.ok && stampNow() === stamp) store.set(key, { stamp, answer });
+    return answer;
+  };
+}
+
+export function chatPorts(options: Options): ChatPorts {
+  const { client, views } = options;
+  const api = readOnlyApi(client);
+  const reads = chatReads(readClientOf(client));
+  const getScheme = reuse("getScheme", reads.getScheme, options);
+  return {
+    views,
+    plainText,
+    reads: {
+      findSchemes: reads.findSchemes,
+      getScheme,
+      getQuestionSet: reuse("getQuestionSet", reads.getQuestionSet, options),
+      loadRules: reuse("loadRules", (schemeId: number) => rulesOf(api, { getScheme }, options, schemeId), options),
+    },
+  };
+}

@@ -1,0 +1,178 @@
+import { runRuleChecks, warningsOnRules, type RuleWarning } from "../../checks/rules/run-rule-checks";
+import { insurerLabel, scopeGroupText } from "../../rules/insurer-label";
+import { ALL_CONDITIONS, NO_DELETED_MARKER } from "../../rules/readings";
+import { rulesInRunOrder } from "../../rules/run-order";
+import type { Rule, RuleAction, RuleCondition, RuleParameter } from "../../rules/types";
+import { actionWords, conditionWords, ruleSummary, wordsText, type Words } from "../../rules/words";
+import { pageFrom } from "../index-text";
+import { sourceText } from "../source-text";
+import type { ChatTool, SchemeRules } from "../tool";
+import { safeRule, WITHHELD_NOTE, type SafeRule } from "../withheld";
+import { FROM_SCHEMA, idSchema, needsScheme, NO_VERSION, numberArgs, pastEnd, readLine, refused } from "./common";
+import { failed } from "./scheme";
+
+// The tool that reads the rules of the open scheme (slice 13 Task 13). It uses the load and the words of the rules view.
+
+const UNREADABLE = "Assist could not read the rules.";
+const SOURCE = "the rules of the open scheme";
+
+// The kinds of fields that no result has, as the note names them.
+export const RULE_LEFT_OUT = { ids: "the internal ids of the conditions, actions, parameters, and types" } as const;
+
+type Use = "shown" | keyof typeof RULE_LEFT_OUT;
+
+// The use of each field of a rule. A field that is new in the types does not compile here, and a test checks that each
+// "shown" field is in the result.
+export const RULE_USE = {
+  rule: {
+    ...{ ruleId: "shown", insurerId: "shown", enabled: "shown", priority: "shown", caseRecordType: "shown", caseRecordStatus: "shown", conditions: "shown", actions: "shown" },
+    ...{ schemeId: "ids", masterAccountId: "ids" },
+  } satisfies Record<keyof Rule, Use>,
+  // The type id shows only for a type with no name, as in the rules view.
+  condition: { conditionTypeName: "shown", operator: "shown", testValue: "shown", parameters: "shown", conditionId: "ids", conditionTypeId: "ids" } satisfies Record<keyof RuleCondition, Use>,
+  action: { actionTypeName: "shown", parameters: "shown", actionId: "ids", actionTypeId: "ids" } satisfies Record<keyof RuleAction, Use>,
+  parameter: { name: "shown", value: "shown", parameterValueId: "ids" } satisfies Record<keyof RuleParameter, Use>,
+} as const;
+
+const textOf = (words: Words | null): string | undefined => (words === null ? undefined : wordsText(words));
+
+function scopeOf(rule: Rule, { insurerNames }: SchemeRules) {
+  return { insurer: insurerLabel(rule.insurerId, insurerNames), recordType: rule.caseRecordType, status: rule.caseRecordStatus, priority: rule.priority, on: rule.enabled };
+}
+
+// The one line of a rule. The words of a rule with a part that code held back would not be the whole rule.
+export function ruleLine({ rule, withheld }: SafeRule, { questionTexts }: SchemeRules): string | undefined {
+  return withheld.size > 0 ? undefined : textOf(ruleSummary(rule, questionTexts));
+}
+
+function indexItem(safe: SafeRule, data: SchemeRules) {
+  const summary = ruleLine(safe, data);
+  return { id: safe.rule.ruleId, ...(summary === undefined ? { noWords: true } : { summary }), ...scopeOf(safe.rule, data) };
+}
+
+const isFilled = ({ value }: RuleParameter): boolean => value !== null && value.trim() !== "";
+
+// The parts of a condition or an action. A part that code held back has no words, because they would leave it out.
+function partOf(item: RuleCondition | RuleAction, type: string, words: Words | null, { withheld }: SafeRule) {
+  const parameters = item.parameters.filter(isFilled).map(({ name, value }) => ({ name, value }));
+  const held = withheld.has(item);
+  return {
+    type,
+    words: held ? undefined : textOf(words),
+    noWords: words === null && !held ? true : undefined,
+    parameters: parameters.length > 0 ? parameters : undefined,
+    withheld: held || undefined,
+  };
+}
+
+function runOf(rule: Rule, { rules, insurerNames }: SchemeRules) {
+  if (!rule.enabled || rule.caseRecordStatus === null) return undefined;
+  const order = rulesInRunOrder(rules, rule.caseRecordStatus, { runs: (other) => other.enabled });
+  const item = order.find((other) => other.rule.ruleId === rule.ruleId);
+  if (!item || item.position === null) return undefined;
+  return {
+    position: item.position,
+    of: order.filter(({ position }) => position !== null).length,
+    group: scopeGroupText(item, insurerNames),
+    tieWith: item.tieWith.length > 0 ? item.tieWith : undefined,
+  };
+}
+
+function warningOf({ title, finding }: RuleWarning) {
+  return { title, message: finding.message };
+}
+
+function oneRule(safe: SafeRule, data: SchemeRules) {
+  const { rule } = safe;
+  const { checkSources, insurerNames, questionTexts, rules } = data;
+  return {
+    ...indexItem(safe, data),
+    conditions: rule.conditions.map((item) => ({
+      ...partOf(item, item.conditionTypeName ?? `Type ${item.conditionTypeId}`, conditionWords(item, questionTexts), safe),
+      operator: item.operator.known ? item.operator.name : item.operator.text,
+      testValue: item.testValue ?? undefined,
+    })),
+    actions: rule.actions.map((item) => partOf(item, item.actionTypeName ?? `Type ${item.actionTypeId}`, actionWords(item, questionTexts), safe)),
+    run: runOf(rule, data),
+    warnings: (warningsOnRules(runRuleChecks({ ...checkSources, insurerNames, rules })).get(rule.ruleId) ?? []).map(warningOf),
+  };
+}
+
+const NO_WORDS = "noWords is true where code has no words for the rule or the part. Do not guess what it does. Give its type and its parameters.";
+
+const INDEX_NOTE = [
+  "The order is not the run order.",
+  "The words leave out the reason of a Refer or a Decline. The list also leaves out the parameters, the place in the run order, and the warnings. Read one rule by its id for them.",
+  NO_WORDS,
+].join(" ");
+
+const RULE_NOTE = [
+  `Assumption of Assist: ${ALL_CONDITIONS.reading}`,
+  NO_DELETED_MARKER.reading,
+  "run is the place of the rule among the rules that are switched on at its status, as Assist reads the order. A rule that is switched off does not run.",
+  "A parameter with no value is not in the list.",
+  NO_WORDS,
+  WITHHELD_NOTE,
+  `The result leaves out ${Object.values(RULE_LEFT_OUT).join("; ")}.`,
+].join(" ");
+
+// What each result says about the data: the count of SchemeServe, the version, and each part that was not read.
+export function rulesNote({ total, notRead }: SchemeRules): string {
+  return [
+    `SchemeServe has ${total === 1 ? "1 rule" : `${total} rules`} for this scheme.`,
+    ...(notRead.length > 0 ? [`Assist did not read these parts: ${notRead.join(" ")}`] : []),
+  ].join(" ");
+}
+
+export const RULES_VERSION = `${NO_VERSION("rules")} The question texts come from the Published question set.`;
+
+const parts = ({ notRead }: SchemeRules): string => (notRead.length > 0 ? ", and some parts were not read" : "");
+
+export const readRules: ChatTool<{ ruleId?: number; from?: number }> = {
+  name: "read_rules",
+  class: "read",
+  description:
+    "Read the rules of the open scheme. With no argument, it gives each rule in one line of words, with its id and its scope. With ruleId, it gives one rule: each condition and action in words, the reason of a referral, the run order, and the warnings. To find a rule about a subject, use search_scheme first.",
+  help: "Reads the rules of the open scheme, or one rule with its conditions in words.",
+  schema: {
+    type: "object",
+    properties: { ruleId: idSchema("The id of one rule."), from: FROM_SCHEMA },
+    required: [],
+    additionalProperties: false,
+  },
+  parse(value) {
+    const read = numberArgs(value, ["ruleId", "from"]);
+    if (read.ok && read.args.ruleId !== undefined && read.args.from !== undefined) return { ok: false, issues: [{ path: "$.from", message: "expected no from with ruleId" }] };
+    return read;
+  },
+  blocked: needsScheme,
+  async run({ ruleId, from = 1 }, { environment, scheme }, { reads }) {
+    // blocked refuses a call with no scheme before this point.
+    if (!scheme) return failed(UNREADABLE, { kind: "not-opened" });
+    const read = await reads.loadRules(scheme.schemeId);
+    if (!read.ok) return failed(UNREADABLE, read);
+    const { data } = read;
+
+    if (ruleId !== undefined) {
+      const rule = data.rules.find((item) => item.ruleId === ruleId);
+      if (!rule) {
+        const unread = data.problems.some((problem) => problem.ruleId === ruleId);
+        const reason = unread ? "SchemeServe has this rule, but Assist could not read its fields." : "The open scheme has no rule with this id that Assist can read. Use read_rules with no argument to find the id.";
+        return refused(reason, unread ? `Could not read rule ${ruleId}` : `Found no rule ${ruleId} in the open scheme`);
+      }
+      return {
+        state: "done",
+        text: sourceText({ source: SOURCE, environment, note: `One rule. ${rulesNote(data)} ${RULES_VERSION} ${RULE_NOTE}`, data: { rule: oneRule(safeRule(rule), data) } }),
+        line: `Read rule ${ruleId}${parts(data)}`,
+      };
+    }
+
+    const page = pageFrom(data.rules.map((rule) => indexItem(safeRule(rule), data)), from, "rule");
+    if (!page) return pastEnd(data.rules.length);
+    return {
+      state: "done",
+      text: sourceText({ source: SOURCE, environment, note: `${rulesNote(data)} ${page.note} ${RULES_VERSION} ${INDEX_NOTE}`, data: { rules: page.items } }),
+      line: `${readLine(page, "rule")}${parts(data)}`,
+    };
+  },
+};

@@ -9,6 +9,8 @@ const LABELS: Readonly<Record<string, string>> = {
   find_scheme: "Find a scheme",
   open_scheme: "Open a scheme",
   read_question_set: "Read the questions",
+  read_rules: "Read the rules",
+  read_checks: "Read the checks",
 };
 
 const STATE_WORDS = { waiting: "not started", running: "in progress" } as const;

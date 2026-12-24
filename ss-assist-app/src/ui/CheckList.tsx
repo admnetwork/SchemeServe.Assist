@@ -1,20 +1,13 @@
 import type { ReactNode } from "react";
+import { plainState, STATE_LABEL, type PlainState } from "../domain/checks/check-words";
 import type { CheckResult, Finding } from "../domain/checks/types";
 import { useDebug } from "./debug";
 import { BlocksSignOff } from "./parts/BlocksSignOff";
 
+export { checkSummary } from "../domain/checks/check-words";
+
 // A row shows this many findings. The rest sit in a closed list.
 const SHOWN_FINDINGS = 5;
-
-// The state of a check result in plain words. A failed fail check is a problem. A failed warn check is a note.
-type PlainState = "passed" | "problem" | "note" | "not run";
-
-const STATE_LABEL: Readonly<Record<PlainState, string>> = {
-  passed: "Passed",
-  problem: "Problem",
-  note: "Note",
-  "not run": "Not run",
-};
 
 const STATE_CLASS: Readonly<Record<PlainState, string>> = {
   passed: "check-row--passed",
@@ -22,27 +15,6 @@ const STATE_CLASS: Readonly<Record<PlainState, string>> = {
   note: "check-row--note",
   "not run": "check-row--not-evaluated",
 };
-
-function plainState(result: CheckResult): PlainState {
-  if (result.state === "passed") return "passed";
-  if (result.state === "not evaluated") return "not run";
-  return result.level === "fail" ? "problem" : "note";
-}
-
-function plural(count: number, word: string): string {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
-}
-
-// One line for the Code badge, for example "11 checks: 10 passed, 1 note.".
-// A count of zero is left out, except the count of the checks that passed.
-export function checkSummary(results: readonly CheckResult[]): string {
-  const count = (state: PlainState) => results.filter((result) => plainState(result) === state).length;
-  const parts = [`${count("passed")} passed`];
-  if (count("problem") > 0) parts.push(plural(count("problem"), "problem"));
-  if (count("note") > 0) parts.push(plural(count("note"), "note"));
-  if (count("not run") > 0) parts.push(`${count("not run")} not run`);
-  return `${plural(results.length, "check")}: ${parts.join(", ")}.`;
-}
 
 // Options of a check list. With no options, the list shows the source only in Debug, and each finding as its message.
 type CheckListOptions = {

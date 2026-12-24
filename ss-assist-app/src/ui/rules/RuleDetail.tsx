@@ -1,8 +1,9 @@
 import { ALL_CONDITIONS } from "../../domain/rules/readings";
-import type { RuleInRunOrder, ScopeGroup } from "../../domain/rules/run-order";
+import type { RuleInRunOrder } from "../../domain/rules/run-order";
 import { actionRaw, actionWords, conditionRaw, conditionWords, ruleSummary, type QuestionTexts, type Words } from "../../domain/rules/words";
 import { plural } from "../text";
-import { insurerLabel, type InsurerNames } from "./insurer-label";
+import { scopeGroupText } from "../../domain/rules/insurer-label";
+import type { InsurerNames } from "./insurer-label";
 import { RuleWarnings } from "./RuleWarnings";
 import { WordsText } from "./WordsText";
 
@@ -13,13 +14,6 @@ const NO_WORDS = {
   condition: "Code has no wording for this condition. Raw form only. Assist does not guess.",
   action: "Code has no wording for this action. Raw form only. Assist does not guess.",
 } as const;
-
-function groupText(item: RuleInRunOrder, names: InsurerNames): string {
-  const group: ScopeGroup = item.group;
-  const insurer = group <= 2 ? "any insurer" : insurerLabel(item.rule.insurerId, names);
-  const type = group === 1 || group === 3 ? "All" : (item.rule.caseRecordType ?? "no record type");
-  return `${insurer}, ${type}`;
-}
 
 function Part({
   label,
@@ -148,7 +142,7 @@ export function RuleDetail({
       ) : (
         <>
           <p className="rule-detail__note">
-            {`position ${position} of ${running} at ${rule.caseRecordStatus ?? "no status"}, in the group ${groupText(item, insurerNames)}`}
+            {`position ${position} of ${running} at ${rule.caseRecordStatus ?? "no status"}, in the group ${scopeGroupText(item, insurerNames)}`}
           </p>
           <Neighbours item={item} statusOrder={statusOrder} questionTexts={questionTexts} />
         </>

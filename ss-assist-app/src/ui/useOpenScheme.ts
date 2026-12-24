@@ -5,11 +5,11 @@ import { listDataLookups } from "../client/data-lookups";
 import { listAccountInsurers, listSchemeInsurers, type SchemeInsurersResult } from "../client/insurers";
 import { getQuestionSet, getScheme, isId, type QuestionSetVersion } from "../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../client/session";
-import { ALL_CHECKS, checkIssues, checksForVersion, runChecks } from "../domain/checks/run-checks";
+import { openSetChecks } from "../domain/checks/open-set-checks";
+import { checkIssues } from "../domain/checks/run-checks";
 import type { Check, CheckResult } from "../domain/checks/types";
 import { sameJson } from "../domain/change/diff";
 import type { Issue, Proposal, Source } from "../domain/proposal";
-import { buildNameIndex, formNames } from "../domain/question-set/names";
 import { findUnknownFields, parseQuestionSet } from "../domain/question-set/parse";
 import { summarizeQuestionSet } from "../domain/question-set/summary";
 import type { QuestionSet } from "../domain/question-set/types";
@@ -95,13 +95,6 @@ function parseIssue(issues: readonly { path: string; message: string }[]): Issue
   return issue;
 }
 
-// The form names of the last saved set, for the checks. For the saved version, the opened set is the last saved set.
-// For the published version Assist did not read the saved set, so savedNames is null.
-// formNames needs the last saved set as its input. See formNames in src/domain/question-set/names.ts.
-function savedNames(set: QuestionSet, version: QuestionSetVersion): ReadonlySet<string> | null {
-  return version === "saved" ? formNames(set) : null;
-}
-
 export type OpenedScheme = OtherProposal & { riskGroupsRead: boolean; scheme: OpenSchemeRef };
 
 export const QUESTION_SET_SOURCE_ID = "question-set";
@@ -161,36 +154,19 @@ export function buildSchemeProposal(input: {
     fields: isObject(questionSet) ? fieldNames(questionSet) : [],
   };
 
-  // Core gives the risk groups only when user.IsMasterUser and the user's MasterAccountId is the scheme's.
-  // Every other user gets an empty list. SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs:144-153.
-  // IsMasterUser is false for a user in a sub-account, also a sub-account of the owner.
-  // SchemeServe.BaseApi/Models/LoggedInUser.cs:322. The session cannot tell these users apart.
-  // Core refuses a save with no risk group named Main (SchemeServe.QuestionSetsApi/BLL/QuestionSetsService.cs:346-350).
-  // So an empty list never means "no risk groups". A set from before that check is also shown as "not read".
-  // An empty list is therefore always "not read", whatever the account.
-  const riskGroupsRead = parsed.ok && parsed.set.riskGroups.length > 0;
+  // openSetChecks runs the checks in the browser, only on a set that parses. It also says if Core gave the risk groups.
+  const checked = parsed.ok ? openSetChecks(parsed.set, choice.version, checks) : undefined;
+  const riskGroupsRead = checked?.riskGroupsRead ?? false;
   const notRead: string[] = [];
   if (parsed.ok && !riskGroupsRead) notRead.push(TEXT.riskGroupsNotRead);
 
-  // Act runs the checks in the browser, only on a set that parses.
   // A parse failure gives a blocking issue and no check results.
   const act: { issues: Issue[]; checks?: CheckResult[]; checkNotes?: string[] } = { issues: [] };
-  if (parsed.ok) {
-    // Build the name index once. Each check reads the same index.
-    const checkInput = {
-      set: parsed.set,
-      nameIndex: buildNameIndex(parsed.set),
-      version: choice.version,
-      savedNames: savedNames(parsed.set, choice.version),
-      riskGroupsRead,
-    };
-    // The published version leaves out the checks that need the saved names. Part 2 says so in a note.
-    const chosen = checksForVersion(choice.version, checks ?? ALL_CHECKS);
-    act.checks = runChecks(checkInput, chosen.checks);
-    act.issues = checkIssues(act.checks);
-    if (chosen.note !== null) act.checkNotes = [chosen.note];
-  } else {
-    act.issues = [parseIssue(parsed.issues)];
+  if (!parsed.ok) act.issues = [parseIssue(parsed.issues)];
+  if (checked) {
+    act.checks = checked.results;
+    act.issues = checkIssues(checked.results);
+    if (checked.note !== null) act.checkNotes = [checked.note];
   }
 
   const proposal: Proposal = {

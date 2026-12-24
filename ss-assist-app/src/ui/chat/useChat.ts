@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ApiClient } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
-import { chatReads, readClientOf, readOnlyApi } from "../../client/read-client";
+import { readOnlyApi } from "../../client/read-client";
 import { StaleSessionError, type Session } from "../../client/session";
 import { CHAT_TOOLS, runCall, type ToolOutcome } from "../../domain/chat/registry";
 import type { ChatMode, ChatTurnMessage } from "../../domain/chat/request";
@@ -11,6 +11,7 @@ import type { JobOutcome } from "../../domain/usage/event";
 import type { JobContext } from "../../domain/usage/job-context";
 import type { Loop } from "../useLoop";
 import { useJobs } from "../usage/useJobs";
+import { chatPorts, newReadStore, type ReadStore } from "./chat-ports";
 import { createReply, type ChatReply } from "./chat-reply";
 import type { DataChoice } from "./chat-settings";
 import { sendChat, type SendErrorKind } from "./send-chat";
@@ -82,6 +83,8 @@ type Turn = {
   text: string;
   // The part of each call of the last model reply, by the id of the call.
   parts: Map<string, number>;
+  // The reads that the calls of one run can use again. A run after a pause starts with none.
+  store: ReadStore;
 };
 
 // A turn that waits for the person. outcome is the outcome of its usage job when the person does not go on.
@@ -166,12 +169,12 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, s
   const runCalls = useCallback(
     async (turn: Turn, calls: readonly ToolCall[]): Promise<boolean> => {
       const client = jobs.clientOf(turn.job);
-      const reads = chatReads(readClientOf(client));
       const views = { openScheme: (scheme: OpenScheme) => (isCurrent(turn) ? latest.current.openScheme(scheme, readOnlyApi(client), turn.controller.signal) : Promise.resolve(false)) };
+      const ports = chatPorts({ client, session, store: turn.store, state: () => latest.current.state(), views, isCurrent: () => isCurrent(turn) });
       for (const call of calls) {
         const part = turn.parts.get(call.id);
         if (part !== undefined) turn.reply.setTool(part, { state: "running" });
-        const outcome: ToolOutcome = await runCall(call, latest.current.state(), { reads, views });
+        const outcome: ToolOutcome = await runCall(call, latest.current.state(), ports);
         if (outcome.state === "failed" && (outcome.failure.kind === "session-ended" || outcome.failure.kind === "signed-out")) {
           // Also after Stop: the session of the page is over, and not only the turn.
           if (mounted.current) latest.current.onSessionEnded();
@@ -183,13 +186,14 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, s
       }
       return true;
     },
-    [jobs, isCurrent],
+    [jobs, isCurrent, session],
   );
 
   // The turn from here to its end or its next pause. calls are the tool calls that run first.
   const run = useCallback(
     async (turn: Turn, calls: readonly ToolCall[] = []): Promise<void> => {
       current.current = turn;
+      turn.store = newReadStore();
       latest.current.onStart?.();
       setBusy(true);
       wait(undefined);
@@ -314,7 +318,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, s
       const reply = createReply();
       addChat(text);
       addChat(reply);
-      await run({ job: jobs.open(), reply, controller: new AbortController(), mode, state: NEW_TURN, text: "", parts: new Map() });
+      await run({ job: jobs.open(), reply, controller: new AbortController(), mode, state: NEW_TURN, text: "", parts: new Map(), store: newReadStore() });
     },
     [addChat, setDraft, closeCalls, jobs, run, mode, dataNow],
   );

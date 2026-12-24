@@ -4,6 +4,7 @@ import type { FetchLike } from "./auth";
 import { isKnownBase } from "./environments";
 import type { Session, SessionIdentity } from "./session";
 import { tokenOf } from "./token-access";
+import { countWrite } from "./write-count";
 
 export type ApiFailureKind =
   | "signed-out"
@@ -224,6 +225,18 @@ export function createApiClient(session: Session, options: ApiClientOptions = {}
     return (await attempt<T>(identity, method, url, body, errorBody)).result;
   }
 
+  // Each call goes through here. The count changes at the start and at the end of a write, also of a write that fails,
+  // because the write may have landed (write-count.ts).
+  async function counted<T>(...[method, path, body, callOptions]: Parameters<typeof call>): ReturnType<typeof call<T>> {
+    if (method === "GET") return call<T>(method, path, body, callOptions);
+    countWrite(session);
+    try {
+      return await call<T>(method, path, body, callOptions);
+    } finally {
+      countWrite(session);
+    }
+  }
+
   type Attempt<T> = { kind: "done"; result: ErrorBodyResult<T> | HttpTextFailure } | { kind: "unauthorized"; token: string; result: ApiResult<T> };
 
   async function attempt<T>(
@@ -306,7 +319,7 @@ export function createApiClient(session: Session, options: ApiClientOptions = {}
 
   // A call without errorBody never gets a BadRequestFailure. This gives it the ApiResult type.
   async function plain<T>(method: Method, path: string, body: unknown, callOptions?: CallOptions): Promise<ApiResult<T>> {
-    const result = await call<T>(method, path, body, { ...callOptions, errorBody: false });
+    const result = await counted<T>(method, path, body, { ...callOptions, errorBody: false });
     return !result.ok && result.kind === "bad-request" ? { ok: false, kind: "http", status: 400 } : result;
   }
 
@@ -319,10 +332,10 @@ export function createApiClient(session: Session, options: ApiClientOptions = {}
     callOptions?: CallOptions | ErrorBodyOptions | ErrorTextOptions,
   ): Promise<ErrorBodyResult<T> | HttpTextFailure> {
     if (callOptions !== undefined && "errorBody" in callOptions && callOptions.errorBody === true) {
-      return call<T>("POST", path, body, callOptions);
+      return counted<T>("POST", path, body, callOptions);
     }
     if (callOptions !== undefined && "errorText" in callOptions && callOptions.errorText === true) {
-      return call<T>("POST", path, body, callOptions);
+      return counted<T>("POST", path, body, callOptions);
     }
     return plain<T>("POST", path, body, callOptions);
   }
@@ -332,7 +345,7 @@ export function createApiClient(session: Session, options: ApiClientOptions = {}
   function patch<T = unknown>(path: string, body?: unknown, callOptions?: CallOptions & { errorText?: never }): Promise<ApiResult<T>>;
   function patch<T = unknown>(path: string, body?: unknown, callOptions?: CallOptions | ErrorTextOptions): Promise<ErrorTextResult<T>> {
     if (callOptions !== undefined && "errorText" in callOptions && callOptions.errorText === true) {
-      return call<T>("PATCH", path, body, callOptions) as Promise<ErrorTextResult<T>>;
+      return counted<T>("PATCH", path, body, callOptions) as Promise<ErrorTextResult<T>>;
     }
     return plain<T>("PATCH", path, body, callOptions);
   }

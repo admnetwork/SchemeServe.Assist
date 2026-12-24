@@ -703,7 +703,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     onStart: () => {
       chatOpened.current = scheme.openCount();
     },
-    state: () => ({ environment, scheme: scheme.openChoice(), openBlocked: chatBlockNow.current() }),
+    state: () => ({ environment, scheme: scheme.openChoice(), openBlocked: chatBlockNow.current(), openId: scheme.openCount() }),
     openScheme: async (choice, client, signal) => {
       // The person can start other work while the tool reads the scheme record.
       if (signal.aborted || chatBlockNow.current() !== undefined) return false;

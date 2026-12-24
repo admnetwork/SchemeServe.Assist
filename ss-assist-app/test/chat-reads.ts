@@ -1,5 +1,7 @@
 import validRaw from "./fixtures/question-sets/valid.json?raw";
 import type { ChatPorts, ChatReads, ChatState, SchemeRules, ToolCall } from "../src/domain/chat/tool";
+import { buildNameIndex } from "../src/domain/question-set/names";
+import { parseQuestionSet } from "../src/domain/question-set/parse";
 import { parseRules } from "../src/domain/rules/parse";
 
 // The doubles of the chat reads for the tool tests (slice 13 Task 13). All names and values are made up.
@@ -25,6 +27,10 @@ export const answers = <T>(data: T) => async () => ({ ok: true, data }) as const
 export const fails = (kind: string, status?: number) => async () => (status === undefined ? ({ ok: false, kind } as const) : ({ ok: false, kind, status } as const));
 
 export const validSet = (): unknown => JSON.parse(validRaw) as unknown;
+
+const parsedSet = parseQuestionSet(validSet());
+if (!parsedSet.ok) throw new Error("The fixture does not parse.");
+const NAMES = buildNameIndex(parsedSet.set);
 
 let nextId = 1;
 const parametersOf = (values: Record<string, string>) => Object.entries(values).map(([name, value]) => ({ parameterValueId: nextId++, name, value }));
@@ -69,7 +75,7 @@ export function rulesOf(raw: unknown[], over: Partial<SchemeRules> = {}): Scheme
     problems,
     insurerNames: new Map([[41, "Synthetic Mutual"]]),
     questionTexts: new Map([["RoofType", "What is the roof made of?"]]),
-    checkSources: { library: [], templates: [], insurerIds: [41], nameIndex: null, liveRules: null, rulesNotRead: problems.length },
+    checkSources: { library: [], templates: [], insurerIds: [41], nameIndex: NAMES, liveRules: null, rulesNotRead: problems.length },
     notRead: [],
     ...over,
   };
