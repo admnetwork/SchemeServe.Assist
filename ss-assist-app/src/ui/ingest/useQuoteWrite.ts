@@ -157,7 +157,7 @@ type Options = {
   onSessionEnded: () => void;
   loop: Pick<Loop, "say">;
   confirmer: ReturnType<typeof useConfirm>;
-  ingest: Pick<Ingest, "quote" | "check"> & Partial<Pick<Ingest, "runAgain" | "beginWrite">>;
+  ingest: Pick<Ingest, "quote" | "check"> & Partial<Pick<Ingest, "runAgain" | "beginWrite" | "outdated">>;
 };
 
 // The line for each state of step 2 that is not done. Held does not occur for the attach.
@@ -446,9 +446,10 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
   }, [searchable, proposedName, searchClients]);
 
   const beginWrite = ingest.beginWrite;
+  const outdated = ingest.outdated === true;
   // Only the Confirm button calls it. The step function is made here, when the person presses it.
   const confirm = useCallback(() => {
-    if (confirmed !== null || built === null || input === null || confirmer.running) return;
+    if (confirmed !== null || built === null || input === null || confirmer.running || outdated) return;
     const id = built.id;
     // The record id from the result of step 1. Step 2 runs only when step 1 is "done", so it has one then.
     let caseRecordId: number | undefined;
@@ -513,7 +514,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
       const line = attached === undefined ? undefined : ATTACH_LINE[attached.state];
       loop.say("assist", line === undefined ? reply : `${reply} ${line}`);
     });
-  }, [confirmed, built, input, confirmer, api, loop, file, attachIncluded, beginWrite]);
+  }, [confirmed, built, input, confirmer, api, loop, file, attachIncluded, beginWrite, outdated]);
 
   const progress = proposal ? confirmer.runs.get(proposal.id) : undefined;
   const purpose: WritePurpose = confirmed !== null ? purposeOf(confirmed.input.kind) : (adjustment?.purpose ?? "new-business");
@@ -552,6 +553,8 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     progress,
     detail,
     running: confirmer.running,
+    // True when a Publish of the scheme ran after the check. Confirm is then off.
+    outdated: outdated && confirmed === null,
     confirm,
     // Run again on the result of a quote request, or undefined when it does not show.
     runAgain: canRunAgain ? runAgain : undefined,

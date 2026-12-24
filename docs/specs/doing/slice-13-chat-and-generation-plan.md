@@ -563,6 +563,9 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] With "Hide personal data", no call puts a value in an address while the case is not read. This is also so for a reply that the model made with real data.
 - [ ] A date with a year of two digits, a premium, and a policy number stay visible near the word "account".
 
+**Open point:**
+- With "Hide personal data", the chat does not know the values of an open form or an open submission. A name can be in the form and in a message. That name goes out with no label. The known values must include the answers of an open form and an open submission.
+
 **Verification:**
 - [ ] The security tests pass over the whole registry.
 - [ ] `pnpm test` and `pnpm build` pass.
@@ -1210,6 +1213,7 @@ H: 45 -> 46    47    48 (docs, last)
 **Decisions:**
 - The page holds one submission or form at a time. While one is open, the button is off and a line gives the reason.
 - The button shows only while the scheme of the proposal is the open scheme.
+- A Publish of the open scheme makes the Valid result of an open form or submission old. The `Confirm` button is off until the person reads the questions and the defaults again. The page names each answer that the new set has no question for.
 - Known limit: the button shows only in the result of a scheme edit. "Continue" of a stopped write and the import of a bundle can also publish, and they do not show it.
 
 **Verification:**

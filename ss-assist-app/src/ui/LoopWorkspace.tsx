@@ -283,10 +283,18 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   });
   // The submission and the manual form of the open scheme (slice 5 Task 3). The submission, the defaults, and the
   // answers stay in its React state. A change of scheme clears it.
-  const ingest = useIngest({ session, fetch, onSessionEnded, schemeId: scheme.subject?.schemeId });
+  // The count of the Publish runs of each scheme in this page. A new one makes the check of an open form old (slice 13 Task 47).
+  const [publishes, setPublishes] = useState<ReadonlyMap<number, number>>(() => new Map());
+  // A Publish with an unclear outcome counts too, because SchemeServe may have changed the set.
+  const countPublish = (schemeId: number | undefined, state: string | undefined) => {
+    if (schemeId === undefined || state === undefined || state === "not run" || state === "pending") return;
+    setPublishes((current) => new Map(current).set(schemeId, (current.get(schemeId) ?? 0) + 1));
+  };
+  const ingest = useIngest({ session, fetch, onSessionEnded, schemeId: scheme.subject?.schemeId, publishes: publishes.get(scheme.subject?.schemeId ?? -1) });
   // The new business proposal of the submission (slice 5 Task 14). It uses the one step runner of the workspace, so
   // one run goes at a time. Only its Confirm button writes.
-  const quoteWrite = useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer, ingest });
+  // A "Continue" of a stopped write can publish, so Confirm waits for it too.
+  const quoteWrite = useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer: { ...confirmer, running: confirmer.running || resume.continuing }, ingest });
   // The export of the open scheme. It only reads. The bundle stays in memory until the download starts.
   const exporter = useExport({ session, fetch, onSessionEnded });
   // The import of a bundle (slice 7 Task 6). The files stay in its React state only. It is offered only in a
@@ -1314,7 +1322,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
           // After the run, the next change of the request shows, or the conversation says why it does not.
           // A publish step that the change requires runs whatever the include control holds.
           void confirmer.confirm(shownProposal, runs.steps, (step) => isStepIncluded(step, leftOut, shown.plain), runs.cleanup).then((run) => {
-            if (run) void edit.afterRun(proposalId, run);
+            if (!run) return;
+            const publishN = shownProposal.change.steps.find((step) => step.operation === "question-set.publish")?.n;
+            countPublish(shown.scheme?.schemeId, run.result.steps.find((step) => step.n === publishN)?.state);
+            void edit.afterRun(proposalId, run);
           });
         }
       : undefined;
@@ -1351,11 +1362,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       shownScheme && shownScheme.schemeId === scheme.subject?.schemeId
         ? {
             off: compareOff || formOpen,
-            offReason: formOpen ? GET_QUOTE_TEXT.formOpen : undefined,
+            offReason: formOpen ? GET_QUOTE_TEXT.formOpen : compareOff ? GET_QUOTE_TEXT.busy : undefined,
             open: () => {
               if (compareOff || formOpen) return;
               setFinding(false);
-              if (loop.showIngest()) ingest.startForm();
+              if (!loop.showIngest()) return;
+              // The button goes away, so the focus goes to the title of the form.
+              focusHeading.current = true;
+              ingest.startForm();
             },
           }
         : undefined;
@@ -1394,6 +1408,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         off={readOnly}
         onContinue={() => {
           void resume.continueRun().then((plan) => {
+            const step = plan?.steps.find((item) => item.operation === "question-set.publish");
+            countPublish(plan?.schemeId, step?.included && resumeEntry.plan.steps.find((item) => item.n === step.n)?.state !== "done" ? step.state : undefined);
             if (plan && writeFinished(plan)) loop.say("assist", WRITE_RESUME_TEXT.finished);
           });
         }}

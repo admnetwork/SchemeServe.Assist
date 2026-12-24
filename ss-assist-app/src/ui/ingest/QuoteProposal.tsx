@@ -30,6 +30,7 @@ import { WorkingLine } from "../parts/WorkingLine";
 
 export const QUOTE_PROPOSAL_VIEW_TEXT = {
   waiting: "The proposal shows here when the check is Valid.",
+  outdated: "The scheme changed after the check",
   steps: "Write steps",
   quoteSummary: (count: number) => `New business quote with ${plural(count, "answer", "answers")}`,
   landsOn: "Lands on",
@@ -450,6 +451,7 @@ function confirmState(proposal: Proposal, write: QuoteWrite): ConfirmState {
   const blocking = issues.find((issue) => issue.blocking);
   if (blocking) return { kind: "blocked", reason: blocking.title };
   if (issues.length > 0 || proposal.change.steps.length === 0) return { kind: "blocked", reason: NO_APPLY };
+  if (write.outdated) return { kind: "blocked", reason: QUOTE_PROPOSAL_VIEW_TEXT.outdated };
   if (write.running) return { kind: "blocked", reason: SAVE_TEXT.wait };
   return { kind: "enabled", onConfirm: write.confirm };
 }

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { EnvironmentName } from "../../domain/environments";
 import { Banner } from "../parts/Banner";
 import { formatTime } from "../parts/SourceRow";
@@ -51,6 +51,10 @@ export const INGEST_COLUMN_TEXT = {
   remove: "Remove the submission",
   // After a failed read of the scheme defaults by Run again (slice 5 Task 24).
   tryAgain: "Try again",
+  // After a Publish of the scheme in this page (slice 13 Task 47).
+  outdated: "A Publish of this scheme ran after Assist read its questions and defaults. Read them again before you confirm.",
+  readAgain: "Read and check again",
+  removedAnswers: (names: readonly string[]) => `The new question set does not have these questions, so Assist removed your answers: ${names.join(", ")}.`,
   waiting: "The proposal shows here when the check is Valid.",
   // Only for a read-only session, which is the own login on live.
   liveCheck: "On live, Assist sends the check only. SchemeServe saves a copy of each check.",
@@ -295,6 +299,7 @@ function applyStatus(quote: QuoteWrite | undefined): string {
   if (quote.progress?.kind === "running") return "running";
   // After the run, the state of step 1: done, held, failed, not run, or outcome unknown (artboards S08 and S09).
   if (quote.progress?.kind === "finished") return quote.progress.run.result.steps[0]?.state ?? "not run";
+  if (quote.outdated) return "blocked";
   return quote.proposal === null ? "waiting for a Valid check" : "waiting for Confirm";
 }
 
@@ -307,6 +312,45 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
       : rows.map((row: ManualRow, index) => ({ number: index + 1, name: row.name, parts: row.parts }));
   // The write knows whether the session can write (useQuoteWrite). A read-only session is the own login on live.
   const readOnly = quote !== undefined && !quote.writable;
+  // A button that goes away on a press moves the focus to the title.
+  const title = useRef<HTMLHeadingElement>(null);
+  const focusTitle = useRef(false);
+  useEffect(() => {
+    if (!focusTitle.current) return;
+    focusTitle.current = false;
+    title.current?.focus();
+  });
+  const thenTitle = (action: () => void) => () => {
+    focusTitle.current = true;
+    action();
+  };
+  // A quote that the person confirmed needs no new check.
+  const outdated = ingest.outdated && quote?.confirmed !== true;
+  const checkArea = (
+    <>
+      {ingest.removedAnswers.length > 0 && <p className="proposal-part__text">{INGEST_COLUMN_TEXT.removedAnswers(ingest.removedAnswers)}</p>}
+      {ingest.defaultsRead?.kind === "failed" ? (
+        // A failed read of Run again, or after a Publish, blocks the check and Confirm until a read ends well.
+        <>
+          <p className="error" role="alert">
+            {ingest.defaultsRead.text}
+          </p>
+          <button type="button" className="small-button" onClick={thenTitle(ingest.retryDefaults)}>
+            {INGEST_COLUMN_TEXT.tryAgain}
+          </button>
+        </>
+      ) : outdated && ingest.defaultsRead === null ? (
+        <>
+          <p className="proposal-part__text">{INGEST_COLUMN_TEXT.outdated}</p>
+          <button type="button" className="small-button" onClick={thenTitle(ingest.readAgain)}>
+            {INGEST_COLUMN_TEXT.readAgain}
+          </button>
+        </>
+      ) : (
+        <CheckStatus check={check} rows={targets} onCheck={ingest.checkNow} />
+      )}
+    </>
+  );
   const noSubmission = "submission" in state && state.submission === null;
   // The sample is made-up data, and each check on live saves a copy. So no session on live gets the sample.
   const sample = environment !== "live";
@@ -338,7 +382,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
   return (
     <article className="proposal manual-form">
       <header className="proposal__header">
-        <h1 className="proposal__title" tabIndex={-1}>
+        <h1 ref={title} className="proposal__title" tabIndex={-1}>
           {noSubmission ? INGEST_COLUMN_TEXT.formTitle : INGEST_COLUMN_TEXT.title}
         </h1>
         <LoopStrip stages={stages} />
@@ -381,7 +425,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
                 {state.review?.run !== undefined && <MappingRunNotes run={state.review.run} />}
                 <FactsReview ingest={ingest} />
                 {state.review?.run !== undefined && <MappingRunDetails run={state.review.run} onRetry={(unitId) => void ingest.retryUnit(unitId)} retrying={ingest.retrying} />}
-                <CheckStatus check={check} rows={targets} onCheck={ingest.checkNow} />
+                {checkArea}
               </>
             )}
             {state.kind === "ready" && review === null && (
@@ -408,23 +452,11 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
                     ))}
                   </ul>
                 )}
-                {ingest.defaultsRead?.kind === "failed" ? (
-                  // A failed read of Run again blocks the check and Confirm until a read of :initialise ends well.
-                  <>
-                    <p className="error" role="alert">
-                      {ingest.defaultsRead.text}
-                    </p>
-                    <button type="button" className="small-button" onClick={ingest.retryDefaults}>
-                      {INGEST_COLUMN_TEXT.tryAgain}
-                    </button>
-                  </>
-                ) : (
-                  <CheckStatus check={check} rows={targets} onCheck={ingest.checkNow} />
-                )}
+                {checkArea}
               </>
             )}
             {/* The quote run reads this submission's answers, so Remove waits until the run ends. */}
-            <button type="button" className="small-button" disabled={quote?.progress?.kind === "running"} onClick={ingest.clear}>
+            <button type="button" className="small-button" disabled={quote?.progress?.kind === "running"} onClick={thenTitle(ingest.clear)}>
               {noSubmission ? INGEST_COLUMN_TEXT.removeForm : INGEST_COLUMN_TEXT.remove}
             </button>
           </Part>

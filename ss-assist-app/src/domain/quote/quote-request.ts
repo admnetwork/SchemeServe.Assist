@@ -252,6 +252,12 @@ function isKnown(name: string, known: { names: Set<string>; cells: Set<string> }
   return base === lower ? known.names.has(lower) : known.cells.has(base);
 }
 
+// The names that the set does not have, in the order given.
+export function namesNotIn(set: QuestionSet, names: Iterable<string>): string[] {
+  const known = knownNames(set);
+  return [...names].filter((name) => !isKnown(name, known));
+}
+
 // The issues of a read body against the published set, in the order of the body: the names, then the cover dates, then
 // the ids that Core does not use. purpose is the purpose of the load.
 // today (yyyy-MM-dd) gives the issue expiry-order of an adjustment: a readable ExpiryDate on or before the readable

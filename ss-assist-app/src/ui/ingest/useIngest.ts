@@ -36,7 +36,7 @@ import {
   type SourcedAnswer,
 } from "../../domain/quote/quote-answers";
 import { inPlayDraft } from "../../domain/quote/quote-proposal";
-import { expiryLeftOut, leftOutNames, requestCover, requestFitsStart, requestIssues, type RequestIssue } from "../../domain/quote/quote-request";
+import { expiryLeftOut, leftOutNames, namesNotIn, requestCover, requestFitsStart, requestIssues, type RequestIssue } from "../../domain/quote/quote-request";
 import { adjustmentDelta, caseDraft, effectiveDateFact, overCase, type AdjustmentChange, type DateCandidate } from "../../domain/quote/adjustment-delta";
 import { parseControlType } from "../../domain/question-set/control-types";
 import type { QuoteType } from "../../domain/ingest/set-behaviour";
@@ -121,8 +121,9 @@ export type AdjustTarget = {
 };
 
 // quoteType is FirstPremium for new business, Adjustment for an adjustment, and Renewal for a renewal. adjust is the
-// case of an adjustment or a renewal. jobId is the usage job of the submission.
-type Loaded = { initialise: Initialise; set: QuestionSet; ratingFigures: Set<string>; quoteType: QuoteType; adjust: AdjustTarget | null; jobId: string };
+// case of an adjustment or a renewal. jobId is the usage job of the submission. publishes is the count of the Publish runs of
+// the scheme before the reads.
+type Loaded = { initialise: Initialise; set: QuestionSet; ratingFigures: Set<string>; quoteType: QuoteType; adjust: AdjustTarget | null; jobId: string; publishes: number };
 
 // The names of the questions of control type InceptionDate. Core sets the inception of the record from such an answer
 // (QA/BLL/CaseRecordCreationService.cs:510-520).
@@ -235,6 +236,9 @@ type Options = {
   onSessionEnded: () => void;
   // The open scheme. A change of scheme clears the form.
   schemeId: number | undefined;
+  // The count of the Publish runs of that scheme in this page. A new one makes the reads and the check of an open
+  // submission or form old. Absent counts as 0.
+  publishes?: number;
 };
 
 function ended(kind: ApiFailureKind): boolean {
@@ -244,6 +248,49 @@ function ended(kind: ApiFailureKind): boolean {
 function reasonOf(base: string, kind: ApiFailureKind, status: number | undefined): string {
   if (kind === "read-only") return `${base} ${INGEST_TEXT.readOnly}`;
   return failureReason(base, kind, status);
+}
+
+function initialiseFailedText(adjust: AdjustTarget | null): string {
+  if (adjust === null) return INGEST_TEXT.initialiseFailed;
+  return adjust.purpose === "renewal" ? INGEST_TEXT.initialiseFailedRenewal : INGEST_TEXT.initialiseFailedAdjustment;
+}
+
+// The source rows of the reads of a start: the question set, the defaults, and the answers of the case. Counts only.
+function readSources(set: QuestionSet, defaults: Initialise, adjust: AdjustTarget | null, environment: Source["environment"], readAt: string): Source[] {
+  const summary = summarizeQuestionSet(set);
+  const purpose = adjust === null ? "new business" : adjust.purpose;
+  return [
+    {
+      id: "ingest-question-set",
+      // A question set has no name. Debug shows its id in the path.
+      name: `Question set, ${purpose}`,
+      environment,
+      path: `/questionsets/${defaults.questionSetId}`,
+      readAt,
+      size: { pages: summary.pages, questions: summary.questions },
+    },
+    {
+      id: "ingest-defaults",
+      name: `Scheme defaults, ${purpose}`,
+      environment,
+      path: `/quote/schemes/${defaults.schemeId}:initialise`,
+      readAt,
+      size: { answers: defaults.answers.length },
+    },
+    // The answers of the latest record, as the open of the case read them.
+    ...(adjust === null
+      ? []
+      : [
+          {
+            id: "ingest-case-answers",
+            name: `Answers of case ${adjust.caseId}, latest record ${adjust.caseRecordId}`,
+            environment,
+            path: `/cases/caserecords/${adjust.caseRecordId}/answers`,
+            readAt,
+            size: { answers: adjust.answers.length },
+          },
+        ]),
+  ];
 }
 
 const EMPTY_DRAFT: QuoteDraft = new Map();
@@ -448,7 +495,7 @@ function becauseOf(shown: ShownBecause, context: Parameters<typeof decisionView>
   );
 }
 
-export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options) {
+export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes = 0 }: Options) {
   // The client of a usage job (slice 14 Task 11). Each operation gets it at its start, with the job of its own
   // submission, so a late call never sends the id of a later submission.
   const clientOf = useCallback((jobId: string) => createApiClient(session, { fetch, jobId }), [session, fetch]);
@@ -461,6 +508,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const [failure, setFailure] = useState<{ key: string; text: string } | null>(null);
   const [sent, setSent] = useState<{ key: string; count: number } | null>(null);
   const [checking, setChecking] = useState(false);
+  const draftNow = useRef(draftState);
+  draftNow.current = draftState;
   // Every question name that a check named since the load.
   const [named, setNamed] = useState<ReadonlySet<string>>(() => new Set());
   const [lookups, setLookups] = useState<ReadonlyMap<number, LookupState>>(() => new Map());
@@ -479,6 +528,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(() => new Set());
   // The read of :initialise of Run again (slice 5 Task 24): open, failed with its text, or none.
   const [defaultsRead, setDefaultsRead] = useState<{ kind: "reading" } | { kind: "failed"; text: string } | null>(null);
+  // The names of the answers that Assist removed, because the set of the last read again does not have their questions.
+  const [removedAnswers, setRemovedAnswers] = useState<readonly string[]>([]);
   // The decisions seen since the review opened, with their numbers. An effect saves it after a commit, so a render
   // that React discards uses up no number.
   const [registry, setRegistry] = useState<DecisionRegistry>(() => new Map());
@@ -509,6 +560,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const askedLate = useRef(new Set<string>());
   const endedRef = useRef(onSessionEnded);
   endedRef.current = onSessionEnded;
+  const publishesNow = useRef(publishes);
+  publishesNow.current = publishes;
   // The manual form on a failed model step keeps the purpose of that submission.
   const lastAdjust = useRef<AdjustTarget | null>(null);
 
@@ -548,6 +601,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     setNotNeeded(new Map());
     setLeftOut(new Set());
     setDefaultsRead(null);
+    setRemovedAnswers([]);
     setDeclined(new Set());
     setRegistry(new Map());
     setRetrying(new Set());
@@ -572,6 +626,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // The body of the check: the defaults with the person's answers over them.
   const loaded = state.kind === "ready" ? state.loaded : undefined;
   const reviewSource = state.kind === "ready" ? state.review : null;
+  // True when a Publish of the scheme ran after the reads. The person then reads and checks again before Confirm.
+  const outdated = loaded !== undefined && loaded.publishes !== publishes;
   const submissionText = state.kind === "ready" ? (state.submission?.text ?? "") : "";
   const visionPages = state.kind === "ready" ? state.submission?.visionPages : undefined;
   const today = localDate(new Date());
@@ -848,7 +904,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // The check by itself: once after the load, then after each change once no decision is open. A change waits
   // CHECK_DELAY_MS, and a later change starts the wait again. A check is sent once for the same answers.
   const sentKey = sent?.key ?? null;
-  const due = loaded !== undefined && defaultsRead === null && sentKey !== key && (sent === null || openCount === 0);
+  const due = loaded !== undefined && !outdated && defaultsRead === null && sentKey !== key && (sent === null || openCount === 0);
   useEffect(() => {
     if (!due || !loaded) return;
     if (sentKey === null) {
@@ -990,6 +1046,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       const api = clientOf(jobId);
       lastAdjust.current = adjust;
       const own = token.current;
+      const publishesBefore = publishesNow.current;
       const controller = new AbortController();
       abort.current = controller;
       const readAt = new Date().toISOString();
@@ -1024,14 +1081,11 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
           return fail(INGEST_TEXT.requestOtherCase);
         }
         const quoteType: QuoteType = adjust === null ? "FirstPremium" : adjust.purpose === "renewal" ? "Renewal" : "Adjustment";
-        const purpose = adjust === null ? "new business" : adjust.purpose;
         const defaults = await initialise(api, schemeId, quoteType);
         if (!isCurrent(own)) return;
         if (!defaults.ok) {
           if (ended(defaults.kind)) return endedRef.current();
-          const failed =
-            adjust === null ? INGEST_TEXT.initialiseFailed : adjust.purpose === "renewal" ? INGEST_TEXT.initialiseFailedRenewal : INGEST_TEXT.initialiseFailedAdjustment;
-          return fail(reasonOf(failed, defaults.kind, defaults.status));
+          return fail(reasonOf(initialiseFailedText(adjust), defaults.kind, defaults.status));
         }
         const read = await getQuestionSetById(api, defaults.data.questionSetId);
         if (!isCurrent(own)) return;
@@ -1042,40 +1096,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         const parsed = parseQuestionSet(read.data);
         if (!parsed.ok) return fail(INGEST_TEXT.setUnreadable);
         if (parsed.set.schemeId !== schemeId) return fail(INGEST_TEXT.setOtherScheme);
-        const summary = summarizeQuestionSet(parsed.set);
-        const setRead = new Date().toISOString();
         setSources((current) => [
           ...current,
-          {
-            id: "ingest-question-set",
-            // A question set has no name. Debug shows its id in the path.
-            name: `Question set, ${purpose}`,
-            environment,
-            path: `/questionsets/${defaults.data.questionSetId}`,
-            readAt: setRead,
-            size: { pages: summary.pages, questions: summary.questions },
-          },
-          {
-            id: "ingest-defaults",
-            name: `Scheme defaults, ${purpose}`,
-            environment,
-            path: `/quote/schemes/${schemeId}:initialise`,
-            readAt: setRead,
-            size: { answers: defaults.data.answers.length },
-          },
-          // The answers of the latest record, as the open of the case read them. Counts only.
-          ...(adjust === null
-            ? []
-            : [
-                {
-                  id: "ingest-case-answers",
-                  name: `Answers of case ${adjust.caseId}, latest record ${adjust.caseRecordId}`,
-                  environment,
-                  path: `/cases/caserecords/${adjust.caseRecordId}/answers`,
-                  readAt: setRead,
-                  size: { answers: adjust.answers.length },
-                },
-              ]),
+          ...readSources(parsed.set, defaults.data, adjust, environment, new Date().toISOString()),
         ]);
         // The scheme conventions (Task 9u). A failed read gives none, and the review works without them.
         const conventionRows = await conventionSourceFor(api)
@@ -1083,7 +1106,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
           .catch(() => null);
         if (!isCurrent(own)) return;
         if (conventionRows !== null) setConventionRead({ read: conventionRows, readAt: new Date().toISOString() });
-        const target: Loaded = { initialise: defaults.data, set: parsed.set, ratingFigures: ratingFigureNames(parsed.set), quoteType, adjust, jobId };
+        const target: Loaded = { initialise: defaults.data, set: parsed.set, ratingFigures: ratingFigureNames(parsed.set), quoteType, adjust, jobId, publishes: publishesBefore };
         if (mode === "model" && submission !== null) {
           let mapped = submission;
           if (vision !== null) {
@@ -1325,8 +1348,11 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // read is open, or after it failed, no check runs and the check is not Valid, so no proposal shows. After the read, the
   // check by itself runs with the new requestId. A failed read shows Try again. A new question set stops the submission,
   // because the rows came from the old set. It writes nothing.
+  // After a Publish of the scheme (refresh, slice 13 Task 47), it also reads the question set again and goes on with it.
+  // Each answer stays while the set has its question. The page names the others. An answer of a quote request stays,
+  // because the issues of the request name it.
   const readDefaultsAgain = useCallback(
-    async (submission: Submission | null, target: Loaded, own: number) => {
+    async (submission: Submission | null, target: Loaded, own: number, refresh: boolean) => {
       if (schemeId === undefined) return;
       // A reply of an open check is not used.
       checkNumber.current += 1;
@@ -1334,6 +1360,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       setFailure(null);
       setChecking(true);
       setDefaultsRead({ kind: "reading" });
+      const publishesBefore = publishesNow.current;
       const failed = (text: string) => {
         setChecking(false);
         setDefaultsRead({ kind: "failed", text });
@@ -1343,15 +1370,34 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         if (!isCurrent(own)) return;
         if (!defaults.ok) {
           if (ended(defaults.kind)) return endedRef.current();
-          return failed(reasonOf(INGEST_TEXT.initialiseFailed, defaults.kind, defaults.status));
+          return failed(reasonOf(initialiseFailedText(target.adjust), defaults.kind, defaults.status));
+        }
+        let next: Loaded = { ...target, initialise: defaults.data };
+        if (refresh) {
+          const read = await getQuestionSetById(clientOf(target.jobId), defaults.data.questionSetId);
+          if (!isCurrent(own)) return;
+          if (!read.ok) {
+            if (ended(read.kind)) return endedRef.current();
+            return failed(reasonOf(INGEST_TEXT.setFailed, read.kind, read.status));
+          }
+          const parsed = parseQuestionSet(read.data);
+          if (!parsed.ok) return failed(INGEST_TEXT.setUnreadable);
+          if (parsed.set.schemeId !== schemeId) return failed(INGEST_TEXT.setOtherScheme);
+          const { set } = parsed;
+          next = { ...next, set, ratingFigures: ratingFigureNames(set), publishes: publishesBefore };
+          const fresh = new Map(readSources(set, defaults.data, target.adjust, environment, new Date().toISOString()).map((source) => [source.id, source]));
+          setSources((current) => current.map((source) => fresh.get(source.id) ?? source));
+          const removed = namesNotIn(set, [...draftNow.current].flatMap(([name, item]) => (item.source === "request" ? [] : [name])));
+          setDraft((current) => new Map([...current].filter(([name]) => !removed.includes(name))));
+          setRemovedAnswers((current) => [...new Set([...current, ...removed])]);
         }
         setChecking(false);
         setDefaultsRead(null);
-        if (defaults.data.questionSetId !== target.initialise.questionSetId) {
+        if (!refresh && defaults.data.questionSetId !== target.initialise.questionSetId) {
           setState({ kind: "failed", submission, text: INGEST_TEXT.setChanged });
           return;
         }
-        setState((current) => (current.kind === "ready" && current.submission === submission ? { ...current, loaded: { ...current.loaded, initialise: defaults.data } } : current));
+        setState((current) => (current.kind === "ready" && current.submission === submission ? { ...current, loaded: next } : current));
         // With no check sent, the check by itself runs at once with the new requestId.
         setSent(null);
       } catch (error) {
@@ -1359,7 +1405,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         failed(INGEST_TEXT.unexpected);
       }
     },
-    [schemeId, clientOf, isCurrent],
+    [schemeId, clientOf, environment, isCurrent],
   );
 
   // The write of the current submission starts. The caller gives the result to the function that this returns: true when
@@ -1378,21 +1424,27 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const runAgain = useCallback((): boolean => {
     if (state.kind !== "ready" || state.submission?.kind !== "quote-request" || state.loaded.adjust !== null || defaultsRead !== null) return false;
     writeFailed.current = false;
-    void readDefaultsAgain(state.submission, state.loaded, token.current);
+    void readDefaultsAgain(state.submission, state.loaded, token.current, outdated);
     return true;
-  }, [state, defaultsRead, readDefaultsAgain]);
+  }, [state, defaultsRead, readDefaultsAgain, outdated]);
 
-  // Try again after a failed read of Run again.
+  // Try again after a failed read of Run again, or of the read after a Publish.
   const retryDefaults = useCallback(() => {
     if (state.kind !== "ready" || defaultsRead?.kind !== "failed") return;
-    void readDefaultsAgain(state.submission, state.loaded, token.current);
-  }, [state, defaultsRead, readDefaultsAgain]);
+    void readDefaultsAgain(state.submission, state.loaded, token.current, outdated);
+  }, [state, defaultsRead, readDefaultsAgain, outdated]);
+
+  // "Read and check again" after a Publish of the scheme.
+  const readAgain = useCallback(() => {
+    if (state.kind !== "ready" || !outdated || defaultsRead !== null) return;
+    void readDefaultsAgain(state.submission, state.loaded, token.current, true);
+  }, [state, defaultsRead, readDefaultsAgain, outdated]);
 
   // "Check now", "Check now anyway", and "Check again".
   const checkNow = useCallback(() => {
-    if (!loaded || defaultsRead !== null) return;
+    if (!loaded || outdated || defaultsRead !== null) return;
     void runCheck(loaded, body, key);
-  }, [loaded, body, key, runCheck, defaultsRead]);
+  }, [loaded, outdated, body, key, runCheck, defaultsRead]);
 
   const check: CheckState = useMemo(() => {
     if (checking) return { kind: "checking", answerCount: sent?.count ?? 0 };
@@ -1491,6 +1543,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     runAgain,
     retryDefaults,
     defaultsRead,
+    outdated,
+    readAgain,
+    removedAnswers,
     answer,
     checkNow,
     review,
