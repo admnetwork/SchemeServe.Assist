@@ -527,7 +527,11 @@ export default {
     }
     // E7: the chat route of the product, with no access check. The request must have the origin of this local Worker.
     if (url.pathname === "/chat") {
-      const reply = await chat(request, { ...env, DEPLOYMENT_ENV: "dev" }, "local", workersAiModel(env));
+      // The effort of an E7 run in place of the effort of the mode (slice 13 Task 19).
+      const effort = url.searchParams.get("effort") ?? undefined;
+      if (effort !== undefined && !isReasoningEffort(effort)) return json({ error: "bad_request", message: `effort must be ${REASONING_EFFORTS.join(", ")}.` }, 400);
+      const model = workersAiModel(env);
+      const reply = await chat(request, { ...env, DEPLOYMENT_ENV: "dev" }, "local", effort === undefined ? model : { ...model, chat: (call, listener) => model.chat({ ...call, effort }, listener) });
       return "stream" in reply ? new Response(reply.stream, { headers: { "content-type": "text/event-stream" } }) : json(reply.body, reply.status);
     }
     const actTask = Object.hasOwn(ACT_PATHS, url.pathname) ? ACT_PATHS[url.pathname] : undefined;

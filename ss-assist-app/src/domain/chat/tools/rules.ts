@@ -1,7 +1,7 @@
 import { runRuleChecks, warningsOnRules, type RuleWarning } from "../../checks/rules/run-rule-checks";
 import { insurerLabel, scopeGroupText } from "../../rules/insurer-label";
 import { ALL_CONDITIONS, NO_DELETED_MARKER } from "../../rules/readings";
-import { rulesInRunOrder } from "../../rules/run-order";
+import { isAnyInsurer, rulesInRunOrder } from "../../rules/run-order";
 import type { Rule, RuleAction, RuleCondition, RuleParameter } from "../../rules/types";
 import { actionWords, conditionWords, ruleSummary, wordsText, type Words } from "../../rules/words";
 import { groupsOf, pageFrom, tally, WHOLE_LIST_CHARS } from "../index-text";
@@ -50,14 +50,32 @@ function indexItem(safe: SafeRule, data: SchemeRules) {
   return { id: safe.rule.ruleId, ...words, ...scopeOf(safe.rule, data) };
 }
 
-function countsOf(group: readonly Rule[]) {
+function onOff(group: readonly Rule[]) {
   const on = group.filter(({ enabled }) => enabled).length;
+  return { rules: group.length, on, off: group.length - on };
+}
+
+// A rule counts one time for each type of action that it has.
+function byAction(group: readonly Rule[]) {
+  const typesOf = ({ actions }: Rule) => [...new Set(actions.map((item) => item.actionTypeName ?? `Type ${item.actionTypeId}`))];
+  const names = Object.keys(tally(group.flatMap(typesOf)));
+  return Object.fromEntries(names.map((name) => [name, onOff(group.filter((rule) => typesOf(rule).includes(name)))]));
+}
+
+// The different endorsements that the rules include, with the first and the last code in the order of the text. EndorsementValue splits on
+// "," and "/", as in bundle/rules.ts. A part that code holds back gives no code.
+function includedEndorsements(group: readonly Rule[]): { different: number; first: string; last: string } | undefined {
+  const includes = group.filter(({ actions }) => actions.some(({ actionTypeName }) => actionTypeName === "Include Endorsement"));
+  const values = includes.flatMap((rule) => safeRule(rule).rule.actions.flatMap(({ actionTypeName, parameters }) => (actionTypeName === "Include Endorsement" ? parameters.flatMap(({ name, value }) => (name === "EndorsementValue" ? [value ?? ""] : [])) : [])));
+  const codes = [...new Set(values.flatMap((value) => value.split(/[,/]/)).map((code) => code.trim()).filter((code) => code !== ""))].sort();
+  return codes.length === 0 ? undefined : { different: codes.length, first: codes[0]!, last: codes.at(-1)! };
+}
+
+function countsOf(group: readonly Rule[]) {
   return {
-    rules: group.length,
-    on,
-    off: group.length - on,
-    // A rule counts one time for each type of action that it has.
-    rulesWithAction: tally(group.flatMap(({ actions }) => [...new Set(actions.map((item) => item.actionTypeName ?? `Type ${item.actionTypeId}`))])),
+    ...onOff(group),
+    rulesWithAction: byAction(group),
+    includedEndorsements: includedEndorsements(group),
     status: tally(group.map(({ caseRecordStatus }) => caseRecordStatus ?? "no status")),
   };
 }
@@ -65,13 +83,15 @@ function countsOf(group: readonly Rule[]) {
 // The counts of the whole list, and of each insurer. A model that counts a long list makes errors, so code counts. An
 // insurer of the scheme with no rule is in the counts too, because the list of rules does not name it.
 export function ruleCounts({ rules, insurerNames, checkSources }: Pick<SchemeRules, "rules" | "insurerNames" | "checkSources">) {
-  const byInsurer = groupsOf(rules, (rule) => insurerLabel(rule.insurerId, insurerNames));
+  // By the id: two insurers can have the same name.
+  const byInsurer = groupsOf(rules, (rule) => String(rule.insurerId)).map(([, group]) => ({ id: group[0]!.insurerId, group }));
+  const nameOf = (id: number) => ({ insurer: insurerLabel(id, insurerNames), ...(id === 0 ? {} : { id }) });
   const withRules = new Set(rules.map(({ insurerId }) => insurerId));
   const empty = [...new Set(checkSources.insurerIds ?? [])].filter((id) => id !== 0 && !withRules.has(id));
   return {
     all: countsOf(rules),
-    insurers: [...byInsurer.map(([insurer, group]) => ({ insurer, ...countsOf(group) })), ...empty.map((id) => ({ insurer: insurerLabel(id, insurerNames), rules: 0 }))],
-    insurersWithNoRule: checkSources.insurerIds ? empty.length : "not known",
+    insurers: [...byInsurer.map(({ id, group }) => ({ ...nameOf(id), ...countsOf(group) })), ...empty.map((id) => ({ ...nameOf(id), rules: 0 }))],
+    insurersWithNoOwnRule: checkSources.insurerIds ? empty.length : "not known",
   };
 }
 
@@ -133,8 +153,14 @@ function oneRule(safe: SafeRule, data: SchemeRules) {
 
 const NO_WORDS = "noWords is true where code has no words for the rule or the part. Do not guess what it does. Give its type and its parameters.";
 
+// The rules engine is not in Core, so this is the reading of Assist (RULES_THAT_APPLY and ANY_INSURER in rules/readings.ts).
+export const ANY_INSURER_NOTE = 'A rule for "Any insurer" also runs for each named insurer. So an insurer with 0 rules of its own can still get these rules.';
+// How to read the counts of the rules.
+export const COUNTS_NOTE = "rulesWithAction has the rules with each action. A rule that is off does not run, so use on for what happens to a case. includedEndorsements has the different endorsements that these rules include, on or off, with the first and the last code.";
+
 const INDEX_NOTE = [
-  "counts is about each rule of the scheme, also the rules that are not on this page. Code counted them. Use these counts, and do not count the list yourself. counts.insurers also has each insurer of the scheme with no rule. Name such an insurer when you describe the insurers.",
+  "counts is about each rule of the scheme, also the rules that are not on this page. Code counted them. Give a number or a range only from counts, and do not count the list yourself. For the number of rules with a condition, call search_scheme with the text of the condition: code counts them. counts.insurers also has each insurer of the scheme with no rule of its own. Name such an insurer when you describe the insurers.",
+  COUNTS_NOTE,
   "withheld is true for a rule with a part that code held back. The part can hold a password or a key, or Assist does not know its type. The list has no words for the rule. Read the rule by its id for its other parts.",
   "The order is not the run order.",
   "The words leave out the reason of a Refer or a Decline. The list also leaves out the parameters, the place in the run order, and the warnings. Read one rule by its id for them.",
@@ -209,7 +235,7 @@ export const readRules: ChatTool<{ ruleId?: number; from?: number }> = {
     if (!page) return pastEnd(data.rules.length);
     return {
       state: "done",
-      text: sourceText({ source: SOURCE, environment, scheme, note: `${rulesNote(data)} ${page.note} ${RULES_VERSION} ${INDEX_NOTE}`, data: { counts: ruleCounts(data), rules: page.items } }),
+      text: sourceText({ source: SOURCE, environment, scheme, note: `${rulesNote(data)} ${page.note} ${RULES_VERSION} ${INDEX_NOTE}${data.rules.some(isAnyInsurer) ? ` ${ANY_INSURER_NOTE}` : ""}`, data: { counts: ruleCounts(data), rules: page.items } }),
       line: `${readLine(page, "rule")}${parts(data)}`,
     };
   }),

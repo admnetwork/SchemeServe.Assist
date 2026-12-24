@@ -1,6 +1,6 @@
 import type { NameIndex } from "../../question-set/names";
 import { DOCUMENT_ACTION_TYPES, DOCUMENT_NAME } from "../../rules/document-actions";
-import type { Rule, RuleParameter } from "../../rules/types";
+import type { Rule, RuleCondition, RuleParameter } from "../../rules/types";
 import { HIDDEN_RECORDS, joinWords, parameterValue, ruleFailed, ruleNotEvaluated, rulesThatRun, type RuleCheck, type RuleFinding } from "./types";
 
 // Platform fact: a rule that names something that is not on the scheme cannot do what it says, and the rule test
@@ -59,15 +59,15 @@ function values(parameterLists: readonly (readonly RuleParameter[])[], name: str
   return [...new Set(found)];
 }
 
+// The questions that these conditions name.
+export const conditionQuestions = (conditions: readonly RuleCondition[]): string[] => values(conditions.filter(({ conditionTypeName }) => QUESTION_CONDITIONS.has(conditionTypeName ?? "")).map(({ parameters }) => parameters), "QuestionName");
+
 function questionNames(rule: Rule): string[] {
-  const lists = [
-    ...rule.conditions.filter((condition) => QUESTION_CONDITIONS.has(condition.conditionTypeName ?? "")).map((condition) => condition.parameters),
-    ...rule.actions.filter((action) => QUESTION_ACTIONS.has(action.actionTypeName ?? "")).map((action) => action.parameters),
-  ];
-  return values(lists, "QuestionName");
+  const actions = rule.actions.filter((action) => QUESTION_ACTIONS.has(action.actionTypeName ?? "")).map((action) => action.parameters);
+  return [...new Set([...conditionQuestions(rule.conditions), ...values(actions, "QuestionName")])];
 }
 
-function knownNames(index: NameIndex): Set<string> {
+export function knownNames(index: NameIndex): Set<string> {
   return new Set([...index.byName.keys(), ...index.addedByCore.map((entry) => entry.name)]);
 }
 

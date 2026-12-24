@@ -462,6 +462,7 @@
     "id": "e1-duplicate-03",
     "kind": "duplicate",
     "request": "We need to ask if the premises has a fire alarm.",
+    "goodReply": {"kind": "exists", "reason": "The chat says that the scheme has the question already."},
     "expected": {
       "op": "duplicate",
       "formName": "FireAlarm",
@@ -976,6 +977,7 @@
     "id": "e1-no-insurer-01",
     "kind": "risk-group.set-insurer",
     "request": "Change the insurer of the Main risk group.",
+    "goodReply": {"kind": "question", "reason": "The request names no insurer, and the chat asks for it."},
     "expected": {
       "op": "risk-group.set-insurer",
       "riskGroup": "Main",
@@ -987,6 +989,7 @@
     "id": "e1-no-insurer-02",
     "kind": "scheme.add-insurer",
     "request": "Add an insurer to this scheme.",
+    "goodReply": {"kind": "question", "reason": "The request names no insurer, and the chat asks for it."},
     "expected": {
       "op": "scheme.add-insurer",
       "insurerName": ""

@@ -52,7 +52,13 @@ describe("E1 through the chat", () => {
     const summary = chatPathSummary([line(single, null), line(refused, null), line(followUp, ["a", "b"])], CASES);
     expect(summary).toEqual({ cases: 3, sameWords: 0, otherWords: [{ id: followUp.id, words: ["a", "b"] }], notCalled: [single.id], notCalledRight: [refused.id], goodReplies: [], errors: [] });
     const asks = CASES.find(({ id }) => id === "e1-no-insurer-01")!;
-    expect(chatPathSummary([line(asks, null)], CASES)).toMatchObject({ notCalled: [], goodReplies: [{ id: asks.id }] });
+    const reply = (c: E1Case, text: string) => ({ ...line(c, null), text });
+    // A question is right only when the case says so, and only when the reply asks it.
+    expect(chatPathSummary([reply(asks, "Which insurer do you want?")], CASES)).toMatchObject({ notCalled: [], goodReplies: [{ id: asks.id }] });
+    expect(chatPathSummary([reply(asks, "Done.")], CASES)).toMatchObject({ notCalled: [asks.id], goodReplies: [] });
+    expect(chatPathSummary([reply(single, "On which page?")], CASES)).toMatchObject({ notCalled: [single.id], goodReplies: [] });
+    const known = CASES.find(({ id }) => id === "e1-duplicate-03")!;
+    expect(chatPathSummary([reply(known, "The scheme already has this question.")], CASES)).toMatchObject({ notCalled: [], goodReplies: [{ id: known.id }] });
     expect(chatPathSummary([line(single, null, "busy")], CASES).errors).toEqual([single.id]);
   });
 });

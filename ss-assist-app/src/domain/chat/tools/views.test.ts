@@ -50,6 +50,7 @@ describe("show_rules", () => {
     const filters = { groupBy: "status", show: "on", insurer: null, recordType: null, status: null, ...set } as const;
     const note = noteOf((await run("show_rules", {}, { showRules: ok({ ...SHOWN, filters }) })).text);
     expect(note).toContain(words);
+    expect(note.includes('A rule for "Any insurer" also runs for each named insurer')).toBe((set?.insurer ?? 0) > 0);
     // A record type, a status, and a text are data, so the note does not hold them.
     expect(note).not.toMatch(/Renewal|Quotation|roof/);
   });
@@ -113,6 +114,7 @@ describe("the comparisons of rules", () => {
     expect(outcome).toMatchObject({ state: "done", line: "Compared the rules. Read 2 rows" });
     expect(dataOf(outcome.text)).toEqual({ scheme: OPEN.scheme, title: "Compare A and B", notes: ["Made-up note."], counts: "1 the same.", rows: ROWS });
     expect(noteOf(outcome.text)).toContain("Read a rule by its id");
+    expect(noteOf(outcome.text)).toContain('The rows do not have the rules for "Any insurer". A rule for "Any insurer" also runs for each named insurer');
   });
 
   it.each([
