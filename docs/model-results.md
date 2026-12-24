@@ -1180,6 +1180,7 @@ A join can remove speech. After a pause at the cut, the overlap has no words, an
 - The times are those of the recording, also with `vad_filter`. In the talk with pauses, two parts of 28 s start with a pause, and the filter removed 1.3 to 2.0 s of each. The first words have the times 1.97 s and 1.96 s. The sound starts at 2.3 s and 1.7 s.
 - All 55 replies had word times that agree with the text. With no times, the same rule applies with no limit of time.
 - The join removes only words that are the same in the two texts. The letter case and the marks at the ends do not count. A mark in a word or a figure counts, and so does a sign such as "£" or "%".
+- Known limit: the last word of a part goes away when it is the start of the word in the next part. So "the limit is six" and then "limit is sixty" gives only "sixty", and "no" before "now" gives only "now". The words before it must be equal. The next part normally has the full sound of the word.
 - One exception is a word that the cut broke. The last word before can go when it is the start of the full word, such as "1" and "100,000". The first word after can go when it is the end of the full word.
 - In each other case, both texts stay.
 - `spoken-text.test.ts` has 12,000 cuts of made-up lists. No word after the overlap goes away, but for one word that the text before also ends with. Each word that goes away has an equal copy or its full form in the box.
