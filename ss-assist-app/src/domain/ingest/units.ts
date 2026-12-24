@@ -5,21 +5,19 @@ import { contextOfPages, contextText, type MappingContext } from "./mapping-cont
 import { upper } from "./rule-match";
 import type { PageBehaviour, QuestionBehaviour, TriggerBehaviour } from "./set-behaviour";
 
-// The units of a map-submission job (slice 5 Tasks 9 and 9b, spec A6). Code slices the curated context into small
+// The units of a map-submission job (slice 5 Tasks 9 and 9b, spec A6). Code slices the curated context into
 // units of whole pages. Each unit gets the whole submission, the facts of the extract-facts task with their ids, and
-// its own pages. It gives dispositions only for the facts that its pages take. A unit holds at most UNIT_MAX_QUESTIONS
-// questions, and it fits the model window with both reserves free. The coverage lists every page once, with its unit.
+// its own pages. It gives dispositions only for the facts that its pages take. A unit fits the model window with both
+// reserves free, and it can have a limit of questions. The coverage lists every page once, with its unit.
 // Nothing is cut silently: a submission or a page that does not fit gives a refusal, never a shorter text. A page is
 // never split and never dropped.
 
-// The most questions in one unit. Nic decided on 2026-11-27, after the first real E3 run: each map-submission call
-// sent the whole context of dev scheme 71616 (11 pages in scope for new business, with 336 question entries, and a
-// lookup of 2511 options). Each call failed after about 235 seconds with a Workers AI time-out
-// (src/worker/model.ts:245-246). The job fit the window, but one call took too long. Model analysis, "Rules for GLM 5.3
-// calls", rule 1: slice the unit smaller, and do not lower the effort. 40 is a first value, not a measured one. A
-// question is one entry of a page of the context: a column of a multi-row question counts as one question. A page with
-// more questions is a unit of its own.
-export const UNIT_MAX_QUESTIONS = 40;
+// The most questions in one unit. No number is set: the 40 of 2026-11-27 came from the time limit of a call that does not
+// stream, and Nic reversed each choice from that limit on 2026-12-24. The window of the model still sets the units. A
+// number here must come from a measure (pnpm eval:e3 --unit-questions). Units have a reason of their own: they run at the
+// same time, and a failed unit does not lose the other pages. A question is one entry of a page of the context: a column of
+// a multi-row question counts as one question. A page with more questions is a unit of its own.
+export const UNIT_MAX_QUESTIONS = Number.POSITIVE_INFINITY;
 
 // The most unit calls in flight at one time, in the browser and in the E3 runner. A small value, so that a job of
 // many units stays at low load on the platform.

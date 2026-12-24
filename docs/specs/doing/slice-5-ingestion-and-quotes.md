@@ -107,7 +107,7 @@ Nic's answers on 2026-11-26:
 
 Nic decided on 2026-11-27, after the first real E3 run failed. That run sent one map-submission call for each case. Each call held the whole curated context of dev scheme 71616: 11 pages in scope for new business with 336 question entries, and the 2511 options of the trade lookup 10834. A column of a multi-row question is one entry. GLM 5.3 ran at the maximum reasoning effort. Each call failed after about 235 seconds with a Workers AI time-out. The job fit the window, but one call took too long.
 
-1. Code slices the curated context into small units of whole pages. A unit holds at most 40 questions in play. A column of a multi-row question counts as one question. A page with more than 40 questions is a unit of its own. Code never splits a page and never drops a page.
+1. Code slices the curated context into units of whole pages. The window of the model sets the units. From 2026-11-27 to 2026-12-24, a unit held at most 40 questions. That number came only from the time limit, and a streamed call does not have that limit, so Nic reversed it. A new number must come from a measure of the quality, the waiting time, and the cost. The slicer can take a limit of questions. A page with more questions is then a unit of its own, and a column of a multi-row question counts as one question. Code never splits a page and never drops a page. Units stay for two other reasons: they run at the same time, and a failed unit does not lose the other pages.
 2. Each unit gets the whole submission and maps only to the questions of its own pages. The decision "Extract once" below changes what a unit gets.
 3. The window check and the output reserve stay. A unit must fit both.
 4. Units run in parallel, at most 4 at one time. The E3 runner keeps `--interval-ms` between the starts of two calls, and up to 4 calls can be in flight.
@@ -529,7 +529,7 @@ The import rule stays: `domain` imports nothing from the other parts.
 ### domain/ingest
 
 - `check-mapping.ts` runs every check in [The evidence contract](#the-evidence-contract). Each issue names the fact id and says whether it blocks Confirm.
-- `units.ts` gives units of at most 40 questions and a coverage list. Each page of the set is in exactly one unit. `runUnits` runs at most 4 unit calls at one time. `joinUnits` merges the dispositions by fact id. A unit that fails shows as not covered, and its pages show as not mapped. The job runner in the browser (`mapping-run.ts`) retries a failed unit once before it shows it as failed. The model adapter does not retry. A page that never shows shows as never shown.
+- `units.ts` gives units of whole pages and a coverage list. Each page of the set is in exactly one unit. `runUnits` runs at most 4 unit calls at one time. `joinUnits` merges the dispositions by fact id. A unit that fails shows as not covered, and its pages show as not mapped. The job runner in the browser (`mapping-run.ts`) retries a failed unit once before it shows it as failed. The model adapter does not retry. A page that never shows shows as never shown.
 - `extraction.ts` reads the facts of the extract-facts task, gives each fact its id, and reads the dispositions of one unit.
 - `never-show.ts` finds the questions and pages whose Show triggers can never hold.
 - `long-lists.ts` marks a list of more than 255 options as a long list in the context, and matches a long-list value against the full list.

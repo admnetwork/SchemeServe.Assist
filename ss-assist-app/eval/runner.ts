@@ -63,7 +63,7 @@ import { costsOf, measuredReply, seconds, unitsWaitMs, type CallUsage, type Cost
 import { curatedContext, namedLookupIds, type MappingContext } from "../src/domain/ingest/mapping-context";
 import { longListsOf, matchLongLists } from "../src/domain/ingest/long-lists";
 import { lookupOptions, setBehaviour, type QuestionBehaviour, type QuoteType, type SetBehaviour } from "../src/domain/ingest/set-behaviour";
-import { joinUnits, sliceForModel, UNIT_PARALLEL_LIMIT, unknownIdDrops, type UnitResult } from "../src/domain/ingest/units";
+import { joinUnits, sliceForModel, UNIT_MAX_QUESTIONS, UNIT_PARALLEL_LIMIT, unknownIdDrops, type UnitResult } from "../src/domain/ingest/units";
 import { factsFromExtraction, parseExtraction, parseUnitReply } from "../src/domain/ingest/extraction";
 import type { NeverShown } from "../src/domain/ingest/never-show";
 import { upper } from "../src/domain/ingest/rule-match";
@@ -616,6 +616,8 @@ export type RunArgs = {
   lookups?: string;
   // E3 only: the reasoning effort of the GLM calls. Absent means no reasoning_effort, so the model default max applies.
   effort?: ReasoningEffort;
+  // E3 only: the most questions of a unit. Absent means the size of the product (UNIT_MAX_QUESTIONS).
+  unitQuestions?: number;
   // E3 only: the model gets a clean copy of each submission, and the scorer gets the real values (slice 13 Task 44).
   clean?: boolean;
   // E3 only: the folders whose saved replies get a new score. No call goes out.
@@ -719,6 +721,10 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
         if (value !== "yes") throw new Error("--clean takes yes.");
         args.clean = true;
         break;
+      case "--unit-questions":
+        if (value !== "none" && !/^[1-9]\d*$/.test(value)) throw new Error("--unit-questions takes a whole number of 1 or more, or none.");
+        args.unitQuestions = value === "none" ? Number.POSITIVE_INFINITY : Number(value);
+        break;
       case "--score":
         args.score = value.split(",");
         break;
@@ -727,12 +733,13 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
         args.effort = value;
         break;
       default:
-        throw new Error("Use --set, --path, --cases, --base, --methods, --interval-ms, --max-setup-errors, --out, --question-set, --lookups, --effort, --clean, or --score.");
+        throw new Error("Use --set, --path, --cases, --base, --methods, --interval-ms, --max-setup-errors, --out, --question-set, --lookups, --effort, --unit-questions, --clean, or --score.");
     }
   }
   if (methods?.includes(CLEF_CONFIGURATION) && args.set !== "e6" && args.set !== "e3") throw new Error("--methods clef needs --set e6 or --set e3.");
   if (methods?.includes(CLEF_FLASH_CONFIGURATION) && args.set !== "e3") throw new Error("--methods clef-flash needs --set e3.");
   if ((args.questionSet !== undefined || args.lookups !== undefined) && args.set !== "e3") throw new Error("--question-set and --lookups need --set e3.");
+  if (args.unitQuestions !== undefined && args.set !== "e3") throw new Error("--unit-questions needs --set e3.");
   if (args.clean && args.set !== "e3") throw new Error("--clean needs --set e3.");
   if (args.caseIds !== undefined) {
     if (args.set !== "e3") throw new Error("--cases takes parts, or case ids with --set e3.");
@@ -850,7 +857,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     const clean = args.clean ? cleanRun(input.cases, input.submissions) : undefined;
     const set = readQuestionSetFile(io, args.questionSet);
     const lookups = readLookups(io, args.lookups);
-    const planOf = (one: E3Input) => e3Plan(clean === undefined ? one : { ...one, submissions: clean.texts }, set, lookups);
+    const planOf = (one: E3Input) => e3Plan(clean === undefined ? one : { ...one, submissions: clean.texts }, set, lookups, undefined, args.unitQuestions);
     const plan = { ...planOf(input), restore: clean?.restore };
     // The ids of the lookups not read, so that a person can save the replies of GET /datalookups/{id}.
     if (plan.lookupsNotRead.length > 0) {
@@ -1012,7 +1019,7 @@ export function savedReplies(files: readonly (readonly E1Line[])[], caseHashes: 
       return isSame;
     }),
   );
-  if (lines.length === 0) throw new Error("The saved replies are of other inputs. Give the same --clean, --effort, --question-set, and --lookups as the run.");
+  if (lines.length === 0) throw new Error("The saved replies are of other inputs. Give the same --clean, --effort, --unit-questions, --question-set, and --lookups as the run.");
   return lines;
 }
 
@@ -1123,10 +1130,10 @@ function behaviourName(destination: E3Cases["cases"][number]["misfits"][number][
 }
 
 // The calls of an E3 run on one question set. Each case gets the curated context of its quote type. Code slices it into
-// units of whole pages with at most UNIT_MAX_QUESTIONS questions that fit the window, and each unit gets the whole
+// units of whole pages with at most unitQuestions questions that fit the window, and each unit gets the whole
 // submission. A submission or a page that does not fit stops the run before any call. windowTokens is for a test. The
 // run uses the GLM 5.3 window.
-export function e3Plan(input: E3Input, set: QuestionSet, lookups: ReadonlyMap<string, readonly string[]>, windowTokens = MODEL_WINDOW_TOKENS): E3Plan {
+export function e3Plan(input: E3Input, set: QuestionSet, lookups: ReadonlyMap<string, readonly string[]>, windowTokens = MODEL_WINDOW_TOKENS, unitQuestions = UNIT_MAX_QUESTIONS): E3Plan {
   const contexts = new Map<QuoteType, MappingContext>();
   const neverShown = new Map<QuoteType, NeverShown>();
   const longLists = new Map<QuoteType, Map<string, string[]>>();
@@ -1155,7 +1162,7 @@ export function e3Plan(input: E3Input, set: QuestionSet, lookups: ReadonlyMap<st
   for (const c of input.cases.cases) {
     const submission = input.submissions.get(c.submission);
     if (submission === undefined) throw new Error("An E3 case has no submission file.");
-    const slice = sliceForModel(contextOf(c.quoteType), submission, windowTokens);
+    const slice = sliceForModel(contextOf(c.quoteType), submission, windowTokens, unitQuestions);
     if (!slice.ok) throw new Error(`The submission of an E3 case does not fit the model window: ${slice.reason}.`);
     extract.push({ id: `${c.id}~extract`, caseId: c.id, submission });
     for (const unit of slice.units) glm.push({ id: `${c.id}~${unit.id}`, caseId: c.id, unitId: unit.id, pageIds: unit.pageIds, submission, context: unit.context });
