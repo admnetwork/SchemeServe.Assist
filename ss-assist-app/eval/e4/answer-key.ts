@@ -94,7 +94,7 @@ export const ANSWER_KEY: readonly KeyItem[] = [
   policy("Q8", "Broker name", ["Text"], [["broker"], ["name"]]),
   policy("Q9", "Broker reference", ["Text", "TextCapitalized"], [["broker"], ["reference", "ref"]], { required: false }),
   // 5.2 Policy Details
-  policy("Q10", "Required policy start date", ["InceptionDate"], [["start", "inception", "commencement"], ["date"]]),
+  policy("Q10", "Required policy start date", ["InceptionDate"], [["start", "inception", "commencement"], ["date"]], { accepted: ["Policy start date"] }),
   policy("Q11", "Policy term", [...CHOICE, "TermChoice"], [["policy", "cover", "insurance"], ["term", "length", "duration", "period"]], {
     not: ["date", "start"],
     options: [["12 months", "1 year", "1-Year"]],
@@ -171,6 +171,7 @@ export const ANSWER_KEY: readonly KeyItem[] = [
   // 5.5 Claims History
   policy("CL1", "Has the proposer had any property, liability, or tenant-related claims in the last 5 years?", YES_NO, [["claims", "losses"], ["proposer", "insured", "years"]], { not: ["details", "number", "many", "total", "incurred"], placeDecides: "reworded" }),
   item(["page", "property-table"])("CL2", "Claims table", ["TableControl"], [["claims", "claim", "losses"], ["table", "details", "history", "list"]], {
+    accepted: ["Claims"],
     not: ["number", "total"],
     required: "either",
     showWhen: [{ ref: "CL1", answers: YES }],
@@ -186,8 +187,8 @@ export const ANSWER_KEY: readonly KeyItem[] = [
       { name: "remedial action", words: [["remedial"]] },
     ],
   }),
-  policy("CL3", "Total incurred claims in last 5 years", ["Money"], [["total", "incurred"], ["claims", "losses"]], { required: "either", not: ["number"], mayShowWhen: [{ ref: "CL1", answers: YES }], placeDecides: "reworded" }),
-  policy("CL4", "Number of claims in last 5 years", ["Number"], [["number", "many"], ["claims", "losses"]], { required: "either", mayShowWhen: [{ ref: "CL1", answers: YES }], placeDecides: "reworded" }),
+  policy("CL3", "Total incurred claims in last 5 years", ["Money"], [["total", "incurred"], ["claims", "losses"]], { accepted: ["Total incurred claims in the last 5 years"], required: "either", not: ["number"], mayShowWhen: [{ ref: "CL1", answers: YES }], placeDecides: "reworded" }),
+  policy("CL4", "Number of claims in last 5 years", ["Number"], [["number", "many"], ["claims", "losses"]], { accepted: ["Number of claims in the last 5 years"], required: "either", mayShowWhen: [{ ref: "CL1", answers: YES }], placeDecides: "reworded" }),
   // 5.6 Assumptions and Declarations. A No answer refers, so the question must take the answer No.
   policy("D1", "The proposer has answered all questions honestly and to the best of their knowledge.", YES_NO, [["honestly", "knowledge"]]),
   policy("D2", "All properties are maintained in a good state of repair.", YES_NO, [["properties"], ["repair"]]),

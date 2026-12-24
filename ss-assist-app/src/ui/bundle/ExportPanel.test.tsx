@@ -101,7 +101,7 @@ describe("ExportPanel while the plan builds", () => {
 describe("ExportPanel batch count", () => {
   it("warns when the plan gives more than the set number of batches", () => {
     show(MANY_BATCHES + 1);
-    screen.getByText(`The plan gives ${MANY_BATCHES + 1} batch files. ${EXPORT_PANEL_TEXT.manyBatches}`);
+    expect(screen.getByText(`The plan gives ${MANY_BATCHES + 1} batch files. ${EXPORT_PANEL_TEXT.manyBatches}`)).toBeTruthy();
   });
 
   it("gives no warning at the set number of batches", () => {
@@ -111,7 +111,7 @@ describe("ExportPanel batch count", () => {
 
   it("states the default limits in the note", () => {
     show(1);
-    screen.getByText(/^Assist starts with 500 rules and 20 MB in a batch\./);
+    expect(screen.getByText(/^Assist starts with 500 rules and 20 MB in a batch\./)).toBeTruthy();
   });
 });
 
@@ -258,7 +258,7 @@ describe("ExportPanel templates", () => {
 
   it("offers Templates as a kind to read", () => {
     showTemplates();
-    screen.getByRole("checkbox", { name: "Templates" });
+    expect(screen.getByRole("checkbox", { name: "Templates" })).toBeTruthy();
   });
 
   it("shows each template of the cut with its insurer and file size, and clears it like an endorsement", () => {
@@ -272,7 +272,7 @@ describe("ExportPanel templates", () => {
     showTemplates(vi.fn(), {
       sources: [{ id: "export-template-files", name: "Template files", environment: "labs", path: "/documenttemplates/{id}", readAt: "2026-11-29T10:00:00Z", size: { templates: 3, bytes: 9000 } }],
     });
-    screen.getByText("Read complete: 3 templates, 1 question set.");
+    expect(screen.getByText("Read complete: 3 templates, 1 question set.")).toBeTruthy();
   });
 
   it("shows the historic group of templates under insurers that are not on the scheme", () => {
@@ -355,7 +355,7 @@ describe("ExportPanel rating lookups", () => {
     const ready: ExportPlan = { ...plan(1), kinds: ["question-set", "lookups", "ratings"], lookupNotes: [EXPORT_TEXT.noLookups] };
     render(<ExportPanel name="Synthetic shop" version="saved" state={{ status: "ready", plan: ready, building: false }} off={false} onRead={() => {}} onChoose={() => {}} onDownload={() => {}} />);
     fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
-    screen.getByText(EXPORT_TEXT.noLookups);
+    expect(screen.getByText(EXPORT_TEXT.noLookups)).toBeTruthy();
   });
 });
 
@@ -451,17 +451,17 @@ describe("ExportPanel ratings", () => {
 
   it("shows the count of ratings in the cut", () => {
     showPlan({ ratings: 3 });
-    screen.getByText("The cut holds 3 ratings.");
+    expect(screen.getByText("The cut holds 3 ratings.")).toBeTruthy();
   });
 
   it("shows the count of one rating", () => {
     showPlan({ ratings: 1 });
-    screen.getByText("The cut holds 1 rating.");
+    expect(screen.getByText("The cut holds 1 rating.")).toBeTruthy();
   });
 
   it("shows the note about the account when the ratings list is empty", () => {
     showPlan({ ratings: 0, ratingNotes: [EXPORT_TEXT.noRatingRecords] });
-    screen.getByText(EXPORT_TEXT.noRatingRecords);
+    expect(screen.getByText(EXPORT_TEXT.noRatingRecords)).toBeTruthy();
   });
 
   it("offers the insurers to cut the ratings, with no Rules or Endorsements", () => {
@@ -490,7 +490,7 @@ describe("ExportPanel ratings", () => {
 
   it("says that the risk-group choice cuts the ratings too", () => {
     showPlan({ choices: [{ sourceId: 12, name: "Contents" }] });
-    screen.getByText(EXPORT_PANEL_TEXT.riskGroupsNote, { exact: false });
-    screen.getByText(EXPORT_PANEL_TEXT.riskGroupsRatings, { exact: false });
+    expect(screen.getByText(EXPORT_PANEL_TEXT.riskGroupsNote, { exact: false })).toBeTruthy();
+    expect(screen.getByText(EXPORT_PANEL_TEXT.riskGroupsRatings, { exact: false })).toBeTruthy();
   });
 });

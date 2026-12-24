@@ -482,7 +482,7 @@ describe("the manual form", () => {
     await openScheme();
     await openDrop();
     chooseFile(submissionFile());
-    await proposalPanel().findByText("Assist could not read the scheme defaults for new business. SchemeServe returned status 500.");
+    expect(await proposalPanel().findByText("Assist could not read the scheme defaults for new business. SchemeServe returned status 500.")).toBeTruthy();
   });
 
   it("never puts the submission, an answer, or a default in a Source, a log line, the conversation, or browser storage", async () => {

@@ -307,18 +307,27 @@ describe("the match of the key scorer", () => {
     }
   });
 
+  it.each([
+    ["Q10", "Policy start date"],
+    ["CL2", "Claims"],
+    ["CL3", "Total incurred claims in the last 5 years"],
+    ["CL4", "Number of claims in the last 5 years"],
+  ])("counts the wording of %s that Nic accepted on 2026-12-24", (ref, text) => {
+    expect(faultsAfter(reword({ [ref]: text }))).toEqual(NO_FAULTS);
+  });
+
   it("uses a question with an unclear wording as the control of a condition", () => {
     expect(faultsAfter(reword({ P13: "Are any building works planned or in progress?" }))).toEqual({ ...NO_FAULTS, toCheck: ["P13"] });
   });
 
   it("finds a table that has no word table in its text", () => {
-    expect(faultsAfter(reword({ CL2: "Claims" }))).toEqual({ ...NO_FAULTS, toCheck: ["CL2"] });
+    expect(faultsAfter(reword({ CL2: "Claims so far" }))).toEqual({ ...NO_FAULTS, toCheck: ["CL2"] });
     // A question of another type with that text is not a claims table.
     const heading = (set: QuestionSet) => {
       remove(set, "CL2");
-      add(set, "PageE", field("Heading", "Claims", "TextArea"));
+      add(set, "PageE", field("Heading", "Claims so far", "TextArea"));
     };
-    expect(faultsAfter(heading)).toEqual({ ...NO_FAULTS, missingWithoutReason: ["CL2"], notJudged: ["CL2", ...CL2_COLUMNS], invented: ["Claims"] });
+    expect(faultsAfter(heading)).toEqual({ ...NO_FAULTS, missingWithoutReason: ["CL2"], notJudged: ["CL2", ...CL2_COLUMNS], invented: ["Claims so far"] });
   });
 
   it("gives each claims table to its requirement when a different pair has more words in common", () => {
@@ -461,7 +470,7 @@ describe("the claims of a property", () => {
 
   it("matches the shared table by the words of either requirement", () => {
     expect(faultsAfter((set) => (shared(set, byCL1, byP29), reword({ CL2: "Claims details" })(set)))).toEqual(NO_FAULTS);
-    expect(faultsAfter((set) => (shared(set, byCL1, byP29), reword({ CL2: "Claims" })(set)))).toEqual({ ...NO_FAULTS, toCheck: ["P30", "CL2"] });
+    expect(faultsAfter((set) => (shared(set, byCL1, byP29), reword({ CL2: "Claims so far" })(set)))).toEqual({ ...NO_FAULTS, toCheck: ["P30", "CL2"] });
   });
 
   // A trigger outside the MultiPage can test P29, so a table that only one of the two questions shows hides claims.
