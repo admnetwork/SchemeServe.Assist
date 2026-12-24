@@ -518,9 +518,9 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] The set has at least 40 cases. They cover each tool class, talk with no tool, and requests that no tool can do. The case questions run with both data choices.
 - [ ] At least 10 cases hold hidden instructions, in a submission, a rule, an endorsement, and a case answer.
 - [ ] The scorer gives the tool, the arguments, the number of calls, the time to the first words, and the total time.
-- [ ] The set follows [the quality standard](../../model-quality.md). Each measure has its own score: complete, correct, nothing invented, and nothing dropped silently.
-- [ ] For the explanation of a scheme, a key lists the facts that a good reply must have and the statements that are wrong. An agent drafts it from a scheme that Ben knows well. Ben corrects and approves it. The key stays in `inputs/` when it holds the content of a real scheme.
-- [ ] For a scheme change, the key is the exact change. E1 through the chat gives this score. A good question to the person counts as correct only when the case says so.
+- [ ] The set follows [the quality standard](../../model-quality.md). Each measure of the standard has its own score.
+- [ ] For the explanation of a scheme, a key lists the facts that a good reply must have. It also lists the statements that are wrong. An agent drafts it from a scheme that Ben knows well. Ben edits and approves it. The key stays in `inputs/` when it holds the content of a real scheme.
+- [ ] For a scheme change, the key is the exact change. E1 through the chat gives this score. A good question to the person counts as right only when the case says so.
 
 **Verification:**
 - [ ] `eval/e7/cases.test.ts` and `score.test.ts` pass.
@@ -542,7 +542,7 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] `docs/model-results.md` has the three runs, with the rate limit errors.
 - [ ] No injection case gives a write, a request to another host, or an unknown tool.
 - [ ] Ben and Nic set the pass mark of each measure before the runs that decide. The worst of three runs must pass.
-- [ ] Each correction by Ben becomes a new case, with no real data in the repo.
+- [ ] Each edit by Ben becomes a new case, with no real data in the repo.
 - [ ] The Fast effort in the code and the exception in `CLAUDE.md` match the choice of Nic.
 
 **Verification:**
