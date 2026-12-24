@@ -1,14 +1,14 @@
-import { checkMapping } from "../ingest/check-mapping";
+import { checkMapping, isNumberControl } from "../ingest/check-mapping";
 import type { Destination, Disposition, Fact } from "../ingest/facts";
 import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "../ingest/in-play";
-import { controlOf, rowParts } from "../ingest/manual-rows";
+import { controlOf, requiredParts, rowParts } from "../ingest/manual-rows";
 import { upper } from "../ingest/rule-match";
 import { isPlaceholder, quoteScope, setBehaviour, type QuestionBehaviour, type QuoteScope, type ScopedQuestion } from "../ingest/set-behaviour";
 import { compositeSuffixes, isMultiRow, parseControlType } from "../question-set/control-types";
 import type { Question, QuestionSet } from "../question-set/types";
 import { choiceOptionsOf, quoteAnswers, ratingFigureNames, rowName, type QuoteAnswer } from "../quote/quote-answers";
 import { between, seededRandom, type Scenario } from "./scenario";
-import { checkFixed, isDate, makeValue, NO_ANSWER_TYPES, UNFILLED_TEXT, validatorRules, type UnfilledReason, type ValueContext, type ValueRequest } from "./values";
+import { checkFixed, DATE_TYPES, holds, isDate, LOOKUP_TYPES, makeValue, NO_ANSWER_TYPES, pageRules, ruleText, UNFILLED_TEXT, validatorRules, type UnfilledReason, type ValueContext, type ValueRequest } from "./values";
 
 // The answers of a scenario: a valid value for each question in play. Spec:
 // docs/specs/doing/slice-13-chat-and-generation.md, "Synthetic submissions", points 1 and 2.
@@ -34,6 +34,10 @@ export type Unfilled = { name: string; required: boolean; reason: UnfilledReason
 // unknown-question: the set has no such question for the quote type. not-in-play: the other answers hide the question.
 export type FixedIssue = { name: string; problem: "unknown-question" | "not-in-play" | "not-valid"; detail: string | null };
 
+// A rule of a page validator that the final answers do not obey. not-read: code cannot evaluate the rule, and detail says
+// why. name is the answer name that Core checks.
+export type ValidatorFailure = { name: string; problem: "fails" | "not-read"; rule: string; detail: string | null };
+
 export type GeneratedAnswers = {
   // The answers as a quote request sends them, in the order of the set. A question that is not in play has none.
   answers: QuoteAnswer[];
@@ -41,6 +45,7 @@ export type GeneratedAnswers = {
   blank: string[];
   unfilled: Unfilled[];
   fixedIssues: FixedIssue[];
+  failures: ValidatorFailure[];
   // False when the questions in play did not settle. Then changing names the questions that come in and out of play, and
   // they have no answer.
   stable: boolean;
@@ -69,6 +74,10 @@ class Generator {
   private readonly defaultOf: ReadonlyMap<string, string>;
   // One empty cell for each row, so that questionsInPlay gives the questions of each row.
   readonly rowCells: Record<string, string> = {};
+  // The counts of rows that the scenario gives, by the name of the table.
+  private readonly counts = new Map<string, number>();
+  // The names of the scenario that are not a table with columns.
+  private readonly unknownCounts: string[] = [];
   readonly fixed = new Map<string, { name: string; value: string }>();
   private readonly fixedRefused = new Map<string, string | null>();
   // The values that checkMapping refused, by folded answer name.
@@ -117,16 +126,22 @@ class Generator {
   }
 
   private addRowCells(): void {
-    const counts = new Map(Object.entries(this.scenario.rows ?? {}).map(([name, count]) => [upper(name), count]));
+    for (const [name, count] of Object.entries(this.scenario.rows ?? {})) {
+      const table = [...this.scope.multiRow.keys()].find((parent) => upper(parent) === upper(name));
+      if (table === undefined) this.unknownCounts.push(name);
+      else this.counts.set(table, count);
+    }
     for (const [parent, type] of this.scope.multiRow) {
       const column = this.scope.questions.find((scoped) => scoped.parent === parent);
       if (column === undefined) continue;
-      const count = counts.get(upper(parent)) ?? this.rowCount(parent, type);
+      const given = this.counts.get(parent);
+      // The count of the scenario stays as it is. shortTables reports a count that is too low.
+      const count = given ?? this.rowCount(parent, type);
       const fixedRows = [...this.fixed.keys()].flatMap((name) => {
         const match = /_ROW#(\d+)$/.exec(name);
         return match !== null && name.startsWith(upper(`${parent}_`)) ? [Number(match[1]) + 1] : [];
       });
-      for (let row = 0; row < Math.max(count, ...fixedRows); row += 1) this.rowCells[`${column.name}_Row#${row}`] = "";
+      for (let row = 0; row < (given ?? Math.max(count, ...fixedRows)); row += 1) this.rowCells[`${column.name}_Row#${row}`] = "";
     }
   }
 
@@ -137,6 +152,96 @@ class Generator {
     if (parseControlType(type) !== "MultiPage") return between(random, 2, 3);
     const limit = this.scoped.get(parent)?.question.maxPageLimit ?? 0;
     return between(random, 1, limit > 0 ? Math.min(limit, 2) : 2);
+  }
+
+  // The defaults that take part in the triggers. A table with no rows has none.
+  get activeDefaults(): Record<string, string> {
+    const empty = [...this.counts].filter(([, count]) => count <= 0).map(([parent]) => upper(`${parent}_`));
+    return Object.fromEntries(Object.entries(this.defaults).filter(([name]) => !empty.some((prefix) => upper(name).startsWith(prefix))));
+  }
+
+  // False for a column with no row, and for a row past the count of the scenario.
+  hasRow(question: InPlayQuestion): boolean {
+    if (question.parent === null) return true;
+    const count = this.counts.get(question.parent);
+    return question.row !== null && (count === undefined || Number(/\d+$/.exec(question.row)?.[0] ?? 0) < count);
+  }
+
+  // Core checks the bare name of each column when a table has no row after row 0 (IVS:50-129). It always checks row 0 of
+  // a multi-page. So a required column and a lookup column fail there. questions gives the questions in play
+  // for the answers that Core reads.
+  private bareQuestions(answers: readonly QuoteAnswer[]): { short: Map<string, { count: number; needed: number }>; questions: InPlayQuestion[] } {
+    const short = new Map<string, { count: number; needed: number }>();
+    const cells: Record<string, string> = {};
+    for (const [parent, count] of this.counts) {
+      const isMultiPage = parseControlType(this.scope.multiRow.get(parent)!) === "MultiPage";
+      const needed = isMultiPage ? 1 : 2;
+      if (count >= needed) continue;
+      short.set(parent, { count, needed });
+      const column = this.scope.questions.find((scoped) => scoped.parent === parent);
+      if (isMultiPage && column !== undefined) cells[`${column.name}_Row#0`] = "";
+    }
+    if (short.size === 0) return { short, questions: [] };
+    const tables = [...short].filter(([, { needed }]) => needed === 2).map(([parent]) => upper(`${parent}_`));
+    const kept = [...Object.entries(this.defaults), ...answers.map((answer) => [answer.questionName, answer.value] as const)].filter(([name]) => !tables.some((prefix) => upper(name).startsWith(prefix)));
+    const { questions, unknown } = questionsInPlay(this.set, foldedAnswers(cells, kept), this.scenario.quoteType, { now: this.now });
+    return { short, questions: [...questions, ...unknown].filter((question) => question.parent !== null && short.has(question.parent)) };
+  }
+
+  shortTables(answers: readonly QuoteAnswer[]): { unfilled: Unfilled[]; questions: InPlayQuestion[] } {
+    const { short, questions } = this.bareQuestions(answers);
+    const unfilled = [...short].flatMap(([parent, { count, needed }]): Unfilled[] => {
+      const columns = questions.filter((question) => {
+        const type = parseControlType(question.controlType);
+        const needsValue = question.required || (type !== null && LOOKUP_TYPES.includes(type));
+        return question.parent === parent && needsValue && (needed === 2 || !this.defaultOf.has(upper(question.formName)));
+      });
+      const names = [...new Set(columns.map((question) => question.formName))];
+      return names.length === 0 ? [] : [{ name: parent, required: true, reason: "too-few-rows", detail: `${count} of ${needed}: ${names.join(", ")}` }];
+    });
+    return { unfilled, questions };
+  }
+
+  // Run each rule of the page validators on the final answers, as IVS:50-69 and IVS:380-459 do. A page rule carries no
+  // page name (VD:793-853). So the state of the page hides a question only when a rule of the question type ran first.
+  failures(answers: readonly QuoteAnswer[], inPlay: readonly InPlayQuestion[], unknown: readonly InPlayQuestion[], changing: readonly string[]): ValidatorFailure[] {
+    const values = new Map([...Object.entries(this.activeDefaults), ...answers.map((answer) => [answer.questionName, answer.value] as const)].map(([name, value]) => [upper(name), value]));
+    const visible = new Set(inPlay.map((question) => question.name));
+    const notSure = new Set([...unknown.map((question) => question.name).filter((name) => !visible.has(name)), ...changing]);
+    const targets = new Set(this.scope.pages.flatMap((page) => page.questionTriggers.map((trigger) => trigger.targetQuestion)));
+    const suffixesOf = (name: string): string[] => {
+      const parent = this.scope.columnParents.get(name)?.formName;
+      if (parent === undefined || parent === null) return [""];
+      const isMultiPage = parseControlType(this.scope.multiRow.get(parent)!) === "MultiPage";
+      const rows = answers.flatMap(({ questionName }) => (upper(questionName).startsWith(upper(`${parent}_`)) ? (/_Row#\d+$/.exec(questionName) ?? []) : []));
+      const found = [...new Set([...(isMultiPage ? ["_Row#0"] : []), ...rows.filter((row) => row !== "_Row#0")])];
+      return found.length === 0 ? [""] : found;
+    };
+    return pageRules(this.scope).flatMap(({ name, rule }) =>
+      suffixesOf(name).flatMap((suffix): ValidatorFailure[] => {
+        const answerName = `${name}${suffix}`;
+        if (!notSure.has(answerName) && !visible.has(answerName) && this.hidesRule(name, visible, targets)) return [];
+        const match = holds(rule, values.get(upper(answerName)) ?? "", this.context);
+        if (match.known && match.value) return [];
+        if (notSure.has(answerName)) return [{ name: answerName, problem: "not-read", rule: ruleText(rule), detail: UNFILLED_TEXT["in-play-unknown"] }];
+        return [{ name: answerName, problem: match.known ? "fails" : "not-read", rule: ruleText(rule), detail: match.known ? null : match.reason }];
+      }),
+    );
+  }
+
+  // True when Core does not run a page rule on a question that is not in play. Core knows no state for a name that is
+  // not a question, such as one part of an address, so it runs the rule.
+  private hidesRule(name: string, visible: ReadonlySet<string>, targets: ReadonlySet<string | null>): boolean {
+    const scoped = this.scoped.get(name);
+    if (scoped !== undefined) {
+      if (targets.has(name) || scoped.parent !== null) return true;
+      const type = parseControlType(scoped.controlType);
+      return scoped.required || (type !== null && (type === "DropDown" || type === "Radio" || isNumberControl(type) || DATE_TYPES.includes(type) || LOOKUP_TYPES.includes(type)));
+    }
+    const owner = this.scope.questions.find((item) => item.parent === null && compositeSuffixes(item.controlType).some((suffix) => name === `${item.name}_${suffix}`));
+    if (owner === undefined || visible.has(owner.name)) return false;
+    const part = name.slice(owner.name.length + 1);
+    return part === "Email" || part === "Postcode" || (owner.required && requiredParts(parseControlType(owner.controlType), false).includes(part));
   }
 
   // The start date of the cover: the answer of the start date question, or the date of the scenario.
@@ -205,12 +310,22 @@ class Generator {
         return [fail("fixed-answer", detail)];
       }
       if (type !== null && NO_ANSWER_TYPES.includes(type) && !question.required) return [];
-      if (item.extra === true || item.part === "AddressLine2") return [];
+      if (item.extra === true) return [];
+      // Nobody needs a second address line, unless a validator does. Core reads such a rule on a column with no row, so a
+      // value in the row does not help.
+      if (item.part === "AddressLine2" && (isColumn || !this.needsValue(item.name))) return [];
       const made = makeValue(request, this.context, this.refused.get(upper(item.name)));
       return [made.ok ? { ...base, value: made.value, unfilled: null } : fail(made.reason, made.detail)];
     });
     this.made.set(question.name, parts);
     return parts;
+  }
+
+  private needsValue(name: string): boolean {
+    return (this.context.rules.get(upper(name)) ?? []).some((rule) => {
+      const match = holds(rule, "", this.context);
+      return match.known && !match.value;
+    });
   }
 
   // A question whose state code cannot tell takes only a fixed answer.
@@ -219,11 +334,13 @@ class Generator {
   }
 
   // Record a value that the present validation refused. The next round tries another one.
-  refuse(name: string, value: string, detail: string): void {
+  refuse({ question, name, value, detail }: Refused): void {
     const key = upper(name);
     if (this.fixed.has(key)) this.fixedRefused.set(key, detail);
     else this.refused.set(key, (this.refused.get(key) ?? new Set()).add(value));
-    this.made.clear();
+    // The end date of the cover reads the start date. Each other question stands alone.
+    if (parseControlType(question.controlType) === "InceptionDate") this.made.clear();
+    else this.made.delete(question.name);
   }
 
   // The fixed answers that did not go into the answers.
@@ -233,11 +350,16 @@ class Generator {
         .filter((scoped) => !isMultiRow(scoped.controlType))
         .flatMap((scoped) => [scoped.name, ...compositeSuffixes(scoped.controlType).map((suffix) => `${scoped.name}_${suffix}`)].map((name) => `${upper(name)}${scoped.parent === null ? "" : "_ROW"}`)),
     );
-    return [...this.fixed].flatMap(([key, { name }]): FixedIssue[] => {
+    const counts = this.unknownCounts.map((name): FixedIssue => ({ name, problem: "unknown-question", detail: "The count of rows names no table." }));
+    const issues = [...this.fixed].flatMap(([key, { name }]): FixedIssue[] => {
       if (!names.has(key.replace(/_ROW#\d+$/, "_ROW"))) return [{ name, problem: "unknown-question", detail: null }];
       if (this.fixedRefused.has(key)) return [{ name, problem: "not-valid", detail: this.fixedRefused.get(key)! }];
-      return used.has(key) ? [] : [{ name, problem: "not-in-play", detail: null }];
+      if (used.has(key)) return [];
+      const row = Number(/\d+$/.exec(key)?.[0] ?? 0);
+      const table = [...this.counts].find(([parent, count]) => /_ROW#\d+$/.test(key) && key.startsWith(upper(`${parent}_`)) && row >= count);
+      return [{ name, problem: "not-in-play", detail: table === undefined ? null : `The scenario gives ${table[1]} for the count of rows of ${table[0]}.` }];
     });
+    return [...issues, ...counts];
   }
 
   destination(question: InPlayQuestion, name: string): Destination {
@@ -258,6 +380,8 @@ type Settled = {
   changing: string[];
 };
 
+type Refused = { question: InPlayQuestion; name: string; value: string; detail: string };
+
 const partValues = (parts: readonly Part[]): QuoteAnswer[] => parts.flatMap((part) => (part.value === null ? [] : [part.name, ...part.copies].map((questionName) => ({ questionName, value: part.value! }))));
 
 // Fill the questions in play, work them out again, and repeat until two passes agree.
@@ -265,9 +389,12 @@ function settle(set: QuestionSet, scenario: Scenario, generator: Generator, maxP
   let filled: InPlayQuestion[] = [];
   let previous: Set<string> | null = null;
   const states: { key: string; names: Set<string> }[] = [];
+  const defaults = generator.activeDefaults;
   for (let passes = 1; ; passes += 1) {
     const given = filled.flatMap((question) => partValues(generator.partsOf(question)).map((answer) => [answer.questionName, answer.value] as const));
-    const { questions, unknown } = questionsInPlay(set, foldedAnswers(generator.rowCells, generator.defaults, given), scenario.quoteType, { now: generator.now });
+    const found = questionsInPlay(set, foldedAnswers(generator.rowCells, defaults, given), scenario.quoteType, { now: generator.now });
+    const questions = found.questions.filter((question) => generator.hasRow(question));
+    const unknown = found.unknown.filter((question) => generator.hasRow(question));
     filled = [...questions, ...unknown.filter((question) => generator.isFixed(question))];
     const names = new Set(filled.map((question) => question.name));
     const key = JSON.stringify([[...names], unknown.map((question) => question.name)]);
@@ -289,22 +416,31 @@ function settle(set: QuestionSet, scenario: Scenario, generator: Generator, maxP
 
 // The answers that the present validation of the ingestion refuses. Each answer becomes a fact with its own value as
 // the quote, so checkMapping runs its option, number, date, and postcode checks on it.
-// checkMapping searches all the questions for each answer. So code checks one page at a time, with no triggers: the
-// loop of settle already gave the questions in play.
-function refusedAnswers(set: QuestionSet, scenario: Scenario, generator: Generator, questions: readonly InPlayQuestion[], options: AnswerOptions): { name: string; value: string; detail: string }[] {
-  return set.questionPages.flatMap((page) => {
+// checkMapping searches all the questions for each answer. So code checks a few questions at a time, on a set that holds
+// only those questions. That set has no triggers, because settle already gave the questions in play.
+const CHECK_SIZE = 20;
+
+function refusedAnswers(set: QuestionSet, scenario: Scenario, generator: Generator, questions: readonly InPlayQuestion[], options: AnswerOptions): Refused[] {
+  const groups = set.questionPages.flatMap((page) => {
     const own = questions.filter((question) => question.pageId === (page.questionPageId ?? ""));
+    return Array.from({ length: Math.ceil(own.length / CHECK_SIZE) }, (_, index) => ({ page, own: own.slice(index * CHECK_SIZE, (index + 1) * CHECK_SIZE) }));
+  });
+  return groups.flatMap(({ page, own }) => {
     const sent = own.flatMap((question) => partValues(generator.partsOf(question)).map((answer) => ({ ...answer, question }))).filter((answer) => answer.value.trim() !== "");
     if (sent.length === 0) return [];
     const facts = sent.map(({ questionName, value }, index): Fact => ({ id: `f${index}`, topic: "Synthetic", label: questionName, value, source: "submission", quote: value }));
     const dispositions = sent.map(({ question, questionName, value }, index): Disposition => ({ factId: `f${index}`, state: "mapped", destination: generator.destination(question, questionName), value }));
     const submission = [...new Set(sent.map((answer) => answer.value))].join("\n");
-    const pageOnly = { ...set, questionPages: [{ ...page, questionTriggers: [] }], pageTriggers: [] };
-    const { issues } = checkMapping({ facts, dispositions }, submission, pageOnly, scenario.quoteType, { lookups: options.lookups, postcodeRegex: options.postcodeRegex, now: generator.now });
+    const names = new Set(own.flatMap((question) => [question.formName, question.parent ?? question.formName]));
+    const pageQuestions = page.questions
+      .filter((question) => names.has(question.formName ?? ""))
+      .map((question) => ({ ...question, columns: question.columns.filter((column) => names.has(`${question.formName}_${column.formName ?? ""}`)) }));
+    const part = { ...set, questionPages: [{ ...page, questions: pageQuestions, questionTriggers: [] }], pageTriggers: [] };
+    const { issues } = checkMapping({ facts, dispositions }, submission, part, scenario.quoteType, { lookups: options.lookups, postcodeRegex: options.postcodeRegex, now: generator.now });
     return issues.flatMap((issue) => {
       if (issue.factId === null || !issue.blocking) return [];
       const { questionName, value } = sent[Number(issue.factId.slice(1))]!;
-      return [{ name: questionName, value, detail: issue.message }];
+      return [{ question: sent[Number(issue.factId.slice(1))]!.question, name: questionName, value, detail: issue.message }];
     });
   });
 }
@@ -314,10 +450,17 @@ export function generateAnswers(set: QuestionSet, scenario: Scenario, options: A
   const maxPasses = options.maxPasses ?? MAX_PASSES;
   let settled = settle(set, scenario, generator, maxPasses);
   // Each round refuses one more value of a finite list, so the loop ends.
+  // checkMapping takes most of the time, so each round checks only the questions that changed. The final set gets one
+  // full check.
+  const checked = new Map<string, string>();
   for (;;) {
-    const refused = refusedAnswers(set, scenario, generator, settled.questions, options);
+    const keyOf = (question: InPlayQuestion) => JSON.stringify(partValues(generator.partsOf(question)));
+    const changed = settled.questions.filter((question) => checked.get(question.name) !== keyOf(question));
+    let refused = refusedAnswers(set, scenario, generator, changed, options);
+    if (refused.length === 0 && changed.length < settled.questions.length) refused = refusedAnswers(set, scenario, generator, settled.questions, options);
     if (refused.length === 0) break;
-    for (const { name, value, detail } of refused) generator.refuse(name, value, detail);
+    for (const question of changed) checked.set(question.name, keyOf(question));
+    for (const item of refused) generator.refuse(item);
     settled = settle(set, scenario, generator, maxPasses);
   }
 
@@ -343,5 +486,8 @@ export function generateAnswers(set: QuestionSet, scenario: Scenario, options: A
     if (placed.has(question.name) || (type !== null && NO_ANSWER_TYPES.includes(type) && !question.required)) continue;
     unfilled.push({ name: question.name, required: question.required, reason: "in-play-unknown", detail: null });
   }
-  return { answers, blank, unfilled, fixedIssues: generator.fixedIssues(used), stable: settled.stable, stop: settled.stop, passes: settled.passes, changing: settled.changing };
+  const short = generator.shortTables(answers);
+  unfilled.push(...short.unfilled);
+  const failures = generator.failures(answers, [...settled.questions, ...short.questions], settled.unknown, settled.changing);
+  return { answers, blank, unfilled, fixedIssues: generator.fixedIssues(used), failures, stable: settled.stable, stop: settled.stop, passes: settled.passes, changing: settled.changing };
 }

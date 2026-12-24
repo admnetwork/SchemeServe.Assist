@@ -7,8 +7,8 @@ import { between, pick, type Random } from "./scenario";
 // - Phone numbers use the ranges that Ofcom keeps for drama, read on 2026-12-24:
 //   https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbers-for-drama
 //   01632 960000 to 960999 for no area, and 07700 900000 to 900999 for a mobile.
-// - Postcodes start with Q, V, or X. No real postcode starts with these letters, and no real postcode has C, I, K, M, O,
-//   or V in its last two letters. Source: the NHS Data Dictionary, "POSTCODE", read on 2026-12-24:
+// - Postcodes start with Q or V. No real postcode starts with these letters, and no real postcode has C, I, K, M, O, or
+//   V in its last two letters. X is not used: XX is a live area, and XM4 5HQ is the address of Santa. Source: the NHS Data Dictionary, "POSTCODE", read on 2026-12-24:
 //   https://v2.datadictionary.nhs.uk/data_dictionary/data_field_notes/p/postcode_de.asp@shownav=0.html
 //   The form passes the default postcode check of Core (QuoteApi/DAL/ValidationData.cs:27).
 
@@ -20,7 +20,11 @@ const STREETS = ["Specimen Street", "Sampler Lane", "Placeholder Road", "Example
 const TOWNS = ["Testerham", "Samplebridge", "Examplemouth", "Fictonford", "Mockhaven"] as const;
 const COUNTIES = ["Exampleshire", "Sampleshire", "Testershire"] as const;
 
-const POSTCODE_FIRST = "QVX";
+const POSTCODE_FIRST = "QV";
+// - The sort code is 00-00-00. The range 00 is for IBAN use only, and Pay.UK says that such a code cannot be used in a
+//   UK payment system. Read on 2026-12-24: https://en.wikipedia.org/wiki/Sort_code and
+//   https://www.wearepay.uk/what-we-do/payment-systems/access-to-payment-systems/getting-started/sort-code-information/sort-codes-for-use-outside-of-uk/
+export const SORT_CODES: readonly string[] = ["00-00-00", "000000"];
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const POSTCODE_LAST = "ABDEFGHJLNPQRSTUWXYZ";
 
@@ -59,6 +63,20 @@ export function madeUpPlace(random: Random): MadeUpPlace {
     county: pick(random, COUNTIES),
     postcode: `${outward} ${inward}`,
   };
+}
+
+const DRAMA_PHONE = /^(?:01632960|07700900)\d{3}$/;
+
+// True for a text with an email that is not at the reserved domain.
+export function hasRealEmail(text: string): boolean {
+  return (text.match(/[^\s<>()[\],;:"|]+@[^\s<>()[\],;:"|]+/g) ?? []).some((email) => !isMadeUpEmail(email.replace(/\.+$/, "")));
+}
+
+// True for a text with an email or a phone number that can belong to a real person. A phone number here starts with 0 or
+// "+" and has 10 digits or more.
+export function hasRealContact(text: string): boolean {
+  const phones = (text.match(/(?:\+|\b0)[\d ().-]{8,}\d/g) ?? []).map((phone) => phone.replace(/\(0\)/, "").replace(/\D/g, "")).filter((digits) => digits.length >= 10);
+  return hasRealEmail(text) || phones.some((digits) => !DRAMA_PHONE.test(digits.replace(/^(?:00)?44/, "0")));
 }
 
 // True for an email of the reserved domain in a plain form, which Core's email check accepts

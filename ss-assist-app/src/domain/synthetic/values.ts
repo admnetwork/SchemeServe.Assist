@@ -6,7 +6,7 @@ import { isPlaceholder, type QuoteScope } from "../ingest/set-behaviour";
 import { isNumberControl } from "../ingest/check-mapping";
 import type { ControlType } from "../question-set/control-types";
 import type { Rule } from "../question-set/types";
-import { isMadeUpEmail, madeUpCompany, madeUpPerson, madeUpPlace, TITLES } from "./people";
+import { hasRealContact, hasRealEmail, isMadeUpEmail, madeUpCompany, madeUpPerson, madeUpPlace, SORT_CODES, TITLES } from "./people";
 import { between, seededRandom, shuffled, type Random } from "./scenario";
 
 // One valid value for one answer name of a question. Code makes candidates for the type, and keeps the first one that
@@ -28,6 +28,9 @@ export const UNFILLED_TEXT = {
   "no-known-value": "Assist does not know the form of the answer for this question type.",
   "in-play-unknown": "Assist cannot tell if the question is in play.",
   "fixed-answer": "The fixed answer is not valid.",
+  "register-number": "The number can belong to a real person or company.",
+  "real-contact": "The only possible answer holds an email or a phone number that can be real.",
+  "too-few-rows": "The table has fewer rows than the check of Core needs for these columns.",
   refused: "The check of the answers refused each value.",
 } as const;
 export type UnfilledReason = keyof typeof UNFILLED_TEXT;
@@ -45,7 +48,8 @@ const NOT_FILLED: Readonly<Partial<Record<ControlType, UnfilledReason>>> = {
   DataLookupCascade: "outside-service",
   PostcodePerilsData: "outside-service",
   ApiCallback: "outside-service",
-  // No source in this repo gives the value that Core stores for these types.
+  // No source in this repo gives the value that the form of the platform stores for these types. Core's check accepts any
+  // text for TermChoice, so a valid check does not prove a value.
   TermChoice: "no-known-value",
   PaymentOption: "no-known-value",
   PrivacyTermsConditions: "no-known-value",
@@ -54,8 +58,8 @@ const NOT_FILLED: Readonly<Partial<Record<ControlType, UnfilledReason>>> = {
   DownloadDocument: "no-known-value",
 };
 
-const LOOKUP_TYPES: readonly ControlType[] = ["FileLookup", "TextValidationFromLookup"];
-const DATE_TYPES: readonly ControlType[] = ["DatePicker", "InceptionDate", "ExpiryDate", "Client.DOB"];
+export const LOOKUP_TYPES: readonly ControlType[] = ["FileLookup", "TextValidationFromLookup"];
+export const DATE_TYPES: readonly ControlType[] = ["DatePicker", "InceptionDate", "ExpiryDate", "Client.DOB"];
 const MORE_NUMBER_TYPES: readonly ControlType[] = ["InitialPaymentAmount", "FreeTrialMonths"];
 
 // The date limits of a question or a column.
@@ -187,7 +191,11 @@ function numberCandidates(random: Random, request: ValueRequest, context: ValueC
 
 // ---- Texts ----
 
-type TextKind = "email" | "phone" | "mobile" | "postcode" | "firstName" | "surname" | "person" | "company" | "address" | "description" | "title" | "count" | "other";
+type TextKind = "email" | "phone" | "mobile" | "postcode" | "firstName" | "surname" | "person" | "company" | "address" | "description" | "title" | "count" | "birth" | "sortCode" | "register" | "other";
+
+// The words of a number that a register or a bank gives, such as "Company registration number".
+const REGISTER_NUMBER =
+  /\b(?:company|companies house|charity|vat|tax|paye|fca|firm|registration|registered|national insurance|ni|nhs|passport|licen[cs]e|bank|account|card|policy)(?:\s+\w+){0,3}?\s+(?:number(?!\s+of\b)|no\.|ref(?:erence)?\b)|\b(?:vrn|utr|frn|crn|nino|iban)\b/i;
 
 function textKind({ type, words }: ValueRequest): TextKind {
   switch (type) {
@@ -205,8 +213,11 @@ function textKind({ type, words }: ValueRequest): TextKind {
   }
   if (/\be-? ?mail\b/i.test(words)) return "email";
   if (/\bmobile\b/i.test(words)) return "mobile";
-  if (/\b(?:tele)?phone\b|\bfax\b/i.test(words)) return "phone";
+  if (/\bdate of birth\b|\bbirth ?date\b|\bdob\b/i.test(words)) return "birth";
+  if (/\bsort ?code\b/i.test(words)) return "sortCode";
+  if (/\b(?:tele)?phone\b|\bfax\b|\bcontact (?:number|no)\b/i.test(words)) return "phone";
   if (/\bpost ?code\b/i.test(words)) return "postcode";
+  if (REGISTER_NUMBER.test(words)) return "register";
   if (/\bsurname\b|\blast name\b/i.test(words)) return "surname";
   if (/\bfirst name\b|\bforename\b/i.test(words)) return "firstName";
   if (/\baddress\b/i.test(words)) return "address";
@@ -232,6 +243,12 @@ function textCandidates(random: Random, request: ValueRequest, context: ValueCon
       return withAndWithoutSpace(person().mobile);
     case "postcode":
       return withAndWithoutSpace(place().postcode);
+    case "birth": {
+      const dates = dateCandidates(random, { ...request, type: "Client.DOB" }, context, rules.map((rule) => rule.testValue ?? ""));
+      return [...dates, ...dates.map((date) => date.split("-").reverse().join("/"))];
+    }
+    case "sortCode":
+      return [...SORT_CODES];
     case "firstName":
       return [person().firstName];
     case "surname":
@@ -295,7 +312,7 @@ const MATCH = { yes: { known: true, value: true }, no: { known: true, value: fal
 
 // The match of one validator rule. It adds two cases to matchAnswer: a data lookup that Assist loaded (RES:253-308), and
 // an email of the reserved domain.
-function holds(rule: Rule, value: string, context: ValueContext): Match {
+export function holds(rule: Rule, value: string, context: ValueContext): Match {
   if (rule.testValueType === "Lookup") {
     const options = lookupOf(rule, context);
     if (options !== undefined) {
@@ -320,17 +337,23 @@ function holds(rule: Rule, value: string, context: ValueContext): Match {
 // names only a column gets the name of its table, as Core does (VD:799-806).
 export function validatorRules(scope: QuoteScope): Map<string, Rule[]> {
   const found = new Map<string, Rule[]>();
-  for (const rule of scope.pages.flatMap((page) => page.validators.flatMap((validator) => validator.rules))) {
-    const name = rule.testQuestionName;
-    if (name === null) continue;
-    const column = scope.columnParents.has(name) ? name : [...scope.columnParents.keys()].find((key) => key.endsWith(`_${name}`));
-    const key = upper(column ?? name);
-    found.set(key, [...(found.get(key) ?? []), rule]);
-  }
+  for (const { name, rule } of pageRules(scope)) found.set(upper(name), [...(found.get(upper(name)) ?? []), rule]);
   return found;
 }
 
-function ruleText(rule: Rule): string {
+// Each rule of the page validators, in set order, with the full name that it tests.
+export function pageRules(scope: QuoteScope): { name: string; rule: Rule }[] {
+  return scope.pages
+    .flatMap((page) => page.validators.flatMap((validator) => validator.rules))
+    .flatMap((rule) => {
+      const name = rule.testQuestionName;
+      if (name === null) return [];
+      const column = scope.columnParents.has(name) ? name : [...scope.columnParents.keys()].find((key) => key.endsWith(`_${name}`));
+      return [{ name: column ?? name, rule }];
+    });
+}
+
+export function ruleText(rule: Rule): string {
   return [rule.testType, rule.testValue ?? ""].join(" ").trim();
 }
 
@@ -371,6 +394,8 @@ function partCandidates(random: Random, part: string, request: ValueRequest, con
       return { values: [person.email] };
     case "AddressLine1":
       return { values: [place.line1] };
+    case "AddressLine2":
+      return { values: [`Unit ${between(random, 1, 99)}`] };
     case "TownCity":
       return { values: [place.town] };
     case "County":
@@ -421,7 +446,17 @@ function usesDefault(request: ValueRequest): boolean {
   if (request.type === "Hidden" || request.readOnly) return true;
   if (request.type === null || request.options !== null || LOOKUP_TYPES.includes(request.type)) return true;
   const hasText = !DATE_TYPES.includes(request.type) && !isNumberControl(request.type) && !MORE_NUMBER_TYPES.includes(request.type) && request.type !== "CheckBox";
-  return !hasText || textKind(request) === "other";
+  return !hasText || ["other", "register"].includes(textKind(request));
+}
+
+// Why a value must not go out, or null. A register number can belong to a real company, so a question that asks for one
+// takes a text only.
+function blockedBy(request: ValueRequest, value: string): "register-number" | "real-contact" | null {
+  if (hasRealContact(value)) return "real-contact";
+  if (request.part !== null || request.options !== null) return null;
+  const isText = request.type === "Text" || request.type === "TextArea" || request.type === "TextCapitalized";
+  if ((!isText && request.type !== "Number") || textKind(request) !== "register") return null;
+  return !isText || /^\d+$/.test(value) || value.replace(/\D/g, "").length > 4 ? "register-number" : null;
 }
 
 export type ValueResult = { ok: true; value: string } | ({ ok: false } & NoValue);
@@ -440,10 +475,12 @@ export function makeValue(request: ValueRequest, context: ValueContext, refused:
   const short = values.filter((value) => request.maxLength <= 0 || value.length <= request.maxLength);
   const limit = dateWindow(request.limits, context.today);
   const fitting = short.filter((value) => !isDate(value) || ((limit.first === null || value >= limit.first) && (limit.last === null || value <= limit.last)));
-  const passing = fitting.filter((value) => rules.every((rule) => isTrue(holds(rule, value, context))));
+  const obeying = fitting.filter((value) => rules.every((rule) => isTrue(holds(rule, value, context))));
+  const passing = obeying.filter((value) => blockedBy(request, value) === null);
   const value = passing.find((candidate) => !refused.has(candidate));
   if (value !== undefined) return { ok: true, value };
   if (passing.length > 0) return { ok: false, reason: "refused", detail: null };
+  if (obeying.length > 0) return { ok: false, reason: blockedBy(request, obeying[0]!)!, detail: null };
   if (short.length === 0) return { ok: false, reason: "validator", detail: `maximum length ${request.maxLength}` };
   if (fitting.length === 0) return { ok: false, reason: "date-range", detail: null };
   return { ok: false, ...refusalOf(fitting, rules, context) };
@@ -475,6 +512,7 @@ export function checkFixed(request: ValueRequest, value: string, context: ValueC
   }
   if (type === "CheckBox" && value !== "checked") return { ok: false, reason: "fixed-answer", detail: 'A tick box takes "checked" or an empty answer.' };
   // An email can reach a real person, so only the reserved domain passes.
+  if (hasRealEmail(sent)) return { ok: false, reason: "fixed-answer", detail: "A synthetic email must use example.com." };
   const isEmail = request.part === "Email" || (request.part === null && request.options === null && textKind(request) === "email");
   if (isEmail && !isMadeUpEmail(value)) return { ok: false, reason: "fixed-answer", detail: "A synthetic email must use example.com." };
   if (request.maxLength > 0 && sent.length > request.maxLength) return { ok: false, reason: "fixed-answer", detail: `maximum length ${request.maxLength}` };

@@ -99,7 +99,7 @@ describe("each question type", () => {
   });
 
   it("names a type that Core does not know", () => {
-    const set = setOf([page("Page1", [q("T", "TableControl", { columns: [{ ...col("C", "Text"), controlType: null, required: true }] })])]);
+    const set = setOf([page("Page1", [q("T", "MultiPage", { columns: [{ ...col("C", "Text"), controlType: null, required: true }] })])]);
     expect(run(set, { rows: { T: 1 } }).unfilled).toEqual([expect.objectContaining({ name: "T_C_Row#0", reason: "no-known-value" })]);
   });
 
@@ -299,16 +299,35 @@ describe("the page validators on the final answers", () => {
     expect(result.failures).toEqual([fails("Q_Make", "NOT_EQUAL")]);
   });
 
-  it("reports each row of a column, and a rule that code cannot evaluate", () => {
+  it("reports each row of a column, the bare name of a part, and a rule that code cannot evaluate", () => {
     const rules = [rule("T_C_Make", "NOT_EQUAL", "String", ""), rule("T_N", "EQUAL", "Field", "Other")];
     const set = setOf([page("Page1", [q("T", "MultiPage", { columns: [col("C", "DvlaLookup"), col("N", "Text")] })], [], { validators: [validator(...rules)] })]);
     const { failures } = run(set, { rows: { T: 2 }, fixed: { "T_N_Row#0": "a", "T_N_Row#1": "b" } });
     expect(failures.map(({ name, problem }) => [name, problem])).toEqual([
-      ["T_C_Make_Row#0", "fails"],
-      ["T_C_Make_Row#1", "fails"],
+      // Core knows no column T_C_Make, so it checks the bare name one time (ValidationData.cs:793-812).
+      ["T_C_Make", "fails"],
       ["T_N_Row#0", "not-read"],
       ["T_N_Row#1", "not-read"],
     ]);
+  });
+
+  // A page rule carries no page name (ValidationData.cs:793-853), so Core runs it with no regard to the hidden page.
+  it("reports a rule on an optional text of a hidden page, and not on a required one", () => {
+    const set = {
+      ...setOf([
+        page("Page1", [q("Gate", "Radio", { options: options("No") })]),
+        page("Page2", [q("A", "Text"), q("B", "Text", { required: true })], [], { validators: [validator(rule("A", "NOT_EQUAL", "String", ""), rule("B", "NOT_EQUAL", "String", ""))] }),
+      ]),
+      pageTriggers: [{ pageName: "Page2", action: "Show" as const, rules: [rule("Gate", "EQUAL", "String", "Yes")] }],
+    };
+    expect(run(set).failures).toEqual([fails("A", "NOT_EQUAL")]);
+  });
+
+  it("reports a rule on a part of an address that a trigger hides", () => {
+    const set = setOf([
+      page("Page1", [q("Gate", "Radio", { options: options("No") }), q("Q", "Address")], [show("Q", rule("Gate", "EQUAL", "String", "Yes"))], { validators: [validator(rule("Q_AddressLine2", "NOT_EQUAL", "String", ""))] }),
+    ]);
+    expect(run(set).failures).toEqual([fails("Q_AddressLine2", "NOT_EQUAL")]);
   });
 
   it("does not report a question that its own trigger hides", () => {
