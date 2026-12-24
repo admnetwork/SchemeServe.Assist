@@ -262,6 +262,16 @@ describe("an answer that its quote does not hold", () => {
     expect(one(back, "Terms: Standard terms", "Standard terms", mapped("Standard", "The terms")).answer).toMatchObject({ value: "Standard" });
   });
 
+  it.each([["The postcode is in London"], ["From the post code"], ["The address is in the capital"], ["The age of the client"], ["Born in the capital"], ["DOB"], ["The title says so"], ["The surname is from there"]])("opens when the reason names replaced data that is not in the quote: %s", (reason) => {
+    expect(isOpen(one(back, "Occupation: baker", "baker", mapped("London", reason)))).toBe(true);
+  });
+
+  it("keeps an answer whose reason names data of its quote, or no such data", () => {
+    expect(one(back, "Age band applies", "applies", mapped("Yes", "The age band applies")).answer.value).toBe("Yes");
+    expect(one(back, "Occupation: baker", "baker", mapped("Food", "Bread is a food, and the fact names a baker")).answer.value).toBe("Food");
+    expect(one(back, "Occupation: baker", "baker", mapped("baker", "Not the address")).answer.value).toBe("baker");
+  });
+
   it("keeps a reason with a number of the question, which is no made-up number", () => {
     expect(one(back, "Occupation: baker", "baker", mapped("No", "Not over 65")).answer).toMatchObject({ value: "No", conversion: "Not over 65" });
   });
