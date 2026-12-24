@@ -960,8 +960,6 @@ H: 45 -> 46    47    48 (docs, last)
 - [x] `src/domain/synthetic/*.test.ts` passes on the question set fixtures.
 - [x] `pnpm test` and `pnpm build` pass.
 
-**Known limits:** The verdict does not know a column that Core leaves out for one quote type. A fixed empty answer over a column default goes out for the first row only. A follow-up must remove both limits before Task 37.
-
 **Dependencies:** None
 
 **Files likely touched:**
