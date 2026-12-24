@@ -1,0 +1,173 @@
+import { isCommonWord } from "./common-words";
+import { findDocumentForms, type FormKind } from "./document-forms";
+import { fold, OTHER } from "./fold";
+
+// The personal data of a document (slice 13 Task 42). Spec: docs/specs/doing/slice-13-chat-and-generation.md, "Removal of
+// personal data", points 1 and 2.
+// Code finds the values with a fixed shape. The model lists names, companies, addresses, and other text that identifies
+// someone, and it quotes each one. Code finds each place of a quote, and refuses a quote that is not in the text.
+// A long document goes to the model in parts. A value in the list is no proof that the list has each value.
+
+export const MODEL_KINDS = ["Person", "Company", "Address", "Other"] as const;
+export type ModelKind = (typeof MODEL_KINDS)[number];
+export type ModelItem = { kind: ModelKind; quote: string };
+export type PersonalKind = FormKind | ModelKind;
+
+// text is the first place as the document writes it. Places of two values can overlap, such as an address and its postcode.
+// So a step that replaces values must take the longest place first.
+export type PersonalValue = { kind: PersonalKind; by: "code" | "model"; text: string; places: { start: number; end: number }[] };
+
+// One part of the document for one call. The lines count from 1.
+export type DocumentPart = { number: number; start: number; end: number; fromLine: number; toLine: number };
+
+// A part is short, so that one call stays far below the time limit of Workers AI.
+export const PART_CHARS = 8000;
+// Two parts share this many characters or more, so that a name or an address at the edge is whole in one of them.
+export const OVERLAP_CHARS = 400;
+// The limit of the route.
+export const PART_LIMIT_CHARS = 10_000;
+
+const isLowHalf = (text: string, at: number) => at > 0 && at < text.length && /[\udc00-\udfff]/.test(text[at]!) && /[\ud800-\udbff]/.test(text[at - 1]!);
+
+// The end of a part: after an empty line, else after a line, else after a space, in the second half of the part.
+function endOf(text: string, start: number): number {
+  const last = start + PART_CHARS;
+  if (last >= text.length) return text.length;
+  const half = text.slice(start + PART_CHARS / 2, last);
+  for (const mark of [/\n[ \t\r]*\n(?![\s\S]*\n[ \t\r]*\n)/, /\n(?![\s\S]*\n)/, /\s(?!.*\s)/s]) {
+    const match = mark.exec(half);
+    if (match) return start + PART_CHARS / 2 + match.index + match[0].length;
+  }
+  return isLowHalf(text, last) ? last - 1 : last;
+}
+
+// The start of the next part: the start of the line of the overlap, when that line is short.
+function startAfter(text: string, end: number): number {
+  const at = end - OVERLAP_CHARS;
+  const line = text.lastIndexOf("\n", at - 1) + 1;
+  if (at - line <= OVERLAP_CHARS) return line;
+  return isLowHalf(text, at) ? at - 1 : at;
+}
+
+export function documentParts(text: string): DocumentPart[] {
+  const parts: DocumentPart[] = [];
+  let line = 1;
+  let counted = 0;
+  const lineAt = (at: number) => {
+    // The next part starts before the end of this one, so the count can go back.
+    const [from, to, step] = at >= counted ? [counted, at, 1] : [at, counted, -1];
+    for (let index = text.indexOf("\n", from); index !== -1 && index < to; index = text.indexOf("\n", index + 1)) line += step;
+    counted = at;
+    return line;
+  };
+  for (let start = 0; ; start = startAfter(text, parts.at(-1)!.end)) {
+    const end = endOf(text, start);
+    parts.push({ number: parts.length + 1, start, end, fromLine: lineAt(start), toLine: lineAt(Math.max(start, end - 1)) });
+    if (end === text.length) return parts;
+  }
+}
+
+// True when the parts hold each character of the text.
+export function partsCover(parts: readonly Pick<DocumentPart, "start" | "end">[], text: string): boolean {
+  let covered = 0;
+  for (const { start, end } of parts) {
+    if (start > covered) return false;
+    covered = Math.max(covered, end);
+  }
+  return parts.length > 0 && covered === text.length;
+}
+
+export function personalSchema(): Record<string, unknown> {
+  const item = { type: "object", additionalProperties: false, required: ["kind", "quote"], properties: { kind: { type: "string", enum: [...MODEL_KINDS] }, quote: { type: "string" } } };
+  return { type: "object", additionalProperties: false, required: ["items"], properties: { items: { type: "array", items: item } } };
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const hasOnly = (value: Record<string, unknown>, keys: readonly string[]) => Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+
+// The items of a reply of the model, or null when the reply has another form. An empty list is an answer.
+export function parsePersonalItems(value: unknown): ModelItem[] | null {
+  if (!isObject(value) || !hasOnly(value, ["items"]) || !Array.isArray(value.items)) return null;
+  const items: ModelItem[] = [];
+  for (const item of value.items as unknown[]) {
+    if (!isObject(item) || !hasOnly(item, ["kind", "quote"])) return null;
+    const kind = MODEL_KINDS.find((one) => one === item.kind);
+    if (kind === undefined || typeof item.quote !== "string" || item.quote.trim() === "") return null;
+    items.push({ kind, quote: item.quote });
+  }
+  return items;
+}
+
+// The text for the search of a quote: the simple form of fold.ts, with one space between words and with no mark of Markdown.
+type Flat = { text: string; classes: number[]; upper: number[]; from: number[]; to: number[] };
+
+function flatten(source: string): Flat {
+  const folded = fold(source);
+  const flat: Flat = { text: "", classes: [], upper: [], from: [], to: [] };
+  const chars: string[] = [];
+  for (let at = 0; at < folded.text.length; at += 1) {
+    const char = folded.text[at]!;
+    if (char === "*" || char === "`" || char === "\\" || (char === " " && chars.at(-1) === " ")) continue;
+    chars.push(char);
+    flat.classes.push(folded.classes[at]!);
+    flat.upper.push(folded.upper[at]!);
+    flat.from.push(folded.from[at]!);
+    flat.to.push(folded.to[at]!);
+  }
+  flat.text = chars.join("");
+  return flat;
+}
+
+// The quote with no mark at its start and its end. Empty for a quote with fewer than two letters or digits.
+function quoteText(quote: string): string {
+  const { text } = flatten(quote);
+  const bare = text.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, "");
+  return bare.replace(/[^\p{L}\d]/gu, "").length > 1 ? bare : "";
+}
+
+// Each place of the quote as whole words.
+function placesOf(flat: Flat, quote: string): { start: number; end: number }[] {
+  const places: { start: number; end: number; isName: boolean }[] = [];
+  for (let at = flat.text.indexOf(quote); at !== -1; at = flat.text.indexOf(quote, at + 1)) {
+    const end = at + quote.length;
+    const isWhole = (at === 0 || flat.classes[at - 1] === OTHER) && (end === flat.text.length || flat.classes[end] === OTHER);
+    if (isWhole) places.push({ start: flat.from[at]!, end: flat.to[end - 1]!, isName: flat.upper[at] === 1 });
+  }
+  // "May" is a name, and "may" is not. When the text has no capital letter, each place counts.
+  const names = !quote.includes(" ") && isCommonWord(quote) ? places.filter(({ isName }) => isName) : [];
+  return (names.length > 0 ? names : places).map(({ start, end }) => ({ start, end }));
+}
+
+// The values of code and of the model, in the order of the document. refused has each quote that is not in the text. The
+// person must see it, because the model can have seen a value and copied it with a mistake.
+export function findPersonal(text: string, items: readonly ModelItem[]): { values: PersonalValue[]; refused: ModelItem[] } {
+  const byId = new Map<string, PersonalValue>();
+  const byCode = new Uint8Array(text.length);
+  for (const { kind, start, end, id } of findDocumentForms(text)) {
+    byCode.fill(1, start, end);
+    const value = byId.get(id);
+    if (value === undefined) byId.set(id, { kind, by: "code", text: text.slice(start, end), places: [{ start, end }] });
+    else {
+      value.places.push({ start, end });
+      if (kind === "Date of birth") value.kind = kind;
+    }
+  }
+  const flat = flatten(text);
+  const refused = new Map<string, ModelItem>();
+  for (const item of items) {
+    const quote = quoteText(item.quote);
+    if (byId.has(`text:${quote}`)) continue;
+    const places = quote === "" ? [] : placesOf(flat, quote);
+    if (places.length === 0) refused.set(item.quote, item);
+    // Code already has the whole value, such as an email.
+    else if (!places.every(({ start, end }) => !byCode.subarray(start, end).includes(0))) byId.set(`text:${quote}`, { kind: item.kind, by: "model", text: text.slice(places[0]!.start, places[0]!.end), places });
+  }
+  const values = [...byId.values()].sort((a, b) => a.places[0]!.start - b.places[0]!.start || b.places[0]!.end - a.places[0]!.end);
+  return { values, refused: [...refused.values()] };
+}
+
+// True when each part has an answer, no quote was refused, and each page was read. It does not say that the list has each
+// value, because code cannot prove that.
+export function isListWhole({ answered, refused, unread }: { answered: readonly boolean[]; refused: number; unread: number }): boolean {
+  return answered.length > 0 && answered.every(Boolean) && refused === 0 && unread === 0;
+}

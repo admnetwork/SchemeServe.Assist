@@ -2,7 +2,8 @@ import { afterEscape, DIGIT, fold, LETTER, OTHER, type Folded } from "./fold";
 
 // The personal data that code finds by its form (slice 13 Task 12): an email, a phone number, a UK postcode, a
 // National Insurance number, and a date.
-// Spec: docs/specs/doing/slice-13-chat-and-generation.md, "Hide personal data", point 3. Phase G adds more forms here.
+// Spec: docs/specs/doing/slice-13-chat-and-generation.md, "Hide personal data", point 3. The forms of a document are in
+// document-forms.ts. They match dates and numbers of a scheme, so they do not go to the chat.
 // A form must not match scheme data without need, such as a rate, a sum, a system id, or a version.
 
 // start and end are places in the original text. id is the same for the same value in another writing.
@@ -168,6 +169,9 @@ const DATE_FORMS: readonly { form: RegExp; order: readonly ("y" | "m" | "d")[] }
   { form: /(?<!\d)(\d{2})(\d{2})(\d{4})(?!\d)/g, order: ["d", "m", "y"] },
 ];
 
+// The forms from this place have digits only.
+const FIRST_COMPACT = 4;
+
 const DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 function dateParts(match: RegExpExecArray, order: readonly ("y" | "m" | "d")[]): { year: string; rest: string } | undefined {
@@ -196,6 +200,20 @@ export function readDate(text: string): string | undefined {
   return undefined;
 }
 
+// Each text that has the form of a date. year is as the text writes it, and rest is "MM-dd". isCompact: digits only, such as
+// 01021980. take returns false when the text is not a date for the caller.
+export function eachDate(folded: Folded, take: (place: { start: number; end: number }, date: { year: string; rest: string; isCompact: boolean }, at: number) => boolean) {
+  for (const [index, { form, order }] of DATE_FORMS.entries()) {
+    form.lastIndex = 0;
+    for (let match = form.exec(folded.text); match; match = form.exec(folded.text)) {
+      const parts = dateParts(match, order);
+      const isTaken = parts !== undefined && take(spanOf(folded, match.index, match.index + match[0].length), { ...parts, isCompact: index >= FIRST_COMPACT }, match.index);
+      // Another date can start inside this one, such as in "12 01/02/1980".
+      if (!isTaken) form.lastIndex = match.index + 1;
+    }
+  }
+}
+
 // Each place of one of the dates. dates holds yyyy-MM-dd.
 export function findDates(folded: Folded, dates: ReadonlySet<string>): { start: number; end: number; id: string }[] {
   const found: { start: number; end: number; id: string }[] = [];
@@ -203,16 +221,11 @@ export function findDates(folded: Folded, dates: ReadonlySet<string>): { start: 
   // Two dates of one case can have the same short year. The label then brings back the text as it is.
   const short = new Map<string, string>();
   for (const date of dates) short.set(date.slice(2), short.has(date.slice(2)) ? `??${date.slice(2)}` : date);
-  for (const { form, order } of DATE_FORMS) {
-    form.lastIndex = 0;
-    for (let match = form.exec(folded.text); match; match = form.exec(folded.text)) {
-      const parts = dateParts(match, order);
-      const written = parts && `${parts.year}-${parts.rest}`;
-      const date = written && (dates.has(written) ? written : short.get(written));
-      if (date) found.push({ ...spanOf(folded, match.index, match.index + match[0].length), id: `date:${date}` });
-      // Another date can start inside this one, such as in "12 01/02/1980".
-      else form.lastIndex = match.index + 1;
-    }
-  }
+  eachDate(folded, (place, { year, rest }) => {
+    const written = `${year}-${rest}`;
+    const date = dates.has(written) ? written : short.get(written);
+    if (date) found.push({ ...place, id: `date:${date}` });
+    return date !== undefined;
+  });
   return found;
 }
