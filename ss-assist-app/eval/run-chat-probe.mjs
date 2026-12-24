@@ -9,12 +9,12 @@
 //   --long               One long reply at max, for the question about 235 seconds.
 //   --runs <n>           The number of runs. Default 5 for the full run, and 1 for --smoke and --long.
 //   --limit-s <s>        The time limit of each call in seconds. Default 300, and 1200 with --long.
-//   --interval-ms <ms>   The least time between the starts of two calls. Default 3000, which is the least allowed.
+//   --interval-ms <ms>   The least time between the starts of two calls. Default 3500, which is the least allowed.
 //   --retry-failed       Send each saved failed call again. Without it, a failed call stays failed.
 //   --base <url>         The eval Worker. Default http://localhost:8790. Only an http URL on localhost.
 //   --out <folder>       The output folder. Default inputs/eval-runs/<YYYY-MM-DD>-chat-probe/ in the repo root.
 //
-// The output folder gets chat-probe.jsonl (one line for each call), raw/<call id>.jsonl (the raw stream parts),
+// The output folder gets chat-probe.jsonl (one line for each call), raw/<call id>.jsonl (the raw stream parts of each call),
 // chat-probe-summary.json, and chat-probe-summary.md. A second run with the same folder continues, and the three kinds
 // of run can share one folder. Git ignores inputs/. Never commit a results file.
 //

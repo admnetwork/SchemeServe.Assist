@@ -5,7 +5,7 @@
 // Each call gives one line in chat-probe.jsonl as soon as it ends. A second run with the same folder continues: it takes
 // the saved calls and makes the missing ones. A failed call stays failed. Only --retry-failed sends it again, and then
 // the file holds both records.
-// The raw lines of a call go to raw/<call id>.jsonl for the first run of each effort, and for each call that is not ok.
+// The raw lines of each call go to raw/<call id>.jsonl, so that no content in an unknown shape is lost.
 
 import { REASONING_EFFORTS, type ReasoningEffort } from "../src/worker/model";
 import { refuseOtherRuns } from "./active-runs";
@@ -22,6 +22,9 @@ export const PLATFORM_LIMIT_MS = 235_000;
 // The earlier stops came between 235.0 and 235.3 s. A stream that still gives parts after 240 s passed the limit.
 const PAST_LIMIT_MS = 240_000;
 const NEAR_LIMIT_MS = 230_000;
+
+// A reply whose parts all arrive in less than this time came from a buffer, or it was complete before it was sent.
+const LEAST_SPAN_MS = 50;
 
 // A conversation that still calls tools after this count of model calls stops. It protects the shared rate limit.
 const MAX_CALLS = 8;
@@ -42,11 +45,13 @@ export type ProbeDeps = {
   ownPid: number;
 };
 
-// The times of one call in milliseconds, on one clock. A time is null when the event did not occur.
-export type CallTimes = { openMs: number | null; firstPartMs: number | null; firstReasoningMs: number | null; firstTextMs: number | null; firstToolCallMs: number | null; lastPartMs: number | null; totalMs: number };
+// The times of one call in milliseconds, on one clock. spanMs is the time from the first part to the last part. A time is null when the event did not occur.
+export type CallTimes = { openMs: number | null; firstPartMs: number | null; firstReasoningMs: number | null; firstTextMs: number | null; firstToolCallMs: number | null; lastPartMs: number | null; spanMs: number | null; totalMs: number };
 
 // error is an error kind of the adapter, or one of: cut (no finish reason), length or content_filter (the finish reason),
 // error-part (the stream held an error), no-end (the Worker reply stopped), or http-<status>.
+// marks holds what a person must look at in a call: unknown-shape (content that the reader did not take), unparsed-part
+// (a part that is not JSON), and no-finish-reason (the stream ended with [DONE] and gave no finish reason).
 export type CallRecord = Omit<ChatReadResult, "first" | "last"> & {
   id: string;
   scenario: ScenarioName;
@@ -57,6 +62,7 @@ export type CallRecord = Omit<ChatReadResult, "first" | "last"> & {
   promptHash: string;
   model: string | null;
   status: "ok" | "failed" | "timed-out";
+  marks: string[];
   error?: string;
   platformStatus?: number;
   platformCode?: number;
@@ -104,15 +110,18 @@ export function parseProbeArgs(argv: readonly string[]): ProbeArgs {
 
 type Conversation = { scenario: ScenarioName; effort: ReasoningEffort; run: number };
 
-// The efforts take turns in each run, so that a slow period of the platform does not fall on one effort.
+// The efforts take turns in each run, so that a slow period of the platform does not fall on one effort. Each run starts
+// with the next effort, so that the first place, which has the coldest prompt cache, does not always go to max.
 function conversations({ mode, runs }: ProbeArgs): Conversation[] {
   const list: Conversation[] = [];
   for (let run = 1; run <= runs; run += 1) {
+    const first = (run - 1) % REASONING_EFFORTS.length;
+    const efforts = [...REASONING_EFFORTS.slice(first), ...REASONING_EFFORTS.slice(0, first)];
     if (mode === "long") list.push({ scenario: "long", effort: "max", run });
-    else if (mode === "smoke") for (const effort of REASONING_EFFORTS) list.push({ scenario: "smoke", effort, run });
+    else if (mode === "smoke") for (const effort of efforts) list.push({ scenario: "smoke", effort, run });
     else {
-      for (const effort of REASONING_EFFORTS) list.push({ scenario: "answer", effort, run }, { scenario: "rounds", effort, run });
-      if (run === 1) for (const effort of REASONING_EFFORTS) list.push({ scenario: "answer-no-usage", effort, run });
+      for (const effort of efforts) list.push({ scenario: "answer", effort, run }, { scenario: "rounds", effort, run });
+      if (run === 1) for (const effort of efforts) list.push({ scenario: "answer-no-usage", effort, run });
     }
   }
   return list;
@@ -127,6 +136,7 @@ function times(pick: (at: At) => number, read: ChatReadResult, open: At | null, 
     firstTextMs: ms(read.first.text),
     firstToolCallMs: ms(read.first.toolCall),
     lastPartMs: ms(read.last),
+    spanMs: read.first.part === null || read.last === null ? null : pick(read.last) - pick(read.first.part),
     totalMs: pick(total),
   };
 }
@@ -219,9 +229,14 @@ async function makeCall(args: ProbeArgs, sent: Sent, promptHash: string, deps: P
   if (failure.error === undefined && !late) {
     if (end === null) failure = { error: "no-end" };
     else if (read.errorParts > 0) failure = { error: "error-part" };
-    else if (read.finishReason === null) failure = { error: "cut" };
+    else if (read.finishReason === null) failure = read.done ? {} : { error: "cut" };
     else if (read.finishReason !== "stop" && read.finishReason !== "tool_calls") failure = { error: read.finishReason };
   }
+  const marks = [
+    ...(read.unknown.length > 0 ? ["unknown-shape"] : []),
+    ...(read.unparsed > 0 ? ["unparsed-part"] : []),
+    ...(read.finishReason === null && read.done ? ["no-finish-reason"] : []),
+  ];
   const total: At = end ?? { worker: last.worker, client: clientMs() };
   const all: ChatReadResult = { ...read, first, last: lastPart };
   const record: CallRecord = {
@@ -234,6 +249,7 @@ async function makeCall(args: ProbeArgs, sent: Sent, promptHash: string, deps: P
     promptHash,
     model,
     status: late ? "timed-out" : failure.error === undefined ? "ok" : "failed",
+    marks,
     ...(late ? {} : failure),
     streamed,
     tools,
@@ -261,7 +277,8 @@ function seconds(ms: number | null): string {
 function progressText(record: CallRecord): string {
   const { worker } = record;
   const state = record.status === "failed" ? `failed (${record.error})` : record.status;
-  return `Call ${record.id}: ${state}, first text ${seconds(worker.firstTextMs)}, first tool call ${seconds(worker.firstToolCallMs)}, total ${seconds(worker.totalMs)}, ${record.toolCalls.length} tool calls, tokens out ${record.tokens?.completionTokens ?? "not given"}.`;
+  const marks = record.marks.length === 0 ? "" : ` [${record.marks.join(", ")}]`;
+  return `Call ${record.id}: ${state}${marks}, first text ${seconds(worker.firstTextMs)}, first tool call ${seconds(worker.firstToolCallMs)}, total ${seconds(worker.totalMs)}, ${record.toolCalls.length} tool calls, tokens out ${record.tokens?.completionTokens ?? "not given"}.`;
 }
 
 function savedRecords(text: string | undefined): CallRecord[] {
@@ -297,7 +314,7 @@ export async function runProbe(args: ProbeArgs, outDir: string, deps: ProbeDeps)
         record = made.record;
         records.push(record);
         deps.append(path, `${JSON.stringify(record)}\n`);
-        if (item.run === 1 || record.status !== "ok" || record.unparsed > 0) deps.write(`${outDir}/raw/${id}${attempt === 1 ? "" : `~attempt-${attempt}`}.jsonl`, made.raw);
+        deps.write(`${outDir}/raw/${id}${attempt === 1 ? "" : `~attempt-${attempt}`}.jsonl`, made.raw);
         writeSummary(records, outDir, deps);
         deps.progress(progressText(record));
         failures = record.status === "ok" ? 0 : failures + 1;
@@ -320,7 +337,7 @@ function writeSummary(records: readonly CallRecord[], outDir: string, deps: Prob
 
 export type Spread = { count: number; median: number; min: number; max: number } | null;
 
-const TIME_NAMES = ["openMs", "firstPartMs", "firstReasoningMs", "firstTextMs", "firstToolCallMs", "totalMs"] as const;
+const TIME_NAMES = ["openMs", "firstPartMs", "firstReasoningMs", "firstTextMs", "firstToolCallMs", "spanMs", "totalMs"] as const;
 const TOKEN_NAMES = ["promptTokens", "cachedPromptTokens", "completionTokens", "reasoningTokens"] as const;
 
 type TimeSpreads = Record<(typeof TIME_NAMES)[number], Spread>;
@@ -347,6 +364,8 @@ export type ProbeSummary = {
   groups: ProbeGroup[];
   conversationTotalMs: Partial<Record<ReasoningEffort, Spread>>;
   finishReasons: Record<string, number>;
+  marks: Record<string, number>;
+  unknownShapes: Record<string, number>;
   reasoningFields: string[];
   usageWithoutOption: string;
   callsWithoutId: number;
@@ -382,10 +401,24 @@ function share(good: number, all: number, evidence: string): ProbeAnswer {
   return { answer: all === 0 ? "not measured" : good === all ? "yes" : good === 0 ? "no" : "sometimes", evidence };
 }
 
+// The model can write a code with a typographic hyphen or a dash.
+function plainHyphens(text: string): string {
+  return text.replace(/[\u2010-\u2015\u2212]/g, "-");
+}
+
+// Three decimals, because a span near zero is the finding.
+function spanText(values: readonly (number | null)[]): string {
+  const value = spread(values);
+  const exact = (ms: number) => `${(ms / 1000).toFixed(3)} s`;
+  return value === null ? "not measured" : `${exact(value.median)} (${exact(value.min)} to ${exact(value.max)})`;
+}
+
 function longStream(records: readonly CallRecord[]): ProbeAnswer {
   const atMax = records.filter((record) => record.effort === "max");
-  const passed = (record: CallRecord) => (record.worker.lastPartMs ?? 0) > (record.status === "ok" ? PLATFORM_LIMIT_MS : PAST_LIMIT_MS);
-  const stopped = (record: CallRecord) => record.status === "failed" && record.worker.totalMs >= NEAR_LIMIT_MS && record.worker.totalMs <= PAST_LIMIT_MS;
+  // The model ended the stream itself, with a normal end or with a finish reason such as length.
+  const ended = (record: CallRecord) => record.status === "ok" || (record.status === "failed" && record.error === record.finishReason);
+  const passed = (record: CallRecord) => (record.worker.lastPartMs ?? 0) > (ended(record) ? PLATFORM_LIMIT_MS : PAST_LIMIT_MS);
+  const stopped = (record: CallRecord) => record.status === "failed" && !ended(record) && record.worker.totalMs >= NEAR_LIMIT_MS && record.worker.totalMs <= PAST_LIMIT_MS;
   const past = atMax.filter(passed);
   const cut = atMax.filter(stopped);
   const measured = atMax.some((record) => record.scenario === "long") || past.length + cut.length > 0;
@@ -398,6 +431,7 @@ export function summarise(records: readonly CallRecord[]): ProbeSummary {
   const ok = records.filter((record) => record.status === "ok");
   const withTools = ok.filter((record) => record.tools);
   const streamedCalls = withTools.filter((record) => record.toolCalls.length > 0);
+  const inParts = streamedCalls.filter((record) => record.streamed === true && record.parts > 1 && (record.worker.spanMs ?? 0) >= LEAST_SPAN_MS);
   const several = ok.filter((record) => record.toolCalls.length > 1);
   const mixed = several.filter((record) => record.text.trim() !== "");
 
@@ -406,7 +440,7 @@ export function summarise(records: readonly CallRecord[]): ProbeSummary {
   const complete = talks.filter((talk) => {
     const good = talk.filter((record) => record.status === "ok");
     const final = good.at(-1);
-    return good.filter((record) => record.call > 1).length >= 3 && final !== undefined && final.toolCalls.length === 0 && final.text.includes(scenarioOf("rounds").expects!);
+    return good.filter((record) => record.call > 1).length >= 3 && final !== undefined && final.toolCalls.length === 0 && plainHyphens(final.text).includes(scenarioOf("rounds").expects!);
   });
   const finished = talks.filter((talk) => talk.some((record) => record.status === "ok" && record.toolCalls.length === 0));
 
@@ -439,9 +473,9 @@ export function summarise(records: readonly CallRecord[]): ProbeSummary {
     calls: records.length,
     questions: {
       streamWithTools: share(
-        streamedCalls.filter((record) => record.streamed === true && record.parts > 1).length,
+        inParts.length,
         streamedCalls.length,
-        `${streamedCalls.filter((record) => record.streamed === true && record.parts > 1).length} of ${streamedCalls.length} replies with a tool call came as a stream of more than one part.`,
+        `${inParts.length} of ${streamedCalls.length} replies with a tool call came as a stream whose parts arrived over ${LEAST_SPAN_MS} ms or more. Time from the first part to the last part: ${spanText(streamedCalls.map((record) => record.worker.spanMs))} at the Worker, ${spanText(streamedCalls.map((record) => record.client.spanMs))} at the client.`,
       ),
       textAndSeveralCalls: {
         answer: mixed.length > 0 ? "yes" : streamedCalls.length === 0 ? "not measured" : "not proven",
@@ -462,6 +496,8 @@ export function summarise(records: readonly CallRecord[]): ProbeSummary {
         spread(finished.filter((talk) => talk[0]!.effort === effort).map((talk) => talk.reduce((sum, record) => sum + (record.status === "ok" ? record.worker.totalMs : 0), 0))),
       ]),
     ),
+    marks: tally(records.flatMap((record) => record.marks)),
+    unknownShapes: tally(records.flatMap((record) => record.unknown)),
     finishReasons: tally(records.map((record) => record.finishReason ?? "none")),
     reasoningFields: [...new Set(records.flatMap((record) => record.reasoningFields))],
     usageWithoutOption: `${lastUsage(notAsked)} of ${notAsked.length}`,
@@ -484,7 +520,7 @@ export function summaryText(summary: ProbeSummary): string {
   const tokens = (value: Spread) => (value === null ? "-" : String(value.median));
   const rows = summary.groups.map(
     ({ effort, scenario, ok, calls, worker, client, tokens: counts }) =>
-      `| ${effort} | ${scenario} | ${ok}/${calls} | ${time(worker.firstTextMs)} | ${time(client.firstTextMs)} | ${time(worker.firstToolCallMs)} | ${time(worker.totalMs)} | ${tokens(counts.promptTokens)} | ${tokens(counts.cachedPromptTokens)} | ${tokens(counts.completionTokens)} | ${tokens(counts.reasoningTokens)} |`,
+      `| ${effort} | ${scenario} | ${ok}/${calls} | ${time(worker.firstPartMs)} | ${time(worker.firstReasoningMs)} | ${time(worker.firstTextMs)} | ${time(client.firstTextMs)} | ${time(worker.firstToolCallMs)} | ${time(worker.totalMs)} | ${tokens(counts.promptTokens)} | ${tokens(counts.cachedPromptTokens)} | ${tokens(counts.completionTokens)} | ${tokens(counts.reasoningTokens)} |`,
   );
   return [
     `Model ${summary.model ?? "not known"}, ${summary.calls} calls, prompt hash ${summary.promptHash ?? "none"}.`,
@@ -492,12 +528,14 @@ export function summaryText(summary: ProbeSummary): string {
     ...Object.entries(summary.questions).map(([key, { answer, evidence }]) => `- ${QUESTION_TEXT[key as keyof ProbeSummary["questions"]]} ${answer}. ${evidence}`),
     `- Token counts in the last part with no include_usage: ${summary.usageWithoutOption} streams.`,
     `- Reasoning fields: ${summary.reasoningFields.join(", ") || "none"}. Finish reasons: ${JSON.stringify(summary.finishReasons)}.`,
+    `- Marked calls: ${JSON.stringify(summary.marks)}. Content in an unknown shape: ${Object.entries(summary.unknownShapes).map(([shape, count]) => `\`${shape}\` in ${count} calls`).join(", ") || "none"}.`,
     `- Tool calls with no id: ${summary.callsWithoutId}. Tool calls with broken arguments: ${summary.brokenCalls}.`,
     "",
     "Each time is the median, with the least and the most. The Worker clock is the time inside the eval Worker. The client clock is the time at the runner.",
+    "The order of the efforts changes in each run. Each run sends the same prompts, so the prompt cache can make a later call faster. The table gives the cached tokens.",
     "",
-    "| Effort | Scenario | OK | First text, Worker | First text, client | First tool call, Worker | Total, Worker | Tokens in | Cached | Tokens out | Reasoning |",
-    "|---|---|---|---|---|---|---|---|---|---|---|",
+    "| Effort | Scenario | OK | First part, Worker | First reasoning, Worker | First text, Worker | First text, client | First tool call, Worker | Total, Worker | Tokens in | Cached | Tokens out | Reasoning |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ...rows,
     "",
     ...REASONING_EFFORTS.map((effort) => `- Model time of a whole rounds conversation at ${effort}: ${time(summary.conversationTotalMs[effort] ?? null)}.`),

@@ -53,8 +53,8 @@ The liability rate rises by 10% for each claim in the last three years.`;
 const ANSWER = "Which pages does this scheme have, and what are the main reasons that it refers a case? Answer in about 100 words from the summary that you have. You do not need a tool.";
 
 export const CHAT_SCENARIOS = {
-  // One short call with a text and a tool call, for the smoke run.
-  smoke: { question: 'Read the page "Premises".', tools: true, includeUsage: true },
+  // One short call with a text and two reads that do not depend on each other, for the smoke run.
+  smoke: { question: 'Read the page "Premises", and also search the rules for "thatched".', tools: true, includeUsage: true },
   // A plain answer with the tools on offer. It measures the time to the first words.
   answer: { question: ANSWER, tools: true, includeUsage: true },
   // The same call with no stream_options. It shows whether the token counts come without the option.

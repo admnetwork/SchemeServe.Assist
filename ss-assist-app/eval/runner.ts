@@ -131,7 +131,9 @@ function defaultConfigurations(evalSet: EvalSet): readonly Configuration[] {
 }
 
 export const DEFAULT_BASE_URL = "http://localhost:8790";
-export const MIN_INTERVAL_MS = 3000;
+// 3,000 ms is exactly the limit of 20 requests a minute that all Workers of the account share. 3,500 ms leaves room.
+// https://developers.cloudflare.com/workers-ai/platform/limits/ (read on 2026-12-24)
+export const MIN_INTERVAL_MS = 3500;
 export const DEFAULT_MAX_SETUP_ERRORS = 3;
 
 // One line of the results file: the record of the eval Worker, the configuration, the number of 429 answers

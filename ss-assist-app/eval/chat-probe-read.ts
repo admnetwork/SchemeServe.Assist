@@ -25,6 +25,8 @@ export type ShapeCount = { shape: string; count: number; firstPart: number };
 
 // parts counts the JSON parts. unparsed counts the parts that are not a JSON object. errorParts counts the JSON parts
 // with an error key. first.text is the first part whose text is more than white space.
+// unknown lists each shape that held content which the reader did not take, with its place, such as
+// "delta.content:[{type:string,text:string}]". The raw parts hold that content.
 export type ChatReadResult = {
   parts: number;
   text: string;
@@ -38,6 +40,7 @@ export type ChatReadResult = {
   done: boolean;
   unparsed: number;
   errorParts: number;
+  unknown: string[];
   shapes: ShapeCount[];
   first: { part: At | null; reasoning: At | null; text: At | null; toolCall: At | null };
   last: At | null;
@@ -58,6 +61,8 @@ export function parseJson(text: string): unknown {
 // Split server-sent events into the data of each event. A blank line ends an event.
 // Source: https://html.spec.whatwg.org/multipage/server-sent-events.html#parsing-an-event-stream
 export class SseReader {
+  // The count of lines that are not part of an event. A field name of the standard and a comment are known lines.
+  unknownLines = 0;
   private rest = "";
   private data: string[] = [];
 
@@ -88,6 +93,8 @@ export class SseReader {
       this.data = [];
     } else if (line.startsWith("data:")) {
       this.data.push(line.slice(5).replace(/^ /, ""));
+    } else if (!/^(?::|(?:data|event|id|retry)(?::|$))/.test(line)) {
+      this.unknownLines += 1;
     }
   }
 }
@@ -116,15 +123,51 @@ function tokensOf(usage: Record<string, unknown>): ReadTokens {
   return Object.fromEntries(Object.entries(all).filter(([, value]) => value !== undefined));
 }
 
-type OpenCall = { id: string | null; name: string; arguments: string; pieces: number };
-
 const REASONING_FIELDS = ["reasoning_content", "reasoning"];
+
+type OpenCall = { index: number; id: string | null; name: string; arguments: string; pieces: number };
+
+// null, an empty text, an empty list, and an empty object hold no content.
+function isEmpty(value: unknown): boolean {
+  return value === undefined || value === null || value === "" || (typeof value === "object" && Object.keys(value).length === 0);
+}
+
+// The places in a part that hold content in a shape that the reader does not take.
+function unknownIn(part: Record<string, unknown>, choice: unknown, delta: Record<string, unknown>): string[] {
+  const found: string[] = [];
+  const add = (place: string, value: unknown) => void found.push(`${place}:${shapeOf(value)}`);
+  const text = (place: string, value: unknown) => {
+    if (!isEmpty(value) && typeof value !== "string") add(place, value);
+  };
+  const calls = (place: string, value: unknown) => {
+    if (isEmpty(value)) return;
+    const known = (call: unknown) => {
+      if (!isObject(call)) return false;
+      const target = isObject(call.function) ? call.function : call;
+      return "name" in target || "arguments" in target ? isEmpty(target.arguments) || typeof target.arguments === "string" || isObject(target.arguments) : false;
+    };
+    if (!Array.isArray(value) || !value.every(known)) add(place, value);
+  };
+  if (Array.isArray(part.choices) && part.choices.length > 1) add("choices", part.choices);
+  if (!isEmpty(part.choices) && !isObject(choice)) add("choices", part.choices);
+  for (const [key, value] of Object.entries(delta)) {
+    if (key === "role") continue;
+    if (key === "content" || REASONING_FIELDS.includes(key)) text(`delta.${key}`, value);
+    else if (key === "tool_calls") calls("delta.tool_calls", value);
+    else if (!isEmpty(value)) add(`delta.${key}`, value);
+  }
+  text("response", part.response);
+  calls("tool_calls", part.tool_calls);
+  if (!["choices", "response", "tool_calls", "usage", "error"].some((key) => key in part)) add("part", part);
+  return found;
+}
 
 export class ChatRead {
   private readonly sse = new SseReader();
-  private readonly calls = new Map<number, OpenCall>();
+  private readonly calls: OpenCall[] = [];
+  private readonly unknown = new Set<string>();
   private readonly shapes = new Map<string, ShapeCount>();
-  private readonly out: Omit<ChatReadResult, "toolCalls" | "shapes"> = {
+  private readonly out: Omit<ChatReadResult, "toolCalls" | "shapes" | "unknown"> = {
     parts: 0,
     text: "",
     reasoningChars: 0,
@@ -179,6 +222,7 @@ export class ChatRead {
     if (isObject(choice) && typeof choice.finish_reason === "string" && choice.finish_reason !== "") out.finishReason = choice.finish_reason;
     const inner = isObject(choice) ? (choice.delta ?? choice.message) : undefined;
     const delta = isObject(inner) ? inner : {};
+    for (const place of unknownIn(part, choice, delta)) this.unknown.add(place);
 
     for (const field of REASONING_FIELDS) {
       const text = delta[field];
@@ -201,17 +245,32 @@ export class ChatRead {
     this.out.first.toolCall ??= at;
     const index = count(piece.index) ?? position;
     const target = isObject(piece.function) ? piece.function : piece;
-    const open = this.calls.get(index) ?? { id: null, name: "", arguments: "", pieces: 0 };
-    this.calls.set(index, open);
+    const id = typeof piece.id === "string" && piece.id !== "" ? piece.id : null;
+    const open = this.openCall(index, id, typeof target.name === "string" && target.name !== "");
     open.pieces += 1;
-    if (open.id === null && typeof piece.id === "string" && piece.id !== "") open.id = piece.id;
+    open.id ??= id;
     if (open.name === "" && typeof target.name === "string") open.name = target.name;
     if (typeof target.arguments === "string") open.arguments += target.arguments;
     else if (isObject(target.arguments)) open.arguments += JSON.stringify(target.arguments);
   }
 
+  // The call that a piece belongs to. A stream can give each whole call in its own part, with no index or with the index
+  // 0 on each. So a new id starts a new call. With no id, a name after a call that is already whole starts a new call.
+  private openCall(index: number, id: string | null, named: boolean): OpenCall {
+    const same = this.calls.filter((call) => call.index === index);
+    const known = id === null ? undefined : same.find((call) => call.id === id);
+    if (known !== undefined) return known;
+    const last = same.at(-1);
+    const next = last !== undefined && (id !== null && last.id !== null ? true : id === null && named && isObject(parseJson(last.arguments)));
+    if (last !== undefined && !next) return last;
+    const open: OpenCall = { index, id: null, name: "", arguments: "", pieces: 0 };
+    this.calls.push(open);
+    return open;
+  }
+
   result(): ChatReadResult {
-    const toolCalls = [...this.calls].sort(([a], [b]) => a - b).map(([, call]) => ({ ...call, valid: isObject(parseJson(call.arguments)) }));
-    return { ...this.out, toolCalls, shapes: [...this.shapes.values()] };
+    const toolCalls = [...this.calls].sort((a, b) => a.index - b.index).map(({ index: _index, ...call }) => ({ ...call, valid: isObject(parseJson(call.arguments)) }));
+    const unknown = [...this.unknown, ...(this.sse.unknownLines > 0 ? ["line outside an event"] : [])];
+    return { ...this.out, toolCalls, unknown, shapes: [...this.shapes.values()] };
   }
 }

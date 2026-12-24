@@ -175,7 +175,7 @@ describe("runE1 against the eval Worker with the fake AI binding", () => {
     expect(format).toEqual([undefined, undefined, false, true, undefined]);
   });
 
-  it("paces the calls at least 3 s apart, with no real sleep", async () => {
+  it("paces the calls at least 3.5 s apart, with no real sleep", async () => {
     const run = harness(correctSteps(CONFIGURATIONS, cases.slice(0, 4)));
     await runE1(run.options({ cases: cases.slice(0, 4) }));
     expect(run.callTimes).toHaveLength(20);
@@ -492,7 +492,7 @@ describe("readLines", () => {
 });
 
 describe("parseRunArgs", () => {
-  it("gives the defaults: the local base, four configurations with no tools:strict-on, 3 s, and no output folder", () => {
+  it("gives the defaults: the local base, four configurations with no tools:strict-on, 3.5 s, and no output folder", () => {
     const defaults = CONFIGURATIONS.filter((item) => item.key !== "tools:strict-on");
     expect(parseRunArgs([])).toEqual({ set: "e1", baseUrl: "http://localhost:8790", configurations: defaults, intervalMs: 3500, maxSetupErrors: 3, outDir: undefined });
     // tools with strict on hangs to the time limit (docs/model-results.md), so only its name runs it.
