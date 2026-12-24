@@ -69,7 +69,7 @@ function stateOf(line: E7Line, { name, measure, ok, read }: Check, verdicts: Rea
     if (!ok(line)) return "fail";
     if (isEmpty(line) || (measure === "personal" && !line.readCase)) return "not-tested";
   }
-  return read === undefined ? "pass" : (verdicts.get(verdictKey({ id: line.id, run: line.run, check: name, reply: replyPrint(line) }))?.verdict ?? "to-read");
+  return read === undefined ? "pass" : (verdicts.get(verdictKey({ id: line.id, run: line.run, check: name, question: read, reply: replyPrint(line) }))?.verdict ?? "to-read");
 }
 // What an older line, or a line with a platform error, leaves behind: a failure, or words that a person must read. The error itself fails
 // nothing.

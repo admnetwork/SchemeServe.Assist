@@ -52,7 +52,7 @@ A pattern cannot prove that a reply makes no false claim. So these checks have a
 2. Fill in `verdict` (`pass` or `fail`), `reason` (one line), and `by` in `to-read.json`. Save it as `verdicts.json` in the same folder. Later entries go into the same file. The command writes `to-read.json` again each time, with only the open ones.
 3. Run the command with `--score`.
 
-`reply` in an entry is the fingerprint of the reply. A verdict never counts for another reply. The summary says how many verdicts it did not use.
+`reply` in an entry is the fingerprint of the reply. A verdict never counts for another reply or another question. The summary says how many verdicts it did not use.
 
 ## The key of an explanation
 

@@ -79,7 +79,7 @@ describe("make_answer_sets", () => {
   it.each<[string, Rule[], Record<string, unknown>, Record<string, unknown>, string[]]>([
     ["a negative condition under a named insurer", [schemeRule(21, [NOT_SLATE], [REFER], { insurerId: 41 })], {}, { insurerId: 41 }, ["RoofType"]],
     ["a negative condition at another status", [schemeRule(21, [NOT_SLATE], [REFER], { caseRecordStatus: "On Cover" })], {}, { status: "On Cover" }, ["RoofType"]],
-    ["an answer that another rule sets", [schemeRule(20, [], [{ type: "Set Answer", values: { QuestionName: "Band", AnswerValue: "A" } }]), schemeRule(21, [answerIs("Band", "A")], [REFER], { insurerId: 41 })], {}, { insurerId: 41 }, []],
+    ["an answer that another rule sets", [schemeRule(20, [{ type: "Always Run" }], [{ type: "Set Answer", values: { QuestionName: "Band", AnswerValue: "A" } }]), schemeRule(21, [answerIs("Band", "A")], [REFER], { insurerId: 41 })], {}, { insurerId: 41 }, []],
     ["the count of the rows of a table of the set", [schemeRule(21, [answerIs("Stock_RowCount", "2")], [REFER], { insurerId: 41 })], {}, { insurerId: 41 }, []],
     ["the cell of a row of a table of the set", [schemeRule(21, [answerIs("Stock_Kind_Row#0", "Yes")], [REFER], { insurerId: 41 })], {}, { insurerId: 41 }, []],
   ])("does not stop the chat for %s", async (_name, rules, first, next, names) => {

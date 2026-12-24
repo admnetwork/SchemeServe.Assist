@@ -1,13 +1,19 @@
+import { rowCountNames } from "../../build/names";
 import { conditionQuestions, knownNames } from "../../checks/rules/missing-reference";
+import { parameterValue } from "../../checks/rules/types";
 import type { QuoteType } from "../../ingest/set-behaviour";
 import { buildNameIndex } from "../../question-set/names";
 import type { ParseIssue } from "../../question-set/parse";
+import { actionKind } from "../../rule-test/actions";
+import { evaluateCondition } from "../../rule-test/conditions";
+import { caseFacts } from "../../rule-test/facts";
 import type { RuleCondition } from "../../rules/types";
+import { syntheticCase } from "../../synthetic/case";
 import { answerGuard, heldParts } from "../../synthetic/held-values";
 import { makeSets, MAX_SETS, readGenerator, requestProblem, type GeneratorData, type MadeSet, type SetRequest } from "../../synthetic/make-sets";
 import { blockerText, countText, firedRules, FIXED_NOTE_TEXT, NOT_SURE_TEXT, openRules, READING_TEXT, reasonsForChat, STOP_TEXT, VERDICT_TEXT, verdictCounts } from "../../synthetic/outcome-words";
 import type { ScenarioOutcome } from "../../synthetic/scenario";
-import { counted, pageFrom, PAGE_CHARS } from "../index-text";
+import { counted, pageFrom, PAGE_CHARS, tally } from "../index-text";
 import { sourceText } from "../source-text";
 import { readArgs, type ChatTool, type SchemeRules } from "../tool";
 import { safeRule } from "../withheld";
@@ -51,27 +57,43 @@ const LISTS_CUT = "Some lists of rules are cut. Each one says how many of its ru
 const LISTS_CHARS = 4_000;
 const HELD = "withheld";
 
-// The questions that the switched-on rules test and that the set does not have, with the count of the rules. No answer can decide such a
-// condition. A name that code holds back is not in the list.
-// noRuleLeft is true when each switched-on rule that can give the outcome tests such a question.
-function questionsNotInSet({ rules: data, set }: GeneratorData, outcome: ScenarioOutcome): { absent: { name: string; rules: number }[]; noRuleLeft: boolean } {
-  const known = knownNames(buildNameIndex(set));
-  const { isHeldText } = answerGuard({ rules: data, set });
-  const counts = new Map<string, number>();
+// The names of the answers of the set. Core also makes the counts of the rows of each multi-row question, and one answer for each cell.
+function isAnswerOf(set: GeneratorData["set"]): (name: string) => boolean {
+  const index = buildNameIndex(set);
+  const tables = index.entries.filter(({ kind, multiRow }) => kind === "question" && multiRow).map(({ name }) => name);
+  const known = new Set([...knownNames(index), ...tables.flatMap((name) => [...rowCountNames(name), `${name}_DeletedTableRow`])]);
+  return (name) => known.has(name) || known.has(name.replace(/_Row#\d+$/, ""));
+}
+
+// The questions that the switched-on rules test, that the set does not have, and that no switched-on rule sets, with the count of the
+// rules. The rule test reads such an answer as empty (reading CONDITION_EMPTY_ANSWER), so a condition on it can still be true. A name
+// that code holds back is not in the list. noRuleLeft is true when code read each rule, and each rule that can give the outcome has
+// such a condition that is false.
+type NotInSet = { absent: { name: string; rules: number }[]; noRuleLeft: boolean };
+function questionsNotInSet({ rules: data, set }: GeneratorData, outcome: ScenarioOutcome, sets: readonly MadeSet[]): NotInSet {
+  if (sets.length === 0 || sets.every(({ state }) => state === "reached")) return { absent: [], noRuleLeft: false };
   const on = data.rules.filter(({ enabled }) => enabled);
-  for (const rule of on) {
+  const setByRule = new Set(on.flatMap(({ actions }) => actions.flatMap((action) => (action.actionTypeName?.startsWith("Set Answer") ? (parameterValue(action.parameters, "QuestionName") ?? []) : []))));
+  const isKnown = isAnswerOf(set);
+  const { isHeldText } = answerGuard({ rules: data, set });
+  const absentIn = (rule: (typeof on)[number]) => {
     const held = new Set(heldParts(rule, data.choiceQuestions).conditions);
-    for (const name of conditionQuestions(rule.conditions.filter((condition) => !held.has(condition)))) if (!known.has(name) && !isHeldText(name)) counts.set(name, (counts.get(name) ?? 0) + 1);
-  }
-  const gives = on.filter((rule) => (outcome.kind === "rule" ? rule.ruleId === outcome.ruleId : rule.actions.some(({ actionTypeName }) => actionTypeName?.toLowerCase() === outcome.kind)));
-  return {
-    absent: [...counts].map(([name, rules]) => ({ name, rules })).sort((a, b) => b.rules - a.rules),
-    noRuleLeft: gives.length > 0 && gives.every(({ conditions }) => conditionQuestions(conditions).some((name) => counts.has(name))),
+    return rule.conditions.flatMap((condition) => (held.has(condition) ? [] : conditionQuestions([condition]).flatMap((name) => (isKnown(name) || setByRule.has(name) || isHeldText(name) ? [] : [{ name, condition }]))));
   };
+  const found = new Map(on.map((rule) => [rule, absentIn(rule)]));
+  const absent = Object.entries(tally([...found.values()].flatMap((items) => [...new Set(items.map(({ name }) => name))]))).map(([name, rules]) => ({ name, rules }));
+
+  const [{ answers, scenario, status, insurerId }] = sets as readonly [MadeSet];
+  const facts = caseFacts(syntheticCase(set, answers.answers, scenario, status), { status, insurerId, insurerName: null, now: new Date(scenario.today) });
+  const gives = on.filter((rule) => (outcome.kind === "rule" ? rule.ruleId === outcome.ruleId : rule.actions.some((action) => actionKind(action) === outcome.kind)));
+  const isWhole = data.problems.length === 0 && data.rules.length === data.total;
+  const isReached = sets.some(({ state }) => state === "reached" || state === "not sure");
+  const isBlocked = (rule: (typeof on)[number]) => found.get(rule)!.some(({ condition }) => evaluateCondition(condition, facts).kind === "false");
+  return { absent, noRuleLeft: isWhole && !isReached && gives.length > 0 && gives.every(isBlocked) };
 }
 const MAX_NOT_IN_SET = 20;
-const NOT_IN_SET = "questionsNotInSet names each question that the switched-on rules test and that this version of the question set does not have, with the count of the rules. No answers can decide such a condition. If the outcome was not reached, tell the person the names.";
-const NO_RULE_LEFT = "Each rule that can give this outcome tests such a question. So no other insurer or seed helps: tell the person the cause, and do not call this tool again for this outcome.";
+const NOT_IN_SET = "questionsNotInSet names each question that the switched-on rules test and that this version of the question set does not have, with the count of the rules. The rule test reads such an answer as empty. Tell the person the names.";
+const NO_RULE_LEFT = "Each rule that can give this outcome needs a value in such an answer. So no other insurer, status, or seed helps: tell the person the cause, and do not call this tool again for this outcome.";
 
 // The first items of a list, with "x of y" when the list has more.
 function cut<K extends string, T>(key: K, list: readonly T[], limit: number) {
@@ -190,7 +212,7 @@ export const makeAnswerSets: ChatTool<Args> = {
     const { sets, stopped } = await makeSets(data, scheme, environment, request, work);
     if (stopped) return failed("The work stopped.", { kind: "stopped" });
 
-    const { absent, noRuleLeft } = questionsNotInSet(data, args.outcome);
+    const { absent, noRuleLeft } = questionsNotInSet(data, args.outcome, sets);
     const answer = (list: unknown[], note: string) =>
       ({
         state: "done",

@@ -35,6 +35,7 @@ describe("the made-up scheme", () => {
     const world = { noRoof: true } as const;
     expect([...(await questionsOf("saved", world)), ...(await questionsOf("published", world))].filter(({ name }) => name === "RoofType")).toEqual([]);
     expect(dataOf((await run("make_answer_sets", { outcome: "refer" }, world)).text)).toMatchObject({ questionsNotInSet: [{ name: "RoofType", rules: 920 }] });
+    expect((await run("make_answer_sets", { outcome: "refer" }, world)).text).toContain("do not call this tool again for this outcome");
     expect(dataOf((await run("compare_versions", {}, world)).text)).toMatchObject({ changes: [] });
   });
 

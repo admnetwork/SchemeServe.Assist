@@ -65,12 +65,14 @@ function countsOf(group: readonly Rule[]) {
 // The counts of the whole list, and of each insurer. A model that counts a long list makes errors, so code counts. An
 // insurer of the scheme with no rule is in the counts too, because the list of rules does not name it.
 export function ruleCounts({ rules, insurerNames, checkSources }: Pick<SchemeRules, "rules" | "insurerNames" | "checkSources">) {
-  const byInsurer = groupsOf(rules, (rule) => insurerLabel(rule.insurerId, insurerNames));
+  // By the id: two insurers can have the same name.
+  const byInsurer = groupsOf(rules, (rule) => String(rule.insurerId)).map(([, group]) => ({ id: group[0]!.insurerId, group }));
+  const nameOf = (id: number) => ({ insurer: insurerLabel(id, insurerNames), ...(id === 0 ? {} : { id }) });
   const withRules = new Set(rules.map(({ insurerId }) => insurerId));
   const empty = [...new Set(checkSources.insurerIds ?? [])].filter((id) => id !== 0 && !withRules.has(id));
   return {
     all: countsOf(rules),
-    insurers: [...byInsurer.map(([insurer, group]) => ({ insurer, ...countsOf(group) })), ...empty.map((id) => ({ insurer: insurerLabel(id, insurerNames), rules: 0 }))],
+    insurers: [...byInsurer.map(({ id, group }) => ({ ...nameOf(id), ...countsOf(group) })), ...empty.map((id) => ({ ...nameOf(id), rules: 0 }))],
     insurersWithNoRule: checkSources.insurerIds ? empty.length : "not known",
   };
 }
