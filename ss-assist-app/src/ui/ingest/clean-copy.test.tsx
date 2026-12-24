@@ -256,8 +256,10 @@ describe("an answer and a request after the review opened", () => {
     const line = "Wall: straw, seen by Quillet Exampleton";
     const rule = { testQuestionName: "ProposerName", warningText: null, testValue: "Quillet Exampleton", testParameter: null, testParameterColumnIndex: 0, testType: "EQUAL", testValueType: "String", actionType: "DisplayTrigger" };
     const template = SET.questionPages[0]!;
+    // A page trigger of the fixture makes each question "possibly in play", so this set has none.
     const set = {
       ...SET,
+      pageTriggers: [],
       questionPages: [{ ...template, questions: [...template.questions, { ...question("WallType"), text: "What are the walls made of?", ...list("Brick", "Stone") }], questionTriggers: [{ targetQuestion: "WallType", action: "Show", rules: [rule] }] }, ...SET.questionPages.slice(1)],
     };
     const api = server((body) => {
