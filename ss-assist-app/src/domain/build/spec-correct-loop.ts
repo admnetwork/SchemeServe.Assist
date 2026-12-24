@@ -1,0 +1,154 @@
+import type { SpecBuild } from "./spec-build";
+import type { Checklist } from "./spec-checklist";
+import { compareBuild } from "./spec-compare";
+import { applyCorrection, faultId, sendableFaults, type CorrectionChange, type CorrectionReply, type NotKept, type Refused } from "./spec-correct";
+import { correctionInput, type CorrectionInput } from "./spec-correct-input";
+import { faultWords } from "./spec-fault-words";
+import { setRequired, type RequiredChange, type RequiredKept } from "./spec-required";
+import type { SpecSection } from "./spec-sections";
+
+// The rounds of the correction of a built specification (slice 11 Task 33). Code sets required, compares the build with the
+// checklist, and the model gets one call for each section that has a fault. Then the same again, at most MAX_ROUNDS times.
+//
+// The module makes no call. The caller makes the call for next with correctionInputOf, and gives the outcome to
+// recordCorrection. The hook of the browser (useSpecBuild.ts) and E4 (eval/e4/build.ts) use the same functions, so E4
+// measures the product. Each state has a valid build, so the person can stop after each call and go on later.
+//
+// The calls go one after the other. A correction can add the question or the answer that the condition of another section
+// needs, and the next call must see it.
+
+// The first round corrects a section with the set of that time. The second round corrects what needed the correction of a
+// later section. A fault that is left after two tries is for the person.
+export const MAX_ROUNDS = 2;
+
+export type CorrectionFailure = "call-failed" | "unreadable";
+export type CorrectionCall = {
+  round: number;
+  sectionId: string;
+  durationMs: number;
+  // - corrected: the build has the changes of the reply.
+  // - not-kept: the changes did not apply, or they made the build worse.
+  // - no-change: the reply gave only reasons, or nothing.
+  outcome: "corrected" | "not-kept" | "no-change" | CorrectionFailure;
+};
+
+export type CorrectionState = {
+  build: SpecBuild;
+  checklist: Checklist;
+  // The next call, or null when the correction is complete.
+  next: { round: number; sectionId: string } | null;
+  // The sections that had a call in the round, and if one of these calls corrected a fault.
+  done: string[];
+  progress: boolean;
+  // The reason of the model for each fault that it did not correct, by faultId. Such a fault does not go again.
+  answers: Readonly<Record<string, string>>;
+  // The settings that code changed from the reply of the model, without a setting that changed back.
+  required: RequiredChange[];
+  // The questions that a rule of SchemeServe keeps optional.
+  kept: RequiredKept[];
+  changes: (CorrectionChange & { sectionId: string; round: number })[];
+  corrected: { sectionId: string; id: string; text: string }[];
+  // The replies that code did not use, or not all of it.
+  problems: { sectionId: string; round: number; notKept: NotKept | null; refused: Refused[] }[];
+  calls: CorrectionCall[];
+};
+
+export type OpenFault = { sectionId: string; id: string; text: string; reason: string | null };
+
+// The faults of the build as it is now, in words, with the reason of the model or null. Code sets each required setting, so
+// a required fault is here only when a rule of the set prevents it.
+export function openFaults({ build, checklist, answers }: Pick<CorrectionState, "build" | "checklist" | "answers">): OpenFault[] {
+  const items = new Map(checklist.sections.flatMap((section) => section.items).map((item) => [item.id, item]));
+  const textOf = new Map(build.set.questionPages.flatMap((page) => page.questions).flatMap((question) => [[question.formName, question.text ?? ""] as const, ...question.columns.map((column) => [`${question.formName ?? ""}_${column.formName ?? ""}`, column.text ?? ""] as const)]));
+  return compareBuild(checklist, build).flatMap(({ sectionId, faults }) =>
+    faults.map((fault) => {
+      const id = faultId(fault);
+      return { sectionId, id, text: faultWords(fault, fault.kind === "invented" ? undefined : items.get(fault.itemId), fault.kind === "missing" ? fault.text : (textOf.get(fault.name) ?? "")), reason: answers[id] ?? null };
+    }),
+  );
+}
+
+type Progress = Pick<CorrectionState, "build" | "checklist" | "answers" | "done" | "progress">;
+
+function faultsToSend({ build, checklist, answers }: Pick<Progress, "build" | "checklist" | "answers">, sectionId: string) {
+  return sendableFaults(compareBuild(checklist, build), sectionId).filter((fault) => answers[faultId(fault)] === undefined);
+}
+
+function openSections(state: Progress): string[] {
+  const comparisons = compareBuild(state.checklist, state.build);
+  return comparisons.filter(({ sectionId }) => sendableFaults(comparisons, sectionId).some((fault) => state.answers[faultId(fault)] === undefined)).map(({ sectionId }) => sectionId);
+}
+
+// The state with its next call. A round ends when each section with a fault had a call. The next round needs a correction in
+// this one, because a second call with the same input gives the same faults.
+function withNext(state: CorrectionState, round: number): CorrectionState {
+  const open = openSections(state);
+  const sectionId = open.find((id) => !state.done.includes(id));
+  if (sectionId !== undefined) return { ...state, next: { round, sectionId } };
+  if (open.length === 0 || round >= MAX_ROUNDS || !state.progress) return { ...state, next: null };
+  return { ...state, done: [], progress: false, next: { round: round + 1, sectionId: open[0]! } };
+}
+
+// The changes of both lists by question. A setting that went back to the setting of the reply is not a change.
+function mergeRequired(old: readonly RequiredChange[], next: readonly RequiredChange[]): RequiredChange[] {
+  const byName = new Map(old.map((change) => [change.name, change]));
+  for (const change of next) {
+    if (byName.has(change.name)) byName.delete(change.name);
+    else byName.set(change.name, change);
+  }
+  return [...byName.values()];
+}
+
+// Start with round 1. old is the state of an earlier correction of this build, when a section ran again or the person asked
+// for another try. Its reasons, changes, and calls stay.
+export function startCorrections(from: SpecBuild, checklist: Checklist, old?: CorrectionState): CorrectionState {
+  const { build, changes, kept } = setRequired(from, checklist);
+  const none = { answers: {}, changes: [], corrected: [], problems: [], calls: [] };
+  const { answers, changes: oldChanges, corrected, problems, calls } = old ?? none;
+  return withNext({ build, checklist, next: null, done: [], progress: false, answers, required: mergeRequired(old?.required ?? [], changes), kept, changes: oldChanges, corrected, problems, calls }, 1);
+}
+
+// The place of the next call in its round, for the progress text.
+export function roundPlace(state: CorrectionState): { n: number; of: number } {
+  const left = openSections(state).filter((id) => !state.done.includes(id)).length;
+  return { n: state.done.length + 1, of: state.done.length + left };
+}
+
+// The input of the next call, or null when there is none.
+export function correctionInputOf(state: CorrectionState, sections: readonly SpecSection[]): CorrectionInput | null {
+  const section = sections.find(({ id }) => id === state.next?.sectionId);
+  return section === undefined ? null : correctionInput(state.build, state.checklist, section, faultsToSend(state, section.id));
+}
+
+export type CorrectionOutcome = { reply: CorrectionReply } | { failure: CorrectionFailure };
+
+// Record the outcome of the call for next. A failed call keeps the build. Its faults go again in the next round, when
+// another section makes one. It never changes the input.
+export function recordCorrection(state: CorrectionState, outcome: CorrectionOutcome, durationMs: number): CorrectionState {
+  if (state.next === null) return state;
+  const { round, sectionId } = state.next;
+  const done = [...state.done, sectionId];
+  const callWith = (result: CorrectionCall["outcome"]) => [...state.calls, { round, sectionId, durationMs, outcome: result }];
+  if ("failure" in outcome) return withNext({ ...state, done, calls: callWith(outcome.failure) }, round);
+
+  const faults = faultsToSend(state, sectionId);
+  const words = new Map(openFaults(state).map(({ id, text }) => [id, text]));
+  const result = applyCorrection({ build: state.build, checklist: state.checklist, sectionId, faults, reply: outcome.reply });
+  const isCorrected = result.corrected.length > 0;
+  return withNext(
+    {
+      ...state,
+      build: result.build,
+      done,
+      progress: state.progress || isCorrected,
+      answers: { ...state.answers, ...Object.fromEntries(result.reasons.map(({ fault, reason }) => [fault, reason])) },
+      required: mergeRequired(state.required, result.required),
+      kept: setRequired(result.build, state.checklist).kept,
+      changes: [...state.changes, ...result.changes.map((change) => ({ ...change, sectionId, round }))],
+      corrected: [...state.corrected, ...result.corrected.map((fault) => ({ sectionId, id: faultId(fault), text: words.get(faultId(fault)) ?? "" }))],
+      problems: result.notKept === null && result.refused.length === 0 ? state.problems : [...state.problems, { sectionId, round, notKept: result.notKept, refused: result.refused }],
+      calls: callWith(result.notKept !== null ? "not-kept" : isCorrected ? "corrected" : "no-change"),
+    },
+    round,
+  );
+}
