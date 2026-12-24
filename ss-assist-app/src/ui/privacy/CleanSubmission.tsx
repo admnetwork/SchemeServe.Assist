@@ -27,7 +27,7 @@ export function CleanSubmission({ submission, session, fetch, onSessionEnded, on
     }),
     [submission],
   );
-  const { document, run, find, stop } = useFindPersonal({ session, fetch, onSessionEnded, given });
+  const { document, run, progress, find, stop } = useFindPersonal({ session, fetch, onSessionEnded, given });
   const line = useRef<HTMLParagraphElement>(null);
   useUnsent(true, onUnsent);
   const hasRun = run !== null;
@@ -42,7 +42,7 @@ export function CleanSubmission({ submission, session, fetch, onSessionEnded, on
       <p>{CLEAN_TEXT.lead}</p>
       <p>{CLEAN_TEXT.after}</p>
       {pages !== undefined && <p className="compare__note">{CLEAN_TEXT.pages(pages)}</p>}
-      <Search document={document} run={run} onFind={find} onStop={stop} line={line} />
+      <Search document={document} run={run} progress={progress} onFind={find} onStop={stop} line={line} />
       <Found document={document} run={run} line={line} onUse={onUse} />
     </section>
   );

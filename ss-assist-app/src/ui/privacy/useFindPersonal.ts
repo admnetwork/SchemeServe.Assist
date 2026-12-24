@@ -133,7 +133,7 @@ export function useFindPersonal({ session, fetch, onSessionEnded, given }: Optio
     setIsReading(false);
   }, [leave]);
 
-  return { document, run, isReading, refusal, usePasted, useFile, find, stop, remove };
+  return { document, run, progress: jobs.progress, isReading, refusal, usePasted, useFile, find, stop, remove };
 }
 
 // Blob.text() where the browser has it, else FileReader.

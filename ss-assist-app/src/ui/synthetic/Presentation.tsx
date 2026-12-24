@@ -99,17 +99,17 @@ export function Presentation({ set, presentations, test }: { set: MadeSet; prese
         )}
       </div>
       {isBusy && <p className="synthetic__hint">{TEXT.busy}</p>}
-      {run !== undefined && <Run run={run} test={test} />}
+      {run !== undefined && <Run run={run} test={test} progress={presentations.progress} />}
     </section>
   );
 }
 
-function Run({ run, test }: { run: PresentationRun; test: IngestTest }) {
+function Run({ run, test, progress }: { run: PresentationRun; test: IngestTest } & Pick<Presentations, "progress">) {
   const { status, document, startedAt, proof } = run;
   const done = document.sections.filter(({ state }) => state === "held" || state === "failed").length;
   return (
     <>
-      {status === "working" && <WorkingLine text={`Assist has ${done} of ${plural(document.sections.length, "section", "sections")}`} startedAt={startedAt} />}
+      {status === "working" && <WorkingLine text={(atWork) => `Assist has ${done} of ${plural(document.sections.length, "section", "sections")}${atWork}`} progress={progress} startedAt={startedAt} />}
       <ul className="synthetic__list" aria-label={`Sections of answer set ${document.setNumber}`}>
         {document.sections.map(({ title, state, failure }, index) => (
           <li key={index}>

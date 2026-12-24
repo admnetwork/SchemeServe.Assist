@@ -302,13 +302,21 @@ function CleanReviewNotes({ ingest: { state, cleanReview, choiceNote, sayRight }
 }
 
 // The progress of the model job, in fixed text with counts only.
-function progressText(progress: MappingProgress): string {
+function progressText(progress: MappingProgress, atWork: string): string {
   if (progress.step === "extract") return INGEST_COLUMN_TEXT.extracting;
   if (progress.step === "units") {
-    const done = `Mapping the facts: ${progress.done} of ${plural(progress.total, "unit", "units")} done.`;
+    const done = `Mapping the facts: ${progress.done} of ${plural(progress.total, "unit", "units")} done${atWork}.`;
     return progress.retrying === undefined ? done : `${done} ${retryingText(progress.retrying)}`;
   }
-  return `Clef is choosing options: ${progress.done} of ${plural(progress.total, "decision", "decisions")} done.`;
+  return `Clef is choosing options: ${progress.done} of ${plural(progress.total, "decision", "decisions")} done${atWork}.`;
+}
+
+// The text of the working line. The reads of the pages can go on after the reads of the scheme, so they come first.
+export function ingestText(state: Extract<Ingest["state"], { kind: "loading" | "mapping" }>, reads: Ingest["pageReads"]): (atWork: string) => string {
+  if (state.kind === "mapping") return (atWork) => progressText(state.progress, atWork);
+  const open = reads.filter(({ status }) => status === "waiting" || status === "reading").length;
+  if (open === 0) return () => INGEST_COLUMN_TEXT.reading;
+  return (atWork) => `Reading the pages with the vision model: ${reads.length - open} of ${plural(reads.length, "page", "pages")} done${atWork}.`;
 }
 
 export type IngestColumnProps = {
@@ -461,7 +469,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
             {state.kind !== "cleaning" && "submission" in state && <UnreadPagesNote pages={state.submission?.unreadPages} reads={ingest.pageReads} />}
             {(state.kind === "loading" || state.kind === "mapping") && (
               // One line for both states, so the time counts from the drop to the end of the mapping.
-              <WorkingLine text={state.kind === "loading" ? INGEST_COLUMN_TEXT.reading : progressText(state.progress)} />
+              <WorkingLine text={ingestText(state, ingest.pageReads)} progress={ingest.jobs.progress} />
             )}
             {state.kind === "failed" && (
               <>
@@ -480,7 +488,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
                 {state.review?.run !== undefined && <MappingRunNotes run={state.review.run} />}
                 <CleanReviewNotes ingest={ingest} />
                 <FactsReview ingest={ingest} />
-                {state.review?.run !== undefined && <MappingRunDetails run={state.review.run} onRetry={ingest.needsClean && ingest.cleanReview === null ? undefined : (unitId) => void ingest.retryUnit(unitId)} retrying={ingest.retrying} />}
+                {state.review?.run !== undefined && <MappingRunDetails run={state.review.run} onRetry={ingest.needsClean && ingest.cleanReview === null ? undefined : (unitId) => void ingest.retryUnit(unitId)} retrying={ingest.retrying} progress={ingest.jobs.progress} />}
                 {checkArea}
               </>
             )}

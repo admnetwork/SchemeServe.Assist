@@ -235,6 +235,7 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
           onName={setName}
           actions={activity.actions}
           importButton={importButton}
+          progress={jobs.progress}
         />
       )}
       {stopped && result === undefined && (

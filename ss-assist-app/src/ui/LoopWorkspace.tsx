@@ -1198,7 +1198,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // Only the rules view and the find panel give a rail. Below 1000 their Context then collapses to the rail first.
   let contextRail: { sources: number; notRead: number } | undefined;
   if (view.kind === "running") {
-    proposal = <LoopProgress stage={view.stage} title={view.title} startedAt={view.startedAt} />;
+    proposal = <LoopProgress stage={view.stage} title={view.title} startedAt={view.startedAt} progress={edit.progress} />;
   } else if (view.kind === "failed") {
     context = <ContextPart context={{ sources: view.sources, notRead: [] }} />;
     proposal = <LoopFailure stage={view.stage} issue={view.issue} readOnly={readOnly} />;
@@ -1728,7 +1728,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         width={width}
         storage={storage}
         conversation={
-          <Conversation environment={environment} messages={loop.messages} chat={chatOn} />
+          <Conversation environment={environment} messages={loop.messages} chat={chatOn} working={caseRequest.busy ? caseJobs.progress : requests.busy ? requests.progress : undefined} />
         }
         composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, reset: chat.reset && newConversation, offerOff: chatSettings.data === undefined, settings: { ...chatSettings, asks: (next) => (next === "real" && ingest.cleanToLose() ? CLEAN_TEXT.asks : undefined), onAgreed: ingest.dropClean }, sources: { items: sourceItems, set: sources.set, shareAll: sources.shareAll }, feedback, report } : undefined} />}
         lastReply={lastReply}

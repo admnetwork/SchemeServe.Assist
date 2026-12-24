@@ -317,5 +317,5 @@ export function useRulesRequest({ session, fetch, onSessionEnded, loop, data, on
     [data, session, jobs, say, setDraft, run],
   );
 
-  return { busy, send, apply, action, actionDone, showTest };
+  return { busy, progress: jobs.progress, send, apply, action, actionDone, showTest };
 }

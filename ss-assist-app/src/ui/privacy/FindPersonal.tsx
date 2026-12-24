@@ -6,6 +6,7 @@ import { documentParts, findPersonal, imageCount, isListWhole, isShortList } fro
 import type { CleanCopy } from "../../domain/privacy/replace";
 import type { UnitFailureKind } from "../ingest/mapping-run";
 import { CONVERT_REFUSAL } from "../ingest/SubmissionDrop";
+import type { ModelProgress } from "../parts/model-progress";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
@@ -61,7 +62,7 @@ const listOf = (all: readonly string[]) => new Intl.ListFormat("en-GB").format(a
 type Props = { session: Session; fetch: FetchLike; onSessionEnded: () => void; onUnsent?: ReportUnsent };
 
 export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props) {
-  const { document, run, isReading, refusal, usePasted, useFile, find, stop, remove } = useFindPersonal({ session, fetch, onSessionEnded });
+  const { document, run, progress, isReading, refusal, usePasted, useFile, find, stop, remove } = useFindPersonal({ session, fetch, onSessionEnded });
   const [pasted, setPasted] = useState("");
   useUnsent(document !== null || isReading || pasted.trim() !== "", onUnsent);
   const id = useId();
@@ -112,7 +113,7 @@ export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props
         </>
       ) : (
         <>
-          <Search document={document} run={run} onFind={find} onStop={stop} onRemove={remove} line={line} />
+          <Search document={document} run={run} progress={progress} onFind={find} onStop={stop} onRemove={remove} line={line} />
           <Found document={document} run={run} line={line} />
         </>
       )}
@@ -120,9 +121,9 @@ export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props
   );
 }
 
-type SearchProps = { document: PersonalDocument; run: PersonalRun | null; onFind: () => void; onStop: () => void; onRemove?: () => void; line: RefObject<HTMLParagraphElement> };
+type SearchProps = { document: PersonalDocument; run: PersonalRun | null; progress?: ModelProgress; onFind: () => void; onStop: () => void; onRemove?: () => void; line: RefObject<HTMLParagraphElement> };
 
-export function Search({ document, run, onFind, onStop, onRemove, line }: SearchProps) {
+export function Search({ document, run, progress, onFind, onStop, onRemove, line }: SearchProps) {
   const isWorking = run?.status === "working";
   const count = useMemo(() => run?.parts.length ?? documentParts(document.text).length, [run, document]);
   const answered = run?.parts.filter(({ state }) => state === "answered").length ?? 0;
@@ -168,7 +169,7 @@ export function Search({ document, run, onFind, onStop, onRemove, line }: Search
           </button>
         )}
       </div>
-      {isWorking && <WorkingLine text={`Assist has the answer for ${answered} of ${plural(count, "part", "parts")}`} startedAt={run.startedAt} />}
+      {isWorking && <WorkingLine text={(atWork) => `Assist has the answer for ${answered} of ${plural(count, "part", "parts")}${atWork}`} progress={progress} startedAt={run.startedAt} />}
       {isWorking && <p className="synthetic__hint">{TEXT.slow}</p>}
     </>
   );

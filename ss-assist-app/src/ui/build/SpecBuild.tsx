@@ -22,6 +22,7 @@ import { Disclosure, ReasonForm } from "./choice-parts";
 import { HandOverStep, type HandOverActions } from "./HandOverStep";
 import { callFailureText } from "./spec-calls";
 import { CORRECTION_TEXT, SpecCorrection, TextList } from "./SpecCorrection";
+import type { ModelProgress } from "../parts/model-progress";
 import { failedParts, sectionCount, SpecSuggestions, SUGGEST_TEXT } from "./SpecSuggestions";
 import { NotUsed, PlanStep, SectionText, SPEC_PLAN_TEXT, SpecReadView } from "./SpecPlan";
 import { isBuilding, type SpecBuildState, type SpecSource, type SpecWork } from "./useSpecBuild";
@@ -132,9 +133,10 @@ type Props = {
   onName: (name: string) => void;
   actions: HandOverActions;
   importButton: Ref<HTMLButtonElement>;
+  progress?: ModelProgress;
 };
 
-export function SpecBuild({ source, spec, reference, reading, name, suggested, onName, actions, importButton }: Props) {
+export function SpecBuild({ source, spec, reference, reading, name, suggested, onName, actions, importButton, progress }: Props) {
   const { plan, planProblems, build, work, result, base } = spec;
   const { sections } = source.read;
   // The person can use the build while the last calls only suggest questions.
@@ -165,7 +167,7 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
   const off = work !== undefined || reading;
   return (
     <div ref={top} className="build-steps">
-      <Status spec={spec} sections={sections} reasons={state?.reasons.length} focus={status} off={off} onStop={then(spec.stop)} onGoOn={then(spec.goOn)} />
+      <Status progress={progress} spec={spec} sections={sections} reasons={state?.reasons.length} focus={status} off={off} onStop={then(spec.stop)} onGoOn={then(spec.goOn)} />
       <SpecReadView source={source} />
       {baseFails.length > 0 && (
         <div className="error" role="alert">
@@ -241,10 +243,10 @@ function countOnPage(spec: SpecBuildState, pageId: string | null): number {
   return sectionsOf(spec).flatMap(itemsOf).filter((item) => (item.kind === "question" || item.kind === "table") && item.pageId === pageId).length;
 }
 
-type StatusProps = { spec: SpecBuildState; sections: readonly SpecSection[]; reasons: number | undefined; focus: Ref<HTMLDivElement>; off: boolean; onStop: () => void; onGoOn: () => void };
+type StatusProps = { progress?: ModelProgress; spec: SpecBuildState; sections: readonly SpecSection[]; reasons: number | undefined; focus: Ref<HTMLDivElement>; off: boolean; onStop: () => void; onGoOn: () => void };
 
 // The one line that tells the state. It stays in view while the person scrolls, with the button that stops the work.
-function Status({ spec, sections, reasons, focus, off, onStop, onGoOn }: StatusProps) {
+function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn }: StatusProps) {
   const { work, plan, planProblems, build } = spec;
   const counts = countsOf(spec);
   const isStop = build === undefined ? planProblems.length > 0 : reasons !== 0;
@@ -257,7 +259,8 @@ function Status({ spec, sections, reasons, focus, off, onStop, onGoOn }: StatusP
               key={work.startedAt}
               live={false}
               startedAt={work.startedAt}
-              text={workText(work, sections, reasons, spec.suggest)}
+              progress={progress}
+              text={(atWork) => workText(work, sections, atWork, reasons, spec.suggest)}
             />
           ) : (
             statusText(spec, counts, reasons)
@@ -281,11 +284,11 @@ function Status({ spec, sections, reasons, focus, off, onStop, onGoOn }: StatusP
   );
 }
 
-function workText(work: SpecWork, sections: readonly SpecSection[], reasons = 0, suggest?: SuggestState): string {
+function workText(work: SpecWork, sections: readonly SpecSection[], atWork: string, reasons = 0, suggest?: SuggestState): string {
   if (work.step === "plan") return SPEC_BUILD_TEXT.planning;
   if (work.step === "suggest") {
     const { done, of } = suggest === undefined ? { done: 0, of: 0 } : progressOf(suggest);
-    return `${SUGGEST_TEXT.working} ${SUGGEST_TEXT.progress(done, of)} ${reasons === 0 ? SUGGEST_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}`;
+    return `${SUGGEST_TEXT.working} ${SUGGEST_TEXT.progress(done, of, atWork)} ${reasons === 0 ? SUGGEST_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}`;
   }
   const title = sections.find(({ id }) => id === work.sectionId)?.title ?? "";
   return work.step === "correct" ? CORRECTION_TEXT.working(work.round, work.n, work.of, title) : SPEC_BUILD_TEXT.building(work.n, work.of, title);

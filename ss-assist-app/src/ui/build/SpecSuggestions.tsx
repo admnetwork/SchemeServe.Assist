@@ -21,7 +21,7 @@ export const SUGGEST_TEXT = {
   working: "Assist looks for questions that the specification needs but does not ask for.",
   ready: "The build is ready, and you can use it now.",
   count: (count: number) => `Assist suggests ${plural(count, "question", "questions")} that the specification needs. Look at the list below.`,
-  progress: (done: number, of: number) => `${done} of ${of} parts of the specification are complete.`,
+  progress: (done: number, of: number, atWork = "") => `${done} of ${of} parts of the specification are complete${atWork}.`,
   notRead: (count: number) => `Assist did not read ${plural(count, "section", "sections")} for missing questions.`,
   none: "Assist found no question that is missing. It can miss one, so read the rules of the specification too.",
   notAvailable: "The suggestions are not available. The build did not change.",

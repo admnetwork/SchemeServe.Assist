@@ -3,7 +3,9 @@ import type { EnvironmentName } from "../client/environments";
 import { ChatReplyView } from "./chat/ChatReplyView";
 import { useFollow } from "./chat/useFollow";
 import { Greeting } from "./EmptyPanels";
+import type { ModelProgress } from "./parts/model-progress";
 import { MethodBadge } from "./parts/MethodBadge";
+import { WorkingLine } from "./parts/WorkingLine";
 import type { Message } from "./useLoop";
 
 type ConversationProps = {
@@ -11,7 +13,11 @@ type ConversationProps = {
   messages: Message[];
   // True when the page has the chat (slice 13 Task 10).
   chat?: boolean;
+  // The model call of a request in words on cases or rules. It is absent when no such request is in progress.
+  working?: ModelProgress;
 };
+
+const WORKING_TEXT = "Assist is working on your request";
 
 export const FOLD_TEXT = {
   show: (count: number) => `Show ${count} earlier saved ${count === 1 ? "change" : "changes"}`,
@@ -58,7 +64,7 @@ function Bubble({ message, folded }: { message: Message; folded?: ReactNode }) {
 // The messages of this session. A proposal shows in the proposal panel, so the conversation has no proposal links.
 // The "This session" strip of the proposal panel selects an earlier proposal.
 // The older history lines of a request fold above its latest line. The person opens them with the button.
-export function Conversation({ environment, messages, chat = false }: ConversationProps) {
+export function Conversation({ environment, messages, chat = false, working }: ConversationProps) {
   const list = useRef<HTMLOListElement>(null);
   useFollow(list, messages.length, chat);
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
@@ -119,6 +125,12 @@ export function Conversation({ environment, messages, chat = false }: Conversati
           </li>
         );
       })}
+      {/* The line is its own live region, so that the log does not say it too. */}
+      {working !== undefined && (
+        <li className="message-bubble" aria-live="off">
+          <WorkingLine text={WORKING_TEXT} progress={working} size="small" />
+        </li>
+      )}
     </ol>
   );
 }

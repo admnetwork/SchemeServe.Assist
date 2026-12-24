@@ -127,7 +127,7 @@ export function usePresentation({ session, fetch, onSessionEnded, generator, sch
     settle(own.set, "stopped", { ...own.document, sections: stoppedSections(own.document.sections) });
   }, [settle, finish]);
 
-  return { runs, isWorking: [...runs.values()].some(({ status }) => status === "working"), write, stop };
+  return { runs, progress: jobs.progress, isWorking: [...runs.values()].some(({ status }) => status === "working"), write, stop };
 }
 
 export type Presentations = ReturnType<typeof usePresentation>;
