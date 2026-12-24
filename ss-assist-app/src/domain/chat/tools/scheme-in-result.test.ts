@@ -87,6 +87,15 @@ describe("read_open_scheme", () => {
     expect(dataOf(result.content)).toEqual({ scheme: STATE.scheme });
   });
 
+  it("says nothing about the scheme when the person does not share it", () => {
+    const off: ChatState = { ...STATE, shares: { scheme: 0, case: 0, submission: 0 } };
+    const [, result] = openSchemeMessages(off, "page-1", true);
+    expect(result.content).toContain("The person does not share the open scheme with you.");
+    expect(result.content).toContain("They can be out of date");
+    expect(result.content).not.toMatch(/40001|Synthetic|published/);
+    expect(openSchemeKey(off)).toBe("not shared");
+  });
+
   it("has another key for another id, name, or version, and none with no scheme", () => {
     const key = (over: object) => openSchemeKey({ ...OPEN, scheme: { schemeId: 1, name: "A", version: "saved", ...over } });
     expect(new Set([key({}), key({ schemeId: 2 }), key({ name: "B" }), key({ version: "published" })]).size).toBe(4);

@@ -4,7 +4,7 @@ import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { writeReach } from "../../test/write-reach";
 import { CHAT_TOOLS, runCall } from "../domain/chat/registry";
-import type { ChatState, ChatViews, ToolCall } from "../domain/chat/tool";
+import type { CaseData, ChatState, ChatViews, SubmissionData, ToolCall } from "../domain/chat/tool";
 import { createApiClient } from "./api";
 import { publishQuestionSet } from "./question-sets";
 import { chatPorts, newReadStore } from "../ui/chat/chat-ports";
@@ -134,10 +134,29 @@ const CALLS: Record<string, unknown> = {
   read_ratings: {},
   read_open_scheme: {},
   read_checks: {},
+  read_case: {},
+  read_case_answers: {},
+  read_submission: {},
+  read_submission_facts: {},
+};
+// The case and the submission of the page (slice 13 Task 14).
+const RECORD = { caseRecordId: 790001, schemeId: 13, riskGroupIds: [], values: { CaseId: 620001 } };
+const CASE: CaseData = { openId: "case-1", caseId: 620001, records: 1, record: RECORD, history: null, referrals: null, answers: { ok: true, answers: [] }, client: { kind: "not-read", clientId: null }, notRead: [] };
+const SUBMISSION: SubmissionData = {
+  submission: { name: "made-up.txt", kind: "text", text: "Made-up", characters: 7 },
+  stage: "ready",
+  mapping: { facts: [], dispositions: [] },
+  decisions: [],
 };
 // Scheme 13 is open, for the tools that read the open scheme.
 // Another scheme than the one of open_scheme, because a call for the scheme that is open sends nothing.
-const STATE: ChatState = { environment: "dev", scheme: { schemeId: 13, name: "Synthetic marine", version: "saved" } };
+const STATE: ChatState = {
+  environment: "dev",
+  scheme: { schemeId: 13, name: "Synthetic marine", version: "saved" },
+  shares: { scheme: 1, case: 2, submission: 3 },
+  openCase: CASE,
+  submission: SUBMISSION,
+};
 
 describe("the read client", () => {
   it("has get only", () => {
@@ -175,8 +194,8 @@ describe("the read client", () => {
     const call: ToolCall = { id: "call-1", name, arguments: JSON.stringify(args) };
     const outcome = await runCall(call, STATE, ports);
     expect(outcome.state).toBe("done");
-    // The page knows the open scheme, so this tool reads nothing.
-    expect(fake.calls.length > 0).toBe(name !== "read_open_scheme");
+    // The page has the open scheme and the submission in memory, so these tools read nothing.
+    expect(fake.calls.length > 0).toBe(!["read_open_scheme", "read_submission", "read_submission_facts"].includes(name));
     for (const sent of fake.calls) {
       expect(sent.init.method).toBe("GET");
       expect(new URL(sent.url).origin).toBe("https://api.dev.schemeserve.com");

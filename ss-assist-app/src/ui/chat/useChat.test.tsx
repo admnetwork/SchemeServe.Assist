@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { callOf, done, openReply, reply, say, turnChatOn, type OpenReply } from "../../../test/chat-page";
+import { callOf, done, openReply, reply, say, storedChoice, turnChatOn, type OpenReply } from "../../../test/chat-page";
 import { deferred, fakeAccessToken, fakeFetch, json, tokenResponse, type FakeFetch, type FetchCall, type FetchHandler } from "../../../test/fake-fetch";
 import { dataOf } from "../../../test/chat-reads";
 import { jobIdsOf, summariesOf } from "../../../test/usage-jobs";
@@ -136,7 +136,7 @@ function writes(api: FakeFetch) {
 let off = () => {};
 beforeEach(() => {
   // The person made the data choice before. ChatSettings.test.tsx covers the first use.
-  localStorage.setItem("ss-assist.chat-data", "real");
+  localStorage.setItem("ss-assist.chat-data", storedChoice("real"));
   off = turnChatOn();
 });
 afterEach(() => {

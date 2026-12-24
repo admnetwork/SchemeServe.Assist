@@ -118,3 +118,31 @@ describe("useChatSettings", () => {
     expect(settings.current.data).toBeUndefined();
   });
 });
+
+// Slice 13 Task 14. Another user of the browser makes the data choice again. Nic can still change this.
+describe("the owner of the data choice", () => {
+  const readAs = (storage: SettingsStorage | null, owner: string) => renderHook(() => useChatSettings(storage, owner)).result;
+
+  it("keeps the choice for the user who made it only", () => {
+    const { kept, storage } = storageOf({ [MODE]: "deep" });
+    const first = readAs(storage, "dev/7/42");
+    act(() => first.current.setData("real"));
+    expect(kept.get(DATA)).toBe("real dev/7/42");
+    expect(readAs(storage, "dev/7/42").current).toMatchObject({ data: "real", mode: "deep" });
+    for (const other of ["dev/7/43", "dev/8/42", "labs/7/42", "dev/7/4"]) {
+      const { current } = readAs(storage, other);
+      expect(current).toMatchObject({ data: undefined, mode: "deep" });
+      expect(current.dataNow()).toBeUndefined();
+    }
+  });
+
+  it("asks again for a choice with no owner, and takes the last choice in the browser only", () => {
+    const { storage } = storageOf({ [DATA]: "real" });
+    const first = readAs(storage, "dev/7/42");
+    expect(first.current.data).toBeUndefined();
+    act(() => first.current.setData("hide"));
+    const second = readAs(storage, "dev/7/43");
+    act(() => second.current.setData("real"));
+    expect(first.current.dataNow()).toBeUndefined();
+  });
+});

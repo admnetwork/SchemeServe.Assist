@@ -47,3 +47,6 @@ export function reply(...events: ChatEvent[]): Response {
   open.end();
   return open.response;
 }
+
+// The stored data choice of the user of fakeAccessToken on dev (chat-settings.ts, slice 13 Task 14).
+export const storedChoice = (data: string, owner = "dev/7/42"): string => `${data} ${owner}`;

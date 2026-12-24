@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { rawRule, rulesOf } from "../../../test/chat-reads";
 import { DEV_TYPE_TABLE } from "../bundle/type-table";
 import { ACTION_NAMES, CONDITION_NAMES } from "../change/rating-names";
-import { safeRatingItem, safeRule, withheldType, type ItemKind } from "./withheld";
+import { safeAnswer, safeLines, safeRatingItem, safeRule, withheldType, type ItemKind } from "./withheld";
 
 // All values are made up.
 
@@ -208,4 +208,48 @@ describe("safeRatingItem", () => {
     expect(safeRatingItem("rating condition", item("Answer", "FCAAuthorisation"))).toMatchObject({ value: "synthetic-secret" });
     expect(safeRatingItem("rating condition", { ...item("answer", "Roof"), value: "Slate", rangeMin: 2 })).toEqual({ name: "answer", parameter: "Roof", value: "Slate", rangeMin: 2 });
   });
+});
+
+// Slice 13 Task 14: the answers of a case and the text of a submission.
+describe("safeAnswer", () => {
+  it.each([
+    ["ApiPassword", null, "hunter-two"],
+    ["Portal_Password_Row#2", null, "hunter-two"],
+    ["Q17", "What is your user name?", "made-up"],
+    ["Header", null, "Bearer abcdef123456"],
+    ["DD_BankAccountNo", null, "12345678"],
+    ["DD_BankSortCode", null, "12-34-56"],
+    ["Schedule.BankAccount.AccountNumber", null, "12345678"],
+    ["Q18", "Sort code", "123456"],
+    ["CardNumber", null, "4000 0000 0000 0000"],
+    ["Iban", null, "GB00MADE00000000000000"],
+  ])("holds back %s (%s)", (name, text, value) => expect(safeAnswer(name, text, value, false)).toBeNull());
+
+  it.each([
+    ["RoofType", "What is the roof made of?", "Thatched"],
+    ["Accounts", "Do you audit the accounts?", "Yearly, 3 times"],
+    ["DiscountNo", null, "1234"],
+    ["Tokens", null, ""],
+    ["HasPassword", null, "Yes"],
+  ])("keeps %s (%s)", (name, text, value) => expect(safeAnswer(name, text, value, false)).toBe(value));
+
+  it("keeps an answer of a fixed list", () => expect(safeAnswer("PasswordPolicy", null, "Yes, for each user", true)).toBe("Yes, for each user"));
+});
+
+describe("safeLines", () => {
+  it.each([
+    ["Sort code: 12-34-56  Account number: 12345678", 'Sort code: "withheld"  Account number: "withheld"'],
+    ["Bank account no 12345678", 'Bank account no "withheld"'],
+    ["| Password | hunter-two |", '| Password | "withheld"'],
+    ["User name = made-up", 'User name = "withheld"'],
+    ["Authorization: Bearer abcdef123456", 'Authorization: "withheld"'],
+    ["Send Bearer abcdef123456 now", 'Send Bearer "withheld" now'],
+  ])("holds back the value of %s", (line, safe) => expect(safeLines([line])).toEqual({ lines: [safe], held: 1 }));
+
+  it("holds back a value on the line after its label", () => {
+    expect(safeLines(["Sort code:", "12-34-56", "Password:", "hunter-two", "Roof: thatch"])).toEqual({ lines: ["Sort code:", '"withheld"', "Password:", '"withheld"', "Roof: thatch"], held: 2 });
+  });
+
+  it.each(["Password policy: Yes", "Do you keep a token? No", "Roof built 1987, 12-34 High Street", "The accounts show 2,000,000", "Bearer of the certificate"])("keeps %s", (line) =>
+    expect(safeLines([line])).toEqual({ lines: [line], held: 0 }));
 });

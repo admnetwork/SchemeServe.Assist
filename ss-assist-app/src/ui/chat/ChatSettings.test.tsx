@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { callOf, done, openReply, reply, say, turnChatOn, type OpenReply } from "../../../test/chat-page";
+import { callOf, done, openReply, reply, say, storedChoice, turnChatOn, type OpenReply } from "../../../test/chat-page";
 import { fakeAccessToken, fakeFetch, json, type FakeFetch } from "../../../test/fake-fetch";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import type { ChatEvent } from "../../domain/chat/stream";
@@ -115,7 +115,7 @@ describe("the first use", () => {
     const api = server();
     await start(api);
     choose("Hide personal data");
-    expect(localStorage.getItem(DATA)).toBe("hide");
+    expect(localStorage.getItem(DATA)).toBe(storedChoice("hide"));
     send("Hello");
     await screen.findByText("Made-up reply 1.");
     expect(button("Personal data: hidden")).toBeTruthy();
@@ -199,7 +199,7 @@ describe("the choice after the first use", () => {
     send("Private made-up text");
     await screen.findByText("Made-up reply 1.");
     await idle();
-    expect(Object.fromEntries(Object.entries(localStorage))).toEqual({ [MODE]: "deep", [DATA]: "real" });
+    expect(Object.fromEntries(Object.entries(localStorage))).toEqual({ [MODE]: "deep", [DATA]: storedChoice("real") });
     expect(sessionStorage).toHaveLength(0);
     view.unmount();
 
@@ -224,7 +224,7 @@ describe("the choice after the first use", () => {
 });
 
 describe("Fast and Deep", () => {
-  beforeEach(() => localStorage.setItem(DATA, "real"));
+  beforeEach(() => localStorage.setItem(DATA, storedChoice("real")));
 
   it("starts in Fast, and says what Deep costs", async () => {
     await start(server());
@@ -305,7 +305,7 @@ describe("a change in another tab", () => {
   const same = (id: string) => [done(callOf(id, "find_scheme", { text: "Synthetic" }))];
   function otherTab(value: string | null) {
     if (value === null) localStorage.removeItem(DATA);
-    else localStorage.setItem(DATA, value);
+    else localStorage.setItem(DATA, storedChoice(value));
     act(() => void window.dispatchEvent(new StorageEvent("storage", { key: DATA, newValue: value, storageArea: localStorage })));
   }
 
@@ -320,7 +320,7 @@ describe("a change in another tab", () => {
   });
 
   it("asks again when the other tab stores a value that this version does not know, and the question closes after the pick", async () => {
-    localStorage.setItem(DATA, "real");
+    localStorage.setItem(DATA, storedChoice("real"));
     const api = server();
     await start(api);
     otherTab("other");
@@ -333,7 +333,7 @@ describe("a change in another tab", () => {
   });
 
   it("reads the choice at the moment of a send, also before the event comes", async () => {
-    localStorage.setItem(DATA, "real");
+    localStorage.setItem(DATA, storedChoice("real"));
     const api = server();
     await start(api);
     localStorage.setItem(DATA, "other");
@@ -344,7 +344,7 @@ describe("a change in another tab", () => {
   });
 
   it("does not stop a turn that runs", async () => {
-    localStorage.setItem(DATA, "real");
+    localStorage.setItem(DATA, storedChoice("real"));
     const open: OpenReply[] = [];
     const api = server([
       (init) => {
@@ -362,7 +362,7 @@ describe("a change in another tab", () => {
   });
 
   it("holds Continue of a paused turn until the person picks again", async () => {
-    localStorage.setItem(DATA, "real");
+    localStorage.setItem(DATA, storedChoice("real"));
     const api = server([same("c1"), same("c2")]);
     await start(api);
     send("First");

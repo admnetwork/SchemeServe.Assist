@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { callOf, done, openReply, reply, say, turnChatOn, type OpenReply } from "../../../test/chat-page";
+import { callOf, done, openReply, reply, say, storedChoice, turnChatOn, type OpenReply } from "../../../test/chat-page";
 import { fakeAccessToken, fakeFetch, json, type FakeFetch } from "../../../test/fake-fetch";
 import { column, question, setWithPages } from "../../../test/question-set-builder";
 import { CHAT_TOOLS } from "../../domain/chat/registry";
@@ -114,7 +114,7 @@ async function visitCase(marine = "Synthetic marine") {
 let off = () => {};
 beforeEach(() => {
   localStorage.clear();
-  localStorage.setItem(DATA, "hide");
+  localStorage.setItem(DATA, storedChoice("hide"));
   off = turnChatOn();
 });
 afterEach(() => {
@@ -249,7 +249,7 @@ describe("the scheme tools", () => {
 
 describe("a change of the choice", () => {
   it("covers the whole conversation from the next message", async () => {
-    localStorage.setItem(DATA, "real");
+    localStorage.setItem(DATA, storedChoice("real"));
     const api = server([[say("Priya Exampleton has a roof."), done()]]);
     await start(api);
     await visitCase();
@@ -267,7 +267,7 @@ describe("a change of the choice", () => {
   });
 
   it("hides each later model call of the turn that runs", async () => {
-    localStorage.setItem(DATA, "real");
+    localStorage.setItem(DATA, storedChoice("real"));
     const { replies, handler } = held();
     const api = server([handler]);
     await start(api);

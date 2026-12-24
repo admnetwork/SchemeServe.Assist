@@ -59,6 +59,10 @@ describe("the registry", () => {
       ["read_lookups", "read"],
       ["read_ratings", "read"],
       ["read_checks", "read"],
+      ["read_case", "read"],
+      ["read_case_answers", "read"],
+      ["read_submission", "read"],
+      ["read_submission_facts", "read"],
     ]);
   });
 
@@ -158,6 +162,7 @@ describe("a tool that cannot run now", () => {
     const tool: AnyChatTool = {
       name: "made_up_tool",
       class: "view",
+      source: "scheme",
       description: "Synthetic",
       help: "Synthetic",
       schema: { type: "object", properties: {}, required: [], additionalProperties: false },
@@ -173,6 +178,31 @@ describe("a tool that cannot run now", () => {
     expect(outcome.text).toContain("Turn on the case source on dev.");
     expect(outcome.line).toContain("Turn on the case source on dev.");
     expect(ran).toBe(false);
+  });
+});
+
+// Slice 13 Task 14.
+describe("the source of the open scheme", () => {
+  const scheme = { schemeId: 12, name: "Synthetic motor", version: "saved" } as const;
+  const off: ChatState = { environment: "dev", scheme, shares: { scheme: 0, case: 1, submission: 2 } };
+  const args: Record<string, unknown> = { find_scheme: { text: "motor" }, open_scheme: { schemeId: 12 }, search_scheme: { text: "roof" } };
+
+  it.each(CHAT_TOOLS.filter((tool) => tool.source === "scheme").map(({ name }) => name))("stops %s when it is off, with no name, id, or version", async (name) => {
+    const { ports: given, used } = ports();
+    const outcome = await runCall(call(name, args[name] ?? {}), off, given);
+    expect(outcome).toMatchObject({ state: "refused", line: 'The chat asked for the open scheme. "Open scheme" is off.' });
+    expect(outcome.text).toContain('Ask the person to turn on "Open scheme" above the message box. You cannot turn it on.');
+    expect(outcome.text).not.toMatch(/12|motor|saved/);
+    expect(used).toEqual([]);
+  });
+
+  it("is a source of each tool that is not about a case or a submission", () => {
+    expect(CHAT_TOOLS.filter((tool) => tool.source !== "scheme").map(({ name, source }) => [name, source])).toEqual([
+      ["read_case", "case"],
+      ["read_case_answers", "case"],
+      ["read_submission", "submission"],
+      ["read_submission_facts", "submission"],
+    ]);
   });
 });
 

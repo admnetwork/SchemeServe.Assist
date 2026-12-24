@@ -146,3 +146,13 @@ describe("continueTurn", () => {
     expect(afterReply(step.turn, [call({ text: "b" })])).toMatchObject({ kind: "run", turn: { modelCalls: 1 } });
   });
 });
+
+describe("the same call after a change of a source", () => {
+  it("is not a repeated call", () => {
+    const context: CallContext = { writes: 0, sources: "1 0 0" };
+    const first = afterReply(NEW_TURN, [call({}, "read_case")], context);
+    if (first.kind !== "run") throw new Error("no run");
+    expect(afterReply(first.turn, [call({}, "read_case")], context)).toMatchObject({ kind: "pause", reason: "repeated-call" });
+    expect(afterReply(first.turn, [call({}, "read_case")], { ...context, sources: "1 2 0" })).toMatchObject({ kind: "run" });
+  });
+});
