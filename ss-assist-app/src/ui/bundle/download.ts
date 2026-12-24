@@ -4,7 +4,11 @@
 // The wait before the revoke, in milliseconds.
 export const REVOKE_DELAY_MS = 60_000;
 
-export function downloadFile(name: string, bytes: Uint8Array, type = "application/zip"): void {
+// The form of downloadFile for a page that does not use the function that it returns.
+export type Download = (name: string, bytes: Uint8Array, type?: string) => void;
+
+// The function that it returns revokes the URL at once. A page with personal data calls it when its document goes.
+export function downloadFile(name: string, bytes: Uint8Array, type = "application/zip"): () => void {
   // A Blob takes a view of an ArrayBuffer only. A view of a SharedArrayBuffer is copied first.
   const view = bytes.buffer instanceof ArrayBuffer ? (bytes as Uint8Array<ArrayBuffer>) : bytes.slice();
   const url = URL.createObjectURL(new Blob([view], { type }));
@@ -13,10 +17,17 @@ export function downloadFile(name: string, bytes: Uint8Array, type = "applicatio
   link.download = name;
   link.rel = "noopener";
   document.body.append(link);
+  let isReleased = false;
+  const release = () => {
+    if (isReleased) return;
+    isReleased = true;
+    URL.revokeObjectURL(url);
+  };
   try {
     link.click();
   } finally {
     link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS);
+    setTimeout(release, REVOKE_DELAY_MS);
   }
+  return release;
 }

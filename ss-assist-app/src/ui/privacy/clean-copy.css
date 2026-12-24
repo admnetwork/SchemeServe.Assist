@@ -1,0 +1,119 @@
+/* The clean copy of a document (slice 13 Task 43). Colours come from the tokens only. */
+
+.clean-copy__lines {
+  max-height: 480px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.clean-copy__line {
+  display: grid;
+  grid-template-columns: 4ch minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  padding: 2px 8px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.clean-copy__line--head {
+  position: sticky;
+  top: 0;
+  border-top: 0;
+  background: var(--surface);
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.clean-copy__number {
+  color: var(--muted);
+  text-align: right;
+}
+
+.clean-copy__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.clean-copy__text mark {
+  border-bottom: 1px solid var(--warning-text);
+  background: var(--warning-surface);
+  color: var(--text-strong);
+}
+
+/* The table fits in a panel of 680 px or more. In a smaller panel it scrolls, and the decisions stay in view at the right
+   edge, with a shadow beside them that shows the scroll. */
+.export-table.clean-copy__table table {
+  min-width: 640px;
+  /* With collapsed borders, a cell shows no shadow, and its border does not stay with it. */
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+
+.export-table.clean-copy__table tbody td {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.export-table.clean-copy__table th {
+  white-space: normal;
+}
+
+.export-table.clean-copy__table th:nth-child(1) {
+  width: 66px;
+}
+
+.export-table.clean-copy__table th:nth-child(3) {
+  width: 74px;
+}
+
+.export-table.clean-copy__table th:nth-child(4) {
+  width: 48px;
+}
+
+.export-table.clean-copy__table th:nth-child(6) {
+  width: 134px;
+}
+
+.export-table.clean-copy__table :is(th, td):nth-child(6) {
+  position: sticky;
+  right: 0;
+  border-left: 1px solid var(--border);
+  box-shadow: -5px 0 5px -4px var(--muted);
+  background: var(--surface);
+}
+
+.clean-copy__buttons {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.clean-copy__scroll {
+  max-height: 240px;
+  overflow: auto;
+}
+
+.clean-copy__places {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.clean-copy__field {
+  box-sizing: border-box;
+  field-sizing: content;
+  display: block;
+  width: 100%;
+  resize: none;
+  overflow-wrap: anywhere;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-input);
+  color: var(--text);
+  font: inherit;
+}

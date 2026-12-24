@@ -1169,20 +1169,20 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 - The quote of one letter, such as "B" for a person, also takes the letter in "Class B" and "Plan B". The person must be able to refuse one place.
 
 **Acceptance criteria:**
-- [ ] The person can add, change, or refuse a replacement. The same value gets the same new value.
-- [ ] A search for each original value and its parts blocks the download on a match.
-- [ ] The output has no original file, property, or image. Assist never calls the copy "anonymous".
-- [ ] Both copies and the list go when the page closes.
+- [x] The person can add, change, or refuse a replacement. The same value gets the same new value.
+- [x] A search for each original value and its parts blocks the download on a match.
+- [x] The output has no original file, property, or image. Assist never calls the copy "anonymous".
+- [x] Both copies and the list go when the page closes.
 
 **Verification:**
-- [ ] The replacement tests and the review tests pass.
+- [x] The replacement tests and the review tests pass.
 - [ ] Nic reads one clean copy on labs and finds no personal data.
 - [ ] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 42
 
 **Files likely touched:**
-- `src/domain/privacy/replace.ts`, `src/ui/privacy/CleanCopyReview.tsx`, `src/ui/privacy/useCleanCopy.ts`, their tests
+- `src/domain/privacy/replace.ts`, `made-up-values.ts`, `leftovers.ts`, `clean-file.ts`, `src/ui/privacy/CleanCopyReview.tsx`, `src/ui/privacy/useCleanCopy.ts`, their tests
 
 **Estimated scope:** Medium
 

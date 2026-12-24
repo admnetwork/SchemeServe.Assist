@@ -12,8 +12,8 @@ import { between, pick, type Random } from "./scenario";
 //   https://v2.datadictionary.nhs.uk/data_dictionary/data_field_notes/p/postcode_de.asp@shownav=0.html
 //   The form passes the default postcode check of Core (QuoteApi/DAL/ValidationData.cs:27).
 
-const FIRST_NAMES = ["Ada", "Bilal", "Carys", "Dev", "Elin", "Femi", "Grace", "Hamish", "Imogen", "Jonas", "Kezia", "Liam", "Mei", "Nadia", "Owen", "Priya"] as const;
-const SURNAMES = ["Testerby", "Samplewick", "Examplethorpe", "Fictonbury", "Dummerfold", "Mocksworth", "Placeholme", "Trialby", "Specimore", "Pretendle"] as const;
+export const FIRST_NAMES = ["Ada", "Bilal", "Carys", "Dev", "Elin", "Femi", "Grace", "Hamish", "Imogen", "Jonas", "Kezia", "Liam", "Mei", "Nadia", "Owen", "Priya"] as const;
+export const SURNAMES = ["Testerby", "Samplewick", "Examplethorpe", "Fictonbury", "Dummerfold", "Mocksworth", "Placeholme", "Trialby", "Specimore", "Pretendle"] as const;
 const COMPANY_WORDS = ["Samplewick", "Testerham", "Fictonford", "Mocksworth", "Placeholme", "Specimore"] as const;
 const TRADES = ["Joinery", "Bakery", "Florists", "Print Works", "Bookshop", "Garden Supplies", "Upholstery", "Cycle Repairs"] as const;
 const STREETS = ["Specimen Street", "Sampler Lane", "Placeholder Road", "Exampleton Avenue", "Mocksworth Close"] as const;
