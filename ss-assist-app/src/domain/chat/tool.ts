@@ -151,7 +151,13 @@ export type ChatViews = Readonly<{
   // The case and its scheme open in the page. The person must still share the case.
   openCase(caseId: number): Promise<Shown<{ schemeId: number }>>;
   openPanel(panel: Panel): Promise<Shown<{ panel: Panel }>>;
+  // Start the scheme edit with these messages of the person, and open its proposal. It writes nothing to SchemeServe.
+  proposeScheme(words: readonly string[]): Promise<Shown<SchemeProposed>>;
 }>;
+
+// The proposal of a scheme edit. changes has a short name of each change, in order. blocked is true when an issue blocks its
+// Confirm. canConfirm is false in a session that cannot write.
+export type SchemeProposed = Readonly<{ proposal: number; changes: readonly string[]; blocked: boolean; canConfirm: boolean }>;
 
 // plainText gives the text of an HTML text. The browser gives it, because this folder has no DOM.
 // work is for a tool that takes some time: a clock, a pause that gives the control back to the page, and stopped, which is
@@ -203,6 +209,12 @@ export type ChatState = Readonly<{
   openingCase?: number;
   submission?: SubmissionData;
   hide?: boolean;
+  // Each message of the person in this conversation, in order, as the person wrote it.
+  said?: readonly string[];
+  // The number of the proposal that a tool made for the last message of the person.
+  proposed?: number;
+  // The number of the proposal that waits for the person now.
+  draft?: number;
 }>;
 
 // The personal data of a result, for "Hide personal data". complete is false when code cannot find all of it. Such a result

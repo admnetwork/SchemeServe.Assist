@@ -12,12 +12,12 @@ import { keepShared, sourcesOf, START_SHARES, type CallStamp, type Shares, type 
 import type { ChatPorts, ChatState, OpenScheme, Personal, ToolCall } from "../../domain/chat/tool";
 import { openScheme as openSchemeTool, openSchemeKey, openSchemeMessages } from "../../domain/chat/tools/scheme";
 import { afterReply, continueTurn, MAX_CALLS_AT_ONCE, MAX_MODEL_CALLS, NEW_TURN, pauseBeforeRest, type CallContext, type PauseReason, type PauseStep, type RunStep, type TurnState } from "../../domain/chat/turn";
-import { knownValues, type KnownValue } from "../../domain/privacy/known-values";
+import { knownValues, LABEL_KINDS, type KnownValue } from "../../domain/privacy/known-values";
 import { createLabels } from "../../domain/privacy/labels";
 import { errorCodeOf, type ErrorCode } from "../../domain/session-log/log";
 import type { JobOutcome } from "../../domain/usage/event";
 import type { JobContext } from "../../domain/usage/job-context";
-import type { Loop } from "../useLoop";
+import type { FromChat, Loop } from "../useLoop";
 import { useJobs } from "../usage/useJobs";
 import { chatPorts, newReadStore, type ReadStore } from "./chat-ports";
 import { createReply, type ChatReply } from "./chat-reply";
@@ -48,6 +48,7 @@ export const CHAT_TEXT = {
   } satisfies Record<PauseReason, string>,
   continue: "Continue",
   fast: "Try in Fast",
+  again: "Send again",
   deepCut: "The Deep reply stopped before its end.",
   deepTime: "The Deep reply reached its time limit.",
   deepLost: "The connection ended before the end of the Deep reply.",
@@ -75,6 +76,10 @@ export const CHAT_TEXT = {
   // isOpen is true while that case is open. A new conversation then does not help.
   caseNotRead: (caseId: number, isOpen: boolean) =>
     `Assist sent nothing to the model. It could not read all of case ${caseId}, so it cannot hide the personal data of that case. Open the case again, or choose "Use real data" and send a new message.${isOpen ? "" : " You can also start a new conversation."}`,
+  // With "Hide personal data", the words of the person for a scheme edit hold a value that code hides (slice 13 Task 16). The text
+  // names the kinds, and never the value.
+  wordsHoldData: (kinds: readonly string[]) =>
+    `Assist made no proposal, and sent nothing to the scheme edit. The words for the change hold personal data: ${kinds.join(", ")}. Write the request again without it, or choose "Use real data" and send the request again.`,
   // The status line for a screen reader.
   status: {
     started: "Assist started a reply.",
@@ -128,6 +133,9 @@ type Turn = {
   asked?: CallStamp;
   // The log line of the model call that runs now.
   log?: ReturnType<typeof startLine>;
+  // The message of the person that started the turn, and the number of the proposal that a tool made for it.
+  said: string;
+  proposed?: number;
   // The count of the model calls and the earlier tool calls.
   state: TurnState;
   // The text of the model call that runs now.
@@ -139,7 +147,7 @@ type Turn = {
 };
 
 // A turn that waits for the person. outcome is the outcome of its usage job when the person does not go on.
-type Waiting = { turn: Turn; outcome: JobOutcome } & ({ kind: "pause"; step: PauseStep } | { kind: "fast"; partial: boolean });
+type Waiting = { turn: Turn; outcome: JobOutcome } & ({ kind: "pause"; step: PauseStep } | { kind: "fast" | "again"; partial: boolean });
 
 // A choice of the person after a turn stopped early. take starts it.
 export type ChatOffer = { label: string; take: () => void };
@@ -163,13 +171,22 @@ type ChatOptions = {
   state: () => ChatState;
   // Open the scheme in the workspace. True when it is open. client reads only. The abort of signal cancels the open.
   openScheme: (scheme: OpenScheme, client: ApiClient, signal: AbortSignal) => Promise<boolean>;
-  // The other view actions of the page (slice 13 Task 15). isCurrent is false after the turn ended.
-  viewsFor: (client: ApiClient, signal: AbortSignal, isCurrent: () => boolean) => Omit<ChatPorts["views"], "openScheme">;
+  // The other view actions of the page (slice 13 Task 15). isCurrent is false after the turn ended. used has the sources with
+  // personal data that this conversation used (slice 13 Task 16).
+  viewsFor: (client: ApiClient, signal: AbortSignal, isCurrent: () => boolean, used: () => FromChat["used"]) => Omit<ChatPorts["views"], "openScheme">;
   // The person starts a turn, or lets it go on.
   onStart?: () => void;
 };
 
 const NO_CASE = () => undefined;
+
+const PERSONAL_SOURCES = ["case", "submission"] as const;
+
+// The kinds of the values in a text that code hides, such as "client name". hidden is the text with the labels in place of them.
+function kindsIn(hidden: string): string[] {
+  const kinds = LABEL_KINDS.filter((kind) => new RegExp(`\\[${kind} \\d+\\]`).test(hidden));
+  return kinds.map((kind) => (kind === "National Insurance number" ? kind : kind === "Quoted text" ? "a text in the form of a label" : kind.toLowerCase()));
+}
 
 const isTool = (name: string): boolean => CHAT_TOOLS.some((tool) => tool.name === name);
 
@@ -200,6 +217,10 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
   const isKnown = useRef(true);
   // The cases of this conversation that Assist could not read. A good read of the case, or a new conversation, removes one.
   const unread = useRef(new Set<number>());
+  // The sources with personal data that a request of this conversation held. A reply can repeat the data after its source goes off,
+  // so only a new conversation clears it.
+  const used = useRef(new Set<FromChat["used"][number]>());
+  const usedNow = useCallback(() => PERSONAL_SOURCES.filter((name) => used.current.has(name)), []);
 
   // Keep the known values for the whole conversation, also after the case closes.
   const learn = useCallback(() => {
@@ -328,8 +349,25 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       const sharesNow = () => latest.current.state().shares ?? START_SHARES;
       const before = sharesNow();
       const isShared = () => sources.every((name) => sharesNow()[name] === before[name]);
-      const views = guardViews(ports.views, isShared);
-      const outcome = await runCall(call, { ...latest.current.state(), hide: hides() }, { ...ports, views });
+      const shared = guardViews(ports.views, isShared);
+      const views: ChatPorts["views"] = {
+        ...shared,
+        // The words come from the history, so they have the real values and no label. The scheme edit has no labels, so with "Hide
+        // personal data" words with a hidden value do not go to it.
+        proposeScheme: async (words) => {
+          if (hides()) {
+            const reason = whyNot();
+            if (reason !== undefined) return { ok: false, refused: reason };
+            const kinds = kindsIn(words.map((text) => (labels.hideData(text) === text ? "" : labels.hideData(text))).join("\n"));
+            if (words.some((text) => labels.hideData(text) !== text)) return { ok: false, refused: CHAT_TEXT.wordsHoldData(kinds) };
+          }
+          const shown = await shared.proposeScheme(words);
+          if (shown.ok) turn.proposed = shown.data.proposal;
+          return shown;
+        },
+      };
+      const said = history.current.flatMap((message) => (message.role === "user" ? [message.content] : []));
+      const outcome = await runCall(call, { ...latest.current.state(), hide: hides(), said, proposed: turn.proposed }, { ...ports, views });
       if (endsPage(outcome)) return { outcome };
       if (!isShared()) return refuse(NO_DATA.changed);
       const personal: Personal | undefined = outcome.state === "done" ? outcome.personal : undefined;
@@ -349,7 +387,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       const { signal } = turn.controller;
       const reader = readOnlyApi(client);
       const views = {
-        ...latest.current.viewsFor(reader, signal, () => isCurrent(turn)),
+        ...latest.current.viewsFor(reader, signal, () => isCurrent(turn), usedNow),
         openScheme: (scheme: OpenScheme) => (isCurrent(turn) ? latest.current.openScheme(scheme, reader, signal) : Promise.resolve(false)),
       };
       const ports = chatPorts({ client, session, store: turn.store, state: () => latest.current.state(), views, isCurrent: () => isCurrent(turn) });
@@ -377,7 +415,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       }
       return true;
     },
-    [jobs, isCurrent, session, runShared],
+    [jobs, isCurrent, session, runShared, usedNow],
   );
 
   // The turn from here to its end or its next pause. first has the tool calls that run first.
@@ -391,11 +429,14 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       setStatus(CHAT_TEXT.status.started);
       turn.reply.set({ open: true, note: undefined });
       const { reply } = turn;
+      const isOpen = () => session.current() === session.identity;
       const send = jobs.send(turn.job);
+      // The words of the person are in the history, so the person can send them again with one button. That try has its own job.
       const fail = (note: string) => {
-        keepText(turn);
+        const partial = keepText(turn);
         rest(turn, note, CHAT_TEXT.status.failed);
         jobs.end(turn.job, "failed");
+        if (isOpen()) wait({ kind: "again", turn, partial, outcome: "failed" });
       };
       const pause = (step: PauseStep) => {
         logReply(turn, step.reason);
@@ -419,6 +460,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
           const shares: Shares = latest.current.state().shares ?? START_SHARES;
           const sent: CallStamp = { shares, hidden: turn.hide };
           history.current = keepShared(history.current, stamps.current, shares, turn.hide, isTool);
+          for (const message of history.current) for (const name of PERSONAL_SOURCES) if (stamps.current.results.get(message)?.shares[name]) used.current.add(name);
           const body = { messages: history.current, mode: turn.mode, tools: CHAT_TOOLS.map((tool) => tool.name) };
           const reason = turn.hide ? whyNot() : undefined;
           // With no labels, sendChat sends nothing.
@@ -539,7 +581,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       const reply = createReply();
       addChat(text);
       addChat(reply);
-      await run({ job: jobs.open(), reply, controller: new AbortController(), mode, state: NEW_TURN, text: "", parts: new Map(), store: newReadStore(), hide: false, unknown: new Set() });
+      await run({ job: jobs.open(), reply, controller: new AbortController(), mode, state: NEW_TURN, said: text, text: "", parts: new Map(), store: newReadStore(), hide: false, unknown: new Set() });
     },
     [addChat, setDraft, closeCalls, tellScheme, jobs, run, mode, dataNow],
   );
@@ -558,25 +600,33 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       history.current.pop();
       waits.turn.reply.dropText();
     }
-    waits.turn.mode = "fast";
+    if (waits.kind === "fast") waits.turn.mode = "fast";
+    else {
+      waits.turn.job = jobs.open();
+      waits.turn.state = NEW_TURN;
+    }
     void run(waits.turn);
-  }, [run, dataNow, contextNow]);
+  }, [run, dataNow, contextNow, jobs]);
 
   const reset = useCallback(() => {
     leave();
+    // The words of a message with no reply go back in the box, but not over a text that the person types.
+    const waits = waitingRef.current;
+    if (waits?.kind === "again") setDraft((draft) => (draft.trim() === "" ? waits.turn.said : draft));
     history.current = [];
     told.current = {};
     labels.clear();
     isKnown.current = true;
     unread.current.clear();
+    used.current.clear();
     wait(undefined);
     setBusy(false);
     setStatus("");
     setStarted(false);
     dropChat();
-  }, [leave, wait, dropChat, labels]);
+  }, [leave, wait, dropChat, labels, setDraft]);
 
-  const offer = useMemo<ChatOffer | undefined>(() => waiting && { label: waiting.kind === "pause" ? CHAT_TEXT.continue : CHAT_TEXT.fast, take }, [waiting, take]);
+  const offer = useMemo<ChatOffer | undefined>(() => waiting && { label: { pause: CHAT_TEXT.continue, fast: CHAT_TEXT.fast, again: CHAT_TEXT.again }[waiting.kind], take }, [waiting, take]);
 
   // whyNot also stops the audio of the microphone (slice 13 Task 25).
   // stop is absent while no turn runs, and reset is absent before the first message.

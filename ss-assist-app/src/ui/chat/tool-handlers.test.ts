@@ -58,7 +58,7 @@ describe("a view after the person changed the source", () => {
 
 describe("a call that cannot go on", () => {
   const pageWith = (parts: Partial<ChatPage>) => ({ blocked: () => undefined, view: "find", showFind: () => true, ...parts }) as unknown as ChatPage;
-  const viewsOf = (page: () => ChatPage, isCurrent = () => true) => chatViews(page, CLIENT, new AbortController().signal, isCurrent);
+  const viewsOf = (page: () => ChatPage, isCurrent = () => true) => chatViews(page, CLIENT, new AbortController().signal, isCurrent, () => false);
 
   it("reads the block of the page again at the moment of the action", async () => {
     const showFind = vi.fn(() => true);
@@ -97,7 +97,7 @@ describe("the rules view for a tool", () => {
       rules: { data: DATA, open: async () => true },
       requests: { apply: async () => ({ kind: "applied", reply: "", view: { state: STATE, count: 1 } }), showTest: () => {} },
     }) as unknown as ChatPage;
-  const viewsOn = (page: ChatPage) => chatViews(() => page, CLIENT, new AbortController().signal, () => true);
+  const viewsOn = (page: ChatPage) => chatViews(() => page, CLIENT, new AbortController().signal, () => true, () => false);
 
   it("gives the search text only when the call set it", async () => {
     const views = viewsOn(pageOn("rules", () => {}));

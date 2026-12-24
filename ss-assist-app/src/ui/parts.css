@@ -1823,3 +1823,23 @@ button.session-chip:focus-visible {
   display: flex;
   gap: 8px;
 }
+
+/* Slice 13 Task 16: the words of the person for a change that the chat started, directly above Confirm. */
+.chat-origin {
+  margin: 12px 0;
+}
+
+.chat-origin__words {
+  margin: 4px 0;
+  padding-left: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-origin__used {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--warning-surface);
+  color: var(--warning-text);
+}

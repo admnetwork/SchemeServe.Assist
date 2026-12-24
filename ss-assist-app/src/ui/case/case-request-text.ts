@@ -97,10 +97,5 @@ export function modelReasonReply(reason: string): { text: string; quote: string 
   return quote === "" ? { text: CASE_REQUEST_TEXT.noModelReason, quote: null } : { text: CASE_REQUEST_TEXT.modelReason, quote };
 }
 
-// A typed confirmation word. It never confirms. With a status proposal in the session, it gets the reply of C08 and
-// no model call.
-const CONFIRM_WORDS = /^(yes|y|yeah|yep|ok|okay|sure|confirm|confirmed|go|go ahead|do it|apply|apply it|proceed)[.!\s]*$/i;
-
-export function isTypedConfirm(text: string): boolean {
-  return CONFIRM_WORDS.test(text.trim());
-}
+// A typed confirmation word. With a status proposal in the session, it gets the reply of C08 and no model call.
+export { isTypedConfirm } from "../../domain/typed-confirm";

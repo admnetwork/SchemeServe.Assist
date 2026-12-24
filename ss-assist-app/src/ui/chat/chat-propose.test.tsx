@@ -204,6 +204,18 @@ describe("a scheme change from the chat", () => {
     expect(writes(api)).toEqual([]);
   });
 
+  it("sends no record of the earlier proposal with the words of two messages, because they hold the earlier request", async () => {
+    const api = server([propose("c1"), [say("There."), done()], propose("c2", { earlier: ["Add a question"] })], { [ACT_URL]: () => edit(ROOF_AGE) });
+    await start(api);
+    await openScheme();
+    await send(REQUEST);
+    await proposal(2);
+    await send("Make it required.");
+    await proposal(3);
+    expect(acts(api)[1].request).toBe(`${REQUEST}\nMake it required.`);
+    expect(acts(api)[1].previous).toBeUndefined();
+  });
+
   it("does not make a proposal in the Published version, and keeps the text of a submission", async () => {
     const api = server([propose("c1"), [say("Open Saved."), done()], ask("c2", "open_panel", { panel: "submission" }), [say("There."), done()], propose("c3")], { [ACT_URL]: () => edit(ROOF_AGE) });
     await start(api);
@@ -272,17 +284,18 @@ describe("the injection boundary of a scheme change", () => {
 
   it("gives no text of a rule, a case, or the model to the scheme edit", async () => {
     const rule = { ...RULES[0], actions: [{ actionId: 1, actionTypeId: 911, actionTypeName: "Refer", parameters: [{ parameterValueId: 1, name: "Reason", value: EVIL }] }] };
-    const calls = done(callOf("r1", "read_rules", {}), callOf("r2", "read_case_answers", {}));
+    const calls = done(callOf("r1", "read_rules", { ruleId: 101 }), callOf("r2", "read_case_answers", {}));
     const api = server([[calls], [say(EVIL), done(callOf("c1", "propose_scheme_change", { earlier: [EVIL] }))], propose("c2")], {
       "/rules/": () => json(200, [rule]),
       "/cases/caserecords/620002/answers": () => json(200, [{ questionName: "RoofType", value: EVIL }]),
       [ACT_URL]: () => edit(ROOF_AGE),
     });
     await start(api);
+    await openScheme();
     await openCase();
     share("Open case");
     await send(REQUEST);
-    await proposal(3);
+    await proposal(2);
     expect(resultOf(api, "r1")).toContain(EVIL);
     expect(resultOf(api, "r2")).toContain(EVIL);
     expect(resultOf(api, "c1")).toContain("The person wrote no message that starts with these words");
@@ -294,17 +307,18 @@ describe("the injection boundary of a scheme change", () => {
   it("says above Confirm that the chat used a case, also after the case goes off, and not in a new conversation", async () => {
     const api = server([ask("r1", "read_case"), [say("It is a barn."), done()], propose("c1"), [say("There."), done()], propose("c2")], { [ACT_URL]: () => edit(ROOF_AGE) });
     await start(api);
+    await openScheme();
     await openCase();
     share("Open case");
     await send("What is this case?");
     fireEvent.click(screen.getByRole("checkbox", { name: "Open case" }));
     await send(REQUEST);
-    await proposal(3);
+    await proposal(2);
     const note = panel().getByText(/^The chat used a case in this conversation\./);
     expect(inOrder(note, confirm())).toBe(true);
     press("New conversation");
     await send(REQUEST);
-    await proposal(4);
+    await proposal(3);
     expect(panel().queryByText(/^The chat used a case/)).toBeNull();
   });
 });
@@ -314,6 +328,7 @@ describe("a scheme change with Hide personal data", () => {
     localStorage.setItem("ss-assist.chat-data", storedChoice("hide"));
     const api = server([propose("c1"), [say("Please write it again."), done()], propose("c2")], { [ACT_URL]: () => edit(ROOF_AGE) });
     await start(api);
+    await openScheme();
     await openCase();
     await send("Add a question about the roof of Mrs Exampleton.");
     const line = within(log()).getByRole("button", { name: /personal data/ }).textContent ?? "";
@@ -323,7 +338,7 @@ describe("a scheme change with Hide personal data", () => {
     expect(line).not.toContain("Exampleton");
     expect(acts(api)).toEqual([]);
     await send(REQUEST);
-    await proposal(3);
+    await proposal(2);
     expect(acts(api)[0].request).toBe(REQUEST);
     expect(JSON.stringify(acts(api))).not.toMatch(/\[Client|Exampleton/);
   });

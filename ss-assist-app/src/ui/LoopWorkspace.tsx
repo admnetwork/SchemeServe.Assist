@@ -86,7 +86,7 @@ import { SubjectBar } from "./SubjectBar";
 import { SAVE_TEXT } from "./save-step";
 import { isStepIncluded } from "./scheme-edit-proposal";
 import { useCompareVersions } from "./useCompareVersions";
-import { useComposerSender } from "./useComposerSender";
+import { EDIT_TEXT, useComposerSender } from "./useComposerSender";
 import { useConfirm } from "./useConfirm";
 import { useLoop, type OpenSchemeRef } from "./useLoop";
 import { useOpenScheme } from "./useOpenScheme";
@@ -179,6 +179,11 @@ const CHAT_VIEW_TEXT = {
 } as const;
 
 const BULK_OFF = "The check waits until the other work of the page ends.";
+// Why the chat starts no scheme edit now (slice 13 Task 16).
+const CHAT_EDIT_TEXT = {
+  byHand: "You opened a scheme during this reply, so the chat makes no change of it. Send your message again.",
+  busy: "Another scheme change is not ready yet. Wait until its proposal is open.",
+} as const;
 
 type FindReads = { sources: Source[]; notRead: string[] };
 
@@ -742,6 +747,12 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     const { submission, exports, endorsements, synthetic } = unsent.current;
     return submission ? CHAT_UNSENT_TEXT.submission : exports || endorsements ? CHAT_UNSENT_TEXT.exports : synthetic ? CHAT_UNSENT_TEXT.synthetic : undefined;
   };
+  // A draft of the open base, also in a read-only session, where it has no Confirm. Or the proposal that shows, such as one
+  // that Assist cannot apply. The proposal of an open and a proposal with a run are finished.
+  const openDraft = () => {
+    const isDraft = (item: (typeof loop.proposals)[number]) => item.proposal.id !== item.scheme?.openId && !confirmer.runs.has(item.proposal.id);
+    return loop.proposals.filter(({ proposal: { id } }) => edit.isCurrent(id)).at(-1) ?? (shown && isDraft(shown) ? shown : undefined);
+  };
   const chatBlock = (): string | undefined => {
     if (scheme.openingChoice()) return CHAT_OPEN_TEXT.opening;
     if (importOff || buildHeld || requests.busy || caseRequest.busy || resume.continuing || ingestRuns || exportReads) return CHAT_OPEN_TEXT.running;
@@ -754,10 +765,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     if (cases.openCase) return CHAT_OPEN_TEXT.openCase;
     if (ingest.state.kind !== "empty") return ingest.state.submission === null ? CHAT_OPEN_TEXT.form : CHAT_OPEN_TEXT.submission;
     if (subjectSchemeId !== undefined && endorsementLoader.stateFor(subjectSchemeId).status !== "idle") return CHAT_OPEN_TEXT.endorsements;
-    // A draft of the open base, also in a read-only session, where it has no Confirm. Or the proposal that shows, such as one
-    // that Assist cannot apply. The proposal of an open and a proposal with a run are finished.
-    const isDraft = (item: (typeof loop.proposals)[number]) => item.proposal.id !== item.scheme?.openId && !confirmer.runs.has(item.proposal.id);
-    const waits = loop.proposals.find(({ proposal: { id } }) => edit.isCurrent(id)) ?? (shown && isDraft(shown) ? shown : undefined);
+    const waits = openDraft();
     return waits && CHAT_OPEN_TEXT.proposal(waits.number);
   };
   // The turn asks at the moment of a call, so it reads the last render.
@@ -831,7 +839,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     onStart: () => {
       chatOpened.current = scheme.openCount();
     },
-    state: () => ({ environment, scheme: scheme.openChoice(), opening: scheme.openingChoice(), openBlocked: chatBlockNow.current(), viewBlocked: chatPage.current?.blocked(), writing: chatPage.current?.writing, openId: scheme.openCount(), shares: sources.now(), ...caseOfChat(), submission: submissionNow() }),
+    state: () => ({ environment, scheme: scheme.openChoice(), opening: scheme.openingChoice(), openBlocked: chatBlockNow.current(), viewBlocked: chatPage.current?.blocked(), writing: chatPage.current?.writing, draft: chatPage.current?.draft, openId: scheme.openCount(), shares: sources.now(), ...caseOfChat(), submission: submissionNow() }),
     openScheme: async (choice, client, signal) => {
       // The person can start other work while the tool reads the scheme record.
       if (signal.aborted || chatBlockNow.current() !== undefined || sources.now().scheme === 0) return false;
@@ -852,7 +860,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         return opened !== undefined;
       });
     },
-    viewsFor: (client, signal, isCurrent) => chatViews(() => chatPage.current as ChatPage, client, signal, isCurrent),
+    viewsFor: (client, signal, isCurrent, used) => chatViews(() => chatPage.current as ChatPage, client, signal, isCurrent, used),
   });
   // Open a case for a tool of the chat. The sources take it as an open by a tool, so "Open case" stays off.
   async function openCaseByChat(caseId: number, client: ApiClient, signal: AbortSignal) {
@@ -873,11 +881,13 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       return result;
     });
   }
-  // Temporary until Task 16, when the chat can propose a scheme edit. The person can choose the scheme edit of today for the
-  // open scheme. The choice goes back to "Ask" when another scheme opens. A read-only session has it too, for a draft with no Confirm.
-  const [changeFor, setChangeFor] = useState<number | undefined>(undefined);
-  useEffect(() => setChangeFor(undefined), [subjectSchemeId]);
-  const changeChosen = changeFor !== undefined && changeFor === subjectSchemeId;
+  // Why no scheme edit can start now. The words of the person belong to the scheme that was open when the person sent them.
+  const chatEditBlock = (): string | undefined => {
+    if (scheme.openCount() !== chatOpened.current) return CHAT_EDIT_TEXT.byHand;
+    if (!scheme.editBase) return EDIT_TEXT.setUnreadable;
+    if (scheme.isRetired(scheme.editBase)) return SAVE_TEXT.reload;
+    return edit.busy ? CHAT_EDIT_TEXT.busy : undefined;
+  };
   // Temporary until Task 17, when the chat can propose a status change. The choice goes back to "Ask" when another case opens.
   const openCaseId = cases.openCase?.caseId;
   const [changeCaseFor, setChangeCaseFor] = useState<number | undefined>(undefined);
@@ -891,7 +901,6 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     statusProposal: shown !== undefined && statusChange.isStatusProposal(shown.proposal.id),
     buildOpen,
     caseOpen: cases.openCase !== undefined,
-    changeScheme: changeChosen,
     changeCase: changeCaseChosen,
     chatNote: chatSettings.data === undefined ? DATA_CHOICE_NOTE : undefined,
     senders: { echo: loop.send, schemeEdit: edit.send, rules: requests.send, cases: caseRequest.send, ...(chatOn ? { chat: chat.send } : {}) },
@@ -899,10 +908,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     say: loop.say,
   });
   const change: ChangeControl | undefined = composer.caseChoice
-    ? { what: "case", on: changeCaseChosen, set: (on) => setChangeCaseFor(on ? openCaseId : undefined) }
-    : composer.choice
-      ? { what: "scheme", on: changeChosen, set: (on) => setChangeFor(on ? subjectSchemeId : undefined) }
-      : undefined;
+    ? { on: changeCaseChosen, set: (on) => setChangeCaseFor(on ? openCaseId : undefined) }
+    : undefined;
   // The sources panel has only what is open.
   const shares = sources.now();
   const sourceItems: SourceItem[] = [
@@ -1060,6 +1067,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     environment,
     writing: chatWriting,
     blocked: chatViewBlock,
+    draft: openDraft()?.number,
+    editBlocked: chatEditBlock,
+    edit: edit.sendFromChat,
     scheme: subjectRef,
     openCase: cases.openCase,
     view: view.kind,
@@ -1548,6 +1558,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         onReadPublished={onReadPublished}
         waitReason={waitReason}
         plain={shown.plain}
+        fromChat={shown.fromChat}
         coverage={shown.coverage}
         // After its save passes the read-back, the proposal shows its own change as saved.
         planned={shown.planned && edit.savedSets.has(proposalId) ? markCurrentSaved(shown.planned) : shown.planned}

@@ -137,7 +137,7 @@ describe("the first use", () => {
       "With real data, the model can put data of a case or a submission in the address of a SchemeServe request, and SchemeServe keeps the address in its log.",
       "An answer can be less exact.",
       "Assist cannot take back what the model already got.",
-      "This choice is for the chat only.",
+      "This choice is for the chat. For a scheme change, the chat sends your words to a second model task.",
       "Assist stores no case data and no client data on its server.",
       "Cloudflare states that it does not train on the content. It states that it keeps the content only as long as it needs it to give the reply, with limited exceptions, for example for legal duties.",
       "It can keep computed data of a prompt in a cache, and it does not state for how long.",

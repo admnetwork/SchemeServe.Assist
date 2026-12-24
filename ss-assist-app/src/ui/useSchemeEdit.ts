@@ -21,6 +21,7 @@ import { buildSchemeEditProposal, requestCoverage, withLookups, type EditBase, t
 import { listIssues, OTHER_WORDS_ISSUE, OTHER_WORDS_UNREADABLE_ISSUE } from "./system-id-list-issues";
 import { readFlaggedEndorsements, readOutsidePlaces } from "./system-id-outside-read";
 import { RUNNER_TEXT, type ConfirmRun, type RunCleanup, type StepFn, type StepRun } from "./useConfirm";
+import { changeName } from "./planned-changes";
 import { changeMade } from "./usage/job";
 import { useJobs } from "./usage/useJobs";
 import type { WriteRecorder } from "./useWriteResume";
@@ -30,7 +31,7 @@ import { publishStepNumber, type WriteOperation, type WriteStep } from "../domai
 import { ruleStep } from "./rule-step";
 import { ratingStep } from "./rating-step";
 import { textStep } from "./text-step";
-import { ACT_ROUTE, loopIssue, type Loop } from "./useLoop";
+import { ACT_ROUTE, loopIssue, type FromChat, type Loop } from "./useLoop";
 import type { ReadAgain } from "./useOpenScheme";
 
 // The operations of the set itself. A plan with another step goes to browser storage (slice 15 Task 12).
@@ -185,7 +186,7 @@ async function failureReason(response: Response, elapsedMs: number): Promise<str
 // One call to the act route. It carries the request, the curated context, and the record of the previous proposal on the
 // same scheme when one exists (slice 2a Task 9), and no token. For a mixed request, request is the other words, and
 // listChanges are the system id changes of the list items (slice 15 Task 5).
-async function runAct(send: FetchLike, request: string, context: CuratedContext, previous?: PreviousProposal, listChanges?: readonly ChangeSystemId[]): Promise<Outcome> {
+async function runAct(send: FetchLike, request: string, context: CuratedContext, previous?: PreviousProposal, listChanges?: readonly ChangeSystemId[], signal?: AbortSignal): Promise<Outcome> {
   let response: Response;
   const started = Date.now();
   try {
@@ -194,6 +195,7 @@ async function runAct(send: FetchLike, request: string, context: CuratedContext,
       credentials: "same-origin",
       cache: "no-store",
       redirect: "error",
+      ...(signal ? { signal } : {}),
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({ task: "scheme-edit", request, context, ...(previous === undefined ? {} : { previous }), ...(listChanges === undefined ? {} : { listChanges }) }),
     });
@@ -210,6 +212,17 @@ async function runAct(send: FetchLike, request: string, context: CuratedContext,
   const reply = readReply(body);
   return reply ? { kind: "reply", reply } : { kind: "failed", reason: TEXT.unreadableReply };
 }
+
+// The end of a request of the chat (slice 13 Task 16). The tool gives it to the model, and the conversation gets no other line.
+// changes has a short name of each change of the request. stopped: the person stopped the reply, or a new open took the page.
+export type SchemeEditEnd =
+  | { kind: "proposal"; number: number; changes: string[]; blocked: boolean; canConfirm: boolean }
+  | { kind: "not-scheme-edit"; reason: NotSchemeEditReason }
+  | { kind: "failed"; reason: string }
+  | { kind: "stopped" };
+
+// A request of the chat. The abort of signal stops it. tell gets its end.
+type ChatRequest = { fromChat: FromChat; signal: AbortSignal; began: (token: number) => void; tell: (end: SchemeEditEnd) => void };
 
 // The changes that wait for the save of one proposal.
 // - n is the place of the change of that proposal. of is the count of the changes of the request.
@@ -240,6 +253,7 @@ type Queue = {
   byCode?: boolean;
   // The reads of the places outside the set (Present.outside).
   outside?: OutsideReads;
+  fromChat?: FromChat;
 };
 
 // The saved line of a change of a request with more than one change (plan Task 7). proposal is the number of its
@@ -281,13 +295,17 @@ type Present = {
   // The reads of the places outside the set, for a request with a system id change (slice 15 Task 3). Read once for
   // each request. Assist writes no place outside the set, so the reads stay valid for each proposal of the request.
   outside?: OutsideReads;
+  // For a request of the chat. Each proposal of the request shows it.
+  fromChat?: FromChat;
+  // Gets the number of the proposal, and if an issue blocks it.
+  onShown?: (number: number, blocked: boolean) => void;
 };
 
 type SchemeEditOptions = {
   session: Session;
   fetch: FetchLike;
   // The session list of useLoop. The scheme-edit proposals join it.
-  loop: Pick<Loop, "begin" | "stop" | "add" | "say" | "setDraft">;
+  loop: Pick<Loop, "begin" | "settle" | "stop" | "add" | "say" | "setDraft">;
   // The open Saved set. Undefined when no Saved set is open.
   base: OpenBase | undefined;
   // The open base now. A callback from an earlier render reads it here, not from the base of that render.
@@ -350,7 +368,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
   const jobs = useJobs("scheme-edit", session, fetch);
   const jobOf = useRef(new Map<string, JobContext>());
   const writing = useRef(new Set<string>());
-  const { begin, stop, add, say, setDraft } = loop;
+  const { begin, settle, stop, add, say, setDraft } = loop;
   // The handler of the render now. A request that started in an earlier render reads the open scheme of now.
   const notSchemeEdit = useRef(onNotSchemeEdit);
   notSchemeEdit.current = onNotSchemeEdit;
@@ -457,12 +475,14 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         plain,
         ...(coverage ? { coverage } : {}),
         ...(planned ? { planned } : {}),
+        ...(input.fromChat ? { fromChat: input.fromChat } : {}),
       });
       if (number === undefined) {
         jobs.end(input.job, "failed");
         stop("Act", loopIssue("Act", TEXT.repeatedId), base.sources);
         return undefined;
       }
+      input.onShown?.(number, validateProposal(proposal, identity).length > 0);
       // This proposal replaces the proposal of an earlier request. A write that goes keeps its job.
       for (const [other, job] of jobOf.current) if (job !== input.job && !writing.current.has(other)) jobs.end(job, "not-confirmed");
       if (newSet && steps > 0) {
@@ -524,6 +544,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         line,
         ...(input.byCode ? { byCode: true } : {}),
         ...(input.outside ? { outside: input.outside } : {}),
+        ...(input.fromChat ? { fromChat: input.fromChat } : {}),
       });
       return undefined;
     },
@@ -548,21 +569,27 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
   );
 
   const runRequest = useCallback(
-    async (text: string, job: JobContext) => {
+    async (text: string, job: JobContext, chat?: ChatRequest) => {
       if (!openBase) return;
       const api = jobs.clientOf(job);
       running.current = true;
       setBusy(true);
-      setDraft("");
-      say("you", text);
+      // The chat shows the message itself, and the person can write the next one now.
+      if (!chat) {
+        setDraft("");
+        say("you", text);
+      }
       const token = begin(TEXT.title, "Act");
       const identity = session.identity;
-      const current = () => mounted.current && session.current() === identity;
+      const current = () => mounted.current && session.current() === identity && !chat?.signal.aborted;
+      chat?.began(token);
+      const stopWith = (stage: "Load" | "Act", reason: string, sources: Source[]) => (chat ? chat.tell({ kind: "failed", reason }) : stop(stage, loopIssue(stage, reason), sources));
+      const sayWhy = (reason: string) => (chat ? chat.tell({ kind: "failed", reason }) : say("assist", reason));
       // A reply for a set that is no longer open is dropped. A new open, also of the same scheme, gives a new base.
       const drop = () => {
         running.current = false;
         setBusy(false);
-        say("assist", TEXT.otherOpen);
+        sayWhy(TEXT.otherOpen);
       };
 
       // The open shows before the lookups finish. Wait for them, so that no context goes out without the lookups.
@@ -600,13 +627,13 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         // The reason names what changed the base: another save, a retire, or another open.
         running.current = false;
         setBusy(false);
-        return say("assist", sentence(baseReason(openBase), TEXT.sendAgain));
+        return sayWhy(sentence(baseReason(openBase), TEXT.sendAgain));
       }
       if (again.kind === "failed") {
         running.current = false;
         setBusy(false);
         jobs.end(job, "failed");
-        return stop("Load", loopIssue("Load", sentence(TEXT.loadAgainFailed, again.detail, TEXT.notSent)), openBase.sources);
+        return stopWith("Load", sentence(TEXT.loadAgainFailed, again.detail, TEXT.notSent), openBase.sources);
       }
       const used = again.base;
       if (!isOpenBase(used)) return drop();
@@ -625,14 +652,16 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       const context = curatedContext(base.set, base.lookups ?? [], sent.request, base.insurers, base.accountInsurers);
       // The record of the previous proposal goes out only for the same session and scheme (slice 2a Task 9).
       const subject = previousSubject(identity, used.schemeId);
-      const prior = previous.current?.subject === subject ? previous.current.record : undefined;
+      // Words of more than one message of the chat hold the earlier request, so they stand alone, and no record goes with them.
+      const standsAlone = chat !== undefined && chat.fromChat.words.length > 1;
+      const prior = !standsAlone && previous.current?.subject === subject ? previous.current.record : undefined;
       let outcome: Outcome;
       if (byCode) {
         outcome = { kind: "reply", reply: { changes: [], model: "", durationMs: 0, issues: [] } };
         running.current = false;
       } else {
         try {
-          outcome = await runAct(jobs.send(job), sent.request, context, prior, sent.listChanges);
+          outcome = await runAct(jobs.send(job), sent.request, context, prior, sent.listChanges, chat?.signal);
         } catch {
           outcome = { kind: "failed", reason: TEXT.unexpected };
         } finally {
@@ -648,7 +677,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         jobs.end(job, "failed");
         // A 400 can come from a record that the Worker refuses. Drop the record, so that it never blocks the next request.
         if (outcome.status === 400) previous.current = undefined;
-        return stop("Act", loopIssue("Act", outcome.reason), base.sources);
+        return stopWith("Act", outcome.reason, base.sources);
       }
 
       const { changes: reply, model, durationMs, issues } = outcome.reply;
@@ -673,6 +702,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       // A request that is not a scheme edit gives no proposal. parseChanges allows this item only as the one item.
       const first = changes[0];
       if (first?.op === "not-scheme-edit") {
+        if (chat) return chat.tell({ kind: "not-scheme-edit", reason: first.reason });
         return notSchemeEdit.current(first.reason, { token, sources: base.sources, method: { kind: "model", model, task: "scheme-edit", durationMs } });
       }
       // A risk group insurer change needs the scheme's insurer list to find the id. An add of an insurer also needs the
@@ -755,6 +785,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         // The issues of the list items show also for a mixed request.
         ...(list.items.length > 0 ? { listIssues: [...listIssues(list), ...(otherWordsLost ? [otherWordsIssue] : [])] } : {}),
         ...(outside ? { outside } : {}),
+        ...(chat ? { fromChat: chat.fromChat, onShown: (number: number, blocked: boolean) => chat.tell({ kind: "proposal", number, blocked, changes: changes.map(changeName), canConfirm: !identity.readOnly }) } : {}),
       });
     },
     [session, fetch, jobs, openBase, isOpenBase, freshBase, baseReason, begin, stop, say, setDraft, present],
@@ -771,6 +802,28 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       }
     },
     [jobs, openBase, runRequest, endUnlessWaits],
+  );
+
+  // The same request from a tool of the chat (slice 13 Task 16). It stops at the proposal, as send does. With no proposal, the
+  // view from before shows again. The words are messages of the person, and only code chooses them (said.ts).
+  const sendFromChat = useCallback(
+    async (fromChat: FromChat, signal: AbortSignal): Promise<SchemeEditEnd> => {
+      let end: SchemeEditEnd = { kind: "stopped" };
+      if (running.current || !openBase || signal.aborted) return end;
+      let token: number | undefined;
+      const job = jobs.open();
+      const stopNow = () => stopWait.current?.();
+      signal.addEventListener("abort", stopNow);
+      try {
+        await runRequest(fromChat.words.join("\n"), job, { fromChat, signal, began: (given) => (token = given), tell: (given) => (end = given) });
+      } finally {
+        signal.removeEventListener("abort", stopNow);
+        endUnlessWaits(job, "not-confirmed");
+        if (token !== undefined) settle(token);
+      }
+      return end;
+    },
+    [jobs, openBase, runRequest, endUnlessWaits, settle],
   );
 
   // True when the proposal has a save that Confirm can run. A read-only session never writes.
@@ -1023,6 +1076,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         ...(queue.coverage ? { coverage: queue.coverage } : {}),
         ...(queue.byCode ? { byCode: true } : {}),
         ...(queue.outside ? { outside: queue.outside } : {}),
+        ...(queue.fromChat ? { fromChat: queue.fromChat } : {}),
         // The save of change n passed its read-back.
         ...(queue.planned ? { planned: markChange(queue.planned, n, "saved") } : {}),
       });
@@ -1064,5 +1118,5 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
     [isOpenBase],
   );
 
-  return { busy, send, canConfirm, isCurrent, isRetired: isRetiredProposal, isBlockedByWrite, stepRuns, afterRun, savedSets, savedReads };
+  return { busy, send, sendFromChat, canConfirm, isCurrent, isRetired: isRetiredProposal, isBlockedByWrite, stepRuns, afterRun, savedSets, savedReads };
 }

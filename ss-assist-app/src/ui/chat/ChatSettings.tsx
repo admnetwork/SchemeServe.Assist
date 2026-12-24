@@ -33,7 +33,8 @@ const TEXT = {
     "With real data, the model can put data of a case or a submission in the address of a SchemeServe request, and SchemeServe keeps the address in its log.",
     "An answer can be less exact. A word of the scheme that is the same as a hidden value gets a label too, for example a town.",
     "A change to this choice covers the whole conversation from the next message. Assist cannot take back what the model already got.",
-    "This choice is for the chat only. A request with \"Change the scheme\" or \"Change the case\", and each other model task, sends its text as it is.",
+    "This choice is for the chat. For a scheme change, the chat sends your words to a second model task. With hidden data, it does not send words that hold a value that code hides.",
+    "A request with \"Change the case\", and each model task that you start outside the chat, sends its text as it is.",
     "Cloudflare states that it does not train on the content. It states that it keeps the content only as long as it needs it to give the reply, with limited exceptions, for example for legal duties. It can keep computed data of a prompt in a cache, and it does not state for how long.",
   ],
 } as const;

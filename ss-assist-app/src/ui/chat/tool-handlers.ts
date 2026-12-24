@@ -18,7 +18,8 @@ import type { useRulesRequest } from "../rules/useRulesRequest";
 import { defaultInsurer, type useRuleTest } from "../rules/useRuleTest";
 import type { Compared, useCompareVersions, VersionChoice } from "../useCompareVersions";
 import { PUBLISHED, SAVED } from "../useCompareVersions";
-import type { Loop, OpenSchemeRef } from "../useLoop";
+import type { FromChat, Loop, OpenSchemeRef } from "../useLoop";
+import type { useSchemeEdit } from "../useSchemeEdit";
 
 // The view actions of the chat tools (slice 13 Task 15). Each one calls the hook of the control in the view, so the chat has
 // no second copy of a filter, a comparison, or a rule test. Nothing here sends a request by itself. The page gives the hooks,
@@ -49,6 +50,12 @@ export type ChatPage = Readonly<{
   openCaseById: (caseId: number, client: ApiClient, signal: AbortSignal) => Promise<OpenCase | { failed: string } | undefined>;
   // The control of each panel. A text says why the page does not offer the panel now.
   panels: Readonly<Record<Panel, (() => void) | string>>;
+  // The number of the proposal that waits for the person. Undefined when none does.
+  draft: number | undefined;
+  // Why the page takes no scheme edit now. Undefined when it takes one.
+  editBlocked: () => string | undefined;
+  // The scheme edit of the page (slice 13 Task 16). It stops at the proposal.
+  edit: ReturnType<typeof useSchemeEdit>["sendFromChat"];
 }>;
 
 export const VIEW_TEXT = {
@@ -61,6 +68,14 @@ export const VIEW_TEXT = {
   noVersion: "The scheme has no earlier published version with this id. Call the tool with no id to get the ids.",
   noVersions: "Assist could not read the list of earlier versions, so it cannot find the version with this id.",
   sessionEnded: "The session ended.",
+} as const;
+
+// The scheme edit gave a reason in place of a change.
+const NO_PROPOSAL = {
+  submission: "Assist made no proposal. The words are about a submission, so they have no change to the question set. The panel for a submission takes it.",
+  quote: "Assist made no proposal. The words are about a quote, so they have no change to the question set. The panel for a submission also has the quote form.",
+  case: "Assist made no proposal. The words are about a case, so they have no change to the question set.",
+  other: "Assist made no proposal. The words have no change to the question set that Assist can build. If a part of the request is such a change, that part must be in a message of its own.",
 } as const;
 
 const refused = (reason: string) => ({ ok: false, refused: reason }) as const;
@@ -118,8 +133,9 @@ function comparedVersions({ plain }: Compared) {
   );
 }
 
-// client is the read-only client of the usage job. isCurrent is false after the turn ended.
-export function chatViews(page: () => ChatPage, client: ApiClient, signal: AbortSignal, isCurrent: () => boolean): Omit<ChatViews, "openScheme"> {
+// client is the read-only client of the usage job. isCurrent is false after the turn ended. used has the sources with personal
+// data that the conversation used.
+export function chatViews(page: () => ChatPage, client: ApiClient, signal: AbortSignal, isCurrent: () => boolean, used: () => FromChat["used"]): Omit<ChatViews, "openScheme"> {
   // Open the rules view of the open scheme. The data is that of the view that shows then.
   async function openRules(): Promise<Shown<RulesData>> {
     const { scheme, blocked, rules, view, tookView } = page();
@@ -315,7 +331,21 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
     return shown ? { ok: true, data: { panel } } : refused(VIEW_TEXT.left);
   };
 
-  return { showRules, testRules, compareVersions, listCases, searchClients, openCase, openPanel };
+  const proposeScheme: ChatViews["proposeScheme"] = async (words) => {
+    const { blocked, editBlocked, edit } = page();
+    const reason = blocked() ?? editBlocked();
+    if (reason !== undefined) return refused(reason);
+    const end = await edit({ words, used: used() }, signal);
+    // The next call reads the state of the page, so let the page render the proposal first.
+    await pause(0);
+    if (end.kind === "stopped") return refused(VIEW_TEXT.left);
+    if (end.kind === "not-scheme-edit") return refused(NO_PROPOSAL[end.reason]);
+    if (end.kind === "failed") return notRead(`Assist made no proposal. ${end.reason}`);
+    const { number, changes, blocked: hasIssue, canConfirm } = end;
+    return { ok: true, data: { proposal: number, changes, blocked: hasIssue, canConfirm } };
+  };
+
+  return { showRules, testRules, compareVersions, listCases, searchClients, openCase, openPanel, proposeScheme };
 }
 
 const VIEW_OF: Readonly<Record<Panel, Loop["view"]["kind"]>> = {
@@ -366,5 +396,6 @@ export function guardViews(views: ChatViews, isShared: () => boolean): ChatViews
     searchClients: guard(views.searchClients),
     openCase: guard(views.openCase),
     openPanel: guard(views.openPanel),
+    proposeScheme: guard(views.proposeScheme),
   };
 }

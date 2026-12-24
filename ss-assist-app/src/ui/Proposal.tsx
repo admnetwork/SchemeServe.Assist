@@ -29,6 +29,7 @@ import {
 } from "./SchemeEditParts";
 import type { ConfirmProgress } from "./useConfirm";
 import { WorkingLine } from "./parts/WorkingLine";
+import type { FromChat } from "./useLoop";
 
 // One earlier or current proposal in the "This session" strip.
 export type SessionItem = { id: string; number: number; title: string };
@@ -74,6 +75,8 @@ type ProposalViewProps = {
   confirmText?: ReactNode;
   // The consequences block of a status change, after the step in part 3. Plan Task 11 supplies it.
   consequences?: ReactNode;
+  // Present when the chat made the proposal (slice 13 Task 16). Its words show directly above Confirm.
+  fromChat?: FromChat;
   // A view of the result after the step results, such as the status before and after of a status change.
   resultDetail?: ReactNode;
 };
@@ -88,6 +91,30 @@ export const EMAIL_OPERATIONS: ReadonlySet<Operation> = new Set<Operation>(["cas
 
 function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+const USED_WORDS = { case: "a case", submission: "a submission" } as const;
+
+// The messages of the person that made the change, and a note when the chat used a case or a submission. A text in a case or a
+// submission can lead the model, so the person checks the change before Confirm.
+function ChatOrigin({ fromChat: { words, used } }: { fromChat: FromChat }) {
+  return (
+    <div className="chat-origin">
+      <p className="proposal-part__text">
+        The chat started this change. It used only these words of yours:
+      </p>
+      <ul className="chat-origin__words" aria-label="Your words for this change">
+        {words.map((text, index) => (
+          <li key={index}>{text}</li>
+        ))}
+      </ul>
+      {used.length > 0 && (
+        <p className="chat-origin__used">
+          The chat used {used.map((name) => USED_WORDS[name]).join(" and ")} in this conversation. Check that the change is what you asked for, and that it holds no personal data.
+        </p>
+      )}
+    </div>
+  );
 }
 
 // One numbered part of the proposal column. The ingest column uses it too.
@@ -395,6 +422,7 @@ export function ProposalView({
   fieldLabel,
   confirmText,
   consequences,
+  fromChat,
   resultDetail,
   onSelect,
 }: ProposalViewProps) {
@@ -528,7 +556,10 @@ export function ProposalView({
       <Part n={3} title="Change" subtitle={plain && result ? "what was signed off" : "the exact thing to sign off"}>
         {planned && <PlannedChangesSection list={planned} />}
         {readOnly ? (
-          <LiveChange />
+          <>
+            <LiveChange />
+            {fromChat && <ChatOrigin fromChat={fromChat} />}
+          </>
         ) : (
           <>
             {steps.length === 0 ? (
@@ -569,6 +600,7 @@ export function ProposalView({
               </ol>
             )}
             {consequences}
+            {fromChat && <ChatOrigin fromChat={fromChat} />}
             <ConfirmBox
               count={included}
               environment={proposal.environment}

@@ -1,0 +1,40 @@
+import type { OneChange } from "./one-change";
+
+// What Assist can build from words (slice 13 Task 16). The texts of the chat come from this table, so they follow the code. A
+// new operation does not compile without its words. When a slice adds an operation for a rule, its part goes out of the list of
+// the parts with no change.
+
+const PARTS = ["question", "page", "risk group", "insurer", "rule", "endorsement", "lookup", "rating", "document"] as const;
+export type SchemePart = (typeof PARTS)[number];
+
+type Can = Readonly<{ part: SchemePart; text: string }>;
+
+// null: the operation changes nothing, Assist always blocks it, or another operation has its words.
+export const CAN_BUILD: Readonly<Record<OneChange["op"], Can | null>> = {
+  "add-question": { part: "question", text: "add a question" },
+  "update-question": { part: "question", text: "change a question" },
+  "remove-question": { part: "question", text: "remove a question" },
+  "add-option": { part: "question", text: "add an option to a question" },
+  "update-option": { part: "question", text: "change an option" },
+  "update-column": { part: "question", text: "change a column of a table" },
+  "add-page": { part: "page", text: "add a page" },
+  "risk-group.set-insurer": { part: "risk group", text: "set the insurer of a risk group" },
+  "scheme.add-insurer": { part: "insurer", text: "add an insurer of the account to the scheme" },
+  "change-system-id": { part: "question", text: "change a system id" },
+  "change-system-ids": null,
+  "risk-group.clear-insurer": null,
+  duplicate: null,
+  "not-scheme-edit": null,
+};
+
+const CAN = Object.values(CAN_BUILD).filter((can) => can !== null);
+
+// A change of a system id also updates the places that name it, such as a rule. It is not a change of the rule by itself.
+export const PARTS_WITH_NO_CHANGE: readonly SchemePart[] = PARTS.filter((part) => !CAN.some((can) => can.part === part));
+
+const list = (texts: readonly string[], word: string): string => (texts.length < 3 ? texts.join(` ${word} `) : `${texts.slice(0, -1).join(", ")}, ${word} ${texts[texts.length - 1]}`);
+
+export const canBuildText = (): string => list(CAN.map(({ text }) => text), "or");
+
+// "a rule, an endorsement, or a lookup"
+export const cannotBuildText = (): string => list(PARTS_WITH_NO_CHANGE.map((part) => `${/^[aeiou]/.test(part) ? "an" : "a"} ${part}`), "or");

@@ -10,12 +10,9 @@ import type { ChatOffer } from "./useChat";
 // The controls of the chat in the composer (slice 13 Task 10): Stop, the offer after a turn that stopped early, and New
 // conversation.
 
-export const CHAT_NOTE = "The chat only reads. Only a Confirm button writes.";
+export const CHAT_NOTE = "The chat reads and proposes. Only a Confirm button writes.";
 
-export const CHANGE_HINT = 'To change the open scheme, select "Change the scheme". Assist then shows the change as a proposal.';
 const CASE_HINT = 'To find a case or change its status, select "Change the case".';
-
-const CHANGES = { scheme: { label: "Change the scheme", hint: CHANGE_HINT }, case: { label: "Change the case", hint: CASE_HINT } } as const;
 
 export type ChatControl = {
   busy: boolean;
@@ -25,8 +22,7 @@ export type ChatControl = {
   // True while the person must make the data choice first. The offer then waits.
   offerOff?: boolean;
   reset?: () => void;
-  // The choice between the chat and a scheme edit, or a request on cases. Absent when neither is possible. Temporary until
-  // Task 16 for the scheme, and until Task 17 for the case.
+  // The choice between the chat and a request on cases. Absent when no case shows. Temporary until Task 17.
   change?: ChangeControl;
   // What the next message can use. Absent when the message does not go to the chat, and no reply runs or waits.
   sources?: SourcesControl;
@@ -37,17 +33,16 @@ export type ChatControl = {
   to?: string;
 };
 
-export type ChangeControl = { what: keyof typeof CHANGES; on: boolean; set: (on: boolean) => void };
+export type ChangeControl = { on: boolean; set: (on: boolean) => void };
 
-// Temporary until Tasks 16 and 17: "Ask" sends to the chat. The other choice sends a scheme edit or a case request as before
-// the chat.
-export function ChangeChoice({ what, on, set }: ChangeControl) {
-  const { label, hint } = CHANGES[what];
-  const choices = [
-    { value: "ask", label: "Ask" },
-    { value: "change", label },
-  ] as const;
-  return <SegmentedChoice name="What the message does" choices={choices} value={on ? "change" : "ask"} onChange={(value) => set(value === "change")} hint={hint} />;
+const CHOICES = [
+  { value: "ask", label: "Ask" },
+  { value: "change", label: "Change the case" },
+] as const;
+
+// Temporary until Task 17: "Ask" sends to the chat. The other choice sends a case request as before the chat.
+export function ChangeChoice({ on, set }: ChangeControl) {
+  return <SegmentedChoice name="What the message does" choices={CHOICES} value={on ? "change" : "ask"} onChange={(value) => set(value === "change")} hint={CASE_HINT} />;
 }
 
 // composerBusy is true while any request of the composer runs. An offer then waits.

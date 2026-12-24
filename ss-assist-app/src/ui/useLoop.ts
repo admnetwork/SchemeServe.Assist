@@ -72,7 +72,13 @@ export type SessionProposal = {
   coverage?: PlainCoverage;
   // The list of planned changes of a scheme edit with more than one change. In memory only.
   planned?: PlannedChanges;
+  // Present when a tool of the chat made the proposal (slice 13 Task 16). In memory only.
+  fromChat?: FromChat;
 };
+
+// What the person must see above Confirm: the messages of the person that made the change, and each source with personal data
+// that the chat used in the conversation.
+export type FromChat = Readonly<{ words: readonly string[]; used: readonly ("case" | "submission")[] }>;
 
 // The open scheme of an open-scheme proposal, or of the open that a scheme edit used. insurerIds holds the insurers list of the scheme record
 // (SchemesApi/Models/Schemes/Scheme.cs:104), or null when the record has no valid list. Ids only, no names.
@@ -366,12 +372,13 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
   }, []);
 
   // A run that began with begin ends with a reply and no proposal and no failure (Task T3b, a typed request that is
-  // not a scheme edit). The view from before the run shows again. It acts only while the token is current.
+  // not a scheme edit). The view from before the run shows again. It acts only while the token is current. With no reply, it says
+  // nothing: a tool of the chat gives its own line.
   const settle = useCallback(
-    (token: number, reply: string, method?: Method) => {
+    (token: number, reply?: string, method?: Method) => {
       if (!mounted.current || token !== viewToken.current) return;
       setView(beforeRun.current);
-      say("assist", reply, undefined, method);
+      if (reply !== undefined) say("assist", reply, undefined, method);
     },
     [say],
   );
