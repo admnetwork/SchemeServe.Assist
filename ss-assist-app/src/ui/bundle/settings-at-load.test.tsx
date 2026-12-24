@@ -62,6 +62,7 @@ function panel({ manifest = WITH_SETTINGS, settingsReadable = false, ready = fal
   return (
     <ImportPanel
       environment="dev"
+      readOnly={false}
       state={state as never}
       onLoad={() => {}}
       mapping={ready ? { status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] } : { status: "idle" }}

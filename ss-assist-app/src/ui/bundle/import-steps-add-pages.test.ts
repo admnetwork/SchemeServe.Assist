@@ -63,6 +63,7 @@ async function run(core: ReturnType<typeof fakeCore>, edits: Partial<ImportEdits
   const proposal = importProposal(plan, { manifest: ADD_MANIFEST, accountId: 4471, sources: [], notRead: [] });
   let saved = map;
   const built = importRuns({
+    readOnly: false,
     writes: core.api,
     reads: core.api,
     plan,
@@ -119,6 +120,7 @@ describe("importRuns: add pages to an existing scheme", () => {
     core.state.saved = { ...core.state.saved, pageTriggers: [] };
     const proposal = importProposal(plan, { manifest: ADD_MANIFEST, accountId: 4471, sources: [], notRead: [] });
     const built = importRuns({
+      readOnly: false,
       writes: core.api,
       reads: core.api,
       plan,
@@ -160,6 +162,7 @@ describe("importRuns: add pages to an existing scheme", () => {
     const plan = addPlan({ edits: RENAMED });
     const proposal = importProposal(plan, { manifest: ADD_MANIFEST, accountId: 4471, sources: [], notRead: [] });
     const runs = importRuns({
+      readOnly: false,
       writes: core.api,
       reads: core.api,
       plan,

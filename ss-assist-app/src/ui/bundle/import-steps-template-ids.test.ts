@@ -135,7 +135,7 @@ async function run(bytes: Uint8Array) {
   const plan = buildImportPlan({ manifest: MANIFEST_T, records, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: false, edits: { ...NO_EDITS, onlyLoaded: true }, map, schemeInsurers: [7 + OFFSET] });
   expect(plan.ready).toBe(true);
   const proposal = importProposal(plan, { manifest: MANIFEST_T, accountId: 4471, sources: [], notRead: [] });
-  const runs = importRuns({ writes: core.api, reads: core.api, plan, manifest: MANIFEST_T, records, review, target: { insurers: TARGET.insurers, lookups: TARGET.lookups }, map, onMap: () => true, settingsReadable: false });
+  const runs = importRuns({ readOnly: false, writes: core.api, reads: core.api, plan, manifest: MANIFEST_T, records, review, target: { insurers: TARGET.insurers, lookups: TARGET.lookups }, map, onMap: () => true, settingsReadable: false });
   if (!runs.ok) throw new Error(runs.reason);
   const { result } = await runSteps(proposal.change.steps, runs.runs, (step) => step.included);
   return { core, plan, result };

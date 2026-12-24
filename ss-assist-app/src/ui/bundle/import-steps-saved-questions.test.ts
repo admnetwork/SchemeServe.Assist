@@ -103,6 +103,7 @@ async function run(edits: Partial<ImportEdits>, map: ImportMap) {
   expect(built.plan.ready).toBe(true);
   const maps: ImportMap[] = [];
   const runs = importRuns({
+    readOnly: false,
     writes: core.api,
     reads: core.api,
     plan: built.plan,

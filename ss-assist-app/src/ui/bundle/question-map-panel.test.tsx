@@ -34,6 +34,7 @@ function renderPanel() {
   render(
     <ImportPanel
       environment="dev"
+      readOnly={false}
       state={state as never}
       onLoad={() => {}}
       mapping={{ status: "ready", mappings, target: TARGET, sources: [], notRead: [] }}

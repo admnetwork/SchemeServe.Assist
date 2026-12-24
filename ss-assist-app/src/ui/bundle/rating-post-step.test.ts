@@ -108,6 +108,7 @@ type CoreOptions = {
   read?: (raw: Json) => Json;
   // The saved set of the target at run time. Undefined: SAVED_SET.
   savedSet?: Json;
+  environment?: "dev" | "live";
 };
 
 function fakeCore(options: CoreOptions = {}) {
@@ -160,7 +161,7 @@ function fakeCore(options: CoreOptions = {}) {
     }
     return json(404, {});
   });
-  const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
+  const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: options.environment === "live" ? "acme.schemeserve.com" : "acme.dev.schemeserve.com" });
   if (!opened.ok) throw new Error("no session");
   return { api: createApiClient(opened.session, { fetch: fake.fetch }), calls: fake.calls, log, live };
 }
@@ -193,6 +194,7 @@ type Built = ReturnType<typeof setup>;
 function runsOf(built: Built, core: ReturnType<typeof fakeCore>, options: { map?: ImportMap; accountId?: number | null; files?: RatingFiles[] } = {}) {
   const state = { map: options.map ?? emptyImportMap(built.manifest.bundleId, built.plan.environment) };
   const runs = importRuns({
+    readOnly: false,
     writes: core.api,
     reads: core.api,
     plan: built.plan,
@@ -417,14 +419,13 @@ describe("the First Premium post of the ratings step", () => {
     expect(files).toEqual([]);
   });
 
-  it("refuses the post on live and sends nothing", async () => {
+  it("posts the ratings on live in a session that can write", async () => {
     const built = setup({ ratings: [R1, R2], environment: "live" });
-    const core = fakeCore();
+    const core = fakeCore({ environment: "live" });
     const { step } = await run(built, core);
-    expect(step?.state).toBe("failed");
-    expect(step?.message).toBe(RATING_POST_TEXT.live);
-    expect(writes(core)).toEqual([]);
-    expect(core.log.filter((line) => line.includes("/ratings"))).toEqual([]);
+    expect(step?.state).toBe("done");
+    expect(posts(core).length).toBeGreaterThan(0);
+    expect(core.calls.every(({ url }) => url.startsWith("https://api.schemeserve.com/"))).toBe(true);
   });
 
   it("sends no write before the person's Confirm runs the steps", () => {

@@ -62,7 +62,7 @@ function plan(edits: Partial<ImportEdits> = {}): ImportPlan {
 }
 
 function renderProposal(built: ImportPlan, edits: ImportEdits, onEdit: (edits: ImportEdits) => void = () => {}) {
-  const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));
+  const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }), { readOnly: false });
   render(<ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={edits} onEdit={onEdit} />);
 }
 

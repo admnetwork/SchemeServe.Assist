@@ -479,7 +479,7 @@ describe("Empty proposal", () => {
     expect(builds).toHaveLength(1);
     expect(screen.getAllByRole("button")[1]).toBe(builds[0]);
     expect(builds[0].hasAttribute("disabled")).toBe(false);
-    expect(within(builds[0]).getByText("Drop an Acturis workbook or a written specification. Starts with no scheme open. Dev, labs and beta only.")).toBeTruthy();
+    expect(within(builds[0]).getByText("Drop an Acturis workbook or a written specification. Starts with no scheme open.")).toBeTruthy();
     fireEvent.click(builds[0]);
     expect(picked).toBe(1);
   });

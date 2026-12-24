@@ -68,9 +68,9 @@ function server(options: { library?: Json[]; posts?: PostReply[]; onRead?: (libr
   return { api, library, create };
 }
 
-function run(api: ReturnType<typeof fakeFetch>, overrides: Partial<Parameters<typeof endorsementLoadRun>[0]> = {}) {
-  const writes = createApiClient(session(overrides.environment ?? "dev"), { fetch: api.fetch });
-  return endorsementLoadRun({ writes, reads: writes, environment: "dev", schemeId: SCHEME_ID, toCreate: ITEMS, insurerIds: [INSURER_A], ...overrides });
+function run(api: ReturnType<typeof fakeFetch>, overrides: Partial<Parameters<typeof endorsementLoadRun>[0]> = {}, environment: EnvironmentName = "dev") {
+  const writes = createApiClient(session(environment), { fetch: api.fetch });
+  return endorsementLoadRun({ writes, reads: writes, readOnly: false, schemeId: SCHEME_ID, toCreate: ITEMS, insurerIds: [INSURER_A], ...overrides });
 }
 
 function posts(api: ReturnType<typeof fakeFetch>) {
@@ -95,7 +95,7 @@ describe("endorsementLoadProposal", () => {
         { identifier: "NEW03", title: "Fire cover", type: "Conditions", insurer: "Synth Mutual" },
       ],
     });
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
   });
 });
 
@@ -258,13 +258,22 @@ describe("endorsementLoadRun", () => {
     expect(report().notSent.map(({ identifier }) => identifier)).toEqual(["NEW01"]);
   });
 
-  it("sends nothing on live", async () => {
+  it("sends nothing in a read-only session", async () => {
     const { api } = server();
-    const { step } = run(api, { environment: "live" });
+    const { step, report } = run(api, { readOnly: true }, "live");
     const outcome = await step.run();
     expect(outcome.state).toBe("failed");
-    expect(outcome.message).toContain(ENDORSEMENT_STEP_TEXT.live);
+    expect(outcome.message).toContain(ENDORSEMENT_STEP_TEXT.readOnly);
+    expect(report().notSent).toHaveLength(ITEMS.length);
     expect(api.calls).toEqual([]);
+  });
+
+  it("creates each endorsement on live in a session that can write", async () => {
+    const { api } = server();
+    const { step } = run(api, {}, "live");
+    expect((await step.run()).state).toBe("done");
+    expect(posts(api)).toHaveLength(3);
+    expect(api.calls.every(({ url }) => url.startsWith("https://api.schemeserve.com/"))).toBe(true);
   });
 
   it("lists the current endorsement as not sent when the client did not send its create", async () => {
@@ -272,7 +281,7 @@ describe("endorsementLoadRun", () => {
     const writes = createApiClient(session(), { fetch: api.fetch });
     let sends = 0;
     const refusing = { ...writes, post: (async (...args: Parameters<typeof writes.post>) => (sends++ === 0 ? writes.post(...args) : { ok: false, kind: "read-only" })) as typeof writes.post };
-    const { step, report } = endorsementLoadRun({ writes: refusing, reads: writes, environment: "dev", schemeId: SCHEME_ID, toCreate: ITEMS, insurerIds: [INSURER_A] });
+    const { step, report } = endorsementLoadRun({ writes: refusing, reads: writes, readOnly: false, schemeId: SCHEME_ID, toCreate: ITEMS, insurerIds: [INSURER_A] });
     const outcome = await step.run();
     expect(outcome.state).toBe("failed");
     const result = report();

@@ -208,7 +208,7 @@ describe("buildImportPlan: the steps", () => {
     expect(step(READY(), "publish").included).toBe(false);
     const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS, publish: true });
     expect(step(built, "publish").included).toBe(true);
-    expect(validateProposal(proposalOf(built))).toEqual([]);
+    expect(validateProposal(proposalOf(built), { readOnly: false })).toEqual([]);
   });
 });
 
@@ -222,7 +222,7 @@ describe("buildImportPlan: blocked, then ready", () => {
     expect(open("rules:rules-1.json")).toEqual(["insurer 9", "lookup 14"]);
     expect(open("rules:rules-2.json")).toEqual(["insurer 12"]);
     expect(open("question-set:question-set-1.json")).toEqual([]);
-    const ids = validateProposal(proposalOf(built)).map(({ id }) => id);
+    const ids = validateProposal(proposalOf(built), { readOnly: false }).map(({ id }) => id);
     expect(ids).toContain("check:import:mappings");
     expect(ids.some((id) => id.startsWith("validate:"))).toBe(false);
   });
@@ -319,7 +319,7 @@ describe("buildImportPlan: blocked, then ready", () => {
     expect(templates.included).toBe(true);
     // Slice 10 Task 14: the PDF file is listed as not checked for source ids.
     expect(templates.notes).toEqual(["Import sets the type of template Schedule from DOCX to PDF, the type of its file.", TEMPLATE_IDS_TEXT.notChecked("Schedule", TEMPLATE_IDS_TEXT.notRead("pdf"))]);
-    expect(validateProposal(proposalOf(built))).toEqual([]);
+    expect(validateProposal(proposalOf(built), { readOnly: false })).toEqual([]);
   });
 
   it.each<[string, Record<string, unknown>]>([
@@ -351,7 +351,7 @@ describe("buildImportPlan: blocked, then ready", () => {
     expect(built.ready).toBe(true);
     expect(built.blocked).toEqual([]);
     const proposal = proposalOf(built);
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
     const leftOut = new Map(built.leftOut.map(({ label, by, reason }) => [label, { by, reason }]));
     expect(leftOut.get("Rule 45")?.by).toBe("you");
     for (const label of ["Rule 46", "Page Documents", "Template Schedule"]) expect(leftOut.has(label), label).toBe(false);
@@ -379,7 +379,7 @@ describe("buildImportPlan: leaving out a part", () => {
       expect(item.leftOut?.reason, key).toMatch(/step 8/);
     }
     expect(built.ready).toBe(true);
-    expect(validateProposal(proposalOf(built))).toEqual([]);
+    expect(validateProposal(proposalOf(built), { readOnly: false })).toEqual([]);
   });
 
   it("leaves out the whole lookup, and each unit that needs it, when a step with one part of it is left out", () => {
@@ -472,7 +472,7 @@ describe("buildImportPlan: checks", () => {
 describe("importProposal", () => {
   it("gives a proposal that validateProposal accepts, with a create step for each kind and a save step for the question set", () => {
     const proposal = proposalOf(READY());
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
     expect(proposal.environment).toBe("dev");
     expect(proposal.accountId).toBe("4471");
     expect(proposal.result).toBeNull();
@@ -738,7 +738,7 @@ describe("buildImportPlan: a built bundle", () => {
     expect(built.schemeName).toBe(BUILT_SCHEME);
     const proposal = importProposal(built, { manifest, accountId: 4471, sources: [], notRead: [] });
     expect(proposal.title).toBe(`Import ${BUILT_SCHEME}`);
-    expect(validateProposal(proposal).filter(({ blocking }) => blocking)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false }).filter(({ blocking }) => blocking)).toEqual([]);
   });
 
   it("gives each built bundle of one workbook its own scheme key", async () => {

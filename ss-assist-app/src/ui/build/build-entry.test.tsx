@@ -7,11 +7,12 @@ import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { SEARCH_SIZE } from "../../client/schemes";
 import type { EnvironmentName } from "../../domain/environments";
+import { startOnLive } from "../../../test/live-sessions";
 import { App } from "../App";
 import { BUILD_TEXT } from "./BuildPanel";
 
 // Slice 11 Task 7: the "Build from a source" start card has the rule of the import card. It shows with no scheme open,
-// on dev, labs, and beta. It never shows on live. The read of a workbook sends no request.
+// when the session can write (slice 13 Task 4). The read of a workbook sends no request.
 
 const SESSION_URL = "/apps/assist/api/session";
 const BASES: Record<EnvironmentName, string> = {
@@ -84,17 +85,24 @@ function proposalPanel() {
 }
 
 describe("The build from a source entry", () => {
-  it("does not show on live", async () => {
-    await start("live");
+  it("does not show in an own session on live", async () => {
+    await startOnLive("own", routes("dev"));
     expect(screen.getByRole("heading", { name: "What must happen?" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Build from a source/ })).toBeNull();
   });
 
-  it.each(["dev", "labs", "beta"] as const)("shows on %s with no scheme open and opens the read view", async (environment) => {
+  it.each(["dev", "labs", "beta", "live"] as const)("shows in a cookie session on %s with no scheme open and opens the read view", async (environment) => {
     await start(environment);
     fireEvent.click(screen.getByRole("button", { name: /^Build from a source/ }));
     await proposalPanel().findByRole("heading", { name: BUILD_TEXT.title });
     expect(proposalPanel().getByLabelText("Source workbook")).toBeTruthy();
+  });
+
+  it("names no environment on the start cards of the build and of the import", async () => {
+    await start("live");
+    for (const name of [/^Build from a source/, /^Import a scheme bundle/]) {
+      expect(screen.getByRole("button", { name }).textContent).not.toMatch(/\b(dev|labs|beta|live)\b/i);
+    }
   });
 
   it("does not show with a scheme open", async () => {

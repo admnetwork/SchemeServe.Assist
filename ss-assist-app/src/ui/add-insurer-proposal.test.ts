@@ -119,7 +119,7 @@ describe("the proposal of an add of an insurer to the scheme", () => {
 
   it("blocks Confirm in part A with one plain reason that the add is not available yet, and no other issue", () => {
     const { proposal } = build(ADD);
-    const issues = validateProposal(proposal);
+    const issues = validateProposal(proposal, { readOnly: false });
     expect(issues).toEqual([ADD_INSURER_NOT_AVAILABLE]);
     expect(ADD_INSURER_NOT_AVAILABLE).toMatchObject({ id: "scheme-edit:add-insurer-not-available", blocking: true });
     expect(ADD_INSURER_NOT_AVAILABLE.title).toBe("Assist cannot add an insurer yet");

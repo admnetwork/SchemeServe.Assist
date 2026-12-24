@@ -47,7 +47,7 @@ describe("buildSchemeEditProposal: the endorsement and email template tokens of 
   it("does not block a token that Assist can change, and adds the endorsement step and the email template step", () => {
     const { proposal } = build([{ endorsementLibId: 41, title: "Clause", body: "<p>[ShopName]</p>" }], [{ emailTemplateId: 61, subject: "Quote [shopname]", body: "<p>x</p>", bodyJson: "" }]);
     expect(proposal.action.issues.filter((issue) => issue.blocking)).toEqual([]);
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
     expect(proposal.change.steps.map((item) => [item.n, item.operation, item.dependsOn ?? []])).toEqual([
       [1, "question-set.save", []],
       [2, "question-set.publish", [1]],
@@ -103,7 +103,7 @@ describe("buildSchemeEditProposal: the endorsement and email template tokens of 
       reason: "Assist cannot change the tokens below in place. Change the record by hand, then send the request again.\nEndorsement 41, body: [ShopName]",
       blocking: true,
     });
-    expect(validateProposal(proposal).map((issue) => issue.id)).toContain("scheme-edit:system-id-outside:endorsements-problems");
+    expect(validateProposal(proposal, { readOnly: false }).map((issue) => issue.id)).toContain("scheme-edit:system-id-outside:endorsements-problems");
     expect(proposal.change.steps.map((item) => item.operation)).toEqual(["question-set.save", "question-set.publish"]);
   });
 

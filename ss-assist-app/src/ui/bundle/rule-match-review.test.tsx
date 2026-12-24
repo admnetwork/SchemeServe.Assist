@@ -64,6 +64,7 @@ const READ: TargetRead = { status: "ready", schemeId: TARGET_SCHEME_ID, target: 
 const panel = (ruleReads: TargetRuleReads | undefined, readRules: (schemeId: number, ids: readonly number[], again?: boolean) => Promise<void>) => (
   <ImportPanel
     environment="dev"
+    readOnly={false}
     state={state as never}
     onLoad={() => {}}
     mapping={{ status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}

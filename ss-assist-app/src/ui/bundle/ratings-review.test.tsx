@@ -507,6 +507,7 @@ function renderPanel(keptEdits: ImportEdits, onEdits: (edits: ImportEdits) => vo
   render(
     <ImportPanel
       environment="dev"
+      readOnly={false}
       state={state as never}
       onLoad={() => {}}
       mapping={{ status: "ready", mappings: ALL_MAPPINGS, target: TARGET, sources: [], notRead: [] }}

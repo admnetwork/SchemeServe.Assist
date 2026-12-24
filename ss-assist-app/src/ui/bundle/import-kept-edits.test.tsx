@@ -28,6 +28,7 @@ function renderPanel(keptEdits: ImportEdits | undefined, onEdits: (edits: Import
   return render(
     <ImportPanel
       environment="dev"
+      readOnly={false}
       state={state as never}
       onLoad={() => {}}
       mapping={{ status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}
@@ -72,6 +73,7 @@ describe("The kept question names of an import into an existing scheme (slice 2a
     render(
       <ImportPanel
         environment="dev"
+        readOnly={false}
         state={state as never}
         onLoad={() => {}}
         mapping={{ status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}

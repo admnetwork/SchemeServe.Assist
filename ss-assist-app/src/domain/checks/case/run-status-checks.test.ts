@@ -40,7 +40,7 @@ describe("runStatusChecks", () => {
     const shown = new Set(checks.filter((check) => check.state === "failed").map((check) => check.id));
     expect([...shown].sort()).toEqual(STATUS_CHECKS.map((check) => check.id).sort());
     const p = makeProposal();
-    expect(validateProposal({ ...p, action: { ...p.action, checks } })).toEqual([]);
+    expect(validateProposal({ ...p, action: { ...p.action, checks } }, { readOnly: false })).toEqual([]);
   });
 
   it("gives not evaluated with fixed words for a check that throws", () => {

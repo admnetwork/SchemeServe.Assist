@@ -40,7 +40,7 @@ describe("buildImportPlan: question names into an existing scheme", () => {
     expect(plan.ready).toBe(true);
     expect(plan.questions?.rows[0]).toMatchObject({ name: "Roof", target: "roof" });
     expect(plan.questions?.map).toEqual({ Roof: "roof" });
-    expect(validateProposal(importProposal(plan, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }))).toEqual([]);
+    expect(validateProposal(importProposal(plan, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }), { readOnly: false })).toEqual([]);
   });
 
   it("lists each renamed question on the rules step of the rule, for the Confirm view", () => {

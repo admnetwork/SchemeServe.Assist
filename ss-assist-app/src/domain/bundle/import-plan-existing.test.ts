@@ -140,7 +140,7 @@ describe("buildImportPlan: import into an existing scheme", () => {
 
   it("gives a proposal that validateProposal accepts", () => {
     const plan = existingPlan({ choices: ON_SCHEME, edits: READY_EDITS });
-    expect(validateProposal(importProposal(plan, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }))).toEqual([]);
+    expect(validateProposal(importProposal(plan, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }), { readOnly: false })).toEqual([]);
   });
 });
 

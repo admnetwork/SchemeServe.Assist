@@ -126,6 +126,7 @@ function setup(records: BundleRecord[], map: ImportMap | undefined, manifest: Ma
 async function run(core: ReturnType<typeof fakeCore>, setupResult: ReturnType<typeof setup>, map: ImportMap) {
   let saved = map;
   const built = importRuns({
+    readOnly: false,
     writes: core.api,
     reads: core.api,
     plan: setupResult.plan,
@@ -206,6 +207,7 @@ describe("importRuns: a rules-only bundle into an existing scheme", () => {
     const plan = setup([RULE_48], undefined);
     const other = addEntry(emptyImportMap(MANIFEST_RULES.bundleId, "dev"), { ...existingTargetEntry(MANIFEST_RULES, { schemeId: 77001, name: "x" }) });
     const built = importRuns({
+      readOnly: false,
       writes: core.api,
       reads: core.api,
       plan: plan.plan,

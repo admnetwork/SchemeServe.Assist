@@ -46,6 +46,7 @@ function panel(scheme: TargetScheme, choices: [string, MappingChoice][], onChoos
   return (
     <ImportPanel
       environment="dev"
+      readOnly={false}
       state={state as never}
       onLoad={() => {}}
       mapping={{ status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}

@@ -62,7 +62,7 @@ function publishOf(proposal: Proposal) {
 describe("buildSchemeEditProposal: Publish in the write of a system id change", () => {
   it("on a visible scheme, publishes directly after the set save, before the other steps, and the person cannot leave out Publish", () => {
     const { proposal, plain, writePlan } = build(false);
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
     expect(order(proposal)).toEqual([
       [1, "question-set.save", []],
       [2, "question-set.publish", [1]],
@@ -85,7 +85,7 @@ describe("buildSchemeEditProposal: Publish in the write of a system id change", 
 
   it("on a hidden scheme, puts Publish after the other steps, no other step depends on it, and the person can leave it out", () => {
     const { proposal, plain, writePlan } = build(true);
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
     expect(order(proposal)).toEqual([
       [1, "question-set.save", []],
       [2, "endorsements.update", [1]],
@@ -113,7 +113,7 @@ describe("buildSchemeEditProposal: Publish in the write of a system id change", 
     const issue = proposal.action.issues.find((item) => item.id === PUBLISH_KIND_IDS.unknown);
     expect(issue?.blocking).toBe(true);
     expect(issue?.title).toBe("Assist did not read if this scheme is visible");
-    expect(validateProposal(proposal).map((item) => item.id)).toContain(PUBLISH_KIND_IDS.unknown);
+    expect(validateProposal(proposal, { readOnly: false }).map((item) => item.id)).toContain(PUBLISH_KIND_IDS.unknown);
   });
 
   it("keeps the slice 2 Publish for a change that is not a system id change, on a visible scheme", () => {

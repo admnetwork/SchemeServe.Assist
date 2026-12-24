@@ -5,10 +5,12 @@ import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { SEARCH_SIZE } from "../../client/schemes";
 import type { EnvironmentName } from "../../domain/environments";
+import { startOnLive } from "../../../test/live-sessions";
 import { App } from "../App";
+import { liveNote } from "../parts/ConfirmBox";
 import { ENDORSEMENT_LOAD_TEXT } from "./EndorsementLoad";
 
-// Slice 11 Task 3: "Load endorsements" on an open scheme. The action shows on dev, labs, and beta, never on live. It
+// Slice 11 Task 3: "Load endorsements" on an open scheme. The action shows when the session can write. It
 // reads the file, the endorsement library, and the insurers of the scheme, and shows the review. It sends no write.
 // Synthetic data only. No value comes from inputs/.
 
@@ -79,12 +81,26 @@ afterEach(() => {
 async function start(environment: EnvironmentName, api = routes(environment)) {
   render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: HOSTS[environment] }} />);
   await screen.findByText("Test Person");
+  await openScheme();
+  return api;
+}
+
+async function openScheme() {
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await screen.findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
-  return api;
+}
+
+// A library that keeps each endorsement that a POST creates.
+function libraryRoute(library: Json[]): FetchHandler {
+  return (_url, init) => {
+    if ((init.method ?? "GET") !== "POST") return json(200, page(library, 100));
+    const record = { endorsementLibId: 880_001, ...(JSON.parse(String(init.body)) as Json) };
+    library.push(record);
+    return json(200, record);
+  };
 }
 
 function proposalPanel() {
@@ -135,22 +151,34 @@ describe("Load endorsements", () => {
     expect(api.calls.some((call) => call.url.startsWith(`${BASES.dev}/insurers/?schemes=${SCHEME_ID}&`) || call.url.startsWith(`${BASES.dev}/insurers?schemes=${SCHEME_ID}&`))).toBe(true);
   });
 
-  it("does not show the action on live", async () => {
-    await start("live");
+  it("does not show the action in an own session on live", async () => {
+    await startOnLive("own", routes("dev"));
+    await openScheme();
     expect(screen.queryByRole("button", { name: "Load endorsements" })).toBeNull();
+  });
+
+  it("shows the live text with the Confirm in a cookie session on live, and writes to live only after the Confirm", async () => {
+    const api = routes("dev", { [`${BASES.dev}/endorsements/`]: libraryRoute([...LIBRARY]) });
+    // startOnLive refuses each call to a base that is not live.
+    const urls = await startOnLive("cookie", api);
+    await openScheme();
+    await loadFile();
+    await proposalPanel().findByRole("listitem", { name: "Section 1, NEW01" });
+    const writes = () => api.calls.filter((call) => (call.init.method ?? "GET") !== "GET" && call.url.startsWith(BASES.dev));
+    const confirm = proposalPanel().getByRole("button", { name: "Confirm: create 1 endorsement on live" });
+    const described = (confirm.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent);
+    expect(described).toContain(liveNote("live"));
+    expect(writes()).toEqual([]);
+
+    fireEvent.click(confirm);
+    await proposalPanel().findByRole("region", { name: "Result of the load" }, { timeout: 5000 });
+    expect(writes()).toHaveLength(1);
+    expect(urls.filter((url) => new URL(url).pathname === "/endorsements/" && !url.includes("?"))).toEqual([`${BASES.live}/endorsements/`]);
   });
 
   it("writes only after the Confirm, never on a typed yes, and shows each created id and the read-back", async () => {
     const library: Json[] = [...LIBRARY];
-    const endorsements: FetchHandler = (_url, init) => {
-      if ((init.method ?? "GET") === "POST") {
-        const record = { endorsementLibId: 880_001, ...(JSON.parse(String(init.body)) as Json) };
-        library.push(record);
-        return json(200, record);
-      }
-      return json(200, page(library, 100));
-    };
-    const api = await start("dev", routes("dev", { [`${BASES.dev}/endorsements/`]: endorsements }));
+    const api = await start("dev", routes("dev", { [`${BASES.dev}/endorsements/`]: libraryRoute(library) }));
     await loadFile();
     await proposalPanel().findByRole("listitem", { name: "Section 1, NEW01" });
 

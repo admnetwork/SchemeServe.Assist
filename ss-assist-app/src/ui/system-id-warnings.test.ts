@@ -177,7 +177,7 @@ describe("buildSchemeEditProposal: the system id warnings", () => {
     const proposal = proposalOf(rename("ShopName", "ShopFrontName"), base);
     expect(ids(proposal.action.issues)).toEqual(expect.arrayContaining([WARNING_IDS.existingCases, WARNING_IDS.acturis, WARNING_IDS.reportColumns]));
     expect(proposal.action.issues.filter((issue) => issue.blocking)).toEqual([]);
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
     expect(proposal.change.steps.length).toBeGreaterThan(0);
   });
 
@@ -193,7 +193,7 @@ describe("buildSchemeEditProposal: the system id warnings", () => {
     const warnings = warningIds(proposal.action.issues);
     expect(warnings.sort()).toEqual([WARNING_IDS.existingCases, WARNING_IDS.reportColumns].sort());
     expect(find(proposal.action.issues, WARNING_IDS.reportColumns).reason).toContain("ShopName, ShopType.");
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
   });
 
   it("shows the existing cases and report columns warnings on a hidden scheme with no Acturis pages", () => {

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { READ_TEXT, readEndorsementFile } from "../../domain/build/endorsements/file";
 import { LOAD_TEXT, type LoadTarget } from "../../domain/build/endorsements/load";
 import { ENDORSEMENT_LOAD_TEXT, EndorsementLoad, endorsementLoadEntry, type EndorsementLoadRunView, type EndorsementLoadState } from "./EndorsementLoad";
+import { liveNote } from "../parts/ConfirmBox";
 
 // The review of an endorsement load, slice 11 Task 3: the list, the marks, the wording, the edits, and the coverage
 // line. No write. Synthetic data only.
@@ -216,6 +217,11 @@ describe("EndorsementLoad Confirm (Task 4)", () => {
     expect(onConfirm.mock.calls[0][0].toCreate.map(({ identifier }: { identifier: string }) => identifier)).toEqual(["NEW01", "NEW02"]);
   });
 
+  it("shows no live text with the Confirm on dev", () => {
+    showRun(ready(CLEAN));
+    expect(screen.queryByText(liveNote("live") as string)).toBeNull();
+  });
+
   it("keeps the Confirm off while the action is off", () => {
     showRun(ready(CLEAN), { off: true });
     expect((screen.getByRole("button", { name: "Confirm: create 2 endorsements on dev" }) as HTMLButtonElement).disabled).toBe(true);
@@ -252,19 +258,16 @@ describe("EndorsementLoad Confirm (Task 4)", () => {
 });
 
 describe("endorsementLoadEntry", () => {
-  it("hides the action on live, on a read-only session, and with no scheme open", () => {
-    expect(endorsementLoadEntry({ environment: "live", readOnly: false, schemeOpen: true, busy: false })).toBe("hidden");
-    expect(endorsementLoadEntry({ environment: "dev", readOnly: true, schemeOpen: true, busy: false })).toBe("hidden");
-    expect(endorsementLoadEntry({ environment: "dev", readOnly: false, schemeOpen: false, busy: false })).toBe("hidden");
+  it("hides the action on a read-only session, and with no scheme open", () => {
+    expect(endorsementLoadEntry({ readOnly: true, schemeOpen: true, busy: false })).toBe("hidden");
+    expect(endorsementLoadEntry({ readOnly: false, schemeOpen: false, busy: false })).toBe("hidden");
   });
 
   it("turns the action off while another run is in progress", () => {
-    expect(endorsementLoadEntry({ environment: "labs", readOnly: false, schemeOpen: true, busy: true })).toBe("off");
+    expect(endorsementLoadEntry({ readOnly: false, schemeOpen: true, busy: true })).toBe("off");
   });
 
-  it("offers the action on dev, labs, and beta", () => {
-    for (const environment of ["dev", "labs", "beta"] as const) {
-      expect(endorsementLoadEntry({ environment, readOnly: false, schemeOpen: true, busy: false })).toBe("on");
-    }
+  it("offers the action on a session that can write", () => {
+    expect(endorsementLoadEntry({ readOnly: false, schemeOpen: true, busy: false })).toBe("on");
   });
 });

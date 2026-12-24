@@ -102,6 +102,7 @@ async function run(built: ReturnType<typeof setup>, start?: ImportMap) {
   const files: RatingFiles[] = [];
   let saved: ImportMap = start ?? emptyImportMap(MANIFEST.bundleId, "dev");
   const runs = importRuns({
+    readOnly: false,
     writes: core.api,
     reads: core.api,
     plan: built.plan,

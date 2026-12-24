@@ -139,6 +139,7 @@ async function runLookups(core: ReturnType<typeof fakeCore>, limit: number, reco
   const sleeps: number[] = [];
   const details: string[] = [];
   const runs = importRuns({
+    readOnly: false,
     writes: core.api,
     reads: core.api,
     plan: built.plan,

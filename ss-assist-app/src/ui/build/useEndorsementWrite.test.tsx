@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { cookieLiveSession, ownLiveSession } from "../../../test/live-sessions";
 import { createApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
 import { pacedReads } from "../../client/retry";
+import type { Session } from "../../client/session";
 import type { LoadReview } from "../../domain/build/endorsements/load";
 import type { useConfirm } from "../useConfirm";
 import { ENDORSEMENT_RUN_TEXT, useEndorsementWrite } from "./useEndorsementWrite";
@@ -45,5 +47,26 @@ describe("useEndorsementWrite", () => {
     });
     expect(result.current.stateFor(55, 1)).toEqual({ status: "error", reason: ENDORSEMENT_RUN_TEXT.unexpected });
     expect(api.calls).toEqual([]);
+  });
+
+  // Slice 13 Task 4: the session decides, not the environment.
+  async function confirmOnLive(session: Session) {
+    const api = fakeFetch(() => json(404, {}));
+    const queue = pacedReads(createApiClient(session, { fetch: api.fetch }), { pauseMs: 0 });
+    const confirm = vi.fn(async () => undefined);
+    const confirmer = { confirm } as unknown as ReturnType<typeof useConfirm>;
+    const { result } = renderHook(() => useEndorsementWrite({ session, fetch: api.fetch, confirmer, queue, storage: null, pauseMs: 0 }));
+    await act(async () => {
+      await result.current.confirm({ schemeId: 55, schemeName: "Synthetic shop", environment: "live", accountId: 7, loadId: 1, sources: [], review: REVIEW, insurers: [] });
+    });
+    return confirm;
+  }
+
+  it("gives the load to the runner in a cookie session on live", async () => {
+    expect(await confirmOnLive(cookieLiveSession())).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not start in an own session on live", async () => {
+    expect(await confirmOnLive(await ownLiveSession())).not.toHaveBeenCalled();
   });
 });

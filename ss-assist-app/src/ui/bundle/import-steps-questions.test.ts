@@ -93,6 +93,7 @@ describe("importRuns: mapped question names into an existing scheme", () => {
     const built = setup({ questionNames: { Roof: "roof" } });
     expect(built.plan.ready).toBe(true);
     const runs = importRuns({
+      readOnly: false,
       writes: core.api,
       reads: core.api,
       plan: built.plan,

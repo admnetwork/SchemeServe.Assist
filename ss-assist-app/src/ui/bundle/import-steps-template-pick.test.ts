@@ -124,6 +124,7 @@ function setup(mode: TemplatePickMode, choices: [string, MappingChoice][], map: 
 async function run(core: ReturnType<typeof fakeCore>, built: ReturnType<typeof setup>, map: ImportMap) {
   let saved = map;
   const runs = importRuns({
+    readOnly: false,
     writes: core.api,
     reads: core.api,
     plan: built.plan,
@@ -202,6 +203,7 @@ describe("importRuns: a picked template in place of one that the bundle does not
     // Batch 2 with a pick of the other held template: Assist does not start and writes nothing.
     const other = setup({ kind: "new" }, [[KEY_777, { kind: "held", key: KEY_32 }]], first.map, undefined, [RULE_49]);
     const refused = importRuns({
+      readOnly: false,
       writes: core.api,
       reads: core.api,
       plan: other.plan,
@@ -228,6 +230,7 @@ describe("importRuns: a picked template in place of one that the bundle does not
     const map = addEntry(newSchemeMap(), { key: KEY_777, idKind: "template", sourceId: 777, name: "", targetId: TEMPLATE_31_ID, how: "matched" });
     const plain = setup({ kind: "new" }, [], map, undefined, [RULE_49]);
     const built = importRuns({
+      readOnly: false,
       writes: core.api,
       reads: core.api,
       plan: plain.plan,
@@ -252,6 +255,7 @@ describe("importRuns: a picked template in place of one that the bundle does not
     map = addEntry(map, { key: mappingKey("rule", 48), idKind: "rule", sourceId: 48, name: "", targetId: 80001, how: "created" });
     const plain = setup({ kind: "new" }, [], map, undefined, [RULE_48]);
     const built = importRuns({
+      readOnly: false,
       writes: core.api,
       reads: core.api,
       plan: plain.plan,

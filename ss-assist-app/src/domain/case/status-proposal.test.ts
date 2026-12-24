@@ -26,13 +26,13 @@ describe("buildStatusProposal", () => {
     expect(p.accountId).toBe("7");
     expect(p.action.method).toEqual({ kind: "code" });
     expect(p.id).toBe(`case-status:900101:${target}`);
-    expect(validateProposal(p)).toEqual([]);
+    expect(validateProposal(p, { readOnly: false })).toEqual([]);
   });
 
   it.each(["labs", "beta"] as const)("gives the step on %s with that base", (environment) => {
     const p = buildStatusProposal(RECORD, "User Saved", { environment, accountId: 7, readOnly: false });
     expect(p.change.steps[0].destination).toEqual({ environment, base: `https://api.${environment}.schemeserve.com`, accountId: "7" });
-    expect(validateProposal(p)).toEqual([]);
+    expect(validateProposal(p, { readOnly: false })).toEqual([]);
   });
 
   it("gives the step on live with the live base when the session can write, with the email warning", () => {
@@ -48,7 +48,7 @@ describe("buildStatusProposal", () => {
     const p = buildStatusProposal(RECORD, "User Saved", { environment: "live", accountId: 7, readOnly: true });
     expect(p.change.steps).toEqual([]);
     expect(p.action.issues.map((issue) => issue.id)).toContain("case-status:live");
-    expect(validateProposal(p)).toEqual([]);
+    expect(validateProposal(p, { readOnly: false })).toEqual([]);
   });
 
   it("gives the seven status warnings as warn checks, and a shown warning does not block", () => {
@@ -57,7 +57,7 @@ describe("buildStatusProposal", () => {
     expect(checks).toHaveLength(7);
     expect(checks.every((check) => check.level === "warn")).toBe(true);
     expect(checks.filter((check) => check.state === "failed").map((check) => check.id)).toEqual(["referred-to-on-cover", "emails-are-real"]);
-    expect(validateProposal(p)).toEqual([]);
+    expect(validateProposal(p, { readOnly: false })).toEqual([]);
   });
 
   it("gives rule-test-open as not evaluated, because the proposal has no consequences block yet", () => {
@@ -69,7 +69,7 @@ describe("buildStatusProposal", () => {
     for (const target of ["Imminent", "Error", "on cover", "Invited", "Pending (Invited)", ""]) {
       const p = buildStatusProposal(RECORD, target, DEV);
       expect(p.change.steps).toEqual([]);
-      const issues = validateProposal(p);
+      const issues = validateProposal(p, { readOnly: false });
       expect(issues.map((issue) => issue.id)).toEqual(["case-status:unknown-target"]);
     }
   });
@@ -129,7 +129,7 @@ describe("withConsequenceChecks", () => {
     expect({ ...next, action: undefined }).toEqual({ ...snapshot, action: undefined });
     // The input proposal stays as it was.
     expect(JSON.parse(JSON.stringify(p))).toEqual(snapshot);
-    expect(validateProposal(next)).toEqual([]);
+    expect(validateProposal(next, { readOnly: false })).toEqual([]);
   });
 
   it("gives the proposal back unchanged when Assist has no counts", () => {

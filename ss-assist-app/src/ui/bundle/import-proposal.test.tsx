@@ -9,6 +9,7 @@ import { addDoneBatch, addEntry, emptyImportMap } from "../../domain/bundle/impo
 import { buildMappings, mappingKey, reviewMappings } from "../../domain/bundle/mapping";
 import { validateProposal } from "../../domain/validate-proposal";
 import { IMPORT_TEXT, ImportPanel, mappingReply, proposalReply } from "./ImportPanel";
+import { liveNote } from "../parts/ConfirmBox";
 import { IMPORT_PROPOSAL_TEXT, ImportProposal } from "./ImportProposal";
 import { MappingReview } from "./MappingReview";
 
@@ -18,7 +19,7 @@ import { MappingReview } from "./MappingReview";
 afterEach(cleanup);
 
 function renderProposal(built: ImportPlan, edits: ImportEdits = NO_EDITS, onEdit = vi.fn()) {
-  const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));
+  const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }), { readOnly: false });
   render(<ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={edits} onEdit={onEdit} />);
   return onEdit;
 }
@@ -137,7 +138,7 @@ describe("The import proposal", () => {
 
   it("turns Confirm on for a ready proposal with a run, and calls the run only on a press (Task 10)", () => {
     const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
-    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));
+    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }), { readOnly: false });
     const onConfirm = vi.fn();
     const map = {
       format: { name: "schemeserve-assist-import-map", version: 1 } as const,
@@ -164,7 +165,7 @@ describe("The import proposal", () => {
   // Slice 12 Task 9: after a run with rating files, the person downloads the files and the list in one zip.
   it("offers the download of the rating files after a run that built them, with the upload note", () => {
     const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
-    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));
+    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }), { readOnly: false });
     const onDownloadRatingFiles = vi.fn();
     const finished = { status: "finished" as const, run: { result: { steps: [], readBack: [], sideEffects: [] }, loadAgain: false } };
     const run = { state: finished, map: undefined, saved: true, onConfirm: vi.fn(), onDownload: vi.fn(), missing: [], onRecreate: vi.fn() };
@@ -181,7 +182,7 @@ describe("The import proposal", () => {
   // Slice 12 Task 10d: the ratings step gives one line for each rating, so each line of a step message shows apart.
   it("shows each line of a step message on its own", () => {
     const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
-    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));
+    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }), { readOnly: false });
     const steps = [{ n: 1, state: "failed" as const, message: "Line one of the step.\nLine two of the step." }];
     const finished = { status: "finished" as const, run: { result: { steps, readBack: [], sideEffects: [] }, loadAgain: false } };
     const run = { state: finished, map: undefined, saved: true, onConfirm: vi.fn(), onDownload: vi.fn(), missing: [], onRecreate: vi.fn() };
@@ -193,7 +194,7 @@ describe("The import proposal", () => {
 
   it("offers to create a missing item again, behind its own Confirm (Nic, 2026-11-30)", () => {
     const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
-    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));
+    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }), { readOnly: false });
     const onRecreate = vi.fn();
     const missing = [{ key: keyOf("insurer", 9), label: "insurer Calder Re", targetId: 2009, n: 1 }];
     render(
@@ -214,9 +215,28 @@ describe("The import proposal", () => {
     expect(onRecreate).toHaveBeenCalledWith(keyOf("insurer", 9));
   });
 
+  // Slice 13 Task 4: the Confirm buttons of the import do not use ConfirmBox, so each one needs the live text itself.
+  it("shows the live text with each Confirm that writes on live, and with none on dev", () => {
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
+    const missing = [{ key: keyOf("insurer", 9), label: "insurer Calder Re", targetId: 2009, n: 1 }];
+    const run = { state: { status: "idle" as const }, map: undefined, saved: true, onConfirm: vi.fn(), onDownload: vi.fn(), missing, onRecreate: vi.fn() };
+    const show = (environment: "dev" | "live") => {
+      render(<ImportProposal plan={built} issues={[]} environment={environment} targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={run} />);
+      fireEvent.click(screen.getByRole("button", { name: "Create insurer Calder Re again" }));
+    };
+    const described = (name: string | RegExp) =>
+      (screen.getByRole("button", { name }).getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent);
+    show("live");
+    expect(described(/^Confirm \d+ steps on live$/)).toContain(liveNote("live"));
+    expect(described("Confirm: create insurer Calder Re on live")).toContain(liveNote("live"));
+    cleanup();
+    show("dev");
+    expect(screen.queryByText(liveNote("live") as string)).toBeNull();
+  });
+
   it("offers to start a new import map, behind its own Confirm (re-review 2)", () => {
     const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
-    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));
+    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }), { readOnly: false });
     const onForget = vi.fn();
     const map = {
       format: { name: "schemeserve-assist-import-map", version: 1 } as const,
@@ -243,7 +263,7 @@ describe("The import proposal", () => {
 
   it("keeps Confirm off for a blocked proposal with a run", () => {
     const built = plan();
-    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));
+    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }), { readOnly: false });
     render(<ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={{ state: { status: "idle" }, map: undefined, saved: true, onConfirm: vi.fn(), onDownload: vi.fn(), missing: [], onRecreate: vi.fn() }} />);
     expect((screen.getByRole("button", { name: /^Confirm/ }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -302,12 +322,43 @@ describe("The import panel", () => {
     return map;
   }
 
+  // Slice 13 Task 4: the proposal follows the session, not the environment.
+  it.each([
+    ["a cookie session", false],
+    ["a read-only session", true],
+  ])("in %s on live, gives a Confirm that is blocked: %s", (_name, readOnly) => {
+    const state = { status: "checked" as const, files: files(), check: { problems: [], manifest: MANIFEST }, format: undefined, readAt: "2026-11-30T10:00:00Z" };
+    const nothing = vi.fn();
+    const runner = { state: { status: "idle" }, map: undefined, saved: true, missing: [], show: nothing, readLater: nothing, start: nothing, recreate: nothing, download: nothing, downloadResult: nothing, forget: nothing };
+    render(
+      <ImportPanel
+        environment="live"
+        readOnly={readOnly}
+        state={state as never}
+        onLoad={() => {}}
+        mapping={{ status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}
+        review={reviewOf([...RESOLVING])}
+        onMap={() => {}}
+        onChoose={() => {}}
+        choices={new Map(RESOLVING)}
+        accountId={4471}
+        settingsReadable
+        keptEdits={{ ...NO_EDITS, leftOutUnits: BLOCKED_UNITS }}
+        runner={runner as never}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    expect((screen.getByRole("button", { name: /^Confirm \d+ steps on live$/ }) as HTMLButtonElement).disabled).toBe(readOnly);
+    expect(screen.queryByText(/Live is read only/) !== null).toBe(readOnly);
+  });
+
   it("builds the proposal under the mapping review, says it once in the conversation, and names every form field", () => {
     const onBuilt = vi.fn();
     const state = { status: "checked" as const, files: files(), check: { problems: [], manifest: MANIFEST }, format: undefined, readAt: "2026-11-30T10:00:00Z" };
     render(
       <ImportPanel
         environment="dev"
+        readOnly={false}
         state={state as never}
         onLoad={() => {}}
         mapping={{ status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}
@@ -434,6 +485,7 @@ describe("The proposal of a subset", () => {
   const panel = (mapFile?: { ok: boolean; text: string }) => (
     <ImportPanel
       environment="dev"
+      readOnly={false}
       state={state as never}
       onLoad={() => {}}
       mapping={{ status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}
@@ -497,6 +549,7 @@ describe("The read of the scheme insurers of a later batch", () => {
     render(
       <ImportPanel
         environment="dev"
+        readOnly={false}
         state={{ status: "checked", files, check: { problems: [], manifest: MANIFEST }, format: undefined, readAt: "2026-11-30T10:00:00Z" } as never}
         onLoad={() => {}}
         mapping={{ status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}
@@ -542,6 +595,7 @@ describe("The read of the scheme insurers of a later batch", () => {
     render(
       <ImportPanel
         environment="dev"
+        readOnly={false}
         state={{ status: "checked", files, check: { problems: [], manifest: MANIFEST }, format: undefined, readAt: "2026-11-30T10:00:00Z" } as never}
         onLoad={() => {}}
         mapping={{ status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}

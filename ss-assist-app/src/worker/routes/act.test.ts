@@ -96,7 +96,7 @@ describe("POST /apps/assist/api/act", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("private, no-store");
     const proposal = (await response.json()) as Proposal;
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
     expect(proposal.title).toBe("Say hello back");
     expect(proposal.environment).toBe("dev");
     expect(proposal.accountId).toBe("7");
@@ -149,7 +149,7 @@ describe("POST /apps/assist/api/act", () => {
     const response = await worker.fetch(post(LOCAL, { origin: VITE }), env);
     expect(response.status).toBe(200);
     const proposal = (await response.json()) as Proposal;
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
     expect(proposal.environment).toBe("dev");
     expect(proposal.accountId).toBe("0");
     expect(proposal.action.issues).toEqual([expect.objectContaining({ id: "local:account", blocking: false })]);
@@ -160,7 +160,7 @@ describe("POST /apps/assist/api/act", () => {
     const response = await worker.fetch(post(LOCAL, { origin: VITE, raw: body({ environment: name }) }), env);
     expect(response.status).toBe(200);
     const proposal = (await response.json()) as Proposal;
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
     expect(proposal.environment).toBe(name);
   });
 

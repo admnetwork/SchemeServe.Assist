@@ -94,6 +94,7 @@ function panel({ choices = [], keptEdits, onClose = vi.fn(), closeOff = false, m
   return (
     <ImportPanel
       environment="dev"
+      readOnly={false}
       state={state as never}
       onLoad={() => {}}
       mapping={bare ? { status: "idle" } : { status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}

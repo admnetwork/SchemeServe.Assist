@@ -6,8 +6,10 @@ import { baseSet, makeUnits } from "../../../test/acturis-units";
 import { buildFromUnits } from "../../domain/build/acturis-build";
 import { NO_CHOICES } from "../../domain/build/choices";
 import { BUILT_SCHEME, builtBundle, SOURCE_ID_TEXT } from "../../../test/built-bundle";
+import { cookieLiveSession } from "../../../test/live-sessions";
 import { createApiClient, type ApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
+import type { Session } from "../../client/session";
 import { buildImportPlan, importProposal, NO_EDITS, PLAN_TEXT, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
 import { addEntry, emptyImportMap, entryOf, importMapFile, isBatchDone, parseImportMap, type ImportMap } from "../../domain/bundle/import-map";
 import { buildMappings, mappingKey, reviewMappings, type MappingChoice, type MappingTarget } from "../../domain/bundle/mapping";
@@ -48,7 +50,7 @@ function guid(n: number): string {
 const TYPE_EXTENSION: Record<string, string> = { PDF: "pdf", DOC: "doc", DOCX: "docx", QSD: "qsd" };
 
 // A fake Core with the target of the fixture: insurers 1007 and 1050, lookups 1003 and 1099.
-function fakeCore(fail: Failure = () => undefined, { now = () => 0 }: { now?: () => number } = {}) {
+function fakeCore(fail: Failure = () => undefined, { now = () => 0, session = makeSession() }: { now?: () => number; session?: Session } = {}) {
   const insurers = new Map<number, Row>([
     [7 + OFFSET, { insurerId: 7 + OFFSET, name: "Synth Insurer" }],
     [50 + OFFSET, { insurerId: 50 + OFFSET, name: "Other Re" }],
@@ -214,7 +216,6 @@ function fakeCore(fail: Failure = () => undefined, { now = () => 0 }: { now?: ()
     }
     return json(404, {});
   });
-  const session = makeSession();
   const api = createApiClient(session, { fetch: fake.fetch });
   return { api, fake, posts, insurers, schemes, lookups, endorsements, templates, uploads, session, savedSets, publishedSets, riskGroupRecords, saveRead, rules, ruleRecord, ruleStore };
 }
@@ -241,10 +242,10 @@ function setup(
   edits: Partial<ImportEdits> = {},
   records: BundleRecord[] = RECORDS_6,
   manifest: Manifest = MANIFEST_6,
-  { target = TARGET, choices = [], settingsReadable = true }: { target?: MappingTarget; choices?: [string, MappingChoice][]; settingsReadable?: boolean } = {},
+  { target = TARGET, choices = [], settingsReadable = true, environment = "dev" }: { target?: MappingTarget; choices?: [string, MappingChoice][]; settingsReadable?: boolean; environment?: "dev" | "live" } = {},
 ) {
   const review = reviewMappings(buildMappings(manifest, records, target), new Map([...RESOLVING, ...choices]), target);
-  const plan = buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: target.insurers, settingsReadable, edits: { ...NO_EDITS, leftOutUnits: LEFT_OUT, ...edits } });
+  const plan = buildImportPlan({ manifest, records, review, environment, targetInsurers: target.insurers, settingsReadable, edits: { ...NO_EDITS, leftOutUnits: LEFT_OUT, ...edits } });
   const proposal = importProposal(plan, { manifest, accountId: 4471, sources: [], notRead: [] });
   return { review, plan, proposal, manifest, records, target };
 }
@@ -257,6 +258,7 @@ async function run(core: ReturnType<typeof fakeCore>, setupResult = setup(), map
   const details: string[] = [];
   const missing: MissingItem[] = [];
   const built = importRuns({
+    readOnly: false,
     writes: core.api,
     reads: core.api,
     plan: setupResult.plan,
@@ -327,6 +329,40 @@ describe("importRuns: a whole run", () => {
     expect(stateOf("endorsements:endorsements-1.json")?.state).toBe("done");
     expect(result.readBack.length).toBeGreaterThan(0);
     expect(result.readBack.filter(({ matches }) => !matches)).toEqual([]);
+  });
+
+  // Slice 13 Task 4: each write of an import on live, in order. Each one goes to live, and none changes an existing rule.
+  it("on live, sends each write to live, and changes no existing rule", async () => {
+    const core = fakeCore(undefined, { session: cookieLiveSession() });
+    const built = setup({ leftOutUnits: WITH_TEMPLATES }, RECORDS_6, MANIFEST_6, { environment: "live" });
+    const { result } = await run(core, built, emptyImportMap(MANIFEST.bundleId, "live"));
+    expect(result.steps.filter(({ state }) => state !== "done" && state !== "not run")).toEqual([]);
+    const writes = core.fake.calls.filter(({ init }) => (init.method ?? "GET") !== "GET");
+    expect(writes.map(({ url, init }) => `${init.method} ${new URL(url).pathname.replace(/\d+/, "{id}")}`)).toEqual([
+      "POST /insurers/",
+      "POST /schemes/",
+      "POST /datalookups/",
+      "POST /datalookups/",
+      "POST /endorsements/",
+      "POST /endorsements/",
+      "POST /fileuploads/upload",
+      "POST /documenttemplates/",
+      "POST /documenttemplates/{id}:uploaddocument",
+      "POST /questionsets/scheme/{id}/",
+      "POST /rules/",
+      "POST /rules/",
+      "POST /rules/",
+      "POST /rules/",
+    ]);
+    expect(core.fake.calls.every(({ url }) => url.startsWith("https://api.schemeserve.com/"))).toBe(true);
+  });
+
+  it("gives no step in a read-only session", () => {
+    const core = fakeCore();
+    const { plan, manifest, records, review, target } = setup();
+    const built = importRuns({ readOnly: true, writes: core.api, reads: core.api, plan, manifest, records, review, target, map: emptyImportMap(MANIFEST.bundleId, "dev"), onMap: () => true, settingsReadable: true });
+    expect(built).toEqual({ ok: false, reason: STEP_TEXT.readOnly });
+    expect(core.fake.calls).toEqual([]);
   });
 
   it("creates a held lookup that the person empties with its columns and no rows, in one write", async () => {
@@ -459,7 +495,7 @@ describe("importRuns: a failure part way", () => {
     const key = mappingKey("scheme", 501);
     core.schemes.delete(entryOf(first.map, key)?.targetId ?? 0);
     const { plan, manifest, records, review, target } = setup();
-    const built = importRuns({ settingsReadable: true, writes: core.api, reads: core.api, plan, manifest, records, review, target, map: first.map, onMap: () => {}, only: new Set([key]) });
+    const built = importRuns({ readOnly: false, settingsReadable: true, writes: core.api, reads: core.api, plan, manifest, records, review, target, map: first.map, onMap: () => {}, only: new Set([key]) });
     expect(built.ok).toBe(false);
     if (!built.ok) {
       expect(built.reason).toMatch(/END1/);
@@ -471,7 +507,7 @@ describe("importRuns: a failure part way", () => {
     const core = fakeCore();
     const first = await run(core);
     const { plan, manifest, records, review, target } = setup();
-    const built = importRuns({ settingsReadable: true, writes: core.api, reads: core.api, plan, manifest, records, review, target, map: first.map, onMap: () => {}, only: new Set([mappingKey("insurer", 9)]) });
+    const built = importRuns({ readOnly: false, settingsReadable: true, writes: core.api, reads: core.api, plan, manifest, records, review, target, map: first.map, onMap: () => {}, only: new Set([mappingKey("insurer", 9)]) });
     expect(built.ok).toBe(false);
   });
 
@@ -739,14 +775,14 @@ describe("importRuns: the checks before a write", () => {
       ...emptyImportMap(MANIFEST.bundleId, "dev"),
       entries: [{ key: mappingKey("insurer", 7), idKind: "insurer", sourceId: 7, name: "Synth Insurer", targetId: 50 + OFFSET, how: "matched" }],
     };
-    const built = importRuns({ settingsReadable: true, writes: core.api, reads: core.api, plan, manifest, records, review, target: TARGET, map, onMap: () => {} });
+    const built = importRuns({ readOnly: false, settingsReadable: true, writes: core.api, reads: core.api, plan, manifest, records, review, target: TARGET, map, onMap: () => {} });
     expect(built.ok).toBe(false);
   });
 
   it("refuses a map of another bundle or environment", () => {
     const core = fakeCore();
     const { plan, manifest, records, review } = setup();
-    const built = importRuns({ settingsReadable: true, writes: core.api, reads: core.api, plan, manifest, records, review, target: TARGET, map: emptyImportMap(MANIFEST.bundleId, "labs"), onMap: () => {} });
+    const built = importRuns({ readOnly: false, settingsReadable: true, writes: core.api, reads: core.api, plan, manifest, records, review, target: TARGET, map: emptyImportMap(MANIFEST.bundleId, "labs"), onMap: () => {} });
     expect(built.ok).toBe(false);
   });
 });

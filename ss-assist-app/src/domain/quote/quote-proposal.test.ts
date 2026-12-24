@@ -60,7 +60,7 @@ function input(change: Partial<NewBusinessInput> = {}): NewBusinessInput {
 describe("buildQuoteProposal", () => {
   it("gives one quote.create step on the session's environment, with no issue", () => {
     const proposal = buildQuoteProposal(input(), SESSION);
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
     expect(proposal.environment).toBe("dev");
     expect(proposal.accountId).toBe("7");
     expect(proposal.change.steps).toHaveLength(1);
@@ -95,31 +95,31 @@ describe("buildQuoteProposal", () => {
 
   it("blocks Confirm while a decision is open", () => {
     const proposal = buildQuoteProposal(input({ openDecisions: 2 }), SESSION);
-    const issues = validateProposal(proposal);
+    const issues = validateProposal(proposal, { readOnly: false });
     expect(issues.some((issue) => issue.blocking && issue.id === "quote:open-decisions")).toBe(true);
   });
 
   // Task 9n, sub-task 4 (Nic, 2026-11-29): every fact is resolved before Confirm. A fact with an issue, or a fact that
   // no question takes, stays open until the person resolves it.
   it("blocks Confirm while a fact is open, and not with no open fact", () => {
-    const issues = validateProposal(buildQuoteProposal(input({ openFacts: 3 }), SESSION));
+    const issues = validateProposal(buildQuoteProposal(input({ openFacts: 3 }), SESSION), { readOnly: false });
     const open = issues.find((issue) => issue.id === "quote:open-facts");
     expect(open).toMatchObject({ blocking: true, title: "Resolve each open fact before Confirm" });
     expect(open!.reason).toBe("3 facts are open. Each fact with an issue, and each fact that no question takes, needs your resolution.");
-    expect(validateProposal(buildQuoteProposal(input({ openFacts: 0 }), SESSION)).some((issue) => issue.id === "quote:open-facts")).toBe(false);
-    expect(validateProposal(buildQuoteProposal(input(), SESSION)).some((issue) => issue.id === "quote:open-facts")).toBe(false);
+    expect(validateProposal(buildQuoteProposal(input({ openFacts: 0 }), SESSION), { readOnly: false }).some((issue) => issue.id === "quote:open-facts")).toBe(false);
+    expect(validateProposal(buildQuoteProposal(input(), SESSION), { readOnly: false }).some((issue) => issue.id === "quote:open-facts")).toBe(false);
   });
 
   // Slice 5 Task 22: an issue of a quote request blocks Confirm until the person leaves it out.
   it("blocks Confirm while an issue of a quote request is open, and not with no open issue", () => {
-    const issues = validateProposal(buildQuoteProposal(input({ openRequestIssues: 2 }), SESSION));
+    const issues = validateProposal(buildQuoteProposal(input({ openRequestIssues: 2 }), SESSION), { readOnly: false });
     expect(issues.find((issue) => issue.id === "quote:request-issues")).toMatchObject({
       blocking: true,
       title: "Leave out each issue of the quote request before Confirm",
       reason: "2 issues of the quote request are open.",
     });
-    expect(validateProposal(buildQuoteProposal(input({ openRequestIssues: 0 }), SESSION)).some((issue) => issue.id === "quote:request-issues")).toBe(false);
-    expect(validateProposal(buildQuoteProposal(input(), SESSION)).some((issue) => issue.id === "quote:request-issues")).toBe(false);
+    expect(validateProposal(buildQuoteProposal(input({ openRequestIssues: 0 }), SESSION), { readOnly: false }).some((issue) => issue.id === "quote:request-issues")).toBe(false);
+    expect(validateProposal(buildQuoteProposal(input(), SESSION), { readOnly: false }).some((issue) => issue.id === "quote:request-issues")).toBe(false);
   });
 
   it("gives the step on live when the session can write", () => {
@@ -229,7 +229,7 @@ describe("the attach step", () => {
 
   it("gives step 2, which depends on step 1, with the file name, the size, and the visibility as after", () => {
     const proposal = buildQuoteProposal(input({ attach: ATTACH }), SESSION);
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
     expect(proposal.change.steps).toHaveLength(2);
     const step = proposal.change.steps[1]!;
     expect(step.n).toBe(2);
@@ -289,7 +289,7 @@ describe("buildAdjustmentProposal", () => {
 
   it("gives one quote.adjust step on the case, with no issue", () => {
     const proposal = buildAdjustmentProposal(adjustment(), SESSION);
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
     expect(proposal.change.steps).toHaveLength(1);
     const [step] = proposal.change.steps;
     expect(step!.operation).toBe("quote.adjust");
@@ -316,12 +316,12 @@ describe("buildAdjustmentProposal", () => {
   });
 
   it("blocks Confirm when no answer changes", () => {
-    const issues = validateProposal(buildAdjustmentProposal(adjustment({ changes: [] }), SESSION));
+    const issues = validateProposal(buildAdjustmentProposal(adjustment({ changes: [] }), SESSION), { readOnly: false });
     expect(issues.some((issue) => issue.blocking && issue.id === "adjust:no-change")).toBe(true);
   });
 
   it("blocks Confirm for an effective date that is not a real date", () => {
-    const issues = validateProposal(buildAdjustmentProposal(adjustment({ effectiveDate: "2026-02-30" }), SESSION));
+    const issues = validateProposal(buildAdjustmentProposal(adjustment({ effectiveDate: "2026-02-30" }), SESSION), { readOnly: false });
     expect(issues.some((issue) => issue.blocking && issue.id === "adjust:bad-date")).toBe(true);
   });
 
@@ -329,19 +329,19 @@ describe("buildAdjustmentProposal", () => {
   // (QA/BLL/CaseRecordCreationService.cs:512-519).
   it("blocks Confirm when a change of the inception date question differs from the effective date", () => {
     const changes = [...CHANGES, { questionName: "Start_Date", before: "2026-10-01", after: "2026-12-05", source: "fact" as const }];
-    const blocked = validateProposal(buildAdjustmentProposal(adjustment({ changes, inceptionQuestions: ["start_date"] }), SESSION));
+    const blocked = validateProposal(buildAdjustmentProposal(adjustment({ changes, inceptionQuestions: ["start_date"] }), SESSION), { readOnly: false });
     expect(blocked.some((issue) => issue.blocking && issue.id === "adjust:inception-date")).toBe(true);
     const same = adjustment({ changes, inceptionQuestions: ["Start_Date"], effectiveDate: "2026-12-05" });
-    expect(validateProposal(buildAdjustmentProposal(same, SESSION))).toEqual([]);
+    expect(validateProposal(buildAdjustmentProposal(same, SESSION), { readOnly: false })).toEqual([]);
   });
 
   it("blocks Confirm while a decision is open", () => {
-    const issues = validateProposal(buildAdjustmentProposal(adjustment({ openDecisions: 1 }), SESSION));
+    const issues = validateProposal(buildAdjustmentProposal(adjustment({ openDecisions: 1 }), SESSION), { readOnly: false });
     expect(issues.some((issue) => issue.blocking && issue.id === "quote:open-decisions")).toBe(true);
   });
 
   it("blocks Confirm while a fact is open (Task 9n)", () => {
-    const issues = validateProposal(buildAdjustmentProposal(adjustment({ openFacts: 1 }), SESSION));
+    const issues = validateProposal(buildAdjustmentProposal(adjustment({ openFacts: 1 }), SESSION), { readOnly: false });
     expect(issues.find((issue) => issue.id === "quote:open-facts")).toMatchObject({ blocking: true, reason: expect.stringMatching(/^1 fact is open\./) });
   });
 
@@ -367,7 +367,7 @@ describe("buildAdjustmentProposal", () => {
   it("gives the attach as step 2, which depends on step 1", () => {
     const attach = { fileName: "synthetic-change.md", bytes: 900, visibleToAgentsAndClients: true };
     const proposal = buildAdjustmentProposal(adjustment({ attach }), SESSION);
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
     const step = proposal.change.steps[1]!;
     expect(step.operation).toBe("case.attach-file");
     expect(step.dependsOn).toEqual([1]);
@@ -378,9 +378,9 @@ describe("buildAdjustmentProposal", () => {
 describe("buildRenewalProposal: open facts (Task 9n)", () => {
   it("blocks Confirm while a fact is open", () => {
     const base = { caseId: 910001, caseRecordId: 920001, changes: [], checkedAt: "2026-11-27T10:00:00.000Z", openDecisions: 0 };
-    const issues = validateProposal(buildRenewalProposal({ ...base, openFacts: 2 }, SESSION));
+    const issues = validateProposal(buildRenewalProposal({ ...base, openFacts: 2 }, SESSION), { readOnly: false });
     expect(issues.find((issue) => issue.id === "quote:open-facts")).toMatchObject({ blocking: true, reason: expect.stringMatching(/^2 facts are open\./) });
-    expect(validateProposal(buildRenewalProposal(base, SESSION)).some((issue) => issue.id === "quote:open-facts")).toBe(false);
+    expect(validateProposal(buildRenewalProposal(base, SESSION), { readOnly: false }).some((issue) => issue.id === "quote:open-facts")).toBe(false);
   });
 });
 
@@ -407,11 +407,11 @@ describe("the issues of a quote request on an adjustment or a renewal", () => {
   const changes: AdjustmentChange[] = [{ questionName: "FlatCount", before: "12", after: "14", source: "request" }];
 
   it("blocks Confirm while an issue is open", () => {
-    const adjust = validateProposal(buildAdjustmentProposal({ ...base, changes, effectiveDate: "", openRequestIssues: 1 }, SESSION));
+    const adjust = validateProposal(buildAdjustmentProposal({ ...base, changes, effectiveDate: "", openRequestIssues: 1 }, SESSION), { readOnly: false });
     expect(adjust.find((issue) => issue.id === "quote:request-issues")).toMatchObject({ blocking: true });
-    const renew = validateProposal(buildRenewalProposal({ ...base, changes, openRequestIssues: 2 }, SESSION));
+    const renew = validateProposal(buildRenewalProposal({ ...base, changes, openRequestIssues: 2 }, SESSION), { readOnly: false });
     expect(renew.find((issue) => issue.id === "quote:request-issues")).toMatchObject({ blocking: true });
-    expect(validateProposal(buildRenewalProposal({ ...base, changes, openRequestIssues: 0 }, SESSION))).toEqual([]);
+    expect(validateProposal(buildRenewalProposal({ ...base, changes, openRequestIssues: 0 }, SESSION), { readOnly: false })).toEqual([]);
   });
 
   it("sends the expiry date of an adjustment request and shows it in after", () => {
@@ -442,7 +442,7 @@ describe("the proposed new client", () => {
   const contact = setOf([page("Page1", [q("Contact", "Client.ContactName")])]);
 
   function blockers(change: Partial<NewBusinessInput>) {
-    return validateProposal(buildQuoteProposal(input(change), SESSION)).filter((issue) => issue.blocking);
+    return validateProposal(buildQuoteProposal(input(change), SESSION), { readOnly: false }).filter((issue) => issue.blocking);
   }
 
   it("blocks Confirm with client-temp when no answer names the client and no client is picked", () => {
@@ -484,16 +484,16 @@ describe("the review points of Task 25: adjustment dates", () => {
   const changes: AdjustmentChange[] = [{ questionName: "FlatCount", before: "12", after: "14", source: "request" }];
 
   it("blocks Confirm for an expiry date on or before the effective date", () => {
-    const blocked = validateProposal(buildAdjustmentProposal({ ...base, changes, effectiveDate: "2026-12-01", expiryDate: "2026-11-01" }, SESSION));
+    const blocked = validateProposal(buildAdjustmentProposal({ ...base, changes, effectiveDate: "2026-12-01", expiryDate: "2026-11-01" }, SESSION), { readOnly: false });
     expect(blocked.find((issue) => issue.id === "adjust:expiry-date")).toMatchObject({ blocking: true });
-    const same = validateProposal(buildAdjustmentProposal({ ...base, changes, effectiveDate: "2026-12-01", expiryDate: "2026-12-01" }, SESSION));
+    const same = validateProposal(buildAdjustmentProposal({ ...base, changes, effectiveDate: "2026-12-01", expiryDate: "2026-12-01" }, SESSION), { readOnly: false });
     expect(same.some((issue) => issue.id === "adjust:expiry-date")).toBe(true);
-    expect(validateProposal(buildAdjustmentProposal({ ...base, changes, effectiveDate: "2026-12-01", expiryDate: "2027-09-30" }, SESSION))).toEqual([]);
-    expect(validateProposal(buildAdjustmentProposal({ ...base, changes, effectiveDate: "2026-12-01" }, SESSION))).toEqual([]);
+    expect(validateProposal(buildAdjustmentProposal({ ...base, changes, effectiveDate: "2026-12-01", expiryDate: "2027-09-30" }, SESSION), { readOnly: false })).toEqual([]);
+    expect(validateProposal(buildAdjustmentProposal({ ...base, changes, effectiveDate: "2026-12-01" }, SESSION), { readOnly: false })).toEqual([]);
   });
 
   it("compares the expiry date with the day of the check when no effective date is set", () => {
-    const issues = validateProposal(buildAdjustmentProposal({ ...base, changes, effectiveDate: "", expiryDate: "2026-11-27" }, SESSION));
+    const issues = validateProposal(buildAdjustmentProposal({ ...base, changes, effectiveDate: "", expiryDate: "2026-11-27" }, SESSION), { readOnly: false });
     expect(issues.some((issue) => issue.id === "adjust:expiry-date")).toBe(true);
   });
 
@@ -507,9 +507,9 @@ describe("the review points of Task 25: adjustment dates", () => {
 
   it("compares the inception date answer with the effective date by the date part", () => {
     const dated: AdjustmentChange[] = [{ questionName: "Start_Date", before: "2026-10-01T00:00:00", after: "2026-12-01T00:00:00", source: "request" }];
-    const ok = validateProposal(buildAdjustmentProposal({ ...base, changes: dated, effectiveDate: "2026-12-01", inceptionQuestions: ["Start_Date"] }, SESSION));
+    const ok = validateProposal(buildAdjustmentProposal({ ...base, changes: dated, effectiveDate: "2026-12-01", inceptionQuestions: ["Start_Date"] }, SESSION), { readOnly: false });
     expect(ok.some((issue) => issue.id === "adjust:inception-date")).toBe(false);
-    const clash = validateProposal(buildAdjustmentProposal({ ...base, changes: dated, effectiveDate: "2026-12-02", inceptionQuestions: ["Start_Date"] }, SESSION));
+    const clash = validateProposal(buildAdjustmentProposal({ ...base, changes: dated, effectiveDate: "2026-12-02", inceptionQuestions: ["Start_Date"] }, SESSION), { readOnly: false });
     expect(clash.some((issue) => issue.id === "adjust:inception-date")).toBe(true);
   });
 });
@@ -531,7 +531,7 @@ describe("the review points of Task 25: date compare and the expiry hint", () =>
 
   function clashes(after: string, effectiveDate: string): boolean {
     const dated: AdjustmentChange[] = [{ questionName: "Start_Date", before: "2026-10-01", after, source: "request" }];
-    const issues = validateProposal(buildAdjustmentProposal({ ...base, changes: dated, effectiveDate, inceptionQuestions: ["Start_Date"] }, SESSION));
+    const issues = validateProposal(buildAdjustmentProposal({ ...base, changes: dated, effectiveDate, inceptionQuestions: ["Start_Date"] }, SESSION), { readOnly: false });
     return issues.some((issue) => issue.id === "adjust:inception-date");
   }
 
@@ -546,7 +546,7 @@ describe("the review points of Task 25: date compare and the expiry hint", () =>
   it("offers a change of the effective date only while the expiry-order issue is closed", () => {
     const input = { ...base, changes, effectiveDate: "2026-12-01", expiryDate: "2026-11-01" };
     const reasonOf = (open: boolean) =>
-      validateProposal(buildAdjustmentProposal({ ...input, expiryOrderOpen: open }, SESSION)).find((issue) => issue.id === "adjust:expiry-date")?.reason ?? "";
+      validateProposal(buildAdjustmentProposal({ ...input, expiryOrderOpen: open }, SESSION), { readOnly: false }).find((issue) => issue.id === "adjust:expiry-date")?.reason ?? "";
     expect(reasonOf(true)).toMatch(/Leave out the ExpiryDate of the quote request\.$/);
     expect(reasonOf(true)).not.toContain("change the effective date");
     expect(reasonOf(false)).toContain("or change the effective date");
@@ -554,7 +554,7 @@ describe("the review points of Task 25: date compare and the expiry hint", () =>
 
   it("compares the expiry with the local today, not the day of the check, when no effective date is set", () => {
     const blocked = (expiryDate: string, today: string) =>
-      validateProposal(buildAdjustmentProposal({ ...base, changes, effectiveDate: "", expiryDate, today }, SESSION)).some((issue) => issue.id === "adjust:expiry-date");
+      validateProposal(buildAdjustmentProposal({ ...base, changes, effectiveDate: "", expiryDate, today }, SESSION), { readOnly: false }).some((issue) => issue.id === "adjust:expiry-date");
     // checkedAt is 2026-11-27.
     expect(blocked("2026-12-01", "2026-12-05")).toBe(true);
     expect(blocked("2026-11-25", "2026-11-20")).toBe(false);

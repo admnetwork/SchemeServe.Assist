@@ -4,10 +4,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { MANIFEST, plan as importPlan, RECORDS, RESOLVING, reviewOf, TARGET } from "../../../test/import-plan";
 import { jobIdOf, jobIdsOf, summariesOf } from "../../../test/usage-jobs";
+import { cookieLiveSession, ownLiveSession } from "../../../test/live-sessions";
 import { openCookieSession } from "../../client/cookie-session";
+import type { Session } from "../../client/session";
 import { importProposal } from "../../domain/bundle/import-plan";
 import { USAGE_ROUTE } from "../usage/job";
 import { runSteps, useConfirm } from "../useConfirm";
+import { STEP_TEXT } from "./import-steps";
 import { useImportRun, type ImportStart } from "./useImportRun";
 
 // Slice 14 Task 13: each run of an import is one usage job. Every value here is synthetic.
@@ -22,9 +25,9 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function start(): ImportStart {
+function start(environment: "dev" | "live" = "dev"): ImportStart {
   const review = reviewOf([...RESOLVING]);
-  const plan = importPlan([...RESOLVING]);
+  const plan = { ...importPlan([...RESOLVING]), environment };
   return { plan, proposal: importProposal(plan, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }), manifest: MANIFEST, records: RECORDS, review, target: TARGET };
 }
 
@@ -32,11 +35,14 @@ type Confirm = ReturnType<typeof useConfirm>["confirm"];
 // The runner of the page, with no check of the proposal. The run stops at the first step that fails.
 const confirmAll: Confirm = (proposal, runs, isIncluded) => runSteps(proposal.change.steps, runs, isIncluded);
 
-// The insurer list is empty. The create of an insurer gives the answer of the test. Each other route answers 404.
-function setup(insurer: FetchHandler, confirm: Confirm = confirmAll) {
+function devSession(): Session {
   const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
   if (!opened.ok) throw new Error("no session");
-  const { session } = opened;
+  return opened.session;
+}
+
+// The insurer list is empty. The create of an insurer gives the answer of the test. Each other route answers 404.
+function setup(insurer: FetchHandler, confirm: Confirm = confirmAll, session: Session = devSession()) {
   const fake = fakeFetch((url, init) => {
     if (url === USAGE_ROUTE) return new Response(null, { status: 204 });
     const { pathname } = new URL(url);
@@ -103,5 +109,26 @@ describe("the job of an import run", () => {
     held.resolve(json(200, {}));
     await act(async () => void (await run));
     expect(summariesOf(fake).map(({ outcome }) => outcome)).toEqual(["confirmed"]);
+  });
+});
+
+// Slice 13 Task 4: the run reads the session itself. It does not depend on the import entry alone.
+describe("an import run on live", () => {
+  it("writes to live in a cookie session", async () => {
+    const { result, writes } = setup(made, confirmAll, cookieLiveSession());
+    await act(async () => void (await result.current.start(start("live"))));
+    expect(result.current.state.status).toBe("finished");
+    expect(writes().length).toBeGreaterThan(0);
+    expect(writes().every(({ url }) => url.startsWith("https://api.schemeserve.com/"))).toBe(true);
+  });
+
+  it("refuses in an own session, gives nothing to the runner, sends nothing, and keeps no import map", async () => {
+    const confirm = vi.fn(confirmAll);
+    const { result, fake } = setup(made, confirm, await ownLiveSession());
+    await act(async () => void (await result.current.start(start("live"))));
+    expect(result.current.state).toEqual({ status: "refused", reason: STEP_TEXT.readOnly });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(fake.calls).toEqual([]);
+    expect(Object.keys(localStorage).filter((key) => key.includes("import-map"))).toEqual([]);
   });
 });

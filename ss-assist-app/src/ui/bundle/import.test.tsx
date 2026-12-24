@@ -8,6 +8,7 @@ import { addDoneBatch, addEntry, emptyImportMap, importMapFile, importMapStorage
 import type { Manifest } from "../../domain/bundle/types";
 import { zipBundle } from "../../domain/bundle/zip";
 import type { EnvironmentName } from "../../domain/environments";
+import { startOnLive } from "../../../test/live-sessions";
 import { App } from "../App";
 import { MANIFEST as PLAN_MANIFEST, MAPPINGS, RECORDS as PLAN_RECORDS, RESOLVING, reviewOf, TARGET } from "../../../test/import-plan";
 import { TARGET_SCHEME, TARGET_SCHEME_ID } from "../../../test/target-scheme";
@@ -18,7 +19,7 @@ import { IMPORT_TEXT, ImportPanel } from "./ImportPanel";
 import { TARGET_CHOICE_TEXT } from "./TargetChoice";
 import type { TargetRead } from "./useTargetScheme";
 
-// Slice 7 Task 6: load a bundle and check it. The import entry shows on dev, labs, and beta only, with no scheme open.
+// Slice 7 Task 6: load a bundle and check it. The import entry shows with no scheme open, when the session can write.
 // A whole bundle shows its summary. A missing file, a changed hash, an unknown version, or a split lookup that is not
 // complete shows the problem and blocks the next step. The load sends nothing and stores nothing.
 // Synthetic data only. No value comes from inputs/.
@@ -81,14 +82,14 @@ function filesOf(bundle: Map<string, Uint8Array>): File[] {
 }
 
 describe("The import entry", () => {
-  it("does not show on live, on the workspace or in the subject bar", async () => {
-    await start("live");
+  it("does not show in an own session on live, on the workspace or in the subject bar", async () => {
+    await startOnLive("own", routes("dev"));
     expect(screen.getByRole("heading", { name: "What must happen?" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Import a scheme bundle/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Import a bundle" })).toBeNull();
   });
 
-  it.each(["dev", "labs", "beta"] as const)("shows on %s as a starting point and in the subject bar with no scheme open", async (environment) => {
+  it.each(["dev", "labs", "beta", "live"] as const)("shows in a cookie session on %s as a starting point and in the subject bar with no scheme open", async (environment) => {
     await start(environment);
     expect(screen.getByRole("button", { name: /^Import a scheme bundle/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Import a bundle" }));
@@ -403,6 +404,7 @@ describe("ImportPanel: the target of the import (slice 10 Task 4)", () => {
   const panel = (target: ReturnType<typeof chooser>, map?: ImportMap, forget?: () => void) => (
     <ImportPanel
       environment="dev"
+      readOnly={false}
       state={state as never}
       onLoad={() => {}}
       mapping={{ status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}

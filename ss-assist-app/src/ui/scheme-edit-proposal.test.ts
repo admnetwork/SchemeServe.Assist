@@ -148,7 +148,7 @@ describe("buildSchemeEditProposal", () => {
       "Publish creates a template row, writes the pages, and deletes each risk group, except Main, that the set does not hold. " +
         "Assist did not read the published set, so it shows no risk groups before.",
     );
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
   });
 
   it("gives the diff rows of add-question", () => {
@@ -201,7 +201,7 @@ describe("buildSchemeEditProposal", () => {
     );
     const check = proposal.action.checks?.find((item) => item.id === "trigger-target-exists");
     expect(check?.state).toBe("failed");
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
   });
 
   it("lists the validator that SchemeServe removes for remove-question, and the warn check reports it", () => {
@@ -235,7 +235,7 @@ describe("buildSchemeEditProposal", () => {
       blocking: false,
     });
     expect(proposal.action.evidence[0]).toEqual({ kind: "model-reply", quote: JSON.stringify(change, null, 2) });
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
   });
 
   it("gives a blocking issue in plain words for a duplicate change that names no question of the set", () => {
@@ -320,7 +320,7 @@ describe("buildSchemeEditProposal", () => {
         "SchemeServe sent no risk groups for this scheme. A save needs the risk group Main, and Publish deletes each risk group that the set does not hold.",
       blocking: true,
     });
-    expect(validateProposal(proposal).map((item) => item.id)).toContain("scheme-edit:risk-groups-not-read");
+    expect(validateProposal(proposal, { readOnly: false }).map((item) => item.id)).toContain("scheme-edit:risk-groups-not-read");
   });
 
   it("blocks Confirm with the check named when a fail check fails on the new set", () => {
@@ -333,7 +333,7 @@ describe("buildSchemeEditProposal", () => {
     const issue = proposal.action.issues.find((item) => item.id === "check:modifier-insurer-values");
     expect(issue?.blocking).toBe(true);
     expect(issue?.title).toBe(`A check found a problem: ${proposal.action.checks?.find((check) => check.id === "modifier-insurer-values")?.title}`);
-    expect(validateProposal(proposal).map((item) => item.id)).toEqual(["check:modifier-insurer-values"]);
+    expect(validateProposal(proposal, { readOnly: false }).map((item) => item.id)).toEqual(["check:modifier-insurer-values"]);
   });
 
   it("gives the plain words of step 1, built from the diff and the sets", () => {
@@ -381,7 +381,7 @@ describe("buildSchemeEditProposal", () => {
     expect(proposal.environment).toBe("live");
     expect(proposal.change.steps).toEqual([]);
     expect(proposal.action.checks?.length).toBe(14);
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: true })).toEqual([]);
   });
 
   it("gives the unreadable-change issue in plain words and no steps when the reply has no change", () => {
@@ -417,7 +417,7 @@ describe("buildSchemeEditProposal", () => {
       reason: "Assist shows the next change after you confirm this one and the save passes.",
       blocking: false,
     });
-    expect(validateProposal(first)).toEqual([]);
+    expect(validateProposal(first, { readOnly: false })).toEqual([]);
     expect(first.change.steps).toHaveLength(2);
     expect(issueIds(buildSchemeEditProposal(input).proposal)).not.toContain("scheme-edit:order");
     expect(issueIds(buildSchemeEditProposal({ ...input, order: { n: 1, of: 1 } }).proposal)).not.toContain("scheme-edit:order");
@@ -646,7 +646,7 @@ describe("buildSchemeEditProposal: change-system-id", () => {
   it("can be signed off when no place outside the set names the old system id", () => {
     const { proposal } = withOutside(noOutside());
     expect(proposal.action.issues.filter((issue) => issue.blocking)).toEqual([]);
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
     expect(proposal.action.issues).toContainEqual({
       id: "scheme-edit:system-id-outside",
       title: "References outside the question set: 0",
@@ -676,7 +676,7 @@ describe("buildSchemeEditProposal: change-system-id", () => {
         "Endorsement 42, title, token 1: Clause [ShopName] to Clause [TradingName]",
       blocking: false,
     });
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
   });
 
   it("blocks the save for each place that Assist did not read", () => {
@@ -724,7 +724,7 @@ describe("buildSchemeEditProposal: change-system-id", () => {
       blocking: false,
     });
     expect(proposal.action.issues.filter((issue) => issue.blocking)).toEqual([]);
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
   });
 
   it("gives a warning that names each template that Assist could not read, and does not block", () => {
@@ -740,7 +740,7 @@ describe("buildSchemeEditProposal: change-system-id", () => {
         'The template "Certificate" (document template 53): Assist does not read a file of the type pdf.',
       blocking: false,
     });
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
   });
 
   it("gives a warning that does not block when Assist could not read the document templates of the scheme", () => {
@@ -754,7 +754,7 @@ describe("buildSchemeEditProposal: change-system-id", () => {
         "Assist could not read the document templates of the scheme from SchemeServe.",
     );
     expect(issue?.blocking).toBe(false);
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
   });
 
   it("counts each token of a template once in the title when two parts of the template hold it", () => {
@@ -1040,14 +1040,14 @@ describe("buildSchemeEditProposal: the rule test values of a system id change", 
     it.each(["dev", "labs", "beta"] as const)("does not change %s", (environment) => {
       const { proposal } = withRules([loaded, unclear], RENAME, { environment, accountId: 7, readOnly: false });
       expect(proposal.change.steps.map((item) => item.operation)).toContain("rules.update");
-      expect(validateProposal(proposal)).toEqual([]);
+      expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
     });
   });
 
   it("does not block a reference in a test value, and adds the rules step after the set save and Publish", () => {
     const { proposal } = withRules([rule(31, "ShopName"), rule(32, "[ShopName_Value] and [Amount]")]);
     expect(proposal.action.issues.filter((issue) => issue.blocking)).toEqual([]);
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
     expect(proposal.change.steps.map((item) => [item.n, item.operation, item.dependsOn ?? []])).toEqual([
       [1, "question-set.save", []],
       [2, "question-set.publish", [1]],
@@ -1088,7 +1088,7 @@ describe("buildSchemeEditProposal: the rule test values of a system id change", 
         "Rule 33: ShopName in condition 330, QuestionName (system id ShopName)",
       blocking: true,
     });
-    expect(validateProposal(proposal).map((issue) => issue.id)).toContain("scheme-edit:system-id-outside:rules-parameters");
+    expect(validateProposal(proposal, { readOnly: false }).map((issue) => issue.id)).toContain("scheme-edit:system-id-outside:rules-parameters");
     expect(proposal.change.steps.map((item) => item.operation)).toEqual(["question-set.save", "question-set.publish"]);
   });
 
@@ -1160,7 +1160,7 @@ describe("buildSchemeEditProposal: change-system-id with ratings", () => {
   it("does not block a rating that Assist can rebuild, and adds the ratings step after the set save and Publish", () => {
     const { proposal, writePlan } = withRatings([rating(801, "ShopName|Yes")]);
     expect(proposal.action.issues.filter((issue) => issue.blocking)).toEqual([]);
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
     expect(proposal.change.steps.map((item) => [item.n, item.operation, item.dependsOn ?? []])).toEqual([
       [1, "question-set.save", []],
       [2, "question-set.publish", [1]],
@@ -1190,7 +1190,7 @@ describe("buildSchemeEditProposal: change-system-id with ratings", () => {
       blocking: true,
     });
     expect(proposal.change.steps.map((item) => item.operation)).toEqual(["question-set.save", "question-set.publish"]);
-    expect(validateProposal(proposal).map((issue) => issue.id)).toContain("scheme-edit:system-id-outside:ratings-limits");
+    expect(validateProposal(proposal, { readOnly: false }).map((issue) => issue.id)).toContain("scheme-edit:system-id-outside:ratings-limits");
   });
 
   it("blocks a draft rating that names an old system id", () => {

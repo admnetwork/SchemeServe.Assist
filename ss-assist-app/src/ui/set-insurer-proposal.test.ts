@@ -69,7 +69,7 @@ function step(proposal: Proposal, n: number): Step {
 describe("the proposal of a risk group insurer change", () => {
   it("saves the new insurer id on the risk group, from the loaded list, and has two steps", () => {
     const { proposal, newSet } = build(SET_MAIN);
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
     expect(newSet?.riskGroups[0]?.defaultInsurer).toBe(7);
     expect(step(proposal, 1).before).toEqual({ "riskGroups[Main] / defaultInsurer": 0 });
     expect(step(proposal, 1).after).toEqual({ "riskGroups[Main] / defaultInsurer": 7 });
@@ -147,7 +147,7 @@ describe("the proposal of a risk group insurer change", () => {
     const { proposal } = build(SET_MAIN, base({ set }));
     const check = proposal.action.checks?.find((item) => item.id === "modifier-insurer-values");
     expect(check?.state).toBe("failed");
-    const issue = validateProposal(proposal).find((item) => item.id === "check:modifier-insurer-values");
+    const issue = validateProposal(proposal, { readOnly: false }).find((item) => item.id === "check:modifier-insurer-values");
     expect(issue?.blocking).toBe(true);
     const findings = check?.state === "failed" ? check.findings : [];
     expect(findings.map((finding) => finding.message)[0]).toMatch(/^Modifier 1 of the risk group "Main" has insurer values\./);

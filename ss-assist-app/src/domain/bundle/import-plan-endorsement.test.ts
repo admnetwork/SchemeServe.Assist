@@ -66,7 +66,7 @@ describe("buildImportPlan: a matched endorsement in an existing scheme", () => {
     const proposal = importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] });
     const update = proposal.change.steps.find(({ n }) => n === step?.n);
     expect(update).toMatchObject({ operation: "update", before: { "END1: Old title": { title: "Old title" } } });
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
   });
 
   it("offers no update step for a matched endorsement with no change", () => {

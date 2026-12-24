@@ -44,7 +44,7 @@ describe("buildSchemeProposal, risk groups", () => {
     const opened = build(validSet());
     expect(opened.riskGroupsRead).toBe(true);
     expect(opened.proposal.context.notRead).toEqual([]);
-    expect(validateProposal(opened.proposal)).toEqual([]);
+    expect(validateProposal(opened.proposal, { readOnly: false })).toEqual([]);
   });
 
   it.each([
@@ -86,7 +86,7 @@ describe("buildSchemeProposal, checks", () => {
       ["validator-target-exists", "passed"],
       ["test-question-exists", "passed"],
     ]);
-    expect(validateProposal(opened.proposal)).toEqual([]);
+    expect(validateProposal(opened.proposal, { readOnly: false })).toEqual([]);
   });
 
   it("gives the set's own form names as savedNames for the saved version", () => {
@@ -115,7 +115,7 @@ describe("buildSchemeProposal, checks", () => {
     expect(ids).not.toContain("reserved-form-name");
     expect(ids).not.toContain("form-name-whitespace");
     expect(opened.proposal.action.checkNotes).toEqual(["Two checks apply to the saved version only."]);
-    expect(validateProposal(opened.proposal)).toEqual([]);
+    expect(validateProposal(opened.proposal, { readOnly: false })).toEqual([]);
   });
 
   it("runs every check on the saved version, and adds no check note", () => {
@@ -137,7 +137,7 @@ describe("buildSchemeProposal, checks", () => {
     expect(issue.title).toBe("Assist cannot read this question set");
     expect(issue.reason).toBe("SchemeServe sent the question set in a form that Assist does not expect. Assist runs no checks on it.");
     expect(issue.debug).toMatch(/^1 place does not match\. The first is \$\.questionPages: /);
-    expect(validateProposal(opened.proposal).map((item) => item.id)).toEqual(["open-scheme:parse"]);
+    expect(validateProposal(opened.proposal, { readOnly: false }).map((item) => item.id)).toEqual(["open-scheme:parse"]);
   });
 
   it("runs no check when the set does not parse", () => {
@@ -158,7 +158,7 @@ describe("buildSchemeProposal, checks", () => {
       ["check:f", true],
       ["check:w", false],
     ]);
-    expect(validateProposal(opened.proposal).map((issue) => issue.id)).toEqual(["check:f"]);
+    expect(validateProposal(opened.proposal, { readOnly: false }).map((issue) => issue.id)).toEqual(["check:f"]);
   });
 });
 

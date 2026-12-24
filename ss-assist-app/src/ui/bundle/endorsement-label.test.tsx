@@ -33,7 +33,7 @@ function renderReview(mappings: ReviewedMapping[]) {
 }
 
 function renderProposal(built: ImportPlan) {
-  const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));
+  const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }), { readOnly: false });
   render(<ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={() => {}} />);
 }
 

@@ -121,6 +121,7 @@ function setup(edits: Partial<ImportEdits> = {}, map?: ImportMap, newScheme = fa
 async function run(core: ReturnType<typeof fakeCore>, built: ReturnType<typeof setup>, start?: ImportMap) {
   let saved: ImportMap = start ?? emptyImportMap(MANIFEST_RULES.bundleId, "dev");
   const runs = importRuns({
+    readOnly: false,
     writes: core.api,
     reads: core.api,
     plan: built.plan,
