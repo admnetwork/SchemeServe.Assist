@@ -1,0 +1,189 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { sessionLog } from "../../client/session-log";
+import { App } from "../App";
+import { downloadFile } from "../bundle/download";
+import { pressGuard } from "./FindPersonal";
+
+// The review and the clean copy (slice 13 Task 43). Each value is made up. No call goes to a model.
+
+vi.mock("../bundle/download", () => ({ downloadFile: vi.fn() }));
+
+type Items = [string, string][];
+const panel = () => within(screen.getByRole("region", { name: "Proposal" }));
+const button = (name: string | RegExp) => panel().getByRole("button", { name }) as HTMLButtonElement;
+const press = (name: string | RegExp) => fireEvent.click(button(name));
+const copyText = () => panel().getAllByTestId("copy-line").map((line) => line.textContent).join("\n");
+const signOff = () => panel().getByRole("checkbox", { name: /^I read the whole copy/ }) as HTMLInputElement;
+const saved = () => vi.mocked(downloadFile).mock.calls.map(([name, bytes]) => [name, new TextDecoder().decode(bytes)] as const);
+
+async function search(text: string, items: Items, status = 200) {
+  const api = fakeFetch((url) => {
+    const { pathname } = new URL(url, "http://localhost");
+    if (pathname === "/apps/assist/api/act") return status === 200 ? json(200, { items: items.map(([kind, quote]) => ({ kind, quote })), model: "glm", durationMs: 1, issues: [] }) : json(status, {});
+    if (pathname === "/apps/assist/api/session") return json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 });
+    if (pathname === "/users/self") return json(200, { firstname: "Test", surname: "Person" });
+    return json(200, { totalItemCount: 0, items: [] });
+  });
+  render(<App page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} fetch={api.fetch} />);
+  await waitFor(() => {
+    if (panel().queryByRole("heading", { name: "Find personal data" }) === null) fireEvent.click(screen.getByRole("button", { name: "Find personal data" }));
+    panel().getByRole("heading", { name: "Find personal data" });
+  });
+  fireEvent.change(panel().getByLabelText("Text of the document"), { target: { value: text } });
+  press("Use this text");
+  press("Send the original text and find");
+  await panel().findByRole("heading", { name: "Clean copy" }, { timeout: 5_000 });
+  return api;
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  pressGuard.ms = 0;
+  vi.mocked(downloadFile).mockClear();
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("the review of a clean copy", { timeout: 20_000 }, () => {
+  it("shows the original beside the copy, with a mark on each replacement", async () => {
+    await search("Jane Penworth called.\nNo change here.", [["Person", "Jane Penworth"]]);
+    expect(panel().getAllByTestId("original-line").map((line) => line.textContent)).toEqual(["Jane Penworth called.", "No change here."]);
+    expect(copyText()).toMatch(/^(?!Jane)\S+ (?!Penworth)\S+ called\.\nNo change here\.$/);
+    expect(panel().getAllByTestId("copy-line")[0]!.querySelectorAll("mark")).toHaveLength(2);
+    expect(panel().getAllByTestId("copy-line")[1]!.querySelectorAll("mark")).toHaveLength(0);
+  });
+
+  it("lets the person change, refuse, and add a value, and refuse one place", async () => {
+    await search("Jane met Tom.\nJane met Zed Quarrel.", [["Person", "Jane"], ["Person", "Tom"]]);
+    const field = panel().getByLabelText("New text of Jane");
+    fireEvent.change(field, { target: { value: "Mary" } });
+    fireEvent.blur(field);
+    expect(copyText()).toMatch(/^Mary met (?!Tom)\S+\.\nMary met Zed Quarrel\.$/);
+    press("Keep the original of Tom");
+    expect(copyText()).toBe("Mary met Tom.\nMary met Zed Quarrel.");
+    press("Replace Tom");
+    expect(copyText()).not.toContain("Tom");
+    press("Show the places of Jane");
+    fireEvent.click(panel().getByRole("checkbox", { name: "Replace Jane in line 2" }));
+    expect(copyText()).toMatch(/^Mary met \S+\nJane met Zed Quarrel\.$/);
+    fireEvent.change(panel().getByLabelText("Text to add"), { target: { value: "Zed Quarrel" } });
+    press("Add to the list");
+    expect(copyText()).not.toMatch(/Zed|Quarrel/);
+    fireEvent.change(panel().getByLabelText("Text to add"), { target: { value: "Nobody Here" } });
+    press("Add to the list");
+    expect(panel().getByText("The document does not have this text as whole words.")).toBeTruthy();
+  });
+
+  it("removes an added value again", async () => {
+    await search("Jane met Zed.", [["Person", "Jane"]]);
+    fireEvent.change(panel().getByLabelText("Text to add"), { target: { value: "Zed" } });
+    press("Add to the list");
+    expect(copyText()).not.toContain("Zed");
+    press("Remove Zed from the list");
+    expect(copyText()).toContain("Zed");
+  });
+
+  it("does not take two values with the same new text", async () => {
+    await search("Jane met Tom.", [["Person", "Jane"], ["Person", "Tom"]]);
+    for (const name of ["Jane", "Tom"]) {
+      fireEvent.change(panel().getByLabelText(`New text of ${name}`), { target: { value: "Mary" } });
+      fireEvent.blur(panel().getByLabelText(`New text of ${name}`));
+    }
+    expect(panel().getByText(/These values have the same new text: Jane, Tom/)).toBeTruthy();
+    fireEvent.click(signOff());
+    expect(button("Download Markdown").disabled).toBe(true);
+  });
+});
+
+describe("the check before the download", { timeout: 20_000 }, () => {
+  it("blocks the download on an original part, and names its line, until the person replaces it", async () => {
+    await search("Jane Penworth called.\nAsk Penworth.", [["Person", "Jane Penworth"]]);
+    fireEvent.click(signOff());
+    expect(button("Download Markdown").disabled).toBe(true);
+    const list = within(panel().getByRole("list", { name: "Original text in the copy" }));
+    expect(list.getByText(/Line 2/).textContent).toContain("Penworth");
+    expect(list.queryByRole("button", { name: /^Keep/ })).toBeNull();
+    fireEvent.click(list.getByRole("button", { name: "Replace Penworth in line 2" }));
+    expect(copyText()).not.toContain("Penworth");
+    expect(panel().queryByRole("list", { name: "Original text in the copy" })).toBeNull();
+    fireEvent.click(signOff());
+    expect(button("Download Markdown").disabled).toBe(false);
+  });
+
+  it("asks about each place of a normal word, and counts the places that stay", async () => {
+    await search("Rose Baker called.\nThe baker is open.\nMay a baker rise?", [["Person", "Rose Baker"]]);
+    fireEvent.click(signOff());
+    expect(button("Download DOCX").disabled).toBe(true);
+    press("Keep baker in line 2");
+    expect(button("Download DOCX").disabled).toBe(true);
+    press("Keep baker in line 3");
+    expect(panel().getByText(/You kept 2 places with a normal word that is also a part of a value\./)).toBeTruthy();
+    fireEvent.click(signOff());
+    expect(button("Download DOCX").disabled).toBe(false);
+  });
+
+  it("keeps all small-letter places of one word in one press", async () => {
+    await search(`Rose Baker called.\n${"the baker\n".repeat(5)}`, [["Person", "Rose Baker"]]);
+    press("Keep all 5 places of baker in small letters");
+    expect(panel().queryByRole("list", { name: "Original text in the copy" })).toBeNull();
+  });
+
+  it("needs the sign-off again after each change of the copy", async () => {
+    await search("Jane met Tom.", [["Person", "Jane"], ["Person", "Tom"]]);
+    expect(button("Download Markdown").disabled).toBe(true);
+    fireEvent.click(signOff());
+    expect(button("Download Markdown").disabled).toBe(false);
+    press("Keep the original of Tom");
+    expect(signOff().checked).toBe(false);
+    expect(button("Download Markdown").disabled).toBe(true);
+  });
+
+  it("names what is open: quotes, images, dates, and the values that stay", async () => {
+    await search("Jane met Tom on 01/03/2027. ![](x.png)", [["Person", "Jane"], ["Person", "Tom"], ["Person", "Nobody Here"]]);
+    press("Keep the original of Tom");
+    const open = within(panel().getByRole("list", { name: "Look at this before you download" }));
+    expect(open.getByText(/1 quote of the model is not in the text: Nobody Here/)).toBeTruthy();
+    expect(open.getByText(/did not read 1 image/)).toBeTruthy();
+    expect(open.getByText(/1 date stays as it is: 01\/03\/2027/)).toBeTruthy();
+    expect(open.getByText(/1 other value stays as it is: Tom/)).toBeTruthy();
+  });
+
+  it("names each part that was not checked", async () => {
+    await search("Call 07700 900123.", [], 400);
+    expect(within(panel().getByRole("list", { name: "Look at this before you download" })).getByText(/The model did not check part 1 \(lines 1 to 1\)/)).toBeTruthy();
+  });
+});
+
+describe("the download", { timeout: 20_000 }, () => {
+  it("gives a new text and a new DOCX with no original value, and puts nothing in storage, the log, or a request", async () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    const api = await search("Zebedee Penworth called. ![Zebedee](zebedee.png)<!-- Zebedee -->", [["Person", "Zebedee Penworth"]]);
+    const calls = api.calls.length;
+    fireEvent.click(signOff());
+    press("Download Markdown");
+    press("Download DOCX");
+    const [markdown, docx] = saved();
+    expect(markdown![0]).toMatch(/^clean-copy-\d{4}-\d\d-\d\d\.md$/);
+    expect(docx![0]).toMatch(/^clean-copy-\d{4}-\d\d-\d\d\.docx$/);
+    expect(markdown![1]).toBe(copyText());
+    expect(markdown![1]).not.toMatch(/zebedee|penworth/i);
+    expect(api.calls.slice(calls).filter(({ url }) => !url.includes("/usage"))).toEqual([]);
+    expect(JSON.stringify([setItem.mock.calls, sessionLog.entries(), api.calls.slice(calls)])).not.toMatch(/zebedee|penworth/i);
+    expect(document.body.textContent).not.toMatch(/anonym/i);
+    expect(panel().getByText(/A person must read this copy before it goes to anyone/)).toBeTruthy();
+  });
+
+  it("goes when the person removes the document", async () => {
+    await search("Jane met Tom.", [["Person", "Jane"]]);
+    press("Keep the original of Jane");
+    press("Remove the document");
+    expect(panel().queryByRole("heading", { name: "Clean copy" })).toBeNull();
+    expect(document.body.textContent).not.toContain("Jane met");
+  });
+});

@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import { findPersonal, type ModelItem } from "./find";
+import { findLeftovers } from "./leftovers";
+import { cleanCopy, readSource, reviewValues, type Choice } from "./replace";
+
+// The search of a clean copy for the original values and their parts (slice 13 Task 43). Each value is made up.
+
+function check(text: string, items: ModelItem[], choice: Choice = {}) {
+  const source = readSource(text, false);
+  const values = reviewValues(findPersonal(text, items).values);
+  const choices = new Map(values.map(({ key }) => [key, choice]));
+  const copy = cleanCopy(source, values, choices, 7);
+  return findLeftovers(source, copy, values, choices).map(({ text: found, line, isWord, inNew }) => [found, line, isWord ? "word" : "value", ...(inNew ? ["new"] : [])]);
+}
+const jane: ModelItem = { kind: "Person", quote: "Jane Penworth" };
+
+describe("findLeftovers", () => {
+  it("finds nothing when each place is replaced", () => {
+    expect(check("Jane Penworth called.\nJANE  PENWORTH left.", [jane])).toEqual([]);
+  });
+
+  it.each([
+    ["a part", "Jane Penworth\nask Penworth", "Penworth"],
+    ["another case", "Jane Penworth\nask PENWORTH", "PENWORTH"],
+    ["a hyphen", "Jane Penworth\nask Pen-worth", "Pen-worth"],
+    ["punctuation", "Jane Penworth\nask P.e.n.w.o.r.t.h", "P.e.n.w.o.r.t.h"],
+    ["one word", "Jane Penworth\nask janepenworth", "janepenworth"],
+    ["a longer word", "Jane Penworth\nask thepenworths", "penworth"],
+    ["a table", "Jane Penworth\nask x|Penworth|y", "Penworth"],
+  ])("finds %s", (_, text, found) => {
+    expect(check(text, [jane])).toEqual([[found, 2, "value"]]);
+  });
+
+  it("finds a value over a line end", () => {
+    expect(check("Jane Penworth\nask Pen\nworth", [jane])).toEqual([["Pen\nworth", 2, "value"]]);
+  });
+
+  it.each<[string, string, ModelItem[], string]>([
+    ["the national digits of a phone", "Call 01632 960789\nor 00 44(1632)960.789x", [], "1632)960.789"],
+    ["the name in an email", "Mail penworth@quillby.example\nask penworth", [], "penworth"],
+    ["the name of a website", "See www.quillby-roofs.co.uk\nask Quillby Roofs", [], "Quillby Roofs"],
+  ])("finds %s", (_, text, items, found) => {
+    expect(check(text, items)).toEqual([[found, 2, "value"]]);
+  });
+
+  it("takes a normal word as a question for the person, and only as a whole word", () => {
+    expect(check("Rose Baker\nThe baker rose early. A bakery.", [{ kind: "Person", quote: "Rose Baker" }])).toEqual([
+      ["baker", 2, "word"],
+      ["rose", 2, "word"],
+    ]);
+  });
+
+  it("does not join two words to a short name, and does not read a trade word as a part", () => {
+    expect(check("Tomay Roofing Ltd\nthe roofing to may", [{ kind: "Company", quote: "Tomay Roofing Ltd" }])).toEqual([]);
+  });
+
+  it("leaves a place that the person refused", () => {
+    expect(check("Jane Penworth\nJane Penworth", [jane], { kept: new Set([14]) })).toEqual([]);
+    expect(check("Jane Penworth\nask Penworth", [jane], { action: "keep" })).toEqual([]);
+  });
+
+  it("finds an original value in the new text of the person", () => {
+    expect(check("Jane Penworth", [jane], { typed: "Mary Penworth" })).toEqual([["Penworth", 1, "value", "new"]]);
+  });
+});

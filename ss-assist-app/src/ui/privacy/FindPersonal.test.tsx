@@ -40,7 +40,7 @@ function paste(text: string) {
   press("Use this text");
 }
 const file = (name: string, text: string) => new File([text], name);
-const values = () => within(panel().getByRole("table", { name: "Personal data that Assist found" })).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent));
+const values = () => within(panel().getByRole("table", { name: "Personal data that Assist found" })).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell").slice(0, 4).map((cell) => cell.textContent));
 
 beforeEach(() => {
   localStorage.clear();
