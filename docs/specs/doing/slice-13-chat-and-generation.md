@@ -388,6 +388,18 @@ A button that sends a report to Favro is parked. It needs an Assist user in Favr
 The conversation has the real values, also with "Hide personal data", so the panel and the file give a warning. The arguments and the results of the tools stay out.
 In "Report a problem", the report holds case or submission text only when the person adds it by hand. The report view gives a warning about that text.
 
+Rules of the report (Task 23):
+
+- The button stands beside "Give feedback". The form needs no model, no data choice, and no line in the log.
+- The person writes or edits three texts. Code writes each other part. The form can show the whole report before a copy.
+- The report has the scheme id, and no scheme name and no case id.
+- The conversation is a choice that is off. It goes back to off when the form closes.
+- `report_problem` opens the form with a draft of the three texts. If the person already wrote words there, they stay, and the draft does not go in.
+- `give_feedback` opens the comment box only.
+- A tool must have a source, so the two tools use the open scheme. With that source off, the model names the button.
+- The version is the last commit of the package folder. In the Workers repo, it is a commit of that repo.
+- A request with no correlation id has the text "missing" in its line.
+
 ## Voice and author notes
 
 ### Voice

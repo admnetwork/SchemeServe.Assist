@@ -104,6 +104,9 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - A line of the session log has fixed fields only. Each field is a value of a fixed list, a number in a range, a GUID, or a name of the tool registry. Do not add a field with free text.
 - A route name of the session log comes from the list in `routes.ts`, never from the URL. An error text of SchemeServe never goes in the log.
 - A failure of the session log never stops a request, a write, or the chat.
+- "Report a problem" makes one file from the words of the person, the facts of code, and the session log (`src/domain/session-log/report.ts`). Assist sends the file nowhere and stores no part of it. The conversation goes in only when the person selects it, and the choice goes back to off when the form closes.
+- A tool can only open the report with a draft of the words. It cannot give a log line, an environment, or a time, and it cannot press Copy or Download. Each line of the words has a quote mark in the file, so the words cannot look like a log line.
+- Known limit of the draft: the tool tells the model to write no client details, but code does not check this. With "Hide personal data", the draft shows the real values, as a chat reply does. The person must read the draft, and the form says so.
 
 ## Dependencies
 
