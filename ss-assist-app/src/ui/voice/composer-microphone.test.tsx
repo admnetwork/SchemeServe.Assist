@@ -143,6 +143,17 @@ describe("the microphone of the composer", () => {
     expect(sent.map(({ names }) => names)).toEqual([["EML"]]);
   });
 
+  it("says that the audio goes as spoken when the message does not go to the chat, also with no data choice", async () => {
+    giveMicrophone();
+    await start();
+    expect(screen.queryByText(VOICE_TEXT.asSpoken)).toBeNull();
+    await find();
+    fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 55" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "Change the scheme" }));
+    expect(microphone()?.disabled).toBe(false);
+    expect(document.getElementById(microphone()?.getAttribute("aria-describedby") ?? "")?.textContent).toBe(VOICE_TEXT.asSpoken);
+  });
+
   it("stops when the session ends, and sends no audio", async () => {
     const mic = giveMicrophone();
     const { routes } = await start();

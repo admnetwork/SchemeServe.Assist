@@ -4,6 +4,7 @@ import type { RecordingBrowser } from "../src/ui/voice/recording";
 // - start() sets the state at once. The start event comes about 50 ms later, and mimeType is set then.
 // - stop() sets the state at once. The data event and then the stop event come later.
 // - When the last track ends, the recorder gives its data and stops. start() on a stream with no live track throws.
+// - start(timeslice) gives a data event after each timeslice. Only the first chunk has the header, so each chunk must be kept.
 // The bytes of a recording are the header of webm, and then the time from its start to its end. So a test can find a gap.
 
 const START_MS = 50;
@@ -52,11 +53,13 @@ type FakeOptions = {
   later?: (run: () => void, ms: number) => void;
   // The first recorder gives no stop event.
   losesStop?: boolean;
+  // false: the recorder gives its data at the end only, also with a timeslice.
+  chunks?: boolean;
   policy?: boolean;
   bytes?: number;
 };
 
-export function fakeMicrophone({ refuse, wait, types = ["audio/webm;codecs=opus", "audio/mp4"], together = true, later = (run, ms) => void setTimeout(run, ms), losesStop = false, policy = true, bytes = 0 }: FakeOptions = {}): FakeMicrophone {
+export function fakeMicrophone({ refuse, wait, types = ["audio/webm;codecs=opus", "audio/mp4"], together = true, later = (run, ms) => void setTimeout(run, ms), losesStop = false, chunks = true, policy = true, bytes = 0 }: FakeOptions = {}): FakeMicrophone {
   const tracks: FakeTrack[] = [];
   const recorders: FakeRecorder[] = [];
 
@@ -65,6 +68,7 @@ export function fakeMicrophone({ refuse, wait, types = ["audio/webm;codecs=opus"
     state = "inactive";
     mimeType: string;
     private from = 0;
+    private hasHeader = false;
     private readonly track: FakeTrack;
 
     constructor(stream: MediaStream, readonly options: MediaRecorderOptions = {}) {
@@ -75,7 +79,7 @@ export function fakeMicrophone({ refuse, wait, types = ["audio/webm;codecs=opus"
       recorders.push(this);
     }
 
-    start(): void {
+    start(timeslice?: number): void {
       if (this.state !== "inactive") throw new DOMException("state", "InvalidStateError");
       if (this.track.readyState === "ended") throw new DOMException("ended", "NotSupportedError");
       const isBusy = recorders.some((other) => other.state === "recording");
@@ -94,7 +98,26 @@ export function fakeMicrophone({ refuse, wait, types = ["audio/webm;codecs=opus"
         this.from = Date.now();
         this.mimeType = this.options.mimeType ?? types[0];
         this.dispatchEvent(new Event("start"));
+        if (chunks && timeslice !== undefined) this.slice(timeslice);
       }, START_MS);
+    }
+
+    private header(): Uint8Array<ArrayBuffer>[] {
+      if (this.hasHeader) return [];
+      this.hasHeader = true;
+      return [new Uint8Array([0x1a, 0x45, 0xdf, 0xa3])];
+    }
+
+    private give(parts: BlobPart[]): void {
+      this.dispatchEvent(Object.assign(new Event("dataavailable"), { data: new Blob(parts, { type: this.mimeType }) }));
+    }
+
+    private slice(ms: number): void {
+      later(() => {
+        if (this.state !== "recording") return;
+        this.give(this.header());
+        this.slice(ms);
+      }, ms);
     }
 
     stop(): void {
@@ -105,9 +128,9 @@ export function fakeMicrophone({ refuse, wait, types = ["audio/webm;codecs=opus"
       if (this.state === "inactive") return;
       this.state = "inactive";
       this.track.onEnd.delete(this.end);
-      const parts = this.from === 0 ? [] : [new Uint8Array([0x1a, 0x45, 0xdf, 0xa3]), JSON.stringify({ from: this.from, to: Date.now() }), new Uint8Array(bytes)];
+      const parts = this.from === 0 ? [] : [...this.header(), JSON.stringify({ from: this.from, to: Date.now() }), new Uint8Array(bytes)];
       later(() => {
-        this.dispatchEvent(Object.assign(new Event("dataavailable"), { data: new Blob(parts, { type: this.mimeType }) }));
+        this.give(parts);
         if (!losesStop || recorders[0] !== (this as FakeRecorder)) this.dispatchEvent(new Event("stop"));
       }, STOP_MS);
     };

@@ -6,12 +6,15 @@ import { startTalk, type RecordedPart, type Talk } from "./recording";
 
 type Later = (run: () => void, ms: number) => void;
 
+// The browser gives a timer of the page no shorter time than this, as in a tab that is hidden for a long time.
+let slowest = 0;
 let isHeld = false;
 let held = new Set<() => void>();
 // The timers of the browser. A hold does not stop them.
 let later: Later;
 
-// The timers of the page wait during a hold. Then all of them run in one wake, as after a sleep.
+// The timers of the page wait during a hold. A recorder gives no chunks during a sleep, so these tests have none.
+// Then all of them run in one wake, as after a sleep.
 async function hold(ms: number) {
   isHeld = true;
   await vi.advanceTimersByTimeAsync(ms);
@@ -28,7 +31,8 @@ beforeEach(() => {
   later = (run, ms) => void timeout(run, ms);
   const paged = (run: () => void) => () => (isHeld ? void held.add(run) : run());
   vi.stubGlobal("setTimeout", (run: () => void, ms: number) => timeout(paged(run), ms));
-  vi.stubGlobal("setInterval", (run: () => void, ms: number) => interval(paged(run), ms));
+  vi.stubGlobal("setInterval", (run: () => void, ms: number) => interval(paged(run), Math.max(ms, slowest)));
+  slowest = 0;
   isHeld = false;
   held = new Set();
 });
@@ -86,7 +90,7 @@ describe("the change of the recorder", () => {
     ["before the overlap", 30_000, 170_000],
     ["just before the next recorder starts", 57_990, 60_000],
   ])("goes on after a wake from a sleep %s", async (_, before, asleep) => {
-    const { parts, talk: running, ends } = await talk(fakeMicrophone({ later }));
+    const { parts, talk: running, ends } = await talk(fakeMicrophone({ later, chunks: false }));
     await pass(before);
     await hold(asleep);
     const atWake = Date.now();
@@ -112,5 +116,46 @@ describe("the change of the recorder", () => {
     expect(parts.length).toBeGreaterThanOrEqual(3);
     expect(ends).toEqual([undefined]);
     expect(mic.isOn()).toBe(false);
+  });
+
+  const overlaps = async (parts: readonly RecordedPart[]) => {
+    const all = await times(parts);
+    return all.slice(1).map(({ from }, at) => all[at].to - from);
+  };
+
+  it("changes on time by the chunks of the recorder when the timers of the page run once a minute", async () => {
+    slowest = 60_000;
+    const mic = fakeMicrophone({ later });
+    const { parts, talk: running, ends } = await talk(mic);
+    await pass(600_000);
+    running.stop();
+    await pass(100);
+    expect(Math.max(...lengths(parts))).toBeLessThanOrEqual(61_000);
+    for (const ms of await overlaps(parts)) {
+      expect(ms).toBeGreaterThanOrEqual(1500);
+      expect(ms).toBeLessThanOrEqual(2600);
+    }
+    expect(ends).toEqual([undefined]);
+  });
+
+  it("does each step one time when the timer and the chunks both run", async () => {
+    const mic = fakeMicrophone({ later });
+    const { parts, talk: running } = await talk(mic);
+    await pass(200_000);
+    running.stop();
+    await pass(100);
+    expect(parts).toHaveLength(4);
+    expect(mic.recorders).toHaveLength(4);
+  });
+
+  it("gives the real overlap when the timers run once a minute and no chunk comes", async () => {
+    slowest = 60_000;
+    const { parts, talk: running } = await talk(fakeMicrophone({ later, chunks: false }));
+    await pass(300_000);
+    running.stop();
+    await pass(100);
+    expect(parts[0].overlapMs).toBeUndefined();
+    expect(parts.slice(1).map(({ overlapMs }) => overlapMs)).toEqual(await overlaps(parts));
+    expect(parts[1].overlapMs).toBeGreaterThan(50_000);
   });
 });

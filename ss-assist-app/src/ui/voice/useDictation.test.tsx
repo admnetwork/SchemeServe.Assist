@@ -207,6 +207,28 @@ describe("a long talk", () => {
   });
 });
 
+describe("a slow timer in a hidden tab", () => {
+  beforeEach(() => {
+    const every = globalThis.setInterval;
+    vi.stubGlobal("setInterval", (run: () => void, ms: number) => every(run, Math.max(ms, 60_000)));
+  });
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it("says nothing when the chunks of the recorder keep the parts right", async () => {
+    const { bodies } = start();
+    await talk(130_000);
+    expect(bodies).toHaveLength(3);
+    expect(alerts()).toBe("");
+  });
+
+  it("says that words can be there two times after a long overlap", async () => {
+    const { bodies } = start({ mic: fakeMicrophone({ chunks: false }) });
+    await talk(130_000);
+    const [first, second] = bodies.map((body) => recordedIn(body.audio));
+    expect(alerts()).toContain(VOICE_TEXT.twice(2, Math.round((first.to - second.from) / 1000)));
+  });
+});
+
 describe("a part with no text or a failure", () => {
   it("says that a part gave nothing", async () => {
     start({ replies: [() => heard("", 5000, 0)] });
@@ -467,5 +489,31 @@ describe("the line below the box", () => {
     expect(usual()).toBe(true);
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.queryByText(VOICE_TEXT.asSpoken)).toBeNull();
+  });
+
+  it.each([
+    ["the next press", () => void fireEvent.pointerDown(document.body)],
+    ["the next key", () => void fireEvent.keyDown(box(), { key: "a" })],
+    ["the focus in the box", () => (box().blur(), box().focus())],
+  ])("says that no text came until %s, after Throw away", async (_, leave) => {
+    start();
+    await pressMicrophone();
+    await pass(1000);
+    act(() => screen.getByRole("button", { name: "Throw away the recording" }).focus());
+    await press("Throw away the recording");
+    expect(document.activeElement).toBe(box());
+    expect(status()).toBe(VOICE_TEXT.status.nothing);
+    act(() => leave());
+    expect(status()).toBe("");
+    expect(usual()).toBe(true);
+  });
+
+  it("keeps an error after the next press", async () => {
+    start({ mic: fakeMicrophone({ refuse: "NotFoundError" }) });
+    await pressMicrophone();
+    await pass(100);
+    fireEvent.pointerDown(document.body);
+    act(() => box().focus());
+    expect(alerts()).toBe(VOICE_TEXT.access.none);
   });
 });
