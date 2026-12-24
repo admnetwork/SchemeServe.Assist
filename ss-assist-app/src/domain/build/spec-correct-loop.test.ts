@@ -1,0 +1,103 @@
+import { describe, expect, it } from "vitest";
+import { checklistOf, correction, fieldOf, kennel, list, q, rows, sectionsOf, version, when } from "../../../test/spec-kennel";
+import type { SpecBuild } from "./spec-build";
+import { parseCorrectionReply } from "./spec-correct";
+import { MAX_ROUNDS, correctionInputOf, openFaults, recordCorrection, roundPlace, startCorrections, type CorrectionState } from "./spec-correct-loop";
+
+// The rounds of the correction of a build (slice 11 Task 33). All values are synthetic.
+
+const BODIES = [rows("K1 | Kennel name | Text | Yes | ", "K2 | Monitoring firm | Text | Conditional | Required where alarm type is monitored"), rows("K3 | Alarm type | Dropdown | Yes | None, monitored"), rows("K4 | Number of dogs | Number | Yes | ")];
+const checklist = checklistOf(...BODIES);
+const start = () =>
+  startCorrections(kennel({ operations: [q("KennelName", "Kennel name", "Text", { required: false }), q("Firm", "Monitoring firm")] }, { operations: [q("AlarmType", "Alarm type", "DropDown", list("None", "Linked"))] }, { operations: [q("Dogs", "Number of dogs", "Number")] }), checklist);
+
+function answer(state: CorrectionState, fields: object, durationMs = 1000): CorrectionState {
+  const parsed = parseCorrectionReply(correction(fields));
+  if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
+  return recordCorrection(state, { reply: parsed.reply }, durationMs);
+}
+const FIRM = { conditions: [when("AlarmType", ["Monitored"], "Firm")] };
+const ALARM = { questions: [version("AlarmType", "Alarm type", "DropDown", "None", "Monitored")] };
+
+describe("the rounds", () => {
+  it("sets required first, and calls only the sections that have a fault", () => {
+    const state = start();
+    expect(fieldOf(state.build, "KennelName")?.required).toBe(true);
+    expect(state.required.map(({ name, required }) => [name, required])).toEqual([["KennelName", true], ["Firm", false]]);
+    expect(state.next).toEqual({ round: 1, sectionId: "section-1" });
+    expect(roundPlace(state)).toEqual({ n: 1, of: 2 });
+    const second = answer(state, {});
+    expect(second.next).toEqual({ round: 1, sectionId: "section-2" });
+    expect(roundPlace(second)).toEqual({ n: 2, of: 2 });
+  });
+
+  it("corrects in the second round what needed the correction of a later section", () => {
+    // The condition needs an answer that the alarm type does not have yet.
+    let state = answer(start(), FIRM);
+    expect(state.problems).toMatchObject([{ sectionId: "section-1", round: 1, notKept: { kind: "corrects-nothing" } }]);
+    state = answer(state, ALARM);
+    expect(state.next).toEqual({ round: 2, sectionId: "section-1" });
+    state = answer(state, FIRM);
+    expect(state.next).toBeNull();
+    expect(openFaults(state)).toEqual([]);
+    expect(state.changes.map(({ kind, name, sectionId, round }) => [kind, name, sectionId, round])).toEqual([["changed", "AlarmType", "section-2", 1], ["condition", "Firm", "section-1", 2]]);
+    expect(state.corrected.map(({ id }) => id)).toEqual(["options:section-2/item:1", "condition:section-1/item:2"]);
+    // Firm was required, then optional, then required again, so the person sees no change of it.
+    expect(state.required.map(({ name }) => name)).toEqual(["KennelName"]);
+  });
+
+  it("stops when a round corrects nothing, and after the last round", () => {
+    let state = answer(answer(start(), {}), {});
+    expect(state.next).toBeNull();
+    expect(state.calls.map(({ round }) => round)).toEqual([1, 1]);
+    state = answer(answer(start(), {}), ALARM);
+    expect(state.next).toEqual({ round: MAX_ROUNDS, sectionId: "section-1" });
+    state = answer(state, {});
+    expect(state.next).toBeNull();
+    expect(openFaults(state)).toMatchObject([{ sectionId: "section-1", reason: null }]);
+  });
+
+  it("does not send a fault again when the model gave a reason", () => {
+    let state = answer(start(), { reasons: [{ fault: "condition:section-1/item:2", reason: "The firm always applies." }] });
+    state = answer(state, ALARM);
+    expect(state.next).toBeNull();
+    expect(openFaults(state)).toEqual([{ sectionId: "section-1", id: "condition:section-1/item:2", text: expect.stringContaining("Monitoring firm"), reason: "The firm always applies." }]);
+  });
+
+  it("makes no call for a build with no fault", () => {
+    const clean = kennel({ operations: [q("Dogs", "Number of dogs", "Number")] });
+    const state = startCorrections(clean, checklistOf(BODIES[2]!));
+    expect(state).toMatchObject({ next: null, calls: [] });
+  });
+});
+
+describe("a call", () => {
+  it("records its round, its time, and its outcome, and a failed call changes nothing", () => {
+    let state = start();
+    const build = state.build;
+    state = recordCorrection(state, { failure: "call-failed" }, 235_000);
+    expect(state.build).toBe(build);
+    state = answer(state, ALARM, 41_000);
+    expect(state.calls).toEqual([{ round: 1, sectionId: "section-1", durationMs: 235_000, outcome: "call-failed" }, { round: 1, sectionId: "section-2", durationMs: 41_000, outcome: "corrected" }]);
+    // The fault of the failed call goes again in the next round.
+    expect(state.next).toEqual({ round: 2, sectionId: "section-1" });
+  });
+
+  it("gets the faults of the build as it is now", () => {
+    const state = start();
+    expect(correctionInputOf(state, sectionsOf(...BODIES))?.faults.map(({ id }) => id)).toEqual(["condition:section-1/item:2"]);
+    const ended = answer(answer(state, {}), {});
+    expect(correctionInputOf(ended, sectionsOf(...BODIES))).toBeNull();
+  });
+});
+
+describe("a new start", () => {
+  it("keeps the reasons, the changes, and the calls, and begins again with round 1", () => {
+    const old = answer(answer(start(), { reasons: [{ fault: "condition:section-1/item:2", reason: "It always applies." }] }), {});
+    const state = startCorrections(old.build as SpecBuild, checklist, old);
+    expect(state.next).toEqual({ round: 1, sectionId: "section-2" });
+    expect(state.calls).toHaveLength(2);
+    expect(state.required).toEqual(old.required);
+    expect(openFaults(state)[0]).toMatchObject({ reason: "It always applies." });
+  });
+});
