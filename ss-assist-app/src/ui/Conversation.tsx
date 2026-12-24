@@ -11,8 +11,6 @@ type ConversationProps = {
   messages: Message[];
   // True when the page has the chat (slice 13 Task 10).
   chat?: boolean;
-  // True while the composer can change the open scheme. Temporary until Task 16.
-  canChange?: boolean;
 };
 
 export const FOLD_TEXT = {
@@ -60,7 +58,7 @@ function Bubble({ message, folded }: { message: Message; folded?: ReactNode }) {
 // The messages of this session. A proposal shows in the proposal panel, so the conversation has no proposal links.
 // The "This session" strip of the proposal panel selects an earlier proposal.
 // The older history lines of a request fold above its latest line. The person opens them with the button.
-export function Conversation({ environment, messages, chat = false, canChange = false }: ConversationProps) {
+export function Conversation({ environment, messages, chat = false }: ConversationProps) {
   const list = useRef<HTMLOListElement>(null);
   useFollow(list, messages.length, chat);
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
@@ -75,7 +73,7 @@ export function Conversation({ environment, messages, chat = false, canChange = 
   return (
     <ol ref={list} className="messages" role="log" aria-live="polite" aria-label="Messages" data-clarity-mask="true">
       <li>
-        <Greeting environment={environment} chat={chat} canChange={canChange} />
+        <Greeting environment={environment} chat={chat} />
       </li>
       {rowsOf(messages).map(({ message, older }) => {
         // The text of a chat reply comes in many parts, so its item is not live. See ChatReplyView.

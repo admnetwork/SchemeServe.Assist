@@ -135,7 +135,7 @@ const CHAT_OPEN_TEXT = {
   endorsements: "An endorsement file is loaded. The chat does not open another scheme, because the file then closes. Use Open or find.",
   openCase: "A case is open. The chat does not open another scheme, because the case then closes. Use Open or find.",
   proposal: (number: number) =>
-    `Proposal ${number} waits for Confirm. Assist does not open a scheme in the chat, because the proposal then stops. Confirm it, or use Open or find.`,
+    `Proposal ${number} is not finished. The chat does not open another scheme, because the proposal then stops. To leave the proposal, select Start, or use Open or find.`,
 } as const;
 
 type FindReads = { sources: Source[]; notRead: string[] };
@@ -681,7 +681,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     if (cases.openCase) return CHAT_OPEN_TEXT.openCase;
     if (ingest.state.kind !== "empty") return CHAT_OPEN_TEXT.submission;
     if (subjectSchemeId !== undefined && endorsementLoader.stateFor(subjectSchemeId).status !== "idle") return CHAT_OPEN_TEXT.endorsements;
-    const waits = loop.proposals.find(({ proposal: { id } }) => edit.canConfirm(id) && edit.isCurrent(id) && !edit.isRetired(id));
+    // A draft of the open base, also in a read-only session, where it has no Confirm. Or the proposal that shows, such as one
+    // that Assist cannot apply. The proposal of an open and a proposal with a run are finished.
+    const isDraft = (item: (typeof loop.proposals)[number]) => item.proposal.id !== item.scheme?.openId && !confirmer.runs.has(item.proposal.id);
+    const waits = loop.proposals.find(({ proposal: { id } }) => edit.isCurrent(id)) ?? (shown && isDraft(shown) ? shown : undefined);
     return waits && CHAT_OPEN_TEXT.proposal(waits.number);
   };
   // The turn asks at the moment of a call, so it reads the last render.
@@ -1332,7 +1335,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         width={width}
         storage={storage}
         conversation={
-          <Conversation environment={environment} messages={loop.messages} chat={chatOn} canChange={canChange} />
+          <Conversation environment={environment} messages={loop.messages} chat={chatOn} />
         }
         composer={<Composer draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, change: canChange ? { on: changeChosen, set: (on) => setChangeFor(on ? subjectSchemeId : undefined) } : undefined } : undefined} />}
         lastReply={lastReply}

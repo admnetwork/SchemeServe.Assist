@@ -74,7 +74,9 @@ function optionsOf(options: readonly QuestionOption[] | undefined) {
   return options.map(({ key, value }) => (key === null || value === null || key === value ? (value ?? key) : { key, value }));
 }
 
-// Core reads an absent limit and a limit of 0 in the same way: no limit.
+// For the six date fields from minDays to maxYears, Core reads 0 as no limit (SchemeServe.QuoteApi/DAL/ValidationData.cs:561).
+// For the two offsets, maxWordLength, maxPageLimit, and maxQuestionsPerPage, Core gives no meaning to 0. It never sends the 0
+// (DefaultValueHandling.Ignore, SchemeServe.QuestionSetsApi/Models/QuestionSets/Question.cs:143-160). The note says so.
 function controlOf(control: Question | TableColumn) {
   return {
     name: control.formName,
@@ -94,10 +96,10 @@ function controlOf(control: Question | TableColumn) {
     maxMonths: control.maxMonths || undefined,
     minYears: control.minYears || undefined,
     maxYears: control.maxYears || undefined,
-    minDateOffset: control.minDateOffset || undefined,
-    maxDateOffset: control.maxDateOffset || undefined,
+    minDateOffset: control.minDateOffset,
+    maxDateOffset: control.maxDateOffset,
     includeTime: control.includeTime || undefined,
-    maxWordLength: control.maxWordLength || undefined,
+    maxWordLength: control.maxWordLength,
     uploadTypes: control.uploadTypes || undefined,
   };
 }
@@ -108,8 +110,8 @@ function questionOf(question: Question) {
     ...controlOf(question),
     text: question.text,
     terms: terms.length > 0 ? terms : undefined,
-    maxPageLimit: maxPageLimit || undefined,
-    maxQuestionsPerPage: maxQuestionsPerPage || undefined,
+    maxPageLimit,
+    maxQuestionsPerPage,
     columns: columns.length > 0 ? columns.map((column) => ({ ...controlOf(column), includeHour: column.includeHour || undefined })) : undefined,
   };
 }
@@ -131,6 +133,8 @@ const NOTE = [
   "The list has each page and each question.",
   "quoteTypes is there only for a part that does not show on each quote type.",
   "minDays, minMonths, and minYears count back into the past. maxDays, maxMonths, and maxYears count forward into the future.",
+  "With none of the three min fields, the date control sets no limit in the past. With none of the three max fields, it sets no limit in the future.",
+  "If maxWordLength, maxPageLimit, maxQuestionsPerPage, minDateOffset, or maxDateOffset is absent, it is 0 or not set. SchemeServe does not say what that means, so do not say that there is no limit.",
   `The list leaves out these parts: ${Object.values(LEFT_OUT).join("; ")}.`,
   "Do not conclude anything about a part that it leaves out. A validator can also limit an answer. If the person asks about such a part, say that you did not read it.",
 ].join(" ");
