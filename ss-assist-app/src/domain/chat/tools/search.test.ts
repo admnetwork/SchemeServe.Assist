@@ -18,7 +18,7 @@ function roofSet(lookups: number[] = [71]) {
 }
 const ratingOf = (ratingId: number, value: string) => ({
   ratingId, schemeId: 40001, insurerId: 0, riskGroupId: 0, recordType: "FirstPremium", isMainRiskGroup: true,
-  tables: [{ runIndex: 0, rows: [{ conditions: [{ name: "Answer", parameter: "RoofType", value, columnIndex: 0 }], actions: [{ name: "SetRate", parameter: "Roof", value: "2.75", columnIndex: 1 }, { name: "GetApiResponse", parameter: "x|secret-thatch", value: "secret-thatch", columnIndex: 2 }] }] }],
+  tables: [{ runIndex: 0, rows: [{ conditions: [{ name: "Answer", parameter: "RoofType", value, columnIndex: 0 }], actions: [{ name: "SetRate", parameter: "Roof", value: "2.75", columnIndex: 1 }] }] }],
 });
 const entry = (ratingId: number) => ({ ratingId, insurerId: 0, riskGroupId: null, recordType: "firstPremium" });
 const lookup = (id: number, rows: (string | null)[][], rowCount = rows.length) => ({ dataLookupId: id, displayName: `Lookup ${id}`, columns: ["Roof", "Band"], rows, rowCount });
@@ -33,6 +33,12 @@ const ALL: Partial<ChatReads> = {
   getRating: async (id) => ({ ok: true, data: ratingOf(id, id === 901 ? "Thatched" : "Slate") }),
   listInsurers: answers([]),
 };
+const HELD = { name: "getapiresponse", parameter: "x|secret-thatch", value: "secret-thatch", columnIndex: 2 };
+function heldRating(id: number) {
+  const rating = ratingOf(id, "Slate");
+  rating.tables[0].rows[0].actions.push(HELD);
+  return rating;
+}
 const search = (args: unknown, reads: Partial<ChatReads> = {}) => runCall(callFor("search_scheme", args), OPEN, portsWith({ ...ALL, ...reads }));
 const hitsOf = (text: string) => dataOf<{ hits: Hit[] }>(text).hits;
 
@@ -57,9 +63,10 @@ describe("search_scheme", () => {
   });
 
   it("gives no value of a rating, and does not search an item that can hold a password", async () => {
-    const outcome = await search({ text: "secret-thatch" });
+    const outcome = await search({ text: "secret-thatch" }, { getRating: async (id) => ({ ok: true, data: heldRating(id) }) });
     expect(hitsOf(outcome.text)).toEqual([]);
-    expect(noteOf(outcome.text)).toContain("2 items that can hold a password were not searched");
+    expect(noteOf(outcome.text)).toContain("ratings: searched in part, 2 of 2. Code held back the parameters or the value of 2 items, so they are not in the search.");
+    expect(noteOf(outcome.text)).toContain("Do not say that the scheme does not have the text.");
     expect((await search({ text: "2.75" })).text).not.toContain("2.75");
   });
 
@@ -146,6 +153,95 @@ describe("search_scheme", () => {
   it("finds a column by its full name, and a page by its title", async () => {
     expect(hitsOf((await search({ text: "stockitems_value", source: "questions" })).text)).toMatchObject([{ id: "StockItems", places: ["columns Value, full name"] }]);
     expect(hitsOf((await search({ text: "shop details", source: "questions" })).text)).toMatchObject([{ source: "questions", name: "Shop details", places: ["page title"] }]);
+  });
+
+  it("counts a held-back part of a rule as a gap", async () => {
+    const raw = [rawRule(1, [{ type: "Always Run" }], [{ type: "API Request", values: { Key: "secret-thatch" } }])];
+    const outcome = await search({ text: "secret-thatch", source: "rules" }, { loadRules: answers(rulesOf(raw)) });
+    expect(hitsOf(outcome.text)).toEqual([]);
+    expect(noteOf(outcome.text)).toContain("rules: searched in part, 1 of 1.");
+    expect(noteOf(outcome.text)).toContain("The search is not complete.");
+  });
+
+  it.each([
+    ["mutual", "insurer"],
+    ["contents", "riskGroup"],
+    ["midterm", "recordType"],
+    ["2026-02", "from"],
+    ["2027-03", "to"],
+    ["902", "id"],
+  ])("finds %s in the scope of a rating", async (text, place) => {
+    const scoped = { ratingId: 902, insurerId: 41, riskGroupId: 12, recordType: "midTermAdjustment", effectiveFromDate: "2026-02-01T00:00:00", effectiveToDate: "2027-03-01T00:00:00" };
+    const outcome = await search({ text, source: "ratings" }, {
+      listRatings: answers([entry(901), { ...entry(902), recordType: "renewal" }, scoped]),
+      listInsurers: answers([{ insurerId: 41, name: "Synthetic Mutual" }]),
+      listRiskGroups: answers([{ riskGroupId: 12, schemeId: 40001, name: "Contents", defaultInsurer: 0 }]),
+    });
+    expect(hitsOf(outcome.text)).toMatchObject([{ id: 902, places: [place] }]);
+  });
+
+  it("says that it did not search the names of the risk groups when it could not read them", async () => {
+    const outcome = await search({ text: "contents", source: "ratings" }, { listRatings: answers([{ ...entry(901), riskGroupId: 12 }]), listRiskGroups: fails("http", 403) });
+    expect(noteOf(outcome.text)).toContain("ratings: searched in part, 1 of 1. Assist could not read the names of the risk groups (http, status 403).");
+  });
+
+  it("finds a range of a rating, and a number of a question, a page, and a rule", async () => {
+    const ranged = ratingOf(901, "Slate");
+    Object.assign(ranged.tables[0].rows[0].conditions[0], { rangeMin: 31.25, rangeMax: 78125 });
+    for (const [text, place] of [["31.25", "rangeMin"], ["78125", "rangeMax"]]) {
+      const outcome = await search({ text, source: "ratings" }, { listRatings: answers([entry(901)]), getRating: answers(ranged) });
+      expect(hitsOf(outcome.text)).toMatchObject([{ id: 901, places: [`table 1, row 1, condition Answer, ${place}`] }]);
+    }
+    const set = roofSet();
+    Object.assign(set.questionPages[0].questions[0], { maxWordLength: 4321, columns: [] });
+    expect(hitsOf((await search({ text: "4321", source: "questions" }, { getQuestionSet: answers(set) })).text)).toMatchObject([{ places: ["maxWordLength"] }]);
+    expect(hitsOf((await search({ text: "777", source: "rules" }, { loadRules: answers(rulesOf([{ ...THATCH, priority: 777 }])) })).text)).toMatchObject([{ id: 5010, places: ["priority"] }]);
+  });
+
+  it("finds the name of a lookup that is not in the list of the account", async () => {
+    const outcome = await search({ text: "lookup 71", source: "lookups" }, { listLookups: answers([]) });
+    expect(hitsOf(outcome.text)).toMatchObject([{ id: 71, name: "Lookup 71", places: ["name"] }]);
+  });
+
+  it("never says that a source was searched in full", async () => {
+    for (const source of [undefined, ...SEARCH_SOURCES]) {
+      const outcome = await search({ text: "asbestos", ...(source ? { source } : {}) });
+      expect(hitsOf(outcome.text)).toEqual([]);
+      expect(noteOf(outcome.text)).not.toContain("in full");
+      expect(noteOf(outcome.text)).toContain("Assist searched each item that it read. The line of each source names the parts that are not in the search.");
+    }
+  });
+
+  it.each([["ratings", { listRatings: answers([]) }], ["rules", { loadRules: answers(rulesOf([])) }]])("with no item in the %s, does not say that the source is empty", async (source, reads) => {
+    const note = noteOf((await search({ text: "thatch", source }, reads)).text);
+    expect(note).toContain(`${source}: searched in part, 0 of 0.`);
+    expect(note).toContain("another master account");
+    expect(note).toContain("The search is not complete.");
+  });
+
+  it.each([
+    ["the list", { listEndorsements: fails("http", 429) }, "endorsements: not searched, because the read failed (http, status 429)."],
+    ["a smaller read", { listEndorsements: answers({ items: [{ endorsementLibId: 1, insurerId: 41, title: "Roof" }], reported: 1 }), listInsurers: fails("http", 429) }, "endorsements: searched in part, 1 of 1."],
+  ])("starts no other source after a 429 in %s, and names those that it did not search", async (_label, reads, own) => {
+    let asked = 0;
+    const listRatings: ChatReads["listRatings"] = async () => {
+      asked += 1;
+      return { ok: true, data: [] };
+    };
+    const outcome = await search({ text: "thatch" }, { ...reads, listRatings });
+    const note = noteOf(outcome.text);
+    expect(outcome.state).toBe("done");
+    expect(asked).toBe(0);
+    expect(note).toContain(own);
+    for (const source of ["lookups", "ratings", "checks"]) expect(note).toContain(`${source}: not searched, because SchemeServe refused more calls for now.`);
+    expect(note).toContain("Say which sources were not searched in full: endorsements, lookups, ratings, checks.");
+    expect(hitsOf(outcome.text).map(({ source }) => source)).toEqual(expect.arrayContaining(["questions", "rules"]));
+  });
+
+  it("names the sources that it did not search when the first one got a 429", async () => {
+    const outcome = await search({ text: "thatch" }, { getQuestionSet: fails("http", 429) });
+    expect(outcome).toMatchObject({ state: "failed", failure: { kind: "http", status: 429 } });
+    expect(outcome.text).toContain("Assist did not search these sources: questions, rules, endorsements, lookups, ratings, checks.");
   });
 
   it("finds a warning of a check", async () => {

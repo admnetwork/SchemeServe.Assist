@@ -132,6 +132,7 @@ const CALLS: Record<string, unknown> = {
   read_endorsements: {},
   read_lookups: {},
   read_ratings: {},
+  read_open_scheme: {},
   read_checks: {},
 };
 // Scheme 13 is open, for the tools that read the open scheme.

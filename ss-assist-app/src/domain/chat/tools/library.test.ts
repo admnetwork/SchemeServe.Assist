@@ -37,7 +37,7 @@ describe("read_endorsements", () => {
   it("gives one endorsement with its body as plain text", async () => {
     const outcome = await run("read_endorsements", { endorsementId: "2" }, library([endorsement(1), endorsement(2)]));
     expect(outcome).toMatchObject({ state: "done", line: "Read endorsement SYN2" });
-    expect(dataOf(outcome.text)).toEqual({ endorsement: { id: 2, code: "SYN2", title: "Made-up title 2", type: "Conditions", insurer: "Any insurer", body: "Thatch: keep a spark arrestor." } });
+    expect(dataOf(outcome.text)).toEqual({ scheme: OPEN.scheme, endorsement: { id: 2, code: "SYN2", title: "Made-up title 2", type: "Conditions", insurer: "Any insurer", body: "Thatch: keep a spark arrestor." } });
     expect(noteOf(outcome.text)).toContain("The body has no formatting, images, or links.");
   });
 
@@ -88,7 +88,7 @@ describe("read_lookups", () => {
   it("gives the lookups that the open question set names, and says that others can exist", async () => {
     const outcome = await run("read_lookups", {}, { getQuestionSet: setWithLookups(72, 99), listLookups: LOOKUPS });
     expect(outcome).toMatchObject({ state: "done", line: "Read 2 lookups" });
-    expect(dataOf(outcome.text)).toEqual({ lookups: [{ id: 72, name: "Made-up trades" }, { id: 99, nameNotRead: true }] });
+    expect(dataOf(outcome.text)).toEqual({ scheme: OPEN.scheme, lookups: [{ id: 72, name: "Made-up trades" }, { id: 99, nameNotRead: true }] });
     const note = noteOf(outcome.text);
     expect(note).toContain("The list has the lookups that the saved question set names.");
     expect(note).toContain("A rule or a rating can name another lookup.");
@@ -98,7 +98,7 @@ describe("read_lookups", () => {
   it("gives the rows of one lookup with the column names, and the count", async () => {
     const outcome = await run("read_lookups", { lookupId: 71 }, { getLookupRows: rowsFrom(3) });
     expect(outcome).toMatchObject({ state: "done", line: "Read 3 rows of lookup Made-up postcodes" });
-    expect(dataOf(outcome.text)).toEqual({ lookup: { id: 71, name: "Made-up postcodes", columns: ["Area", "Band"] }, rows: [["A1", null], ["A2", null], ["A3", null]] });
+    expect(dataOf(outcome.text)).toEqual({ scheme: OPEN.scheme, lookup: { id: 71, name: "Made-up postcodes", columns: ["Area", "Band"] }, rows: [["A1", null], ["A2", null], ["A3", null]] });
     expect(noteOf(outcome.text)).toContain("This is the whole list: 3 rows.");
   });
 
@@ -134,7 +134,7 @@ describe("read_lookups", () => {
 
   it("gives the ids when it cannot read the names, and fails when it cannot read the question set", async () => {
     const outcome = await run("read_lookups", {}, { getQuestionSet: setWithLookups(72), listLookups: fails("incomplete", 200) });
-    expect(dataOf(outcome.text)).toEqual({ lookups: [{ id: 72, nameNotRead: true }] });
+    expect(dataOf(outcome.text)).toEqual({ scheme: OPEN.scheme, lookups: [{ id: 72, nameNotRead: true }] });
     expect(noteOf(outcome.text)).toContain("Assist could not read the names of the lookups (incomplete, status 200).");
     expect((await run("read_lookups", {}, { getQuestionSet: fails("http", 500), listLookups: LOOKUPS })).state).toBe("failed");
   });
@@ -157,6 +157,7 @@ describe("read_ratings", () => {
     const outcome = await run("read_ratings", {}, ratings);
     expect(outcome).toMatchObject({ state: "done", line: "Read 2 ratings" });
     expect(dataOf(outcome.text)).toEqual({
+      scheme: OPEN.scheme,
       ratings: [
         { id: 901, insurer: "Synthetic Mutual", riskGroup: "Main", recordType: "firstPremium" },
         { id: 902, insurer: "Synthetic Mutual", riskGroup: "Contents", recordType: "firstPremium", from: "2026-02-01T00:00:00" },
@@ -188,6 +189,14 @@ describe("read_ratings", () => {
     const { rows } = dataOf<{ rows: { actions: unknown[] }[] }>(outcome.text);
     expect(rows[1].actions).toEqual([{ name: "GetApiResponse", withheld: true }, { name: "ApiRequest", withheld: true }, { name: "PostcodePerilsInsurerLookup", withheld: true }]);
     expect(noteOf(outcome.text)).toContain("withheld is true");
+  });
+
+  it("with no rating, says that the scheme can be of another account", async () => {
+    for (const args of [{}, { ratingId: 901 }]) {
+      const { text } = await run("read_ratings", args, { listRatings: answers([]) });
+      expect(text).toContain("SchemeServe gave no rating. It gives an empty list also for a scheme of another master account. So do not say that the scheme has no rating.");
+    }
+    expect((await run("read_ratings", {}, ratings)).text).not.toContain("another master account");
   });
 
   it("gives a large rating in pages of rows", async () => {

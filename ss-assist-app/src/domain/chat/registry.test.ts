@@ -51,6 +51,7 @@ describe("the registry", () => {
     expect(CHAT_TOOLS.map((tool) => [tool.name, tool.class])).toEqual([
       ["find_scheme", "read"],
       ["open_scheme", "read"],
+      ["read_open_scheme", "read"],
       ["read_question_set", "read"],
       ["search_scheme", "read"],
       ["read_rules", "read"],

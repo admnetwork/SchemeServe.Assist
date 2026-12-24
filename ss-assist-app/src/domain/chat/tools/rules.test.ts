@@ -38,6 +38,18 @@ describe("read_rules, the index", () => {
     expect(noteOf(outcome.text)).toContain("noWords");
   });
 
+  it("gives the true reason when code held back a part of a rule", async () => {
+    const outcome = await read({}, [rawRule(5012, [{ type: "Always Run" }], [{ type: "API Request", values: { Key: "synthetic-secret" } }])]);
+    const [rule] = dataOf<Index>(outcome.text).rules;
+    expect(rule).toMatchObject({ id: 5012, withheld: true });
+    expect(rule).not.toHaveProperty("noWords");
+    expect(noteOf(outcome.text)).toContain("withheld is true");
+  });
+
+  it("with no rule, says that the scheme can be of another account", async () => {
+    expect(noteOf((await read({}, [])).text)).toContain("SchemeServe gives no rule also for a scheme of another master account.");
+  });
+
   it("gives a large list in pages, and takes from as text", async () => {
     const many = Array.from({ length: 600 }, (_, n) => rawRule(6000 + n, [{ type: "Get Answer", values: { QuestionName: "RoofType" }, testValue: "Thatched" }], [{ type: "Refer" }]));
     const first = await read({}, many);
@@ -100,7 +112,7 @@ describe("read_rules, one rule", () => {
     const secret = "synthetic-secret-0001";
     const raw = [
       rawRule(1, [{ type: "Always Run" }], [{ type: "API Request", values: { Url: "https://example.invalid", Key: secret } }]),
-      rawRule(2, [{ type: "Always Run" }], [{ type: "Made-up action", values: { Password: secret, Name: "kept" } }]),
+      rawRule(2, [{ type: "Always Run" }], [{ type: "Send Email", values: { Password: secret, Name: "kept" } }]),
     ];
     for (const args of [{}, { ruleId: 1 }, { ruleId: 2 }]) expect((await read(args, raw)).text).not.toContain(secret);
     const one = await read({ ruleId: 1 }, raw);

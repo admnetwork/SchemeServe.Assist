@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callOf, done, openReply, reply, say, turnChatOn, type OpenReply } from "../../../test/chat-page";
 import { deferred, fakeAccessToken, fakeFetch, json, tokenResponse, type FakeFetch, type FetchCall, type FetchHandler } from "../../../test/fake-fetch";
+import { dataOf } from "../../../test/chat-reads";
 import { jobIdsOf, summariesOf } from "../../../test/usage-jobs";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { readChatRequest, type ChatTurnMessage } from "../../domain/chat/request";
@@ -163,7 +164,7 @@ describe("a conversation about a scheme", () => {
     expect(JSON.parse(String(chatCalls(api)[0].init.body))).toEqual({
       messages: [{ role: "user", content: REQUEST }],
       mode: "fast",
-      tools: ["find_scheme", "open_scheme", "read_question_set", "search_scheme", "read_rules", "read_endorsements", "read_lookups", "read_ratings", "read_checks"],
+      tools: ["find_scheme", "open_scheme", "read_open_scheme", "read_question_set", "search_scheme", "read_rules", "read_endorsements", "read_lookups", "read_ratings", "read_checks"],
     });
     const last = messagesOf(chatCalls(api)[2]);
     expect(last.map((message) => message.role)).toEqual(["user", "assistant", "tool", "assistant", "tool", "tool"]);
@@ -192,8 +193,9 @@ describe("a conversation about a scheme", () => {
     send("And the age?");
     await log().findByText("Made-up last reply.");
     const messages = messagesOf(chatCalls(api)[3]);
-    expect(messages.at(-2)).toEqual({ role: "assistant", content: "It asks for the **shop name**." });
-    expect(messages.at(-1)).toEqual({ role: "user", content: "And the age?" });
+    expect(messages.at(-4)).toEqual({ role: "assistant", content: "It asks for the **shop name**." });
+    expect(messages.at(-3)).toEqual({ role: "user", content: "And the age?" });
+    expect(openIn(messages.at(-1))).toMatchObject({ schemeId: 55, version: "saved" });
     expect(api.calls.some((call) => call.url === ACT_URL)).toBe(false);
     expectGoodRequests(api);
   });
@@ -243,6 +245,74 @@ describe("a conversation about a scheme", () => {
     expect(log().getByRole("button", { name: "Refused an unknown tool" })).toBeTruthy();
     expect(messagesOf(chatCalls(api)[1]).at(-1)?.content).toContain("The call was refused.");
     expect(writes(api)).toEqual([]);
+  });
+});
+
+// The scheme that a message of read_open_scheme gives.
+const openIn = (message: ChatTurnMessage | undefined) => dataOf<{ scheme: { schemeId: number } | null }>(message?.content ?? "").scheme;
+
+describe("a change of the open scheme by hand", () => {
+  it("reaches the model with the next message, as data that is not a text of the person", async () => {
+    const api = server([[done(callOf("c1", "open_scheme", { schemeId: 66 }))], [done(callOf("c2", "read_rules"))]], { [`${DEV}/rules/`]: () => json(200, []) });
+    await start(api);
+    send("Read the rules");
+    await log().findByText("Made-up last reply.");
+    await idle();
+    await openByHand();
+    send("And now?");
+    await waitFor(() => expect(chatCalls(api)).toHaveLength(4));
+    const messages = messagesOf(chatCalls(api)[3]);
+    expect(messages.slice(-3).map(({ role }) => role)).toEqual(["user", "assistant", "tool"]);
+    expect(messages.at(-3)?.content).toBe("And now?");
+    expect(openIn(messages.at(-1))).toEqual({ schemeId: 55, name: "Synthetic cargo", version: "saved" });
+    // The rules of the other scheme name that scheme.
+    const rules = messages.find((message) => message.role === "tool" && message.callId === "c2");
+    expect(openIn(rules)).toMatchObject({ schemeId: 66 });
+    expect(messages.filter(({ role }) => role === "user").map(({ content }) => content).join()).not.toContain("Synthetic cargo");
+    expect(log().queryByText(/read_open_scheme|Scheme 55 is open/)).toBeNull();
+    expectGoodRequests(api);
+  });
+
+  it("reaches the model between two calls of one turn, once", async () => {
+    const { replies, handler } = held();
+    const api = server([[done(callOf("c1", "open_scheme", { schemeId: 66 }))], handler, [done(callOf("c3", "read_checks"))]]);
+    await start(api);
+    send("Read the questions");
+    await waitFor(() => expect(replies).toHaveLength(1));
+    // The model opened scheme 66 itself, so its own result says so.
+    expect(messagesOf(chatCalls(api)[1]).map(({ role }) => role)).toEqual(["user", "assistant", "tool"]);
+    await openByHand();
+    replies[0].send(done(callOf("c2", "read_question_set")));
+    replies[0].end();
+    await log().findByText("Made-up last reply.");
+    const messages = messagesOf(chatCalls(api)[2]);
+    expect(messages.map(({ role }) => role)).toEqual(["user", "assistant", "tool", "assistant", "tool", "assistant", "tool"]);
+    expect(openIn(messages[4])).toMatchObject({ schemeId: 55 });
+    expect(openIn(messages[6])).toMatchObject({ schemeId: 55 });
+    expect(messagesOf(chatCalls(api)[3]).slice(-2).map((message) => message.role === "tool" && message.callId)).toEqual([false, "c3"]);
+    expectGoodRequests(api);
+  });
+
+  it("reaches the model when it comes between two calls of one reply", async () => {
+    const gate = deferred<Response>();
+    let reads = 0;
+    const api = server([[done(callOf("c1", "open_scheme", { schemeId: 66 }))], [done(callOf("c2", "find_scheme", { text: "Slow" }), callOf("c3", "read_question_set"))]], {
+      [`${DEV}/schemes/`]: (url) => {
+        if (!url.includes("Slow")) return json(200, page([scheme(55)]));
+        reads += 1;
+        return gate.promise;
+      },
+    });
+    await start(api);
+    send("Go");
+    await waitFor(() => expect(reads).toBe(1));
+    await openByHand();
+    gate.resolve(json(200, page([])));
+    await log().findByText("Made-up last reply.");
+    const messages = messagesOf(chatCalls(api)[2]);
+    expect(openIn(messages.find((message) => message.role === "tool" && message.callId === "c3"))).toMatchObject({ schemeId: 55 });
+    expect(openIn(messages.at(-1))).toMatchObject({ schemeId: 55 });
+    expectGoodRequests(api);
   });
 });
 
