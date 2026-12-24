@@ -1,5 +1,5 @@
 import { useId, useMemo } from "react";
-import { MAX_OPTION_CHARS, NO_CALL, isCurrent, likeFinder, type DroppedSuggestion, type Suggestion, type SuggestFailure, type SuggestState, type WhyNot, type WithAccepted } from "../../domain/build/spec-suggest";
+import { MAX_OPTION_CHARS, NO_CALL, isCurrent, isLastRun, likeFinder, type DroppedSuggestion, type Suggestion, type SuggestFailure, type SuggestState, type WhyNot, type WithAccepted } from "../../domain/build/spec-suggest";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { AssistSays } from "../SchemeEditParts";
@@ -20,11 +20,16 @@ export const SUGGEST_TEXT = {
   working: "Assist looks for questions that the specification needs but does not ask for.",
   ready: "The build is ready, and you can use it now.",
   count: (count: number) => `Assist suggests ${plural(count, "question", "questions")} that the specification needs. Look at the list below.`,
+  progress: (done: number, of: number) => `${done} of ${of} parts of the specification are complete.`,
+  notRead: (count: number) => `Assist did not read ${plural(count, "section", "sections")} for missing questions.`,
   none: "Assist found no question that is missing. It can miss one, so read the rules of the specification too.",
   notAvailable: "The suggestions are not available. The build did not change.",
+  missing: "Sections that Assist did not read for missing questions",
+  pieceOf: (title: string) => `a part of "${title}"`,
+  notStarted: "The call did not end before the stop.",
   stopped: "You stopped the search for missing questions. The build did not change.",
   unreadable: "The model gave a reply that Assist cannot read.",
-  tooLarge: "The specification and the questions of the build are too large for one call of the model. A new try cannot help, so read the rules of the specification.",
+  tooLarge: "The text and the questions of the build are too large for one call of the model. A new try cannot help, so read these rules of the specification.",
   old: "The results below are from before the last change of the build.",
   now: "Look for missing questions now",
   again: "Try again to find missing questions",
@@ -33,6 +38,7 @@ export const SUGGEST_TEXT = {
   accepted: "Accepted",
   open: "Not in the build",
   like: (text: string) => `The build asks "${text}". Compare the two, because they can be the same question.`,
+  near: (text: string) => `Another suggestion asks "${text}". Compare the two before you accept one, because they can ask for the same fact.`,
   likeAccepted: (text: string) => `The build also asks "${text}". Compare the two. If they are the same question, undo this one, or the build asks it two times.`,
   same: (text: string) => `It is "${text}".`,
   notInText: (quote: string) => `These words of the model are not in the specification: "${quote}"`,
@@ -53,17 +59,25 @@ export const SUGGEST_TEXT = {
 } as const;
 
 function problemText(problem: SuggestFailure): string {
-  if (problem.kind === "stopped") return SUGGEST_TEXT.stopped;
-  if (problem.kind === "too-large") return `${SUGGEST_TEXT.notAvailable} ${SUGGEST_TEXT.tooLarge}`;
-  return `${SUGGEST_TEXT.notAvailable} ${problem.kind === "unreadable" ? SUGGEST_TEXT.unreadable : (problem.message ?? "")}`.trim();
+  if (problem.kind === "call-failed") return problem.message ?? "";
+  return { "too-large": SUGGEST_TEXT.tooLarge, unreadable: SUGGEST_TEXT.unreadable, stopped: SUGGEST_TEXT.notStarted }[problem.kind];
 }
+
+// The parts of the last run that ended with no reply.
+export const failedParts = ({ missing }: SuggestState) => missing.flatMap(({ part, failure }) => (failure === null ? [] : [{ part, failure }]));
+
+// The sections of these parts, one time each. A long section can be in two or more parts.
+export const sectionCount = (parts: ReturnType<typeof failedParts>): number => new Set(parts.flatMap(({ part }) => part.pieces.map(({ key }) => key.replace(/\..*$/, "")))).size;
+
+const partText = ({ part, failure }: ReturnType<typeof failedParts>[number]) =>
+  `${part.pieces.map(({ key, title }) => (key.includes(".") ? SUGGEST_TEXT.pieceOf(title) : `"${title}"`)).join(", ")}: ${problemText(failure)}`;
 
 function whyText({ why, same, quote }: Omit<DroppedSuggestion, "text">): string {
   return [SUGGEST_TEXT.why[why], ...(same === undefined ? [] : [SUGGEST_TEXT.same(same)]), ...(quote === undefined ? [] : [SUGGEST_TEXT.notInText(quote)])].join(" ");
 }
 
 type Props = {
-  // Undefined before the first call.
+  // Undefined before the first run.
   suggest: SuggestState | undefined;
   // The set of the build, without the accepted suggestions.
   built: QuestionSet;
@@ -73,7 +87,7 @@ type Props = {
   // The set of the result, for the names of the pages and the tables.
   set: QuestionSet;
   sections: readonly SpecSection[];
-  // True while a call runs. A new list replaces the suggestions that are not accepted.
+  // True while a call runs. The list can change with each reply, so Accept waits for the last one.
   off: boolean;
   // True when a call can give a new list now.
   canLook: boolean;
@@ -84,27 +98,35 @@ type Props = {
 
 export function SpecSuggestions({ suggest = NO_CALL, built, isPart, suggested, set, sections, off, canLook, onAccept, onUndo, onLook }: Props) {
   const id = useId();
-  const { suggestions, accepted, problem, dropped, droppedNotes, notes, seen } = suggest;
+  const { suggestions, accepted, missing, dropped, droppedNotes, notes, seen } = suggest;
   const isNew = useMemo(() => isCurrent(suggest, built), [suggest, built]);
+  const failed = useMemo(() => (isLastRun(suggest, built) ? failedParts(suggest) : []), [suggest, built]);
   const like = useMemo(() => likeFinder(set), [set]);
-  const likes = useMemo(() => new Map(suggestions.map((one) => [one.id, like(one, suggested.added.find((item) => item.id === one.id)?.name)])), [suggestions, like, suggested]);
+  // The question of the build that each suggestion can repeat.
+  const likes = useMemo(() => new Map(suggestions.map((one) => [one.id, [like(one, suggested.added.find((item) => item.id === one.id)?.name) ?? []].flat()])), [suggestions, like, suggested]);
+  const isAdded = (text: string) => suggested.added.some((item) => item.text === text);
   const hasResults = suggestions.length + dropped.length + notes.length + droppedNotes > 0;
   return (
     <section className="export-card" aria-labelledby={id}>
       <h2 id={id} className="export-card__title">
         {SUGGEST_TEXT.title}
       </h2>
-      {problem !== null && <p className="compare__note">{problemText(problem)}</p>}
-      {problem === null && !isNew && canLook && <p className="compare__note">{SUGGEST_TEXT.held}</p>}
+      {failed.some(({ failure }) => failure.kind === "stopped") ? (
+        <p className="compare__note">{SUGGEST_TEXT.stopped}</p>
+      ) : (
+        failed.length > 0 && !isNew && !off && <p className="compare__note">{SUGGEST_TEXT.notAvailable}</p>
+      )}
+      <TextList title={SUGGEST_TEXT.missing} texts={failed.map(partText)} />
+      {failed.length === 0 && !isNew && canLook && <p className="compare__note">{SUGGEST_TEXT.held}</p>}
       {seen !== null && !isNew && hasResults && <p className="compare__note">{SUGGEST_TEXT.old}</p>}
       {canLook && (
         <div className="export-row">
           <button type="button" className="small-button" onClick={onLook}>
-            {problem === null ? SUGGEST_TEXT.now : SUGGEST_TEXT.again}
+            {failed.length === 0 ? SUGGEST_TEXT.now : SUGGEST_TEXT.again}
           </button>
         </div>
       )}
-      {problem === null && isNew && suggestions.length === 0 && <p className="compare__note">{SUGGEST_TEXT.none}</p>}
+      {missing.length === 0 && isNew && suggestions.length === 0 && <p className="compare__note">{SUGGEST_TEXT.none}</p>}
       {suggestions.length > 0 && (
         <>
           <p className="compare__note">{isPart ? SUGGEST_TEXT.leadOpen : SUGGEST_TEXT.lead}</p>
@@ -119,7 +141,8 @@ export function SpecSuggestions({ suggest = NO_CALL, built, isPart, suggested, s
                   place={placeText(one, set, suggested.added.find((item) => item.id === one.id)?.page ?? one.page)}
                   isAccepted={isAccepted}
                   notAdded={suggested.notAdded.find((item) => item.id === one.id)}
-                  like={likes.get(one.id) ?? null}
+                  asked={[...new Set([...(likes.get(one.id) ?? []), ...one.near.filter(isAdded)])]}
+                  near={one.near.filter((text) => !isAdded(text))}
                   off={off}
                   onChange={() => (isAccepted ? onUndo : onAccept)(one.id)}
                 />
@@ -156,10 +179,10 @@ function placeText({ table }: Suggestion, set: QuestionSet, page: string | null)
   return title ? `at the end of the page "${title}"` : "on the page with the nearest questions";
 }
 
-type RowProps = { suggestion: Suggestion; sectionTitle: string; place: string; isAccepted: boolean; notAdded: WithAccepted["notAdded"][number] | undefined; like: string | null; off: boolean; onChange: () => void };
+type RowProps = { suggestion: Suggestion; sectionTitle: string; place: string; isAccepted: boolean; notAdded: WithAccepted["notAdded"][number] | undefined; asked: readonly string[]; near: readonly string[]; off: boolean; onChange: () => void };
 
 // Accept and Undo are one button with two labels, so the focus stays on it.
-function SuggestionRow({ suggestion: { text, quote, mark, type, options, reason }, sectionTitle, place, isAccepted, notAdded, like, off, onChange }: RowProps) {
+function SuggestionRow({ suggestion: { text, quote, mark, type, options, reason }, sectionTitle, place, isAccepted, notAdded, asked, near, off, onChange }: RowProps) {
   const action = isAccepted ? SUGGEST_TEXT.undo : SUGGEST_TEXT.accept;
   const isIn = isAccepted && notAdded === undefined;
   return (
@@ -176,7 +199,18 @@ function SuggestionRow({ suggestion: { text, quote, mark, type, options, reason 
       </blockquote>
       <AssistSays text={reason} />
       <p className="compare__note">{`Answer: ${typeWords(type)}${options.length === 0 ? "" : ` with ${options.join(", ")}`}. Place: ${place}. The question is optional.`}</p>
-      {like !== null && notAdded === undefined && <p className="compare__note">{isAccepted ? SUGGEST_TEXT.likeAccepted(like) : SUGGEST_TEXT.like(like)}</p>}
+      {notAdded === undefined &&
+        asked.map((other) => (
+          <p key={other} className="compare__note">
+            {isAccepted ? SUGGEST_TEXT.likeAccepted(other) : SUGGEST_TEXT.like(other)}
+          </p>
+        ))}
+      {!isAccepted &&
+        near.map((other) => (
+          <p key={other} className="compare__note">
+            {SUGGEST_TEXT.near(other)}
+          </p>
+        ))}
       {isAccepted && notAdded !== undefined && <p className="compare__note">{`You accepted this question, but it is not in the build. ${whyText(notAdded)}`}</p>}
       <div className="export-row">
         <button type="button" className="small-button" disabled={off} aria-label={`${action}: ${text}`} onClick={onChange}>

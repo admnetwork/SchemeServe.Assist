@@ -47,8 +47,8 @@
 //   questions that a condition can need, and the name index. It never holds the whole set. The browser applies the reply
 //   with applyCorrection (src/domain/build/spec-correct.ts), which refuses a change to a question with no fault.
 // - task "build-suggest": the route calls GLM 5.3 once, at its default effort, for the questions that the rules of a
-//   specification need and that the built set does not ask (slice 11 Task 34). The body holds the sections of the
-//   specification and the questions of the set. The browser checks each suggestion with checkSuggestions
+//   specification need and that the built set does not ask (slice 11 Task 34). The body holds one part of the
+//   specification, the titles of its other sections, and the questions of the set. The browser checks each suggestion with checkSuggestions
 //   (src/domain/build/spec-suggest.ts). A question goes in the set only when the person accepts it.
 // - task "write-submission": the route calls GLM 5.3 once, at its default effort, for the text of one section of a made-up
 //   presentation (slice 13 Task 38). The body holds made-up answers and the words of their questions only. The route
@@ -854,8 +854,8 @@ async function buildCorrectTask(body: Record<string, unknown>, model: Model): Pr
   return { status: 200, body: result };
 }
 
-// The build-suggest task. The body holds exactly task, sections, and pages. The route sends no effort and no token cap. It
-// keeps no copy and logs no field.
+// The build-suggest task. The body holds exactly task, sections, otherSections, and pages. The route sends no effort and
+// no token cap. It keeps no copy and logs no field.
 async function buildSuggestTask(body: Record<string, unknown>, model: Model): Promise<ActResult> {
   const input = readBuildSuggestInput(body, ["task"]);
   if (typeof input === "string") return bad(input);

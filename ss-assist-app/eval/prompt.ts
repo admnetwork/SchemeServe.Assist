@@ -229,11 +229,12 @@ export async function e4PromptHash(): Promise<string> {
 // saved runs of the build stay comparable after a change of this prompt.
 export async function e4SuggestPromptHash(): Promise<string> {
   const field = { name: "Name", text: "Text", type: "DropDown", options: ["Yes"], moreOptions: 1 };
-  return sha256Hex(JSON.stringify(buildSuggestRequest({ sections: [{ title: "Title", text: "Text" }], pages: [{ id: "Page1", title: "Page", questions: [{ ...field, columns: [field] }] }] })));
+  return sha256Hex(JSON.stringify(buildSuggestRequest({ sections: [{ title: "Title", text: "Text" }], otherSections: ["Other"], pages: [{ id: "Page1", title: "Page", questions: [{ ...field, columns: [field] }] }] })));
 }
 
-// The hash of the suggestion call of one build. The call reads the finished build, so a line is only for that build.
-export async function e4SuggestInputHash(input: SuggestInput): Promise<string> {
+// The hash of the suggestion calls of one build: the specification and the questions of the finished build. Each line is only
+// for that build. The case id of a line names its part.
+export async function e4SuggestInputHash(input: Pick<SuggestInput, "sections" | "pages">): Promise<string> {
   return sha256Hex(`${await e4SuggestPromptHash()}\n${JSON.stringify(input)}`);
 }
 

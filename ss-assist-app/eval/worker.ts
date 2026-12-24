@@ -109,6 +109,7 @@ import { buildSuggestRequest, readBuildSuggestInput } from "../src/worker/prompt
 import { buildPageRequest, readBuildPageInput } from "../src/worker/prompts/build-page";
 import { buildPlanRequest, readBuildPlanInput } from "../src/worker/prompts/build-plan";
 import { act } from "../src/worker/routes/act";
+import { isSuggestId } from "./e4/suggest-id";
 import { chat } from "../src/worker/routes/chat";
 import { chatProbeResponse } from "./chat-probe";
 import { transcribeProbeResponse } from "./transcribe-probe";
@@ -450,7 +451,7 @@ function readE4Request(body: Record<string, unknown>): ModelRequest | string {
     const input = readBuildPlanInput(body, E4_KEYS);
     return typeof input === "string" ? input : buildPlanRequest(input);
   }
-  if (body.caseId === "suggest") {
+  if (isSuggestId(body.caseId)) {
     const input = readBuildSuggestInput(body, E4_KEYS);
     return typeof input === "string" ? input : buildSuggestRequest(input);
   }
@@ -458,7 +459,7 @@ function readE4Request(body: Record<string, unknown>): ModelRequest | string {
     const input = readBuildCorrectInput(body, E4_KEYS);
     return typeof input === "string" ? input : buildCorrectRequest(input);
   }
-  if (typeof body.caseId !== "string" || !E4_SECTION.test(body.caseId)) return 'caseId must be "plan", "suggest", "page-<n>~section-<m>", or "fix-<n>~round-<r>~section-<m>".';
+  if (typeof body.caseId !== "string" || !E4_SECTION.test(body.caseId)) return 'caseId must be "plan", "suggest~<section>~<section>", "page-<n>~section-<m>", or "fix-<n>~round-<r>~section-<m>".';
   const input = readBuildPageInput(body, E4_KEYS);
   return typeof input === "string" ? input : buildPageRequest(input);
 }
@@ -470,7 +471,7 @@ async function callE4(env: EvalEnv, body: unknown): Promise<Response> {
   if (body.method !== "response_format" || body.strict !== true) return refuse("method must be response_format, and strict must be true.");
   const request = readE4Request(body);
   if (typeof request === "string") return refuse(request);
-  const base = { caseId: body.caseId as string, method: "response_format" as const, strict: true, promptHash: await (body.caseId === "suggest" ? e4SuggestPromptHash() : e4PromptHash()) };
+  const base = { caseId: body.caseId as string, method: "response_format" as const, strict: true, promptHash: await (isSuggestId(body.caseId) ? e4SuggestPromptHash() : e4PromptHash()) };
   const started = Date.now();
   try {
     const reply = await workersAiModel(env).run(request);

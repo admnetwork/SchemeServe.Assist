@@ -117,6 +117,35 @@ function lastOf(text: string, blocks: readonly Block[], index: number): number {
   return last;
 }
 
+// The places where a long section can split: the start of the line of each paragraph, item, and row. A block of more than most
+// characters, such as a page of a PDF with no empty line, can also split at the start of each line. A heading stays with
+// the text after it, and the header of a table with its first rows.
+export function cutsIn(text: string, title: string, most: number): number[] {
+  const blocks = blocksOf(text, [title]);
+  return blocks.flatMap((block, index) => {
+    const before = blocks[index - 1];
+    const lineStart = text.lastIndexOf("\n", block.start - 1) + 1;
+    const isHeld = before === undefined || before.kind === "heading" || RULE_LINE.test(text.slice(block.start, block.end)) || RULE_LINE.test(text.slice(before.start, before.end));
+    const lines = block.end - block.start <= most ? [] : [...text.slice(block.start, block.end).matchAll(/\n/g)].map(({ index: at }) => block.start + at + 1);
+    return [...(isHeld ? [] : [lineStart]), ...lines];
+  });
+}
+
+// The text that a piece of a section needs before it, when the piece starts at a place of cutsIn: the lines that introduce it,
+// the items that it is under, and the header of its table.
+export function leadAt(text: string, title: string, at: number): string {
+  const blocks = blocksOf(text, [title]);
+  const first = blocks.findIndex(({ end }) => end > at);
+  const leads: string[] = [];
+  for (let place = first === -1 ? -1 : parentOf(text, [title], blocks, first); place !== -1; place = parentOf(text, [title], blocks, place)) {
+    const next = blocks[place + 1]!;
+    const line = text.slice(next.start, next.end);
+    const isHeader = blocks[place]!.kind === "row" && RULE_LINE.test(line);
+    leads.unshift(`${text.slice(blocks[place]!.start, blocks[place]!.end)}\n${isHeader ? `${line}\n` : ""}`);
+  }
+  return leads.join("");
+}
+
 // text has the sections of the words, and titles has their titles. mark is the place of the words in the rule.
 export function ruleAround(text: string, titles: readonly string[], { start, end }: Place): { text: string; mark: Place } {
   const blocks = blocksOf(text, titles);

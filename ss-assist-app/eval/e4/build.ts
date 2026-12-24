@@ -191,7 +191,7 @@ export type E4Summary = {
   correction: E4Correction;
   // The build against one finished scheme. It is information only.
   score: E4Score;
-  // The call that suggests questions after the build. The runner adds it. No suggestion is in the build of the scores.
+  // The calls that suggest questions after the build. The runner adds it. No suggestion is in the build of the scores.
   suggestions?: E4Suggestions;
   plan: { state: "ok" | "failed"; error?: string; problems: PlanProblem[]; sections: number; schemaBytes: number; pages: PlanPage[] };
   sections: { count: number; byState: Record<E4SectionState, number>; items: E4SectionRecord[] };

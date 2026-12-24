@@ -7,11 +7,12 @@ import { specQuoteFinder } from "./spec-quote";
 import { ruleAround } from "./spec-rule-text";
 import { isPromptOption } from "./spec-rule-notes";
 import type { SpecSection } from "./spec-sections";
+import { specParts, type SuggestPart } from "./spec-suggest-parts";
 import { canBeSameWords, contentWords, countWords, hasAllOf, optionKey, plainWords } from "./spec-texts";
 
 // The questions that a specification needs but does not ask for (slice 11 Task 34). A rating, referral, or decline rule can
-// need an answer that no question gives. One model call reads the whole specification and the questions of the finished
-// build. It runs after the correction (spec-correct-loop.ts), and it changes nothing. The module makes no network call.
+// need an answer that no question gives. Each model call reads one part of the specification (spec-suggest-parts.ts) and the
+// questions of the finished build. The calls run after the correction (spec-correct-loop.ts), and they change nothing. The module makes no network call.
 //
 // A suggestion is never in the set before the person accepts it. The accepted suggestions are not a part of SpecBuild:
 // withAccepted puts them on the set of the build each time. There are two reasons:
@@ -25,7 +26,7 @@ import { canBeSameWords, contentWords, countWords, hasAllOf, optionKey, plainWor
 // in the list. The name of a column is "<table>_<column>".
 export type SetField = { name: string; text: string; type: string; options?: string[]; moreOptions?: number };
 export type SetPage = { id: string; title: string; questions: (SetField & { columns?: SetField[] })[] };
-export type SuggestInput = { sections: { title: string; text: string }[]; pages: SetPage[] };
+export type SuggestInput = { sections: { title: string; text: string }[]; otherSections: string[]; pages: SetPage[] };
 
 // A list of a reference scheme can have thousands of answers, and the model needs only their kind.
 export const MAX_SHOWN_OPTIONS = 40;
@@ -50,10 +51,14 @@ function pagesOf(set: QuestionSet): SetPage[] {
   });
 }
 
-// The whole specification goes in one call. The largest text that the browser accepts fits the model window more than two
-// times (build-suggest.test.ts), so no code splits it.
-export function suggestInput(set: QuestionSet, sections: readonly SpecSection[]): SuggestInput {
-  return { sections: sections.map(({ title, text: words }) => ({ title, text: words })), pages: pagesOf(set) };
+// The input of the call of one part. The model gets the titles of the other sections, so that it knows what it does not see.
+export function suggestInput(set: QuestionSet, sections: readonly SpecSection[], { pieces }: SuggestPart): SuggestInput {
+  const own = new Set(pieces.map(({ key }) => key.replace(/\..*$/, "")));
+  return {
+    sections: pieces.map(({ title, text: words, lead }) => ({ title, text: `${lead}${words}` })),
+    otherSections: sections.filter(({ id }) => !own.has(id)).map(({ title }) => title),
+    pages: pagesOf(set),
+  };
 }
 
 // The types that a suggestion can have. Each one works on a page and in each kind of table. The "Client." types are not here,
@@ -134,8 +139,9 @@ export function parseSuggestReply(value: unknown): { ok: true; reply: SuggestRep
 }
 
 // A suggestion that code accepted. quote is the whole rule of the specification (spec-rule-text.ts), mark is the place in it of
-// the words that the model quoted, and sectionId is the section that has them.
-export type Suggestion = { id: string; quote: string; mark: { start: number; end: number }; sectionId: string; text: string; type: string; options: string[]; table: string | null; page: string | null; reason: string };
+// the words that the model quoted, and sectionId is the section that has them. at is the place of these words in the specification. near has the text of each
+// other suggestion that can ask for the same fact.
+export type Suggestion = { id: string; quote: string; mark: { start: number; end: number }; sectionId: string; text: string; type: string; options: string[]; table: string | null; page: string | null; reason: string; at: number; near: string[] };
 
 // Why code does not use a suggestion.
 // - quote: the specification does not have the words. short-quote: one word does not name a rule.
@@ -197,13 +203,24 @@ export function likeFinder(set: QuestionSet): (suggestion: Pick<Suggestion, "tex
   };
 }
 
-// The first place of the quote in the specification, with its section, or null.
-function quoteReader(sections: readonly SpecSection[]): (quote: string) => (Pick<Suggestion, "quote" | "mark" | "sectionId"> & { words: string }) | null {
+type FoundQuote = Pick<Suggestion, "quote" | "mark" | "sectionId" | "at"> & { words: string };
+type Place = { start: number; end: number };
+
+// The first place of the quote in the part that the model read, or else in the specification, with its section, or null. The
+// model also sees a header of a table or a list that is in another part.
+function quoteReader(sections: readonly SpecSection[]): (quote: string, part?: Place) => FoundQuote | null {
   // The sections hold each character of the specification in order.
   const all = sections.map((section) => section.text).join("");
-  const find = specQuoteFinder(all);
-  return (quote) => {
+  const finders = new Map<string, ReturnType<typeof specQuoteFinder>>();
+  const findIn = (from: number, to: number, quote: string) => {
+    const key = `${from}:${to}`;
+    const find = finders.get(key) ?? specQuoteFinder(all.slice(from, to));
+    finders.set(key, find);
     const place = find(quote);
+    return place === null ? null : { start: from + place.start, end: from + place.end };
+  };
+  return (quote, part) => {
+    const place = (part === undefined ? null : findIn(part.start, part.end, quote)) ?? findIn(0, all.length, quote);
     if (place === null) return null;
     const { start, end } = place;
     // The sections of the quote: one, or more when the quote goes over a heading.
@@ -217,7 +234,7 @@ function quoteReader(sections: readonly SpecSection[]): (quote: string) => (Pick
     const from = isInTitle ? 0 : first.from;
     const titles = isInTitle ? [] : own.map(({ section }) => section.title);
     const rule = ruleAround(all.slice(from, own.at(-1)!.to), titles, { start: start - from, end: end - from });
-    return { quote: rule.text, mark: rule.mark, sectionId: first.section.id, words: all.slice(start, end) };
+    return { quote: rule.text, mark: rule.mark, sectionId: first.section.id, at: start, words: all.slice(start, end) };
   };
 }
 
@@ -231,12 +248,39 @@ function answersOf(options: readonly string[]): string[] {
   return answers.filter((answer, index) => answers.findIndex((other) => optionKey(other) === optionKey(answer)) === index);
 }
 
-export function checkSuggestions({ suggestions: given, notes: givenNotes }: SuggestReply, set: QuestionSet, sections: readonly SpecSection[]): CheckedSuggestions {
+// The words for a country. A rule can name a country, a list can have it as an answer, and a question can ask for "the country".
+const COUNTRY = /\b(?:united kingdom|great britain|northern ireland|england|scotland|wales|uk|gb|countr(?:y|ies)|territor(?:y|ies))\b/gi;
+
+function factWords({ text: words, options }: Pick<Suggestion, "text" | "options">): { content: Set<string>; count: Set<string> } {
+  const plain = `${words.replace(COUNTRY, " country ")}${options.some((option) => option.search(COUNTRY) !== -1) ? " country" : ""}`;
+  return { content: contentWords(plain), count: countWords(plain) };
+}
+
+// Puts the suggestions in the order of the specification. The ones that can ask for the same fact go beside the first of them.
+function inOrder(suggestions: readonly Suggestion[]): Suggestion[] {
+  const all = [...suggestions].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)).map((one) => ({ one, ...factWords(one) }));
+  const isNear = (a: (typeof all)[number], b: (typeof all)[number]) => a !== b && (canBeSameWords(a.content, b.content) || hasAllOf(a.count, b.count));
+  const placed = new Set<(typeof all)[number]>();
+  for (const item of all) {
+    if (placed.has(item)) continue;
+    placed.add(item);
+    for (const other of all) if (isNear(item, other)) placed.add(other);
+  }
+  return [...placed].map((item) => ({ ...item.one, near: all.filter((other) => isNear(item, other)).map(({ one }) => one.text) }));
+}
+
+// The reply of one call, with the place of its part. With no place, the call read the whole specification.
+export type PartReply = { reply: SuggestReply; part?: Place };
+
+// Checks the replies of all the calls together. The result does not depend on the order of the replies: code reads the
+// suggestions in the order of the specification. kept has the suggestions that the person accepted, and set has them too.
+export function checkReplies(replies: readonly PartReply[], set: QuestionSet, sections: readonly SpecSection[], kept: readonly Suggestion[] = []): CheckedSuggestions {
   const read = quoteReader(sections);
   const suggestions: Suggestion[] = [];
   const dropped: DroppedSuggestion[] = [];
-  const check = (one: SuggestedQuestion): Suggestion | Omit<DroppedSuggestion, "text"> => {
-    const found = read(one.quote);
+  const keptIds = new Set(kept.map(({ id }) => id));
+  const idOf = ({ question: words, table }: SuggestedQuestion) => `${table ?? ""}:${sameKey(words)}`;
+  const check = (one: SuggestedQuestion, found: FoundQuote | null): Suggestion | Omit<DroppedSuggestion, "text"> => {
     if (found === null) return { why: "quote", quote: one.quote };
     if (plainWords(found.words).split(" ").length < 2) return { why: "short-quote" };
     if (!(SUGGEST_TYPES as readonly string[]).includes(one.controlType)) return { why: "type" };
@@ -252,18 +296,27 @@ export function checkSuggestions({ suggestions: given, notes: givenNotes }: Sugg
     const earlier = suggestions.find((other) => other.table === table && isSameText(other.text, words));
     if (earlier !== undefined) return { why: "repeated", same: earlier.text };
     const { words: _words, ...rule } = found;
-    const suggestion = { ...rule, id: `${table ?? ""}:${sameKey(words)}`, ...place, type, options, page: table === null ? one.page : null, reason };
+    const suggestion = { ...rule, id: idOf(one), ...place, type, options, page: table === null ? one.page : null, reason, near: [] };
     return addSuggestion(set, suggestion) === null ? { why: "refused" } : suggestion;
   };
-  for (const one of given) {
-    const result = check(one);
+  const ordered = [...replies].sort((a, b) => (a.part?.start ?? 0) - (b.part?.start ?? 0));
+  const given = ordered.flatMap(({ reply, part }) => reply.suggestions.map((one) => ({ one, found: read(one.quote, part), at: part?.start ?? 0 })));
+  for (const { one, found } of given.sort((a, b) => (a.found?.at ?? a.at) - (b.found?.at ?? b.at))) {
+    // The person accepted this question already.
+    if (keptIds.has(idOf(one))) continue;
+    const result = check(one, found);
     if ("why" in result) dropped.push({ text: one.question, ...result });
     else suggestions.push(result);
   }
-  const textOf = new Map(askedIn(set).map(({ name, text: words }) => [name, words]));
-  const notes = givenNotes.flatMap(({ question: name, note }) => (textOf.has(name) ? [{ name, text: textOf.get(name)!, note }] : []));
-  return { suggestions, dropped, notes, droppedNotes: givenNotes.length - notes.length };
+  const textIn = new Map(askedIn(set).map(({ name, text: words }) => [name, words]));
+  const givenNotes = ordered.flatMap(({ reply }) => reply.notes);
+  const known = givenNotes.flatMap(({ question: name, note }) => (textIn.has(name) ? [{ name, text: textIn.get(name)!, note }] : []));
+  // Two calls can give the same note, because each one gets all the questions.
+  const notes = known.filter(({ name, note }, index) => known.findIndex((other) => other.name === name && isSameText(other.note, note)) === index);
+  return { suggestions: inOrder([...kept, ...suggestions]), dropped, notes, droppedNotes: givenNotes.length - known.length };
 }
+
+export const checkSuggestions = (reply: SuggestReply, set: QuestionSet, sections: readonly SpecSection[]): CheckedSuggestions => checkReplies([{ reply }], set, sections);
 
 function tableOf(set: QuestionSet, name: string): Question | undefined {
   return set.questionPages.flatMap((page) => page.questions).find(({ formName, controlType }) => formName === name && isMultiRow(controlType));
@@ -345,42 +398,79 @@ export function withAccepted(set: QuestionSet, accepted: readonly Suggestion[]):
   );
 }
 
-// Why there is no new list. message is the fixed text of the act route. too-large: the specification and the questions do not
-// fit in one call, so a new call fails again.
+// Why a part has no reply. message is the fixed text of the act route. too-large: the part and the questions do not fit in one call, so a new call fails again.
 export type SuggestFailure = { kind: "call-failed"; message?: string } | { kind: "too-large" } | { kind: "unreadable" } | { kind: "stopped" };
 export type SuggestOutcome = { reply: SuggestReply } | { failure: SuggestFailure };
 
-// - seen: the questions of the build that the last good call read, without the accepted suggestions.
-// - problem: the failure of the last call. The list is then from an earlier call, or empty.
+// A part with no reply. failure is null while its call runs or waits.
+export type MissingPart = { part: SuggestPart; failure: SuggestFailure | null };
+
+// - seen: the questions of the build that the list is for, without the accepted suggestions.
+// - replies: the good replies for that build.
+// - asked: the questions of the build that the last run is for. It differs from seen until the first good reply of that run.
+// - missing: the parts of the last run with no reply, in the order of the specification.
 // - accepted: the ids of the suggestions that the person accepted, in that order.
-export type SuggestState = CheckedSuggestions & { seen: string | null; problem: SuggestFailure | null; accepted: string[] };
+export type SuggestState = CheckedSuggestions & { seen: string | null; replies: PartReply[]; asked: string | null; missing: MissingPart[]; accepted: string[] };
 
 const seenOf = (set: QuestionSet) => JSON.stringify(pagesOf(set));
 // The state before the first call.
-export const NO_CALL: SuggestState = { seen: null, problem: null, accepted: [], suggestions: [], dropped: [], notes: [], droppedNotes: 0 };
+export const NO_CALL: SuggestState = { seen: null, replies: [], asked: null, missing: [], accepted: [], suggestions: [], dropped: [], notes: [], droppedNotes: 0 };
 
 export function acceptedOf(state: SuggestState | undefined): Suggestion[] {
   return (state?.accepted ?? []).flatMap((id) => state!.suggestions.find((one) => one.id === id) ?? []);
 }
 
-// True when the last good call read this build. set is the set of the build with no accepted suggestion.
+// True when the list is for this build. set is the set of the build with no accepted suggestion.
 export function isCurrent(state: SuggestState, set: QuestionSet): boolean {
   return state.seen === seenOf(set);
 }
 
-// True when a call can give a list for this build that the state does not have.
-export function needsSuggestions(state: SuggestState | undefined, set: QuestionSet): boolean {
-  return state === undefined || (state.problem?.kind !== "too-large" && (state.problem !== null || !isCurrent(state, set)));
+// True when the last run was for this build.
+export function isLastRun(state: SuggestState, set: QuestionSet): boolean {
+  return state.asked === seenOf(set);
 }
 
-// Record a call. A new list keeps the accepted suggestions and replaces the others. A failure keeps the list.
-export function recordSuggestions(old: SuggestState = NO_CALL, set: QuestionSet, sections: readonly SpecSection[], outcome: SuggestOutcome): SuggestState {
-  if ("failure" in outcome) return { ...old, problem: outcome.failure };
-  const kept = acceptedOf(old);
-  const checked = checkSuggestions(outcome.reply, withAccepted(set, kept).set, sections);
-  // An accepted suggestion that is not in the set now can come again.
-  const isKept = ({ id }: Suggestion) => kept.some((one) => one.id === id);
-  return { ...checked, suggestions: [...kept, ...checked.suggestions.filter((one) => !isKept(one))], seen: seenOf(set), problem: null, accepted: old.accepted };
+const isTooLarge = ({ failure }: MissingPart) => failure?.kind === "too-large";
+const hasReply = ({ asked, seen }: SuggestState) => asked === seen;
+
+// True when a call can give something for this build that the state does not have.
+export function needsSuggestions(state: SuggestState | undefined, set: QuestionSet): boolean {
+  if (state === undefined) return true;
+  const { missing } = state;
+  if (isLastRun(state, set)) return missing.some((one) => !isTooLarge(one));
+  return missing.length === 0 || hasReply(state) || !missing.every(isTooLarge);
+}
+
+// Starts a run. For the build of the last run, only the parts with no reply are open. For another build, each part is open,
+// and the old list stays until the first good reply. A part that was too large stays closed.
+export function beginSuggestions(old: SuggestState = NO_CALL, set: QuestionSet, sections: readonly SpecSection[]): SuggestState {
+  const large = old.missing.filter(isTooLarge);
+  const parts = isLastRun(old, set) ? old.missing.map(({ part }) => part) : specParts(sections);
+  return { ...old, asked: seenOf(set), missing: parts.map((part) => large.find((one) => one.part.id === part.id) ?? { part, failure: null }) };
+}
+
+export const openParts = ({ missing }: SuggestState): SuggestPart[] => missing.filter(({ failure }) => failure === null).map(({ part }) => part);
+
+// How many parts have an end, a good one or a failure.
+export function progressOf(state: SuggestState): { done: number; of: number } {
+  const of = state.missing.length + (hasReply(state) ? state.replies.length : 0);
+  return { done: of - openParts(state).length, of };
+}
+
+// Records the end of the call of one part. A new list keeps the accepted suggestions.
+export function recordPart(state: SuggestState, set: QuestionSet, sections: readonly SpecSection[], id: string, outcome: SuggestOutcome): SuggestState {
+  const own = state.missing.find(({ part }) => part.id === id);
+  if (own === undefined) return state;
+  if ("failure" in outcome) return { ...state, missing: state.missing.map((one) => (one === own ? { ...one, failure: outcome.failure } : one)) };
+  const { start, end } = own.part;
+  const replies = [...(isCurrent(state, set) ? state.replies : []), { reply: outcome.reply, part: { start, end } }];
+  const kept = acceptedOf(state);
+  return { ...state, ...checkReplies(replies, withAccepted(set, kept).set, sections, kept), seen: seenOf(set), replies, missing: state.missing.filter((one) => one !== own) };
+}
+
+// Ends each open part with one failure.
+export function stopSuggestions(state: SuggestState, failure: SuggestFailure = { kind: "stopped" }): SuggestState {
+  return { ...state, missing: state.missing.map((one) => (one.failure === null ? { ...one, failure } : one)) };
 }
 
 export function acceptSuggestion(state: SuggestState, id: string): SuggestState {

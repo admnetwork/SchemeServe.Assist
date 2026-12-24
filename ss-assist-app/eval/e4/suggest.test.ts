@@ -27,7 +27,7 @@ describe("scoreSuggestions", () => {
     expect(result.found).toHaveLength(1);
     expect(result.missed).toHaveLength(6);
     expect(result.others.map(({ text }) => text)).toEqual([other.question]);
-    const text = suggestionsText({ state: "ok", durationMs: 90_000, promptTokens: 1, completionTokens: 2, parts: [], calls: [], score: result }).join("\n");
+    const text = suggestionsText({ state: "ok", durationMs: 90_000, promptTokens: 1, completionTokens: 2, callsMs: 0, parts: [], calls: [], score: result }).join("\n");
     expect(text).toContain("found 1 of 7");
     expect(text).toContain("1.5 minutes");
     for (const about of [result.missed[0]!, other.question, result.found[0]!.about]) expect(text).toContain(about);
@@ -47,14 +47,14 @@ describe("scoreSuggestions", () => {
 
 describe("suggestionsText", () => {
   it("gives the whole rule of a suggestion", () => {
-    const text = suggestionsText({ state: "ok", durationMs: 0, promptTokens: 0, completionTokens: 0, parts: [], calls: [], score: score([SUGGESTED[3]!]) }).join("\n");
+    const text = suggestionsText({ state: "ok", durationMs: 0, promptTokens: 0, completionTokens: 0, callsMs: 0, parts: [], calls: [], score: score([SUGGESTED[3]!]) }).join("\n");
     expect(text).toContain("| Rule ref | Decline trigger | Decline reason |");
     expect(text).toContain("| DCL5 | Property is awaiting demolition | Outside scheme appetite |");
   });
 
   it("gives the words of the model for a quote that is not in the specification, and the question that is the same", () => {
     const [first, second] = [SUGGESTED[1]!, SUGGESTED[2]!];
-    const text = suggestionsText({ state: "ok", durationMs: 0, promptTokens: 0, completionTokens: 0, parts: [], calls: [], score: score([{ ...first, quote: "Refer each zebra" }, second, second]) }).join("\n");
+    const text = suggestionsText({ state: "ok", durationMs: 0, promptTokens: 0, completionTokens: 0, callsMs: 0, parts: [], calls: [], score: score([{ ...first, quote: "Refer each zebra" }, second, second]) }).join("\n");
     expect(text).toContain('quote. Not in the specification: "Refer each zebra"');
     expect(text).toContain(`repeated: "${second.question}"`);
   });
@@ -64,7 +64,7 @@ describe("the hashes", () => {
   it("keeps the prompt hash of the build, so the saved runs stay comparable", async () => {
     expect(await e4PromptHash()).toBe("93dafee6cfd9e25623666d23051a35524357156971efc5fecec9c302e25d11a4");
     // Real calls measure this prompt.
-    expect(await e4SuggestPromptHash()).toBe("3801f6e625fb17a657bcb8cdf0312b5281ed8c6f501ae6a750bdcd3424018b13");
+    expect(await e4SuggestPromptHash()).toBe("1f71cd16c79d180143817ab10cd2ec8598b74f25bba07e00e8fd976b1bff1b11");
     expect(await e4SuggestPromptHash()).not.toBe(await e4PromptHash());
     expect(SUGGEST_REPLY_SCHEMA).toHaveProperty("properties.suggestions");
   });

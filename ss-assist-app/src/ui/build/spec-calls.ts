@@ -129,7 +129,7 @@ export async function correctionCall(send: FetchLike, signal: AbortSignal, input
   return { outcome: parsed.ok ? { reply: parsed.reply } : { failure: "unreadable" }, durationMs, ended: false };
 }
 
-// The call that suggests the questions that the specification needs but does not ask for (spec-suggest.ts).
+// The call of one part that suggests the questions that the specification needs but does not ask for (spec-suggest.ts).
 export async function suggestCall(send: FetchLike, signal: AbortSignal, input: SuggestInput): Promise<{ outcome: SuggestOutcome; ended: boolean }> {
   const reply = await sendAct(send, { task: "build-suggest", ...input }, signal);
   if (reply === null || reply.status !== 200) {

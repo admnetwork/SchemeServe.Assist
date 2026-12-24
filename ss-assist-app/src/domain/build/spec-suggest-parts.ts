@@ -1,0 +1,67 @@
+import { cutsIn, leadAt } from "./spec-rule-text";
+import type { SpecSection } from "./spec-sections";
+
+// The parts of a specification for the calls that suggest questions (slice 11 Task 34), and the order of these calls. The
+// browser and E4 use the same parts and the same calls in flight.
+//
+// Each part has whole sections, in order, and each character of the specification is in exactly one part.
+
+// The size of a part sets how long the person waits. Most of the time of a call goes into the thinking about each rule, so
+// smaller parts that run at the same time give the suggestions sooner. One failed call then also loses only its own part. A much
+// smaller part would hide more of the specification from each call.
+export const MAX_PART_CHARS = 6000;
+
+// A section a little over the limit stays whole, because a rule can need the text around it. A longer one splits at a
+// paragraph, an item of a list, or a row of a table.
+export const LONG_SECTION_CHARS = 1.5 * MAX_PART_CHARS;
+
+// The calls in flight at one time. The account has about 20 calls of the model in a minute, and other work uses them too.
+export const PARTS_IN_FLIGHT = 3;
+
+// A section, or a piece of a long one. text is the text of the specification. lead is a repeat of the header of the table, or of
+// the line that introduces the list, when the piece starts in the middle of it.
+export type PartPiece = { key: string; title: string; text: string; lead: string };
+// start and end are the place of the part in the text of all the sections. id names the first and the last piece.
+export type SuggestPart = { id: string; start: number; end: number; pieces: PartPiece[] };
+
+function piecesOf({ id, title, text }: SpecSection): PartPiece[] {
+  if (text.length <= LONG_SECTION_CHARS) return [{ key: id, title, text, lead: "" }];
+  const cuts = cutsIn(text, title, MAX_PART_CHARS);
+  const starts = [0];
+  for (let from = 0; text.length - from > MAX_PART_CHARS; from = starts.at(-1)!) {
+    const next = cuts.filter((cut) => cut > from);
+    const cut = next.filter((place) => place <= from + MAX_PART_CHARS).at(-1) ?? next[0];
+    if (cut === undefined) break;
+    starts.push(cut);
+  }
+  return starts.map((start, index) => ({ key: `${id}.${index + 1}`, title, text: text.slice(start, starts[index + 1]), lead: index === 0 ? "" : leadAt(text, title, start) }));
+}
+
+const sizeOf = (pieces: readonly PartPiece[]) => pieces.reduce((sum, { text }) => sum + text.length, 0);
+const partOf = (pieces: PartPiece[], start: number): SuggestPart => ({ id: `${pieces[0]!.key}~${pieces.at(-1)!.key}`, start, end: start + sizeOf(pieces), pieces });
+
+export function specParts(sections: readonly SpecSection[]): SuggestPart[] {
+  const groups: PartPiece[][] = [];
+  for (const piece of sections.flatMap(piecesOf)) {
+    const last = groups.at(-1);
+    if (last !== undefined && sizeOf(last) + piece.text.length <= MAX_PART_CHARS) last.push(piece);
+    else groups.push([piece]);
+  }
+  let start = 0;
+  return groups.map((pieces) => {
+    const part = partOf(pieces, start);
+    start = part.end;
+    return part;
+  });
+}
+
+// Makes the call of each part in order, at most PARTS_IN_FLIGHT at one time. "stop" starts no other call, for example after a stop
+// of the person or at the end of the session. There is no automatic new try, as for the other calls of the build. The function
+// ends when no call is in flight.
+export async function runParts(parts: readonly SuggestPart[], call: (part: SuggestPart) => Promise<"next" | "stop">): Promise<void> {
+  const queue = [...parts];
+  const work = async () => {
+    for (let part = queue.shift(); part !== undefined; part = queue.shift()) if ((await call(part)) === "stop") queue.length = 0;
+  };
+  await Promise.all(Array.from({ length: PARTS_IN_FLIGHT }, work));
+}

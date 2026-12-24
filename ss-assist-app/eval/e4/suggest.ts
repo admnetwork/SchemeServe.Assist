@@ -1,18 +1,20 @@
-// The call that suggests questions after the build of E4, and its score against SUPPORTED_QUESTIONS (slice 11 Task 34).
-// The line of the call goes in a file of its own, e4-suggest.jsonl, with a hash of its own. So e4.jsonl keeps its form, and
-// an old folder can get the suggestions with one call.
+// The calls that suggest questions after the build of E4, and their score against SUPPORTED_QUESTIONS (slice 11 Task 34).
+// There is one call for each part of the specification, with the parts and the calls in flight of the product
+// (src/domain/build/spec-suggest-parts.ts). The lines go in a file of their own, e4-suggest.jsonl, with a hash of their own.
+// So e4.jsonl keeps its form, and an old folder can get the suggestions with these calls only.
 //
 // A suggestion is never in the build that the answer key scores, so it is never an invented question.
 
-import { checkSuggestions, parseSuggestReply, suggestInput, type CheckedSuggestions, type DroppedSuggestion, type Suggestion, type SuggestInput, type SuggestionNote } from "../../src/domain/build/spec-suggest";
+import { checkReplies, parseSuggestReply, suggestInput, type CheckedSuggestions, type DroppedSuggestion, type PartReply, type Suggestion, type SuggestInput, type SuggestionNote } from "../../src/domain/build/spec-suggest";
+import { PARTS_IN_FLIGHT, runParts, specParts, type SuggestPart } from "../../src/domain/build/spec-suggest-parts";
 import type { QuestionSet } from "../../src/domain/question-set/types";
 import { e4SuggestInputHash, e4SuggestPromptHash } from "../prompt";
 import { readLines, type E1Line } from "../runner";
 import { SUPPORTED_QUESTIONS } from "./answer-key";
 import { correctionsOf, planOf, timeOf, type E4Input } from "./build";
 import { hasWords, wordsOf } from "./score-key";
+import { suggestIdOf } from "./suggest-id";
 
-export const E4_SUGGEST_ID = "suggest";
 export const suggestFileOf = (resultsFile: string): string => resultsFile.replace(/\.jsonl$/, "-suggest.jsonl");
 
 // - found: each case of SUPPORTED_QUESTIONS that a suggestion asks for, with the first such suggestion.
@@ -28,10 +30,30 @@ export type SuggestScore = {
   notes: SuggestionNote[];
 };
 
-// - ok: the call gave a reply that code can read.
-// - failed: it did not, or the saved reply is for another build.
+// The line of one call. runAt is the start of the run of these calls, on the clock of the runner. startMs and endMs are the
+// times of the call after it, with each wait for a limit of the rate.
+export type SuggestLine = E1Line & { runAt?: number; startMs?: number; endMs?: number };
+
+export type SuggestPartReport = { id: string; sections: string[]; characters: number; state: "ok" | "failed" | "not-run"; error?: string };
+export type SuggestCallReport = { id: string; durationMs: number; promptTokens: number | null; completionTokens: number | null; error?: string };
+
+// - ok: each part has a reply that code can read.
+// - incomplete: only some parts have one. The score has only what arrived.
+// - failed: no part has one, or the saved lines are for another build.
 // - not-run: the build is not complete, or the file has no line.
-export type E4Suggestions = { state: "ok" | "failed" | "not-run"; error?: string; durationMs: number; promptTokens: number; completionTokens: number; score?: SuggestScore };
+// durationMs is the time that the person waits, with PARTS_IN_FLIGHT calls at one time. callsMs is the sum of the calls.
+export type E4Suggestions = {
+  state: "ok" | "incomplete" | "failed" | "not-run";
+  error?: string;
+  durationMs: number;
+  callsMs: number;
+  promptTokens: number;
+  completionTokens: number;
+  // The parts in the order of the specification.
+  parts: SuggestPartReport[];
+  calls: SuggestCallReport[];
+  score?: SuggestScore;
+};
 
 export function scoreSuggestions({ suggestions, dropped, notes }: CheckedSuggestions, set: QuestionSet): SuggestScore {
   const questions = set.questionPages.flatMap((page) => page.questions);
@@ -51,44 +73,91 @@ export function scoreSuggestions({ suggestions, dropped, notes }: CheckedSuggest
   };
 }
 
-const NOT_RUN: E4Suggestions = { state: "not-run", durationMs: 0, promptTokens: 0, completionTokens: 0 };
+const NOT_RUN: E4Suggestions = { state: "not-run", durationMs: 0, callsMs: 0, promptTokens: 0, completionTokens: 0, parts: [], calls: [] };
 
-function report(lines: readonly E1Line[], hash: string, set: QuestionSet, input: E4Input): E4Suggestions {
-  const line = lines.at(-1);
-  if (line === undefined) return NOT_RUN;
-  // A call that a later one replaced counts too, as for the build.
-  const sum = (read: (line: E1Line) => number | undefined) => lines.reduce((total, one) => total + (read(one) ?? 0), 0);
-  const cost = { durationMs: sum(timeOf), promptTokens: sum(({ promptTokens }) => promptTokens), completionTokens: sum(({ completionTokens }) => completionTokens) };
-  const failed = (error: string): E4Suggestions => ({ state: "failed", error, ...cost });
-  if (line.promptHash !== hash) return failed("other-build");
-  if (line.refusal !== undefined) return failed(line.refusal);
-  if (line.error !== undefined) return failed(line.error);
-  const parsed = parseSuggestReply(line.value);
-  return parsed.ok ? { state: "ok", ...cost, score: scoreSuggestions(checkSuggestions(parsed.reply, set, input.sections), set) } : failed("unreadable");
+const sum = (values: readonly (number | null | undefined)[]) => values.reduce<number>((total, value) => total + (value ?? 0), 0);
+
+// The error of a line, or null for a reply that code can read.
+function errorOf(line: E1Line): string | null {
+  if (line.refusal !== undefined) return line.refusal;
+  return line.error ?? (parseSuggestReply(line.value).ok ? null : "unreadable");
 }
 
-// The finished build of the lines, and the input of the call.
-async function finished(lines: readonly E1Line[], input: E4Input): Promise<{ set: QuestionSet; body: SuggestInput; hash: string } | null> {
+// The time from the first start to the last end, for each run. A second run adds its own time. A line from before the parts
+// has only the time of its call.
+function waitOf(lines: readonly SuggestLine[]): number {
+  const runs = new Map<number, number[]>();
+  const old = lines.filter(({ runAt, startMs, endMs }) => runAt === undefined || startMs === undefined || endMs === undefined);
+  for (const { runAt, startMs, endMs } of lines) if (runAt !== undefined && startMs !== undefined && endMs !== undefined) runs.set(runAt, [...(runs.get(runAt) ?? []), startMs, endMs]);
+  return sum([...runs.values()].map((times) => Math.max(...times) - Math.min(...times))) + sum(old.map(timeOf));
+}
+
+const goodLine = (lines: readonly E1Line[], part: SuggestPart) => lines.find((line) => line.caseId === suggestIdOf(part) && errorOf(line) === null);
+
+function report(lines: readonly SuggestLine[], hash: string, set: QuestionSet, input: E4Input, stop?: string): E4Suggestions {
+  if (lines.length === 0) return stop === undefined ? NOT_RUN : { ...NOT_RUN, state: "failed", error: stop };
+  const calls = lines.map((line): SuggestCallReport => {
+    const error = errorOf(line);
+    return { id: line.caseId, durationMs: timeOf(line), promptTokens: line.promptTokens ?? null, completionTokens: line.completionTokens ?? null, ...(error === null ? {} : { error }) };
+  });
+  const cost = { durationMs: waitOf(lines), callsMs: sum(calls.map(({ durationMs }) => durationMs)), promptTokens: sum(calls.map(({ promptTokens }) => promptTokens)), completionTokens: sum(calls.map(({ completionTokens }) => completionTokens)), calls };
+  if (lines.some(({ promptHash }) => promptHash !== hash)) return { state: "failed", error: "other-build", ...cost, parts: [] };
+  const parts = specParts(input.sections);
+  const replies = parts.flatMap((part): PartReply[] => {
+    const parsed = parseSuggestReply(goodLine(lines, part)?.value);
+    return parsed.ok ? [{ reply: parsed.reply, part }] : [];
+  });
+  const reports = parts.map((part): SuggestPartReport => {
+    const last = lines.filter(({ caseId }) => caseId === suggestIdOf(part)).at(-1);
+    const about = { id: part.id, sections: part.pieces.map(({ title }) => title), characters: part.end - part.start };
+    if (goodLine(lines, part) !== undefined) return { ...about, state: "ok" };
+    return last === undefined ? { ...about, state: "not-run" } : { ...about, state: "failed", error: errorOf(last)! };
+  });
+  const state = replies.length === parts.length ? "ok" : replies.length === 0 ? "failed" : "incomplete";
+  const error = stop ?? reports.find((part) => part.error !== undefined)?.error;
+  return { state, ...(state === "ok" || error === undefined ? {} : { error }), ...cost, parts: reports, ...(replies.length === 0 ? {} : { score: scoreSuggestions(checkReplies(replies, set, input.sections), set) }) };
+}
+
+// The finished build of the lines, and the hash of its calls.
+async function finished(lines: readonly E1Line[], input: E4Input): Promise<{ set: QuestionSet; hash: string } | null> {
   const read = planOf(lines, input);
   if (!read.ok) return null;
   const { set } = correctionsOf(read.plan, lines, input).build;
-  const body = suggestInput(set, input.sections);
-  return { set, body, hash: await e4SuggestInputHash(body) };
+  const [part] = specParts(input.sections);
+  const pages = part === undefined ? [] : suggestInput(set, input.sections, part).pages;
+  return { set, hash: await e4SuggestInputHash({ sections: input.sections.map(({ title, text }) => ({ title, text })), pages }) };
 }
 
-// Makes the call. hash is for the line, and promptHash is the one that the eval Worker gives.
-export type SuggestRun = (body: SuggestInput, hash: string, promptHash: string, existing: readonly E1Line[]) => Promise<E1Line[]>;
+// Makes one call, writes its line, and gives it. hash is for the line, and promptHash is the one that the eval Worker gives.
+export type SuggestRun = (caseId: string, body: SuggestInput, hash: string, promptHash: string, runAt: number) => Promise<SuggestLine>;
 
-// The call for a complete build. A failure never throws, so the report of the build stays as it is. A second run makes a call
-// that failed again.
-export async function runSuggestions(isComplete: boolean, lines: readonly E1Line[], input: E4Input, saved: string | undefined, call: SuggestRun): Promise<E4Suggestions> {
+// The calls for a complete build. A failure never throws, so the report of the build stays as it is. A second run makes only
+// the calls of the parts with no good reply.
+export async function runSuggestions(isComplete: boolean, lines: readonly E1Line[], input: E4Input, saved: string | undefined, now: () => number, call: SuggestRun): Promise<E4Suggestions> {
   const build = isComplete ? await finished(lines, input) : null;
   if (build === null) return NOT_RUN;
+  const { set, hash } = build;
+  const all: SuggestLine[] = [];
+  let stop: string | undefined;
   try {
-    return report(await call(build.body, build.hash, await e4SuggestPromptHash(), readLines(saved ?? "")), build.hash, build.set, input);
+    all.push(...readLines(saved ?? ""));
+    if (all.some(({ promptHash }) => promptHash !== hash)) return report(all, hash, set, input);
+    const promptHash = await e4SuggestPromptHash();
+    const runAt = now();
+    await runParts(specParts(input.sections).filter((part) => goodLine(all, part) === undefined), async (part) => {
+      try {
+        all.push(await call(suggestIdOf(part), suggestInput(set, input.sections, part), hash, promptHash, runAt));
+        return "next";
+      } catch (error) {
+        // The eval Worker does not answer, or it has another prompt. No other call can help.
+        stop ??= error instanceof Error ? error.message : "The call failed.";
+        return "stop";
+      }
+    });
   } catch (error) {
-    return { ...NOT_RUN, state: "failed", error: error instanceof Error ? error.message : "The call failed." };
+    stop = error instanceof Error ? error.message : "The calls failed.";
   }
+  return report(all, hash, set, input, stop);
 }
 
 // The same report for the saved file, with no call.
@@ -97,17 +166,35 @@ export async function savedSuggestions(isComplete: boolean, lines: readonly E1Li
   return build === null ? NOT_RUN : report(readLines(saved), build.hash, build.set, input);
 }
 
-export function suggestionsText({ state, error, durationMs, promptTokens, completionTokens, score }: E4Suggestions): string[] {
+// The sentence for a run with no full list of suggestions, or null.
+export function suggestionsProblem({ state, error, parts }: Pick<E4Suggestions, "state" | "error" | "parts">): string | null {
+  const why = error === undefined ? "" : ` (${error})`;
+  if (state === "failed") return `The suggestions failed${why}. The time is not the time of a full run.`;
+  if (state !== "incomplete") return null;
+  return `The suggestions are incomplete${why}. ${parts.filter((part) => part.state === "ok").length} of ${parts.length} parts gave a reply, and the seven cases count only these. The time is not the time of a full run.`;
+}
+
+const minutesOf = (ms: number) => Math.ceil(ms / 6000) / 10;
+
+export function suggestionsText({ state, error, durationMs, callsMs, promptTokens, completionTokens, parts, calls, score }: E4Suggestions): string[] {
   const list = (title: string, items: readonly string[]) => [`${title}: ${items.length}`, ...items.map((item) => `  - ${item}`)];
-  const cost = `${Math.ceil(durationMs / 6000) / 10} minutes, ${promptTokens} prompt tokens, ${completionTokens} completion tokens`;
-  if (score === undefined) return [state === "failed" ? `Suggestions: the call failed (${error ?? "no reason"}). ${cost}` : "Suggestions: no call."];
+  const problem = suggestionsProblem({ state, error, parts });
+  if (state === "not-run") return ["Suggestions: no call."];
   return [
-    `Suggestions: found ${score.found.length} of ${SUPPORTED_QUESTIONS.length} cases. ${cost}`,
-    ...list("Found cases", score.found.map(({ about, question, quote }) => `${about}: "${question}" The rule: "${quote}"`)),
-    ...list("Missed cases", score.missed),
-    ...list("Cases that the build asks already", score.inBuild),
-    ...list("Other suggestions, for a person to judge", score.others.map(({ text, quote, reason }) => `"${text}" The rule: "${quote}" The model says: ${reason}`)),
-    ...list("Suggestions that code dropped", score.dropped.map(({ text, why, same, quote }) => `"${text}": ${why}${same === undefined ? "" : `: "${same}"`}${quote === undefined ? "" : `. Not in the specification: "${quote}"`}`)),
-    ...list("Notes about questions of the build", score.notes.map(({ text, note }) => `"${text}": ${note}`)),
+    ...(problem === null ? [] : [problem]),
+    ...(score === undefined ? [] : [`Suggestions: found ${score.found.length} of ${SUPPORTED_QUESTIONS.length} cases.`]),
+    `Time that the person waits, with ${PARTS_IN_FLIGHT} calls at one time: ${minutesOf(durationMs)} minutes. Sum of the calls: ${minutesOf(callsMs)} minutes, ${promptTokens} prompt tokens, ${completionTokens} completion tokens`,
+    ...list("Calls", calls.map((call) => `${call.id}: ${minutesOf(call.durationMs)} minutes, ${call.completionTokens ?? "no"} completion tokens${call.error === undefined ? "" : `, failed (${call.error})`}`)),
+    ...list("Parts with no reply", parts.filter((part) => part.state !== "ok").map((part) => part.sections.join(", "))),
+    ...(score === undefined
+      ? []
+      : [
+          ...list("Found cases", score.found.map(({ about, question, quote }) => `${about}: "${question}" The rule: "${quote}"`)),
+          ...list("Missed cases", score.missed),
+          ...list("Cases that the build asks already", score.inBuild),
+          ...list("Other suggestions, for a person to judge", score.others.map(({ text, quote, reason, near }) => `"${text}" The rule: "${quote}" The model says: ${reason}${near.length === 0 ? "" : ` It can be the same as ${near.map((other) => `"${other}"`).join(", ")}.`}`)),
+          ...list("Suggestions that code dropped", score.dropped.map(({ text, why, same, quote }) => `"${text}": ${why}${same === undefined ? "" : `: "${same}"`}${quote === undefined ? "" : `. Not in the specification: "${quote}"`}`)),
+          ...list("Notes about questions of the build", score.notes.map(({ text, note }) => `"${text}": ${note}`)),
+        ]),
   ];
 }

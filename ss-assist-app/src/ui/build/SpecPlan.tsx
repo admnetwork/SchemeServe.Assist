@@ -30,7 +30,7 @@ export const SPEC_PLAN_TEXT = {
   confirm: "Confirm the plan and build",
   calls: (count: number) => `Assist makes ${plural(count, "model call", "model calls")}, one for each section, one at a time. Most calls take 40 seconds to 2 minutes, and one can take almost 4 minutes.`,
   // The text of a section on no page goes to the model only in this call, so the person reads it before the Confirm.
-  lastCall: "After the build, one more call gets the text of the whole specification, also the sections on no page, and the questions of the build. The model then suggests questions that the rules need. You can use the build while that call runs.",
+  lastCall: "After the build, more calls get the text of the whole specification in parts, also the sections on no page, and the questions of the build. The model then suggests questions that the rules need. You can use the build while these calls run.",
   confirmNote: "A typed reply never confirms. This button starts model calls only. It writes nothing to SchemeServe.",
 } as const;
 

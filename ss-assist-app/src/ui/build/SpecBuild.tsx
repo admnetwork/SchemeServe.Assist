@@ -8,7 +8,7 @@ import type { ConditionRecord } from "../../domain/build/spec-conditions";
 import { isOpenSection, itemsOf, specReview, type SpecReview } from "../../domain/build/spec-result";
 import { specRuleNotes, type RuleNote } from "../../domain/build/spec-rule-notes";
 import type { SpecSection } from "../../domain/build/spec-sections";
-import { acceptedOf } from "../../domain/build/spec-suggest";
+import { acceptedOf, isLastRun, progressOf, type SuggestState } from "../../domain/build/spec-suggest";
 import type { TableSetting } from "../../domain/build/spec-table";
 import { ALL_CHECKS } from "../../domain/checks/run-checks";
 import type { Question, QuestionSet, TableColumn } from "../../domain/question-set/types";
@@ -22,7 +22,7 @@ import { Disclosure, ReasonForm } from "./choice-parts";
 import { HandOverStep, type HandOverActions } from "./HandOverStep";
 import { callFailureText } from "./spec-calls";
 import { CORRECTION_TEXT, SpecCorrection, TextList } from "./SpecCorrection";
-import { SpecSuggestions, SUGGEST_TEXT } from "./SpecSuggestions";
+import { failedParts, sectionCount, SpecSuggestions, SUGGEST_TEXT } from "./SpecSuggestions";
 import { NotUsed, PlanStep, SectionText, SPEC_PLAN_TEXT, SpecReadView } from "./SpecPlan";
 import { isBuilding, type SpecBuildState, type SpecSource, type SpecWork } from "./useSpecBuild";
 
@@ -137,7 +137,7 @@ type Props = {
 export function SpecBuild({ source, spec, reference, reading, name, suggested, onName, actions, importButton }: Props) {
   const { plan, planProblems, build, work, result, base } = spec;
   const { sections } = source.read;
-  // The person can use the build while the last call only suggests questions.
+  // The person can use the build while the last calls only suggest questions.
   const building = isBuilding(work);
   const status = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
@@ -257,7 +257,7 @@ function Status({ spec, sections, reasons, focus, off, onStop, onGoOn }: StatusP
               key={work.startedAt}
               live={false}
               startedAt={work.startedAt}
-              text={workText(work, sections, reasons)}
+              text={workText(work, sections, reasons, spec.suggest)}
             />
           ) : (
             statusText(spec, counts, reasons)
@@ -281,9 +281,12 @@ function Status({ spec, sections, reasons, focus, off, onStop, onGoOn }: StatusP
   );
 }
 
-function workText(work: SpecWork, sections: readonly SpecSection[], reasons = 0): string {
+function workText(work: SpecWork, sections: readonly SpecSection[], reasons = 0, suggest?: SuggestState): string {
   if (work.step === "plan") return SPEC_BUILD_TEXT.planning;
-  if (work.step === "suggest") return `${SUGGEST_TEXT.working} ${reasons === 0 ? SUGGEST_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}`;
+  if (work.step === "suggest") {
+    const { done, of } = suggest === undefined ? { done: 0, of: 0 } : progressOf(suggest);
+    return `${SUGGEST_TEXT.working} ${SUGGEST_TEXT.progress(done, of)} ${reasons === 0 ? SUGGEST_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}`;
+  }
   const title = sections.find(({ id }) => id === work.sectionId)?.title ?? "";
   return work.step === "correct" ? CORRECTION_TEXT.working(work.round, work.n, work.of, title) : SPEC_BUILD_TEXT.building(work.n, work.of, title);
 }
@@ -292,7 +295,8 @@ function statusText(spec: SpecBuildState, counts: Counts, reasons = 0): string {
   const { plan, planProblems, build } = spec;
   if (build === undefined) return plan !== undefined ? SPEC_BUILD_TEXT.planReady : planProblems.length > 0 ? SPEC_BUILD_TEXT.noUsablePlan : SPEC_BUILD_TEXT.noPlan;
   const open = (spec.suggest?.suggestions.length ?? 0) - acceptedOf(spec.suggest).length;
-  return `${progressText(spec, counts)} ${reasons === 0 ? SPEC_BUILD_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}${open === 0 ? "" : ` ${SUGGEST_TEXT.count(open)}`}`;
+  const notRead = spec.suggest !== undefined && isLastRun(spec.suggest, build.set) ? sectionCount(failedParts(spec.suggest)) : 0;
+  return `${progressText(spec, counts)} ${reasons === 0 ? SPEC_BUILD_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}${open === 0 ? "" : ` ${SUGGEST_TEXT.count(open)}`}${notRead === 0 ? "" : ` ${SUGGEST_TEXT.notRead(notRead)}`}`;
 }
 
 // How far the build is. The compare view shows it too (Task 17).

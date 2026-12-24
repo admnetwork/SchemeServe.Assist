@@ -5,14 +5,14 @@ import { isDone, readLines } from "../runner";
 import { loadE4, summarizeE4, type E4Correction } from "./build";
 import { judgePassMarks, type PassMarkResult } from "./pass-marks";
 import type { E4KeyScore, KeyMeasure } from "./score-key";
-import { savedSuggestions, suggestionsText, type E4Suggestions } from "./suggest";
+import { savedSuggestions, suggestionsProblem, suggestionsText, type E4Suggestions } from "./suggest";
 
 export type SavedScore = {
   // False when the prompts, the specification, or the base set changed after the run. The replies apply to the set of today.
   sameInputs: boolean;
   complete: boolean;
   failedSections: string[];
-  // The time of all the calls, with each attempt. Null when the file does not have it for a call.
+  // The time that the person waits: the sum of the calls of the build, with each attempt, and the time of the suggestions. Null when the file does not have it for a call.
   durationMs: number | null;
   // The score of the last build, and of the first replies.
   keyScore: E4KeyScore;
@@ -23,7 +23,8 @@ export type SavedScore = {
   suggestions?: E4Suggestions;
 };
 
-// suggestText is the text of e4-suggest.jsonl. Its time is in durationMs, because the person waits for the suggestions too.
+// suggestText is the text of e4-suggest.jsonl. The person waits for the suggestions too, so durationMs has the
+// time from the first start to the last end of these calls. They run at the same time, so it is not their sum.
 export async function scoreSavedRun(text: string, suggestText?: string): Promise<SavedScore> {
   const input = loadE4();
   const lines = readLines(text);
@@ -36,7 +37,7 @@ export async function scoreSavedRun(text: string, suggestText?: string): Promise
   const suggestions = suggestText === undefined ? undefined : await savedSuggestions(complete, lines, input, suggestText);
   const durationMs = buildMs === null ? null : buildMs + (suggestions?.durationMs ?? 0);
   const run = { complete, failedSections: failedSections.map(({ id }) => id), durationMs };
-  return { sameInputs: lines.every(({ promptHash }) => promptHash === hash), ...run, keyScore, firstKeyScore, correction, passMarks: judgePassMarks(keyScore, run), ...(suggestions === undefined ? {} : { suggestions }) };
+  return { sameInputs: lines.every(({ promptHash }) => promptHash === hash), ...run, keyScore, firstKeyScore, correction, passMarks: judgePassMarks(keyScore, { ...run, suggestionsProblem: suggestions === undefined ? null : suggestionsProblem(suggestions) }), ...(suggestions === undefined ? {} : { suggestions }) };
 }
 
 const STATES = { pass: "PASS", fail: "FAIL", "to-check": "TO CHECK" } as const;
@@ -77,6 +78,7 @@ export function savedScoreText({ sameInputs, complete, failedSections, keyScore:
     score.approved ? `Key: approved by ${score.approved.by} on ${score.approved.date}` : "Key: a draft that no expert approved",
     ...(sameInputs ? [] : ["The prompts or the inputs changed after this run."]),
     ...(complete ? [] : ["The run is not complete."]),
+    ...(suggestions === undefined ? [] : [suggestionsProblem(suggestions) ?? []].flat()),
     ...(failedSections.length > 0 ? [`Failed sections: ${failedSections.join(", ")}`] : []),
     ...section("Pass marks", passMarks.map(markText)),
     ...correctionText(correction),

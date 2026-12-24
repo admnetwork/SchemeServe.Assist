@@ -84,7 +84,7 @@ import {
 import { refuseOtherRuns } from "./active-runs";
 import { MAX_FAILED_CALLS } from "../src/domain/build/spec-correct-loop";
 import { E4_PLAN_ID, e4Calls, isFailedFix, loadE4, nextCorrection, planBody, planOf, sectionBody, summarizeE4, type E4Summary } from "./e4/build";
-import { E4_SUGGEST_ID, runSuggestions, suggestFileOf, type SuggestRun } from "./e4/suggest";
+import { runSuggestions, suggestFileOf, type SuggestLine, type SuggestRun } from "./e4/suggest";
 
 export { e1PromptHash, e3PromptHash, e5PromptHash, e6PromptHash };
 
@@ -786,7 +786,8 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     workerHash?: string,
     concurrency?: number,
     recordRefusals?: boolean,
-    resultsFile = files.resultsFile,
+    append = (text: string): void | Promise<void> => io.append(files.resultsFile, text),
+    maxSetupErrors = args.maxSetupErrors,
   ) => {
     io.progress(`${args.set}: ${configurations.length} configurations, ${cases.length} cases, results in ${outDir}`);
     const options: RunOptions = {
@@ -797,11 +798,11 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       fetch: io.fetch,
       now: io.now,
       sleep: io.sleep,
-      append: (text) => io.append(resultsFile, text),
+      append,
       progress: io.progress,
       promptHash,
       intervalMs: args.intervalMs,
-      maxSetupErrors: args.maxSetupErrors,
+      maxSetupErrors,
       extraBody,
       workerHash,
       concurrency,
@@ -877,8 +878,22 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       throw error;
     }
     const built = summarizeE4(lines, input, isDone, null);
-    const suggest: SuggestRun = (body, suggestHash, promptHash, old) => run([{ id: E4_SUGGEST_ID }], suggestHash, args.configurations, old, () => body, promptHash, 1, true, suggestFileOf(files.resultsFile));
-    summary = { ...built, suggestions: await runSuggestions(built.complete, lines, input, io.read(suggestFileOf(files.resultsFile)), suggest) };
+    // One call. The line also has the time of its start and its end, because the calls run at the same time. One failed call does
+    // not stop the others, so the limit of the errors in a row does not apply.
+    const suggestFile = suggestFileOf(files.resultsFile);
+    const suggest: SuggestRun = async (id, body, suggestHash, promptHash, runAt) => {
+      const startMs = io.now() - runAt;
+      let line: SuggestLine | undefined;
+      const append = async (text: string) => {
+        line = { ...(JSON.parse(text) as SuggestLine), runAt, startMs, endMs: io.now() - runAt };
+        await io.append(suggestFile, `${JSON.stringify(line)}\n`);
+      };
+      await run([{ id }], suggestHash, args.configurations, [], () => body, promptHash, 1, true, append, Number.POSITIVE_INFINITY);
+      return line!;
+    };
+    const suggestions = await runSuggestions(built.complete, lines, input, io.read(suggestFile), io.now, suggest);
+    io.progress(`e4: the state of the suggestions is ${suggestions.state}`);
+    summary = { ...built, suggestions };
   } else if (args.set === "e6" && args.path === "chat") {
     const { cases } = loadE6();
     const lines = await chatPath<E6Case, ChatCaseLine>(args, files.resultsFile, io, cases, (c, hash) => chatCaseLine(c, args.baseUrl, hash, io.fetch), ({ value }) => value.kind);
