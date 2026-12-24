@@ -15,8 +15,9 @@ import { plainOf, type CleanCopy, type Edit } from "./replace";
 //   have taken it from a made-up value: "Mr" from a first name, an age from a moved date, or a region from a postcode. That
 //   value can also be on another line than the quote.
 // - One other answer stays: the quote has no made-up value, it holds the value of the fact, and the model changed that value, such
-//   as "thatch" to "Yes". It opens too when the reason has a made-up value, or a number of one, that is not in the quote. It
-//   gets notOffered: if the check opens it because code cannot prove it, the decision has no value.
+//   as "thatch" to "Yes". It opens too when the reason has a made-up value, or a number of one, that is not in the quote, or
+//   names a kind of replaced data that the quote does not name, such as "postcode". It opens when it has a word of a new value too. An
+//   answer that stays gets notOffered: if the check opens it because code cannot prove it, the decision has no value.
 // - A Yes or a No beside a tick box of the quote is a reading of that box. The check proves its column (tick-column.ts).
 // - An open answer gets notRestored and no value. No made-up value goes into it.
 
@@ -61,6 +62,11 @@ const HAS_MARK = /[*`<>\\|\r\n]|&(?:#\w+|\w+);|%[0-9a-f]{2}/i;
 
 // A tick box of a transcript, or a cell of a table with an X only.
 const TICK_BOX = /\[[ xX]?\]|[✓✔☐☑☒]|\|\s*[xX]\s*(?=\||$)/u;
+
+// The kinds of data that a clean copy replaces, as a reason names them. "Name" is not here, because "the fact names flood" is no
+// name. In the saved E3 replies of clean copies, this list opens no answer (slice 13 Task 44).
+const KIND_WORDS: ReadonlySet<string> = new Set("postcode postcodes address addresses age aged born birth dob title surname forename gender phone telephone mobile email".split(" "));
+const kindWords = (text: string) => tokensOf(text.replace(/\bpost[ -]code/gi, "postcode")).flatMap(({ key }) => (KIND_WORDS.has(key) ? [key] : []));
 
 // original is null when the edit gives no one value: an image, or a value in more than one piece.
 type Made = { out: string; plain: string; original: string | null };
@@ -280,7 +286,9 @@ export function restorer(original: string, copy: Pick<CleanCopy, "text" | "edits
     const there = new Set(loose.flatMap(tokensOf).map(({ key }) => key));
     const isNew = tokensOf(text).some(({ key }) => /\d/.test(key) && !there.has(key));
     const isFromCopy = tokensOf(conversion ?? "").some(({ key }) => madeNumbers.has(key) && !there.has(key)) || tokensOf(text).some(({ key }) => madeWords.has(key) && !there.has(key));
-    return isFromCopy || madeUpIn(text) !== undefined ? null : { value, isNew };
+    const kinds = new Set(loose.flatMap(kindWords));
+    const isOfOtherData = kindWords(conversion ?? "").some((word) => !kinds.has(word));
+    return isFromCopy || isOfOtherData || madeUpIn(text) !== undefined ? null : { value, isNew };
   }
 
   function restore(mapping: Mapping) {

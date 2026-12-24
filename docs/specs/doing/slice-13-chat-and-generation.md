@@ -630,8 +630,9 @@ The mapping of a clean copy (Task 44):
 - Code puts the real value back in each answer, from the place of its quote. The model never does it. An answer is sure only when each word of it is a whole new value with one original, or text that did not change.
 - This rule also covers a quote with no made-up value, because the model can take a value from another line. The answer opens when the quote does not hold the value of the fact and code cannot prove it. A Yes or a No from a tick box of the quote stays.
 - An answer opens when the reason of the model has a made-up value, or a number of one, that is not in the quote.
-- A number that is not in the quote opens with no value, if code cannot prove it. Assist does not show the number of the model.
-- A limit: the quote can hold the value of the fact, and the option can still come from a made-up value on another line. When its reason does not name that value, code cannot see it. The option then goes into the answers, as with the original text.
+- An answer opens when it has a word of a new value that is not in the quote. It also opens when the reason names a kind of replaced data, such as "postcode" or "age", and the quote does not name it.
+- A number or a word that is not in the quote opens with no value, if code cannot prove it. Assist does not show the answer of the model.
+- A limit: the quote can hold the value of the fact, and the option can still come from a made-up value on another line. The same is true for a Yes or a No from a tick box. An example is the quote "| Class | X | 12 |" with the fact "Yes" and the option "London". When the reason does not name the made-up value or its kind, code cannot see it. The option then goes into the answers, as with the original text.
 - Code moves a date of birth to a date that the original text does not have.
 - Each other answer is an open decision with no value, and the original text is beside it. The review shows the count of these decisions.
 - The evidence of each answer is the original text at its own place.
