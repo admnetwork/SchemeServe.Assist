@@ -151,10 +151,10 @@ describe("MethodBadge", () => {
 
 describe("IssueRow", () => {
   it("shows the title and the reason of an issue that blocks sign-off", () => {
-    render(<IssueRow issue={{ id: "validate:live-steps", title: "Live is read only", reason: "A proposal on live must have no steps.", blocking: true }} />);
+    render(<IssueRow issue={{ id: "validate:live-steps", title: "This session is read-only", reason: "A proposal in a read-only session must have no steps.", blocking: true }} />);
     expect(screen.getByText("Blocks sign-off")).toBeTruthy();
-    expect(screen.getByText("Live is read only")).toBeTruthy();
-    expect(screen.getByText("A proposal on live must have no steps.")).toBeTruthy();
+    expect(screen.getByText("This session is read-only")).toBeTruthy();
+    expect(screen.getByText("A proposal in a read-only session must have no steps.")).toBeTruthy();
   });
 
   it("shows the Debug detail of an issue only when Debug is on", () => {

@@ -575,7 +575,7 @@ describe("live", () => {
     await proposalPanel().findByRole("listitem", { name: "Step 1: Create the renewal" });
     const button = proposalPanel().getByRole("button", { name: "Confirm 2 changes on live" }) as HTMLButtonElement;
     expect(button.disabled).toBe(false);
-    expect(proposalPanel().queryByText("Live is read only")).toBeNull();
+    expect(proposalPanel().queryByText("This session is read-only")).toBeNull();
     expect(proposalPanel().getByText("This is live. The change affects real customers.")).toBeTruthy();
     expect(proposalPanel().getByText(/On live the emails that the platform sends are real/)).toBeTruthy();
     expect(proposalPanel().queryByText(INGEST_COLUMN_TEXT.liveCheck)).toBeNull();

@@ -7,9 +7,12 @@ import { describe, expect, it } from "vitest";
 // - an array, such as the content of a Set, that has some of the four environment names and not all of them. An array
 //   with "dev" alone is not such an array,
 // - an object that has a key for some of the environments, or that gives live a different fixed value,
-// - a use of ENVIRONMENTS.live.
+// - a use of ENVIRONMENTS.live,
+// - two or more comparisons of one value with different environment names, joined by || or &&,
+// - a switch with a case for two or more environment names.
 // A list or an object of all four environments passes, because it does not single out live.
-// It is a simple check. It does not find a name that the code builds, a regular expression, or a fixed URL.
+// It is a simple check. It does not find a name that the code builds, a regular expression, or a fixed URL. It does not
+// find comparisons that are apart, such as two if statements, or a comparison with one other name, such as "dev".
 
 const ALLOWED: Readonly<Record<string, string>> = {
   "./domain/environments.ts": "The table of the environments, and the set of the environments with real emails.",
@@ -114,6 +117,9 @@ describe("the checks that name live", () => {
     'type Writable = "dev" | "labs" | "beta";',
     "if (base === ENVIRONMENTS.live.base) return;",
     'const view = <Panel off={environment === "live"} />;',
+    'if (environment === "dev" || environment === "labs" || environment === "beta") return;',
+    'if ("dev" !== environment && (ready && environment !== "labs")) return;',
+    'switch (environment) { case "dev": case "labs": case "beta": return true; default: return false; }',
   ])("finds %s", (text) => {
     expect(liveChecks(text).length).toBeGreaterThan(0);
   });
@@ -123,6 +129,9 @@ describe("the checks that name live", () => {
     'type Name = "dev" | "labs" | "beta" | "live";',
     'const HOSTS = { dev: "a", labs: "b", beta: "c", live: "d" };',
     'if (environment === "dev") return;',
+    'if (environment === "dev" || ready) return;',
+    'if (source === "dev" && target === "labs") return;',
+    'switch (environment) { case "dev": return true; default: return false; }',
     "const ratings = { live: [], deleted: 0 };",
     "const { live } = ratings;",
     "// Never on live.",

@@ -85,6 +85,7 @@ describe("validateProposal", () => {
       expect(validateProposal(p, { readOnly: false })).toEqual([]);
       expect(ids(validateProposal(p, { readOnly: true }))).toEqual(["validate:live-steps"]);
       expect(ids(validateProposal(withSteps([makeStep()]), { readOnly: true }))).toEqual(["validate:live-steps"]);
+      expect(validateProposal(withSteps([makeStep()]), { readOnly: true })[0]).toMatchObject({ title: "This session is read-only", reason: "A proposal in a read-only session must have no steps." });
     });
 
     it("accepts a proposal on live without steps", () => {

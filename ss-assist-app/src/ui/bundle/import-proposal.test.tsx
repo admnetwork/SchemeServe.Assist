@@ -349,7 +349,7 @@ describe("The import panel", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
     expect((screen.getByRole("button", { name: /^Confirm \d+ steps on live$/ }) as HTMLButtonElement).disabled).toBe(readOnly);
-    expect(screen.queryByText(/Live is read only/) !== null).toBe(readOnly);
+    expect(screen.queryByText(/This session is read-only/) !== null).toBe(readOnly);
   });
 
   it("builds the proposal under the mapping review, says it once in the conversation, and names every form field", () => {

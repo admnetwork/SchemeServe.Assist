@@ -482,7 +482,7 @@ describe("the case on live with a cookie session", () => {
     const api = server({ env: "live" });
     await caseOnScheme(api, "live");
     await pick("User Saved");
-    expect(proposalPanel().queryByText("Live is read only")).toBeNull();
+    expect(proposalPanel().queryByText("This session is read-only")).toBeNull();
     expect(part("Change").getByText("This is live. The change affects real customers.")).toBeTruthy();
     expect(part("Change").getByText(/On live the emails that the platform sends are real/)).toBeTruthy();
     expect(confirmButton().disabled).toBe(false);
