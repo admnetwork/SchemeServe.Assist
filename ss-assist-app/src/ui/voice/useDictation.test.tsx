@@ -418,24 +418,25 @@ describe("the permission and the rules of the chat", () => {
 });
 
 describe("the line below the box", () => {
-  const usual = () => screen.queryByText(NOTE);
+  // The usual note keeps its place while the microphone uses the line, so the box does not move. It is then not in view.
+  const usual = () => !screen.getByText(NOTE).className.includes("microphone__usual--off");
 
   it("has the usual note until there is something to say, and again after the message went out", async () => {
     start({ replies: [() => heard("The roof is flat.")] });
-    expect(usual()).toBeTruthy();
+    expect(usual()).toBe(true);
     const live = screen.getByRole("status");
     await pressMicrophone();
     await pass(2000);
-    expect(usual()).toBeNull();
+    expect(usual()).toBe(false);
     // The sign with the time is in view, so the longer text is for a screen reader only.
     expect(screen.getByText("Recording").contains(screen.getByRole("timer"))).toBe(true);
     expect(live.className).toBe("visually-hidden");
     await pressMicrophone();
     expect(live.className).toBe("composer__note");
     await pass(100);
-    expect(usual()).toBeNull();
+    expect(usual()).toBe(false);
     fireEvent.change(box(), { target: { value: "" } });
-    expect(usual()).toBeTruthy();
+    expect(usual()).toBe(true);
     // One element, so a screen reader announces each change.
     expect(screen.getByRole("status")).toBe(live);
   });
@@ -455,15 +456,15 @@ describe("the line below the box", () => {
     await pass(60_000);
     fireEvent.change(box(), { target: { value: "Typed" } });
     expect(alerts()).toBe(VOICE_TEXT.access.none);
-    expect(usual()).toBeNull();
+    expect(usual()).toBe(false);
     fireEvent.change(box(), { target: { value: "" } });
     expect(alerts()).toBe("");
-    expect(usual()).toBeTruthy();
+    expect(usual()).toBe(true);
   });
 
   it("has only the usual note in a browser that cannot record", () => {
     start({ mic: { ...fakeMicrophone(), browser: null } as unknown as FakeMicrophone, asSpoken: true });
-    expect(usual()).toBeTruthy();
+    expect(usual()).toBe(true);
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.queryByText(VOICE_TEXT.asSpoken)).toBeNull();
   });
