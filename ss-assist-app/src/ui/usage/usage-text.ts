@@ -21,7 +21,7 @@ export const USAGE_TEXT = {
   notWhole: "The read is not whole. The true cost can be higher than the figures.",
   notComplete: "More than 1 job in 100 is not complete. Do not use this period to set a price before you know the cause.",
   marks:
-    "The head of each column gives the class and the source of its figure. The site, the user, and the times are measured. The browser makes each job id.",
+    "\"About this table\" gives the class and the source of each figure. The site, the user, and the times are measured. The browser makes each job id.",
   noNeurons: "A call with no neurons has no known cost, so the cost leaves it out. A conversion never has neurons.",
   models: "Cost for each model",
   modelsNote: "The total is over each site of the report.",
@@ -56,7 +56,10 @@ export function isWhole({ gaps, unmatched }: UsageReady): boolean {
   return gaps.length === 0 && unmatched === 0;
 }
 
-export function gapText({ from, reason, received, total }: LogGap): string {
+const hourText = (hour: number): string => `${String(hour).padStart(2, "0")}:00`;
+
+export function gapText({ from, hours, reason, received, total }: LogGap): string {
+  if (reason === "not-read") return `${from}${hours ? `, ${hourText(hours.from)} to ${hourText(hours.to)} UTC` : ""}: SchemeServe could not complete the search, so the figures do not have these records.`;
   if (reason === "empty-page") return `${from}: Arden gave ${received} of ${total} rows.`;
   if (reason === "repeated-row") return `${from}: Arden gave a row twice, so another row can be absent.`;
   return `${from}: the number of rows changed during the read. Do the search again.`;

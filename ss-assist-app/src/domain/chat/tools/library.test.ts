@@ -27,6 +27,10 @@ describe("read_endorsements", () => {
       { id: 1, code: "SYN1", title: "Made-up title 1", type: "Conditions", insurer: "Any insurer" },
       { id: 2, code: "SYN2", title: "Made-up title 2", type: "Memorandum", insurer: "Synthetic Mutual" },
     ]);
+    expect(dataOf<{ counts: unknown }>(outcome.text).counts).toEqual([
+      { insurer: "Any insurer", endorsements: 1, type: { Conditions: 1 } },
+      { insurer: "Synthetic Mutual", endorsements: 1, type: { Memorandum: 1 } },
+    ]);
     const note = noteOf(outcome.text);
     expect(note).toContain("Source: the endorsement library of the open scheme, on dev.");
     expect(note).toContain("This is the whole list: 2 endorsements.");
