@@ -3,7 +3,7 @@ import { SegmentedChoice } from "../SegmentedChoice";
 import { ChatButton } from "./ChatButton";
 import type { ChatSettingsState } from "./chat-settings";
 import { ModeSwitch } from "./ChatSettings";
-import type { SourcesControl } from "./SourcesRow";
+import type { SourcesControl } from "./SourcesPanel";
 import type { ChatOffer } from "./useChat";
 
 // The controls of the chat in the composer (slice 13 Task 10): Stop, the offer after a turn that stopped early, and New
@@ -27,7 +27,7 @@ export type ChatControl = {
   // The choice between the chat and a scheme edit, or a request on cases. Absent when neither is possible. Temporary until
   // Task 16 for the scheme, and until Task 17 for the case.
   change?: ChangeControl;
-  // What the next message can use. Absent when the message does not go to the chat, or when nothing is open.
+  // What the next message can use. Absent when the message does not go to the chat, and no reply runs or waits.
   sources?: SourcesControl;
   // Fast or Deep, and the data choice. Absent when the message does not go to the chat.
   settings?: ChatSettingsState;

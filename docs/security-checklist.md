@@ -68,7 +68,7 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - While the microphone is on, the page shows a sign with the time. Speech sends no message and signs nothing off.
 - The Workers send no `Permissions-Policy` header, so the page can ask for the microphone. A later header must have `microphone=(self)`.
 - The conversation of the chat stays in page memory. A new conversation, a new sign-in, and a closed page remove it.
-- `runCall` in `src/domain/chat/registry.ts` refuses each tool whose source is off. Only the sources row changes a source, and no tool can.
+- `runCall` in `src/domain/chat/registry.ts` refuses each tool whose source is off. Only the switches of the "Can see" panel change a source, and no tool can.
 - `keepShared` in `src/domain/chat/sources.ts` removes the results of a source that is off from each chat request. It also removes the arguments of each call that the model made while the source was on. `useChat` drops a result if its source changed during the read.
 - The chat tools hold back passwords, keys, access codes, and bank or card numbers of a case or a submission. `src/domain/chat/withheld.ts` finds them by their labels, so it can miss one with no label.
 - With "Hide personal data", no result of a submission goes to the model. A case result goes only if code read the client, the answers, and the question set.

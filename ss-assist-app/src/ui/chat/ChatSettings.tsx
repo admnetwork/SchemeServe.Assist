@@ -16,9 +16,9 @@ const TEXT = {
   deep: "Deep is for hard questions. It can think for minutes and usually costs more. A change applies from the next message.",
   deepNote: "Deep can take minutes and usually costs more.",
   question: "How can the chat use personal data?",
-  real: "The model gets the text and the answers as they are.",
+  real: "The model gets the text and the answers as they are. In a case or a submission, code holds back each password, access code, and bank or card number that it recognizes.",
   // The important gaps stay in view. The rest is in a closed part.
-  hide: "The model gets labels, such as [Client name 1]. Code can miss a name in free text. It usually misses other people, such as a director or a broker, and it does not find bank, registration, or National Insurance numbers.",
+  hide: "The model gets labels, such as [Client name 1]. Code can miss a name in free text. It usually misses other people, such as a director or a broker, and it does not find registration or passport numbers.",
   place: "Assist stores no case data and no client data on its server. The model runs on Cloudflare.",
   moreTitle: "More on personal data",
   more: [
@@ -29,9 +29,10 @@ const TEXT = {
     "It can miss a short form, a wrong spelling, and a name that is a common word in small letters. It can miss a part of a firm name in small letters.",
     "The chat cannot read a submission with this choice, because code cannot hide the data of a whole document yet.",
     "In a case, the chat does not get an answer whose question is not in the Published question set.",
+    "In a case or a submission, code holds back each password, access code, and bank or card number that it recognizes, with each choice. It does not do so in the text that you type.",
     "An answer can be less exact. A word of the scheme that is the same as a hidden value gets a label too, for example a town.",
     "A change to this choice covers the whole conversation from the next message. Assist cannot take back what the model already got.",
-    "This choice is for the chat only. A request with \"Change the scheme\", and each other model task, sends its text as it is.",
+    "This choice is for the chat only. A request with \"Change the scheme\" or \"Change the case\", and each other model task, sends its text as it is.",
     "Cloudflare states that it does not train on the content. It states that it keeps the content only as long as it needs it to give the reply, with limited exceptions, for example for legal duties. It can keep computed data of a prompt in a cache, and it does not state for how long.",
   ],
 } as const;
@@ -56,12 +57,14 @@ type ChatSettingsProps = {
   busy: boolean;
   // The left part of the line below the message box. A given text goes in place of the usual note.
   line: (note?: string) => ReactNode;
+  // The button for the sources, left of the button for the data choice.
+  sources: ReactNode;
   input: RefObject<HTMLTextAreaElement>;
 };
 
 // The question shows until the person picks. The pick closes it, and the focus goes to the message box. The line below
 // always names the choice, and opens the question again.
-export function ChatSettings({ settings: { mode, data, setData }, busy, line, input }: ChatSettingsProps) {
+export function ChatSettings({ settings: { mode, data, setData }, busy, line, sources, input }: ChatSettingsProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const shown = open || data === undefined;
@@ -113,6 +116,7 @@ export function ChatSettings({ settings: { mode, data, setData }, busy, line, in
       )}
       <div className="composer__foot">
         {line(mode === "deep" ? TEXT.deepNote : undefined)}
+        {sources}
         {data !== undefined && (
           <button type="button" className="composer__foot-button" aria-expanded={shown} aria-controls={shown ? `${id}-data` : undefined} onClick={() => setOpen(!shown)}>
             Personal data: {DATA_NAMES[data]}

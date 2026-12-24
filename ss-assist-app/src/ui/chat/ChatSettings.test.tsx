@@ -147,7 +147,7 @@ describe("the first use", () => {
   it("keeps the important gaps in view in a few words, and the rest in a closed part", async () => {
     await start(server());
     const hide = describedBy(button("Hide personal data") as HTMLElement);
-    for (const gap of ["a name in free text", "a director or a broker", "bank, registration, or National Insurance numbers"]) expect(hide).toContain(gap);
+    for (const gap of ["a name in free text", "a director or a broker", "registration or passport numbers"]) expect(hide).toContain(gap);
     expect(hide.split(" ").length).toBeLessThan(45);
     const details = screen.getByText("More on personal data").closest("details") as HTMLDetailsElement;
     expect(details.open).toBe(false);

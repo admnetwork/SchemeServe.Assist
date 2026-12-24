@@ -117,7 +117,7 @@ const NONE_NOW = "No scheme is open in the page now. A result that names a schem
 
 const WRITTEN = "The page sent a write or a check to SchemeServe after the earlier results. They can be out of date, so read again before you use them.";
 
-const NOT_SHARED = "The person does not share the open scheme with you. Do not say which scheme is open. If you need it, ask the person to turn on \"Open scheme\" above the message box.";
+const NOT_SHARED = "The person does not share the open scheme with you. Do not say which scheme is open. If you need it, ask the person to turn on \"Open scheme\" in the \"Can see\" panel below the message box.";
 
 const isShared = ({ shares }: ChatState): boolean => (shares ?? START_SHARES).scheme !== 0;
 

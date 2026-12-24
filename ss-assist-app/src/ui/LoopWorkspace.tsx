@@ -52,7 +52,7 @@ import { dockLine } from "./chat/chat-reply";
 import { useChatSettings } from "./chat/chat-settings";
 import type { ChangeControl } from "./chat/ChatControls";
 import { DATA_CHOICE_NOTE } from "./chat/ChatSettings";
-import type { SourceItem } from "./chat/SourcesRow";
+import type { SourceItem } from "./chat/SourcesPanel";
 import { useChat, type KnownCase } from "./chat/useChat";
 import { useSources } from "./chat/useSources";
 import type { ChatState, SubmissionData } from "../domain/chat/tool";
@@ -796,7 +796,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     : composer.choice
       ? { what: "scheme", on: changeChosen, set: (on) => setChangeFor(on ? subjectSchemeId : undefined) }
       : undefined;
-  // The sources row has only what is open.
+  // The sources panel has only what is open.
   const shares = sources.now();
   const sourceItems: SourceItem[] = [
     ...(scheme.openChoice() ?? scheme.openingChoice() ? [{ name: "scheme" as const, on: shares.scheme !== 0 }] : []),
@@ -1422,7 +1422,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         conversation={
           <Conversation environment={environment} messages={loop.messages} chat={chatOn} />
         }
-        composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, offerOff: chatSettings.data === undefined, settings: composer.toChat ? chatSettings : undefined, change, sources: (composer.toChat || chat.busy || chat.offer) && sourceItems.length > 0 ? { items: sourceItems, set: sources.set, shareAll: sources.shareAll } : undefined } : undefined} />}
+        composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, offerOff: chatSettings.data === undefined, settings: composer.toChat ? chatSettings : undefined, change, sources: composer.toChat || chat.busy || chat.offer ? { items: sourceItems, set: sources.set, shareAll: sources.shareAll } : undefined } : undefined} />}
         lastReply={lastReply}
         messageCount={1 + loop.messages.length}
         context={

@@ -210,7 +210,7 @@ A switch in the composer sets the mode of the next message.
 
 ### Sources
 
-A row above the composer shows what the chat can see. The person adds and removes each source.
+A button in the line below the message box names each source that is on, for example "Can see: scheme, case". It stays in view while a reply runs. It opens a panel with a switch for each source, and the person adds and removes each source there.
 
 | Source | At the start |
 |---|---|
@@ -530,7 +530,7 @@ The plan sets the file names.
 | `src/domain/synthetic/` | New. The scenario, the answers, the proof, and the replacements |
 | `src/worker/routes/` | New `chat.ts` and `transcribe.ts` |
 | `src/worker/prompts/` | New prompts for the chat, the summary, the submission prose, and the personal data list |
-| `src/ui/chat/` | New. The conversation, the tool lines, the sources row, and the microphone |
+| `src/ui/chat/` | New. The conversation, the tool lines, the sources panel, and the microphone |
 | `src/ui/LoopWorkspace.tsx` | Changed. The composer has one sender, and the views give their actions to the tools |
 | `src/domain/usage/` | Changed. New tasks, new workflows, and the audio rate |
 | `eval/e7/` | New. The chat set and its scorer |

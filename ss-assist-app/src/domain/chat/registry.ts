@@ -69,7 +69,7 @@ function sourceBlocked({ source, blocked }: Pick<AnyChatTool, "source" | "blocke
   if ((state.shares ?? START_SHARES)[source] !== 0) return undefined;
   const { what, control } = SOURCE_TEXT[source];
   return {
-    reason: `The person does not share ${what} with you. Ask the person to turn on "${control}" above the message box. You cannot turn it on.`,
+    reason: `The person does not share ${what} with you. Ask the person to turn on "${control}" in the "Can see" panel below the message box. You cannot turn it on.`,
     line: `The chat asked for ${what}. "${control}" is off.`,
   };
 }

@@ -408,7 +408,7 @@ H: 45 -> 46    47    48 (docs, last)
 
 #### Task 14: Sources, cases, and submissions
 
-**Description:** Spec [Sources](slice-13-chat-and-generation.md#sources). Add the sources row and the read tools for a case and a submission.
+**Description:** Spec [Sources](slice-13-chat-and-generation.md#sources). Add the sources panel and the read tools for a case and a submission.
 
 **Acceptance criteria:**
 - [x] The case and the submission are off until the person turns them on. A read with the source off asks for it and gives no data.
@@ -416,8 +416,8 @@ H: 45 -> 46    47    48 (docs, last)
 - [x] `read_open_scheme` obeys the source switch of the open scheme. With the source off, the model gets no name, id, or version of the scheme. This applies also to the statement that the page adds to each message.
 - [x] With "Hide personal data", the text of a case tool holds labels in place of each known value.
 - [ ] Before the chat reads a case, Nic decides if a different user on the same browser must make the data choice again. The code asks again until he decides. The browser keeps the environment, the account id, and the user id with the choice.
-- [ ] The sources are one button in the line below the message box, such as "Can see: scheme, case". It opens a panel with the switches.
-- [ ] With "Hide personal data" and a case that is not read in full, no audio goes out.
+- [x] The sources are one button in the line below the message box, such as "Can see: scheme, case". It opens a panel with the switches.
+- [x] With "Hide personal data" and a case that is not read in full, no audio goes out.
 
 **Verification:**
 - [x] The source tests and the tool tests pass.
@@ -427,7 +427,7 @@ H: 45 -> 46    47    48 (docs, last)
 **Dependencies:** Task 12
 
 **Files likely touched:**
-- `src/domain/chat/sources.ts`, `src/domain/chat/tools/case.ts`, `src/domain/chat/tools/submission.ts`, `src/ui/chat/SourcesRow.tsx`, `src/ui/chat/useChat.ts`
+- `src/domain/chat/sources.ts`, `src/domain/chat/tools/case.ts`, `src/domain/chat/tools/submission.ts`, `src/ui/chat/SourcesPanel.tsx`, `src/ui/chat/useChat.ts`
 
 **Estimated scope:** Medium
 
