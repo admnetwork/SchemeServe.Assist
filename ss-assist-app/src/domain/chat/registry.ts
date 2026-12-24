@@ -1,15 +1,21 @@
 import type { AnyChatTool, ChatPorts, ChatState, JsonSchema, ToolCall, ToolResult } from "./tool";
+import { START_SHARES, type SourceName } from "./sources";
+import { readCase, readCaseAnswers } from "./tools/case";
 import { readChecks } from "./tools/checks";
 import { readEndorsements, readLookups, readRatings } from "./tools/library";
 import { readQuestionSet } from "./tools/question-set";
 import { readRules } from "./tools/rules";
 import { findScheme, openScheme, readOpenScheme } from "./tools/scheme";
 import { searchScheme } from "./tools/search";
+import { readSubmission, readSubmissionFacts } from "./tools/submission";
 
 // The one list of chat tools. The Worker and the browser both read it. The browser sends tool names only, and the
 // Worker makes the definitions from this list.
 // No tool exists for Confirm, Publish, the edit lock, sign-in, a change of environment, a URL, or a write route.
-export const CHAT_TOOLS: readonly AnyChatTool[] = Object.freeze([findScheme, openScheme, readOpenScheme, readQuestionSet, searchScheme, readRules, readEndorsements, readLookups, readRatings, readChecks]);
+export const CHAT_TOOLS: readonly AnyChatTool[] = Object.freeze([
+  ...[findScheme, openScheme, readOpenScheme, readQuestionSet, searchScheme, readRules, readEndorsements, readLookups, readRatings, readChecks],
+  ...[readCase, readCaseAnswers, readSubmission, readSubmissionFacts],
+]);
 
 // The form that GLM 5.3 takes in tools[]. See src/worker/model.ts.
 export type ToolDefinition = { type: "function"; function: { name: string; description: string; parameters: JsonSchema } };
@@ -41,6 +47,33 @@ function parseJson(text: string): { ok: true; value: unknown } | { ok: false } {
   }
 }
 
+const SOURCE_TEXT: Readonly<Record<SourceName, { what: string; control: string }>> = {
+  scheme: { what: "the open scheme", control: "Open scheme" },
+  case: { what: "the open case", control: "Open case" },
+  submission: { what: "the submission", control: "Submission" },
+};
+
+// Why the call gets nothing from its source. Undefined when the person shares it.
+// find_scheme and open_scheme need the scheme source too. Another scheme sets the choices back, so without this rule the
+// model could turn the source on.
+function sourceBlocked({ source, blocked }: Pick<AnyChatTool, "source" | "blocked">, state: ChatState): { reason: string; line: string } | undefined {
+  // With no case or submission in the page, a switch does not help. A scheme tool must not say if a scheme is open.
+  const closed = source === "scheme" ? "" : blocked(state);
+  if (closed !== "") return { reason: closed, line: closed };
+  if (source === "submission" && state.hide) {
+    return {
+      reason: 'Assist cannot hide the personal data of a whole document yet, so you cannot read the submission. The person can choose "Use real data".',
+      line: "The chat cannot read a submission with hidden personal data.",
+    };
+  }
+  if ((state.shares ?? START_SHARES)[source] !== 0) return undefined;
+  const { what, control } = SOURCE_TEXT[source];
+  return {
+    reason: `The person does not share ${what} with you. Ask the person to turn on "${control}" above the message box. You cannot turn it on.`,
+    line: `The chat asked for ${what}. "${control}" is off.`,
+  };
+}
+
 // Check one call and run it. Each refusal has a reason that the model can read. The reason holds no text of the call.
 // state must be the state at this moment, because an earlier call of the same reply can change it.
 // A port that throws, such as a client with a stale session, makes this function throw. The caller then ends the turn.
@@ -61,6 +94,8 @@ export async function runCall(
   const parsed = tool.parse(json.value);
   if (!parsed.ok) return refuse(`The arguments are wrong. ${parsed.issues.map(({ path, message }) => `${path}: ${message}.`).join(" ")}`, badArguments);
 
+  const off = sourceBlocked(tool, state);
+  if (off) return refuse(off.reason, off.line);
   const reason = tool.blocked(state);
   if (reason !== "") return refuse(reason, reason);
 

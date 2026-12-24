@@ -30,6 +30,15 @@ export type ChatSettingsState = {
   dataNow: () => DataChoice | undefined;
 };
 
+// The stored form of a data choice. With an owner, it names the user who made the choice, by ids only. Another user of the same
+// browser then has no choice, and makes one (slice 13 Task 14). Nic decides if this stays. To remove it, give no owner.
+const stored = (data: DataChoice, owner: string | undefined): string => (owner === undefined ? data : `${data} ${owner}`);
+
+function readData(storage: SettingsStorage | null, owner: string | undefined): DataChoice | undefined {
+  const value = read(storage, CHAT_DATA_KEY, DATA_CHOICES.map((data) => stored(data, owner)));
+  return DATA_CHOICES.find((data) => stored(data, owner) === value);
+}
+
 // Undefined for no value, for a value that is not in the list, and for storage that throws.
 function read<T extends string>(storage: SettingsStorage | null, key: string, values: readonly T[]): T | undefined {
   try {
@@ -57,17 +66,18 @@ function write(storage: SettingsStorage | null, key: string, value: string): boo
   }
 }
 
-export function useChatSettings(storage: SettingsStorage | null): ChatSettingsState {
+// owner names the signed-in user: the environment, the account id, and the user id. It holds no name and no email.
+export function useChatSettings(storage: SettingsStorage | null, owner?: string): ChatSettingsState {
   const [mode, changeMode] = useState<ChatMode>(() => read(storage, CHAT_MODE_KEY, CHAT_MODES) ?? "fast");
-  const [data, changeData] = useState<DataChoice | undefined>(() => read(storage, CHAT_DATA_KEY, DATA_CHOICES));
+  const [data, changeData] = useState<DataChoice | undefined>(() => readData(storage, owner));
   // The choice that the storage refused. It applies to this page until another tab stores a choice.
   const pageOnly = useRef<DataChoice | undefined>(undefined);
 
   const dataNow = useCallback(() => {
-    const now = pageOnly.current ?? read(storage, CHAT_DATA_KEY, DATA_CHOICES);
+    const now = pageOnly.current ?? readData(storage, owner);
     changeData(now);
     return now;
-  }, [storage]);
+  }, [storage, owner]);
 
   // The browser sends this event for a change in another tab. The key is null when that tab cleared the storage.
   useEffect(() => {
@@ -90,9 +100,9 @@ export function useChatSettings(storage: SettingsStorage | null): ChatSettingsSt
   const setData = useCallback(
     (next: DataChoice) => {
       changeData(next);
-      pageOnly.current = write(storage, CHAT_DATA_KEY, next) ? undefined : next;
+      pageOnly.current = write(storage, CHAT_DATA_KEY, stored(next, owner)) ? undefined : next;
     },
-    [storage],
+    [storage, owner],
   );
 
   return { mode, setMode, data, setData, dataNow };

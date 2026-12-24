@@ -407,6 +407,23 @@
   outline-offset: 1px;
 }
 
+.chat-sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+
+.chat-sources legend {
+  float: left;
+  padding: 0;
+  color: var(--muted);
+}
+
+.chat-sources .composer__note {
+  flex-basis: 100%;
+}
+
 .composer__actions {
   display: flex;
   align-items: center;

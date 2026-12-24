@@ -12,8 +12,8 @@ type SegmentedChoiceProps<T extends string> = {
   hint: string;
 };
 
-// Enter on a radio button submits the form around it, and a kept draft then goes out. Only the message box and Send send.
-function keepDraft(event: KeyboardEvent) {
+// Enter on a radio button or a checkbox submits the form around it, and a kept draft then goes out. Only the message box and Send send.
+export function keepDraft(event: KeyboardEvent) {
   if (event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault();
 }
 

@@ -550,6 +550,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     retryingRef.current = new Set();
   }, [jobs]);
   const clear = useCallback(() => reset(false), [reset]);
+  // The id of the submission in the page now, also before the next render. The manual form of the same submission keeps it.
+  const submissionId = useCallback(() => job.current?.jobId, []);
 
   // A change of the open scheme clears the form.
   const lastScheme = useRef(schemeId);
@@ -1464,6 +1466,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
 
   return {
     state,
+    submissionId,
     rows,
     values,
     lookups,

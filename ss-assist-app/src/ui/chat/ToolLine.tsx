@@ -16,6 +16,10 @@ const LABELS: Readonly<Record<string, string>> = {
   read_lookups: "Read the lookups",
   read_ratings: "Read the ratings",
   read_checks: "Read the checks",
+  read_case: "Read the case",
+  read_case_answers: "Read the answers of the case",
+  read_submission: "Read the submission",
+  read_submission_facts: "Read the facts of the submission",
 };
 
 // With "Hide personal data", the line shows the real values, and the model has labels.

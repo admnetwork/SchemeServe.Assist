@@ -108,6 +108,7 @@ const CHECK_IDS: readonly string[] = [...ALL_CHECKS, ...RULE_CHECKS].map(({ id }
 export const readChecks: ChatTool<{ checkId?: string; from?: number }> = {
   name: "read_checks",
   class: "read",
+  source: "scheme",
   description:
     "Run the checks of Assist on the open scheme, and give the results: the checks of the question set and the warnings on the rules. With no argument, it gives each check. With checkId, it gives the findings of one check.",
   help: "Gives the results of the checks on the question set and the rules of the open scheme.",

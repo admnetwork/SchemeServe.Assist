@@ -27,6 +27,8 @@ const TEXT = {
     "Code finds the name of the client of the case. In the answers, it finds the names, addresses, emails, phone numbers, and dates of birth that have their own kind of question.",
     "In each text, it finds an email, a UK postcode, and a phone number by the usual form.",
     "It can miss a short form, a wrong spelling, and a name that is a common word in small letters. It can miss a part of a firm name in small letters.",
+    "The chat cannot read a submission with this choice, because code cannot hide the data of a whole document yet.",
+    "In a case, the chat does not get an answer whose question is not in the Published question set.",
     "An answer can be less exact. A word of the scheme that is the same as a hidden value gets a label too, for example a town.",
     "A change to this choice covers the whole conversation from the next message. Assist cannot take back what the model already got.",
     "This choice is for the chat only. A request with \"Change the scheme\", and each other model task, sends its text as it is.",

@@ -50,8 +50,12 @@ import { useQuoteWrite } from "./ingest/useQuoteWrite";
 import { knownValues } from "../domain/privacy/known-values";
 import { dockLine } from "./chat/chat-reply";
 import { useChatSettings } from "./chat/chat-settings";
+import type { ChangeControl } from "./chat/ChatControls";
 import { DATA_CHOICE_NOTE } from "./chat/ChatSettings";
+import type { SourceItem } from "./chat/SourcesRow";
 import { useChat, type KnownCase } from "./chat/useChat";
+import { useSources } from "./chat/useSources";
+import type { ChatState, SubmissionData } from "../domain/chat/tool";
 import { Composer } from "./Composer";
 import { namesForSpeech } from "../domain/voice/names";
 import { MICROPHONE_OFF, useDictation } from "./voice/useDictation";
@@ -697,9 +701,29 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // The turn asks at the moment of a call, so it reads the last render.
   const chatBlockNow = useRef(chatBlock);
   chatBlockNow.current = chatBlock;
-  const chatSettings = useChatSettings(mapStorage);
-  // The personal data of the open case, for "Hide personal data". The chat cannot read the case, but the person can write a
-  // name of it. Task 14 can give more parts of PersonalData here, such as the whole client record.
+  const { accountId, userId } = session.identity;
+  const chatSettings = useChatSettings(mapStorage, `${environment}/${accountId}/${userId}`);
+  // The sources that the person shares with the chat (slice 13 Task 14). Each part is that of this moment.
+  const sources = useSources(() => {
+    const now = cases.stateNow();
+    return {
+      schemeId: (scheme.openChoice() ?? scheme.openingChoice())?.schemeId,
+      caseId: now.kind === "open" ? now.openCase.caseId : now.kind === "reading" ? now.caseId : undefined,
+      submissionId: ingest.submissionId(),
+    };
+  });
+  const submissionNow = (): SubmissionData | undefined => {
+    const now = ingest.state;
+    if (now.kind === "empty" || ingest.submissionId() === undefined) return undefined;
+    const mapping = now.kind === "ready" ? now.review?.mapping : undefined;
+    return { submission: now.submission, stage: now.kind, mapping, review: (mapping && ingest.review) ?? undefined, decisions: ingest.reviewRows.map(({ decision }) => decision) };
+  };
+  const caseOfChat = (): Pick<ChatState, "openCase" | "openingCase"> => {
+    const now = cases.stateNow();
+    return now.kind === "open" ? { openCase: now.openCase } : now.kind === "reading" ? { openingCase: now.caseId } : {};
+  };
+  // The personal data of the open case, for "Hide personal data". The person can write a name of it, also when the chat cannot
+  // read the case.
   const caseNow = cases.openCase;
   const setOfCase = scheme.openedSet?.schemeId === caseNow?.record.schemeId ? (scheme.openedSet?.set ?? undefined) : undefined;
   const readingCase = cases.state.kind === "reading" ? cases.state.caseId : undefined;
@@ -707,10 +731,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     if (readingCase !== undefined) return { caseId: readingCase, state: "reading", values: [] };
     if (!caseNow) return undefined;
     const { caseId, client, answers } = caseNow;
-    const { name, firstname, surname } = client.kind === "read" ? client : { name: null, firstname: null, surname: null };
+    const { name, firstname, surname, detail } = client.kind === "read" ? client : { name: null, firstname: null, surname: null, detail: null };
     // A record with no client id has no client to read.
-    const isRead = answers.ok && (client.kind === "read" || client.clientId === null);
-    return { caseId, state: isRead ? "read" : "not-read", values: knownValues({ client: { name, firstname, surname }, answers: answers.ok ? answers.answers : [], set: setOfCase }) };
+    const isRead = answers.ok && (detail !== null || (client.kind === "not-read" && client.clientId === null));
+    return { caseId, state: isRead ? "read" : "not-read", values: knownValues({ client: detail ?? { name, firstname, surname }, answers: answers.ok ? answers.answers : [], set: setOfCase }) };
   }, [readingCase, caseNow, setOfCase]);
   const chat = useChat({
     session,
@@ -723,7 +747,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     onStart: () => {
       chatOpened.current = scheme.openCount();
     },
-    state: () => ({ environment, scheme: scheme.openChoice(), opening: scheme.openingChoice(), openBlocked: chatBlockNow.current(), openId: scheme.openCount() }),
+    state: () => ({ environment, scheme: scheme.openChoice(), opening: scheme.openingChoice(), openBlocked: chatBlockNow.current(), openId: scheme.openCount(), shares: sources.now(), ...caseOfChat(), submission: submissionNow() }),
     openScheme: async (choice, client, signal) => {
       // The person can start other work while the tool reads the scheme record.
       if (signal.aborted || chatBlockNow.current() !== undefined) return false;
@@ -746,6 +770,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   const [changeFor, setChangeFor] = useState<number | undefined>(undefined);
   useEffect(() => setChangeFor(undefined), [subjectSchemeId]);
   const changeChosen = changeFor !== undefined && changeFor === subjectSchemeId;
+  // Temporary until Task 17, when the chat can propose a status change. The choice goes back to "Ask" when another case opens.
+  const openCaseId = cases.openCase?.caseId;
+  const [changeCaseFor, setChangeCaseFor] = useState<number | undefined>(undefined);
+  useEffect(() => setChangeCaseFor(undefined), [openCaseId]);
+  const changeCaseChosen = changeCaseFor !== undefined && changeCaseFor === openCaseId;
   const composer = useComposerSender({
     viewKind: view.kind,
     scheme,
@@ -754,12 +783,24 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     buildOpen,
     caseOpen: cases.openCase !== undefined,
     changeScheme: changeChosen,
+    changeCase: changeCaseChosen,
     chatNote: chatSettings.data === undefined ? DATA_CHOICE_NOTE : undefined,
     senders: { echo: loop.send, schemeEdit: edit.send, rules: requests.send, cases: caseRequest.send, ...(chatOn ? { chat: chat.send } : {}) },
     setDraft: loop.setDraft,
     say: loop.say,
   });
-  const canChange = composer.choice === true;
+  const change: ChangeControl | undefined = composer.caseChoice
+    ? { what: "case", on: changeCaseChosen, set: (on) => setChangeCaseFor(on ? openCaseId : undefined) }
+    : composer.choice
+      ? { what: "scheme", on: changeChosen, set: (on) => setChangeFor(on ? subjectSchemeId : undefined) }
+      : undefined;
+  // The sources row has only what is open.
+  const shares = sources.now();
+  const sourceItems: SourceItem[] = [
+    ...(scheme.openChoice() ?? scheme.openingChoice() ? [{ name: "scheme" as const, on: shares.scheme !== 0 }] : []),
+    ...(cases.openCase ? [{ name: "case" as const, on: shares.case !== 0 }] : []),
+    ...(submissionNow() ? [{ name: "submission" as const, on: shares.submission !== 0, off: chatSettings.data !== "real" }] : []),
+  ];
   // The microphone of the composer (slice 13 Task 25). When the text goes to the chat, the audio has the rules of the chat: no
   // audio goes out before the data choice, and none with "Hide personal data" while the chat cannot hide the text. The recording
   // goes on when another scheme opens, because the chat can open one, and the draft stays too.
@@ -1379,7 +1420,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         conversation={
           <Conversation environment={environment} messages={loop.messages} chat={chatOn} />
         }
-        composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, offerOff: chatSettings.data === undefined, settings: composer.toChat ? chatSettings : undefined, change: canChange ? { on: changeChosen, set: (on) => setChangeFor(on ? subjectSchemeId : undefined) } : undefined } : undefined} />}
+        composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, offerOff: chatSettings.data === undefined, settings: composer.toChat ? chatSettings : undefined, change, sources: composer.toChat && sourceItems.length > 0 ? { items: sourceItems, set: sources.set, shareAll: sources.shareAll } : undefined } : undefined} />}
         lastReply={lastReply}
         messageCount={1 + loop.messages.length}
         context={

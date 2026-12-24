@@ -157,6 +157,9 @@ describe("getClient", () => {
     return { clientId: 700003, clientRef: "CL-0003", name: "Synthetic Lettings Ltd", title: null, firstname: null, surname: null, ...fields };
   }
 
+  const NAMES = { clientId: 700003, name: "Synthetic Lettings Ltd", title: null, firstname: null, surname: null };
+  const NO_DETAIL = { phoneNo: null, address1: null, address2: null, townCity: null, county: null, postcode: null, businessDescription: null, mobileNumber: null, dateOfBirth: null };
+
   it("reads one client with GET /clients/{id}", async () => {
     const { api, fake } = client(() => json(200, single()));
     const result = await getClient(api, 700003);
@@ -167,8 +170,14 @@ describe("getClient", () => {
     expect(result).toEqual({
       ok: true,
       status: 200,
-      data: { clientId: 700003, name: "Synthetic Lettings Ltd", title: null, firstname: null, surname: null },
+      data: { ...NAMES, detail: { ...NAMES, ...NO_DETAIL } },
     });
+  });
+
+  // Slice 13 Task 14. The chat then hides nothing by a part of the client, so it sends no case with hidden data.
+  it("gives the names and no detail when another field does not parse", async () => {
+    const { api } = client(() => json(200, single({ address1: 4 })));
+    expect(await getClient(api, 700003)).toEqual({ ok: true, status: 200, data: { ...NAMES, detail: null } });
   });
 
   it("sends no call for an id that is not a whole number above 0", async () => {

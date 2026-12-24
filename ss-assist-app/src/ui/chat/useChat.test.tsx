@@ -166,7 +166,7 @@ describe("a conversation about a scheme", () => {
     expect(JSON.parse(String(chatCalls(api)[0].init.body))).toEqual({
       messages: [{ role: "user", content: REQUEST }],
       mode: "fast",
-      tools: ["find_scheme", "open_scheme", "read_open_scheme", "read_question_set", "search_scheme", "read_rules", "read_endorsements", "read_lookups", "read_ratings", "read_checks"],
+      tools: ["find_scheme", "open_scheme", "read_open_scheme", "read_question_set", "search_scheme", "read_rules", "read_endorsements", "read_lookups", "read_ratings", "read_checks", "read_case", "read_case_answers", "read_submission", "read_submission_facts"],
     });
     const last = messagesOf(chatCalls(api)[2]);
     expect(last.map((message) => message.role)).toEqual(["user", "assistant", "tool", "assistant", "tool", "tool"]);
@@ -816,13 +816,16 @@ describe("the choice between Ask and Change the scheme", () => {
     expect(choice("Ask")?.checked).toBe(true);
   });
 
-  it("does not show with an open case", async () => {
+  // The case view has the choice "Change the case" (chat-sources.test.tsx).
+  it("does not show on the case view, and shows on another view with an open case", async () => {
     await start(server([], CASE_ROUTES));
     await openByHand();
     expect(choice("Ask")).toBeTruthy();
     await openCase();
+    expect(choice("Change the scheme")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Compare versions" }));
-    expect(choice("Ask")).toBeNull();
+    expect(choice("Ask")?.checked).toBe(true);
+    expect(choice("Change the case")).toBeNull();
   });
 
   it("shows in a session that cannot write, drafts a proposal with no Confirm, and the chat keeps the draft", async () => {
@@ -839,6 +842,8 @@ describe("the choice between Ask and Change the scheme", () => {
       [`${live}/schemes/55`]: () => json(200, scheme(55)),
       [`${live}/questionsets/scheme/55/saved`]: () => new Response(validRaw, { status: 200 }),
     });
+    // The data choice belongs to a user of one environment (slice 13 Task 14).
+    localStorage.setItem("ss-assist.chat-data", storedChoice("real", "live/7/42"));
     render(<App fetch={api.fetch} page={{ cookie: "", hostname: "localhost" }} />);
     fireEvent.click(await screen.findByRole("radio", { name: /live/i }));
     fireEvent.change(screen.getByLabelText("User name"), { target: { value: "test.person" } });

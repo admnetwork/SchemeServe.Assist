@@ -144,6 +144,7 @@ const parts = ({ notRead }: SchemeRules): string => (notRead.length > 0 ? ", and
 export const readRules: ChatTool<{ ruleId?: number; from?: number }> = {
   name: "read_rules",
   class: "read",
+  source: "scheme",
   description:
     "Read the rules of the open scheme. With no argument, it gives each rule in one line of words, with its id and its scope. With ruleId, it gives one rule: each condition and action in words, the reason of a referral, the run order, and the warnings. To find a rule about a subject, use search_scheme first.",
   help: "Reads the rules of the open scheme, or one rule with its conditions in words.",

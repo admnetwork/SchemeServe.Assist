@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 import { ChangeChoice, CHAT_NOTE, ChatControls, type ChatControl } from "./chat/ChatControls";
 import { ChatSettings, DATA_CHOICE_NOTE } from "./chat/ChatSettings";
+import { SourcesRow } from "./chat/SourcesRow";
 import { MicrophoneButton, MicrophoneLine } from "./voice/Microphone";
 import type { Dictation } from "./voice/useDictation";
 
@@ -58,6 +59,7 @@ export function Composer({ draft, busy, onDraft, onSend, note, chat, voice }: Co
       }}
     >
       {chat?.change && <ChangeChoice {...chat.change} />}
+      {chat?.sources && <SourcesRow {...chat.sources} input={input} />}
       <div className="composer__box">
         <textarea
           ref={input}

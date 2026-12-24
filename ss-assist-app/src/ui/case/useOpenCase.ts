@@ -15,7 +15,7 @@ import {
 import type { IsCurrent } from "../../client/library";
 import { getScheme, isId } from "../../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../../client/session";
-import type { CaseClient } from "../../domain/case/clients";
+import type { CaseClient, ClientDetail } from "../../domain/case/clients";
 import type { ParsedHistory } from "../../domain/case/history";
 import { referralReasons, type ParsedReferrals, type ReferralReasons } from "../../domain/case/referrals";
 import type { Source } from "../../domain/proposal";
@@ -50,9 +50,10 @@ export type CaseReferrals = { parsed: ParsedReferrals; reasons: ReferralReasons 
 export type CaseAnswersRead = { ok: true; answers: CaseAnswer[] } | { ok: false; text: string };
 
 // The client of the latest record. name is the name for the person, in React state only. It is null when the client
-// record has no name in its name fields. firstname and surname are the fields of the record, for "Hide personal data".
+// record has no name in its name fields. detail has the fields of the record for "Hide personal data", and no view shows them. It is
+// null when Assist could read the names only. The chat then sends no case with hidden data.
 // not-read: Assist did not read the name. clientId is null when the record holds no client id. notRead says why.
-export type CaseClientRead = { kind: "read"; clientId: number; name: string | null; firstname: string | null; surname: string | null } | { kind: "not-read"; clientId: number | null };
+export type CaseClientRead = { kind: "read"; clientId: number; name: string | null; firstname: string | null; surname: string | null; detail: ClientDetail | null } | { kind: "not-read"; clientId: number | null };
 
 export type OpenCase = {
   // A new id for each open. A view that belongs to one open compares it.
@@ -261,7 +262,7 @@ export async function loadOpenCase(
   if (clientId === null || clientRead === null) {
     notRead.push(`Record ${caseRecordId} of case ${caseId} holds no client id, so Assist did not read the client.`);
   } else if (clientRead.ok) {
-    client = { kind: "read", clientId, name: hasName(clientRead.data) ? clientName(clientRead.data) : null, firstname: clientRead.data.firstname, surname: clientRead.data.surname };
+    client = { kind: "read", clientId, name: hasName(clientRead.data) ? clientName(clientRead.data) : null, firstname: clientRead.data.firstname, surname: clientRead.data.surname, detail: clientRead.data.detail };
     sources.push({
       id: CASE_CLIENT_SOURCE_ID,
       name: `Client, case ${caseId}`,
@@ -408,6 +409,9 @@ export function useOpenCase({ session, fetch, onSessionEnded }: OpenCaseOptions)
     return now.kind === "open" && now.openCase.openId === openId;
   }, []);
 
+  // The state now, also before the next render. A chat turn reads it at the moment of a tool call.
+  const stateNow = useCallback(() => stateRef.current, []);
+
   const openCase = state.kind === "open" ? state.openCase : undefined;
-  return { state, openCase, open, close, isOpen, clientOf };
+  return { state, stateNow, openCase, open, close, isOpen, clientOf };
 }

@@ -154,6 +154,7 @@ function counts(set: QuestionSet) {
 export const readQuestionSet: ChatTool<Record<string, never>> = {
   name: "read_question_set",
   class: "read",
+  source: "scheme",
   description:
     "Read the pages and the questions of the open scheme, in the version that is open: the name, text, type, options, and columns of each question. It takes no argument. If no scheme is open, use open_scheme first.",
   help: "Reads the pages and the questions of the open scheme.",

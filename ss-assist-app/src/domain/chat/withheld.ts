@@ -65,8 +65,8 @@ const isAuthorisationValue = (text: string): boolean => {
 };
 const holdsSecret = (formula: string): boolean =>
   SECRET_QUESTION.test(formula) || [...formula.matchAll(/["']/g)].some(({ index }) => isAuthorisationValue(formula.slice(index)));
-// True for a value that is too short to be a secret: empty, true, false, or a number of three digits or fewer.
-const isPlain = (text: string): boolean => /^\s*(?:true|false|[-\d.]*)\s*$/i.test(text) && text.replace(/\D/g, "").length <= 3;
+// True for a value that is too short to be a secret: empty, true, false, yes, no, or a number of three digits or fewer.
+export const isPlain = (text: string): boolean => /^\s*(?:true|false|yes|no|[-\d.]*)\s*$/i.test(text) && text.replace(/\D/g, "").length <= 3;
 
 // The formula with a mark in place of each value that can be a secret. Null when the parser refuses the formula, because then
 // code cannot find each value. A date stays, because the parser refuses a date that is not real. The parser takes each text between "[" and "]" as a name, so an odd name also gives null.
@@ -176,4 +176,63 @@ export function safeRatingItem(kind: "rating condition" | "rating action", { nam
   };
   const loses = safe.name !== name || safe.parameter !== (parameter ?? undefined) || safe.value !== (value ?? undefined) || safe.rangeMin !== rangeMin || safe.rangeMax !== rangeMax;
   return loses ? { ...safe, withheld: true } : safe;
+}
+
+// The answers of a case and the text of a submission (slice 13 Task 14). They can hold a credential, and also bank or card
+// details. The spec names credentials only. Bank and card numbers are as useful to a thief, so code holds them back too.
+
+const IBAN_NAME = String.raw`(?<![a-z])iban(?![a-z])`;
+const BANK_WORDS = String.raw`sort[ _-]?code|bank[ ._-]?account(?:[ _-]?(?:number|no)(?![a-z]))?|account[ _-]?(?:number|no)(?![a-z])|card[ _-]?(?:number|no)(?![a-z])|${IBAN_NAME}|(?<![a-z])cv[vc]2?(?![a-z])`;
+const BANK_NAME = new RegExp(BANK_WORDS, "i");
+// "ClientIBAN" and "ClientIban": the word starts with a capital letter after a small one.
+const isBankName = (name: string): boolean => BANK_NAME.test(name) || /[a-z]I(?:BAN|ban)(?![a-z])/.test(name);
+
+const HELD = '"withheld"';
+const BANK_VALUE = new RegExp(String.raw`(${BANK_WORDS})([^\d\n]{0,20}?)([A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?(?![A-Z0-9])|\d(?:[\d -]*\d)?)`, "gi");
+const SECRET_VALUE = new RegExp(String.raw`((?:${SECRET_QUESTION.source})[^:=|]{0,40}?(?:[:=|]|\bis\b)\s*)(\S.*)$`, "i");
+const HEADER_VALUE = /(authori[sz]ation\s*[:=]\s*)(?:basic|bearer)\s+\S.*$/i;
+const TOKEN_VALUE = /\b(basic|bearer)(\s+)([^\s"',;]+)/gi;
+
+// The words of a line that has only a label, such as "Sort code:" or "Portal password". The value is then on the next line.
+function labelOnly(line: string): "secret" | "bank" | undefined {
+  const text = line.trim();
+  if (!/[:=]$/.test(text) && (/[.!?]$/.test(text) || text.split(/\s+/).length > 3)) return undefined;
+  if (/[:=|]\s*[^\s:=|]/.test(text)) return undefined;
+  return SECRET_QUESTION.test(text) ? "secret" : isBankName(text) ? "bank" : undefined;
+}
+
+// The lines of a text with a mark in the place of each password, key, and bank or card number that code finds by its label.
+// held is the count of the lines that lost a value. Code does not find a secret with no label beside it.
+export function safeLines(lines: readonly string[]): { lines: string[]; held: number } {
+  let held = 0;
+  let label: ReturnType<typeof labelOnly>;
+  const safe = lines.map((line) => {
+    if (line.trim() === "") return line;
+    const before = label;
+    label = labelOnly(line);
+    let next = line;
+    if (label === undefined) {
+      if (before === "secret" && !isPlain(line)) next = HELD;
+      else if (before === "bank" && /^\W*(?:[A-Z]{2}\d{2}[A-Z0-9 ]{8,}|\d[\d -]*)\W*$/i.test(line)) next = HELD;
+      else {
+        next = next.replace(HEADER_VALUE, `$1${HELD}`);
+        next = next.replace(SECRET_VALUE, (all: string, start: string, value: string) => (isPlain(value.replace(/[|*\s]/g, "")) ? all : `${start}${HELD}`));
+        next = next.replace(BANK_VALUE, `$1$2${HELD}`);
+        next = next.replace(TOKEN_VALUE, (all: string, scheme: string, space: string, word: string) => (isEncoded(word) ? `${scheme}${space}${HELD}` : all));
+      }
+    }
+    if (next !== line) held += 1;
+    return next;
+  });
+  return { lines: safe, held };
+}
+
+// An answer as the model can see it. Null when all of it is held back. text is the text of the question. isChoice is true when
+// the answer is one of a fixed list, so it cannot be a secret.
+export function safeAnswer(name: string, text: string | null, value: string, isChoice: boolean): string | null {
+  if (isChoice || isPlain(value)) return value;
+  const names = [name, text ?? ""];
+  if (names.some((part) => SECRET_QUESTION.test(part) || isBankName(part)) || isAuthorisationValue(value)) return null;
+  const { lines, held } = safeLines(value.split("\n"));
+  return held === 0 ? value : lines.join("\n");
 }

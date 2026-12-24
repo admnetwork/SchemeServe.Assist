@@ -124,7 +124,7 @@ async function addSubmission() {
   fireEvent.change(panel().getByLabelText("Submission text"), { target: { value: "Broker text on a slate barn." } });
   fireEvent.click(panel().getByRole("radio", { name: "Answer the required questions by hand" }));
   fireEvent.click(panel().getByRole("button", { name: "Use this text" }));
-  await waitFor(() => expect(box("Submission")).toBeTruthy());
+  await screen.findByRole("checkbox", { name: /^Submission/ });
 }
 
 let off = () => {};
@@ -290,7 +290,7 @@ describe("a source that is off", () => {
 });
 
 describe("the history after a source goes off", () => {
-  it.each<[string, () => Promise<void> | void]>([
+  it.each<[string, () => unknown]>([
     ["the person turns it off", () => turn("Open case")],
     ["another case opens", () => openCase(620011)],
     ["the person turns it off and on again", () => (turn("Open case"), turn("Open case"))],
@@ -317,7 +317,7 @@ describe("the history after a source goes off", () => {
 describe("a change while a read runs", () => {
   const SET_PATH = "/questionsets/scheme/40055/published";
 
-  it.each<[string, () => void]>([
+  it.each<[string, () => unknown]>([
     ["the person turns the source off", () => turn("Open case")],
     ["the person turns it off and on again", () => (turn("Open case"), turn("Open case"))],
     [
@@ -374,7 +374,7 @@ describe("a case with Hide personal data", () => {
     ["read_case_answers", { text: "[Client last name 1]" }, /\[Client name 1\] called from \[Client phone 1\]/],
   ])("gives %s(%j) with a label for each known value", async (name, args, label) => {
     // The set of this test has each question, so no value is held back for its question.
-    const set = setWithPages([...SET.questionPages.map(({ questions }) => questions), [question("Notes")]]);
+    const set = setWithPages([...SET.questionPages[0].questions, question("Notes")]);
     const api = server([ask("c1", name, args)], { "/questionsets/scheme/40055/published": () => json(200, set) });
     await start(api);
     await openCase();
@@ -387,9 +387,11 @@ describe("a case with Hide personal data", () => {
   });
 
   it("gives no case when it could not read the question set, because the control types are not known", async () => {
-    const api = server([[done(callOf("c1", "read_case"), callOf("c2", "read_case_answers"))]], { "/questionsets/scheme/40055/published": () => json(500, {}) });
+    let fail = false;
+    const api = server([[done(callOf("c1", "read_case"), callOf("c2", "read_case_answers"))]], { "/questionsets/scheme/40055/published": () => (fail ? json(500, {}) : json(200, SET)) });
     await start(api);
     await openCase();
+    fail = true;
     turn("Open case");
     send("Read the case");
     await log().findByText("Made-up reply 2.");

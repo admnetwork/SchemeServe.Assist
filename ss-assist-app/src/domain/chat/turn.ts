@@ -30,8 +30,8 @@ function canonical(value: unknown): string {
 }
 
 // What the answer of a read depends on: the open scheme, and the count of the writes of the session. Each is that of the time
-// of the reply. The same read for another scheme, or after a write, is not a repeated call.
-export type CallContext = Readonly<{ schemeId?: number; version?: string; opening?: boolean; writes: number }>;
+// of the reply. sources names the sources that the person shares and the open case. The same read for another scheme, after a write, or after a change of a source is not a repeated call.
+export type CallContext = Readonly<{ schemeId?: number; version?: string; opening?: boolean; writes: number; sources?: string }>;
 
 const NO_CONTEXT: CallContext = { writes: 0 };
 
@@ -53,9 +53,9 @@ function keysOf(calls: readonly ToolCall[], context: CallContext): string[] {
     }
     if (call.name === "open_scheme" && typeof given === "object" && given !== null) {
       const { schemeId, version } = given as Record<string, unknown>;
-      at = { writes: at.writes, schemeId: Number(schemeId), version: typeof version === "string" ? version : "saved" };
+      at = { writes: at.writes, sources: at.sources, schemeId: Number(schemeId), version: typeof version === "string" ? version : "saved" };
     }
-    return JSON.stringify(WITH_NO_CONTEXT.has(call.name) ? [call.name, args] : [call.name, args, at.schemeId, at.version, at.opening === true, at.writes]);
+    return JSON.stringify(WITH_NO_CONTEXT.has(call.name) ? [call.name, args, at.sources] : [call.name, args, at.sources, at.schemeId, at.version, at.opening === true, at.writes]);
   });
 }
 

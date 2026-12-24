@@ -89,6 +89,7 @@ const ENDORSEMENTS_UNREADABLE = "Assist could not read the endorsements.";
 export const readEndorsements: ChatTool<{ endorsementId?: number; from?: number }> = {
   name: "read_endorsements",
   class: "read",
+  source: "scheme",
   description:
     "Read the endorsement library of the open scheme. With no argument, it gives the id, the code, the title, the type, and the insurer of each endorsement. With endorsementId, it gives one endorsement with its body as plain text.",
   help: "Reads the endorsements of the open scheme, or one endorsement with its text.",
@@ -194,6 +195,7 @@ const LOOKUPS_UNREADABLE = "Assist could not read the lookups.";
 export const readLookups: ChatTool<{ lookupId?: number; from?: number }> = {
   name: "read_lookups",
   class: "read",
+  source: "scheme",
   description:
     "Read the lookup tables of the open scheme. With no argument, it gives the id and the name of each lookup that the question set names. With lookupId, it gives the columns and the rows of one lookup.",
   help: "Reads the lookups that the open scheme uses, or the rows of one lookup.",
@@ -326,6 +328,7 @@ const RATINGS_UNREADABLE = "Assist could not read the ratings.";
 export const readRatings: ChatTool<{ ratingId?: number; from?: number }> = {
   name: "read_ratings",
   class: "read",
+  source: "scheme",
   description:
     "Read the ratings of the open scheme. With no argument, it gives the id, the insurer, the risk group, the record type, and the dates of each rating. With ratingId, it gives the rows of one rating with their names and values. The values are commercial data.",
   help: "Reads the ratings of the open scheme, or the rows of one rating.",

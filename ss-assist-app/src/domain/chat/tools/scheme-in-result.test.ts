@@ -22,7 +22,7 @@ const READS: Partial<ChatReads> = {
 const EMPTY: Partial<ChatReads> = { ...READS, loadRules: answers(rulesOf([])), listEndorsements: answers({ items: [], reported: 0 }), listRatings: answers([]) };
 const BROKEN = Object.fromEntries(Object.keys(READS).map((name) => [name, fails("http", 500)])) as Partial<ChatReads>;
 const ITEM: Record<string, unknown> = { read_rules: { ruleId: 5010 }, read_endorsements: { endorsementId: 1 }, read_lookups: { lookupId: 71 }, read_ratings: { ratingId: 901 }, read_checks: { checkId: "missing-reference" } };
-const OF_SCHEME = CHAT_TOOLS.filter((tool) => tool.blocked({ environment: "dev" }) !== "").map(({ name }) => name);
+const OF_SCHEME = CHAT_TOOLS.filter((tool) => tool.source === "scheme" && tool.blocked({ environment: "dev" }) !== "").map(({ name }) => name);
 
 describe("the scheme in a result", () => {
   it("is a rule for each tool that needs an open scheme", () => {

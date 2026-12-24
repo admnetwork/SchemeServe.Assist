@@ -4,10 +4,20 @@ import type { RiskGroupRecord, SchemeInsurer } from "../change/insurers";
 import type { DataLookup } from "../change/lookups";
 import type { RuleCheckInput } from "../checks/rules/types";
 import type { ParseIssue } from "../question-set/parse";
+import type { ClientDetail } from "../case/clients";
+import type { ParsedHistory } from "../case/history";
+import type { ParsedReferrals, ReferralReasons } from "../case/referrals";
+import type { Mapping } from "../ingest/facts";
+import type { Decision } from "../ingest/resolve";
+import type { ReviewModel } from "../ingest/review";
+import type { Submission } from "../ingest/submission";
+import type { PersonalData } from "../privacy/known-values";
+import type { CaseAnswer, CaseRecord } from "../rule-test/case";
 import type { InsurerNames } from "../rules/insurer-label";
 import type { RuleProblem } from "../rules/parse";
 import type { Rule } from "../rules/types";
 import type { QuestionTexts } from "../rules/words";
+import type { Shares, SourceName } from "./sources";
 
 // The parts of a chat tool. Spec: docs/specs/doing/slice-13-chat-and-generation.md, "Tools" and "The injection boundary".
 // The Worker reads the definitions, and the browser runs the calls. So this folder has no network and no client import.
@@ -76,16 +86,56 @@ export type ChatViews = Readonly<{
 // plainText gives the text of an HTML text. The browser gives it, because this folder has no DOM.
 export type ChatPorts = Readonly<{ reads: ChatReads; views: ChatViews; plainText: (html: string) => string }>;
 
+// The open case, as the page has it in memory (useOpenCase). A part that Assist did not read is null, and notRead says why.
+export type CaseData = Readonly<{
+  openId: string;
+  caseId: number;
+  records: number;
+  record: CaseRecord;
+  history: ParsedHistory | null;
+  referrals: Readonly<{ parsed: ParsedReferrals; reasons: ReferralReasons }> | null;
+  answers: Readonly<{ ok: true; answers: readonly CaseAnswer[] }> | Readonly<{ ok: false; text: string }>;
+  // detail is null when only the names of the client parsed. No tool gives the client. Code uses it to hide personal data.
+  client: Readonly<{ kind: "read"; detail: ClientDetail | null }> | Readonly<{ kind: "not-read"; clientId: number | null }>;
+  notRead: readonly string[];
+}>;
+
+// The submission of the page (useIngest). mapping and review are absent with no mapping by a model.
+export type SubmissionData = Readonly<{
+  submission: Submission;
+  stage: "loading" | "mapping" | "failed" | "ready";
+  mapping?: Mapping;
+  review?: ReviewModel;
+  decisions: readonly Decision[];
+}>;
+
 // What the chat knows when a call comes. environment is the environment of the session, never an argument of a call.
 // scheme is the open scheme of the page. opening is the scheme that the page opens now, and scheme is then absent. openBlocked says why the chat must not open a scheme now, such as a proposal that
 // waits for Confirm. It is a fixed text of code, for the person and the model.
 // openId changes with each open and each clear of a scheme, so that a read of an earlier open is not used again.
-export type ChatState = Readonly<{ environment: EnvironmentName; scheme?: OpenScheme; opening?: OpenScheme; openBlocked?: string; openId?: number }>;
+// shares has the sources that the person shares now. When it is absent, the choices are those of the start.
+// openingCase is the case that the page reads now. hide is true with "Hide personal data", and with no data choice.
+export type ChatState = Readonly<{
+  environment: EnvironmentName;
+  scheme?: OpenScheme;
+  opening?: OpenScheme;
+  openBlocked?: string;
+  openId?: number;
+  shares?: Shares;
+  openCase?: CaseData;
+  openingCase?: number;
+  submission?: SubmissionData;
+  hide?: boolean;
+}>;
+
+// The personal data of a result, for "Hide personal data". complete is false when code cannot find all of it. Such a result
+// does not go out with hidden data. data gives the values that get labels.
+export type Personal = Readonly<{ complete: boolean; data?: PersonalData }>;
 
 // text goes to the model. line is the one line that the person sees, as plain text.
 // "refused": code did not accept the call. "failed": the call was good, but a read or a view failed.
 export type ToolResult = Readonly<
-  | { state: "done"; text: string; line: string }
+  | { state: "done"; text: string; line: string; personal?: Personal }
   | { state: "refused"; text: string; line: string }
   | { state: "failed"; text: string; line: string; failure: ToolFailure }
 >;
@@ -98,6 +148,8 @@ export type ParsedArgs<Args> = { ok: true; args: Args } | { ok: false; issues: P
 export type ChatTool<Args> = {
   readonly name: string;
   readonly class: "read" | "view" | "work" | "propose" | "generate";
+  // The tool runs only while the person shares this source. runCall checks it.
+  readonly source: SourceName;
   // For the model.
   readonly description: string;
   // For the person.

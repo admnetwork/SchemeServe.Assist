@@ -292,6 +292,7 @@ const UNREADABLE = "Assist could not search the scheme.";
 export const searchScheme: ChatTool<{ text: string; source?: SourceName; from?: number }> = {
   name: "search_scheme",
   class: "read",
+  source: "scheme",
   description:
     "Search the open scheme for a text: the questions, the rules, the endorsements, the lookups, the ratings, and the findings of the checks. It gives the id and the place of each match. Use a short part of a word, such as thatch for a thatched roof. Then read the match with the tool of its source. source limits the search to one source.",
   help: "Searches the questions, rules, endorsements, lookups, ratings, and checks of the open scheme.",

@@ -2,6 +2,7 @@ import type { ParseIssue } from "../../question-set/parse";
 import type { ChatTurnMessage } from "../request";
 import { schemeData, sourceText } from "../source-text";
 import { readArgs, wholeNumber, type ChatState, type ChatTool, type OpenScheme, type ToolResult } from "../tool";
+import { START_SHARES } from "../sources";
 import { failed, MAX_ID } from "./common";
 
 // The tools that find and open a scheme.
@@ -11,6 +12,7 @@ const VERSIONS = ["saved", "published"] as const;
 export const findScheme: ChatTool<{ text: string }> = {
   name: "find_scheme",
   class: "read",
+  source: "scheme",
   description:
     "Find schemes by a part of the name, or by the scheme id. Gives the id and the name of each match. Use it before open_scheme when the person did not give the id.",
   help: "Finds schemes by a part of the name, or by the scheme id.",
@@ -53,6 +55,7 @@ export const findScheme: ChatTool<{ text: string }> = {
 export const openScheme: ChatTool<{ schemeId: number; version: OpenScheme["version"] }> = {
   name: "open_scheme",
   class: "read",
+  source: "scheme",
   description:
     "Open one scheme by its id, so that the person sees it and other tools can read it. Take the id from find_scheme or from the person. version is saved or published. Without a version, the Saved version opens.",
   help: "Opens a scheme by its id, in the Saved or the Published version.",
@@ -114,7 +117,14 @@ const NONE_NOW = "No scheme is open in the page now. A result that names a schem
 
 const WRITTEN = "The page sent a write or a check to SchemeServe after the earlier results. They can be out of date, so read again before you use them.";
 
-function openNow({ environment, scheme, opening }: ChatState, written = false): string {
+const NOT_SHARED = "The person does not share the open scheme with you. Do not say which scheme is open. If you need it, ask the person to turn on \"Open scheme\" above the message box.";
+
+const isShared = ({ shares }: ChatState): boolean => (shares ?? START_SHARES).scheme !== 0;
+
+function openNow(state: ChatState, written = false): string {
+  const { environment, scheme, opening } = state;
+  // With the source off, the text does not say if a scheme is open.
+  if (!isShared(state)) return sourceText({ source: "the page of Assist", environment, note: written ? `${NOT_SHARED} ${WRITTEN}` : NOT_SHARED, data: {} });
   const note = scheme ? OPEN_NOW : opening ? OPENING_NOW : NONE_NOW;
   return sourceText({
     source: "the page of Assist",
@@ -127,6 +137,7 @@ function openNow({ environment, scheme, opening }: ChatState, written = false): 
 export const readOpenScheme: ChatTool<Record<string, never>> = {
   name: "read_open_scheme",
   class: "read",
+  source: "scheme",
   description:
     "Tell which scheme and version are open in the page now. Assist runs this itself with each message of the person and after a change of the open scheme, so you seldom need it. It takes no argument.",
   help: "Tells the model which scheme is open.",
@@ -151,7 +162,9 @@ export function openSchemeMessages(state: ChatState, id: string, written: boolea
 }
 
 // A text that changes when the model must hear of the open scheme again. Undefined with no scheme that is open or opens.
-export function openSchemeKey({ scheme, opening }: ChatState): string | undefined {
+export function openSchemeKey(state: ChatState): string | undefined {
+  const { scheme, opening } = state;
+  if (!isShared(state)) return "not shared";
   if (scheme) return JSON.stringify(schemeData(scheme));
   return opening ? `opening ${JSON.stringify(schemeData(opening))}` : undefined;
 }

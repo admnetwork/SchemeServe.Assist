@@ -1,7 +1,9 @@
-import { useLayoutEffect, useRef, type RefObject } from "react";
+import type { RefObject } from "react";
 import { SegmentedChoice } from "../SegmentedChoice";
+import { ChatButton } from "./ChatButton";
 import type { ChatSettingsState } from "./chat-settings";
 import { ModeSwitch } from "./ChatSettings";
+import type { SourcesControl } from "./SourcesRow";
 import type { ChatOffer } from "./useChat";
 
 // The controls of the chat in the composer (slice 13 Task 10): Stop, the offer after a turn that stopped early, and New
@@ -10,6 +12,9 @@ import type { ChatOffer } from "./useChat";
 export const CHAT_NOTE = "The chat only reads. Only a Confirm button writes.";
 
 export const CHANGE_HINT = 'To change the open scheme, select "Change the scheme". Assist then shows the change as a proposal.';
+const CASE_HINT = 'To find a case or change its status, select "Change the case".';
+
+const CHANGES = { scheme: { label: "Change the scheme", hint: CHANGE_HINT }, case: { label: "Change the case", hint: CASE_HINT } } as const;
 
 export type ChatControl = {
   busy: boolean;
@@ -19,39 +24,26 @@ export type ChatControl = {
   // True while the person must make the data choice first. The offer then waits.
   offerOff?: boolean;
   reset?: () => void;
-  // The choice between the chat and a scheme edit. Absent when no scheme edit is possible. Temporary until Task 16.
-  change?: { on: boolean; set: (on: boolean) => void };
+  // The choice between the chat and a scheme edit, or a request on cases. Absent when neither is possible. Temporary until
+  // Task 16 for the scheme, and until Task 17 for the case.
+  change?: ChangeControl;
+  // What the next message can use. Absent when the message does not go to the chat, or when nothing is open.
+  sources?: SourcesControl;
   // Fast or Deep, and the data choice. Absent when the message does not go to the chat.
   settings?: ChatSettingsState;
 };
 
-const CHANGE_CHOICES = [
-  { value: "ask", label: "Ask" },
-  { value: "change", label: "Change the scheme" },
-] as const;
+export type ChangeControl = { what: keyof typeof CHANGES; on: boolean; set: (on: boolean) => void };
 
-// Temporary until Task 16: "Ask" sends to the chat, and "Change the scheme" sends a scheme edit as before the chat.
-export function ChangeChoice({ on, set }: { on: boolean; set: (on: boolean) => void }) {
-  return <SegmentedChoice name="What the message does" choices={CHANGE_CHOICES} value={on ? "change" : "ask"} onChange={(value) => set(value === "change")} hint={CHANGE_HINT} />;
-}
-
-type ChatButtonProps = { label: string; onClick: () => void; disabled?: boolean; input: RefObject<HTMLTextAreaElement> };
-
-// A button that goes away when its work is done. When it has the focus at that time, the focus goes to the message box,
-// and not to the top of the page.
-function ChatButton({ label, onClick, disabled, input }: ChatButtonProps) {
-  const button = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    const element = button.current;
-    return () => {
-      if (element !== null && document.activeElement === element) input.current?.focus();
-    };
-  }, [input]);
-  return (
-    <button ref={button} type="button" className="small-button" disabled={disabled} onClick={onClick}>
-      {label}
-    </button>
-  );
+// Temporary until Tasks 16 and 17: "Ask" sends to the chat. The other choice sends a scheme edit or a case request as before
+// the chat.
+export function ChangeChoice({ what, on, set }: ChangeControl) {
+  const { label, hint } = CHANGES[what];
+  const choices = [
+    { value: "ask", label: "Ask" },
+    { value: "change", label },
+  ] as const;
+  return <SegmentedChoice name="What the message does" choices={choices} value={on ? "change" : "ask"} onChange={(value) => set(value === "change")} hint={hint} />;
 }
 
 // composerBusy is true while any request of the composer runs. An offer then waits.
