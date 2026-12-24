@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 import { ChangeChoice, CHAT_NOTE, ChatControls, type ChatControl } from "./chat/ChatControls";
-import { ChatSettings } from "./chat/ChatSettings";
+import { ChatSettings, DATA_CHOICE_NOTE } from "./chat/ChatSettings";
 
 export const COMPOSER_NOTE = "Replies point to a proposal. Only its Confirm button writes.";
 
@@ -22,6 +22,7 @@ export function Composer({ draft, busy, onDraft, onSend, note, chat }: ComposerP
   const input = useRef<HTMLTextAreaElement>(null);
   const sendButton = useRef<HTMLButtonElement>(null);
   const noteId = useId();
+  const footNote = chat && !chat.change?.on ? CHAT_NOTE : COMPOSER_NOTE;
   const canSend = !busy && note === undefined && draft.trim() !== "";
 
   // A click on Send starts the turn and turns Send off. The focus goes back to the message box, and not to nowhere.
@@ -69,12 +70,12 @@ export function Composer({ draft, busy, onDraft, onSend, note, chat }: ComposerP
           </button>
         </div>
       </div>
-      {/* The status element stays in the page, so a screen reader announces each new note. */}
-      <p id={noteId} className="composer__note composer__note--strong" role="status">
+      {/* The status element stays in the page, so a screen reader announces each new note. The data choice is in view below,
+          so its note is for a screen reader only. */}
+      <p id={noteId} className={note === undefined || note === DATA_CHOICE_NOTE ? "visually-hidden" : "composer__note composer__note--strong"} role="status">
         {note ?? ""}
       </p>
-      {chat?.settings && <ChatSettings settings={chat.settings} busy={chat.busy} />}
-      <p className="composer__note">{chat && !chat.change?.on ? CHAT_NOTE : COMPOSER_NOTE}</p>
+      {chat?.settings ? <ChatSettings settings={chat.settings} busy={chat.busy} note={footNote} input={input} /> : <p className="composer__note">{footNote}</p>}
     </form>
   );
 }

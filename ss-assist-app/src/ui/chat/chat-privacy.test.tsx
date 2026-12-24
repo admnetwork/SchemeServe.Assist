@@ -73,7 +73,7 @@ async function start(api: FakeFetch) {
 const composer = () => screen.getByLabelText("Message to Assist") as HTMLTextAreaElement;
 const button = (name: string) => screen.queryByRole("button", { name }) as HTMLButtonElement | null;
 const press = (name: string) => fireEvent.click(button(name) as HTMLButtonElement);
-const pick = (name: string) => fireEvent.click(screen.getByRole("radio", { name }));
+const pick = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const log = () => within(screen.getByRole("log", { name: "Messages" }));
 const idle = () => waitFor(() => expect(button("Stop")).toBeNull());
 const texts = (api: FakeFetch) => api.calls.filter((call) => call.url === CHAT_URL).map((call) => String(call.init.body));

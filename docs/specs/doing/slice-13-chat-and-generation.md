@@ -258,7 +258,7 @@ Before the first message, Assist asks the person to choose. Neither choice is pr
 | Use real data | The text and the answers as they are |
 | Hide personal data | Labels in place of personal data, such as `[Client name 1]` |
 
-1. The browser keeps the choice, because it is a setting. The composer always shows it, and the person can change it at any time.
+1. The browser keeps the choice, because it is a setting. The composer always shows it, and the person can change it at any time. The question closes at the pick, and one line below the message box names the choice (Nic, 2026-12-24).
 2. The known values are the names, addresses, emails, phone numbers, and dates of birth of the open case and client. Code finds them by the reserved name and the control type of the answer.
 3. Code also finds each email, phone number, and postcode by its form, in every text that goes to the model.
 4. The browser replaces each value before the request leaves. The same value always gets the same label.

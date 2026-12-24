@@ -1,5 +1,7 @@
-import { useId, useLayoutEffect, useRef, type RefObject } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
+import { SegmentedChoice } from "../SegmentedChoice";
 import type { ChatSettingsState } from "./chat-settings";
+import { ModeSwitch } from "./ChatSettings";
 import type { ChatOffer } from "./useChat";
 
 // The controls of the chat in the composer (slice 13 Task 10): Stop, the offer after a turn that stopped early, and New
@@ -23,24 +25,14 @@ export type ChatControl = {
   settings?: ChatSettingsState;
 };
 
+const CHANGE_CHOICES = [
+  { value: "ask", label: "Ask" },
+  { value: "change", label: "Change the scheme" },
+] as const;
+
 // Temporary until Task 16: "Ask" sends to the chat, and "Change the scheme" sends a scheme edit as before the chat.
 export function ChangeChoice({ on, set }: { on: boolean; set: (on: boolean) => void }) {
-  const name = useId();
-  const hintId = useId();
-  return (
-    <fieldset className="composer__choice" aria-describedby={hintId}>
-      <legend className="visually-hidden">What the message does</legend>
-      <label>
-        <input type="radio" name={name} checked={!on} onChange={() => set(false)} /> Ask
-      </label>
-      <label>
-        <input type="radio" name={name} checked={on} onChange={() => set(true)} /> Change the scheme
-      </label>
-      <p id={hintId} className="composer__note">
-        {CHANGE_HINT}
-      </p>
-    </fieldset>
-  );
+  return <SegmentedChoice name="What the message does" choices={CHANGE_CHOICES} value={on ? "change" : "ask"} onChange={(value) => set(value === "change")} hint={CHANGE_HINT} />;
 }
 
 type ChatButtonProps = { label: string; onClick: () => void; disabled?: boolean; input: RefObject<HTMLTextAreaElement> };
@@ -64,9 +56,10 @@ function ChatButton({ label, onClick, disabled, input }: ChatButtonProps) {
 
 // composerBusy is true while any request of the composer runs. An offer then waits.
 export function ChatControls({ chat, composerBusy, input }: { chat: ChatControl; composerBusy: boolean; input: RefObject<HTMLTextAreaElement> }) {
-  const { stop, offer, offerOff, reset } = chat;
+  const { stop, offer, offerOff, reset, settings } = chat;
   return (
     <>
+      {settings && <ModeSwitch settings={settings} />}
       {reset && <ChatButton key="reset" label="New conversation" onClick={reset} input={input} />}
       <span className="spacer" />
       {offer && <ChatButton key={offer.label} label={offer.label} onClick={offer.take} disabled={composerBusy || offerOff} input={input} />}

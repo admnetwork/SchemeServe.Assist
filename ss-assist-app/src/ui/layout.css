@@ -329,6 +329,7 @@
 }
 
 .composer {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -353,23 +354,57 @@
   font-size: 13px;
 }
 
-/* The choice "Ask" or "Change the scheme". Temporary until slice 13 Task 16. */
-.composer__choice {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
+/* A small switch with its choices side by side (SegmentedChoice). */
+.segmented {
+  display: inline-flex;
+  align-self: flex-start;
   position: relative;
+  min-width: 0;
   margin: 0;
-  padding: 0;
+  padding: 2px;
   border: 0;
+  border-radius: 7px;
+  background: var(--surface-page);
   font-size: 12px;
 }
 
-.composer__choice label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+.segmented__choice {
+  position: relative;
   cursor: pointer;
+}
+
+/* The radio button covers its choice, and the text below it shows the state. */
+.segmented__choice input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.segmented__choice span {
+  display: block;
+  padding: 3px 9px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.segmented__choice:hover span {
+  color: var(--text-strong);
+}
+
+.segmented__choice input:checked + span {
+  border-color: var(--selected);
+  background: var(--surface-input);
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.segmented__choice input:focus-visible + span {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
 }
 
 .composer__actions {
@@ -392,67 +427,94 @@
   color: var(--text-strong);
 }
 
-/* The settings of the chat (slice 13 Task 11) */
-.chat-settings {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.chat-settings__row {
+/* The line below the message box: a note, and the settings that stay in view. */
+.composer__foot {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 4px 14px;
+  gap: 2px 14px;
 }
 
-.chat-settings__data {
-  position: relative;
-  min-width: 0;
-  margin: 0;
-  padding: 6px 10px 8px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  font-size: 12px;
+.composer__foot-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
 }
 
-.chat-settings__data legend {
-  padding: 0 4px;
-  font-weight: 700;
+.composer__foot-button:hover {
   color: var(--text-strong);
 }
 
-.chat-settings__data label {
+/* The data choice of the chat (slice 13 Task 11) */
+.data-choice {
   display: flex;
-  align-items: center;
-  gap: 5px;
-  cursor: pointer;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0;
 }
 
-.chat-settings__data p {
-  margin: 0 0 6px 20px;
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.chat-settings__data details {
-  margin: 0 0 6px 20px;
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.chat-settings__data summary {
-  cursor: pointer;
-}
-
-.chat-settings__data ul {
-  margin: 4px 0 0;
-  padding-left: 16px;
-}
-
-.chat-settings__data .chat-settings__place {
+.data-choice__title {
   margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.data-choice__options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+}
+
+.data-choice__option {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.data-choice__option:hover,
+.data-choice__option[aria-pressed="true"] {
+  border-color: var(--selected);
+}
+
+.data-choice__name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.data-choice__more {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.data-choice__more summary {
+  cursor: pointer;
+}
+
+.data-choice__more ul {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 6px 0 0;
+  padding-left: 16px;
 }
 
 .primary-button--small {

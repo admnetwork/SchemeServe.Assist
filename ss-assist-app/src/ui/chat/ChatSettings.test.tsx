@@ -52,6 +52,9 @@ const composer = () => screen.getByLabelText("Message to Assist") as HTMLTextAre
 const button = (name: string) => screen.queryByRole("button", { name }) as HTMLButtonElement | null;
 const radio = (name: string) => screen.queryByRole("radio", { name }) as HTMLInputElement | null;
 const pick = (name: string) => fireEvent.click(radio(name) as HTMLInputElement);
+// The data choice has two buttons, and a pick closes it.
+const choose = (name: string) => fireEvent.click(button(name) as HTMLButtonElement);
+const pressed = (name: string) => button(name)?.getAttribute("aria-pressed");
 const press = (name: string) => fireEvent.click(button(name) as HTMLButtonElement);
 const idle = () => waitFor(() => expect(button("Stop")).toBeNull());
 const bodies = (api: FakeFetch) => api.calls.filter((call) => call.url === CHAT_URL).map((call) => JSON.parse(String(call.init.body)) as { mode: string });
@@ -84,8 +87,8 @@ describe("the first use", () => {
   it("preselects no data choice, keeps Send off, and gives the reason", async () => {
     const api = server();
     await start(api);
-    expect(radio("Use real data")?.checked).toBe(false);
-    expect(radio("Hide personal data")?.checked).toBe(false);
+    expect(pressed("Use real data")).toBe("false");
+    expect(pressed("Hide personal data")).toBe("false");
     send("Hello");
     expect(button("Send")?.disabled).toBe(true);
     fireEvent.submit(composer().form as HTMLFormElement);
@@ -100,7 +103,7 @@ describe("the first use", () => {
     const api = server();
     await start(api);
     send("Hello");
-    pick("Use real data");
+    choose("Use real data");
     expect(screen.queryByText(REASON)).toBeNull();
     expect(composer().value).toBe("Hello");
     press("Send");
@@ -111,8 +114,7 @@ describe("the first use", () => {
   it("sends after the person picks Hide personal data, and keeps the choice", async () => {
     const api = server();
     await start(api);
-    pick("Hide personal data");
-    expect(radio("Hide personal data")?.checked).toBe(true);
+    choose("Hide personal data");
     expect(localStorage.getItem(DATA)).toBe("hide");
     send("Hello");
     await screen.findByText("Made-up reply 1.");
@@ -122,14 +124,13 @@ describe("the first use", () => {
 
   it("states what the model gets, the limits, and the place of the data", async () => {
     await start(server());
-    expect(describedBy(radio("Use real data") as HTMLElement)).toBe("The model gets the text and the answers as they are.");
-    const text = describedBy(screen.getByRole("group", { name: "Personal data in the chat" }));
+    expect(describedBy(button("Use real data") as HTMLElement)).toBe("The model gets the text and the answers as they are.");
+    const text = screen.getByRole("group", { name: "How can the chat use personal data?" }).textContent;
     for (const part of [
-      "The model gets a label, such as [Client name 1], in place of each value that code finds.",
+      "The model gets labels, such as [Client name 1].",
       "Code knows only the cases that Assist read in this conversation.",
-      "It usually does not find the name of another person, such as a director or a broker.",
-      "It does not find bank, registration, or National Insurance numbers.",
-      "It can miss a name in free text.",
+      "It usually misses other people, such as a director or a broker, and it does not find bank, registration, or National Insurance numbers.",
+      "Code can miss a name in free text.",
       "An answer can be less exact.",
       "Assist cannot take back what the model already got.",
       "This choice is for the chat only.",
@@ -141,45 +142,59 @@ describe("the first use", () => {
     expect(text).not.toContain("Not available yet");
   });
 
-  it("keeps the important gaps in view, and the details in a closed part", async () => {
+  it("keeps the important gaps in view in a few words, and the rest in a closed part", async () => {
     await start(server());
-    const details = screen.getByText("What code finds, and what it misses").closest("details") as HTMLDetailsElement;
+    const hide = describedBy(button("Hide personal data") as HTMLElement);
+    for (const gap of ["a name in free text", "a director or a broker", "bank, registration, or National Insurance numbers"]) expect(hide).toContain(gap);
+    expect(hide.split(" ").length).toBeLessThan(45);
+    const details = screen.getByText("More on personal data").closest("details") as HTMLDetailsElement;
     expect(details.open).toBe(false);
     expect(details.textContent).toContain("a UK postcode");
-    expect(details.textContent).toContain("It can miss a part of a firm name in small letters.");
-    expect(details.textContent).not.toContain("a director or a broker");
-    expect(describedBy(radio("Hide personal data") as HTMLElement).split(" ").length).toBeLessThan(120);
+    expect(details.textContent).toContain("It can keep computed data of a prompt in a cache");
+    const group = screen.getByRole("group", { name: "How can the chat use personal data?" });
+    const inView = (group.textContent ?? "").replace(details.textContent ?? "", "");
+    expect(inView).toContain("Assist stores no case data and no client data on its server.");
+    expect(inView.split(" ").length).toBeLessThan(100);
   });
 
   it("does not send a draft when the person presses Enter on a setting", async () => {
     await start(server());
-    pick("Use real data");
+    choose("Use real data");
     // fireEvent gives false when the page prevents the default action, which is a submit of the form.
-    for (const name of ["Use real data", "Fast", "Deep"]) expect(fireEvent.keyDown(radio(name) as HTMLElement, { key: "Enter" })).toBe(false);
+    for (const name of ["Fast", "Deep"]) expect(fireEvent.keyDown(radio(name) as HTMLElement, { key: "Enter" })).toBe(false);
   });
 });
 
 describe("the choice after the first use", () => {
-  it("always shows, folds when a turn starts, and opens again", async () => {
+  it("closes at the pick, moves the focus to the message box, and leaves one line that opens it again", async () => {
     await start(server());
-    pick("Use real data");
-    // The question stays open after the pick, so that the focus stays where it is.
-    expect(radio("Use real data")?.checked).toBe(true);
-    send("Hello");
-    await screen.findByText("Made-up reply 1.");
-    expect(radio("Use real data")).toBeNull();
+    choose("Use real data");
+    expect(button("Use real data")).toBeNull();
+    expect(document.activeElement).toBe(composer());
     const toggle = button("Personal data: real data") as HTMLButtonElement;
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(document.getElementById(toggle.getAttribute("aria-controls") ?? "")?.contains(radio("Use real data"))).toBe(true);
-    expect(radio("Use real data")?.checked).toBe(true);
+    expect(document.getElementById(toggle.getAttribute("aria-controls") ?? "")?.contains(button("Use real data"))).toBe(true);
+    expect(pressed("Use real data")).toBe("true");
+    choose("Hide personal data");
+    expect(button("Personal data: hidden")).toBeTruthy();
+    expect(button("Hide personal data")).toBeNull();
+  });
+
+  it("closes an open choice when a turn starts", async () => {
+    localStorage.setItem(DATA, "real");
+    await start(server());
+    press("Personal data: real data");
+    send("Hello");
+    await screen.findByText("Made-up reply 1.");
+    expect(button("Use real data")).toBeNull();
   });
 
   it("shows the same settings after a reload, and stores nothing else", async () => {
     const api = server();
     const view = await start(api);
-    pick("Use real data");
+    choose("Use real data");
     pick("Deep");
     send("Private made-up text");
     await screen.findByText("Made-up reply 1.");
@@ -200,8 +215,8 @@ describe("the choice after the first use", () => {
     localStorage.setItem(DATA, "other");
     const api = server();
     await start(api);
-    expect(radio("Use real data")?.checked).toBe(false);
-    expect(radio("Hide personal data")?.checked).toBe(false);
+    expect(pressed("Use real data")).toBe("false");
+    expect(pressed("Hide personal data")).toBe("false");
     send("Hello");
     expect(bodies(api)).toEqual([]);
     expect(screen.getByText(REASON)).toBeTruthy();
@@ -218,6 +233,10 @@ describe("Fast and Deep", () => {
     const text = describedBy(screen.getByRole("group", { name: "Speed or depth" }));
     expect(text).toContain("It can think for minutes and usually costs more.");
     expect(text).toContain("A change applies from the next message.");
+    // The line in view gives the cost only while Deep is on.
+    expect(screen.queryByText("Deep can take minutes and usually costs more.")).toBeNull();
+    pick("Deep");
+    expect(screen.getByText("Deep can take minutes and usually costs more.")).toBeTruthy();
   });
 
   it("applies a change from the next message, and not to the turn that runs", async () => {
@@ -300,16 +319,17 @@ describe("a change in another tab", () => {
     await screen.findByText("Made-up reply 1.");
   });
 
-  it("asks again when the other tab stores a value that this version does not know, and the question stays open after the pick", async () => {
+  it("asks again when the other tab stores a value that this version does not know, and the question closes after the pick", async () => {
     localStorage.setItem(DATA, "real");
     const api = server();
     await start(api);
     otherTab("other");
-    expect(radio("Use real data")?.checked).toBe(false);
+    expect(pressed("Use real data")).toBe("false");
     send("Hello");
     expect(bodies(api)).toEqual([]);
-    pick("Use real data");
-    expect(radio("Use real data")?.checked).toBe(true);
+    choose("Use real data");
+    expect(button("Personal data: real data")).toBeTruthy();
+    expect(button("Use real data")).toBeNull();
   });
 
   it("reads the choice at the moment of a send, also before the event comes", async () => {
@@ -349,14 +369,14 @@ describe("a change in another tab", () => {
     await waitFor(() => expect(button("Continue")).toBeTruthy());
     otherTab("other");
     expect(button("Continue")?.disabled).toBe(true);
-    pick("Use real data");
+    choose("Use real data");
     press("Continue");
     await screen.findByText("Made-up reply 3.");
   });
 });
 
 describe("the other senders", () => {
-  const settings = () => [radio("Fast"), radio("Use real data"), screen.queryByText(REASON)];
+  const settings = () => [radio("Fast"), button("Use real data"), screen.queryByText(REASON)];
 
   async function openScheme() {
     press("Open or find");
