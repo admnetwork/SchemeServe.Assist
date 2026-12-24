@@ -356,15 +356,21 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** Spec [Hide personal data](slice-13-chat-and-generation.md#hide-personal-data), points 2 to 8. Add `src/domain/privacy/`: the known values of a case and a client, the common forms, the labels, and their return. The one send function applies it to every message.
 
 **Acceptance criteria:**
-- [ ] A known value never appears in a request body, in any letter case, inside a longer sentence, or in a tool result.
-- [ ] The reply and the arguments of a tool call hold the real values again. A label that code did not give stays as text.
-- [ ] No label reaches a proposal, a write body, or a SchemeServe search. A test covers each one.
-- [ ] A change of the choice covers the whole conversation from the next message.
+- [x] A known value never appears in a request body, in any letter case, inside a longer sentence, or in a tool result.
+- [x] The reply and the arguments of a tool call hold the real values again. A label that code did not give stays as text.
+- [x] No label reaches a proposal, a write body, or a SchemeServe search. A test covers each one.
+- [x] A change of the choice covers the whole conversation from the next message.
+
+**Known limits of the hiding.** The settings text tells the person that hiding can miss things. These stay in the text that goes to the model:
+- A part of a firm name in small letters.
+- A last name that is also a word of a trade, when the record does not show a person. An example is "Baker" of "Baker Ltd".
+- A name of a person inside an address field, and the name of a person that no record holds.
+- A place in a firm name gets a label in the rules too.
 
 **Verification:**
-- [ ] `src/domain/privacy/*.test.ts` passes, with made-up people.
+- [x] `src/domain/privacy/*.test.ts` passes, with made-up people.
 - [ ] Manual check: Nic reads one request body in the network view of the browser.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 11
 
