@@ -46,6 +46,14 @@ describe("neuronsOf", () => {
     );
   });
 
+  // The two streams of 2026-12-24 (docs/model-results.md, "Streaming removes the time limit"). The platform sent these neurons.
+  it.each([
+    [{ promptTokens: 11_419, cachedPromptTokens: 11_328, completionTokens: 42_659 }, 17_342.93],
+    [{ promptTokens: 7_363, cachedPromptTokens: 6_272, completionTokens: 35_406 }, 14_449.5],
+  ])("gives the neurons that the platform gave for the total of a stream: %j", (tokens, neurons) => {
+    expect(neuronsOf("@cf/zai-org/glm-5.3", tokens)).toBeCloseTo(neurons, 1);
+  });
+
   it("uses the input rate for cached tokens of a model with no cached rate", () => {
     expect(neuronsOf("@cf/meta/llama-4-scout-17b-16e-instruct", { promptTokens: M, cachedPromptTokens: M })).toBeCloseTo(24545, 6);
   });

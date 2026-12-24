@@ -23,6 +23,9 @@ export const USAGE_TEXT = {
   marks:
     "\"About this table\" gives the class and the source of each figure. The site, the user, and the times are measured. The browser makes each job id.",
   noNeurons: "A call with no neurons has no known cost, so the cost leaves it out. A conversion never has neurons.",
+  // The first part of a stream gives the input tokens, and the last part gives the cached tokens (ChatStreamReader.usage).
+  notWholeCalls:
+    "A model call that stopped before its end has the tokens that came before the stop. Its cached tokens are not known, so its cost uses the full price for each input token and can be too high.",
   models: "Cost for each model",
   modelsNote: "The total is over each site of the report.",
   noModels: "No model call is in this period.",
@@ -79,7 +82,7 @@ export function mixedRatesText({ eventRateDates }: UsageReport["rates"]): string
 }
 
 export function priceText({ usdPer1000Neurons, priceDate }: UsageReport["rates"]): string {
-  return `USD is an estimate. It is the neurons at $${usdPer1000Neurons} for each 1,000 neurons, from the rate table of ${priceDate}. ${USAGE_TEXT.noNeurons}`;
+  return `USD is an estimate. It is the neurons at $${usdPer1000Neurons} for each 1,000 neurons, from the rate table of ${priceDate}. ${USAGE_TEXT.noNeurons} ${USAGE_TEXT.notWholeCalls}`;
 }
 
 export function countedText({ countedJobIds }: CoreCount, jobs: number): string {

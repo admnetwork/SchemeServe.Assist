@@ -39,7 +39,7 @@ describe("eval worker, POST /read-page", () => {
     expect(ai.calls).toEqual([
       {
         model: VISION_MODEL,
-        inputs: { messages: readPageMessages(PNG, OPTIONS), response_format: { type: "json_schema", json_schema: READ_PAGE_SCHEMA }, max_tokens: request.maxTokens },
+        inputs: { messages: readPageMessages(PNG, OPTIONS), response_format: { type: "json_schema", json_schema: READ_PAGE_SCHEMA }, max_tokens: request.maxTokens, stream: true, stream_options: { include_usage: true } },
       },
     ]);
     expect(request.maxTokens).toBeGreaterThan(100_000);

@@ -106,7 +106,9 @@ import type { Fact } from "../src/domain/ingest/facts";
 import { buildCorrectRequest, readBuildCorrectInput } from "../src/worker/prompts/build-correct";
 import { buildPageRequest, readBuildPageInput } from "../src/worker/prompts/build-page";
 import { buildPlanRequest, readBuildPlanInput } from "../src/worker/prompts/build-plan";
+import { ACT_STREAM_TYPE, wantsActStream } from "../src/domain/act-stream";
 import { act } from "../src/worker/routes/act";
+import { heldStream } from "../src/worker/routes/act-stream";
 import { chat } from "../src/worker/routes/chat";
 import { chatProbeResponse } from "./chat-probe";
 import { transcribeProbeResponse } from "./transcribe-probe";
@@ -512,7 +514,7 @@ async function callModel(env: EvalEnv, evalSet: EvalSet, { c, method, strict, pr
   }
 }
 
-export default {
+const routes = {
   async fetch(request: Request, env: EvalEnv): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/read-page") {
@@ -586,5 +588,19 @@ export default {
     const read = readBody(body, evalSet);
     if (typeof read === "string") return json({ error: "bad_request", message: read }, 400);
     return callModel(env, evalSet, read);
+  },
+};
+
+// A runner that accepts the streamed form gets a reply that starts at once, because the fetch of Node stops after 300 s with no
+// headers. The envelope has the status and the body of the call (src/domain/act-stream.ts).
+async function held(reply: Promise<Response>): Promise<Response> {
+  const result = reply.then(async (response) => ({ status: response.status, body: (await response.json()) as unknown }));
+  return new Response(heldStream(result), { headers: { "Content-Type": ACT_STREAM_TYPE } });
+}
+
+export default {
+  async fetch(request: Request, env: EvalEnv): Promise<Response> {
+    const reply = routes.fetch(request, env);
+    return wantsActStream(request.headers.get("Accept")) ? held(reply) : reply;
   },
 };

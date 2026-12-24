@@ -285,7 +285,7 @@ describe("the errors of the chat route", () => {
   it("gives a kind when no model is there, or when the reply is not a stream", async () => {
     const none = (await send(undefined)).response;
     expect([none.status, await none.json()]).toMatchObject([502, { error: "no-binding" }]);
-    const whole = (await send(new FakeAi([{ reply: choicesReply(REPLY) }]))).response;
+    const whole = (await send(new FakeAi([{ whole: choicesReply(REPLY) }]))).response;
     expect([whole.status, await whole.json()]).toMatchObject([502, { error: "bad-reply" }]);
   });
 

@@ -112,7 +112,7 @@ describe("eval worker, POST /e1", () => {
     const { status, body } = await call(env, post({ caseId: first.id, method: "json" }));
     expect(status).toBe(200);
     expect(body).toMatchObject({ method: "json", strict: null, value: first.expected });
-    expect(Object.keys(ai.calls[0]?.inputs ?? {})).toEqual(["messages"]);
+    expect(Object.keys(ai.calls[0]?.inputs ?? {})).toEqual(["messages", "stream", "stream_options"]);
   });
 
   it("answers 429 with the error kind for a rate-limited call", async () => {

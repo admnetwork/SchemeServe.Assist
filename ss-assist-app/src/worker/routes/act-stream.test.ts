@@ -1,8 +1,9 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { choicesReply, clefChoiceReply, FakeAi, fakeStream, firstPart, platformError, reasoningPart, sse, SSE_DONE, textPart, withUsage, type FakeAiStep } from "../../../test/fake-ai";
+import { choicesReply, clefChoiceReply, FakeAi, fakeStream, firstPart, platformError, reasoningPart, sse, SSE_DONE, textPart, totalParts, withUsage, type FakeAiStep } from "../../../test/fake-ai";
 import { AUDIENCE, bundle, ISSUER, makeKeyPair, secret, signToken, validClaims, type TestKeyPair } from "../../../test/jwt";
 import { ACT_ACCEPT, ACT_STREAM_TYPE, ACT_WORKING_LINE, wholeActReply } from "../../domain/act-stream";
 import { USAGE_EVENT_HEADER } from "../../domain/usage/job-context";
+import { waitingPart, runParts } from "../../ui/privacy/personal-run";
 import worker, { type Env } from "../index";
 import { SILENCE_MS } from "./chat";
 
@@ -26,6 +27,7 @@ const BODY = { task: "find-personal", text: "Jane Testley runs the shop." };
 const ITEMS = [{ kind: "Person", quote: "Jane Testley" }];
 const NAMES = JSON.stringify({ items: ITEMS });
 
+type Fake = ReturnType<typeof fakeStream>;
 type Options = { body?: unknown; accept?: string; cookie?: string; signal?: AbortSignal };
 
 async function send(steps: FakeAiStep[], { body = BODY, accept = ACT_ACCEPT, cookie = `ss_access=${token}`, signal }: Options = {}) {
@@ -56,7 +58,7 @@ describe("POST /apps/assist/api/act, the streamed form", () => {
   it("sends a first line at once, and a line in each silence, for more than 5 minutes", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     const fake = fakeStream([sse(firstPart()), sse(reasoningPart("Made-up thought"))], "wait");
-    const { response } = await send([{ reply: fake.stream }]);
+    const { response, events, settled } = await send([{ reply: fake.stream }]);
     expect([response.status, typeOf(response)]).toEqual([200, ACT_STREAM_TYPE]);
     const reader = response.body!.getReader();
     const next = async () => new TextDecoder().decode((await reader.read()).value);
@@ -68,6 +70,9 @@ describe("POST /apps/assist/api/act, the streamed form", () => {
     }
     await reader.cancel();
     expect(vi.getTimerCount()).toBe(0);
+    vi.useRealTimers();
+    await settled();
+    expect(events).toHaveLength(1);
   });
 
   // Each step is a function, because a stream can be read one time only.
@@ -82,6 +87,8 @@ describe("POST /apps/assist/api/act, the streamed form", () => {
     quiet();
     const old = await send([step()], { accept: "application/json" });
     expect([old.response.status, typeOf(old.response)]).toEqual([status, "application/json"]);
+    await old.settled();
+    expect(old.events).toHaveLength(1);
     const { response, events, settled } = await send([step()]);
     expect([response.status, typeOf(response)]).toEqual([200, ACT_STREAM_TYPE]);
     const reply = await wholeActReply(response);
@@ -91,6 +98,74 @@ describe("POST /apps/assist/api/act, the streamed form", () => {
     expect({ ...body, durationMs: 0 }).toEqual({ ...((await old.response.json()) as object), durationMs: 0 });
     await settled();
     expect(events).toMatchObject([{ messageId: reply.headers.get(USAGE_EVENT_HEADER), responseStatusCode: status }]);
+  });
+
+  // The figures of the usage event. The record of Arden holds each number as a text.
+  const figures = (event: Record<string, unknown> | undefined) => {
+    const { outcome, promptTokens, cachedPromptTokens, completionTokens, neurons } = event?.requestParameters as Record<string, string>;
+    return { outcome, promptTokens, cachedPromptTokens, completionTokens, neurons: neurons === undefined ? undefined : Number(neurons) };
+  };
+  const neuronsFor = (input: number, cached: number, output: number) => ((input - cached) * 127273 + cached * 23636 + output * 400000) / 1_000_000;
+  // Each part has 2 output tokens of its own.
+  const PARTS = [sse(firstPart(600)), sse(reasoningPart("Made-up")), sse(reasoningPart(" thought"))];
+
+  it("gives the event the tokens of the total, after some working lines, and gives one event only", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    let platform!: ReadableStreamDefaultController<Uint8Array>;
+    const stream = new ReadableStream<Uint8Array>({ start: (controller) => void (platform = controller) });
+    const put = (chunk: string) => platform.enqueue(new TextEncoder().encode(chunk));
+    PARTS.forEach(put);
+    const { response, events, settled } = await send([{ reply: stream }]);
+    const text = response.text();
+    await vi.advanceTimersByTimeAsync(3 * SILENCE_MS);
+    [sse(textPart(NAMES, "stop")), ...totalParts(600, 6, 512).map(sse), SSE_DONE].forEach(put);
+    expect((await text).split("\n").filter((line) => line.includes("working"))).toHaveLength(4);
+    vi.useRealTimers();
+    await settled();
+    expect(events.map(figures)).toEqual([{ outcome: "ok", promptTokens: "600", cachedPromptTokens: "512", completionTokens: "6", neurons: neuronsFor(600, 512, 6) }]);
+  });
+
+  // The cached count comes at the end of a stream, so here it is absent, and not 0.
+  it.each<[string, () => Fake, "leave" | "read", string, number]>([
+    ["breaks", () => fakeStream(PARTS), "read", "unavailable", 502],
+    ["has a read that fails", () => fakeStream(PARTS, { error: new Error("Synthetic") }), "read", "failed", 502],
+    ["stops because the browser left", () => fakeStream(PARTS, "wait"), "leave", "stopped", 499],
+  ])("gives the event the tokens of the parts so far when the stream %s", async (_name, make, way, outcome, status) => {
+    quiet();
+    const fake = make();
+    const { response, events, settled } = await send([{ reply: fake.stream }]);
+    if (way === "read") await response.text();
+    else {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await response.body!.cancel();
+    }
+    await settled();
+    expect(events).toMatchObject([{ responseStatusCode: status }]);
+    expect(events.map(figures)).toEqual([{ outcome, promptTokens: "600", cachedPromptTokens: undefined, completionTokens: "4", neurons: neuronsFor(600, 0, 4) }]);
+  });
+
+  it("gives each automatic new try an event of its own", async () => {
+    quiet();
+    const steps: FakeAiStep[] = [{ reply: fakeStream(PARTS).stream }, { reply: withUsage(choicesReply(NAMES), 600, 30) }];
+    const all: Record<string, unknown>[] = [];
+    const parts = await runParts({
+      send: async (_url, init) => {
+        const { response, events, settled } = await send([steps.shift()!], { body: JSON.parse(String(init.body)) as unknown });
+        const reply = await wholeActReply(response);
+        await settled();
+        all.push(...events);
+        return reply;
+      },
+      signal: new AbortController().signal,
+      current: () => true,
+      text: BODY.text,
+      parts: [waitingPart({ number: 1, start: 0, end: BODY.text.length, fromLine: 1, toLine: 1 })],
+      onProgress: () => undefined,
+      retryWaits: { firstDelayMs: 0, stepMs: 0 },
+    });
+    expect(parts).toMatchObject([{ state: "answered", items: ITEMS }]);
+    expect(all.map(figures)).toMatchObject([{ outcome: "unavailable", completionTokens: "4" }, { outcome: "ok", completionTokens: "30" }]);
+    expect(new Set(all.map(({ messageId }) => messageId)).size).toBe(2);
   });
 
   it("uses the streamed form for a task of Clef too", async () => {

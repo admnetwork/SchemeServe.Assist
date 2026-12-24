@@ -361,6 +361,8 @@ describe("the eval Worker, POST /e3", () => {
     expect(ai.calls[0]!.inputs).toEqual({
       messages: extractFactsMessages(extract.submission),
       response_format: { type: "json_schema", json_schema: { name: E3_EXTRACT_OUTPUT_NAME, schema: EXTRACTION_SCHEMA, strict: true } },
+      stream: true,
+      stream_options: { include_usage: true },
     });
   });
 
@@ -378,6 +380,8 @@ describe("the eval Worker, POST /e3", () => {
       messages: mapSubmissionMessages(unit.context, facts, unit.submission),
       // Task 9h: the schema of the call lists the fact ids of the body in an enum, as the act route does.
       response_format: { type: "json_schema", json_schema: { name: E3_OUTPUT_NAME, schema: unitSchema(facts.map((fact) => fact.id)), strict: true } },
+      stream: true,
+      stream_options: { include_usage: true },
     });
   });
 

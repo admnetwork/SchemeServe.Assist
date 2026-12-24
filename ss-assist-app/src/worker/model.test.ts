@@ -145,7 +145,7 @@ describe("workersAiModel", () => {
     ["digits after two error names", new Error("Error: Invalid: 2024: Synthetic text"), "failed", undefined, undefined],
     ["a code field that is not 4 digits", Object.assign(new Error("x"), { code: 42, status: 99 }), "failed", undefined, undefined],
     ["a code field with text", Object.assign(new Error("x"), { code: "5007 Synthetic", status: "500" }), "failed", undefined, undefined],
-    ["a thrown text", "AiError: 5007: Synthetic platform text", "failed", undefined, undefined],
+    ["a thrown text", "AiError: 5007: Synthetic platform text", "failed", undefined, 5007],
   ] as const)("keeps the status and the code of %s as numbers only", async (_name, error, kind, status, code) => {
     const failure = await errorOf(error);
     expect(failure.kind).toBe(kind);

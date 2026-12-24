@@ -1,4 +1,5 @@
 import { isChatOn, type ChatFlagEnv } from "../domain/chat/flag";
+import { ACT_STREAM_TYPE } from "../domain/act-stream";
 import { CHAT_STREAM_TYPE } from "../domain/chat/stream";
 import { ENVIRONMENTS, environmentFromHostname, isEnvironmentName } from "../domain/environments";
 import { JOB_HEADER, parseJobContext, USAGE_EVENT_HEADER } from "../domain/usage/job-context";
@@ -6,7 +7,8 @@ import { checkAccess, isLocalDev, type AccessAllowed } from "./access";
 import { API_PATH, isApiPath, json, text, withPrivateCache, withSecurityHeaders } from "./headers";
 import { loadAccessConfig, type KeyEnv } from "./keys";
 import { workersAiDecider, workersAiModel, workersAiTranscriber, type ModelEnv } from "./model";
-import { act, type ActResult } from "./routes/act";
+import type { ActResult } from "./routes/act";
+import { actReply, type HeldReply } from "./routes/act-stream";
 import { chat, type ChatLimitEnv, type ChatStream } from "./routes/chat";
 import { convert } from "./routes/convert";
 import { session } from "./routes/session";
@@ -49,18 +51,24 @@ function usageOf(env: Env, access: AccessAllowed, host: string, jobHeader: strin
 }
 
 // Run a route that can call the platform, and report its usage. A route that throws still reports its calls, because
-// the calls cost money. A streamed reply reports at the end of its stream.
-async function measured(usage: Usage | undefined, run: () => Promise<ActResult | ChatStream>, ctx?: WaitContext): Promise<Response> {
+// the calls cost money. A streamed reply reports at the end of its stream. The envelope of an act reply names its event.
+async function measured(usage: Usage | undefined, run: (report: (result: ActResult) => string | undefined) => Promise<ActResult | ChatStream | HeldReply>, ctx?: WaitContext): Promise<Response> {
+  // A route that threw has no body.
+  const report = ({ status, body }: ActResult) => usage?.report(status, new TextEncoder().encode(JSON.stringify(body)).length);
   let result;
   try {
-    result = await run();
+    result = await run(report);
   } catch (error) {
     usage?.report(500, 0);
     throw error;
   }
+  if ("held" in result) {
+    ctx?.waitUntil(result.done);
+    return new Response(result.held, { headers: { "Content-Type": ACT_STREAM_TYPE } });
+  }
   if ("stream" in result) return streamed(result, usage, ctx);
   const response = json(result.body, result.status);
-  const eventId = usage?.report(result.status, new TextEncoder().encode(JSON.stringify(result.body)).length);
+  const eventId = report(result);
   if (eventId !== undefined) response.headers.set(USAGE_EVENT_HEADER, eventId);
   return response;
 }
@@ -98,7 +106,7 @@ async function api(request: Request, env: Env, pathname: string, access: AccessA
   if (pathname === `${API_PATH}/act`) {
     const model = workersAiModel(env, Date.now, collector?.modelCall);
     const decider = workersAiDecider(env, Date.now, collector?.modelCall);
-    return measured(usage, () => act(request, env, access, model, decider, collector));
+    return measured(usage, (report) => actReply(request, env, access, model, decider, collector, report), ctx);
   }
   if (pathname === `${API_PATH}/chat`) {
     return measured(usage, () => chat(request, env, access, workersAiModel(env, Date.now, collector?.modelCall), collector), ctx);
@@ -150,8 +158,8 @@ export default {
     // Local dev mode has no verified site and no verified user, so it measures nothing.
     const usage = access === "local" || ctx === undefined ? undefined : usageOf(env, access, url.host, request.headers.get(JOB_HEADER), ctx);
     const reply = api(request, env, url.pathname, access, usage, ctx);
-    // The browser can leave during a long model call, and the platform can then cancel the request. The neurons are
-    // spent, so hold the request open for the call and its event. The platform gives at most 30 s more.
+    // The browser can leave during a long model call, and the platform can then cancel the request. The route stops the call. The
+    // neurons are spent, so hold the request open for the event. The platform gives at most 30 s more.
     // https://developers.cloudflare.com/workers/runtime-apis/context/#waituntil
     if (usage !== undefined) ctx?.waitUntil(reply.catch(() => undefined));
     return withSecurityHeaders(withPrivateCache(await reply, false), bases);

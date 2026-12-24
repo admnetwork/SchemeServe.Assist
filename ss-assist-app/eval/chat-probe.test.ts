@@ -70,7 +70,7 @@ describe("POST /chat-probe", () => {
 
   it("gives a reply that is not a stream as one reply line", async () => {
     const reply = { choices: [{ message: { content: "Whole" } }] };
-    const { lines } = await call({ scenario: "answer", effort: "low" }, [{ reply }]);
+    const { lines } = await call({ scenario: "answer", effort: "low" }, [{ whole: reply }]);
     expect(lines.slice(1)).toMatchObject([{ type: "open", stream: false }, { type: "reply", value: reply }, { type: "end" }]);
   });
 

@@ -10,6 +10,7 @@
 // The lines and the summary hold the text that the model read. Write them to inputs/, which git ignores. The runner
 // sends the page id "vision~page-<n>" and never the file name. It never calls SchemeServe.
 
+import { ACT_ACCEPT, wholeActReply } from "../src/domain/act-stream";
 import { judgePage, pageOptions, VISION_CALL_LIMIT_MS } from "../src/domain/ingest/page-vision";
 import { layoutPdf, type UnreadReason } from "../src/domain/ingest/pdf-layout";
 import { readPdfPages, type PdfJsLib } from "../src/ui/ingest/pdf-text";
@@ -158,12 +159,14 @@ export async function runVision(args: VisionArgs, outDir: string, deps: VisionDe
         controller.abort();
       }, deps.limitMs ?? VISION_CALL_LIMIT_MS);
       try {
-        const response = await deps.fetch(`${args.baseUrl}/read-page`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(body),
-          signal: controller.signal,
-        });
+        const response = await wholeActReply(
+          await deps.fetch(`${args.baseUrl}/read-page`, {
+            method: "POST",
+            headers: { "content-type": "application/json", accept: ACT_ACCEPT },
+            body: JSON.stringify(body),
+            signal: controller.signal,
+          }),
+        );
         const parsed: unknown = await response.json();
         if (isObject(parsed)) record = parsed;
       } catch {

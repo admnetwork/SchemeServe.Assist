@@ -343,7 +343,7 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
     await worker.fetch(post(DEV, { raw: editBody() }), env);
     const call = ai.calls[0]!;
     expect(call.model).toBe(MODEL);
-    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "response_format"]);
+    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "response_format", "stream", "stream_options"]);
     expect(call.inputs.response_format).toEqual({
       type: "json_schema",
       json_schema: { name: "one_change", schema: CHANGES_SCHEMA, strict: true },
@@ -754,7 +754,7 @@ describe("POST /apps/assist/api/act, task rules-request", () => {
     await worker.fetch(post(DEV, { raw: rulesBody() }), env);
     const call = ai.calls[0]!;
     expect(call.model).toBe(MODEL);
-    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "response_format"]);
+    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "response_format", "stream", "stream_options"]);
     expect(call.inputs.response_format).toEqual({
       type: "json_schema",
       json_schema: { name: "view_request", schema: VIEW_REQUEST_SCHEMA, strict: true },
@@ -978,7 +978,7 @@ describe("POST /apps/assist/api/act, task case-request", () => {
     await worker.fetch(post(DEV, { raw: caseBody() }), env);
     const call = ai.calls[0]!;
     expect(call.model).toBe(MODEL);
-    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "response_format"]);
+    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "response_format", "stream", "stream_options"]);
     expect(call.inputs.response_format).toEqual({
       type: "json_schema",
       json_schema: { name: "case_request", schema: CASE_REQUEST_SCHEMA, strict: true },

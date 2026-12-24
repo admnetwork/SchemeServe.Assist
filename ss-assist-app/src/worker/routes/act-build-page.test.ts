@@ -106,7 +106,7 @@ describe("POST /apps/assist/api/act, task build-page", () => {
     await build(env);
     const call = ai.calls[0]!;
     expect(call.model).toBe(MODEL);
-    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "response_format"]);
+    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "response_format", "stream", "stream_options"]);
     expect(call.inputs.response_format).toEqual({
       type: "json_schema",
       json_schema: { name: BUILD_PAGE_OUTPUT_NAME, schema: sectionReplySchema(null), strict: true },

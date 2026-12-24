@@ -88,7 +88,7 @@ describe("POST /apps/assist/api/act, task build-plan", () => {
     await plan(env);
     const call = ai.calls[0]!;
     expect(call.model).toBe(MODEL);
-    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "response_format"]);
+    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "response_format", "stream", "stream_options"]);
     expect(call.inputs.response_format).toEqual({
       type: "json_schema",
       json_schema: { name: BUILD_PLAN_OUTPUT_NAME, schema: planSchema(SECTIONS.map((section) => section.id)), strict: true },

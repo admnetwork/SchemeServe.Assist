@@ -23,6 +23,7 @@
 // section gets the names of the set so far, so its body comes from the lines before it (e4/build.ts). E4 starts only when no other test run is active.
 // Progress text holds counts only. It never holds request text or a reply.
 
+import { ACT_ACCEPT, wholeActReply } from "../src/domain/act-stream";
 import type { InsurerList, SchemeInsurer } from "../src/domain/change/insurers";
 import { lookupIds, type DataLookup } from "../src/domain/change/lookups";
 import { parseOneChange, type LoadedLookups, type OneChange } from "../src/domain/change/one-change";
@@ -102,7 +103,7 @@ export const CONFIGURATIONS: readonly Configuration[] = [
   { key: "json", method: "json" },
 ];
 
-// The configurations of a run with no --methods. tools with strict on hangs to the time limit of about 235 s
+// The configurations of a run with no --methods. tools with strict on did not finish when a call did not stream
 // (docs/model-results.md), so only its name in --methods runs it.
 export const DEFAULT_CONFIGURATIONS: readonly Configuration[] = CONFIGURATIONS.filter((config) => config.key !== "tools:strict-on");
 
@@ -294,7 +295,7 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
 
   const post = async (body: Record<string, unknown>): Promise<Response> => {
     try {
-      return await options.fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      return await wholeActReply(await options.fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Accept: ACT_ACCEPT }, body: JSON.stringify(body) }));
     } catch {
       throw new Error(`The eval Worker did not answer at ${options.baseUrl}. Start it with pnpm eval:worker.`);
     }
