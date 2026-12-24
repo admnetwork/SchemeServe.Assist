@@ -210,9 +210,9 @@ export type QuoteInput = {
   // check.
   openRequestIssues: number;
   // The names of the answers that can hold a made-up value of the clean copy (slice 13 Task 44). They block Confirm.
-  madeUpAnswers: readonly string[];
+  madeUpAnswers?: readonly string[];
   // True when the model mapped a clean copy. The attached file is the original.
-  fromCleanCopy: boolean;
+  fromCleanCopy?: boolean;
   // The question set of the scheme. The proposed new client reads its Client.* questions (slice 5 Task 20).
   set: QuestionSet;
   adjustment?: AdjustmentQuote;

@@ -1,3 +1,4 @@
+import { bundleText, fileSections } from "../ingest/file-bundle";
 import { describe, expect, it } from "vitest";
 import { hasRealContact } from "../synthetic/people";
 import { findPersonal, type ModelItem } from "./find";
@@ -293,3 +294,21 @@ it("makes the copy of a long document in a short time", () => {
   expect(performance.now() - started).toBeLessThan(2000);
   expect(copy.text).not.toContain("Penworth");
 }, 20_000);
+
+describe("the names of the files of a bundle", () => {
+  const { text } = bundleText([
+    { name: "Penworth proposal.PDF", kind: "pdf", text: "Roof: thatch" },
+    { name: "claims-of-jane", kind: "text", text: "None, says Penworth proposal.PDF" },
+  ] as Parameters<typeof bundleText>[0])!;
+
+  it("keeps the number and the kind of each file, and the lines", () => {
+    const copy = cleanCopy(readSource(text, false, true), [], new Map(), SEED);
+    expect(fileSections(copy.text)?.map(({ name }) => name)).toEqual(["file-1.pdf", "file-2"]);
+    expect(copy.text.split("\n")).toHaveLength(text.split("\n").length);
+    expect(copy.text).toContain("Roof: thatch");
+  });
+
+  it("changes no name in a text that is no bundle", () => {
+    expect(cleanCopy(readSource(text, false), [], new Map(), SEED).text).toContain("Penworth proposal.PDF");
+  });
+});
