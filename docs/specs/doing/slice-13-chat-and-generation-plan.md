@@ -605,13 +605,22 @@ H: 45 -> 46    47    48 (docs, last)
 **Built (2026-12-24):**
 - The log belongs to the session object, in `src/client/session-log.ts`. `sessionLog(session)` gives the lines and the count of the older lines that went away. The log keeps the last 500 lines.
 - `src/client/api.ts` adds one line for each SchemeServe request, and for each call that it refuses. `loggedFetch` adds the lines of the Assist calls, the token refresh, and the template files.
+- Two requests go past the log, because no session exists at that time: `POST /auth/token` of the sign-in, and `GET /apps/assist/api/session` of the page start.
+- An Assist call has a line with its status at once. If its body has an error code, breaks, or is not JSON, a second line has that code. The two lines have the same `call` number.
+- A chat reply has a line at its end, also a good end. Its time is that of the whole model call.
 - The route names are a fixed list in `src/domain/session-log/routes.ts`. A URL that is not in the list gets the name "other".
 - A line also has its time, because the report of Task 23 needs it. It has no check id.
 - Core gives its correlation id in the reply header `x-ss-correlationid`, but its CORS policy does not expose the header. So a line has the id only when the call has a job, or when the browser can read the header.
 
 **Open question (Nic):** How does a read with no job get a correlation id in the log? Until Nic decides, the rule of slice 14 stays: such a call sends no id, and its line shows none.
 - Option A: Core exposes the header `x-ss-correlationid` to the browser. This needs a Core request. Core sets the header in `SchemeServe.BaseApi/Middleware/RequestInfoHeader.cs:37`. The CORS policy in `SchemeServe.BaseApi/Startup.cs:293-299` names no exposed header.
-- Option B: Assist sends a new GUID on each call with no job. This needs no Core change, but it changes the decision of slice 14.
+  - This option is weak on failures. `SchemeServe.BaseApi/Middleware/ExceptionWriter.cs:88` clears the response, and that removes the header. A ProblemDetails error has the id in its body (`Startup.cs:832`), but only those errors do.
+- Option B (recommended): Assist sends a new GUID on each call with no job. This needs no Core change, but it changes the decision of slice 14.
+  - Core accepts the id of the request (`RequestInfoHeader.cs:25-37`). It writes that id in its log (`SchemeServe.Libs/SchemeServe.Core.ArdenLogging/Middleware/ArdenLoggingInterceptor.cs:69-72`, `:86`).
+
+**For Tasks 22 and 23:**
+- Show `droppedText(dropped)` with the lines, so that the reader knows when older lines went away.
+- Read `sessionLog(session)` at the time of use, and do not store the view. An old view keeps its lines after sign-out.
 
 **Dependencies:** Task 10
 

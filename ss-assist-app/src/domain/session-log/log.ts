@@ -15,9 +15,9 @@ const ERROR_CODES = [
   // The failures of the SchemeServe client (ApiFailureKind in src/client/api.ts).
   "signed-out", "unknown-base", "bad-path", "auth-route", "read-only", "no-token", "network", "unauthorized", "unauthorized-after-send",
   "timeout", "session-ended", "http", "bad-json", "bad-request",
-  // The codes of the Assist Worker (src/worker/) and of a chat reply (src/domain/chat/stream.ts, src/ui/chat/send-chat.ts).
+  // The codes of the Assist Worker (error-codes.test.ts in src/worker/ checks them) and of a chat reply (src/domain/chat/stream.ts, src/ui/chat/send-chat.ts).
   "access_unavailable", "bad-reply", "bad_request", "conversion_failed", "convert_unavailable", "failed", "forbidden", "forbidden_origin",
-  "internal", "limit_unavailable", "limited-token", "lost", "method_not_allowed", "no_account", "no-binding", "not_convertible", "not_found", "not-hidden",
+  "internal", "invalid_proposal", "limit_unavailable", "limited-token", "lost", "method_not_allowed", "no_account", "no-binding", "not_convertible", "not_found", "not-hidden",
   "rate-limited", "rate_limited", "refused", "time-limit", "too-large", "too_large", "too_large_for_model", "too_long", "too-many-requests",
   "unauthenticated", "unavailable", "unknown_environment", "unreachable", "unreadable-audio", "unreadable_body", "unsupported_media_type",
   "unsupported_type",
@@ -65,6 +65,8 @@ export type LogLine = Readonly<{
   ms?: number;
   code?: ErrorCode;
   correlationId?: string;
+  // The number of an Assist call in this page. Two lines with one number are one call: the status first, then its body.
+  call?: number;
 }>;
 
 // method, url, and name are for the lists only. A line never holds them.
@@ -75,7 +77,7 @@ export type LogInput = Readonly<
     // tools is the registry of the chat tools. The model gives name, so the line takes the name of the registry.
     | { kind: "tool"; name: string; tools: readonly Readonly<{ name: string }>[] }
     | { kind: "chat" }
-  ) & { status?: number; ms?: number; code?: ErrorCode; correlationId?: string }
+  ) & { status?: number; ms?: number; code?: ErrorCode; correlationId?: string; call?: number }
 >;
 
 function sourceOf(input: LogInput): Pick<LogLine, "action" | "stage" | "route"> {
@@ -98,7 +100,7 @@ function sourceOf(input: LogInput): Pick<LogLine, "action" | "stage" | "route"> 
 const isIn = (value: unknown, from: number, to: number): value is number => typeof value === "number" && value >= from && value <= to;
 
 function lineOf(input: LogInput, at: number): LogLine {
-  const { status, ms, code, correlationId } = input;
+  const { status, ms, code, correlationId, call } = input;
   return Object.freeze({
     at,
     ...sourceOf(input),
@@ -106,6 +108,7 @@ function lineOf(input: LogInput, at: number): LogLine {
     ...(isIn(ms, 0, MAX_MS) ? { ms: Math.round(ms) } : {}),
     ...(code === undefined ? {} : { code: errorCodeOf(code) }),
     ...(isGuid(correlationId) ? { correlationId } : {}),
+    ...(isIn(call, 1, Number.MAX_SAFE_INTEGER) && Number.isInteger(call) ? { call } : {}),
   });
 }
 

@@ -126,6 +126,8 @@ type Turn = {
   unknown: ReadonlySet<string>;
   // What the request of the last model reply with calls could hold.
   asked?: CallStamp;
+  // The log line of the model call that runs now.
+  log?: ReturnType<typeof startLine>;
   // The count of the model calls and the earlier tool calls.
   state: TurnState;
   // The text of the model call that runs now.
@@ -283,8 +285,18 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
     return true;
   }, []);
 
-  // A reply that did not end well, for the session log.
-  const logReply = useCallback((turn: Turn, code: ErrorCode) => startLine(session)(() => ({ kind: "chat", code, correlationId: turn.job.jobId })), [session]);
+  // The end of a reply, for the session log. The time is that of the whole model call. A pause has no model call, so its line
+  // has no time.
+  const logReply = useCallback(
+    (turn: Turn, code?: ErrorCode) => {
+      const { log } = turn;
+      turn.log = undefined;
+      const line = { kind: "chat", code, correlationId: turn.job.jobId } as const;
+      if (log) log(() => line);
+      else startLine(session)(() => ({ ...line, ms: undefined }));
+    },
+    [session],
+  );
 
   // The turn runs no more. The reply shows the note.
   const rest = useCallback((turn: Turn, note: string | undefined, said: string) => {
@@ -412,6 +424,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
           // With no labels, sendChat sends nothing.
           const privacy: ChatPrivacy = turn.hide ? { data: "hide", labels: reason === undefined ? labels : undefined } : { data: "real" };
           for (const part of turn.parts.values()) reply.setTool(part, { hidden: turn.hide });
+          turn.log = startLine(session);
           for await (const event of sendChat(send, body, turn.controller.signal, privacy)) {
             if (!isCurrent(turn)) return;
             if (event.type === "thinking") {
@@ -422,6 +435,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
             } else if (event.type === "end" && event.end === "complete") {
               asked = event.calls;
               turn.unknown = event.unknown;
+              logReply(turn);
             } else {
               const cut = event.type === "end";
               logReply(turn, cut ? "cut" : event.error);
@@ -472,7 +486,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
         }
       }
     },
-    [jobs, isCurrent, runCalls, tellScheme, contextNow, keepText, closeCalls, rest, wait, dataNow, labels, whyNot, logReply],
+    [jobs, isCurrent, runCalls, tellScheme, contextNow, keepText, closeCalls, rest, wait, dataNow, labels, whyNot, logReply, session],
   );
 
   // End the turn that runs, and the turn that waits. Nothing of them comes later. A stop keeps the text so far.

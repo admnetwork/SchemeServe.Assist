@@ -102,7 +102,10 @@ describe("the path to the chat route", () => {
       Object.entries(sources)
         .filter(([, text]) => part.test(code(text)))
         .map(([path]) => path.split("/").at(-1));
-    expect(using(/api\/chat|CHAT_ROUTE/)).toEqual(["send-chat.ts"]);
+    // The route list of the session log names the route. It sends nothing, and its export is not a URL to send to.
+    const [names] = Object.entries(sources).filter(([path]) => path.endsWith("/domain/session-log/routes.ts")).map(([, source]) => code(source));
+    expect(names).not.toMatch(/\b(?:fetch|send)\b|XMLHttpRequest|sendBeacon|export const ROUTES\b/);
+    expect(using(/api\/chat|CHAT_ROUTE/).sort()).toEqual(["routes.ts", "send-chat.ts"]);
     expect(using(/\bsendChat\(/).sort()).toEqual(["send-chat.ts", "useChat.ts"]);
     // One fetch, and its body comes from outgoingText.
     const [text] = Object.entries(sources).filter(([path]) => path.endsWith("/send-chat.ts")).map(([, source]) => code(source));
