@@ -3,7 +3,7 @@ import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "
 import { afterEach, expect, it, vi } from "vitest";
 import { buildJobs } from "../../../test/build-hand-over";
 import type { FakeFetch } from "../../../test/fake-fetch";
-import { addPage, planReply, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
+import { addPage, addTable, item, planReply, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
 import { checklistOf, correction, kennel, list, q, rows, sectionsOf, version, when } from "../../../test/spec-kennel";
 import { buildIds } from "../../domain/build/built-bundle";
 import { TICK_TEXT } from "../../domain/build/spec-compare";
@@ -191,4 +191,31 @@ it("says in plain words that two system names differ only in capital letters", (
   const text = items(CORRECTION_TEXT.notUsed).join();
   expect(text).toMatch(/"Vet name"/);
   expect(text).not.toMatch(/"(Kennel|Vet) name" differs only in case|kennelname/i);
+});
+
+// The covers of a boat (Nic, 2026-12-24): a cover with its sum insured for each item is asked in each item.
+function marina(note: string, more: object[] = []) {
+  const bodies = [rows("B1 | Boat name | Text | Yes | ", "B2 | Hull sum insured | Money | Conditional | Required if hull cover required is yes"), rows(`C1 | Hull cover required? | Yes/No | Yes | ${note}`)];
+  const boats = addTable("PageKennel", "BoatsTbl", [], { text: "Boats", columns: [item("BoatName", { text: "Boat name" }), item("HullSI", { text: "Hull sum insured", controlType: "Money" }), ...more] });
+  const build = kennel({ operations: [boats] }, { operations: [q("HullYN", "Hull cover required?", "YesNo")], conditions: [when("HullYN", ["Yes"], "BoatsTbl_HullSI")] });
+  render(<SpecCorrection corrections={startCorrections(build, checklistOf(...bodies))} sections={sectionsOf(...bodies)} off={false} canCorrectAgain={false} onCorrectAgain={vi.fn()} />);
+}
+
+it("names each cover that Assist asks in each item, with the reason and no form name", () => {
+  marina("Applies per boat");
+  const changes = items(CORRECTION_TEXT.changed).join("\n");
+  expect(changes).toContain('"Hull cover required?" is now asked for each item of "Boats", because "Hull sum insured" is there.');
+  expect(changes).not.toMatch(/does not say clearly|BoatsTbl|HullYN/);
+});
+
+it("says when the words of the specification are not clear about a cover that moved", () => {
+  marina("");
+  expect(items(CORRECTION_TEXT.changed).join("\n")).toContain("The specification does not say clearly if this cover is for each item or for the whole policy.");
+});
+
+it("gives the person a cover that Assist did not move", () => {
+  marina("", [item("HullYN", { text: "Hull type" })]);
+  const texts = items(CORRECTION_TEXT.notMoved).join("\n");
+  expect(texts).toContain('"Hull cover required?" is asked one time for the policy, but "Hull sum insured" is asked for each item of "Boats".');
+  expect(texts).not.toMatch(/BoatsTbl|HullYN/);
 });
