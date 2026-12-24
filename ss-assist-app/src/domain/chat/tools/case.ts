@@ -1,5 +1,6 @@
 import { answerNames, answerRows } from "../../case/answers";
 import { REFERRED_NO_READABLE_REASON } from "../../case/referrals";
+import { COMPOSITE_SUFFIXES } from "../../question-set/control-types";
 import type { ParseIssue } from "../../question-set/parse";
 import { buildNameIndex } from "../../question-set/names";
 import { parseQuestionSet } from "../../question-set/parse";
@@ -126,6 +127,25 @@ export const readCase: ChatTool<Record<string, never>> = {
 
 const ROW = /_Row#\d+$/i;
 
+// The question and the row that a part of the name of a person belongs to, such as Proposer for Proposer_Title. Null for each other
+// answer. Core makes these parts for a name question.
+const NAME_PART = new RegExp(`^(.+)_(?:${COMPOSITE_SUFFIXES["Client.ContactName"]!.join("|")})(_Row#\\d+)?$`, "i");
+function personOf(name: string): string | null {
+  const found = NAME_PART.exec(name);
+  return found === null ? null : `${found[1]}${found[2] ?? ""}`.toLowerCase();
+}
+
+// The rows that match, and the other parts of the name of each person in them. A name with no title makes the model guess one.
+function withWholeNames<T extends { name: string }>(all: readonly T[], matches: (row: T) => boolean): (T & { added?: true })[] {
+  const found = new Set(all.filter(matches));
+  const people = new Set([...found].map(({ name }) => personOf(name)));
+  return all.flatMap((row): (T & { added?: true })[] => {
+    if (found.has(row)) return [row];
+    const person = personOf(row.name);
+    return person !== null && people.has(person) ? [{ ...row, added: true }] : [];
+  });
+}
+
 export const readCaseAnswers: ChatTool<{ text?: string; from?: number }> = {
   name: "read_case_answers",
   class: "read",
@@ -171,7 +191,7 @@ export const readCaseAnswers: ChatTool<{ text?: string; from?: number }> = {
       return { ...about, value: safe ?? undefined, withheld: true };
     });
     const wanted = text?.toLowerCase();
-    const found = wanted === undefined ? all : all.filter((row) => [row.question, row.name, "value" in row ? row.value : null].some((part) => part?.toLowerCase().includes(wanted)));
+    const found = wanted === undefined ? all : withWholeNames(all, (row) => [row.question, row.name, "value" in row ? row.value : null].some((part) => part?.toLowerCase().includes(wanted)));
     const page = pageFrom(found, from, "answer");
     if (!page) return pastEnd(found.length);
     const personal = personalOf(openCase, set);
@@ -189,6 +209,7 @@ export const readCaseAnswers: ChatTool<{ text?: string; from?: number }> = {
               ]
             : [page.note]),
           ...(wanted === undefined ? [] : [`Only the answers that match the text are in the list. The case has ${counted(all.length, "answer")}.`]),
+          ...(found.some((row) => "added" in row) ? ["added is true for an answer that does not match the text. It is another part of the name of a person who matches."] : []),
           "The answers are those of the latest record. question is the text of the Published question set. deletedRow is true for a table row that the person deleted.",
           "withheld is true where code held back a value. It can be a password, a key, or bank details.",
           ...(hide && unknown > 0 ? ["notInSet is true for an answer whose question is not in the Published question set. Its value is not in the list, because code cannot hide the personal data in it."] : []),

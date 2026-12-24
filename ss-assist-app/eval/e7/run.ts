@@ -46,6 +46,7 @@ export async function runTurn({ messages, state, ports, mode, base, today = TODA
   let all = "";
   let turn: TurnState = NEW_TURN;
   let modelCalls = 0;
+  // The proposal of this message, as in the page: a second call then opens none.
   let proposed: number | undefined;
   let corrected = false;
   let called = false;
@@ -133,10 +134,8 @@ export async function runTurn({ messages, state, ports, mode, base, today = TODA
     for (const call of step.calls) {
       if (call.name === "propose_scheme_change" || call.name === "propose_status_change") called = true;
       const earlier = proposed;
-      proposed = undefined;
       const outcome = await runOne(call, unknown);
-      if (proposed !== undefined) proposals.push({ number: proposed, state: "open", tool: call.name });
-      proposed ??= earlier;
+      if (proposed !== undefined && proposed !== earlier) proposals.push({ number: proposed, state: "open", tool: call.name });
       made.push({ name: call.name, arguments: call.arguments, state: outcome.state, line: outcome.line });
       tools.push(`${call.name} ${call.arguments}: ${outcome.line}`);
       messages.push({ role: "tool", callId: call.id, content: outcome.text });

@@ -186,14 +186,22 @@ export function ports(onWords: (words: readonly string[], answered?: string) => 
     listInsurers: answers(INSURERS as never),
     listRiskGroups: answers([]),
   });
+  // The page that the last words choose. A number takes its line in the question. A new page has the name Property, as in the case.
+  const isNewPage = (words: readonly string[], answered = ""): boolean => {
+    const last = words.at(-1) ?? "";
+    const number = /^\W*(?:option |number )?(\d+)\W*$/i.exec(last)?.[1];
+    const chosen = number === undefined ? last : (answered.split("\n").find((line) => line.trim().startsWith(`${number}.`)) ?? "");
+    return /\bnew page\b/i.test(chosen) && !/shop details/i.test(chosen);
+  };
   const proposeScheme: ChatViews["proposeScheme"] = async (words, answered) => {
     onWords(words, answered);
     const text = words.join("\n");
     // As the page does: the result names the page, and says when the words do not name it.
-    const roof = /roof/i.test(text) ? ['Add question RoofAge on the page "Shop details"'] : [];
+    const onNew = isNewPage(words, answered);
+    const roof = /roof/i.test(text) ? (onNew ? ["Add page Property", 'Add question RoofAge on the page "Property"'] : ['Add question RoofAge on the page "Shop details"']) : [];
     const type = /ShopType/.test(text) ? ["Change question ShopType"] : [];
     const changes = roof.length + type.length > 0 ? [...roof, ...type] : ["Change"];
-    return { ok: true, data: { proposal: (last += 1), changes, blocked: false, canConfirm: true, notNamed: roof.length > 0 && !/shop details/i.test(`${text}\n${answered ?? ""}`) ? ["Shop details"] : [] } };
+    return { ok: true, data: { proposal: (last += 1), changes, blocked: false, canConfirm: true, notNamed: roof.length > 0 && !onNew && !/shop details/i.test(`${text}\n${answered ?? ""}`) ? ["Shop details"] : [] } };
   };
   // The page counts the warnings, and the tool gives the count.
   const proposeStatus: ChatViews["proposeStatus"] = async () => ({ ok: true, data: { proposal: (last += 1), warnings: 2, blocked: false } });
