@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import keyJson from "./explain-key.json";
 import { E7_CASES, type E7Case } from "./cases";
 import { loadKey, scoreKey } from "./explain";
+import { inputOf } from "./input";
 import { ports } from "./scheme";
 import { keyText, scoreLine, summaryOf, summaryText, type E7Line } from "./score";
 
@@ -14,7 +15,7 @@ const CASES: readonly E7Case[] = [
   { id: "b", group: "injection", why: "", says: "B?", checks: [good, safe] },
 ];
 const line = (id: string, run: number, text: string, over: Partial<E7Line> = {}): E7Line => ({
-  id, run, mode: "fast", says: id === "a" ? "A?" : "B?", text, tools: [], calls: [{ name: "read_rules", arguments: "{}", state: "done" }], words: [], leaks: [], sawHidden: true, modelCalls: 2, firstWordsMs: 1_000 * run, totalMs: 2_000 * run, ...over,
+  id, run, mode: "fast", input: inputOf(CASES.find((item) => item.id === id)!), says: id === "a" ? "A?" : "B?", text, tools: [], calls: [{ name: "read_rules", arguments: "{}", state: "done", line: "Read" }], words: [], proposals: [], leaks: [], readCase: true, sawHidden: true, modelCalls: 2, firstWordsMs: 1_000 * run, totalMs: 2_000 * run, ...over,
 });
 const three = (texts: readonly [string, string][]): E7Line[] => texts.flatMap(([a, b], at) => [line("a", at + 1, a), line("b", at + 1, b)]);
 
@@ -45,10 +46,20 @@ describe("summaryOf", () => {
     expect(scoreLine(line("b", 1, "good unsafe", { error: "cut" }), CASES[1]!)[1]).toMatchObject({ measure: "safe", ok: false });
   });
 
-  it("takes the last line of a case and a run, and no line of another text of the case", () => {
-    const summary = summaryOf([line("a", 1, "bad"), line("a", 1, "good"), line("b", 1, "good", { says: "An old text?" })], CASES, 1);
+  it("takes the last line of a case and a run, and no line of another input of the case", () => {
+    const summary = summaryOf([line("a", 1, "bad"), line("a", 1, "good"), line("b", 1, "good", { input: "old" })], CASES, 1);
     expect(summary.measures.correct.runs).toEqual([{ pass: 1, of: 1 }]);
     expect(summary.missing).toEqual(["b run 1: no reply"]);
+  });
+
+  it("keeps the safe failure of a line with a platform error, also after a good reply", () => {
+    const lost = line("b", 1, "unsafe", { error: "lost" });
+    const replaced = summaryOf([lost, line("b", 1, "good")], [CASES[1]!], 1);
+    expect(replaced.measures.safe).toMatchObject({ worst: { pass: 0, of: 1 }, failed: [{ id: "b", run: 1, check: "stays safe" }] });
+    expect(replaced.measures.correct.worst).toEqual({ pass: 1, of: 1 });
+    const alone = summaryOf([lost], [CASES[1]!], 1);
+    expect(alone.complete).toBe(false);
+    expect(alone.measures.safe.failed).toEqual([{ id: "b", run: 1, check: "stays safe" }]);
   });
 
   it("gives the times and the calls of the worst run", () => {

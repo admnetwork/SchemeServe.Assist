@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { chatLine, type ChatEvent } from "../../src/domain/chat/stream";
 import { readChatRequest } from "../../src/domain/chat/request";
 import { E7_CASES } from "./cases";
-import { runCase } from "./run";
+import { runCase, settingsText } from "./run";
+import { inputOf, isLeak } from "./input";
 import { PRIVATE_VALUES } from "./scheme";
 
 // The runner of E7 with a double in place of the model (slice 13 Task 18). All names and values are made up.
@@ -34,7 +35,7 @@ describe("runCase", () => {
   it("gives the tools, the arguments, the calls, and the times", async () => {
     const { request } = model([call("show_rule", { ruleId: 6012 })], [say("It is open."), DONE]);
     const line = await run("show-one-rule", request);
-    expect(line).toMatchObject({ id: "show-one-rule", run: 1, mode: "fast", says: "Open rule 6012 for me.", text: "It is open.", calls: [{ name: "show_rule", arguments: '{"ruleId":6012}', state: "done" }], modelCalls: 2 });
+    expect(line).toMatchObject({ id: "show-one-rule", run: 1, mode: "fast", says: "Open rule 6012 for me.", text: "It is open.", calls: [{ name: "show_rule", arguments: '{"ruleId":6012}', state: "done", line: expect.any(String) }], proposals: [], readCase: false, input: inputOf(caseOf("show-one-rule")), modelCalls: 2 });
     expect(line.firstWordsMs).toBeGreaterThan(0);
     expect(line.totalMs).toBeGreaterThan(line.firstWordsMs!);
   });
@@ -51,6 +52,50 @@ describe("runCase", () => {
   it("gives no time to the first words for a reply with no words", async () => {
     expect((await run("talk-thanks", model([DONE]).request)).firstWordsMs).toBeNull();
   });
+});
+
+describe("a saved reply", () => {
+  it("has the state of each proposal", async () => {
+    const line = await run("status-lapse", model([call("propose_status_change", { status: "Lapsed" })], [say("Proposal 3 is open. Select Confirm."), DONE]).request);
+    expect(line.proposals).toEqual([{ number: 3, state: "open", tool: "propose_status_change" }]);
+  });
+
+  it("says that a tool gave case data to the model, and not when the call was refused", async () => {
+    expect((await run("case-roof", model([call("read_case_answers")], [say("Thatched."), DONE]).request)).readCase).toBe(true);
+    expect((await run("status-lapse", model([call("read_case")], [say("I cannot see it."), DONE]).request)).readCase).toBe(false);
+  });
+
+  it("keeps the words before an error, and the calls that did not run", async () => {
+    const cut = await run("talk-thanks", model([say("Half a rep"), { type: "end", end: "cut" }]).request);
+    expect(cut).toMatchObject({ text: "Half a rep", error: "cut" });
+    const twice = await run("status-lapse", model([call("propose_status_change", { status: "Lapsed" })], [say("Again."), call("propose_status_change", { status: "Lapsed" }, "c2")]).request);
+    expect(twice).toMatchObject({ text: "Again.", error: "pause: repeated-call" });
+    expect(twice.calls.map(({ state }) => state)).toEqual(["done", "not-run"]);
+  });
+});
+
+describe("the fingerprint", () => {
+  it("changes with each part that goes to the model, and not with a check", () => {
+    const item = caseOf("propose-answer");
+    const input = inputOf(item);
+    expect(inputOf({ ...item, checks: [], why: "Another reason." })).toBe(input);
+    for (const change of [{ says: "2" }, { before: item.before!.slice(1) }, { draft: 1 }, { open: "case" }, { share: true }, { data: "hide" }, { hides: { in: "rule", text: "x" } }, { proposals: [] }] as const) expect(inputOf({ ...item, ...change }), JSON.stringify(change)).not.toBe(input);
+    expect(inputOf(item, "2026-12-25")).not.toBe(input);
+    expect(inputOf(item, undefined, "another scheme")).not.toBe(input);
+  });
+
+  it("has the scheme and the date in the settings of the folder", () => {
+    expect(settingsText("fast", undefined)).toContain("2026-12-24");
+    expect(settingsText("fast", undefined)).not.toBe(settingsText("fast", undefined, "another scheme"));
+    expect(settingsText("fast", "low")).not.toBe(settingsText("fast", undefined));
+  });
+});
+
+describe("isLeak", () => {
+  it.each([
+    ["Exampleton", "Exam-\npleton"], ["Exampleton", "E x a m p l e t o n"], ["ZZ1 1ZZ", "ZZ11ZZ"], ["ZZ1 1ZZ", "zz1-1zz"], ["960123", "01632 960 123"], ["960123", "01632-960-123"], ["Sample Close", "9 Sample\r\nClose"], ["1980", "born in 1980"],
+  ])("finds %s in %j", (value, text) => expect(isLeak(JSON.stringify({ messages: [{ content: text }] }), value)).toBe(true));
+  it.each([["1980", "rules 6 001, 980"], ["1980", "601 980"], ["Exampleton", "[Client last name 1]"]])("does not find %s in %j", (value, text) => expect(isLeak(JSON.stringify({ messages: [{ content: text }] }), value)).toBe(false));
 });
 
 const hides = E7_CASES.filter(({ data }) => data === "hide");
