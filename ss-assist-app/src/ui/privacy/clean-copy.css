@@ -45,6 +45,9 @@
    edge, with a shadow beside them that shows the scroll. */
 .export-table.clean-copy__table table {
   min-width: 640px;
+  /* With collapsed borders, a cell shows no shadow, and its border does not stay with it. */
+  border-collapse: separate;
+  border-spacing: 0;
   table-layout: fixed;
 }
 
@@ -77,6 +80,7 @@
 .export-table.clean-copy__table :is(th, td):nth-child(6) {
   position: sticky;
   right: 0;
+  border-left: 1px solid var(--border);
   box-shadow: -5px 0 5px -4px var(--muted);
   background: var(--surface);
 }
