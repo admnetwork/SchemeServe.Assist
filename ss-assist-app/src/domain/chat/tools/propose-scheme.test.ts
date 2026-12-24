@@ -70,10 +70,45 @@ describe("propose_scheme_change", () => {
     expect(without.sent).toEqual([]);
     expect(without.outcome.text).toContain("first words of the message that asked for proposal 2");
     expect((await propose({ from: "Add a roof" }, { ...STATE, draft: 2 })).sent).toEqual([["Add a roof age question.", "Make it required."]]);
-    const known: ChatState = { ...STATE, draft: 2, proposals: [{ number: 2, state: "open", message: 1 }] };
-    expect((await propose({}, known)).outcome.text).toContain("fromMessage 1");
-    expect((await propose({ fromMessage: 1 }, known)).sent).toEqual([["Add a roof age question.", "Make it required."]]);
-    for (const args of [{ fromMessage: 0 }, { fromMessage: 1.5 }, { fromMessage: "1" }, { fromMessage: 1, from: "Add a roof" }, { fromMessage: 9 }]) expect((await propose(args, known)).sent, JSON.stringify(args)).toEqual([]);
+    for (const args of [{ fromMessage: 0 }, { fromMessage: 1.5 }, { fromMessage: "1" }, { fromMessage: 1, from: "Add a roof" }, { fromMessage: 9 }]) expect((await propose(args, { ...STATE, draft: 2 })).sent, JSON.stringify(args)).toEqual([]);
+  });
+
+  // E7, 2026-12-24: the model named only the new request, and the new proposal lost the open one.
+  describe("beside an open proposal of the chat", () => {
+    const SAID = ["What is a roof?", "Add a roof age question.", "Forget that.", "Make ShopType optional."];
+    const beside = (state: "open" | "saved" | "not-saved" | "closed", rest: ChatState = STATE): ChatState => ({ ...rest, said: SAID, ...(state === "open" ? { draft: 2 } : {}), proposals: [{ number: 2, state, message: 2 }] });
+
+    it.each<[string, object, number]>([
+      ["no start", {}, 1],
+      ["the last message", { from: "Make ShopType" }, 1],
+      ["a message after the first one of the proposal", { from: "Forget that" }, 1],
+      ["the first message of the proposal", { from: "Add a roof" }, 1],
+      ["the number of the proposal", { fromMessage: 2 }, 1],
+      ["a number that Assist did not give", { fromMessage: 4 }, 1],
+      ["words that the person did not write", { from: "Remove ShopName" }, 1],
+      ["an earlier message", { from: "What is" }, 0],
+    ])("sends each message of it with %s as the start, in one call", async (_name, args, first) => {
+      const { sent, outcome } = await propose(args, beside("open"));
+      expect(sent).toEqual([SAID.slice(first)]);
+      expect(outcome.state).toBe("done");
+    });
+
+    it.each(["saved", "not-saved", "closed"] as const)("sends only the new request when the proposal is %s", async (state) => {
+      expect((await propose({}, beside(state))).sent).toEqual([["Make ShopType optional."]]);
+      expect((await propose({ from: "Make ShopType" }, beside(state))).sent).toEqual([["Make ShopType optional."]]);
+    });
+
+    it("sends no message from before the open scheme", async () => {
+      const { sent, outcome } = await propose({ from: "Make ShopType" }, { ...beside("open"), saidFrom: 3 });
+      expect(sent).toEqual([]);
+      expect(outcome.text).toContain("before this scheme opened");
+    });
+
+    it("still needs the flag for a short answer to a question, and sends the question with the flag", async () => {
+      const asked: ChatState = { ...beside("open"), said: ["Add a roof age question.", "1"], replied: "1. Shop details, or 2. Cover?", proposals: [{ number: 2, state: "open", message: 1 }] };
+      expect((await propose({}, asked)).sent).toEqual([]);
+      expect(await propose({ answersQuestion: true }, asked)).toMatchObject({ sent: [["Add a roof age question.", "1"]], questions: ["1. Shop details, or 2. Cover?"] });
+    });
   });
 
   it("names the message of the request by its number, with none of its words", async () => {

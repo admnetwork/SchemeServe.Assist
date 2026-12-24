@@ -200,7 +200,8 @@ describe("a scheme change from the chat", () => {
     await send("Make it required.");
     await proposal(3);
     expect(acts(api)).toHaveLength(2);
-    expect(acts(api)[1]).toMatchObject({ request: "Make it required." });
+    // The new proposal takes the place of the open one, so it has the request of that one too.
+    expect(acts(api)[1]).toMatchObject({ request: `${REQUEST}\nMake it required.` });
     expect(noteOf(resultOf(api, "c2"))).toContain('Proposal 2 is still in "This session"');
     // One proposal for one message.
     expect(resultOf(api, "c3")).toMatch(/Proposal 3 .*this message/);
@@ -448,8 +449,8 @@ describe("a scheme change with Hide personal data", () => {
     expect(JSON.stringify(messages(api))).not.toContain("Exampl");
   });
 
-  it("sends no earlier words of real data, also not in a record of the last proposal", async () => {
-    const api = server([propose("c1"), [say("There."), done()], propose("c2", { from: "Make it" }), [say("There."), done()], propose("c3", { from: "Add a question about" })], { [ACT_URL]: () => edit(ROOF_AGE) });
+  it("sends no earlier words of real data beside an open proposal, and says how to go on", async () => {
+    const api = server([propose("c1"), [say("There."), done()], propose("c2", { from: "Make it" }), [say("Start again."), done()], propose("c3", { from: "Add a question for" })], { [ACT_URL]: () => edit(ROOF_AGE) });
     await start(api);
     await openScheme();
     await openCase();
@@ -457,13 +458,15 @@ describe("a scheme change with Hide personal data", () => {
     press(/^Personal data:/);
     press("Hide personal data");
     await send("Make it required.");
+    expect(acts(api)).toHaveLength(1);
+    const text = log().textContent ?? "";
+    expect(text).toContain("Your earlier messages for proposal 2 hold personal data: client last name");
+    expect(text).toContain('select "New conversation"');
+    press("New conversation");
+    await send(REQUEST);
     await proposal(3);
-    expect(acts(api)).toHaveLength(2);
-    expect(JSON.stringify(acts(api)[1])).not.toContain("Exampleton");
+    expect(acts(api)[1].request).toBe(REQUEST);
     expect(acts(api)[1].previous).toBeUndefined();
-    await send("And put it on the first page of the set.");
-    expect(acts(api)).toHaveLength(2);
-    expect(log().textContent).toContain("The words for the change hold personal data: client last name");
   });
 
   it("stops when the words hold a value of the open case, names its kind and the two ways to go on", async () => {
