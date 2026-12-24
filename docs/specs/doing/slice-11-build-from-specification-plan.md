@@ -75,7 +75,7 @@ Task 16 compare ──> Task 17 compare view
                                                                   Checkpoint 4
 Task 18 E4 set + scorer (needs Task 16)
 Task 19 specification read ──> Task 20 plan call ──> Task 21 page call ──> Task 22 build view
-                                                         └──> Task 26 tables ──> Tasks 27, 28 ──> Task 29 rules (after Task 22) ──> Task 23 E4 run and gate
+                                                         └──> Task 26 tables ──> Tasks 27, 28 ──> Task 29 rules (after Task 22) ──> Tasks 30, 31 ──> Task 23 E4 run and gate
                                                                   Checkpoint 5
 Task 24 docs
 ```
@@ -716,16 +716,59 @@ Status: done. Merged to `main` on 2026-12-24. [The SchemeServe rules](../../sche
 **Files likely touched:** `src/domain/build/`, `src/worker/prompts/build-plan.ts`, `src/worker/prompts/build-page.ts`, `eval/e4/`, `docs/`, their tests.
 **Estimated scope:** M.
 
+#### Task 30: The answer key of E4 and its scorer
+
+Nic approved this task on 2026-12-24.
+
+**Description:** Write an answer key from the specification of E4, not from the finished scheme. It has one item for each of the 63 numbered requirements. These are Q1 to Q15, P1 to P30, C1 to C8, CL1 to CL4, and D1 to D6. Each item gives the accepted texts, the accepted types, and the options. It also gives its condition, its table, its columns, and if it is required. An item can say that Assist leaves it out by a rule, such as the broker name. A second scorer in `eval/e4/` compares a build with the key. The compare with the finished scheme stays as information and is not a gate.
+
+**Acceptance criteria:**
+- [ ] The scorer gives a separate result for each measure: built, type, options, required, condition, and place. It also counts the invented questions, and each missing requirement that has no reason.
+- [ ] A test proves that a perfect build gets the full score. It also proves that one fault of each kind lowers only its own measure.
+- [ ] The scorer reads the saved replies of run 5 with no model call. Model Results holds that score.
+- [ ] Nic or Ben reviews and approves the key, and sets the pass marks before the three runs of Task 23.
+
+**Verification:**
+- [ ] Offline scorer tests.
+- [ ] The key in a form that Nic or Ben can read and change.
+
+**Dependencies:** Task 18, Task 29.
+**Files likely touched:** `eval/e4/`, `docs/model-results.md`.
+**Estimated scope:** M.
+
+#### Task 31: Conditional questions in the specification build
+
+Nic approved this task on 2026-12-24. In run 5, none of the 13 conditional questions of the specification had a condition. They always show.
+
+**Description:** The section call can give the condition of a question: the question that controls it, and the answers that show it. Code builds the SchemeServe trigger from that condition. Reuse the trigger code of the Acturis build (Task 13) where the contract is the same. The person sees each condition in the build view before the import.
+
+**Acceptance criteria:**
+- [ ] A question on a page, and a column of a MultiPage, can show only for given answers of another question.
+- [ ] A condition that names a missing question, or an answer that is not an option, gives a clear problem. The question itself is not lost.
+- [ ] A condition that Assist cannot build stays in the coverage with its reason.
+- [ ] A required conditional question does not stop a quote when it is hidden. The code cites the Core file and line.
+- [ ] The chat of slice 2 does not change: the E1 prompt hash is the same.
+
+**Verification:**
+- [ ] Prompt, parse, and apply tests with the fake AI.
+- [ ] Nic imports a build with conditions on dev and sees a question show and hide.
+
+**Dependencies:** Task 13, Task 28, Task 29.
+**Files likely touched:** `src/worker/prompts/build-page.ts`, `src/domain/build/spec-build.ts`, the trigger code of the build, `src/ui/build/`, their tests.
+**Estimated scope:** M. Split it if the columns of a MultiPage need their own trigger form.
+
 #### Task 23: The E4 run and the gate
 
 **Description:** The agent runs `pnpm eval:e4` alone, with no other test run, against the eval Worker. It records the results in [Model Results](../../model-results.md). Nic sets the gate number. If a page call passes the time limit, split the page by its sections and run again. Do not lower the effort without Nic's approval.
 
 **Acceptance criteria:**
-- [ ] A GLM 5.3 run keeps more than 42 of 76 questions.
+- [ ] The worst of three GLM 5.3 runs passes each pass mark of the approved answer key (Task 30), with no failed section.
 - [x] Model Results holds the measures of each run.
 
 **Verification:**
 - [ ] The results file and Nic's gate number.
+
+**Decision by Nic on 2026-12-24:** he refused a limit that only catches a worse build. The gate must also prove high quality. So the gate uses the answer key of Task 30, and it waits for the conditions of Task 31. The old gate of 42 by form name is gone. [Model Quality](../../model-quality.md) gives the method.
 
 **State on 2026-12-23:** four runs are done, and Nic must set the measure and the number. Runs 3 and 4 each gave 7 by form name and 43 by text on any page. "Found" was 37 and then 7, because it depends on the page titles of the plan. The specification asks for about 61 of the 76 items.
 
@@ -741,7 +784,7 @@ Status: done. Merged to `main` on 2026-12-24. [The SchemeServe rules](../../sche
 
 **Note from Task 29:** the prompts of the experiment held some of the expected form names. Set the gate from the E4 run with the rules of Task 29, not from the 42.
 
-**Dependencies:** Task 18, Task 21, Task 26, Task 27, Task 28, Task 29.
+**Dependencies:** Task 18, Task 21, Task 26, Task 27, Task 28, Task 29, Task 30, Task 31.
 **Files likely touched:** `docs/model-results.md`.
 **Estimated scope:** S.
 
@@ -765,7 +808,7 @@ Status: done. Merged to `main` on 2026-12-24. [The SchemeServe rules](../../sche
 **Estimated scope:** S.
 
 ### Checkpoint: Complete
-- [ ] Every success criterion of the spec is met, or Nic has recorded why not.
+- [ ] Every success criterion of the spec is met, or Nic has recorded why not. Criterion 9, the build by James, is a follow-up and does not hold the slice (Nic, 2026-12-24).
 - [ ] Each phase ended with a feature that Nic used on dev.
 
 ## Risks and mitigations

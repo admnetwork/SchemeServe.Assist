@@ -954,6 +954,7 @@ The model, the method, and the specification are the same as in run 4. The promp
 - 15 of the 16 questions with another type are yes or no questions. The model gives `YesNo`, and the expected set has `Radio`. The other one is a postcode, which the model gives the type `Postcode`.
 - The model built the proposer name and the correspondence address with the expected types. They do not match by text, because the model put the note of the specification in the question text. So the text measure is 2 too low here.
 - The model left out the broker name and gave the reason. It also named each referral and decline rule that it could not build.
+- The text measure compares with the wording of one finished scheme. An agent compared the saved replies with the 63 numbered requirements of the specification on 2026-12-24. The build has 62 of the 63, and a rule of Assist leaves out the other one, the broker name. 61 of the 62 have a suitable type. None of the 13 conditional questions has its condition. No expert checked this reading. Slice 11 Task 30 makes it a scored measure.
 - The Property Schedule call took 224 s. The limit is about 235 s. In runs 3 and 4 it took 117 s and 96 s. A longer section can fail, and the person must then press "Run again".
 
 ## The chat probe of GLM 5.3: 2026-12-24

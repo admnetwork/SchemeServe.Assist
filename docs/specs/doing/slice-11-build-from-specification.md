@@ -212,7 +212,8 @@ Phase 5 carries over the slicing that worked in the experiment, not its code.
 The operations needed include `add-page`, `add-question`, and `add-option` from slice 2. A build also needs a trigger and a MultiPage column. Add an operation only when E4 or a fixture needs it.
 
 E4 gates phase 5. Its set is the 76-question specification of the experiment's Task 17. It measures questions found, same type, and exact, of 76, risk groups of 8, and triggers of 20. See [Model Analysis](model-analysis.md).
-The gate is above 42 of 76 questions kept. Nic sets the final number when he sees the first E4 run.
+
+Nic changed the gate on 2026-12-24. The old gate was more than 42 of 76 questions by form name. It compared the build with one finished scheme, so it counted good questions as missing. The new gate uses an answer key of the numbered requirements of the specification. Nic or Ben approves the key and sets the pass marks. The worst of three runs must pass. See [Model Quality](../../model-quality.md) and Tasks 30, 31, and 23 of the plan.
 
 ## The endorsement load
 
@@ -357,10 +358,10 @@ Follow [Testing Patterns](../../testing-patterns.md). Tests run offline, with th
 3. Phase 3: the Property Owners build has a coverage state for every unit, and no failed unit. The built set passes every fail check.
 4. Phase 3: the person can accept every default, or change a group or one question, and sees the result before the import. Nic imports the Property Owners build on dev as a new scheme. The read-back matches the bundle.
 5. Phase 4: the compare of a built bundle with a reference bundle shows found, same type, and exact for every reference question. It also shows the extras of each side.
-6. Phase 5: E4 exists with an offline-tested scorer. A GLM 5.3 run keeps more than 42 of 76 questions. Nic sets the gate number.
+6. Phase 5: E4 exists with an offline-tested scorer. An expert approved the answer key and set the pass marks. The worst of three GLM 5.3 runs passes each mark.
 7. Phase 5: a specification build shows coverage for every section. A page that fails stays marked until it is run again or marked not built.
 8. Each phase ends with a feature that Nic can use in the UI on dev.
-9. James builds one scheme from a workbook with Assist and says whether it saves time against the admin screens.
+9. James builds one scheme from a workbook with Assist and says whether it saves time against the admin screens. Nic decided on 2026-12-24 that this does not hold the slice. It is a follow-up.
 
 ## Risks
 

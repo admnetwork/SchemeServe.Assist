@@ -29,6 +29,10 @@ Each start date is later than 2025-05-01, so `RolloverYN` is in play. Each file 
 - **Condition fact** (Task 9n, map rule 22, Nic, 2026-11-29): a fact that states the thing that a Yes or No question or a choice question asks about, so that one answer follows with no assumption. The mapping maps that answer with a conversion that names the step. A fact that only makes an answer likely leaves the question open. s8 measures both kinds.
 - **Candidates**: the options that Clef will probably consider. They are a guide for Task 8, not the expected answer.
 
+## Quality on real submissions
+
+Nic's intent of 2026-12-24 applies here: an evaluation must prove high quality. For a real submission, the manual run of Nic is the answer key. Assist and Heron each get a score against it. No task for this exists yet. `docs/model-quality.md` gives the method and the data rules.
+
 ## The cases and the scorer
 
 Plan: Task 8 in `docs/specs/doing/slice-5-ingestion-and-quotes-plan.md`.

@@ -8,7 +8,7 @@ timestamp: 2026-11-27T00:00:00Z
 
 # Spec: Slice 5, ingestion and quotes
 
-Status: approved by Nic, 2026-11-27.
+Status: approved by Nic, 2026-11-27. On 2026-12-24 Nic set the intent that an evaluation must prove high quality, also on real submissions. Read [Model Quality](../../model-quality.md) before a change to E3.
 Source: slices 5 and 6 in [Rewrite Brief](../../rewrite-brief.md#slice-order). Nic moved ingestion before the quote slice on 2026-11-26 and joined them. Core facts cite `../SchemeServe.Core` at commit `247c7db`. R13 and R14 were checked again at `e4dafc793`.
 Design: the S artboards in `design/handoff/assist-main-screen/`, from `design/PROMPT-ingestion-quotes.md`, received on 2026-11-27. The build follows [design/README.md](../../../design/README.md#the-ingestion-handoff) for the layout, and [the differences](../../../design/README.md#where-the-build-differs-from-the-artboards) where an artboard shows what the platform cannot do.
 Depends on: [Slice 4](slice-4-case-status.md) for the open case, the client search, and the status write. [Slice 2](../done/slice-2-scheme-edit.md) for the Confirm surface and the step runner. [Model Analysis](model-analysis.md) for E3.
