@@ -37,7 +37,7 @@ function documentOf(known: readonly Known[], over: Partial<Presentation> = {}): 
     label,
     kind,
     unit: "plain",
-    values: typeof value === "string" ? [value] : Object.values(value),
+    values: value === "checked" ? ["Yes"] : typeof value === "string" ? [value] : [...new Set(Object.values(value))],
     options: [],
     row,
     target: { destination, value },
