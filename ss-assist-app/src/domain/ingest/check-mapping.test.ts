@@ -940,7 +940,8 @@ describe("checkMapping: every fact ends in the body or with an issue", () => {
 });
 
 describe("checkMapping: a gate in a multi-row question", () => {
-  // A rule with no row on a column of a multi-row question matches any row. The gate is the first row in play.
+  // A rule with no row on a column of a multi-row question matches any row. The gate is the first row in play. Core
+  // always gives a multi-page the row "_Row#0" (IVS:84-94), so that row is the gate.
   it("asks for a gate whose test question is a column of another multi-row question", () => {
     const set = setOf([
       page("Page1", [q("SI", "Money")], [show("SI", rule("MP_Flag", "EQUAL", "String", "Yes"))]),
@@ -949,7 +950,7 @@ describe("checkMapping: a gate in a multi-row question", () => {
     const f = fact("250000", "Buildings sum insured: 250000");
     const mapping: Mapping = { facts: [f], dispositions: [mapped(f, question("SI"))] };
     const gated = checkMapping(mapping, SUBMISSION, set, "FirstPremium", { now: NOW, answers: { "MP_Kind_Row#1": "x" } });
-    expect(gated.issues).toEqual([expect.objectContaining({ kind: "gate", factId: f.id, gate: "MP_Flag_Row#1", gateValue: "Yes" })]);
+    expect(gated.issues).toEqual([expect.objectContaining({ kind: "gate", factId: f.id, gate: "MP_Flag_Row#0", gateValue: "Yes" })]);
 
     const answered = checkMapping(mapping, SUBMISSION, set, "FirstPremium", { now: NOW, answers: { "MP_Kind_Row#1": "x", "MP_Flag_Row#1": "No" } });
     expect(answered.issues).toEqual([expect.objectContaining({ kind: "not-in-play", factId: f.id })]);

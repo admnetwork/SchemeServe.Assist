@@ -16,8 +16,9 @@ export type InvalidQuestion = { name: string; message: string };
 // _Row<n> cell failed. It is still not Valid.
 export type DryRun = { status: "Valid" } | { status: "Invalid"; questions: InvalidQuestion[]; pages: string[] };
 
-// The check holds the request saved at :initialise, with its _Row<n> cells, and the answers add _Row#<n> cells. So the
+// A Core before 892c59cc9 (2026-11-30) saves _Row<n> cells at :initialise, and the answers add _Row#<n> cells. So the
 // reply names each multi-page cell in both forms. Only the # form gives a true check (dev, 2026-11-27, requests 3 and 6).
+// A later Core saves and names the # form only.
 const PLAIN_ROW = /_Row\d+$/i;
 
 type Entry = { isVisible: boolean; isValid: boolean; message: string };

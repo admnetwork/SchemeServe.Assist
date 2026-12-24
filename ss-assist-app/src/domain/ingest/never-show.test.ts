@@ -7,8 +7,8 @@ import { setBehaviour } from "./set-behaviour";
 
 // Nic's decision of 2026-11-27: code leaves out of the context each question, column, and page whose Show trigger can
 // never hold. Core compares a String EQUAL rule with no regard to case (RuleEvaluationService.cs:420-426), and a
-// trigger holds only when each of its rules holds (InternalValidationServiceDataProcessor.cs:345-365). Several Show
-// triggers of one question join with OR (InternalValidationServiceDataProcessor.cs:215-225). All names are synthetic.
+// trigger holds only when each of its rules holds (InternalValidationServiceDataProcessor.cs:345-364). Several Show
+// triggers of one question join with OR (InternalValidationServiceDataProcessor.cs:214-224). All names are synthetic.
 
 const NEVER = rule("Start_Date", "EQUAL", "String", "NEVERSHOW");
 

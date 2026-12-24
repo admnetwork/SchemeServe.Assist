@@ -674,11 +674,16 @@ function findGate(
         }
         const test = rule.testQuestionName;
         // A rule with no row on a column of another multi-row question matches any row (in-play.ts, isMatch). So any
-        // answered row answers the gate, and the gate to ask is the first row in play.
-        const rows = (names: ReadonlySet<string>) => [...names].filter((name) => withoutRow(name) === fold(test));
+        // answered row answers the gate, and the gate to ask is the first row in play. Core does not read row 0 of a
+        // table for such a rule, so that row is no gate.
+        const inTable = set.questionPages.some((other) =>
+          other.questions.some((item) => parseControlType(item.controlType) === "TableControl" && item.formName !== null && fold(test).startsWith(fold(`${item.formName}_`))),
+        );
+        const isRead = (name: string) => withoutRow(name) === fold(test) && !(inTable && rowOf(name) === `${ROW}0`);
+        const rows = (names: ReadonlySet<string>) => [...names].filter(isRead);
         const inPlay = [...rows(shown), ...rows(maybe)];
         if (inPlay.length === 0) continue;
-        const answered = [...given].some(([name, value]) => withoutRow(name) === fold(test) && value.trim() !== "");
+        const answered = [...given].some(([name, value]) => isRead(name) && value.trim() !== "");
         if (answered) continue;
         const exact = inPlay.find((name) => name === fold(test));
         return { gate: exact === undefined ? test + rowOf(inPlay[0]) : test, gateValue: rule.testValue };

@@ -82,7 +82,7 @@ describe("questionsInPlay on the property owners shape", () => {
     expect(names(result)).not.toContain("MP_AdditionalTradeDescription_Row#1");
   });
 
-  it("gives no cell of the _Row0 form for a multi-page, IVS:55-58", () => {
+  it("gives no cell of the _Row0 form for a multi-page, IVS:86-93", () => {
     const result = questionsInPlay(propertyOwnersSet(), { "MP_PropertyType_Row#0": "Residential - Flats" }, "FirstPremium", { now: NOW });
     expect(result.questions.some((question) => question.row === "_Row0")).toBe(false);
   });
@@ -189,7 +189,7 @@ describe("questionsInPlay, the quote type and the page triggers", () => {
     expect(names(adjustment)).not.toContain("RenewalReason");
   });
 
-  it("hides the questions of a page that its page trigger hides, IVS:291-323 and IVS:389-403", () => {
+  it("hides the questions of a page that its page trigger hides, IVS:291-323 and IVS:390-404", () => {
     const individual = questionsInPlay(propertyOwnersSet(), { PolicyholderType: "Individual" }, "FirstPremium", { now: NOW });
     expect(names(individual)).not.toContain("CompanyNumber");
     const company = questionsInPlay(propertyOwnersSet(), { PolicyholderType: "Company" }, "FirstPremium", { now: NOW });
@@ -207,7 +207,7 @@ describe("questionsInPlay, how several triggers on one target combine", () => {
     return setOf([page("Page1", [q("A", "Text"), q("B", "Text"), q("Target", "Text", { required: true })], triggers)]);
   }
 
-  it("shows a target when any Show trigger matches, IVS:218-221", () => {
+  it("shows a target when any Show trigger matches, IVS:216-219", () => {
     const set = twoTriggers(show("Target", rule("A", "EQUAL", "String", "x")), show("Target", rule("B", "EQUAL", "String", "y")));
     expect(names(questionsInPlay(set, { B: "y" }, "FirstPremium", { now: NOW }))).toContain("Target");
     expect(names(questionsInPlay(set, {}, "FirstPremium", { now: NOW }))).not.toContain("Target");
@@ -219,7 +219,7 @@ describe("questionsInPlay, how several triggers on one target combine", () => {
     expect(names(questionsInPlay(set, { A: "x", B: "y" }, "FirstPremium", { now: NOW }))).toContain("Target");
   });
 
-  it("shows a Hide target when its rules do not match, IVS:365-374", () => {
+  it("shows a Hide target when its rules do not match, IVS:366-375", () => {
     const set = twoTriggers(hide("Target", rule("A", "EQUAL", "String", "x")));
     expect(names(questionsInPlay(set, {}, "FirstPremium", { now: NOW }))).toContain("Target");
     expect(names(questionsInPlay(set, { A: "x" }, "FirstPremium", { now: NOW }))).not.toContain("Target");
@@ -286,7 +286,7 @@ describe("questionsInPlay reports what it cannot work out", () => {
     });
   });
 
-  it("reports a trigger loop, which Core refuses, IVS:163-169", () => {
+  it("reports a trigger loop, which Core refuses, IVS:160-166", () => {
     const set = setOf([
       page("Page1", [q("A", "Text"), q("B", "Text")], [
         show("A", rule("B", "EQUAL", "String", "")),
