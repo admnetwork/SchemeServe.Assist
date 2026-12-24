@@ -67,7 +67,7 @@ describe("chooseAi", () => {
     const reply = choicesReply('{"facts":[]}');
     const call = await modelCallOf(extractFactsBody());
     const writer = await startRecorder({ mode: "record", outDir: out, port: 0 });
-    await recordingAi(new FakeAi([{ reply }]), new URL(writer.url)).run(call.model, call.inputs);
+    await recordingAi(new FakeAi([{ whole: reply }]), new URL(writer.url)).run(call.model, call.inputs);
     await writer.stop();
     const recorder = await startRecorder({ mode: "replay", recordingsDirs: [out], port: 0 });
     recorders.push(recorder);

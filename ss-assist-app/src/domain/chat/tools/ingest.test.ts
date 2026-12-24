@@ -41,12 +41,27 @@ describe("map_submission", () => {
     expect(mapSubmission).toHaveBeenCalledTimes(1);
   });
 
-  it("does not start with Hide personal data, says why, and names the button", async () => {
+  it("opens the step for the clean copy with Hide personal data, and says that nothing is mapped", async () => {
     const { mapSubmission, run } = setUp();
     const outcome = await run("map_submission", { submission: BY_HAND, hide: true });
-    expect(outcome).toMatchObject({ state: "refused", line: "The chat does not start the mapping with hidden personal data." });
-    expect(outcome.text).toContain("The mapping sends the whole text of the submission to the model as it is.");
-    expect(outcome.text).toContain('"Map it with the model: the text goes as it is"');
+    expect(outcome).toMatchObject({ state: "done", line: "Opened the step for the clean copy in the submission panel" });
+    expect(outcome.text).toContain("Nothing is mapped yet.");
+    expect(outcome.text).toContain("signs it off");
+    expect(outcome.text).not.toMatch(/thatch|Exampleton|made-up\.txt/);
+    expect(mapSubmission).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens no clean copy when the person did not ask for the mapping, and names the button", async () => {
+    const { mapSubmission, run } = setUp();
+    const outcome = await run("map_submission", { submission: BY_HAND, hide: true, said: ["What is the name of the scheme?"] });
+    expect(outcome.state).toBe("refused");
+    expect(outcome.text).toContain('"Make a clean copy, then map it"');
+    expect(mapSubmission).not.toHaveBeenCalled();
+  });
+
+  it("says that the clean copy waits for the person while the stage is cleaning", async () => {
+    const { mapSubmission, run } = setUp();
+    expect(await run("map_submission", { submission: { ...BY_HAND, stage: "cleaning" }, hide: true })).toMatchObject({ state: "done", line: "The clean copy waits for you in the submission panel" });
     expect(mapSubmission).not.toHaveBeenCalled();
   });
 

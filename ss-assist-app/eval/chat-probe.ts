@@ -67,7 +67,7 @@ export const CHAT_SCENARIOS = {
     includeUsage: true,
     expects: "HX-417",
   },
-  // A long reply for the time limit of 235 s. It has no tools, so that the model can only write. The first long run asked
+  // A long reply that runs past 235 s, the time at which a call with no stream stopped. It has no tools, so that the model can only write. The first long run asked
   // for a guide of 250 questions. The model wrote 27, offered the others in batches, and stopped after 187 s with 29,374
   // tokens. So this question has its own system message, asks for separate worked cases, and says that nobody can reply.
   // 200 cases of about 300 tokens each need about 60,000 tokens, before the reasoning.

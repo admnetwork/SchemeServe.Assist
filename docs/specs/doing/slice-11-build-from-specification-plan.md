@@ -639,7 +639,7 @@ Assist added this task on 2026-12-23, after the first E4 run of Task 23. That ru
 
 Status: done. Merged to `main` on 2026-12-23. The third E4 run built all 6 sections and found 37 of 76, 7 by form name. The reply has no `after` now, and code gives each position. The operation `add-columns` adds columns to a table that an earlier section made. A section that only adds its page counts as not built, and it can run again.
 
-Assist added this task on 2026-12-23, after the second E4 run. One wrong position made a page of four sections fail, and its call took 234 s. The Workers AI limit is about 235 s. Task 23 permits a split of a page by its sections.
+Assist added this task on 2026-12-23, after the second E4 run. One wrong position made a page of four sections fail, and its call took 234 s. A call that did not stream stopped at about 235 s. Since Task 36, every call streams. Task 23 permits a split of a page by its sections.
 
 **Description:** The build makes one page call for each section of a plan page, in plan order. A later section of the page sees the questions of the earlier ones. A failure then loses one section, and "Run again" repeats one section. Code gives a question its position. If `after` names no question of the page, the question goes to the end of the page, after the questions of the earlier operations. The name index gives the form names for each page. A failed call reports all its problems, not only the first.
 
@@ -712,7 +712,7 @@ Status: done. Merged to `main` on 2026-12-24. [The SchemeServe rules](../../sche
 
 **The E4 answers are in the files.** The files use the Property Owners product of E4 as their example. The experiment sent some of their sections with each page call. Those sections hold 31 form names that E4 expects. Neither the specification nor the default set gives those names. So the 42 of 76 of the experiment is not a fair target. If Assist sends those sections, E4 measures a copy of the answers. A second test product that the files do not use gives a better measure. Do not use the Newsagents files of the experiment for this: Nic says that they are stale.
 
-**Note from E4 run 5:** the Property Schedule call took 224 s, and the limit is about 235 s. If a section fails for this reason, split it by its rows. Do not lower the effort without the approval of Nic.
+**Note from E4 run 5:** the Property Schedule call took 224 s. A call that did not stream stopped at about 235 s. Since Task 36, every call streams, so a long section needs no split for time. Do not lower the effort without the approval of Nic.
 
 **Dependencies:** Task 22.
 **Files likely touched:** `src/domain/build/`, `src/worker/prompts/build-plan.ts`, `src/worker/prompts/build-page.ts`, `eval/e4/`, `docs/`, their tests.
@@ -830,7 +830,7 @@ Nic asked for this on 2026-12-24. It does not hold the gate runs of Task 23.
 
 #### Task 23: The E4 run and the gate
 
-**Description:** The agent runs `pnpm eval:e4` alone, with no other test run, against the eval Worker. It records the results in [Model Results](../../model-results.md). Nic sets the gate number. If a page call passes the time limit, split the page by its sections and run again. Do not lower the effort without Nic's approval.
+**Description:** The agent runs `pnpm eval:e4` alone, with no other test run, against the eval Worker. It records the results in [Model Results](../../model-results.md). Nic sets the gate number. Do not lower the effort without Nic's approval.
 
 **Acceptance criteria:**
 - [x] The worst of three GLM 5.3 runs passes each pass mark of the approved answer key (Task 30), with no failed section.
@@ -879,7 +879,7 @@ Nic approved two more marks on the same day. All 13 conditions work. A build tak
 
 Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on the clear specification come first. Assist must take an unstructured PDF, build what it can, and say why it cannot build the rest.
 
-**State today:** the build accepts a PDF, and a model reads the text with the SchemeServe rules. Three parts are weak. Nobody measured a specification with no tables. The checklist of Task 33 reads tables only, so nothing checks such a build. Code finds sections by numbered or marked headings, so a text with none becomes one long section, and its call can pass the time limit.
+**State today:** the build accepts a PDF, and a model reads the text with the SchemeServe rules. Three parts are weak. Nobody measured a specification with no tables. The checklist of Task 33 reads tables only, so nothing checks such a build. Code finds sections by numbered or marked headings, so a text with none becomes one long section, and its call can take many minutes.
 
 **Description:** A model makes the checklist from the text that code cannot read. Each item quotes the words that it comes from, and code checks that the quote is in the text. The same call reads conditions in plain words, such as "Required for blocks and HMOs", and names the question and the answers. Code checks that both exist. A long text with no headings gets sections of a safe size, and no part is lost. For each part that Assist does not build, the view gives the reason, and says what the underwriter can add to the specification.
 
@@ -902,6 +902,48 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
 **Dependencies:** Task 23, Task 33.
 **Files likely touched:** `src/domain/build/`, `src/worker/prompts/`, `src/worker/routes/act.ts`, `src/ui/build/`, `eval/e4/`.
 **Estimated scope:** L. Split it into the sections, the checklist call, and the evaluation.
+
+#### Task 36: Stream every model call
+
+Nic decided this on 2026-12-24: "This needs to be the way we do it." It comes before Task 35.
+
+**The cause:** each structured call waited for the complete reply. Workers AI stopped such a call after about 235 seconds, with no reply. Assist treated this as a limit of the platform. It comes from our design, because it applies only to a call that does not stream.
+
+**The proof, 2026-12-24:** the call of Task 34 failed at 235 s. The same request with `stream: true` ended normally after 321 s. A property section ended after 292 s. Both used `response_format` with `strict: true`, and both replies were complete and valid JSON. The longest silence between two parts was 0.3 s.
+
+**Description:** The adapter streams each chat model call and collects the reply. Code checks the complete reply, as before. The Worker also keeps the connection to the browser open during a long call. No part of Assist holds a time limit of a provider. A later provider, such as Claude through Azure Foundry, follows the same rule behind the same adapter.
+
+**Acceptance criteria:**
+- [ ] Each structured call streams, with the same prompt, schema, and effort as before.
+- [ ] A stream that breaks is an error. A part of a reply never counts as a complete reply.
+- [ ] A call of more than 5 minutes reaches the browser through the UI Worker and the API Worker.
+- [ ] When the person stops, or the browser leaves, the model call stops too.
+- [ ] No code, rule, or current design names 235 seconds as a limit. The test records keep their measures, with a note.
+- [ ] The E4 gate and the E3 runs give results that are not worse.
+
+**Dependencies:** none. Tasks 34 and 35 use it.
+**Estimated scope:** M.
+
+#### Task 37: Measure again the choices that came from the time limit
+
+Nic asked for this on 2026-12-24, so that no old choice holds Assist back. Each row needs a measure of quality, time, and cost before a change.
+
+| Choice | Where | Question |
+|---|---|---|
+| Ingestion runs at the effort `high` | `MAPPING_EFFORT` in `src/worker/routes/act.ts` | Does `max` give better results now? Nic decides the effort. |
+| A mapping unit has at most 40 questions | `UNIT_MAX_QUESTIONS` in `src/domain/ingest/units.ts` | Are larger units better? Units run in parallel, so units stay. |
+| Long lists go to a separate step | `src/domain/ingest/long-lists.ts` | Is the split still right for quality and cost? |
+| A part of the search for personal data has 8,000 characters | `PART_CHARS` in `src/domain/privacy/find.ts` | Does a larger part find more or fewer names? |
+| A made-up section has at most 20 answers | `MAX_SECTION_ITEMS` in `src/domain/synthetic/submission-items.ts` | Can it be larger? |
+| `tools` with `strict: true` is not in use | [Model Results](../../model-results.md) | Does it finish when it streams? |
+| One call for each section of a specification | `src/domain/build/` | It stays, for the check of each section and for parallel work. Measure sections at the same time, for a shorter build. |
+
+**Acceptance criteria:**
+- [ ] Each row has a measure and a decision in Model Results.
+- [ ] Nic decides each change of effort.
+
+**Dependencies:** Task 36. The rows of ingestion, personal data, and made-up submissions belong to slices 5 and 13. Agree each one with the session of that slice.
+**Estimated scope:** M.
 
 ### Checkpoint 5: Specification build
 - [ ] Tests pass, the build is clean.

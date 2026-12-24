@@ -56,6 +56,7 @@
 // - task "find-personal": the route calls GLM 5.3 once, at its default effort, for the names, companies, and addresses in
 //   one part of a document (slice 13 Task 42). The body holds the original text of the part only. The browser makes the
 //   parts, and checks each quote against the text (src/domain/privacy/find.ts).
+// The route of the Worker is actReply (act-stream.ts). It calls act, and it keeps the connection to the browser open in a long call.
 // It logs no request body, no field of the context, no image, no model text, and no token. It stores nothing.
 
 import { isEnvironmentName } from "../../domain/environments";
@@ -64,7 +65,7 @@ import { CHANGES_SCHEMA } from "../../domain/change/one-change-schema";
 import { parseChanges, type ChangeSystemId, type OneChange } from "../../domain/change/one-change";
 import type { Issue } from "../../domain/proposal";
 import { originAllowed, type AccessAllowed, type AccessEnv } from "../access";
-import { ModelError, type ChatMessage, type Decider, type Model, type ModelErrorKind, type ModelReply, type ModelRequest, type ReasoningEffort } from "../model";
+import { ModelError, ModelStopped, type ChatMessage, type Decider, type Model, type ModelErrorKind, type ModelReply, type ModelRequest, type ReasoningEffort } from "../model";
 import type { RouteObserver } from "../usage/collector";
 import type { FileKind } from "../../domain/usage/event";
 import { ONE_CHANGE_OUTPUT_NAME, oneChangeMessages } from "../prompts/one-change";
@@ -461,11 +462,13 @@ export function modelErrorStatus(kind: ModelErrorKind): number {
   }
 }
 
-// Make one model call. A model error gives the status of modelErrorStatus.
+// Make one model call. A model error gives the status of modelErrorStatus. 499 is the usual status in a log for a browser that left.
+// Only the usage event shows it.
 async function runCall<T>(call: () => Promise<T>): Promise<T | ActResult> {
   try {
     return await call();
   } catch (caught) {
+    if (caught instanceof ModelStopped) return error(499, "stopped", "The browser stopped the request.");
     const failure = caught instanceof ModelError ? caught : new ModelError("failed");
     // Log the kind, and the HTTP status and the Workers AI code when the platform gave them, as numbers only (Task 9o).
     // The error holds no platform text and no model text.

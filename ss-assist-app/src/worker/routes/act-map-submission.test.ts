@@ -109,7 +109,7 @@ describe("POST /apps/assist/api/act, task map-submission", () => {
     await worker.fetch(post(DEV, mapBody()), env);
     const call = ai.calls[0]!;
     expect(call.model).toBe(MODEL);
-    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "reasoning_effort", "response_format"]);
+    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "reasoning_effort", "response_format", "stream", "stream_options"]);
     expect(call.inputs.reasoning_effort).toBe("high");
     // Task 9h: the schema of the call lists the fact ids of the body in an enum.
     expect(call.inputs.response_format).toEqual({ type: "json_schema", json_schema: { name: MAP_SUBMISSION_OUTPUT_NAME, schema: unitSchema(["fact-1", "fact-2"]), strict: true } });

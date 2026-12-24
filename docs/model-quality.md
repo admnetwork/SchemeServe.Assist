@@ -47,8 +47,8 @@ Nic set this intent on 2026-12-24. It applies to specification builds, data inge
 |---|---|---|---|
 | Specification builds | E4 | The numbered requirements of the specification. Nic or Ben approves it. | Slice 11 Tasks 30, 31, and 23. |
 | Data ingestion | E3 | The facts of each submission. For a real submission, the manual run of Nic is the key. Assist and Heron each get a score against it. Heron is a comparison, not the key. | E3 has a key for nine synthetic submissions. No task for real submissions exists yet. |
-| Chat, explain a scheme | E7 | The facts that a good explanation must contain, and the statements that are wrong. Ben writes or corrects them for a scheme that he knows well. | The first E7 cases mostly check for signs, such as a name in the reply. The slice 13 session decides the task. |
-| Chat, change a scheme | E1 and E7 | The exact result of each change request. | The slice 13 session decides the task. |
+| Chat, explain a scheme | E7 | The facts that a good explanation must contain, and the statements that are wrong. Ben writes or corrects them for a scheme that he knows well. | Slice 13 Task 18. The made-up scheme has a draft key (`eval/e7/explain-key.json`). The key for the scheme of Ben does not exist yet. Most other E7 checks are signs, such as a name in the reply. |
+| Chat, change a scheme | E1 and E7 | The exact result of each change request. | E1 through the chat gives the score (`pnpm eval:e1 --path chat`). A question to the person is right only when the case has `goodReply`. |
 | Personal data in a document | `pnpm eval:personal` | Each personal value in four made-up documents. An agent drafted it. | No person approved the key yet, and no pass marks exist yet. Slice 13 Task 42. |
 
 E4 gave the reason for method step 2. It compared the build with one finished scheme. In run 5 it counted questions as missing that Assist had built with the exact words of the specification. See [Model Results](model-results.md#e4-run-5-the-schemeserve-rules-2026-12-24).

@@ -1,3 +1,4 @@
+import { bundleText, fileSections } from "../ingest/file-bundle";
 import { describe, expect, it } from "vitest";
 import { hasRealContact } from "../synthetic/people";
 import { findPersonal, type ModelItem } from "./find";
@@ -198,6 +199,16 @@ describe("the dates of a clean copy", () => {
     expect(compact).not.toBe("010280");
   });
 
+  it("moves a date of birth to a date that the original does not have, in each writing", () => {
+    const start = Date.parse("1984-07-09");
+    const near = Array.from({ length: 121 }, (_, index) => [30 + index, -30 - index]).flat().map((days) => new Date(start + days * 86_400_000).toISOString().slice(0, 10));
+    // One free day stays. So each seed must find it.
+    const [free, ...taken] = near;
+    const writings = taken.map((date, index) => (index % 2 === 0 ? date : date.split("-").reverse().join("/")));
+    const { copy } = make(`Date of birth: 09/07/1984\n${writings.map((date) => `Loss on ${date}`).join("\n")}`);
+    expect(copy.text.split("\n")[0]).toBe(`Date of birth: ${free!.split("-").reverse().join("/")}`);
+  });
+
   it("keeps another date until the person asks for a replacement", () => {
     const text = "Cover starts on 01/03/2027.";
     expect(make(text).copy.text).toBe(text);
@@ -293,3 +304,21 @@ it("makes the copy of a long document in a short time", () => {
   expect(performance.now() - started).toBeLessThan(2000);
   expect(copy.text).not.toContain("Penworth");
 }, 20_000);
+
+describe("the names of the files of a bundle", () => {
+  const { text } = bundleText([
+    { name: "Penworth proposal.PDF", kind: "pdf", text: "Roof: thatch" },
+    { name: "claims-of-jane", kind: "text", text: "None, says Penworth proposal.PDF" },
+  ] as Parameters<typeof bundleText>[0])!;
+
+  it("keeps the number and the kind of each file, and the lines", () => {
+    const copy = cleanCopy(readSource(text, false, true), [], new Map(), SEED);
+    expect(fileSections(copy.text)?.map(({ name }) => name)).toEqual(["file-1.pdf", "file-2"]);
+    expect(copy.text.split("\n")).toHaveLength(text.split("\n").length);
+    expect(copy.text).toContain("Roof: thatch");
+  });
+
+  it("changes no name in a text that is no bundle", () => {
+    expect(cleanCopy(readSource(text, false), [], new Map(), SEED).text).toContain("Penworth proposal.PDF");
+  });
+});

@@ -97,7 +97,7 @@ describe("POST /apps/assist/api/act, task extract-facts", () => {
     await worker.fetch(post(DEV, body()), env);
     const call = ai.calls[0]!;
     expect(call.model).toBe(MODEL);
-    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "reasoning_effort", "response_format"]);
+    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "reasoning_effort", "response_format", "stream", "stream_options"]);
     expect(call.inputs.reasoning_effort).toBe("high");
     expect(call.inputs.response_format).toEqual({ type: "json_schema", json_schema: { name: EXTRACT_FACTS_OUTPUT_NAME, schema: EXTRACTION_SCHEMA, strict: true } });
     expect(call.inputs.messages).toEqual(extractFactsMessages(SUBMISSION));

@@ -125,6 +125,7 @@ Product rules:
 Model rules:
 
 - Use Workers AI through `env.AI` only. Keep all model calls behind one adapter.
+- Every model call streams. A call that does not stream gives no byte until its end, and Workers AI stopped such calls after about 235 s.
 - Do not cap output tokens, reasoning, or effort below what the model supports. Only platform limits apply. The exception is `extract-facts` and `map-submission`: they run at effort `high` on GLM 5.3 (Nic, 2026-11-27), because at `max` the calls exceeded the ~235 s Workers AI limit (`docs/model-results.md`).
 - Build a curated context with code and API calls first. Do not send data the task does not need. In the chat of slice 13, the person chooses the sources (Nic, 2026-12-24). The chat sends only those sources and the results of its own reads.
 - Slice large jobs into units and check coverage of every unit. Never truncate silently.

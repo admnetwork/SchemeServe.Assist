@@ -129,7 +129,7 @@ Nic approved these on 2026-12-03. [The slice order](../../rewrite-brief.md#slice
 4. The Acturis conventions come from James and from a finished Acturis-fed scheme. The experiment's "Property Owners Spec - Acturis framework" is a list of candidates, not a source. Each convention that the build uses names its source, as a warn check does.
 5. The workbook is scheme configuration. It holds no case or client data. The browser reads it. The Worker never receives it in phases 1 to 4.
 6. Phase 5 sends one section of the specification to the Worker for each call. The Worker stores nothing.
-7. Phase 5 uses GLM 5.3 with `response_format` and `strict: true`, the method of slices 2 to 5. E4 measures it first. The effort is the model's default, with no cap, unless E4 shows calls past the time limit.
+7. Phase 5 uses GLM 5.3 with `response_format` and `strict: true`, the method of slices 2 to 5. E4 measures it first. The effort is the model's default, with no cap. Every call streams, so a long call does not stop at 235 seconds.
 8. The build writes on dev, labs, and beta only, through the slice 7 import. Live stays read-only.
 9. The endorsement load writes to one scheme on dev, labs, or beta, new or existing. `createEndorsement` needs only a scheme id and an insurer id (`src/client/library.ts:237`), so the slice 7 import is not needed.
 10. The endorsement file and the slice 7 bundle hold the same fields: `identifier`, `title`, `type` (`Conditions` or `Memorandum`), `body`, and the insurer (`src/domain/bundle/library.ts:17`, `src/client/library.ts:224-231`). The file converts to a bundle and back with no loss.
@@ -371,7 +371,7 @@ Follow [Testing Patterns](../../testing-patterns.md). Tests run offline, with th
 | A large repeated part gives a very large page. Property Owners has 280 premises with nested parts. The experiment's spec had one MultiPage with 407 columns. | Measure the size of the set before import. Check Core's limits on a question set save. The slice 7 batches do not split a question set. |
 | A Power List of up to 3,063 answers makes the set too large if each answer is an option. | Hold it as a lookup that the import creates (James, 2026-12-16, open question 3). The slice 7 limit of 250,000 rows for each lookup part is far above the largest list. |
 | Triggers from `FOLLOWS` conflict with how Acturis sends answers. | The build makes no triggers. Acturis decides which questions it sends (James, 2026-12-16, open question 2). |
-| A phase 5 page call passes the time limit of about 230 seconds. | One section in each call, after a call of 234 s in the second E4 run. Never cut a section silently. |
+| A phase 5 call takes many minutes. | Each call streams, and the connection to the browser stays open. One section goes in each call, for the check of each section. Never cut a section silently. |
 | The conversion between HTML and Markdown changes a body. | Test the round trip on each body of a real export. Keep HTML that Markdown cannot hold as HTML. The read-back compares the body. |
 | A later reader of client sources needs a field that the file does not hold. | The format has a version. Add the field in a new version when the reader is specified. |
 | The bundle `origin` breaks a check of slice 7 that expects a source environment. | Change `checkBundle` and the import plan in one task, with tests. |

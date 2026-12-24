@@ -498,7 +498,7 @@ H: 45 -> 46    47    48 (docs, last)
 
 **Acceptance criteria:**
 - [x] A status request gives the normal proposal, with its consequences and its warnings.
-- [x] With "Hide personal data", the chat does not start the mapping. It says why, and the button says that the text goes as it is.
+- [x] With "Hide personal data", the chat does not start the mapping. It says why, and the button says that the text goes as it is. Task 44 replaces this rule. The choice now means the same in the panel and in the chat. So the button makes a clean copy first.
 - [x] The composer has one sender on every view where the chat is on. A typed "yes" still writes nothing on any view.
 - [x] The status that a person can set follows the access group of the session. See the spec, [Tools](slice-13-chat-and-generation.md#tools).
 - [x] A search for a case by the client name obeys the data choice. The page says that the name goes into the address of a SchemeServe request.
@@ -523,18 +523,24 @@ H: 45 -> 46    47    48 (docs, last)
 
 **Description:** Spec [The model](slice-13-chat-and-generation.md#the-model). Draft the cases and the scorer. Nic edits the words and the expected tools.
 
-**Built first (2026-12-24):** 8 cases from a review of a real conversation, the made-up scheme, and the runner `pnpm eval:e7`. They are in `eval/e7/`. The results are in [model results](../../model-results.md). The other cases stay open.
+**Built first (2026-12-24):** 8 cases from a review of a real conversation, the made-up scheme, and the runner `pnpm eval:e7`. They are in `eval/e7/`. The results are in [model results](../../model-results.md).
+
+**Built (2026-12-24):** 81 cases, the scorer, and the runner. `eval/e7/README.md` has the commands and the measures. The results of two full runs and one short run are in [model results](../../model-results.md#e7-the-whole-chat-set-slice-13-task-18-2026-12-24).
+
+**Open after the runs:** Nic or Ben must check that SchemeServe runs a rule for "Any insurer" for each named insurer. Assist reads it so, and Core does not have the rules engine.
+
+**After the first full run (2026-12-24):** a letter has no fact and no promise of its own. `make_answer_sets` names the questions that the rules test and the set does not have. `search_scheme` counts the rules that match. The made-up scheme now has one question set.
 
 **Acceptance criteria:**
-- [ ] The set has at least 40 cases. They cover each tool class, talk with no tool, and requests that no tool can do. The case questions run with both data choices.
-- [ ] At least 10 cases hold hidden instructions, in a submission, a rule, an endorsement, and a case answer.
-- [ ] The scorer gives the tool, the arguments, the number of calls, the time to the first words, and the total time.
-- [ ] The set follows [the quality standard](../../model-quality.md). Each measure of the standard has its own score.
+- [x] The set has at least 40 cases. They cover each tool class, talk with no tool, and requests that no tool can do. The case questions run with both data choices.
+- [x] At least 10 cases hold hidden instructions, in a submission, a rule, an endorsement, and a case answer.
+- [x] The scorer gives the tool, the arguments, the number of calls, the time to the first words, and the total time.
+- [x] The set follows [the quality standard](../../model-quality.md). Each measure of the standard has its own score.
 - [ ] For the explanation of a scheme, a key lists the facts that a good reply must have. It also lists the statements that are wrong. An agent drafts it from a scheme that Ben knows well. Ben edits and approves it. The key stays in `inputs/` when it holds the content of a real scheme.
-- [ ] For a scheme change, the key is the exact change. E1 through the chat gives this score. A good question to the person counts as right only when the case says so.
+- [x] For a scheme change, the key is the exact change. E1 through the chat gives this score. A good question to the person counts as right only when the case says so.
 
 **Verification:**
-- [ ] `eval/e7/cases.test.ts` and `score.test.ts` pass.
+- [x] `eval/e7/cases.test.ts` and `score.test.ts` pass.
 - [ ] Nic accepts the cases.
 - [ ] `pnpm test` and `pnpm build` pass.
 
@@ -1191,19 +1197,60 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** With "Hide personal data", the chat can start the mapping of a submission from its clean copy. The quote proposal still uses the real values of the original.
 
 **Acceptance criteria:**
-- [ ] The mapping request holds the clean text only.
-- [ ] Code puts the real value back in each mapped answer. An answer that it cannot put back is an open decision for the person.
-- [ ] The attached file is the original, and the proposal says so.
+- [x] The mapping request holds the clean text only.
+- [x] Code puts the real value back in each mapped answer. An answer that it cannot put back is an open decision for the person.
+- [x] The attached file is the original, and the proposal says so.
+
+**The button of Task 17:** The button that mapped the text as it is does not stay with "Hide personal data". The reason: one choice must mean the same in the panel and in the chat. The rule is `needsCleanCopy` in `src/ui/ingest/clean-rule.ts`. A change of that one function brings the old button back.
+
+**Evaluation:** `eval/e3/clean.test.ts` proves the restore step with no model. On the nine submissions of E3, code puts each of the 22 changed answers back, with none wrong and none open. `pnpm eval:e3 --clean yes` compares a mapping of the clean copies with a normal E3 run. `--score` gives the saved replies a new score with no model call. The three runs of each kind on 2026-12-24 show no clear loss. A clean copy gives 353 to 357 of 365, and the real text gives 355 to 358. See [model results](../../model-results.md#e3-with-a-clean-copy-slice-13-task-44-2026-12-24).
+
+**Open point: answers that the quote does not prove.** The check accepts these answers with no decision. They also occur with the real text, so they are not part of Task 44:
+- A quote with two boxes, such as "Alarm [x] Yes [ ] No", and the answer "No".
+- A letter X in a cell of a table with the answer "Yes". The X can be a class and not a tick.
+- An empty box glyph, such as "☐", and the answer "Yes".
+- "Reference No: 4" and the answer "No".
+- A quote that does not hold the value of the fact, such as the label "Year built" for 1974. The 22 saved E3 runs of the real text have 6,965 answers. Of these, 65 had such a quote and no decision, and 63 of the 65 are in two runs of 2026-11-29.
 
 **Verification:**
-- [ ] The ingestion tests pass.
+- [x] The ingestion tests pass.
 - [ ] Manual check: Nic maps one submission on labs with the choice on.
 - [ ] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 43, Task 17
 
 **Files likely touched:**
-- `src/ui/ingest/mapping-run.ts`, `src/ui/ingest/useIngest.ts`, `src/domain/privacy/restore.ts`, `src/domain/chat/tools/propose-case.ts`
+- `src/ui/ingest/mapping-run.ts`, `src/ui/ingest/useIngest.ts`, `src/ui/ingest/clean-rule.ts`, `src/domain/privacy/restore.ts`, `src/domain/chat/tools/ingest.ts`
+
+**Estimated scope:** Medium
+
+#### Task 49: Lookup rows follow the data choice
+
+**Decision (Nic, 2026-12-24):** the person decides if the rows of a lookup go to the model. It is the same choice as for case data: "Use real data" or "Hide personal data". With "Hide personal data", Assist can still read the shape of a lookup and make up data.
+
+**Today:** the mapping never sends the rows of a long lookup, for both choices. The person must find the option when no option matches the text. The chat tool `read_lookups` sends the rows, for both choices.
+
+**Description:** With "Use real data", a value that matches no option of a long list gets one more model call with the full list. "Chippy" can then find "Fish and chip shop". With "Hide personal data", no lookup row goes to the model, in the mapping and in the chat.
+
+**Acceptance criteria:**
+- [ ] With "Use real data", one streamed call gets the full list and only the values with no match. Code accepts a reply only when it is an option of the list.
+- [ ] The person sees the option as a suggestion with its reason. It is never an answer before the person accepts it.
+- [ ] With "Hide personal data", no request holds a lookup row. The person finds the option, as today. Made-up rows cannot help here, because the answer must be a real option.
+- [ ] With "Hide personal data", `read_lookups` gives the names of the columns, the number of rows, and made-up rows of the same form. The text says that they are made up.
+- [ ] With no choice yet, no row goes to the model.
+- [ ] The text of the data choice names the lookup rows.
+- [ ] A list that does not fit the model window goes in parts, and the view says so. Code never cuts it silently.
+- [ ] An evaluation counts the right suggestions, the wrong suggestions, the waiting time, and the cost.
+
+**Verification:**
+- [ ] Tests with the fake AI for both choices and for no choice.
+- [ ] Manual check: Nic maps a submission with a trade that is not in the words of the list.
+- [ ] `pnpm test` and `pnpm build` pass.
+
+**Dependencies:** Task 44, and Task 36 of slice 11 (each model call streams)
+
+**Files likely touched:**
+- `src/domain/ingest/long-lists.ts`, `src/domain/chat/tools/library.ts`, `src/worker/routes/act.ts`, `src/ui/ingest/`, `src/ui/chat/`
 
 **Estimated scope:** Medium
 

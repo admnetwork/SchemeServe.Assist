@@ -28,6 +28,10 @@ export type ChatSettingsState = {
   setData: (data: DataChoice) => void;
   // The choice that applies now, also when another tab changed it and this page did not render yet. Each send reads it.
   dataNow: () => DataChoice | undefined;
+  // Why a change to this choice asks first: it removes work of the person (slice 13 Task 44). Undefined for a change that does not.
+  asks?: (next: DataChoice) => string | undefined;
+  // Called before a change that the person agreed to.
+  onAgreed?: () => void;
 };
 
 // The stored form of a data choice. With an owner, it names the user who made the choice, by ids only. Another user of the same

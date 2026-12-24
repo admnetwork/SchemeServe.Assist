@@ -15,6 +15,7 @@ import { RESULT_LABEL } from "../SchemeEditParts";
 import { plainCell } from "../plain-read-back";
 import { EMPTY } from "../plain-values";
 import { plural } from "../text";
+import { CLEAN_TEXT } from "./clean-rule";
 import { ClientAgentPick } from "./ClientAgentPick";
 import type { QuoteWrite } from "./useQuoteWrite";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -404,6 +405,7 @@ function AttachStepRow({ step, state, write }: { step: Step; state: StateLabel; 
         </span>
       </div>
       <p className="proposal-part__text">{purposeText(write).attachSummary}</p>
+      {write.isFromCleanCopy && <p className="proposal-part__text">{CLEAN_TEXT.attach}</p>}
       <div className="step-row__lands">
         <span className="step-row__lands-label">{QUOTE_PROPOSAL_VIEW_TEXT.landsOn}</span>
         <EnvTag environment={step.destination.environment} />

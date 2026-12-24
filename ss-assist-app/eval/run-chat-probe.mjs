@@ -6,7 +6,7 @@
 //   (none)               The full run: 5 runs at each of max, high, and low. Each run has one answer and one conversation
 //                        with about 4 calls. Run 1 also has one answer without stream_options for each effort.
 //   --smoke              One short call for each effort.
-//   --long               One long reply at max, for the question about 235 seconds.
+//   --long               One long reply at max, to show that a stream runs past 235 seconds.
 //   --runs <n>           The number of runs. Default 5 for the full run, and 1 for --smoke and --long.
 //   --limit-s <s>        The time limit of each call in seconds. Default 300, and 1200 with --long.
 //   --interval-ms <ms>   The least time between the starts of two calls. Default 3500, which is the least allowed.

@@ -112,7 +112,7 @@ You used Assist on dev on 3 December and found gaps. These fixes come first:
 4. Each line of the history names the question and the page that changed.
 5. After a save, Assist reads the scheme again, so the page and question counts are correct.
 6. When you say "you missed these", Assist knows what its previous proposal did.
-7. While the AI works, you see the time that it uses. At the time limit, the message says so and says what to do.
+7. While the AI works, you see the time that it uses. If the model does not answer, the message says so and says what to do.
 8. The rules check does not warn about two document rules that cannot both fire.
 9. The rules view tells you when an import of the scheme is not complete.
 10. A long import page has a link to each section, a fixed place for the import map, and "Close this import".

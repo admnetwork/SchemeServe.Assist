@@ -56,6 +56,8 @@ The first 30 cases are the slice 1 cases. The slice 2 cases use looser words. Th
 
 For `e1-part-10`, a page that the model made up gives a proposal that has no `Confirm`. The score calls that wrong, but the person is safe. A new page "Vehicles" with the question on it is right too (`other` in the case). The person named that page, and the proposal shows it as the first change. When the page is one that the words do not name, the proposal says so above `Confirm`.
 
+With `--path chat`, a reply with no change is right only when the case has `goodReply`. Its kind says if the reply must ask a question, or say that the scheme has the item already.
+
 With `--path chat`, the first proposal of `e1-followup-01` and `e1-not-followup-01` is saved. The E1 call then gets the set with its changes, and the expected answer has only the new ones.
 
 The reply has no text for the part that Assist cannot build. In the chat, the result of the tool tells the model to name that part. The E7 case `propose-question-and-rule` checks this.

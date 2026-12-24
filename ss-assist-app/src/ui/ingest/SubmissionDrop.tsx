@@ -18,6 +18,7 @@ import { parseQuoteRequest, type QuoteRequestRefusal } from "../../domain/quote/
 import type { JobOutcome } from "../../domain/usage/event";
 import type { BrowserInput, JobContext } from "../../domain/usage/job-context";
 import { openJob, type Jobs } from "../usage/job";
+import { CLEAN_TEXT } from "./clean-rule";
 import type { ConvertRefusal, ConvertResult } from "./convert-file";
 import { readBundle, wantsBundle } from "./read-bundle";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -51,6 +52,8 @@ const EMAIL_ACCEPT = ".eml,.msg,message/rfc822,application/vnd.ms-outlook";
 
 const LIMIT = SUBMISSION_MAX_CHARACTERS.toLocaleString("en-GB");
 
+const VISION = " An image of each page that Assist cannot read goes to the vision model, for one request, when the model maps the submission. This includes each PDF of a bundle.";
+
 export const DROP_TEXT = {
   title: "Drop a submission here, or paste its text",
   lead: (scheme: string) =>
@@ -60,7 +63,7 @@ export const DROP_TEXT = {
   byModelNote: "The model gets the text as it is. Assist hides no personal data in it.",
   byHand: "Answer the required questions by hand",
   byHandNote: "By hand, no model reads the submission. Assist shows each required question that has no answer.",
-  kinds: `Text or Markdown, .txt or .md, a PDF or DOCX file, which Assist converts to text, or an email, .eml or .msg, with its attachments. A PDF does not leave the browser. An image of each page that Assist cannot read goes to the vision model, for one request, when the model maps the submission. This includes each PDF of a bundle. Drop several files of one submission together. Up to ${LIMIT} characters in all. Or drop or paste the JSON body of a quote call, .json, on its own. Code reads it with no model call.`,
+  kinds: `Text or Markdown, .txt or .md, a PDF or DOCX file, which Assist converts to text, or an email, .eml or .msg, with its attachments. A PDF does not leave the browser.${VISION} Drop several files of one submission together. Up to ${LIMIT} characters in all. Or drop or paste the JSON body of a quote call, .json, on its own. Code reads it with no model call.`,
   converting: "Converting the file to text.",
   purpose: "What the submission is for",
   newBusiness: "New business",
@@ -191,9 +194,11 @@ export type SubmissionDropProps = {
   jobs?: Pick<Jobs, "open" | "update" | "endIfCalled">;
   // Told while the drop holds a pasted text or converts a file.
   onUnsent?: ReportUnsent;
+  // The model maps a clean copy only (slice 13 Task 44).
+  needsClean?: boolean;
 };
 
-export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onSample, convert, adjustment, renewal, jobs = NO_SUMMARIES, onUnsent }: SubmissionDropProps) {
+export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onSample, convert, adjustment, renewal, jobs = NO_SUMMARIES, onUnsent, needsClean = false }: SubmissionDropProps) {
   const [converting, setConverting] = useState(false);
   const [over, setOver] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -441,7 +446,7 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
             });
           }}
         />
-        <p className="submission-drop__small">{DROP_TEXT.kinds}</p>
+        <p className="submission-drop__small">{needsClean ? DROP_TEXT.kinds.replace(VISION, "") : DROP_TEXT.kinds}</p>
         {converting && (
           <WorkingLine text={DROP_TEXT.converting} size="small" />
         )}
@@ -466,7 +471,7 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
         <legend className="submission-drop__heading">{DROP_TEXT.how}</legend>
         {(
           [
-            ["model", DROP_TEXT.byModel],
+            ["model", needsClean ? CLEAN_TEXT.makeCopy : DROP_TEXT.byModel],
             ["manual", DROP_TEXT.byHand],
           ] as const
         ).map(([value, label]) => (
@@ -474,7 +479,7 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
             <input type="radio" name={modeName} value={value} checked={mode === value} onChange={() => setMode(value)} /> {label}
           </label>
         ))}
-        {mode === "model" && <p className="submission-drop__small">{DROP_TEXT.byModelNote}</p>}
+        {mode === "model" && <p className="submission-drop__small">{needsClean ? CLEAN_TEXT.dropNote : DROP_TEXT.byModelNote}</p>}
         {mode === "manual" && <p className="submission-drop__small">{DROP_TEXT.byHandNote}</p>}
       </fieldset>
       <h3 className="submission-drop__heading">{DROP_TEXT.purpose}</h3>

@@ -85,3 +85,23 @@ export const UNKNOWN_LABEL = {
   line: "Refused a label that Assist does not know",
   text: "The call was refused. The arguments hold a label that Assist does not know. Copy each label exactly as the conversation gives it, or ask the person for the value.",
 } as const;
+
+// The results of a call whose data must not go out.
+export const NO_DATA = {
+  changed: {
+    text: "The call was refused. The source changed while Assist read it, so you get no data of it. If you still need it, ask the person.",
+    line: "Not sent: the source changed during the read.",
+  },
+  inAddress: {
+    text: "The call was refused. The arguments hold a hidden personal value, and they go into the address of a request, which SchemeServe keeps in its log. Use a text or an id with no label, or ask the person to open the scheme.",
+    line: "Not sent: a hidden personal value cannot go into the address of a request.",
+  },
+  notChecked: {
+    text: "The call was refused. Its arguments go into the address of a request, which SchemeServe keeps in its log, and Assist cannot check them for personal data. If you still need it, make a new call with a text or an id that is not personal data.",
+    line: "Not sent: Assist could not check the address of a request for personal data.",
+  },
+  notHidden: {
+    text: "The call was refused. Assist cannot hide all the personal data of this source now, because it could not read a part of it. Tell the person.",
+    line: "Not sent: Assist could not find all the personal data to hide.",
+  },
+} as const;

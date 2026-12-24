@@ -101,7 +101,7 @@ The PRD has no requirements section. These requirements are implied by its text:
 | Handle schemes with very different fields. | Consideration 3 | Slice 5 maps to the published set of the open scheme. No mapping is kept per scheme. |
 | Handle poor scans. | Consideration 2 | Out of scope in slice 5: no OCR of pages that are images only. |
 | No vendor trains on customer data without consent. | Consideration 5 | Matches the data rules. No contract check exists for a partner. |
-| Process a submission in 30 to 60 seconds. | Consideration 6 | Not measured. One GLM 5.3 call may run for about 230 seconds. |
+| Process a submission in 30 to 60 seconds. | Consideration 6 | Not measured. One GLM 5.3 call can run for more than 5 minutes. |
 | Enter many properties at once. | Section 4, two customers | Not in any slice. Core accepts table rows as `_Row#<n>` names. |
 | Save a quote before it is complete. | Section 4, one customer | Not possible through the API. See [Gaps](#gaps). |
 
@@ -165,7 +165,7 @@ So at least half of the customers that ask already build or buy an answer. They 
 | C6 | A demo and later use by a client on its real schemes. | Live is read-only. Real submissions run on labs only. | Product rule | Demo on labs with a copy of the scheme. On live, Assist can map and validate, and it cannot write. |
 | C7 | Answers come back "with confidence scores". | Evidence is a quotation that code finds in the submission. Clef gives a score only for an option choice. | Design difference | Keep the quotation as the evidence. Show a partner's confidence only when the partner sends one. Heron's public schema has none [H3]. |
 | C8 | A third-party vendor does the extraction. | Use Workers AI through `env.AI` only. Send no request to an unknown API base. | Model rule, if Assist calls the vendor | A file drop of the vendor's result calls no vendor API. A direct call needs a vendor key in the browser or on the Worker. Both break a rule. |
-| C9 | Process in 30 to 60 seconds. | Do not cap reasoning or effort. One call may take about 230 seconds. | Target against a platform limit | Measure the time in E3. Slice by pages and run units in parallel under the limit of 20 requests each minute. |
+| C9 | Process in 30 to 60 seconds. | Do not cap reasoning or effort. One call can take more than 5 minutes. | Target against the time of the model | Measure the time in E3. Slice by pages and run units in parallel under the limit of 20 requests each minute. |
 
 ### Nic's decisions on the conflicts, 2026-11-27
 

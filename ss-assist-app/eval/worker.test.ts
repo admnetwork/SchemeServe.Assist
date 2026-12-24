@@ -15,6 +15,7 @@ import setJson from "./e1/question-set.json";
 import type { E1Case } from "./e1/score";
 import { E1_OUTPUT_NAME, e1Messages } from "./prompt";
 import worker, { type EvalEnv } from "./worker";
+import { ACT_ACCEPT, ACT_STREAM_TYPE, ACT_WORKING_LINE, wholeActReply } from "../src/domain/act-stream";
 import e5CasesJson from "./e5/cases.json";
 import e5ContextJson from "./e5/context.json";
 import type { E5Case } from "./e5/score";
@@ -111,7 +112,7 @@ describe("eval worker, POST /e1", () => {
     const { status, body } = await call(env, post({ caseId: first.id, method: "json" }));
     expect(status).toBe(200);
     expect(body).toMatchObject({ method: "json", strict: null, value: first.expected });
-    expect(Object.keys(ai.calls[0]?.inputs ?? {})).toEqual(["messages"]);
+    expect(Object.keys(ai.calls[0]?.inputs ?? {})).toEqual(["messages", "stream", "stream_options"]);
   });
 
   it("answers 429 with the error kind for a rate-limited call", async () => {
@@ -343,5 +344,43 @@ describe("eval worker, the tasks of the act route", () => {
     expect((await call(env, postAct({ task: "write-submission" }, "/personal"))).status).toBe(400);
     expect((await call(env, postAct({ task: "find-personal", text: "Jane Testley" }, "/submission"))).status).toBe(400);
     expect(ai.calls).toHaveLength(1);
+  });
+});
+
+describe("eval worker, POST /chat", () => {
+  const body = { messages: [{ role: "user", content: "Hello" }], mode: "fast", tools: [] };
+  const postChat = (path: string) => new Request(`${BASE}${path}`, { method: "POST", headers: { "Content-Type": "application/json", Origin: BASE }, body: JSON.stringify(body) });
+  const effortOf = async (path: string) => {
+    const { env, ai } = makeEnv([{ reply: choicesReply("Hello.") }]);
+    await (await worker.fetch(postChat(path), env)).text();
+    return ai.calls[0]?.inputs.reasoning_effort;
+  };
+
+  it("uses the effort of the mode, or the effort of an E7 run", async () => {
+    expect(await effortOf("/chat")).toBe("high");
+    expect(await effortOf("/chat?effort=low")).toBe("low");
+    const { env, ai } = makeEnv([]);
+    expect((await worker.fetch(postChat("/chat?effort=none"), env)).status).toBe(400);
+    expect(ai.calls).toHaveLength(0);
+  });
+});
+
+// Slice 11 Task 36: the fetch of Node stops after 300 s with no headers, so a runner asks for a reply that starts at once.
+describe("eval worker, the streamed form", () => {
+  it.each<[string, FakeAiStep, number]>([
+    ["a good reply", { reply: choicesReply(JSON.stringify(first.expected)) }, 200],
+    ["a busy platform", { error: platformError(429) }, 429],
+  ])("gives the status and the body of the call in the envelope, for %s", async (_name, step, status) => {
+    const body = { caseId: first.id, method: "json" };
+    const request = post(body);
+    request.headers.set("Accept", ACT_ACCEPT);
+    const response = await worker.fetch(request, makeEnv([step]).env);
+    expect(response.headers.get("Content-Type")).toBe(ACT_STREAM_TYPE);
+    const copy = await response.clone().text();
+    expect(copy.startsWith(ACT_WORKING_LINE)).toBe(true);
+    const reply = await wholeActReply(response);
+    const old = await call(makeEnv([step]).env, post(body));
+    expect([reply.status, old.status]).toEqual([status, status]);
+    expect({ ...(await reply.json() as object), durationMs: 0 }).toEqual({ ...old.body, durationMs: 0 });
   });
 });

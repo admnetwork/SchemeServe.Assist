@@ -17,6 +17,10 @@ it.each([
   ["starts the mapping and the quote only when the person asks", /map_submission.*propose_quote.*counts only/],
   ["asks about a message that makes no sense", /ask what the person meant, before you use a tool/],
   ["gives the count that it read", /give the count that you read/],
+  ["puts no fact and no promise of its own in a letter", /letter or an email has only facts .* no promise on money, cover, or time.*place to fill in.*name what you added/],
+  ["guesses no title in a letter", /Do not guess a title: with no title in the source, use the full name/],
+  ["says that the person must send a draft", /say that you cannot send the draft, so the person must/],
+  ["stops after two tries that fail for the same reason", /two tries fail for the same reason.*do not try again in this reply/],
   ["keeps the labels of personal data as they are", /Copy a label exactly, with its brackets/],
 ])("%s", (_, rule) => expect(CHAT_SYSTEM_TEXT).toMatch(rule));
 

@@ -51,10 +51,10 @@ export function lineText(span: { line: number; file?: string }): string {
 // the marks and the line are those of the first place. Code does not choose a place from the label.
 export function factLocation(
   text: string,
-  fact: { quote: string; quoteParts?: readonly string[] },
+  fact: Pick<Fact, "quote" | "place"> & { quoteParts?: readonly string[] },
   visionPages?: readonly VisionPage[],
 ): { quote: QuoteSpan | null; marks: QuoteSpan[]; excerpt: string; vision?: VisionMark; places?: number } {
-  const located = submissionLocator(text)(quotePieces(fact));
+  const located = fact.place ?? submissionLocator(text)(quotePieces(fact));
   if (located === null) return { quote: null, marks: [], excerpt: fact.quote };
   const marks = located.spans;
   const first = marks[0]!;

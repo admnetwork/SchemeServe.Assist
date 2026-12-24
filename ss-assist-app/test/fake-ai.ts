@@ -1,10 +1,12 @@
 // A fake Workers AI binding for tests. Tests run offline.
 // Each call to run() takes the next scripted step. A reply step returns its value.
 // An error step throws its value. The fake records each call.
+// A call with stream: true gets a scripted reply that has text or tool calls as a stream, as the platform gives it (streamedReply).
+// A step { whole } gives its value with no stream, also then.
 
 export type FakeAiCall = { model: string; inputs: Record<string, unknown> };
 
-export type FakeAiStep = { reply: unknown } | { error: unknown };
+export type FakeAiStep = { reply: unknown } | { whole: unknown } | { error: unknown };
 
 export class FakeAi {
   readonly calls: FakeAiCall[] = [];
@@ -19,7 +21,8 @@ export class FakeAi {
     const step = this.steps.shift();
     if (step === undefined) throw new Error("FakeAi: no scripted step is left.");
     if ("error" in step) throw step.error;
-    return step.reply;
+    if ("whole" in step) return step.whole;
+    return inputs.stream === true ? streamedReply(step.reply, model) : step.reply;
   }
 }
 
@@ -141,7 +144,8 @@ export const SSE_DONE = "data: [DONE]\n\n";
 // A stream of these chunks. A string chunk becomes its UTF-8 bytes. after says what follows the last chunk: the end of
 // the stream, a read that waits, or a read that fails with error. cancelled tells whether the reader cancelled it.
 export function fakeStream(chunks: (string | Uint8Array)[], after: "close" | "wait" | { error: unknown } = "close"): { stream: ReadableStream<Uint8Array>; cancelled(): boolean } {
-  const left = chunks.map((chunk) => (typeof chunk === "string" ? new TextEncoder().encode(chunk) : chunk));
+  // jsdom has a Uint8Array of its own, and TextEncoder gives the one of Node. from() gives the one that the code under test sees.
+  const left = chunks.map((chunk) => (typeof chunk === "string" ? Uint8Array.from(new TextEncoder().encode(chunk)) : chunk));
   let cancelled = false;
   const stream = new ReadableStream<Uint8Array>(
     {
@@ -160,4 +164,31 @@ export function fakeStream(chunks: (string | Uint8Array)[], after: "close" | "wa
     { highWaterMark: 0 },
   );
   return { stream, cancelled: () => cancelled };
+}
+
+// The older stream form of Workers AI: { response } parts, a part with the usage, and no finish reason. The docs of the vision
+// model give the form { response } for a reply. Nobody has measured its stream.
+export const responsePart = (response: string): StreamPart => ({ response, p: "x1y2z3" });
+
+// A scripted whole reply as the stream of the platform. GLM gives reasoning first, then the content in two parts, or its tool
+// calls, then the finish reason, and the total. A model of Meta gives the older form. A reply of another shape stays as it is.
+export function streamedReply(reply: unknown, model: string): unknown {
+  if (typeof reply !== "object" || reply === null || reply instanceof ReadableStream) return reply;
+  const whole = reply as { response?: unknown; usage?: unknown; choices?: { finish_reason?: string; message?: { content?: unknown; tool_calls?: { id: string; function?: { name: string; arguments: unknown } }[] } }[] };
+  const choice = whole.choices?.[0];
+  const text = whole.response ?? choice?.message?.content;
+  const calls = choice?.message?.tool_calls;
+  const total = whole.usage === undefined ? [] : [{ response: "", usage: whole.usage }];
+  const send = (parts: unknown[]) => fakeStream([...parts.map(sse), SSE_DONE]).stream;
+  if (typeof text === "string") {
+    const middle = Math.ceil(text.length / 2);
+    if (model.startsWith("@cf/meta/")) return send([responsePart(text.slice(0, middle)), responsePart(text.slice(middle)), ...total]);
+    const bare = (delta: Record<string, unknown>, finish: string | null = null) => deltaPart(delta, finish, {});
+    return send([bare({ role: "assistant", content: "" }), bare({ reasoning: "Made-up thought" }), bare({ content: text.slice(0, middle) }), bare({ content: text.slice(middle) }, choice?.finish_reason ?? "stop"), ...total]);
+  }
+  if (calls?.every((call) => typeof call.function?.arguments === "string")) {
+    const pieces = calls.map(({ id, function: call }, index) => ({ index, id, type: "function", function: call }));
+    return send([deltaPart({ tool_calls: pieces }, choice?.finish_reason ?? "tool_calls", {}), ...total]);
+  }
+  return reply;
 }

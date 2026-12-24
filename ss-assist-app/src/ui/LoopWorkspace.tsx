@@ -40,6 +40,8 @@ import { useTargetScheme } from "./bundle/useTargetScheme";
 import { EndorsementLoad, endorsementLoadEntry } from "./build/EndorsementLoad";
 import { useEndorsementLoad } from "./build/useEndorsementLoad";
 import { useEndorsementWrite } from "./build/useEndorsementWrite";
+import { CLEAN_TEXT } from "./ingest/clean-rule";
+import { CleanSubmission } from "./privacy/CleanSubmission";
 import { IngestColumn } from "./ingest/IngestColumn";
 import { adjustmentOffer } from "./ingest/adjustment-offer";
 import { renewalOffer } from "./ingest/renewal-offer";
@@ -349,7 +351,17 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     if (schemeId === undefined || state === undefined || state === "not run" || state === "pending") return;
     setPublishes((current) => new Map(current).set(schemeId, (current.get(schemeId) ?? 0) + 1));
   };
-  const ingest = useIngest({ session, fetch, onSessionEnded, schemeId: scheme.subject?.schemeId, publishes: publishes.get(scheme.subject?.schemeId ?? -1) });
+  // The data choice of the chat. The submission panel obeys it too (slice 13 Task 44). A page with no chat has no such choice.
+  const { accountId, userId } = session.identity;
+  const chatSettings = useChatSettings(mapStorage, `${environment}/${accountId}/${userId}`);
+  const ingest = useIngest({
+    session,
+    fetch,
+    onSessionEnded,
+    schemeId: scheme.subject?.schemeId,
+    publishes: publishes.get(scheme.subject?.schemeId ?? -1),
+    ...(chatOn ? { data: chatSettings.data, dataNow: chatSettings.dataNow } : {}),
+  });
   // The new business proposal of the submission (slice 5 Task 14). It uses the one step runner of the workspace, so
   // one run goes at a time. Only its Confirm button writes.
   // A "Continue" of a stopped write can publish, so Confirm waits for it too.
@@ -833,8 +845,6 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     return unsentText();
   };
   const chatPage = useRef<ChatPage | undefined>(undefined);
-  const { accountId, userId } = session.identity;
-  const chatSettings = useChatSettings(mapStorage, `${environment}/${accountId}/${userId}`);
   // The sources that the person shares with the chat (slice 13 Task 14). Each part is that of this moment.
   const sources = useSources(() => {
     const now = cases.stateNow();
@@ -1296,6 +1306,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         caseId={cases.openCase?.caseId}
         onUnsent={reportUnsent.submission}
         score={ingestScore.score && <IngestScore score={ingestScore.score} />}
+        clean={ingest.state.kind === "cleaning" && <CleanSubmission submission={ingest.state.submission} session={session} fetch={fetch} onSessionEnded={onSessionEnded} onUnsent={reportUnsent.submission} onUse={ingest.mapClean} onWork={ingest.onCleanWork} />}
       />
     );
   } else if (view.kind === "export" && scheme.subject) {
@@ -1719,7 +1730,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         conversation={
           <Conversation environment={environment} messages={loop.messages} chat={chatOn} />
         }
-        composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, reset: chat.reset && newConversation, offerOff: chatSettings.data === undefined, settings: chatSettings, sources: { items: sourceItems, set: sources.set, shareAll: sources.shareAll }, feedback, report } : undefined} />}
+        composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, reset: chat.reset && newConversation, offerOff: chatSettings.data === undefined, settings: { ...chatSettings, asks: (next) => (next === "real" && ingest.cleanToLose() ? CLEAN_TEXT.asks : undefined), onAgreed: ingest.dropClean }, sources: { items: sourceItems, set: sources.set, shareAll: sources.shareAll }, feedback, report } : undefined} />}
         lastReply={lastReply}
         messageCount={1 + loop.messages.length}
         context={

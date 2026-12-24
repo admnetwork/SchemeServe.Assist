@@ -2,7 +2,7 @@ import { parseControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import type { DryRun } from "../quote/dry-run";
 import type { QuoteDraft } from "../quote/quote-answers";
-import { FORM_OFFER_MESSAGE, isNumberControl, isTickMarks, TICK_READING_NOTE, UNCLEAR_TICK_NOTE, type AnswerPick, type CheckedMapping, type FormFailed, type OfWhichBlock } from "./check-mapping";
+import { FORM_OFFER_MESSAGE, isNumberControl, isTickMarks, NOT_RESTORED_MESSAGE, TICK_READING_NOTE, UNCLEAR_TICK_NOTE, type AnswerPick, type CheckedMapping, type FormFailed, type OfWhichBlock } from "./check-mapping";
 import { COVER_FIELD_LABELS, type CoverField } from "./facts";
 import { conventionFor, type Convention, type ConventionView } from "./conventions";
 import { asksYearCount, derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, previousAddressYears, todayIso, type DeriveRefusal, type Derivation, type ReferenceDate, type YearFact } from "./derived";
@@ -102,9 +102,10 @@ export type DecisionDetail =
   | { kind: "answers"; picks: DecisionPick[] }
   // value and conversion are the model's, which code cannot prove (Task 9l).
   // cover names the cover field of a cover date. modelParts holds each part of a composite question.
+  // notRestored: the real value of an answer from a clean copy is not back, so there is no value (slice 13 Task 44).
   // formFailed is present when value is a value of the fact that code offers, because the model's value failed the form
   // check of the question (Task 9ai).
-  | { kind: "conversion"; value: string; conversion: string; cover?: CoverField; modelParts?: { name: string; value: string }[]; formFailed?: FormFailed };
+  | { kind: "conversion"; value: string; conversion: string; cover?: CoverField; modelParts?: { name: string; value: string }[]; formFailed?: FormFailed; notRestored?: true };
 
 export type Decision = {
   // A stable id of the decision, for Clef's proposals and for the UI.
@@ -204,6 +205,7 @@ function messageOf(detail: DecisionDetail, control: DecisionControl): string {
     case "answers":
       return ANSWERS_MESSAGE;
     case "conversion":
+      if (detail.notRestored) return NOT_RESTORED_MESSAGE;
       if (detail.formFailed !== undefined) return FORM_OFFER_MESSAGE;
       return "Code cannot prove the conversion of the model. Accept the value, or enter another.";
   }
@@ -445,7 +447,8 @@ export function resolveDecisions(
           value: issue.value,
           conversion: issue.conversion,
           ...(issue.cover === undefined ? {} : { cover: issue.cover }),
-          ...(issue.parts === undefined ? {} : { modelParts: issue.parts }),
+          ...(issue.parts === undefined || issue.notRestored ? {} : { modelParts: issue.parts }),
+          ...(issue.notRestored ? { notRestored: true as const } : {}),
           ...(issue.formFailed === undefined ? {} : { formFailed: issue.formFailed }),
         };
         add({ key: `conversion:${fold(issue.name)}`, name: issue.name, shape: own, factIds, detail, clefAllowed: false });
@@ -507,7 +510,7 @@ export function resolveDecisions(
         const own = unproven.find((issue) => issue.factId === id);
         const other = blocking.find((issue) => issue.kind === "conflict" && issue.misfit === true && issue.with === id && fold(issue.name) === name);
         const value = own?.kind === "unproven-conversion" ? own.value : other?.kind === "conflict" ? other.withValue : undefined;
-        if (value !== undefined && !values.includes(value)) values.push(value);
+        if (value !== undefined && value !== "" && !values.includes(value)) values.push(value);
       }
     }
     item.detail.values = values;
@@ -674,6 +677,7 @@ function derivedOf(
     const { value, formFailed, conversion } = item.detail;
     return { derived: { value, computed: null, note: formOfferNote(formFailed, conversion), preselected: true }, derivedRefused: null };
   }
+  if (item.detail.kind === "conversion" && item.detail.notRestored) return { derived: null, derivedRefused: null };
   if (item.detail.kind === "conversion") {
     const { value, conversion, modelParts: parts } = item.detail;
     return { derived: { value, computed: null, note: conversion === "" ? "The submission limits this answer." : `The model's conversion: ${conversion}`, preselected: true, by: "model", ...(parts === undefined ? {} : { parts }) }, derivedRefused: null };

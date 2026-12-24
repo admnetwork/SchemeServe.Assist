@@ -1,5 +1,6 @@
-import { useEffect, useId, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { ChatMode } from "../../domain/chat/request";
+import { CLEAN_TEXT } from "../ingest/clean-rule";
 import { SegmentedChoice } from "../SegmentedChoice";
 import type { ChatSettingsState, DataChoice } from "./chat-settings";
 
@@ -27,14 +28,14 @@ const TEXT = {
     "Code finds the name of the client of the case. In the answers, it finds the names, addresses, emails, phone numbers, and dates of birth that have their own kind of question.",
     "In each text, it finds an email, a UK postcode, a phone number, and a National Insurance number by the usual form.",
     "It can miss a short form, a wrong spelling, and a name that is a common word in small letters. It can miss a part of a firm name in small letters.",
-    "The chat cannot read a submission with this choice, because code cannot hide the data of a whole document yet.",
+    "The chat cannot read a submission with this choice, because code alone cannot hide the data of a whole document.",
     "In a case, the chat does not get an answer whose question is not in the Published question set, apart from a yes, a no, or a short number.",
     "In a case or a submission, code holds back each password, access code, and bank or card number that it recognizes, with each choice. It does not do so in the text that you type.",
     "With real data, the model can put data of a case or a submission in the address of a SchemeServe request, and SchemeServe keeps the address in its log.",
     "An answer can be less exact. A word of the scheme that is the same as a hidden value gets a label too, for example a town.",
     "A change to this choice covers the whole conversation from the next message. Assist cannot take back what the model already got.",
     "This choice is for the chat. For a scheme change, the chat sends your words to a second model task. With hidden data, it does not send words that hold a value that code hides.",
-    "Each model task that you start outside the chat sends its text as it is.",
+    "Each model task that you start outside the chat sends its text as it is, but the mapping of a submission does not. With hidden data, the model maps a clean copy that you review and sign off. The search for personal data sends the original text, so that the model can list the names.",
     "Cloudflare states that it does not train on the content. It states that it keeps the content only as long as it needs it to give the reply, with limited exceptions, for example for legal duties. It can keep computed data of a prompt in a cache, and it does not state for how long.",
   ],
 } as const;
@@ -70,18 +71,33 @@ type ChatSettingsProps = {
 
 // The question shows until the person picks. The pick closes it, and the focus goes to the message box. The line below
 // always names the choice, and opens the question again.
-export function ChatSettings({ settings: { mode, data, setData }, busy, line, sources, feedback, report, input }: ChatSettingsProps) {
+export function ChatSettings({ settings: { mode, data, setData, asks, onAgreed }, busy, line, sources, feedback, report, input }: ChatSettingsProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
+  // The change that waits for a yes, because it removes work.
+  const [asked, setAsked] = useState<{ value: DataChoice; text: string } | null>(null);
   const shown = open || data === undefined;
+  const hold = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (busy) setOpen(false);
   }, [busy]);
+  useEffect(() => {
+    if (!shown) setAsked(null);
+  }, [shown]);
+  useEffect(() => {
+    if (asked) hold.current?.focus();
+  }, [asked]);
 
-  function pick(value: DataChoice) {
+  function change(value: DataChoice) {
     setData(value);
+    setAsked(null);
     setOpen(false);
     input.current?.focus();
+  }
+  function pick(value: DataChoice) {
+    const text = value === data ? undefined : asks?.(value);
+    if (text === undefined) change(value);
+    else setAsked({ value, text });
   }
 
   return (
@@ -109,6 +125,35 @@ export function ChatSettings({ settings: { mode, data, setData }, busy, line, so
               </button>
             ))}
           </div>
+          {asked !== null && (
+            <div role="alertdialog" aria-labelledby={`${id}-asks`}>
+              <p id={`${id}-asks`}>{asked.text}</p>
+              <div className="export-row">
+                <button
+                  ref={hold}
+                  type="button"
+                  className="small-button"
+                  onClick={() => {
+                    setAsked(null);
+                    setOpen(false);
+                    input.current?.focus();
+                  }}
+                >
+                  {CLEAN_TEXT.keep}
+                </button>
+                <button
+                  type="button"
+                  className="small-button"
+                  onClick={() => {
+                    onAgreed?.();
+                    change(asked.value);
+                  }}
+                >
+                  {CLEAN_TEXT.agree}
+                </button>
+              </div>
+            </div>
+          )}
           <p className="composer__note">{TEXT.place}</p>
           <details className="data-choice__more">
             <summary>{TEXT.moreTitle}</summary>

@@ -8,7 +8,7 @@ import { pageFrom } from "../index-text";
 import { sourceText } from "../source-text";
 import { PANELS, readArgs, wholeNumber, type ChatPorts, type ChatState, type ChatTool, type ListShown, type Panel, type ParsedArgs, type RulesActionRequest, type RulesShown, type Shown, type ToolResult } from "../tool";
 import { failed, FROM_SCHEMA, idSchema, MAX_ID, needsScheme, onOpenScheme, optionalNumber, pastEnd, readLine, refused } from "./common";
-import { NO_RULES } from "./rules";
+import { ANY_INSURER_NOTE, NO_RULES } from "./rules";
 
 // The tools that open a view or show a list (slice 13 Task 15). Each one calls the action of the control in the view, through
 // the views port, and sets the same controls. So each control stays editable. A tool writes nothing.
@@ -41,7 +41,7 @@ function rulesFilterNote({ insurer, recordType, status, show, text }: NonNullabl
     ...(text ? ["search text"] : []),
   ];
   const none = ownText ? "No filter is set, except the text of the search box." : "No filter is set, so the view shows the rules of each insurer.";
-  return `${set.length === 0 ? none : filterNote(set)} The view shows the ${SHOWS[show]}.`;
+  return `${set.length === 0 ? none : filterNote(set)} The view shows the ${SHOWS[show]}.${insurer ? ` It does not show the rules for "Any insurer". ${ANY_INSURER_NOTE}` : ""}`;
 }
 
 // The arguments with each number that the model gave as text as a number. Another value stays, so that the parser refuses it.
@@ -179,7 +179,7 @@ function comparisonResult(shown: Shown<RulesShown>, from: number, { environment,
   });
 }
 
-const comparisonRun = onOpenScheme(NOT_OPENED, async ({ request, from }: ComparisonArgs, state, { views }) => comparisonResult(await views.showRules(request), from, state));
+const comparisonRun = onOpenScheme(NOT_OPENED, async ({ request, from }: ComparisonArgs, state, { views }) => comparisonResult(await views.showRules(request), from, state, ` The rows do not have the rules for "Any insurer". ${ANY_INSURER_NOTE}`));
 
 // from is one of the numbers of idArgs, but the person need not give it.
 function fromOf(fields: Record<string, unknown>, issues: ParseIssue[]): number {

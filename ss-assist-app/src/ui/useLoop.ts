@@ -11,7 +11,7 @@ import type { ChatReply } from "./chat/chat-reply";
 // The state lives in memory only. Nothing here writes to browser storage.
 // Workspace mounts the composer again when the width crosses 1100, so the draft lives here and not in the composer.
 
-export const ACT_ROUTE = "/apps/assist/api/act";
+export { ACT_ROUTE } from "../domain/act-stream";
 
 // A field with another name stays out of the summary of a read.
 const FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_.-]{0,99}$/;

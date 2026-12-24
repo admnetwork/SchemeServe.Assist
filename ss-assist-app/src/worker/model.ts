@@ -2,6 +2,10 @@
 // workersAiModel makes the generative calls, and workersAiDecider makes the Clef decision calls (decision.ts).
 // workersAiTranscriber sends a recording to Whisper. All three call Workers AI through env.AI. A second provider can implement Model later.
 //
+// Every model call of a chat model streams (Nic, 2026-12-24). A call with no stream got no byte until its end, and Workers AI stopped
+// it after about 235 s. The same request with a stream ended normally after 321 s (docs/model-results.md, "Streaming removes the time
+// limit"). A second provider must stream behind the same interface. Clef and Whisper are not chat models, and they do not stream.
+//
 // Rules (docs/specs/doing/model-analysis.md, "Rules for GLM 5.3 calls"):
 // - Send no max_tokens and no max_completion_tokens. The model defaults apply.
 //   The exception is a model whose default output limit is below its window. The vision model of the read-page task,
@@ -17,6 +21,8 @@
 //   https://developers.cloudflare.com/workers-ai/models/glm-5.3/ (reasoning_effort), and the
 //   Base_Ai_Cf_Zai_Org_Glm_5_3 type in @cloudflare/workers-types.
 // - Read each reply strictly. A reply with no text is a bad-reply error, never a default.
+// - A part of a reply is never a reply. For run, a stream with no finish reason gives unavailable, and a stream that ends with
+//   length gives bad-reply, also when its text is good JSON.
 // - A ModelError message is a fixed sentence. It never holds platform text or model text.
 //
 // Output methods (rule 3). Sources, read on 2026-11-25:
@@ -180,7 +186,8 @@ export type ModelCallReport = {
 export type ModelObserver = (report: ModelCallReport) => void;
 
 export interface Model {
-  run(request: ModelRequest): Promise<ModelReply>;
+  // One call that gives its whole reply. It gives a ModelError for a failure, and ModelStopped when signal aborts.
+  run(request: ModelRequest, signal?: AbortSignal): Promise<ModelReply>;
   // One streamed chat call. It gives a ModelError for a platform failure and for a reply that Assist cannot read, also
   // after onText had some text. An error of a listener function stops the call and comes back unchanged.
   chat(request: ChatRequest, listener: ChatListener): Promise<ChatReply>;
@@ -236,6 +243,14 @@ export class ModelError extends Error {
     if (detail.status !== undefined) this.status = detail.status;
     if (detail.code !== undefined) this.code = detail.code;
     if (detail.timedOut) this.timedOut = true;
+  }
+}
+
+// The caller of run aborted the call. It is not a failure of the model, so it has no kind.
+export class ModelStopped extends Error {
+  constructor() {
+    super("The caller stopped the model call.");
+    this.name = "ModelStopped";
   }
 }
 
@@ -511,7 +526,7 @@ const CHAT_CODE_KINDS: Readonly<Record<number, ModelErrorKind>> = {
 const TIME_LIMIT_CODES: readonly (number | undefined)[] = [3007, 408, 504];
 
 // Map a failure of a chat call: a thrown error, or the error value of a stream part. It reads the code field too, and it
-// marks a time limit. platformError stays as it is for run and decide.
+// marks a time limit. platformError stays as it is for decide.
 function chatError(thrown: unknown): ModelError {
   const error = isObject(thrown) || thrown instanceof Error ? (thrown as Record<string, unknown>) : { message: thrown };
   const base = platformError(error);
@@ -548,19 +563,26 @@ function discard(stream: { cancel(): Promise<void> }): void {
   stream.cancel().catch(() => undefined);
 }
 
-// Read the stream of one chat call to its end. An abort stops each wait: for the platform, for the next chunk, and for
-// onText. STOPPED is first in each race, so that a fast stream cannot hide an abort.
-async function receive(call: Promise<unknown>, reader: ChatStreamReader, { onOpen, onThinking, onText, signal }: ChatListener): Promise<ChatEnd> {
-  const stopped = new Promise<typeof STOPPED>((resolve) => signal?.addEventListener("abort", () => resolve(STOPPED), { once: true }));
+type Stop = Promise<typeof STOPPED>;
 
+function stopOf(signal: AbortSignal | undefined): Stop {
+  return new Promise((resolve) => signal?.addEventListener("abort", () => resolve(STOPPED), { once: true }));
+}
+
+// Wait until the platform accepts the call. An abort stops the wait, and a stream that comes later is cancelled.
+async function accepted(call: Promise<unknown>, stopped: Stop): Promise<unknown> {
   const reply = await Promise.race([stopped, call.catch(rethrowAsChatError)]);
-  if (reply === STOPPED) {
-    call.then((late) => late instanceof ReadableStream && discard(late), () => undefined);
-    return { end: "stopped" };
-  }
-  if (!(reply instanceof ReadableStream)) throw new ModelError("bad-reply");
+  if (reply === STOPPED) call.then((late) => late instanceof ReadableStream && discard(late), () => undefined);
+  return reply;
+}
 
-  const source: ReadableStreamDefaultReader<unknown> = reply.getReader();
+// Read a stream to its end. An abort stops each wait: for the next chunk, and for onText. STOPPED is first in each race, so that
+// a fast stream cannot hide an abort.
+async function receive(stream: unknown, reader: ChatStreamReader, stopped: Stop, { onOpen, onThinking, onText }: Partial<ChatListener> = {}): Promise<ChatEnd> {
+  if (stream === STOPPED) return { end: "stopped" };
+  if (!(stream instanceof ReadableStream)) throw new ModelError("bad-reply");
+
+  const source: ReadableStreamDefaultReader<unknown> = stream.getReader();
   try {
     onOpen?.();
     while (!reader.done) {
@@ -570,7 +592,7 @@ async function receive(call: Promise<unknown>, reader: ChatStreamReader, { onOpe
       const step = reader.push(chunk.value);
       if (!step.ok) throw step.error === undefined ? new ModelError("bad-reply") : chatError(step.error);
       if (step.text === "" && reader.thinking) onThinking?.();
-      if (step.text !== "" && (await Promise.race([stopped, onText(step.text)])) === STOPPED) return { end: "stopped" };
+      if (step.text !== "" && (await Promise.race([stopped, onText?.(step.text)])) === STOPPED) return { end: "stopped" };
     }
   } finally {
     discard(source);
@@ -580,31 +602,48 @@ async function receive(call: Promise<unknown>, reader: ChatStreamReader, { onOpe
   return end;
 }
 
+// The whole reply of a run call, for readReply: the text and the tool calls of its stream, or a reply that came with no stream.
+// The second case is not expected. The docs of JSON Mode say that it has no stream, but GLM 5.3 gives one.
+async function collect(call: Promise<unknown>, reader: ChatStreamReader, signal: AbortSignal | undefined): Promise<unknown> {
+  const stopped = stopOf(signal);
+  const given = await accepted(call, stopped);
+  if (given !== STOPPED && !(given instanceof ReadableStream)) return given;
+  const last = await receive(given, reader, stopped);
+  if (last.end === "stopped") throw new ModelStopped();
+  if (last.end === "cut") throw new ModelError(reader.atLimit ? "bad-reply" : "unavailable");
+  const calls = last.calls.map(({ name, arguments: args }) => ({ type: "function", function: { name, arguments: args } }));
+  return { choices: [{ message: { content: reader.text, tool_calls: calls } }], usage: reader.usage() };
+}
+
 // observer is optional. With no observer, the adapter works exactly as it does with one. The observer never changes
 // the inputs of env.AI.run.
 export function workersAiModel(env: ModelEnv, clock: () => number = Date.now, observer?: ModelObserver): Model {
   return {
-    async run({ task, messages, output, effort, model: named, maxTokens }: ModelRequest): Promise<ModelReply> {
+    async run({ task, messages, output, effort, model: named, maxTokens }: ModelRequest, signal?: AbortSignal): Promise<ModelReply> {
       const ai = env.AI;
       if (ai === undefined) throw new ModelError("no-binding");
       const model = named ?? env.AI_MODEL;
       if (typeof model !== "string" || model === "") throw new ModelError("failed");
 
+      if (signal?.aborted) throw new ModelStopped();
+
       // No output cap for each output method. reasoning_effort only when the request sets an effort.
       const inputs = requestInputs(messages, output);
       if (maxTokens !== undefined) inputs.max_tokens = maxTokens;
-      const sent = effort === undefined ? inputs : { ...inputs, reasoning_effort: effort };
+      const sent = { ...inputs, stream: true, stream_options: { include_usage: true }, ...(effort === undefined ? {} : { reasoning_effort: effort }) };
       // With no observer, no report exists, so the adapter does not measure the prompt.
       const base = { model, task, ...(effort === undefined ? {} : { effort }), promptBytes: observer === undefined ? 0 : utf8Bytes(messages) };
 
+      const reader = new ChatStreamReader(output?.method === "json_schema");
       const started = clock();
       let reply: unknown;
       try {
-        reply = await ai.run(model, sent);
+        reply = await collect((async () => ai.run(model, sent))(), reader, signal);
       } catch (error) {
-        const failure = platformError(error);
-        notify(observer, errorReport(base, elapsed(clock, started), failure));
-        throw failure;
+        const durationMs = elapsed(clock, started);
+        const report = error instanceof ModelError ? errorReport(base, durationMs, error) : { ...base, outcome: "stopped" as const, durationMs };
+        notify(observer, { ...report, ...chatTokens({ usage: reader.usage() }) });
+        throw error;
       }
       const durationMs = elapsed(clock, started);
 
@@ -636,7 +675,8 @@ export function workersAiModel(env: ModelEnv, clock: () => number = Date.now, ob
       const started = clock();
       let end: ChatEnd;
       try {
-        end = await receive((async () => ai.run(model, inputs))(), reader, listener);
+        const stopped = stopOf(listener.signal);
+        end = await receive(await accepted((async () => ai.run(model, inputs))(), stopped), reader, stopped, listener);
       } catch (error) {
         const durationMs = elapsed(clock, started);
         // An error that is not a ModelError comes from the listener, so the caller stopped the call.

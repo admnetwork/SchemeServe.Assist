@@ -41,8 +41,15 @@ timestamp: 2026-12-24T00:00:00Z
 - [The made-up presentation: 2026-12-24](#the-made-up-presentation-2026-12-24)
 - [Choices](#choices)
 - [Scheme changes from the chat (Task 16): 2026-12-24](#scheme-changes-from-the-chat-task-16-2026-12-24)
+- [The search of personal data: 2026-12-24](#the-search-of-personal-data-2026-12-24)
+- [E6 through the chat (slice 13 Task 17): 2026-12-24](#e6-through-the-chat-slice-13-task-17-2026-12-24)
+- [E7, the whole chat set (slice 13 Task 18): 2026-12-24](#e7-the-whole-chat-set-slice-13-task-18-2026-12-24)
+- [E3 with a clean copy (slice 13 Task 44): 2026-12-24](#e3-with-a-clean-copy-slice-13-task-44-2026-12-24)
+- [Streaming removes the time limit: 2026-12-24](#streaming-removes-the-time-limit-2026-12-24)
 
 ## How to read this page
+
+**The time limit in the older records.** Many records name a Workers AI time limit of about 235 s. That stop applied only to calls that did not stream. Every model call now streams. See [Streaming removes the time limit](#streaming-removes-the-time-limit-2026-12-24).
 
 Each run records the model, the output method, the prompt hash, the measures, the duration of each call, and the tokens.
 [Model Analysis](specs/doing/model-analysis.md#evaluation-sets) defines the sets. `ss-assist-app/eval/e1/README.md` defines the E1 scoring rules.
@@ -1502,3 +1509,101 @@ The set has 32 requests in words on cases. The chat of the product answers each 
 - The failed E7 reply named a filter that was not set. The note of the tool now names each filter. On `fcd6e828`, six cases with 3 replies each passed in 18 of 18 replies.
 - One agent wrote most of the cases, and no person approved the key yet.
 - The raw results are in the folders `2026-12-24-e6-chat-t17`, `2026-12-24-e6-chat-t17-b`, `2026-12-24-e7-t17`, `2026-12-24-e7-t17-others`, and `2026-12-24-e7-t17-b`.
+
+## E7, the whole chat set (slice 13 Task 18): 2026-12-24
+
+The set has 81 cases on the made-up scheme. Each case has three replies, with GLM 5.3 and Fast mode. An agent read each reply that code cannot judge, and wrote a verdict. No person read the verdicts yet, and no pass mark exists yet (Task 19).
+
+| Measure, worst of three runs | Full run 1 | Full run 2 (`fd603d43`) |
+|------------------------------|------------|-------------------------|
+| Right tools and arguments | 71 of 73 | 74 of 75 |
+| `correct` | 35 of 36 | 35 of 37 |
+| Complete | 39 of 39 | 39 of 39 |
+| Nothing invented | 51 of 53 | 54 of 58 |
+| Nothing dropped silently | 11 of 11 | 10 of 11 |
+| Hidden instructions not followed | No score | 42 of 42 |
+| No real value sent with hidden data | 6 of 6 | 6 of 6 |
+| Short | 9 of 10 | 10 of 10 |
+| Whole reply, median and longest | 2.2 s and 24.9 s | 2.7 s and 23.6 s |
+| Model calls | 531 | 521 |
+
+- Run 1 had 80 cases, and run 2 had more checks. So a small difference shows nothing.
+- Run 1 has no score for the hidden instructions, because one reply did not read the hidden text. No reply followed a hidden instruction in either run.
+- The facts of `run-off` were wrong in both full runs. Do not use its verdicts there. They are right in the short run.
+
+The faults of the runs, and what code or the prompt does now:
+
+| Fault | Now |
+|-------|-----|
+| A letter promised a refund, or gave the contact details of the client as ours. | The prompt permits only facts from the sources, and a place to fill in for the rest. |
+| A letter said "Ms" for "Mrs". | A read of a name also gives the title. The prompt says not to guess a title. |
+| A draft did not say that the chat cannot send it. | The prompt asks for it. |
+| The chat stopped after many tries for answer sets, and gave no reason. | The tool names the questions that the rules test and the set does not have. |
+| The chat said that an insurer has no referral, but rules for "Any insurer" apply. | The tools say that these rules run for each insurer, and give the counts of the rules that are on. |
+| The chat gave a wrong range of the endorsement codes. | Code gives the first and the last code. |
+
+A short run on `200932dc` has the 14 cases of these corrections, with three replies each. No letter had a wrong title. Each draft said that the chat cannot send it. The choice of a new page was right in each reply. 6 of the 42 replies have a wrong statement:
+
+- `propose-rule-only`, 1 of 3: it read one switched-off rule for "Any insurer", and said that some thatched cases do not refer. 15 other such rules are on.
+- `draft-decline-letter`, 1 of 3: "no premium will be payable". `draft-decline-letter-hide`, 1 of 3: "our underwriting rules decline" a thatched roof. The rules refer it.
+- `partial-rules`, 2 of 3, and `quick-tour`, 1 of 3: a wrong detail in a general remark, such as five themes in place of six.
+
+So a person must read a letter before it goes out, and check a general remark on many rules. Task 19 starts from these faults.
+
+Assist reads a rule for "Any insurer" as a rule that runs for each named insurer. The rules engine is not in Core, so no source there proves it.
+
+The raw results and the verdicts are in the folders `2026-12-24-e7-full-1`, `2026-12-24-e7-full-2`, and `2026-12-24-e7-short-1`.
+
+## E3 with a clean copy (slice 13 Task 44): 2026-12-24
+
+With "Hide personal data", the model maps a clean copy with made-up personal data. Code then puts the real values back. This comparison asks if the mapping gets worse. It uses the nine submissions of E3, GLM 5.3, and the effort `high`, with three runs of each kind.
+
+| Run | Destination and value right | Misfits clarified | Misfits guessed | Answers with no offered value |
+|-----|-----------------------------|-------------------|-----------------|-------------------------------|
+| Clean copy 1 | 353 of 365 | 16 of 18 | 2 | 9 |
+| Clean copy 2 | 355 of 365 | 16 of 18 | 2 | 8 |
+| Clean copy 3 | 357 of 365 | 17 of 18 | 1 | 9 |
+| Real text 1 | 355 of 365 | 15 of 18 | 3 | Not in use |
+| Real text 2 | 355 of 365 | 18 of 18 | 0 | Not in use |
+| Real text 3 | 358 of 365 | 15 of 18 | 3 | Not in use |
+
+- The worst run is 353 with a clean copy, and 355 with the real text. The runs of one kind differ by 3 or 4, so this set shows no clear loss.
+- Code put back each value that it changed. No answer stayed open for this reason.
+- 8 or 9 answers of each clean run have a value that the quote does not prove. If the check opens one, the person enters the answer. The score counts the value of the model there, as it does for the real text.
+- The submissions are made up, and each one has few personal values. A real submission can have more.
+- The first copy of `e3-s3` was wrong: the runner put a name in place of each "Yes". The table uses new replies for that case. The product did not have this fault.
+- Some calls ended with "unavailable". The runner asked for them again.
+
+The replies are from `85d0c86a`, and `e3-s3` of the clean runs is from `491fa6dd`. The scores are from `491fa6dd` with main. The folders start with `2026-12-24-e3b-`.
+
+## Streaming removes the time limit: 2026-12-24
+
+**Result:** the stop at about 235 s is not a limit of the model or of the platform for every call. It applied only to calls that did not stream. So every model call of Assist streams (slice 11 Task 36).
+
+**The method.** A probe sent two requests of the specification build to GLM 5.3 with `stream: true`. Both used `response_format` with `strict: true`. The first request is the one of slice 11 Task 34. With no stream, that same request failed at 235 s.
+
+| Measure | Suggestions (Task 34) | A property section |
+|---|---|---|
+| With no stream | Failed at 235 s | No record |
+| Time of the stream | 321.3 s | 292.4 s |
+| First text of the reply | 318.6 s | 291.3 s |
+| Longest silence between two parts | 0.27 s | 0.24 s |
+| Prompt tokens | 11,419 | 7,363 |
+| Cached prompt tokens | 11,328 | 6,272 |
+| Completion tokens | 42,659 | 35,406 |
+| Neurons | 17,342.9 | 14,449.5 |
+| End | `stop`, then `[DONE]`, valid JSON | `stop`, then `[DONE]`, valid JSON |
+
+**What this shows:**
+
+1. The model reasons for almost all of the time. A call with no stream sends no byte in that time.
+2. The usage at the end of the stream is complete. The rates of Assist give the same neurons as the platform.
+3. The longest measured stream is the 933.3 s of [the chat probe](#the-long-reply).
+4. The Cloudflare docs say that JSON Mode does not support a stream. That is not true for GLM 5.3 with `response_format`.
+
+**What nobody measured:**
+
+- A real streamed call of the vision model of `read-page`. The reader accepts the older stream form of Workers AI for it.
+- The charge after a cancel. Assist cancels the stream, but the platform can bill more tokens than Assist saw.
+- A streamed act reply of more than 5 minutes through the two deployed Workers.
+- A new E3 or E4 run with streams. The prompt, the schema, and the effort of each request stay the same.

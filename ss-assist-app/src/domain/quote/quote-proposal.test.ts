@@ -122,6 +122,13 @@ describe("buildQuoteProposal", () => {
     expect(validateProposal(buildQuoteProposal(input(), SESSION), { readOnly: false }).some((issue) => issue.id === "quote:request-issues")).toBe(false);
   });
 
+  // Slice 13 Task 44.
+  it("blocks an answer that can hold a made-up value of a clean copy, and names its question", () => {
+    const of = (madeUpAnswers: string[]) => validateProposal(buildQuoteProposal(input({ madeUpAnswers }), SESSION), { readOnly: false }).filter(({ id }) => id === "quote:made-up");
+    expect(of(["Area"])).toMatchObject([{ blocking: true, reason: "A made-up value of the clean copy can be in the answer to: Area." }]);
+    expect(of([])).toEqual([]);
+  });
+
   it("gives the step on live when the session can write", () => {
     const proposal = buildQuoteProposal(input(), LIVE_COOKIE);
     expect(proposal.change.steps).toMatchObject([{ operation: "quote.create", destination: LIVE_DESTINATION }]);

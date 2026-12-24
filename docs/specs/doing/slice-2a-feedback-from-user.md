@@ -47,7 +47,7 @@ User stories:
 4. Each line of the conversation history names the question and the page that changed.
 5. After a save, the context shows the saved set.
 6. When I say "you missed these", Assist knows what the previous proposal did.
-7. While the model works, I see the time used. When it stops at the time limit, the message says so and says what to do.
+7. While the model works, I see the time used. When the model does not answer, the message says so and says what to do.
 8. The rules check does not warn about two document rules that cannot both fire.
 9. The rules view tells me when an import of the scheme is not complete.
 10. On a long import page, I can jump to each section and find the import map. I can close an import that I do not want.
@@ -81,7 +81,7 @@ Fact: the one-change shape has no column operation (`src/domain/change/one-chang
 2. **History lines.** Each history line names the question name, the label, and the page. Example: "Saved change 15 of 16: `PackageAdjustmentYN` on Commercial Adjustments, Yes/No to Text." The conversation shows the latest line and folds the older lines of the same request. Source: `src/ui/change-order.ts:17`.
 3. **Context refresh.** After a save passes its read-back, Assist reads the context again. James saw 12 pages and 152 questions after the saved set had 14 pages and 161 questions.
 4. **Previous proposal.** The next request of the same subject gets a record of the previous proposal: the request text, the names of the changed questions and columns, and the coverage statement of Phase A. It holds no answer and no case data.
-5. **Model time.** The UI shows the time used while the model works. A stop at the platform limit gives its own message: the request took too long, and a narrower request can help. See [The 235 s limit](../idea/james-feedback-2026-12-03.md#the-235-s-limit). Code finds the matches of Phase A, so the model gets the list, not the whole set, where it can.
+5. **Model time.** The UI shows the time used while the model works. Every model call streams, so a long call does not stop at 235 s. See [The stop at 235 s](../idea/james-feedback-2026-12-03.md#the-stop-at-235-s). Code finds the matches of Phase A, so the model gets the list, not the whole set, where it can.
 
 ## Phase C: the rules view
 
@@ -150,7 +150,7 @@ fish -c 'nvm use 22 >/dev/null; and pnpm build'
 | `src/domain/change/coverage.ts` | New. Phase A: the matches of a request kind and the coverage statement. |
 | `src/domain/change/context.ts` | Phase A and B: columns in the context, and the record of the previous proposal. |
 | `src/ui/change-order.ts`, `Conversation.tsx`, `Proposal.tsx` | Phase B: the list of planned changes and the history lines. |
-| `src/ui/useSchemeEdit.ts` | Phase B: the context refresh, the time used, and the time-limit message. |
+| `src/ui/useSchemeEdit.ts` | Phase B: the context refresh, and the time used. |
 | `src/domain/checks/rules/two-document-rules.ts` | Phase C: the compare of conditions. |
 | `src/ui/rules/RulesColumn.tsx` | Phase C: the tabs and the note of an import that is not complete. |
 | `src/ui/bundle/` | Phase D: the section list, the map place, and Close. Phase E: the kept choices. |
@@ -203,7 +203,7 @@ Never:
 ## Risks
 
 - **Column writes.** Core checks columns only for a multi-row type (`QuestionSetsService.cs:415`, as `control-types.ts:71` cites). A column change can fail a check that a question change passes. Phase A reads back each column.
-- **The record of the previous proposal.** A longer context can take more model time. Measure it in E1 against the 235 s limit.
+- **The record of the previous proposal.** A longer context can take more model time. Measure it in E1.
 - **The cookie expiry.** The browser can read `ss_access`, but SchemeServe can change the token in another tab. The warning uses the token that the browser reads at that time.
 
 ## Open questions

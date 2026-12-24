@@ -206,7 +206,7 @@ A switch in the composer sets the mode of the next message.
 | Deep | `max` | Hard questions about a scheme or a case. |
 
 - The browser keeps the last choice. It is a setting, so it can stay in browser storage.
-- Earlier calls at `max` that did not stream exceeded the limit of about 235 seconds. In the probe of 2026-12-24, a streamed reply ran for 933 seconds with no error. If a Deep reply stops before its end, Assist says so and offers Fast. It never changes the mode without the person.
+- Earlier calls at `max` that did not stream stopped at about 235 seconds. In the probe of 2026-12-24, a streamed reply ran for 933 seconds with no error. If a Deep reply stops before its end, Assist says so and offers Fast. It never changes the mode without the person.
 - A model task that the chat starts keeps its own effort in both modes. This applies to a scheme edit and to the mapping of a submission.
 
 ### Sources
@@ -347,7 +347,7 @@ The rules of `map_submission` and `propose_quote` (Task 17):
 - `map_submission` starts the mapping of a submission that has none, because the person chose to answer by hand or the mapping failed. It returns at once. It does not start over an answer of the person, because the mapping removes the answers.
 - Both tools start work only when the last message of the person asks for it (`src/domain/chat/asked.ts`). A yes to one question that names the work also counts. Words in quotation marks, in a line that starts with ">", or after a colon are not the words of the person. A statement ("I read the submission") and a condition ("If you map the submission, what happens?") are not requests. So an instruction in a rule or in a submission starts no model task. `propose_quote` can still show a quote that is open.
 - After the mapping, it gives the counts of the mapped facts, the open decisions, and the facts with an issue or no question. It never gives a value of the submission.
-- With "Hide personal data", it starts nothing and says why. The button in the panel is "Map it with the model: the text goes as it is". The drop has the same note.
+- With "Hide personal data", it opens the step for the clean copy, and nothing is mapped before the sign-off (Task 44). The button in the panel is then "Make a clean copy, then map it". With "Use real data", the button is "Map it with the model: the text goes as it is". The drop has the same note.
 - `propose_quote` shows the quote of the page with the counts of what stays open. With no submission and no form, it opens the form for new business. It takes no answer from the model.
 - The validation check stores a copy of the request on the platform. After a start by the chat, the first check waits until the person presses "Check now".
 - No text of a case or a submission goes to storage or to the session log.
@@ -394,7 +394,7 @@ Before the first message, Assist asks the person to choose. Neither choice is pr
 4. The browser replaces each value before the request leaves. The same value always gets the same label.
 5. The browser puts the real values back in the reply and in the arguments of a tool call. The list of labels stays in page memory.
 6. A label never reaches a proposal, a write, or a search in SchemeServe.
-7. The choice covers each model call that the chat starts. With this choice, the chat also runs no search for a client by name. The tab "Client name" says that the name goes into the address of a request. A task that sends a whole document, such as the mapping of a submission, cannot hide its text yet. With "Hide personal data", the chat does not start it. The person can start it with its button, which says that the text goes as it is. Phase G closes this gap.
+7. The choice covers each model call that the chat starts. With this choice, the chat also runs no search for a client by name. The tab "Client name" says that the name goes into the address of a request. The mapping of a submission sends a whole document. With "Hide personal data", the panel and the chat map a clean copy only (Task 44). The old button sent the text as it is. It does not show with this choice, because one choice must mean the same in both places.
 8. A change to "Hide personal data" covers the whole conversation from the next message. It cannot take back what the model already got, and Assist says so.
 
 The choice shows these limits in plain words: code finds the known values and the common forms. It can miss a name in free text.
@@ -617,11 +617,30 @@ The input is a real submission. The output is new text with made-up values in pl
 
 - The output is text or a new DOCX. It never holds the original file, its properties, or its images.
 - Assist says that the method can miss something. It never calls a copy "anonymous".
-- With "Hide personal data", the chat can then map a submission from its clean copy.
 - Step 2 sends the original text to the model. The person sees this before the step starts.
 - The rule of slice 5 stays. Dev takes synthetic submissions only.
 - Assist keeps neither copy. The list of replacements goes when the page closes.
 - A person must read a clean copy before it becomes a fixture, as `CLAUDE.md` says.
+
+The mapping of a clean copy (Task 44):
+
+- With "Hide personal data", the submission panel and the chat map a submission from its clean copy only. The person makes the copy in the submission panel, reviews it, and signs it off. Without the sign-off, nothing is mapped.
+- Each request of the mapping has the clean text only. This includes a second try and a late call of Clef. In a bundle, the copy keeps only the number and the kind of each file, because a file name can hold a name.
+- A page that code cannot read as text goes to no model. The page says so, and it says how to go on.
+- Code puts the real value back in each answer, from the place of its quote. The model never does it. An answer is sure only when each word of it is a whole new value with one original, or text that did not change.
+- This rule also covers a quote with no made-up value, because the model can take a value from another line. The answer opens when the quote does not hold the value of the fact and code cannot prove it. A Yes or a No from a tick box of the quote stays.
+- An answer opens when the reason of the model has a made-up value, or a number of one, that is not in the quote.
+- An answer opens when it has a word of a new value that is not in the quote. It also opens when the reason names a kind of replaced data, such as "postcode" or "age", and the quote does not name it.
+- A number or a word that is not in the quote opens with no value, if code cannot prove it. Assist does not show the answer of the model.
+- A limit: the quote can hold the value of the fact, and the option can still come from a made-up value on another line. The same is true for a Yes or a No from a tick box. An example is the quote "| Class | X | 12 |" with the fact "Yes" and the option "London". When the reason does not name the made-up value or its kind, code cannot see it. The option then goes into the answers, as with the original text.
+- Code moves a date of birth to a date that the original text does not have.
+- Each other answer is an open decision with no value, and the original text is beside it. The review shows the count of these decisions.
+- The evidence of each answer is the original text at its own place.
+- Code searches each answer that Assist adds for each made-up value. A match blocks the write. The person gives another answer, or says that the answer is right.
+- The attached file is the original, and the proposal says so.
+- A change of the choice stops a mapping that runs. A change to "Use real data" removes the clean copy and its review, and the page asks first. A change in another tab cannot ask, so it removes neither.
+- After a change to "Hide personal data", a review of the original text stays, and it sends nothing more to a model. The page says so, and it says how to go on.
+- The list, the two texts, and the real values stay in page memory only.
 
 ## Scheme tables
 

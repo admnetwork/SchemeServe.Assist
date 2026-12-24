@@ -4,6 +4,8 @@ import { jobIdOf, jobIdsOf } from "../../../test/usage-jobs";
 import { openCookieSession } from "../../client/cookie-session";
 import { RawFile } from "../../client/api";
 import type { Session } from "../../client/session";
+import { sessionLog } from "../../client/session-log";
+import { ACT_ROUTE, ACT_STREAM_TYPE, ACT_WORKING_LINE, actResultLine } from "../../domain/act-stream";
 import { JOB_HEADER, parseJobContext } from "../../domain/usage/job-context";
 import { changeMade, createJobs, openJob, USAGE_ROUTE, withJob } from "./job";
 
@@ -80,6 +82,27 @@ describe("the jobs of a workflow", () => {
     expect(sent()[0]!.init).toMatchObject({ method: "POST", credentials: "same-origin", keepalive: true, headers: { "content-type": "application/json" } });
     // The summary is not an act or a convert call, so it has no job header.
     expect(new Headers(sent()[0]!.init.headers).has(JOB_HEADER)).toBe(false);
+  });
+
+  // Slice 11 Task 36: each act call goes through here, so each caller gets the status and the body of the envelope.
+  it("asks for the streamed form of an act call, and gives the reply of its envelope with its status, its log lines, and its event", async () => {
+    const line = actResultLine({ status: 502, body: { error: "unavailable", message: "Synthetic." }, usageEvent: EVENT });
+    const fake = fakeFetch((url) => (url === USAGE_ROUTE ? new Response(null, { status: 204 }) : new Response(`${ACT_WORKING_LINE}${line}`, { headers: { "content-type": ACT_STREAM_TYPE } })));
+    const session = devSession();
+    const jobs = createJobs("scheme-edit", session, fake.fetch);
+    const job = jobs.open();
+    const reply = await jobs.send(job)(ACT_ROUTE, { method: "POST", headers: { accept: "application/json" }, body: "{}" });
+    expect(new Headers(fake.calls[0]!.init.headers).get("accept")).toContain(ACT_STREAM_TYPE);
+    expect([reply.status, await reply.json()]).toEqual([502, { error: "unavailable", message: "Synthetic." }]);
+    expect(sessionLog(session).lines.map(({ status, code }) => [status, code])).toEqual([[502, "http"], [502, "unavailable"]]);
+    jobs.end(job, "failed");
+    expect(JSON.parse(String(fake.calls.at(-1)!.init.body))).toMatchObject({ browserEvents: 1 });
+  });
+
+  it("asks for no other form for a route that is not act", async () => {
+    const fake = fakeFetch(() => json(200, {}));
+    await createJobs("chat", devSession(), fake.fetch).send(null)("/apps/assist/api/chat", { headers: { accept: "x/y" } });
+    expect(new Headers(fake.calls[0]!.init.headers).get("accept")).toBe("x/y");
   });
 
   it("does not add the reply of one job to another job", async () => {

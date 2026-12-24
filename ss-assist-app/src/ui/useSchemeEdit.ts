@@ -14,7 +14,6 @@ import type { QuestionSet } from "../domain/question-set/types";
 import type { JobContext } from "../domain/usage/job-context";
 import { validateProposal } from "../domain/validate-proposal";
 import { droppedText, holdDecision, ORDER_NOTE_ID, ORDER_TEXT, orderNote, runDecision, savedDetail, type RunDecision } from "./change-order";
-import { isTimeLimit, TIME_LIMIT_TEXT } from "./model-time";
 import { markChange, planChanges, type PlannedChanges } from "./planned-changes";
 import { createEditLock, publishStep, SAVE_TEXT, saveStep, type PendingSave } from "./save-step";
 import { buildSchemeEditProposal, requestCoverage, withLookups, type EditBase, type InsurersRead, type OpenBase, type RequestCoverage, type SchemeEditReply } from "./scheme-edit-proposal";
@@ -176,10 +175,8 @@ async function errorCode(response: Response): Promise<string | undefined> {
 }
 
 // The reason in plain words for a status that is not 200. Spec: docs/specs/done/slice-2-scheme-edit-plan.md, Task 7.
-// elapsedMs is the time of the act request. An "unavailable" stop after the time limit has its own reason (model-time.ts).
-async function failureReason(response: Response, elapsedMs: number): Promise<string> {
+async function failureReason(response: Response): Promise<string> {
   const code = await errorCode(response);
-  if (response.status === 502 && isTimeLimit(code, elapsedMs)) return TIME_LIMIT_TEXT;
   if (response.status === 502) return code === "bad-reply" ? TEXT.badReply : TEXT.modelDown;
   if (response.status === 429) return TEXT.busy;
   if (response.status === 413) return code === "too_large_for_model" ? TEXT.tooLargeForModel : TEXT.tooLarge;
@@ -200,7 +197,6 @@ async function runAct(send: FetchLike, request: string, context: CuratedContext,
   const reason = check?.(Object.fromEntries(Object.entries(body).filter(([key]) => BODY_KEYS[key as keyof typeof BODY_KEYS] !== "scheme")));
   if (reason !== undefined) return { kind: "refused", reason };
   let response: Response;
-  const started = Date.now();
   try {
     response = await send(ACT_ROUTE, {
       method: "POST",
@@ -214,7 +210,7 @@ async function runAct(send: FetchLike, request: string, context: CuratedContext,
   } catch {
     return { kind: "failed", reason: TEXT.unreachable };
   }
-  if (response.status !== 200) return { kind: "failed", reason: await failureReason(response, Date.now() - started), status: response.status };
+  if (response.status !== 200) return { kind: "failed", reason: await failureReason(response), status: response.status };
   let given: unknown;
   try {
     given = JSON.parse(await response.text());

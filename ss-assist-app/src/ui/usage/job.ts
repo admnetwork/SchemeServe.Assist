@@ -2,6 +2,7 @@ import { createApiClient, type ApiClient } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
 import { loggedFetch } from "../../client/session-log";
+import { ACT_ACCEPT, ACT_ROUTE, wholeActReply } from "../../domain/act-stream";
 import type { StepResult } from "../../domain/proposal";
 import { USAGE_NUMBER_MAX, type JobOutcome, type JobSummaryBody, type Workflow } from "../../domain/usage/event";
 import { formatJobContext, JOB_HEADER, parseJobContext, USAGE_EVENT_HEADER, type BrowserInput, type JobContext } from "../../domain/usage/job-context";
@@ -30,6 +31,17 @@ export function withJob(send: FetchLike, job: JobContext | null | undefined): Fe
     const headers = new Headers(init.headers);
     headers.set(JOB_HEADER, value);
     return send(url, { ...init, headers });
+  };
+}
+
+// A send that asks for the streamed form of each act call, and gives the reply that the Worker put in its envelope. So each
+// caller, the session log, and the count of events see the status and the body of the act route.
+function withActStream(send: FetchLike): FetchLike {
+  return async (url, init) => {
+    if (url !== ACT_ROUTE) return send(url, init);
+    const headers = new Headers(init.headers);
+    headers.set("accept", ACT_ACCEPT);
+    return wholeActReply(await send(url, { ...init, headers }));
   };
 }
 
@@ -111,7 +123,7 @@ export function createJobs(
     },
     send(job) {
       // Each act, convert, chat, and transcribe call goes through here, so this is the one place for its log line.
-      const send = loggedFetch(session, withJob(fetch, job), { stage: workflow, correlationId: job?.jobId });
+      const send = loggedFetch(session, withJob(withActStream(fetch), job), { stage: workflow, correlationId: job?.jobId });
       const open = job ? openJobs.get(job.jobId) : undefined;
       if (open === undefined) return send;
       return async (url, init) => {

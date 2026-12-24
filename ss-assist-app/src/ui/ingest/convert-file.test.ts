@@ -65,6 +65,8 @@ describe("convertFile", () => {
       expect(sentBytes).toEqual(bytes);
       expect(url.includes(SECRET_NAME)).toBe(false);
       expect(headerText(init).includes(SECRET_NAME)).toBe(false);
+      // The full list, so that the name cannot go in another header or in another form.
+      expect([...new Headers(init.headers).entries()].sort()).toEqual([["accept", "application/json"], ["content-type", CONVERT_MIME[kind]]]);
       expect(contains(sentBytes, SECRET_NAME)).toBe(false);
       // The Worker calls toMarkdown under the fixed name only.
       expect(ai.calls.map((call) => call.name)).toEqual([`submission${extension}`]);

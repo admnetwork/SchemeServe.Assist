@@ -1,3 +1,4 @@
+import { ACT_ACCEPT, wholeActReply } from "../../src/domain/act-stream";
 import type { FetchLike } from "../../src/client/auth";
 import { documentParts, findPersonal } from "../../src/domain/privacy/find";
 import { runParts, waitingPart } from "../../src/ui/privacy/personal-run";
@@ -27,4 +28,4 @@ export async function runDocument(name: string, run: number, send: FetchLike) {
   return { name, run, parts: parts.length, failures: open.map(({ number, failure }) => ({ number, failure })), calls, refused, items, score: scoreDocument(document, items, { refused: refused.length, notChecked: open.length }) };
 }
 
-export const sendTo = (base: string): FetchLike => (_url, init) => fetch(`${base}/personal`, { ...init, headers: { "content-type": "application/json", origin: base } });
+export const sendTo = (base: string): FetchLike => async (_url, init) => wholeActReply(await fetch(`${base}/personal`, { ...init, headers: { "content-type": "application/json", accept: ACT_ACCEPT, origin: base } }));

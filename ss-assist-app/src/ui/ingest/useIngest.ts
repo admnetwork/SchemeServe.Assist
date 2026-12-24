@@ -5,9 +5,9 @@ import { getDataLookup } from "../../client/data-lookups";
 import { initialise, validateAll } from "../../client/quote";
 import { getQuestionSetById } from "../../client/schemes";
 import { StaleSessionError, type Session } from "../../client/session";
-import { checkMapping, firstAnswers, isTickMarks, withoutCoverAnswers } from "../../domain/ingest/check-mapping";
+import { checkMapping, coverAnswerName, firstAnswers, isTickMarks, withoutCoverAnswers } from "../../domain/ingest/check-mapping";
 import { foldedAnswers } from "../../domain/ingest/in-play";
-import type { CoverField, Mapping } from "../../domain/ingest/facts";
+import { COVER_FIELDS, type CoverField, type Mapping } from "../../domain/ingest/facts";
 import { isPlaceholder, lookupOptions } from "../../domain/ingest/set-behaviour";
 import { manualRows, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
 import { acceptAllPicks, acceptClef, acceptConvention, acceptDerived, acceptPick, CLEF_THRESHOLD, resolveDecisions, undoPick, type ClefProposal, type Decision } from "../../domain/ingest/resolve";
@@ -57,6 +57,10 @@ import { unreadBlock } from "../../domain/ingest/pdf-layout";
 import type { VisionPage } from "../../domain/ingest/page-vision";
 import { openPageImages } from "./page-render";
 import { readUnreadPages, wantsVision, type PageRead } from "./page-vision-run";
+import { CLEAN_TEXT, needsCleanCopy } from "./clean-rule";
+import type { DataChoice } from "../chat/chat-settings";
+import type { CleanCopy } from "../../domain/privacy/replace";
+import { restorer, type Restorer } from "../../domain/privacy/restore";
 import { CLEF_REFUSED_TEXT, clefBody, MAPPING_TEXT, retryUnit, runClef, runMapping, withUnit, type MappingProgress, type MappingResult } from "./mapping-run";
 
 // The manual form of slice 5 Tasks 3 and 4. Phase 1 takes new business only.
@@ -143,7 +147,26 @@ export type ReviewSource = {
   clef: ReadonlyMap<string, ClefProposal>;
   lookups?: ReadonlyMap<string, readonly string[]>;
   run?: MappingResult;
+  // Present when the model mapped a clean copy (slice 13 Task 44). mapping then has the real values, and run has the replies
+  // for the clean copy, so that a retry sends the clean copy only. changed: the facts with another value than in run.
+  clean?: { back: Restorer; changed: ReadonlySet<string> };
 };
+
+// Put the real values back in a run of a clean copy. The texts of the run that the page shows get them too.
+function restoredReview(review: ReviewSource, run: MappingResult, back: Restorer): ReviewSource {
+  const { mapping, changed } = back.restore(run.mapping);
+  const { shown } = back;
+  const calls = run.calls.map((call) =>
+    call.kind !== "extract"
+      ? call
+      : {
+          ...call,
+          droppedFacts: call.droppedFacts.map((fact) => ({ quote: shown(fact.quote), value: shown(fact.value), ...(fact.label === undefined ? {} : { label: shown(fact.label) }) })),
+          ...(call.repairedFacts === undefined ? {} : { repairedFacts: call.repairedFacts.map((fact) => ({ before: shown(fact.before), after: shown(fact.after), ...(fact.label === undefined ? {} : { label: shown(fact.label) }) })) }),
+        },
+  );
+  return { ...review, mapping, run: { ...run, calls }, clean: { back, changed } };
+}
 
 // What the adjustment proposal needs (slice 5 Task 16). changes are the answers that differ from the latest record.
 // effectiveFact is the effective date that a fact gives, as yyyy-MM-dd, or null. For a quote request it is the readable
@@ -186,6 +209,10 @@ export type QuoteInput = {
   // The issues of a quote request that the person did not leave out (slice 5 Task 22). They block Confirm, but not the
   // check.
   openRequestIssues: number;
+  // The names of the answers that can hold a made-up value of the clean copy (slice 13 Task 44). They block Confirm.
+  madeUpAnswers?: readonly string[];
+  // True when the model mapped a clean copy. The attached file is the original.
+  fromCleanCopy?: boolean;
   // The question set of the scheme. The proposed new client reads its Client.* questions (slice 5 Task 20).
   set: QuestionSet;
   adjustment?: AdjustmentQuote;
@@ -205,11 +232,14 @@ export type ReviewRow = { decision: Decision; view: DecisionView };
 // submission is null for a form with no submission (Get quote).
 export type IngestState =
   | { kind: "empty" }
+  // The person makes a clean copy, because the data choice asks for one (slice 13 Task 44). Nothing is sent and nothing is read.
+  | { kind: "cleaning"; submission: Submission; adjust: AdjustTarget | null; byChat: boolean }
   | { kind: "loading"; submission: Submission | null }
   // The model job runs. The review opens when it ends.
   | { kind: "mapping"; submission: Submission; progress: MappingProgress }
   // byHand is true when the model step failed, so the person can open the manual form on the same submission.
-  | { kind: "failed"; submission: Submission | null; text: string; byHand?: boolean }
+  // clean is the copy that the person signed off, for another try.
+  | { kind: "failed"; submission: Submission | null; text: string; byHand?: boolean; clean?: CleanCopy }
   | { kind: "ready"; submission: Submission | null; loaded: Loaded; review: ReviewSource | null };
 
 // The time from the last change to the check by itself: after a choice, a tick, or a date, and after typed text or a
@@ -243,6 +273,10 @@ type Options = {
   // The count of the Publish runs of that scheme in this page. A new one makes the reads and the check of an open
   // submission or form old. Absent counts as 0.
   publishes?: number;
+  // The data choice of the chat (slice 13 Task 44): of the last render, and of this moment. Absent in a page with no chat, and
+  // no clean copy is then necessary.
+  data?: DataChoice;
+  dataNow?: () => DataChoice | undefined;
 };
 
 function ended(kind: ApiFailureKind): boolean {
@@ -298,6 +332,7 @@ function readSources(set: QuestionSet, defaults: Initialise, adjust: AdjustTarge
 }
 
 const EMPTY_DRAFT: QuoteDraft = new Map();
+const rightKey = (name: string, value: string) => `${fold(name)}\n${value}`;
 
 function fold(name: string): string {
   return name.toUpperCase();
@@ -502,7 +537,7 @@ function becauseOf(shown: ShownBecause, context: Parameters<typeof decisionView>
   );
 }
 
-export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes = 0 }: Options) {
+export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes = 0, data, dataNow }: Options) {
   // The client of a usage job (slice 14 Task 11). Each operation gets it at its start, with the job of its own
   // submission, so a late call never sends the id of a later submission.
   const clientOf = useCallback((jobId: string) => createApiClient(session, { fetch, jobId }), [session, fetch]);
@@ -573,6 +608,30 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
   publishesNow.current = publishes;
   // The manual form on a failed model step keeps the purpose of that submission.
   const lastAdjust = useRef<AdjustTarget | null>(null);
+  const dataNowRef = useRef(dataNow);
+  dataNowRef.current = dataNow;
+  const mustClean = useCallback((byChat = false) => dataNowRef.current !== undefined && needsCleanCopy(dataNowRef.current(), byChat), []);
+  // The send of the model calls of a submission. With "Hide personal data", a run of the original text sends nothing more, also
+  // when another tab changed the choice and this page did not render yet.
+  const modelSend = useCallback(
+    (own: JobContext | null, isClean: boolean, byChat = false): FetchLike => {
+      const send = jobs.send(own);
+      return async (...request) => {
+        if (!isClean && mustClean(byChat)) throw new Error("The data choice needs a clean copy.");
+        return send(...request);
+      };
+    },
+    [jobs, mustClean],
+  );
+  // Whether the load goes on with a model, whether the panel has a found list, and whether a write started.
+  const isModelRun = useRef(false);
+  const cleanWork = useRef(false);
+  const onCleanWork = useCallback((has: boolean) => {
+    cleanWork.current = has;
+  }, []);
+  const isWritten = useRef(false);
+  // The answers that the person says are right, though they hold a made-up value: the name and the value. Memory only.
+  const [rightAnswers, setRightAnswers] = useState<ReadonlySet<string>>(() => new Set());
 
   useEffect(() => {
     mounted.current = true;
@@ -592,6 +651,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     abort.current = null;
     job.current = null;
     askedLate.current = new Set();
+    isModelRun.current = false;
+    isWritten.current = false;
+    setRightAnswers(new Set());
     checkNumber.current += 1;
     requested.current = new Map();
     setState({ kind: "empty" });
@@ -824,6 +886,14 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
   // them, and the cover dates that no question asks. Null until the load is done. It stays in memory only.
   const submission = state.kind === "ready" ? state.submission : undefined;
   const cover = unmarked?.cover;
+  // The search of each answer that Assist adds for each made-up value of the clean copy (slice 13 Task 44). The answers of the
+  // record are not in it, because they do not come from the mapping.
+  const back = reviewSource?.clean?.back;
+  const madeUp = useMemo(() => {
+    if (back === undefined) return [];
+    const answers = [...[...sendDraft].map(([name, item]) => ({ name, value: item.value })), ...COVER_FIELDS.flatMap((field) => (cover?.[field] === undefined ? [] : [{ name: coverAnswerName(field), value: cover[field].value }]))];
+    return answers.filter(({ name, value }) => back.madeUpIn(value) !== undefined && !rightAnswers.has(rightKey(name, value)));
+  }, [back, sendDraft, cover, rightAnswers]);
   const quote: QuoteInput | null = useMemo(() => {
     if (!loaded || submission === undefined) return null;
     // A quote request gives its readable cover dates from the body. A date that Assist cannot read is never sent.
@@ -843,6 +913,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
       openDecisions: openCount,
       openFacts,
       openRequestIssues,
+      madeUpAnswers: madeUp.map(({ name }) => name),
+      fromCleanCopy: back !== undefined,
       set: loaded.set,
       jobId: loaded.jobId,
     };
@@ -876,7 +948,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
       if (adjust.purpose === "adjustment" && fromRequest.expiryDate !== undefined && !expiryLeftOut(leftOut)) input.adjustment.expiryDate = fromRequest.expiryDate;
     }
     return input;
-  }, [loaded, submission, request, cover, body, sourcedBody, sendDraft, key, openCount, openFacts, openRequestIssues, today, leftOut, issuesOfRequest]);
+  }, [loaded, submission, request, cover, body, sourcedBody, sendDraft, key, openCount, openFacts, openRequestIssues, madeUp, back, today, leftOut, issuesOfRequest]);
 
   const runCheck = useCallback(
     async (target: Loaded, answers: readonly QuoteAnswer[], answersKey: string) => {
@@ -975,7 +1047,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
   // The model job (mapping-run.ts): read each data lookup that the curated context names, then extract, the units, and
   // Clef. The review opens only when the job ends. A failed extract step opens no review.
   const mapWithModel = useCallback(
-    async (own: number, submission: Submission, target: Loaded, signal: AbortSignal) => {
+    async (own: number, submission: Submission, target: Loaded, signal: AbortSignal, byChat: boolean, clean?: CleanCopy) => {
+      const back = clean === undefined ? undefined : restorer(submission.text, clean);
       const set = target.set;
       const pages = withoutNeverShown(setBehaviour(set, target.quoteType)).behaviour.pages;
       const read = new Map<string, string[]>();
@@ -997,8 +1070,10 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
         ]),
       );
       const outcome = await runMapping({
-        send: jobs.send(job.current),
-        submission: submission.text,
+        send: modelSend(job.current, clean !== undefined, byChat),
+        // With a clean copy, the model gets the copy only. No step after this one has another text.
+        submission: clean?.text ?? submission.text,
+        noClefFor: back && ((mapping) => back.restore(mapping).changed),
         formFieldValues: submission.formFieldValues,
         set,
         quoteType: target.quoteType,
@@ -1015,15 +1090,16 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
       if (!outcome.ok) {
         // A bundle too large for the model lists its files (Task 18f).
         const text = outcome.text === MAPPING_TEXT.tooLarge && submission.kind === "bundle" ? `${outcome.text} ${bundleFilesText(submission)}` : outcome.text;
-        setState({ kind: "failed", submission, text, byHand: true });
+        setState({ kind: "failed", submission, text, byHand: true, clean });
         setNotRead([text]);
         return;
       }
       const { result } = outcome;
       // The effect of the check by itself sends the first check.
-      setState({ kind: "ready", submission, loaded: target, review: { mapping: result.mapping, clef: result.clef, lookups: read, run: result } });
+      const review: ReviewSource = { mapping: result.mapping, clef: result.clef, lookups: read, run: result };
+      setState({ kind: "ready", submission, loaded: target, review: back === undefined ? review : restoredReview(review, result, back) });
     },
-    [jobs, clientOf, readLookup, isCurrent],
+    [modelSend, clientOf, readLookup, isCurrent],
   );
 
   // Converts a PDF or a DOCX to text through the Worker (slice 5 Task 18). The drop then starts on the text.
@@ -1045,8 +1121,10 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
   // and the answers of the case's latest record, which the open of the case read. The check lays them over the defaults.
   // ownJob is the job of the drop. A start with none, such as the sample, opens one.
   // With no submission, the start is always that of the manual form.
+  // clean is the clean copy that the person signed off (slice 13 Task 44). When the data choice asks for one, a model start with
+  // none opens the step that makes it. It reads nothing and sends nothing.
   const start = useCallback(
-    async (submission: Submission | null, mode: StartMode = "model", adjust: AdjustTarget | null = null, ownJob?: JobContext, byChat = false) => {
+    async (submission: Submission | null, mode: StartMode = "model", adjust: AdjustTarget | null = null, ownJob?: JobContext, byChat = false, clean?: CleanCopy) => {
       if (schemeId === undefined) return;
       reset(ownJob !== undefined && ownJob.jobId === job.current?.jobId);
       setHeld(byChat);
@@ -1056,6 +1134,14 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
       const { jobId } = job.current;
       const api = clientOf(jobId);
       lastAdjust.current = adjust;
+      if (mode === "model" && submission !== null && submission.request === undefined && clean === undefined && mustClean(byChat)) {
+        setSources(submissionSources(submission, environment, new Date().toISOString()));
+        const hasNoText = noPageRead(submission);
+        setState(hasNoText ? { kind: "failed", submission, text: CLEAN_TEXT.noText, byHand: true } : { kind: "cleaning", submission, adjust, byChat });
+        if (hasNoText) setNotRead([CLEAN_TEXT.noText]);
+        return;
+      }
+      isModelRun.current = mode === "model";
       const own = token.current;
       const publishesBefore = publishesNow.current;
       const controller = new AbortController();
@@ -1065,9 +1151,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
       setState({ kind: "loading", submission });
       // The vision calls start now, beside the load, with no click (Nic's decision 4).
       const vision =
-        mode === "model" && submission !== null && wantsVision(submission)
+        mode === "model" && clean === undefined && submission !== null && wantsVision(submission)
           ? readUnreadPages({
-              send: jobs.send(job.current),
+              send: modelSend(job.current, false, byChat),
               submission,
               open: (file) => openPageImages(file),
               signal: controller.signal,
@@ -1082,7 +1168,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
       const fail = (text: string) => {
         // A failed load stops the vision calls. Nothing maps the text.
         controller.abort();
-        setState({ kind: "failed", submission, text });
+        setState({ kind: "failed", submission, text, clean });
         setNotRead([text]);
       };
       try {
@@ -1135,7 +1221,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
             }
             setState({ kind: "loading", submission: mapped });
           }
-          return await mapWithModel(own, mapped, target, controller.signal);
+          return await mapWithModel(own, mapped, target, controller.signal, byChat, clean);
         }
         if (mode === "request") {
           // The answers of the body go into the draft as they are. A name that the set does not have goes out too, and its
@@ -1151,25 +1237,30 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
         fail(INGEST_TEXT.unexpected);
       }
     },
-    [clientOf, jobs, schemeId, environment, reset, isCurrent, mapWithModel],
+    [clientOf, jobs, schemeId, environment, reset, isCurrent, mapWithModel, modelSend, mustClean],
   );
 
   // A misfit or a gate that appears after the review opened, for example after an answer brings a question into play,
   // gets one Clef call. A key that has a proposal, a failed call, or an earlier call gets none.
+  // With a clean copy, the call has the facts of the copy. A fact with another value than in the copy gets none (slice 13 Task 44).
   useEffect(() => {
     const run = reviewSource?.run;
     const controller = abort.current;
     if (reviewSource === null || run === undefined || controller === null) return;
+    const { clean } = reviewSource;
+    if (clean === undefined && dataNowRef.current !== undefined && needsCleanCopy(data)) return;
     const own = token.current;
+    const sentFacts = clean === undefined ? facts : new Map((run.units?.facts ?? []).map((fact) => [fact.id, fact]));
     const asks = decisions.flatMap((decision) => {
       const { key } = decision;
+      if (clean !== undefined && decision.factIds.some((id) => clean.changed.has(id))) return [];
       if (decision.closed !== null || reviewSource.clef.has(key) || run.clefFailed.has(key) || askedLate.current.has(key)) return [];
-      const body = clefBody(decision, facts);
+      const body = clefBody(decision, sentFacts);
       return body === null ? [] : [{ decision, body }];
     });
     if (asks.length === 0) return;
     for (const ask of asks) askedLate.current.add(ask.decision.key);
-    void runClef({ send: jobs.send(job.current), signal: controller.signal, current: () => isCurrent(own), asks }).then((result) => {
+    void runClef({ send: modelSend(job.current, clean !== undefined), signal: controller.signal, current: () => isCurrent(own), asks }).then((result) => {
       if (!isCurrent(own)) return;
       setState((current) => {
         if (current.kind !== "ready" || current.review === null || current.review.run === undefined) return current;
@@ -1185,7 +1276,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
         };
       });
     });
-  }, [decisions, reviewSource, facts, jobs, isCurrent]);
+  }, [decisions, reviewSource, facts, data, modelSend, isCurrent]);
 
   // A FileLookup row reads its lookup once, with GET, when the row first shows.
   useEffect(() => {
@@ -1256,11 +1347,13 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
       const run = reviewSource?.run;
       const controller = abort.current;
       if (run === undefined || controller === null || retryingRef.current.has(unitId)) return;
+      const isClean = reviewSource?.clean !== undefined;
+      if (!isClean && mustClean()) return;
       const own = token.current;
       const inFlight = retryingRef.current;
       inFlight.add(unitId);
       setRetrying((current) => new Set(current).add(unitId));
-      const outcome = await retryUnit({ send: jobs.send(job.current), signal: controller.signal, run, unitId });
+      const outcome = await retryUnit({ send: modelSend(job.current, isClean), signal: controller.signal, run, unitId });
       inFlight.delete(unitId);
       // A stale reply clears the flag too, so the button never stays disabled.
       setRetrying((current) => {
@@ -1282,10 +1375,11 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
       setState((current) => {
         if (current.kind !== "ready" || current.review === null || current.review.run === undefined) return current;
         const next = withUnit(current.review.run, outcome.result, outcome.call);
-        return { ...current, review: { ...current.review, mapping: next.mapping, run: next } };
+        const { clean } = current.review;
+        return { ...current, review: clean === undefined ? { ...current.review, mapping: next.mapping, run: next } : restoredReview(current.review, next, clean.back) };
       });
     },
-    [reviewSource, jobs, isCurrent],
+    [reviewSource, modelSend, mustClean, isCurrent],
   );
 
   // Task 9aa: the answers of a fact with several answers. Accept puts an answer in the draft with the source "person".
@@ -1358,10 +1452,65 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
   // The mapping of a submission that has none: the person answers by hand, or the mapping failed (slice 13 Task 17). A start
   // removes the answers, so it is off after one. Undefined when the page does not offer it.
   const unmapped = (state.kind === "ready" && state.review === null) || state.kind === "failed" ? (state.submission ?? undefined) : undefined;
-  const mapOffer: { off?: string } | undefined = unmapped === undefined || unmapped.request !== undefined ? undefined : draftState.size > 0 ? { off: INGEST_TEXT.mapAnswered } : {};
+  const needsClean = dataNow !== undefined && needsCleanCopy(data);
+  // A copy that the person signed off already. The page has it after a mapping that failed.
+  const signedCopy = state.kind === "failed" ? state.clean : undefined;
+  const hasNoText = needsClean && unmapped !== undefined && noPageRead(unmapped);
+  const mapOffer: { off?: string } | undefined =
+    unmapped === undefined || unmapped.request !== undefined || (hasNoText && state.kind === "failed")
+      ? undefined
+      : draftState.size > 0
+        ? { off: INGEST_TEXT.mapAnswered }
+        : hasNoText
+          ? { off: CLEAN_TEXT.noText }
+          : {};
   const mapOpen = (byChat = false) => {
-    if (unmapped !== undefined && mapOffer !== undefined && mapOffer.off === undefined) void start(unmapped, "model", lastAdjust.current, job.current ?? undefined, byChat);
+    if (unmapped === undefined || mapOffer === undefined || mapOffer.off !== undefined) return;
+    void start(unmapped, "model", lastAdjust.current, job.current ?? undefined, byChat, mustClean(byChat) ? signedCopy : undefined);
   };
+  // The mapping of the clean copy that the person signed off now.
+  const mapClean = (clean: CleanCopy) => {
+    if (state.kind === "cleaning") void start(state.submission, "model", state.adjust, job.current ?? undefined, state.byChat, clean);
+  };
+
+  // A change of the data choice (slice 13 Task 44). It stops a mapping that runs, and a clean copy with no found list. A clean copy
+  // with one, and a review, stay: the page asks before a change removes them (cleanToLose, dropClean). A choice of another tab
+  // cannot ask, so it removes neither. A review of the original text stays too, and it sends nothing more.
+  const stopForChoice = useCallback(
+    (submission: Submission) => {
+      const own = job.current;
+      reset(true);
+      job.current = own;
+      setSources(submissionSources(submission, environment, new Date().toISOString()));
+      setState({ kind: "failed", submission, text: CLEAN_TEXT.stopped, byHand: true });
+      setNotRead([CLEAN_TEXT.stopped]);
+    },
+    [reset, environment],
+  );
+  const lastNeeds = useRef(needsClean);
+  useEffect(() => {
+    if (lastNeeds.current === needsClean) return;
+    lastNeeds.current = needsClean;
+    const isRunning = state.kind === "mapping" || (state.kind === "loading" && isModelRun.current);
+    if ((isRunning || (state.kind === "cleaning" && !needsClean && !cleanWork.current)) && state.submission !== null) stopForChoice(state.submission);
+  }, [needsClean, state, stopForChoice]);
+  // True when a change to real data would remove a clean copy with its decisions. After the start of a write, nothing goes.
+  const cleanToLose = useCallback((): boolean => {
+    if (isWritten.current) return false;
+    if (state.kind === "cleaning") return cleanWork.current;
+    if (state.kind === "ready") return state.review?.clean !== undefined;
+    return (state.kind === "failed" && state.clean !== undefined) || ((state.kind === "loading" || state.kind === "mapping") && isModelRun.current && needsClean);
+  }, [state, needsClean]);
+  const dropClean = useCallback(() => {
+    if (cleanToLose() && state.kind !== "empty" && state.submission !== null) stopForChoice(state.submission);
+  }, [cleanToLose, state, stopForChoice]);
+  const sayRight = useCallback((name: string, value: string) => setRightAnswers((current) => new Set(current).add(rightKey(name, value))), []);
+  // The answers that code could not put back, for the person and for the evaluation.
+  const lost = back === undefined ? [] : decisions.filter((decision) => decision.kind === "conversion" && decision.notRestored);
+  const cleanReview = back === undefined ? null : { count: lost.length, open: lost.filter((decision) => decision.closed === null).length, madeUp };
+  // Why a review sends nothing more to a model, or why a review of a clean copy stays with real data.
+  const isModelReview = reviewSource?.run !== undefined;
+  const choiceNote = !isModelReview ? undefined : needsClean && back === undefined ? CLEAN_TEXT.blocked : dataNow !== undefined && data === "real" && back !== undefined ? CLEAN_TEXT.kept : undefined;
 
   // Run again on a new business quote request (slice 5 Task 24). It reads :initialise again, so the check gets a new
   // requestId. The submission, the draft, and the left-out items stay, so the picks of useQuoteWrite stay too. While the
@@ -1434,6 +1583,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
   // SchemeServe made the record. Run again is a way to go on after a failure, so the job then stays open.
   const beginWrite = useCallback((): ((made: boolean) => void) => {
     const own = job.current;
+    isWritten.current = true;
     const canGoOn = state.kind === "ready" && state.submission?.kind === "quote-request" && state.loaded.adjust === null;
     return (made) => {
       if (made) jobs.end(own, "confirmed");
@@ -1600,6 +1750,15 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     startByHand,
     mapOffer,
     mapOpen,
+    needsClean,
+    hasSignedCopy: signedCopy !== undefined,
+    mapClean,
+    onCleanWork,
+    cleanToLose,
+    dropClean,
+    cleanReview,
+    choiceNote,
+    sayRight,
     convert,
     jobs,
     beginWrite,

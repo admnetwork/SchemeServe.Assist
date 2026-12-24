@@ -361,6 +361,8 @@ describe("the eval Worker, POST /e3", () => {
     expect(ai.calls[0]!.inputs).toEqual({
       messages: extractFactsMessages(extract.submission),
       response_format: { type: "json_schema", json_schema: { name: E3_EXTRACT_OUTPUT_NAME, schema: EXTRACTION_SCHEMA, strict: true } },
+      stream: true,
+      stream_options: { include_usage: true },
     });
   });
 
@@ -378,6 +380,8 @@ describe("the eval Worker, POST /e3", () => {
       messages: mapSubmissionMessages(unit.context, facts, unit.submission),
       // Task 9h: the schema of the call lists the fact ids of the body in an enum, as the act route does.
       response_format: { type: "json_schema", json_schema: { name: E3_OUTPUT_NAME, schema: unitSchema(facts.map((fact) => fact.id)), strict: true } },
+      stream: true,
+      stream_options: { include_usage: true },
     });
   });
 
@@ -673,6 +677,68 @@ describe("runCommand, the eval:e3 command offline", () => {
     const second = harness(expectedStep, kept);
     await expect(runCommand(parseRunArgs([...ARGS, "--effort", "high"]), "/out", second.io)).rejects.toThrow(/another prompt hash/);
     expect(second.ai.calls).toEqual([]);
+  });
+
+  // Slice 13 Task 44: the mapping of a clean copy, with the same answer key.
+  it("sends the clean copy of each submission with --clean, and counts the answers that stay open", async () => {
+    const GLM_ONLY = [...ARGS, "--methods", "response_format:strict-on"];
+    const { ai, io, files } = harness((caseId) => (caseId.endsWith("~extract") ? { reply: choicesReply(JSON.stringify({ facts: [] })) } : undefined));
+    await runCommand(parseRunArgs([...GLM_ONLY, "--clean", "yes"]), "/out", io);
+    expect(ai.calls).toHaveLength(plan.extract.length);
+    const sent = JSON.stringify(ai.calls);
+    expect(sent).not.toContain("Brackenbury");
+    expect(sent).toContain("Property Letting");
+    const summary = JSON.parse(files.get("/out/e3-summary.json") ?? "{}") as E3Summary;
+    expect(Object.keys(summary.notRestored ?? {})).toHaveLength(cases.cases.length);
+    expect(() => parseRunArgs([...ARGS, "--clean", "yes"])).toThrow(/--methods/);
+    expect(() => parseRunArgs([...GLM_ONLY, "--clean", "no"])).toThrow(/--clean/);
+    expect(() => parseRunArgs(["--clean", "yes"])).toThrow(/e3/);
+  });
+
+  it("scores the saved replies of a run again with --score, with no call, and keeps the files of that run", async () => {
+    const CLEAN = [...ARGS, "--methods", "response_format:strict-on", "--clean", "yes"];
+    const noFacts = (caseId: string) => (caseId.endsWith("~extract") ? { reply: choicesReply(JSON.stringify({ facts: [] })) } : undefined);
+    const first = harness(noFacts);
+    await runCommand(parseRunArgs(CLEAN), "/run", first.io);
+    const kept = new Map(first.files);
+    const second = harness(noFacts, kept);
+    await runCommand(parseRunArgs([...CLEAN, "--score", "/run"]), "/again", second.io);
+    expect(second.ai.calls).toEqual([]);
+    expect(second.files.get("/again/e3-summary.json")).toBe(first.files.get("/run/e3-summary.json"));
+    expect(second.files.has("/again/e3.jsonl")).toBe(false);
+    // The replies of another effort, or of the original text, are not the replies of these inputs.
+    await expect(runCommand(parseRunArgs([...CLEAN, "--effort", "high", "--score", "/run"]), "/again", second.io)).rejects.toThrow(/other inputs/);
+    await expect(runCommand(parseRunArgs([...CLEAN, "--score", "/none"]), "/again", second.io)).rejects.toThrow(/no saved reply/);
+    await expect(runCommand(parseRunArgs([...CLEAN, "--score", "/run/"]), "/run", second.io)).rejects.toThrow(/another folder/);
+    expect(second.ai.calls).toEqual([]);
+    expect(() => parseRunArgs(["--score", "/run"])).toThrow(/e3/);
+  });
+
+  it("scores the cases with the same inputs, from more than one folder, and names the other cases", async () => {
+    const CLEAN = [...ARGS, "--methods", "response_format:strict-on", "--clean", "yes"];
+    const noFacts = (caseId: string) => (caseId.endsWith("~extract") ? { reply: choicesReply(JSON.stringify({ facts: [] })) } : undefined);
+    const { ai, io, files } = harness(noFacts);
+    await runCommand(parseRunArgs(CLEAN), "/run", io);
+    await runCommand(parseRunArgs([...CLEAN, "--cases", "e3-s3"]), "/one", io);
+    expect(readLines(files.get("/one/e3.jsonl")!).map(({ caseId }) => caseId)).toEqual(["e3-s3~extract"]);
+    const calls = ai.calls.length;
+    // A run of a time when the copy of e3-s3 was another one.
+    const old = readLines(files.get("/run/e3.jsonl")!).map((line) => ({ ...line, promptHash: "old", ...(line.caseId.startsWith("e3-s3") ? { caseHash: "old" } : {}) }));
+    files.set("/old/e3.jsonl", old.map((line) => JSON.stringify(line)).join("\n"));
+    const score = async (folders: string) => {
+      await runCommand(parseRunArgs([...CLEAN, "--score", folders]), "/again", io);
+      return JSON.parse(files.get("/again/e3-summary.json")!) as E3Summary;
+    };
+    const eight = await score("/old");
+    expect([eight.cases, eight.notScored, eight.notRestored?.["e3-s3"]]).toEqual([8, ["e3-s3"], undefined]);
+    const both = await score("/old,/one");
+    const whole = JSON.parse(files.get("/run/e3-summary.json")!) as E3Summary;
+    expect([both.cases, both.notScored, both.notRestored]).toEqual([9, undefined, whole.notRestored]);
+    expect(both.configurations[0]!.totals).toEqual(whole.configurations[0]!.totals);
+    await expect(score("/run,/one")).rejects.toThrow(/Two folders .* e3-s3/);
+    expect(ai.calls).toHaveLength(calls);
+    expect(() => parseRunArgs([...ARGS, "--cases", "e3-s99"])).toThrow(/does not have/);
+    expect(() => parseRunArgs(["--cases", "e3-s3"])).toThrow(/--set e3/);
   });
 
   it("stops before any call when the question set file does not exist", async () => {

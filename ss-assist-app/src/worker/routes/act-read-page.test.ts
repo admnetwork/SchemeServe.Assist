@@ -78,7 +78,7 @@ describe("POST /apps/assist/api/act, task read-page", () => {
     const call = ai.calls[0]!;
     expect(call.model).toBe(VISION_MODEL);
     expect(VISION_MODEL).toBe("@cf/meta/llama-4-scout-17b-16e-instruct");
-    expect(Object.keys(call.inputs).sort()).toEqual(["max_tokens", "messages", "response_format"]);
+    expect(Object.keys(call.inputs).sort()).toEqual(["max_tokens", "messages", "response_format", "stream", "stream_options"]);
     expect(call.inputs.response_format).toEqual({ type: "json_schema", json_schema: READ_PAGE_SCHEMA });
     expect(call.inputs.messages).toEqual(readPageMessages(PNG, OPTIONS));
     const max = call.inputs.max_tokens as number;

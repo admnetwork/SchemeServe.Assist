@@ -5,7 +5,7 @@ import { readOnlyApi } from "../../client/read-client";
 import { StaleSessionError, type Session } from "../../client/session";
 import { startLine } from "../../client/session-log";
 import { writeCount } from "../../client/write-count";
-import { UNKNOWN_LABEL, type ChatPrivacy } from "../../domain/chat/hide-request";
+import { NO_DATA, UNKNOWN_LABEL, type ChatPrivacy } from "../../domain/chat/hide-request";
 import { CHAT_TOOLS, runCall, type ToolOutcome } from "../../domain/chat/registry";
 import { caseFacts, MAX_CALLS_PER_MESSAGE, type ChatMode, type ChatTurnMessage } from "../../domain/chat/request";
 import { keepShared, sourcesOf, START_SHARES, type CallStamp, type Shares, type Stamp } from "../../domain/chat/sources";
@@ -110,26 +110,6 @@ const NO_RESULT = {
   newMessage: "This call did not run. The person sent a new message in place of Continue.",
   sessionEnded: "The session of the person ended. The result of this call is not known.",
   failed: "Assist stopped because of an unexpected error. The result of this call is not known.",
-} as const;
-
-// The results of a call whose data must not go out.
-const NO_DATA = {
-  changed: {
-    text: "The call was refused. The source changed while Assist read it, so you get no data of it. If you still need it, ask the person.",
-    line: "Not sent: the source changed during the read.",
-  },
-  inAddress: {
-    text: "The call was refused. The arguments hold a hidden personal value, and they go into the address of a request, which SchemeServe keeps in its log. Use a text or an id with no label, or ask the person to open the scheme.",
-    line: "Not sent: a hidden personal value cannot go into the address of a request.",
-  },
-  notChecked: {
-    text: "The call was refused. Its arguments go into the address of a request, which SchemeServe keeps in its log, and Assist cannot check them for personal data. If you still need it, make a new call with a text or an id that is not personal data.",
-    line: "Not sent: Assist could not check the address of a request for personal data.",
-  },
-  notHidden: {
-    text: "The call was refused. Assist cannot hide all the personal data of this source now, because it could not read a part of it. Tell the person.",
-    line: "Not sent: Assist could not find all the personal data to hide.",
-  },
 } as const;
 
 type Turn = {

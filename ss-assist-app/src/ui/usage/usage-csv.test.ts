@@ -244,6 +244,14 @@ describe("the figures", () => {
     );
   });
 
+  // Slice 11 Task 36: an act call streams too, so it can stop or break with the tokens of a part.
+  it("counts an act call that stopped or broke, with its cost, and leaves its cached tokens empty", () => {
+    const ended = makeCall(2, { outcome: "stopped", status: 499, neurons: 100 });
+    const { report, of } = make([makeCall(1, { neurons: 1000 }), ended, { ...ended, eventId: makeCall(3).eventId, outcome: "unavailable", status: 502 }, makeSummary(4, { browserEvents: 3 })]);
+    expect(report.jobs).toMatchObject([{ modelCalls: 3, modelCallsWithNoNeurons: 0, neurons: 1200 }]);
+    expect(of("Usage records").filter((row) => row.Kind === "model-call").map((row) => [row["Outcome of the call"], row.Neurons, row["Cached tokens in"]])).toEqual([["ok", "1000", expect.any(String)], ["stopped", "100", ""], ["unavailable", "100", ""]]);
+  });
+
   it("shows a chat in the report and in the CSV", () => {
     const { report, of } = make([
       makeCall(1, { route: "chat", task: "chat", workflow: "chat", effort: "max" }),

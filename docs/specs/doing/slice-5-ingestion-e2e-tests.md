@@ -165,7 +165,7 @@ Follow `../SchemeServe.Frontend.Mono/tests/playwright.instructions.md`:
 - `expect` only in spec files.
 - A `// Expectation Source:` comment above each test. Here the source is `baseline.json` or `transcript.txt`.
 - Deterministic actions with no defensive checks.
-- No timeout overrides, except for a model call in the live tier, with a one-line comment that names the ~235 s Workers AI limit.
+- No timeout overrides, except for a model call in the live tier, with a one-line comment that gives the time of a long call.
 
 Follow the Mono mock shape and the strict rule: each SchemeServe call matches a mock, or the test fails.
 Follow this repo's rules for prose in comments (ASD-STE100) and for data (no client data outside `inputs/`).

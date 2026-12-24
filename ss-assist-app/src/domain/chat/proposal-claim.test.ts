@@ -10,6 +10,8 @@ describe("a reply that says that a proposal is open", () => {
     "Proposal 3 is open beside the chat.",
     "Done: the proposal is now open. Select Confirm to write it.",
     "I have prepared a proposal.",
+    // The word "to" after the claim does not make it a plan.
+    "I've opened a proposal to add the question.",
   ])("is a claim: %s", (text) => expect(claimsProposal(text)).toBe(true));
 
   it.each([

@@ -9,11 +9,11 @@ import { SEARCH_SIZE } from "../client/schemes";
 import type { OneChange } from "../domain/change/one-change";
 import worker, { type Env } from "../worker/index";
 import { App } from "./App";
-import { isTimeLimit, TIME_LIMIT_MS, TIME_LIMIT_TEXT } from "./model-time";
 
-// Plan Task 10 of slice 2a: model time. The working line counts from the send. An "unavailable" stop of the model after
-// 200 s or more shows the time-limit message. The real Worker runs with the fake model. The clock is fake: only Date is
-// fake, so the timers of the page run as usual. All names and values are synthetic.
+// Model time (plan Task 10 of slice 2a). The working line counts from the send. A model that is not available gives the same
+// message after a short and after a long time, because each call streams and has no time limit (slice 11 Task 36). The real
+// Worker runs with the fake model. The clock is fake: only Date is fake, so the timers of the page run as usual. All names and
+// values are synthetic.
 
 const SESSION_URL = "/apps/assist/api/session";
 const ACT_URL = "/apps/assist/api/act";
@@ -85,7 +85,7 @@ function workerAct(ai: FakeAi): FetchHandler {
   };
 }
 
-// The platform stop at its time limit, as the binding throws it.
+// A time-out of the platform, as the binding throws it.
 function platformTimeout(): Error {
   return Object.assign(new Error("The operation timed out."), { name: "TimeoutError" });
 }
@@ -122,51 +122,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("isTimeLimit", () => {
-  it("is true only for an unavailable stop at 200 s or more", () => {
-    expect(TIME_LIMIT_MS).toBe(200_000);
-    expect(isTimeLimit("unavailable", 200_000)).toBe(true);
-    expect(isTimeLimit("unavailable", 235_100)).toBe(true);
-    expect(isTimeLimit("unavailable", 199_999)).toBe(false);
-    expect(isTimeLimit("rate-limited", 235_100)).toBe(false);
-    expect(isTimeLimit(undefined, 235_100)).toBe(false);
-  });
-
-  it("says that the model service stopped the request at its time limit, and that a narrower request can help", () => {
-    expect(TIME_LIMIT_TEXT).toBe(
-      "The model service stopped the request at its time limit. A narrower request can help, for example a change to one page.",
-    );
-    expect(TIME_LIMIT_TEXT).toMatch(/time limit/);
-    expect(TIME_LIMIT_TEXT).toMatch(/narrower request/);
-    expect(TIME_LIMIT_TEXT).toMatch(/one page/);
-  });
-});
-
 describe("the time of a scheme-edit request", () => {
-  it("shows the time-limit message when the model stops as unavailable after 200 s or more", async () => {
-    await startAndOpen(workerAct(new SlowAi([{ error: platformTimeout() }], 235_100)));
-    send();
-    expect(await proposalPanel().findByRole("heading", { name: "The loop stopped" })).toBeTruthy();
-    expect(proposalPanel().getByText(TIME_LIMIT_TEXT)).toBeTruthy();
-    expect(screen.getAllByText(TIME_LIMIT_TEXT)).toHaveLength(2);
-    expect(screen.queryByText(MODEL_DOWN)).toBeNull();
-  });
-
-  it("shows the current message when the model stops as unavailable before 200 s", async () => {
-    await startAndOpen(workerAct(new SlowAi([{ error: platformTimeout() }], 150_000)));
+  it.each([150_000, 235_100, 400_000])("says that the model did not answer when it stops as unavailable after %i ms", async (takesMs) => {
+    await startAndOpen(workerAct(new SlowAi([{ error: platformTimeout() }], takesMs)));
     send();
     expect(await proposalPanel().findByRole("heading", { name: "The loop stopped" })).toBeTruthy();
     expect(proposalPanel().getByText(MODEL_DOWN)).toBeTruthy();
-    expect(screen.queryByText(TIME_LIMIT_TEXT)).toBeNull();
-  });
-
-  it("shows the current reason for another error after 200 s", async () => {
-    await startAndOpen(
-      workerAct(new SlowAi([{ error: Object.assign(new Error("Too many requests"), { status: 429 }) }], 210_000)),
-    );
-    send();
-    expect(await proposalPanel().findByText("The model service is busy. Wait a minute, then send the request again.")).toBeTruthy();
-    expect(screen.queryByText(TIME_LIMIT_TEXT)).toBeNull();
+    expect(screen.queryByText(/time limit|narrower/)).toBeNull();
   });
 
   // This test guards the time on the page from the send. The LoopProgress test in working-line-places.test.tsx guards

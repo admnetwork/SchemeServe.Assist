@@ -133,7 +133,7 @@ export const proposeScheme: ChatTool<Args> = {
         ...(lost.length === 0 ? [] : [`This proposal does not have ${counted(lost.length, "change")} of proposal ${draft}. lostChanges names ${lost.length > MAX_LOST ? `the first ${MAX_LOST}` : "each one"}. Tell the person that these are not in proposal ${proposal}.`]),
         ...(notNamed.length === 0 ? [] : ["The words of the person do not name each page in pagesNotNamed, and the proposal puts a new question on it. Tell the person which page the proposal uses. If the person named another page, say that this scheme does not have it."]),
         // No words of the person here: with "Hide personal data", a cut name would go to the model.
-        `If the person asks for more while this proposal is open, call the tool with fromMessage ${said.length - words.length + 1}.`,
+        `When a later message of the person asks for more while this proposal is open, call the tool with fromMessage ${said.length - words.length + 1}. It is the number of a message, not of the proposal. Do not call the tool again for this message.`,
       ];
       return {
         state: "done",
