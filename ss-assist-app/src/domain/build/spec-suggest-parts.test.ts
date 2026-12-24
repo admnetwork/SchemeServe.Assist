@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { loadE4 } from "../../../eval/e4/build";
 import { specSections } from "./spec-sections";
-import { LONG_SECTION_CHARS, MAX_PART_CHARS, PARTS_IN_FLIGHT, halvesOf, runParts, specParts, type PartEnd, type SuggestPart } from "./spec-suggest-parts";
+import { LONG_SECTION_CHARS, MAX_PART_CHARS, PARTS_IN_FLIGHT, runParts, specParts, type SuggestPart } from "./spec-suggest-parts";
 
 // The parts of a specification for the calls that suggest questions (slice 11 Task 34). Synthetic values only.
 
@@ -69,22 +69,8 @@ describe("specParts", () => {
   });
 });
 
-describe("halvesOf", () => {
-  it("splits a part between two sections, and leaves a part of one section", () => {
-    const [part] = specParts(specSections("1. One\nAsk a.\n2. Two\nAsk b.\n3. Three\nAsk c.\n"));
-    const halves = halvesOf(part!);
-    expect(halves).toHaveLength(2);
-    expect(textOf(halves)).toBe(textOf([part!]));
-    expect([halves[0]!.start, halves[0]!.end, halves[1]!.end]).toEqual([part!.start, halves[1]!.start, part!.end]);
-    const [one] = specParts(specSections("1. One\nAsk a.\n"));
-    expect(halvesOf(one!)).toEqual([one]);
-  });
-});
-
 describe("runParts", () => {
   const many = specParts(specSections(Array.from({ length: 8 }, (_, index) => `${index + 1}. Part\n${"Ask each dog.\n".repeat(400)}`).join("")));
-  const twoOf = specParts(specSections("1. One\nAsk a.\n2. Two\nAsk b.\n"));
-  const oneOf = specParts(specSections("1. One\nAsk a.\n"));
 
   it("keeps the limit of the calls in flight, and starts the parts in order", async () => {
     let now = 0;
@@ -95,31 +81,16 @@ describe("runParts", () => {
       most = Math.max(most, (now += 1));
       await Promise.resolve();
       now -= 1;
-      return "done";
+      return "next";
     });
     expect(PARTS_IN_FLIGHT).toBe(3);
     expect(most).toBe(PARTS_IN_FLIGHT);
     expect(started).toEqual(many.map(({ id }) => id));
   });
 
-  it("makes one new try after a time failure, in two halves, and never a third", async () => {
-    const started: string[] = [];
-    const split: [string, string[]][] = [];
-    await runParts(twoOf, async ({ id }) => (started.push(id), "time"), ({ id }, halves) => split.push([id, halves.map((half) => half.id)]));
-    const halves = halvesOf(twoOf[0]!).map(({ id }) => id);
-    expect(started).toEqual([twoOf[0]!.id, ...halves]);
-    expect(split).toEqual([[twoOf[0]!.id, halves]]);
-  });
-
-  it("tries a part of one section one more time as it is", async () => {
+  it("makes one call for each part, and no other call after a stop", async () => {
     let calls = 0;
-    await runParts(oneOf, async () => ((calls += 1), "time"));
-    expect(calls).toBe(2);
-  });
-
-  it.each<[PartEnd, number]>([["failed", many.length], ["stop", PARTS_IN_FLIGHT]])("makes no new try after %s", async (end, count) => {
-    let calls = 0;
-    await runParts(many, async () => ((calls += 1), end));
-    expect(calls).toBe(count);
+    await runParts(many, async () => ((calls += 1), "stop"));
+    expect(calls).toBe(PARTS_IN_FLIGHT);
   });
 });

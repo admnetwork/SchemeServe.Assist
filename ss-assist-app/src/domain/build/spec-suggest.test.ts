@@ -6,7 +6,7 @@ import type { QuestionSet } from "../question-set/types";
 import { newColumnTypes } from "../change/one-change";
 import { checksOf } from "./spec-build";
 import { specSections } from "./spec-sections";
-import { halvesOf, specParts } from "./spec-suggest-parts";
+import { specParts } from "./spec-suggest-parts";
 import {
   MAX_OPTION_CHARS,
   MAX_SHOWN_OPTIONS,
@@ -19,7 +19,6 @@ import {
   openParts,
   progressOf,
   recordPart,
-  splitPart,
   stopSuggestions,
   likeFinder,
   needsSuggestions,
@@ -330,9 +329,9 @@ describe("the state of the suggestions", () => {
   });
 
   it("keeps the replies of the other parts when one part fails, and then needs only that part", () => {
-    const failed = record(record(record(begin(), p1, good(COUNT)), p2, { failure: { kind: "time" } }), p3, good());
+    const failed = record(record(record(begin(), p1, good(COUNT)), p2, { failure: { kind: "call-failed", message: "No answer." } }), p3, good());
     expect(texts(failed)).toEqual([COUNT.question]);
-    expect(failed.missing).toMatchObject([{ part: { id: p2 }, failure: { kind: "time" } }]);
+    expect(failed.missing).toMatchObject([{ part: { id: p2 }, failure: { kind: "call-failed" } }]);
     expect(progressOf(failed)).toEqual({ done: 3, of: 3 });
     expect(needsSuggestions(failed, SET)).toBe(true);
     const again = begin(failed);
@@ -342,15 +341,6 @@ describe("the state of the suggestions", () => {
     expect(done.missing).toEqual([]);
     expect(done.suggestions).toEqual(first.suggestions);
     expect(needsSuggestions(done, SET)).toBe(false);
-  });
-
-  it("puts the halves of a part in its place", () => {
-    const small = specSections("1. One\nAsk a.\n2. Two\nDecline a dog that bites.\n");
-    const [part] = specParts(small);
-    const halves = halvesOf(part!);
-    const state = splitPart(beginSuggestions(undefined, SET, small), part!.id, halves);
-    expect(state.missing.map((one) => one.part.id)).toEqual(halves.map(({ id }) => id));
-    expect(recordPart(state, SET, small, halves[1]!.id, good({ ...BITE, quote: "Decline a dog that bites" }))).toMatchObject({ missing: [{ part: { id: halves[0]!.id } }], suggestions: [{ sectionId: "section-2" }] });
   });
 
   it("needs a call for the first set and for another set, and makes no new call for a part that is too large", () => {

@@ -8,7 +8,7 @@ import { buildPageMessages } from "../../src/worker/prompts/build-page";
 import { buildPlanMessages } from "../../src/worker/prompts/build-plan";
 import { buildSuggestMessages } from "../../src/worker/prompts/build-suggest";
 import { suggestInput } from "../../src/domain/build/spec-suggest";
-import { PARTS_IN_FLIGHT, halvesOf, specParts } from "../../src/domain/build/spec-suggest-parts";
+import { PARTS_IN_FLIGHT, specParts } from "../../src/domain/build/spec-suggest-parts";
 import { correction, version } from "../../test/spec-kennel";
 import { FakeAi, choicesReply, platformError, withUsage, type FakeAiStep } from "../../test/fake-ai";
 import { e4InputHash, e4PromptHash, e4SuggestPromptHash } from "../prompt";
@@ -511,20 +511,11 @@ describe("the suggestions after the build", { timeout: 60_000 }, () => {
     expect(second.summary()).toMatchObject({ complete: true, suggestions: { state: "ok" } });
   });
 
-  it("tries a part again in two halves after a time failure, and reports the halves in its place", async () => {
-    const { files, suggests, run, summary } = harness(ALL(), new Map(), "", [], [...steps((index) => (index === 0 ? { error: platformError(504) } : undefined)), empty(), { error: platformError(504) }]);
+  it("makes no automatic new try, as the product", async () => {
+    const { suggests, run, summary } = harness(ALL(), new Map(), "", [], steps((index) => (index === 0 ? { error: platformError(504) } : undefined)));
     await run();
-    expect(suggests.calls).toHaveLength(PARTS.length + 2);
-    const halves = halvesOf(PARTS[0]!).map(({ id }) => id);
-    expect(suggestLines(files)).toHaveLength(PARTS.length + 2);
-    const { suggestions } = summary();
-    expect(suggestions).toMatchObject({ state: "incomplete" });
-    expect(suggestions!.parts.map(({ id }) => id)).toEqual([...halves, ...PARTS.slice(1).map(({ id }) => id)]);
-    expect(suggestions!.calls).toHaveLength(PARTS.length + 2);
-    const second = harness([], files, "", [], [empty()]);
-    await second.run();
-    expect(second.suggests.calls).toHaveLength(1);
-    expect(second.summary().suggestions).toMatchObject({ state: "ok" });
+    expect(suggests.calls).toHaveLength(PARTS.length);
+    expect(summary().suggestions).toMatchObject({ state: "incomplete", error: "unavailable" });
   });
 
   it("keeps the report of the build when each part fails, and says so in the score", async () => {
@@ -560,7 +551,7 @@ describe("the suggestions after the build", { timeout: 60_000 }, () => {
   it("does not use a reply for another build, and gives the time of a line from before the parts", async () => {
     const { files, run } = harness(ALL(), new Map(), "", [], steps());
     await run();
-    const line = { ...suggestLines(files)[0]!, caseId: "suggest", promptHash: "other", durationMs: 235_000, attemptDurationsMs: [235_000], error: "unavailable" };
+    const line = { ...suggestLines(files)[0]!, caseId: "suggest", promptHash: "other", durationMs: 200_000, attemptDurationsMs: [200_000], error: "unavailable" };
     const saved = await scoreSavedRun(files.get("/out/e4.jsonl")!, `${JSON.stringify(line)}\n`);
     expect(saved.suggestions).toMatchObject({ state: "failed", error: "other-build" });
     expect(savedScoreText(saved)).toContain("The suggestions failed");

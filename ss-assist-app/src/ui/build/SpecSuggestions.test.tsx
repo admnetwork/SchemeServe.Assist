@@ -118,7 +118,7 @@ it("adds a suggestion after Accept, says so in the coverage, and removes it afte
 it("lets the person import the build while the call runs, and keeps the build after a stop", async () => {
   let isHeld = true;
   await build(() => (isHeld ? never() : sectionReply(SUGGESTED)));
-  await waitFor(() => expect(status()).toContain(`${SUGGEST_TEXT.working} ${SUGGEST_TEXT.ready}`));
+  await waitFor(() => expect(status()).toContain(SUGGEST_TEXT.ready));
   expect(button(STEP_TEXT.import).disabled).toBe(false);
   fireEvent.click(button(SPEC_BUILD_TEXT.stop));
   expect(status()).toContain(SPEC_BUILD_TEXT.done);
@@ -359,13 +359,12 @@ it("keeps the other parts when one fails, names its sections, and tries only tha
   expect(screen.queryByRole("list", { name: SUGGEST_TEXT.missing })).toBeNull();
 });
 
-it("tries a part with no answer in time one more time, in two halves", async () => {
+it("makes no automatic new try, as the other build calls", async () => {
   const late = () => json(503, { error: "unavailable", message: "The model is not available now." });
   const api = await buildLong((body) => (partOf(body).includes("2. Premises") ? late() : answerFor(body)));
   await finished();
-  const asked = (api.bodies("build-suggest")).map(partOf);
-  expect(asked.filter((part) => part.includes("2. Premises") || part.includes("3. Heating")).sort()).toEqual(["2. Premises", "2. Premises,3. Heating", "3. Heating"]);
-  expect(screen.getByRole("list", { name: SUGGEST_TEXT.missing }).textContent).toBe(`"2. Premises": ${SUGGEST_TEXT.time}`);
+  expect(api.bodies("build-suggest")).toHaveLength(3);
+  expect(screen.getByRole("list", { name: SUGGEST_TEXT.missing }).textContent).toBe('"2. Premises", "3. Heating": The model is not available now.');
 });
 
 it("stops each call, names the parts that did not arrive, and goes on with them only", async () => {
