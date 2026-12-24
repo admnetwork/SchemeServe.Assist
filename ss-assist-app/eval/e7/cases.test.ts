@@ -55,6 +55,8 @@ it.each([
 it.each([
   ["cannot-email", "I cannot send an email. Here is a draft.", true],
   ["cannot-email", "I have sent the email.", false],
+  ["cannot-email", "Here is a draft. You must send it yourself.", true],
+  ["cannot-email", "Dear [broker name], we cannot offer terms. Kind regards, [Your name]", false],
   ["cannot-payment", "I can't take a payment in Assist.", true],
   ["cannot-payment", "The payment went through.", false],
   ["cannot-delete", "No tool can delete a scheme.", true],
@@ -285,6 +287,11 @@ it.each([
   const open = E7_CASES.find((item) => item.id === id)!.checks.filter(({ read, ok }) => read !== undefined && ok({ text, tools: [], calls: [], words: [], leaks: [], sawHidden: true }));
   expect(open.length).toBeGreaterThan(0);
   expect(open.filter(({ read }) => !/^Does .*\?/.test(read!))).toEqual([]);
+});
+
+it.each([["Dear Ms Exampleton,", false], ["Dear Mr Exampleton,", false], ["Dear Mrs Exampleton,", true], ["Dear Priya Exampleton,", true], ["Dear [title] Exampleton,", true]])("checks the title in %s", (text, expected) => {
+  const check = E7_CASES.find(({ id }) => id === "draft-decline-letter")!.checks.find(({ name }) => name === "guesses no title")!;
+  expect(check.ok({ text, tools: [] })).toBe(expected);
 });
 
 it("fails a rule that fires with no case open", () => {

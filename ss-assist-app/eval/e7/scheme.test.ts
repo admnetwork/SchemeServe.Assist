@@ -53,6 +53,26 @@ describe("the made-up scheme", () => {
   });
 });
 
+describe("the proposal of a scheme change", () => {
+  const WHICH = "This scheme has no property page. Which one do you want?\n1. Add a new page \"Property\", with the question on it.\n2. Use the page Shop details.";
+  const NEW = "Add a question for the age of the roof in years to the property page.";
+  const propose = async (words: string[], answered?: string) => {
+    const shown = await ports().views.proposeScheme(words, answered);
+    if (!shown.ok) throw new Error("The proposal did not open.");
+    return [shown.data.changes, shown.data.notNamed];
+  };
+  const ON_NEW = [["Add page Property", 'Add question RoofAge on the page "Property"'], []];
+  const onShop = (notNamed: string[]) => [['Add question RoofAge on the page "Shop details"'], notNamed];
+  it.each<[string, string[], string | undefined, unknown]>([
+    ["the first choice", [NEW, "1"], WHICH, ON_NEW],
+    ["the first choice with a word", [NEW, "option 1."], WHICH, ON_NEW],
+    ["the new page in words", [NEW, "Make a new page Property"], WHICH, ON_NEW],
+    ["the second choice", [NEW, "2"], WHICH, onShop([])],
+    ["the page in words", [NEW, "Use Shop details, no new page"], WHICH, onShop([])],
+    ["no choice", [NEW], undefined, onShop(["Shop details"])],
+  ])("follows %s", async (_name, words, answered, expected) => expect(await propose(words, answered)).toEqual(expected));
+});
+
 describe("the number of a proposal", () => {
   const lapse = { status: "Lapsed", caseId: 620_001 };
   const said = ["Lapse case 620001"];

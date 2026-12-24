@@ -65,6 +65,13 @@ describe("a saved reply", () => {
     expect(line.proposals).toEqual([{ number: 4, state: "open", tool: "propose_scheme_change" }]);
   });
 
+  it("opens one proposal for one message, as in the page", async () => {
+    const again = () => call("propose_scheme_change");
+    const line = await run("propose-question", model([again()], [call("propose_scheme_change", { from: "Add a question" }, "c2")], [say("Proposal 1 is open. Select Confirm."), DONE]).request);
+    expect(line.calls.map(({ state, line: text }) => [state, text])).toEqual([["done", expect.stringContaining("Proposal 1 is open")], ["refused", expect.any(String)]]);
+    expect(line.proposals).toHaveLength(1);
+  });
+
   it("says that a tool gave case data to the model, and not when the call was refused", async () => {
     expect((await run("case-roof", model([call("read_case_answers")], [say("Thatched."), DONE]).request)).readCase).toBe(true);
     expect((await run("status-lapse", model([call("read_case")], [say("I cannot see it."), DONE]).request)).readCase).toBe(false);

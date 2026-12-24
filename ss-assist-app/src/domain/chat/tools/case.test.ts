@@ -181,6 +181,36 @@ describe("read_case_answers", () => {
     expect(noteOf(outcome.text)).not.toContain("rooftype");
   });
 
+  describe("the parts of the name of one person", () => {
+    const people = setWithPages([question("Proposer", "Client.ContactName"), question("Partner", "Client.ContactName"), question("Directors", "TableControl", [column("Name", "Client.ContactName")])]);
+    const LIST = [
+      given("Proposer_Title", "Mrs"), given("Proposer_Firstname", "Priya"), given("Proposer_Surname", "Exampleton"), given("Partner_Title", "Dr"), given("Partner_Surname", "Fakenham"),
+      given("Directors_Name_Title_Row#0", "Mr"), given("Directors_Name_Surname_Row#0", "Samplewick"), given("Directors_Name_Title_Row#1", "Miss"), given("Directors_Name_Surname_Row#1", "Testerby"), given("Shop_Title", "Books"), given("Shop_Name", "Exampleton Books"),
+    ];
+    const find = (args: unknown, list = LIST, over: Partial<ChatState> = {}) => read(args, { ...withCase({ answers: { ok: true, answers: list } }), ...over }, { getQuestionSet: answers(people) });
+    const rowsOf = async (args: unknown, list = LIST) => dataOf<{ answers: { name: string; value?: string; added?: boolean }[] }>((await find(args, list)).text).answers.map(({ name, value, added }) => [name, value, added]);
+
+    it("come together when a filter finds one of them, and the added ones have a mark", async () => {
+      expect(await rowsOf({ text: "firstname" })).toEqual([["Proposer_Title", "Mrs", true], ["Proposer_Firstname", "Priya", undefined], ["Proposer_Surname", "Exampleton", true]]);
+      expect(noteOf((await find({ text: "firstname" })).text)).toContain("added is true for an answer that does not match the text");
+      expect(noteOf((await find({ text: "Shop_Name" })).text)).not.toContain("added is true");
+    });
+    it("are those of the same row, and of no other question", async () => {
+      expect(await rowsOf({ text: "testerby" })).toEqual([["Directors_Name_Title_Row#1", "Miss", true], ["Directors_Name_Surname_Row#1", "Testerby", undefined]]);
+      expect(await rowsOf({ text: "Shop_Name" })).toEqual([["Shop_Name", "Exampleton Books", undefined]]);
+    });
+    it("keep the pages, and the personal data", async () => {
+      const long = Array.from({ length: 400 }, (_, n) => [given(`P${n}_Title`, "Mrs"), given(`P${n}_Surname`, "x".repeat(150))]).flat();
+      const first = await find({ text: "surname" }, long);
+      expect(JSON.stringify(dataOf<Answers>(first.text).answers).length).toBeLessThanOrEqual(PAGE_CHARS + 2);
+      expect(noteOf(first.text)).toContain("of 800");
+      const hidden = await find({ text: "surname" }, [given("Old_Title", "Mrs"), given("Old_Surname", "Fakenham")], { hide: true });
+      expect(hidden.text).not.toMatch(/Fakenham|Mrs/);
+      const known = await find({ text: "firstname" }, LIST, { hide: true });
+      expect(JSON.stringify(known.state === "done" ? known.personal : null)).toContain("Exampleton");
+    });
+  });
+
   it("gives a large case in pages, and says what is missing", async () => {
     const many = Array.from({ length: 900 }, (_, n) => given(`Answer${n}`, "x".repeat(100)));
     const state = withCase({ answers: { ok: true, answers: many } });
