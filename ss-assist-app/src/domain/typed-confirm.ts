@@ -6,10 +6,15 @@ export function isTypedConfirm(text: string): boolean {
 }
 
 const POLITE = /[\s,]+(please|thanks|thank you)[.!\s]*$/i;
+const SHORT_LENGTH = 60;
 const GO_ON = /^(yes|yeah|yep|ok|okay|sure|yes ok)?[,\s]*(go on|carry on|continue|do that|do so|go for it|please|that is fine|that's fine|sounds good|looks good|all good|fine|correct|right|perfect|great)[.!\s]*$/i;
 
 // The same words in a longer form, such as "yes please" and "go on". Beside an open proposal, such a message asks for no new change.
 export function isShortYes(text: string): boolean {
-  const plain = text.trim().replace(POLITE, "");
-  return isTypedConfirm(plain) || GO_ON.test(plain) || GO_ON.test(text.trim());
+  if (isTypedConfirm(text)) return true;
+  // One space in place of many, and a limit, so that a long text takes no time.
+  const short = text.replace(/\s+/g, " ").trim();
+  if (short.length > SHORT_LENGTH) return false;
+  const plain = short.replace(POLITE, "");
+  return isTypedConfirm(plain) || GO_ON.test(plain) || GO_ON.test(short);
 }

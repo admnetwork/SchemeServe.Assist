@@ -9,6 +9,9 @@ import type { ChatTurnMessage } from "./request";
 // One text of the model can go, and only as a separate part: the reply directly before the last message, when the person answers a
 // question in it, such as "1" or "the first one". Code takes it from the conversation. The page shows it above Confirm.
 
+// Characters that show nothing, such as Unicode tags. The person cannot see a text in them above Confirm.
+const INVISIBLE = /[\p{Cf}\p{Variation_Selector}]|[^\P{Cc}\n\t]/gu;
+
 // said has each message of the person, in order. replied is the text of the reply directly before the last one, as the page showed
 // it, with no tool result.
 export function conversationOf(messages: readonly ChatTurnMessage[]): { said: string[]; replied?: string } {
@@ -17,7 +20,7 @@ export function conversationOf(messages: readonly ChatTurnMessage[]): { said: st
   const [before, last] = places.slice(-2);
   if (last === undefined) return { said };
   const texts = messages.slice(before + 1, last).flatMap((message) => (message.role === "assistant" && message.content.trim() !== "" ? [message.content] : []));
-  return texts.length === 0 ? { said } : { said, replied: texts.join("\n\n") };
+  return texts.length === 0 ? { said } : { said, replied: texts.join("\n\n").replace(INVISIBLE, "") };
 }
 
 const SHORT_ANSWER_WORDS = 3;
@@ -42,6 +45,10 @@ const TEXT = {
     reason: "The person wrote no message that starts with these words. from takes the first words of a message of the person, exactly as the person wrote them. If the person did not say it, ask the person to say it.",
     line: "Not done: the chat named words that you did not write.",
   },
+  noMessage: {
+    reason: "This conversation has no message of the person with this number. Take fromMessage from the result of Assist, or give the first words of the message in from.",
+    line: "Not done: the chat named a message that does not exist.",
+  },
   otherScheme: {
     reason: "The person wrote that message before this scheme opened, so it can be about another scheme. Ask the person to write the request again for this scheme.",
     line: "Not done: you wrote that message before you opened this scheme. Write the request again.",
@@ -57,6 +64,8 @@ const TEXT = {
 } as const;
 
 export type WordsRequest = Readonly<{
+  // The number of the message where the request starts, from 1. Code gave it to the model.
+  message?: number;
   // The first words of the message where the request starts. Without it, only the last message goes.
   from?: string;
   // True when the last message answers a question of the chat.
@@ -65,10 +74,14 @@ export type WordsRequest = Readonly<{
   first?: number;
 }>;
 
-export function wordsOfPerson(said: readonly string[], { from, answers = false, first = 0 }: WordsRequest = {}): Words {
+export function wordsOfPerson(said: readonly string[], { from, message, answers = false, first = 0 }: WordsRequest = {}): Words {
   const last = said.length - 1;
   let start = last;
-  if (from !== undefined) {
+  if (message !== undefined) {
+    start = message - 1;
+    if (start < 0 || start > last) return { ok: false, ...TEXT.noMessage };
+    if (start < first && start !== last) return { ok: false, ...TEXT.otherScheme };
+  } else if (from !== undefined) {
     const texts = said.map(flat);
     const begin = startOf(from);
     const all = begin === "" ? [] : texts.flatMap((message, at) => (message.startsWith(begin) ? [at] : []));

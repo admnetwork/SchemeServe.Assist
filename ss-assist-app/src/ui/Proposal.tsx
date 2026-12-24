@@ -97,7 +97,10 @@ const USED_WORDS = { case: "a case", submission: "a submission" } as const;
 
 // The messages of the person that made the change, and a note when the chat used a case or a submission. A text in a case or a
 // submission can lead the model, so the person checks the change before Confirm.
-function ChatOrigin({ fromChat: { words, answered, used } }: { fromChat: FromChat }) {
+// The height of the box shows about 10 lines, so a longer text needs a scroll.
+const isLong = (text: string): boolean => text.length > 600 || text.split("\n").length > 8;
+
+function ChatOrigin({ fromChat: { words, answered, notNamed = [], used } }: { fromChat: FromChat }) {
   return (
     <div className="chat-origin">
       <p className="proposal-part__text">
@@ -110,9 +113,14 @@ function ChatOrigin({ fromChat: { words, answered, used } }: { fromChat: FromCha
       </ul>
       {answered !== undefined && (
         <figure className="chat-origin__question" aria-label="The question that you answered">
-          <figcaption>The chat wrote this question. Check that the change has only what you chose:</figcaption>
-          <blockquote>{answered}</blockquote>
+          <figcaption>The chat wrote this question. Check that the change has only what you chose{isLong(answered) ? ". The text is long, so scroll in the box to read all of it:" : ":"}</figcaption>
+          <blockquote tabIndex={0}>{answered}</blockquote>
         </figure>
+      )}
+      {notNamed.length > 0 && (
+        <p className="chat-origin__used">
+          Your words do not name the page {notNamed.map((title) => `"${title}"`).join(" or ")}. Assist chose it for the new question. Check that it is the right page.
+        </p>
       )}
       {used.length > 0 && (
         <p className="chat-origin__used">

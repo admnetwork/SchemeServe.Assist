@@ -22,6 +22,7 @@ import { listIssues, OTHER_WORDS_ISSUE, OTHER_WORDS_UNREADABLE_ISSUE } from "./s
 import { readFlaggedEndorsements, readOutsidePlaces } from "./system-id-outside-read";
 import { RUNNER_TEXT, type ConfirmRun, type RunCleanup, type StepFn, type StepRun } from "./useConfirm";
 import { changeName } from "./planned-changes";
+import { pagesNotNamed, pageTitleOf } from "../domain/chat/named-page";
 import { changeMade } from "./usage/job";
 import { useJobs } from "./usage/useJobs";
 import type { WriteRecorder } from "./useWriteResume";
@@ -227,7 +228,7 @@ async function runAct(send: FetchLike, request: string, context: CuratedContext,
 // The end of a request of the chat (slice 13 Task 16). The tool gives it to the model, and the conversation gets no other line.
 // changes has a short name of each change of the request. stopped: the person stopped the reply, or a new open took the page.
 export type SchemeEditEnd =
-  | { kind: "proposal"; number: number; changes: string[]; blocked: boolean; canConfirm: boolean }
+  | { kind: "proposal"; number: number; changes: string[]; blocked: boolean; canConfirm: boolean; notNamed: readonly string[] }
   | { kind: "not-scheme-edit"; reason: NotSchemeEditReason }
   | { kind: "failed"; reason: string }
   | { kind: "refused"; reason: string }
@@ -780,6 +781,12 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         if (!current()) return;
         if (!isOpenBase(used)) return drop();
       }
+      // The model picks the page of a new question. The chat and the proposal both name it when the words do not.
+      const notNamed = chat ? pagesNotNamed(base.set, changes, [...chat.fromChat.words, answered ?? ""].join("\n")) : [];
+      const chatName = (change: OneChange): string => {
+        const title = change.op === "add-question" ? pageTitleOf(change.page, base.set, changes) : undefined;
+        return title === undefined ? changeName(change) : `${changeName(change)} on the page ${JSON.stringify(title)}`;
+      };
       // Proposal 1 holds change 1 on the open base. The other changes wait for its save.
       present({
         job,
@@ -802,7 +809,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         // The issues of the list items show also for a mixed request.
         ...(list.items.length > 0 ? { listIssues: [...listIssues(list), ...(otherWordsLost ? [otherWordsIssue] : [])] } : {}),
         ...(outside ? { outside } : {}),
-        ...(chat ? { fromChat: chat.fromChat, onShown: (number: number, blocked: boolean) => chat.tell({ kind: "proposal", number, blocked, changes: changes.map(changeName), canConfirm: !identity.readOnly }) } : {}),
+        ...(chat ? { fromChat: { ...chat.fromChat, ...(notNamed.length > 0 ? { notNamed } : {}) }, onShown: (number: number, blocked: boolean) => chat.tell({ kind: "proposal", number, blocked, changes: changes.map(chatName), canConfirm: !identity.readOnly, notNamed }) } : {}),
       });
     },
     [session, fetch, jobs, openBase, isOpenBase, freshBase, baseReason, begin, stop, say, setDraft, present],

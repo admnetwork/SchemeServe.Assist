@@ -78,7 +78,8 @@ export type SessionProposal = {
 
 // What the person must see above Confirm: the messages of the person that made the change, and each source with personal data
 // that the chat used in the conversation. answered is the reply of the chat with the question that the last message answers.
-export type FromChat = Readonly<{ words: readonly string[]; answered?: string; used: readonly ("case" | "submission")[] }>;
+// notNamed has the title of each page that gets a new question, and that these texts do not name.
+export type FromChat = Readonly<{ words: readonly string[]; answered?: string; notNamed?: readonly string[]; used: readonly ("case" | "submission")[] }>;
 
 // The open scheme of an open-scheme proposal, or of the open that a scheme edit used. insurerIds holds the insurers list of the scheme record
 // (SchemesApi/Models/Schemes/Scheme.cs:104), or null when the record has no valid list. Ids only, no names.

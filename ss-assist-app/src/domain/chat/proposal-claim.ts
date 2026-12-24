@@ -11,11 +11,18 @@ const NOT_NOW = /\b(?:if|once|when|whenever|after|until|before|unless|then|will|
 const OPENED = /\b(?:I|we)(?:['\u2019]ve| have)?(?: just| now| already)? (?:opened|made|created|prepared|drafted|started)\b[^,]{0,60}\bproposal\b/i;
 const IS_OPEN = /\b(?:(?:the|your|this|new) proposal|proposal \d+)(?: \d+)?(?: now| already)? (?:is(?: now| already)? (?:open|opened|ready|waiting|beside)|waits|has(?: now)? (?:been )?opened)\b/i;
 
-export function claimsProposal(text: string): boolean {
+// "So I passed your words on", with no call of the tool. After a call, such a sentence is true.
+const PASSED = /\b(?:I|we)(?:['\u2019]ve| have)?(?: just| now| already)? (?:passed|sent|forwarded|handed) (?:on )?your (?:words|request|message)\b/i;
+
+// called is true when the tool ran in this turn, also with no proposal.
+export function claimsProposal(text: string, called = false): boolean {
   return (text.match(CLAUSE) ?? []).some((clause) => {
     if (clause.endsWith("?")) return false;
     const claim = OPENED.exec(clause) ?? IS_OPEN.exec(clause);
-    return claim !== null && !NOT_NOW.test(clause.slice(0, claim.index));
+    if (claim !== null) return !NOT_NOW.test(clause.slice(0, claim.index));
+    const passed = called ? null : PASSED.exec(clause);
+    // The part before a comma is about something else, such as "it may exist, so I passed your words on".
+    return passed !== null && !NOT_NOW.test(clause.slice(clause.lastIndexOf(",", passed.index) + 1, passed.index));
   });
 }
 
@@ -24,7 +31,7 @@ export function noProposalResult({ environment }: Pick<ChatState, "environment">
   return sourceText({
     source: "the page of Assist",
     environment,
-    note: "Your reply says that a proposal is open. No proposal is open, because you did not call propose_scheme_change for this message. If the person asked for a change that Assist can build, call the tool now. If not, tell the person that no proposal is open. Do not repeat your reply.",
+    note: "Your reply says that a proposal is open, or that you sent the request on. No proposal is open, because you did not call propose_scheme_change for this message. If the person asked for a change that Assist can build, call the tool now. If not, tell the person that no proposal is open. Do not repeat your reply.",
     data: { openProposal: null },
   });
 }

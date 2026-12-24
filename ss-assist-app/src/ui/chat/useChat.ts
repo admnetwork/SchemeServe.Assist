@@ -11,8 +11,9 @@ import { MAX_CALLS_PER_MESSAGE, type ChatMode, type ChatTurnMessage } from "../.
 import { keepShared, sourcesOf, START_SHARES, type CallStamp, type Shares, type Stamp } from "../../domain/chat/sources";
 import { claimsProposal, noProposalResult } from "../../domain/chat/proposal-claim";
 import { conversationOf } from "../../domain/chat/said";
-import type { ChatPorts, ChatState, SentCheck, OpenScheme, Personal, ToolCall } from "../../domain/chat/tool";
+import type { ChatPorts, ChatProposal, ChatState, SentCheck, OpenScheme, Personal, ToolCall } from "../../domain/chat/tool";
 import { openCase as openCaseTool } from "../../domain/chat/tools/views";
+import { proposeScheme } from "../../domain/chat/tools/propose-scheme";
 import { openScheme as openSchemeTool, openSchemeKey, openSchemeMessages, readOpenScheme } from "../../domain/chat/tools/scheme";
 import { afterReply, continueTurn, MAX_CALLS_AT_ONCE, MAX_MODEL_CALLS, NEW_TURN, pauseBeforeRest, type CallContext, type PauseReason, type PauseStep, type RunStep, type TurnState } from "../../domain/chat/turn";
 import { knownValues, LABEL_KINDS, type KnownValue } from "../../domain/privacy/known-values";
@@ -146,6 +147,8 @@ type Turn = {
   proposed?: number;
   // True after the model heard that its reply names a proposal that does not exist. It hears so one time in a turn.
   corrected?: boolean;
+  // True after a call of the tool for a proposal.
+  calledPropose?: boolean;
   // The count of the model calls and the earlier tool calls.
   state: TurnState;
   // The text of the model call that runs now.
@@ -230,11 +233,11 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
   const isKnown = useRef(true);
   // The cases of this conversation that Assist could not read. A good read of the case, or a new conversation, removes one.
   const unread = useRef(new Set<number>());
-  // The numbers of the proposals of this conversation.
-  const made = useRef(new Set<number>());
+  // The proposals of this conversation, by number: the message where the request starts, and the names of the changes.
+  const made = useRef(new Map<number, Pick<ChatProposal, "message" | "changes">>());
   const stateNow = useCallback((): ChatState => {
     const { proposals, ...now } = latest.current.state();
-    const own = proposals?.filter(({ number }) => made.current.has(number)) ?? [];
+    const own = proposals?.filter(({ number }) => made.current.has(number)).map((item) => ({ ...item, ...made.current.get(item.number) })) ?? [];
     return own.length > 0 ? { ...now, proposals: own } : now;
   }, []);
   // The open scheme of each message of the person. A tool of its turn can change it.
@@ -381,6 +384,8 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       const before = sharesNow();
       const isShared = () => sources.every((name) => sharesNow()[name] === before[name]);
       const shared = guardViews(ports.views, isShared);
+      // The history has the texts with their real values, as the page showed them.
+      const { said, replied } = conversationOf(history.current);
       const views: ChatPorts["views"] = {
         ...shared,
         // The words come from the history, so they have the real values and no label. The scheme edit has no labels, so with "Hide
@@ -403,13 +408,12 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
           const shown = await shared.proposeScheme(words, answered, check);
           if (shown.ok) {
             turn.proposed = shown.data.proposal;
-            made.current.add(shown.data.proposal);
+            made.current.set(shown.data.proposal, { message: said.length - words.length + 1, changes: shown.data.changes });
           }
           return shown;
         },
       };
-      // The history has the texts with their real values, as the page showed them.
-      const { said, replied } = conversationOf(history.current);
+      if (call.name === proposeScheme.name) turn.calledPropose = true;
       const saidFrom = firstHere();
       const outcome = await runCall(call, { ...stateNow(), hide: hides(), said, saidFrom, replied, proposed: turn.proposed }, { ...ports, views });
       if (endsPage(outcome)) return { outcome };
@@ -538,7 +542,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
           if (!isCurrent(turn) || asked === undefined) return;
           reply.set({ thinkingSince: undefined });
           if (asked.length === 0) {
-            const claims = turn.proposed === undefined && latest.current.state().draft === undefined && claimsProposal(turn.text);
+            const claims = turn.proposed === undefined && latest.current.state().draft === undefined && claimsProposal(turn.text, turn.calledPropose);
             if (claims && !turn.corrected) {
               // The model goes on one time with the truth. The result has the form of the page's own results.
               turn.corrected = true;
