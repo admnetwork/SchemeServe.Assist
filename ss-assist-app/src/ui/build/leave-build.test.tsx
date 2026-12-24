@@ -66,12 +66,12 @@ function echo({ message, sources }: { message: string; sources: Omit<Source, "id
   });
 }
 
-async function openBuild({ hold = {}, first }: { hold?: Hold; first?: string } = {}) {
+async function openBuild({ hold = {}, first, accessGroup = "Administrators" }: { hold?: Hold; first?: string; accessGroup?: string } = {}) {
   const api = fakeFetch((url, init) => {
     if (importHold.wait !== undefined) return importHold.wait.then((reply) => reply.clone());
     const { pathname } = new URL(url, "https://assist.test");
     if (pathname === "/insurers/" || pathname === "/datalookups/") return json(200, { skip: 0, size: 100, totalItemCount: 0, items: [] });
-    if (url.endsWith("/api/session")) return json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 });
+    if (url.endsWith("/api/session")) return json(200, { environment: "dev", accessGroup, userId: 42 });
     if (url.endsWith("/users/self")) return json(200, { firstname: "Test", surname: "Person" });
     if (!url.endsWith("/api/act")) return json(404, { error: "not_found" });
     const body = JSON.parse(String(init.body)) as ActBody & { message: string; sources: Omit<Source, "id">[] };
@@ -79,7 +79,7 @@ async function openBuild({ hold = {}, first }: { hold?: Hold; first?: string } =
     if (body.task === "build-page") return hold.section ?? sectionReply(REPLIES[body.section.title]);
     return echo(body);
   });
-  render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} />);
+  render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken({ AccessGroup: accessGroup })}`, hostname: "acme.dev.schemeserve.com" }} />);
   await screen.findByText("Test Person");
   if (first !== undefined) {
     send(first);
@@ -207,6 +207,26 @@ describe("the controls that close the build view", () => {
     fireEvent.click(within(asked()!).getByRole("button", { name: LEAVE_TEXT.confirm }));
     expect(await shown()).toBeTruthy();
     expect(asked()).toBeNull();
+    expect(isBuildThere()).toBe(false);
+  });
+
+  // Slice 14 Task 16: the Usage entry of an AdmSuperUser follows the same guard.
+  it("Usage is off during a call of the build, then asks before it drops a build with results", async () => {
+    const wait = deferred<Response>();
+    await toBuild({ hold: { section: wait.promise }, accessGroup: "AdmSuperUsers" });
+    await waitFor(() => expect(button("Usage").disabled).toBe(true));
+    await act(async () => wait.resolve(sectionReply({ operations: [], notBuilt: "None." })));
+    await finished();
+    await waitFor(() => expect(button("Usage").disabled).toBe(false));
+    button("Usage").focus();
+    press("Usage");
+    fireEvent.click(within(asked()!).getByRole("button", { name: LEAVE_TEXT.cancel }));
+    expect(isBuildThere()).toBe(true);
+    expect(document.activeElement).toBe(button("Usage"));
+    press("Usage");
+    fireEvent.click(within(asked()!).getByRole("button", { name: LEAVE_TEXT.confirm }));
+    const heading = await panel().findByRole("heading", { level: 1, name: "Usage" });
+    expect(document.activeElement).toBe(heading);
     expect(isBuildThere()).toBe(false);
   });
 

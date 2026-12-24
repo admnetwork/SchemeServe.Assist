@@ -11,6 +11,7 @@ export default defineConfig({
     // narrow-row.test.tsx reads rules.css as text to check the wrap of a rule row at the narrow width.
     // rules-search.test.tsx reads tokens.css and rules-view.css as text to check the focus ring of each control.
     // layout.test.tsx reads layout.css as text to check the workspace height and the divider handle.
-    css: { include: [/parts\.css/, /rules\.css/, /tokens\.css/, /rules-view\.css/, /layout\.css/] },
+    // usage-entry.test.tsx reads usage.css as text to check the scroll area of a wide table and the colours.
+    css: { include: [/parts\.css/, /rules\.css/, /tokens\.css/, /rules-view\.css/, /layout\.css/, /usage\.css/] },
   },
 });
