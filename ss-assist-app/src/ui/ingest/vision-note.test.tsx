@@ -212,6 +212,8 @@ describe("SubmissionDrop with a PDF that has no page read", () => {
     expect(submission.unreadPages).toEqual(unread);
     expect(submission.kind).toBe("pdf");
     expect(onSubmission.mock.calls[0]![1]).toBe("model");
+    // Slice 14 Task 10: with no page read, the job counts each page of the refusal.
+    expect(onSubmission.mock.calls[0]![3]).toMatchObject({ browserInputKind: "pdf", browserInputPages: unread.length, browserInputFiles: 1 });
   });
 
   it("refuses the PDF by hand, as before", async () => {

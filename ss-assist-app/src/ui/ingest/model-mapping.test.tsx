@@ -1315,6 +1315,9 @@ describe("the job of an ingestion", () => {
     const calls = jobCalls(api).slice(first);
     expect(calls.filter((call) => call.task === "read-page")).toHaveLength(2);
     expect(ids(calls)).toHaveLength(1);
+    // The text of the vision pages goes to the model, but the input of the job stays that of the original.
+    expect(actBodies(api, "extract-facts")[1]!.submission).toContain("Synthetic scanned page");
+    expect(inputs(calls)).toHaveLength(1);
     for (const call of calls) expect(call.input).toMatch(new RegExp(`^kind=pdf;bytes=${file.size};pages=7;chars=[1-9]\\d*;files=1$`));
   });
 

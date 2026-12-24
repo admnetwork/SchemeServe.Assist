@@ -41,9 +41,15 @@ describe("SubmissionDrop with PDF and DOCX", () => {
     const file = new File([syntheticPdf()], "broker.pdf", { type: "application/pdf" });
     choose(file);
     await waitFor(() => expect(onSubmission).toHaveBeenCalledTimes(1));
-    expect(convert).toHaveBeenCalledWith(file, "pdf");
+    // Slice 14 Task 10: convert and the submission get the same job, with the sizes of the original.
+    const job = { jobId: expect.stringMatching(/^[0-9a-f-]{36}$/), browserInputKind: "pdf", browserInputBytes: file.size, browserInputFiles: 1 };
+    expect(convert).toHaveBeenCalledWith(file, "pdf", job);
     // The original file goes with the submission, for the attach (Nic, 2026-11-27).
-    expect(onSubmission).toHaveBeenCalledWith({ name: "broker.pdf", kind: "pdf", text: SYNTHETIC_LINE, characters: SYNTHETIC_LINE.length, original: file }, "model", "new-business");
+    expect(onSubmission).toHaveBeenCalledWith({ name: "broker.pdf", kind: "pdf", text: SYNTHETIC_LINE, characters: SYNTHETIC_LINE.length, original: file }, "model", "new-business", {
+      ...job,
+      browserInputChars: SYNTHETIC_LINE.length,
+    });
+    expect(onSubmission.mock.calls[0]![3].jobId).toBe((convert.mock.calls[0] as unknown[] as [File, string, { jobId: string }])[2].jobId);
     expect(onSubmission.mock.calls[0]![0].original).toBe(file);
   });
 

@@ -489,7 +489,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // The controller of the model calls of the current submission. Remove, a change of scheme, and a new drop abort it.
   const abort = useRef<AbortController | null>(null);
   // The usage job of the current submission (slice 14 Task 10). Each act call of the submission sends it, also a retry
-  // and a late Clef call. Its characters are those of the text that the model gets.
+  // and a late Clef call. Its input is that of the original at the drop, so the text of the vision pages does not change
+  // it.
   const job = useRef<JobContext | null>(null);
   // The decision keys that got a Clef call after the review opened.
   const askedLate = useRef(new Set<string>());
@@ -1063,7 +1064,6 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
             if (result === "error") return fail(INGEST_TEXT.unexpected);
             if (result === null) return;
             mapped = result.submission;
-            if (job.current !== null) job.current = { ...job.current, browserInputChars: mapped.characters };
             setPageReads(result.reads);
             setSources((current) => [...submissionSources(mapped, environment, readAt), ...current.slice(submissionSources(submission, environment, readAt).length)]);
             if ((mapped.visionPages ?? []).length === 0 && noPageRead(mapped)) {

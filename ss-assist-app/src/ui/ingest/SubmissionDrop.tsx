@@ -16,6 +16,7 @@ import {
 import { unreadBlock } from "../../domain/ingest/pdf-layout";
 import { parseQuoteRequest, type QuoteRequestRefusal } from "../../domain/quote/quote-request";
 import type { BrowserInput, JobContext } from "../../domain/usage/job-context";
+import { openJob } from "../usage/job";
 import type { ConvertRefusal, ConvertResult } from "./convert-file";
 import { readBundle, wantsBundle } from "./read-bundle";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -165,10 +166,7 @@ export type AdjustmentOfferView = { offered: true; text: string } | { offered: f
 
 export type SubmissionDropProps = {
   schemeName: string;
-  onSubmission: (submission: Submission, mode: DropMode, purpose: Purpose, job?: JobContext) => void;
-  // Opens the usage job of a drop or a paste (slice 14 Task 10). convert and onSubmission get the same job. With no
-  // openJob, they get none.
-  openJob?: (input: BrowserInput) => JobContext;
+  onSubmission: (submission: Submission, mode: DropMode, purpose: Purpose, job: JobContext) => void;
   // The open scheme. A quote request for another scheme is refused.
   schemeId?: number;
   // The open case. An adjustment or a renewal body for another case is refused (quote request plan Task 25).
@@ -180,11 +178,12 @@ export type SubmissionDropProps = {
   // Opens the facts review on the sample mapping (slice 5 Task 10), with no model call.
   // Not on live: each check on live saves a copy, and the sample is made-up data.
   onSample?: () => void;
+  // Each drop or paste opens one usage job (slice 14 Task 10). convert and onSubmission get the same job.
   // Converts a PDF or a DOCX to text through the Worker. With no convert, the drop refuses a PDF or a DOCX.
-  convert?: (file: File, kind: ConvertKind, job?: JobContext) => Promise<ConvertResult>;
+  convert?: (file: File, kind: ConvertKind, job: JobContext) => Promise<ConvertResult>;
 };
 
-export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, openJob, onSample, convert, adjustment, renewal }: SubmissionDropProps) {
+export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onSample, convert, adjustment, renewal }: SubmissionDropProps) {
   const [converting, setConverting] = useState(false);
   const [over, setOver] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -217,21 +216,20 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, ope
   }, [schemeName]);
 
   // Gives the submission to onSubmission, with its job. The job now also has the count of characters.
-  function submit(submission: Submission, how: DropMode, target: Purpose, job: JobContext | undefined) {
-    if (job === undefined) onSubmission(submission, how, target);
-    else onSubmission(submission, how, target, { ...job, browserInputChars: submission.characters });
+  function submit(submission: Submission, how: DropMode, target: Purpose, job: JobContext) {
+    onSubmission(submission, how, target, { ...job, browserInputChars: submission.characters });
   }
 
   // The conversions of one drop. Each sends the job of the drop. jobWithPages gives the job with the pages of the files.
-  function conversionsOf(run: NonNullable<SubmissionDropProps["convert"]>, job: JobContext | undefined) {
+  function conversionsOf(run: NonNullable<SubmissionDropProps["convert"]>, job: JobContext) {
     let pages = 0;
     return {
       convert: async (file: File, kind: ConvertKind): Promise<ConvertResult> => {
-        const result = await (job === undefined ? run(file, kind) : run(file, kind, job));
+        const result = await run(file, kind, job);
         pages += pagesOf(result);
         return result;
       },
-      jobWithPages: () => (job === undefined || pages === 0 ? job : { ...job, browserInputPages: pages }),
+      jobWithPages: () => (pages === 0 ? job : { ...job, browserInputPages: pages }),
     };
   }
 
@@ -256,7 +254,7 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, ope
     const input: BrowserInput = { browserInputKind: result.submission.kind, browserInputBytes: file.size, browserInputFiles: 1 };
     if (result.submission.kind === "quote-request") return takeRequest(result.submission, input);
     setRefusal(null);
-    submit(result.submission, mode, purpose, openJob?.(input));
+    submit(result.submission, mode, purpose, openJob(input));
   }
 
   // A quote request: code reads the body against the open scheme, the open case, and the purpose. A refusal starts
@@ -273,7 +271,7 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, ope
       return false;
     }
     setRefusal(null);
-    submit({ ...submission, request: read.request }, "request", read.request.kind, openJob?.(input));
+    submit({ ...submission, request: read.request }, "request", read.request.kind, openJob(input));
     return true;
   }
 
@@ -292,7 +290,7 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, ope
     busy.current = true;
     setConverting(true);
     // The bytes and the count are of the dropped files. An attachment is part of its email.
-    const job = openJob?.({ browserInputKind: "bundle", browserInputBytes: list.reduce((sum, file) => sum + file.size, 0), browserInputFiles: list.length });
+    const job = openJob({ browserInputKind: "bundle", browserInputBytes: list.reduce((sum, file) => sum + file.size, 0), browserInputFiles: list.length });
     const conversions = convert && conversionsOf(convert, job);
     let result: Awaited<ReturnType<typeof readBundle>>;
     try {
@@ -313,7 +311,7 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, ope
     const own = generation.current;
     busy.current = true;
     setConverting(true);
-    const conversions = conversionsOf(run, openJob?.({ browserInputKind: kind, browserInputBytes: file.size, browserInputFiles: 1 }));
+    const conversions = conversionsOf(run, openJob({ browserInputKind: kind, browserInputBytes: file.size, browserInputFiles: 1 }));
     let result: ConvertResult;
     try {
       result = await conversions.convert(file, kind);
@@ -347,7 +345,7 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, ope
     }
     setRefusal(null);
     setPasted("");
-    submit(result.submission, mode, purpose, openJob?.(input));
+    submit(result.submission, mode, purpose, openJob(input));
   }
 
   function onDrop(event: DragEvent<HTMLDivElement>) {

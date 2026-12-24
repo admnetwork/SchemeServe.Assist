@@ -4,7 +4,6 @@ import { Banner } from "../parts/Banner";
 import { formatTime } from "../parts/SourceRow";
 import { LoopStrip, Part, type Stage } from "../Proposal";
 import { plural } from "../text";
-import { openJob } from "../usage/job";
 import { DecisionRow } from "./DecisionRow";
 import { FactsReview, reviewDecisionId } from "./FactsReview";
 import { SubmissionDrop, type Purpose } from "./SubmissionDrop";
@@ -341,7 +340,6 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
           schemeName={schemeName}
           schemeId={ingest.schemeId}
           caseId={caseId}
-          openJob={openJob}
           onSubmission={(submission, mode, purpose, job) => void ingest.start(submission, mode, caseTarget(purpose, adjustment, renewal), job)}
           adjustment={adjustment === undefined ? undefined : offerView(adjustment)}
           renewal={renewal === undefined ? undefined : offerView(renewal)}
