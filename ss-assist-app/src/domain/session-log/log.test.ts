@@ -94,6 +94,8 @@ describe("createSessionLog", () => {
 describe("errorCodeOf", () => {
   it("knows the codes of the list only", () => {
     expect(errorCodeOf("too_large_for_model")).toBe("too_large_for_model");
+    // The kinds of the view and work tools of Task 15.
+    for (const kind of ["incomplete", "not-read", "not-opened"]) expect(errorCodeOf(kind)).toBe(kind);
     for (const value of [CLIENT, "", undefined, null, 5, { error: "http" }, ["http"]]) expect(errorCodeOf(value)).toBe("other");
   });
 });
