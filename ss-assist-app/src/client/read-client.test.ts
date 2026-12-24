@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
@@ -14,7 +13,7 @@ import { openSession, type Session } from "./session";
 import { bindToken } from "./token-access";
 
 // Every file of src that is not a test, as text, by its path from src.
-const texts = import.meta.glob<string>("../**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true });
+const texts = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}"], { query: "?raw", import: "default", eager: true });
 const files: Record<string, string> = {};
 for (const [key, source] of Object.entries(texts)) {
   const path = key.startsWith("../") ? key.slice(3) : `client/${key.slice(2)}`;

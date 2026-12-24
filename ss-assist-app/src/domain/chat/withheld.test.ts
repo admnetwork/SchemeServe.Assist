@@ -3,6 +3,7 @@ import { rawRule, rulesOf } from "../../../test/chat-reads";
 import { DEV_TYPE_TABLE } from "../bundle/type-table";
 import { ACTION_NAMES, CONDITION_NAMES } from "../change/rating-names";
 import { safeAnswer, safeLines, safeRatingItem, safeRule, withheldType, type ItemKind } from "./withheld";
+import { cpuTimer } from "../../../test/cpu-time";
 
 // All values are made up.
 
@@ -287,22 +288,22 @@ describe("safeAnswer", () => {
 describe("safeLines", () => {
   it("reads a long row of numbers in a short time, and finds a card number in it", () => {
     const row = Array.from({ length: 1500 }, (_, index) => 10 + (index % 90)).join(" ");
-    const start = performance.now();
+    const start = cpuTimer();
     const { lines } = safeLines([`${row} 4111 1111 1111 1111 ${row}`]);
-    expect(performance.now() - start).toBeLessThan(1000);
+    expect(start()).toBeLessThan(1000);
     expect(lines[0]).not.toContain("4111 1111 1111 1111");
   });
 
   // A line of one part many times, and then text. Each expression must read it in a time that grows with its length.
   it.each(["-", " ", "|", "|-", "| ", ": ", "- ", ":", "\t", "a", "1", "1 ", "12-34-56 ", "2019-01-20, ", "account ", "account: ", "sort code ", "sort code 12-34-56 / ", "password ", "password: ", "alarm code is ", "account 2: ", "on account ", "12-34-56, ", "bearer ", "AB12 ", "GB82 WEST ", "bank: 12-34-56 ", "BACS 12 34 56 ", "sort code 12.", "account premium ", "01-02-26 ", "account from 01-02-26, ", "an 123456 "])("reads a line of 20,000 marks of %j and then text in a short time", (part) => {
     const line = part.repeat(Math.ceil(20_000 / part.length));
-    const start = performance.now();
+    const start = cpuTimer();
     for (const text of [`${line}x`, `password:${line}x`, `| Password | b |\n${line}x\n| a | b |`, `Bank details\n${line}x`, `Phone, Account\n${line}x, ${line}x`]) {
       safeLines(text.split("\n"));
       safeAnswer("Notes", null, text, false);
       safeAnswer("BankDetails", "Bank details of the password", text, false);
     }
-    expect(performance.now() - start).toBeLessThan(1500);
+    expect(start()).toBeLessThan(1500);
   }, 60_000);
 
   it("knows the line under the heads of a table with each usual form", () => {

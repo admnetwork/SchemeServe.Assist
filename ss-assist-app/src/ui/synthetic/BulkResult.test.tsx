@@ -170,7 +170,7 @@ describe("the focus and the screen reader", () => {
 });
 
 describe("the chat", () => {
-  const texts = import.meta.glob<string>("../../**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true });
+  const texts = import.meta.glob<string>(["../../**/*.{ts,tsx}", "!../../**/*.test.{ts,tsx}"], { query: "?raw", import: "default", eager: true });
   // Vite gives a path from this file: "./x", "../x", or "../../x". The keys here start at src.
   const files = Object.fromEntries(Object.entries(texts).map(([path, text]) => [path.startsWith("../../") ? path.slice(6) : path.startsWith("../") ? `ui/${path.slice(3)}` : `ui/synthetic/${path.slice(2)}`, text]));
 

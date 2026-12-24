@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isShortYes, isTypedConfirm } from "./typed-confirm";
+import { cpuTimer } from "../../test/cpu-time";
 
 describe("a short yes", () => {
   it.each(["yes", "OK.", "yes please", "Yes, please!", "ok thanks", "go on", "yes, go on", "sounds good", "carry on please"])("is %s", (text) => {
@@ -16,8 +17,8 @@ describe("a short yes", () => {
 });
 
 it("reads a very long text in a short time", () => {
-  const start = performance.now();
+  const start = cpuTimer();
   for (const text of [`yes${" ".repeat(20_000)}x`, `${" ,".repeat(20_000)}please x`]) expect(isShortYes(text)).toBe(false);
-  expect(performance.now() - start).toBeLessThan(200);
+  expect(start()).toBeLessThan(200);
   expect(isShortYes(`yes${" ".repeat(200)}please`)).toBe(true);
 });

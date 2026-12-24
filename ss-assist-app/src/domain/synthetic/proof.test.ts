@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { proveSection } from "./proof";
 import type { SectionBlock, Statement } from "./presentation";
 import type { SubmissionItem } from "./submission-items";
+import { cpuTimer } from "../../../test/cpu-time";
 
 // The proof of a made-up presentation (slice 13 Task 38). All names and values are made up.
 
@@ -337,11 +338,11 @@ it("proves 600 answers in a short time", () => {
   const stems = "roof wall building contents stock machinery turnover wages claims alarm heating address flood lease vehicle cargo glass".split(" ");
   const kinds = ["number", "text", "yes-no", "date"] as const;
   const items = Array.from({ length: 600 }, (_, n) => item(`a${n + 1}`, `${stems[n % 17]} ${stems[(n * 7 + 3) % 17]} value ${String.fromCharCode(97 + (n % 26), 97 + (Math.floor(n / 26) % 26))}x`, kinds[n % 4]!, [`12${n}`, `Made up ${n}`, "Yes", "2026-02-01"][n % 4]!));
-  const started = performance.now();
+  const started = cpuTimer();
   for (let from = 0; from < items.length; from += 20) {
     const own = items.slice(from, from + 20);
     prove(own, [text(...own.map(({ id, label, values }) => say(`${label}: ${values[0]}`, id)))], items);
   }
   // About 0.15 s on this machine. The limit leaves room for a slower one. The first form of the proof took more than 7 s.
-  expect(performance.now() - started).toBeLessThan(1_500);
+  expect(started()).toBeLessThan(1_500);
 });
