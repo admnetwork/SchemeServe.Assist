@@ -1465,6 +1465,7 @@ The set is `pnpm eval:personal`, on commit 09881b54, with GLM 5.3 at its default
 - The two missed values are "Ms Vane" and "mr t. okonjo". The model gave the name, and only the title was not in the quote. Code now adds a title that stands directly before the name.
 - 39 of the wrong values are labels of rows, such as "Driver 22". The prompt now says that such a label is no reference. The other two are "Financial Conduct Authority" and "214". The prompt still asks for a text in doubt, because a miss is worse than a wrong value.
 - The notes are a short text and had the slowest call. Each part of the fleet is longer and took less time. So this run gives no sign that a shorter part is faster.
+- Note of 2026-12-24: the parts of these runs had at most 8,000 characters. That size came from the time limit, so Nic reversed it. The next measure compares the sizes by the number of missed names.
 - The limit of Workers AI is about 235 s. A call that hits it gets one more call. After that, the page shows the part as not checked, and the person can send it again. The effort is a decision of Nic.
 - This run does not have the two changes. The next runs on the final commit show their effect.
 

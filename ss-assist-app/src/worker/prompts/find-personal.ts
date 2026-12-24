@@ -8,7 +8,8 @@
 // Rules (docs/specs/doing/model-analysis.md, "Rules for GLM 5.3 calls"): the fixed part comes first, so that cached input
 // applies (rule 4). The request sets no token cap and no reasoning effort, so the model default applies.
 
-import { PART_LIMIT_CHARS, personalSchema } from "../../domain/privacy/find";
+import { characterCount, SUBMISSION_MAX_CHARACTERS } from "../../domain/ingest/submission";
+import { personalSchema } from "../../domain/privacy/find";
 import type { ChatMessage, ModelRequest } from "../model";
 
 export const FIND_PERSONAL_OUTPUT_NAME = "personal_data";
@@ -56,6 +57,6 @@ export function readFindPersonalInput(body: Record<string, unknown>, extra: read
   const keys = ["text", ...extra];
   if (Object.keys(body).length !== keys.length || !keys.every((key) => Object.hasOwn(body, key))) return `The find-personal body holds exactly ${keys.join(", ")}.`;
   const { text } = body;
-  if (typeof text !== "string" || text.trim() === "" || text.length > PART_LIMIT_CHARS) return `text must be text of no more than ${PART_LIMIT_CHARS} characters.`;
+  if (typeof text !== "string" || text.trim() === "" || characterCount(text) > SUBMISSION_MAX_CHARACTERS) return `text must be text of no more than ${SUBMISSION_MAX_CHARACTERS} characters.`;
   return { text };
 }

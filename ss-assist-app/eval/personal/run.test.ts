@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { json } from "../../test/fake-fetch";
-import { documentParts, MODEL_KINDS, type ModelItem } from "../../src/domain/privacy/find";
+import { documentParts, MODEL_KINDS, partsCover, type ModelItem } from "../../src/domain/privacy/find";
 import { DOCUMENTS, markedDocument } from "./documents";
-import { DOCUMENT_NAMES, runDocument } from "./run";
+import { DOCUMENT_NAMES, readPartChars, runDocument } from "./run";
 import { scoreDocument, totalOf } from "./score";
 
 // The evaluation of the personal data search (slice 13 Task 42), with a model that makes no mistake and with one that makes
@@ -54,6 +54,13 @@ describe("runDocument", () => {
     expect(calls).toHaveLength(parts.length);
     expect(measures).toMatchObject({ calls: parts.length, callsWithNoTokens: parts.length, usdFullRate: null, waitSeconds: expect.any(Number) });
   });
+});
+
+it("reads the size of a part", () => {
+  expect([undefined, "none", "8000"].map(readPartChars)).toEqual([undefined, Number.POSITIVE_INFINITY, 8000]);
+  for (const value of ["0", "400", "1999", "all", ""]) expect(() => readPartChars(value)).toThrow(/--part-chars/);
+  // The smallest size still covers each document, and ends.
+  for (const { text } of Object.values(DOCUMENTS)) expect(partsCover(documentParts(text, 2000), text)).toBe(true);
 });
 
 it("finds a person whole when the model leaves the title out", async () => {

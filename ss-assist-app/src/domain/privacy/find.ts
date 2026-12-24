@@ -7,7 +7,7 @@ import { fold, OTHER } from "./fold";
 // personal data", points 1 and 2.
 // Code finds the values with a fixed shape. The model lists names, companies, addresses, and other text that identifies
 // someone, and it quotes each one. Code finds each place of a quote, and refuses a quote that is not in the text.
-// A long document goes to the model in parts. A value in the list is no proof that the list has each value.
+// A document can go to the model in parts. A value in the list is no proof that the list has each value.
 
 export const MODEL_KINDS = ["Person", "Company", "Address", "Other"] as const;
 export type ModelKind = (typeof MODEL_KINDS)[number];
@@ -21,23 +21,24 @@ export type PersonalValue = { kind: PersonalKind; by: "code" | "model"; text: st
 // One part of the document for one call. The lines count from 1.
 export type DocumentPart = { number: number; start: number; end: number; fromLine: number; toLine: number };
 
-// A part is short, so that one call stays far below the time limit of Workers AI.
-export const PART_CHARS = 8000;
+// The most characters of one part. No number is set: the 8,000 came from the time limit of a call that does not stream, and
+// Nic reversed each choice from that limit on 2026-12-24. A number here must come from a measure of the missed names, because a
+// missed name goes out in the clean copy (pnpm eval:personal --part-chars). Parts have a reason of their own: they run at the
+// same time, and a failed part does not lose the other parts. The size must be more than 4 times OVERLAP_CHARS.
+export const PART_CHARS = Number.POSITIVE_INFINITY;
 // Two parts share this many characters or more, so that a name or an address at the edge is whole in one of them.
 export const OVERLAP_CHARS = 400;
-// The limit of the route.
-export const PART_LIMIT_CHARS = 10_000;
 
 const isLowHalf = (text: string, at: number) => at > 0 && at < text.length && /[\udc00-\udfff]/.test(text[at]!) && /[\ud800-\udbff]/.test(text[at - 1]!);
 
 // The end of a part: after an empty line, else after a line, else after a space, in the second half of the part.
-function endOf(text: string, start: number): number {
-  const last = start + PART_CHARS;
+function endOf(text: string, start: number, size: number): number {
+  const last = start + size;
   if (last >= text.length) return text.length;
-  const half = text.slice(start + PART_CHARS / 2, last);
+  const half = text.slice(start + size / 2, last);
   for (const mark of [/\n[ \t\r]*\n(?![\s\S]*\n[ \t\r]*\n)/, /\n(?![\s\S]*\n)/, /\s(?!.*\s)/s]) {
     const match = mark.exec(half);
-    if (match) return start + PART_CHARS / 2 + match.index + match[0].length;
+    if (match) return start + size / 2 + match.index + match[0].length;
   }
   return isLowHalf(text, last) ? last - 1 : last;
 }
@@ -50,7 +51,7 @@ function startAfter(text: string, end: number): number {
   return isLowHalf(text, at) ? at - 1 : at;
 }
 
-export function documentParts(text: string): DocumentPart[] {
+export function documentParts(text: string, size = PART_CHARS): DocumentPart[] {
   const parts: DocumentPart[] = [];
   let line = 1;
   let counted = 0;
@@ -62,7 +63,7 @@ export function documentParts(text: string): DocumentPart[] {
     return line;
   };
   for (let start = 0; ; start = startAfter(text, parts.at(-1)!.end)) {
-    const end = endOf(text, start);
+    const end = endOf(text, start, size);
     parts.push({ number: parts.length + 1, start, end, fromLine: lineAt(start), toLine: lineAt(Math.max(start, end - 1)) });
     if (end === text.length) return parts;
   }
