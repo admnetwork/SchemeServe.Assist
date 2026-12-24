@@ -785,7 +785,7 @@ Status: done. Merged to `main` on 2026-12-24. The review of Task 31 found the ga
 
 Nic asked for this on 2026-12-24. A gate on the first reply of a model does not measure what the underwriter receives. So Assist checks the build with code, changes what it can, and sends only the faults again.
 
-**Description:** Make a checklist from the specification. It has each question with its answer type, options, required setting, and condition, and the section that it comes from. Code reads the clear tables of the specification. A model reads the other text. After the sections are built, code compares the build with the checklist. Code sets a setting that the checklist gives, such as required, with no model call. The other faults go back to the model, in one call for each section that has a fault. The call names the faults and holds the set so far. The parts that are right do not go again. After two rounds, the view names each fault that stays.
+**Description:** Make a checklist from the specification. It has each question with its answer type, options, required setting, and condition, and the section that it comes from. Code reads the clear tables of the specification. A model reads the other text (Task 35). After the sections are built, code compares the build with the checklist. Code sets a setting that the checklist gives, such as required, with no model call. The other faults go back to the model, in one call for each section that has a fault. The call names the faults and holds the set so far. The parts that are right do not go again. After two rounds, the view names each fault that stays.
 
 **Rules from the interview with Nic:**
 - Build what the specification asks for. When something looks odd, build it, say why it is odd, and let the underwriter decide.
@@ -869,6 +869,29 @@ Nic approved two more marks on the same day. All 13 conditions work. A build tak
 **Dependencies:** Task 18, Task 21, Task 26, Task 27, Task 28, Task 29, Task 30, Task 31, Task 33.
 **Files likely touched:** `docs/model-results.md`.
 **Estimated scope:** S.
+
+#### Task 35: A specification in plain language
+
+Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on the clear specification come first. Assist must take an unstructured PDF, build what it can, and say why it cannot build the rest.
+
+**State today:** the build accepts a PDF, and a model reads the text with the SchemeServe rules. Three parts are weak. Nobody measured a specification with no tables. The checklist of Task 33 reads tables only, so nothing checks such a build. Code finds sections by numbered or marked headings, so a text with none becomes one long section, and its call can pass the time limit.
+
+**Description:** A model makes the checklist from the text that code cannot read. Each item quotes the words that it comes from, and code checks that the quote is in the text. The same call reads conditions in plain words, such as "Required for blocks and HMOs", and names the question and the answers. Code checks that both exist. A long text with no headings gets sections of a safe size, and no part is lost. For each part that Assist does not build, the view gives the reason, and says what the underwriter can add to the specification.
+
+**Acceptance criteria:**
+- [ ] The E4 specification in plain language, with no table and no numbered heading, as a PDF, gives a build. The same answer key scores it, so the two results compare directly.
+- [ ] Nic or Ben sets the pass marks for this form. A right reason or a clear question to the underwriter is a good result.
+- [ ] Each item of the checklist has a quote that is in the text. Code refuses an item with no such quote.
+- [ ] No part of the text is lost: each part is built, or the view names it with a reason.
+- [ ] A PDF of scanned pages gives a clear message, or uses the page reader of slice 5.
+
+**Verification:**
+- [ ] Offline tests with the fake AI, and real runs on the plain-language specification.
+- [ ] Nic drops an unstructured PDF in the UI and reads the result.
+
+**Dependencies:** Task 23, Task 33.
+**Files likely touched:** `src/domain/build/`, `src/worker/prompts/`, `src/worker/routes/act.ts`, `src/ui/build/`, `eval/e4/`.
+**Estimated scope:** L. Split it into the sections, the checklist call, and the evaluation.
 
 ### Checkpoint 5: Specification build
 - [ ] Tests pass, the build is clean.
