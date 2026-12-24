@@ -59,6 +59,7 @@ import {
 import type { E1CallResult, EvalMethod } from "./worker";
 import type { Fact, Mapping } from "../src/domain/ingest/facts";
 import { cleanRun } from "./e3/clean";
+import { costsOf, seconds, unitsWaitMs, type CallUsage, type Costs } from "./measures";
 import { curatedContext, namedLookupIds, type MappingContext } from "../src/domain/ingest/mapping-context";
 import { longListsOf, matchLongLists } from "../src/domain/ingest/long-lists";
 import { lookupOptions, setBehaviour, type QuestionBehaviour, type QuoteType, type SetBehaviour } from "../src/domain/ingest/set-behaviour";
@@ -1298,6 +1299,8 @@ export type E3Summary = {
   // With --score: the cases with no saved reply of the inputs of now.
   notScored?: string[];
   lookupsNotRead: string[];
+  // The cost and the waiting time of each GLM configuration.
+  measures: E3Measures[];
   configurations: (ConfigurationSummary<E3Totals, E3CaseScore> | ConfigurationSummary<E3ClefTotals, ClefScore>)[];
 };
 
@@ -1307,6 +1310,45 @@ export type E3Summary = {
 function glmItems(lines: readonly E1Line[], config: Configuration, plan: E3Plan): { id: string }[] {
   const facts = extractedFacts(lines, config, plan);
   return [...plan.extract, ...plan.glm.filter((unit) => facts.get(unit.caseId) === undefined || (facts.get(unit.caseId)?.facts?.length ?? 0) > 0)];
+}
+
+// The cost of each submission, and the time that a person waits for it alone: the extract call, and then its units with the
+// parallel calls of the browser. A failed call that ran again counts in both. The Clef calls do not count. waitSeconds is null when a call has no
+// line. The time comes from the duration of each call, so a run and a later --score give the same figures.
+export type E3Measures = {
+  configuration: string;
+  total: Costs & { meanWaitSeconds: number | null; longestWaitSeconds: number | null };
+  cases: (Costs & { id: string; waitSeconds: number | null })[];
+};
+
+function e3Measures(lines: readonly E1Line[], config: Configuration, plan: E3Plan): E3Measures {
+  const items = glmItems(lines, config, plan);
+  const linesOf = new Map(items.map(({ id }) => [id, lines.filter((line) => line.configuration === config.key && line.caseId === id)]));
+  const costOf = (own: readonly E1Line[]) =>
+    costsOf(
+      own.flatMap((line): CallUsage[] => {
+        const { model, promptTokens, cachedPromptTokens, completionTokens, reasoningTokens } = line as E1Line & CallUsage;
+        // A line has the tokens of its last call. The calls before it got a 429.
+        return [...line.attemptDurationsMs.slice(1).map(() => ({ model })), { model, promptTokens, cachedPromptTokens, completionTokens, reasoningTokens }];
+      }),
+    );
+  const cases = plan.extract.map(({ id: extractId, caseId }) => {
+    const ids = items.map(({ id }) => id).filter((id) => caseOf({ caseId: id }) === caseId);
+    const callsOf = (id: string) => linesOf.get(id)!.flatMap((line) => line.attemptDurationsMs);
+    const isWhole = ids.every((id) => callsOf(id).length > 0);
+    const waitMs = callsOf(extractId).reduce((total, ms) => total + ms, 0) + unitsWaitMs(ids.filter((id) => id !== extractId).map(callsOf));
+    return { id: caseId, ...costOf(ids.flatMap((id) => linesOf.get(id)!)), waitSeconds: isWhole ? seconds(waitMs) : null };
+  });
+  const waits = cases.flatMap(({ waitSeconds }) => (waitSeconds === null ? [] : [waitSeconds]));
+  return {
+    configuration: config.key,
+    total: {
+      ...costOf([...linesOf.values()].flat()),
+      meanWaitSeconds: waits.length === 0 ? null : seconds((waits.reduce((total, wait) => total + wait, 0) / waits.length) * 1000),
+      longestWaitSeconds: waits.length === 0 ? null : Math.max(...waits),
+    },
+    cases,
+  };
 }
 
 // Score each configuration of an E3 run. A GLM configuration takes the units and scores each case with its units'
@@ -1332,6 +1374,7 @@ export function summarizeE3(lines: readonly E1Line[], configurations: readonly C
     clefItems: plan.clef.length + plan.clefNotRun.length,
     clefNotRun: plan.clefNotRun,
     lookupsNotRead: plan.lookupsNotRead,
+    measures: configurations.filter((config) => !isClef(config)).map((config) => e3Measures(lines, config, plan)),
     configurations: configurations.map((config) => (isClef(config) ? summarizeConfiguration(lines, config, plan.clef, clef) : summarizeConfiguration(lines, config, glmItems(lines, config, plan), glm))),
   };
 }

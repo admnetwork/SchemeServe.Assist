@@ -28,6 +28,8 @@ export type RatedModel = keyof typeof RATES.models;
 // USD for each 1,000 neurons. Source: the same pricing page, read on 2026-12-24. The usage page works out USD from it.
 export const USD_PER_1000_NEURONS = 0.011;
 
+export const usdOf = (neurons: number): number => (neurons / 1000) * USD_PER_1000_NEURONS;
+
 export function isRatedModel(model: unknown): model is RatedModel {
   return typeof model === "string" && Object.hasOwn(RATES.models, model);
 }
