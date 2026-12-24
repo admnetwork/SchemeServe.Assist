@@ -169,6 +169,13 @@ The API Worker must deploy before the UI Worker, because the service binding of 
 
 Before a deployment to labs, beta, or live, check that the Core of that environment has commit `46427ee66` (2026-12-08). With an older Core, Assist can leave out the answer of an optional question that depends on the first row of a table. That Core accepts the quote with no message. The sign of a new Core: the names of the table and multi-page cells in the `:initialise` reply have `_Row#0`, not `_Row0`. That form came with commit `892c59cc9` (2026-11-30), so the sign alone does not prove `46427ee66`.
 
+Check also that the Core has commit `bf9bbe50a` (2026-12-14). Since that commit, Core leaves out a column of a table or a multi-page when the quote type does not show the column. Assist leaves it out too. An older Core still checks such a column in each row, and these things go wrong:
+
+- The older Core refuses the quote when the column is required, is a data lookup, or has a validator that fails. Assist does not ask for the column, so the person cannot correct the answer in Assist.
+- A trigger rule on the column reads the rows in the older Core, but it reads no row in Assist. Assist can then leave out an answer that the older Core uses, with no message. Assist can also ask a question that the older Core does not ask.
+
+The sign of an older Core: the `:initialise` reply has the default of a column that the quote type does not show.
+
 Run the script from this folder with Node 22:
 
 ```bash

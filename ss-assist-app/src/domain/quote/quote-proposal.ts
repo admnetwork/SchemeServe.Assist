@@ -520,7 +520,8 @@ export function buildRenewalProposal(input: RenewalInput, session: QuoteSession)
 
 // The name of the question that owns an answer name, with its row suffix, or null when the name is not a question of
 // the scope. A part of a composite question, such as "Contact_Surname", belongs to "Contact". A part of a cell goes
-// before the row (CRCS:1403-1412).
+// before the row (CRCS:1403-1412). A column that the quote type does not show belongs to its table, because its answer
+// adds a row to the table (CRCS:1257-1310).
 function ownerOf(name: string, scope: ReturnType<typeof quoteScope>): string | null {
   const match = /^(.*?)(_Row#?\d+)$/i.exec(name);
   const base = (match === null ? name : match[1]).toLowerCase();
@@ -531,6 +532,13 @@ function ownerOf(name: string, scope: ReturnType<typeof quoteScope>): string | n
   for (const scoped of scope.questions) {
     for (const suffix of compositeSuffixes(scoped.controlType)) {
       if (`${scoped.name}_${suffix}`.toLowerCase() === base) return scoped.name + row;
+    }
+  }
+  for (const scoped of scope.questions) {
+    if (scoped.parent !== null || !scope.multiRow.has(scoped.name)) continue;
+    for (const column of scoped.question.columns) {
+      const name = `${scoped.name}_${column.formName ?? ""}`;
+      if ([name, ...compositeSuffixes(column.controlType).map((suffix) => `${name}_${suffix}`)].some((item) => item.toLowerCase() === base)) return scoped.name;
     }
   }
   return null;

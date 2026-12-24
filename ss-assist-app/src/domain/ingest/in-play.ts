@@ -238,7 +238,9 @@ type RowIndexes = { read: Map<string, string[]>; tableRowZero: Set<string> };
 
 // The multi-row question that owns a cell name with no row suffix, or undefined. The name is a column name, or a part of
 // a composite column. The longest column name wins, because the name of one question can start with the name of another.
-// parents holds each folded column name, so that a set with hundreds of columns needs no search for each cell.
+// A column that the quote type does not show counts too, because POST /quote writes its row all the same
+// (CaseRecordCreationService.cs:1340-1364). parents holds each folded column name, so that a set with hundreds of
+// columns needs no search for each cell.
 function cellOwner(parents: ReadonlyMap<string, Question>, cell: string): Question | undefined {
   let name = fold(cell);
   for (;;) {
@@ -256,8 +258,12 @@ function multiRowIndexes(scope: QuoteScope, answerNames: readonly string[]): Row
   const read = new Map<string, string[]>();
   const tableRowZero = new Set<string>();
   const parents = new Map<string, Question>();
-  for (const [name, parent] of scope.columnParents) {
-    if (!parents.has(fold(name))) parents.set(fold(name), parent);
+  for (const { name, parent, question } of scope.questions) {
+    if (parent !== null || !scope.multiRow.has(name)) continue;
+    for (const column of question.columns) {
+      const key = fold(`${name}_${column.formName ?? ""}`);
+      if (!parents.has(key)) parents.set(key, question);
+    }
   }
   for (const [name, type] of scope.multiRow) {
     if (type === "MultiPage") read.set(name, [ROW_ZERO]);

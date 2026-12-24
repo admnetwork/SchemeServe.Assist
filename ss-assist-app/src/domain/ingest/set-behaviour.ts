@@ -30,7 +30,7 @@ export type QuoteScope = {
   questions: ScopedQuestion[];
   // The multi-row questions with columns, and the raw control type of each (VD:117-119), in set order.
   multiRow: Map<string, string>;
-  // Each column name "<parent>_<column>" and its multi-row question (VD:127), in set order.
+  // Each column name "<parent>_<column>" of the quote type and its multi-row question (VD:142), in set order.
   columnParents: Map<string, Question>;
 };
 
@@ -82,6 +82,9 @@ export function quoteScope(set: QuestionSet, quoteType: QuoteType): QuoteScope {
       if (!multi || question.columns.length === 0) continue;
       multiRow.set(question.formName, question.controlType);
       for (const column of question.columns) {
+        // Since Core bf9bbe50a (2026-12-14), a column that the quote type does not show is out (VD:123-136). A rule on it
+        // then reads its name with no row. ss-assist-app/README.md says what an older Core does.
+        if (!hasQuoteType(column, quoteType)) continue;
         const name = `${question.formName}_${column.formName ?? ""}`;
         columnParents.set(name, question);
         if (column.controlType !== null && LEFT_OUT_COLUMNS.includes(column.controlType)) continue;
