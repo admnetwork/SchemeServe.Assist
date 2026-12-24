@@ -66,6 +66,21 @@ describe("useEndorsementWrite", () => {
     expect(await confirmOnLive(cookieLiveSession())).toHaveBeenCalledTimes(1);
   });
 
+  it("refuses a load for live in a session on dev, and sends nothing", async () => {
+    const api = fakeFetch(() => json(404, {}));
+    const session = devSession();
+    const queue = pacedReads(createApiClient(session, { fetch: api.fetch }), { pauseMs: 0 });
+    const confirm = vi.fn(async () => undefined);
+    const { result } = renderHook(() => useEndorsementWrite({ session, fetch: api.fetch, confirmer: { confirm } as unknown as ReturnType<typeof useConfirm>, queue, storage: null, pauseMs: 0 }));
+    await act(async () => {
+      await result.current.confirm({ schemeId: 55, schemeName: "Synthetic shop", environment: "live", accountId: 7, loadId: 1, sources: [], review: REVIEW, insurers: [] });
+    });
+    expect(result.current.stateFor(55, 1)).toEqual({ status: "refused", reason: ENDORSEMENT_RUN_TEXT.otherEnvironment("live", "dev") });
+    expect(ENDORSEMENT_RUN_TEXT.otherEnvironment("live", "dev")).toBe("This load is for live, and you are signed in to dev. Assist did not start, and it wrote nothing. Sign in to live, or load the file again.");
+    expect(confirm).not.toHaveBeenCalled();
+    expect(api.calls).toEqual([]);
+  });
+
   it("does not start in an own session on live", async () => {
     expect(await confirmOnLive(await ownLiveSession())).not.toHaveBeenCalled();
   });

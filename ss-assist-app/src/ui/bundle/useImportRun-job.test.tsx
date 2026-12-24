@@ -11,7 +11,7 @@ import { importProposal } from "../../domain/bundle/import-plan";
 import { USAGE_ROUTE } from "../usage/job";
 import { runSteps, useConfirm } from "../useConfirm";
 import { STEP_TEXT } from "./import-steps";
-import { useImportRun, type ImportStart } from "./useImportRun";
+import { RUN_TEXT, useImportRun, type ImportStart } from "./useImportRun";
 
 // Slice 14 Task 13: each run of an import is one usage job. Every value here is synthetic.
 
@@ -130,5 +130,24 @@ describe("an import run on live", () => {
     expect(confirm).not.toHaveBeenCalled();
     expect(fake.calls).toEqual([]);
     expect(Object.keys(localStorage).filter((key) => key.includes("import-map"))).toEqual([]);
+  });
+
+  // The last check before the writes: the base of each write comes from the session, not from the plan.
+  it.each([
+    ["dev", "live"],
+    ["live", "dev"],
+  ] as const)("refuses a proposal for %s in a session on %s, sends nothing, and keeps no import map", async (planned, signedIn) => {
+    const confirm = vi.fn(confirmAll);
+    const { result, fake } = setup(made, confirm, signedIn === "live" ? cookieLiveSession() : devSession());
+    await act(async () => void (await result.current.start(start(planned))));
+    expect(result.current.state).toEqual({ status: "refused", reason: RUN_TEXT.otherEnvironment(planned, signedIn) });
+    expect(RUN_TEXT.otherEnvironment(planned, signedIn)).toBe(
+      `This proposal is for ${planned}, and you are signed in to ${signedIn}. Assist did not start the import, and it wrote nothing. Sign in to ${planned}, or build the proposal again.`,
+    );
+    expect(confirm).not.toHaveBeenCalled();
+    expect(fake.calls).toEqual([]);
+    expect(localStorage.length).toBe(0);
+    expect(result.current.map).toBeUndefined();
+    expect(result.current.running).toBe(false);
   });
 });

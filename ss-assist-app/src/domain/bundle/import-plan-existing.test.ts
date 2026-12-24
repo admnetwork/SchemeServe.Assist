@@ -43,7 +43,7 @@ describe("buildImportPlan: import into an existing scheme", () => {
     for (const key of SET_UNITS) {
       expect(plan.leftOut.find((unit) => unit.key === key)).toMatchObject({ by: "target", reason: PLAN_TEXT.existingSet });
     }
-    expect(PLAN_TEXT.existingSet).toBe("Import into an existing scheme does not change its question set.");
+    expect(PLAN_TEXT.existingSet).toBe("Import into an existing scheme does not change what its question set already has.");
   });
 
   it("does not leave out a rule because the question-set unit is left out", () => {

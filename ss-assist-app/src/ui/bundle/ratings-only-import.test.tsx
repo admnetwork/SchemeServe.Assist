@@ -111,6 +111,11 @@ describe("An import of only ratings into an existing scheme", () => {
     expect(screen.getByText(TARGET_CHOICE_TEXT.existingNoteNoRules)).toBeTruthy();
     expect(screen.queryByText(TARGET_CHOICE_TEXT.existingNote)).toBeNull();
     expect(TARGET_CHOICE_TEXT.existingNoteNoRules).not.toMatch(/rule/);
+    // Slice 10 Task 18 can add pages, and the person reads this text before the plan exists.
+    for (const note of [TARGET_CHOICE_TEXT.existingNote, TARGET_CHOICE_TEXT.existingNoteNoRules]) {
+      expect(note).not.toMatch(/does not change the question set/);
+      expect(note).toContain("It changes no page or question that the scheme already has. It adds a page only when the proposal shows it and you confirm. It adds no insurer to the scheme.");
+    }
     fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
     expect(screen.queryByRole("region", { name: RULE_REVIEW_TEXT.title })).toBeNull();
   });
