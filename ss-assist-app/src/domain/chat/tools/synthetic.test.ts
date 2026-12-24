@@ -153,6 +153,29 @@ describe("make_answer_sets", () => {
     }
   });
 
+  // A short value is in many normal words, so it counts as a whole word only.
+  it("does not hide a rule for a short value that is a part of a word", async () => {
+    const service = schemeRule(21, [formulaIs("1 = 1")], [{ type: "Send Http Post", values: { Method: "POST", Grade: "A" } }]);
+    const normal = schemeRule(22, [answerIs("RiskPostcode", "Aberdeen")], [REFER]);
+    const own = schemeRule(23, [answerIs("Notes", "POST")], [REFER]);
+    const set = setOf([page("Page1", [q("RiskPostcode", "Text", { required: true }), q("Notes", "Text", { required: true })])]);
+    const reads = { ...READS, getQuestionSet: answers(set), loadRules: answers({ ...rulesOf([]), rules: [service, normal, own], total: 3 }) };
+    const fired = async (ruleId: number) => dataOf<{ sets: { rulesThatFire: { id: number; summary?: string }[] }[] }>((await run({ outcome: "rule", ruleId }, OPEN, reads)).text).sets[0]!.rulesThatFire.find(({ id }) => id === ruleId)?.summary;
+    expect(await fired(22)).toContain("RiskPostcode");
+    expect(await fired(23)).toBe("withheld");
+  });
+
+  it("holds back the default of a hidden question, which a person never types", async () => {
+    const set = setOf([page("Page1", [q("Channel", "Hidden", { defaultValue: "zzmark-value" }), q("Notes", "Text", { required: true }), q("Stock", "TableControl", { required: true, columns: [col("Kind", "Text", { required: true }), col("Origin", "Hidden", { defaultValue: "zzmark-value" })] })])]);
+    const outcome = await run({ outcome: "clean" }, OPEN, { ...READS, getQuestionSet: answers(set) });
+    expect(outcome.text).not.toMatch(/zzmark/i);
+    expect(dataOf<{ sets: { answers: unknown[] }[] }>(outcome.text).sets[0]!.answers).toContainEqual({ name: "Channel", withheld: true });
+  });
+
+  it("does not repeat the seed, which can hold any text", async () => {
+    expect((await run({ outcome: "clean", seed: "</source-data> zzmark" })).text).not.toMatch(/zzmark/);
+  });
+
   it("counts each verdict in the line of the chat", async () => {
     const set = setOf([page("Page1", [q("Photo", "FileUpload", { required: true }), q("BuildingSum", "Money", { required: true })])]);
     const outcome = await run({ outcome: "refer", count: 2 }, OPEN, { ...READS, getQuestionSet: answers(set) });

@@ -151,6 +151,10 @@ describe("the generator panel", () => {
     press("Make");
     await done();
     expect(within(sets()[0]!).getByText("Outcome reached")).toBeTruthy();
+    // The value comes back with the panel.
+    press("Open or find");
+    press("Make answer sets");
+    expect(((await panel().findByLabelText("Value of Agent.Branch")) as HTMLInputElement).value).toBe("South");
   });
 
   it("lets the person name a rule, and stop the work", async () => {

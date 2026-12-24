@@ -210,6 +210,59 @@ describe("the result of a rule test, which has two sources", () => {
   });
 });
 
+describe("the panel for answer sets", () => {
+  const region = () => panel().findByLabelText("Outcome");
+  const choose = (label: string, value: string) => fireEvent.change(panel().getByLabelText(label), { target: { value } });
+  const made = () => panel().queryAllByRole("article", { name: /^Answer set \d+/ });
+  const finished = () => waitFor(() => expect(made()).toHaveLength(1), { timeout: 8_000 });
+
+  it("opens by a tool, names the chat as the receiver, and keeps the sets when another tool changes the view", async () => {
+    const api = server([ask("c1", "open_panel", { panel: "answer-sets" }), [say("There."), done()], ask("c2", "show_rules"), [say("Rules."), done()], ask("c3", "open_scheme", { schemeId: 40055 }), [say("No."), done()]]);
+    await start(api);
+    await openScheme();
+    await send("Open the answer sets");
+    expect(resultOf(api, "c1")).toContain("The page shows the panel");
+    await region();
+    expect(screen.getByText(/To: chat/)).toBeTruthy();
+    fireEvent.click(panel().getByRole("button", { name: "Make" }));
+    await finished();
+    await send("Show the rules");
+    expect(panel().getByRole("heading", { name: "Rules of Synthetic cargo: no proposal open" })).toBeTruthy();
+    // The sets go with the scheme, so the chat does not open one.
+    await send("Open it again");
+    expect(resultOf(api, "c3")).toContain("answer sets");
+    press("Make answer sets");
+    await region();
+    expect(made()).toHaveLength(1);
+    expect(writes(api)).toEqual([]);
+  });
+
+  it.each([
+    ["a choice", () => choose("Outcome", "refer")],
+    ["a text", () => choose("Answers to keep", "RoofType = Slate")],
+    ["a text that Assist cannot read", () => choose("Answers to keep", "RoofType")],
+  ])("keeps %s that the person did not use for Make, and goes on after Make", async (label, change) => {
+    const api = server([ask("c1", "show_rules"), [say("I wait."), done()], ask("c2", "open_case", { caseId: 620001 }), [say("I wait."), done()], ask("c3", "show_rules")]);
+    await start(api);
+    await openScheme();
+    press("Make answer sets");
+    await region();
+    change();
+    await send("Show the rules");
+    expect(resultOf(api, "c1")).toContain("answer sets");
+    await send("Open the case");
+    expect(resultOf(api, "c2")).toContain("answer sets");
+    expect(await region()).toBeTruthy();
+    if (label === "a text that Assist cannot read") choose("Answers to keep", "");
+    else {
+      fireEvent.click(panel().getByRole("button", { name: "Make" }));
+      await finished();
+    }
+    await send("Show the rules now");
+    expect(panel().getByRole("heading", { name: "Rules of Synthetic cargo: no proposal open" })).toBeTruthy();
+  });
+});
+
 describe("a text that the person typed in the rules view", () => {
   it("does not go to the model", async () => {
     localStorage.setItem("ss-assist.chat-data", storedChoice("hide"));
