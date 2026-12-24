@@ -862,7 +862,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       const left = input.cases.cases.filter(({ id }) => !has.has(id)).map(({ id }) => id);
       const own = { ...input, cases: { ...input.cases, cases: scored } };
       const again = summarizeE3(lines, args.configurations, own, { ...planOf(own), restore: clean?.restore });
-      const opened = clean === undefined ? {} : { notRestored: Object.fromEntries([...clean.open].filter(([id]) => has.has(id))) };
+      const opened = clean === undefined ? {} : { notRestored: Object.fromEntries([...clean.open].filter(([id]) => has.has(id))), notOffered: Object.fromEntries([...clean.notOffered].filter(([id]) => has.has(id))) };
       io.write(files.summaryFile, `${JSON.stringify({ ...again, ...opened, ...(left.length > 0 ? { notScored: left } : {}) }, null, 2)}\n`);
       io.progress(`e3: scored ${lines.length} saved replies of ${scored.length} cases, and wrote ${files.summaryFile}${left.length > 0 ? `. Not scored, because no reply has these inputs: ${left.join(", ")}` : ""}`);
       return files;
@@ -893,7 +893,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     }
     if (clef.length > 0) lines = await run(plan.clef, hash, clef, lines, (id) => clefBodies.get(id) ?? {}, workerHash, UNIT_PARALLEL_LIMIT, undefined, caseHashOf);
     summary = summarizeE3(lines, args.configurations, input, plan);
-    if (clean !== undefined) summary = { ...summary, notRestored: Object.fromEntries(clean.open) };
+    if (clean !== undefined) summary = { ...summary, notRestored: Object.fromEntries(clean.open), notOffered: Object.fromEntries(clean.notOffered) };
   } else if (args.set === "e4") {
     const input = loadE4();
     const hash = await e4InputHash(input);
@@ -1292,6 +1292,8 @@ export type E3Summary = {
   clefNotRun: E3Plan["clefNotRun"];
   // With --clean: the answers of each case that code could not put back.
   notRestored?: Record<string, number>;
+  // With --clean: the answers of each case with a number that the quote does not hold (eval/e3/clean.ts).
+  notOffered?: Record<string, number>;
   // With --score: the cases with no saved reply of the inputs of now.
   notScored?: string[];
   lookupsNotRead: string[];

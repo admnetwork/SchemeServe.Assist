@@ -30,24 +30,32 @@ export function cleanCase(item: Pick<E3Case, "facts">, original: string): CleanC
   return { original, copy, back: restorer(original, copy) };
 }
 
-export type CleanRun = { texts: Map<string, string>; restore: (caseId: string, mapping: Mapping) => Mapping; open: Map<string, number> };
+export type CleanRun = { texts: Map<string, string>; restore: (caseId: string, mapping: Mapping) => Mapping; open: Map<string, number>; notOffered: Map<string, number> };
 
 // open counts the answers of each case that code could not put back. Each one is a decision for the person, so the scorer gets
-// it as an open question.
+// it as an open question. notOffered counts the answers with a number that the quote does not hold. The product shows no value for
+// such an answer when code cannot prove it. The scorer gets the number of the model, as for the original text.
 export function cleanRun({ cases }: E3Cases, submissions: ReadonlyMap<string, string>): CleanRun {
   const made = new Map(cases.map((item) => [item.id, cleanCase(item, submissions.get(item.submission) ?? "")]));
   const open = new Map<string, number>();
+  const notOffered = new Map<string, number>();
   return {
     texts: new Map(cases.map(({ id, submission }) => [submission, made.get(id)!.copy.text])),
     open,
+    notOffered,
     restore: (caseId, mapping) => {
       const { facts, dispositions } = made.get(caseId)!.back.restore(mapping).mapping;
       open.set(caseId, dispositions.filter((item) => item.state === "mapped" && item.notRestored).length);
+      notOffered.set(caseId, dispositions.filter((item) => item.state === "mapped" && item.notOffered).length);
       return {
         facts: facts.map(({ place: _place, ...fact }) => fact),
-        dispositions: dispositions.map((item): Disposition =>
-          item.state === "mapped" && item.notRestored ? { factId: item.factId, state: "needs clarification", question: "Assist could not put the real value back.", destination: item.destination } : item,
-        ),
+        dispositions: dispositions.map((item): Disposition => {
+          if (item.state !== "mapped") return item;
+          if (item.notRestored) return { factId: item.factId, state: "needs clarification", question: "Assist could not put the real value back.", destination: item.destination };
+          // The scorer takes the fields of a model reply only.
+          const { notOffered: _mark, ...answer } = item;
+          return answer;
+        }),
       };
     },
   };

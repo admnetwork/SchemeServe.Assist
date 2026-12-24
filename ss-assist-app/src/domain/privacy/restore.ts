@@ -15,8 +15,8 @@ import { plainOf, type CleanCopy, type Edit } from "./replace";
 //   have taken it from a made-up value: "Mr" from a first name, an age from a moved date, or a region from a postcode. That
 //   value can also be on another line than the quote.
 // - One other answer stays: the quote has no made-up value, it holds the value of the fact, and the model changed that value, such
-//   as "thatch" to "Yes". It opens too when a number of the answer is not in the quote, or when the reason has a made-up value or
-//   a number of one that is not in the quote.
+//   as "thatch" to "Yes". It opens too when the reason has a made-up value, or a number of one, that is not in the quote. When a number of
+//   the answer is not in the quote, it gets notOffered: the check opens it with no value if code cannot prove it.
 // - A Yes or a No beside a tick box of the quote is a reading of that box. The check proves its column (tick-column.ts).
 // - An open answer gets notRestored and no value. No made-up value goes into it.
 
@@ -270,14 +270,15 @@ export function restorer(original: string, copy: Pick<CleanCopy, "text" | "edits
     return parts.some(([, text]) => text === null) ? null : (Object.fromEntries(parts) as Record<string, string>);
   }
 
-  // The answer of a quote with no made-up value, when the model changed the value of the fact. Null when a number is not from the quote.
   const madeNumbers = new Set(placed.flatMap(({ out }) => tokensOf(out)).flatMap(({ key }) => (/\d/.test(key) ? [key] : [])));
-  function changedValue(value: MappedValue, conversion: string | undefined, { loose }: Window): MappedValue | null {
+  // The answer of a quote with no made-up value, when the model changed the value of the fact. isNew: it has a number that is not
+  // in the quote. Null when it, or its reason, has a made-up value.
+  function changedValue(value: MappedValue, conversion: string | undefined, { loose }: Window): { value: MappedValue; isNew: boolean } | null {
     const text = typeof value === "string" ? value : Object.values(value).join(" ");
     const there = new Set(loose.flatMap(tokensOf).map(({ key }) => key));
     const isNew = tokensOf(text).some(({ key }) => /\d/.test(key) && !there.has(key));
     const isFromCopy = tokensOf(conversion ?? "").some(({ key }) => madeNumbers.has(key) && !there.has(key));
-    return isNew || isFromCopy || madeUpIn(text) !== undefined ? null : value;
+    return isFromCopy || madeUpIn(text) !== undefined ? null : { value, isNew };
   }
 
   function restore(mapping: Mapping) {
@@ -325,12 +326,15 @@ export function restorer(original: string, copy: Pick<CleanCopy, "text" | "edits
         case "mapped": {
           const { conversion, ...rest } = disposition;
           const isOutside = conversion !== undefined && madeUpIn(conversion) !== undefined && put(conversion, window, true) === null;
-          const value = isOutside ? null : (valueOf(disposition.value, window) ?? (isLost || window.made.length > 0 ? null : changedValue(disposition.value, conversion, window)));
+          const sure = isOutside ? null : valueOf(disposition.value, window);
+          const other = isOutside || sure !== null || isLost || window.made.length > 0 ? null : changedValue(disposition.value, conversion, window);
+          const value = sure ?? other?.value ?? null;
+          const mark = other?.isNew ? { notOffered: true as const } : {};
           if (value === null || JSON.stringify(value) !== JSON.stringify(disposition.value)) changed.add(disposition.factId);
           if (value === null) return { ...rest, value: "", notRestored: true };
           const text = conversion === undefined ? undefined : (prose(conversion, window) ?? NO_CONVERSION);
           if (isLost) return { ...rest, value, conversion: text ?? FROM_ORIGINAL };
-          return { ...rest, value, ...(text === undefined ? {} : { conversion: text }) };
+          return { ...rest, value, ...(text === undefined ? {} : { conversion: text }), ...mark };
         }
         case "needs clarification": {
           // The calculation of code would count from the quote, and not from a value.

@@ -67,8 +67,9 @@ export type DispositionState = (typeof STATES)[number];
 // The outcome of one fact.
 export type Disposition =
   // notRestored: code could not put the real value back in an answer that came from a clean copy (slice 13 Task 44). value is
-  // then "", and the person gives the answer. No model gives this field.
-  | { factId: string; state: "mapped"; destination: Destination; value: MappedValue; conversion?: string; notRestored?: true }
+  // then "", and the person gives the answer. notOffered: the answer has a number that its quote does not hold, so the number can
+  // come from a made-up value. Without a proof of code, the answer opens with no value. No model gives these fields.
+  | { factId: string; state: "mapped"; destination: Destination; value: MappedValue; conversion?: string; notRestored?: true; notOffered?: true }
   | { factId: string; state: "not mapped"; reason: string }
   // destination is the question that the value belongs to, when the model knows it (Nic, 2026-11-27). conversion
   // names a calculation that code makes from the fact value, from a closed set (T9f, derived.ts).

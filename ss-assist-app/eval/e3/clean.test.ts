@@ -15,9 +15,7 @@ describe("a clean copy of each E3 submission", () => {
     const right = scores.reduce((sum, one) => sum + one.right, 0);
     const changed = scores.reduce((sum, one) => sum + one.changed, 0);
     const open = scores.flatMap((one) => one.open.map((label) => `${one.id} ${label}`));
-    // Each open answer is a number that its quote does not hold: a limit of 0 for "Not required", a band, and two calculations.
-    const calculated = ["e3-s1 Employers liability", "e3-s2 Employers liability", "e3-s3 Employers liability", "e3-s3 Number of tenancy agreements", "e3-s5 Employers liability", "e3-s9 Loss of rent sum insured", "e3-s9 Wageroll, property maintenance"];
-    expect({ right, changed, open }).toEqual({ right: 349, changed: 22, open: calculated });
+    expect({ right, changed, open }).toEqual({ right: 356, changed: 22, open: [] });
   });
 
   it("changes each submission, and keeps its lines", () => {
@@ -47,5 +45,12 @@ describe("a clean copy of each E3 submission", () => {
     });
     expect(mapping.dispositions[0]!.state).toBe("needs clarification");
     expect(run.open.get(item!.id)).toBe(1);
+    const number = run.restore(item!.id, {
+      facts: [{ id: "fact-1", topic: "submission", label: "Roof", value: "No employers liability needed", source: "submission", quote: "No employers liability needed" }],
+      dispositions: [{ factId: "fact-1", state: "mapped", destination: { kind: "question", name: "X" }, value: "44", conversion: "A reason" }],
+    });
+    // The scorer refuses a field that no model gives.
+    expect(number.dispositions[0]).toEqual({ factId: "fact-1", state: "mapped", destination: { kind: "question", name: "X" }, value: "44", conversion: "A reason" });
+    expect([run.open.get(item!.id), run.notOffered.get(item!.id)]).toEqual([0, 1]);
   });
 });

@@ -1235,6 +1235,13 @@ function isCondition(
   return (direct(first) && condition(second)) || (direct(second) && condition(first));
 }
 
+// For an answer with notOffered (slice 13 Task 44): code did not prove it. An option passes the check with a reason only.
+function isWithoutProof(issue: Draft | null, target: Target | null, context: Context): boolean {
+  if (issue !== null) return issue.kind === "unproven-conversion" && issue.formFailed === undefined;
+  const kind = target === null ? undefined : context.behaviour.get(fold(target.scoped.name))?.options.kind;
+  return kind !== undefined && kind !== "none";
+}
+
 // The text of a mapped value: a composite shows each part with its name.
 function valueText(value: MappedValue): string {
   return typeof value === "string" ? value : Object.entries(value).map(([part, text]) => `${part}: ${text}`).join(", ");
@@ -1252,6 +1259,7 @@ function pickOf(fact: Fact, disposition: Extract<Disposition, { state: "mapped" 
     return { pick: { ...own, state: "choose", issue: messageOf({ kind: "join-value", factId: fact.id, blocking: true, name: target.label }) }, target };
   }
   const { answers, issue } = checkMapped(fact, disposition, target, context, null, null);
+  if (disposition.notOffered && isWithoutProof(issue, target, context)) return { pick: { ...own, value: "", conversion: null, state: "choose", issue: NOT_RESTORED_MESSAGE }, target };
   if (issue === null) return { pick: { ...own, answers: answers.map(({ name, value }) => ({ name, value })), state: "offer", issue: null }, target };
   // A tick reading that code cannot prove is the model's value for the person's accept (Task 9v).
   if (issue.kind === "misfit" && issue.reading === true) return { pick: { ...own, answers: [{ name: issue.name, value: issue.value }], state: "offer", issue: TICK_READING_NOTE }, target };
@@ -1493,7 +1501,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
           dispositions.push(disposition);
           break;
         }
-        if (disposition.notRestored) {
+        const openWithNoValue = () => {
           dispositions.push(disposition);
           const isCover = "cover" in resolved;
           const name = isCover ? coverAnswerName(resolved.cover) : partName(resolved.target, resolved.target.part);
@@ -1503,6 +1511,9 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
           // The person's answer to a cover date goes to the request field, as for any other date that code cannot prove.
           const given = person.get(fold(name));
           if (isCover && given !== undefined && isIsoDate(given)) covers.push({ factId: fact.id, name: resolved.cover, value: given });
+        };
+        if (disposition.notRestored) {
+          openWithNoValue();
           break;
         }
         const joined = joins.get(disposition);
@@ -1531,6 +1542,10 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
           "cover" in resolved
             ? coverOutcome(fact, checked, resolved.cover, options)
             : checkMapped(fact, checked, resolved.target, context, parts.get(disposition) ?? null, remainders.get(disposition) ?? null, joined !== undefined);
+        if (disposition.notOffered && joined === undefined && isWithoutProof(outcome.issue, "target" in resolved ? resolved.target : null, context)) {
+          openWithNoValue();
+          break;
+        }
         dispositions.push(outcome.disposition);
         // A cover date goes to the request field: a proved date, or the person's answer to its decision (Task 9l).
         if ("cover" in resolved && outcome.sent !== undefined) covers.push({ factId: fact.id, name: resolved.cover, value: outcome.sent });
