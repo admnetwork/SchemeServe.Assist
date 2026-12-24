@@ -51,8 +51,9 @@ export function faultWords(fault: Fault, item: ChecklistItem | undefined, text: 
 }
 
 function conditionFaultWords({ why, asked, reasons }: Extract<Fault, { kind: "condition" }>, item: ChecklistItem | undefined, text: string): string {
-  const words = asked ?? item?.notes ?? null;
-  const wish = `The specification makes it conditional${words === null ? "" : `: ${quoted(words)}`}.`;
+  // With no words of a condition, the notes of the row can explain it, but they can also be about another rule.
+  const notes = asked === null && item?.notes ? ` The notes of the specification: ${quoted(item.notes)}.` : "";
+  const wish = `The specification makes it conditional${asked === null ? "" : `: ${quoted(asked)}`}.${notes}`;
   switch (why) {
     case "none":
       return `${quoted(text)} always shows. ${wish}`;

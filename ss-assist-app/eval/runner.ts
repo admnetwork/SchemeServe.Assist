@@ -81,7 +81,7 @@ import {
   type E3Totals,
 } from "./e3/score";
 import { refuseOtherRuns } from "./active-runs";
-import { E4_PLAN_ID, e4Calls, loadE4, planBody, planOf, sectionBody, summarizeE4, type E4Summary } from "./e4/build";
+import { E4_PLAN_ID, e4Calls, loadE4, nextCorrection, planBody, planOf, sectionBody, summarizeE4, type E4Summary } from "./e4/build";
 
 export { e1PromptHash, e3PromptHash, e5PromptHash, e6PromptHash };
 
@@ -842,6 +842,11 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       const read = planOf(lines, input);
       if (read.ok) {
         lines = await run(e4Calls(read.plan), hash, args.configurations, lines, (id, soFar) => sectionBody(read.plan, id, soFar, input), workerHash, 1, true);
+        // The correction of the faults. Each call has its own id, and its line moves the correction on.
+        for (let fix = nextCorrection(read.plan, lines, input, isDone); fix !== null; fix = nextCorrection(read.plan, lines, input, isDone)) {
+          const { id, body } = fix;
+          lines = await run([{ id }], hash, args.configurations, lines, () => body, workerHash, 1, true);
+        }
       } else {
         io.progress(`e4: no usable plan (${read.error}), so no section call.`);
       }

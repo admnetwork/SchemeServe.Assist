@@ -6,7 +6,7 @@ E4 measures the build of a question set from a written specification. Spec: `doc
 - `expected-set.json` is the expected question set for that specification, in the form of an export.
 - `src/domain/build/new-scheme-set.json` is the set that the build starts from. The product uses the same file.
 - `answer-key.ts` is the answer key, and `answer-key.md` is its review sheet for the expert. A test makes the sheet from the key.
-- `build.ts` makes the input of each call and the report.
+- `build.ts` makes the input of each call and the report. It runs the correction of the faults with the functions of the product (`src/domain/build/spec-correct-loop.ts`).
 - `score-key.ts` compares a build with the answer key. `shown.ts` tells when a question shows. `saved.ts` scores a saved run.
 - `pass-marks.ts` holds the pass marks, and it judges one run against them.
 - `score.ts` compares a build with the expected set.
@@ -28,7 +28,12 @@ It has the pages Client Details, General Questions, Cover Details, Additional No
 4. The first section of a page that builds adds the page, when the set does not have it. If that section fails, the next section adds the page.
 5. `recordSection` gives each question its position, applies the reply to the set, and runs the checks, as in the product. A section that fails keeps the set as it was before the section.
 
-Each call uses `response_format` with `strict: true`, the model's default effort, and no token cap, as the act route does. E4 makes no second call for a section that has a model result.
+6. Code sets the required settings, and it compares the build with the checklist of the specification (`src/domain/build/spec-checklist.ts`).
+7. Each section with a fault gets one correction call, one at a time. The call has only the faults of the section, the questions that have them, and the questions that a condition can need. There are at most 2 rounds. A round that corrects nothing is the last one.
+
+The model gets the checklist and never the answer key. Code makes the checklist from `specification.txt` only. The correction starts when each section has a result.
+
+Each call uses `response_format` with `strict: true`, the model's default effort, and no token cap, as the act route does. E4 makes no second `build-page` call for a section that has a model result.
 
 ## The answer key
 
@@ -116,6 +121,8 @@ pnpm eval:e4:score ../inputs/eval-runs/<folder>
 
 Add `--json` for the whole score. The command applies the saved replies again with the code of today. When the prompts or the inputs changed after the run, the output says so.
 
+Each measure shows the final score, and the score of the first replies in brackets. A run from before the correction has no correction call. Its final score has the changes of code only, and the output says so. When the code changed after a run, a saved correction reply can be for another section. The replay then stops, and the output gives the number of replies that apply.
+
 ## The compare with the expected set
 
 This compare is information only. It is not the gate, because a right build can have other words and names than one finished scheme.
@@ -170,6 +177,8 @@ The results go to `inputs/eval-runs/<YYYY-MM-DD>/` in the repo root. Git ignores
 - `e4.jsonl` holds one line for each call, in the line format of E1. The case id is `plan`, or the page and the section, such as `page-1~section-7`. The page number is the place of the page in the plan.
 - `e4-summary.json` holds the report.
 
+The case id of a correction call is its number, its round, and its section, such as `fix-3~round-1~section-9`. A second run continues with the next number.
+
 If a run stops, start it again with the same folder. The runner reads the build from the lines and continues. A section with a platform error, such as a time-out, gets a new call after the other sections. That section then sees the set so far, as with "Run again" in the product. Its questions go before the first question that a later section of the plan built on the page. The run stops after 3 platform errors in a row. It then writes a report with `complete` false and the reason in `stopped`.
 
 When the Worker refuses the input of a section, such as a page title that is too long, the section fails and the run continues. A second run does not call that section again.
@@ -182,7 +191,9 @@ One folder holds one build. To measure a second build, or to replace a plan that
 |---|---|
 | `complete` | True when the run did not stop, the plan is usable, and each section call has a result. A section that failed can have a result. |
 | `stopped` | The reason of a run that stopped before its end, or null. |
-| `keyScore` | The measures of [the answer key](#the-answer-key). |
+| `keyScore` | The measures of [the answer key](#the-answer-key) for the last build, after the correction. The pass marks use this score. |
+| `firstKeyScore` | The same measures for the build of the first replies. It has no change of code and no correction. |
+| `correction` | The rounds, the calls, the time, and the tokens of the correction. It also has the changes of code, the corrected faults, the faults that stay with their reasons, and the corrections that code did not use. |
 | `score` | The measures of the compare with the expected set, and the names of the questions that are missing, extra, or of a wrong type. |
 | `plan` | The pages, the section count, and the size of the schema in bytes. For a plan that code refused, the problems. |
 | `sections` | One record for each section, with its state, and the count of each state. |

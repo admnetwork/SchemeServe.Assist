@@ -1,8 +1,12 @@
-// The specification build of E4: the plan, one section at a time, and the report. It uses the domain code of the product
+// The specification build of E4: the plan, one section at a time, the correction of the faults, and the report. It uses the domain code of the product
 // (src/domain/build/spec-*.ts). The state of the build comes only from the lines of the results file, in the order of
 // the file. So a run that stopped continues from the same state.
 
 import { parseSectionReply, recordSection, sectionPlace, startBuild, type SectionFailure, type SectionOutcome, type SectionState, type SpecBuild } from "../../src/domain/build/spec-build";
+import { specChecklist } from "../../src/domain/build/spec-checklist";
+import { parseCorrectionReply } from "../../src/domain/build/spec-correct";
+import type { CorrectionInput } from "../../src/domain/build/spec-correct-input";
+import { correctionInputOf, openFaults, recordCorrection, startCorrections, type CorrectionOutcome, type CorrectionState, type OpenFault } from "../../src/domain/build/spec-correct-loop";
 import { checkPlanCoverage, parsePlan, planPageTitles, planSchema, type PlanPage, type PlanProblem, type SpecPlan } from "../../src/domain/build/spec-plan";
 import { specSections, type SpecSection } from "../../src/domain/build/spec-sections";
 import { newSchemeSet } from "../../src/domain/build/new-scheme-set";
@@ -84,6 +88,46 @@ export function sectionBody(plan: SpecPlan, caseId: string, lines: readonly E1Li
   return { ...sectionPlace(buildOf(plan, lines, input), call.sectionId), section: { title: section.title, text: section.text } };
 }
 
+// The case id of a correction call: its number in the run, the round, and the section. The number makes each id different,
+// because the rounds start again when a section runs again.
+const FIX_ID = /^fix-\d+~round-\d+~section-\d+$/;
+export const isFixLine = ({ caseId }: Pick<E1Line, "caseId">): boolean => FIX_ID.test(caseId);
+
+function correctionOf(line: E1Line): CorrectionOutcome {
+  if (line.refusal !== undefined || line.error !== undefined) return { failure: "call-failed" };
+  const parsed = parseCorrectionReply(line.value);
+  return parsed.ok ? { reply: parsed.reply } : { failure: "unreadable" };
+}
+
+const timeOf = ({ attemptDurationsMs, durationMs }: E1Line) => (attemptDurationsMs.length > 0 ? attemptDurationsMs.reduce((sum, value) => sum + value, 0) : (durationMs ?? 0));
+
+// The correction so far, with the functions of the product. It starts after the lines of the sections, and code sets
+// required there, so a run with no correction call also gets the changes of code. The model gets the checklist of the
+// specification only. The answer key is not an input.
+export function correctionsOf(plan: SpecPlan, lines: readonly E1Line[], input: E4Input): CorrectionState {
+  const checklist = specChecklist(input.sections);
+  // The number of a line is its place in the correction. With other code, the next call can be for another section. The
+  // reply of this line then does not fit, so the replay stops there.
+  let state = startCorrections(buildOf(plan, lines, input), checklist);
+  for (const line of lines.filter(isFixLine)) {
+    if (state.next === null || line.caseId !== nextId(state)) break;
+    state = recordCorrection(state, correctionOf(line), timeOf(line));
+  }
+  return state;
+}
+
+const nextId = (state: CorrectionState) => `fix-${state.calls.length + 1}~round-${state.next!.round}~${state.next!.sectionId}`;
+
+// The next correction call, or null at the end of the correction. A run makes no correction call while a section has no
+// result, because a second run calls that section first.
+export function nextCorrection(plan: SpecPlan, lines: readonly E1Line[], input: E4Input, hasResult: (line: E1Line) => boolean): { id: string; body: CorrectionInput } | null {
+  const done = new Set(lines.filter(hasResult).map(({ caseId }) => caseId));
+  if (!e4Calls(plan).every(({ id }) => done.has(id))) return null;
+  const state = correctionsOf(plan, lines, input);
+  const body = correctionInputOf(state, input.sections);
+  return body === null ? null : { id: nextId(state), body };
+}
+
 // - built: at least one change came from the section.
 // - not-built: the section call gave a reason for no change.
 // - failed: the section call failed, or its changes did not apply.
@@ -108,16 +152,36 @@ export type E4Call = {
   refusal?: string;
 };
 
+// state is "not-run" for a run with no correction call that needed one, "stopped" when a call is left, and "ended" in each
+// other case. durationMs and the tokens are the sums of the correction calls. replayed is lower than calls when the code
+// changed after the run, and the last replies then do not apply.
+export type E4Correction = {
+  state: "ended" | "stopped" | "not-run";
+  rounds: number;
+  calls: number;
+  replayed: number;
+  durationMs: number;
+  promptTokens: number;
+  completionTokens: number;
+  requiredChanges: string[];
+  corrected: string[];
+  open: OpenFault[];
+  notKept: { sectionId: string; round: number; why: string }[];
+};
+
 export type E4Summary = {
   // True when the run did not stop, the plan is usable, and each section call has a result. A section that failed can
-  // have a result.
+  // have a result. It is false when a correction call is left, but not for a run from before the correction.
   complete: boolean;
   // Why the run stopped before its end, or null.
   stopped: string | null;
   models: string[];
   promptHashes: string[];
-  // The build against the answer key of the specification. It decides the quality.
+  // The last build against the answer key of the specification. It decides the quality.
   keyScore: E4KeyScore;
+  // The build of the first replies, before the changes of code and the correction.
+  firstKeyScore: E4KeyScore;
+  correction: E4Correction;
   // The build against one finished scheme. It is information only.
   score: E4Score;
   plan: { state: "ok" | "failed"; error?: string; problems: PlanProblem[]; sections: number; schemaBytes: number; pages: PlanPage[] };
@@ -155,21 +219,53 @@ function distinct(values: readonly (string | null)[]): string[] {
 
 // The report of a run. hasResult tells whether a line has a result (isDone of the runner). stopped is the reason of a
 // run that stopped before its end, or null.
+function correctionReport(state: CorrectionState | null, lines: readonly E1Line[]): E4Correction {
+  const fixes = lines.filter(isFixLine);
+  const sum = (read: (line: E1Line) => number | undefined) => fixes.reduce((total, line) => total + (read(line) ?? 0), 0);
+  return {
+    state: state === null || state.next === null ? "ended" : fixes.length === 0 ? "not-run" : "stopped",
+    rounds: Math.max(0, ...(state?.calls ?? []).map(({ round }) => round)),
+    calls: fixes.length,
+    replayed: state?.calls.length ?? 0,
+    durationMs: sum(timeOf),
+    promptTokens: sum(({ promptTokens }) => promptTokens),
+    completionTokens: sum(({ completionTokens }) => completionTokens),
+    requiredChanges: (state?.required ?? []).map(({ name, required }) => `${name}: ${required ? "required" : "optional"}`),
+    corrected: (state?.corrected ?? []).map(({ text }) => text),
+    open: state === null ? [] : openFaults(state),
+    notKept: (state?.problems ?? []).map(({ sectionId, round, notKept, refused }) => ({ sectionId, round, why: JSON.stringify(notKept ?? refused) })),
+  };
+}
+
+// The records with the reasons of the model for the missing questions. The scorer finds a reason by the text of its question.
+function withAnswers(items: readonly E4SectionRecord[], correction: E4Correction): E4SectionRecord[] {
+  return items.map((item) => {
+    const added = correction.open.flatMap(({ sectionId, id, text, reason }) => (sectionId === item.sectionId && id.startsWith("missing:") && reason !== null ? [`${/^The specification asks ("[^"]*")/.exec(text)?.[1] ?? ""}: ${reason}`] : []));
+    return added.length === 0 ? item : { ...item, reason: [...(item.reason === undefined ? [] : [item.reason]), ...added].join("\n") };
+  });
+}
+
 export function summarizeE4(lines: readonly E1Line[], input: E4Input, hasResult: (line: E1Line) => boolean, stopped: string | null): E4Summary {
   const read = planOf(lines, input);
   const plan = read.ok ? read.plan : null;
-  const build = plan === null ? null : buildOf(plan, lines, input);
+  const first = plan === null ? null : buildOf(plan, lines, input);
+  const corrections = plan === null ? null : correctionsOf(plan, lines, input);
+  const correction = correctionReport(corrections, lines);
+  const build = corrections?.build ?? null;
   const done = new Set(lines.filter(hasResult).map(({ caseId }) => caseId));
   const calls = plan === null ? [] : e4Calls(plan);
   const states = build === null ? new Map<string, SectionState>() : statesOf(build);
-  const items = sectionRecords(input, plan, states);
+  const firstItems = sectionRecords(input, plan, first === null ? new Map() : statesOf(first));
+  const items = withAnswers(sectionRecords(input, plan, states), correction);
   const byState = Object.fromEntries(SECTION_STATES.map((state) => [state, items.filter((item) => item.state === state).length])) as Record<E4SectionState, number>;
   return {
-    complete: stopped === null && plan !== null && calls.every(({ id }) => done.has(id)),
+    complete: stopped === null && plan !== null && calls.every(({ id }) => done.has(id)) && correction.state !== "stopped",
     stopped,
     models: distinct(lines.map(({ model }) => model)),
     promptHashes: distinct(lines.map(({ promptHash }) => promptHash)),
     keyScore: scoreKey(build?.set ?? input.base, items),
+    firstKeyScore: scoreKey(first?.set ?? input.base, firstItems),
+    correction,
     score: scoreSet(input.expected, build?.set ?? input.base),
     plan: {
       state: read.ok ? "ok" : "failed",

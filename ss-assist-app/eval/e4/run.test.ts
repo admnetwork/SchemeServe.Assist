@@ -118,7 +118,7 @@ describe("loadE4", () => {
   });
 });
 
-describe("runCommand, the eval:e4 command offline", () => {
+describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
   it("sends the plan call, then one call for each section of each page in plan order, with the requests of the act route", async () => {
     const { ai, run, lines } = harness(ALL());
     expect(await run()).toEqual({ resultsFile: "/out/e4.jsonl", summaryFile: "/out/e4-summary.json" });
@@ -187,7 +187,7 @@ describe("runCommand, the eval:e4 command offline", () => {
     expect(JSON.parse(JSON.stringify(saved))).toEqual({ sameInputs: true, complete: true, failedSections: [], durationMs: expect.any(Number), keyScore, passMarks: expect.any(Array), firstKeyScore: summary().firstKeyScore, correction: summary().correction });
     expect(saved.passMarks.map(({ id }) => id)).toEqual(PASS_MARKS.map(({ id }) => id));
     expect(savedScoreText(saved)).toContain("\n  - PASS. Failed sections: 0. The mark is 0.\n  - FAIL. Missing questions with no reason: 12. The mark is 0. Q2, Q3, Q4,");
-    expect(savedScoreText(saved)).toContain("Built: 3 of 63\nTo check: 0\nMissing, and the build says why: 48\n");
+    expect(savedScoreText(saved)).toContain("Built: 3 of 63 (first replies: 3)\nTo check: 0\nMissing, and the build says why: 48\n");
     await expect(scoreSavedRun("")).rejects.toThrow("The file has no line of a run.");
   });
 
@@ -350,12 +350,13 @@ describe("runCommand, the eval:e4 command offline", () => {
   });
 });
 
-describe("the correction of the faults", () => {
+// Each run scores two builds, and the score of one build takes about a second.
+describe("the correction of the faults", { timeout: 30_000 }, () => {
   // Section 5.1 has the wrong type for one question, and it leaves out others.
   const EMAIL = "Contact email";
   const wrong = { ...PROPOSER_REPLY, operations: [PROPOSER_REPLY.operations[0]!, addQuestion("Page1", "ContactEmail", "Number", EMAIL)] };
   const STEPS = () => [step(PLAN), step(wrong), step(POLICY_REPLY), step(REFERRAL_REPLY)];
-  const FIX = correction({ questions: [version("ContactEmail", EMAIL, "Text")], reasons: [{ fault: "missing:section-7/item:2", reason: "The proposer type is on the case." }] });
+  const FIX = correction({ questions: [version("ContactEmail", EMAIL, "Client.Email")], reasons: [{ fault: "missing:section-7/item:2", reason: "The proposer type is on the case." }] });
 
   it("sends the faults of each section with the request of the product, and never the answer key", async () => {
     const { fixes, run, all } = harness(STEPS(), new Map(), "", [step(FIX)]);
@@ -366,7 +367,7 @@ describe("the correction of the faults", () => {
     const sent = correctionInputOf(start, input.sections)!;
     expect(fixes.calls[0]!.inputs.messages).toEqual(buildCorrectMessages(sent));
     expect(fixes.calls[0]!.inputs.response_format).toEqual({ type: "json_schema", json_schema: { name: "build_correct", schema: correctionReplySchema("Page1"), strict: true } });
-    expect(sent.faults.map(({ id }) => id)).toContain("type:section-7/item:7");
+    expect(sent.faults.map(({ id }) => id)).toContain("type:section-7/item:6");
     expect(JSON.stringify(sent)).not.toMatch(/KEY_APPROVAL|RULINGS|"accepted"/);
   });
 
@@ -375,8 +376,8 @@ describe("the correction of the faults", () => {
     await run();
     const { firstKeyScore, keyScore, correction: report, complete, calls } = summary();
     expect(complete).toBe(true);
-    expect(firstKeyScore.type.passed).toBe(1);
-    expect(keyScore.type.passed).toBe(2);
+    expect(firstKeyScore.type.passed).toBe(2);
+    expect(keyScore.type.passed).toBe(3);
     expect(report).toMatchObject({ state: "ended", rounds: 2, calls: calls.length - 4, promptTokens: 1000 + 500 * (calls.length - 5), completionTokens: 50 + 20 * (calls.length - 5), corrected: [expect.stringContaining(EMAIL)] });
     expect(report.open.find(({ id }) => id === "missing:section-7/item:2")).toMatchObject({ reason: "The proposer type is on the case." });
     // The reason of the model counts as a reason for the missing question.
@@ -384,7 +385,7 @@ describe("the correction of the faults", () => {
     const text = savedScoreText(await scoreSavedRun(files.get("/out/e4.jsonl")!));
     expect(text).toMatch(/Correction: \d+ calls in 2 rounds/);
     expect(text).toContain("Built: 3 of 63 (first replies: 3)");
-    expect(text).toMatch(/Type: 2 of 63 \(first replies: 1\)/);
+    expect(text).toMatch(/Type: 3 of 63 \(first replies: 2\)/);
   });
 
   it("goes on with the next correction call after a stop", async () => {

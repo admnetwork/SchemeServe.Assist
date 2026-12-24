@@ -36,6 +36,7 @@ import { EXTRACT_FACTS_OUTPUT_NAME, extractFactsFixedPart, extractFactsMessages 
 import type { Fact } from "../src/domain/ingest/facts";
 import { unitSchema } from "../src/domain/ingest/mapping-schema";
 import type { SpecSection } from "../src/domain/build/spec-sections";
+import { buildCorrectRequest } from "../src/worker/prompts/build-correct";
 import { buildPageRequest } from "../src/worker/prompts/build-page";
 import { buildPlanRequest } from "../src/worker/prompts/build-plan";
 import { GATE_INSTRUCTIONS, MISFIT_INSTRUCTIONS, chooseOptionDecision, type ChooseOptionInput } from "../src/worker/prompts/choose-option";
@@ -210,14 +211,16 @@ async function sha256Hex(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-// The SHA-256, as hex, of the plan request and of the two forms of the section request, for a page that exists and for a
-// new page. It covers the fixed parts, the form of the user messages, and the form of the schemas.
+// The SHA-256, as hex, of the plan request and of the two forms of the section request and the correction request, for a
+// page that exists and for a new page. It covers the fixed parts, the form of the user messages, and the form of the schemas.
 export async function e4PromptHash(): Promise<string> {
   const section = { id: "section-1", title: "Title" };
   const plan = buildPlanRequest({ sections: [section], pageTitles: ["Page"] });
   const pages = [{ id: "Page1", title: "Page", questions: ["Name", { table: "Table", type: "MultiPage", columns: ["Column"] }] }];
   const input = { pageTitle: "Page", section: { title: "Title", text: "Text" }, index: { pages, otherNames: ["Other"] } };
-  return sha256Hex(JSON.stringify([plan, buildPageRequest({ ...input, pageId: "Page1" }), buildPageRequest({ ...input, pageId: null })]));
+  const question = { name: "Name", text: "Text", type: "DropDown", options: ["Yes"] };
+  const fix = { faults: [{ id: "fault", question: "Name", text: "Text" }], questions: [{ ...question, conditions: [], controls: [] }], controls: [question] };
+  return sha256Hex(JSON.stringify([plan, buildPageRequest({ ...input, pageId: "Page1" }), buildPageRequest({ ...input, pageId: null }), ...["Page1", null].map((pageId) => buildCorrectRequest({ ...input, ...fix, pageId }))]));
 }
 
 // The SHA-256, as hex, of the prompt hash, the sections of the specification, and the base set. Each line of a run holds

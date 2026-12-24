@@ -101,6 +101,7 @@ import { readChooseOptionInput } from "../src/worker/prompts/choose-option";
 import e3CasesJson from "./e3/cases.json";
 import { clefItems, type E3Cases } from "./e3/score";
 import type { Fact } from "../src/domain/ingest/facts";
+import { buildCorrectRequest, readBuildCorrectInput } from "../src/worker/prompts/build-correct";
 import { buildPageRequest, readBuildPageInput } from "../src/worker/prompts/build-page";
 import { buildPlanRequest, readBuildPlanInput } from "../src/worker/prompts/build-plan";
 import { act } from "../src/worker/routes/act";
@@ -434,6 +435,7 @@ async function callReadPage(env: EvalEnv, body: unknown): Promise<Response> {
 
 const E4_KEYS = ["caseId", "method", "strict"];
 const E4_SECTION = /^page-[1-9]\d*~section-[1-9]\d*$/;
+const E4_FIX = /^fix-[1-9]\d*~round-[1-9]\d*~section-[1-9]\d*$/;
 
 // The request of one E4 call, or the text of a 400.
 function readE4Request(body: Record<string, unknown>): ModelRequest | string {
@@ -441,12 +443,16 @@ function readE4Request(body: Record<string, unknown>): ModelRequest | string {
     const input = readBuildPlanInput(body, E4_KEYS);
     return typeof input === "string" ? input : buildPlanRequest(input);
   }
-  if (typeof body.caseId !== "string" || !E4_SECTION.test(body.caseId)) return 'caseId must be "plan" or "page-<n>~section-<m>".';
+  if (typeof body.caseId === "string" && E4_FIX.test(body.caseId)) {
+    const input = readBuildCorrectInput(body, E4_KEYS);
+    return typeof input === "string" ? input : buildCorrectRequest(input);
+  }
+  if (typeof body.caseId !== "string" || !E4_SECTION.test(body.caseId)) return 'caseId must be "plan", "page-<n>~section-<m>", or "fix-<n>~round-<r>~section-<m>".';
   const input = readBuildPageInput(body, E4_KEYS);
   return typeof input === "string" ? input : buildPageRequest(input);
 }
 
-// The plan call or a section call of E4, with the request of the act route.
+// The plan call, a section call, or a correction call of E4, with the request of the act route.
 async function callE4(env: EvalEnv, body: unknown): Promise<Response> {
   const refuse = (message: string) => json({ error: "bad_request", message }, 400);
   if (!isObject(body)) return refuse("The body must be an object with caseId, method, and strict.");
