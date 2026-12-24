@@ -51,6 +51,17 @@ describe("judgePassMarks", () => {
     expect(statesAfter((set) => void (set.questionPages[1]!.questions = set.questionPages[1]!.questions.filter(({ formName }) => formName !== "FQ12")))).toEqual({ missing: "fail", required: "fail" });
   });
 
+  it("permits no missing column of a claims table", () => {
+    const withoutColumn = (set: QuestionSet) => {
+      const table = ownOf(set, "CL2") as Question;
+      table.columns = table.columns.filter(({ text }) => !/status/i.test(text ?? ""));
+    };
+    expect(statesAfter(withoutColumn)).toEqual({ columns: "fail" });
+    const set = perfectBuild();
+    withoutColumn(set);
+    expect(judgePassMarks(scoreKey(set, PERFECT_REASONS), RUN).find(({ id }) => id === "columns")).toMatchObject({ found: 1, about: ["CL2: status"] });
+  });
+
   it("asks a person to judge the reason of a missing question, and counts the question in no other mark", () => {
     const without = (set: QuestionSet) => void (set.questionPages[1]!.questions = set.questionPages[1]!.questions.filter(({ formName }) => formName !== "FQ12"));
     const set = perfectBuild();
