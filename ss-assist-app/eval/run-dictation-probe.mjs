@@ -2,6 +2,8 @@
 // Run it with Node 22 from ss-assist-app/: node eval/run-dictation-probe.mjs <arm,...> <talk,...>. Start the eval Worker first:
 // pnpm eval:worker. It needs espeak-ng and ffmpeg. No recording holds the voice of a person, and each text is made up.
 // The script makes one call at a time, and stops after MAX_CALLS.
+// "node eval/run-dictation-probe.mjs score" makes no call. It joins the texts of the last run of each talk and arm again, and
+// scores them. Use it after a change to the join.
 //
 // The output folder inputs/eval-runs/<YYYY-MM-DD>-dictation-probe/ gets each talk as wav, dictation-probe.jsonl with one line
 // for each call, and scores.jsonl with one line for each talk and arm. Git ignores inputs/. Never commit a results file.
@@ -104,6 +106,27 @@ const lengthOf = (file) => (readFileSync(file).length - 44) / 2 / 48000;
 // The recorder of the page makes webm with Opus at 64 kbit/s.
 const cut = (file, from, seconds) => run("ffmpeg", ["-hide_banner", "-ss", String(from), "-t", String(seconds), "-i", file, "-c:a", "libopus", "-b:a", "64k", "-f", "webm", "-live", "1", "pipe:1"]);
 
+function joinParts(texts) {
+  let [box, before, at] = ["", "", 0];
+  for (const text of texts) {
+    const joined = afterOverlap(before, text);
+    if (joined.text !== "") ({ value: box, end: at } = insertSpoken(box, at, joined.text, joined.broken));
+    before = text;
+  }
+  return box;
+}
+
+if (process.argv[2] === "score") {
+  const texts = new Map();
+  for (const line of readFileSync(join(outDir, "dictation-probe.jsonl"), "utf8").trim().split("\n")) {
+    const { talk, arm, n, reply } = JSON.parse(line);
+    if (n === 1) texts.set(`${talk} ${arm}`, []);
+    if (reply) texts.get(`${talk} ${arm}`).push(reply.text.trim());
+  }
+  for (const [name, parts] of texts) console.log(JSON.stringify({ name, ...scoreDictation(TALKS[name.split(" ")[0]].text, joinParts(parts)) }));
+  process.exit(0);
+}
+
 const [armList = "", talkList = ""] = process.argv.slice(2);
 const arms = armList.split(",");
 const talks = talkList === "all" ? Object.keys(TALKS) : talkList.split(",");
@@ -116,7 +139,7 @@ for (const talk of talks) {
   const seconds = lengthOf(file);
   for (const arm of arms) {
     const { part, query } = ARMS[arm];
-    let [box, before, at] = ["", "", 0];
+    const texts = [];
     for (let from = 0, n = 1; from === 0 || from + OVERLAP_S < seconds; from += part - OVERLAP_S, n += 1) {
       if (calls === MAX_CALLS) throw new Error(`Stopped after ${MAX_CALLS} calls.`);
       calls += 1;
@@ -125,13 +148,11 @@ for (const talk of talks) {
       const result = await response.json();
       appendFileSync(join(outDir, "dictation-probe.jsonl"), `${JSON.stringify({ talk, arm, n, from, bytes: recording.length, httpStatus: response.status, ...result })}\n`);
       if (typeof result.reply?.text !== "string") throw new Error(`No text: ${JSON.stringify({ talk, arm, n, status: result.status, code: result.code, error: result.error })}`);
-      const text = result.reply.text.trim();
-      const joined = n === 1 ? { text, broken: "" } : afterOverlap(before, text);
-      if (joined.text !== "") ({ value: box, end: at } = insertSpoken(box, at, joined.text, joined.broken));
-      before = text;
+      texts.push(result.reply.text.trim());
       const marks = (result.reply.segments ?? []).map((s) => [s.start, s.end, s.temperature, s.avg_logprob, s.compression_ratio].map((value) => Math.round(value * 100) / 100));
       console.log(JSON.stringify({ talk, arm, n, ms: result.atMs, marks }));
     }
+    const box = joinParts(texts);
     const score = scoreDictation(TALKS[talk].text, box);
     appendFileSync(join(outDir, "scores.jsonl"), `${JSON.stringify({ talk, arm, seconds, ...score, text: box })}\n`);
     console.log(JSON.stringify({ talk, arm, seconds: Math.round(seconds), ...score }));
