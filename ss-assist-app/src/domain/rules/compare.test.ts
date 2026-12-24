@@ -189,6 +189,18 @@ describe("pairRules", () => {
     expect(result.rightOnly).toEqual([]);
   });
 
+  it("puts the two conditions of one question side by side when the conditions of two questions differ", () => {
+    const on = (id: number, question: string, testValue: string) => condition(id, { testValue, parameters: [parameter(id * 10, "QuestionName", question)] });
+    // The values sort in the opposite order to the questions on one side.
+    const left = rule(1, { conditions: [condition(10), on(11, "SynthAlarm", "9"), on(12, "SynthBasement", "1")] });
+    const right = rule(2, { insurerId: 42, conditions: [condition(20), on(21, "SynthAlarm", "1"), on(22, "SynthBasement", "9")] });
+    const [pair] = pairRules([left], [right]).pairs;
+    expect(pair.differences).toEqual([
+      { kind: "condition", left: left.conditions[1], right: right.conditions[1] },
+      { kind: "condition", left: left.conditions[2], right: right.conditions[2] },
+    ]);
+  });
+
   it("lists an action that differs in a parameter value", () => {
     const left = rule(1, { insurerId: 41 });
     const right = rule(2, { insurerId: 42, actions: [action(20, { parameters: [parameter(1, "Reason", "Another synthetic reason")] })] });

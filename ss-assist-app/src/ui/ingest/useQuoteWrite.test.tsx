@@ -64,6 +64,21 @@ describe("useQuoteWrite", () => {
     act(() => result.current.confirm());
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
   });
+
+  it("starts no second run of one proposal while the first is not finished", async () => {
+    const fake = fakeFetch(() => json(200, { schemeId: 55, viaAgent: false }));
+    const confirm = vi.fn(() => new Promise<undefined>(() => {}));
+    // running stays false, so only the hook itself can stop the second run.
+    const confirmer = { runs: new Map(), running: false, confirm } as unknown as ReturnType<typeof useConfirm>;
+    const session = devSession();
+    const loop = { say: vi.fn() };
+    const ingest = { quote: QUOTE, check: VALID };
+    const { result } = renderHook(() => useQuoteWrite({ session, fetch: fake.fetch, onSessionEnded: () => {}, loop, confirmer, ingest }));
+    act(() => result.current.confirm());
+    await waitFor(() => expect(result.current.confirmed).toBe(true));
+    act(() => result.current.confirm());
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
 });
 
 // Slice 13 Task 3: the write follows readOnly of the session, not the environment.

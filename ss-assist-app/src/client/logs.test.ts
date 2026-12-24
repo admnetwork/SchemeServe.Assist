@@ -339,6 +339,16 @@ describe("searchUsage", () => {
     });
   });
 
+  it("reads on after two failed hours when another search passed", async () => {
+    const { api } = client((_url, init) => {
+      const { StartDate, EndDate } = bodyOf(init);
+      const [first, last] = [StartDate, EndDate].map((time) => Number(time.slice(11, 13))) as [number, number];
+      if ([8, 15].some((hour) => first <= hour && last >= hour)) return json(500, {});
+      return page(first === 16 ? [usageRow(1)] : [], first === 16 ? 1 : 0);
+    });
+    expect(await searchUsage(api, DAY)).toMatchObject({ ok: true, rows: { length: 1 }, gaps: [{ hours: { from: 8, to: 9 } }, { hours: { from: 15, to: 16 } }] });
+  });
+
   it("stops after 4 calls when each search fails", async () => {
     const { api, fake } = client(() => json(500, {}));
     expect(await searchUsage(api, DAY)).toEqual({ ok: false, kind: "http", status: 500 });

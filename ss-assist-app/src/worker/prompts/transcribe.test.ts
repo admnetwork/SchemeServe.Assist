@@ -8,6 +8,11 @@ describe("transcribePrompt", () => {
     expect(prompt).toMatch(/bordereau.*Names: Roof type, Trade\.$/);
   });
 
+  it("holds every name when the page sends the most names", () => {
+    const names = Array.from({ length: MAX_NAMES }, (_, index) => `N${index}`);
+    expect(transcribePrompt(names).endsWith(`Names: ${names.join(", ")}.`)).toBe(true);
+  });
+
   it("has only the terms when the page sends no names", () => {
     expect(transcribePrompt([])).toContain("endorsement");
     expect(transcribePrompt([])).not.toContain("Names");
