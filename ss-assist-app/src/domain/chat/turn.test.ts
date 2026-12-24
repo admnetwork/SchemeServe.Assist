@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ToolCall } from "./tool";
-import { afterReply, continueTurn, MAX_MODEL_CALLS, NEW_TURN, type TurnState } from "./turn";
+import { afterReply, continueTurn, MAX_MODEL_CALLS, NEW_TURN, type PauseStep, type TurnState } from "./turn";
 
 function call(args: unknown, name = "find_scheme", id = "call-1"): ToolCall {
   return { id, name, arguments: typeof args === "string" ? args : JSON.stringify(args) };
@@ -30,7 +30,8 @@ describe("afterReply", () => {
   it("pauses at the twelfth model call when the reply asks for more", () => {
     expect(MAX_MODEL_CALLS).toBe(12);
     const calls = [call({ text: "one more" })];
-    expect(afterReply(turnAfter(11), calls)).toEqual({ kind: "pause", reason: "model-calls", calls });
+    const turn = turnAfter(11);
+    expect(afterReply(turn, calls)).toEqual({ kind: "pause", reason: "model-calls", calls, turn });
   });
 
   it("ends, and does not pause, when the twelfth reply has no tool call", () => {
@@ -45,12 +46,13 @@ describe("afterReply", () => {
     const first = afterReply(NEW_TURN, [call({ schemeId: 12, version: "saved" }, "open_scheme")]);
     if (first.kind !== "run") throw new Error("the first reply must run");
     const calls = [call(again, "open_scheme", "call-9")];
-    expect(afterReply(turnAfter(1, first.turn), calls)).toEqual({ kind: "pause", reason: "repeated-call", calls });
+    const turn = turnAfter(1, first.turn);
+    expect(afterReply(turn, calls)).toEqual({ kind: "pause", reason: "repeated-call", calls, turn });
   });
 
   it("pauses when one reply holds the same call twice, and runs none of its calls", () => {
     const calls = [call({ text: "a" }), call({ text: "a" }, "find_scheme", "call-2")];
-    expect(afterReply(NEW_TURN, calls)).toEqual({ kind: "pause", reason: "repeated-call", calls });
+    expect(afterReply(NEW_TURN, calls)).toEqual({ kind: "pause", reason: "repeated-call", calls, turn: NEW_TURN });
   });
 
   it("pauses when a call that is not valid JSON comes twice", () => {
@@ -71,16 +73,46 @@ describe("afterReply", () => {
   });
 });
 
+// The pause after a reply with these calls.
+function pauseAfter(turn: TurnState, calls: ToolCall[]): PauseStep {
+  const step = afterReply(turn, calls);
+  if (step.kind !== "pause") throw new Error(`the reply gave ${step.kind}`);
+  return step;
+}
+
 describe("continueTurn", () => {
   it("runs the calls of the pause and starts a new count", () => {
     const calls = [call({ text: "one more" })];
-    const step = continueTurn(calls);
+    const step = continueTurn(pauseAfter(turnAfter(11), calls));
     expect(step).toMatchObject({ kind: "run", calls, turn: { modelCalls: 0 } });
-    expect(afterReply(turnAfter(11, step.turn), [call({ text: "last" })])).toMatchObject({ kind: "pause", reason: "model-calls" });
+    let turn = step.turn;
+    for (let n = 1; n < MAX_MODEL_CALLS; n += 1) {
+      const next = afterReply(turn, [call({ text: `Later ${n}` })]);
+      if (next.kind !== "run") throw new Error(`reply ${n} gave ${next.kind}`);
+      turn = next.turn;
+    }
+    expect(afterReply(turn, [call({ text: "last" })])).toMatchObject({ kind: "pause", reason: "model-calls" });
+  });
+
+  it("pauses when a call from before a pause for the count comes again", () => {
+    const step = continueTurn(pauseAfter(turnAfter(11), [call({ text: "one more" })]));
+    expect(afterReply(step.turn, [call({ text: "Synthetic 1" })])).toMatchObject({ kind: "pause", reason: "repeated-call" });
+  });
+
+  it("pauses when another call from before a pause for a repeat comes again", () => {
+    const step = continueTurn(pauseAfter(turnAfter(2), [call({ text: "Synthetic 1" })]));
+    expect(afterReply(step.turn, [call({ text: "Synthetic 2" })])).toMatchObject({ kind: "pause", reason: "repeated-call" });
   });
 
   it("pauses again when the model repeats the call that the person let through", () => {
-    const calls = [call({ text: "a" })];
-    expect(afterReply(continueTurn(calls).turn, calls)).toMatchObject({ kind: "pause", reason: "repeated-call" });
+    const calls = [call({ text: "Synthetic 1" })];
+    const step = continueTurn(pauseAfter(turnAfter(2), calls));
+    expect(afterReply(step.turn, calls)).toMatchObject({ kind: "pause", reason: "repeated-call" });
+  });
+
+  it("runs a new call after a pause for a repeat", () => {
+    const calls = [call({ text: "a" }), call({ text: "a" }, "find_scheme", "call-2")];
+    const step = continueTurn(pauseAfter(turnAfter(2), calls));
+    expect(afterReply(step.turn, [call({ text: "b" })])).toMatchObject({ kind: "run", turn: { modelCalls: 1 } });
   });
 });
