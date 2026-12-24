@@ -65,13 +65,15 @@ function changeText(change: CorrectionChange): string {
   }
 }
 
-const requiredText = ({ text, required }: RequiredChange) => `"${text}" is now ${required ? "required" : "optional"}.`;
+const requiredText = ({ text, required, note }: RequiredChange) => `"${text}" is now ${required ? "required" : "optional"}.${note === undefined ? "" : ` ${note}`}`;
 
 const quoted = (texts: readonly string[]) => texts.map((text) => `"${text}"`).join(", ");
 
 function unsureText({ why, item, built }: Unsure): string {
+  // A row that code cannot read can have no question in the build that looks like it.
+  if (why === "unread-text" && item !== null) return `Assist cannot read this row of the specification: "${item.text}".${built.length === 0 ? " Compare it with the build." : ` The build has ${quoted(built.map(({ text }) => text))}.`}`;
   const has = `The build has ${quoted(built.map(({ text }) => text))}`;
-  if (item === null) return `${has}. Assist did not find it in the tables of the specification, but the other text has its words.`;
+  if (item === null) return `${has}. Assist did not find it in the tables of the specification, but it can come from the other text.`;
   const asks = `The specification asks "${item.text}".`;
   return why === "repeated" ? `${asks} ${has}, so more than one question can be the right one.` : why === "other-section" ? `${asks} ${has} from another section.` : `${asks} ${has}.`;
 }
@@ -87,7 +89,10 @@ function notUsedTexts(notKept: NotKept | null, refused: readonly Refused[], text
     else if (kind === "match-lost") reasons.push(`Assist then no longer finds these questions of the specification: ${names(notKept.names)}.`);
     else reasons.push(kind === "worse" ? "The build then has more faults." : "It corrects no fault.");
   }
-  if (refused.length > 0) reasons.push(`Assist refused a change that no fault asks for: ${names([...new Set(refused.map(({ name }) => name))])}.`);
+  const refusedFor = (isUnsure: boolean) => [...new Set(refused.filter(({ why }) => (why === "has-reason") === isUnsure).map(({ name, text }) => text ?? textOf(name)))];
+  const [unsure, notAsked] = [refusedFor(true), refusedFor(false)];
+  if (notAsked.length > 0) reasons.push(`Assist refused a change that no fault asks for: ${quoted(notAsked)}.`);
+  if (unsure.length > 0) reasons.push(`The model gave a change and also a reason not to make it, so Assist did not make it: ${quoted(unsure)}.`);
   return reasons;
 }
 

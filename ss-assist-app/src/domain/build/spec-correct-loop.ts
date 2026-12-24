@@ -59,11 +59,12 @@ export type OpenFault = { sectionId: string; id: string; text: string; reason: s
 // a required fault is here only when a rule of the set prevents it.
 export function openFaults({ build, checklist, answers }: Pick<CorrectionState, "build" | "checklist" | "answers">): OpenFault[] {
   const items = new Map(checklist.sections.flatMap((section) => section.items).map((item) => [item.id, item]));
-  const textOf = new Map(build.set.questionPages.flatMap((page) => page.questions).flatMap((question) => [[question.formName, question.text ?? ""] as const, ...question.columns.map((column) => [`${question.formName ?? ""}_${column.formName ?? ""}`, column.text ?? ""] as const)]));
+  const viewOf = ({ text, controlType }: { text?: string | null; controlType?: string | null }) => ({ text: text ?? "", type: controlType ?? "" });
+  const builtOf = new Map(build.set.questionPages.flatMap((page) => page.questions).flatMap((question) => [[question.formName, viewOf(question)] as const, ...question.columns.map((column) => [`${question.formName ?? ""}_${column.formName ?? ""}`, viewOf(column)] as const)]));
   return compareBuild(checklist, build).flatMap(({ sectionId, faults }) =>
     faults.map((fault) => {
       const id = faultId(fault);
-      return { sectionId, id, text: faultWords(fault, fault.kind === "invented" ? undefined : items.get(fault.itemId), fault.kind === "missing" ? fault.text : (textOf.get(fault.name) ?? "")), reason: answers[id] ?? null };
+      return { sectionId, id, text: faultWords(fault, fault.kind === "invented" ? undefined : items.get(fault.itemId), (fault.kind === "missing" ? undefined : builtOf.get(fault.name)) ?? { text: "", type: "" }), reason: answers[id] ?? null };
     }),
   );
 }

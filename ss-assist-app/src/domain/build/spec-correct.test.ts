@@ -151,7 +151,7 @@ describe("two wordings of one question", () => {
   it("are not added or removed when the reply also gives a reason", () => {
     const result = correct(checklist, start(), { reasons: BOTH, remove: ["Revenue"], operations: [q("Turnover", "Annual turnover", "Money")] });
     expect(result.build).toBe(result.start);
-    expect(result.refused).toEqual([{ what: "remove", name: "Revenue", why: "has-reason" }, { what: "add", name: "Turnover", why: "has-reason" }]);
+    expect(result.refused).toEqual([{ what: "remove", name: "Revenue", why: "has-reason" }, { what: "add", name: "Turnover", text: "Annual turnover", why: "has-reason" }]);
   });
 });
 
@@ -185,7 +185,7 @@ describe("a missing question", () => {
 
   it("refuses each added question when the section has no missing question", () => {
     const result = correct(ALARM, alarmBuild("None", "Bell", "Linked"), { operations: [q("Fax", "Fax line"), addColumns("Dogs", "Fax")] });
-    expect(result.refused).toEqual([{ what: "add", name: "Fax", why: "no-missing" }, { what: "add", name: "Dogs_Fax", why: "no-missing" }]);
+    expect(result.refused).toMatchObject([{ what: "add", name: "Fax", why: "no-missing" }, { what: "add", name: "Dogs_Fax", why: "no-missing" }]);
     expect(result.notKept).toBeNull();
   });
 });

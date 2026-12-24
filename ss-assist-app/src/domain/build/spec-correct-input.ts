@@ -3,7 +3,7 @@ import { isMultiRow, parseControlType } from "../question-set/control-types";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { conditionRecords, sectionPlace, type SpecBuild, type SpecNameIndex } from "./spec-build";
 import type { Checklist } from "./spec-checklist";
-import { matchesOf, type Fault } from "./spec-compare";
+import { compareBuild, type Fault } from "./spec-compare";
 import { resolveCondition } from "./spec-condition-text";
 import type { ConditionTest } from "./spec-conditions";
 import { faultId } from "./spec-correct";
@@ -55,24 +55,30 @@ export function correctionInput(build: SpecBuild, checklist: Checklist, section:
   const byName = new Map(fields.map((one) => [one.name, one]));
   const records = conditionRecords(build);
   const items = checklist.sections.flatMap((one) => one.items);
-  const matches = new Map(matchesOf(checklist, build).map(({ item, built }) => [item.id, built.name]));
+  // A question with more than one answer has one CheckBox for each answer, so an item can have more than one name.
+  const matches = compareBuild(checklist, build).flatMap((one) => one.matches);
+  const namesOf = (ids: readonly string[]) => new Set(matches.flatMap(({ itemId, name }) => (ids.includes(itemId) ? [name] : [])));
   const itemOf = (fault: Fault) => (fault.kind === "invented" ? undefined : items.find(({ id }) => id === fault.itemId));
   const nameOf = (fault: Fault) => (fault.kind === "missing" ? null : fault.name);
+  const builtOf = (name: string | null) => {
+    const field = byName.get(name ?? "")?.field;
+    return { text: field?.text ?? "", type: field?.controlType ?? "" };
+  };
   const names = [...new Set(faults.flatMap((fault) => nameOf(fault) ?? []))];
 
   // The questions that the condition of a fault can need. A condition that code can read gives one question. Else they are
   // the questions with a word of the condition, and with no such question those of the section.
-  const inSection = new Set(checklist.sections.find(({ sectionId }) => sectionId === section.id)?.items.flatMap(({ id }) => matches.get(id) ?? []));
+  const inSection = namesOf(checklist.sections.find(({ sectionId }) => sectionId === section.id)?.items.map(({ id }) => id) ?? []);
   const controlsOf = (fault: Fault): Named[] => {
     const item = itemOf(fault);
-    const words = item?.condition ?? (item?.required === "conditional" ? (item.notes ?? "") : null);
+    const words = item?.condition ?? item?.doubt?.text ?? (item?.required === "conditional" ? (item.notes ?? "") : null);
     if (item === undefined || words === null || (fault.kind !== "condition" && fault.kind !== "missing")) return [];
     const target = byName.get(nameOf(fault) ?? "");
     // A row can test its own row, a question outside a table, and no other table. From outside, only a MultiPage works.
     const canReach = ({ table }: Named) => table === null || (target === undefined || target.table === null ? parseControlType(table.controlType) === "MultiPage" || target === undefined : table === target.table);
     const all = fields.filter((one) => one !== target && one.table !== target?.field && canTest(one) && canReach(one));
     const resolved = resolveCondition(words, item, items);
-    const known = all.filter(({ name }) => resolved !== null && name === matches.get(resolved.itemId));
+    const known = all.filter(({ name }) => resolved !== null && namesOf([resolved.itemId]).has(name));
     if (known.length > 0) return known;
     const asked = [...contentWords(words)].filter((word) => !GENERAL.has(word));
     const near = all.filter(({ field }) => [...contentWords(`${field.text ?? ""} ${field.formName?.replace(/([a-z])([A-Z])/g, "$1 $2") ?? ""}`)].some((word) => asked.includes(word)));
@@ -84,7 +90,7 @@ export function correctionInput(build: SpecBuild, checklist: Checklist, section:
   return {
     ...sectionPlace(build, section.id),
     section: { title: section.title, text: section.text },
-    faults: faults.map((fault) => ({ id: faultId(fault), question: nameOf(fault), text: faultWords(fault, itemOf(fault), byName.get(nameOf(fault) ?? "")?.field.text ?? "") + (fault.kind === "type" ? ` Types that fit: ${fault.accepted.join(", ")}.` : "") })),
+    faults: faults.map((fault) => ({ id: faultId(fault), question: nameOf(fault), text: faultWords(fault, itemOf(fault), builtOf(nameOf(fault))) + (fault.kind === "type" ? ` Types that fit: ${fault.accepted.join(", ")}.` : "") })),
     questions: names.flatMap((name) => {
       const found = byName.get(name);
       if (found === undefined) return [];
