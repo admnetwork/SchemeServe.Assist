@@ -31,6 +31,11 @@ const LEAST_SPAN_MS = 50;
 // https://developers.cloudflare.com/workers-ai/platform/limits/ (read on 2026-12-24)
 export const PROBE_INTERVAL_MS = 3500;
 
+// A part of GLM 5.3 holds about 6 tokens, and the parts come about 20 ms apart (run of 2026-12-24). A reply of 20 tokens
+// or less in one or two parts with content ends before LEAST_SPAN_MS. So it shows nothing about the stream.
+const SHORT_PARTS = 2;
+const SHORT_TOKENS = 20;
+
 // A conversation that still calls tools after this count of model calls stops. It protects the shared rate limit.
 const MAX_CALLS = 8;
 
@@ -450,11 +455,19 @@ function longStream(records: readonly CallRecord[]): ProbeAnswer {
   return { answer, evidence: `${past.length} calls at max gave parts after 235 s. ${cut.length} failed near 235 s. The latest part came at ${seconds(longest)}.` };
 }
 
+function tooShort(record: CallRecord): boolean {
+  const parts = record.textParts + record.toolCalls.reduce((sum, call) => sum + call.pieces, 0);
+  const tokens = record.tokens?.completionTokens;
+  return record.reasoningChars === 0 && parts <= SHORT_PARTS && tokens !== undefined && tokens <= SHORT_TOKENS;
+}
+
 export function summarise(records: readonly CallRecord[]): ProbeSummary {
   const ok = records.filter((record) => record.status === "ok");
   const withTools = ok.filter((record) => record.tools);
   const streamedCalls = withTools.filter((record) => record.toolCalls.length > 0);
-  const inParts = streamedCalls.filter((record) => record.streamed === true && record.parts > 1 && (record.worker.spanMs ?? 0) >= LEAST_SPAN_MS);
+  const measured = streamedCalls.filter((record) => !tooShort(record));
+  const short = streamedCalls.length - measured.length;
+  const inParts = measured.filter((record) => record.streamed === true && record.parts > 1 && (record.worker.spanMs ?? 0) >= LEAST_SPAN_MS);
   const several = ok.filter((record) => record.toolCalls.filter((call) => call.valid && call.name !== "").length > 1);
   const mixed = several.filter((record) => record.text.trim() !== "");
 
@@ -498,8 +511,8 @@ export function summarise(records: readonly CallRecord[]): ProbeSummary {
     questions: {
       streamWithTools: share(
         inParts.length,
-        streamedCalls.length,
-        `${inParts.length} of ${streamedCalls.length} replies with a tool call came as a stream whose parts arrived over ${LEAST_SPAN_MS} ms or more. Time from the first part to the last part: ${spanText(streamedCalls.map((record) => record.worker.spanMs))} at the Worker, ${spanText(streamedCalls.map((record) => record.client.spanMs))} at the client.`,
+        measured.length,
+        `${inParts.length} of ${measured.length} replies with a tool call came as a stream whose parts arrived over ${LEAST_SPAN_MS} ms or more. Time from the first part to the last part: ${spanText(measured.map((record) => record.worker.spanMs))} at the Worker, ${spanText(measured.map((record) => record.client.spanMs))} at the client.${short === 0 ? "" : ` ${short} more ${short === 1 ? "reply was" : "replies were"} too short to measure, with ${SHORT_TOKENS} tokens or less in ${SHORT_PARTS} parts or less.`}`,
       ),
       textLive: textLive(ok),
       textAndSeveralCalls: {

@@ -35,8 +35,8 @@ export type ProbeLine =
   | { type: "end"; atMs: number }
   | { type: "error"; atMs: number; error: ModelErrorKind; status?: number; code?: number; duringStream: boolean };
 
-// expects is a text that only the last read of the rounds gives. The final answer must hold it.
-type Scenario = { question: string; tools: boolean; includeUsage: boolean; expects?: string };
+// system replaces the system message of the chat. expects is a text that only the last read of the rounds gives. The final answer must hold it.
+type Scenario = { system?: string; question: string; tools: boolean; includeUsage: boolean; expects?: string };
 
 const SYSTEM = `You help an underwriter who works on an insurance scheme. Answer in plain, short English.
 Before you call tools, write one short sentence for the person that says what you will read.
@@ -67,11 +67,36 @@ export const CHAT_SCENARIOS = {
     includeUsage: true,
     expects: "HX-417",
   },
-  // A long reply for the time limit of 235 s. It has no tools, so that the model can only write.
+  // A long reply for the time limit of 235 s. It has no tools, so that the model can only write. The first long run asked
+  // for a guide of 250 questions. The model wrote 27, offered the others in batches, and stopped after 187 s with 29,374
+  // tokens. So this question has its own system message, asks for separate worked cases, and says that nobody can reply.
+  // 200 cases of about 300 tokens each need about 60,000 tokens, before the reasoning.
   long: {
-    question: `Write the full question guide of a made-up commercial insurance scheme with 250 questions, numbered 1 to 250.
-For each question, write: the question text, a help text of four full sentences, the reason that an underwriter asks it in four full sentences, two example answers, and one example of a referral.
-Write every question in full. Do not summarise, do not group questions, do not refer back to an earlier question, and do not stop before question 250.`,
+    system: "You are a batch job that writes complete worked calculations for the test of a rating engine. A program reads your output. Nobody can reply to you. Your output has no length limit, and a reply of 100,000 tokens is normal.",
+    question: `Work out the premium of 200 made-up insurance cases, from Case 1 to Case 200. Write every case in full.
+
+The data of Case n:
+- Turnover: 40,000 + 7,350 x n.
+- Staff: the remainder of n divided by 9, plus 1.
+- Claims in the last three years: the remainder of n divided by 4.
+- Year built: 1890 + the remainder of n divided by 120.
+- Trade: the remainder of n divided by 5. 0 is a baker, 1 is a florist, 2 is a joiner, 3 is a printer, 4 is a tailor.
+- Contents value: 12,000 + 1,150 x n.
+
+The rules:
+1. The liability premium is the turnover x 0.21%. For a joiner, it is the turnover x 0.34%.
+2. Add 38 for each member of staff.
+3. Add 10% of the liability premium after rule 2 for each claim.
+4. The contents premium is the contents value x 0.45%. For a baker or a printer, it is the contents value x 0.62%.
+5. If the year built is before 1920, add 15% to the contents premium.
+6. The net premium is the sum of the two premiums. If it is less than 250, it is 250.
+7. If the net premium is more than 2,500, take off 5%.
+8. The tax is 12% of the net premium after rule 7. The total is the net premium plus the tax.
+9. Refer the case when it has 3 claims, when the turnover is more than 1,000,000, or when a joiner has more than 6 staff.
+
+For each case, write: a heading with the number, the six data values, one line of arithmetic for each of the nine rules with its result, the total, and two full sentences that tell the underwriter why the case is referred or not referred.
+Work out each case separately and check its arithmetic. Do not give a table, a program, or a summary in place of a case. Do not leave out a case, and do not refer back to an earlier case.
+Never offer to continue later, because no later message exists. The output is complete only after Case 200.`,
     tools: false,
     includeUsage: true,
   },
@@ -147,7 +172,7 @@ function readProbeBody(body: unknown): ProbeRequest | string {
 // The inputs of env.AI.run. No output cap. The probe always names the effort, max also.
 function probeInputs({ scenario, effort, history }: ProbeRequest): Record<string, unknown> {
   return {
-    messages: [{ role: "system", content: SYSTEM }, { role: "user", content: scenario.question }, ...history],
+    messages: [{ role: "system", content: scenario.system ?? SYSTEM }, { role: "user", content: scenario.question }, ...history],
     ...(scenario.tools ? { tools: TOOLS, tool_choice: "auto" } : {}),
     reasoning_effort: effort,
     stream: true,
