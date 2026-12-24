@@ -90,8 +90,9 @@ export type IssueDetail =
     // formFailed is present when the model's value failed the number or date form check of a whole question, and code
     // proved a value of the fact that passes it (Task 9ai). value is then that value of code. formFailed.value is the
     // model's value, and proof is the conversion text of code, or null when value is the fact value itself.
+    // notRestored: code could not put the real value back in an answer from a clean copy (slice 13 Task 44). value is "".
     // yesNo is the reason of unsureYesNo, for a yes or no that the fact does not clearly say (tick-box.ts).
-    | { kind: "unproven-conversion"; name: string; value: string; conversion: string; yesNo?: UnsureYesNo; cover?: CoverField; parts?: { name: string; value: string }[]; formFailed?: FormFailed }
+    | { kind: "unproven-conversion"; name: string; value: string; conversion: string; yesNo?: UnsureYesNo; notRestored?: true; cover?: CoverField; parts?: { name: string; value: string }[]; formFailed?: FormFailed }
     // The value of a part of a split is not the part that its conversion names (review of T9e).
     | { kind: "split-value"; name: string }
     // A number value of a fact with "of which" that is no amount of the fact, and that code cannot prove as an amount
@@ -129,6 +130,9 @@ export type FormFailed = { value: string; form: "number" | "date"; proof: string
 
 // The message of a value of the fact that code offers in place of a model's value that failed a form check (Task 9ai).
 export const FORM_OFFER_MESSAGE = "The model's value does not have the form that the question needs. Accept the value of the fact, or enter another.";
+
+// The message of an answer that came from a clean copy, when code could not put the real value back (slice 13 Task 44).
+export const NOT_RESTORED_MESSAGE = "The model read a clean copy. Assist could not put the real value of this answer back. Read the original text, and enter the answer.";
 
 export type CheckedMapping = {
   // The facts whose quote is in the submission.
@@ -785,6 +789,7 @@ function messageOf(issue: Draft): string {
     case "missing-conversion":
       return "The value differs from the fact, and no conversion says why.";
     case "unproven-conversion":
+      if (issue.notRestored) return NOT_RESTORED_MESSAGE;
       if (issue.formFailed !== undefined) return FORM_OFFER_MESSAGE;
       return "Code cannot prove the conversion of the model. Accept the value, or enter another.";
     case "split-value":
@@ -1230,6 +1235,15 @@ function isCondition(
   return (direct(first) && condition(second)) || (direct(second) && condition(first));
 }
 
+// For an answer with notOffered (slice 13 Task 44): code did not prove it. An option passes the check with a reason only, so an
+// option with a number that is not in the quote opens here.
+function isWithoutProof(mark: "number" | "text", issue: Draft | null, target: Target | null, context: Context): boolean {
+  if (issue !== null) return (issue.kind === "unproven-conversion" && issue.formFailed === undefined) || (issue.kind === "misfit" && issue.reading === true);
+  if (mark === "text") return false;
+  const kind = target === null ? undefined : context.behaviour.get(fold(target.scoped.name))?.options.kind;
+  return kind !== undefined && kind !== "none";
+}
+
 // The text of a mapped value: a composite shows each part with its name.
 function valueText(value: MappedValue): string {
   return typeof value === "string" ? value : Object.entries(value).map(([part, text]) => `${part}: ${text}`).join(", ");
@@ -1247,6 +1261,7 @@ function pickOf(fact: Fact, disposition: Extract<Disposition, { state: "mapped" 
     return { pick: { ...own, state: "choose", issue: messageOf({ kind: "join-value", factId: fact.id, blocking: true, name: target.label }) }, target };
   }
   const { answers, issue } = checkMapped(fact, disposition, target, context, null, null);
+  if (disposition.notOffered && isWithoutProof(disposition.notOffered, issue, target, context)) return { pick: { ...own, value: "", conversion: null, state: "choose", issue: NOT_RESTORED_MESSAGE }, target };
   if (issue === null) return { pick: { ...own, answers: answers.map(({ name, value }) => ({ name, value })), state: "offer", issue: null }, target };
   // A tick reading that code cannot prove is the model's value for the person's accept (Task 9v).
   if (issue.kind === "misfit" && issue.reading === true) return { pick: { ...own, answers: [{ name: issue.name, value: issue.value }], state: "offer", issue: TICK_READING_NOTE }, target };
@@ -1290,6 +1305,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
 
   const kept: Disposition[] = [];
   const own = new Map<string, Disposition[]>();
+  const notRestored = new Set<string>();
   for (const disposition of mapping.dispositions) {
     if (dropped.has(disposition.factId)) continue;
     if (!byId.has(disposition.factId)) {
@@ -1297,6 +1313,11 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
       continue;
     }
     kept.push(disposition);
+    // An answer with no value stands beside the other answers of the fact (slice 13 Task 44).
+    if (disposition.state === "mapped" && disposition.notRestored) {
+      notRestored.add(disposition.factId);
+      continue;
+    }
     own.set(disposition.factId, [...(own.get(disposition.factId) ?? []), disposition]);
   }
   const resolver = new Resolver(set, quoteType);
@@ -1357,7 +1378,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   const picked = new Set<Disposition>();
   for (const fact of facts) {
     const all = own.get(fact.id) ?? [];
-    if (all.length === 0) issues.push({ kind: "no-disposition", factId: fact.id, blocking: true });
+    if (all.length === 0 && !notRestored.has(fact.id)) issues.push({ kind: "no-disposition", factId: fact.id, blocking: true });
     // A proven join stands beside the other dispositions of the fact (Task 9n, sub-task 3).
     const list = all.filter((disposition) => !joins.has(disposition));
     if (list.length < 2) continue;
@@ -1419,6 +1440,8 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     return tickProofs.get(fact.id)!;
   };
   const context: Context = { behaviour, options, tickProven };
+  // The value of the model for a fact that says no answer, when its decision has no value (slice 13 Task 44).
+  const withoutAnswer = new Map<Draft, string>();
   const dispositions: Disposition[] = [];
   let answers: MappedAnswer[] = [];
   const cover: CheckedMapping["cover"] = {};
@@ -1428,6 +1451,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   const offers: { issue: Draft; entry: (typeof targets)[number] }[] = [];
   // The cover dates that go in the request fields. Each name is a CoverField.
   const covers: MappedAnswer[] = [];
+  const person = nameMap(options.answers);
   // The answers of an "answers" decision, each with its target for the in-play check (Task 9aa).
   const pickTargets: { pick: AnswerPick; target: Target }[] = [];
 
@@ -1481,6 +1505,21 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
           dispositions.push(disposition);
           break;
         }
+        const openWithNoValue = () => {
+          dispositions.push(disposition);
+          const isCover = "cover" in resolved;
+          const name = isCover ? coverAnswerName(resolved.cover) : partName(resolved.target, resolved.target.part);
+          const hasParts = !isCover && resolved.target.part === null && compositeSuffixes(resolved.target.scoped.controlType).length > 0;
+          issues.push({ kind: "unproven-conversion", factId: fact.id, blocking: true, name, value: "", conversion: "", notRestored: true, ...(isCover ? { cover: resolved.cover } : {}), ...(hasParts ? { parts: [] } : {}) });
+          if (!isCover) targets.push({ factId: fact.id, target: resolved.target, answers: [] });
+          // The person's answer to a cover date goes to the request field, as for any other date that code cannot prove.
+          const given = person.get(fold(name));
+          if (isCover && given !== undefined && isIsoDate(given)) covers.push({ factId: fact.id, name: resolved.cover, value: given });
+        };
+        if (disposition.notRestored) {
+          openWithNoValue();
+          break;
+        }
         const joined = joins.get(disposition);
         if (joined === undefined && "target" in resolved && isJoinLike(fact, disposition.value)) {
           issues.push({ kind: "join-value", factId: fact.id, blocking: true, name: resolved.target.label, value: valueText(disposition.value) });
@@ -1507,6 +1546,11 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
           "cover" in resolved
             ? coverOutcome(fact, checked, resolved.cover, options)
             : checkMapped(fact, checked, resolved.target, context, parts.get(disposition) ?? null, remainders.get(disposition) ?? null, joined !== undefined);
+        if (disposition.notOffered && joined === undefined && isWithoutProof(disposition.notOffered, outcome.issue, "target" in resolved ? resolved.target : null, context)) {
+          openWithNoValue();
+          if (outcome.issue?.kind === "unproven-conversion" && outcome.issue.yesNo === "no-answer") withoutAnswer.set(issues.at(-1)!, outcome.issue.value);
+          break;
+        }
         dispositions.push(outcome.disposition);
         // A cover date goes to the request field: a proved date, or the person's answer to its decision (Task 9l).
         if ("cover" in resolved && outcome.sent !== undefined) covers.push({ factId: fact.id, name: resolved.cover, value: outcome.sent });
@@ -1557,7 +1601,6 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
 
   // The person's answer wins (plan Task 6). A mapped answer that differs from it is a conflict that does not block,
   // because the person already decided. The mapped answer leaves the body.
-  const person = nameMap(options.answers);
   answers = answers.filter((answer) => {
     const own = person.get(fold(answer.name));
     if (own === undefined || own === answer.value) return true;
@@ -1588,7 +1631,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   // A value that code cannot prove does the same (review of Task 9l).
   // A fact that says no answer needs no decision when another fact clearly gives the same answer. An opposite answer or a
   // limit in one of the facts keeps its decision.
-  const agreed = issues.filter((issue) => issue.kind === "unproven-conversion" && issue.yesNo === "no-answer" && answers.some((answer) => fold(answer.name) === fold(issue.name) && answer.value === issue.value));
+  const agreed = issues.filter((issue) => issue.kind === "unproven-conversion" && (issue.yesNo === "no-answer" || withoutAnswer.has(issue)) && answers.some((answer) => fold(answer.name) === fold(issue.name) && answer.value === (withoutAnswer.get(issue) ?? issue.value)));
   for (const issue of agreed) issues.splice(issues.indexOf(issue), 1);
   const misfitOf = new Map<string, string>();
   for (const issue of issues) if ((issue.kind === "misfit" || issue.kind === "unproven-conversion") && issue.blocking && issue.factId !== null && !misfitOf.has(fold(issue.name))) misfitOf.set(fold(issue.name), issue.factId);

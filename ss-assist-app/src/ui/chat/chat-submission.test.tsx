@@ -6,6 +6,7 @@ import { fakeAccessToken, fakeFetch, json, type FakeFetch } from "../../../test/
 import { question, setWithPages } from "../../../test/question-set-builder";
 import type { ChatTurnMessage } from "../../domain/chat/request";
 import type { ChatEvent } from "../../domain/chat/stream";
+import { CLEAN_TEXT } from "../ingest/clean-rule";
 import { App } from "../App";
 
 // The mapping of a submission and the quote form from the chat in the whole app (slice 13 Task 17). All texts are made up.
@@ -132,17 +133,19 @@ describe("the mapping from the chat", () => {
     expect(resultOf(api, "c1")).toContain(MAP_BUTTON);
   });
 
-  it("does not start with Hide personal data, and the button of the page says that the text goes as it is", async () => {
+  it("opens the clean copy with Hide personal data, and maps nothing", async () => {
     localStorage.setItem("ss-assist.chat-data", storedChoice("hide"));
     const api = server([ask("c1", "map_submission")], mapping);
     await start(api);
     await addByHand();
     await send("Map this submission with the model");
-    expect(resultOf(api, "c1")).toContain(MAP_BUTTON);
+    expect(resultOf(api, "c1")).toContain('"stage":"cleaning"');
+    expect(resultOf(api, "c1")).not.toContain("Exampleton");
+    expect(panel().getByText(CLEAN_TEXT.lead)).toBeTruthy();
+    expect(panel().getByRole("button", { name: "Send the original text and find" })).toBeTruthy();
+    expect(panel().queryByRole("button", { name: MAP_BUTTON })).toBeNull();
+    await settle();
     expect(callsTo(api, ACT_URL)).toEqual([]);
-    fireEvent.click(panel().getByRole("button", { name: MAP_BUTTON }));
-    await panel().findByRole("group", { name: "Summary" }, { timeout: 5_000 });
-    expect(String(callsTo(api, ACT_URL)[0]?.init.body)).toContain("Quillet Exampleton");
   });
 
   it("does not start over the answers of the person, and the button says why", async () => {

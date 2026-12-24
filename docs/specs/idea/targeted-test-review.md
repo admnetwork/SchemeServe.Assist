@@ -53,6 +53,7 @@ The finder cannot see a mock that is the only thing tested, or an important beha
 | 2026-12-24 | `computed-expected`, batch 1 | 42 | 9 | 0 |
 | 2026-12-24 | `computed-table` and part of `loop-no-count`, by two automatic guards | all test files | 0 | 0 |
 | 2026-12-24 | `loop-no-count`, by a recorder of the checks that never ran | 430 files | 1 | 0 |
+| 2026-12-24 | Random sample of the files that nobody read | 15 files, 20 breaks | 8 | 0 |
 
 A gap is a place where a break of the product function passed each related test. Batch 1 covered the writes, ids, ratings, usage figures, and refusal messages. Its gaps were the key of a rating strip, the codes of the import reasons, and the check of an answer against another section. The other six were refusal messages of a quote request. Each one now has a literal expected value, and each break now fails a test.
 
@@ -64,12 +65,22 @@ The third row is a recorder (`tools/test-review/idle.config.mjs`). It ran the 43
 
 These two results close `computed-table` and `loop-no-count`.
 
+The fourth row is the random sample. Tests caught 13 of the 20 planned breaks. No test caught the other 7. One more probe found gap 8. Each gap now has a test. With all eight breaks in the source, 4,776 tests ran in the 186 files that can reach them, and only the eight new checks failed.
+
+So the lists missed a kind of weakness: **the test is correct, but a case is missing**. No search of the test text can find it. Three patterns came back:
+
+- The test data has only one of a thing, so a fault of order, count, or scope cannot show.
+- The check has one side only, such as an upper limit that lost data also meets.
+- No test puts two options together, or reaches a second guard behind the first.
+
+The sample is small, and the reviewer read each test before the choice of the break. So the share of 7 in 20 is not a measure of the whole suite.
+
 ## What to do next
 
 1. **Make the tests faster**. Part of this is complete (2026-12-24). See [Faster UI tests](../../testing-patterns.md#faster-ui-tests). What remains is to profile the 20 slowest UI files again.
 2. **Read the lists that can hide an error**. This is complete (2026-12-24). See "Results so far".
-3. **Break the source for each priority rule that has no such proof yet**. Start with tokens, browser storage, and the rule that the Worker never calls SchemeServe. The review has the table of rules.
-4. **Take a small random sample of the files that nobody read**. Read 5 files of each large folder in full, and break the source once for each file. The result shows if the lists miss a kind of fault.
+3. **Break the source by a script, not by an agent**. The random sample shows that only a break of the product finds a missing case. A script makes small breaks in the source files with the highest risk: it removes a condition, turns a comparison around, or removes a guard. It runs only the tests that can reach each file. A person or an agent reads only the breaks that no test caught. Start with one file to measure the time and the share of useful results. Include tokens, browser storage, and the rule that the Worker never calls SchemeServe.
+4. **Take a small random sample of the files that nobody read**. This is complete (2026-12-24). See "Results so far".
 5. **Tidy the tests of low value**. Merge `prompt-sentence` and `constant-copy` into tables. This has the lowest priority, because it saves almost no time.
 
 ## How to keep the cost low

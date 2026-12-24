@@ -383,6 +383,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
         openDecisions: quote.openDecisions,
         openFacts: quote.openFacts,
         openRequestIssues: quote.openRequestIssues,
+        madeUpAnswers: quote.madeUpAnswers,
       };
       if (attach !== undefined) value.attach = attach;
       return { kind: "renewal", input: value };
@@ -399,6 +400,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
         openDecisions: quote.openDecisions,
         openFacts: quote.openFacts,
         openRequestIssues: quote.openRequestIssues,
+        madeUpAnswers: quote.madeUpAnswers,
         recordInception,
         recordExpiry,
         today,
@@ -418,6 +420,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
       openDecisions: quote.openDecisions,
       openFacts: quote.openFacts,
       openRequestIssues: quote.openRequestIssues,
+      madeUpAnswers: quote.madeUpAnswers,
     };
     if (client !== null) value.clientId = client.clientId;
     else if (proposed !== null) value.newClient = proposed;
@@ -562,6 +565,8 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     previousRun,
     // Step 2: whether it runs, and whether the file is visible to agents and clients. After Confirm, the choice of the run.
     attachIncluded: confirmed?.attachIncluded ?? attachIncluded,
+    // The model mapped a clean copy, and the attached file is the original (slice 13 Task 44).
+    isFromCleanCopy: quote?.fromCleanCopy === true,
     setAttachIncluded,
     visible: confirmed?.input.input.attach?.visibleToAgentsAndClients ?? visible,
     setVisible,

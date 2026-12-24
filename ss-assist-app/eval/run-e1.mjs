@@ -32,6 +32,14 @@
 //                        low. Clef calls never get it. With no --effort, the calls send none and the model default max
 //                        applies. The effort is part of the input hash, so a run at another effort needs a new --out.
 //                        Each line records the effort, or null when the call sent none.
+//   --clean yes          E3 only (slice 13 Task 44). The model gets a clean copy of each submission. Code puts the real values
+//                        back, and the scorer uses the same answer key. It needs --methods response_format:strict-on and a new
+//                        --out. e3-summary.json then has notRestored: the answers of each case that stay open.
+//   --cases <ids>        E3 only. A comma list of case ids, such as e3-s3. The run has these cases only.
+//   --score <folders>    E3 only. Scores the saved replies of a run again, with no model call. It needs the other options of the run
+//                        and another folder in --out. A reply counts when the inputs of its case are the same now. With a comma list
+//                        of folders, one summary covers them, and each case comes from one folder. notScored in the summary names
+//                        the cases with no such reply.
 //   E4 does not start while vitest, Playwright, or another evaluation runs. It reads the process list with ps.
 //   E3 runs up to 4 calls in flight at one time. --interval-ms still spaces their starts.
 //
@@ -93,6 +101,7 @@ async function main() {
     const args = runner.parseRunArgs(process.argv.slice(2));
     if (args.set === "e3") {
       args.questionSet = resolve(process.cwd(), args.questionSet ?? join(repoRoot, "inputs", runner.E3_DEFAULT_QUESTION_SET));
+      if (args.score !== undefined) args.score = args.score.map((folder) => resolve(process.cwd(), folder));
       args.lookups = resolve(process.cwd(), args.lookups ?? join(repoRoot, "inputs", runner.E3_DEFAULT_LOOKUPS));
     }
     const outDir = args.outDir === undefined ? join(repoRoot, "inputs", "eval-runs", today()) : resolve(process.cwd(), args.outDir);

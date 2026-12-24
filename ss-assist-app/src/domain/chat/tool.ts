@@ -227,7 +227,8 @@ export type CaseData = Readonly<{
 // The submission of the page (useIngest). mapping and review are absent with no mapping by a model.
 export type SubmissionData = Readonly<{
   submission: Submission;
-  stage: "loading" | "mapping" | "failed" | "ready";
+  // cleaning: the person makes a clean copy, and nothing is mapped yet (slice 13 Task 44).
+  stage: "cleaning" | "loading" | "mapping" | "failed" | "ready";
   mapping?: Mapping;
   review?: ReviewModel;
   decisions: readonly Decision[];

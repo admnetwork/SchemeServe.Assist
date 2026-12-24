@@ -1,9 +1,10 @@
 import { IMAGE_MARK, convertMarks } from "../ingest/convert-marks";
+import { fileSections } from "../ingest/file-bundle";
 import { isCommonWord } from "./common-words";
 import { FORM_KINDS } from "./document-forms";
 import type { PersonalKind, PersonalValue } from "./find";
 import { fold, LETTER, OTHER, type Folded } from "./fold";
-import { phoneDigits } from "./forms";
+import { eachDate, phoneDigits } from "./forms";
 import { dateOf, inCaseOf, MadeUpValues, writeCode, writeDate } from "./made-up-values";
 import { isTradeWord } from "./trade-words";
 
@@ -128,7 +129,9 @@ function hyphenBetween(text: string, folded: Folded, one: Token, two: Token): "l
 }
 
 // isConverted: a tool made the text from a PDF or a DOCX, so its headings can name the file and its properties.
-export function readSource(text: string, isConverted: boolean): SourceText {
+// isBundle: the text is the transcript of several files. The name of a file can hold a name in a form that no search reads, so
+// the copy keeps only its number and its kind.
+export function readSource(text: string, isConverted: boolean, isBundle = false): SourceText {
   const folded = fold(text);
   const tokens = tokensOf(folded);
   const words = new Set(tokens.map(({ key }) => key));
@@ -163,6 +166,11 @@ export function readSource(text: string, isConverted: boolean): SourceText {
       }
       start = end + 1;
     }
+  }
+  for (const { number, name, start } of (isBundle && fileSections(text)) || []) {
+    const from = text.lastIndexOf(name, text.lastIndexOf("\n", start - 1));
+    for (let at = removed.length - 1; at >= 0; at -= 1) if (removed[at]!.end > from && removed[at]!.start < from + name.length) removed.splice(at, 1);
+    removed.push({ start: from, end: from + name.length, out: `file-${number}${/\.[a-z\d]{1,5}$/i.exec(name)?.[0].toLowerCase() ?? ""}`, key: null });
   }
   return { text, folded, tokens, words, plain: folded.text.replace(/[^\p{L}\d]/gu, ""), joined, removed, counts };
 }
@@ -429,7 +437,12 @@ export function cleanCopy(source: SourceText, values: readonly ReviewValue[], ch
     if (!codes.has(key)) codes.set(key, make());
     return codes.get(key)!;
   };
-  const birthDates = new Set(work.filter(({ value }) => value.kind === "Date of birth").map(({ value }) => dateOf(value.text)));
+  // Each date of the original, in each writing. A moved date must not be one of them, because code then could not put it back.
+  const oldDates = new Set<string | undefined>();
+  eachDate(source.folded, ({ start, end }) => {
+    oldDates.add(dateOf(text.slice(start, end)));
+    return false;
+  });
 
   // The new text of a value that goes as a whole, in the writing of one place.
   const wholeText = ({ value, kind }: Work, original: string): string => {
@@ -438,7 +451,7 @@ export function cleanCopy(source: SourceText, values: readonly ReviewValue[], ch
     const key = codeKey(kind, value.places.length > 0 && !HAS_FORM.has(kind) ? value.text : original);
     if (kind === "Date" || kind === "Date of birth") {
       const date = dateOf(original);
-      const moved = date === undefined ? "" : memo(key, () => makeUp.birthDate(date, (one) => birthDates.has(one)));
+      const moved = date === undefined ? "" : memo(key, () => makeUp.birthDate(date, (one) => oldDates.has(one)));
       return moved === "" ? memo(`${key}:label`, () => makeUp.label("Removed date")) : writeDate(moved, original);
     }
     if (HAS_FORM.has(kind)) return writeCode(kind, memo(key, () => makeUp.code(kind, /^(?:0|\+44)7/.test(phoneDigits(original) ?? ""))), original);

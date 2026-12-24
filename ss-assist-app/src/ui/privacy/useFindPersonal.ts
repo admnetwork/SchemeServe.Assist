@@ -13,15 +13,17 @@ import { runParts, stoppedParts, waitingPart, type PartProgress } from "./person
 // The document of the panel "Find personal data" and its run (slice 13 Task 42). The text and the list stay in the React state
 // of the panel. They go when the person removes the document or leaves the panel.
 
-export type PersonalDocument = { name: string; text: string; characters: number; unread: readonly UnreadPage[]; input: BrowserInput };
+// hasConverted: a file of a bundle was a PDF or a DOCX.
+export type PersonalDocument = { name: string; text: string; characters: number; unread: readonly UnreadPage[]; input: BrowserInput; hasConverted?: boolean };
 export type PersonalRun = { status: "working" | "stopped" | "done"; parts: readonly PartProgress[]; startedAt: number; isAgain: boolean };
 export type DocumentRefusal = "kind" | "empty" | "too-long" | "unreadable" | { convert: ConvertRefusal };
 
 type Work = { control: AbortController; job: JobContext };
-type Options = { session: Session; fetch: FetchLike; onSessionEnded: () => void };
+// given: the document that the panel has from the start, such as a submission.
+type Options = { session: Session; fetch: FetchLike; onSessionEnded: () => void; given?: PersonalDocument };
 
-export function useFindPersonal({ session, fetch, onSessionEnded }: Options) {
-  const [document, setDocument] = useState<PersonalDocument | null>(null);
+export function useFindPersonal({ session, fetch, onSessionEnded, given }: Options) {
+  const [document, setDocument] = useState<PersonalDocument | null>(given ?? null);
   const [run, setRun] = useState<PersonalRun | null>(null);
   const [isReading, setIsReading] = useState(false);
   const [refusal, setRefusal] = useState<DocumentRefusal | null>(null);

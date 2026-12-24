@@ -747,6 +747,16 @@ describe("runRuleTest: totals and commission after an action", () => {
   });
 });
 
+describe("runRuleTest: two actions of one rule", () => {
+  it("does not mark a line as replaced by its own rule", () => {
+    const result = run([rule(70, { actions: [setAnswer("ShopType", "Butcher"), setAnswer("ShopType", "Grocer")] })]);
+    expect(result.combined.map((line) => [line.ruleId, line.replacedBy])).toEqual([
+      [70, undefined],
+      [70, undefined],
+    ]);
+  });
+});
+
 describe("runRuleTest: the insurer check and the record type", () => {
   it("runs with no insurer when the only named-insurer rule at the status is for another record type", () => {
     const result = run([rule(1), rule(2, { insurerId: 41, caseRecordType: "Renewal" })], { insurerId: null });
@@ -757,6 +767,13 @@ describe("runRuleTest: the insurer check and the record type", () => {
   it("refuses with no insurer when the case has no record type and a named-insurer rule is under a named record type", () => {
     const result = run([rule(1), rule(2, { insurerId: 41, caseRecordType: "Renewal" })], { insurerId: null }, { Type: undefined });
     expect(result.refused).toMatch(/Choose the insurer/);
+  });
+
+  it("refuses with no insurer when the person includes a switched-off rule under a named insurer", () => {
+    const rules = [rule(1), rule(2, { insurerId: 41, enabled: false })];
+    expect(run(rules, { insurerId: null }).refused).toBeNull();
+    expect(run(rules, { insurerId: null, includeRuleIds: [2] }).refused).toMatch(/Choose the insurer/);
+    expect(run(rules, { insurerId: null, includeSwitchedOff: true }).refused).toMatch(/Choose the insurer/);
   });
 
   it("gives no notApplied reasons for a refused test", () => {
