@@ -445,7 +445,8 @@ H: 45 -> 46    47    48 (docs, last)
 **Verification:**
 - [x] The tool tests and the workspace tests pass.
 - [ ] Manual check: Nic asks for a filter and for a rule test.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
+- [x] E7 on the real model: 69 of 69 checks of the 12 new cases pass ([results](../../model-results.md#the-view-and-work-tools-task-15-2026-12-24)).
 
 **Dependencies:** Task 13, Task 14
 

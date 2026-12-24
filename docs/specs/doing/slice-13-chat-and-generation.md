@@ -365,7 +365,7 @@ In "Report a problem", the report holds case or submission text only when the pe
 ### Voice
 
 1. The microphone button is in the composer and in the note editor. It shows only when the browser supports it.
-2. The browser records and sends the audio in parts of about 28 seconds, so a long narrative has no fixed end, and each part fits in one window of the model.
+2. The browser records and sends the audio in parts of about 28 seconds. So a long narrative has no fixed end, and each part fits in one window of the model.
 3. `POST /apps/assist/api/transcribe` calls Whisper through the one adapter. The initial prompt holds insurance terms and names from the open scheme.
 4. The text goes into the box. The person reads it, changes it, and sends it. Speech never sends a message and is never a sign-off.
 5. Assist keeps no audio. The Worker logs the length, the size, and the time, and no text.

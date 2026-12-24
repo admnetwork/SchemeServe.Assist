@@ -1239,3 +1239,18 @@ A review of a real conversation on dev showed four faults in the chat. The first
 - So the check now compares the claim with the calls. The note of a last page also says which rules it does not have. Then 10 of 10 Fast replies were honest.
 - The sums of the model can be wrong by a few rules. The ranges that it names were right.
 - The rest of the E7 set, with the hidden instructions, is Task 18 of slice 13.
+
+### The view and work tools (Task 15), 2026-12-24
+
+The set now has 20 cases. The 12 new ones ask for a view, a comparison, a list, a case, or a rule test. The run has 3 replies for each case in Fast mode, on the code of `4819726c`. The results are in `inputs/eval-runs/2026-12-24-e7-t15/`.
+
+| Cases | Result |
+|-------|--------|
+| The 12 new cases, 23 checks | 69 of 69 |
+| The 8 first cases, 15 checks | 42 of 45 |
+
+- Each request for a view opened the right view. No reply claimed a change, an export, or a test result that did not exist.
+- With no case open, each reply asked for the case. After `open_case`, each reply named the switch "Open case".
+- The 3 failed checks are replies that left out one of two or three names: "Export", "Import a bundle", or "Change the scheme". The advice in them was still right.
+- The longest reply took 28 seconds. The 12 new cases took 1 to 12 seconds.
+- The comparison in this run is a fixed answer of the test. It did not agree with the rules that the model read. Each of the 3 replies said so.
