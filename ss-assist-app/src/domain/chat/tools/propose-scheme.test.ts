@@ -158,16 +158,28 @@ describe("an answer to a question of the chat", () => {
     expect((await propose({ answersQuestion: false }, { ...answer("Make the roof question optional."), saidFrom: 1 }))).toMatchObject({ sent: [["Make the roof question optional."]], questions: [undefined] });
   });
 
+  it("sends the message that led to a question with the full change in it", async () => {
+    const SHALL = "RoofType is not used in a rule. Shall I remove RoofType?";
+    const state: ChatState = { ...OPEN, said: ["Which questions do we not need?", "yes please"], replied: SHALL };
+    const first = await propose({ from: "yes please", answersQuestion: true }, state);
+    expect(first.sent).toEqual([]);
+    expect(first.outcome.text).toContain("the message of the person that led to your question");
+    const { sent, questions, outcome } = await propose({ from: "Which questions", answersQuestion: true }, state);
+    expect(sent).toEqual([["Which questions do we not need?", "yes please"]]);
+    expect(questions).toEqual([SHALL]);
+    expect(outcome.state).toBe("done");
+  });
+
   // Each way to call the tool. "earlier" and "last" are the message that the start points at. Assist gave the number 1 only.
   const PAGE = "On the page Shop details, and yes, it is required.";
   const REQ = "Add a roof age question.";
   const STARTS = { none: {}, "from earlier": { from: "Add a roof" }, "from last": { from: "On the page" }, "number earlier": { fromMessage: 1 }, "number last": { fromMessage: 2 } } as const;
-  const GOES = { nothing: { sent: [], questions: [] }, last: { sent: [[PAGE]], questions: [undefined] }, both: { sent: [[REQ, PAGE]], questions: [undefined] }, "last and question": { sent: [[PAGE]], questions: [ASKED] }, "both and question": { sent: [[REQ, PAGE]], questions: [ASKED] } } as const;
+  const GOES = { nothing: { sent: [], questions: [] }, last: { sent: [[PAGE]], questions: [undefined] }, both: { sent: [[REQ, PAGE]], questions: [undefined] }, "both and question": { sent: [[REQ, PAGE]], questions: [ASKED] } } as const;
   it.each<[keyof typeof STARTS, "question" | "statement", keyof typeof GOES, keyof typeof GOES, keyof typeof GOES]>([
     // start, the reply before, and what goes with the flag missing, false, and true
     ["none", "question", "nothing", "last", "nothing"],
     ["from earlier", "question", "both", "both", "both and question"],
-    ["from last", "question", "nothing", "last", "last and question"],
+    ["from last", "question", "nothing", "last", "nothing"],
     ["number earlier", "question", "both", "both", "both and question"],
     ["number last", "question", "nothing", "nothing", "nothing"],
     ["none", "statement", "last", "last", "nothing"],
@@ -208,7 +220,8 @@ describe("an answer to a question of the chat", () => {
       expect(outcome.text).toContain("start of the request in from");
     }
     expect((await propose({ from: "Add a roof" }, answer("On the page Shop details, and yes, it is required."))).sent).toHaveLength(1);
-    const both = await propose({ from: "On the page", answersQuestion: true }, answer("On the page Shop details."));
-    expect(both.sent).toEqual([["On the page Shop details."]]);
+    const own = await propose({ from: "On the page", answersQuestion: true }, answer("On the page Shop details."));
+    expect(own.sent).toEqual([]);
+    expect(own.outcome.text).toContain("an earlier message");
   });
 });
