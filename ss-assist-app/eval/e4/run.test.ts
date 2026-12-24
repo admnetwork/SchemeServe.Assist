@@ -8,6 +8,7 @@ import { e4InputHash, e4PromptHash } from "../prompt";
 import { parseRunArgs, readLines, runCommand, type CommandIo, type E1Line } from "../runner";
 import worker from "../worker";
 import { buildOf, loadE4, type E4Summary } from "./build";
+import { savedScoreText, scoreSavedRun } from "./saved";
 
 // E4 offline: the runner, the eval Worker, and the fake AI binding. No test calls a real model.
 
@@ -148,6 +149,24 @@ describe("runCommand, the eval:e4 command offline", () => {
     expect(report.score.riskGroups).toMatchObject({ of: 8, found: 1 });
     expect(report.score.triggers).toEqual({ of: 20, built: 0 });
     expect(report.score.textOnAnyPage).toMatchObject({ of: 76, found: 3 });
+  });
+
+  it("reports the score against the answer key, and gives the same score for the saved file with no call", async () => {
+    const { ai, files, run, summary } = harness(ALL());
+    await run();
+    const { keyScore } = summary();
+    expect(keyScore.approved).toBeNull();
+    expect(keyScore.matches.map(({ ref }) => ref)).toEqual(["Q1", "Q6", "Q10"]);
+    expect(keyScore.built).toEqual({ of: 62, passed: 3 });
+    // The plan leaves out each other section with a reason, but the two sections that it builds give none.
+    expect(keyScore.missingWithReason).toHaveLength(48);
+    expect(keyScore.missingWithoutReason.map(({ ref }) => ref)).toEqual(["Q2", "Q3", "Q4", "Q5", "Q7", "Q9", "Q11", "Q12", "Q13", "Q14", "Q15"]);
+
+    const saved = await scoreSavedRun(files.get("/out/e4.jsonl")!);
+    expect(ai.calls).toHaveLength(4);
+    expect(JSON.parse(JSON.stringify(saved))).toEqual({ sameInputs: true, complete: true, failedSections: [], keyScore });
+    expect(savedScoreText(saved)).toContain("Built: 3 of 62\nMissing with a reason: 48\n");
+    await expect(scoreSavedRun("")).rejects.toThrow("The file has no line of a run.");
   });
 
   it("keeps the other sections of a page when a section fails, and says why it failed", async () => {
