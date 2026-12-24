@@ -110,13 +110,13 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** Spec [Writes on live](slice-13-chat-and-generation.md#writes-on-live), points 1 to 5. `openSession` sets `readOnly` when the mode is `own` and the environment is live. `canWrite` reads `readOnly` and does not name live. The email warning covers live. The `Confirm` box on live names live and says that the change affects real customers. The surfaces still have their own live checks, so no new write is possible after this task.
 
 **Acceptance criteria:**
-- [ ] A cookie session on live can write. An own session on live cannot. Dev, labs, and beta are as before in both modes.
-- [ ] A base of one environment under the name of another still gets no write.
-- [ ] The email warning and the live text show in the `Confirm` box on live.
+- [x] A cookie session on live can write. An own session on live cannot. Dev, labs, and beta are as before in both modes.
+- [x] A base of one environment under the name of another still gets no write.
+- [x] The email warning and the live text show in the `Confirm` box on live.
 
 **Verification:**
-- [ ] `session.test.ts`, `allowlist.test.ts`, and `ConfirmBox` tests cover each mode with each environment.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `session.test.ts`, `allowlist.test.ts`, and `ConfirmBox` tests cover each mode with each environment.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** None
 
@@ -133,6 +133,8 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] With a cookie session on live, a scheme edit has its steps and its `Confirm`. Publish works as on beta.
 - [ ] With an own session on live, the proposal has no step and no `Confirm`, as today.
 - [ ] A search finds no comparison with `"live"` in these files.
+- [ ] The resume of an unfinished write has a test with both sessions on live. Its Continue button shows the live text.
+- [ ] A failed load or act in a cookie session on live does not say that the session is read-only.
 
 **Verification:**
 - [ ] The tests of each changed file cover both sessions.
@@ -173,6 +175,7 @@ H: 45 -> 46    47    48 (docs, last)
 **Acceptance criteria:**
 - [ ] With a cookie session on live, the import, the build, and the endorsement load show. With an own session on live, they do not.
 - [ ] A test reads the source files and fails on a new comparison with `"live"` outside a short list of allowed files.
+- [ ] The `Confirm` buttons of the import and of the endorsement load show the live text. They do not use `ConfirmBox`, so they need it separately.
 
 **Verification:**
 - [ ] The tests of each changed file cover both sessions.
@@ -305,6 +308,7 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] Stop ends the turn and keeps the text so far. Continue goes on after a pause.
 - [ ] The Markdown shows paragraphs, lists, bold text, code, and tables only. An image, raw HTML, and a link show as plain text.
 - [ ] A typed "yes" beside an open proposal writes nothing.
+- [ ] A test proves that the chat opens a scheme with GET calls only. It takes no edit lock.
 
 **Verification:**
 - [ ] `useChat.test.tsx` and `Markdown.test.tsx` pass.
