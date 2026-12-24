@@ -5,7 +5,6 @@ import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../te
 import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
-import { quoteRequestRefusalText } from "./SubmissionDrop";
 import { QUOTE_PROPOSAL_TEXT } from "../../domain/quote/quote-proposal";
 
 const REQUEST_ISSUES_TITLE = QUOTE_PROPOSAL_TEXT.requestIssuesTitle;
@@ -328,28 +327,27 @@ describe("a refused quote request", () => {
 
   it("refuses a body for another scheme, and names both ids", async () => {
     expect(await refused([requestFile(requestBody({ SchemeId: OTHER_SCHEME_ID }))])).toBe(
-      quoteRequestRefusalText({ kind: "other-scheme", given: OTHER_SCHEME_ID, open: SCHEME_ID }),
+      `The body is for scheme ${OTHER_SCHEME_ID}, but the open scheme is ${SCHEME_ID}.`,
     );
-    expect(quoteRequestRefusalText({ kind: "other-scheme", given: OTHER_SCHEME_ID, open: SCHEME_ID })).toContain(String(OTHER_SCHEME_ID));
-    expect(quoteRequestRefusalText({ kind: "other-scheme", given: OTHER_SCHEME_ID, open: SCHEME_ID })).toContain(String(SCHEME_ID));
   });
 
   it("refuses a SchemeId that is not an id with a fixed text, and shows no value of the body", async () => {
     const text = await refused([requestFile(requestBody({ SchemeId: "SYNTHETIC-NOT-AN-ID" }))]);
-    expect(text).toBe(quoteRequestRefusalText({ kind: "not-scheme-id" }));
+    expect(text).toBe("The SchemeId of the body is not a scheme id. Use a whole number.");
     expect(text).not.toContain("SYNTHETIC-NOT-AN-ID");
   });
 
   it("refuses a .json file in a drop of several files", async () => {
     const other = new File(["Synthetic note"], "note.txt", { type: "text/plain" });
-    expect(await refused([requestFile(), other])).toBe(quoteRequestRefusalText({ kind: "with-other-files" }));
+    expect(await refused([requestFile(), other])).toBe("Drop a quote request on its own, with no other file.");
   });
 
   it("refuses a number value, and names the answer", async () => {
     const body = requestBody({ Answers: [{ questionName: "SumInsured", value: 250000 }] });
     const text = await refused([requestFile(body)]);
-    expect(text).toBe(quoteRequestRefusalText({ kind: "value", name: "SumInsured" }));
-    expect(text).toContain("SumInsured");
+    expect(text).toBe(
+      "The value of SumInsured is not text or null. Assist does not change a number or a true or false value to text. Put the value in quotes.",
+    );
   });
 });
 

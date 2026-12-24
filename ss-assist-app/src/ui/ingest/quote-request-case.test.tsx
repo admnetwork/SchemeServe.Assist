@@ -6,7 +6,7 @@ import { col, page, q, setOf } from "../../../test/property-owners-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { QUOTE_PROPOSAL_TEXT } from "../../domain/quote/quote-proposal";
 import { App } from "../App";
-import { quoteRequestCaseOffText, quoteRequestRefusalText } from "./SubmissionDrop";
+import { quoteRequestRefusalText } from "./SubmissionDrop";
 
 // Quote request plan Task 25: an adjustment or a renewal body. The body has a CaseId and no SchemeId. The purpose that
 // the person picks decides the kind, and the CaseId must be the open case. The before values come from the case. Code
@@ -399,8 +399,9 @@ describe("the refusals of a body with a CaseId", () => {
     fireEvent.click(purpose("Adjustment"));
     const before = api.calls.length;
     dropBody(caseBody({ CaseId: OTHER_CASE_ID }));
-    expect(await refusal()).toBe(quoteRequestRefusalText({ kind: "other-case", given: OTHER_CASE_ID, open: CASE_ID }));
-    expect(quoteRequestRefusalText({ kind: "other-case", given: OTHER_CASE_ID, open: CASE_ID })).toContain(`Open case ${OTHER_CASE_ID}`);
+    expect(await refusal()).toBe(
+      `The body is for case ${OTHER_CASE_ID}, but the open case is ${CASE_ID}. Open case ${OTHER_CASE_ID}, then pick Adjustment or Renewal.`,
+    );
     expect(sentAfter(api, before)).toEqual([]);
   });
 
@@ -409,8 +410,9 @@ describe("the refusals of a body with a CaseId", () => {
     await openDrop(api);
     const before = api.calls.length;
     dropBody(caseBody());
-    expect(await refusal()).toBe(quoteRequestRefusalText({ kind: "pick-case-purpose", caseId: CASE_ID }));
-    expect(quoteRequestRefusalText({ kind: "pick-case-purpose", caseId: CASE_ID })).toContain("Adjustment or Renewal");
+    expect(await refusal()).toBe(
+      `The body is for case ${CASE_ID}, so it is an adjustment or a renewal. Pick Adjustment or Renewal, then drop the body again.`,
+    );
     expect(sentAfter(api, before)).toEqual([]);
   });
 
@@ -516,7 +518,9 @@ describe("the review points of Task 25", () => {
     const before = api.calls.length;
     dropBody(caseBody());
     const text = await refusal();
-    expect(text).toBe(quoteRequestCaseOffText(CASE_ID, `Case ${CASE_ID} is at Quotation. An adjustment needs an On Cover case.`));
+    expect(text).toBe(
+      `The body is for case ${CASE_ID}, so it is an adjustment or a renewal. Assist offers no adjustment and no renewal of this case. Case ${CASE_ID} is at Quotation. An adjustment needs an On Cover case.`,
+    );
     expect(text).not.toContain("Pick Adjustment or Renewal");
     expect(api.calls.slice(before)).toEqual([]);
   });
