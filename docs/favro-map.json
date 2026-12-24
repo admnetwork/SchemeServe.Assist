@@ -490,6 +490,15 @@
   "sequentialId": 9450,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9450"
  },
+ "spec:targeted-test-review.md": {
+  "cardId": "66d2dae44aab4e7a57ba45c9",
+  "column": null,
+  "deps": [],
+  "hash": "a4dfed5edfd52524",
+  "path": "docs/specs/idea/targeted-test-review.md",
+  "sequentialId": 9980,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9980"
+ },
  "task:slice-0-skeleton-plan.md#1": {
   "cardId": "3b194ea66a684f3fed7b5d85",
   "column": "Done",
