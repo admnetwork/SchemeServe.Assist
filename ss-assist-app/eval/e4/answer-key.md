@@ -98,6 +98,7 @@ Nic, 2026-12-24. The worst of three runs must pass each mark.
 | Conditions that wrongly hide a question | None |
 | Conditions that do not work | None |
 | Lists with wrong options | None |
+| Missing columns of a claims table | None |
 | Wrong required flags | None |
 | Wrong answer types | At most 2 |
 | Wrong places | At most 2 |

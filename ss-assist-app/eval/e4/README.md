@@ -74,6 +74,7 @@ Nic approved each mark on 2026-12-24. The worst of three runs must pass each one
 | Conditions that wrongly hide a question | None |
 | Conditions that do not work | None of the 13 |
 | Lists with wrong options | None |
+| Missing columns of a claims table | None |
 | Wrong required flags | None |
 | Wrong answer types | At most 2 |
 | Wrong places | At most 2 |
@@ -84,7 +85,7 @@ Nic approved each mark on 2026-12-24. The worst of three runs must pass each one
 - To ask the underwriter for clarification is a good result (Nic, 2026-12-24). So a missing question with a reason gives "TO CHECK", and it counts in no other mark. A person reads each reason. It is wrong when the specification is clear and the build could make the question.
 - A changed wording is a question to check, or one with an accepted wording. The scorer cannot judge the meaning. So the mark gives "TO CHECK" until a person accepts each wording. More than 3 fail.
 - The time is the sum of all the calls, with each attempt. The calls run one after the other.
-- These results have no mark of their own: the columns of the claims tables, and `otherLabels`.
+- The labels of the options (`otherLabels`) have no mark of their own.
 
 ### The rules of the key scorer
 

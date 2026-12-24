@@ -845,7 +845,7 @@ Nic asked for this on 2026-12-24. It does not hold the gate runs of Task 23.
 | Failed sections, missing questions with no reason, invented questions | 0 |
 | Missing questions with a wrong reason | 0. A person reads each reason. |
 | Conditions that wrongly hide a question | 0 |
-| Options, and required or optional | All |
+| Options, columns of the claims tables, and required or optional | All |
 | Wrong answer type | At most 2 |
 | Wrong place | At most 2 |
 | Changed wording with the same meaning | At most 3 |

@@ -960,7 +960,7 @@ The model, the method, and the specification are the same as in run 4. The promp
 
 ### Runs 5 and 6 against the answer key
 
-An agent scored the saved replies of the two runs on 2026-12-24 with `pnpm eval:e4:score`, with no model call. The key has the rulings that Nic gave on the same day. He approved the pass marks, and the final approval of the whole key is open. `ss-assist-app/eval/e4/README.md` gives the rules of each measure.
+An agent scored the saved replies of the two runs on 2026-12-24 with `pnpm eval:e4:score`, with no model call. The key has the rulings that Nic gave on the same day. Nic also approved the pass marks and the whole key. `ss-assist-app/eval/e4/README.md` gives the rules of each measure.
 
 Run 6 is a trial run with the prompt of Task 31, which builds conditions. It is not a gate run. No run has the rulings in its prompt yet. Task 33 adds them.
 
@@ -983,17 +983,19 @@ Run 6 is a trial run with the prompt of Task 31, which builds conditions. It is 
 |---|---|---|---|
 | Failed sections | 0 | 0, pass | 0, pass |
 | Missing questions with no reason | 0 | 0, pass | 0, pass |
+| Missing questions with a wrong reason | 0 | 1, to check (Q8) | 1, to check (Q8) |
 | Invented questions | 0 | 0, pass | 0, pass |
 | Conditions that wrongly hide a question | 0 | 0, pass | 0, pass |
 | Conditions that do not work | 0 | 13, **fail** | 3, **fail** |
 | Lists with wrong options | 0 | 0, pass | 0, pass |
-| Wrong required flags | 0 | 12, **fail** | 24, **fail** |
-| Wrong answer types | 2 | 1, pass | 1, pass |
-| Wrong places | 2 | 5, **fail** | 5, **fail** |
+| Missing columns of a claims table | 0 | 0, pass | 0, pass |
+| Wrong required flags | 0 | 11, **fail** | 23, **fail** |
+| Wrong answer types | 2 | 0, pass | 0, pass |
+| Wrong places | 2 | 4, **fail** | 4, **fail** |
 | Changed wordings with the same meaning | 3 | 2, to check | 1, to check |
 | Minutes | 15 | 10.4, pass | 10.6, pass |
 
-- **Broker name.** The two builds leave out Q8, because a rule in the prompt says so. Nic changed that rule. Q8 is one of the faults of type, required, and place.
+- **Broker name.** The two builds leave out Q8, because a rule in the prompt says so. Nic changed that rule. The reason decides this mark, and Q8 counts in no other mark. The first table still counts it in each measure.
 - **Places.** The two builds ask for C1, C2, C5, and C8 one time for the policy. Nic ruled that each property has them.
 - **Conditions in run 5.** No operation could add a condition in this run.
 - **Conditions in run 6.** P20 to P22 have none, because they depend on questions of a later section.
