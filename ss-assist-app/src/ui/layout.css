@@ -538,7 +538,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 2px 14px;
 }
 
@@ -582,6 +582,20 @@
   resize: vertical;
 }
 
+/* The fields scroll, so that the conversation, the warning, and the buttons stay in view. The dock scrolls as a whole. */
+.feedback__fields {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 6px;
+  max-height: 34vh;
+  overflow-y: auto;
+}
+
+.dock .feedback__fields {
+  max-height: none;
+}
+
 .feedback__field {
   display: flex;
   flex-direction: column;
@@ -606,6 +620,7 @@
 }
 
 .feedback__whole {
+  flex: none;
   max-height: 200px;
   margin: 0;
   padding: 8px;
@@ -613,6 +628,7 @@
   border: 1px solid var(--border);
   border-radius: 8px;
   color: var(--text);
+  font-family: var(--font-mono);
   font-size: 11px;
 }
 

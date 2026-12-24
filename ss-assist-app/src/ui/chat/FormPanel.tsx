@@ -61,7 +61,7 @@ export function FormPanel({ id, title, input, takesFocus, warning, fileName, tex
       <p id={`${id}-title`} className="data-choice__title">
         {title}
       </p>
-      {children}
+      <div className="feedback__fields">{children}</div>
       <p id={warningId(id)} className="composer__note">
         {warning}
       </p>

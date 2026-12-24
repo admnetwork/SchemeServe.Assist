@@ -33,6 +33,9 @@ const BOXES: readonly { name: keyof ReportWords; label: string }[] = [
   { name: "expected", label: "What I expected" },
 ];
 
+// The fields scroll, so the report can open below the part in view. jsdom has no scrollIntoView.
+const intoView = (element: HTMLElement | null) => element?.scrollIntoView?.({ block: "nearest" });
+
 type Input = RefObject<HTMLTextAreaElement>;
 
 // The choice to add the conversation goes back to off when the form closes.
@@ -62,7 +65,7 @@ function Panel({ id, control: { words, setWords, byChat, report }, input, takesF
         {shown ? TEXT.hide : TEXT.show}
       </button>
       {shown && (
-        <pre id={`${id}-whole`} className="feedback__whole" role="region" aria-label={TEXT.whole} tabIndex={0}>
+        <pre ref={intoView} id={`${id}-whole`} className="feedback__whole" role="region" aria-label={TEXT.whole} tabIndex={0}>
           {text(new Date())}
         </pre>
       )}
