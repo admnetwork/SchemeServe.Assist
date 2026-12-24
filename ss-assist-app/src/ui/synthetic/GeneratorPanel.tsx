@@ -32,7 +32,6 @@ const TEXT = {
   noRule: "Choose the rule that must fire.",
   noInsurer: "No insurer",
   ruleStatus: "A named rule uses its own status, and its own insurer when it has one.",
-  instructions: "Assist keeps your words with the scenario. They do not change the answers yet.",
   seed: "The same seed gives the same answers on the same day. Another seed gives other answers.",
   keep: 'Optional. One answer on each line, such as "ClaimsYN = Yes". Assist does not change these answers.',
   keepWrong: 'Write each answer as "Name = value". Assist cannot read this line:',
@@ -171,7 +170,6 @@ const choicesOf = (request: Partial<SetRequest>, agent: ReadonlyMap<string, stri
     request.quoteType ?? "FirstPremium",
     request.status ?? "Quotation",
     request.insurerId ?? null,
-    request.instructions ?? "",
     request.seed ?? "1",
     Object.entries(request.fixed ?? {}),
     [...agent].filter(([, value]) => value.trim() !== "").sort(([a], [b]) => a.localeCompare(b)),
@@ -187,7 +185,6 @@ function RequestForm({ data, start, isWorking, isChecking, asked, agent, onAgent
   const [status, setStatus] = useState(start?.status ?? "Quotation");
   const [insurer, setInsurer] = useState(start?.insurerId ? String(start.insurerId) : "");
   const [seed, setSeed] = useState(start?.seed ?? "1");
-  const [instructions, setInstructions] = useState(start?.instructions ?? "");
   const [keep, setKeep] = useState(Object.entries(start?.fixed ?? {}).map(([name, value]) => `${name} = ${value}`).join("\n"));
   const insurers = [...new Set([...(checkSources.insurerIds ?? []), ...rules.flatMap((rule) => (rule.insurerId === 0 ? [] : [rule.insurerId]))])];
   const named = rules.filter((rule) => rule.enabled);
@@ -199,7 +196,8 @@ function RequestForm({ data, start, isWorking, isChecking, asked, agent, onAgent
     quoteType,
     status,
     insurerId: insurer === "" ? null : Number(insurer),
-    instructions: instructions.trim(),
+    // No task reads instructions yet, so the form does not ask for them (the open point of Task 38 in the plan).
+    instructions: "",
     seed,
     ...(fixed.ok && fixed.fixed ? { fixed: fixed.fixed } : {}),
   };
@@ -312,13 +310,6 @@ function RequestForm({ data, start, isWorking, isChecking, asked, agent, onAgent
         <textarea id={`${id}-keep`} className="synthetic__text" rows={2} value={keep} aria-describedby={`${id}-keep-hint`} onChange={(event) => setKeep(event.target.value)} />
         <span id={`${id}-keep-hint`} className="synthetic__hint">
           {TEXT.keep}
-        </span>
-      </div>
-      <div className="export-card__field">
-        <label htmlFor={`${id}-instructions`}>Instructions</label>
-        <textarea id={`${id}-instructions`} className="synthetic__text" rows={2} value={instructions} aria-describedby={`${id}-instructions-hint`} onChange={(event) => setInstructions(event.target.value)} />
-        <span id={`${id}-instructions-hint`} className="synthetic__hint">
-          {TEXT.instructions}
         </span>
       </div>
       {asked.map((field) => (
