@@ -115,6 +115,15 @@ describe("POST /chat-probe", () => {
 });
 
 describe("the scenarios", () => {
+  it("give the long question its own system message, which does not ask for a short answer or name the open scheme", async () => {
+    const { ai } = await call({ scenario: "long", effort: "max" }, [{ reply: streamOf([]) }]);
+    const [system, user] = ai.calls[0]!.inputs.messages as { role: string; content: string }[];
+    expect(system!.role).toBe("system");
+    expect(system!.content).not.toMatch(/short|Lantern/i);
+    expect(user!.content).toContain("Case 1 to Case 200");
+    expect(user!.content).toMatch(/never offer to continue/i);
+  });
+
   it("ask for two reads that do not depend on each other in the smoke call", () => {
     expect(CHAT_SCENARIOS.smoke.question).toContain("Premises");
     expect(CHAT_SCENARIOS.smoke.question).toContain("thatched");

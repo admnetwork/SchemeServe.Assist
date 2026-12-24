@@ -255,6 +255,23 @@ describe("summarise", () => {
     expect(apart.evidence).toContain("2.500 s");
   });
 
+  it("does not count a reply with a tool call that is too short to measure, but counts a held reply of any size", async () => {
+    const reply = (tokens: number, times: [number, number]) => [
+      callsPart(times[0], [["read_rule", { id: "R-12" }]]),
+      part(times[1], { choices: [], usage: { prompt_tokens: 700, completion_tokens: tokens, total_tokens: 700 + tokens } }),
+    ];
+    const ask = async (...replies: ProbeLine[][]) => {
+      const { deps } = fake((_body, call) => replies[call - 1]!);
+      return (await runProbe(parseProbeArgs(["--smoke"]), OUT, deps)).questions.streamWithTools;
+    };
+    const mixed = await ask(reply(14, [300, 300]), reply(60, [300, 700]), reply(60, [300, 700]));
+    expect(mixed.answer).toBe("yes");
+    expect(mixed.evidence).toContain("2 of 2 replies");
+    expect(mixed.evidence).toContain("1 more reply was too short to measure");
+    expect((await ask(reply(14, [300, 300]), reply(400, [3_000, 3_000]), reply(60, [300, 700]))).answer).toBe("sometimes");
+    expect((await ask(reply(14, [300, 300]), reply(14, [300, 300]), reply(14, [300, 300]))).answer).toBe("not measured");
+  });
+
   const reasoningPart = (atMs: number) => part(atMs, { choices: [{ delta: { reasoning_content: "Hm" } }] });
 
   it("does not say that the text arrives live when only the reasoning streams, and gives the time of the text for each effort", async () => {
