@@ -7,7 +7,7 @@ import { checkBundle } from "../bundle/check";
 import { bundleSummary } from "../bundle/summary";
 import type { QuestionSet } from "../question-set/types";
 import { builtBundle, builtContent } from "./built-bundle";
-import { HAND_OVER_TEXT, handOver, suggestedSpecName } from "./hand-over";
+import { HAND_OVER_TEXT, handOver, notInBase, suggestedSpecName } from "./hand-over";
 import { newSchemeSet } from "./new-scheme-set";
 import { readReferenceBundle, type LoadedReference } from "./reference-bundle";
 import { parseSectionReply, recordSection, startBuild, type SectionFailure, type SpecBuild } from "./spec-build";
@@ -139,8 +139,31 @@ describe("the hand-over of a specification build", () => {
     expect(without).toMatchObject({ canGo: true, reasons: [], notes: [HAND_OVER_TEXT.newSchemeBase, HAND_OVER_TEXT.noSchemeRecord, HAND_OVER_TEXT.questionsOnly] });
     const reference = await load();
     const withOne = state(built(reference.set), reference);
-    expect(withOne).toMatchObject({ canGo: true, notes: [HAND_OVER_TEXT.referenceBase("Synth Reference"), HAND_OVER_TEXT.questionsOnly] });
+    expect(withOne).toMatchObject({ canGo: true, notes: [HAND_OVER_TEXT.referenceBase("Synth Reference"), HAND_OVER_TEXT.notCopied, HAND_OVER_TEXT.chargeCover(["Row charge"]), HAND_OVER_TEXT.questionsOnly] });
     expect(state(built(), undefined, true)).toMatchObject({ canGo: false, reasons: [HAND_OVER_TEXT.running] });
+  });
+
+  it("says that no rule, endorsement, document, or rating comes from the reference, and names only the charges that need a rating file", async () => {
+    expect(HAND_OVER_TEXT.notCopied).toMatch(/rule.*endorsement.*document.*rating/);
+    const set = referenceSet();
+    const own = { ...set, questionPages: set.questionPages.map((page) => ({ ...page, questions: page.questions.map((question) => ({ ...question, charges: question.charges.map((charge) => ({ ...charge, coverSourceColumnName: "RowRequestedSum" })) })) })) };
+    const reference = await load({ set: own });
+    expect(state(built(reference.set), reference).notes).toEqual([HAND_OVER_TEXT.referenceBase("Synth Reference"), HAND_OVER_TEXT.notCopied, HAND_OVER_TEXT.questionsOnly]);
+  });
+
+  it("names each page of the reference scheme that its bundle does not hold", async () => {
+    const unmoved = [
+      { kind: "page" as const, sourceId: 2, reason: "The page has no page id, so the bundle cannot name it." },
+      { kind: "page" as const, sourceId: 4, name: "Page12", reason: "An earlier page has the same page id, so the bundle cannot name it." },
+      { kind: "page" as const, sourceId: "Page12", item: "question-trigger" as const, name: "Gone", reason: "Lost." },
+    ];
+    const reference = await load({ unmoved });
+    expect(notInBase(reference)).toEqual([
+      "Page 3 of the reference scheme: The page has no page id, so the bundle cannot name it.",
+      'Page 5 of the reference scheme, with the page id "Page12": An earlier page has the same page id, so the bundle cannot name it.',
+    ]);
+    expect(state(built(reference.set), reference).notes).toContain(HAND_OVER_TEXT.notInBase(notInBase(reference)));
+    expect(notInBase(await load())).toEqual([]);
   });
 
   it("gives a bundle that the import takes, from the set of a new scheme", async () => {
@@ -173,4 +196,37 @@ describe("suggestedSpecName", () => {
 it("lists no added column for a table that the same section made", () => {
   const build = record(start(), "section-2", { operations: [addPage("PageA", "Premises"), addTable("PageA", "Sites", ["Street"]), addColumns("Sites", "Use")], notBuilt: null });
   expect(specReview(build, newSchemeSet()).addedColumns).toEqual([]);
+});
+
+describe("the items that are not where the plan put them", () => {
+  const otherPages = (build: SpecBuild) => specReview(build, newSchemeSet()).otherPages;
+
+  it("lists no item of a section that builds on the page of the plan", () => {
+    expect(otherPages(built())).toEqual([]);
+  });
+
+  it("lists a page that the plan does not have, and the questions on it", () => {
+    const build = record(start(), "section-2", { operations: [addPage("PageA", "Premises"), addTable("PageA", "Sites", ["Street"]), addPage("PageB", "Spare"), addQuestion("PageB", "Extra")], notBuilt: null });
+    expect(otherPages(build)).toEqual([{ sectionId: "section-2", planned: "Premises", page: "Spare", isNew: true, names: ["Extra"] }]);
+  });
+
+  it("lists a question that a section puts on another page, also a page of the base set", () => {
+    const build = record(start(), "section-2", { operations: [addPage("PageA", "Premises"), addTable("PageA", "Sites", ["Street"]), addQuestion("Page2", "Extra"), addQuestion("Page2", "More")], notBuilt: null });
+    expect(otherPages(build)).toEqual([{ sectionId: "section-2", planned: "Premises", page: "General Questions", isNew: false, names: ["Extra", "More"] }]);
+  });
+
+  it("lists each item when the model gave the page another title", () => {
+    const build = record(start(), "section-2", { operations: [addPage("PageA", "Sites of the client"), addTable("PageA", "Sites", ["Street"])], notBuilt: null });
+    expect(otherPages(build)).toEqual([{ sectionId: "section-2", planned: "Premises", page: "Sites of the client", isNew: true, names: ["Sites"] }]);
+  });
+});
+
+it("lists each option that a section adds to a question that it did not make", () => {
+  const options = [{ key: "Gas", value: "Gas" }];
+  const addOption = (formName: string, key: string) => ({ op: "add-option", formName, option: { key, value: key } });
+  const first = record(start(), "section-1", { operations: [addQuestion("Page1", "Fuel", { controlType: "DropDown", options }), addOption("Fuel", "Oil")], notBuilt: null });
+  expect(specReview(first, newSchemeSet()).addedOptions).toEqual([]);
+  const second = record(first, "section-2", { operations: [addOption("Fuel", "Wood"), addOption("Fuel", "Coal")], notBuilt: null });
+  expect(specReview(second, newSchemeSet()).addedOptions).toEqual([{ sectionId: "section-2", formName: "Fuel", options: ["Wood", "Coal"], inBase: false }]);
+  expect(specReview(second, first.set).addedOptions).toEqual([{ sectionId: "section-2", formName: "Fuel", options: ["Wood", "Coal"], inBase: true }]);
 });

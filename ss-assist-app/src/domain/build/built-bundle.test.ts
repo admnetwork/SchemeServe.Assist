@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { referenceSet } from "../../../test/acturis-reference";
 import { ACTURIS_FIXTURES, loadActurisFixture, makeUnits } from "../../../test/acturis-units";
 import { builtPlan } from "../../../test/built-plan";
 import { loadedFile, REFERENCE_LOOKUP, REFERENCE_LOOKUP_ID, referenceFile, referenceLookup, setOnLookup, zipOf } from "../../../test/reference-bundle";
@@ -55,6 +56,15 @@ describe("builtContent and builtBundle", () => {
     expect(manifest.references).toContainEqual({ kind: "lookup", sourceId: REFERENCE_LOOKUP_ID, name: REFERENCE_LOOKUP, held: true });
     expect(manifest.scheme).toEqual(reference.scheme);
     expect(manifest.origin?.reference).toEqual({ bundleId: reference.source.bundleId, schemeId: reference.source.schemeId });
+  });
+
+  it("leaves out a lookup that only a page of the reference that the build does not copy uses", async () => {
+    const set = referenceSet();
+    const [first, ...pages] = set.questionPages;
+    const onLookup = { ...first!, questions: first!.questions.map((question, index) => (index === 1 ? { ...question, controlType: "FileLookup", fileLookup: String(REFERENCE_LOOKUP_ID) } : question)) };
+    const reference = await loadReference({ set: { ...set, questionPages: [onLookup, ...pages] }, lookups: [referenceLookup()] });
+    expect(reference.setLookups).toHaveLength(1);
+    expect(contentOf(SOURCE, { reference }).lookups.map(({ unit }) => unit.sourceId)).toEqual([9_000_000_000_001]);
   });
 
   it("names a lookup that the reference bundle does not hold, as not held", async () => {

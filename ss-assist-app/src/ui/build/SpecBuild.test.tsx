@@ -8,11 +8,11 @@ import { referenceBundle, zipOf } from "../../../test/reference-bundle";
 import { PLAN, REPLIES, SPEC, addColumns, addPage, addQuestion, modelFailure, planReply, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
 import { buildIds, type BuiltBundle } from "../../domain/build/built-bundle";
 import { checkBundle } from "../../domain/bundle/check";
-import { BuildPanel } from "./BuildPanel";
+import { BUILD_TEXT, BuildPanel } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
 import { REFERENCE_TEXT } from "./ReferenceStep";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
-import { SPEC_PLAN_TEXT } from "./SpecPlan";
+import { SPEC_PLAN_TEXT, SpecReadView } from "./SpecPlan";
 
 // The build of a specification in the build panel (slice 11 Task 22), with a fake of the act route. Synthetic values only.
 
@@ -117,7 +117,7 @@ describe("the plan", () => {
   });
 
   it.each([
-    ["a 400 of the route", () => json(400, { error: "bad_request", message: "Each section title must be text of no more than 500 characters." }), /Each section title must be text of no more than 500 characters\..*Shorten/s],
+    ["a 400 of the route", () => json(400, { error: "bad_request", message: "The body has a fault." }), /The body has a fault\./],
     ["a 502 with the Workers AI code", () => modelFailure(3046), /The model call failed\..*Workers AI error 3046/s],
     ["a 503 with no body of the route", () => new Response("busy", { status: 503 }), /HTTP status 503/],
     ["a plan with a long page title", () => planReply({ ...PLAN, pages: [{ ...PLAN.pages[0], title: "x".repeat(201) }, PLAN.pages[1]] }), /200 characters/],
@@ -289,6 +289,19 @@ describe("the section calls", () => {
     expect(button(SPEC_BUILD_TEXT.goOn)).toBeTruthy();
   });
 
+  it("do not build a section that the person left out, when the build goes on", async () => {
+    const wait = deferred<Response>();
+    const api = specAct({ section: (body) => (body.section.title === "1. Proposer" ? wait.promise : sectionReply(REPLIES[body.section.title])) });
+    await toBuild(api);
+    await waitFor(() => expect(api.bodies("build-page")).toHaveLength(1));
+    press(SPEC_BUILD_TEXT.stop);
+    mark("1. Proposer", "By hand.");
+    press(SPEC_BUILD_TEXT.goOn);
+    await finished();
+    expect(api.bodies("build-page").map((body) => body.section.title)).toEqual(["1. Proposer", "2. Premises", "3. Heating"]);
+    expect(section("1. Proposer").getByText("Reason: By hand.")).toBeTruthy();
+  });
+
   it("end the session on a 401, and make no more calls", async () => {
     const api = specAct({ section: () => json(401, { error: "unauthorized" }) });
     const { ended } = await toBuild(api);
@@ -337,8 +350,8 @@ describe("a late reply", () => {
   });
 });
 
-async function loadReference() {
-  const bytes = await zipOf(await referenceBundle());
+async function loadReference(options?: Parameters<typeof referenceBundle>[0]) {
+  const bytes = await zipOf(await referenceBundle(options));
   fireEvent.change(screen.getByLabelText(REFERENCE_TEXT.input), { target: { files: [new File([bytes as BlobPart], "reference.zip")] } });
   await screen.findByText(REFERENCE_TEXT.loaded("Synth Reference", "labs"));
 }
@@ -376,6 +389,29 @@ describe("the review", () => {
     for (const { pageTitle } of referenceSet().questionPages) expect(pages).toContain(`"${pageTitle}"`);
   });
 
+  it("names the page of each built item, and lists what is not on the page of the plan and each added option", async () => {
+    const heating = { operations: [addQuestion("Page2", "HeatingNote"), { op: "add-option", formName: "Kind", option: { key: "Trust", value: "Trust" } }], notBuilt: null };
+    const proposer = { operations: [addQuestion("Page1", "Kind", { controlType: "DropDown", options: [{ key: "Person", value: "Person" }] })], notBuilt: null };
+    await toBuild(specAct({ section: ({ section: { title } }) => sectionReply(title === "3. Heating" ? heating : title === "1. Proposer" ? proposer : REPLIES[title]) }));
+    await finished();
+    fireEvent.click(section("3. Heating").getByRole("button", { name: /^Open the 2 built items/ }));
+    expect(section("3. Heating").getByText(/HeatingNote.*on the page "General Questions"/)).toBeTruthy();
+    const other = within(screen.getByRole("list", { name: SPEC_BUILD_TEXT.otherPages }));
+    expect(other.getByRole("listitem").textContent).toMatch(/3\. Heating.*Premises.*HeatingNote.*General Questions/);
+    const options = within(screen.getByRole("list", { name: SPEC_BUILD_TEXT.addedOptions }));
+    expect(options.getByRole("listitem").textContent).toMatch(/Trust.*Kind.*3\. Heating/);
+  });
+
+  it("shows the checks that the reference scheme does not pass, and the pages that its bundle does not hold", async () => {
+    await open();
+    const set = referenceSet();
+    await loadReference({ set: { ...set, riskGroups: set.riskGroups.filter(({ name }) => name !== "Main") }, unmoved: [{ kind: "page", sourceId: 2, reason: "The page has no page id." }] });
+    const fails = screen.getAllByRole("alert").find((item) => item.textContent?.includes(SPEC_BUILD_TEXT.baseFails));
+    expect(fails?.textContent).toMatch(/named Main/);
+    expect(within(screen.getByRole("list", { name: SPEC_BUILD_TEXT.notInBase })).getByRole("listitem").textContent).toBe("Page 3 of the reference scheme: The page has no page id.");
+    expect(screen.getByText(SPEC_BUILD_TEXT.referenceLead).textContent).toMatch(/copies no rule, endorsement, document, or rating.*rating file/);
+  });
+
   it("keeps the specification and the build in memory only", async () => {
     const setItem = vi.spyOn(Storage.prototype, "setItem");
     await toBuild();
@@ -390,6 +426,33 @@ describe("the read", () => {
     drop("  ", "blank.md");
     expect((await screen.findByRole("alert")).textContent).toContain("no text");
     expect(screen.getByLabelText("Source workbook")).toBeTruthy();
+  });
+
+  it.each([
+    ["a blank specification", "blank.md", "  ", "Source specification"],
+    ["a file that is not a workbook", "notes.xlsx", "x", "Source workbook"],
+  ])("keeps a finished build after %s, and shows the reason", async (_name, name, text, label) => {
+    await toBuild();
+    await finished();
+    fireEvent.change(screen.getByRole("textbox", { name: STEP_TEXT.name }), { target: { value: "My name" } });
+    fireEvent.change(screen.getByLabelText(label), { target: { files: [new File([text], name)] } });
+    expect((await screen.findByRole("alert")).textContent).toContain(BUILD_TEXT.kept);
+    expect(section("1. Proposer").getByText(SPEC_BUILD_TEXT.states.built)).toBeTruthy();
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: STEP_TEXT.name }).value).toBe("My name");
+    expect(button(STEP_TEXT.import).disabled).toBe(false);
+  });
+
+  it("keeps a finished build and its reference after a reference bundle that Assist refuses", async () => {
+    await open();
+    await loadReference();
+    press(SPEC_PLAN_TEXT.make);
+    fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm }));
+    await finished();
+    fireEvent.change(screen.getByLabelText(REFERENCE_TEXT.input), { target: { files: [new File(["x"], "bad.zip")] } });
+    expect(await screen.findByText(REFERENCE_TEXT.kept("Synth Reference"))).toBeTruthy();
+    expect(screen.queryByText(REFERENCE_TEXT.without)).toBeNull();
+    expect(section("1. Proposer").getByText(SPEC_BUILD_TEXT.states.built)).toBeTruthy();
+    expect(button(STEP_TEXT.import).disabled).toBe(false);
   });
 
   it("tells the person that a long text has no heading", async () => {
@@ -422,4 +485,9 @@ it("shows a page that a section added with no question", async () => {
   await toBuild(specAct({ section: (body) => sectionReply(body.section.title === "3. Heating" ? { operations: [addColumns("Premises", "Heating")], notBuilt: null } : body.section.title === "1. Proposer" ? REPLIES["1. Proposer"] : { ...REPLIES["2. Premises"], operations: [...REPLIES["2. Premises"]!.operations, addPage("PageSpare", "Spare")] }) }));
   await finished();
   expect(within(screen.getByRole("list", { name: SPEC_BUILD_TEXT.emptyPages })).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["General Questions", "Spare"]);
+});
+
+it("lists each page of a PDF that Assist could not read", () => {
+  render(<SpecReadView source={{ file: "synth.pdf", read: { ok: true, kind: "pdf", text: SPEC, sections: [], startOnly: false, unread: [{ page: 7, reason: "no-text", detail: "The page has no text layer." }] } }} />);
+  expect(screen.getByRole("alert").textContent).toContain(`${SPEC_PLAN_TEXT.unread}Page 7: The page has no text layer.`);
 });

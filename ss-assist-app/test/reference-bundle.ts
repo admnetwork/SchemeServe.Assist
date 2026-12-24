@@ -3,7 +3,7 @@ import { buildManifest } from "../src/domain/bundle/manifest";
 import { questionSetRecords, questionSetReferences, riskGroupIdsOf } from "../src/domain/bundle/question-set";
 import type { LoadedFile } from "../src/domain/bundle/read";
 import { bundleDownloads } from "../src/domain/bundle/shape";
-import type { BatchLimits, BundleRecord, BundleScheme, Manifest } from "../src/domain/bundle/types";
+import type { BatchLimits, BundleRecord, BundleScheme, Manifest, Unmoved } from "../src/domain/bundle/types";
 import type { QuestionSet } from "../src/domain/question-set/types";
 import { REFERENCE_SOURCE, referenceSet, withFixedPage } from "./acturis-reference";
 
@@ -35,9 +35,9 @@ export function setOnLookup(lookupId = REFERENCE_LOOKUP_ID): QuestionSet {
   return withFixedPage("Rate Versions", (page) => ({ ...page, questions: page.questions.map((question) => ({ ...question, controlType: "FileLookup", fileLookup: String(lookupId) })) }));
 }
 
-type Options = { set?: QuestionSet; scheme?: BundleScheme; lookups?: BundleRecord[]; limits?: BatchLimits; cut?: string[]; insurerCut?: string[] };
+type Options = { set?: QuestionSet; scheme?: BundleScheme; lookups?: BundleRecord[]; limits?: BatchLimits; cut?: string[]; insurerCut?: string[]; unmoved?: Unmoved[] };
 
-export async function referenceBundle({ set = referenceSet(), scheme = REFERENCE_SCHEME, lookups = [], limits = DEFAULT_BATCH_LIMITS, cut = [], insurerCut = [] }: Options = {}): Promise<{ manifest: Manifest; files: Map<string, Uint8Array> }> {
+export async function referenceBundle({ set = referenceSet(), scheme = REFERENCE_SCHEME, lookups = [], limits = DEFAULT_BATCH_LIMITS, cut = [], insurerCut = [], unmoved = [] }: Options = {}): Promise<{ manifest: Manifest; files: Map<string, Uint8Array> }> {
   const own = { ...set, schemeId: REFERENCE_SOURCE.schemeId };
   const { records } = questionSetRecords(own);
   const names = new Map(lookups.map(({ unit, body }) => [unit.sourceId, (body as { displayName: string }).displayName]));
@@ -54,7 +54,7 @@ export async function referenceBundle({ set = referenceSet(), scheme = REFERENCE
     cut: { kinds: ["question-set", "lookups"], riskGroups: cut.map((name, index) => ({ sourceId: index + 1, name })), insurers: insurerCut.map((name, index) => ({ sourceId: index + 5, name })) },
     batches,
     references,
-    unmoved: [],
+    unmoved,
   });
   if (!result.ok) throw new Error(JSON.stringify(result.problems));
   return { manifest: result.manifest, files: new Map(result.files) };

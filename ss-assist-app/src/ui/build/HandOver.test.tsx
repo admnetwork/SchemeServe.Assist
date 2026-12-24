@@ -213,8 +213,8 @@ describe("the reference scheme", () => {
     press(STEP_TEXT.import);
     press(STEP_TEXT.download);
     slow.release();
-    await screen.findByText(REFERENCE_TEXT.loaded("Synth Reference", "labs"));
-    expect([button(STEP_TEXT.import).disabled, button(STEP_TEXT.download).disabled]).toEqual([false, false]);
+    await waitFor(() => expect([button(STEP_TEXT.import).disabled, button(STEP_TEXT.download).disabled]).toEqual([false, false]));
+    expect(screen.getByText(REFERENCE_TEXT.loaded("Synth Reference", "labs"))).toBeTruthy();
     expect([imported, saved]).toEqual([[], []]);
   });
 

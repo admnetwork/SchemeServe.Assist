@@ -120,13 +120,13 @@ describe("The read view of an Acturis workbook", () => {
     expect((await screen.findByRole("alert")).textContent).toBe('The workbook has no "Risk capture with answers" sheet.');
   });
 
-  it("drops the last read when a later file is refused", async () => {
+  it("keeps the last read when a later file is refused, and shows the reason", async () => {
     render(<BuildPanel handOver={noHandOver()} {...NO_CALLS} />);
     drop(new Uint8Array(readFileSync(PROPERTY_OWNERS)), "Property Owners.xlsx");
     await screen.findByRole("heading", { name: BUILD_TEXT.readTitle });
     drop(strToU8("x"), "other.xlsx");
-    expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: BUILD_TEXT.readTitle })).toBeNull();
+    expect((await screen.findByRole("alert")).textContent).toContain(BUILD_TEXT.kept);
+    expect(screen.getByRole("heading", { name: BUILD_TEXT.readTitle })).toBeTruthy();
   }, 30000);
 
   it("reads only the first file of a drop of more than one, and says so", async () => {
