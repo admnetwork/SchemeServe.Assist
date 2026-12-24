@@ -28,6 +28,12 @@ describe("selectFiles", () => {
     expect(selectFiles(["src/parts.css"], sources).files).not.toContain("vitest.config.ts");
   });
 
+  it("adds a test that reads a guide of the repo, also when it builds the name from the folder", () => {
+    const readers = new Map([["src/rules.test.ts", "readFileSync(new URL(`rules-guide/${name}`, DOCS));"]]);
+    expect(selectFiles(["docs/rules-guide/pages.md"], readers).files).toEqual(["src/rules.test.ts"]);
+    expect(selectFiles(["docs/other.md"], readers).files).toEqual([]);
+  });
+
   it("leaves out a deleted code file, which vitest cannot load", () => {
     expect(selectFiles(["src/gone.ts"], sources).files).toEqual(["src/guard.test.ts"]);
   });

@@ -30,8 +30,10 @@ export function selectFiles(changed, sources) {
     const code = CODE.test(file);
     if (code && sources.has(file)) files.add(file);
     const name = path.basename(file);
+    // A test can build the name of a guide from its folder: `schemeserve-rules/${name}`.
+    const folder = /^docs\/(.+\/)/.exec(file)?.[1];
     for (const [source, text] of sources) {
-      if (!REACHES_ALL.has(source) && text.includes(name) && (!code || READS_FILE.test(text))) files.add(source);
+      if (!REACHES_ALL.has(source) && (text.includes(name) || (folder && text.includes(folder))) && (!code || READS_FILE.test(text))) files.add(source);
     }
   }
   return { all, files: [...files].sort() };
@@ -55,7 +57,9 @@ async function main(args) {
   const at = args.indexOf("--base");
   const base = git("merge-base", at === -1 ? "main" : args[at + 1], "HEAD").trim();
   const untracked = lines(git("ls-files", "-z", "--others", "--exclude-standard"));
-  const changed = [...lines(git("diff", "-z", "--name-only", "--no-renames", "--relative", base)), ...untracked];
+  // Some tests read a guide in docs/ of the repo, such as docs/schemeserve-rules.md. No test reads a spec.
+  const docs = lines(git("diff", "-z", "--name-only", "--no-renames", base, "--", ":/docs", ":(top,exclude)docs/specs"));
+  const changed = [...lines(git("diff", "-z", "--name-only", "--no-renames", "--relative", base)), ...untracked, ...docs];
   if (changed.length === 0) {
     console.log("test:changed: this branch changes no file of the package.");
     return 0;

@@ -97,7 +97,7 @@ Never fix a bug without a failing test first (see `.agent/skills/test-driven-dev
 2. Run it and check it fails (RED).
 3. Commit the failing test on its own — this commit is the reviewable evidence that the test actually reproduces the bug.
 4. Implement the fix.
-5. Confirm the test now passes (GREEN), and that the full suite still passes.
+5. Check that the test now passes (GREEN), and that the full suite still passes.
 
 The failing-test commit, kept separate from the fix, is what makes a bug fix reviewable rather than just trusted.
 
