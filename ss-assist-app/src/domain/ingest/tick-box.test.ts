@@ -147,11 +147,15 @@ describe("a yes or no of the model that the fact does not say", () => {
   it.each(["Tick", "Kind", "Flat"])("asks the person on %s, and offers the value of the model", (name) => {
     for (const [text, value] of [
       ["Yes, except the roof", "Yes"],
-      ["Yes - see the notes", "Yes"],
-      ["No known issues", "No"],
+      ["Yes, BUT only on the ground floor", "Yes"],
+      ["No claims other than one for a window", "No"],
+      ["No - subject to survey", "No"],
+      ["Yes (not all of it)", "Yes"],
+      ["No, it is fully occupied", "Yes"],
       ["No, but one is planned", "Yes"],
       ["Y/N", "Yes"],
       ["Yes / No", "No"],
+      ["Yes or no", "Yes"],
       ["No", "Yes"],
       ["yes.", "No"],
       ["N/A", "No"],
@@ -180,6 +184,11 @@ describe("a yes or no of the model that the fact does not say", () => {
       ["High Street", "No"],
       ["Northern slate", "Yes"],
       ["Yes.", "Yes"],
+      ["Yes, one", "Yes"],
+      ["Yes - see the notes", "Yes"],
+      ["No claims to report", "No"],
+      ["No known issues", "No"],
+      ["Yes, a barn for party hire in Ifield, and somewhere to park", "Yes"],
       ["y", "Yes"],
       ["Not ticked", "No"],
     ] as const) {
@@ -196,9 +205,37 @@ describe("a yes or no of the model that the fact does not say", () => {
       expect(checked.answers.map((answer) => answer.value)).toEqual([stored(name, "No")]);
       expect(decide()).toEqual([]);
     }
-    const { checked, decide } = run([opposite, more], [to2(opposite, "Yes"), to2(more, "No")]);
+    const { checked, decide } = run([opposite, fact("d", "N/A")], [to2(opposite, "Yes"), to2(fact("d", "N/A"), "No")]);
     expect(checked.answers).toEqual([]);
     expect(decide()).toEqual([expect.objectContaining({ kind: "conflict", name, closed: null })]);
+  });
+
+  // A limit in one of the facts is enough, because the other fact can be a short form of it.
+  it.each(["Tick", "Kind"])("asks on %s when one of two facts with the same answer has a limit", (name) => {
+    const [clear, limited] = [fact("a", "Yes"), fact("b", "Yes, except the roof")];
+    for (const facts of [[clear, limited], [limited, clear]]) {
+      const { checked, decide } = run(facts, facts.map((own) => to(own, { kind: "question", name }, "Yes", own === clear ? undefined : "Synthetic reason")));
+      expect(checked.answers).toEqual([]);
+      expect(decide()).toEqual([expect.objectContaining({ name, closed: null })]);
+      const answered = answerDecision(new Map(), decide()[0]!, stored(name, "No"));
+      expect(answered.ok && decide(answered.draft)[0]!.closed).toMatchObject({ source: "person" });
+    }
+  });
+
+  it.each(["Tick", "Kind", "Flat"])("asks on %s when the quote has a limit directly after a shortened fact", (name) => {
+    const quoted = (value: string, quote: string) => {
+      const own = fact("a", value, quote);
+      const { checked, decide } = run([own], [to(own, { kind: "question", name })]);
+      return { sent: checked.answers.map((answer) => answer.value), decisions: decide() };
+    };
+    for (const [value, quote] of [["Yes", "Cladding: Yes, except the roof"], ["Yes", "Cladding: yes (in part)"], ["No", "Cladding: No - but planned"]] as const) {
+      const { sent, decisions } = quoted(value, quote);
+      expect([quote, sent]).toEqual([quote, []]);
+      expect(decisions).toEqual([expect.objectContaining({ kind: "conversion", name, derived: expect.objectContaining({ value: stored(name, value), note: "The submission limits this answer." }) })]);
+    }
+    for (const quote of ["Cladding: Yes. Only the owner lives there", "Cladding: Yes, slate. Some trees", "Part of the building has cladding: Yes", "Cladding: Yes, partitions too"]) {
+      expect([quote, quoted("Yes", quote).sent]).toEqual([quote, [stored(name, "Yes")]]);
+    }
   });
 
   it("asks about None on a tick box", () => {
