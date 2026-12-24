@@ -35,7 +35,7 @@ describe("a client with a name in one text", () => {
 
   it("keeps the rule for a common word", () => {
     expect(labelsOf({ name: "Rose Testworth" }).hide("a rose of Rose testworth")).toBe("a rose of [Client name 1]");
-    expect(labelsOf({ name: "Zeb Fire" }).hide("the fire cover of Mr Fire")).toBe("the fire cover of Mr [Client last name 1]");
+    expect(labelsOf({ name: "Mr Zeb Fire" }).hide("the fire cover of Mr Fire")).toBe("the fire cover of Mr [Client last name 1]");
   });
 });
 

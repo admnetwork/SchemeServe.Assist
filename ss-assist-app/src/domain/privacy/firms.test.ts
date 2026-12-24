@@ -94,6 +94,33 @@ describe("a person inside a firm name", () => {
   });
 });
 
+describe("a last word that is only a word of a trade", () => {
+  it.each([["Zebworth Marine", "Marine", "Z Marine"], ["Testley Roofing", "Roofing", "T Roofing"], ["Zeb Tobias Marine", "Marine", "Z Marine"], ["Zebworth Marine (UK)", "Marine", "Z Marine"]])("gives no label to the last word alone of %j", (name, word, initial) => {
+    for (const labels of [labelsOf({ name }), labelsOf({}, [{ questionName: "ClientName", value: name }])]) {
+      expect(labels.hide(`Is ${word} an option?`)).toBe(`Is ${word} an option?`);
+      expect(labels.hide(`${name} is new`)).toMatch(/^\[[^\]]+\] is new$/);
+      expect(labels.hide(`Ask ${name.split(" ")[0]} now`)).toMatch(/^Ask \[[^\]]+\] now$/);
+      expect(labels.hide(`Ask ${initial} now`)).toMatch(/^Ask \[[^\]]+\] now$/);
+    }
+  });
+
+  it.each<[PersonalData["client"], string]>([
+    [{ name: "Mr Zeb Marine" }, "Marine"],
+    [{ firstname: "Zeb", surname: "Marine", name: "Zeb Marine" }, "Marine"],
+    [{ name: "Zeb Marine T/A Quillcakes" }, "Marine"],
+    [{ name: "Zeb Flood" }, "Flood"],
+    [{ name: "Carpenter & Sons" }, "Carpenter"],
+    [{ name: "J Carpenter Ltd" }, "Carpenter"],
+    [{ name: "Mary Ann Carpenter" }, "Carpenter"],
+  ])("keeps the label of the last name for %j", (client, last) => {
+    expect(labelsOf(client).hide(`Mrs ${last} said`)).toMatch(/^Mrs \[[^\]]+\] said$/);
+  });
+
+  it.each("Tree Trees Hot Works Lets Surgeon Surgeons Control Exhaust Exhausts Pool Pools".split(" "))("leaves the trade word %s", (word) => {
+    expect(labelsOf({ name: `Zebworth ${word} Ltd` }).hide(`Is ${word} an option?`)).toBe(`Is ${word} an option?`);
+  });
+});
+
 describe("a mark at the start or the end of a value", () => {
   it.each<[PersonalData["client"], string]>([
     [{ name: "Quill Bakes Ltd." }, "Quill Bakes Ltd."],
