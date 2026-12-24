@@ -46,6 +46,7 @@ function post(site: string, raw: string, options: { origin?: string; token?: str
 
 const INPUT = {
   sections: [{ title: "1. Dogs", text: "1. Dogs\nDecline a dog that bites.\n" }],
+  otherSections: ["2. Prices"],
   pages: [{ id: "PageKennel", title: "Kennel", questions: [{ name: "Breed", text: "Breed", type: "Text" }] }],
 };
 const body = (overrides: object = {}) => JSON.stringify({ task: "build-suggest", ...INPUT, ...overrides });

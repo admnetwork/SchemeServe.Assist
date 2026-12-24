@@ -8,6 +8,7 @@ import { buildPageMessages } from "../../src/worker/prompts/build-page";
 import { buildPlanMessages } from "../../src/worker/prompts/build-plan";
 import { buildSuggestMessages } from "../../src/worker/prompts/build-suggest";
 import { suggestInput } from "../../src/domain/build/spec-suggest";
+import { PARTS_IN_FLIGHT, halvesOf, specParts } from "../../src/domain/build/spec-suggest-parts";
 import { correction, version } from "../../test/spec-kennel";
 import { FakeAi, choicesReply, platformError, withUsage, type FakeAiStep } from "../../test/fake-ai";
 import { e4InputHash, e4PromptHash, e4SuggestPromptHash } from "../prompt";
@@ -104,7 +105,7 @@ function harness(steps: FakeAiStep[], files: Map<string, string> = new Map(), pr
   // The lines of the plan and the sections.
   const lines = (): E1Line[] => all().filter(({ caseId }) => !caseId.startsWith("fix-"));
   const summary = () => JSON.parse(files.get(`${OUT}/e4-summary.json`) ?? "null") as E4Summary;
-  return { ai, fixes, suggests, files, progress, run, all, lines, summary };
+  return { ai, fixes, suggests, io, files, progress, run, all, lines, summary };
 }
 
 function messagesOf(ai: FakeAi, call: number): unknown {
@@ -437,37 +438,102 @@ describe("the correction of the faults", { timeout: 30_000 }, () => {
   });
 });
 
-describe("the suggestions after the build", { timeout: 30_000 }, () => {
+describe("the suggestions after the build", { timeout: 60_000 }, () => {
   const FILE = "/out/e4-suggest.jsonl";
+  const PARTS = specParts(input.sections);
+  const idOf = ({ id }: { id: string }) => `suggest~${id}`;
   const EMPLOYEES = { ...SUGGESTED[1]!, page: "PagePolicy" };
-  const good = () => step({ suggestions: [EMPLOYEES, { ...EMPLOYEES, question: "Does the insured have a van?" }], notes: [] });
+  // The reply for the part that has the rule about the employees.
+  const VAN = { ...EMPLOYEES, question: "Does the insured have a van?" };
+  const RULE_PART = PARTS.findIndex(({ pieces }) => pieces.some(({ text }) => text.includes(EMPLOYEES.quote)));
+  const good = () => step({ suggestions: [EMPLOYEES, VAN], notes: [] });
+  const empty = () => step({ suggestions: [], notes: [] });
+  const steps = (change: (index: number) => FakeAiStep | undefined = () => undefined) => PARTS.map((_, index) => change(index) ?? (index === RULE_PART ? good() : empty()));
   const suggestLines = (files: Map<string, string>) => readLines(files.get(FILE) ?? "");
 
-  it("makes one call with the request of the product after the correction, and reports the seven cases", async () => {
-    const { suggests, files, run, summary, all } = harness(ALL(), new Map(), "", [], [good()]);
+  it("makes one call for each part with the request of the product, and reports the seven cases", async () => {
+    const { suggests, files, run, summary, all } = harness(ALL(), new Map(), "", [], steps());
     await run();
-    expect(suggests.calls).toHaveLength(1);
     const { set } = correctionsOf(PLAN, all(), input).build;
-    expect(suggests.calls[0]!.inputs.messages).toEqual(buildSuggestMessages(suggestInput(set, input.sections)));
-    expect(suggestLines(files).map(({ caseId }) => caseId)).toEqual(["suggest"]);
-    expect(all().some(({ caseId }) => caseId === "suggest")).toBe(false);
+    expect(suggests.calls.map(({ inputs }) => inputs.messages)).toEqual(PARTS.map((part) => buildSuggestMessages(suggestInput(set, input.sections, part))));
+    expect(suggestLines(files).map(({ caseId }) => caseId).sort()).toEqual(PARTS.map(idOf).sort());
+    expect(all().some(({ caseId }) => caseId.startsWith("suggest"))).toBe(false);
     const { suggestions, keyScore, complete } = summary();
     expect(complete).toBe(true);
-    expect(suggestions).toMatchObject({ state: "ok", durationMs: expect.any(Number), score: { found: [{ question: EMPLOYEES.question }], others: [{ text: "Does the insured have a van?" }] } });
+    expect(suggestions).toMatchObject({ state: "ok", score: { found: [{ question: EMPLOYEES.question }], others: [{ text: VAN.question }] } });
     expect(suggestions?.score?.missed).toHaveLength(6);
+    expect(suggestions?.parts.map(({ id, state }) => [id, state])).toEqual(PARTS.map(({ id }) => [id, "ok"]));
     // A suggestion is not in the build, so it is not an invented question.
     expect(JSON.stringify([keyScore.invented, keyScore.supported])).not.toContain("insured have");
   });
 
-  it("keeps the report of the build when the call fails, and a second run makes only that call", async () => {
-    const first = harness(ALL(), new Map(), "", [], [{ error: platformError(504) }]);
+  it("has at most 3 calls in flight, and measures the time that the person waits", async () => {
+    const files = new Map<string, string>();
+    let now = 0;
+    let most = 0;
+    let clock = 0;
+    const { run, io } = harness(ALL(), files, "", [], steps());
+    io.now = () => clock;
+    const send = io.fetch;
+    io.fetch = async (url, init) => {
+      if (!String(init.body).includes('"caseId":"suggest~')) return send(url, init);
+      most = Math.max(most, (now += 1));
+      const response = await send(url, init);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      clock += 1000;
+      now -= 1;
+      return response;
+    };
+    await run();
+    expect(most).toBe(PARTS_IN_FLIGHT);
+    const saved = await scoreSavedRun(files.get("/out/e4.jsonl")!, files.get(FILE)!);
+    expect(saved.suggestions!.durationMs).toBe(PARTS.length * 1000);
+    // The report never uses the sum of the calls for the mark.
+    const old = await scoreSavedRun(files.get("/out/e4.jsonl")!);
+    expect(saved.durationMs).toBe(old.durationMs! + PARTS.length * 1000);
+  });
+
+  it("says incomplete when one part fails, counts what arrived, and a second run makes only that call", async () => {
+    const lost = (RULE_PART + 1) % PARTS.length;
+    const first = harness(ALL(), new Map(), "", [], steps((index) => (index === lost ? { reply: choicesReply("no JSON") } : undefined)));
     await first.run();
-    expect(first.summary()).toMatchObject({ complete: true, stopped: null, suggestions: { state: "failed", error: "unavailable" } });
+    const { suggestions } = first.summary();
+    expect(first.summary()).toMatchObject({ complete: true, stopped: null, suggestions: { state: "incomplete", score: { found: [{ question: EMPLOYEES.question }] } } });
+    expect(suggestions!.parts[lost]).toMatchObject({ state: "failed", error: "bad-reply" });
+    const text = savedScoreText(await scoreSavedRun(first.files.get("/out/e4.jsonl")!, first.files.get(FILE)!));
+    expect(text).toContain("The suggestions are incomplete");
+    expect(text).toMatch(/TO CHECK\. Minutes/);
     const count = first.all().length;
-    const second = harness([], first.files, "", [], [good()]);
+    const second = harness([], first.files, "", [], [empty()]);
     await second.run();
+    expect(second.suggests.calls).toHaveLength(1);
     expect(second.all()).toHaveLength(count);
     expect(second.summary()).toMatchObject({ complete: true, suggestions: { state: "ok" } });
+  });
+
+  it("tries a part again in two halves after a time failure, and reports the halves in its place", async () => {
+    const { files, suggests, run, summary } = harness(ALL(), new Map(), "", [], [...steps((index) => (index === 0 ? { error: platformError(504) } : undefined)), empty(), { error: platformError(504) }]);
+    await run();
+    expect(suggests.calls).toHaveLength(PARTS.length + 2);
+    const halves = halvesOf(PARTS[0]!).map(({ id }) => id);
+    expect(suggestLines(files)).toHaveLength(PARTS.length + 2);
+    const { suggestions } = summary();
+    expect(suggestions).toMatchObject({ state: "incomplete" });
+    expect(suggestions!.parts.map(({ id }) => id)).toEqual([...halves, ...PARTS.slice(1).map(({ id }) => id)]);
+    expect(suggestions!.calls).toHaveLength(PARTS.length + 2);
+    const second = harness([], files, "", [], [empty()]);
+    await second.run();
+    expect(second.suggests.calls).toHaveLength(1);
+    expect(second.summary().suggestions).toMatchObject({ state: "ok" });
+  });
+
+  it("keeps the report of the build when each part fails, and says so in the score", async () => {
+    const first = harness(ALL(), new Map(), "", [], steps(() => ({ reply: choicesReply("no JSON") })));
+    await first.run();
+    expect(first.summary()).toMatchObject({ complete: true, stopped: null, suggestions: { state: "failed" } });
+    const text = savedScoreText(await scoreSavedRun(first.files.get("/out/e4.jsonl")!, first.files.get(FILE)!));
+    expect(text).toContain("The suggestions failed");
+    expect(text).not.toMatch(/PASS\. Minutes/);
   });
 
   it("makes no call for a build that is not complete", async () => {
@@ -477,26 +543,27 @@ describe("the suggestions after the build", { timeout: 30_000 }, () => {
     expect(summary().suggestions).toMatchObject({ state: "not-run" });
   });
 
-  it("scores a saved run with and without the file of the suggestions, and counts their time", async () => {
-    const { files, run } = harness(ALL(), new Map(), "", [], [good()]);
+  it("scores a saved run with and without the file of the suggestions", async () => {
+    const { files, run } = harness(ALL(), new Map(), "", [], steps());
     await run();
     const old = await scoreSavedRun(files.get("/out/e4.jsonl")!);
     expect(old).not.toHaveProperty("suggestions");
     expect(savedScoreText(old)).not.toMatch(/suggest/i);
-    const timed = files.get(FILE)!.replace(/"durationMs":\d+/, '"durationMs":60000').replace(/"attemptDurationsMs":\[\d+\]/, '"attemptDurationsMs":[60000]');
-    const saved = await scoreSavedRun(files.get("/out/e4.jsonl")!, timed);
-    expect(saved.durationMs).toBe(old.durationMs! + 60_000);
+    const saved = await scoreSavedRun(files.get("/out/e4.jsonl")!, files.get(FILE)!);
     expect(saved.keyScore).toEqual(old.keyScore);
     const text = savedScoreText(saved);
     expect(text).toContain("Suggestions: found 1 of 7");
-    expect(text).toContain("Does the insured have a van?");
+    expect(text).toContain(VAN.question);
+    expect(text).toContain(`Calls: ${PARTS.length}`);
   });
 
-  it("does not use a reply for another build", async () => {
-    const { files, run } = harness(ALL(), new Map(), "", [], [good()]);
+  it("does not use a reply for another build, and gives the time of a line from before the parts", async () => {
+    const { files, run } = harness(ALL(), new Map(), "", [], steps());
     await run();
-    const other = files.get(FILE)!.replace(/"promptHash":"[^"]*"/, '"promptHash":"other"');
-    expect((await scoreSavedRun(files.get("/out/e4.jsonl")!, other)).suggestions).toMatchObject({ state: "failed", error: "other-build" });
+    const line = { ...suggestLines(files)[0]!, caseId: "suggest", promptHash: "other", durationMs: 235_000, attemptDurationsMs: [235_000], error: "unavailable" };
+    const saved = await scoreSavedRun(files.get("/out/e4.jsonl")!, `${JSON.stringify(line)}\n`);
+    expect(saved.suggestions).toMatchObject({ state: "failed", error: "other-build" });
+    expect(savedScoreText(saved)).toContain("The suggestions failed");
   });
 });
 
@@ -538,7 +605,8 @@ describe("eval worker, POST /e4", () => {
     ["the text of a section in the plan call", { ...plan, sections: [{ id: "section-1", ...page.section }] }],
     ["a section call with no index", { ...page, index: undefined }],
     ["a correction call with no fault", { ...page, caseId: "fix-1~round-1~section-1", faults: [], questions: [], controls: [] }],
-    ["a suggestion call with no section", { caseId: "suggest", method: "response_format", strict: true, sections: [], pages: [] }],
+    ["a suggestion call with no section", { caseId: "suggest~section-1~section-2", method: "response_format", strict: true, sections: [], otherSections: [], pages: [] }],
+    ["a suggestion call with no part", { caseId: "suggest", method: "response_format", strict: true, sections: [page.section], otherSections: [], pages: [] }],
     ["round 0", { ...page, caseId: "fix-1~round-0~section-1", faults: [{ id: "a", question: null, text: "b" }], questions: [], controls: [] }],
   ])("refuses %s with 400 and makes no call", async (_name, body) => {
     const own = env([]);
@@ -547,9 +615,9 @@ describe("eval worker, POST /e4", () => {
   });
 
   it("sends the suggestion call with a prompt hash of its own", async () => {
-    const response = await worker.fetch(post({ caseId: "suggest", method: "response_format", strict: true, sections: [page.section], pages: [] }), env([step({ suggestions: [], notes: [] })]));
+    const response = await worker.fetch(post({ caseId: "suggest~section-9.1~section-9.2", method: "response_format", strict: true, sections: [page.section], otherSections: [], pages: [] }), env([step({ suggestions: [], notes: [] })]));
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ caseId: "suggest", promptHash: await e4SuggestPromptHash(), value: { suggestions: [], notes: [] } });
+    expect(await response.json()).toMatchObject({ caseId: "suggest~section-9.1~section-9.2", promptHash: await e4SuggestPromptHash(), value: { suggestions: [], notes: [] } });
   });
 
   it("answers 405 for a method other than POST", async () => {

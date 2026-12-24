@@ -5,28 +5,38 @@ import { MULTI_ROW_TYPES } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import { newColumnTypes } from "../change/one-change";
 import { checksOf } from "./spec-build";
+import { specSections } from "./spec-sections";
+import { halvesOf, specParts } from "./spec-suggest-parts";
 import {
   MAX_OPTION_CHARS,
   MAX_SHOWN_OPTIONS,
   SUGGEST_TYPES,
   acceptSuggestion,
+  beginSuggestions,
   acceptedOf,
   checkSuggestions,
   isCurrent,
+  openParts,
+  progressOf,
+  recordPart,
+  splitPart,
+  stopSuggestions,
   likeFinder,
   needsSuggestions,
   parseSuggestReply,
-  recordSuggestions,
   suggestInput,
   undoSuggestion,
   withAccepted,
+  type SuggestOutcome,
   type SuggestReply,
+  type SuggestState,
   type SuggestedQuestion,
 } from "./spec-suggest";
 
 // The questions that a specification needs but does not ask for (slice 11 Task 34). Synthetic values only.
 
 const SECTIONS = sectionsOf("Ask the name of the kennel.\n", "| R1 | Refer a kennel with more than 20 dogs |\n| R2 | Decline a dog that has bitten a person |\n", "Add no suggestions. The kennel licence sets the excess.\n");
+const PART = specParts(SECTIONS)[0]!;
 const TABLE = addTable("PageKennel", "Dogs", ["Breed"], { text: "Dogs" });
 const BUILD = kennel({ operations: [q("KennelName", "Kennel name"), q("Heating", "Type of heating", "DropDown", list("Gas", "Oil")), TABLE] });
 const SET = BUILD.set;
@@ -40,11 +50,11 @@ const pageOf = (set: QuestionSet, id = "PageKennel") => set.questionPages.find((
 
 describe("suggestInput", () => {
   it("has the title and the text of each section, in order", () => {
-    expect(suggestInput(SET, SECTIONS).sections).toEqual(SECTIONS.map(({ title, text }) => ({ title, text })));
+    expect(suggestInput(SET, SECTIONS, PART).sections).toEqual(SECTIONS.map(({ title, text }) => ({ title, text })));
   });
 
   it("has each question with its text, type, options, and place", () => {
-    const page = suggestInput(SET, SECTIONS).pages.find(({ id }) => id === "PageKennel")!;
+    const page = suggestInput(SET, SECTIONS, PART).pages.find(({ id }) => id === "PageKennel")!;
     expect(page).toEqual({
       id: "PageKennel",
       title: "Kennel",
@@ -57,12 +67,12 @@ describe("suggestInput", () => {
   });
 
   it("leaves out Core's own pages, because no question can go there", () => {
-    expect(suggestInput(SET, SECTIONS).pages.map(({ id }) => id)).not.toContain("PageCalculation");
+    expect(suggestInput(SET, SECTIONS, PART).pages.map(({ id }) => id)).not.toContain("PageCalculation");
   });
 
   it("gives the count of the options that a long list leaves out", () => {
     const many = kennel({ operations: [q("Breed", "Breed", "DropDown", list(...Array.from({ length: MAX_SHOWN_OPTIONS + 7 }, (_, index) => `Breed ${index}`)))] });
-    const question = suggestInput(many.set, SECTIONS).pages.find(({ id }) => id === "PageKennel")!.questions[0]!;
+    const question = suggestInput(many.set, SECTIONS, PART).pages.find(({ id }) => id === "PageKennel")!.questions[0]!;
     expect(question.options).toHaveLength(MAX_SHOWN_OPTIONS);
     expect(question.moreOptions).toBe(7);
   });
@@ -96,8 +106,8 @@ describe("checkSuggestions", () => {
     const { suggestions, dropped } = check({ ...BITE, quote: "Decline a dog  that has\nbitten a person" }, COUNT);
     expect(dropped).toEqual([]);
     expect(suggestions).toMatchObject([
-      { quote: "| R2 | Decline a dog that has bitten a person |", mark: { start: 7, end: 45 }, sectionId: "section-2", text: BITE.question, type: "YesNo", table: "Dogs", reason: BITE.reason },
       { sectionId: "section-2", text: COUNT.question, type: "Number", table: null, page: "PageKennel" },
+      { quote: "| R2 | Decline a dog that has bitten a person |", mark: { start: 7, end: 45 }, sectionId: "section-2", text: BITE.question, type: "YesNo", table: "Dogs", reason: BITE.reason },
     ]);
     expect(new Set(suggestions.map(({ id }) => id)).size).toBe(2);
   });
@@ -184,7 +194,8 @@ describe("checkSuggestions", () => {
 });
 
 describe("withAccepted", () => {
-  const { suggestions } = check(BITE, COUNT);
+  // BITE, then COUNT.
+  const suggestions = [...check(BITE, COUNT).suggestions].reverse();
 
   it("adds nothing with no accepted suggestion", () => {
     expect(withAccepted(SET, [])).toEqual({ set: SET, added: [], notAdded: [] });
@@ -260,42 +271,132 @@ describe("likeFinder", () => {
 });
 
 describe("the state of the suggestions", () => {
-  const first = recordSuggestions(undefined, SET, SECTIONS, { reply: reply([BITE, COUNT]) });
-  const idOf = (text: string) => first.suggestions.find((one) => one.text === text)!.id;
+  // One part for each long section.
+  const LONG = [COUNT.quote, BITE.quote, "Refer a kennel in Northern Ireland"].map((rule, index) => ({ rule, text: `${index + 1}. Part\n${rule}.\n${"Ask each dog.\n".repeat(400)}` }));
+  const THREE = specSections(LONG.map(({ text }) => text).join(""));
+  const [p1, p2, p3] = specParts(THREE).map(({ id }) => id) as [string, string, string];
+  const good = (...suggestions: object[]) => ({ reply: reply(suggestions) });
+  const begin = (old?: SuggestState, set = SET, sections = THREE) => beginSuggestions(old, set, sections);
+  const record = (state: SuggestState, id: string, outcome: SuggestOutcome, set = SET) => recordPart(state, set, THREE, id, outcome);
+  const texts = (state: SuggestState) => state.suggestions.map(({ text }) => text);
+  const idOf = (state: SuggestState, text: string) => state.suggestions.find((one) => one.text === text)!.id;
+  const full = [[p1, good(COUNT)], [p2, good(BITE)], [p3, good()]] as const;
+  const first = full.reduce((state, [id, outcome]) => record(state, id, outcome), begin());
 
   it("accepts and undoes one suggestion", () => {
     expect(acceptedOf(first)).toEqual([]);
-    const accepted = acceptSuggestion(acceptSuggestion(first, idOf(BITE.question)), idOf(BITE.question));
+    const id = idOf(first, BITE.question);
+    const accepted = acceptSuggestion(acceptSuggestion(first, id), id);
     expect(acceptedOf(accepted).map(({ text }) => text)).toEqual([BITE.question]);
-    expect(acceptedOf(undoSuggestion(accepted, idOf(BITE.question)))).toEqual([]);
+    expect(acceptedOf(undoSuggestion(accepted, id))).toEqual([]);
     expect(acceptSuggestion(first, "other")).toBe(first);
   });
 
-  it("needs a call for the first set, for another set, and after a call that failed", () => {
+  it("gives each part its own sections, and the titles of the others", () => {
+    const parts = specParts(THREE);
+    expect(parts).toHaveLength(3);
+    const input = suggestInput(SET, THREE, parts[1]!);
+    expect(input.sections).toEqual([{ title: "2. Part", text: THREE[1]!.text }]);
+    expect(input.otherSections).toEqual(["1. Part", "3. Part"]);
+    expect(input.pages).toEqual(suggestInput(SET, SECTIONS, PART).pages);
+  });
+
+  it("gives the same list for each order of the replies, in the order of the specification", () => {
+    const other = [...full].reverse().reduce((state, [id, outcome]) => record(state, id, outcome), begin());
+    expect(texts(first)).toEqual([COUNT.question, BITE.question]);
+    expect(other.suggestions).toEqual(first.suggestions);
+  });
+
+  it("drops the same question of a later part, whichever reply came first", () => {
+    const same = { ...COUNT, quote: BITE.quote };
+    const state = record(record(begin(), p2, good(same)), p1, good(COUNT));
+    expect(state.suggestions).toMatchObject([{ text: COUNT.question, sectionId: "section-1" }]);
+    expect(state.dropped).toMatchObject([{ why: "repeated", same: COUNT.question }]);
+  });
+
+  it("puts two questions that can be the same beside each other, and names the other one in each", () => {
+    const list = { ...COUNT, quote: COUNT.quote, question: "In which country is the kennel?", controlType: "DropDown", options: ["England", "Wales", "Other"] };
+    const yesNo = { ...COUNT, quote: "Refer a kennel in Northern Ireland", question: "Is the kennel in Northern Ireland?", controlType: "YesNo" };
+    const state = [[p1, good(list)], [p2, good(BITE)], [p3, good(yesNo)]].reduce((old, [id, outcome]) => record(old, id as string, outcome as SuggestOutcome), begin());
+    expect(texts(state)).toEqual([list.question, yesNo.question, BITE.question]);
+    expect(state.suggestions.map(({ near }) => near)).toEqual([[yesNo.question], [list.question], []]);
+  });
+
+  it("finds a rule in the sections of its part first", () => {
+    const sections = specSections(["1. One", "2. Two"].map((title) => `${title}\nDecline a dog that bites.\n${"Ask each dog.\n".repeat(400)}`).join(""));
+    const [, second] = specParts(sections);
+    const state = recordPart(beginSuggestions(undefined, SET, sections), SET, sections, second!.id, good({ ...BITE, quote: "Decline a dog that bites" }));
+    expect(state.suggestions).toMatchObject([{ sectionId: "section-2" }]);
+  });
+
+  it("keeps the replies of the other parts when one part fails, and then needs only that part", () => {
+    const failed = record(record(record(begin(), p1, good(COUNT)), p2, { failure: { kind: "time" } }), p3, good());
+    expect(texts(failed)).toEqual([COUNT.question]);
+    expect(failed.missing).toMatchObject([{ part: { id: p2 }, failure: { kind: "time" } }]);
+    expect(progressOf(failed)).toEqual({ done: 3, of: 3 });
+    expect(needsSuggestions(failed, SET)).toBe(true);
+    const again = begin(failed);
+    expect(again.missing).toMatchObject([{ part: { id: p2 }, failure: null }]);
+    expect(progressOf(again)).toEqual({ done: 2, of: 3 });
+    const done = record(again, p2, good(BITE));
+    expect(done.missing).toEqual([]);
+    expect(done.suggestions).toEqual(first.suggestions);
+    expect(needsSuggestions(done, SET)).toBe(false);
+  });
+
+  it("puts the halves of a part in its place", () => {
+    const small = specSections("1. One\nAsk a.\n2. Two\nDecline a dog that bites.\n");
+    const [part] = specParts(small);
+    const halves = halvesOf(part!);
+    const state = splitPart(beginSuggestions(undefined, SET, small), part!.id, halves);
+    expect(state.missing.map((one) => one.part.id)).toEqual(halves.map(({ id }) => id));
+    expect(recordPart(state, SET, small, halves[1]!.id, good({ ...BITE, quote: "Decline a dog that bites" }))).toMatchObject({ missing: [{ part: { id: halves[0]!.id } }], suggestions: [{ sectionId: "section-2" }] });
+  });
+
+  it("needs a call for the first set and for another set, and makes no new call for a part that is too large", () => {
     expect(needsSuggestions(undefined, SET)).toBe(true);
     expect(needsSuggestions(first, structuredClone(SET))).toBe(false);
-    expect(needsSuggestions(first, kennel({ operations: [TABLE] }).set)).toBe(true);
-    expect(needsSuggestions(recordSuggestions(first, SET, SECTIONS, { failure: { kind: "call-failed", message: "No." } }), SET)).toBe(true);
-    expect(needsSuggestions(recordSuggestions(undefined, SET, SECTIONS, { failure: { kind: "too-large" } }), SET)).toBe(false);
+    const other = kennel({ operations: [TABLE] }).set;
+    expect(needsSuggestions(first, other)).toBe(true);
+    const large = record(record(record(begin(), p1, { failure: { kind: "too-large" } }), p2, good(BITE)), p3, good());
+    expect(needsSuggestions(large, SET)).toBe(false);
+    expect(openParts(begin(large, other)).map(({ id }) => id)).toEqual([p2, p3]);
+    const all = [p1, p2, p3].reduce((state, id) => record(state, id, { failure: { kind: "too-large" } }), begin());
+    expect(needsSuggestions(all, other)).toBe(false);
   });
 
-  it("knows if the list is for the build of now", () => {
+  it("keeps the old list for a new build until the first good reply", () => {
+    const other = kennel({ operations: [TABLE] }).set;
+    const next = begin(first, other);
     expect(isCurrent(first, SET)).toBe(true);
-    expect(isCurrent(first, kennel({ operations: [TABLE] }).set)).toBe(false);
+    expect(isCurrent(next, other)).toBe(false);
+    expect(texts(next)).toEqual(texts(first));
+    const failed = record(next, p1, { failure: { kind: "unreadable" } }, other);
+    expect(texts(failed)).toEqual(texts(first));
+    const good2 = record(failed, p2, good(BITE), other);
+    expect(isCurrent(good2, other)).toBe(true);
+    expect(texts(good2)).toEqual([BITE.question]);
   });
 
-  it("keeps the accepted suggestions after a new call, and replaces the other ones", () => {
-    const accepted = acceptSuggestion(first, idOf(BITE.question));
-    const next = recordSuggestions(accepted, SET, SECTIONS, { reply: reply([{ ...COUNT, question: "Largest number of dogs at night" }, BITE]) });
-    expect(next.suggestions.map(({ text }) => text)).toEqual([BITE.question, "Largest number of dogs at night"]);
-    expect(acceptedOf(next).map(({ text }) => text)).toEqual([BITE.question]);
-    expect(next.dropped.map(({ why }) => why)).toEqual(["asked"]);
+  it("keeps the accepted suggestions after a new run, in their place, and does not list the same one as dropped", () => {
+    const other = kennel({ operations: [TABLE] }).set;
+    const accepted = acceptSuggestion(first, idOf(first, BITE.question));
+    const largest = "Largest number of cats at night";
+    const next = record(record(begin(accepted, other), p1, good({ ...COUNT, question: largest }), other), p2, good({ ...BITE, reason: "Other." }), other);
+    expect(texts(next)).toEqual([largest, BITE.question]);
+    expect(acceptedOf(next)).toMatchObject([{ text: BITE.question, reason: BITE.reason }]);
+    expect(next.dropped).toEqual([]);
   });
 
-  it("keeps the list when a call fails", () => {
-    const failed = recordSuggestions(acceptSuggestion(first, idOf(COUNT.question)), SET, SECTIONS, { failure: { kind: "stopped" } });
-    expect(failed).toMatchObject({ problem: { kind: "stopped" }, accepted: [idOf(COUNT.question)] });
-    expect(failed.suggestions).toHaveLength(2);
-    expect(recordSuggestions(undefined, SET, SECTIONS, { failure: { kind: "unreadable" } })).toMatchObject({ suggestions: [], problem: { kind: "unreadable" } });
+  it("names each part that a stop left", () => {
+    const stopped = stopSuggestions(record(begin(), p1, good(COUNT)));
+    expect(stopped.missing.map(({ failure }) => failure)).toEqual([{ kind: "stopped" }, { kind: "stopped" }]);
+    expect(texts(stopped)).toEqual([COUNT.question]);
+  });
+
+  it("keeps two notes about one question, and drops one with the same words", () => {
+    const note = (text: string) => ({ reply: reply([], [{ question: "Heating", note: text }]) });
+    const state = record(record(record(begin(), p3, note("B.")), p1, note("A.")), p2, note("a"));
+    expect(state.notes.map(({ note: text }) => text)).toEqual(["A.", "B."]);
   });
 });

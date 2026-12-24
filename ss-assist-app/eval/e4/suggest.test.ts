@@ -27,7 +27,7 @@ describe("scoreSuggestions", () => {
     expect(result.found).toHaveLength(1);
     expect(result.missed).toHaveLength(6);
     expect(result.others.map(({ text }) => text)).toEqual([other.question]);
-    const text = suggestionsText({ state: "ok", durationMs: 90_000, promptTokens: 1, completionTokens: 2, score: result }).join("\n");
+    const text = suggestionsText({ state: "ok", durationMs: 90_000, promptTokens: 1, completionTokens: 2, parts: [], calls: [], score: result }).join("\n");
     expect(text).toContain("found 1 of 7");
     expect(text).toContain("1.5 minutes");
     for (const about of [result.missed[0]!, other.question, result.found[0]!.about]) expect(text).toContain(about);
@@ -47,14 +47,14 @@ describe("scoreSuggestions", () => {
 
 describe("suggestionsText", () => {
   it("gives the whole rule of a suggestion", () => {
-    const text = suggestionsText({ state: "ok", durationMs: 0, promptTokens: 0, completionTokens: 0, score: score([SUGGESTED[3]!]) }).join("\n");
+    const text = suggestionsText({ state: "ok", durationMs: 0, promptTokens: 0, completionTokens: 0, parts: [], calls: [], score: score([SUGGESTED[3]!]) }).join("\n");
     expect(text).toContain("| Rule ref | Decline trigger | Decline reason |");
     expect(text).toContain("| DCL5 | Property is awaiting demolition | Outside scheme appetite |");
   });
 
   it("gives the words of the model for a quote that is not in the specification, and the question that is the same", () => {
     const [first, second] = [SUGGESTED[1]!, SUGGESTED[2]!];
-    const text = suggestionsText({ state: "ok", durationMs: 0, promptTokens: 0, completionTokens: 0, score: score([{ ...first, quote: "Refer each zebra" }, second, second]) }).join("\n");
+    const text = suggestionsText({ state: "ok", durationMs: 0, promptTokens: 0, completionTokens: 0, parts: [], calls: [], score: score([{ ...first, quote: "Refer each zebra" }, second, second]) }).join("\n");
     expect(text).toContain('quote. Not in the specification: "Refer each zebra"');
     expect(text).toContain(`repeated: "${second.question}"`);
   });

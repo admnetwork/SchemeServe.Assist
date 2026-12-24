@@ -5,6 +5,7 @@ import { buildJobs } from "../../../test/build-hand-over";
 import { json } from "../../../test/fake-fetch";
 import { PLAN, REPLIES, addColumns, item, modelFailure, planReply, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
 import { buildIds, type BuiltBundle } from "../../domain/build/built-bundle";
+import { specParts } from "../../domain/build/spec-suggest-parts";
 import { specSections } from "../../domain/build/spec-sections";
 import { BuildPanel } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
@@ -30,10 +31,10 @@ const LOST = { ...AGE, question: "Is there a lift?", quote: "Refer a property wi
 const SUGGESTED = { suggestions: [AGE, CRIME, LOST], notes: [{ question: "TradingName", note: "Two lines fit better." }] };
 
 type Answer = (body: ActBody) => Response | Promise<Response>;
-async function build(suggest: Answer, section?: Answer, onImport = vi.fn(), ended = vi.fn()) {
+async function build(suggest: Answer, section?: Answer, onImport = vi.fn(), ended = vi.fn(), text = TEXT) {
   const api = specAct({ plan: () => planReply(PLAN), suggest, ...(section === undefined ? {} : { section }) });
   render(<BuildPanel handOver={{ environment: "dev", ids: buildIds(), off: false, schemeOf: () => undefined, onImport, download: vi.fn() }} jobs={buildJobs(api.fetch)} onSessionEnded={ended} />);
-  fireEvent.change(screen.getByLabelText("Source specification"), { target: { files: [new File([TEXT], "synth.txt")] } });
+  fireEvent.change(screen.getByLabelText("Source specification"), { target: { files: [new File([text], "synth.txt")] } });
   fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.make }));
   fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm }));
   return api;
@@ -53,7 +54,7 @@ it("makes one call after the build, with the whole specification and the questio
   await finished();
   const [body, ...more] = api.bodies("build-suggest");
   expect(more).toEqual([]);
-  expect(Object.keys(body!).sort()).toEqual(["pages", "sections", "task"]);
+  expect(Object.keys(body!).sort()).toEqual(["otherSections", "pages", "sections", "task"]);
   expect(body!.sections).toEqual(specSections(TEXT).map(({ title, text }) => ({ title, text })));
   expect(JSON.stringify(body!.pages)).toContain("Premises_Heating");
   expect((JSON.parse(String(api.calls.at(-1)!.init.body)) as ActBody).task).toBe("build-suggest");
@@ -295,4 +296,110 @@ it("says that Assist found no missing question, and that the person must still r
   await build(() => sectionReply({ suggestions: [], notes: [] }));
   await finished();
   expect(screen.getByText(SUGGEST_TEXT.none)).toBeTruthy();
+});
+
+// Three parts: section 1, sections 2 and 3, and section 4.
+const PAD = "This line is about the company.\n".repeat(110);
+const LONG = TEXT.replace(/\n(?=2\.|3\.)/g, `\n${PAD}`).replace(/\n(3\. Heating)/, "\n$1") + PAD;
+const partOf = (body: ActBody) => (body as unknown as { sections: { title: string }[] }).sections.map(({ title }) => title).join();
+const answerFor = (body: ActBody) => sectionReply({ suggestions: partOf(body).includes("2. Premises") ? [AGE] : partOf(body).includes("4. Notes") ? [CRIME] : [], notes: [] });
+const buildLong = (suggest: Answer, ended = vi.fn()) => build(suggest, undefined, vi.fn(), ended, LONG);
+function gate() {
+  const waiting = new Map<string, () => void>();
+  const hold: Answer = (body) => new Promise((resolve) => waiting.set(partOf(body), () => resolve(answerFor(body))));
+  return { hold, waiting, open: (part: string) => waiting.get([...waiting.keys()].find((key) => key.includes(part))!)!() };
+}
+const names = () => within(screen.getByRole("list", { name: SUGGEST_TEXT.title })).getAllByRole("listitem").map((one) => one.getAttribute("aria-label"));
+
+it("makes one call for each part, with its own sections and the titles of the others", async () => {
+  const parts = specParts(specSections(LONG));
+  expect(parts).toHaveLength(3);
+  const api = await buildLong(answerFor);
+  await finished();
+  const bodies = api.bodies("build-suggest") as unknown as { sections: { text: string }[]; otherSections: string[]; pages: unknown }[];
+  expect(bodies).toHaveLength(3);
+  expect(bodies.flatMap(({ sections }) => sections).map(({ text }) => text).join("")).toBe(LONG);
+  expect(bodies[0]!.otherSections).toEqual(["2. Premises", "3. Heating", "4. Notes for the team"]);
+  expect(bodies[1]!.pages).toEqual(bodies[0]!.pages);
+  expect(names()).toEqual([AGE.question, CRIME.question]);
+});
+
+it("shows how many parts are complete and each suggestion as it arrives, with Accept off until the end", async () => {
+  const { hold, waiting, open } = gate();
+  await buildLong(hold);
+  await waitFor(() => expect(waiting.size).toBe(3));
+  expect(status()).toContain(SUGGEST_TEXT.progress(0, 3));
+  open("4. Notes");
+  await waitFor(() => expect(status()).toContain(SUGGEST_TEXT.progress(1, 3)));
+  expect(names()).toEqual([CRIME.question]);
+  expect(accept(CRIME.question).disabled).toBe(true);
+  open("2. Premises");
+  await waitFor(() => expect(names()).toEqual([AGE.question, CRIME.question]));
+  open("1. Proposer");
+  await finished();
+  expect(accept(CRIME.question).disabled).toBe(false);
+});
+
+it("keeps the other parts when one fails, names its sections, and tries only that part again", async () => {
+  let isFailing = true;
+  const api = await buildLong((body) => (isFailing && partOf(body).includes("2. Premises") ? modelFailure(3046) : answerFor(body)));
+  await finished();
+  expect(names()).toEqual([CRIME.question]);
+  const missing = screen.getByRole("list", { name: SUGGEST_TEXT.missing });
+  expect(missing.textContent).toContain('"2. Premises", "3. Heating"');
+  expect(missing.textContent).not.toContain("1. Proposer");
+  expect(status()).toContain(SUGGEST_TEXT.notRead(2));
+  fireEvent.click(accept(CRIME.question));
+  isFailing = false;
+  fireEvent.click(button(SUGGEST_TEXT.again));
+  await waitFor(() => expect(names()).toEqual([AGE.question, CRIME.question]));
+  await finished();
+  expect(api.bodies("build-suggest")).toHaveLength(4);
+  expect(row(CRIME.question).getByText(SUGGEST_TEXT.accepted)).toBeTruthy();
+  expect(screen.queryByRole("list", { name: SUGGEST_TEXT.missing })).toBeNull();
+});
+
+it("tries a part with no answer in time one more time, in two halves", async () => {
+  const late = () => json(503, { error: "unavailable", message: "The model is not available now." });
+  const api = await buildLong((body) => (partOf(body).includes("2. Premises") ? late() : answerFor(body)));
+  await finished();
+  const asked = (api.bodies("build-suggest")).map(partOf);
+  expect(asked.filter((part) => part.includes("2. Premises") || part.includes("3. Heating")).sort()).toEqual(["2. Premises", "2. Premises,3. Heating", "3. Heating"]);
+  expect(screen.getByRole("list", { name: SUGGEST_TEXT.missing }).textContent).toBe(`"2. Premises": ${SUGGEST_TEXT.time}`);
+});
+
+it("stops each call, names the parts that did not arrive, and goes on with them only", async () => {
+  const { hold, waiting, open } = gate();
+  let isHeld = true;
+  const api = await buildLong((body) => (isHeld ? hold(body) : answerFor(body)));
+  await waitFor(() => expect(waiting.size).toBe(3));
+  open("4. Notes");
+  await waitFor(() => expect(names()).toEqual([CRIME.question]));
+  fireEvent.click(button(SPEC_BUILD_TEXT.stop));
+  expect(api.calls.filter(({ init }) => (JSON.parse(String(init.body)) as ActBody).task === "build-suggest").every(({ init }) => init.signal!.aborted)).toBe(true);
+  expect(screen.getByRole("list", { name: SUGGEST_TEXT.missing }).children).toHaveLength(2);
+  isHeld = false;
+  fireEvent.click(button(SUGGEST_TEXT.again));
+  await waitFor(() => expect(names()).toEqual([AGE.question, CRIME.question]));
+  expect(api.bodies("build-suggest")).toHaveLength(5);
+});
+
+it("ends the session one time when each part gets a 401", async () => {
+  const ended = vi.fn();
+  await buildLong(() => json(401, { error: "unauthorized" }), ended);
+  await finished();
+  expect(ended).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("list", { name: SUGGEST_TEXT.missing }).children).toHaveLength(3);
+});
+
+it("tells the person before Accept that two suggestions can be the same", async () => {
+  const country = { ...CRIME, question: "In which country is the property?", controlType: "Text" };
+  const place = { ...AGE, question: "Is the property in Wales?", controlType: "YesNo" };
+  await buildLong((body) => sectionReply({ suggestions: partOf(body).includes("2. Premises") ? [place] : partOf(body).includes("4. Notes") ? [country] : [], notes: [] }));
+  await finished();
+  expect(row(place.question).getByText(SUGGEST_TEXT.near(country.question))).toBeTruthy();
+  expect(row(country.question).getByText(SUGGEST_TEXT.near(place.question))).toBeTruthy();
+  fireEvent.click(accept(place.question));
+  expect(row(country.question).queryByText(SUGGEST_TEXT.near(place.question))).toBeNull();
+  expect(row(country.question).getByText(SUGGEST_TEXT.like(place.question))).toBeTruthy();
 });
