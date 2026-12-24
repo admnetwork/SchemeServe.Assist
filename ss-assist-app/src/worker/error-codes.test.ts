@@ -5,7 +5,7 @@ import { errorCodeOf } from "../domain/session-log/log";
 // Each error code of the Worker is in the list of the session log (slice 13 Task 21). A code that is not there shows as
 // "other", so the log does not say what failed. Add a new code to ERROR_CODES in src/domain/session-log/log.ts.
 
-const files = import.meta.glob<string>("./**/*.ts", { query: "?raw", import: "default", eager: true });
+const files = import.meta.glob<string>(["./**/*.ts", "!./**/*.test.ts"], { query: "?raw", import: "default", eager: true });
 const sources = Object.entries(files).filter(([file]) => !file.includes(".test."));
 
 // The forms that give a code to the browser: {error: "code"}, a refusal with a status and a code, a status table, and the
@@ -23,7 +23,7 @@ const codes = [...new Set([...sources.flatMap(([, source]) => codesOf(source)), 
 
 describe("the error codes of the Worker", () => {
   it("finds the codes of each form", () => {
-    expect(codes).toEqual(expect.arrayContaining(["invalid_proposal", "access_unavailable", "unauthenticated", "too_long", "unsupported_type", "no-binding", "time-limit"]));
+    expect(codes).toEqual(expect.arrayContaining(["access_unavailable", "unauthenticated", "too_long", "unsupported_type", "no-binding", "time-limit"]));
     expect(codes.length).toBeGreaterThan(30);
   });
 

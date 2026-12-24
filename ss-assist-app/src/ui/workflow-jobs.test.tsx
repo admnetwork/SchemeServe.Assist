@@ -11,7 +11,7 @@ import type { Proposal, Source } from "../domain/proposal";
 import { App } from "./App";
 import { USAGE_ROUTE } from "./usage/job";
 
-// Slice 14 Task 13: the usage jobs of the echo loop, the scheme edit, the rules requests, and the case requests, in the
+// Slice 14 Task 13: the usage jobs of the scheme edit, the rules requests, and the case requests, in the
 // whole app. One request in words is one job. All names and values are synthetic.
 
 const SESSION_URL = "/apps/assist/api/session";
@@ -71,22 +71,6 @@ function caseRecord(status: string): Json {
     totalPremium: 120,
   };
 }
-
-// The echo act route: a proposal in the shape that the Worker returns.
-const echoReply: FetchHandler = (_url, init) => {
-  const body = JSON.parse(String(init.body)) as { message: string; sources: Omit<Source, "id">[] };
-  const proposal: Proposal = {
-    id: `p-${body.message}`,
-    title: body.message,
-    environment: "dev",
-    accountId: "7",
-    context: { sources: body.sources.map((source, index) => ({ id: `source-${index + 1}`, ...source })), notRead: [] },
-    action: { method: { kind: "model", model: MODEL, task: "echo", durationMs: 1 }, coverage: [], evidence: [{ kind: "model-reply", quote: "Echo" }], questions: [], issues: [] },
-    change: { steps: [] },
-    result: null,
-  };
-  return json(200, proposal);
-};
 
 // A small SchemeServe double with one scheme and one case. acts holds the replies of the act route, in order.
 function server(extra: Record<string, FetchHandler> = {}) {
@@ -215,26 +199,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-});
-
-describe("the job of an echo message", () => {
-  it("opens at the send, and ends at the reply", async () => {
-    const api = server();
-    await start(api);
-    const before = api.calls.length;
-    api.acts.push(echoReply, failedReply);
-    await send("Synthetic");
-    await heading("Proposal 1: Synthetic");
-    await ended(api, 1);
-    await send("Again");
-    await ended(api, 2);
-    expect(outcomes(api)).toEqual(["echo not-confirmed", "echo failed"]);
-    // Each message reads the user again and makes one act call, both with the id of its own job.
-    const [first, second] = summariesOf(api).map(({ jobId }) => jobId);
-    expect(first).not.toBe(second);
-    expect(jobIdsOf(api.calls.slice(0, before)).filter((id) => id !== undefined)).toEqual([]);
-    expect(jobIdsOf(api.calls.slice(before))).toEqual([first, first, second, second]);
-  });
 });
 
 describe("the job of a scheme edit", () => {

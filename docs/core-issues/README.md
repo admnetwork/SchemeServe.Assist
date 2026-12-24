@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: Core Requests
-description: The index of backend changes that Assist asks of SchemeServe.Core, R1 to R25, with a link to the detail of each.
+description: The index of backend changes that Assist asks of SchemeServe.Core, R1 to R26, with a link to the detail of each.
 tags: [api, reference]
 timestamp: 2026-12-01T00:00:00Z
 ---
@@ -38,3 +38,4 @@ Give the next request the next free number.
 | R22 | Administrators can write a rate (`POST /rates`, `PATCH /rates/{id}`). Feature request. | [R22](/docs/core-issues/r22-rate-write-for-administrators.md) | Stub. Not raised yet. An AdmSuperUser can write rates now. |
 | R24 | A lookup column in a visible table with no rows does not fail `validate-all` or `POST /quote`. | [R24](/docs/core-issues/r24-empty-table-lookup-column-fails.md) | Stub. Not raised yet. Blocks a quote of scheme 89660 on dev. |
 | R25 | A lookup answer with the character "/" passes the check of a quote. | [R25](/docs/core-issues/r25-lookup-answer-with-slash.md) | Stub. Not raised yet. 4 of the 6 lookups of the Acturis workbooks have such answers. |
+| R26 | `POST /quote/{id}:proceed` checks the present status before it sets Pending. Possible security gap. | [R26](/docs/core-issues/r26-proceed-no-status-check.md) | Stub. Not raised yet. Not proved with a call. |

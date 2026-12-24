@@ -6,7 +6,6 @@ import { isAdmSuperUser } from "../client/claims";
 import type { Session } from "../client/session";
 import { sessionLog } from "../client/session-log";
 import type { Source } from "../domain/proposal";
-import { recordText } from "../domain/rule-test/case";
 import type { SchemeChoice } from "./FindScheme";
 import { CaseColumn, CaseContext } from "./case/CaseContext";
 import { caseSchemeSet, useCaseQuestions } from "./case/useCaseQuestions";
@@ -17,7 +16,7 @@ import { openCaseReply, useOpenCase } from "./case/useOpenCase";
 import { PICKER_TEXT, StatusPicker } from "./case/StatusPicker";
 import { StatusResult } from "./case/StatusResult";
 import { confirmTail, STATUS_TEXT } from "./case/status-step";
-import { useStatusChange } from "./case/useStatusChange";
+import { accessRecordOf, statusRefusal, useStatusChange } from "./case/useStatusChange";
 import { useCaseRequest } from "./case/useCaseRequest";
 import { CASE_REQUEST_TEXT, proposeReply } from "./case/case-request-text";
 import type { OpenCase } from "./case/useOpenCase";
@@ -45,14 +44,13 @@ import { IngestColumn } from "./ingest/IngestColumn";
 import { adjustmentOffer } from "./ingest/adjustment-offer";
 import { renewalOffer } from "./ingest/renewal-offer";
 import { SubmissionSource } from "./ingest/SubmissionSource";
-import { useIngest } from "./ingest/useIngest";
+import { INGEST_TEXT, useIngest } from "./ingest/useIngest";
 import { useQuoteWrite } from "./ingest/useQuoteWrite";
 import { knownValues } from "../domain/privacy/known-values";
 import { dockLine } from "./chat/chat-reply";
 import { useChatSettings } from "./chat/chat-settings";
 import { conversationText, feedbackReport } from "./chat/feedback";
 import type { FeedbackControl } from "./chat/FeedbackPanel";
-import type { ChangeControl } from "./chat/ChatControls";
 import { DATA_CHOICE_NOTE } from "./chat/ChatSettings";
 import type { SourceItem } from "./chat/SourcesPanel";
 import type { ReportControl } from "./chat/ReportPanel";
@@ -62,7 +60,7 @@ import { BUILD_VERSION } from "./build-version";
 import { chatViews, type ChatPage } from "./chat/tool-handlers";
 import { useChat, type KnownCase } from "./chat/useChat";
 import { useSources } from "./chat/useSources";
-import type { ChatProposal, ChatState, SubmissionData } from "../domain/chat/tool";
+import type { ChatProposal, ChatState, StatusProposed, SubmissionData } from "../domain/chat/tool";
 import { Composer } from "./Composer";
 import { namesForSpeech } from "../domain/voice/names";
 import { MICROPHONE_OFF, useDictation } from "./voice/useDictation";
@@ -136,7 +134,7 @@ export type LoopWorkspaceProps = {
   chat?: boolean;
 };
 
-// The subject bar and the workspace with the loops of this session: the echo loop, open a scheme, scheme edit, the
+// The subject bar and the workspace with the loops of this session: open a scheme, scheme edit, the
 // rules view with its requests in words, and the compare of two versions.
 // The loop state lives here, above Workspace, so the draft and the messages stay when the composer moves to the dock and back.
 // All loops add to the one session list in useLoop.
@@ -186,6 +184,8 @@ const CHAT_VIEW_TEXT = {
   noScheme: "The page offers this panel only with no scheme open. To close the scheme, the person selects Start.",
   readOnly: "This session cannot write, so the page does not offer this panel.",
   noCase: "No case is open.",
+  quoteRuns: "The person confirmed the quote of this submission, so no new mapping starts.",
+  noStatus: "This session cannot write, so Assist does not change a status.",
 } as const;
 
 const BULK_OFF = "The check waits until the other work of the page ends.";
@@ -202,7 +202,7 @@ function joinContext(a: FindReads, b: FindReads): FindReads {
   return { sources: [...a.sources, ...b.sources], notRead: [...a.notRead, ...b.notRead] };
 }
 export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width, storage, chat: chatOn = false }: LoopWorkspaceProps) {
-  const loop = useLoop({ session, fetch, onSessionEnded });
+  const loop = useLoop({ session });
   const scheme = useOpenScheme({ session, fetch, onSessionEnded, loop });
   // Browser storage of the import and of the write plan: the import map, the kept choices of the mapping review, and
   // the stored write plan of a scheme edit. Ids, names, hashes, and scheme configuration only.
@@ -325,8 +325,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     openCase: cases.openCase,
     isOpen: cases.isOpen,
     readCaseAgain: async (caseId, client) => {
-      await openCaseNow(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" }, client);
+      const result = await openCaseNow(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" }, client);
+      return result.kind === "open" ? result.openCase : undefined;
     },
+    pickAgain: (target, again) => void pickStatus(target, undefined, again),
   });
   // The consequences block of each status proposal: the rule test of the case at the target status. Plan Task 11.
   const consequences = useConsequences({ session, fetch, onSessionEnded });
@@ -409,7 +411,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   const endorsementWriter = useEndorsementWrite({ session, fetch, confirmer, queue: exporter.queue, storage: mapStorage });
   // An import run waits for the lock of the browser before its Confirm starts. importRun.running covers that wait.
   // An endorsement load waits for the lock of the browser too (endorsementWriter.running).
-  const importOff = loop.busy || edit.busy || confirmer.running || importRun.running || endorsementWriter.running || loop.view.kind === "running";
+  const importOff = edit.busy || confirmer.running || importRun.running || endorsementWriter.running || loop.view.kind === "running";
   // The controls that close a build are off while it makes a call, and while an import writes a build that is only in this
   // page.
   const buildHeld = buildOpen && (activity.running || (importOff && activity.results !== undefined));
@@ -582,10 +584,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   const caseSchemeRef = caseSchemeId === subjectSchemeId ? subjectRef : undefined;
   // A pick of a status: from the picker, or from a request in words with the case that it opened. Both build the
   // proposal through the same pick, so before comes from the record, and start the consequences block.
-  function pickStatus(target: TargetStatus, via?: Parameters<typeof statusChange.pick>[1]) {
-    const openCase = via?.openCase ?? cases.openCase;
-    const id = statusChange.pick(target, via);
-    if (id !== undefined && openCase) consequences.start(id, openCase, target, { rulesData: rules.data, schemeRef: caseSchemeRef }, via && caseJobs.clientOf(via.job));
+  function pickStatus(target: TargetStatus, via?: Parameters<typeof statusChange.pick>[1], byChat?: Parameters<typeof statusChange.pick>[2]) {
+    const openCase = via?.openCase ?? byChat?.openCase ?? cases.openCase;
+    const id = statusChange.pick(target, via, byChat);
+    const job = via?.job ?? byChat?.job;
+    if (id !== undefined && openCase) consequences.start(id, openCase, target, { rulesData: rules.data, schemeRef: caseSchemeRef }, job && caseJobs.clientOf(job));
     return id;
   }
   // A request in words on cases, while the find panel, the case view, or a status proposal shows (Task 16).
@@ -597,6 +600,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     context: () => ({
       environment,
       canWrite: !readOnly,
+      accessGroup: session.identity.accessGroup,
       schemeId: scheme.subject?.schemeId ?? null,
       caseId: cases.openCase?.caseId ?? null,
     }),
@@ -641,6 +645,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         if (!openCase || openCase.caseId !== caseId) {
           return stop(`Case ${caseId} did not open. ${CASE_REQUEST_TEXT.noProposal} Send the request again.`);
         }
+        const refusal = statusRefusal(session, request.status, openCase);
+        if (refusal !== undefined) return stop(`${CASE_REQUEST_TEXT.noProposal} ${refusal}`);
         const id = pickStatus(request.status, {
           openCase,
           method,
@@ -655,17 +661,17 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // case by itself while the rules view shows (useRuleTest). The tab changes only when the rules view shows.
   const showTestTab = requests.showTest;
   async function testRulesOnCase(ref: OpenSchemeRef) {
-    if (confirmer.running || loop.busy) return;
+    if (confirmer.running) return;
     if (await rules.open(ref)) showTestTab();
   }
   // While a loop or a Confirm runs, the case chip does nothing.
-  const showCaseOff = confirmer.running || loop.busy || view.kind === "running" || buildHeld;
+  const showCaseOff = confirmer.running || view.kind === "running" || buildHeld;
   // "Compare versions" in the subject bar: the compare view of the open scheme takes the proposal column.
   const compareSchemeId = scheme.subject?.schemeId;
   const startCompare = versions.start;
   const showCompare = loop.showCompare;
-  // It is off while any run is in progress: an open, a scheme edit, a Confirm, or the echo loop.
-  const compareOff = loop.busy || edit.busy || confirmer.running || scheme.status === "opening" || view.kind === "running";
+  // It is off while any run is in progress: an open, a scheme edit, or a Confirm.
+  const compareOff = edit.busy || confirmer.running || scheme.status === "opening" || view.kind === "running";
   // The test of the ingestion with a made-up document (slice 13 Task 39). Its known answers stay in its React state only.
   const showScore = () => {
     if (!loop.showIngest()) return false;
@@ -709,7 +715,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // Slice 7 Task 19: with a scheme open, a rules card of Context opens the rules view of that scheme. The control is off
   // while a loop or a Confirm runs. While the rules view shows, the cards have no Rules control.
   const openRef = view.kind === "rules" ? undefined : scheme.editBase?.scheme;
-  const rulesOff = confirmer.running || loop.busy;
+  const rulesOff = confirmer.running;
   const rulesControl = useMemo<RulesControl | undefined>(
     () =>
       openRef
@@ -774,17 +780,23 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     const isDraft = (item: (typeof loop.proposals)[number]) => item.proposal.id !== item.scheme?.openId && !confirmer.runs.has(item.proposal.id);
     return loop.proposals.filter(({ proposal: { id } }) => edit.isCurrent(id)).at(-1) ?? (shown && isDraft(shown) ? shown : undefined);
   };
-  // The draft that a new request of the chat replaces. A proposal with a finished run is not open, also when its save failed.
+  // The status proposal that waits for the person, from the chat or from the status picker.
+  const statusOpen = (): number | undefined => {
+    const id = statusChange.openProposal();
+    return id === undefined || confirmer.runs.has(id) ? undefined : loop.proposals.find(({ proposal }) => proposal.id === id)?.number;
+  };
+  // The draft that a new request of the chat replaces. A proposal with a finished run is not open, also when its save failed. A
+  // scheme edit does not replace a status proposal.
   const chatDraft = (): number | undefined => {
     const open = openDraft();
-    return open && confirmer.runs.get(open.proposal.id)?.kind !== "finished" ? open.number : undefined;
+    return open && !statusChange.isStatusProposal(open.proposal.id) && confirmer.runs.get(open.proposal.id)?.kind !== "finished" ? open.number : undefined;
   };
   // What became of each proposal of the chat. The step that saves the question set decides. With no such step, all steps decide.
   const chatProposals = (): ChatProposal[] => {
-    const open = chatDraft();
+    const open = [chatDraft(), statusOpen()];
     const stateOf = ({ number, proposal: { id, change } }: (typeof loop.proposals)[number]): ChatProposal["state"] => {
       const run = confirmer.runs.get(id);
-      if (run?.kind !== "finished") return number === open || run ? "open" : "closed";
+      if (run?.kind !== "finished") return open.includes(number) || run ? "open" : "closed";
       const { steps } = run.run.result;
       const save = change.steps.findIndex(({ operation }) => operation === "question-set.save");
       return (save === -1 ? steps : steps.slice(save, save + 1)).every(({ state }) => state === "done") ? "saved" : "not-saved";
@@ -821,13 +833,6 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     return unsentText();
   };
   const chatPage = useRef<ChatPage | undefined>(undefined);
-  // The view that a tool of the chat opened. While it shows, the composer still sends to the chat, and not to the requests in
-  // words of that view, and the box names its receiver. Temporary until Task 17, when the chat gets each message.
-  const [viewByChat, setViewByChat] = useState<typeof view.kind | undefined>(undefined);
-  useEffect(() => {
-    // Clear only the value of this render. A tool can set the next view before this effect runs, and that value must stay.
-    if (view.kind !== "running" && view.kind !== viewByChat) setViewByChat((now) => (now === viewByChat ? undefined : now));
-  }, [view.kind, viewByChat]);
   const { accountId, userId } = session.identity;
   const chatSettings = useChatSettings(mapStorage, `${environment}/${accountId}/${userId}`);
   // The sources that the person shares with the chat (slice 13 Task 14). Each part is that of this moment.
@@ -883,11 +888,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     onStart: () => {
       chatOpened.current = scheme.openCount();
     },
-    state: () => ({ environment, scheme: scheme.openChoice(), opening: scheme.openingChoice(), openBlocked: chatBlockNow.current(), viewBlocked: chatPage.current?.blocked(), writing: chatPage.current?.writing, draft: chatPage.current?.draft, proposals: chatPage.current?.proposals, openId: scheme.openCount(), shares: sources.now(), ...caseOfChat(), submission: submissionNow() }),
+    state: () => ({ environment, scheme: scheme.openChoice(), opening: scheme.openingChoice(), openBlocked: chatBlockNow.current(), viewBlocked: chatPage.current?.blocked(), writing: chatPage.current?.writing, draft: chatPage.current?.draft, openStatus: chatPage.current?.openStatus, openQuote: chatPage.current?.submission.quote?.waits, proposals: chatPage.current?.proposals, openId: scheme.openCount(), shares: sources.now(), ...caseOfChat(), submission: submissionNow() }),
     openScheme: async (choice, client, signal) => {
       // The person can start other work while the tool reads the scheme record.
       if (signal.aborted || chatBlockNow.current() !== undefined || sources.now().scheme === 0) return false;
-      const before = view.kind;
       return sources.byTool(async () => {
         const opening = scheme.open(choice, client);
         const count = scheme.openCount();
@@ -900,7 +904,6 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         signal.removeEventListener("abort", cancel);
         // The next call reads the state of the page, so let the page render the open scheme first.
         await new Promise((resolve) => setTimeout(resolve, 0));
-        if (opened !== undefined && before !== "proposal") setViewByChat("proposal");
         return opened !== undefined;
       });
     },
@@ -925,6 +928,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       return result;
     });
   }
+  // The quote of the page for the chat: counts only (slice 13 Task 17).
+  const quoteWaits = quoteWrite.proposal !== null && !quoteWrite.confirmed && !quoteWrite.outdated;
+  const quoteNow = (): ChatPage["submission"]["quote"] => {
+    const now = ingest.state;
+    if (now.kind === "empty") return undefined;
+    const { openDecisions = 0, openFacts = 0, openRequestIssues = 0 } = ingest.quote ?? {};
+    return { form: now.submission === null, stage: now.kind, openDecisions, openFacts, issues: openRequestIssues, check: ingest.check.kind, waits: quoteWaits, confirmed: quoteWrite.confirmed };
+  };
   // Why no scheme edit can start now. The words of the person belong to the scheme that was open when the person sent them.
   const chatEditBlock = (): string | undefined => {
     if (scheme.openCount() !== chatOpened.current) return CHAT_EDIT_TEXT.byHand;
@@ -932,28 +943,18 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     if (scheme.isRetired(scheme.editBase)) return SAVE_TEXT.reload;
     return edit.busy ? CHAT_EDIT_TEXT.busy : undefined;
   };
-  // Temporary until Task 17, when the chat can propose a status change. The choice goes back to "Ask" when another case opens.
   const openCaseId = cases.openCase?.caseId;
-  const [changeCaseFor, setChangeCaseFor] = useState<number | undefined>(undefined);
-  useEffect(() => setChangeCaseFor(undefined), [openCaseId]);
-  const changeCaseChosen = changeCaseFor !== undefined && changeCaseFor === openCaseId;
   const composer = useComposerSender({
     viewKind: view.kind,
-    byChat: view.kind === viewByChat,
     scheme,
     rulesRead: rules.data !== undefined,
     statusProposal: shown !== undefined && statusChange.isStatusProposal(shown.proposal.id),
     buildOpen,
-    caseOpen: cases.openCase !== undefined,
-    changeCase: changeCaseChosen,
     chatNote: chatSettings.data === undefined ? DATA_CHOICE_NOTE : undefined,
-    senders: { echo: loop.send, schemeEdit: edit.send, rules: requests.send, cases: caseRequest.send, ...(chatOn ? { chat: chat.send } : {}) },
+    senders: { schemeEdit: edit.send, rules: requests.send, cases: caseRequest.send, ...(chatOn ? { chat: chat.send } : {}) },
     setDraft: loop.setDraft,
     say: loop.say,
   });
-  const change: ChangeControl | undefined = composer.caseChoice
-    ? { on: changeCaseChosen, set: (on) => setChangeCaseFor(on ? openCaseId : undefined) }
-    : undefined;
   // The sources panel has only what is open.
   const shares = sources.now();
   const sourceItems: SourceItem[] = [
@@ -1004,16 +1005,16 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     onValue: loop.setDraft,
     names: () => namesForSpeech(scheme.openedSet?.schemeId === subjectSchemeId ? scheme.openedSet?.set : undefined),
     blocked: () => {
-      if (!composer.toChat) return undefined;
+      if (!chatOn) return undefined;
       const data = chatSettings.dataNow();
       return data === undefined ? MICROPHONE_OFF : data === "hide" ? chat.whyNot() : undefined;
     },
   });
   // Before the data choice, the line shows only where the microphone can start.
-  const asSpoken = chatSettings.data === "hide" || (chatSettings.data === undefined && !composer.toChat);
-  const voice = { dictation, off: composer.toChat && chatSettings.data === undefined ? MICROPHONE_OFF : undefined, asSpoken };
+  const asSpoken = chatSettings.data === "hide";
+  const voice = { dictation, off: chatSettings.data === undefined ? MICROPHONE_OFF : undefined, asSpoken };
   const composerBusy =
-    loop.busy || edit.busy || requests.busy || caseRequest.busy || chat.busy || (subject !== undefined && scheme.status === "opening");
+    edit.busy || requests.busy || caseRequest.busy || chat.busy || (subject !== undefined && scheme.status === "opening");
 
   const loadedCase = ruleTest.view.kind === "loaded" ? ruleTest.view : undefined;
   // The run of a test request starts once its case is loaded. A read that fails or is refused ends the wait, and the
@@ -1131,6 +1132,22 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     proposals: chatProposals(),
     editBlocked: chatEditBlock,
     edit: edit.sendFromChat,
+    openStatus: statusOpen(),
+    statusRefusal: (status, openCase) => statusRefusal(session, status, openCase),
+    pickStatus: readOnly
+      ? CHAT_VIEW_TEXT.noStatus
+      : (status, pick) => {
+          const job = caseJobs.open();
+          let made: StatusProposed | undefined;
+          pickStatus(status, undefined, { ...pick, job, shown: (number, ready, warnings) => (made = { proposal: number, warnings, blocked: !ready }) });
+          if (!made) caseJobs.end(job, "not-confirmed");
+          return made;
+        },
+    submission: {
+      map: quoteWrite.confirmed || quoteWrite.running ? CHAT_VIEW_TEXT.quoteRuns : ingest.mapOffer === undefined ? INGEST_TEXT.mapNothing : (ingest.mapOffer.off ?? (() => ingest.mapOpen(true))),
+      startForm: () => ingest.startForm(true),
+      quote: quoteNow(),
+    },
     scheme: subjectRef,
     openCase: cases.openCase,
     view: view.kind,
@@ -1145,7 +1162,6 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       setFindTab(tab);
       return loop.showFind();
     },
-    tookView: setViewByChat,
     showCompare,
     openCaseById: openCaseByChat,
     forms: forms.byTool,
@@ -1166,7 +1182,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       }
     : undefined;
   // The submission card is off while a run is in progress. With no scheme open the status stays "opening", so compareOff is no guide.
-  const submissionOff = loop.busy || edit.busy || confirmer.running || view.kind === "running";
+  const submissionOff = edit.busy || confirmer.running || view.kind === "running";
   let context = <NothingRead />;
   let proposal: ReactNode = <EmptyProposal onRules={findForRules} onSubmission={submissionOff ? undefined : findForSubmission} onImport={onImport} onBuild={onBuild} />;
   // Only the rules view and the find panel give a rail. Below 1000 their Context then collapses to the rail first.
@@ -1194,7 +1210,6 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     // The case view has no proposal, artboard C03. Context lists the record, the client, the history, the answers, and the
     // referrals of the open case.
     context = <CaseContext state={cases.state} questions={caseQuestions} />;
-    const openStatus = cases.openCase ? recordText(cases.openCase.record, "Status") : null;
     proposal = (
       <CaseColumn
         state={cases.state}
@@ -1202,9 +1217,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         readOnly={readOnly}
         statusControl={
           <StatusPicker
-            current={openStatus}
+            record={cases.openCase ? accessRecordOf(cases.openCase) : { status: null, referred: false, laterQuote: false }}
+            accessGroup={session.identity.accessGroup}
             onPick={(target) => pickStatus(target)}
-            offReason={confirmer.running || loop.busy ? PICKER_TEXT.busy : undefined}
+            offReason={confirmer.running ? PICKER_TEXT.busy : undefined}
           />
         }
         onTestRules={caseSchemeRef ? () => void testRulesOnCase(caseSchemeRef) : undefined}
@@ -1518,6 +1534,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
             />
           ) : undefined
         }
+        fromChat={shown.fromChat}
         confirmText={
           <>
             {STATUS_TEXT.confirmLead} <EnvTag environment={shownProposal.environment} />
@@ -1702,7 +1719,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         conversation={
           <Conversation environment={environment} messages={loop.messages} chat={chatOn} />
         }
-        composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, reset: chat.reset && newConversation, to: composer.to, offerOff: chatSettings.data === undefined, settings: composer.toChat ? chatSettings : undefined, change, sources: composer.toChat || chat.busy || chat.offer ? { items: sourceItems, set: sources.set, shareAll: sources.shareAll } : undefined, feedback, report } : undefined} />}
+        composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, reset: chat.reset && newConversation, offerOff: chatSettings.data === undefined, settings: chatSettings, sources: { items: sourceItems, set: sources.set, shareAll: sources.shareAll }, feedback, report } : undefined} />}
         lastReply={lastReply}
         messageCount={1 + loop.messages.length}
         context={

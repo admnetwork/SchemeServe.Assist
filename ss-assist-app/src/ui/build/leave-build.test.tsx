@@ -7,7 +7,7 @@ import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-f
 import { PLAN, REPLIES, SPEC, planReply, sectionReply, type ActBody } from "../../../test/spec-build";
 import { addDoneBatch, addEntry, emptyImportMap, saveImportMap, withTotal, type ImportMap } from "../../domain/bundle/import-map";
 import { mappingKey } from "../../domain/bundle/mapping";
-import type { Source } from "../../domain/proposal";
+import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { App } from "../App";
 import { MAP_FILE_TEXT } from "../bundle/useImportRun";
 import { BUILD_TEXT } from "./BuildPanel";
@@ -52,37 +52,34 @@ function send(text: string) {
   fireEvent.keyDown(message, { key: "Enter" });
 }
 
-// The reply of the echo task, for a proposal in History.
-function echo({ message, sources }: { message: string; sources: Omit<Source, "id">[] }): Response {
-  return json(200, {
-    id: `p-${message}`,
-    title: message,
-    environment: "dev",
-    accountId: "7",
-    context: { sources: sources.map((source, index) => ({ id: `source-${index + 1}`, ...source })), notRead: [] },
-    action: { method: { kind: "model", model: "synth-model", task: "echo", durationMs: 1 }, coverage: [], evidence: [{ kind: "model-reply", quote: `Echo: ${message}` }], questions: [], issues: [] },
-    change: { steps: [] },
-    result: null,
-  });
-}
+// A scheme whose open gives a proposal in History.
+const SCHEME_ROUTES: Record<string, () => Response> = {
+  "/schemes/": () => json(200, { skip: 0, size: 100, totalItemCount: 1, items: [{ schemeId: 71616, masterAccountId: 7, name: "Hello" }] }),
+  "/schemes/71616": () => json(200, { schemeId: 71616, masterAccountId: 7, name: "Hello" }),
+  "/questionsets/scheme/71616/saved": () => json(200, JSON.parse(validRaw)),
+};
 
-async function openBuild({ hold = {}, first, accessGroup = "Administrators" }: { hold?: Hold; first?: string; accessGroup?: string } = {}) {
+async function openBuild({ hold = {}, first, accessGroup = "Administrators" }: { hold?: Hold; first?: boolean; accessGroup?: string } = {}) {
   const api = fakeFetch((url, init) => {
     if (importHold.wait !== undefined) return importHold.wait.then((reply) => reply.clone());
     const { pathname } = new URL(url, "https://assist.test");
     if (pathname === "/insurers/" || pathname === "/datalookups/") return json(200, { skip: 0, size: 100, totalItemCount: 0, items: [] });
     if (url.endsWith("/api/session")) return json(200, { environment: "dev", accessGroup, userId: 42 });
     if (url.endsWith("/users/self")) return json(200, { firstname: "Test", surname: "Person" });
+    if (first && SCHEME_ROUTES[pathname]) return SCHEME_ROUTES[pathname]();
     if (!url.endsWith("/api/act")) return json(404, { error: "not_found" });
-    const body = JSON.parse(String(init.body)) as ActBody & { message: string; sources: Omit<Source, "id">[] };
+    const body = JSON.parse(String(init.body)) as ActBody;
     if (body.task === "build-plan") return hold.plan ?? planReply(PLAN);
     if (body.task === "build-page") return hold.section ?? sectionReply(REPLIES[body.section.title]);
-    return echo(body);
+    return json(400, { error: "bad_request" });
   });
   render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken({ AccessGroup: accessGroup })}`, hostname: "acme.dev.schemeserve.com" }} />);
   await screen.findByText("Test Person");
-  if (first !== undefined) {
-    send(first);
+  if (first) {
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Hello" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open Hello, id 71616" }));
     await screen.findByRole("button", { name: "History, 1 proposal" });
     await pressWhenOn("Start");
   }
@@ -141,7 +138,7 @@ describe("a typed message in the import view of a build", () => {
 describe("the controls that close the build view", () => {
   it.each(["plan", "section"] as const)("are off during the %s call, and come back after it", async (step) => {
     const wait = deferred<Response>();
-    const options = { hold: { [step]: wait.promise }, first: "Hello" };
+    const options = { hold: { [step]: wait.promise }, first: true };
     await (step === "plan" ? toPlan(options) : toBuild(options));
     await waitFor(() => expect(CONTROL_NAMES.map((name) => button(name).disabled)).toEqual([true, true, true]));
     expect(button("Open or find").title).toMatch(/busy/);
@@ -192,7 +189,7 @@ describe("the controls that close the build view", () => {
   ];
 
   it.each(CONTROLS)("%s asks before it drops a build with results", async (_name, use, shown) => {
-    await toBuild({ first: "Hello" });
+    await toBuild({ first: true });
     await finished();
     await waitFor(() => expect(CONTROL_NAMES.map((name) => button(name).disabled)).toEqual([false, false, false]));
     use();

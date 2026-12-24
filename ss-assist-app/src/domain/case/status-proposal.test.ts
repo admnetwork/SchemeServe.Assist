@@ -5,7 +5,7 @@ import { TARGET_STATUSES } from "./statuses";
 
 // A synthetic latest record. No value comes from inputs/.
 const RECORD: StatusRecord = { caseId: 910001, caseRecordId: 900101, status: "Quotation", referred: false };
-const DEV = { environment: "dev", accountId: 7, readOnly: false } as const;
+const DEV = { environment: "dev", accountId: 7, readOnly: false, accessGroup: "Administrators" } as const;
 
 describe("buildStatusProposal", () => {
   it.each(TARGET_STATUSES)("gives one step to %s that validateProposal accepts", (target) => {
@@ -30,13 +30,13 @@ describe("buildStatusProposal", () => {
   });
 
   it.each(["labs", "beta"] as const)("gives the step on %s with that base", (environment) => {
-    const p = buildStatusProposal(RECORD, "User Saved", { environment, accountId: 7, readOnly: false });
+    const p = buildStatusProposal(RECORD, "User Saved", { environment, accountId: 7, readOnly: false, accessGroup: "Administrators" });
     expect(p.change.steps[0].destination).toEqual({ environment, base: `https://api.${environment}.schemeserve.com`, accountId: "7" });
     expect(validateProposal(p, { readOnly: false })).toEqual([]);
   });
 
   it("gives the step on live with the live base when the session can write, with the email warning", () => {
-    const p = buildStatusProposal(RECORD, "User Saved", { environment: "live", accountId: 7, readOnly: false });
+    const p = buildStatusProposal(RECORD, "User Saved", { environment: "live", accountId: 7, readOnly: false, accessGroup: "Administrators" });
     expect(p.change.steps).toHaveLength(1);
     expect(p.change.steps[0].destination).toEqual({ environment: "live", base: "https://api.schemeserve.com", accountId: "7" });
     expect(p.change.steps[0].after).toEqual({ status: "User Saved" });
@@ -45,14 +45,14 @@ describe("buildStatusProposal", () => {
   });
 
   it("gives no step in a read-only session on live", () => {
-    const p = buildStatusProposal(RECORD, "User Saved", { environment: "live", accountId: 7, readOnly: true });
+    const p = buildStatusProposal(RECORD, "User Saved", { environment: "live", accountId: 7, readOnly: true, accessGroup: "Administrators" });
     expect(p.change.steps).toEqual([]);
     expect(p.action.issues.map((issue) => issue.id)).toContain("case-status:live");
     expect(validateProposal(p, { readOnly: false })).toEqual([]);
   });
 
   it("gives the seven status warnings as warn checks, and a shown warning does not block", () => {
-    const p = buildStatusProposal({ ...RECORD, referred: true }, "On Cover", { environment: "beta", accountId: 7, readOnly: false });
+    const p = buildStatusProposal({ ...RECORD, referred: true }, "On Cover", { environment: "beta", accountId: 7, readOnly: false, accessGroup: "Administrators" });
     const checks = p.action.checks ?? [];
     expect(checks).toHaveLength(7);
     expect(checks.every((check) => check.level === "warn")).toBe(true);
@@ -135,5 +135,28 @@ describe("withConsequenceChecks", () => {
   it("gives the proposal back unchanged when Assist has no counts", () => {
     const p = buildStatusProposal(RECORD, "User Saved", DEV);
     expect(withConsequenceChecks(p, INPUT, null)).toBe(p);
+  });
+});
+
+// Slice 13 Task 17.
+describe("the access group", () => {
+  const as = (accessGroup: string | undefined) => ({ ...DEV, accessGroup });
+
+  it("gives no step and a blocking reason for a status that the user cannot set", () => {
+    for (const [group, target, record] of [["Users", "Lapsed", RECORD], [undefined, "Pending", RECORD], ["Users", "On Cover", { ...RECORD, referred: true }], ["Users", "On Cover", { ...RECORD, laterQuote: true }]] as const) {
+      const p = buildStatusProposal(record, target, as(group));
+      expect(p.change.steps).toEqual([]);
+      expect(p.action.issues).toMatchObject([{ id: "case-status:access", blocking: true }]);
+      expect(p.action.checks).toHaveLength(7);
+    }
+  });
+
+  it("says that SchemeServe decides, for On Cover below Administrators only", () => {
+    const decides = (group: string, target: string) => buildStatusProposal(RECORD, target, as(group)).action.issues.map(({ reason, blocking }) => ({ reason, blocking }));
+    expect(decides("AgentPowerUsers", "On Cover")).toEqual([
+      { reason: "SchemeServe decides if you can put this case on cover, for example because of the scheme settings or an unpaid premium.", blocking: false },
+    ]);
+    expect(decides("AgentPowerUsers", "Pending")).toEqual([]);
+    expect(decides("Administrators", "On Cover")).toEqual([]);
   });
 });

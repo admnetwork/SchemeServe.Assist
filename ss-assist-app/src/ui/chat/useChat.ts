@@ -7,12 +7,13 @@ import { startLine } from "../../client/session-log";
 import { writeCount } from "../../client/write-count";
 import { UNKNOWN_LABEL, type ChatPrivacy } from "../../domain/chat/hide-request";
 import { CHAT_TOOLS, runCall, type ToolOutcome } from "../../domain/chat/registry";
-import { MAX_CALLS_PER_MESSAGE, type ChatMode, type ChatTurnMessage } from "../../domain/chat/request";
+import { caseFacts, MAX_CALLS_PER_MESSAGE, type ChatMode, type ChatTurnMessage } from "../../domain/chat/request";
 import { keepShared, sourcesOf, START_SHARES, type CallStamp, type Shares, type Stamp } from "../../domain/chat/sources";
 import { claimsProposal, noProposalResult } from "../../domain/chat/proposal-claim";
 import { conversationOf } from "../../domain/chat/said";
 import type { ChatPorts, ChatProposal, ChatState, SentCheck, OpenScheme, Personal, ToolCall } from "../../domain/chat/tool";
 import { openCase as openCaseTool } from "../../domain/chat/tools/views";
+import { proposeStatus } from "../../domain/chat/tools/propose-case";
 import { proposeScheme } from "../../domain/chat/tools/propose-scheme";
 import { openScheme as openSchemeTool, openSchemeKey, openSchemeMessages, readOpenScheme } from "../../domain/chat/tools/scheme";
 import { afterReply, continueTurn, MAX_CALLS_AT_ONCE, MAX_MODEL_CALLS, NEW_TURN, pauseBeforeRest, type CallContext, type PauseReason, type PauseStep, type RunStep, type TurnState } from "../../domain/chat/turn";
@@ -22,6 +23,7 @@ import { errorCodeOf, type ErrorCode } from "../../domain/session-log/log";
 import type { JobOutcome } from "../../domain/usage/event";
 import type { JobContext } from "../../domain/usage/job-context";
 import type { FromChat, Loop } from "../useLoop";
+import { localToday } from "../case/useCaseRequest";
 import { useJobs } from "../usage/useJobs";
 import { chatPorts, newReadStore, type ReadStore } from "./chat-ports";
 import { createReply, type ChatReply } from "./chat-reply";
@@ -418,8 +420,17 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
           }
           return shown;
         },
+        // Nothing of this goes to a model. The words show in the proposal only.
+        proposeStatus: async (wanted) => {
+          const shown = await shared.proposeStatus(wanted);
+          if (shown.ok) {
+            turn.proposed = shown.data.proposal;
+            made.current.set(shown.data.proposal, { message: wanted.message, changes: [`Status ${wanted.status}`] });
+          }
+          return shown;
+        },
       };
-      if (call.name === proposeScheme.name) turn.calledPropose = true;
+      if (call.name === proposeScheme.name || call.name === proposeStatus.name) turn.calledPropose = true;
       const saidFrom = firstHere();
       const outcome = await runCall(call, { ...stateNow(), hide: hides(), said, saidFrom, replied, proposed: turn.proposed }, { ...ports, views });
       if (endsPage(outcome)) return { outcome };
@@ -515,7 +526,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
           const sent: CallStamp = { shares, hidden: turn.hide };
           history.current = keepShared(history.current, stamps.current, shares, turn.hide, isTool);
           for (const message of history.current) for (const name of PERSONAL_SOURCES) if (stamps.current.results.get(message)?.shares[name]) used.current.add(name);
-          const body = { messages: history.current, mode: turn.mode, tools: CHAT_TOOLS.map((tool) => tool.name) };
+          const body = { messages: history.current, mode: turn.mode, tools: CHAT_TOOLS.map((tool) => tool.name), today: localToday(), ...caseFacts(latest.current.state()) };
           const reason = turn.hide ? whyNot() : undefined;
           // With no labels, sendChat sends nothing.
           const privacy: ChatPrivacy = turn.hide ? { data: "hide", labels: reason === undefined ? labels : undefined } : { data: "real" };
@@ -548,7 +559,8 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
           if (!isCurrent(turn) || asked === undefined) return;
           reply.set({ thinkingSince: undefined });
           if (asked.length === 0) {
-            const claims = turn.proposed === undefined && latest.current.state().draft === undefined && claimsProposal(turn.text, turn.calledPropose);
+            const { draft, openStatus, openQuote } = latest.current.state();
+            const claims = turn.proposed === undefined && draft === undefined && openStatus === undefined && !openQuote && claimsProposal(turn.text, turn.calledPropose);
             if (claims && !turn.corrected) {
               // The model goes on one time with the truth. The result has the form of the page's own results.
               turn.corrected = true;

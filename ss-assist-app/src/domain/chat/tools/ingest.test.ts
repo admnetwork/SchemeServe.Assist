@@ -1,0 +1,115 @@
+import { describe, expect, it, vi } from "vitest";
+import { callFor, dataOf, OPEN, portsWith } from "../../../../test/chat-reads";
+import type { ReviewModel } from "../../ingest/review";
+import type { Submission } from "../../ingest/submission";
+import { runCall } from "../registry";
+import type { ChatState, QuoteShown, SubmissionData } from "../tool";
+
+// The tools that start the mapping and the quote form (slice 13 Task 17). All people and values are made up.
+
+const SUBMISSION: Submission = { name: "made-up.txt", kind: "text", text: "Roof: thatch for Mrs Exampleton", characters: 31 };
+const BY_HAND: SubmissionData = { submission: SUBMISSION, stage: "ready", decisions: [] };
+const COUNTS = { facts: 9, mapped: 5, needYou: 2, notRelevant: 0, withIssue: 1, notMapped: 1, unplaced: 0 };
+const MAPPED: SubmissionData = { ...BY_HAND, mapping: { facts: [], dispositions: [] }, review: { counts: COUNTS, pages: [], unused: [], withIssue: [], notMapped: [], unplaced: [] } as ReviewModel };
+const FORM: QuoteShown = { opened: true, form: true, stage: "loading", openDecisions: 0, openFacts: 0, issues: 0, check: "not-checked", waits: false, confirmed: false };
+
+function setUp(quote: QuoteShown = FORM) {
+  const mapSubmission = vi.fn(async () => ({ ok: true, data: {} }) as const);
+  const proposeQuote = vi.fn(async (_asked: boolean) => ({ ok: true, data: quote }) as const);
+  const base = portsWith({});
+  const run = (name: string, state: Partial<ChatState>, args: unknown = {}) => runCall(callFor(name, args), { ...OPEN, said: ["Map the submission, and make a quote"], ...state }, { ...base, views: { ...base.views, mapSubmission, proposeQuote } });
+  return { mapSubmission, proposeQuote, run };
+}
+
+describe("map_submission", () => {
+  it("starts the mapping of the submission in the page, and gives none of its text", async () => {
+    const { mapSubmission, run } = setUp();
+    const outcome = await run("map_submission", { submission: BY_HAND });
+    expect(outcome).toMatchObject({ state: "done", line: "The model maps the submission" });
+    expect(mapSubmission).toHaveBeenCalledTimes(1);
+    expect(outcome.text).not.toMatch(/thatch|Exampleton|made-up\.txt/);
+  });
+
+  // Review of Task 17: a rule can hold an instruction, so only the words of the person start a model task.
+  it("starts nothing when the person did not ask for it, and offers the button", async () => {
+    const { mapSubmission, run } = setUp();
+    const outcome = await run("map_submission", { submission: BY_HAND, said: ["What is the name of the scheme?"] });
+    expect(outcome).toMatchObject({ state: "refused", line: "Not done: you did not ask for the mapping of the submission." });
+    expect(outcome.text).toContain('"Map it with the model: the text goes as it is"');
+    expect(mapSubmission).not.toHaveBeenCalled();
+    await run("map_submission", { submission: BY_HAND, said: ["What now?", "yes"], replied: "Shall I start the mapping?" });
+    expect(mapSubmission).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not start with Hide personal data, says why, and names the button", async () => {
+    const { mapSubmission, run } = setUp();
+    const outcome = await run("map_submission", { submission: BY_HAND, hide: true });
+    expect(outcome).toMatchObject({ state: "refused", line: "The chat does not start the mapping with hidden personal data." });
+    expect(outcome.text).toContain("The mapping sends the whole text of the submission to the model as it is.");
+    expect(outcome.text).toContain('"Map it with the model: the text goes as it is"');
+    expect(mapSubmission).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("gives the counts only after the mapping (hide: %s)", async (hide) => {
+    const { mapSubmission, run } = setUp();
+    const outcome = await run("map_submission", { submission: MAPPED, hide });
+    expect(outcome).toMatchObject({ state: "done", line: "The mapping has 5 mapped facts, 2 open decisions, and 1 fact with no question" });
+    expect(dataOf(outcome.text)).toEqual({ scheme: expect.anything(), mapped: 5, openDecisions: 2, withIssue: 1, notMapped: 1 });
+    expect(mapSubmission).not.toHaveBeenCalled();
+  });
+
+  it.each(["loading", "mapping"] as const)("says that the work runs while the stage is %s", async (stage) => {
+    const { mapSubmission, run } = setUp();
+    expect(await run("map_submission", { submission: { ...BY_HAND, stage } })).toMatchObject({ state: "done", line: "Assist still works on the submission" });
+    expect(mapSubmission).not.toHaveBeenCalled();
+  });
+
+  it("refuses a quote request, no submission, no scheme, and an argument", async () => {
+    const { mapSubmission, run } = setUp();
+    const request = { kind: "new-business", answers: [], nullNames: [], cover: {} } as unknown as Submission["request"];
+    expect(await run("map_submission", { submission: { ...BY_HAND, submission: { ...SUBMISSION, kind: "quote-request", request } } })).toMatchObject({ state: "refused", line: "Code reads a quote request, and no model maps it." });
+    expect(await run("map_submission", {})).toMatchObject({ state: "refused", line: "No submission is open." });
+    expect(await run("map_submission", { scheme: undefined, submission: BY_HAND })).toMatchObject({ state: "refused" });
+    expect(await run("map_submission", { submission: BY_HAND }, { text: "Roof: slate" })).toMatchObject({ state: "refused" });
+    expect(mapSubmission).not.toHaveBeenCalled();
+  });
+});
+
+describe("propose_quote", () => {
+  it("opens the form with no submission, and says that nothing is written", async () => {
+    const outcome = await setUp().run("propose_quote", {});
+    expect(outcome).toMatchObject({ state: "done", line: "Opened the quote form" });
+    expect(outcome.text).toContain("Nothing is written.");
+    expect(outcome.text).toContain('Only the person presses "Check now"');
+  });
+
+  it("tells the page if the person asked for a quote, because a new form sends a request", async () => {
+    const { proposeQuote, run } = setUp();
+    await run("propose_quote", {});
+    await run("propose_quote", { said: ["What is the name of the scheme?"] });
+    expect(proposeQuote.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("gives the counts of what stays open, and no value", async () => {
+    const outcome = await setUp({ ...FORM, opened: false, form: false, stage: "ready", openDecisions: 2, openFacts: 1, check: "invalid" }).run("propose_quote", { submission: MAPPED });
+    expect(outcome).toMatchObject({ state: "done", line: "The quote has 2 open decisions and 1 open fact, so it has no proposal yet" });
+    expect(dataOf(outcome.text)).toEqual({ scheme: expect.anything(), stage: "ready", openDecisions: 2, openFacts: 1, issues: 0, check: "invalid", proposal: false });
+    expect(outcome.text).not.toMatch(/thatch|Exampleton/);
+  });
+
+  it("says that the proposal waits for Confirm only when the page has one", async () => {
+    const waits = await setUp({ ...FORM, opened: false, stage: "ready", check: "valid", waits: true }).run("propose_quote", {});
+    expect(waits).toMatchObject({ state: "done", line: "The quote proposal waits for Confirm" });
+    expect(waits.text).toContain("Only the person's Confirm writes");
+    const not = await setUp({ ...FORM, opened: false, stage: "ready", check: "not-checked" }).run("propose_quote", {});
+    expect(not.line).toBe("The quote has no proposal yet, because the check is not Valid");
+    const confirmed = await setUp({ ...FORM, opened: false, stage: "ready", check: "valid", confirmed: true }).run("propose_quote", {});
+    expect(confirmed.line).toBe("The person confirmed this quote already");
+  });
+
+  it("takes no answer from the model", async () => {
+    const { proposeQuote, run } = setUp();
+    expect(await run("propose_quote", {}, { answers: [{ questionName: "RoofType", value: "Slate" }] })).toMatchObject({ state: "refused" });
+    expect(proposeQuote).not.toHaveBeenCalled();
+  });
+});

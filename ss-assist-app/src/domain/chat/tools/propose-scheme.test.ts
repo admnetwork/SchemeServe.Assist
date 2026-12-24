@@ -150,9 +150,9 @@ describe("propose_scheme_change", () => {
     expect(failure).toMatchObject({ state: "failed", line: "Made-up failure." });
   });
 
-  it("says in its description what goes, and is the one tool of its class", () => {
+  it("says in its description what goes, and is one of the three tools of its class", () => {
     const tools = CHAT_TOOLS.filter((tool) => tool.class === "propose");
-    expect(tools.map(({ name }) => name)).toEqual(["propose_scheme_change"]);
+    expect(tools.map(({ name }) => name)).toEqual(["propose_scheme_change", "propose_status_change", "propose_quote"]);
     expect(tools[0].description).toMatch(/words of the person/);
     expect(tools[0].description).toContain("a rule, an endorsement, a lookup, a rating, or a document");
   });

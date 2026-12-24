@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { growBlocks, readBlocks, readInline, type Blocks } from "./markdown-blocks";
+import { cpuTimer } from "../../../test/cpu-time";
 
 // The reader of the Markdown of a chat reply (slice 13 Task 10). It gives data only. Markdown.tsx makes the elements.
 // All texts are made up.
@@ -153,10 +154,10 @@ describe("readInline", () => {
   });
 
   it("stays fast with many marks that have no end", () => {
-    const start = performance.now();
+    const start = cpuTimer();
     readInline("** ` ``".repeat(100_000));
     readInline("a **b ".repeat(100_000));
     readInline(Array.from({ length: 1_000 }, (_, n) => "`".repeat(n + 1)).join(" "));
-    expect(performance.now() - start).toBeLessThan(5_000);
+    expect(start()).toBeLessThan(5_000);
   });
 });

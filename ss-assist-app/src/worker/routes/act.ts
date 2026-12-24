@@ -1,5 +1,4 @@
 // POST /apps/assist/api/act. The Act stage of the loop. The body names the task:
-// - No task: the echo task. The route calls the model once and returns a Proposal that passes validateProposal.
 // - task "scheme-edit": the route calls the model once for an ordered list of changes to a question set, and returns
 //   the parsed changes. It does not apply them. The browser applies each change, runs the checks, and builds one
 //   proposal for each change, in order (docs/specs/done/slice-2-scheme-edit-plan.md, Task 23).
@@ -56,12 +55,10 @@
 // It logs no request body, no field of the context, no image, no model text, and no token. It stores nothing.
 
 import { isEnvironmentName } from "../../domain/environments";
-import type { EnvironmentName } from "../../domain/environments";
 import { readCuratedContext, readListChanges, readPreviousProposal, type PreviousProposal } from "../../domain/change/context";
 import { CHANGES_SCHEMA } from "../../domain/change/one-change-schema";
 import { parseChanges, type ChangeSystemId, type OneChange } from "../../domain/change/one-change";
-import type { Issue, Proposal, Source } from "../../domain/proposal";
-import { validateProposal } from "../../domain/validate-proposal";
+import type { Issue } from "../../domain/proposal";
 import { originAllowed, type AccessAllowed, type AccessEnv } from "../access";
 import { ModelError, type ChatMessage, type Decider, type Model, type ModelErrorKind, type ModelReply, type ModelRequest, type ReasoningEffort } from "../model";
 import type { RouteObserver } from "../usage/collector";
@@ -179,7 +176,7 @@ export type WriteSubmissionReply = { blocks: SectionBlock[] | null; model: strin
 // holds one blocking issue. The part then has no answer. The Worker stores and logs none of the items.
 export type FindPersonalReply = { items: ModelItem[] | null; model: string; durationMs: number; issues: Issue[] };
 
-// One body limit for every task. Slice 0 sized 256 KiB for the echo body, which holds no scheme data.
+// One body limit for every task.
 // The curated context of a large question set can be larger. Nic chose one limit of 10 MiB for all tasks on
 // 2026-11-25. A larger body gets 413, and nothing is cut.
 export const MAX_BODY_BYTES = 10 * 1024 * 1024;
@@ -200,24 +197,6 @@ export const MAX_SUBMISSION_CHARS = 200_000;
 // far under it. The limit and the option words stay under MAX_BODY_BYTES, so a body at the limits never gets 413. A
 // test ties the limits together.
 export const MAX_PAGE_IMAGE_CHARS = PAGE_IMAGE_MAX_CHARS;
-const MAX_SOURCES = 50;
-const MAX_FIELDS = 1000;
-const MAX_SIZE_KEYS = 50;
-const MAX_TITLE_CHARS = 80;
-const MAX_NAME_CHARS = 80;
-
-// A source summary holds only these keys. Any other key gives 400, so that no record values arrive.
-// The browser builds each summary from fixed names and paths and from the field names and counts of a read.
-// It never builds a summary from record values.
-const SOURCE_KEYS: ReadonlySet<string> = new Set(["name", "environment", "path", "readAt", "size", "fields"]);
-const FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_.-]{0,99}$/;
-const API_PATH = /^\/[A-Za-z0-9_./-]{0,299}$/;
-const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
-const CONTROL = /[\u0000-\u001f\u007f]/;
-
-const SYSTEM_PROMPT =
-  "You are SchemeServe Assist. This is an echo test of the model connection. " +
-  "Restate the person's message in one short sentence. Do not add facts.";
 
 const UNREADABLE_CHANGE: Issue = {
   id: "act:unreadable-change",
@@ -344,13 +323,6 @@ const UNREADABLE_PERSONAL: Issue = {
   blocking: true,
 };
 
-const LOCAL_ACCOUNT_NOTE: Issue = {
-  id: "local:account",
-  title: "No verified account in local dev",
-  reason: "Local dev mode has no ss_access token, so the Worker has no account id. The proposal shows account 0. The UI holds the account of the own login.",
-  blocking: false,
-};
-
 function error(status: number, code: string, message: string): ActResult {
   return { status, body: { error: code, message } };
 }
@@ -368,57 +340,6 @@ export function isJson(request: Request): boolean {
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-// Return the sources, or a text that says why the input is not a valid list of source summaries.
-function readSources(value: unknown): Source[] | string {
-  if (!Array.isArray(value)) return "sources must be a list.";
-  if (value.length > MAX_SOURCES) return `sources can hold no more than ${MAX_SOURCES} items.`;
-  const sources: Source[] = [];
-  for (const [index, item] of value.entries()) {
-    const at = `Source ${index + 1}`;
-    if (!isObject(item)) return `${at} must be an object.`;
-    for (const key of Object.keys(item)) {
-      if (!SOURCE_KEYS.has(key)) return `${at} has a key that is not part of a source summary.`;
-    }
-    const { name, environment, path, readAt, size, fields } = item;
-    if (typeof name !== "string" || !name.trim() || name.length > MAX_NAME_CHARS || CONTROL.test(name))
-      return `${at} needs a name of no more than ${MAX_NAME_CHARS} characters.`;
-    if (!isEnvironmentName(environment)) return `${at} has an unknown environment.`;
-    if (typeof path !== "string" || !API_PATH.test(path) || path.includes("//") || path.includes(".."))
-      return `${at} needs an API path with no query.`;
-    if (typeof readAt !== "string" || !ISO_TIME.test(readAt) || !Number.isFinite(Date.parse(readAt)))
-      return `${at} needs readAt as an ISO 8601 time.`;
-    if (!isObject(size)) return `${at} needs size as an object of counts.`;
-    const sizeEntries = Object.entries(size);
-    if (sizeEntries.length > MAX_SIZE_KEYS) return `${at} has too many counts.`;
-    for (const [key, count] of sizeEntries) {
-      if (!FIELD_NAME.test(key) || typeof count !== "number" || !Number.isSafeInteger(count) || count < 0)
-        return `${at} has a size entry that is not a count.`;
-    }
-    const source: Source = {
-      id: `source-${index + 1}`,
-      name,
-      environment,
-      path,
-      readAt,
-      size: Object.fromEntries(sizeEntries) as Record<string, number>,
-    };
-    if (fields !== undefined) {
-      if (!Array.isArray(fields) || fields.length > MAX_FIELDS) return `${at} needs fields as a list of field names.`;
-      if (!fields.every((field) => typeof field === "string" && FIELD_NAME.test(field)))
-        return `${at} has an item in fields that is not a field name.`;
-      source.fields = [...fields] as string[];
-    }
-    sources.push(source);
-  }
-  return sources;
-}
-
-// The first line of the message that has text, cut to the title length.
-function titleOf(message: string): string {
-  const line = message.split(/\r?\n/).find((part) => part.trim() !== "")?.trim() ?? "";
-  return line.length <= MAX_TITLE_CHARS ? line : `${line.slice(0, MAX_TITLE_CHARS - 1).trimEnd()}…`;
 }
 
 export async function act(
@@ -439,16 +360,9 @@ export async function act(
 
   if (!isJson(request)) return error(415, "unsupported_media_type", "The request must be application/json.");
 
-  // Local dev mode takes the environment from the body, after the body is read. It is dev when the body has none.
-  let environment: EnvironmentName = "dev";
-  let accountId: string;
-  if (access === "local") {
-    accountId = "0";
-  } else {
+  if (access !== "local") {
     if (!isEnvironmentName(access.environment)) return error(500, "unknown_environment", "The Worker environment is not known.");
     if (access.accountId === null) return error(403, "no_account", "Your SchemeServe session has no account id.");
-    environment = access.environment;
-    accountId = String(access.accountId);
   }
 
   // Refuse a large body before the read when Content-Length states its size.
@@ -465,67 +379,21 @@ export async function act(
   } catch {
     return bad("The request body must be JSON.");
   }
-  if (!isObject(body)) return bad("The request body must be an object with message and sources.");
-  if (body.task !== undefined) {
-    if (body.task === "scheme-edit") return schemeEdit(body, model);
-    if (body.task === "rules-request") return rulesRequest(body, model);
-    if (body.task === "case-request") return caseRequest(body, model);
-    if (body.task === "case-status") return caseStatus(body, decider, observer);
-    if (body.task === "extract-facts") return extractFacts(body, model, observer);
-    if (body.task === "map-submission") return mapSubmission(body, model, observer);
-    if (body.task === "choose-option") return chooseOption(body, decider, observer);
-    if (body.task === "read-page") return readPage(body, model, observer);
-    if (body.task === "build-plan") return buildPlan(body, model);
-    if (body.task === "build-page") return buildPageTask(body, model);
-    if (body.task === "build-correct") return buildCorrectTask(body, model);
-    if (body.task === "write-submission") return writeSubmission(body, model);
-    if (body.task === "find-personal") return findPersonalTask(body, model, observer);
-    return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, read-page, build-plan, build-page, build-correct, write-submission, or find-personal, or absent for the echo task.");
-  }
-  if (Object.keys(body).some((key) => key !== "message" && key !== "sources" && key !== "environment"))
-    return bad("The request body can hold only message, sources, and environment.");
-  // Only local dev mode uses the environment of the body. It has no ss_access token that names one.
-  // A deployed Worker ignores it and keeps the environment of DEPLOYMENT_ENV.
-  if (local && body.environment !== undefined) {
-    if (!isEnvironmentName(body.environment)) return bad("environment must be dev, labs, beta, or live.");
-    environment = body.environment;
-  }
-  const { message } = body;
-  if (typeof message !== "string" || !message.trim()) return bad("message must be text that is not empty.");
-  if (message.length > MAX_MESSAGE_CHARS) return bad(`message can hold no more than ${MAX_MESSAGE_CHARS} characters.`);
-  const sources = readSources(body.sources);
-  if (typeof sources === "string") return bad(sources);
-
-  const messages: ChatMessage[] = [
-    { role: "system", content: SYSTEM_PROMPT },
-    { role: "user", content: message },
-  ];
-  const reply = await runModel(model, { task: "echo", messages });
-  if ("status" in reply) return reply;
-
-  const proposal: Proposal = {
-    id: crypto.randomUUID(),
-    title: titleOf(message),
-    environment,
-    accountId,
-    context: { sources, notRead: [] },
-    action: {
-      method: { kind: "model", model: reply.model, task: "echo", durationMs: reply.durationMs },
-      coverage: [],
-      evidence: [{ kind: "model-reply", quote: reply.text }],
-      questions: [],
-      issues: local ? [LOCAL_ACCOUNT_NOTE] : [],
-    },
-    change: { steps: [] },
-    result: null,
-  };
-
-  // Never return a proposal that fails its checks. The echo proposal has no steps, so the check allows none on any
-  // environment, as for a read-only session.
-  if (validateProposal(proposal, { readOnly: true }).length > 0) {
-    return error(500, "invalid_proposal", "Assist made a proposal that failed its checks. Nothing is shown.");
-  }
-  return { status: 200, body: proposal };
+  if (!isObject(body)) return bad("The request body must be an object with a task.");
+  if (body.task === "scheme-edit") return schemeEdit(body, model);
+  if (body.task === "rules-request") return rulesRequest(body, model);
+  if (body.task === "case-request") return caseRequest(body, model);
+  if (body.task === "case-status") return caseStatus(body, decider, observer);
+  if (body.task === "extract-facts") return extractFacts(body, model, observer);
+  if (body.task === "map-submission") return mapSubmission(body, model, observer);
+  if (body.task === "choose-option") return chooseOption(body, decider, observer);
+  if (body.task === "read-page") return readPage(body, model, observer);
+  if (body.task === "build-plan") return buildPlan(body, model);
+  if (body.task === "build-page") return buildPageTask(body, model);
+  if (body.task === "build-correct") return buildCorrectTask(body, model);
+  if (body.task === "write-submission") return writeSubmission(body, model);
+  if (body.task === "find-personal") return findPersonalTask(body, model, observer);
+  return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, read-page, build-plan, build-page, build-correct, write-submission, or find-personal.");
 }
 
 // Read the body as text, with its count of bytes. Return null as soon as the byte count passes maxBytes, so that a large

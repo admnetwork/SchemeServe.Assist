@@ -6,7 +6,7 @@ import { nodeViolations } from "../test/import-check";
 // each source file of src/ that is not a test: an import of a Node built-in, and a use of the global process.
 
 // Every file in src, read as text. Keys are relative to this folder.
-const files = import.meta.glob<string>("./**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true });
+const files = import.meta.glob<string>(["./**/*.{ts,tsx}", "!./**/*.test.{ts,tsx}"], { query: "?raw", import: "default", eager: true });
 
 function isTest(file: string): boolean {
   return /\.test\.tsx?$/.test(file);

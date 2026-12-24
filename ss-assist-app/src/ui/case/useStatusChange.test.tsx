@@ -34,7 +34,7 @@ function pickOn(session: Session) {
   } as unknown as Parameters<typeof useStatusChange>[0]["loop"];
   const { result } = renderHook(() => {
     const jobs = useJobs("case", session, fake.fetch);
-    return useStatusChange({ session, jobs, loop, openCase: OPEN_CASE, isOpen: () => true, readCaseAgain: async () => {} });
+    return useStatusChange({ session, jobs, loop, openCase: OPEN_CASE, isOpen: () => true, readCaseAgain: async () => undefined, pickAgain: () => {} });
   });
   let id: string | undefined;
   act(() => {

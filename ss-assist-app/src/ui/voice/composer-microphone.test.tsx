@@ -157,15 +157,13 @@ describe("the microphone of the composer", () => {
     expect(sent.map(({ names }) => names)).toEqual([["EML"]]);
   });
 
-  it("says that the audio goes as spoken when the message does not go to the chat, also with no data choice", async () => {
+  it("is off in the find panel too until the person makes the data choice", async () => {
     giveMicrophone();
     await start();
-    expect(screen.queryByText(VOICE_TEXT.asSpoken)).toBeNull();
-    // The find panel of the person takes a request on cases, until Task 17.
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
     await screen.findByRole("button", { name: "Case id" });
-    expect(microphone()?.disabled).toBe(false);
-    expect(document.getElementById(microphone()?.getAttribute("aria-describedby") ?? "")?.textContent).toBe(VOICE_TEXT.asSpoken);
+    expect(microphone()?.disabled).toBe(true);
+    expect(document.getElementById(microphone()?.getAttribute("aria-describedby") ?? "")?.textContent).toBe(MICROPHONE_OFF);
   });
 
   async function openCase() {

@@ -20,6 +20,8 @@ export const MAX_ID = 2_147_483_647;
 // one path segment. Assist does not use refresh (:43-61), so it is not here.
 // Status change: POST /quote/{caseRecordId}:setstatus (QA/Controllers/QuoteController.cs:198-205, prefix from
 // SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:62). Only quote.ts sends it.
+// On Cover and Pending for a user below Administrators (slice 13 Task 17): POST /quote/{caseRecordId}:setoncover and
+// :proceed (QA/Controllers/QuoteController.cs:176, :156, Core 8274e3ec7). Only quote.ts sends them.
 // New business quote: POST /quote/ (QA/Controllers/QuoteController.cs:33-38, same prefix). It makes a case, so it is a
 // business write. Only quote.ts sends it.
 // Adjustment: POST /quote/adjustment (QA/Controllers/QuoteController.cs:61-68, same prefix). It makes a new case record
@@ -72,6 +74,8 @@ export const WRITE_ROUTES: readonly Readonly<{ method: "POST" | "PATCH"; pattern
   Object.freeze({ method: "POST", pattern: /^\/interfaceaccess\/access$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/interfaceaccess\/access\/(?:[A-Za-z0-9+]{1,256}={0,2}):release$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/quote\/([1-9][0-9]{0,9}):setstatus$/, id: true }),
+  Object.freeze({ method: "POST", pattern: /^\/quote\/([1-9][0-9]{0,9}):setoncover$/, id: true }),
+  Object.freeze({ method: "POST", pattern: /^\/quote\/([1-9][0-9]{0,9}):proceed$/, id: true }),
   Object.freeze({ method: "POST", pattern: /^\/quote\/$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/quote\/adjustment$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/quote\/renewal$/, id: false }),

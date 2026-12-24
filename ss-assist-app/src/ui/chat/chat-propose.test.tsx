@@ -659,3 +659,79 @@ describe("a proposal with more than one change", () => {
     expect(resultOf(api, "c1")).toContain("2 changes");
   });
 });
+
+describe("a status change from the chat", () => {
+  const status = (id: string, args: unknown = { status: "Lapsed" }) => ask(id, "propose_status_change", args);
+  const heading = (n: number, target = "Lapsed") => panel().findByRole("heading", { name: new RegExp(`^Proposal ${n}: Set case 620001 to ${target}`) });
+
+  it("opens the proposal of the status picker, with its warnings, its consequences, and the words of the person", async () => {
+    const api = server([status("c1"), [say("Read the warnings first."), done()]]);
+    await start(api);
+    await openScheme();
+    await openCase();
+    await send("Lapse this case.");
+    await heading(2);
+    const words = panel().getByRole("list", { name: "Your words for this change" });
+    expect(words.textContent).toBe("Lapse this case.");
+    expect(inOrder(words, confirm())).toBe(true);
+    expect(await panel().findByRole("region", { name: "Consequences" })).toBeTruthy();
+    const checks = panel().getByRole("region", { name: "Action" }).textContent;
+    expect(checks).toContain("This status ends the case. Assist cannot undo it.");
+    expect(resultOf(api, "c1")).not.toContain("Quotation");
+    expect(confirm().disabled).toBe(false);
+    expect(writes(api)).toEqual([]);
+    // A typed yes writes nothing.
+    await send("yes");
+    expect(writes(api)).toEqual([]);
+    expect(confirm().disabled).toBe(false);
+  });
+
+  it("reads the record of the case that the person named, and names that case", async () => {
+    const api = server([status("c1", { status: "NTU", caseId: 620001 }), [say("There."), done()]]);
+    await start(api);
+    await openScheme();
+    await send("Case 620001 is not taken up.");
+    await heading(2, "NTU");
+    expect(api.calls.some(({ url }) => url.endsWith("/cases/caserecords/620002"))).toBe(true);
+    expect(panel().getByRole("region", { name: "Change" }).textContent).toContain("Quotation");
+    // The switch stays off, as after open_case.
+    expect(canSee()).toMatch(/^Can see: scheme(?!.*case)/);
+    expect(writes(api)).toEqual([]);
+  });
+
+  it("does not take a status from the text of a case", async () => {
+    const api = server([status("c1", { status: "Cancelled" }), [say("Which status?"), done()]]);
+    await start(api);
+    await openScheme();
+    await openCase();
+    await send("Finish this case.");
+    expect(panel().queryByRole("heading", { name: /^Proposal/ })).toBeNull();
+    expect(resultOf(api, "c1")).toContain("do not name");
+  });
+
+  it("does not send the words of a status proposal to a scheme edit, and knows that the status proposal is open", async () => {
+    const api = server([status("c1"), [say("Proposal 2 is open."), done()], [say("Proposal 2 is still open."), done()], propose("c2"), [say("There."), done()]], { [ACT_URL]: () => edit(ROOF_AGE) });
+    await start(api);
+    await openScheme();
+    await openCase();
+    await send("Lapse this case.");
+    await heading(2);
+    await send("Is it open?");
+    expect(messages(api).filter(({ role }) => role === "user")).toHaveLength(2);
+    expect(log().textContent).not.toContain("No proposal is open");
+    await send(REQUEST);
+    await proposal(3);
+    expect(acts(api).at(-1)?.request).toBe(REQUEST);
+  });
+
+  it("says above Confirm that the chat used the case", async () => {
+    const api = server([ask("c0", "read_case"), status("c1"), [say("There."), done()]]);
+    await start(api);
+    await openScheme();
+    await openCase();
+    share("Open case");
+    await send("Lapse this case.");
+    await heading(2);
+    expect(panel().getByText(/The chat used a case in this conversation/)).toBeTruthy();
+  });
+});

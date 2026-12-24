@@ -87,12 +87,11 @@ describe("a call that cannot go on", () => {
 describe("the rules view for a tool", () => {
   const DATA = { scheme: { openId: "open-1", schemeId: 1 }, rules: [], total: 0, insurerNames: new Map(), questionTexts: new Map() } as unknown as RulesData;
   const STATE = { text: "Zelda Quibbleton", groupBy: "status", show: "both", insurer: 41, recordType: null, status: null, showRaw: false };
-  const pageOn = (view: string, tookView: (kind: string) => void) =>
+  const pageOn = (view: string) =>
     ({
       environment: "dev",
       blocked: () => undefined,
       view,
-      tookView,
       scheme: { openId: "open-1", schemeId: 1 },
       rules: { data: DATA, open: async () => true },
       requests: { apply: async () => ({ kind: "applied", reply: "", view: { state: STATE, count: 1 } }), showTest: () => {} },
@@ -100,7 +99,7 @@ describe("the rules view for a tool", () => {
   const viewsOn = (page: ChatPage) => chatViews(() => page, CLIENT, new AbortController().signal, () => true, () => []);
 
   it("gives the search text only when the call set it", async () => {
-    const views = viewsOn(pageOn("rules", () => {}));
+    const views = viewsOn(pageOn("rules"));
     const other = await views.showRules({ kind: "filter", show: "both" });
     expect(other).toMatchObject({ ok: true, data: { ownText: true } });
     expect(JSON.stringify(other)).not.toContain("Quibbleton");
@@ -108,10 +107,31 @@ describe("the rules view for a tool", () => {
     expect(own).toMatchObject({ ok: true, data: { filters: { text: "Zelda Quibbleton" } } });
     expect(own.ok && own.data).not.toHaveProperty("ownText");
   });
+});
 
-  it("does not take the view from the person who opened it", async () => {
-    const tookView = vi.fn();
-    await viewsOn(pageOn("rules", tookView)).showRules({ kind: "filter" });
-    expect(tookView).not.toHaveBeenCalled();
+// Slice 13 Task 17.
+describe("a status that the signed-in user cannot set", () => {
+  const CASE = { openId: "open-1", caseId: 620001 } as ChatPage["openCase"];
+  const wanted = { status: "Lapsed", words: ["Lapse it"], message: 1 } as const;
+  const setUp = (statusRefusal: ChatPage["statusRefusal"]) => {
+    const calls = { pickStatus: vi.fn(), openCaseById: vi.fn(async () => CASE) };
+    const page = { blocked: () => undefined, openCase: CASE, statusRefusal, ...calls } as unknown as ChatPage;
+    return { ...calls, views: chatViews(() => page, CLIENT, new AbortController().signal, () => true, () => []) };
+  };
+
+  it("gives the reason of the access group, and reads no case", async () => {
+    const { views, pickStatus, openCaseById } = setUp(() => "Made-up reason of the group.");
+    expect(await views.proposeStatus({ ...wanted, caseId: 620002 })).toEqual({ ok: false, refused: "Made-up reason of the group." });
+    expect([...pickStatus.mock.calls, ...openCaseById.mock.calls]).toEqual([]);
+  });
+
+  // The reason holds the status of the record, and the person can share no case with the chat.
+  it("shows the reason of the record to the person, gives none of it to the model, and opens no proposal", async () => {
+    const { views, pickStatus } = setUp((_status, openCase) => (openCase ? "This case is Lapsed." : undefined));
+    const shown = await views.proposeStatus(wanted);
+    expect(shown).toMatchObject({ ok: false, line: "This case is Lapsed." });
+    expect("refused" in shown && shown.refused).toMatch(/administrator/);
+    expect("refused" in shown && shown.refused).not.toContain("Lapsed");
+    expect(pickStatus).not.toHaveBeenCalled();
   });
 });

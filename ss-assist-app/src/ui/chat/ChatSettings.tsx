@@ -34,7 +34,7 @@ const TEXT = {
     "An answer can be less exact. A word of the scheme that is the same as a hidden value gets a label too, for example a town.",
     "A change to this choice covers the whole conversation from the next message. Assist cannot take back what the model already got.",
     "This choice is for the chat. For a scheme change, the chat sends your words to a second model task. With hidden data, it does not send words that hold a value that code hides.",
-    "A request with \"Change the case\", and each model task that you start outside the chat, sends its text as it is.",
+    "Each model task that you start outside the chat sends its text as it is.",
     "Cloudflare states that it does not train on the content. It states that it keeps the content only as long as it needs it to give the reply, with limited exceptions, for example for legal duties. It can keep computed data of a prompt in a cache, and it does not state for how long.",
   ],
 } as const;
@@ -59,8 +59,6 @@ type ChatSettingsProps = {
   busy: boolean;
   // The left part of the line below the message box. A given text goes in place of the usual note.
   line: (note?: string) => ReactNode;
-  // The receiver of the message, at the start of the line.
-  to: ReactNode;
   // The button for the sources, left of the button for the data choice.
   sources: ReactNode;
   // The button for feedback, at the end of the line.
@@ -72,7 +70,7 @@ type ChatSettingsProps = {
 
 // The question shows until the person picks. The pick closes it, and the focus goes to the message box. The line below
 // always names the choice, and opens the question again.
-export function ChatSettings({ settings: { mode, data, setData }, busy, line, to, sources, feedback, report, input }: ChatSettingsProps) {
+export function ChatSettings({ settings: { mode, data, setData }, busy, line, sources, feedback, report, input }: ChatSettingsProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const shown = open || data === undefined;
@@ -123,7 +121,6 @@ export function ChatSettings({ settings: { mode, data, setData }, busy, line, to
         </div>
       )}
       <div className="composer__foot">
-        {to}
         {line(mode === "deep" ? TEXT.deepNote : undefined)}
         {sources}
         {data !== undefined && (

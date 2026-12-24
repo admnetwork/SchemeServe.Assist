@@ -3,6 +3,8 @@ import { sourcesOf, START_SHARES, type SourceName } from "./sources";
 import { readCase, readCaseAnswers } from "./tools/case";
 import { readChecks } from "./tools/checks";
 import { readEndorsements, readLookups, readRatings } from "./tools/library";
+import { mapSubmission, proposeQuote } from "./tools/ingest";
+import { proposeStatus } from "./tools/propose-case";
 import { proposeScheme } from "./tools/propose-scheme";
 import { readQuestionSet } from "./tools/question-set";
 import { giveFeedback, reportProblem } from "./tools/report";
@@ -25,6 +27,8 @@ export const CHAT_TOOLS: readonly AnyChatTool[] = Object.freeze([
   makeAnswerSets,
   ...[proposeScheme],
   ...[reportProblem, giveFeedback],
+  ...[proposeStatus],
+  ...[mapSubmission, proposeQuote],
 ]);
 
 // The form that GLM 5.3 takes in tools[]. See src/worker/model.ts.

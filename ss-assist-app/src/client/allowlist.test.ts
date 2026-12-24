@@ -44,6 +44,8 @@ describe("canSend in each mode on each environment", () => {
     ["POST", "/interfaceaccess/access"],
     ["POST", `/interfaceaccess/access/${LOCK_ID}:release`],
     ["POST", "/quote/900003:setstatus"],
+    ["POST", "/quote/900003:setoncover"],
+    ["POST", "/quote/900003:proceed"],
     ["POST", "/quote/"],
     ["POST", "/quote/adjustment"],
     ["POST", "/quote/renewal"],
@@ -319,6 +321,21 @@ describe("canSend with the edit lock routes", () => {
   });
 });
 
+// Slice 13 Task 17: On Cover and Pending below Administrators (QA/Controllers/QuoteController.cs:176, :156).
+describe.each(["setoncover", "proceed"])("canSend with the route :%s", (route) => {
+  it("allows one POST with an id, on a session that can write", () => {
+    expect(canSend(dev, "POST", `/quote/900003:${route}`)).toBe(true);
+    expect(canSend(live, "POST", `/quote/900003:${route}`)).toBe(false);
+    expect(canSend({ ...dev, readOnly: true }, "POST", `/quote/900003:${route}`)).toBe(false);
+    expect(canSend({ ...dev, base: "https://example.test" }, "POST", `/quote/900003:${route}`)).toBe(false);
+    for (const method of ["PUT", "PATCH", "DELETE", "post"]) expect(canSend(dev, method, `/quote/900003:${route}`)).toBe(false);
+  });
+
+  it.each(["/quote/0:R", "/quote/012:R", "/quote/:R", "/quote/2147483648:R", "/quote/900003:R?x=1", "/quote/900003:R/", "/quote/900003/:R", "/Quote/900003:R", "/quote/900003/900004:R"])("refuses %s", (path) => {
+    expect(canSend(dev, "POST", path.replace("R", route))).toBe(false);
+  });
+});
+
 // Slice 4 Task 9: the status change of a case record. POST /quote/{caseRecordId}:setstatus
 // (QA/Controllers/QuoteController.cs:198-205, prefix from SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:62).
 describe("canSend with the status route", () => {
@@ -362,7 +379,6 @@ describe("canSend with the status route", () => {
     "/quote/900003/:setstatus",
     "/Quote/900003:setstatus",
     "/quote/900003:setautorenew",
-    "/quote/900003:proceed",
     "/quote/900003:saveforlater",
     "/quote/900003",
     "/quote/900003/900004:setstatus",

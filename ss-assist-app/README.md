@@ -32,19 +32,16 @@ secret-tool store --label='Cloudflare API token (SchemeServe sandpit)' service c
 
 ## The act route
 
-`POST /apps/assist/api/act` takes a JSON body as `application/json`. Another media type gets 415. A body above 10 MiB gets 413. The body has one of three shapes:
+`POST /apps/assist/api/act` takes a JSON body as `application/json`. Another media type gets 415. A body above 10 MiB gets 413. The body names its `task`. A body with no known task gets 400. `src/worker/routes/act.ts` has every task. Two examples:
 
-- Echo: `{message, sources}`, with no `task`. The route returns a proposal.
 - Scheme edit: `{task: "scheme-edit", request, context}`. `context` is the curated question set and the lookup shortlist. The route returns the parsed change, or null with one blocking issue.
 - Rules request: `{task: "rules-request", request, context}`. `context` holds only `schemeId`, `insurers` (`id` and `name`), `recordTypes`, `statuses`, and `formNames`. The route returns the parsed view request, or null with one blocking issue. The browser parses it again and runs `checkViewRequest`.
 
 Any other key, at any level, gets 400. A prompt that is too large for the model window gets 413.
 
-In the echo body, each source is a summary with only `name` (no more than 80 characters), `environment`, `path`, `readAt`, `size`, and an optional `fields` list. The browser builds each summary from fixed names and paths and from the field names and counts of a read. It never builds a summary from record values. Any other key gets 400.
-
 ## The chat route
 
-`POST /apps/assist/api/chat` makes one model call and streams the reply. The body is `{messages, mode, tools}` (`src/domain/chat/request.ts`). `mode` is `fast` or `deep`, and `tools` holds the names of registry tools. The Worker sets the system message, the tool definitions, and the effort.
+`POST /apps/assist/api/chat` makes one model call and streams the reply. The body is `{messages, mode, tools, today, caseOpen, caseShared}` (`src/domain/chat/request.ts`). `today` is the date of the person as YYYY-MM-DD, and the Worker writes it after the fixed part of the system message. `caseOpen` and `caseShared` are booleans: a case is open in the page, and the chat can read it. The Worker writes one line from them. `mode` is `fast` or `deep`, and `tools` holds the names of registry tools. The Worker sets the system message, the tool definitions, and the effort.
 
 A 200 reply has one JSON object on each line. `src/domain/chat/stream.ts` defines the events and has the parser of the browser. The other statuses are those of the act route. The Worker gives 404 when its environment does not have `CHAT_ENABLED = "true"`. An assistant message can have at most 200 tool calls.
 
@@ -127,6 +124,8 @@ E6 measures a request in words on cases. GLM 5.3 gives the whole `CaseRequest`, 
 E6 uses the runner, the options, and the line format of E1. For a GLM configuration, it sends the messages of the `case-request` act task with the model part of each case context: `today`, `schemeId`, and `caseId`. `environment` and `canWrite` never go to the model. The configuration `clef` sends the request text of each status case to Clef (`@cf/cloudflare/clef`) with the decision of the `case-status` act task. Its line holds the label of Clef's choice as the value, and the confidence. The default run sends the 30 cases for each of the four GLM configurations, then the 12 status cases to Clef, so 132 calls take about 7 minutes, plus the model time. For the act route's method and Clef only: `pnpm eval:e6 --methods response_format:strict-on,clef`. The name `clef` is valid with E6 only.
 
 The results go to the same folder as E1: `e6.jsonl` holds one line for each call result. `e6-summary.json` holds, for each GLM configuration, the checked score (kind and fields), the model score before the check, the refused count, the wrong actions, the status-only score, and each group. For `clef`, it holds the status-only score. It also holds the durations, the token totals, the 429 count, and the error counts. A second run with the same folder resumes from `e6.jsonl`.
+
+`pnpm eval:e6 --path chat --out <folder>` runs E6 through the chat (slice 13 Task 17). The lines go to `e6-chat.jsonl` and the totals to `e6-chat-summary.json`. Use the same folder to resume.
 
 ## Run E3
 

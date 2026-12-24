@@ -100,7 +100,8 @@ export function groupOfKind(kind: CaseRequest["kind"]): string {
 
 // The CaseRequestContext that checkCaseRequest takes, from the fixture context of a case.
 export function caseRequestContext(context: E6Context): CaseRequestContext {
-  return { environment: context.environment, canWrite: context.canWrite, schemeId: context.schemeId, caseId: context.caseId };
+  // E6 measures the model, so the user is an administrator, who can set each status.
+  return { environment: context.environment, canWrite: context.canWrite, accessGroup: "Administrators", schemeId: context.schemeId, caseId: context.caseId };
 }
 
 // The fields to compare, each as a value that compares with ===. The rules are in README.md.

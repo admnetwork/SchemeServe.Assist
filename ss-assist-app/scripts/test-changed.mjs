@@ -17,7 +17,7 @@ const TEST = /\.test\.(ts|tsx|mjs)$/;
 const LISTS_TREE = /readdir(Sync)?\(|import\.meta\.glob/;
 const READS_FILE = /readFile(Sync)?\(|\?raw/;
 // A change to one of these can change each test.
-const REACHES_ALL = new Set(["package.json", "pnpm-lock.yaml", "tsconfig.json", "vitest.config.ts", "test/no-native-canvas.ts"]);
+const REACHES_ALL = new Set(["package.json", "pnpm-lock.yaml", "tsconfig.json", "vitest.config.ts", "test/no-native-canvas.ts", "test/fast-computed-style.ts"]);
 // vitest runs each test when it gets one of these names. The tests do not load vite.config.ts, because vitest.config.ts exists.
 const VITE_CONFIG = "vite.config.ts";
 const MIN_FREE_MB = 3000;

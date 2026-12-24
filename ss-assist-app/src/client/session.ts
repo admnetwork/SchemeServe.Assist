@@ -10,7 +10,8 @@ export type SessionIdentity = Readonly<{
   userId: number;
   revision: number;
   readOnly: boolean;
-  // The AccessGroup claim of the token, when the token has one. For a warning only (Task 10a). sameIdentity does not
+  // The AccessGroup claim of the token, when the token has one. For a warning (Task 10a), and for the statuses that the page
+  // offers (slice 13 Task 17). Core stays the guard. sameIdentity does not
   // compare it, because the user and the account of a session do not change.
   accessGroup?: string;
 }>;

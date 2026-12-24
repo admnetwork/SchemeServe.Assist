@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { findDocumentForms } from "./document-forms";
 import { fold } from "./fold";
 import { findForms } from "./forms";
+import { cpuTimer } from "../../../test/cpu-time";
 
 // The forms with a fixed shape in a document (slice 13 Task 42). Each value is made up. The phone numbers are from the ranges
 // that Ofcom keeps for drama, and the postcodes do not exist.
@@ -111,8 +112,8 @@ describe("findDocumentForms", () => {
 
   it("reads a long text in a short time", () => {
     const text = "1234 5678 GB12 reg no company number 01/02 a.b.c.d www ".repeat(3600);
-    const started = performance.now();
+    const started = cpuTimer();
     findDocumentForms(text);
-    expect(performance.now() - started).toBeLessThan(3000);
+    expect(started()).toBeLessThan(3000);
   }, 20_000);
 });

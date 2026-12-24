@@ -1,9 +1,10 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import type { EnvironmentName } from "../../domain/environments";
 import { Banner } from "../parts/Banner";
 import { formatTime } from "../parts/SourceRow";
 import { LoopStrip, Part, type Stage } from "../Proposal";
 import { plural } from "../text";
+import { MAP_BUTTON } from "../../domain/chat/tools/ingest";
 import { DecisionRow } from "./DecisionRow";
 import { FactsReview, reviewDecisionId } from "./FactsReview";
 import { SubmissionDrop, type Purpose } from "./SubmissionDrop";
@@ -32,6 +33,10 @@ export const INGEST_COLUMN_TEXT = {
   extracting: "Reading the facts of the submission with the model.",
   byHand: "Answer the required questions by hand",
   decisions: "Decisions",
+  // The chat names this button (slice 13 Task 17).
+  mapNow: MAP_BUTTON,
+  // The check after a start by the chat.
+  heldCheck: "The chat started this, so the check waits for you. Press the button to run it.",
   noRows: "Every required question in play has an answer.",
   checkTitle: "Validation check by the platform",
   checkNote: "The check is a POST. SchemeServe saves a copy of the request and the reply. It creates no quote.",
@@ -235,10 +240,11 @@ function CheckStatus({ check, rows, onCheck }: { check: CheckState; rows: readon
       <>
         <p className="check-status__title">{INGEST_COLUMN_TEXT.notChecked}</p>
         {check.text !== null && <p className="check-status__text">{check.text}</p>}
+        {check.held && <p className="check-status__text">{INGEST_COLUMN_TEXT.heldCheck}</p>}
         {check.anyway && (
           <>
             <p className="check-status__text">{`${plural(check.open, "decision", "decisions")} ${check.open === 1 ? "is" : "are"} open.`}</p>
-            <p className="check-status__text">{INGEST_COLUMN_TEXT.openDecisions}</p>
+            {!check.held && <p className="check-status__text">{INGEST_COLUMN_TEXT.openDecisions}</p>}
           </>
         )}
         {check.before !== null && <p className="check-status__text">The last check, at {formatTime(check.before)}, was before your changes.</p>}
@@ -318,6 +324,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
   // The write knows whether the session can write (useQuoteWrite). A read-only session is the own login on live.
   const readOnly = quote !== undefined && !quote.writable;
   // A button that goes away on a press moves the focus to the title.
+  const mapOffId = useId();
   const title = useRef<HTMLHeadingElement>(null);
   const focusTitle = useRef(false);
   useEffect(() => {
@@ -463,6 +470,18 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
                   </ul>
                 )}
                 {checkArea}
+              </>
+            )}
+            {ingest.mapOffer !== undefined && quote?.confirmed !== true && (
+              <>
+                <button type="button" className="small-button" disabled={ingest.mapOffer.off !== undefined || quote?.running === true} aria-describedby={ingest.mapOffer.off && mapOffId} onClick={thenTitle(() => ingest.mapOpen())}>
+                  {INGEST_COLUMN_TEXT.mapNow}
+                </button>
+                {ingest.mapOffer.off !== undefined && (
+                  <p id={mapOffId} className="proposal-part__text">
+                    {ingest.mapOffer.off}
+                  </p>
+                )}
               </>
             )}
             {/* The quote run reads this submission's answers, so Remove waits until the run ends. */}

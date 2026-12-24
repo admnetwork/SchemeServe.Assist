@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { byRunOrder, pairKey, pairRules, ruleKey, switchedOffCount, switchedOnRulesOf } from "./compare";
 import type { Rule, RuleAction, RuleCondition, RuleParameter } from "./types";
+import { cpuTimer } from "../../../test/cpu-time";
 
 // Synthetic rules. No value comes from inputs/.
 function parameter(parameterValueId: number, name: string, value: string | null): RuleParameter {
@@ -231,9 +232,9 @@ describe("pairRules", () => {
       left.push(rule(1000 + i, { insurerId: 41, conditions: [answer(i * 4 + 1, "SynthFlatRoof", `L${i}`), answer(i * 4 + 2, "SynthWallType", "Brick")] }));
       right.push(rule(3000 + i, { insurerId: 42, conditions: [answer(i * 4 + 3, "SynthFlatRoof", `R${i}`), answer(i * 4 + 4, "SynthWallType", "Brick")] }));
     }
-    const start = performance.now();
+    const start = cpuTimer();
     const result = pairRules(left, right);
-    expect(performance.now() - start).toBeLessThan(1000);
+    expect(start()).toBeLessThan(1000);
     expect(result.pairs).toHaveLength(500);
   });
 

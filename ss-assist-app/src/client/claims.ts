@@ -32,7 +32,8 @@ export function idClaim(claims: Record<string, unknown>, name: string): number |
 
 // The user id and the account id of a token, or undefined when either claim is missing or invalid.
 // `accessGroup` is the AccessGroup claim when it is text. The Worker reads the same claim (src/worker/access.ts). The
-// UI uses it only for a warning, never for access: the Worker decides access on the server.
+// UI uses it for a warning and for the statuses that it offers (status-access.ts), never for access: the Worker decides access
+// on the server, and Core decides each write.
 export function identityClaims(token: string): { userId: number; accountId: number; accessGroup?: string } | undefined {
   const claims = claimsOf(token);
   if (claims === undefined) return undefined;

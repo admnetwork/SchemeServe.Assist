@@ -39,7 +39,7 @@ function show(steps: Step[], scheme: OpenScheme | null = A) {
   });
   const onSessionEnded = () => {};
   const { result } = renderHook(() => {
-    const loop = useLoop({ session, fetch: api.fetch, onSessionEnded });
+    const loop = useLoop({ session });
     return useChat({ session, fetch: api.fetch, onSessionEnded, loop, mode: "fast", dataNow: () => "real", state: () => page.state, openScheme: async () => false, viewsFor: () => NO_VIEWS });
   });
   return { result, sent, page };

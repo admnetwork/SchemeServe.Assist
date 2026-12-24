@@ -8,6 +8,7 @@ import {
 } from "../rules/readings";
 import { RULE_OPERATORS, type ConditionOperator, type RuleOperator } from "../rules/types";
 import { compare, NET_ONLY_CONSTRUCTS, type Comparison } from "./operators";
+import { cpuTimer } from "../../../test/cpu-time";
 
 // Synthetic values only. No value comes from inputs/.
 const op = (name: RuleOperator): ConditionOperator => ({ known: true, name });
@@ -217,9 +218,9 @@ describe("compare: Regular_Expression", () => {
     const slow = "a".repeat(40) + "!";
     const patterns = ["^(a+)+$", "^(a*)*$", "(a|aa)+$", "^(?:a+)*$", "^((a+))+$", "(a?){2,}$", "(x|y)*"];
     for (const pattern of patterns) {
-      const start = Date.now();
+      const start = cpuTimer();
       expectNotEvaluated(compare(op("Regular_Expression"), text(slow), text(pattern)), /nested quantifier/);
-      expect(Date.now() - start).toBeLessThan(100);
+      expect(start()).toBeLessThan(100);
     }
   });
 

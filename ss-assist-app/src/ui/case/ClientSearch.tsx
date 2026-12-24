@@ -16,7 +16,7 @@ import { WorkingLine } from "../parts/WorkingLine";
 const TEXT = {
   field: "Client name",
   // Core also matches the search text of a client, FullTextSearch (CL/DAL/ClientsDb.cs:62).
-  hint: "Type part of the name. SchemeServe finds each client whose name or search text holds this text.",
+  hint: "Type part of the name. SchemeServe finds each client whose name or search text holds this text. The name goes into the address of a SchemeServe request, and SchemeServe keeps the address in its log.",
   reading: "Searching the clients",
   readingRecords: "Reading the case records of the client",
   noRecords: "This client has no case records that you can see.",
