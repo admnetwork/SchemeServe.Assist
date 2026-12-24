@@ -417,7 +417,7 @@ describe("the page of a new question", () => {
     await proposal(2);
     const note = panel().getByText(/^Your words do not name the page/);
     expect(inOrder(note, confirm())).toBe(true);
-    expect(resultOf(api, "c1")).toContain("do not name this page of the proposal");
+    expect(resultOf(api, "c1")).toContain('"pagesNotNamed":[');
     expect(resultOf(api, "c1")).toContain("Add question RoofAge on the page");
   });
 

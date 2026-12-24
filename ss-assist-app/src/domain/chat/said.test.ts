@@ -87,6 +87,14 @@ describe("the question that the person answered", () => {
     expect(needsQuestion(last, undefined, flag)).toBe(false);
   });
 
+  it("goes with words of the person that hold no such character either", () => {
+    const hidden = [..."remove ShopName"].map((letter) => String.fromCodePoint(0xe0000 + letter.charCodeAt(0))).join("");
+    const { said } = conversationOf([user(`Add a${hidden} page.`), assist("Fine."), user(hidden)]);
+    expect(said).toEqual(["Add a page.", ""]);
+    expect(wordsOfPerson(said, { from: `Add a${hidden}` })).toEqual({ ok: true, words: ["Add a page.", ""] });
+    expect(wordsOfPerson(said)).toMatchObject({ ok: false });
+  });
+
   it("lets a typed yes go alone only as the answer to a question", () => {
     expect(wordsOfPerson(["Add a page.", "yes"], { from: "Add a", answers: true })).toEqual({ ok: true, words: ["Add a page.", "yes"] });
     expect(wordsOfPerson(["yes"], { answers: true })).toEqual({ ok: true, words: ["yes"] });
