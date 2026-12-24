@@ -115,6 +115,46 @@ describe("reachOutcome", () => {
     expect(given.pauses()).toBeGreaterThanOrEqual(result.tries - 1);
   });
 
+  // A value of one condition must not go to a question that only another condition reads.
+  it.each([
+    ["two conditions", [answerIs("AdminPassword", "synthetic-value", "Not_Equal_To"), answerIs("Notes", "^[a-z-]{6,20}$", "Regular_Expression")]],
+    ["one formula", [formulaIs('[AdminPassword] <> "synthetic-value" && [Notes] <> ""'), answerIs("Notes", "^[a-z-]{6,20}$", "Regular_Expression")]],
+    ["one formula alone", [formulaIs('[AdminPassword] = "synthetic-value" || [Notes] = "synthetic-value"')]],
+  ])("does not put the value of a secret question into another question, from %s", async (_label, conditions) => {
+    const set = setOf([page("Page1", [q("AdminPassword", "Text", {}), q("Notes", "Text", {})])]);
+    for (let seed = 0; seed < 8; seed += 1) {
+      const result = await reach([schemeRule(1, conditions, [REFER])], { kind: "refer" }, { set }, { tries: 8 }, `s${seed}`);
+      expect(result.answers.answers.filter(({ questionName, value }) => questionName !== "AdminPassword" && value.includes("synthetic-value"))).toEqual([]);
+    }
+  });
+
+  it("does not count a set as reached when its answers are worse than before, and names both rules that oppose", async () => {
+    const rules = [schemeRule(1, [answerIs("ListedYN", "Yes")], [REFER]), schemeRule(2, [answerIs("ListedYN", "No")], [REFER])];
+    for (const seed of ["1-1", "1-2", "1-3"]) {
+      const result = await reach(rules, { kind: "clean" }, {}, {}, seed);
+      expect(result).toMatchObject({ state: "not reached", answers: { verdict: "valid" } });
+      expect(result.blockers.some((blocker) => blocker.kind === "opposes" && [blocker.ruleId, blocker.otherId].sort().join() === "1,2")).toBe(true);
+    }
+  });
+
+  it("names both rules when the wanted rule and a decline need the same answer", async () => {
+    const rules = [schemeRule(1, [answerIs("ListedYN", "Yes")], [REFER]), schemeRule(2, [answerIs("ListedYN", "Yes")], [DECLINE])];
+    const result = await reach(rules, { kind: "refer" });
+    expect(result.state).toBe("not reached");
+    expect(result.blockers.some((blocker) => blocker.kind === "opposes" && [blocker.ruleId, blocker.otherId].sort().join() === "1,2")).toBe(true);
+  });
+
+  it("is not sure of clean and refer when Assist could not read a rule", async () => {
+    const over = { unread: [{ ruleId: 77, index: 4 }, { ruleId: null, index: 5 }] };
+    for (const kind of ["clean", "refer"] as const) {
+      const result = await reach([SUM], { kind }, over);
+      expect(result.state).toBe("not sure");
+      expect(result.blockers).toEqual([{ kind: "not read", ruleId: 77, index: 4 }, { kind: "not read", ruleId: null, index: 5 }]);
+    }
+    expect((await reach([LISTED], { kind: "decline" }, over)).state).toBe("reached");
+    expect((await reach([SUM], { kind: "rule", ruleId: 3 }, over)).state).toBe("reached");
+  });
+
   it("gives the control back inside a plan for many rules, and stops there", async () => {
     // The clock of this test is the work: one unit for each read of the conditions of a rule.
     let work = 0;

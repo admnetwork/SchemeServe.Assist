@@ -64,6 +64,14 @@ describe("makeSets", () => {
     expect(sets.every(({ stop: reason }) => reason !== "stopped")).toBe(true);
   });
 
+  it("is not sure when Assist could not read a rule of the scheme", async () => {
+    const problems = [{ index: 4, ruleId: 77, issues: [] }];
+    const data = await dataOf({ loadRules: answers({ ...rules(SUM), problems }) });
+    const { sets } = await makeSets(data, OPEN, "dev", { ...REQUEST, count: 1 }, control());
+    expect(sets[0]).toMatchObject({ state: "not sure", blockers: [{ kind: "not read", ruleId: 77 }] });
+    expect(data.notRead.join(" ")).toContain("rule 77");
+  });
+
   it("tests a named rule at its own status and insurer", async () => {
     const other = schemeRule(4, [answerIs("ListedYN", "Yes")], [{ type: "Set Fee" }], { caseRecordStatus: "Pending", insurerId: 41 });
     const data = await dataOf({ loadRules: answers(rules(SUM, other)) });

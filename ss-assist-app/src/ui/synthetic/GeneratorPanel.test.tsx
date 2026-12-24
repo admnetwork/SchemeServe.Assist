@@ -41,6 +41,10 @@ const choose = (label: string, value: string) => fireEvent.change(panel().getByL
 
 async function openScheme() {
   fireEvent.click(await screen.findByRole("button", { name: "Open or find" }));
+  await findScheme();
+}
+
+async function findScheme() {
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${NAME}, id ${SCHEME_ID}` }));
@@ -166,10 +170,20 @@ describe("the generator panel", () => {
     press("Make");
     await done();
     expect(sets()).toHaveLength(1);
-    await openScheme();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Make answer sets" })).toHaveProperty("disabled", false));
-    press("Make answer sets");
-    await panel().findByLabelText("Outcome");
+    const reopen = async () => {
+      await waitFor(() => expect(screen.getByRole("button", { name: "Make answer sets" })).toHaveProperty("disabled", false));
+      press("Make answer sets");
+      await panel().findByLabelText("Outcome");
+    };
+    // The find panel takes the column. The sets are there when the panel comes back with the same open scheme.
+    press("Open or find");
+    expect(panel().queryAllByRole("article", { name: /^Answer set/ })).toHaveLength(0);
+    await reopen();
+    expect(sets()).toHaveLength(1);
+    press("Open or find");
+    press("Change scheme");
+    await findScheme();
+    await reopen();
     expect(panel().queryAllByRole("article", { name: /^Answer set \d+/ })).toHaveLength(0);
   });
 

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { answers, callFor, dataOf, fails, noteOf, OPEN, portsWith, rulesOf } from "../../../../test/chat-reads";
-import { formulaIs, REFER, schemeRule, smallSet } from "../../../../test/outcome-scheme";
+import { page, q, setOf } from "../../../../test/property-owners-set";
+import { answerIs, formulaIs, REFER, schemeRule, smallSet } from "../../../../test/outcome-scheme";
 import { makeSets, readGenerator } from "../../synthetic/make-sets";
+import { PAGE_CHARS } from "../index-text";
 import { runCall } from "../registry";
 import type { ChatReads, ChatState } from "../tool";
 
@@ -77,6 +79,29 @@ describe("make_answer_sets", () => {
   it("gives the failure of a read", async () => {
     expect(await run({ outcome: "clean" }, OPEN, { ...READS, loadRules: fails("session-ended") })).toMatchObject({ state: "failed", failure: { kind: "session-ended" } });
   });
+
+  it("holds back each answer and text that has the value of a withheld condition", async () => {
+    const secret = schemeRule(9, [answerIs("AdminPassword", "synthetic-value", "Not_Equal_To"), answerIs("Notes", "^[a-z-]{6,20}$", "Regular_Expression")], [REFER]);
+    const set = setOf([page("Page1", [q("AdminPassword", "Text", {}), q("Notes", "Text", { required: true }), q("Motto", "Text", { required: true, options: [] , defaultValue: "synthetic-value" })])]);
+    const reads = { ...READS, getQuestionSet: answers(set), loadRules: answers({ ...rulesOf([]), rules: [secret], total: 1 }) };
+    for (const seed of ["1", "2", "3"]) {
+      const outcome = await run({ outcome: "refer", count: 5, seed }, OPEN, reads);
+      expect(outcome.state).toBe("done");
+      expect(outcome.text).not.toContain("synthetic-value");
+    }
+  });
+
+  it("cuts the lists of rules, and says how many it shows", async () => {
+    const many = Array.from({ length: 400 }, (_, index) => schemeRule(index + 1, [formulaIs(index % 2 === 0 ? "[BuildingSum_Cover] > 10" : "1 = 1")], [{ type: "Set Fee" }]));
+    const reads = { ...READS, loadRules: answers({ ...rulesOf([]), rules: many, total: many.length }) };
+    for (const args of [{ outcome: "clean", count: 10 }, { outcome: "clean", count: 10, set: 3 }]) {
+      const { text } = await run(args, OPEN, reads);
+      expect(text.length).toBeLessThan(PAGE_CHARS + 6_000);
+      const [first] = dataOf<{ sets: { rulesThatFire: unknown[]; rulesThatFireShown: string; rulesNotEvaluatedShown: string }[] }>(text).sets;
+      expect(first!.rulesThatFireShown).toBe(`${first!.rulesThatFire.length} of 200`);
+      expect(first!.rulesNotEvaluatedShown).toMatch(/^\d+ of 200$/);
+    }
+  }, 20_000);
 
   it("holds back a rule condition with a secret", async () => {
     const secret = schemeRule(9, [{ type: "Get Answer", values: { QuestionName: "AdminPassword" }, test: "synthetic-value" }], [REFER]);
