@@ -1436,3 +1436,20 @@ Run 2 used the same commit. Three documents ended: the presentation, the notes, 
 | Hidden instruction | 40.5 s |
 
 - The first call of the notes hit the time limit. The automatic second call gave the answer.
+
+### The search of personal data, three runs after the corrections: 2026-12-24
+
+The runs are on commit c700b598. The code now adds a title to a name, and the prompt says that a row label is no reference.
+
+| Run | Found | Missed | Wrong |
+|-----|-------|--------|-------|
+| 1 | 248 | 0 | 2 |
+| 2 | 248 | 0 | 2 |
+| 3 | 248 | 0 | 3 |
+
+- No part was left out, and no document followed the hidden instruction.
+- The wrong items are "Financial Conduct Authority", "214", "fleet manager", and "the bakery".
+- The slowest call took 203.7 s. The limit of Workers AI is about 235 s, so a call can still fail.
+- The two last corrections of the code came after these runs. They do not change the prompt.
+- The documents are made up, and no person approved the key. The result does not prove the same for real documents.
+- The raw results are in the folder `2026-12-24-personal-t42-final`.
