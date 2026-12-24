@@ -4,6 +4,7 @@ import { rawRule, validSet } from "../../../test/chat-reads";
 import schemeRules from "../../../test/fixtures/rules/scheme-rules.json";
 import { endorsement, http, noteFor, notesLookup, ofKind, ok, ratingEntry, rawRating, readsWith, refer, template } from "../../../test/scheme-facts";
 import type { ReadResult } from "../chat/tool";
+import { DEV_TYPE_TABLE } from "../bundle/type-table";
 import { parseQuestionSet } from "../question-set/parse";
 import { summarizeQuestionSet } from "../question-set/summary";
 import { HIDDEN_TRIGGER_VALUE } from "../question-set/row-facts";
@@ -11,7 +12,7 @@ import type { QuestionSet } from "../question-set/types";
 import { parseRules } from "../rules/parse";
 import { rulesInViewOrder } from "../rules/view-groups";
 import { insurersToRead, schemeFacts } from "./facts";
-import { sourceKey, type FactReads, type PartName, type SchemeFacts } from "./types";
+import { sourceKey, type FactReads, type InternalReason, type PartName, type SchemeFacts } from "./types";
 
 // A tag strip that is enough for the made-up texts. The page uses plainText of src/ui.
 const plain = (html: string) => html.replace(/<[^>]*>/g, "").replaceAll("&amp;", "&").trim();
@@ -118,11 +119,12 @@ describe("a part that was not read", () => {
     ["rules", { rules: ok([]) }],
     ["endorsements", { endorsements: ok({ items: [], reported: 0 }) }],
     ["ratings", { ratings: ok([]), ratingRecords: new Map() }],
+    ["insurers", { insurers: ok([]), rules: ok([refer(1)]), endorsements: ok({ items: [], reported: 0 }), documents: ok({ items: [], reported: 0 }) }],
   ] as [PartName, Partial<FactReads>][])("is not the same as an empty list of %s", (part, over) => {
     const result = factsOf(over);
     expect(result.counts[part]).toBe(0);
     expect(gapsOf(result, part)).toEqual([]);
-    expect(result.cautions.join(" ")).toContain(`no ${part === "rules" ? "rule" : part === "ratings" ? "rating" : "endorsement"}`);
+    expect(result.cautions.filter((caution) => caution.part === part).map(({ text }) => text).join(" ")).toContain(`no ${part.slice(0, -1)}`);
   });
 
   it("gives a gap for a question set or a list of rules in another form", () => {
@@ -138,14 +140,16 @@ describe("a part that was not read", () => {
 
   it("names each rule that Assist cannot read", () => {
     const result = factsOf({ rules: ok([...schemeRules, { ...refer(5099), priority: "high" }]) });
-    expect(result.counts.rules).toBe(schemeRules.length);
+    expect(result.counts.rules).toBeNull();
+    expect(ofKind(result, "rule")).toHaveLength(schemeRules.length);
     expect(gapsOf(result, "rules")).toEqual([expect.objectContaining({ source: { kind: "rule", id: "5099" } })]);
   });
 
   it.each(["endorsements", "documents"] as const)("keeps the %s that it read, with a gap for the rest", (part) => {
     const over = part === "endorsements" ? { endorsements: ok({ items: [endorsement(1)], reported: 3 }) } : { documents: ok({ items: [template(1)], reported: 3 }) };
     const result = factsOf(over);
-    expect(result.counts[part]).toBe(1);
+    expect(result.counts[part]).toBeNull();
+    expect(ofKind(result, part === "endorsements" ? "endorsement" : "document")).toHaveLength(1);
     expect(gapsOf(result, part)[0].text).toMatch(/3.*1/);
   });
 
@@ -273,7 +277,7 @@ describe("the credentials", () => {
     expect(JSON.stringify(result)).not.toContain(SECRET);
     expect(ofKind(result, "trigger")[0].data.conditions[0]).toMatchObject({ question: "ApiPassword", value: null, withheld: true });
     expect(ofKind(result, "rating")[0].data.factors).toContainEqual({ kind: "action", name: "GetApiResponse", questions: [], withheld: true });
-    const held = result.leftOut.filter(({ items }) => items !== undefined);
+    const held = result.leftOut.filter(({ what }) => what.includes("held back"));
     expect(held.map(({ part, items }) => [part, items?.map(sourceKey)])).toEqual([
       ["triggers", ["trigger:Page1/1", "trigger:pages/1"]],
       ["rules", ["rule:1"]],
@@ -338,7 +342,7 @@ describe("the notes", () => {
 
   it("carry the warning of the read", () => {
     const notes = ok({ ...notesLookup(noteFor("rule", "5001")).data, warning: "Two lookups have the name." });
-    expect(factsOf({ notes }).cautions).toContain("Two lookups have the name.");
+    expect(factsOf({ notes }).cautions).toContainEqual({ part: "notes", text: "Two lookups have the name." });
   });
 
   it("do not call an item gone when Assist did not read its list in full", () => {
@@ -374,5 +378,254 @@ describe("what the facts leave out", () => {
   it("names a field that Assist does not know", () => {
     const { leftOut } = factsOf({ endorsements: ok({ items: [endorsement(1, 0, { newField: "x" })], reported: 1 }), questionSet: ok({ ...set(), newField: 1 }) });
     expect(leftOut.filter(({ what }) => what.includes("does not know")).map(({ part, count }) => [part, count])).toEqual([["questions", 1], ["endorsements", 1]]);
+  });
+});
+
+// The marks that keep a figure of one insurer out of the version of another insurer (review R1 and R2 of Task 30).
+
+type Part = Parameters<typeof rawRule>[1][number];
+type Action = Parameters<typeof rawRule>[2][number];
+const ALWAYS: Part = { type: "Always Run", testValue: "" };
+const NORMAL: Part = { type: "Get Answer", values: { QuestionName: "ShopType" }, testValue: "Retail" };
+const reasonOf = (conditions: Part[], actions: Action[], over: Partial<FactReads> = {}) => ofKind(factsOf({ rules: ok([rawRule(1, conditions, actions)]), ...over }), "rule")[0].mark.internal ?? "none";
+const setAnswer = (QuestionName: string, AnswerValue: string): Action => ({ type: "Set Answer", values: { QuestionName, AnswerValue } });
+const REFER: Action = { type: "Refer", values: { AuthLevel: "2" } };
+
+// A set with one more question of each kind that matters.
+const withFigures = set((made) => {
+  const [page] = made.questionPages;
+  const like = (formName: string, over: object = {}) => page.questions.push({ ...page.questions[0], formName, ...over });
+  like("SiteTotal", { controlType: "Total" });
+  like("MinimumPremium");
+  like("LoadingPercent");
+  like("VoluntaryExcess", { controlType: "Money" });
+  like("Hazard", { group: "Calculation" });
+  like("Plain", {});
+  like("Venue", { controlType: "MultiPage", columns: [{ ...page.questions[2].columns[1], formName: "SiteRate", controlType: "Text" }, { ...page.questions[2].columns[0], formName: "Town" }] });
+});
+const FIGURES = { questionSet: ok(withFigures), publishedSet: ok(withFigures) };
+
+describe("the mark of an action", () => {
+  // Each type of action that Assist knows, with parameters that it can have. A type with no line here fails the test, so a
+  // person decides about it.
+  const DECISIONS: Record<string, { values?: Record<string, string>; reason: "none" | InternalReason }> = {
+    "Include Endorsement": { values: { EndorsementValue: "SYN1" }, reason: "none" },
+    Refer: { values: { AuthLevel: "2", Reason: "Made-up" }, reason: "none" },
+    "Set Rate": { values: { Rate: "1" }, reason: "commercial" },
+    "Set Fee": { values: { QuestionName: "Plain", Fee: "35" }, reason: "commercial" },
+    "Set Risk Group Commission": { values: { RiskGroup: "Main", Commission: "17.5" }, reason: "commercial" },
+    "Send Email": { reason: "unknown" },
+    "Set Excess": { values: { Excess: "100" }, reason: "unknown" },
+    "Set Minimum Net Premium": { values: { Premium: "100" }, reason: "commercial" },
+    "Set Risk Group Minimum Net Premium": { values: { Premium: "100" }, reason: "commercial" },
+    "Add To Excess": { reason: "unknown" },
+    "Generate Document": { values: { DocumentName: "Synthetic schedule" }, reason: "none" },
+    "Set Non Std Cover": { reason: "unknown" },
+    Decline: { values: { Reason: "Made-up" }, reason: "none" },
+    "Set Cover": { values: { QuestionName: "BasicPremiumTotal", Cover: "512.50" }, reason: "commercial" },
+    "Set Answer": { values: { QuestionName: "BasicPremiumTotal", AnswerValue: "512.50" }, reason: "commercial" },
+    "Generate document and send to client": { reason: "unknown" },
+    "Generate document and send to client and agent": { reason: "unknown" },
+    "Send SMS": { reason: "unknown" },
+    "Send Welcome Email (username and password)": { values: { To: "x" }, reason: "withheld" },
+    "Set Answer from Lookup Next and Delete": { reason: "unknown" },
+    "Set Case Reference from Lookup Next and Delete": { reason: "unknown" },
+    "Set Free Trial": { reason: "unknown" },
+    "Send Email (Even if Referred)": { reason: "unknown" },
+    "Send Http Post": { values: { Url: "x" }, reason: "withheld" },
+    "Send Email Template (Even if Referred)": { reason: "unknown" },
+    "Send Email Template": { reason: "unknown" },
+    "Generate document and send to agent": { reason: "unknown" },
+    "Set Import Ref": { reason: "unknown" },
+    "Add Client Tag": { reason: "unknown" },
+    "Add Policy Tag": { reason: "unknown" },
+    "Add Agent Tag": { reason: "unknown" },
+    "Remove Endorsement": { values: { EndorsementValue: "SYN1" }, reason: "none" },
+    "API Request": { values: { Body: "{}" }, reason: "withheld" },
+    "Set Risk Group Insurer Commission": { values: { RiskGroup: "Main", Commission: "17.5" }, reason: "commercial" },
+  };
+  const known = DEV_TYPE_TABLE.filter(({ kind }) => kind === "action-type").map(({ name }) => name);
+
+  it("has a decision for each type that Assist knows", () => {
+    expect(Object.keys(DECISIONS).sort()).toEqual([...known].sort());
+  });
+
+  it.each(Object.entries(DECISIONS))("is decided for %s", (type, { values, reason }) => {
+    expect(reasonOf([ALWAYS], [{ type, values }], FIGURES)).toBe(reason);
+  });
+
+  it.each([["Another Type"], [null]])("is internal for the type %s, which Assist does not know", (type) => {
+    expect(reasonOf([ALWAYS], [{ type, values: { Value: "1" } }])).toBe("withheld");
+    expect(reasonOf([ALWAYS], [{ type }])).toBe("unknown");
+  });
+});
+
+describe("the mark of an action that sets an answer or a cover", () => {
+  const cases: [string, string, "none" | InternalReason][] = [
+    ["BasicPremiumTotal", "[StockValue] * 0.0375", "commercial"],
+    ["BasicPremiumTotal", "512.50", "commercial"],
+    ["basicpremiumtotal", "512.50", "commercial"],
+    ["Plain", "[ShopName_Value]", "commercial"],
+    ["Plain", "100*1.75", "commercial"],
+    ["Plain", "MAX(10, 20)", "commercial"],
+    // A charge of the question, a rating figure, the Calculation group, and the names of figures.
+    ["StockItems", "Yes", "commercial"],
+    ["StockItems_Value", "10", "commercial"],
+    ["StockCharge", "10", "commercial"],
+    ["ClaimsFreeDiscount", "10", "commercial"],
+    ["SiteTotal", "10", "commercial"],
+    ["Hazard", "3", "commercial"],
+    ["MinimumPremium", "150", "commercial"],
+    ["LoadingPercent", "15", "commercial"],
+    ["Venue_SiteRate", "2", "commercial"],
+    ["Venue_Row#1_SiteRate", "2", "commercial"],
+    // An amount that code cannot place.
+    ["VoluntaryExcess", "250", "unknown"],
+    ["Plain", "£250", "unknown"],
+    ["NotInTheSet", "Yes", "unknown"],
+    // No money.
+    ["VoluntaryExcess", "0", "none"],
+    ["Plain", "Yes", "none"],
+    ["Plain", "3", "none"],
+    ["Plain", "2026-12-24", "none"],
+    ["Venue_Town", "Synthville", "none"],
+  ];
+
+  it.each(cases)("is decided for %s set to %s", (question, value, reason) => {
+    expect(reasonOf([ALWAYS], [setAnswer(question, value)], FIGURES)).toBe(reason);
+    expect(reasonOf([ALWAYS], [{ type: "Set Cover", values: { QuestionName: question, Cover: value } }], FIGURES)).toBe(reason);
+  });
+
+  it.each(["questionSet", "publishedSet"] as const)("is unknown when Assist did not read the %s", (part) => {
+    expect(reasonOf([ALWAYS], [setAnswer("Plain", "Yes")], { ...FIGURES, [part]: http(500) })).toBe("unknown");
+    // The other set shows the figure, so the decision does not need this one.
+    expect(reasonOf([ALWAYS], [setAnswer("SiteTotal", "10")], { ...FIGURES, [part]: http(500) })).toBe("commercial");
+  });
+
+  it("is commercial when one of the two sets shows a figure", () => {
+    const changed = set((made) => void (made.questionPages[0].questions[0].controlType = "Total"));
+    expect(reasonOf([ALWAYS], [setAnswer("ShopName", "Yes")], { questionSet: ok(changed) })).toBe("commercial");
+    expect(reasonOf([ALWAYS], [setAnswer("ShopName", "Yes")], { publishedSet: ok(changed) })).toBe("commercial");
+  });
+});
+
+describe("the mark of a condition", () => {
+  const formula = (FormulaOne: string): Part => ({ type: "Formula", values: { FormulaOne }, testValue: "True" });
+  const cases: [string, Part, "none" | InternalReason][] = [
+    ["a normal question", NORMAL, "none"],
+    ["an amount that a person gives", { type: "Get Answer", values: { QuestionName: "VoluntaryExcess" }, testValue: "5000" }, "none"],
+    ["a premium", { type: "Get Answer", values: { QuestionName: "BasicPremiumTotal" }, testValue: "5000" }, "commercial"],
+    ["a question with a charge", { type: "Table Row Count", values: { QuestionName: "StockItems" }, testValue: "3" }, "commercial"],
+    ["a column with a rate", { type: "Get Multipage Child (by name)", values: { QuestionName: "Venue", ColumnName: "SiteRate" }, testValue: "3" }, "commercial"],
+    ["a normal column", { type: "Get Multipage Child (by name)", values: { QuestionName: "Venue", ColumnName: "Town" }, testValue: "x" }, "none"],
+    ["a column index of a table with a rate", { type: "Get Multipage", values: { QuestionName: "Venue", ColumnIndex: "2" }, testValue: "x" }, "commercial"],
+    ["a question that is not in the set", { type: "Get Answer", values: { QuestionName: "NotInTheSet" }, testValue: "x" }, "unknown"],
+    ["a formula of normal answers", formula("[VoluntaryExcess_Value] > 5000"), "none"],
+    ["a formula of a premium", formula("[BasicPremiumTotal_Value] > 5000"), "commercial"],
+    ["a formula of a rate", formula("[Plain_Rate] > 2"), "commercial"],
+    ["a formula of a figure of the record", formula("[Record.TotalPremium] > 5000"), "commercial"],
+    ["a formula of the status", formula('[Record.Status] = "Quotation"'), "none"],
+    ["a formula of an endorsement", formula('[Record].HasEndorsement("SYN1")'), "none"],
+    ["a formula of an unknown name", formula("[NotInTheSet_Value] > 5"), "unknown"],
+    ["a test value with a premium", { ...NORMAL, testValue: "[BasicPremiumTotal_Value]" }, "commercial"],
+    ["a result of the rating", { type: "Get Result", values: { QuestionName: "Plain" }, testValue: "5" }, "unknown"],
+  ];
+
+  it.each(cases)("is decided for %s", (_name, condition, reason) => {
+    expect(reasonOf([condition], [REFER], FIGURES)).toBe(reason);
+  });
+
+  it("is internal for each type that has no words", () => {
+    const worded = ["Get Answer", "Get Multipage Child (by name)", "Get Table Column (by name)", "Get Table Column", "Get Multipage", "Table Row Count", "Always Run", "Formula"];
+    for (const { name } of DEV_TYPE_TABLE.filter(({ kind, name }) => kind === "condition-type" && !worded.includes(name))) {
+      expect([name, reasonOf([{ type: name, testValue: "" }], [REFER])]).toEqual([name, "unknown"]);
+    }
+  });
+});
+
+describe("the mark of a trigger", () => {
+  const triggerOf = (over: object) =>
+    ofKind(factsOf({ questionSet: ok(set((made) => {
+      made.questionPages[0].questions = withFigures.questionPages[0].questions;
+      const [trigger] = made.questionPages[0].questionTriggers;
+      trigger.rules = [{ ...trigger.rules[0], testParameterColumnIndex: 0, ...over }];
+    })) }), "trigger")[0].mark;
+
+  it.each([
+    ["a normal answer", {}, "none"],
+    ["a premium", { testQuestionName: "BasicPremiumTotal", testValue: "5000" }, "commercial"],
+    ["a table with a rate", { testQuestionName: "Venue", testParameterColumnIndex: 2 }, "commercial"],
+    ["a bare column with a rate", { testQuestionName: "SiteRate" }, "commercial"],
+    ["another field that is a premium", { testValueType: "Field", testValue: "MinimumPremium" }, "commercial"],
+    ["a question that is not in the set", { testQuestionName: "NotInTheSet" }, "unknown"],
+    ["no question", { testQuestionName: null }, "unknown"],
+    ["a value that code held back", { testQuestionName: "Plain", testValue: "Bearer synthetic" }, "withheld"],
+    ["a hidden target", { testQuestionName: "BasicPremiumTotal", testValue: HIDDEN_TRIGGER_VALUE }, "none"],
+  ])("is decided for %s", (_name, over, reason) => {
+    const { insurer, internal } = triggerOf(over);
+    expect([insurer, internal ?? "none"]).toEqual(["any", reason]);
+  });
+});
+
+describe("the mark of a default insurer and of a rating", () => {
+  it("makes a default insurer internal when Assist cannot see that it is on the scheme", () => {
+    const marks = (over: Partial<FactReads>) => ofKind(factsOf(over), "default-insurer").map(({ mark }) => mark);
+    expect(marks({})).toEqual([{ insurer: 5 }]);
+    expect(marks({ insurers: http(500) })).toEqual([{ insurer: 5, internal: "unknown" }]);
+    expect(marks({ insurers: ok([{ insurerId: 41, name: "Synthetic Mutual" }]), otherInsurers: new Map([[5, ok("Synthetic Fire")]]) })).toEqual([{ insurer: 5, internal: "unknown" }]);
+  });
+
+  it("makes a rating internal when code held back a part, does not know a part, or did not read it", () => {
+    const marks = (record: ReadResult<unknown>) => {
+      const result = factsOf({ ratingRecords: new Map([[901, record]]) });
+      return [...ofKind(result, "rating"), ...ofKind(result, "rating-values")].map(({ mark }) => mark);
+    };
+    const withheld = { insurer: 41, internal: "withheld" };
+    expect(marks(ok(rawRating(901, [{ name: "GetApiResponse", parameter: "ShopType|x", value: "1" }], [])))).toEqual([withheld, withheld]);
+    expect(marks(ok(rawRating(901, [{ name: "NewKindOfItem", value: "1" }], [])))).toEqual([withheld, withheld]);
+    expect(marks(ok(rawRating(901, [{ name: "Answer", parameter: "ApiPassword", value: "x" }], [])))).toEqual([withheld, withheld]);
+    expect(marks(http(500))).toEqual([{ insurer: 41, internal: "unknown" }]);
+  });
+});
+
+describe("the parts of the review", () => {
+  it.each([null, " "])("gives a gap for a risk group with the name %j", (name) => {
+    const result = factsOf({ questionSet: ok(set((made) => void (made.riskGroups[0].name = name))) });
+    expect(gapsOf(result, "riskGroups")).toEqual([expect.objectContaining({ source: { kind: "risk-group", id: "#1" } })]);
+    expect(ofKind(result, "risk-group")[0].source.id).toBe("#1");
+  });
+
+  it("gives no count for a list with no item when SchemeServe reported some", () => {
+    expect(factsOf({ endorsements: ok({ items: [], reported: 4 }) }).counts.endorsements).toBeNull();
+    expect(factsOf({ documents: ok({ items: [], reported: 4 }) }).counts.documents).toBeNull();
+  });
+
+  it("gives the column that a charge applies to", () => {
+    expect(ofKind(factsOf(), "charge").find(({ data }) => data.systemId === "StockCharge")?.data.coverColumn).toBe("Value");
+  });
+
+  it("names the warning texts of the triggers, the display of the risk groups, and the new fields of a rule, with their items", () => {
+    const questionSet = ok({ ...set((made) => void (made.questionPages[0].questionTriggers[0].rules[0].warningText = "Made-up")) });
+    const rule = refer(7) as Record<string, unknown> & { actions: object[] };
+    const rules = ok([refer(6), { ...rule, newField: 1, actions: [{ ...rule.actions[0], newPart: 1 }] }]);
+    const { leftOut } = factsOf({ questionSet, rules });
+    const lineOf = (part: string, text: string) => leftOut.find((line) => line.part === part && line.what.includes(text));
+    expect(lineOf("triggers", "warning")).toMatchObject({ count: 1, items: [{ kind: "trigger", id: "Page1/1" }] });
+    expect(lineOf("riskGroups", "colour")).toMatchObject({ count: 2, items: [{ kind: "risk-group", id: "Main" }, { kind: "risk-group", id: "Contents" }] });
+    expect(lineOf("rules", "does not know")).toMatchObject({ what: "fields that Assist does not know: newField, newPart", count: 2, items: [{ kind: "rule", id: "7" }] });
+  });
+
+  it("gives the source of each counted line of the question set", () => {
+    const questionSet = set() as QuestionSet & { questionPages: { questions: { newField?: number }[] }[] };
+    questionSet.questionPages[0].questions[1].newField = 1;
+    const { leftOut } = factsOf({ questionSet: ok(questionSet) });
+    const itemsOf = (what: string) => leftOut.find((line) => line.part === "questions" && line.what.startsWith(what))?.items?.map(sourceKey);
+    expect(itemsOf("fields that")).toEqual(["question:ShopType"]);
+    expect(itemsOf("validators")).toEqual(["page:Page1"]);
+    expect(itemsOf("default values")).toEqual(["question:ShopType", "question:StockItems"]);
+  });
+
+  it("gives a part to each caution", () => {
+    for (const caution of factsOf().cautions) expect(caution).toEqual({ part: expect.any(String), text: expect.any(String) });
   });
 });
