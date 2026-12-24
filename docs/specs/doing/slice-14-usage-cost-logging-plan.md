@@ -286,12 +286,12 @@ Status: done. Merged to `main` on 2026-12-23.
 
 ### Checkpoint A: records in Arden
 
-- [ ] All tests pass and the build is clean.
+- [x] All tests pass and the build is clean.
 - [x] The key slots of dev need no check by Nic (2026-12-23). `ss-signingkeys-api` fills them and marks each new key as approved. The other Workers sign from the same slots. After the deploy, look for `arden_delivery_failed` lines.
-- [ ] The same Workers repo change adds `ARDEN_LOG_DISABLED` to the API variables that `infra/scripts/deploy-assist.mjs:50` allows. Without it, the script refuses the deploy.
-- [ ] Nic requests a copy to the Workers repo and deploys dev.
-- [ ] Nic runs one ingestion of a synthetic submission on dev. Then he does the check by Nic of [spec phase A](slice-14-usage-cost-logging.md#phase-a-measure-and-deliver).
-- [ ] Record in the spec which token fields a real GLM 5.3 reply gives. Field names and presence only.
+- [x] The same Workers repo change adds `ARDEN_LOG_DISABLED` to the API variables that `infra/scripts/deploy-assist.mjs:50` allows. Without it, the script refuses the deploy.
+- [x] Nic requests a copy to the Workers repo and deploys dev. Done 2026-12-23: Workers `main` at `786b9cd`, from Assist `780f01ce`.
+- [x] Nic runs one ingestion of a synthetic submission on dev. Then he does the check by Nic of [spec phase A](slice-14-usage-cost-logging.md#phase-a-measure-and-deliver).
+- [x] Record in the spec which token fields a real GLM 5.3 reply gives. Field names and presence only.
 
 ### Phase B: the job and the Core calls
 

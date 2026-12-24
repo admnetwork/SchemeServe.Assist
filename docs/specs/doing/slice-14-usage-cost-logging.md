@@ -713,6 +713,7 @@ Check by Nic: on dev, Assist opens and runs one ingestion as before. In the Clou
 8. `worker/usage/arden-sink.ts`: the delivery, by [Delivery to Arden](#delivery-to-arden).
 9. `wrangler.api.toml`: `ARDEN_LOG_DISABLED = "false"` for each environment. `config.test.ts` checks it, and checks that invocation logs stay off.
 10. One check on dev, with a synthetic submission. Record the result in this spec: which token fields does a real GLM 5.3 reply give? Field names and presence only.
+    Result (2026-12-23, one `extract-facts` record in the Arden log viewer): `prompt_tokens`, `completion_tokens`, and `prompt_tokens_details.cached_tokens` are present. `completion_tokens_details.reasoning_tokens` is absent.
 
 Check by Nic: run one ingestion on dev. Open the Arden log viewer and filter the path by `/apps/assist/usage/`. Find one record for each model call, with tokens and neurons, under his own site and user.
 
@@ -997,13 +998,13 @@ What this means for the choice, for discussion:
 
 These points have no source that this spec could read. Each one is a step of a phase, a risk, or an open question.
 
-1. Whether a GLM 5.3 reply gives `cached_tokens` and `reasoning_tokens`, and whether `completion_tokens` includes the reasoning tokens. The model schema file gave 404. The types allow both fields. Phase A, step 10.
+1. Whether `completion_tokens` of a GLM 5.3 reply includes the reasoning tokens. The one record that was read on dev has `cached_tokens` and no `reasoning_tokens` (phase A, step 10). So no field shows the reasoning tokens apart from the output.
 2. Whether Workers AI bills a call that fails or times out. O5.
 3. Whether an asset request under `run_worker_first` is a billed Worker request. The billing page says that such a request always invokes the Worker. It does not state the charge.
 4. Whether the reply of the binding can give a neuron count. The types have none, so this spec computes it.
 5. Whether a DOCX conversion is free. The page says "most format conversions" and names only images as a possible cost.
-6. Whether the key slots of each environment hold a private key that is approved for signing. See [Assumptions to check](#assumptions-to-check), item 5.
-7. The live behaviour of `POST /logs/sink` and `POST /logs/search/adm`. This spec read the Core source at one commit. It made no call. The deployed services can differ from that commit.
+6. Whether the key slots of labs, beta, and live hold a private key that is approved for signing. Dev does: Arden accepted the usage records on 2026-12-23. See [Assumptions to check](#assumptions-to-check), item 5.
+7. The live behaviour of `POST /logs/search/adm`. This spec read the Core source at one commit. It made no call. The deployed services can differ from that commit. `POST /logs/sink` works on dev (2026-12-23).
 8. Resolved in review: the sink answers `true` when its queue is full. See the risk "The queue of Arden".
 9. A `jsonpath` number test on a text value of `RequestParameters`. The page does not depend on it.
 10. The retention of Arden records. See [Limits](#limits), item 3.
