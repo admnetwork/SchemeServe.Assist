@@ -6,7 +6,7 @@ import { shortlistLookups, type DataLookup } from "../src/domain/change/lookups"
 import { CHANGES_SCHEMA } from "../src/domain/change/one-change-schema";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
-import { FakeAi, choicesReply, clefChoiceReply, platformError, toolCallsReply, withUsage, type FakeAiStep } from "../test/fake-ai";
+import { FakeAi, choicesReply, clefChoiceReply, fakeStream, firstPart, platformError, sse, SSE_DONE, textPart, toolCallsReply, totalParts, withUsage, type FakeAiStep } from "../test/fake-ai";
 import casesJson from "./e1/cases.json";
 import accountInsurersJson from "./e1/account-insurers.json";
 import insurersJson from "./e1/insurers.json";
@@ -382,5 +382,32 @@ describe("eval worker, the streamed form", () => {
     const old = await call(makeEnv([step]).env, post(body));
     expect([reply.status, old.status]).toEqual([status, status]);
     expect({ ...(await reply.json() as object), durationMs: 0 }).toEqual({ ...old.body, durationMs: 0 });
+  });
+
+  const envelopeOf = async (path: string, body: unknown, step: FakeAiStep) => {
+    const request = post(body, path);
+    request.headers.set("Accept", ACT_ACCEPT);
+    request.headers.set("Origin", BASE);
+    const lines = (await (await worker.fetch(request, makeEnv([step]).env)).text()).trim().split("\n");
+    return JSON.parse(lines.at(-1)!) as { type: string; status: number; body: Record<string, unknown>; usage?: unknown };
+  };
+  const personal = { task: "find-personal", text: "Made-up Person lives here." };
+  const total = [firstPart(900), textPart('{"items":[]}', "stop"), ...totalParts(900, 40, 640)];
+
+  it("has the usage of the model call beside the body, with the cached tokens", async () => {
+    const { usage, ...reply } = await envelopeOf("/personal", personal, { reply: fakeStream([...total.map(sse), SSE_DONE]).stream });
+    expect(reply).toMatchObject({ type: "result", status: 200, body: { items: [] } });
+    expect(usage).toEqual({ model: MODEL, promptTokens: 900, cachedPromptTokens: 640, completionTokens: 40 });
+    expect(JSON.stringify(reply)).not.toContain("cachedPromptTokens");
+  });
+
+  it("has the tokens that came before a stream broke, and no cached tokens", async () => {
+    const { status, body, usage } = await envelopeOf("/personal", personal, { reply: fakeStream([firstPart(900), textPart('{"items":[]}')].map(sse)).stream });
+    expect([status, body.error]).toEqual([503, "unavailable"]);
+    expect(usage).toEqual({ model: MODEL, promptTokens: 900, completionTokens: 2 });
+  });
+
+  it("has no usage when it made no model call", async () => {
+    expect(await envelopeOf("/personal", { task: "other" }, { reply: null })).not.toHaveProperty("usage");
   });
 });

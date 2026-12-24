@@ -736,6 +736,20 @@ describe("runCommand, the eval:e3 command offline", () => {
     expect(files.get("/again/e3-summary.json")).toBe(text);
   });
 
+  it("saves the cached tokens of each call beside the reply, so that the summary gives the real cost", async () => {
+    const usage = { prompt_tokens: 1000, completion_tokens: 100, prompt_tokens_details: { cached_tokens: 600 } };
+    const { io, files } = harness((caseId) => {
+      const step = expectedStep(caseId);
+      return step !== undefined && "reply" in step ? { reply: { ...(step.reply as object), usage } } : step;
+    });
+    await runCommand(parseRunArgs([...ARGS, "--methods", "response_format:strict-on"]), "/run", io);
+    const lines = readLines(files.get("/run/e3.jsonl")!);
+    expect(lines.filter(({ cachedPromptTokens }) => cachedPromptTokens !== 600)).toEqual([]);
+    const { total } = (JSON.parse(files.get("/run/e3-summary.json")!) as E3Summary).measures[0]!;
+    expect(total).toMatchObject({ calls: lines.length, cachedTokensIn: 600 * lines.length, callsWithNoCacheCount: 0 });
+    expect(total.usd!).toBeLessThan(total.usdFullRate!);
+  });
+
   it("scores the cases with the same inputs, from more than one folder, and names the other cases", async () => {
     const CLEAN = [...ARGS, "--methods", "response_format:strict-on", "--clean", "yes"];
     const noFacts = (caseId: string) => (caseId.endsWith("~extract") ? { reply: choicesReply(JSON.stringify({ facts: [] })) } : undefined);

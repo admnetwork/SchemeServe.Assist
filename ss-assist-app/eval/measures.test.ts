@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { costsOf, unitsWaitMs, usageOf } from "./measures";
+import { ACT_STREAM_TYPE, ACT_WORKING_LINE } from "../src/domain/act-stream";
+import { costsOf, costText, measuredCall, unitsWaitMs, usageOf, type MeasuredCall } from "./measures";
 
 // The cost and the waiting time of a run. Each figure is synthetic.
 
@@ -14,13 +15,19 @@ describe("costsOf", () => {
     expect(costs.usdFullRate).toBeCloseTo(7.200006, 6);
   });
 
-  it("gives the real cost beside it only when each call has its cached tokens", () => {
+  it("gives the real cost beside it, and counts each call that has no cached tokens", () => {
     const cached = { model: GLM, promptTokens: M, cachedPromptTokens: M, completionTokens: 0, reasoningTokens: 5 };
     const known = costsOf([cached]);
-    expect(known).toMatchObject({ cachedTokensIn: M, reasoningTokens: 5 });
+    expect(known).toMatchObject({ cachedTokensIn: M, callsWithNoCacheCount: 0, reasoningTokens: 5 });
     expect(known.usdFullRate).toBeCloseTo(1.400003, 6);
     expect(known.usd).toBeCloseTo(0.259996, 6);
-    expect(costsOf([cached, { model: GLM, promptTokens: M }])).toMatchObject({ cachedTokensIn: null, reasoningTokens: null, usd: null });
+    // A stream that broke gives no cached tokens. All its input is at the full rate, so the cost is a high estimate.
+    const broken = costsOf([cached, { model: GLM, promptTokens: M }]);
+    expect(broken).toMatchObject({ cachedTokensIn: M, callsWithNoCacheCount: 1, reasoningTokens: null });
+    expect(broken.usd).toBeCloseTo(1.659999, 6);
+    expect(costText({ ...broken, waitSeconds: 7 })).toBe("waits 7 s, 2000000 tokens in, 0 out, $2.8000 at the full rate, $1.6600 with the cache (a high estimate: 1 calls with no cached count), 0 calls with no tokens");
+    expect(costText({ ...known, waitSeconds: 7 })).toContain("$0.2600 with the cache, 0 calls");
+    expect(costText({ ...costsOf([{ model: GLM }]), waitSeconds: 7 })).toContain("0 out, cost not known, 1 calls with no tokens");
   });
 
   it("counts a call with no tokens, so that a cost that is too low shows", () => {
@@ -51,5 +58,30 @@ describe("usageOf", () => {
 
   it.each([undefined, null, "text", {}, { usage: null }, { usage: { model: 4, promptTokens: "9", completionTokens: -1 } }])("gives no count for %j", (value) => {
     expect(usageOf(value)).toEqual({ model: null });
+  });
+});
+
+describe("measuredCall", () => {
+  const usage = { model: GLM, promptTokens: 9, completionTokens: 4 };
+  const streamed = (...lines: unknown[]) => new Response(ACT_WORKING_LINE + lines.map((line) => `${JSON.stringify(line)}\n`).join(""), { headers: { "Content-Type": ACT_STREAM_TYPE } });
+  const send = async (reply: () => Response | Promise<Response>) => {
+    const calls: MeasuredCall[] = [];
+    const response = await measuredCall(async () => reply(), "/x", {}, (call) => calls.push(call)).catch(() => null);
+    return { calls, response };
+  };
+
+  it("gives the reply of the envelope, and records the usage beside it", async () => {
+    const { calls, response } = await send(() => streamed({ type: "result", status: 429, body: { error: "rate-limited" }, usage }));
+    expect([response!.status, await response!.json()]).toEqual([429, { error: "rate-limited" }]);
+    expect(calls).toMatchObject([{ status: 429, usage }]);
+  });
+
+  it.each<[string, () => Response | Promise<Response>]>([
+    ["a stream with no envelope", () => streamed()],
+    ["a connection that fails", () => Promise.reject(new TypeError("fetch failed"))],
+  ])("records %s as a call with no tokens, and fails", async (_name, reply) => {
+    const { calls, response } = await send(reply);
+    expect(response).toBeNull();
+    expect(calls).toMatchObject([{ status: null, usage: { model: null } }]);
   });
 });
