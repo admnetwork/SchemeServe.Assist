@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { parseQuestionSet } from "../question-set/parse";
 import type { QuestionSet } from "../question-set/types";
-import { questionTextIndex } from "./question-text";
+import { choiceQuestionNames, questionTextIndex } from "./question-text";
 
 function validSet(): QuestionSet {
   const parsed = parseQuestionSet(JSON.parse(validRaw));
@@ -34,5 +34,23 @@ describe("questionTextIndex", () => {
     const index = questionTextIndex(set, stripTags);
     expect(index.has("ShopName")).toBe(false);
     expect(index.has("ShopType")).toBe(false);
+  });
+});
+
+describe("choiceQuestionNames", () => {
+  it("has each question and column with a fixed list of answers, and no name that another type shares", () => {
+    const set = validSet();
+    const [name, type, third, fourth] = set.questionPages[0].questions;
+    Object.assign(name, { formName: "Policy", controlType: "YesNo" });
+    Object.assign(type, { formName: "Level", controlType: "DropDown" });
+    Object.assign(third, { formName: "Shared", controlType: "Radio" });
+    Object.assign(fourth, { formName: "Shared", controlType: "Text" });
+    const table = set.questionPages.flatMap(({ questions }) => questions).find(({ columns }) => columns.length > 0);
+    if (!table) throw new Error("The fixture has no table");
+    Object.assign(table, { formName: "Logins" });
+    Object.assign(table.columns[0], { formName: "MFA", controlType: "YesNoDropDown" });
+    const names = choiceQuestionNames(set);
+    for (const known of ["Policy", "Level", "Logins_MFA"]) expect(names.has(known)).toBe(true);
+    for (const other of ["Shared", "Logins"]) expect(names.has(other)).toBe(false);
   });
 });

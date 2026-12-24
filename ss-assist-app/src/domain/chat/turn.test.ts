@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ToolCall } from "./tool";
-import { afterReply, continueTurn, MAX_MODEL_CALLS, NEW_TURN, type PauseStep, type TurnState } from "./turn";
+import { afterReply, continueTurn, MAX_MODEL_CALLS, NEW_TURN, type CallContext, type PauseStep, type TurnState } from "./turn";
 
 function call(args: unknown, name = "find_scheme", id = "call-1"): ToolCall {
   return { id, name, arguments: typeof args === "string" ? args : JSON.stringify(args) };
@@ -63,6 +63,36 @@ describe("afterReply", () => {
   it("runs the same arguments for another tool, and other arguments for the same tool", () => {
     const calls = [call({ text: "a" }), call({ text: "a" }, "open_scheme"), call({ text: "A" }), call({ text: ["a"] })];
     expect(afterReply(NEW_TURN, calls).kind).toBe("run");
+  });
+
+  // The scheme and the writes at the time of a reply.
+  const A = { schemeId: 1, version: "saved", writes: 0 };
+  const nextAfter = (calls: ToolCall[], first: CallContext, second: CallContext, again = calls) => {
+    const step = afterReply(NEW_TURN, calls, first);
+    if (step.kind !== "run") throw new Error("the first reply must run");
+    return afterReply(step.turn, again, second);
+  };
+
+  it.each([
+    ["another scheme", { ...A, schemeId: 2 }],
+    ["another version", { ...A, version: "published" }],
+    ["a scheme that is open now", { writes: 0, opening: true }],
+    ["a write", { ...A, writes: 2 }],
+  ])("runs the same read again after %s, and pauses with no change", (_label, other) => {
+    const calls = [call({}, "read_rules")];
+    expect(nextAfter(calls, A, other).kind).toBe("run");
+    expect(nextAfter(calls, A, { ...A })).toMatchObject({ kind: "pause", reason: "repeated-call" });
+  });
+
+  it("knows the scheme of a read after an open in the same reply", () => {
+    const read = (id: string) => call({}, "read_rules", id);
+    const both = [call({ schemeId: "1" }, "open_scheme", "a"), read("b"), call({ schemeId: 2, version: "published" }, "open_scheme", "c"), read("d")];
+    expect(nextAfter(both, { writes: 0 }, { schemeId: 2, version: "published", writes: 0 }, [read("e")]).kind).toBe("pause");
+    expect(nextAfter(both, { writes: 0 }, { schemeId: 3, version: "saved", writes: 0 }, [read("e")]).kind).toBe("run");
+  });
+
+  it("pauses at a second search or open with the same arguments, also with another open scheme", () => {
+    for (const name of ["find_scheme", "open_scheme"]) expect(nextAfter([call({ schemeId: 1 }, name)], { writes: 0 }, A)).toMatchObject({ kind: "pause", reason: "repeated-call" });
   });
 
   it("does not change the turn that it gets", () => {

@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { answers, callFor, dataOf, fails, noteOf, OPEN, portsWith, rawRule, rulesOf, THATCH, validSet } from "../../../../test/chat-reads";
 import { runCall } from "../registry";
 import type { ChatReads, ReadResult } from "../tool";
-import { LOOKUP_BLOCK } from "./library";
+import { CHECK_LEFT_OUT } from "./checks";
+import { ENDORSEMENT_LEFT_OUT, LOOKUP_BLOCK, LOOKUP_LEFT_OUT, RATING_LEFT_OUT } from "./library";
+import { LEFT_OUT as QUESTION_PARTS } from "./question-set";
+import { RULE_LEFT_OUT } from "./rules";
 import { READS_AT_ONCE, READS_FOR_SOURCE, SEARCH_SOURCES } from "./search";
 
 // One search across the sources of the open scheme. All names and values are made up.
@@ -212,7 +215,7 @@ describe("search_scheme", () => {
     }
   });
 
-  it.each([["ratings", { listRatings: answers([]) }], ["rules", { loadRules: answers(rulesOf([])) }]])("with no item in the %s, does not say that the source is empty", async (source, reads) => {
+  it.each([["ratings", { listRatings: answers([]) }], ["endorsements", { listEndorsements: answers({ items: [], reported: 0 }) }], ["rules", { loadRules: answers(rulesOf([])) }]])("with no item in the %s, does not say that the source is empty", async (source, reads) => {
     const note = noteOf((await search({ text: "thatch", source }, reads)).text);
     expect(note).toContain(`${source}: searched in part, 0 of 0.`);
     expect(note).toContain("another master account");
@@ -242,6 +245,27 @@ describe("search_scheme", () => {
     const outcome = await search({ text: "thatch" }, { getQuestionSet: fails("http", 429) });
     expect(outcome).toMatchObject({ state: "failed", failure: { kind: "http", status: 429 } });
     expect(outcome.text).toContain("Assist did not search these sources: questions, rules, endorsements, lookups, ratings, checks.");
+  });
+
+  it.each([
+    ["questions", [...Object.values(QUESTION_PARTS), "the yes/no settings, such as required"]],
+    ["rules", [...Object.values(RULE_LEFT_OUT), "the names of the parameters", "if a rule is on or off", "the place in the run order"]],
+    ["endorsements", [...Object.values(ENDORSEMENT_LEFT_OUT), "a field that this tool does not know"]],
+    ["lookups", Object.values(LOOKUP_LEFT_OUT)],
+    ["ratings", [...Object.values(RATING_LEFT_OUT), "the draft ratings", "a field that this tool does not know"]],
+    ["checks", [...Object.values(CHECK_LEFT_OUT), "the state of a check"]],
+  ])("names each part of the %s that is not in the search", async (source, parts) => {
+    const note = noteOf((await search({ text: "thatch", source })).text);
+    const line = note.slice(note.indexOf("Not in the search: "));
+    for (const part of parts) expect(line).toContain(part);
+  });
+
+  it("finds the reason of a check that did not run", async () => {
+    const rules = rulesOf([THATCH]);
+    const reads = { loadRules: answers({ ...rules, checkSources: { ...rules.checkSources, library: null } }) };
+    const text = "endorsement";
+    const outcome = await search({ text, source: "checks" }, reads);
+    expect(hitsOf(outcome.text).find(({ id }) => id === "missing-reference")?.places).toContain("reason");
   });
 
   it("finds a warning of a check", async () => {

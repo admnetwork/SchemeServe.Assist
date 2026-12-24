@@ -318,6 +318,35 @@ describe("a change of the open scheme by hand", () => {
   });
 });
 
+describe("an open by hand that did not end yet", () => {
+  it("tells the model that the scheme opens, and does not let the chat take its place", async () => {
+    const wait = deferred<Response>();
+    const { replies, handler } = held();
+    const api = server([handler, [done(callOf("c2", "open_scheme", { schemeId: 66 }))]], { [`${DEV}/questionsets/scheme/55/saved`]: () => wait.promise });
+    await start(api);
+    send("Go");
+    await waitFor(() => expect(replies).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 55" }));
+    await waitFor(() => expect(api.calls.some((call) => call.url === `${DEV}/questionsets/scheme/55/saved`)).toBe(true));
+    replies[0].send(done(callOf("c1", "read_rules")));
+    replies[0].end();
+    await log().findByText("Made-up last reply.");
+    const told = messagesOf(chatCalls(api)[1]).at(-1);
+    expect(dataOf(told?.content ?? "")).toEqual({ scheme: null, opening: { schemeId: 55, name: "Synthetic cargo", version: "saved" } });
+    expect(log().getByRole("button", { name: "A scheme opens now. Wait until it is open." })).toBeTruthy();
+    expect(log().getByRole("button", { name: "A scheme opens now, so the chat does not open another one." })).toBeTruthy();
+    expect(api.calls.some((call) => call.url === `${DEV}/schemes/66`)).toBe(false);
+    await act(async () => wait.resolve(new Response(validRaw, { status: 200 })));
+    await panel().findByRole("heading", { name: /Open Synthetic cargo/ });
+    send("And now?");
+    await waitFor(() => expect(chatCalls(api)).toHaveLength(4));
+    expect(openIn(messagesOf(chatCalls(api)[3]).at(-1))).toMatchObject({ schemeId: 55 });
+  });
+});
+
 describe("the reply while it comes", () => {
   it("shows that Assist is thinking, with the time so far, until the text comes", async () => {
     const { replies, handler } = held();

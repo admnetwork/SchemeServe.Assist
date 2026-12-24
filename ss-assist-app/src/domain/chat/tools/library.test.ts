@@ -70,6 +70,19 @@ describe("read_endorsements", () => {
     expect(noteOf(outcome.text)).toContain("Assist could not read the names of the insurers (http, status 500).");
   });
 
+  it("with no endorsement, says that the scheme can be of another account", async () => {
+    for (const args of [{}, { endorsementId: 1 }]) {
+      const { text } = await run("read_endorsements", args, library([]));
+      expect(text).toContain("SchemeServe gave no endorsement. It gives an empty list also for a scheme of another master account that is not shared. So do not say that the scheme has no endorsement.");
+    }
+  });
+
+  it("says when SchemeServe gives no name for an insurer", async () => {
+    const { text } = await run("read_endorsements", {}, library([endorsement(1, { insurerId: 77 }), endorsement(2, { insurerId: 41 })]));
+    expect(dataOf<Index>(text).endorsements[0].insurer).toBe("Insurer 77");
+    expect(noteOf(text)).toContain("SchemeServe gave no name for 1 of the insurers. It lists only those of the master account of the person. The list gives the id.");
+  });
+
   it("refuses an id that is not in the library of the scheme", async () => {
     expect(await run("read_endorsements", { endorsementId: 9 }, library([endorsement(1)]))).toMatchObject({ state: "refused", line: "Found no endorsement 9 in the open scheme" });
   });
@@ -92,6 +105,7 @@ describe("read_lookups", () => {
     const note = noteOf(outcome.text);
     expect(note).toContain("The list has the lookups that the saved question set names.");
     expect(note).toContain("A rule or a rating can name another lookup.");
+    expect(note).toContain("SchemeServe gave no name for 1 of the lookups. It lists only those of the master account of the person.");
     expect(note).toContain("A lookup belongs to the account and has no version.");
   });
 

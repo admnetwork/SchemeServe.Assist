@@ -23,7 +23,7 @@ describe("read_rules, the index", () => {
     ]);
     const note = noteOf(outcome.text);
     expect(note).toContain("Source: the rules of the open scheme, on dev.");
-    expect(note).toContain("SchemeServe has 2 rules for this scheme. This is the whole list: 2 rules.");
+    expect(note).toContain("SchemeServe gave 2 rules for this scheme. This is the whole list: 2 rules.");
     expect(note).toContain("The rules have no Saved or Published version.");
     expect(note).toContain("The question texts come from the Published question set.");
     expect(note).toContain("The order is not the run order.");
@@ -64,7 +64,7 @@ describe("read_rules, the index", () => {
   it("says which rules and which other parts it did not read", async () => {
     const outcome = await read({}, [THATCH, { ruleId: 5013 }], { notRead: ["1 rule not read: made-up reason.", "Published question set not read."] });
     expect(outcome.line).toBe("Read 1 rule, and some parts were not read");
-    expect(noteOf(outcome.text)).toContain("SchemeServe has 2 rules for this scheme.");
+    expect(noteOf(outcome.text)).toContain("SchemeServe gave 2 rules for this scheme.");
     expect(noteOf(outcome.text)).toContain("Assist did not read these parts: 1 rule not read: made-up reason. Published question set not read.");
   });
 
@@ -119,6 +119,15 @@ describe("read_rules, one rule", () => {
     expect(dataOf<OneRule>(one.text).rule.actions[0]).toEqual({ type: "API Request", withheld: true });
     expect(noteOf(one.text)).toContain("withheld");
     expect((await read({ ruleId: 2 }, raw)).text).toContain("kept");
+  });
+
+  it("explains a rule about a password policy, with its value only when the question is a choice", async () => {
+    const raw = [rawRule(1, [{ type: "Get Answer", values: { QuestionName: "PasswordPolicy" }, testValue: "Weak" }], [{ type: "Refer", values: { Reason: "Made-up" } }])];
+    const held = await read({ ruleId: 1 }, raw);
+    expect(dataOf<OneRule>(held.text).rule.conditions[0]).toEqual({ type: "Get Answer", parameters: [{ name: "QuestionName", value: "PasswordPolicy" }], operator: "Equal_To", withheld: true });
+    const shown = await read({ ruleId: 1 }, raw, { choiceQuestions: new Set(["PasswordPolicy"]) });
+    expect(dataOf<OneRule>(shown.text).rule.conditions[0]).toMatchObject({ testValue: "Weak" });
+    expect(dataOf<OneRule>(shown.text).rule).toHaveProperty("summary");
   });
 
   it("refuses an id that is not in the scheme, and says so when a rule was not read", async () => {

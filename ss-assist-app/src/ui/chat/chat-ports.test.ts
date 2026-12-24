@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { callFor, dataOf, THATCH, validSet } from "../../../test/chat-reads";
+import { callFor, dataOf, rawRule, THATCH, validSet } from "../../../test/chat-reads";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { createApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
@@ -71,6 +71,18 @@ describe("the reads of the chat tools", () => {
     expect(rule.text).toContain("Made-up reason: roof construction");
     expect(fake.calls).toHaveLength(before);
     expect(ruleReads()).toBe(1);
+  });
+
+  it("shows the test value of a question about passwords when the Published set proves that it is a choice", async () => {
+    const set = publishedSet();
+    const [shop] = set.questionPages[0].questions;
+    set.questionPages[0].questions.push(Object.assign({}, shop, { formName: "PasswordPolicy", controlType: "YesNo" }), Object.assign({}, shop, { formName: "AdminPassword", controlType: "Text" }));
+    const rule = (id: number, QuestionName: string) => rawRule(id, [{ type: "Get Answer", values: { QuestionName }, testValue: "synthetic-value" }], [{ type: "Refer" }]);
+    const { run } = setup({ "/questionsets/scheme/40001/published": () => json(200, set), "/rules/": () => json(200, [rule(1, "PasswordPolicy"), rule(2, "AdminPassword")]) });
+    expect((await run("read_rules", { ruleId: 1 })).text).toContain("synthetic-value");
+    const held = await run("read_rules", { ruleId: 2 });
+    expect(held.text).not.toContain("synthetic-value");
+    expect(held.text).toContain("AdminPassword");
   });
 
   it("sends nothing after the turn ended", async () => {

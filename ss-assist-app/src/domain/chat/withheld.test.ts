@@ -80,17 +80,40 @@ describe("safeRule", () => {
     [null, { QuestionName: "Roof", AnswerValue: "synthetic-secret" }],
   ])("holds back the parameters of %s %j", (type, values) => {
     const { rule, withheld } = safeRule(ruleOf(1, [{ type: "Always Run" }], [{ type, values }]));
-    expect(rule.actions[0].parameters).toEqual([]);
+    // The names of the questions of a known type stay, so that the model can say what the action is about.
+    const names = type === null ? [] : Object.entries(values).filter(([name]) => name.startsWith("QuestionName"));
+    expect(rule.actions[0].parameters.map(({ name, value }) => [name, value])).toEqual(names);
     expect(withheld.size).toBe(1);
   });
 
+  const condition = (type: string, values: Record<string, string>) => ruleOf(1, [{ type, values, testValue: "synthetic-secret" }], [REFER]);
+
   it.each([
-    ["Get Answer", { QuestionName: "ApiPassword" }],
-    ["Made-up type", {}],
-  ])("holds back the test value of the condition %s %j", (type, values) => {
-    const { rule, withheld } = safeRule(ruleOf(1, [{ type, values, testValue: "synthetic-secret" }], [REFER]));
+    ["Get Answer", { QuestionName: "ApiPassword" }, ["ApiPassword"]],
+    ["Get Answer", { QuestionName: "PasswordPolicy", TestValueHidden: "synthetic-secret" }, ["PasswordPolicy"]],
+    ["Get Table Column (by name)", { QuestionName: "Logins", ColumnName: "Password" }, ["Logins", "Password"]],
+    ["Made-up type", { QuestionName: "Roof" }, []],
+  ])("holds back the test value of the condition %s %j", (type, values, kept) => {
+    const { rule, withheld } = safeRule(condition(type, values));
     expect(rule.conditions[0].testValue).toBeNull();
+    expect(rule.conditions[0].parameters.map(({ value }) => value)).toEqual(kept);
     expect(withheld.size).toBe(1);
+  });
+
+  it("shows the test value when the question set proves that the question is a choice", () => {
+    const choices = new Set(["PasswordPolicy", "Logins_MFATokenUsed"]);
+    for (const [type, values] of [["Get Answer", { QuestionName: "PasswordPolicy" }], ["Get Table Column (by name)", { QuestionName: "Logins", ColumnName: "MFATokenUsed" }]] as const) {
+      const rule = condition(type, values);
+      expect(safeRule(rule, choices)).toEqual({ rule, withheld: new Set() });
+      expect(safeRule(rule, new Set(["Other"])).withheld.size).toBe(1);
+    }
+    // A type that Assist does not know, and a column that has a number only, are not proven.
+    expect(safeRule(condition("Made-up type", { QuestionName: "PasswordPolicy" }), choices).withheld.size).toBe(1);
+    expect(safeRule(condition("Get Table Column", { QuestionName: "PasswordPolicy", ColumnIndex: "2" }), choices).withheld.size).toBe(1);
+  });
+
+  it.each(["FCAAuthorisation", "AuthorisationNumber", "AuthorizationDate"])("shows the value of the normal question %s", (name) => {
+    expect(safeRule(condition("Get Answer", { QuestionName: name })).withheld.size).toBe(0);
   });
 
   it("keeps a question about a company secretary, and a type with nothing in it", () => {
@@ -103,8 +126,6 @@ describe("safeRatingItem", () => {
   const item = (name: string, parameter: string | null = null) => ({ name, parameter, value: "synthetic-secret", columnIndex: 0 });
 
   it.each([
-    [item("SetValue", "ApiToken"), "SetValue"],
-    [item("SetValue:ApiToken"), "SetValue"],
     [item("getapiresponse : a|b"), "getapiresponse"],
     [item("37", "x"), "37"],
   ])("holds back %j", (given, name) => {
@@ -112,7 +133,9 @@ describe("safeRatingItem", () => {
   });
 
   it("holds back a condition on a secret, and keeps each other item", () => {
-    expect(safeRatingItem("rating condition", item("Answer", "ApiPassword"))).toEqual({ name: "Answer", withheld: true });
+    expect(safeRatingItem("rating condition", { ...item("Answer", "PasswordPolicy"), rangeMin: 2 })).toEqual({ name: "Answer", parameter: "PasswordPolicy", withheld: true });
+    expect(safeRatingItem("rating action", item("SetValue:ApiToken"))).toEqual({ name: "SetValue:ApiToken", withheld: true });
+    expect(safeRatingItem("rating condition", item("Answer", "FCAAuthorisation"))).toMatchObject({ value: "synthetic-secret" });
     expect(safeRatingItem("rating condition", { ...item("answer", "Roof"), value: "Slate", rangeMin: 2 })).toEqual({ name: "answer", parameter: "Roof", value: "Slate", rangeMin: 2 });
   });
 });

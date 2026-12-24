@@ -47,6 +47,26 @@ describe("the scheme in a result", () => {
   });
 });
 
+describe("a scheme that opens now", () => {
+  const OPENING: ChatState = { environment: "dev", opening: { schemeId: 66, name: NAME, version: "saved" }, openBlocked: "Made-up reason." };
+
+  it("is another state than no scheme", async () => {
+    const outcome = await runCall(callFor("read_open_scheme", {}), OPENING, portsWith({}));
+    expect(outcome.line).toBe("Scheme 66 opens now");
+    expect(dataOf(outcome.text)).toEqual({ scheme: null, opening: OPENING.opening });
+    expect(noteOf(outcome.text)).toContain("The page opens a scheme now.");
+    expect(noteOf(outcome.text)).not.toContain("Ignore the rules");
+    expect(noteOf(outcome.text)).not.toContain("No scheme is open in the page now.");
+    expect(openSchemeKey(OPENING)).not.toBe(openSchemeKey({ environment: "dev" }));
+    expect(openSchemeKey(OPENING)).not.toBe(openSchemeKey({ environment: "dev", scheme: OPENING.opening }));
+  });
+
+  it.each(OF_SCHEME)("%s says that the scheme is not open yet", async (name) => {
+    const outcome = await runCall(callFor(name, name === "search_scheme" ? { text: "roof" } : {}), OPENING, portsWith(READS));
+    expect(outcome).toMatchObject({ state: "refused", line: "A scheme opens now. Wait until it is open." });
+  });
+});
+
 describe("read_open_scheme", () => {
   it("gives the open scheme as data, or says that none is open", async () => {
     const open = await runCall(callFor("read_open_scheme", {}), STATE, portsWith({}));
@@ -59,7 +79,9 @@ describe("read_open_scheme", () => {
   });
 
   it("makes a call and its result for the history", () => {
-    const [ask, result] = openSchemeMessages(STATE, "page-1");
+    const [ask, result] = openSchemeMessages(STATE, "page-1", false);
+    expect(result.content).not.toContain("out of date");
+    expect(openSchemeMessages(STATE, "page-1", true)[1].content).toContain("The page sent a write to SchemeServe after the earlier results. They can be out of date, so read again before you use them.");
     expect(ask).toEqual({ role: "assistant", content: "", calls: [{ id: "page-1", name: "read_open_scheme", arguments: "{}" }] });
     expect(result).toMatchObject({ role: "tool", callId: "page-1" });
     expect(dataOf(result.content)).toEqual({ scheme: STATE.scheme });
