@@ -29,7 +29,7 @@ const RULES = [
   "6. The quote is an exact copy of the text, with the same letters, signs, and spaces. Do not correct a mistake, and do not write a short form in full. Quote the value only, with no label before it.",
   "7. An address on lines that follow each other is one item. When other text or a table line stands between two parts of a value, give one item for each part.",
   "8. Give each different text one time, also when the part has it many times. Give two writings of one name as two items.",
-  "9. Do not list a word that identifies nobody, such as a trade, a kind of cover, a sum, a rate, a country, or the name of a law. When you are not sure, list the text.",
+  "9. Do not list a word that identifies nobody, such as a trade, a kind of cover, a sum, a rate, a country, or the name of a law. Do not list the label or the number of a row in a list, such as \"Item 7\" or \"Vehicle 3\": it is no reference. When you are not sure, list the text.",
   "10. When the part has no such text, give an empty list. The part can start or end inside a sentence.",
   "11. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");

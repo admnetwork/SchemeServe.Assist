@@ -13,7 +13,7 @@ export type ModelKind = (typeof MODEL_KINDS)[number];
 export type ModelItem = { kind: ModelKind; quote: string };
 export type PersonalKind = FormKind | ModelKind;
 
-// text is the first place as the document writes it. Places of two values can overlap, such as an address and its postcode.
+// text is the first place as the document writes it. A place of a person can have a title that another place does not have. Places of two values can overlap, such as an address and its postcode.
 // So a step that replaces values must take the longest place first.
 export type PersonalValue = { kind: PersonalKind; by: "code" | "model"; text: string; places: { start: number; end: number }[] };
 
@@ -125,13 +125,25 @@ function quoteText(quote: string): string {
   return bare.replace(/[^\p{L}\d]/gu, "").length > 1 ? bare : "";
 }
 
-// Each place of the quote as whole words.
-function placesOf(flat: Flat, quote: string): { start: number; end: number }[] {
+// A title directly before a name, also "Mr and Mrs". A title can show the sex of a person, so it goes with the name.
+const TITLES = /(?<![\p{L}\d])(?:(?:mr|mrs|miss|ms|mx|dr|sir|dame|lord|lady|prof|professor|rev|reverend|captain|capt)\.? (?:(?:and|&) )?)+$/u;
+// Before a name, these are also normal words, such as in "they miss Jane". So they need a capital letter.
+const WORD_TITLES = /^(?:miss|lord|lady|sir|dame)/;
+
+// The start of the title before the place, or the place itself.
+function withTitle({ text, upper }: Flat, at: number): number {
+  const title = TITLES.exec(text.slice(Math.max(0, at - 60), at))?.[0] ?? "";
+  const start = at - title.length;
+  return WORD_TITLES.test(title) && upper[start] === 0 ? at : start;
+}
+
+// Each place of the quote as whole words. The place of a person has the title too.
+function placesOf(flat: Flat, quote: string, isPerson: boolean): { start: number; end: number }[] {
   const places: { start: number; end: number; isName: boolean }[] = [];
   for (let at = flat.text.indexOf(quote); at !== -1; at = flat.text.indexOf(quote, at + 1)) {
     const end = at + quote.length;
     const isWhole = (at === 0 || flat.classes[at - 1] === OTHER) && (end === flat.text.length || flat.classes[end] === OTHER);
-    if (isWhole) places.push({ start: flat.from[at]!, end: flat.to[end - 1]!, isName: flat.upper[at] === 1 });
+    if (isWhole) places.push({ start: flat.from[isPerson ? withTitle(flat, at) : at]!, end: flat.to[end - 1]!, isName: flat.upper[at] === 1 });
   }
   // "May" is a name, and "may" is not. When the text has no capital letter, each place counts.
   const names = !quote.includes(" ") && isCommonWord(quote) ? places.filter(({ isName }) => isName) : [];
@@ -154,13 +166,19 @@ export function findPersonal(text: string, items: readonly ModelItem[]): { value
   }
   const flat = flatten(text);
   const refused = new Map<string, ModelItem>();
+  const seen = new Set<string>();
   for (const item of items) {
     const quote = quoteText(item.quote);
     if (byId.has(`text:${quote}`)) continue;
-    const places = quote === "" ? [] : placesOf(flat, quote);
+    const places = quote === "" ? [] : placesOf(flat, quote, item.kind === "Person");
     if (places.length === 0) refused.set(item.quote, item);
+    // Another quote gave the same places, such as a name with its title.
+    else if (seen.has(JSON.stringify(places))) continue;
     // Code already has the whole value, such as an email.
-    else if (!places.every(({ start, end }) => !byCode.subarray(start, end).includes(0))) byId.set(`text:${quote}`, { kind: item.kind, by: "model", text: text.slice(places[0]!.start, places[0]!.end), places });
+    else if (!places.every(({ start, end }) => !byCode.subarray(start, end).includes(0))) {
+      byId.set(`text:${quote}`, { kind: item.kind, by: "model", text: text.slice(places[0]!.start, places[0]!.end), places });
+      seen.add(JSON.stringify(places));
+    }
   }
   const values = [...byId.values()].sort((a, b) => a.places[0]!.start - b.places[0]!.start || b.places[0]!.end - a.places[0]!.end);
   return { values, refused: [...refused.values()] };

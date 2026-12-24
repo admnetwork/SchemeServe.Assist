@@ -24,6 +24,7 @@ const TEXT = {
   notWhole: "The list is not whole. Look at the parts, the quotes, or the pages below.",
   nothingListed: "A document can hold words that tell the model to list nothing. Read these lines with care.",
   refused: "The model gave these quotes, but the text does not have them. Look for a similar value in the document.",
+  slow: "One part can take about 4 minutes, also a short one. If its call fails, Assist sends the part one more time.",
   stopped: "You stopped the search. The answers that came are in the list.",
 } as const;
 
@@ -36,7 +37,7 @@ const REFUSAL_TEXT = {
 const refusalText = (refusal: DocumentRefusal) => (typeof refusal === "string" ? REFUSAL_TEXT[refusal] : CONVERT_REFUSAL[refusal.convert]);
 
 const FAILURE_TEXT: Readonly<Record<UnitFailureKind, string>> = {
-  unavailable: "The model was not available.",
+  unavailable: "The model was not available, or it took too long.",
   "rate-limited": "The model had too many calls.",
   "bad-reply": "Assist could not read the reply of the model.",
   "too-large": "The part is too large for one call.",
@@ -137,6 +138,7 @@ function Search({ document, run, onFind, onStop, onRemove }: { document: Persona
         </button>
       </div>
       {isWorking && <WorkingLine text={`Assist has the answer for ${answered} of ${plural(count, "part", "parts")}`} startedAt={run.startedAt} />}
+      {isWorking && <p className="synthetic__hint">{TEXT.slow}</p>}
     </>
   );
 }
@@ -207,8 +209,8 @@ function Result({ document, run }: { document: PersonalDocument; run: PersonalRu
                 </tr>
               </thead>
               <tbody>
-                {values.map(({ kind, text, places, by }) => (
-                  <tr key={`${places[0]!.start}-${places[0]!.end}`}>
+                {values.map(({ kind, text, places, by }, index) => (
+                  <tr key={index}>
                     <td>{kind}</td>
                     <td>{text}</td>
                     <td>{places.length}</td>

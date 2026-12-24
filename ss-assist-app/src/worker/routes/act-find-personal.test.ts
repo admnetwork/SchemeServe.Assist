@@ -48,7 +48,7 @@ describe("POST /apps/assist/api/act, task find-personal", () => {
     expect(body).toMatchObject({ items: null, issues: [{ id: "act:unreadable-personal", blocking: true }] });
   });
 
-  it.each([[platformError(408)], [platformError(504)], [new DOMException("late", "TimeoutError")]])("gives unavailable when the call hits the time limit", async (error) => {
+  it.each([[platformError(408, "3007: Request timeout")], [platformError(504)], [new DOMException("late", "TimeoutError")]])("gives unavailable when the call hits the time limit", async (error) => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { status, body } = await post([{ error }]);

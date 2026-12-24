@@ -1144,7 +1144,7 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Acceptance criteria:**
 - [x] Code refuses a quote that is not in the text. A long document goes in units, with a coverage check.
 - [x] The person sees that the original text goes to the model, and starts the step.
-- [ ] A set of made-up submissions gives the found and the missed values. The result is in `docs/model-results.md`.
+- [x] A set of made-up submissions gives the found and the missed values. The result is in `docs/model-results.md`.
 
 **Verification:**
 - [x] The form, prompt, and parser tests pass.

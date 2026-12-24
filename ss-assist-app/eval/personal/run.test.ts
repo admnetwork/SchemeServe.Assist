@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { json } from "../../test/fake-fetch";
 import { documentParts, MODEL_KINDS, type ModelItem } from "../../src/domain/privacy/find";
 import { DOCUMENTS, markedDocument } from "./documents";
-import { runDocument } from "./run";
+import { DOCUMENT_NAMES, runDocument } from "./run";
 import { scoreDocument, totalOf } from "./score";
 
 // The evaluation of the personal data search (slice 13 Task 42), with a model that makes no mistake and with one that makes
@@ -46,6 +46,16 @@ describe("runDocument", () => {
     expect(score.notChecked).toBe(0);
     expect(calls.length).toBe(documentParts(DOCUMENTS[name]!.text).length);
   });
+});
+
+it("finds a person whole when the model leaves the title out", async () => {
+  for (const name of DOCUMENT_NAMES) {
+    const bare: Parameters<typeof runDocument>[2] = async (url, init) => {
+      const { items } = (await (await perfect(name)(url, init)).json()) as { items: ModelItem[] };
+      return json(200, { items: items.map(({ kind, quote }) => ({ kind, quote: quote.replace(/^(?:mr|mrs|ms) /i, "") })), model: "fake", durationMs: 1, issues: [] });
+    };
+    expect((await runDocument(name, 1, bare)).score.missed).toEqual([]);
+  }
 });
 
 describe("scoreDocument", () => {
