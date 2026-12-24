@@ -22,7 +22,7 @@ import { NO_DELETED_MARKER } from "../rules/readings";
 import type { Rule, RuleAction, RuleCondition, RuleParameter } from "../rules/types";
 import { rulesInViewOrder } from "../rules/view-groups";
 import type { QuestionTexts } from "../rules/words";
-import { figureIndex, ruleReason, triggerReason, type FigureIndex } from "./figures";
+import { figureIndex, questionReason, ruleReason, triggerReason, type FigureIndex } from "./figures";
 import { sourceKey, type Caution, type Fact, type FactReads, type FactSource, type Gap, type InternalReason, type LeftOut, type Mark, type PartName, type RatingFactor, type SchemeFacts, type TriggerCondition } from "./types";
 
 // One ordered set of facts for a scheme (slice 13 Task 30). Pure functions: src/ui/scheme-doc/read-facts.ts makes the reads.
@@ -211,7 +211,7 @@ function setFacts(set: QuestionSet, raw: unknown, names: ReadonlyMap<number, str
           info: text(question.info),
           columns: question.columns?.map((column) => ({ ...column, text: text(column.text), help: text(column.help), info: text(column.info) })),
         };
-        return [{ kind: "question", source, mark: ANY, data }, ...questionCharges(given.questions[index], source)];
+        return [{ kind: "question", source, mark: markOf(0, questionReason(data, figures)), data }, ...questionCharges(given.questions[index], source)];
       }),
       ...given.questionTriggers.map((trigger, index) => triggerFact(`${pageId}/${index + 1}`, trigger, { targetKind: "question", target: trigger.targetQuestion, page: pageId }, choices, figures)),
     ];
@@ -407,7 +407,7 @@ function ratingFacts(reads: FactReads, names: ReadonlyMap<number, string>, made:
   if (entries.size === 0) made.cautions.push(emptyList("ratings", "rating"));
   made.leftOut.push({ part: "ratings", what: "the draft ratings", count: null, reason: "The facts have the live ratings only." });
   made.leftOut.push({ part: "ratings", what: "the internal ids, the column numbers, and who changed a rating", count: null, reason: IN_SPEC });
-  const groups = new Map((riskGroups.ok ? riskGroups.data : []).map(({ riskGroupId, name }) => [riskGroupId, name]));
+  const groups = new Map((riskGroups.ok ? riskGroups.data : []).filter(({ name }) => name.trim() !== "").map(({ riskGroupId, name }) => [riskGroupId, name]));
   if (!riskGroups.ok && ratings.data.some(({ riskGroupId }) => riskGroupId !== null)) made.gaps.push({ part: "ratings", text: `${notRead("the names of the risk groups", riskGroups)} The ratings show the ids.` });
   const held: FactSource[] = [];
   const facts = [...entries].sort(([a], [b]) => a - b).flatMap(([ratingId, places]): Fact[] => {
@@ -415,6 +415,8 @@ function ratingFacts(reads: FactReads, names: ReadonlyMap<number, string>, made:
     const record = ratingRecords.get(ratingId) ?? ({ ok: false, kind: "not-read" } as const);
     const rating = record.ok ? ratingOf(record.data, ratingId, scheme.schemeId) : undefined;
     if (!rating) made.gaps.push({ part: "ratings", source, text: record.ok ? `Rating ${ratingId}: ${NOT_LIST}` : notRead(`rating ${ratingId}`, record) });
+    const groupId = places[0].riskGroupId;
+    if (riskGroups.ok && groupId !== null && !groups.has(groupId)) made.gaps.push({ part: "ratings", source, text: `SchemeServe gave no name for risk group ${groupId}. Rating ${ratingId} shows the id.` });
     const insurers = new Set([...places.map(({ insurerId }) => insurerId), ...(rating ? [rating.body.insurerId] : [])]);
     const insurerId = insurers.size === 1 ? [...insurers][0] : null;
     const { id: _id, recordType: _recordType, insurer, ...scope } = ratingScope(places[0], names, groups);
