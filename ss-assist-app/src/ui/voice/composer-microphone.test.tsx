@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { turnChatOn } from "../../../test/chat-page";
+import { storedChoice, turnChatOn } from "../../../test/chat-page";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { fakeMicrophone, type FakeMicrophone } from "../../../test/fake-recorder";
 import { question, setWithPages } from "../../../test/question-set-builder";
@@ -69,7 +69,7 @@ describe("the microphone of the composer", () => {
 
   it("stands left of Send, and its line stands left in the line below the box", async () => {
     giveMicrophone();
-    localStorage.setItem(DATA, "real");
+    localStorage.setItem(DATA, storedChoice("real"));
     await start();
     expect(screen.getByRole("button", { name: "Send" }).previousElementSibling).toBe(microphone());
     const foot = screen.getByRole("button", { name: "Personal data: real data" }).parentElement as HTMLElement;
@@ -101,7 +101,7 @@ describe("the microphone of the composer", () => {
 
   it("says with Hide personal data that the audio goes as spoken", async () => {
     giveMicrophone();
-    localStorage.setItem(DATA, "hide");
+    localStorage.setItem(DATA, storedChoice("hide"));
     await start();
     expect(screen.getByText(VOICE_TEXT.asSpoken)).toBeTruthy();
   });

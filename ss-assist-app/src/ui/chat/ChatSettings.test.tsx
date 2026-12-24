@@ -183,7 +183,7 @@ describe("the choice after the first use", () => {
   });
 
   it("closes an open choice when a turn starts", async () => {
-    localStorage.setItem(DATA, "real");
+    localStorage.setItem(DATA, storedChoice("real"));
     await start(server());
     press("Personal data: real data");
     send("Hello");

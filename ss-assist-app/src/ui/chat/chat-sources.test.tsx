@@ -556,7 +556,7 @@ describe("a case with Hide personal data", () => {
     expect(texts(api)[1]).toContain("slate barn");
     expect(texts(api)[1]).toContain("called from");
     press("Personal data: real data");
-    fireEvent.click(screen.getByRole("radio", { name: "Hide personal data" }));
+    press("Hide personal data");
     send("Go on");
     await log().findByText("Made-up reply 3.");
     expect(texts(api)[2]).not.toMatch(/slate barn|called from/);
@@ -608,7 +608,7 @@ describe("another user on the same browser", () => {
     send("Hello");
     expect(texts(api)).toEqual([]);
     expect(screen.getByText("Send is off. First choose how the chat uses personal data.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("radio", { name: "Hide personal data" }));
+    press("Hide personal data");
     expect(localStorage.getItem(DATA)).toBe("hide dev/7/42");
   });
 });
