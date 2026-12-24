@@ -141,9 +141,19 @@ function markdownHeadings(lines: readonly Line[]): Start[] {
   });
 }
 
+// True when a line that the convert route did not add has a letter or a digit outside an image mark, and is not a page mark.
+export function isContent(line: string): boolean {
+  return !PAGE_MARKER.test(line.trim()) && /[\p{L}\p{N}]/u.test(line.replace(IMAGE_MARK, ""));
+}
+
 // True when the lines have a letter or a digit outside the lines that carry no content.
 function hasContent(lines: readonly Line[]): boolean {
-  return lines.some((line) => !line.mark && !PAGE_MARKER.test(line.text.trim()) && /[\p{L}\p{N}]/u.test(line.text.replace(IMAGE_MARK, "")));
+  return lines.some((line) => !line.mark && isContent(line.text));
+}
+
+// The text of a heading line as the title of its section has it.
+export function headingText(line: string): string {
+  return unmarked(line).text.replace(SPACES, " ").trim();
 }
 
 // The lines of the text, with no line end, each with its offset and whether the convert route added it.

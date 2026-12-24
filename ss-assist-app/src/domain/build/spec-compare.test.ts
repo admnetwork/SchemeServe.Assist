@@ -118,7 +118,7 @@ describe("a match that is not certain", () => {
 describe("the type and the options", () => {
   const typeFaults = (type: string, controlType: string, fields: object = {}) => compare(rows(`K1 | Kennel fact | ${type} | Yes | `), { operations: [q("Fact", "Kennel fact", controlType, fields)] }).faults;
 
-  it.each([["Money", "Money"], ["Currency (GBP)", "Money"], ["Yes / No", "YesNoDropDown"], ["Yes/No", "Radio", list("Yes", "No")], ["Date", "InceptionDate"], ["Email", "Client.Email"], ["Drop-down", "Radio", list("A", "B")], ["Text area", "TextArea"], ["Address", "Client.Address"]])("accepts %s as %s", (type, controlType, fields = {}) => {
+  it.each<[string, string, object?]>([["Money", "Money"], ["Currency (GBP)", "Money"], ["Yes / No", "YesNoDropDown"], ["Yes/No", "Radio", list("Yes", "No")], ["Date", "InceptionDate"], ["Email", "Client.Email"], ["Drop-down", "Radio", list("A", "B")], ["Text area", "TextArea"], ["Address", "Client.Address"]])("accepts %s as %s", (type, controlType, fields = {}) => {
     expect(typeFaults(type, controlType, fields)).toEqual([]);
   });
 
@@ -159,8 +159,8 @@ describe("the required setting", () => {
       operations: [q("Name1", "Name", "Text", { required: false }), q("Alias", "Alias"), q("Visits", "Visits", "Number")],
     });
     expect(faults).toEqual([
-      { kind: "required", itemId: "section-1/item:1", name: "Name1", asked: "required", built: false },
-      { kind: "required", itemId: "section-1/item:2", name: "Alias", asked: "optional", built: true },
+      { kind: "required", itemId: "section-1/item:1", name: "Name1", asked: "required", expected: true, built: false },
+      { kind: "required", itemId: "section-1/item:2", name: "Alias", asked: "optional", expected: false, built: true },
     ]);
     expect(notChecked).toEqual([{ itemId: "section-1/item:3", name: "Visits", what: "required", text: "Entered by staff" }]);
   });

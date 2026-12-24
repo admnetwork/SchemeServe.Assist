@@ -396,7 +396,8 @@ function namesOf(items: readonly BuiltItem[]): Set<string> {
   return new Set(items.flatMap((item) => (item.kind === "question" || item.kind === "table" ? [item.formName] : item.kind === "column" ? [`${item.formName}_${item.column}`] : [])));
 }
 
-function conditionsOf({ pages }: Pick<SpecBuild, "pages">): ConditionsOfSection[] {
+// The conditions that each section asked for, in plan order.
+export function conditionsOf({ pages }: Pick<SpecBuild, "pages">): ConditionsOfSection[] {
   return pages.flatMap((page) => page.sections).flatMap((section) => ("conditions" in section && section.conditions !== undefined ? [{ sectionId: section.sectionId, conditions: section.conditions }] : []));
 }
 

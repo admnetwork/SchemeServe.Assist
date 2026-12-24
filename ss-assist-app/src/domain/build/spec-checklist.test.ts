@@ -88,6 +88,7 @@ describe("the options", () => {
     ["Short, long, or curly", ["Short", "long", "curly"]],
     ["Options: Short, Long. Used for rating.", ["Short", "Long"]],
     ["Up to 1,000, Over 1,000", ["Up to 1,000", "Over 1,000"]],
+    ["Mixed use, Display only, other", ["Mixed use", "Display only", "other"]],
     ["Short (smooth, sleek), Long", ["Short (smooth, sleek)", "Long"]],
   ])("reads a list in the notes: %s", (notes, options) => {
     expect(optionsOf("Dropdown", notes)).toEqual(options);
@@ -118,6 +119,10 @@ describe("the text of a condition", () => {
 
   it("does not read a rule of the underwriter as a condition", () => {
     expect(conditionOf("Refer if over 60 cm; decline over 90 cm unless agreed")).toBeNull();
+  });
+
+  it("does not read a list of answers as a condition", () => {
+    expect(conditionOf("Indoor only, outdoor only, both")).toBeNull();
   });
 
   it("takes the condition from the start of the question", () => {
