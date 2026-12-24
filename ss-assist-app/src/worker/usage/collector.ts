@@ -35,8 +35,9 @@ export type UsageOwner = { siteId: number; userId: number; environment: Environm
 
 export interface UsageCollector extends RouteObserver {
   modelCall(report: ModelCallReport): void;
-  // The events of the request, with the status and the size of its reply.
-  finish(status: number, responseBytes: number): (ModelCallEvent | ConversionEvent)[];
+  // The events of the request, with the status and the size of its reply. lastEventId is the id of the last event, for a
+  // streamed reply that named its event before the call ended.
+  finish(status: number, responseBytes: number, lastEventId?: string): (ModelCallEvent | ConversionEvent)[];
 }
 
 type Call = { endedAt: number } & ({ model: ModelCallReport } | { conversion: ConversionReport });
@@ -57,7 +58,7 @@ export function usageCollector(source: UsageOwner & Partial<JobContext>, clock: 
     modelCall: (model) => void calls.push({ endedAt: clock(), model }),
     conversion: (conversion) => void calls.push({ endedAt: clock(), conversion }),
 
-    finish(status, responseBytes) {
+    finish(status, responseBytes, lastEventId) {
       const wallMs = Math.max(0, Math.round(clock() - started));
       const { task: routeTask, requestBytes = 0, ...sizes } = measures;
       const common = (endedAt: number, durationMs: number) => ({
@@ -75,7 +76,7 @@ export function usageCollector(source: UsageOwner & Partial<JobContext>, clock: 
         ...sizes,
       });
 
-      return calls.flatMap((call): (ModelCallEvent | ConversionEvent)[] => {
+      const events = calls.flatMap((call): (ModelCallEvent | ConversionEvent)[] => {
         if ("conversion" in call) {
           const { outcome, durationMs, textChars, tokens } = call.conversion;
           return [{
@@ -103,7 +104,7 @@ export function usageCollector(source: UsageOwner & Partial<JobContext>, clock: 
           ...common(call.endedAt, report.durationMs),
           ...report,
           kind: "model-call",
-          route: "act",
+          route: task === "chat" ? "chat" : "act",
           task,
           workflow: workflowOfTask(task),
           // The sink checks the model against the rate table.
@@ -111,6 +112,9 @@ export function usageCollector(source: UsageOwner & Partial<JobContext>, clock: 
           ...(neurons === undefined ? {} : { neurons }),
         }];
       });
+      const last = events.at(-1);
+      if (last !== undefined && lastEventId !== undefined) last.eventId = lastEventId;
+      return events;
     },
   };
 }

@@ -160,7 +160,7 @@ export const MAX_BODY_BYTES = 10 * 1024 * 1024;
 // tokens of the full prompt as its UTF-8 bytes divided by 3. A token of English text or JSON is often longer than
 // 3 bytes, so the estimate is usually high. A prompt above the window by the estimate gets 413, so that the platform never cuts a prompt.
 export const MODEL_WINDOW_TOKENS = 1_048_576;
-const BYTES_PER_TOKEN = 3;
+export const BYTES_PER_TOKEN = 3;
 const MAX_MESSAGE_CHARS = 20_000;
 // The character limit of the submission field of the map-submission task, counted as a person counts characters.
 // MAX_MESSAGE_CHARS does not apply to it. It must take each submission that the browser takes
@@ -509,7 +509,7 @@ function estimatedTokens(messages: readonly ChatMessage[]): number {
 // - too-large: 413. Code measured the input before the call and refused it, as for too_large_for_model.
 // - bad-request: 500. Assist built a request that the model does not accept. It is an Assist fault, not a platform fault.
 // - Any other kind: 502. The platform or the model failed.
-function modelErrorStatus(kind: ModelErrorKind): number {
+export function modelErrorStatus(kind: ModelErrorKind): number {
   switch (kind) {
     case "rate-limited":
       return 429;

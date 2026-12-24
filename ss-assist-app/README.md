@@ -42,6 +42,12 @@ Any other key, at any level, gets 400. A prompt that is too large for the model 
 
 In the echo body, each source is a summary with only `name` (no more than 80 characters), `environment`, `path`, `readAt`, `size`, and an optional `fields` list. The browser builds each summary from fixed names and paths and from the field names and counts of a read. It never builds a summary from record values. Any other key gets 400.
 
+## The chat route
+
+`POST /apps/assist/api/chat` makes one model call and streams the reply. The body is `{messages, mode, tools}` (`src/domain/chat/request.ts`). `mode` is `fast` or `deep`, and `tools` holds the names of registry tools. The Worker sets the system message, the tool definitions, and the effort.
+
+A 200 reply has one JSON object on each line. `src/domain/chat/stream.ts` defines the events and has the parser of the browser. The other statuses are those of the act route. A time limit before the stream starts gives 504.
+
 ## The usage route
 
 `POST /apps/assist/api/usage` takes one job summary as `application/json`: `{jobId, workflow, outcome, browserMs, browserEvents}` and the optional `browserInput` fields. The Worker adds the site, the user, the environment, the host, and the times. The browser ignores each status.

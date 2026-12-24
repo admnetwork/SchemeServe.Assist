@@ -6,7 +6,7 @@ import { USAGE_NUMBER_MAX, type JobOutcome, type JobSummaryBody, type Workflow }
 import { formatJobContext, JOB_HEADER, parseJobContext, USAGE_EVENT_HEADER, type BrowserInput, type JobContext } from "../../domain/usage/job-context";
 
 // The job of a workflow in the browser (slice 14, The job and the header). A workflow opens a job once, and sends each
-// act and convert call of the job through withJob.
+// act, convert, and chat call of the job through withJob.
 
 // A browser can refuse to give an id, for example on a page with no HTTPS. The job then has an id that is not a GUID, so
 // its calls have no header and it sends no summary. The work of the person goes on.
@@ -20,7 +20,7 @@ export function openJob(input: BrowserInput = {}): JobContext {
   return { ...input, jobId };
 }
 
-// A send that adds the header of the job to each request. Use it for the act route and the convert route only.
+// A send that adds the header of the job to each request. Use it for the act, convert, and chat routes only.
 // With no job, it is send itself.
 export function withJob(send: FetchLike, job: JobContext | null | undefined): FetchLike {
   const value = job ? formatJobContext(job) : null;
@@ -37,7 +37,7 @@ export const USAGE_ROUTE = "/apps/assist/api/usage";
 const UPLOAD_PATH = "/fileuploads/upload";
 
 // The open jobs of one workflow. Each job sends at most one summary (slice 14 Task 12). A workflow opens a job, sends its
-// act and convert calls through send, and ends it. A job that ended, or that is not of this workflow, changes nothing.
+// act, convert, and chat calls through send, and ends it. A job that ended, or that is not of this workflow, changes nothing.
 export type Jobs = {
   open(input?: BrowserInput): JobContext;
   // Replace the input of an open job. The summary always takes the input of the last open or update, on each way to end.

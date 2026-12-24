@@ -11,7 +11,8 @@
 //   { response: "", usage } with the total of the call.
 //
 // The reader is strict, so that it never loses or merges a tool call silently. It refuses each other shape that holds
-// text or a tool call. It ignores the reasoning text and each field that holds neither.
+// text or a tool call. It ignores each field that holds neither.
+// It says that a chunk had reasoning, and it never gives the reasoning text.
 
 import type { ToolCall } from "../domain/chat/tool";
 
@@ -48,6 +49,8 @@ export class ChatStreamReader {
   text = "";
   // True after [DONE].
   done = false;
+  // True when the last chunk had reasoning of the model. The reader keeps no text of it.
+  thinking = false;
   private readonly decoder = new TextDecoder();
   // The text after the last line end, and the data lines of the open event.
   private rest = "";
@@ -61,6 +64,7 @@ export class ChatStreamReader {
   push(chunk: unknown): ChatStreamStep {
     if (!(chunk instanceof Uint8Array)) return { ok: false };
     const before = this.text.length;
+    this.thinking = false;
     const lines = (this.rest + this.decoder.decode(chunk, { stream: true })).split("\n");
     this.rest = lines.pop() ?? "";
     for (const ended of lines) {
@@ -115,7 +119,8 @@ export class ChatStreamReader {
     if (part.choices.length === 0) return true;
     const choice: unknown = part.choices[0];
     if (!isObject(choice) || !isObject(choice.delta)) return false;
-    const { content, tool_calls: pieces, function_call: older } = choice.delta;
+    const { content, tool_calls: pieces, function_call: older, reasoning, reasoning_content: reasoningContent } = choice.delta;
+    if (!isBlank(reasoning) || !isBlank(reasoningContent)) this.thinking = true;
     if (!isBlank(older)) return false;
     if (typeof content === "string") this.text += content;
     else if (!isBlank(content)) return false;

@@ -40,6 +40,7 @@ Usage logging ([Usage Logging](usage-logging.md)):
 
 - `X-Assist-Job` has one strict grammar. A bad header gives an event with no job, and never refuses the request.
 - `POST /apps/assist/api/usage` has the access and origin checks of the act route. It also has strict keys, closed lists, a limit of 4 KiB, and a rate limit for each user.
+- `POST /apps/assist/api/chat` has the access, origin, and size checks of the act route. The body holds messages, a mode, and tool names only. A system message, a tool definition, an effort, or another key gives 400.
 - The usage page checks each Arden row with the event schema. It counts a row that fails and leaves it out.
 - A text cell of a CSV file cannot start a formula.
 
@@ -48,6 +49,7 @@ Usage logging ([Usage Logging](usage-logging.md)):
 <!-- e.g. where credentials come from, what must never be logged or committed, incident response for a leaked credential -->
 
 - A usage event, a job header, and a job summary hold ids, counts, sizes, times, and names from closed lists only. They hold no text of a submission, a prompt, a reply, or a file name.
+- The chat route logs the kind and the numbers of a failure only. An error to the browser holds a fixed text, and no text of the platform or of the model's reasoning.
 - A failure line of the sink holds four keys: the service, the code, and two ids. It holds no payload, token, or error text.
 - The usage page keeps no body, header, or query string of a Core record.
 

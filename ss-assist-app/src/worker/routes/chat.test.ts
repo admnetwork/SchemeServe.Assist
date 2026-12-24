@@ -318,7 +318,7 @@ describe("the errors of the chat route", () => {
 
 describe("the usage event of a chat", () => {
   it("has the tokens, the bytes, and the duration of the whole stream, and the reply names it", async () => {
-    let time = Date.parse("2026-12-24T10:00:00.000Z");
+    let time = Date.now();
     vi.spyOn(Date, "now").mockImplementation(() => time);
     const model = liveModel();
     const { response, settled } = await send(model.ai);

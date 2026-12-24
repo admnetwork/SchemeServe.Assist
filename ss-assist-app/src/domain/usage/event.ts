@@ -14,7 +14,7 @@ export const USAGE_NUMBER_MAX = 1_000_000_000;
 
 export const EVENT_KINDS = ["model-call", "conversion", "job-summary"] as const;
 export const ENVIRONMENT_NAMES = ["dev", "labs", "beta", "live"] as const satisfies readonly EnvironmentName[];
-export const WORKFLOWS = ["ingestion", "scheme-edit", "rules", "case", "build", "export", "import", "echo"] as const;
+export const WORKFLOWS = ["ingestion", "scheme-edit", "rules", "case", "build", "export", "import", "echo", "chat"] as const;
 export const BROWSER_INPUT_KINDS = ["text", "markdown", "pasted", "bundle", "quote-request", "pdf", "docx"] as const;
 
 // The 10 tasks of the act route (src/worker/routes/act.ts). The echo task has no task key in its body.
@@ -31,8 +31,10 @@ export const ACT_TASKS = [
   "build-page",
 ] as const;
 
-// The task of a model call: one of the 10 act tasks, or echo. The adapter names the echo task "echo" (act.ts).
-export const MODEL_TASKS = [...ACT_TASKS, "echo"] as const;
+// The task of a model call: one of the 10 act tasks, echo, or chat. The adapter names the echo task "echo" (act.ts).
+// chat is the one task of the chat route (src/worker/routes/chat.ts).
+export const MODEL_TASKS = [...ACT_TASKS, "echo", "chat"] as const;
+export const MODEL_ROUTES = ["act", "chat"] as const;
 
 export const EFFORTS = ["max", "high", "low"] as const;
 // "ok", or a ModelErrorKind of src/worker/model.ts. The domain imports nothing from the Worker, so the list is here.
@@ -100,7 +102,7 @@ type CallFields = {
 export type ModelCallEvent = EventBase &
   CallFields & {
     kind: "model-call";
-    route: "act";
+    route: (typeof MODEL_ROUTES)[number];
     task: ModelTask;
     model: RatedModel;
     effort?: Effort;
@@ -231,7 +233,7 @@ const FIELDS_OF_KIND: Readonly<Record<EventKind, Record<string, [Test, boolean]>
   "model-call": {
     ...BASE_FIELDS,
     ...CALL_FIELDS,
-    route: [oneOf(["act"]), true],
+    route: [oneOf(MODEL_ROUTES), true],
     task: [oneOf(MODEL_TASKS), true],
     model: [isRatedModel, true],
     outcome: [oneOf(MODEL_CALL_OUTCOMES), true],

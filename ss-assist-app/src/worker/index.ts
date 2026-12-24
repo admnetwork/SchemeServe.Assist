@@ -1,10 +1,12 @@
+import { CHAT_STREAM_TYPE } from "../domain/chat/stream";
 import { ENVIRONMENTS, environmentFromHostname, isEnvironmentName } from "../domain/environments";
 import { JOB_HEADER, parseJobContext, USAGE_EVENT_HEADER } from "../domain/usage/job-context";
 import { checkAccess, isLocalDev, type AccessAllowed } from "./access";
 import { API_PATH, isApiPath, json, text, withPrivateCache, withSecurityHeaders } from "./headers";
 import { loadAccessConfig, type KeyEnv } from "./keys";
 import { workersAiDecider, workersAiModel, type ModelEnv } from "./model";
-import { act } from "./routes/act";
+import { act, type ActResult } from "./routes/act";
+import { chat, type ChatStream } from "./routes/chat";
 import { convert } from "./routes/convert";
 import { session } from "./routes/session";
 import { usage as jobSummary, type UsageEnv } from "./routes/usage";
@@ -23,7 +25,8 @@ export type WaitContext = { waitUntil(task: Promise<unknown>): void };
 
 // The usage of one request: its collector, and the delivery of its events. report gives the id of the last event, or
 // undefined when there is no event or the user has no site. With the off-switch on, it still gives the id.
-type Usage = { collector: UsageCollector; report(status: number, responseBytes: number): string | undefined };
+// eventId names the last event in advance, for a streamed reply.
+type Usage = { collector: UsageCollector; report(status: number, responseBytes: number, eventId?: string): string | undefined };
 
 function usageOf(env: Env, access: AccessAllowed, host: string, jobHeader: string | null, ctx: WaitContext): Usage | undefined {
   if (!isEnvironmentName(access.environment)) return undefined;
@@ -33,8 +36,8 @@ function usageOf(env: Env, access: AccessAllowed, host: string, jobHeader: strin
   const collector = usageCollector({ siteId: accountId ?? 0, userId, environment, host, ...job });
   return {
     collector,
-    report(status, responseBytes) {
-      const events = collector.finish(status, responseBytes);
+    report(status, responseBytes, eventId) {
+      const events = collector.finish(status, responseBytes, eventId);
       if (events.length === 0) return undefined;
       const sink = ardenSink(env, access);
       for (const event of events) deliver(sink, event, ctx);
@@ -44,8 +47,8 @@ function usageOf(env: Env, access: AccessAllowed, host: string, jobHeader: strin
 }
 
 // Run a route that can call the platform, and report its usage. A route that throws still reports its calls, because
-// the calls cost money.
-async function measured(usage: Usage | undefined, run: () => Promise<{ status: number; body: unknown }>): Promise<Response> {
+// the calls cost money. A streamed reply reports at the end of its stream.
+async function measured(usage: Usage | undefined, run: () => Promise<ActResult | ChatStream>, ctx?: WaitContext): Promise<Response> {
   let result;
   try {
     result = await run();
@@ -53,14 +56,27 @@ async function measured(usage: Usage | undefined, run: () => Promise<{ status: n
     usage?.report(500, 0);
     throw error;
   }
+  if ("stream" in result) return streamed(result, usage, ctx);
   const response = json(result.body, result.status);
   const eventId = usage?.report(result.status, new TextEncoder().encode(JSON.stringify(result.body)).length);
   if (eventId !== undefined) response.headers.set(USAGE_EVENT_HEADER, eventId);
   return response;
 }
 
+// Send the stream to the browser with no buffer. The headers go out before the model call ends, so the event gets its id
+// now. waitUntil keeps the Worker alive for the report, also when the browser left.
+// A chat with a verified user always has a site, so the reply can always name the event.
+function streamed({ status, stream, done }: ChatStream, usage: Usage | undefined, ctx: WaitContext | undefined): Response {
+  const response = new Response(stream, { status, headers: { "Content-Type": CHAT_STREAM_TYPE } });
+  if (usage === undefined) return response;
+  const eventId = crypto.randomUUID();
+  response.headers.set(USAGE_EVENT_HEADER, eventId);
+  ctx?.waitUntil(done.then((bytes) => usage.report(status, bytes, eventId)));
+  return response;
+}
+
 // The summary of a job (slice 14 Task 12). The reply does not name its event, because the browser counts only the events
-// of act and convert.
+// of act, convert, and chat.
 async function summary(request: Request, env: Env, access: AccessAllowed | "local", ctx?: WaitContext): Promise<Response> {
   const { status, body, event } = await jobSummary(request, env, access);
   if (event !== undefined && ctx !== undefined) deliver(ardenSink(env, access, { summaryStatus: status }), event, ctx);
@@ -77,6 +93,9 @@ async function api(request: Request, env: Env, pathname: string, access: AccessA
     const model = workersAiModel(env, Date.now, collector?.modelCall);
     const decider = workersAiDecider(env, Date.now, collector?.modelCall);
     return measured(usage, () => act(request, env, access, model, decider, collector));
+  }
+  if (pathname === `${API_PATH}/chat`) {
+    return measured(usage, () => chat(request, env, access, workersAiModel(env, Date.now, collector?.modelCall), collector), ctx);
   }
   if (pathname === `${API_PATH}/convert`) {
     return measured(usage, () => convert(request, env, access, collector));

@@ -5,6 +5,10 @@
 name = "ss-assist-api"
 main = "src/worker/index.ts"
 compatibility_date = "2026-05-08"
+# request.signal aborts when the browser leaves, so that the chat route stops its model call. It is the default from the
+# compatibility date 2026-11-17 on.
+# https://developers.cloudflare.com/workers/configuration/compatibility-flags/#enable-requestsignal-for-incoming-requests
+compatibility_flags = ["enable_request_signal"]
 workers_dev = false
 preview_urls = false
 

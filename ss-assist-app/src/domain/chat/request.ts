@@ -1,0 +1,101 @@
+import { toolDefinitions, type ToolDefinition } from "./registry";
+import type { ToolCall } from "./tool";
+
+// The body of POST /apps/assist/api/chat: { messages, mode, tools }. tools has the names of registry tools.
+// The Worker sets the system message, the tool definitions, and the effort. So a body that has one of them is refused.
+
+export const CHAT_MODES = ["fast", "deep"] as const;
+
+export type ChatMode = (typeof CHAT_MODES)[number];
+
+// calls are the tool calls of an earlier reply. A tool message has the result of the call with the id callId.
+export type ChatTurnMessage =
+  | { role: "user"; content: string }
+  | { role: "assistant"; content: string; calls?: readonly ToolCall[] }
+  | { role: "tool"; callId: string; content: string };
+
+export type ChatRequestBody = { messages: readonly ChatTurnMessage[]; mode: ChatMode; tools: readonly string[] };
+
+export type ReadChatRequest =
+  | { ok: true; request: { messages: ChatTurnMessage[]; mode: ChatMode; tools: ToolDefinition[] } }
+  | { ok: false; message: string };
+
+type Fields = Record<string, unknown>;
+
+// An object with no other key than keys. A key that is absent fails the check of its value.
+function hasOnly(value: unknown, keys: readonly string[]): value is Fields {
+  return typeof value === "object" && value !== null && !Array.isArray(value) && Object.keys(value).every((key) => keys.includes(key));
+}
+
+const isFilled = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
+
+function isJsonObject(text: unknown): boolean {
+  if (typeof text !== "string") return false;
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+
+// The name can be one that the registry does not have: the browser refused that call, and the history still holds it.
+function isCall(value: unknown): value is ToolCall {
+  return hasOnly(value, ["id", "name", "arguments"]) && isFilled(value.id) && isFilled(value.name) && isJsonObject(value.arguments);
+}
+
+// Read the messages, or give a text that says what is wrong. The text names a position and never holds a value.
+// The results of the calls of an assistant message come directly after it, in any order, one for each call.
+function readMessages(value: unknown): ChatTurnMessage[] | string {
+  if (!Array.isArray(value) || value.length === 0) return "messages must be a list that is not empty.";
+  const messages: ChatTurnMessage[] = [];
+  // The ids of the calls that have no result yet.
+  let open: string[] = [];
+  for (const [index, item] of value.entries()) {
+    const at = `Message ${index + 1}`;
+    const role: unknown = (item as Fields | null)?.role;
+    if (role === "tool") {
+      if (!hasOnly(item, ["role", "callId", "content"]) || typeof item.content !== "string") return `${at} must hold only role, callId, and content.`;
+      const { callId, content } = item;
+      if (typeof callId !== "string" || !open.includes(callId)) return `${at} must answer one call of the assistant message before it.`;
+      open = open.filter((id) => id !== callId);
+      messages.push({ role, callId, content });
+      continue;
+    }
+    if (open.length > 0) return `${at} comes before the result of each call.`;
+    if (role === "user") {
+      if (!hasOnly(item, ["role", "content"]) || !isFilled(item.content)) return `${at} must hold only role and content, with text that is not empty.`;
+      messages.push({ role, content: item.content });
+    } else if (role === "assistant") {
+      if (!hasOnly(item, ["role", "content", "calls"]) || typeof item.content !== "string") return `${at} must hold only role, content, and calls.`;
+      const { content, calls } = item;
+      if (calls === undefined) {
+        if (!isFilled(content)) return `${at} must have text or calls.`;
+        messages.push({ role, content });
+        continue;
+      }
+      if (!Array.isArray(calls) || calls.length === 0 || !calls.every(isCall)) return `${at} has a call that is not in the expected form.`;
+      open = calls.map((call) => call.id);
+      if (new Set(open).size !== open.length) return `${at} has two calls with the same id.`;
+      messages.push({ role, content, calls });
+    } else {
+      return `${at} must have the role user, assistant, or tool.`;
+    }
+  }
+  if (open.length > 0) return "The last assistant message has a call with no result.";
+  if (messages.at(-1)?.role === "assistant") return "The last message must have the role user or tool.";
+  return messages;
+}
+
+// Read a body strictly.
+export function readChatRequest(value: unknown): ReadChatRequest {
+  const refuse = (message: string): ReadChatRequest => ({ ok: false, message });
+  if (!hasOnly(value, ["messages", "mode", "tools"])) return refuse("The request body can hold only messages, mode, and tools.");
+  const mode = CHAT_MODES.find((known) => known === value.mode);
+  if (mode === undefined) return refuse("mode must be fast or deep.");
+  const read = toolDefinitions(value.tools);
+  if (!read.ok) return refuse("tools must be a list of different tool names that Assist has.");
+  const messages = readMessages(value.messages);
+  if (typeof messages === "string") return refuse(messages);
+  return { ok: true, request: { messages, mode, tools: read.tools } };
+}

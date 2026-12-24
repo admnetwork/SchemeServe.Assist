@@ -22,9 +22,10 @@ The design and its reasons are in [Spec: Slice 14](specs/doing/slice-14-usage-co
 
 ## The path of a record
 
-1. The browser opens a job and sends its id with each act and convert call, in the header `X-Assist-Job`.
+1. The browser opens a job and sends its id with each act, convert, and chat call, in the header `X-Assist-Job`.
 2. The API Worker makes the call and measures it: `src/worker/usage/collector.ts`.
 3. The Worker sends one event to Arden after the reply: `src/worker/usage/arden-sink.ts`. The reply names the event in `X-Assist-Usage-Event`.
+   A chat reply streams, so its headers name the event before the call ends. The Worker sends the event at the end of the stream, with the bytes and the duration of the whole stream.
 4. The browser sends one summary when the job ends, to `POST /apps/assist/api/usage`. The Worker adds the verified identity and sends it to Arden.
 5. The usage page reads the records from Arden with the token of the person: `src/client/logs.ts`.
 
@@ -120,6 +121,6 @@ Use a period to set a price only when both are true:
 ## Add a model call
 
 1. Call the model through the adapter in `src/worker/model.ts`, with the observer of the route.
-2. Add the task to `ACT_TASKS` in `src/domain/usage/event.ts` and to the map in `src/domain/usage/workflow.ts`.
+2. Add the task to `ACT_TASKS` in `src/domain/usage/event.ts` and to the map in `src/domain/usage/workflow.ts`. A task of another route goes in `MODEL_TASKS`, and its route goes in `MODEL_ROUTES`.
 3. Add a new model to `RATES`, with the source and the date. A test fails for a model with no rate.
 4. In the browser, send the call through `jobs.send(job)`, so that it has the job header and counts for the summary.

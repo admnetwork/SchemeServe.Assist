@@ -125,11 +125,13 @@ export type ChatRequest = {
 
 // What the caller gives to follow a chat call.
 // - onOpen: the platform accepted the call, and its stream starts. A failure before this point can still set a status.
+// - onThinking: a chunk came with reasoning of the model and with no text. It can come many times.
 // - onText: the next text of the reply. The adapter waits for its promise before it reads more.
 // - signal: an abort stops the read.
 // The adapter never gives the reasoning text.
 export type ChatListener = {
   onOpen?(): void;
+  onThinking?(): void;
   onText(text: string): void | Promise<void>;
   signal?: AbortSignal;
 };
@@ -176,7 +178,7 @@ export type ModelObserver = (report: ModelCallReport) => void;
 export interface Model {
   run(request: ModelRequest): Promise<ModelReply>;
   // One streamed chat call. It gives a ModelError for a platform failure and for a reply that Assist cannot read, also
-  // after onText had some text. An error of onOpen or onText stops the call and comes back unchanged.
+  // after onText had some text. An error of a listener function stops the call and comes back unchanged.
   chat(request: ChatRequest, listener: ChatListener): Promise<ChatReply>;
 }
 
@@ -530,7 +532,7 @@ function discard(stream: { cancel(): Promise<void> }): void {
 
 // Read the stream of one chat call to its end. An abort stops each wait: for the platform, for the next chunk, and for
 // onText. STOPPED is first in each race, so that a fast stream cannot hide an abort.
-async function receive(call: Promise<unknown>, reader: ChatStreamReader, { onOpen, onText, signal }: ChatListener): Promise<ChatEnd> {
+async function receive(call: Promise<unknown>, reader: ChatStreamReader, { onOpen, onThinking, onText, signal }: ChatListener): Promise<ChatEnd> {
   const stopped = new Promise<typeof STOPPED>((resolve) => signal?.addEventListener("abort", () => resolve(STOPPED), { once: true }));
 
   const reply = await Promise.race([stopped, call.catch(rethrowAsChatError)]);
@@ -549,6 +551,7 @@ async function receive(call: Promise<unknown>, reader: ChatStreamReader, { onOpe
       if (chunk.done) break;
       const step = reader.push(chunk.value);
       if (!step.ok) throw step.error === undefined ? new ModelError("bad-reply") : chatError(step.error);
+      if (step.text === "" && reader.thinking) onThinking?.();
       if (step.text !== "" && (await Promise.race([stopped, onText(step.text)])) === STOPPED) return { end: "stopped" };
     }
   } finally {
