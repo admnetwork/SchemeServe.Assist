@@ -136,7 +136,7 @@ describe("the checks of the transcribe route", () => {
   });
 
   it("accepts a recording at the size limit with the most names", async () => {
-    const body = bodyOf({ audio: recording("webm", MAX_AUDIO_BYTES), names: Array.from({ length: 20 }, () => "é".repeat(15)) });
+    const body = bodyOf({ audio: recording("webm", MAX_AUDIO_BYTES), names: Array.from({ length: 20 }, () => "é".repeat(3)) });
     expect((await send(new FakeAi([{ reply: whisperReply(SPOKEN) }]), { body })).response.status).toBe(200);
   });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_NAMES_CHARACTERS } from "../../domain/voice/transcribe";
+import { MAX_NAMES, MAX_NAMES_BYTES } from "../../domain/voice/transcribe";
 import { transcribePrompt } from "./transcribe";
 
 describe("transcribePrompt", () => {
@@ -13,8 +13,13 @@ describe("transcribePrompt", () => {
     expect(transcribePrompt([])).not.toContain("Names");
   });
 
-  // Whisper keeps the last 223 tokens. English text has about 4 characters for each token, and made-up names have fewer.
-  it("stays under 223 tokens at 2.5 characters for each token", () => {
-    expect(transcribePrompt(["a".repeat(MAX_NAMES_CHARACTERS)]).length / 2.5).toBeLessThan(223);
+  // Whisper keeps the last 223 tokens, and a token has at least one byte. The terms have 43 tokens in the tokenizer of
+  // Whisper (multilingual.tiktoken, measured on 2026-12-24). So the rest can have at most 180 bytes, in any script.
+  it("keeps the terms with the most names that the request can hold", () => {
+    const bytes = (names: readonly string[]) => new TextEncoder().encode(transcribePrompt(names)).length;
+    const most = ["a".repeat(MAX_NAMES_BYTES - MAX_NAMES + 1), ...Array.from({ length: MAX_NAMES - 1 }, () => "a")];
+    expect(bytes(most) - bytes([])).toBeLessThanOrEqual(180);
+    // A change of the terms needs a new count of the tokens.
+    expect(bytes([])).toBe(167);
   });
 });

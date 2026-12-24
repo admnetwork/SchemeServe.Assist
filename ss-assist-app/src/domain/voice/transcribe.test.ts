@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { recording } from "../../../test/recordings";
-import { MAX_AUDIO_BYTES, MAX_NAME_CHARACTERS, MAX_NAMES, MAX_NAMES_CHARACTERS, readTranscribeRequest } from "./transcribe";
+import { MAX_AUDIO_BYTES, MAX_NAME_CHARACTERS, MAX_NAMES, MAX_NAMES_BYTES, readTranscribeRequest } from "./transcribe";
 
 // Synthetic values only.
 const body = (over: Record<string, unknown> = {}) => ({ audio: recording("webm"), type: "audio/webm;codecs=opus", language: "en", names: ["Roof type"], ...over });
@@ -21,6 +21,12 @@ describe("readTranscribeRequest", () => {
     const { names: _, ...rest } = body();
     expect(readTranscribeRequest(rest)).toMatchObject({ ok: true, request: { names: [] } });
     expect(readTranscribeRequest(body({ names: ["  Roof type "] }))).toMatchObject({ ok: true, request: { names: ["Roof type"] } });
+  });
+
+  it("accepts names up to the byte limit, in any script", () => {
+    const names = ["ა".repeat(20), "ბ".repeat(20), "a".repeat(MAX_NAMES_BYTES - 120)];
+    expect(readTranscribeRequest(body({ names }))).toMatchObject({ ok: true, request: { names } });
+    expect(readTranscribeRequest(body({ names: [...names, "a"] }))).toMatchObject({ ok: false, error: "bad_request" });
   });
 
   it("accepts a recording at the size limit, and refuses one byte more", () => {
@@ -54,7 +60,8 @@ describe("readTranscribeRequest", () => {
     ["a name with a line break", body({ names: ["Roof\ntype"] })],
     ["a long name", body({ names: ["a".repeat(MAX_NAME_CHARACTERS + 1)] })],
     ["too many names", body({ names: Array.from({ length: MAX_NAMES + 1 }, () => "a") })],
-    ["too many characters in all", body({ names: Array.from({ length: MAX_NAMES }, () => "a".repeat(Math.floor(MAX_NAMES_CHARACTERS / MAX_NAMES) + 1)) })],
+    ["too many bytes in all", body({ names: Array.from({ length: MAX_NAMES }, () => "a".repeat(Math.floor(MAX_NAMES_BYTES / MAX_NAMES) + 1)) })],
+    ["20 short names in Georgian, which have 100 characters and 300 bytes", body({ names: Array.from({ length: MAX_NAMES }, () => "სახლი") })],
   ])("refuses %s", (_, value) => {
     expect(readTranscribeRequest(value)).toMatchObject({ ok: false, error: "bad_request" });
   });
