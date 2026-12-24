@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { callFor, dataOf, rawRule, THATCH, validSet } from "../../../test/chat-reads";
+import { callFor, dataOf, rawRule, THATCH, validSet, NO_VIEWS } from "../../../test/chat-reads";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { createApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
@@ -11,7 +11,7 @@ import { chatPorts, newReadStore } from "./chat-ports";
 // The real reads of the chat tools on a fake SchemeServe. All data is made up.
 
 const DEV = "https://api.dev.schemeserve.com";
-const views = { openScheme: async () => true };
+const views = NO_VIEWS;
 const page = (items: unknown[]) => ({ skip: 0, size: 100, sortBy: null, sortDirection: "ASC", totalItemCount: items.length, items });
 
 function publishedSet() {

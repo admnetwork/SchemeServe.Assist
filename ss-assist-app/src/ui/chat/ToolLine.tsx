@@ -20,6 +20,18 @@ const LABELS: Readonly<Record<string, string>> = {
   read_case_answers: "Read the answers of the case",
   read_submission: "Read the submission",
   read_submission_facts: "Read the facts of the submission",
+  show_rules: "Show the rules",
+  show_rule: "Open a rule",
+  show_warnings: "Open the warnings of the rules",
+  compare_insurers: "Compare the rules of two insurers",
+  show_insurer_change: "List the rules of an insurer change",
+  compare_schemes: "Compare the rules of two schemes",
+  list_cases: "List the cases of the scheme",
+  search_clients: "Search the clients",
+  open_case: "Open a case",
+  open_panel: "Open a panel",
+  test_rules: "Test the rules on the case",
+  compare_versions: "Compare two versions",
 };
 
 // With "Hide personal data", the line shows the real values, and the model has labels.

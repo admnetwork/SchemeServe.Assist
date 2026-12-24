@@ -2,6 +2,7 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { callOf, done, reply, say } from "../../../test/chat-page";
+import { NO_VIEWS } from "../../../test/chat-reads";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { openCookieSession } from "../../client/cookie-session";
 import { countWrite } from "../../client/write-count";
@@ -39,7 +40,7 @@ function show(steps: Step[], scheme: OpenScheme | null = A) {
   const onSessionEnded = () => {};
   const { result } = renderHook(() => {
     const loop = useLoop({ session, fetch: api.fetch, onSessionEnded });
-    return useChat({ session, fetch: api.fetch, onSessionEnded, loop, mode: "fast", dataNow: () => "real", state: () => page.state, openScheme: async () => false });
+    return useChat({ session, fetch: api.fetch, onSessionEnded, loop, mode: "fast", dataNow: () => "real", state: () => page.state, openScheme: async () => false, viewsFor: () => NO_VIEWS });
   });
   return { result, sent, page };
 }

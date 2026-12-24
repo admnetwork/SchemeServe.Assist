@@ -34,7 +34,8 @@ type TabId = (typeof TABS)[number]["id"];
 // - warnings: the Warnings tab, and the check to expand, if any.
 export type RulesAction =
   | { seq: number; kind: "view"; apply: (state: RulesViewState) => RulesViewState; done: (state: RulesViewState) => void }
-  | { seq: number; kind: "open-rule"; ruleId: number }
+  // keepFocus: the person can type while the chat opens a rule, so the row does not take the focus.
+  | { seq: number; kind: "open-rule"; ruleId: number; keepFocus?: boolean }
   | { seq: number; kind: "comparison"; comparison: RulesComparison }
   | { seq: number; kind: "test" }
   | { seq: number; kind: "warnings"; checkId?: RuleCheckId };
@@ -216,10 +217,10 @@ export function RulesColumn({
   // A rule id in a finding or in the trace opens the Rules tab, selects the row, and opens the rule in place.
   // When the search, a filter, or the Show control hides the rule, the view changes only that part, so the rule shows.
   const openRule = useCallback(
-    (ruleId: number) => {
+    (ruleId: number, keepFocus = false) => {
       const rule = data.rules.find((item) => item.ruleId === ruleId);
       if (rule) setView((state) => revealRule(state, rule, ruleMatchesSearch(rule, state.text, data)));
-      focusPending.current = ruleId;
+      focusPending.current = keepFocus ? null : ruleId;
       setSelectedRuleId(ruleId);
       setTab("rules");
       // A group opens for a selected rule when it mounts. The Rules tab can already show, for example when the person
@@ -241,7 +242,7 @@ export function RulesColumn({
     applied.current = action.seq;
     setFocusCheck(undefined);
     if (action.kind === "open-rule") {
-      openRule(action.ruleId);
+      openRule(action.ruleId, action.keepFocus);
     } else {
       setSelectedRuleId(null);
       if (action.kind === "view") {

@@ -21,6 +21,7 @@ import { chatPorts, newReadStore, type ReadStore } from "./chat-ports";
 import { createReply, type ChatReply } from "./chat-reply";
 import type { DataChoice } from "./chat-settings";
 import { sendChat, type SendErrorKind } from "./send-chat";
+import { guardViews } from "./tool-handlers";
 
 // The conversation with Assist (slice 13 Task 10). Spec: docs/specs/doing/slice-13-chat-and-generation.md, "One turn".
 // The browser runs the loop: one model call, then the tool calls of its reply, then the next model call. The tools read and
@@ -158,6 +159,8 @@ type ChatOptions = {
   state: () => ChatState;
   // Open the scheme in the workspace. True when it is open. client reads only. The abort of signal cancels the open.
   openScheme: (scheme: OpenScheme, client: ApiClient, signal: AbortSignal) => Promise<boolean>;
+  // The other view actions of the page (slice 13 Task 15). isCurrent is false after the turn ended.
+  viewsFor: (client: ApiClient, signal: AbortSignal, isCurrent: () => boolean) => Omit<ChatPorts["views"], "openScheme">;
   // The person starts a turn, or lets it go on.
   onStart?: () => void;
 };
@@ -169,7 +172,7 @@ const isTool = (name: string): boolean => CHAT_TOOLS.some((tool) => tool.name ==
 // True when the session of the page is over.
 const endsPage = (outcome: ToolOutcome): boolean => outcome.state === "failed" && (outcome.failure.kind === "session-ended" || outcome.failure.kind === "signed-out");
 
-export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, known = NO_CASE, state, openScheme, onStart }: ChatOptions) {
+export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, known = NO_CASE, state, openScheme, viewsFor, onStart }: ChatOptions) {
   const jobs = useJobs("chat", session, fetch);
   const [busy, setBusy] = useState(false);
   const [waiting, setWaiting] = useState<Waiting | undefined>(undefined);
@@ -180,12 +183,13 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
   // What the history says to the model: the open scheme as openSchemeKey, and the count of the writes at that time.
   // The stamps of the messages of the history, by the message.
   const stamps = useRef({ results: new WeakMap<ChatTurnMessage, Stamp>(), calls: new WeakMap<ChatTurnMessage, CallStamp>() });
-  const told = useRef<{ scheme?: string; writes?: number }>({});
+  // writing is true when the history says that a write runs.
+  const told = useRef<{ scheme?: string; writes?: number; writing?: boolean }>({});
   const current = useRef<Turn | undefined>(undefined);
   const waitingRef = useRef<Waiting | undefined>(undefined);
   const mounted = useRef(false);
-  const latest = useRef({ onSessionEnded, state, openScheme, onStart });
-  latest.current = { onSessionEnded, state, openScheme, onStart };
+  const latest = useRef({ onSessionEnded, state, openScheme, viewsFor, onStart });
+  latest.current = { onSessionEnded, state, openScheme, viewsFor, onStart };
   const { addChat, dropChat, setDraft } = loop;
   // The labels of this conversation. isKnown is false when a read of the known values threw. Then no hidden text goes out.
   const [labels] = useState(createLabels);
@@ -228,15 +232,18 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
 
   // Give the open scheme to the model with each message of the person (always). In a turn, do so after a change of it or
   // after a write. With no open scheme, the model hears so only after a scheme was open or after a write.
+  // An import makes many writes. The model hears once that a write runs, and once that it ended.
   const tellScheme = useCallback((always: boolean) => {
     const now = latest.current.state();
     const key = openSchemeKey(now);
     const writes = writeCount(session);
     const before = told.current;
-    const written = before.writes !== undefined && before.writes !== writes;
-    told.current = { scheme: key, writes };
-    if (key === before.scheme && !written && (!always || key === undefined)) return;
-    const messages = openSchemeMessages(now, `page-${history.current.length}`, written);
+    const writing = now.writing !== undefined;
+    const starts = writing && before.writing !== true;
+    const written = !writing && (before.writing === true || (before.writes !== undefined && before.writes !== writes));
+    told.current = { scheme: key, writes, writing };
+    if (key === before.scheme && !written && !starts && (!always || key === undefined)) return;
+    const messages = openSchemeMessages(now, `page-${history.current.length}`, written, starts);
     history.current.push(...messages);
     const share = (now.shares ?? START_SHARES).scheme;
     // With the scheme off, the text has nothing of the scheme, so it can stay.
@@ -303,7 +310,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       const source = tool?.source;
       const shareNow = () => (source === undefined ? 0 : (latest.current.state().shares ?? START_SHARES)[source]);
       const share = shareNow();
-      const views: ChatPorts["views"] = { openScheme: async (scheme) => shareNow() === share && ports.views.openScheme(scheme) };
+      const views = guardViews(ports.views, () => shareNow() === share);
       const outcome = await runCall(call, { ...latest.current.state(), hide: hides() }, { ...ports, views });
       if (endsPage(outcome)) return { outcome };
       if (shareNow() !== share) return refuse(NO_DATA.changed);
@@ -319,7 +326,12 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
   const runCalls = useCallback(
     async (turn: Turn, calls: readonly ToolCall[]): Promise<boolean> => {
       const client = jobs.clientOf(turn.job);
-      const views = { openScheme: (scheme: OpenScheme) => (isCurrent(turn) ? latest.current.openScheme(scheme, readOnlyApi(client), turn.controller.signal) : Promise.resolve(false)) };
+      const { signal } = turn.controller;
+      const reader = readOnlyApi(client);
+      const views = {
+        ...latest.current.viewsFor(reader, signal, () => isCurrent(turn)),
+        openScheme: (scheme: OpenScheme) => (isCurrent(turn) ? latest.current.openScheme(scheme, reader, signal) : Promise.resolve(false)),
+      };
       const ports = chatPorts({ client, session, store: turn.store, state: () => latest.current.state(), views, isCurrent: () => isCurrent(turn) });
       for (const call of calls) {
         const part = turn.parts.get(call.id);

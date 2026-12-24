@@ -1,0 +1,394 @@
+import { checkCaseRequest, LIST_STATUSES, parseCaseRequest, type ListSchemeCasesRequest } from "../../case/case-request";
+import { CASE_DATE_TYPES, CASE_TYPES } from "../../case/statuses";
+import type { ParseIssue } from "../../question-set/parse";
+import { GROUP_BY_VALUES, SHOW_VALUES } from "../../rules/filter";
+import { parseViewRequest, RULE_CHECK_IDS, type FilterRequest, type RuleCheckId } from "../../rules/view-request";
+import { pageFrom } from "../index-text";
+import { sourceText } from "../source-text";
+import { PANELS, readArgs, wholeNumber, type ChatPorts, type ChatState, type ChatTool, type ListShown, type Panel, type ParsedArgs, type RulesActionRequest, type RulesShown, type Shown, type ToolResult } from "../tool";
+import { failed, FROM_SCHEMA, idSchema, MAX_ID, needsScheme, onOpenScheme, optionalNumber, pastEnd, readLine, refused } from "./common";
+import { NO_RULES } from "./rules";
+
+// The tools that open a view or show a list (slice 13 Task 15). Each one calls the action of the control in the view, through
+// the views port, and sets the same controls. So each control stays editable. A tool writes nothing.
+
+// Why the page cannot change the view now. An empty text when it can.
+export const viewBlocked = ({ viewBlocked: reason }: ChatState): string => reason ?? "";
+const needsSchemeView = (state: ChatState): string => needsScheme(state) || viewBlocked(state);
+
+// The result of a view action: the refusal of the page, the failure of a read, or what done makes of the data.
+export function shownResult<T>(shown: Shown<T>, done: (data: T) => ToolResult): ToolResult {
+  if (shown.ok) return done(shown.data);
+  return "refused" in shown ? refused(shown.refused, shown.refused) : failed(shown.what, shown.failure);
+}
+
+const NOT_OPENED = "The view did not open.";
+const RULES_SOURCE = "the rules view of the page";
+const EDITABLE = "The page shows it beside the chat, and the person can change each control.";
+
+// The arguments with each number that the model gave as text as a number. Another value stays, so that the parser refuses it.
+function withNumbers(fields: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, (keys.includes(key) ? wholeNumber(value) : undefined) ?? value]));
+}
+
+// The path of an issue of a request parser is the path of the argument.
+const FILTER_KEYS = ["text", "insurer", "recordType", "status", "show", "groupBy"] as const;
+
+export const showRules: ChatTool<FilterRequest> = {
+  name: "show_rules",
+  class: "view",
+  source: "scheme",
+  description:
+    "Show the rules view of the open scheme to the person, and set its search and its filters. A field that you leave out keeps its value. null clears a filter. With no argument, it only opens the view. It gives the number of rules that the view shows, and the insurers, record types, and statuses that you can use. It does not give the rules: use read_rules or search_scheme for them.",
+  help: "Opens the rules view, and sets its search and its filters.",
+  schema: {
+    type: "object",
+    properties: {
+      text: { type: ["string", "null"], description: "The search text of the view." },
+      insurer: { type: ["integer", "null"], minimum: 0, maximum: MAX_ID, description: "An insurer id of the scheme. 0 shows the rules for any insurer." },
+      recordType: { type: ["string", "null"], description: "A record type that a rule uses, with the same case." },
+      status: { type: ["string", "null"], description: "A status that a rule uses, with the same case." },
+      show: { type: "string", enum: [...SHOW_VALUES], description: "The switched-on rules, the switched-off rules, or both." },
+      groupBy: { type: "string", enum: [...GROUP_BY_VALUES] },
+    },
+    required: [],
+    additionalProperties: false,
+  },
+  parse(value) {
+    const read = readArgs(value, FILTER_KEYS);
+    if (!read.ok) return read;
+    if (Object.keys(read.fields).length === 0) return { ok: true, args: { kind: "filter" } };
+    const parsed = parseViewRequest({ ...withNumbers(read.fields, ["insurer"]), kind: "filter" });
+    return parsed.ok ? { ok: true, args: parsed.request as FilterRequest } : parsed;
+  },
+  blocked: needsSchemeView,
+  run: onOpenScheme(NOT_OPENED, async (request, { environment, scheme }, { views }) =>
+    shownResult(await views.showRules(request), ({ total, read, shown = 0, filters, choices }) => ({
+      state: "done",
+      text: sourceText({
+        source: RULES_SOURCE,
+        environment,
+        scheme,
+        note: [
+          `The view shows ${shown} of ${total} rules. ${EDITABLE} You get the count, and not the rules.`,
+          ...(read < total ? [`Assist could not read ${total - read} ${total - read === 1 ? "rule" : "rules"}, so the view does not show ${total - read === 1 ? "it" : "them"}.`] : []),
+          ...(total === 0 ? [NO_RULES] : []),
+        ].join(" "),
+        data: { shown, total, filters, choices },
+      }),
+      line: `The rules view shows ${shown} of ${total} rules`,
+    })),
+  ),
+};
+
+// A view action with no data of its own.
+function openedText(state: ChatState, note: string): string {
+  return sourceText({ source: "the page of Assist", environment: state.environment, scheme: state.scheme, note, data: {} });
+}
+
+export const showRule: ChatTool<{ ruleId: number }> = {
+  name: "show_rule",
+  class: "view",
+  source: "scheme",
+  description: "Open one rule in the rules view for the person, by its id. Use read_rules to read a rule yourself.",
+  help: "Opens one rule in the rules view.",
+  schema: { type: "object", properties: { ruleId: idSchema("The id of a rule of the open scheme.") }, required: ["ruleId"], additionalProperties: false },
+  parse(value) {
+    const { issues, ids } = idArgs(value, ["ruleId"]);
+    return issues.length > 0 ? { ok: false, issues } : { ok: true, args: { ruleId: ids.ruleId } };
+  },
+  blocked: needsSchemeView,
+  run: onOpenScheme(NOT_OPENED, async ({ ruleId }, state, { views }) =>
+    shownResult(await views.showRules({ kind: "open-rule", ruleId }), () => ({ state: "done", text: openedText(state, `The page shows the rule ${ruleId} in the rules view.`), line: `Opened rule ${ruleId} in the rules view` })),
+  ),
+};
+
+export const showWarnings: ChatTool<{ checkId?: RuleCheckId }> = {
+  name: "show_warnings",
+  class: "view",
+  source: "scheme",
+  description: "Open the warnings on the rules of the open scheme for the person. With checkId, it opens the findings of that check. Use read_checks to read the results yourself.",
+  help: "Opens the warnings on the rules.",
+  schema: { type: "object", properties: { checkId: { type: "string", enum: [...RULE_CHECK_IDS], description: "The id of one rule check." } }, required: [], additionalProperties: false },
+  parse(value) {
+    const read = readArgs(value, ["checkId"]);
+    if (!read.ok) return read;
+    const parsed = parseViewRequest({ ...read.fields, kind: "open-warnings" });
+    if (!parsed.ok) return parsed;
+    return { ok: true, args: parsed.request.kind === "open-warnings" && parsed.request.checkId !== undefined ? { checkId: parsed.request.checkId } : {} };
+  },
+  blocked: needsSchemeView,
+  run: onOpenScheme(NOT_OPENED, async ({ checkId }, state, { views }) =>
+    shownResult(await views.showRules({ kind: "open-warnings", ...(checkId === undefined ? {} : { checkId }) }), () => ({ state: "done", text: openedText(state, "The page shows the warnings of the rules view. Use read_checks for the findings."), line: "Opened the warnings of the rules" })),
+  ),
+};
+
+// The arguments of a tool that takes whole numbers from 1. Each key of ids must be there. from is the place in the result.
+function idArgs<Key extends string>(value: unknown, keys: readonly Key[], also: readonly string[] = []): { issues: ParseIssue[]; fields: Record<string, unknown>; ids: Record<Key, number> } {
+  const ids = {} as Record<Key, number>;
+  const read = readArgs(value, [...keys, ...also]);
+  if (!read.ok) return { issues: read.issues, fields: {}, ids };
+  const issues: ParseIssue[] = [];
+  for (const key of keys) {
+    const id = Object.hasOwn(read.fields, key) ? optionalNumber(read.fields, key, issues) : undefined;
+    if (id !== undefined) ids[key] = id;
+    else if (!Object.hasOwn(read.fields, key)) issues.push({ path: `$.${key}`, message: `expected an integer from 1 to ${MAX_ID}` });
+  }
+  return { issues, fields: read.fields, ids };
+}
+
+type ComparisonArgs = Readonly<{ request: RulesActionRequest; from: number }>;
+
+const COMPARISON_NOTE = [
+  EDITABLE,
+  "Each row has the ids of one rule or of two rules that match. differs names the parts with another value. A row does not have the values. Read a rule by its id before you say what differs.",
+  "counts has the count of each group. The comparison changes nothing on the scheme.",
+].join(" ");
+
+function comparisonResult(shown: Shown<RulesShown>, from: number, { environment, scheme }: ChatState, note = ""): ToolResult {
+  return shownResult(shown, ({ comparison }) => {
+    if (!comparison) return failed(NOT_OPENED, { kind: "not-opened" });
+    const { title, notes, counts, rows } = comparison;
+    const page = pageFrom(rows, from, "row");
+    if (!page) return pastEnd(rows.length);
+    return {
+      state: "done",
+      text: sourceText({ source: RULES_SOURCE, environment, scheme, note: `Rows: ${page.note} ${COMPARISON_NOTE}${note}`, data: { title, notes, counts, rows: page.items } }),
+      line: `Compared the rules. ${readLine(page, "row")}`,
+    };
+  });
+}
+
+const comparisonRun = onOpenScheme(NOT_OPENED, async ({ request, from }: ComparisonArgs, state, { views }) => comparisonResult(await views.showRules(request), from, state));
+
+// from is one of the numbers of idArgs, but the person need not give it.
+function fromOf(fields: Record<string, unknown>, issues: ParseIssue[]): number {
+  return optionalNumber(fields, "from", issues) ?? 1;
+}
+
+export const compareInsurers: ChatTool<ComparisonArgs> = {
+  name: "compare_insurers",
+  class: "view",
+  source: "scheme",
+  description: "Compare the switched-on rules of two insurers of the open scheme, and show the comparison to the person. It gives the rules that are the same, the pairs that differ, and the rules of one insurer only. show_rules gives the insurer ids.",
+  help: "Compares the rules of two insurers in the rules view.",
+  schema: {
+    type: "object",
+    properties: { left: idSchema("The id of the first insurer."), right: idSchema("The id of the second insurer."), from: FROM_SCHEMA },
+    required: ["left", "right"],
+    additionalProperties: false,
+  },
+  parse(value) {
+    const { issues, fields, ids } = idArgs(value, ["left", "right"], ["from"]);
+    const from = fromOf(fields, issues);
+    return issues.length > 0 ? { ok: false, issues } : { ok: true, args: { request: { kind: "compare-insurers", ...ids }, from } };
+  },
+  blocked: needsSchemeView,
+  run: comparisonRun,
+};
+
+export const showInsurerChange: ChatTool<ComparisonArgs> = {
+  name: "show_insurer_change",
+  class: "view",
+  source: "scheme",
+  description: "Show which rules a change of the insurers of the open scheme touches. run-off lists the rules of an insurer that leaves. add lists the rules of an insurer that a new insurer does not have. It changes nothing.",
+  help: "Lists the rules that a change of an insurer touches.",
+  schema: {
+    type: "object",
+    properties: {
+      mode: { type: "string", enum: ["run-off", "add"] },
+      insurer: idSchema("The id of the insurer that leaves, or whose rules the new insurer takes."),
+      newInsurer: idSchema("The id of the new insurer. Give it with the mode add only."),
+      from: FROM_SCHEMA,
+    },
+    required: ["mode", "insurer"],
+    additionalProperties: false,
+  },
+  parse(value) {
+    const isAdd = typeof value === "object" && value !== null && (value as { mode?: unknown }).mode === "add";
+    const { issues, fields, ids } = idArgs(value, isAdd ? (["insurer", "newInsurer"] as const) : (["insurer"] as const), ["mode", "from"]);
+    if (issues.length === 0 && !isAdd && fields.mode !== "run-off") issues.push({ path: "$.mode", message: "expected one of run-off, add" });
+    const from = fromOf(fields, issues);
+    if (issues.length > 0) return { ok: false, issues };
+    const { insurer, newInsurer } = ids as { insurer: number; newInsurer?: number };
+    return { ok: true, args: { request: newInsurer === undefined ? { kind: "insurer-change", mode: "run-off", from: insurer } : { kind: "insurer-change", mode: "add", from: insurer, to: newInsurer }, from } };
+  },
+  blocked: needsSchemeView,
+  run: comparisonRun,
+};
+
+export const compareSchemes: ChatTool<{ schemeId: number; from: number }> = {
+  name: "compare_schemes",
+  class: "view",
+  source: "scheme",
+  inAddress: true,
+  description: "Compare the rules of the open scheme with the rules of another scheme of the same environment, and show the comparison to the person. Take the id of the other scheme from find_scheme or from the person.",
+  help: "Compares the rules of the open scheme with the rules of another scheme.",
+  schema: { type: "object", properties: { schemeId: idSchema("The id of the other scheme."), from: FROM_SCHEMA }, required: ["schemeId"], additionalProperties: false },
+  parse(value) {
+    const { issues, fields, ids } = idArgs(value, ["schemeId"], ["from"]);
+    const from = fromOf(fields, issues);
+    return issues.length > 0 ? { ok: false, issues } : { ok: true, args: { ...ids, from } };
+  },
+  blocked: needsSchemeView,
+  run: onOpenScheme(NOT_OPENED, async ({ schemeId, from }, state, { reads, views }) => {
+    // The list of rules is empty for a scheme that the person cannot open, and also for an id with no scheme. So look first.
+    const record = await reads.getScheme(schemeId);
+    if (!record.ok && record.kind === "http" && (record.status === 404 || record.status === 403)) {
+      return refused(`The environment ${state.environment} gives no scheme with this id to this person. Use find_scheme to find the id.`, `Found no scheme ${schemeId} on ${state.environment}`);
+    }
+    if (!record.ok) return failed("Assist could not read the other scheme.", record);
+    return comparisonResult(await views.showRules({ kind: "compare-schemes", otherSchemeId: schemeId }), from, state, ` ${NO_RULES} The tools read the open scheme only, so you cannot read a rule of the other scheme.`);
+  }),
+};
+
+// No switch of "Can see" covers a list of cases or clients, and a row has data of a client. So the model gets the counts only.
+const LIST_NOTE = [
+  "The person can see the rows, and you cannot. You get the counts only.",
+  "To work on a case, the person must open the case from the list, or give you its case id for open_case. Tell the person so.",
+  "Do not say that you cannot find a case.",
+].join(" ");
+
+const countNote = ({ shown, total, notReadable }: ListShown, what: string): string =>
+  `The page shows ${shown} of ${total} ${what}.${notReadable > 0 ? ` Assist could not read ${notReadable} more.` : ""}${shown + notReadable < total ? " The person can read more with a button of the list, or can set a filter." : ""} ${LIST_NOTE}`;
+
+export const listCases: ChatTool<ListSchemeCasesRequest> = {
+  name: "list_cases",
+  class: "view",
+  source: "scheme",
+  inAddress: true,
+  description:
+    "Show the cases of the open scheme to the person, with the filters that you give. A call sets every filter: a filter that you leave out is off. You get the number of cases only. The person sees the rows and opens a case.",
+  help: "Lists the cases of the open scheme in the page. The chat gets the number of cases only.",
+  schema: {
+    type: "object",
+    properties: {
+      statuses: { type: "array", items: { type: "string", enum: [...LIST_STATUSES] }, minItems: 1, uniqueItems: true },
+      types: { type: "array", items: { type: "string", enum: [...CASE_TYPES] }, minItems: 1, uniqueItems: true },
+      dateType: { type: "string", enum: [...CASE_DATE_TYPES], description: "The date that from and to look at. Without it, the created date." },
+      from: { type: "string", description: "The first date, as YYYY-MM-DD." },
+      to: { type: "string", description: "The last date, as YYYY-MM-DD." },
+    },
+    required: [],
+    additionalProperties: false,
+  },
+  parse(value) {
+    const read = readArgs(value, ["statuses", "types", "dateType", "from", "to"]);
+    if (!read.ok) return read;
+    const parsed = parseCaseRequest({ ...read.fields, kind: "list-scheme-cases" });
+    return parsed.ok ? { ok: true, args: parsed.request as ListSchemeCasesRequest } : parsed;
+  },
+  blocked: needsSchemeView,
+  run: onOpenScheme("Assist could not list the cases.", async (request, { environment, scheme }, { views }) => {
+    const checked = checkCaseRequest(request, { environment, canWrite: false, schemeId: scheme.schemeId, caseId: null });
+    if (!checked.ok) return refused(checked.request.reason, checked.request.reason);
+    return shownResult(await views.listCases(request), (list) => ({
+      state: "done",
+      text: sourceText({ source: "the case list of the open scheme", environment, scheme, note: countNote(list, "case records"), data: { shown: list.shown, total: list.total } }),
+      line: `Listed the cases of the scheme: the page shows ${list.shown} of ${list.total}`,
+    }));
+  }),
+};
+
+const NO_SEARCH = 'The name of a client goes into the address of a request, which SchemeServe keeps in its log. "Hide personal data" is on, so the chat does not search for a client. The person can use the tab "Client name" of "Open or find".';
+
+export const searchClients: ChatTool<{ text: string }> = {
+  name: "search_clients",
+  class: "view",
+  source: "scheme",
+  inAddress: true,
+  description: "Search the clients by name in the page for the person. You get the number of clients only. The person sees the names, picks a client, and opens a case.",
+  help: "Searches the clients by name in the page. The name goes into the address of a SchemeServe request. The chat gets the number of clients only.",
+  schema: { type: "object", properties: { text: { type: "string", description: "The name, or a part of it, as the person gave it." } }, required: ["text"], additionalProperties: false },
+  parse(value): ParsedArgs<{ text: string }> {
+    const read = readArgs(value, ["text"]);
+    if (!read.ok) return read;
+    // The URL encoder throws on half of a surrogate pair.
+    if (typeof read.fields.text === "string" && /\p{Surrogate}/u.test(read.fields.text)) return { ok: false, issues: [{ path: "$.text", message: "expected a text of valid characters" }] };
+    const parsed = parseCaseRequest({ ...read.fields, kind: "search-clients" });
+    if (!parsed.ok) return parsed;
+    return { ok: true, args: { text: parsed.request.kind === "search-clients" ? parsed.request.text.trim() : "" } };
+  },
+  // Code cannot know if a name is that of a person, so no search goes out with hidden data.
+  blocked: (state) => (state.hide ? NO_SEARCH : viewBlocked(state)),
+  async run({ text }, { environment }, { views }) {
+    return shownResult(await views.searchClients(text), (list) => ({
+      state: "done",
+      text: sourceText({ source: "the client search of the page", environment, note: countNote(list, "clients"), data: { shown: list.shown, total: list.total } }),
+      line: `Searched the clients for “${text}”: the page shows ${list.shown} of ${list.total}`,
+    }));
+  },
+};
+
+export const openCase: ChatTool<{ caseId: number }> = {
+  name: "open_case",
+  class: "view",
+  source: "scheme",
+  inAddress: true,
+  description: "Open one case by its case id for the person. Its scheme opens too. Take the id from the person. You cannot read the case until the person turns on \"Open case\".",
+  help: "Opens a case by its id. The chat cannot read it until you turn on the case.",
+  schema: { type: "object", properties: { caseId: idSchema("The case id that the SchemeServe case screen shows.") }, required: ["caseId"], additionalProperties: false },
+  parse(value) {
+    const { issues, ids } = idArgs(value, ["caseId"]);
+    return issues.length > 0 ? { ok: false, issues } : { ok: true, args: ids };
+  },
+  blocked: () => "",
+  async run({ caseId }, { environment, openCase: open, openBlocked, shares }: ChatState, { views }: ChatPorts) {
+    const canRead = shares !== undefined && shares.case !== 0 && open?.caseId === caseId;
+    const done = (): ToolResult => ({
+      state: "done",
+      text: sourceText({
+        source: "the page of Assist",
+        environment,
+        note: canRead ? "The case is open in the page." : 'The case is open in the page, and you cannot read it yet. Ask the person to turn on "Open case" in the "Can see" panel below the message box. You cannot turn it on.',
+        data: { caseId },
+      }),
+      line: `Opened case ${caseId}`,
+    });
+    if (open?.caseId === caseId) return done();
+    if (openBlocked) return refused(openBlocked, openBlocked);
+    return shownResult(await views.openCase(caseId), done);
+  },
+};
+
+const PANEL_NAMES: Readonly<Record<Panel, string>> = {
+  export: "the export",
+  import: "the import of a bundle",
+  build: "the build from a source",
+  submission: "the submission",
+  endorsements: "the endorsement load",
+  case: "the open case",
+};
+
+const PANEL_NOTES: Partial<Record<Panel, string>> = {
+  // POST /quote/{guid}:validate-all is a write in Core, because it stores the request. See CHECK_ROUTES in src/client/allowlist.ts.
+  submission:
+    'The person adds the file or the text there. The button "Check now" runs the validation check of SchemeServe. It stores a copy of the request on the platform, so only the person presses it.',
+  import: "The person chooses the files there. The person's Confirm writes the import.",
+  endorsements: "The person chooses the file there. The person's Confirm writes the endorsements.",
+  case: 'You can read the case only while "Open case" is on in the "Can see" panel.',
+};
+
+export const openPanel: ChatTool<{ panel: Panel }> = {
+  name: "open_panel",
+  class: "view",
+  source: "scheme",
+  description:
+    "Open a panel of the page for the person. With a scheme open: export, submission, and endorsements (load endorsements from a file). With no scheme open: import (a bundle) and build (a scheme from a source). With a case open: case.",
+  help: "Opens a panel: the export, the import, the build, the submission, the endorsement load, or the open case.",
+  schema: { type: "object", properties: { panel: { type: "string", enum: [...PANELS] } }, required: ["panel"], additionalProperties: false },
+  parse(value) {
+    const read = readArgs(value, ["panel"]);
+    if (!read.ok) return read;
+    const panel = PANELS.find((name) => name === read.fields.panel);
+    return panel ? { ok: true, args: { panel } } : { ok: false, issues: [{ path: "$.panel", message: `expected one of ${PANELS.join(", ")}` }] };
+  },
+  blocked: viewBlocked,
+  async run({ panel }, { environment }, { views }) {
+    return shownResult(await views.openPanel(panel), () => ({
+      state: "done",
+      text: sourceText({ source: "the page of Assist", environment, note: ["The page shows the panel. You cannot press a button of it.", PANEL_NOTES[panel]].filter(Boolean).join(" "), data: { panel } }),
+      line: `Opened ${PANEL_NAMES[panel]}`,
+    }));
+  },
+};

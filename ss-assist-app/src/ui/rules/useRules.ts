@@ -452,9 +452,10 @@ export function useRules({ session, fetch, onSessionEnded, loop }: RulesOptions)
 
   // Opens the rules view of the scheme. When the rules of this open of the scheme are already read, the view comes back
   // with no new read. Otherwise it reads them. A failed read is not tried again until the person asks.
-  // It gives true when the rules view of this scheme shows.
+  // It gives true when the rules view of this scheme shows. A tool of the chat gives the client of its usage job, and quiet,
+  // because its own line says what it did.
   const open = useCallback(
-    async (scheme: OpenSchemeRef): Promise<boolean> => {
+    async (scheme: OpenSchemeRef, { client = api, quiet = false }: { client?: ApiClient; quiet?: boolean } = {}): Promise<boolean> => {
       // The rules in memory belong to one open of the scheme. A new open of the same scheme reads them again.
       if (data && data.scheme.openId === scheme.openId) return showRules();
       const request = ++latest.current;
@@ -463,7 +464,7 @@ export function useRules({ session, fetch, onSessionEnded, loop }: RulesOptions)
 
       let outcome: Outcome;
       try {
-        outcome = await loadRules(api, session.identity, scheme, current);
+        outcome = await loadRules(client, session.identity, scheme, current);
       } catch (error) {
         // A stale answer belongs to a session that is already gone. Drop it.
         outcome =
@@ -481,7 +482,7 @@ export function useRules({ session, fetch, onSessionEnded, loop }: RulesOptions)
         stop("Load", outcome.issue, outcome.sources, token);
         return false;
       }
-      if (!showRules(rulesReply(outcome.data, session.identity.readOnly), token)) return false;
+      if (!showRules(quiet ? undefined : rulesReply(outcome.data, session.identity.readOnly), token)) return false;
       setData(outcome.data);
       return true;
     },

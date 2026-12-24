@@ -8,6 +8,8 @@ import { readRules } from "./tools/rules";
 import { findScheme, openScheme, readOpenScheme } from "./tools/scheme";
 import { searchScheme } from "./tools/search";
 import { readSubmission, readSubmissionFacts } from "./tools/submission";
+import { compareInsurers, compareSchemes, listCases, openCase, openPanel, searchClients, showInsurerChange, showRule, showRules, showWarnings } from "./tools/views";
+import { compareVersions, testRules } from "./tools/work";
 
 // The one list of chat tools. The Worker and the browser both read it. The browser sends tool names only, and the
 // Worker makes the definitions from this list.
@@ -15,6 +17,8 @@ import { readSubmission, readSubmissionFacts } from "./tools/submission";
 export const CHAT_TOOLS: readonly AnyChatTool[] = Object.freeze([
   ...[findScheme, openScheme, readOpenScheme, readQuestionSet, searchScheme, readRules, readEndorsements, readLookups, readRatings, readChecks],
   ...[readCase, readCaseAnswers, readSubmission, readSubmissionFacts],
+  ...[showRules, showRule, showWarnings, compareInsurers, showInsurerChange, compareSchemes, listCases, searchClients, openCase, openPanel],
+  ...[testRules, compareVersions],
 ]);
 
 // The form that GLM 5.3 takes in tools[]. See src/worker/model.ts.
@@ -87,6 +91,9 @@ export async function runCall(
 
   const tool = tools.find((candidate) => candidate.name === call.name);
   if (!tool) return refuse(`Assist has no tool with this name. The tools are ${tools.map(({ name }) => name).join(", ")}.`, "Refused an unknown tool");
+
+  // A read during a write can give a part of the change, and a view must not change under a Confirm.
+  if (state.writing) return refuse(state.writing, state.writing);
 
   const badArguments = `Refused the arguments of ${tool.name}`;
   const json = parseJson(call.arguments);

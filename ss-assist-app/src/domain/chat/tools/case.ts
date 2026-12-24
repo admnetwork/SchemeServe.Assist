@@ -62,7 +62,7 @@ function personalOf({ client, answers }: CaseData, set: QuestionSet | undefined)
 const NOT_OPEN = "No case is open.";
 
 // Why no tool can read the case now. An empty text when one can.
-const caseBlocked = ({ openCase, openingCase }: ChatState): string => (openCase ? "" : openingCase === undefined ? NOT_OPEN : "A case opens now. Wait until it is open.");
+export const caseBlocked = ({ openCase, openingCase }: ChatState): string => (openCase ? "" : openingCase === undefined ? NOT_OPEN : "A case opens now. Wait until it is open.");
 
 function referralsOf({ referrals }: CaseData): { list: { reason: string | null; authorityLevel: number }[] | null; note: string } {
   if (referrals === null) return { list: null, note: "" };

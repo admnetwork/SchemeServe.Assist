@@ -207,7 +207,7 @@ describe("a call while the page writes", () => {
 
 // The arguments of these tools go into the address of a request, so a hidden value never goes there (useChat.ts).
 it("marks each tool with an argument in an address", () => {
-  expect(CHAT_TOOLS.filter(({ inAddress }) => inAddress).map(({ name }) => name)).toEqual(["find_scheme", "open_scheme", "compare_schemes", "list_cases", "search_clients", "open_case", "compare_versions"]);
+  expect(CHAT_TOOLS.filter(({ inAddress }) => inAddress).map(({ name }) => name)).toEqual(["find_scheme", "open_scheme", "read_lookups", "compare_schemes", "list_cases", "search_clients", "open_case", "compare_versions"]);
 });
 
 // Slice 13 Task 14.

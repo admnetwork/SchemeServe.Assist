@@ -11,7 +11,7 @@ import { CaseColumn, CaseContext } from "./case/CaseContext";
 import { caseSchemeSet, useCaseQuestions } from "./case/useCaseQuestions";
 import { FindCase, FindContext, findContextCounts, type FindTab } from "./case/FindCase";
 import { clientSearchContext, useClientSearch } from "./case/useClientSearch";
-import { caseListContext, useCaseList } from "./case/useCaseList";
+import { caseListContext, listFilters, useCaseList } from "./case/useCaseList";
 import { openCaseReply, useOpenCase } from "./case/useOpenCase";
 import { PICKER_TEXT, StatusPicker } from "./case/StatusPicker";
 import { StatusResult } from "./case/StatusResult";
@@ -19,7 +19,6 @@ import { confirmTail, STATUS_TEXT } from "./case/status-step";
 import { useStatusChange } from "./case/useStatusChange";
 import { useCaseRequest } from "./case/useCaseRequest";
 import { CASE_REQUEST_TEXT, proposeReply } from "./case/case-request-text";
-import { NO_FILTERS } from "./case/useCaseList";
 import type { OpenCase } from "./case/useOpenCase";
 import type { TargetStatus } from "../domain/case/statuses";
 import type { Method } from "../domain/proposal";
@@ -55,6 +54,7 @@ import type { FeedbackControl } from "./chat/FeedbackPanel";
 import type { ChangeControl } from "./chat/ChatControls";
 import { DATA_CHOICE_NOTE } from "./chat/ChatSettings";
 import type { SourceItem } from "./chat/SourcesPanel";
+import { chatViews, type ChatPage } from "./chat/tool-handlers";
 import { useChat, type KnownCase } from "./chat/useChat";
 import { useSources } from "./chat/useSources";
 import type { ChatState, SubmissionData } from "../domain/chat/tool";
@@ -146,9 +146,22 @@ const CHAT_OPEN_TEXT = {
   submission: "A submission is open. The chat does not open another scheme, because the submission then closes. Use Open or find.",
   form: "A quote form is open. The chat does not open another scheme, because the form then closes. Use Open or find.",
   endorsements: "An endorsement file is loaded. The chat does not open another scheme, because the file then closes. Use Open or find.",
-  openCase: "A case is open. The chat does not open another scheme, because the case then closes. Use Open or find.",
+  openCase: "A case is open. The chat does not open another scheme or case, because the open case then closes. Use Open or find.",
   proposal: (number: number) =>
     `Proposal ${number} is not finished. The chat does not open another scheme, because the proposal then stops. To leave the proposal, select Start, or use Open or find.`,
+} as const;
+
+// Why no tool of the chat changes the view now, or runs at all (slice 13 Task 15).
+const CHAT_VIEW_TEXT = {
+  writing: "Assist writes to SchemeServe now. No tool of the chat runs until the write ends.",
+  running: "Assist is busy with other work, so the chat does not change the view now. Wait until that work ends.",
+  build: "A build is open. The chat does not change the view, because the build can then be lost.",
+  bundle: "A bundle is loaded. The chat does not change the view, because the import then closes.",
+  endorsements: "An endorsement file is loaded. The chat does not change the view, because the file then closes.",
+  needsScheme: "The page offers this panel only with a scheme open.",
+  noScheme: "The page offers this panel only with no scheme open. To close the scheme, the person selects Start.",
+  readOnly: "This session cannot write, so the page does not offer this panel.",
+  noCase: "No case is open.",
 } as const;
 
 type FindReads = { sources: Source[]; notRead: string[] };
@@ -514,11 +527,12 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     if (caseSchemeId !== undefined && caseSchemeId !== subjectSchemeId) closeCase();
   }, [subjectSchemeId, caseSchemeId, closeCase]);
   const { view } = loop;
-  // The open of the scheme of the open case, for its rules view. The last proposal of the scheme belongs to its last open.
-  const caseSchemeRef =
-    scheme.status === "opened" && subjectSchemeId !== undefined && caseSchemeId === subjectSchemeId
+  // The last open of the open scheme, for its rules view. The last proposal of the scheme belongs to its last open.
+  const subjectRef =
+    scheme.status === "opened" && subjectSchemeId !== undefined
       ? [...loop.proposals].reverse().find((item) => item.scheme?.schemeId === subjectSchemeId)?.scheme
       : undefined;
+  const caseSchemeRef = caseSchemeId === subjectSchemeId ? subjectRef : undefined;
   // A pick of a status: from the picker, or from a request in words with the case that it opened. Both build the
   // proposal through the same pick, so before comes from the record, and start the consequences block.
   function pickStatus(target: TargetStatus, via?: Parameters<typeof statusChange.pick>[1]) {
@@ -543,14 +557,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     viewKey: () => `${loop.view.kind}|${scheme.subject?.schemeId ?? ""}|${cases.openCase?.caseId ?? ""}`,
     handlers: {
       list: (request, reply, method, job) => {
-        const filters = {
-          ...NO_FILTERS,
-          ...(request.statuses ? { statuses: request.statuses } : {}),
-          ...(request.types ? { types: request.types } : {}),
-          ...(request.dateType ? { dateType: request.dateType } : {}),
-          ...(request.from !== undefined ? { from: request.from } : {}),
-          ...(request.to !== undefined ? { to: request.to } : {}),
-        };
+        const filters = listFilters(request);
         setFindTab("scheme");
         // The list reads only while the find panel shows. A run that keeps the panel leaves the read to the next show.
         if (loop.showFind()) void caseList.show(filters, caseJobs.clientOf(job)).then((failed) => caseJobs.end(job, failed ? "failed" : "not-confirmed"));
@@ -616,7 +623,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     compareSchemeId !== undefined
       ? () => {
           if (compareOff) return;
-          startCompare(compareSchemeId);
+          void startCompare(compareSchemeId);
           showCompare();
         }
       : undefined;
@@ -712,6 +719,23 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // The turn asks at the moment of a call, so it reads the last render.
   const chatBlockNow = useRef(chatBlock);
   chatBlockNow.current = chatBlock;
+  // Slice 13 Task 15. A write stops each tool. Other work stops a tool that changes the view, and so does a panel that loses its
+  // content when it closes. A proposal, the open case, and a submission stay in memory.
+  const chatWriting = confirmer.running || importRun.running || endorsementWriter.running || resume.continuing ? CHAT_VIEW_TEXT.writing : undefined;
+  const chatViewBlock = (): string | undefined => {
+    if (chatWriting) return chatWriting;
+    if (scheme.openingChoice() || cases.stateNow().kind === "reading" || importOff || buildHeld || requests.busy || caseRequest.busy) return CHAT_VIEW_TEXT.running;
+    if (buildOpen) return CHAT_VIEW_TEXT.build;
+    if (importer.state.status !== "empty") return CHAT_VIEW_TEXT.bundle;
+    return subjectSchemeId !== undefined && endorsementLoader.stateFor(subjectSchemeId).status !== "idle" ? CHAT_VIEW_TEXT.endorsements : undefined;
+  };
+  const chatPage = useRef<ChatPage | undefined>(undefined);
+  // The view that a tool of the chat opened. While it shows, the composer still sends to the chat, and not to the requests in
+  // words of that view. Temporary until Task 17, when the chat gets each message.
+  const [viewByChat, setViewByChat] = useState<"rules" | "find" | undefined>(undefined);
+  useEffect(() => {
+    if (view.kind !== "running" && view.kind !== viewByChat) setViewByChat(undefined);
+  }, [view.kind, viewByChat]);
   const { accountId, userId } = session.identity;
   const chatSettings = useChatSettings(mapStorage, `${environment}/${accountId}/${userId}`);
   // The sources that the person shares with the chat (slice 13 Task 14). Each part is that of this moment.
@@ -761,7 +785,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     onStart: () => {
       chatOpened.current = scheme.openCount();
     },
-    state: () => ({ environment, scheme: scheme.openChoice(), opening: scheme.openingChoice(), openBlocked: chatBlockNow.current(), openId: scheme.openCount(), shares: sources.now(), ...caseOfChat(), submission: submissionNow() }),
+    state: () => ({ environment, scheme: scheme.openChoice(), opening: scheme.openingChoice(), openBlocked: chatBlockNow.current(), viewBlocked: chatPage.current?.blocked(), writing: chatPage.current?.writing, openId: scheme.openCount(), shares: sources.now(), ...caseOfChat(), submission: submissionNow() }),
     openScheme: async (choice, client, signal) => {
       // The person can start other work while the tool reads the scheme record.
       if (signal.aborted || chatBlockNow.current() !== undefined || sources.now().scheme === 0) return false;
@@ -780,7 +804,27 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         return opened !== undefined;
       });
     },
+    viewsFor: (client, signal, isCurrent) => chatViews(() => chatPage.current as ChatPage, client, signal, isCurrent),
   });
+  // Open a case for a tool of the chat. The sources take it as an open by a tool, so "Open case" stays off.
+  async function openCaseByChat(caseId: number, client: ApiClient, signal: AbortSignal) {
+    if (signal.aborted || chatBlockNow.current() !== undefined || cases.stateNow().kind === "reading") return undefined;
+    setFinding(false);
+    return sources.byTool(async () => {
+      const cancel = () => {
+        cases.close();
+        if (scheme.openingChoice()) scheme.cancelOpen();
+      };
+      signal.addEventListener("abort", cancel);
+      const result = await openCaseById(caseId, { quiet: true, client });
+      signal.removeEventListener("abort", cancel);
+      if (result === undefined || "failed" in result) return result;
+      chatOpened.current = scheme.openCount();
+      // The open of its scheme shows a proposal, so the case takes the view again.
+      loop.showCase();
+      return result;
+    });
+  }
   // Temporary until Task 16, when the chat can propose a scheme edit. The person can choose the scheme edit of today for the
   // open scheme. The choice goes back to "Ask" when another scheme opens. A read-only session has it too, for a draft with no Confirm.
   const [changeFor, setChangeFor] = useState<number | undefined>(undefined);
@@ -793,6 +837,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   const changeCaseChosen = changeCaseFor !== undefined && changeCaseFor === openCaseId;
   const composer = useComposerSender({
     viewKind: view.kind,
+    byChat: view.kind === viewByChat,
     scheme,
     rulesRead: rules.data !== undefined,
     statusProposal: shown !== undefined && statusChange.isStatusProposal(shown.proposal.id),
@@ -938,6 +983,55 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
           setFinding(false);
           loop.showEndorsementLoad();
         };
+  const onSubmission =
+    compareSchemeId !== undefined
+      ? () => {
+          if (compareOff) return;
+          setFinding(false);
+          loop.showIngest();
+        }
+      : undefined;
+  const onExport =
+    compareSchemeId !== undefined
+      ? () => {
+          if (compareOff) return;
+          setFinding(false);
+          loop.showExport();
+        }
+      : undefined;
+  // What a tool of the chat can use at the moment of its call: the hooks and the controls of the last render.
+  chatPage.current = {
+    environment,
+    writing: chatWriting,
+    blocked: chatViewBlock,
+    scheme: subjectRef,
+    openCase: cases.openCase,
+    view: view.kind,
+    rules,
+    requests,
+    ruleTest,
+    versions,
+    caseList,
+    clientSearch,
+    showFind: (tab) => {
+      setFinding(false);
+      setFindTab(tab);
+      const shows = loop.showFind();
+      if (shows) setViewByChat("find");
+      return shows;
+    },
+    onRules: () => setViewByChat("rules"),
+    showCompare,
+    openCaseById: openCaseByChat,
+    panels: {
+      export: onExport ?? CHAT_VIEW_TEXT.needsScheme,
+      submission: onSubmission ?? CHAT_VIEW_TEXT.needsScheme,
+      endorsements: onLoadEndorsements ?? (readOnly ? CHAT_VIEW_TEXT.readOnly : CHAT_VIEW_TEXT.needsScheme),
+      import: onImport ?? (readOnly ? CHAT_VIEW_TEXT.readOnly : CHAT_VIEW_TEXT.noScheme),
+      build: onBuild ?? (readOnly ? CHAT_VIEW_TEXT.readOnly : CHAT_VIEW_TEXT.noScheme),
+      case: cases.openCase ? () => loop.showCase() : CHAT_VIEW_TEXT.noCase,
+    },
+  };
   const startShown = scheme.subject !== undefined || cases.openCase !== undefined || view.kind !== "empty";
   const onStart = startShown
     ? () => {
@@ -965,6 +1059,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         name={scheme.subject.name || `scheme ${scheme.subject.schemeId}`}
         list={versions.list}
         state={versions.state}
+        picked={versions.picked}
         onCompare={(from, to) => void versions.compare(from, to)}
       />
     );
@@ -1440,24 +1535,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         onVersion={scheme.changeVersion}
         onCompare={onCompare}
         compareOff={compareOff}
-        onSubmission={
-          compareSchemeId !== undefined
-            ? () => {
-                if (compareOff) return;
-                setFinding(false);
-                loop.showIngest();
-              }
-            : undefined
-        }
-        onExport={
-          compareSchemeId !== undefined
-            ? () => {
-                if (compareOff) return;
-                setFinding(false);
-                loop.showExport();
-              }
-            : undefined
-        }
+        onSubmission={onSubmission}
+        onExport={onExport}
         onLoadEndorsements={onLoadEndorsements}
         loadEndorsementsOff={endorsementEntry === "off"}
         onImport={onImport}

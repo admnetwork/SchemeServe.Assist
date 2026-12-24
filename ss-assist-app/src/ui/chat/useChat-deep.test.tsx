@@ -2,6 +2,7 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { callOf, done, reply, say } from "../../../test/chat-page";
+import { NO_VIEWS } from "../../../test/chat-reads";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { openCookieSession } from "../../client/cookie-session";
 import type { ChatEvent } from "../../domain/chat/stream";
@@ -28,7 +29,7 @@ function show(first: ChatEvent[], { data }: { data?: DataChoice } = { data: "rea
   const onSessionEnded = () => {};
   const { result } = renderHook(() => {
     const loop = useLoop({ session, fetch: api.fetch, onSessionEnded });
-    return useChat({ session, fetch: api.fetch, onSessionEnded, loop, mode: "deep", dataNow: () => data, state: () => ({ environment: "dev" }), openScheme: async () => false });
+    return useChat({ session, fetch: api.fetch, onSessionEnded, loop, mode: "deep", dataNow: () => data, state: () => ({ environment: "dev" }), openScheme: async () => false, viewsFor: () => NO_VIEWS });
   });
   return { result, bodies };
 }

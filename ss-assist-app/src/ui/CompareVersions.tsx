@@ -3,7 +3,7 @@ import { useDebug } from "./debug";
 import { changeCount } from "./plain-change";
 import { ChangeTiles, PlainChangeList } from "./SchemeEditParts";
 import { Value } from "./StepDiff";
-import { PUBLISHED, SAVED, versionKey, versionLabel, type CompareState, type Compared, type VersionChoice, type VersionListState } from "./useCompareVersions";
+import { PUBLISHED, SAVED, versionKey, versionLabel, type CompareState, type Compared, type PickedVersions, type VersionChoice, type VersionListState } from "./useCompareVersions";
 import { WorkingLine } from "./parts/WorkingLine";
 
 // The compare view of two versions of the question set, in the proposal column. It is not a proposal: it has no
@@ -30,6 +30,8 @@ type CompareVersionsProps = {
   name: string;
   list: VersionListState;
   state: CompareState;
+  // The versions that a tool of the chat compares. The person can then change each control.
+  picked?: PickedVersions;
   onCompare(from: VersionChoice, to: VersionChoice): void;
 };
 
@@ -65,7 +67,7 @@ function CompareDebug({ compared }: { compared: Compared }) {
   );
 }
 
-export function CompareVersions({ name, list, state, onCompare }: CompareVersionsProps) {
+export function CompareVersions({ name, list, state, picked, onCompare }: CompareVersionsProps) {
   const { debug } = useDebug();
   const fromId = useId();
   const toId = useId();
@@ -73,17 +75,27 @@ export function CompareVersions({ name, list, state, onCompare }: CompareVersion
   const heading = useRef<HTMLHeadingElement>(null);
   const choices: VersionChoice[] = [SAVED, PUBLISHED];
   if (list.status === "read") for (const version of list.published) choices.push({ kind: "history", version });
-  const [fromKey, setFromKey] = useState(versionKey(PUBLISHED));
-  const [toKey, setToKey] = useState(versionKey(SAVED));
+  const [fromKey, setFromKey] = useState(picked?.from ?? versionKey(PUBLISHED));
+  const [toKey, setToKey] = useState(picked?.to ?? versionKey(SAVED));
   const find = (key: string) => choices.find((choice) => versionKey(choice) === key);
   const from = find(fromKey);
   const to = find(toKey);
   const busy = state.status === "reading";
 
   // The focus goes to the heading when the view opens, so a keyboard user starts at the top of the view.
+  // The chat opens it while the person can type, so the focus then stays.
+  const byChat = useRef(picked !== undefined);
+  const lastPicked = useRef(picked?.n);
   useEffect(() => {
-    heading.current?.focus();
+    if (!byChat.current) heading.current?.focus();
   }, []);
+  // A compare of the chat sets the controls.
+  useEffect(() => {
+    if (!picked || lastPicked.current === picked.n) return;
+    lastPicked.current = picked.n;
+    setFromKey(picked.from);
+    setToKey(picked.to);
+  }, [picked]);
 
   // Why Compare is off, if it is. While the list is read again, an older version is not in it yet, so no reason shows.
   let reason: string | undefined;

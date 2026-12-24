@@ -1,0 +1,357 @@
+import type { ApiClient } from "../../client/api";
+import type { ChatViews, ComparedRule, ListShown, Panel, RulesActionRequest, RulesShown, Shown, VersionRef } from "../../domain/chat/tool";
+import { safeLines } from "../../domain/chat/withheld";
+import type { EnvironmentName } from "../../domain/environments";
+import { recordText } from "../../domain/rule-test/case";
+import type { RuleTestResult } from "../../domain/rule-test/run";
+import { insurerLabel } from "../../domain/rules/insurer-label";
+import { checkViewRequest, type ViewRequest } from "../../domain/rules/view-request";
+import type { FindTab } from "../case/FindCase";
+import { listFilters, type useCaseList } from "../case/useCaseList";
+import type { useClientSearch } from "../case/useClientSearch";
+import type { OpenCase } from "../case/useOpenCase";
+import type { RulesComparison } from "../rules/request-text";
+import { rulesRequestContext, testChoices, viewRequestContext } from "../rules/rules-request";
+import { coverageLine } from "../rules/test-text";
+import type { RulesData, useRules } from "../rules/useRules";
+import type { useRulesRequest } from "../rules/useRulesRequest";
+import { defaultInsurer, type useRuleTest } from "../rules/useRuleTest";
+import type { Compared, useCompareVersions, VersionChoice } from "../useCompareVersions";
+import { PUBLISHED, SAVED } from "../useCompareVersions";
+import type { Loop, OpenSchemeRef } from "../useLoop";
+
+// The view actions of the chat tools (slice 13 Task 15). Each one calls the hook of the control in the view, so the chat has
+// no second copy of a filter, a comparison, or a rule test. Nothing here sends a request by itself. The page gives the hooks,
+// and the client that a hook gets here can only read.
+
+// The page at this moment. Each hook result is that of the last render.
+export type ChatPage = Readonly<{
+  environment: EnvironmentName;
+  // Why no tool can change the view now. Undefined when one can.
+  blocked: () => string | undefined;
+  // That the page writes to SchemeServe now. Undefined when it does not.
+  writing: string | undefined;
+  // The last open of the open scheme. Undefined while no scheme is open.
+  scheme: OpenSchemeRef | undefined;
+  openCase: OpenCase | undefined;
+  view: Loop["view"]["kind"];
+  rules: Pick<ReturnType<typeof useRules>, "data" | "open">;
+  requests: Pick<ReturnType<typeof useRulesRequest>, "apply" | "showTest">;
+  ruleTest: Pick<ReturnType<typeof useRuleTest>, "view" | "run">;
+  versions: Pick<ReturnType<typeof useCompareVersions>, "schemeId" | "start" | "compare">;
+  caseList: Pick<ReturnType<typeof useCaseList>, "state" | "show" | "datesReversed">;
+  clientSearch: Pick<ReturnType<typeof useClientSearch>, "state" | "searchFor">;
+  // Each one shows its panel, and closes the scheme search. False when a run keeps the view.
+  showFind: (tab: FindTab) => boolean;
+  showCompare: () => void;
+  // The rules view shows for a tool.
+  onRules: () => void;
+  openCaseById: (caseId: number, client: ApiClient, signal: AbortSignal) => Promise<OpenCase | { failed: string } | undefined>;
+  // The control of each panel. A text says why the page does not offer the panel now.
+  panels: Readonly<Record<Panel, (() => void) | string>>;
+}>;
+
+export const VIEW_TEXT = {
+  noScheme: "The page shows no open scheme.",
+  left: "The view changed during the call, so the tool stopped. Ask the person before you call it again.",
+  sharing: "The source changed during the call, so the tool stopped. If you still need it, ask the person.",
+  rulesFailed: "Assist could not read the rules. The page shows why.",
+  otherCase: "The Test tab does not show the open case. Ask the person to read the case on that tab, then call the tool again.",
+  noStatus: "The case has no status. Give the status of the test.",
+  noVersion: "The scheme has no earlier published version with this id. Call the tool with no id to get the ids.",
+  noVersions: "Assist could not read the list of earlier versions, so it cannot find the version with this id.",
+  sessionEnded: "The session ended.",
+} as const;
+
+const refused = (reason: string) => ({ ok: false, refused: reason }) as const;
+const notRead = (what: string) => ({ ok: false, what, failure: { kind: "not-read" } }) as const;
+const SESSION_ENDED = { ok: false, what: VIEW_TEXT.sessionEnded, failure: { kind: "session-ended" } } as const;
+
+const PAUSE_MS = 25;
+// The longest wait for a panel, which reads nothing before it shows.
+const PANEL_WAIT_MS = 1000;
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Wait until the page renders what find looks for. Undefined when goOn is false first. The page renders before the first look.
+async function waitFor<T>(find: () => T | undefined, goOn: () => boolean): Promise<T | undefined> {
+  await pause(0);
+  for (;;) {
+    const found = find();
+    if (found !== undefined) return found;
+    if (!goOn()) return undefined;
+    await pause(PAUSE_MS);
+  }
+}
+
+// A text of a record with a mark in the place of each secret that code finds.
+const safe = (text: string): string => safeLines(text.split("\n")).lines.join("\n");
+
+// The lists of a comparison as rows of ids. The words of a rule stay in the page: read_rules gives a rule, with its secrets
+// held back.
+export function comparedRules({ title, notes, summary, pairs, lists, same }: RulesComparison): NonNullable<RulesShown["comparison"]> {
+  const pairRows = pairs.map((pair): ComparedRule => ({
+    group: "Differs in a value",
+    status: pair.status,
+    recordType: pair.recordType,
+    ruleIds: [pair.left.ruleId, pair.right.ruleId],
+    differs: [...new Set(pair.differences.map(({ label }) => label))],
+  }));
+  const listRows = lists.flatMap(({ heading, statuses }) =>
+    statuses.flatMap(({ status, lines }) =>
+      lines.map((line): ComparedRule => ({ group: heading, status, recordType: line.recordType, ruleIds: [line.ruleId], ...(line.reason === null ? {} : { reason: line.reason }) })),
+    ),
+  );
+  const listNotes = lists.flatMap(({ note }) => (note === null ? [] : [note]));
+  const counts = [...summary, ...lists.map(({ heading, count }) => `${heading}: ${count}.`), ...(same ? [`${same.heading}: ${same.lines.length}.`] : [])].join(" ");
+  return { title, notes: [...notes, ...listNotes], counts, rows: [...pairRows, ...listRows] };
+}
+
+function comparedVersions({ plain }: Compared) {
+  return plain.groups.flatMap(({ page, items }) =>
+    items.map(({ action, subject, text, details, rows }) => ({
+      page,
+      action,
+      subject: safe(subject),
+      text: safe([text, ...details].join("\n")),
+      values: rows.map(({ label, before, after }) => ({ label, before: safe(before), after: safe(after) })),
+    })),
+  );
+}
+
+// client is the read-only client of the usage job. isCurrent is false after the turn ended.
+export function chatViews(page: () => ChatPage, client: ApiClient, signal: AbortSignal, isCurrent: () => boolean): Omit<ChatViews, "openScheme"> {
+  // Open the rules view of the open scheme. The data is that of the view that shows then.
+  async function openRules(): Promise<Shown<RulesData>> {
+    const { scheme, blocked, rules, view } = page();
+    const reason = blocked();
+    if (reason !== undefined) return refused(reason);
+    if (!scheme) return refused(VIEW_TEXT.noScheme);
+    const shown = () => (page().view === "rules" && page().rules.data?.scheme.openId === scheme.openId ? page().rules.data : undefined);
+    const give = (data: RulesData): Shown<RulesData> => {
+      page().onRules();
+      return { ok: true, data };
+    };
+    const now = view === "rules" ? shown() : undefined;
+    if (now) return give(now);
+    if (!(await rules.open(scheme, { client, quiet: true }))) {
+      await pause(0);
+      return isCurrent() && page().view === "failed" ? notRead(VIEW_TEXT.rulesFailed) : refused(VIEW_TEXT.left);
+    }
+    // The view shows the rules at once, and the data comes with the same render.
+    const data = await waitFor(shown, () => isCurrent() && (page().view === "rules" || page().view === "running"));
+    return data ? give(data) : refused(VIEW_TEXT.left);
+  }
+
+  // The refusal of the check that a request in words has too. The model names the other scheme, and the tool found it.
+  function refusalOf(data: RulesData, request: ViewRequest): string | undefined {
+    const context = viewRequestContext(data, rulesRequestContext(data), "");
+    const checked = checkViewRequest(request, { ...context, otherSchemeIds: request.kind === "compare-schemes" ? [request.otherSchemeId] : [] });
+    return checked.ok ? undefined : checked.request.reason;
+  }
+
+  const stillShows = (data: RulesData) => () => isCurrent() && page().view === "rules" && page().rules.data?.scheme.openId === data.scheme.openId;
+
+  async function showRules(request: RulesActionRequest): Promise<Shown<RulesShown>> {
+    const opened = await openRules();
+    if (!opened.ok) return opened;
+    const { data } = opened;
+    const reason = refusalOf(data, request);
+    if (reason !== undefined) return refused(reason);
+    const applied = await page().requests.apply(data, request, stillShows(data), () => client, true);
+    if (applied.kind === "ended") return SESSION_ENDED;
+    if (applied.kind === "dropped") return refused(VIEW_TEXT.left);
+    if (applied.kind === "failed") return notRead(applied.reply);
+    const { insurers, recordTypes, statuses } = rulesRequestContext(data);
+    const { view, comparison } = applied;
+    const { showRaw: _showRaw, ...filters } = view?.state ?? { showRaw: false };
+    return {
+      ok: true,
+      data: {
+        total: data.total,
+        read: data.rules.length,
+        choices: { insurers, recordTypes, statuses },
+        ...(view ? { shown: view.count, filters: filters as RulesShown["filters"] } : {}),
+        ...(comparison ? { comparison: comparedRules(comparison) } : {}),
+      },
+    };
+  }
+
+  const testRules: ChatViews["testRules"] = async (choices) => {
+    const { openCase } = page();
+    if (!openCase) return refused(VIEW_TEXT.left);
+    const opened = await openRules();
+    if (!opened.ok) return opened;
+    const { data } = opened;
+    const request = { kind: "test", caseId: openCase.caseId, ...choices } as const;
+    const reason = refusalOf(data, request);
+    if (reason !== undefined) return refused(reason);
+    page().requests.showTest();
+    const shows = stillShows(data);
+    const inTime = isCurrentFor(PANEL_WAIT_MS, isCurrent);
+    // The test reads the open case by itself while the rules view shows (useRuleTest).
+    const view = await waitFor(
+      () => {
+        const now = page().ruleTest.view;
+        return (now.kind === "loaded" && now.openId === openCase.openId) || (now.kind === "failed" && now.caseId === openCase.caseId) ? now : undefined;
+      },
+      // The test does not read the case again when the person gave a wrong case id on the tab, so that view stays.
+      () => shows() && page().openCase?.openId === openCase.openId && (page().ruleTest.view.kind === "reading" || inTime()),
+    );
+    if (!view) return refused(shows() ? VIEW_TEXT.otherCase : VIEW_TEXT.left);
+    if (view.kind === "failed") return notRead(view.text);
+    if (view.kind !== "loaded") return refused(VIEW_TEXT.left);
+    // A choice that the call does not give is that of the case, and not that of an earlier test.
+    const start = { status: recordText(openCase.record, "Status"), insurerId: defaultInsurer(view.matrixInsurers), includeSwitchedOff: false, includeRuleId: null };
+    const used = { ...start, ...testChoices(request) };
+    if (used.status === null) return refused(VIEW_TEXT.noStatus);
+    const result = page().ruleTest.run(data, used);
+    if (!result) return refused(VIEW_TEXT.left);
+    return {
+      ok: true,
+      data: {
+        caseId: openCase.caseId,
+        status: used.status,
+        insurer: used.insurerId === null ? null : insurerLabel(used.insurerId, data.insurerNames),
+        ...testedRules(result),
+        notRead: view.notRead,
+      },
+    };
+  };
+
+  const compareVersions: ChatViews["compareVersions"] = async (from, to) => {
+    const { scheme, blocked, versions, showCompare } = page();
+    const reason = blocked();
+    if (reason !== undefined) return refused(reason);
+    if (!scheme) return refused(VIEW_TEXT.noScheme);
+    const { schemeId } = scheme;
+    const keyOf = (version: VersionRef) => (typeof version === "number" ? `history:${version}` : version);
+    const started = versions.start(schemeId, client, { from: keyOf(from), to: keyOf(to) });
+    showCompare();
+    const list = await started;
+    if (!list || list.status === "reading") return refused(VIEW_TEXT.left);
+    const choiceOf = (version: VersionRef): VersionChoice | undefined => {
+      if (version === "saved") return SAVED;
+      if (version === "published") return PUBLISHED;
+      const found = list.status === "read" ? list.published.find(({ questionSetId }) => questionSetId === version) : undefined;
+      return found && { kind: "history", version: found };
+    };
+    const [first, second] = [choiceOf(from), choiceOf(to)];
+    if (!first || !second) return list.status === "failed" ? notRead(VIEW_TEXT.noVersions) : refused(VIEW_TEXT.noVersion);
+    const shows = () => isCurrent() && page().view === "compare" && page().versions.schemeId === schemeId;
+    const compare = await waitFor(() => (shows() ? page().versions.compare : undefined), isCurrentFor(PANEL_WAIT_MS, isCurrent));
+    const state = await compare?.(first, second, client);
+    if (!state || state.status === "idle" || state.status === "reading") return refused(VIEW_TEXT.left);
+    if (state.status === "failed") return notRead(state.reason);
+    // The label of a version has the user name of a person, so the model gets the id and the date only.
+    const earlier = list.status === "read" ? list.published.map(({ questionSetId, createdAt }) => ({ id: questionSetId, publishedAt: createdAt })) : null;
+    return { ok: true, data: { changes: comparedVersions(state), earlier } };
+  };
+
+  const listCases: ChatViews["listCases"] = async (request) => {
+    const reason = page().blocked();
+    if (reason !== undefined) return refused(reason);
+    if (!page().scheme) return refused(VIEW_TEXT.noScheme);
+    if (!page().showFind("scheme")) return refused(VIEW_TEXT.left);
+    await page().caseList.show(listFilters(request), client);
+    // The person can change a filter during the read.
+    const state = await waitFor(
+      () => {
+        const now = page().caseList.state;
+        return now.kind === "listed" || now.kind === "failed" ? now : undefined;
+      },
+      () => isCurrent() && page().view === "find" && !page().caseList.datesReversed,
+    );
+    if (!state) return refused(VIEW_TEXT.left);
+    return state.kind === "failed" ? notRead(state.text) : counts(state.rows.length, state.total, state.problems);
+  };
+
+  const searchClients: ChatViews["searchClients"] = async (text) => {
+    const reason = page().blocked();
+    if (reason !== undefined) return refused(reason);
+    if (!page().showFind("client")) return refused(VIEW_TEXT.left);
+    await page().clientSearch.searchFor(text, client);
+    const inTime = isCurrentFor(PANEL_WAIT_MS, isCurrent);
+    const search = await waitFor(
+      () => {
+        const now = page().clientSearch.state.search;
+        return (now.kind === "listed" || now.kind === "failed") && now.query === text.trim() ? now : undefined;
+      },
+      // The person can search for another text during the read.
+      () => {
+        const now = page().clientSearch.state.search;
+        return isCurrent() && page().view === "find" && ((now.kind === "reading" && now.query === text.trim()) || inTime());
+      },
+    );
+    if (!search) return refused(VIEW_TEXT.left);
+    return search.kind === "failed" ? notRead(search.text) : counts(search.clients.length, search.total, search.problems);
+  };
+
+  const openCase: ChatViews["openCase"] = async (caseId) => {
+    const result = await page().openCaseById(caseId, client, signal);
+    await pause(0);
+    if (!result) return refused(VIEW_TEXT.left);
+    return "failed" in result ? notRead(result.failed) : { ok: true, data: { schemeId: result.record.schemeId } };
+  };
+
+  const openPanel: ChatViews["openPanel"] = async (panel) => {
+    const reason = page().blocked();
+    if (reason !== undefined) return refused(reason);
+    const control = page().panels[panel];
+    if (typeof control === "string") return refused(control);
+    control();
+    const shown = await waitFor(() => (page().view === VIEW_OF[panel] ? true : undefined), isCurrentFor(PANEL_WAIT_MS, isCurrent));
+    return shown ? { ok: true, data: { panel } } : refused(VIEW_TEXT.left);
+  };
+
+  return { showRules, testRules, compareVersions, listCases, searchClients, openCase, openPanel };
+}
+
+const VIEW_OF: Readonly<Record<Panel, Loop["view"]["kind"]>> = {
+  export: "export",
+  import: "import",
+  build: "build",
+  submission: "ingest",
+  endorsements: "endorsement-load",
+  case: "case",
+};
+
+// True for some time only, while isCurrent is true.
+function isCurrentFor(ms: number, isCurrent: () => boolean): () => boolean {
+  const end = Date.now() + ms;
+  return () => isCurrent() && Date.now() < end;
+}
+
+function counts(shown: number, total: number, notReadable: number): Shown<ListShown> {
+  return { ok: true, data: { shown, total, notReadable } };
+}
+
+// The ids and the reasons of a test. A value of the case that a rule read stays in the page.
+function testedRules(result: RuleTestResult) {
+  const { trace, coverage, questions, notApplied, refused: reason } = result;
+  return {
+    coverage: coverageLine(coverage),
+    refused: reason,
+    fired: trace.filter(({ outcome }) => outcome.kind === "fired").map(({ rule }) => ({ ruleId: rule.ruleId, actions: [...new Set(rule.actions.map(({ actionTypeName, actionTypeId }) => actionTypeName ?? `Type ${actionTypeId}`))] })),
+    notEvaluated: trace.flatMap(({ rule, outcome }) => (outcome.kind === "not evaluated" ? [{ ruleId: rule.ruleId, reason: safe(outcome.reason) }] : [])),
+    notApplied,
+    questions,
+  };
+}
+
+// Each view with a check of the source at the moment of the call. isShared is false after the person changed the source.
+export function guardViews(views: ChatViews, isShared: () => boolean): ChatViews {
+  const guard =
+    <Args extends unknown[], T>(view: (...args: Args) => Promise<Shown<T>>) =>
+    async (...args: Args): Promise<Shown<T>> =>
+      isShared() ? view(...args) : refused(VIEW_TEXT.sharing);
+  return {
+    openScheme: async (scheme) => isShared() && views.openScheme(scheme),
+    showRules: guard(views.showRules),
+    testRules: guard(views.testRules),
+    compareVersions: guard(views.compareVersions),
+    listCases: guard(views.listCases),
+    searchClients: guard(views.searchClients),
+    openCase: guard(views.openCase),
+    openPanel: guard(views.openPanel),
+  };
+}

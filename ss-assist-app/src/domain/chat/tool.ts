@@ -12,10 +12,13 @@ import type { Decision } from "../ingest/resolve";
 import type { ReviewModel } from "../ingest/review";
 import type { Submission } from "../ingest/submission";
 import type { PersonalData } from "../privacy/known-values";
+import type { ListSchemeCasesRequest } from "../case/case-request";
 import type { CaseAnswer, CaseRecord } from "../rule-test/case";
 import type { InsurerNames } from "../rules/insurer-label";
 import type { RuleProblem } from "../rules/parse";
+import type { RulesViewState } from "../rules/filter";
 import type { Rule } from "../rules/types";
+import type { TestRequest, ViewRequest } from "../rules/view-request";
 import type { QuestionTexts } from "../rules/words";
 import type { Shares, SourceName } from "./sources";
 
@@ -77,10 +80,73 @@ export type ChatReads = Readonly<{
   listRiskGroups(schemeId: number): Promise<ReadResult<readonly RiskGroupRecord[]>>;
 }>;
 
-// The view actions that a tool can use. The UI gives them. They write nothing.
+// What a view action gave. refused: the page did not do it, and the text is a fixed text of code. what: a read or a view
+// failed, as failure says.
+export type Shown<T> = Readonly<{ ok: true; data: T }> | Readonly<{ ok: false; refused: string }> | Readonly<{ ok: false; what: string; failure: ToolFailure }>;
+
+// One rule, or one pair of rules, of a comparison. It has ids and names only. differs names the parts with another value.
+export type ComparedRule = Readonly<{ group: string; status: string | null; recordType: string | null; ruleIds: readonly number[]; differs?: readonly string[]; reason?: string }>;
+export type ComparedRules = Readonly<{ title: string; notes: readonly string[]; counts: string; rows: readonly ComparedRule[] }>;
+
+// The rules view after an action. total counts the rules that SchemeServe sent, and read those that Assist could read.
+// shown counts the rules that the view shows with filters. Both are absent for an action that sets no filter.
+export type RulesShown = Readonly<{
+  total: number;
+  read: number;
+  shown?: number;
+  filters?: Omit<RulesViewState, "showRaw">;
+  choices: Readonly<{ insurers: readonly Readonly<{ id: number; name: string }>[]; recordTypes: readonly string[]; statuses: readonly string[] }>;
+  comparison?: ComparedRules;
+}>;
+
+// Each view request that only shows something. The rule test has its own tool.
+export type RulesActionRequest = Exclude<ViewRequest, { kind: "test" | "not-understood" }>;
+
+// The result of a rule test, with ids, counts, and reasons only. No value of the case is in it.
+export type RuleTestShown = Readonly<{
+  caseId: number;
+  status: string | null;
+  insurer: string | null;
+  // The line of the view with the counts.
+  coverage: string;
+  refused: string | null;
+  fired: readonly Readonly<{ ruleId: number; actions: readonly string[] }>[];
+  notEvaluated: readonly Readonly<{ ruleId: number; reason: string }>[];
+  notApplied: readonly Readonly<{ ruleId: number; reason: string }>[];
+  // The fields that the person must answer on the Test tab before the test can go on.
+  questions: readonly string[];
+  notRead: readonly string[];
+}>;
+
+// A version of the question set: saved, published, or the id of an earlier published version.
+export type VersionRef = "saved" | "published" | number;
+
+export type VersionChange = Readonly<{ page: string; action: string; subject: string; text: string; values: readonly Readonly<{ label: string; before: string; after: string }>[] }>;
+export type VersionsShown = Readonly<{
+  changes: readonly VersionChange[];
+  // The earlier published versions, or null when Assist could not read the list.
+  earlier: readonly Readonly<{ id: number; publishedAt: string }>[] | null;
+}>;
+
+// The counts of a list. The rows stay in the page. total is the count that SchemeServe reported.
+export type ListShown = Readonly<{ shown: number; total: number; notReadable: number }>;
+
+// The panels that a tool can open. Each one is a control of the page.
+export const PANELS = ["export", "import", "build", "submission", "endorsements", "case"] as const;
+export type Panel = (typeof PANELS)[number];
+
+// The view actions that a tool can use. The UI gives them (src/ui/chat/tool-handlers.ts). They write nothing.
 export type ChatViews = Readonly<{
   // True when the view opened the scheme.
   openScheme(scheme: OpenScheme): Promise<boolean>;
+  showRules(request: RulesActionRequest): Promise<Shown<RulesShown>>;
+  testRules(choices: Omit<TestRequest, "kind" | "caseId">): Promise<Shown<RuleTestShown>>;
+  compareVersions(from: VersionRef, to: VersionRef): Promise<Shown<VersionsShown>>;
+  listCases(request: ListSchemeCasesRequest): Promise<Shown<ListShown>>;
+  searchClients(text: string): Promise<Shown<ListShown>>;
+  // The case and its scheme open in the page. The person must still share the case.
+  openCase(caseId: number): Promise<Shown<{ schemeId: number }>>;
+  openPanel(panel: Panel): Promise<Shown<{ panel: Panel }>>;
 }>;
 
 // plainText gives the text of an HTML text. The browser gives it, because this folder has no DOM.
@@ -113,6 +179,8 @@ export type SubmissionData = Readonly<{
 // What the chat knows when a call comes. environment is the environment of the session, never an argument of a call.
 // scheme is the open scheme of the page. opening is the scheme that the page opens now, and scheme is then absent. openBlocked says why the chat must not open a scheme now, such as a proposal that
 // waits for Confirm. It is a fixed text of code, for the person and the model.
+// viewBlocked says why the chat must not change the view now, and writing says that the page writes to SchemeServe now. Each
+// one is a fixed text too. No tool runs while writing is there.
 // openId changes with each open and each clear of a scheme, so that a read of an earlier open is not used again.
 // shares has the sources that the person shares now. When it is absent, the choices are those of the start.
 // openingCase is the case that the page reads now. hide is true with "Hide personal data", and with no data choice.
@@ -121,6 +189,8 @@ export type ChatState = Readonly<{
   scheme?: OpenScheme;
   opening?: OpenScheme;
   openBlocked?: string;
+  viewBlocked?: string;
+  writing?: string;
   openId?: number;
   shares?: Shares;
   openCase?: CaseData;

@@ -31,6 +31,8 @@ export type ComposerSenderInput = {
   };
   // True when useRules has the rules of the rules view.
   rulesRead: boolean;
+  // True when a tool of the chat opened the view that shows. Temporary until Task 17.
+  byChat?: boolean;
   // True when the shown proposal is a status proposal of a case.
   statusProposal: boolean;
   // True while a build is open. The build stays open while the import view shows.
@@ -55,7 +57,7 @@ export type ComposerSenderInput = {
 // toChat is true when the chat gets the message.
 export type ComposerSender = { onSend: ComposerSend; note?: string; choice?: boolean; caseChoice?: boolean; toChat?: boolean };
 
-export function useComposerSender({ viewKind, scheme, rulesRead, statusProposal, buildOpen, caseOpen, changeScheme, changeCase, chatNote, senders, setDraft, say }: ComposerSenderInput): ComposerSender {
+export function useComposerSender({ viewKind, scheme, rulesRead, byChat = false, statusProposal, buildOpen, caseOpen, changeScheme, changeCase, chatNote, senders, setDraft, say }: ComposerSenderInput): ComposerSender {
   // A fixed reply calls no model and changes nothing.
   const replyWith = (reply: string, text: string) => {
     setDraft("");
@@ -71,10 +73,12 @@ export function useComposerSender({ viewKind, scheme, rulesRead, statusProposal,
   if (senders.chat && viewKind === "case" && caseOpen && !statusProposal) {
     return changeCase ? { onSend: senders.cases, caseChoice: true } : { onSend: senders.chat, caseChoice: true, note: chatNote, toChat: true };
   }
+  // The chat opened the rules view or the find panel, so the conversation goes on.
+  const toChat = byChat && senders.chat !== undefined;
   // With the find panel, the case view, or a status proposal, the composer sends a request in words on cases.
-  if (viewKind === "find" || viewKind === "case" || statusProposal) return { onSend: senders.cases };
+  if ((viewKind === "find" && !toChat) || viewKind === "case" || statusProposal) return { onSend: senders.cases };
   // With the rules view open, the composer sends a request in words about the rules.
-  if (viewKind === "rules" && rulesRead) return { onSend: senders.rules };
+  if (viewKind === "rules" && rulesRead && !toChat) return { onSend: senders.rules };
 
   // The chat gets the message, with each state of the scheme. It only reads, so it needs no Saved version.
   // Until Task 16, the person can choose the scheme edit of today in place of the chat.

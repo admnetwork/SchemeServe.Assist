@@ -234,3 +234,16 @@ describe("useComposerSender, with the chat", () => {
     expect((await choose("empty", { chatNote: "Synthetic reason." })).note).toBeUndefined();
   });
 });
+
+// Slice 13 Task 15. A tool of the chat opened the view, so the conversation goes on there.
+describe("a view that the chat opened", () => {
+  it.each<[Kind, string]>([
+    ["rules", "rules"],
+    ["find", "cases"],
+  ])("sends to the chat on the %s view, and to its requests in words when the person opened it", async (kind, sender) => {
+    const input = { scheme: SAVED, rulesRead: true };
+    expect((await choose(kind, { ...input, chat: true, byChat: true })).log).toEqual(["chat: Add a page"]);
+    expect((await choose(kind, { ...input, chat: true })).log).toEqual([`${sender}: Add a page`]);
+    expect((await choose(kind, { ...input, byChat: true })).log).toEqual([`${sender}: Add a page`]);
+  });
+});

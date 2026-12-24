@@ -10,6 +10,7 @@ import {
   type CaseListStatus,
 } from "../../client/cases";
 import { StaleSessionError, type Session } from "../../client/session";
+import type { ListSchemeCasesRequest } from "../../domain/case/case-request";
 import type { CaseRecordRow } from "../../domain/case/record-list";
 import { CASE_TYPES, type CaseDateType, type CaseType } from "../../domain/case/statuses";
 import type { Source } from "../../domain/proposal";
@@ -44,6 +45,12 @@ export type CaseListFilters = {
 
 // With no DateType, Core uses CreatedDate (CA/Models/CasesSearch.cs:11). The control starts there too.
 export const NO_FILTERS: CaseListFilters = { statuses: [], types: [], dateType: "CreatedDate", from: "", to: "" };
+
+// All the filters of a request in words, or of a tool of the chat. A filter that the request does not hold is off.
+export function listFilters(request: ListSchemeCasesRequest): CaseListFilters {
+  const { statuses, types, dateType, from, to } = request;
+  return { statuses: statuses ?? [], types: types ?? [], dateType: dateType ?? NO_FILTERS.dateType, from: from ?? "", to: to ?? "" };
+}
 
 export type CaseListPage =
   | { kind: "idle" }

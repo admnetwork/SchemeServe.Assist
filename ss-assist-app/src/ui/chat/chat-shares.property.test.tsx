@@ -2,6 +2,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { callOf, done, reply, say } from "../../../test/chat-page";
+import { NO_VIEWS } from "../../../test/chat-reads";
 import { fakeFetch, json } from "../../../test/fake-fetch";
 import { question, setWithPages } from "../../../test/question-set-builder";
 import { openSession, type Session } from "../../client/session";
@@ -96,7 +97,7 @@ async function play(seed: number): Promise<{ requests: number; seen: Set<string>
         },
       };
     };
-    const chat = useChat({ session, fetch: fake.fetch, onSessionEnded: () => undefined, loop, mode: "fast", dataNow, state, openScheme: async () => false });
+    const chat = useChat({ session, fetch: fake.fetch, onSessionEnded: () => undefined, loop, mode: "fast", dataNow, state, openScheme: async () => false, viewsFor: () => NO_VIEWS });
     return { sources, chat };
   });
 

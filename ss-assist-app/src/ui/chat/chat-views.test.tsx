@@ -18,8 +18,11 @@ const page = (items: unknown[], total = items.length) => ({ skip: 0, size: 100, 
 const SCHEME = { schemeId: 40055, name: "Synthetic cargo", description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, insurers: [41, 42] };
 const rowOf = (caseId: number) => ({ caseRecordId: caseId + 1, caseId, schemeId: 40055, clientId: 5, status: "Quotation", type: "First Premium", masterAccountId: 7, referred: false, totalPremium: 120, inceptionDate: "2026-01-01T00:00:00", expiryDate: "2026-12-31T00:00:00", createdDate: "2025-12-01T00:00:00", caseRecordRiskGroups: [], tags: [] });
 const recordOf = (caseId: number) => ({ ...rowOf(caseId), lcid: 2057, questionSetId: 9, agentId: 6, schemeSiteId: 1 });
-const SET = (text: string) => setWithPages([question("RoofType", undefined, { text } as never)]);
-const PRIYA = { clientId: 5, name: "Mrs Priya Exampleton", title: "Mrs", firstname: "Priya", surname: "Exampleton", address1: "4 Quillet Lane", townCity: "Fakeham", postcode: "ZZ1 1ZZ" };
+const SET = (text: string) => {
+  const set = setWithPages([{ ...question("RoofType"), text }]);
+  return { ...set, schemeId: 40055 };
+};
+const PRIYA = { clientId: 5, name: "Mrs Priya Exampleton", title: "Mrs", firstname: "Priya", surname: "Exampleton", address1: "4 Quillet Lane", townCity: "Fakeham", postcode: "ZZ1 1ZZ", badClient: false, badClientReason: null, clientRef: "SYN-0005", schemeSiteId: 1, agentId: 6 };
 const roof = (value: string) => [{ type: "Get Answer", values: { QuestionName: "RoofType" }, testValue: value }];
 const RULES = [
   rawRule(101, roof("Thatched"), [{ type: "Refer", values: { AuthLevel: "2", Reason: "Made-up reason" } }], { schemeId: 40055 }),
@@ -137,6 +140,9 @@ describe("the rules view", () => {
     // The tool line says it. The view adds no line of its own.
     expect(log().textContent).not.toContain("I read 3 rules");
     expect(document.activeElement).toBe(composer());
+    // The chat opened the view, so the next message goes to the chat too.
+    await send("How many are there?");
+    expect(messages(api).some(({ role, content }) => role === "user" && content === "How many are there?")).toBe(true);
     fireEvent.change(insurer, { target: { value: "=42" } });
     expect((panel().getByRole("combobox", { name: "Insurer" }) as HTMLSelectElement).selectedOptions[0].textContent).toBe("Example Re");
     expect(writes(api)).toEqual([]);
@@ -260,16 +266,25 @@ describe("a panel", () => {
 describe("a tool while a Confirm runs", () => {
   it("does not run, and the model gets the reason", async () => {
     const hold = deferred<Response>();
-    const api = server([ask("c1", "show_rules")], { "/quote/620002:setstatus": () => hold.promise });
+    const asked = deferred<Response>();
+    let calls = 0;
+    const api = server([], {
+      [CHAT_URL]: () => ((calls += 1) === 1 ? asked.promise : reply(say("I wait."), done())), 
+      "/quote/620002:setstatus": () => hold.promise,
+    });
     await start(api);
     await openCase();
+    fireEvent.change(composer(), { target: { value: "Show me the rules" } });
+    fireEvent.keyDown(composer(), { key: "Enter" });
+    await waitFor(() => expect(button("Stop")).not.toBeNull());
     fireEvent.click(within(panel().getByRole("group", { name: "Set the status of the latest record" })).getByRole("button", { name: /^On Cover/ }));
     fireEvent.click(await panel().findByRole("button", { name: /^Confirm/ }));
     await waitFor(() => expect(writes(api)).toHaveLength(1));
-    fireEvent.click(screen.getByRole("radio", { name: "Ask" }));
-    await send("Show me the rules");
+    // The model asks for the tool after the write started.
+    await act(async () => asked.resolve(reply(...ask("c1", "show_rules"))));
+    await waitFor(() => expect(button("Stop")).toBeNull(), { timeout: 8_000 });
     expect(resultOf(api, "c1")).toContain("writes to SchemeServe now");
-    expect(api.calls.some(({ url }) => url.includes("/rules/"))).toBe(false);
+    expect(panel().queryByRole("heading", { name: /^Rules of/ })).toBeNull();
     await act(async () => hold.resolve(json(500, {})));
   });
 });

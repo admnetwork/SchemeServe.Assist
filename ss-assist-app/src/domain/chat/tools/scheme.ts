@@ -119,19 +119,22 @@ const NONE_NOW = "No scheme is open in the page now. A result that names a schem
 
 const WRITTEN = "The page sent a write or a check to SchemeServe after the earlier results. They can be out of date, so read again before you use them.";
 
+const WRITING = "The page writes to SchemeServe now. No tool runs until the write ends. The page tells you when it ends.";
+
 const NOT_SHARED = "The person does not share the open scheme with you. Do not say which scheme is open. If you need it, ask the person to turn on \"Open scheme\" in the \"Can see\" panel below the message box.";
 
 const isShared = ({ shares }: ChatState): boolean => (shares ?? START_SHARES).scheme !== 0;
 
-function openNow(state: ChatState, written = false): string {
+function openNow(state: ChatState, written = false, writing = false): string {
   const { environment, scheme, opening } = state;
+  const withWrites = (text: string): string => [text, ...(written ? [WRITTEN] : []), ...(writing ? [WRITING] : [])].join(" ");
   // With the source off, the text does not say if a scheme is open.
-  if (!isShared(state)) return sourceText({ source: "the page of Assist", environment, note: written ? `${NOT_SHARED} ${WRITTEN}` : NOT_SHARED, data: {} });
+  if (!isShared(state)) return sourceText({ source: "the page of Assist", environment, note: withWrites(NOT_SHARED), data: {} });
   const note = scheme ? OPEN_NOW : opening ? OPENING_NOW : NONE_NOW;
   return sourceText({
     source: "the page of Assist",
     environment,
-    note: written ? `${note} ${WRITTEN}` : note,
+    note: withWrites(note),
     data: { scheme: scheme ? schemeData(scheme) : null, ...(!scheme && opening ? { opening: schemeData(opening) } : {}) },
   });
 }
@@ -155,11 +158,11 @@ export const readOpenScheme: ChatTool<Record<string, never>> = {
 };
 
 // A call of read_open_scheme with its result, for the history. id must be new in the history. written is true when the page
-// sent a write after the last such result.
-export function openSchemeMessages(state: ChatState, id: string, written: boolean): [ChatTurnMessage, ChatTurnMessage] {
+// sent a write after the last such result. writing is true when a write runs now, and the model did not hear of it.
+export function openSchemeMessages(state: ChatState, id: string, written: boolean, writing = false): [ChatTurnMessage, ChatTurnMessage] {
   return [
     { role: "assistant", content: "", calls: [{ id, name: readOpenScheme.name, arguments: "{}" }] },
-    { role: "tool", callId: id, content: openNow(state, written) },
+    { role: "tool", callId: id, content: openNow(state, written, writing) },
   ];
 }
 
