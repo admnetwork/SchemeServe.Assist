@@ -14,7 +14,7 @@
 //                        With --set e3, the names clef and clef-flash run each model on the misfits and gates.
 //                        The E3 default is response_format:strict-on, clef, and clef-flash.
 //                        --set e4 takes response_format:strict-on only, the method of the act route.
-//   --interval-ms <ms>   The least time between the starts of two calls. Default 3500, which is the least allowed.
+//   --interval-ms <ms>   The least time between the starts of two calls. Default 3000, which is the least allowed.
 //   --max-setup-errors <n>  Stop after n setup errors in a row (rate-limited, unavailable, failed, no-binding).
 //                        Default 3.
 //   --out <folder>       The output folder. Default inputs/eval-runs/<YYYY-MM-DD>/ in the repo root.

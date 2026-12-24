@@ -80,12 +80,21 @@ describe("parseProbeArgs", () => {
     expect(parseProbeArgs(["--runs", "6", "--out", "x", "--retry-failed"])).toMatchObject({ runs: 6, outDir: "x", retryFailed: true });
   });
 
-  it.each([[["--smoke", "--long"]], [["--runs", "0"]], [["--runs"]], [["--limit-s", "x"]], [["--interval-ms", "10"]], [["--base", "https://example.com"]], [["--other", "1"]]])("refuses %j", (argv) => {
+  it.each([[["--smoke", "--long"]], [["--runs", "0"]], [["--runs"]], [["--limit-s", "x"]], [["--interval-ms", "3499"]], [["--base", "https://example.com"]], [["--other", "1"]]])("refuses %j", (argv) => {
     expect(() => parseProbeArgs(argv)).toThrow();
   });
 });
 
 describe("runProbe", () => {
+  it("starts two calls at least 3.5 s apart by default", async () => {
+    expect(parseProbeArgs([]).intervalMs).toBe(3500);
+    const { deps } = fake();
+    const starts: number[] = [];
+    const send = deps.fetch;
+    await runProbe(parseProbeArgs(["--smoke"]), OUT, { ...deps, fetch: (url, init) => (starts.push(deps.now()), send(url, init)) });
+    expect(starts).toEqual([0, 3500, 7000]);
+  });
+
   it("runs one short call for each effort in a smoke run, and saves the raw parts of each", async () => {
     const { deps, bodies, files, progress, records } = fake();
     await runProbe(parseProbeArgs(["--smoke"]), OUT, deps);

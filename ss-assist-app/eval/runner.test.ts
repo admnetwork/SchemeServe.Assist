@@ -175,12 +175,12 @@ describe("runE1 against the eval Worker with the fake AI binding", () => {
     expect(format).toEqual([undefined, undefined, false, true, undefined]);
   });
 
-  it("paces the calls at least 3.5 s apart, with no real sleep", async () => {
+  it("paces the calls at least 3 s apart, with no real sleep", async () => {
     const run = harness(correctSteps(CONFIGURATIONS, cases.slice(0, 4)));
     await runE1(run.options({ cases: cases.slice(0, 4) }));
     expect(run.callTimes).toHaveLength(20);
     for (let index = 1; index < run.callTimes.length; index += 1) {
-      expect((run.callTimes[index] ?? 0) - (run.callTimes[index - 1] ?? 0)).toBeGreaterThanOrEqual(3500);
+      expect((run.callTimes[index] ?? 0) - (run.callTimes[index - 1] ?? 0)).toBeGreaterThanOrEqual(3000);
     }
   });
 
@@ -234,7 +234,7 @@ describe("runE1 against the eval Worker with the fake AI binding", () => {
       );
       expect(starts).toHaveLength(list.length);
       for (let index = 1; index < starts.length; index += 1) {
-        expect((starts[index] ?? 0) - (starts[index - 1] ?? 0)).toBeGreaterThanOrEqual(3500);
+        expect((starts[index] ?? 0) - (starts[index - 1] ?? 0)).toBeGreaterThanOrEqual(3000);
       }
       const lines = readLines(run.state.file);
       expect(lines).toHaveLength(list.length);
@@ -492,9 +492,9 @@ describe("readLines", () => {
 });
 
 describe("parseRunArgs", () => {
-  it("gives the defaults: the local base, four configurations with no tools:strict-on, 3.5 s, and no output folder", () => {
+  it("gives the defaults: the local base, four configurations with no tools:strict-on, 3 s, and no output folder", () => {
     const defaults = CONFIGURATIONS.filter((item) => item.key !== "tools:strict-on");
-    expect(parseRunArgs([])).toEqual({ set: "e1", baseUrl: "http://localhost:8790", configurations: defaults, intervalMs: 3500, maxSetupErrors: 3, outDir: undefined });
+    expect(parseRunArgs([])).toEqual({ set: "e1", baseUrl: "http://localhost:8790", configurations: defaults, intervalMs: 3000, maxSetupErrors: 3, outDir: undefined });
     // tools with strict on hangs to the time limit (docs/model-results.md), so only its name runs it.
     expect(DEFAULT_CONFIGURATIONS).toEqual(defaults);
     expect(parseRunArgs(["--methods", "tools:strict-on"]).configurations).toEqual([configuration("tools:strict-on")]);

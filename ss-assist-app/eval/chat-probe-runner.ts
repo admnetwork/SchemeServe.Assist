@@ -11,7 +11,7 @@ import { REASONING_EFFORTS, type ReasoningEffort } from "../src/worker/model";
 import { refuseOtherRuns } from "./active-runs";
 import { chatProbeHash, scenarioOf, toolResult, type HistoryMessage, type ProbeLine, type ProbeToolCall, type ScenarioName } from "./chat-probe";
 import { ChatRead, isObject, parseJson, type At, type ChatReadResult } from "./chat-probe-read";
-import { DEFAULT_BASE_URL, DEFAULT_MAX_SETUP_ERRORS, MIN_INTERVAL_MS, readBase } from "./runner";
+import { DEFAULT_BASE_URL, DEFAULT_MAX_SETUP_ERRORS, readBase } from "./runner";
 
 export const PROBE_LINES_FILE = "chat-probe.jsonl";
 export const PROBE_SUMMARY_FILE = "chat-probe-summary.json";
@@ -25,6 +25,11 @@ const NEAR_LIMIT_MS = 230_000;
 
 // A reply whose parts all arrive in less than this time came from a buffer, or it was complete before it was sent.
 const LEAST_SPAN_MS = 50;
+
+// The least time between the starts of two calls, and the default. All Workers of the account share a limit of 20 requests
+// a minute, which is one call every 3,000 ms. 3,500 ms leaves room.
+// https://developers.cloudflare.com/workers-ai/platform/limits/ (read on 2026-12-24)
+export const PROBE_INTERVAL_MS = 3500;
 
 // A conversation that still calls tools after this count of model calls stops. It protects the shared rate limit.
 const MAX_CALLS = 8;
@@ -89,7 +94,7 @@ export function parseProbeArgs(argv: readonly string[]): ProbeArgs {
     mode,
     runs: mode === "full" ? 5 : 1,
     baseUrl: DEFAULT_BASE_URL,
-    intervalMs: MIN_INTERVAL_MS,
+    intervalMs: PROBE_INTERVAL_MS,
     limitMs: mode === "long" ? 1_200_000 : 300_000,
     retryFailed: argv.includes("--retry-failed"),
   };
@@ -100,7 +105,7 @@ export function parseProbeArgs(argv: readonly string[]): ProbeArgs {
     if (value === undefined) throw new Error(`${flag} needs a value. ${USAGE}`);
     if (flag === "--runs") args.runs = whole(flag, value, 1);
     else if (flag === "--limit-s") args.limitMs = whole(flag, value, 1) * 1000;
-    else if (flag === "--interval-ms") args.intervalMs = whole(flag, value, MIN_INTERVAL_MS);
+    else if (flag === "--interval-ms") args.intervalMs = whole(flag, value, PROBE_INTERVAL_MS);
     else if (flag === "--base") args.baseUrl = readBase(value);
     else if (flag === "--out") args.outDir = value;
     else throw new Error(`${flag} is not an option. ${USAGE}`);
