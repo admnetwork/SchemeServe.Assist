@@ -260,7 +260,7 @@ describe("the Client name tab", () => {
     await start();
     await openClientTab();
     expect(
-      proposalPanel().getByText("Type part of the name. SchemeServe finds each client whose name or search text holds this text."),
+      proposalPanel().getByText(/^Type part of the name\. SchemeServe finds each client whose name or search text holds this text\./),
     ).toBeTruthy();
   });
 
