@@ -79,6 +79,7 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - `keepShared` in `src/domain/chat/sources.ts` removes the results of a source that is off from each chat request. It also removes the arguments of each call that the model made while the source was on. `useChat` drops a result if its source changed during the read.
 - The chat tools hold back passwords, keys, access codes, and bank or card numbers of a case or a submission. `src/domain/chat/withheld.ts` finds them by their labels, so it can miss one with no label.
 - With "Hide personal data", no result of a submission goes to the model. A case result goes only if code read the client, the answers, and the question set.
+- The search for an outcome puts the test value of a condition only into a question that this condition reads. A condition that can hold a password gives its values only when it reads one question. `make_answer_sets` also holds back each answer and text that has a value of such a condition.
 - The answer sets of the generator are made up, and each set shows this. They stay in page memory. Another open and a closed page remove them. The generator reads with GET, writes nothing, and uses no storage.
 - A person can type a real value in "Answers to keep". The panel does not send it to a model, to SchemeServe, or to storage.
 - The browser keeps the data choice with the environment, the account id, and the user id. It keeps no name and no email. Another user must choose again.

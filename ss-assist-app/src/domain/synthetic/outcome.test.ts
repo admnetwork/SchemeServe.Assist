@@ -118,12 +118,14 @@ describe("reachOutcome", () => {
   // A value of one condition must not go to a question that only another condition reads.
   it.each([
     ["two conditions", [answerIs("AdminPassword", "synthetic-value", "Not_Equal_To"), answerIs("Notes", "^[a-z-]{6,20}$", "Regular_Expression")]],
-    ["one formula", [formulaIs('[AdminPassword] <> "synthetic-value" && [Notes] <> ""'), answerIs("Notes", "^[a-z-]{6,20}$", "Regular_Expression")]],
-    ["one formula alone", [formulaIs('[AdminPassword] = "synthetic-value" || [Notes] = "synthetic-value"')]],
+    ["one formula", [formulaIs('[AdminPassword] <> "synthetic-value" AND [Notes] <> ""'), answerIs("Notes", "^[a-z-]{6,20}$", "Regular_Expression")]],
+    ["one formula alone", [formulaIs('[AdminPassword] = "synthetic-value" OR [Notes] = "synthetic-value"')]],
   ])("does not put the value of a secret question into another question, from %s", async (_label, conditions) => {
     const set = setOf([page("Page1", [q("AdminPassword", "Text", {}), q("Notes", "Text", {})])]);
-    for (let seed = 0; seed < 8; seed += 1) {
-      const result = await reach([schemeRule(1, conditions, [REFER])], { kind: "refer" }, { set }, { tries: 8 }, `s${seed}`);
+    for (let seed = 0; seed < 16; seed += 1) {
+      // The person can also fix the answer of the secret question. Then the search changes the other question only.
+      const scenario = makeScenario(seed % 2 === 0 ? {} : { fixed: { AdminPassword: "other" } });
+      const result = await reach([schemeRule(1, conditions, [REFER])], { kind: "refer" }, { set, scenario }, { tries: 8 }, `s${seed}`);
       expect(result.answers.answers.filter(({ questionName, value }) => questionName !== "AdminPassword" && value.includes("synthetic-value"))).toEqual([]);
     }
   });

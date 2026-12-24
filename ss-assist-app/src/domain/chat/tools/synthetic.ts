@@ -1,6 +1,8 @@
 import type { QuoteType } from "../../ingest/set-behaviour";
 import type { ParseIssue } from "../../question-set/parse";
+import { upper } from "../../ingest/rule-match";
 import type { RuleCondition } from "../../rules/types";
+import { heldParts, heldValues } from "../../synthetic/held-values";
 import { makeSets, MAX_SETS, readGenerator, requestProblem, type MadeSet, type SetRequest } from "../../synthetic/make-sets";
 import { blockerText, countText, firedRules, FIXED_NOTE_TEXT, NOT_SURE_TEXT, openRules, READING_TEXT, reasonsOf, STOP_TEXT, VERDICT_TEXT } from "../../synthetic/outcome-words";
 import type { ScenarioOutcome } from "../../synthetic/scenario";
@@ -39,42 +41,63 @@ const text = (fields: Record<string, unknown>, key: string, fallback: string, is
   return fallback;
 };
 
-function setOf(made: MadeSet, data: SchemeRules, isWhole: boolean) {
-  const { answers, state, stop, tries, blockers, steered } = made;
-  const held = new Map<number, ReadonlySet<unknown>>();
-  const isHeld = (ruleId: number) => (condition: RuleCondition) => {
-    // safeRule gives a copy of a part that it held back, so compare the ids.
-    if (!held.has(ruleId)) {
-      const rule = data.rules.find((item) => item.ruleId === ruleId);
-      held.set(ruleId, new Set(rule ? [...safeRule(rule, data.choiceQuestions).withheld].flatMap((item) => ("conditionId" in item ? [item.conditionId] : [])) : []));
-    }
-    return held.get(ruleId)!.has(condition.conditionId);
+// The most rules of each list, from the most to none. The result takes the first limit that fits a page.
+const LIST_LIMITS = [400, 100, 40, 15, 5, 1, 0] as const;
+const LISTS_CUT = "Some lists of rules are cut. Each one says how many of its rules it shows. read_rules gives each rule.";
+// The room of the lists beside a page of answers.
+const LISTS_CHARS = 4_000;
+const HELD = "withheld";
+
+// The first items of a list, with "x of y" when the list has more.
+function cut<K extends string, T>(key: K, list: readonly T[], limit: number) {
+  return { [key]: list.slice(0, limit), ...(list.length > limit ? { [`${key}Shown`]: `${limit} of ${list.length}` } : {}) };
+}
+
+// A list of rules always says how many it shows.
+const cutRules = <K extends string, T>(key: K, list: readonly T[], limit: number) => ({ ...cut(key, list, limit), [`${key}Shown`]: `${Math.min(limit, list.length)} of ${list.length}` });
+
+// The words of the sets for the model. A value of a rule condition that code held back never shows, in any text or answer.
+function setsOf(data: SchemeRules) {
+  const values = [...heldValues(data.rules, data.choiceQuestions)].map(upper);
+  const isHeldText = (value: string) => values.some((held) => upper(value).includes(held));
+  const said = (value: string) => (isHeldText(value) ? HELD : value);
+  const heldIds = new Map<number, ReadonlySet<RuleCondition>>();
+  const isHeld = (ruleId: number) => {
+    if (!heldIds.has(ruleId)) heldIds.set(ruleId, new Set(data.rules.filter((rule) => rule.ruleId === ruleId).flatMap((rule) => heldParts(rule, data.choiceQuestions).conditions)));
+    return (condition: RuleCondition) => heldIds.get(ruleId)!.has(condition);
   };
-  const line = (rule: SchemeRules["rules"][number]) => ({ id: rule.ruleId, summary: ruleLine(safeRule(rule, data.choiceQuestions), data) });
-  return {
-    number: made.number,
-    outcome: state,
-    stop: STOP_TEXT[stop],
-    tries,
-    status: made.status,
-    insurerId: made.insurerId ?? undefined,
-    verdict: answers.verdict,
-    verdictMeans: VERDICT_TEXT[answers.verdict].text,
-    reasons: reasonsOf(answers),
-    notes: answers.fixedNotes.map(({ name, note }) => ({ name, text: FIXED_NOTE_TEXT[note] })),
-    stoppedBy: blockers.map((blocker) => blockerText(blocker, data.rules, data.questionTexts, "ruleId" in blocker ? isHeld(blocker.ruleId) : undefined)),
-    refused: made.test.refused ?? undefined,
-    agentValuesNeeded: made.test.questions.length > 0 ? made.test.questions : undefined,
-    rulesThatFire: firedRules(made).map(line),
-    rulesNotEvaluated: openRules(made).map(({ rule, reason }) => ({ id: rule.ruleId, reason })),
-    setBySearch: steered,
-    answerCount: answers.answers.length,
-    answers: isWhole
-      ? answers.answers.map(({ questionName, value }) => {
-          const shown = safeAnswer(questionName, data.questionTexts.get(questionName) ?? null, value, data.choiceQuestions?.has(questionName) ?? false);
-          return shown === null ? { name: questionName, withheld: true } : { name: questionName, value: shown };
-        })
-      : undefined,
+  const line = (rule: SchemeRules["rules"][number]) => {
+    const summary = ruleLine(safeRule(rule, data.choiceQuestions), data);
+    return { id: rule.ruleId, summary: summary === undefined ? undefined : said(summary) };
+  };
+  const answerOf = (questionName: string, value: string) => {
+    const shown = isHeldText(value) ? null : safeAnswer(questionName, data.questionTexts.get(questionName) ?? null, value, data.choiceQuestions?.has(questionName) ?? false);
+    return shown === null ? { name: questionName, withheld: true } : { name: questionName, value: shown };
+  };
+
+  return (made: MadeSet, isWhole: boolean, limit: number) => {
+    const { answers, state, stop, tries, blockers, steered } = made;
+    const { questions } = made.test;
+    return {
+      number: made.number,
+      outcome: state,
+      stop: STOP_TEXT[stop],
+      tries,
+      status: made.status,
+      insurerId: made.insurerId ?? undefined,
+      verdict: answers.verdict,
+      verdictMeans: VERDICT_TEXT[answers.verdict].text,
+      ...cut("reasons", reasonsOf(answers).map(({ name, text: why }) => ({ name, text: said(why) })), limit),
+      notes: answers.fixedNotes.map(({ name, note }) => ({ name, text: FIXED_NOTE_TEXT[note] })),
+      ...cut("stoppedBy", blockers.map((blocker) => said(blockerText(blocker, data.rules, data.questionTexts, "ruleId" in blocker && blocker.ruleId !== null ? isHeld(blocker.ruleId) : undefined))), Math.max(limit, 5)),
+      refused: made.test.refused ?? undefined,
+      agentValuesNeeded: questions.length > 0 ? questions : undefined,
+      ...cutRules("rulesThatFire", firedRules(made).map(line), limit),
+      ...cutRules("rulesNotEvaluated", openRules(made).map(({ rule, reason }) => ({ id: rule.ruleId, reason: said(reason) })), limit),
+      ...cut("setBySearch", steered, Math.max(limit, 5)),
+      answerCount: answers.answers.length,
+      answers: isWhole ? answers.answers.map(({ questionName, value }) => answerOf(questionName, value)) : undefined,
+    };
   };
 }
 
@@ -147,11 +170,23 @@ export const makeAnswerSets: ChatTool<Args> = {
         personal: { complete: true },
       }) as const;
 
-    const whole = sets.map((made) => setOf(made, data.rules, true));
-    if (JSON.stringify(whole).length <= PAGE_CHARS && from === 1) return answer(whole, `Request: ${counted(request.count, "set")}, seed "${request.seed}".`);
-    if (set === undefined) return answer(sets.map((made) => setOf(made, data.rules, false)), "The list is long, so it gives the count of the answers only. For the answers of one set, call the tool again with the same arguments and set.");
+    const words = setsOf(data.rules);
+    const sizeOf = (list: unknown) => JSON.stringify(list).length;
+    const whole = sets.map((made) => words(made, true, LIST_LIMITS[0]));
+    const isCut = (limit: number) => sets.some((made) => firedRules(made).length > limit || openRules(made).length > limit);
+    if (sizeOf(whole) <= PAGE_CHARS && from === 1) return answer(whole, `Request: ${counted(request.count, "set")}, seed "${request.seed}".`);
+    // The most of the lists that fits the room.
+    const fitted = (room: number) => {
+      const limit = LIST_LIMITS.find((item) => sizeOf(sets.map((made) => words(made, false, item))) <= room) ?? 0;
+      return { list: sets.map((made) => words(made, false, limit)), note: isCut(limit) ? ` ${LISTS_CUT}` : "" };
+    };
+    if (set === undefined) {
+      const { list, note } = fitted(PAGE_CHARS);
+      return answer(list, `The list is long, so it gives the count of the answers only. For the answers of one set, call the tool again with the same arguments and set.${note}`);
+    }
     const page = pageFrom(whole[0]!.answers!, from, "answer");
     if (!page) return pastEnd(whole[0]!.answerCount);
-    return answer([{ ...whole[0], answers: page.items }], page.note);
+    const { list, note } = fitted(LISTS_CHARS);
+    return answer([{ ...list[0], answers: page.items }], page.note + note);
   }),
 };

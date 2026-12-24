@@ -1,7 +1,7 @@
 import type { Rule, RuleCondition } from "../rules/types";
 import { conditionRaw, conditionWords, ruleSummary, wordsText, type QuestionTexts } from "../rules/words";
 import type { FixedNote, GeneratedAnswers, Verdict } from "./answers";
-import type { Blocker, OutcomeResult, OutcomeState, OutcomeStop } from "./outcome";
+import type { Blocker, OutcomeResult, OutcomeState, OutcomeStop, Unread } from "./outcome";
 import { UNFILLED_TEXT } from "./values";
 
 // The words for a made answer set. The generator panel and the chat tool use the same words.
@@ -33,7 +33,7 @@ export const STOP_TEXT: Readonly<Record<OutcomeStop, string>> = {
   refused: "Assist stopped before the first rule.",
 };
 
-export const NOT_SURE_TEXT = "The answers give the outcome, but a rule that Assist could not evaluate can change it.";
+export const NOT_SURE_TEXT = "The answers give the outcome, but a rule that Assist could not read or evaluate can change it.";
 
 export const READING_TEXT = "The outcome is Assist's reading of the rules, not a platform run. No rating ran, so a rule that reads the matrix is not evaluated.";
 
@@ -65,9 +65,14 @@ export function ruleText(rule: Rule, texts: QuestionTexts): string {
   return summary === null ? `Rule ${rule.ruleId}` : `Rule ${rule.ruleId}: ${wordsText(summary)}`;
 }
 
+// A rule that Assist could not read, by its id, or else by its place in the list.
+export const unreadName = ({ ruleId, index }: Unread): string => (ruleId !== null ? `rule ${ruleId}` : index === null ? "the list of rules" : `the rule at place ${index + 1} of the list`);
+
 // isHeld is true for a condition that the chat must not show.
 export function blockerText(blocker: Blocker, rules: readonly Rule[], texts: QuestionTexts, isHeld: (condition: RuleCondition) => boolean = () => false): string {
   if (blocker.kind === "no rule") return "No rule of this test has an action that gives the outcome.";
+  if (blocker.kind === "not read") return `Assist could not read ${unreadName(blocker)}, so it can still change the outcome.`;
+  if (blocker.kind === "opposes") return `Rule ${blocker.ruleId} and rule ${blocker.otherId} oppose each other. Assist found no change that suits both.`;
   const of = `Rule ${blocker.ruleId}`;
   if (blocker.kind === "fired") return `${of} fires, and Assist knows no value that stops it.`;
   if (blocker.kind === "not in test") return `${of} is not in this test. ${blocker.reason}`;

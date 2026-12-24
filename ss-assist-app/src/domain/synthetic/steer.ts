@@ -1,4 +1,3 @@
-import { parseFormula, type FormulaNode } from "../formula/parse";
 import { isNumberControl } from "../ingest/check-mapping";
 import { matchAnswer, upper } from "../ingest/rule-match";
 import { isPlaceholder } from "../ingest/set-behaviour";
@@ -10,6 +9,8 @@ import { caseFacts, type WorkingFacts } from "../rule-test/facts";
 import { ruleFires, type RuleTestInputs } from "../rule-test/run";
 import type { Rule, RuleCondition } from "../rules/types";
 import { syntheticCase } from "./case";
+import { heldParts } from "./held-values";
+import { formulaOf, literalsOf, readsOneName, walk } from "./literals";
 import { pick, seededRandom, shuffled, type Random, type Scenario } from "./scenario";
 import { addDays, isDate, LOOKUP_TYPES } from "./values";
 
@@ -24,7 +25,8 @@ export const NO_STEERING: Steering = { fixed: new Map(), rows: new Map() };
 export const joinSteering = (a: Steering, b: Steering): Steering => ({ fixed: new Map([...a.fixed, ...b.fixed]), rows: new Map([...a.rows, ...b.rows]) });
 
 // The condition that no value changes to the wanted result, with the results that the plan already has.
-export type Stuck = { ruleId: number; conditionId: number | null };
+// otherId is the rule of an earlier goal that every such value breaks.
+export type Stuck = { ruleId: number; conditionId: number | null; otherId?: number };
 export type Plan = { ok: true; steering: Steering } | { ok: false; stuck: Stuck };
 
 export type Goal = { rule: Rule; want: "fires" | "does not fire" };
@@ -37,27 +39,6 @@ type Variable = { kind: "answer"; field: Field; names: string[] } | { kind: "row
 const LOOKUP_SAMPLE = 25;
 const PAIR_SAMPLE = 14;
 const MAX_ROWS = 20;
-
-const walk = (node: FormulaNode, visit: (node: FormulaNode) => void): void => {
-  visit(node);
-  if (node.kind === "compare" || node.kind === "arithmetic" || node.kind === "logic") [node.left, node.right].forEach((part) => walk(part, visit));
-  else if (node.kind === "call") node.args.forEach((part) => walk(part, visit));
-};
-
-const formulaOf = (condition: RuleCondition): FormulaNode | null => {
-  const source = condition.conditionTypeName === "Formula" ? condition.parameters.find(({ name }) => name === "FormulaOne")?.value : null;
-  const parsed = source ? parseFormula(source) : null;
-  return parsed?.ok ? parsed.tree : null;
-};
-
-// The texts of a condition that an answer can have or be near to.
-function literalsOf(condition: RuleCondition): string[] {
-  const found = [condition.testValue ?? ""];
-  if (condition.operator.known && condition.operator.name === "Regular_Expression") found.push(...found[0]!.split("|").map((part) => part.replace(/^[\^(]+|[$)]+$/g, "")));
-  const tree = formulaOf(condition);
-  if (tree) walk(tree, (node) => void (node.kind === "number" ? found.push(String(node.value)) : node.kind === "text" ? found.push(node.value) : node.kind === "date" ? found.push(node.text) : undefined));
-  return [...new Set(found.map((item) => item.trim()).filter((item) => item !== ""))];
-}
 
 const isNumberText = (text: string): boolean => /^-?\d+(?:\.\d+)?$/.test(text);
 
@@ -72,6 +53,7 @@ export class Steer {
   // The facts of the last answers, by the changes. A plan reads the same facts for each rule that must keep its outcome.
   private factsOf: { answers: readonly QuoteAnswer[]; bySteering: WeakMap<Steering, WorkingFacts> } | null = null;
   private readonly fields = new Map<string, Field>();
+  private readonly held = new WeakMap<Rule, readonly RuleCondition[]>();
   private readonly banned = new Map<string, Set<string>>();
   private readonly pinned: ReadonlySet<string>;
   private readonly pinnedRows: ReadonlySet<string>;
@@ -101,6 +83,27 @@ export class Steer {
         }
       }
     }
+  }
+
+  private heldOf(rule: Rule): readonly RuleCondition[] {
+    const known = this.held.get(rule);
+    if (known !== undefined) return known;
+    const { conditions } = heldParts(rule);
+    this.held.set(rule, conditions);
+    return conditions;
+  }
+
+  // The test values near which the search looks for a value of the variable. They come only from the conditions of the
+  // rule that read the same question, so the value of one question does not go into another one. A condition that can hold
+  // a password gives its values only when it reads one question.
+  private literalsFor(rule: Rule, variable: Variable, answers: readonly QuoteAnswer[]): string[] {
+    const idOf = (item: Variable) => (item.kind === "rows" ? `rows ${upper(item.table)}` : upper(item.field.name));
+    const id = idOf(variable);
+    const held = this.heldOf(rule);
+    return rule.conditions.flatMap((condition) => {
+      const isRead = this.variablesOf(condition, answers).some((item) => idOf(item) === id);
+      return isRead && (!held.includes(condition) || readsOneName(condition)) ? literalsOf(condition) : [];
+    });
   }
 
   // The question set refused the value, so no later plan uses it.
@@ -225,11 +228,11 @@ export class Steer {
   }
 
   // A change that gives the condition the wanted value and keeps what already holds. Null when code knows none.
-  private async change(goal: Goal, index: number, want: "true" | "false", answers: readonly QuoteAnswer[], steering: Steering, literals: readonly string[], random: Random, keeps: (next: Steering) => boolean, rest: Rest): Promise<Steering | null> {
+  private async change(goal: Goal, index: number, want: "true" | "false", answers: readonly QuoteAnswer[], steering: Steering, random: Random, keeps: (next: Steering) => boolean, rest: Rest): Promise<Steering | null> {
     const condition = goal.rule.conditions[index]!;
     const variables = shuffled(random, this.variablesOf(condition, answers));
     const isGood = (next: Steering) => this.outcomes(goal, answers, next)[index]?.kind === want && keeps(next);
-    const changes = variables.map((variable) => this.changesOf(variable, literals, random));
+    const changes = variables.map((variable) => this.changesOf(variable, this.literalsFor(goal.rule, variable, answers), random));
     // After a stop, the caller ends the search and does not read the result.
     const mustStop = async () => {
       const wait = rest();
@@ -261,19 +264,24 @@ export class Steer {
     let steering = NO_STEERING;
     const done: Goal[] = [];
     for (const goal of goals) {
-      const stuck = (index?: number): Plan => ({ ok: false, stuck: { ruleId: goal.rule.ruleId, conditionId: index === undefined ? null : goal.rule.conditions[index]!.conditionId } });
-      const keepsDone = (next: Steering) => done.every((other) => this.holds(other, answers, next));
-      const literals = goal.rule.conditions.flatMap(literalsOf);
+      const stuck = (index?: number): Plan => ({ ok: false, stuck: { ruleId: goal.rule.ruleId, conditionId: index === undefined ? null : goal.rule.conditions[index]!.conditionId, ...(otherId === undefined ? {} : { otherId }) } });
+      const keepsDone = (next: Steering) => {
+        const broken = done.find((other) => !this.holds(other, answers, next));
+        if (broken !== undefined) otherId = broken.rule.ruleId;
+        return broken === undefined;
+      };
+      let otherId: number | undefined;
       if (goal.want === "fires") {
         const kept: number[] = [];
         for (const [index] of goal.rule.conditions.entries()) {
           if (this.outcomes(goal, answers, steering)[index]?.kind !== "true") {
-            const next = await this.change(goal, index, "true", answers, steering, literals, random, (change) => {
+            const next = await this.change(goal, index, "true", answers, steering, random, (change) => {
               const outcomes = this.outcomes(goal, answers, change);
               return kept.every((other) => outcomes[other]?.kind === "true") && keepsDone(change);
             }, rest);
             if (next === null) return stuck(index);
             steering = next;
+            otherId = undefined;
           }
           kept.push(index);
         }
@@ -282,7 +290,7 @@ export class Steer {
         if (goal.want === "fires") return stuck();
         const indexes = shuffled(random, goal.rule.conditions.map((_, index) => index));
         let found: Steering | null = null;
-        for (const index of indexes) found ??= await this.change(goal, index, "false", answers, steering, literals, random, keepsDone, rest);
+        for (const index of indexes) found ??= await this.change(goal, index, "false", answers, steering, random, keepsDone, rest);
         if (found === null) return stuck();
         steering = found;
       }

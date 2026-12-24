@@ -7,6 +7,7 @@ import { parseQuestionSet } from "../question-set/parse";
 import type { QuestionSet } from "../question-set/types";
 import { isReferralRuleStatus } from "../rules/status-groups";
 import { reachOutcome, type OutcomeControl, type OutcomeLimits, type OutcomeResult } from "./outcome";
+import { unreadName } from "./outcome-words";
 import type { ScenarioOutcome } from "./scenario";
 
 // The answer sets of one request (slice 13 Task 37). The generator panel and the chat tool use the same reads and the same
@@ -66,7 +67,7 @@ export async function readGenerator(scheme: Pick<OpenScheme, "schemeId" | "versi
       lookups: new Map(ids.flatMap((id) => (read.has(id) ? [[String(id), read.get(id)!] as const] : []))),
       notRead: [
         ...ids.filter((id) => !read.has(id)).map((id) => `Assist did not read data lookup ${id}.`),
-        ...(rules.data.problems.length > 0 ? [`Assist could not read ${rules.data.problems.length === 1 ? "1 rule" : `${rules.data.problems.length} rules`}. The rule test does not run them.`] : []),
+        ...(rules.data.problems.length > 0 ? [`Assist could not read ${rules.data.problems.map(unreadName).join(", ")}. The rule test does not run ${rules.data.problems.length === 1 ? "it" : "them"}.`] : []),
       ],
     },
   };
@@ -135,6 +136,7 @@ export async function makeSets(
       {
         set: data.set,
         rules: data.rules.rules,
+        unread: data.rules.problems,
         lookups: data.lookups,
         status,
         insurerId,

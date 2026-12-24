@@ -160,6 +160,7 @@ describe("the generator panel", () => {
     choose("Rule", "3");
     choose("Count", "10");
     press("Make");
+    expect(panel().getByText(/making answer set 1 of 10/)).toBeTruthy();
     press("Stop");
     await done();
     expect(panel().getByText(/You stopped the work/)).toBeTruthy();

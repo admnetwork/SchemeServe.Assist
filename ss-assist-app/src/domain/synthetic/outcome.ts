@@ -13,6 +13,8 @@ import { joinSteering, NO_STEERING, Steer, type Goal, type Steering, type Stuck 
 // give the outcome that the person asked for. Spec: docs/specs/doing/slice-13-chat-and-generation.md, "Synthetic
 // submissions", point 3. The outcome is Assist's reading of the rules, not a platform run.
 
+export type Unread = { ruleId: number | null; index: number | null };
+
 export type OutcomeSetup = {
   set: QuestionSet;
   rules: readonly Rule[];
@@ -22,6 +24,8 @@ export type OutcomeSetup = {
   status: string;
   insurerId: number | null;
   insurerName: string | null;
+  // The rules that Assist could not read, with their places in the list from 0. The rule test does not have them.
+  unread?: readonly Unread[];
   // The answers of the person to Agent questions, by field name.
   agentAnswers?: AgentAnswers;
 };
@@ -40,7 +44,7 @@ const WORK_MS = 50;
 // The sets of answers with no plan for any rule before the search ends.
 const FRUITLESS = 3;
 
-// not sure: the answers give the outcome, but a rule that Assist did not evaluate can change it.
+// not sure: the answers give the outcome, but a rule that Assist did not read or evaluate can change it.
 export type OutcomeState = "reached" | "not sure" | "not reached" | "question" | "refused";
 
 // no value: code knows no value that makes the conditions hold. no rule: no rule of the test can give the outcome.
@@ -55,6 +59,9 @@ export type Blocker =
   | { kind: "condition"; ruleId: number; conditionId: number; state: "conflict" }
   | { kind: "not evaluated"; ruleId: number; reason: string }
   | { kind: "fired"; ruleId: number }
+  // Assist found no change that suits both rules.
+  | { kind: "opposes"; ruleId: number; otherId: number }
+  | ({ kind: "not read" } & Unread)
   | { kind: "not in test"; ruleId: number; reason: string }
   | { kind: "no rule" };
 
@@ -143,8 +150,10 @@ function judge(setup: OutcomeSetup, test: RuleTestResult): Judged {
 // The search knows which condition it could not change, so that condition says more than the conditions of one try.
 function withStuck({ judged, test }: Try, stuck: readonly Stuck[]): Blocker[] {
   const found = new Map<number, Blocker>();
-  for (const { ruleId, conditionId } of stuck) {
-    if (conditionId === null || found.has(ruleId) || found.size >= MAX_BLOCKED_RULES) continue;
+  for (const { ruleId, conditionId, otherId } of stuck) {
+    if (found.has(ruleId) || found.size >= MAX_BLOCKED_RULES) continue;
+    if (otherId !== undefined) found.set(ruleId, { kind: "opposes", ruleId, otherId });
+    if (conditionId === null || otherId !== undefined) continue;
     const outcome = test.trace.find(({ rule }) => rule.ruleId === ruleId)?.conditions.find(({ condition }) => condition.conditionId === conditionId)?.outcome;
     const at = { kind: "condition", ruleId, conditionId } as const;
     found.set(ruleId, outcome?.kind === "not evaluated" ? { ...at, state: "not evaluated", reason: outcome.reason } : { ...at, state: outcome?.kind === "false" ? "false" : "conflict" });
@@ -178,18 +187,45 @@ export async function reachOutcome(setup: OutcomeSetup, control: OutcomeControl,
   const first = attempt(scenario.seed, NO_STEERING);
   let best = first;
   const stuck = new Map<string, { at: Stuck; count: number }>();
+  // The pairs of rules where a change for one made the other fire, and no try suited both. suits says if a try suits both.
+  const opposed = new Map<string, { blocker: Blocker; suits: (item: Try) => boolean; isSuited: boolean }>();
+  const noteOpposed = (goals: readonly Goal[], item: Try): void => {
+    const fired = new Set(item.test.trace.filter(({ outcome }) => outcome.kind === "fired").map(({ rule }) => rule.ruleId));
+    for (const [key, pair] of opposed) if (!pair.isSuited && isAcceptable(item) && pair.suits(item)) opposed.set(key, { ...pair, isSuited: true });
+    const others = item.judged.blockers.flatMap((blocker) => (blocker.kind === "fired" && goals.every(({ rule }) => rule.ruleId !== blocker.ruleId) ? [blocker.ruleId] : []));
+    for (const { rule, want } of goals) {
+      if (fired.has(rule.ruleId) !== (want === "fires")) continue;
+      for (const other of others) {
+        const [ruleId, otherId] = [rule.ruleId, other].sort((a, b) => a - b) as [number, number];
+        const key = `${ruleId},${otherId}`;
+        const suits = ({ test }: Try) => {
+          const has = (id: number) => test.trace.some((entry) => entry.rule.ruleId === id && entry.outcome.kind === "fired");
+          return has(rule.ruleId) === (want === "fires") && !has(other);
+        };
+        if (!opposed.has(key)) opposed.set(key, { blocker: { kind: "opposes", ruleId, otherId }, suits, isSuited: false });
+      }
+    }
+  };
+  // A rule that Assist could not read can refer or decline. A named rule and a decline stand whatever it does.
+  const unread = scenario.outcome.kind === "clean" || scenario.outcome.kind === "refer" ? (setup.unread ?? []) : [];
   const finish = (stop: OutcomeStop): OutcomeResult => ({
     scenario: best.scenario,
     answers: best.answers,
     test: best.test,
-    state: best.judged.state,
+    state: best.judged.state === "reached" && unread.length > 0 ? "not sure" : best.judged.state,
     stop,
     tries,
-    blockers: best.judged.state === "not reached" ? withStuck(best, [...stuck.values()].sort((a, b) => b.count - a.count).map(({ at }) => at)) : best.judged.blockers,
+    blockers: [
+      ...(best.judged.state === "not reached" ? [...[...opposed.values()].flatMap(({ blocker, isSuited }) => (isSuited ? [] : [blocker])).slice(0, MAX_BLOCKED_RULES), ...withStuck(best, [...stuck.values()].sort((a, b) => b.count - a.count).map(({ at }) => at))] : best.judged.blockers),
+      ...unread.map(({ ruleId, index }): Blocker => ({ kind: "not read", ruleId, index })),
+    ],
     steered: [...best.steering.fixed.keys(), ...best.steering.rows.keys()],
   });
   // A set that Core refuses does not end the search when the question set also gives better answers.
-  const isDone = (item: Try): boolean => item.judged.state === "reached" && VERDICT_RANK[item.answers.verdict] >= VERDICT_RANK[first.answers.verdict];
+  // So the best set is never worse than the first one, and a set that is worse never counts as reached.
+  const isAcceptable = (item: Try): boolean => VERDICT_RANK[item.answers.verdict] >= VERDICT_RANK[first.answers.verdict];
+  const isDone = (item: Try): boolean => item.judged.state === "reached" && isAcceptable(item);
+  const isBetter = (item: Try): boolean => isAcceptable(item) && rank(item) > rank(best);
   const ends = (item: Try): OutcomeStop | null =>
     item.judged.state === "refused" ? "refused" : item.judged.state === "question" ? "question" : isDone(item) ? "reached" : item.judged.goals.length === 0 && item.judged.state !== "reached" ? "no rule" : null;
   let worked = control.now();
@@ -208,7 +244,7 @@ export async function reachOutcome(setup: OutcomeSetup, control: OutcomeControl,
       const stop = await limit();
       if (stop !== null) return finish(stop);
       base = attempt(`${scenario.seed}|${round}`, NO_STEERING);
-      if (rank(base) > rank(best)) best = base;
+      if (isBetter(base)) best = base;
       if (isDone(base)) return finish("reached");
     }
     const random = seededRandom(`${base.scenario.seed}|rules`);
@@ -253,7 +289,8 @@ export async function reachOutcome(setup: OutcomeSetup, control: OutcomeControl,
         if (current.judged.state === "question" || current.judged.state === "refused") break;
         const refused = learn(steer, steering, current.answers);
         isPlanned ||= refused.size === 0;
-        if (rank(current) > rank(best)) best = current;
+        if (isBetter(current)) best = current;
+        noteOpposed(now, current);
         if (isDone(current)) return finish("reached");
         steering = { fixed: new Map([...steering.fixed].filter(([name]) => !refused.has(upper(name)))), rows: new Map([...steering.rows].filter(([name]) => !refused.has(upper(name)))) };
       }
@@ -273,7 +310,12 @@ function learn(steer: Steer, steering: Steering, answers: GeneratedAnswers): Set
     steer.ban(own.replace(/_Row#\d+$/, ""), steering.fixed.get(own)!);
     refused.add(upper(own));
   }
-  for (const { name, reason } of answers.unfilled) {
+  for (const { name, reason, required } of answers.unfilled) {
+    const own = names.get(upper(name));
+    if (required && own !== undefined && steering.fixed.get(own) === "") {
+      steer.ban(own.replace(/_Row#\d+$/, ""), "");
+      refused.add(upper(own));
+    }
     const count = steering.rows.get(name);
     if (count === undefined || reason !== "too-few-rows") continue;
     steer.ban(name, String(count));
