@@ -65,9 +65,13 @@ const TALKS = {
   "fast-slurred": { text: WORKSHOP, rate: 270, filter: `lowpass=f=2200,${office}`, noise: 0.02 },
   "speed-changes": { text: HOLIDAY, rate: 175, speeds: true, filter: office, noise: 0.03 },
   "pauses": { text: WORKSHOP, rate: 190, pauses: true, filter: office, noise: 0.03 },
-  "voices": { text: HOLIDAY, rate: 170, voices: 0.45, filter: office },
+  "voices": { text: HOLIDAY, rate: 170, voices: 0.25, filter: office },
   "far-away": { text: WORKSHOP, rate: 200, pauses: true, filter: "volume=-22dB,lowpass=f=1600,aecho=0.8:0.8:60|130|210:0.6|0.5|0.4", noise: 0.012 },
-  "worst": { text: HOLIDAY, rate: 230, speeds: true, pauses: true, filter: `lowpass=f=1900,${office}`, noise: 0.08, voices: 0.25 },
+  // The person turns away from the microphone for some time, and then comes back.
+  "turns-away": { text: WORKSHOP, rate: 175, filter: "volume=-23dB:enable='between(t,28,52)',lowpass=f=1700:enable='between(t,28,52)'," + office, noise: 0.01 },
+  // The same, but nearer: the text of the middle is hard to read, and not too quiet for the model.
+  "turns-half": { text: WORKSHOP, rate: 185, filter: "volume=-17dB:enable='between(t,28,52)',lowpass=f=1500:enable='between(t,28,52)',aecho=0.8:0.8:60|130|210:0.5|0.4|0.3", noise: 0.01 },
+  "worst": { text: HOLIDAY, rate: 230, speeds: true, pauses: true, filter: `lowpass=f=1900,${office}`, noise: 0.05, voices: 0.08 },
 };
 
 const run = (command, args, input) => execFileSync(command, args, { input, maxBuffer: 256 * 1024 * 1024, stdio: ["pipe", "pipe", "ignore"] });

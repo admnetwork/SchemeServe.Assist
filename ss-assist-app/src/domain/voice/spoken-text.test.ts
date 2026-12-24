@@ -23,7 +23,21 @@ describe("afterOverlap", () => {
     expect(afterOverlap(before, text)).toEqual({ text: rest, broken });
   });
 
+  // Each pair has the form of a join in the dictation probe: a word that the cut broke or that the model read in another way.
   it.each([
+    ["an end mark at the cut", "I want the message to be a little...", "I want the message to be a little more friendly.", "little more friendly.", "little..."],
+    ["other words at the start", "and that is where most of our losses...", "And this is where most of our losses are from.", "losses are from.", "losses..."],
+    ["a sentence that the model made of the end", "wants a plan for the water, and a named person.", "There is no plan for the water, and a named person who signs it.", "person who signs it.", "person."],
+    ["another last word", "when the turnover goes up, and the wages take...", "Then the turnover goes up, and the wages stay the same.", "stay the same.", "take..."],
+    ["two other last words", "the water must be off, or the escape of water.", "Water must be off, or the escape on water cover stops.", "on water cover stops.", "of water."],
+    ["a broken word with a mark", "When there is no plan we decline, and I would like the word-", "When we decline, and I would like the wording of it", "wording of it", "word-"],
+  ])("joins at the shared words with %s", (_, before, text, rest, broken) => {
+    expect(afterOverlap(before, text)).toEqual({ text: rest, broken });
+  });
+
+  it.each([
+    ["shared words too far from the join", "we refer the case when the oven is old and nobody checks it", "The next point is we refer the case when the roof is flat."],
+    ["three shared words with three others", "the roof of the shop is dry now", "Look at the roof of the shed"],
     ["no shared words", "The roof is flat.", "Now the walls."],
     ["a different first word", "the roof limit is", "Our limit is five."],
     ["one shared word", "Is it flat", "Flat roofs cost more."],
@@ -51,6 +65,10 @@ describe("insertSpoken", () => {
 
   it("puts the text in the place of the broken word", () => {
     expect(insertSpoken("It is 1 now", 7, "100,000 pounds", "1")).toEqual({ value: "It is 100,000 pounds now", start: 6, end: 20 });
+  });
+
+  it("puts the text in the place of two broken words", () => {
+    expect(insertSpoken("or the escape of water.", 23, "on water cover stops.", "of water.").value).toBe("or the escape on water cover stops.");
   });
 
   it("keeps the words when the person changed the broken word", () => {

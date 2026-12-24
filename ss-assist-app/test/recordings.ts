@@ -15,12 +15,12 @@ export function recording(kind: RecordingKind, bytes = 60): string {
 
 // The reply of Whisper, in the shape that the probe of slice 13 Task 24 recorded on 2026-12-24. The platform gives zero
 // tokens, because it bills the length of the audio.
-export function whisperReply(text: string, seconds = 60, speechSeconds = seconds): Record<string, unknown> {
+export function whisperReply(text: string, seconds = 60, speechSeconds = seconds, segments: readonly object[] = [{}]): Record<string, unknown> {
   return {
     transcription_info: { language: "en", language_probability: 1, duration: seconds, duration_after_vad: speechSeconds },
     text,
     word_count: text.split(" ").length,
-    segments: [{ start: 0, end: seconds, text, temperature: 0, avg_logprob: -0.1, compression_ratio: 1.1, no_speech_prob: 0, words: [], word_count: 1 }],
+    segments: segments.map((marks) => ({ start: 0, end: Math.min(seconds, text.split(" ").length * 0.4), text, temperature: 0, avg_logprob: -0.1, compression_ratio: 1.1, no_speech_prob: 0, words: [], word_count: 1, ...marks })),
     vtt: `WEBVTT\n\n${text}`,
     usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, prompt_tokens_details: { cached_tokens: 0 }, neurons: 46.63 },
   };

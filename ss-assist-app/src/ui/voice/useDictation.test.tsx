@@ -14,7 +14,7 @@ import { useDictation, VOICE_TEXT } from "./useDictation";
 
 const NOTE = "The usual note of the box.";
 const ROUTE = "/apps/assist/api/transcribe";
-const heard = (text: string, audioMs: number | null = 60_000, speechMs: number | null = audioMs) => json(200, { text, audioMs, speechMs });
+const heard = (text: string, audioMs: number | null = 60_000, speechMs: number | null = audioMs, unsure = false) => json(200, { text, audioMs, speechMs, unsure });
 
 type Reply = Response | Promise<Response>;
 type Setup = { replies?: ((body: TranscribeRequestBody) => Reply)[]; mic?: FakeMicrophone; draft?: string; blocked?: () => string | undefined; off?: string; asSpoken?: boolean; names?: readonly string[] };
@@ -160,13 +160,13 @@ describe("a recording", () => {
 });
 
 describe("a long talk", () => {
-  it("records three minutes in complete parts, with no time between two parts", async () => {
+  it("records a long talk in complete parts, with no time between two parts", async () => {
     const { mic, bodies } = start({ replies: [() => heard("one two three"), () => heard("two three four five"), () => heard("four five six"), () => heard("five six seven")] });
-    await talk(180_000);
+    await talk(100_000);
     expect(bodies.length).toBe(4);
     const times = bodies.map((body) => recordedIn(body.audio));
     times.forEach(({ from, to }, at) => {
-      expect(to - from).toBeLessThanOrEqual(61_000);
+      expect(to - from).toBeLessThanOrEqual(29_000);
       if (at > 0) expect(times[at - 1].to - from).toBeGreaterThanOrEqual(1500);
     });
     expect(box().value).toBe("one two three four five six seven");
@@ -177,7 +177,7 @@ describe("a long talk", () => {
   it("keeps the order when a later part answers first", async () => {
     let answer: (response: Response) => void = () => {};
     start({ replies: [() => new Promise((resolve) => (answer = resolve)), () => heard("Second.")] });
-    await talk(70_000);
+    await talk(33_000);
     expect(box().value).toBe("");
     await act(async () => answer(heard("First.")));
     expect(box().value).toBe("First. Second.");
@@ -189,14 +189,14 @@ describe("a long talk", () => {
       box().focus();
       box().setSelectionRange(0, 0);
     });
-    await talk(70_000);
+    await talk(33_000);
     expect(box().value).toBe("The sum insured is 100,000 pounds. After");
     expect(box().selectionStart).toBe(34);
   });
 
   it("does not send a next part that holds only the overlap", async () => {
     const { bodies, mic } = start();
-    await talk(59_000);
+    await talk(27_000);
     expect(mic.recorders).toHaveLength(2);
     expect(bodies).toHaveLength(1);
     expect(alerts()).toBe("");
@@ -204,7 +204,7 @@ describe("a long talk", () => {
 
   it("says how long the gap is when the browser cannot record two parts together", async () => {
     const { bodies } = start({ mic: fakeMicrophone({ together: false }) });
-    await talk(70_000);
+    await talk(33_000);
     const [first, second] = bodies.map((body) => recordedIn(body.audio));
     const gap = second.from - first.to;
     expect(gap).toBeGreaterThan(0);
@@ -223,7 +223,7 @@ describe("a slow timer in a hidden tab", () => {
 
   it("says nothing when the chunks of the recorder keep the parts right", async () => {
     const { bodies } = start();
-    await talk(130_000);
+    await talk(60_000);
     expect(bodies).toHaveLength(3);
     expect(alerts()).toBe("");
   });
@@ -244,16 +244,25 @@ describe("a part with no text or a failure", () => {
     expect(status()).toBe(VOICE_TEXT.status.nothing);
   });
 
+  it("says one time that the model is not sure of a text, and keeps the text", async () => {
+    start({ replies: [() => heard("To give a better plan.", 28_000, 28_000, true), () => heard("And to reflect.", 28_000, 28_000, true)] });
+    await talk(33_000);
+    expect(box().value).toBe("To give a better plan. And to reflect.");
+    expect(screen.getAllByText(VOICE_TEXT.unsure)).toHaveLength(1);
+    fireEvent.change(box(), { target: { value: "" } });
+    expect(alerts()).toBe("");
+  });
+
   it("warns about little speech, and still gives the text", async () => {
     start({ replies: [() => heard("Roof.", 60_000, 9000)] });
-    await talk(50_000);
+    await talk(25_000);
     expect(box().value).toBe("Roof.");
     expect(alerts()).toContain(VOICE_TEXT.little(1, 9, 60));
   });
 
   it("removes the warnings after the message went out", async () => {
     start({ replies: [() => heard("Roof.", 60_000, 9000)] });
-    await talk(50_000);
+    await talk(25_000);
     fireEvent.change(box(), { target: { value: "Roof, flat." } });
     expect(alerts()).not.toBe("");
     fireEvent.change(box(), { target: { value: "" } });
@@ -272,7 +281,7 @@ describe("a part with no text or a failure", () => {
 
   it("keeps a failed part, and puts its text before the later part after Try again", async () => {
     const { bodies } = start({ replies: [() => json(429, { error: "rate-limited" }), () => heard("Second."), () => heard("First.")] });
-    await talk(70_000);
+    await talk(33_000);
     expect(box().value).toBe("");
     expect(alerts()).toContain(VOICE_TEXT.failed["rate-limited"]);
     expect(screen.getByText("busy")).toBeTruthy();
@@ -286,7 +295,7 @@ describe("a part with no text or a failure", () => {
 
   it("goes on with the later parts after Throw away", async () => {
     start({ replies: [() => Promise.reject(new TypeError("offline")), () => heard("Second.")] });
-    await talk(70_000);
+    await talk(33_000);
     expect(alerts()).toContain(VOICE_TEXT.failed.unreachable);
     await press("Throw away part 1");
     expect(box().value).toBe("Second.");
@@ -296,7 +305,7 @@ describe("a part with no text or a failure", () => {
   it("joins only two parts that follow each other", async () => {
     const no = () => json(503, { error: "unavailable" });
     start({ replies: [no, no, () => heard("the limit is five."), () => heard("Check the limit")] });
-    await talk(130_000);
+    await talk(60_000);
     await press("Throw away part 2");
     await press("Try again, part 1");
     await pass(100);
@@ -339,7 +348,7 @@ describe("the microphone goes off", () => {
   ])("with %s, and no audio stays", async (_, end) => {
     const page = start({ replies: [() => new Promise(() => {})] });
     await pressMicrophone();
-    await pass(70_000);
+    await pass(33_000);
     expect(page.bodies).toHaveLength(1);
     act(() => end(page));
     expect(page.mic.isOn()).toBe(false);
@@ -477,6 +486,26 @@ describe("the line below the box", () => {
     expect(usual()).toBe(true);
     // One element, so a screen reader announces each change.
     expect(screen.getByRole("status")).toBe(live);
+  });
+
+  it("says when text comes, and that the recording goes on after the first text", async () => {
+    start({ replies: [() => heard("First.")] });
+    await pressMicrophone();
+    await pass(2000);
+    expect(status()).toBe(VOICE_TEXT.status.on);
+    expect(screen.getByText(VOICE_TEXT.next)).toBeTruthy();
+    await pass(30_000);
+    expect(box().value).toBe("First.");
+    expect(status()).toBe(VOICE_TEXT.status.more);
+    expect(screen.queryByText(VOICE_TEXT.next)).toBeNull();
+    expect(screen.getByText(VOICE_TEXT.more)).toBeTruthy();
+    expect(screen.getByText("Recording").contains(screen.getByRole("timer"))).toBe(true);
+    await pressMicrophone();
+    await pass(100);
+    expect(status()).toBe(VOICE_TEXT.status.done);
+    await pressMicrophone();
+    await pass(2000);
+    expect(screen.getByText(VOICE_TEXT.next)).toBeTruthy();
   });
 
   it("changes the mark of the button, and not only its colour", async () => {

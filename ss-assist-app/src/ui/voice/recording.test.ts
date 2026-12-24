@@ -59,13 +59,13 @@ async function expectNoGap(parts: readonly RecordedPart[]) {
 }
 
 describe("the change of the recorder", () => {
-  it("gives parts of about 60 seconds for ten minutes", async () => {
+  it("gives parts of about 28 seconds for ten minutes, so each part is one window of the model", async () => {
     const { parts, talk: running, ends } = await talk(fakeMicrophone({ later }));
     await pass(600_000);
     running.stop();
     await pass(100);
-    expect(Math.max(...lengths(parts))).toBeLessThanOrEqual(61_000);
-    expect(parts.length).toBeGreaterThanOrEqual(10);
+    expect(Math.max(...lengths(parts))).toBeLessThanOrEqual(29_000);
+    expect(parts.length).toBeGreaterThanOrEqual(21);
     await expectNoGap(parts);
     expect(ends).toEqual([undefined]);
   });
@@ -75,8 +75,8 @@ describe("the change of the recorder", () => {
     await pass(600_000);
     running.stop();
     await pass(100);
-    expect(Math.max(...lengths(parts))).toBeLessThanOrEqual(61_000);
-    expect(parts.length).toBeGreaterThanOrEqual(10);
+    expect(Math.max(...lengths(parts))).toBeLessThanOrEqual(29_000);
+    expect(parts.length).toBeGreaterThanOrEqual(21);
     for (const { gapMs } of parts.slice(1)) {
       expect(gapMs).toBeGreaterThan(0);
       expect(gapMs).toBeLessThan(100);
@@ -85,10 +85,10 @@ describe("the change of the recorder", () => {
   });
 
   it.each([
-    ["in the overlap", 59_000, 60_000],
-    ["in the overlap, for five minutes", 59_000, 300_000],
-    ["before the overlap", 30_000, 170_000],
-    ["just before the next recorder starts", 57_990, 60_000],
+    ["in the overlap", 27_000, 60_000],
+    ["in the overlap, for five minutes", 27_000, 300_000],
+    ["before the overlap", 15_000, 170_000],
+    ["just before the next recorder starts", 25_990, 60_000],
   ])("goes on after a wake from a sleep %s", async (_, before, asleep) => {
     const { parts, talk: running, ends } = await talk(fakeMicrophone({ later, chunks: false }));
     await pass(before);
@@ -101,8 +101,8 @@ describe("the change of the recorder", () => {
     // The page cannot act while it sleeps. Each part that starts after the wake has the usual length.
     const all = await times(parts);
     all.forEach(({ from, to }) => {
-      if (from > atWake) expect(to - from).toBeLessThanOrEqual(61_000);
-      else expect(to).toBeLessThanOrEqual(atWake + 62_000 - Math.min(60_000, atWake - from) + 1000);
+      if (from > atWake) expect(to - from).toBeLessThanOrEqual(29_000);
+      else expect(to).toBeLessThanOrEqual(atWake + 30_000 - Math.min(28_000, atWake - from) + 1000);
     });
     expect(ends).toEqual([undefined]);
   });
@@ -130,7 +130,7 @@ describe("the change of the recorder", () => {
     await pass(600_000);
     running.stop();
     await pass(100);
-    expect(Math.max(...lengths(parts))).toBeLessThanOrEqual(61_000);
+    expect(Math.max(...lengths(parts))).toBeLessThanOrEqual(29_000);
     for (const ms of await overlaps(parts)) {
       expect(ms).toBeGreaterThanOrEqual(1500);
       expect(ms).toBeLessThanOrEqual(2600);
@@ -144,8 +144,8 @@ describe("the change of the recorder", () => {
     await pass(200_000);
     running.stop();
     await pass(100);
-    expect(parts).toHaveLength(4);
-    expect(mic.recorders).toHaveLength(4);
+    expect(parts).toHaveLength(8);
+    expect(mic.recorders).toHaveLength(8);
   });
 
   it("gives the real overlap when the timers run once a minute and no chunk comes", async () => {
