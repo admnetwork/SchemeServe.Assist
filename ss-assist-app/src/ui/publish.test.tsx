@@ -7,6 +7,7 @@ import { lockUrls, lockRoutes } from "../../test/edit-lock-double";
 import { SEARCH_SIZE } from "../client/schemes";
 import type { OneChange } from "../domain/change/one-change";
 import { App } from "./App";
+import { startOnLive } from "../../test/live-sessions";
 
 // Publish as step 2. Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop", Apply step 4.
 // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 10. All names and values are synthetic.
@@ -14,7 +15,6 @@ import { App } from "./App";
 const SESSION_URL = "/apps/assist/api/session";
 const ACT_URL = "/apps/assist/api/act";
 const DEV = "https://api.dev.schemeserve.com";
-const LIVE = "https://api.schemeserve.com";
 const MODEL = "@cf/zai-org/glm-5.3";
 const SCHEME_ID = 55;
 const SCHEME_NAME = "Synthetic cargo";
@@ -81,12 +81,12 @@ function editReply(change: OneChange) {
 // - Publish writes a new template row with a new id, and returns the published set.
 // - After a publish, the saved read gives the published template, because its row is newer than the saved file
 //   (QSA/DAL/QuestionSetsData.cs:213-217).
-function server(extra: Record<string, FetchHandler> = {}, base = DEV, environment: "dev" | "live" = "dev") {
+function server(extra: Record<string, FetchHandler> = {}, base = DEV) {
   let saved: QuestionSetJson = savedSet();
   let published: QuestionSetJson = { ...savedSet(), questionSetId: 2001 };
   let nextId = 3002;
   const table: Record<string, FetchHandler> = {
-    [SESSION_URL]: () => json(200, { environment, accessGroup: "Administrators", userId: 42 }),
+    [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
     [`${base}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
     [`${base}/schemes/`]: () => json(200, page([scheme()])),
     [`${base}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
@@ -397,14 +397,15 @@ describe("Publish as step 2", () => {
     expect(stepResult(2).getByText("done")).toBeTruthy();
   });
 
-  it("on live gives no Confirm and sends no publish", async () => {
-    const api = await start(server({}, LIVE, "live"), "acme.schemeserve.com");
+  it("with an own session on live, gives no Confirm and sends no publish", async () => {
+    const api = server();
+    await startOnLive("own", api);
     await openScheme();
     request();
     await proposalPanel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
     expect(part("Change").queryByRole("button", { name: /^Confirm/ })).toBeNull();
     expect(part("Change").queryByRole("checkbox", { name: "Include step 2" })).toBeNull();
     expect(api.calls.filter((call) => call.url.includes(":publish"))).toEqual([]);
-    expect(api.calls.filter((call) => call.url.startsWith(`${LIVE}/`)).every((call) => call.init.method === "GET")).toBe(true);
+    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/`)).every((call) => call.init.method === "GET")).toBe(true);
   });
 });

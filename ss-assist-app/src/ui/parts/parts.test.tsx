@@ -6,8 +6,10 @@ import type { Source } from "../../domain/proposal";
 import { Banner } from "./Banner";
 import { ConfirmBox, emailWarning, TYPED_REPLY_NOTE, type PublishInBox } from "./ConfirmBox";
 import { DebugProvider } from "../debug";
+import { ReadOnlyProvider } from "../read-only";
 import { IssueRow } from "./IssueRow";
 import { formatDuration, MethodBadge } from "./MethodBadge";
+import { SchemeSourceRow } from "./SchemeSourceRow";
 import { NotReadRow, SourceRow } from "./SourceRow";
 
 afterEach(cleanup);
@@ -85,10 +87,18 @@ describe("SourceRow", () => {
     expect(screen.getByText("1 field")).toBeTruthy();
   });
 
-  it("marks a source from live as read only", () => {
-    renderDebug(<SourceRow source={{ ...userSource, environment: "live" }} />);
-    expect(screen.getByText("Read only")).toBeTruthy();
-    expect(screen.getByText("LIVE, read only")).toBeTruthy();
+  // Slice 13 Task 2: the label belongs to the session, not to the environment.
+  it.each([
+    ["source", () => <SourceRow source={{ ...userSource, environment: "live" }} />],
+    ["scheme", () => <SchemeSourceRow name="Synthetic cargo" schemeId={55} reads={[{ ...userSource, environment: "live" }]} />],
+  ])("marks a %s row from live as read only in a read-only session only", (_name, row) => {
+    render(<ReadOnlyProvider readOnly>{row()}</ReadOnlyProvider>);
+    expect(screen.getAllByText("Read only").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("LIVE, read only").length).toBeGreaterThan(0);
+    cleanup();
+    render(<ReadOnlyProvider readOnly={false}>{row()}</ReadOnlyProvider>);
+    expect(screen.queryByText(/read only/i)).toBeNull();
+    expect(screen.getAllByText("LIVE").length).toBeGreaterThan(0);
   });
 
   it("does not mark a source from dev as read only", () => {
@@ -421,7 +431,7 @@ describe("Banner", () => {
   it("shows the read only message", () => {
     render(<Banner kind="read-only" />);
     const banner = screen.getByRole("status");
-    expect(banner.textContent).toContain("Changes cannot be applied on live. This environment is read only.");
+    expect(banner.textContent).toContain("Local dev does not write to live, so Assist cannot apply a change here.");
   });
 
   it("uses an alert role for a stop", () => {

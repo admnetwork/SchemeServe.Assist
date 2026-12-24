@@ -26,7 +26,7 @@ function build(endorsements: EndorsementRecord[], emailTemplates: EmailTemplateR
   const outside: OutsideReads = { rules: READ([]), ratings: READ([]), endorsements: READ(endorsements), emailTemplates: READ(emailTemplates), documentTemplates: READ([]) };
   return buildSchemeEditProposal({
     id: "scheme-edit-1",
-    identity: { environment, accountId: 7 },
+    identity: { environment, accountId: 7, readOnly: false },
     request,
     base: editBase,
     context: curatedContext(editBase.set, editBase.lookups ?? [], request),
@@ -133,7 +133,7 @@ describe("buildSchemeEditProposal: the endorsement and email template tokens of 
     const request = "ShopName - Shop => Trading";
     const { proposal } = buildSchemeEditProposal({
       id: "scheme-edit-1",
-      identity: { environment: "dev", accountId: 7 },
+      identity: { environment: "dev", accountId: 7, readOnly: false },
       request,
       base: editBase,
       context: curatedContext(editBase.set, [], request),

@@ -84,6 +84,15 @@ describe("validateProposal", () => {
       expect(ids(validateProposal(p))).toEqual(["validate:live-steps"]);
     });
 
+    // Slice 13 Task 2: the session decides. A caller that gives no session gets no steps on live (Tasks 3 and 4).
+    it("reads readOnly of the session, not the environment", () => {
+      const live = { environment: "live", base: "https://api.schemeserve.com", accountId: "1" } as const;
+      const p = withSteps([makeStep({ destination: live })], { environment: "live" });
+      expect(validateProposal(p, { readOnly: false })).toEqual([]);
+      expect(ids(validateProposal(p, { readOnly: true }))).toEqual(["validate:live-steps"]);
+      expect(ids(validateProposal(withSteps([makeStep()]), { readOnly: true }))).toEqual(["validate:live-steps"]);
+    });
+
     it("accepts a proposal on live without steps", () => {
       expect(validateProposal(makeProposal({ environment: "live" }))).toEqual([]);
     });

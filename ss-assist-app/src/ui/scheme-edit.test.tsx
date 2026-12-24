@@ -10,6 +10,7 @@ import { modifierInsurerValues } from "../domain/checks/fail/modifier-insurer-va
 import type { OneChange } from "../domain/change/one-change";
 import worker, { type Env } from "../worker/index";
 import { App } from "./App";
+import { startOnLive } from "../../test/live-sessions";
 import { PANEL_SIZES_KEY } from "./Workspace";
 import { pickProposal } from "../../test/history";
 import { PREVIOUS_LIMITS } from "../domain/change/context";
@@ -21,7 +22,6 @@ import { previousSubject } from "./useSchemeEdit";
 const SESSION_URL = "/apps/assist/api/session";
 const ACT_URL = "/apps/assist/api/act";
 const DEV = "https://api.dev.schemeserve.com";
-const LIVE = "https://api.schemeserve.com";
 const MODEL = "@cf/zai-org/glm-5.3";
 const SCHEME_ID = 55;
 const SCHEME_NAME = "Synthetic cargo";
@@ -43,10 +43,6 @@ const PUBLISH_TEXT =
   "Publish creates a template row, writes the pages, and deletes each risk group, except Main, that the set does not hold. " +
   "Assist did not read the published set, so it shows no risk groups before.";
 
-type Site = { environment: "dev" | "live"; base: string; hostname: string };
-const DEV_SITE: Site = { environment: "dev", base: DEV, hostname: "acme.dev.schemeserve.com" };
-const LIVE_SITE: Site = { environment: "live", base: LIVE, hostname: "acme.schemeserve.com" };
-
 function validSet(): Record<string, unknown> {
   return JSON.parse(validRaw) as Record<string, unknown>;
 }
@@ -64,10 +60,10 @@ function editReply(change: OneChange | null, issues: unknown[] = []) {
 }
 
 // The table key is the route without the query.
-function routes(extra: Record<string, FetchHandler> = {}, site: Site = DEV_SITE) {
-  const base = site.base;
+function routes(extra: Record<string, FetchHandler> = {}) {
+  const base = DEV;
   const table: Record<string, FetchHandler> = {
-    [SESSION_URL]: () => json(200, { environment: site.environment, accessGroup: "Administrators", userId: 42 }),
+    [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
     [`${base}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
     [`${base}/schemes/`]: () => json(200, page([scheme()])),
     [`${base}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
@@ -106,8 +102,8 @@ function workerAct(steps: ConstructorParameters<typeof FakeAi>[0]): { handler: F
   return { handler, ai };
 }
 
-async function start(api = routes(), site: Site = DEV_SITE) {
-  render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: site.hostname }} />);
+async function start(api = routes()) {
+  render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} />);
   await screen.findByText("Test Person");
   return api;
 }
@@ -491,8 +487,20 @@ describe("the scheme-edit proposal", () => {
     expect(actCalls(api)).toHaveLength(1);
   });
 
-  it("on live shows the proposal with no steps, and Confirm says Live is read-only", async () => {
-    const api = await start(routes({}, LIVE_SITE), LIVE_SITE);
+  // Slice 13 Task 2: a failed load or act does not call a session on live read-only when the session can write.
+  it.each(["cookie", "own"] as const)("after a failed act on live, says read-only for the own session only: %s session", async (mode) => {
+    const api = routes({ [ACT_URL]: () => json(502, { error: "model_failed", message: "x" }) });
+    await startOnLive(mode, api);
+    await openScheme();
+    await request();
+    await proposalPanel().findByRole("heading", { name: "The loop stopped" });
+    expect(proposalPanel().queryAllByText(/read[- ]only|does not write to live/i).length > 0).toBe(mode === "own");
+    expect(part("Change").queryByText("Nothing to confirm") !== null).toBe(mode === "cookie");
+  });
+
+  it("with an own session on live, shows the proposal with no steps, and Confirm says Live is read-only", async () => {
+    const api = routes();
+    await startOnLive("own", api);
     await openScheme();
     await request();
     await proposal2();
@@ -503,7 +511,7 @@ describe("the scheme-edit proposal", () => {
     expect(part("Change").queryByRole("button", { name: /^Confirm/ })).toBeNull();
     expect(part("Action").getByText(MODEL)).toBeTruthy();
     // Each SchemeServe call on live is a GET.
-    expect(api.calls.filter((call) => call.url.startsWith(`${LIVE}/`)).every((call) => call.init.method === "GET")).toBe(true);
+    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/`)).every((call) => call.init.method === "GET")).toBe(true);
   });
 
   it("does not send a request with no scheme open as a scheme edit", async () => {

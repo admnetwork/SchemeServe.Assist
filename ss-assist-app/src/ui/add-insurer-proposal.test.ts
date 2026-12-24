@@ -51,10 +51,10 @@ function base(overrides: Partial<EditBase> = {}): EditBase {
   };
 }
 
-function build(change: OneChange, editBase: EditBase = base(), environment: "dev" | "live" = "dev") {
+function build(change: OneChange, editBase: EditBase = base(), environment: "dev" | "live" = "dev", readOnly = false) {
   return buildSchemeEditProposal({
     id: "scheme-edit-1",
-    identity: { environment, accountId: 7 },
+    identity: { environment, accountId: 7, readOnly },
     request: "Add Fernhill Casualty to this scheme.",
     base: editBase,
     context: curatedContext(editBase.set, [], "Add Fernhill Casualty to this scheme.", editBase.insurers, editBase.accountInsurers),
@@ -128,8 +128,13 @@ describe("the proposal of an add of an insurer to the scheme", () => {
     );
   });
 
-  it("has no steps on live, as for every slice 2 change", () => {
+  it("has its step on live when the session can write", () => {
     const { proposal } = build(ADD, base(), "live");
+    expect(proposal.change.steps.map((item) => item.destination.environment)).toEqual(["live"]);
+  });
+
+  it("has no steps in a read-only session on live, as for every slice 2 change", () => {
+    const { proposal } = build(ADD, base(), "live", true);
     expect(proposal.change.steps).toEqual([]);
     expect(blockingReasons(proposal)).toEqual([]);
   });

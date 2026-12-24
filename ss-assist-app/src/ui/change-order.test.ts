@@ -65,18 +65,15 @@ describe("orderNote with the decision", () => {
 });
 
 describe("holdDecision", () => {
-  const ready = { environment: "dev", readOnly: false, applies: true, steps: 2, blocked: false, n: 1, of: 2 };
+  const ready = { readOnly: false, applies: true, steps: 2, blocked: false, n: 1, of: 2 };
 
   it("keeps the later changes for a proposal that the person can confirm", () => {
     expect(holdDecision(ready)).toEqual({ kind: "hold" });
   });
 
-  it("drops the later changes on live", () => {
-    expect(holdDecision({ ...ready, environment: "live", readOnly: true, steps: 0 })).toEqual({ kind: "drop", reason: "Live is read-only." });
-  });
-
   it("drops the later changes in a read-only session", () => {
     expect(holdDecision({ ...ready, readOnly: true })).toEqual({ kind: "drop", reason: "This session is read-only." });
+    expect(holdDecision({ ...ready, readOnly: true, steps: 0 })).toEqual({ kind: "drop", reason: "This session is read-only." });
   });
 
   it("drops the later changes when the change does not apply", () => {

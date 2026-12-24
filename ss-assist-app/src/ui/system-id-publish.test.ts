@@ -40,7 +40,7 @@ function build(schemeHidden: boolean | null | undefined, change: OneChange = REN
   const outside: OutsideReads = { rules: READ([]), ratings: READ([]), endorsements: READ([ENDORSEMENT]), emailTemplates: READ([]), documentTemplates: READ([]) };
   return buildSchemeEditProposal({
     id: "scheme-edit-1",
-    identity: { environment: "dev", accountId: 7 },
+    identity: { environment: "dev", accountId: 7, readOnly: false },
     request,
     base: editBase,
     context: curatedContext(editBase.set, [], request),

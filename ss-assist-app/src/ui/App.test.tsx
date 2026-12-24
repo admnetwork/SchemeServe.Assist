@@ -171,14 +171,15 @@ describe("cookie mode", () => {
     expect(await screen.findByText("ada.l")).toBeTruthy();
   });
 
-  it("shows LIVE, read only on a live host", async () => {
+  it("shows LIVE without read only on a live host, where the session can write", async () => {
     const api = routes({
       [SESSION_URL]: () => json(200, { environment: "live", accessGroup: "Administrators", userId: 42 }),
       [`${LIVE}/users/self`]: () => json(200, USER),
     });
     render(<App fetch={api.fetch} page={cookiePage("acme.schemeserve.com")} />);
     expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
-    expect(screen.getByText("LIVE, read only").closest(".mono")).not.toBeNull();
+    expect(screen.getByText("LIVE").closest(".mono")).not.toBeNull();
+    expect(screen.queryByText(/read only/i)).toBeNull();
   });
 
   it("shows the session-ended message when /users/self answers 401", async () => {

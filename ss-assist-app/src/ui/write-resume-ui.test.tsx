@@ -6,6 +6,8 @@ import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../test/
 import { lockRoutes } from "../../test/edit-lock-double";
 import { SEARCH_SIZE } from "../client/schemes";
 import { App } from "./App";
+import { startOnLive } from "../../test/live-sessions";
+import { RULE_STEP_TEXT } from "./rule-step";
 import { WRITE_RESUME_TEXT } from "./write-resume";
 
 // The stored write plan and the continue in the workspace, slice 15 Task 12. Plan:
@@ -44,7 +46,7 @@ function page(items: unknown[], size = SEARCH_SIZE) {
 // A SchemeServe double. The rule tests the question ShopType, and its test value names ShopName. saveStatus gives the
 // save that status, with no write. ruleFailsOnce makes the first rule PATCH land, and then answer 500. hidden gives a
 // hidden scheme.
-function server(options: { saveStatus?: number; publishStatus?: number; ruleFailsOnce?: boolean; hidden?: boolean } = {}) {
+function server(options: { saveStatus?: number; publishStatus?: number; ruleFailsOnce?: boolean; hidden?: boolean; actions?: unknown[] } = {}) {
   let ruleFailed = false;
   let saved: QuestionSetJson = savedSet();
   let published: QuestionSetJson = { ...savedSet(), questionSetId: 2001 };
@@ -62,7 +64,7 @@ function server(options: { saveStatus?: number; publishStatus?: number; ruleFail
     conditions: [
       { conditionId: 71, conditionTypeId: 1, conditionTypeName: "Get Answer", operator: "Equal_To", testValue: "ShopName", parameters: [{ parameterValueId: 1, name: "QuestionName", value: "ShopType" }] },
     ],
-    actions: [],
+    actions: options.actions ?? [],
   };
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
@@ -115,7 +117,7 @@ function server(options: { saveStatus?: number; publishStatus?: number; ruleFail
     const handler = table[key];
     return handler ? handler(url, init) : json(404, { error: "not_found" });
   });
-  return { ...fake, rule };
+  return { ...fake, rule, options };
 }
 
 function proposalPanel() {
@@ -142,6 +144,10 @@ afterEach(() => {
 async function openScheme(api: ReturnType<typeof server>, userId = "42") {
   render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken({ UserId: userId })}`, hostname: "acme.dev.schemeserve.com" }} />);
   await screen.findByText("Test Person");
+  await findScheme();
+}
+
+async function findScheme() {
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
@@ -152,6 +158,10 @@ async function openScheme(api: ReturnType<typeof server>, userId = "42") {
 // Open the scheme, send the list item, and wait for the proposal.
 async function propose(api: ReturnType<typeof server>) {
   await openScheme(api);
+  await sendRename();
+}
+
+async function sendRename() {
   fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "ShopName - Shop => Store" } });
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   await proposalPanel().findByRole("heading", { name: /^Proposal 2: / });
@@ -309,5 +319,70 @@ describe("the stored write plan in the workspace", () => {
     expect(api.rule.conditions[0].testValue).toBe("StoreName");
     expect(earlierWrite().getByText(WRITE_RESUME_TEXT.notStored)).toBeTruthy();
     expect(storedPlan()).toBeNull();
+  });
+});
+
+// Slice 13 Task 2: the resume reads readOnly of the session, not the environment.
+describe("the stored write plan on live", () => {
+  const LIVE_KEY = `assist.write-plan.live.42.${SCHEME_ID}`;
+  const LIVE_NOTE = "This is live. The change affects real customers.";
+  const action = (parameters: unknown[]) => ({ actionId: 5, actionTypeId: 2, actionTypeName: "Refer", parameters });
+  const patches = (api: ReturnType<typeof server>) => ruleCalls(api).filter((call) => call.init.method === "PATCH");
+
+  // A write on live that stopped before its rule patch. Then the page reloads with the given session.
+  async function stoppedWrite(mode: "cookie" | "own") {
+    const api = server({ actions: [action([])], publishStatus: 400 });
+    await startOnLive("cookie", api);
+    await findScheme();
+    await sendRename();
+    fireEvent.click(confirmButton());
+    await stepResult(3);
+    await waitFor(() => expect(localStorage.getItem(LIVE_KEY)).not.toBeNull());
+    expect(patches(api)).toEqual([]);
+    cleanup();
+    api.options.publishStatus = undefined;
+    await startOnLive(mode, api);
+    await findScheme();
+    return api;
+  }
+
+  it("with a cookie session, shows the live text with the continue button, and continues the write", async () => {
+    const api = await stoppedWrite("cookie");
+    const button = earlierWrite().getByRole("button", { name: WRITE_RESUME_TEXT.continue }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    expect(document.getElementById(button.getAttribute("aria-describedby") ?? "")?.textContent).toBe(LIVE_NOTE);
+    fireEvent.click(button);
+    await waitFor(() => expect(localStorage.getItem(LIVE_KEY)).toBeNull());
+    expect(patches(api)).toHaveLength(1);
+    expect(api.rule.conditions[0].testValue).toBe("StoreName");
+  });
+
+  it("with an own session, does not continue the write", async () => {
+    const api = await stoppedWrite("own");
+    const button = earlierWrite().getByRole("button", { name: WRITE_RESUME_TEXT.continue }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    const before = api.calls.length;
+    fireEvent.click(button);
+    await waitFor(() => expect(api.calls.slice(before)).toEqual([]));
+    expect(localStorage.getItem(LIVE_KEY)).not.toBeNull();
+  });
+
+  it("does not patch a rule that got an action parameter after the write stopped", async () => {
+    const api = await stoppedWrite("cookie");
+    api.rule.actions = [action([{ parameterValueId: 8, name: "Reason", value: "Check" }])];
+    fireEvent.click(earlierWrite().getByRole("button", { name: WRITE_RESUME_TEXT.continue }));
+    expect(await earlierWrite().findByText((text) => text.includes(RULE_STEP_TEXT.unsafeOnLive(RULE_ID)))).toBeTruthy();
+    expect(patches(api)).toEqual([]);
+    expect(localStorage.getItem(LIVE_KEY)).not.toBeNull();
+  });
+
+  it("shows no live text with the continue button on dev", async () => {
+    const api = server({ ruleFailsOnce: true });
+    await propose(api);
+    fireEvent.click(confirmButton());
+    await stepResult(3);
+    const button = await waitFor(() => earlierWrite().getByRole("button", { name: WRITE_RESUME_TEXT.continue }));
+    expect(button.hasAttribute("aria-describedby")).toBe(false);
+    expect(earlierWrite().queryByText(LIVE_NOTE)).toBeNull();
   });
 });

@@ -35,8 +35,8 @@ function rawRule(ruleId: number, conditions: RawCondition[]) {
 
 type Rules = Map<number, ReturnType<typeof rawRule>>;
 
-function devSession(): Session {
-  const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
+function cookieSession(hostname: string): Session {
+  const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname });
   if (!opened.ok) throw new Error("no session");
   return opened.session;
 }
@@ -52,7 +52,7 @@ async function ownLiveSession(): Promise<Session> {
 // PATCH. Each other PATCH applies the replace operations to the record.
 // reorder gives the conditions in the other order after a PATCH, as a read with no ORDER BY can. moved swaps the order
 // of the conditions between the first GET and the PATCH.
-function core(rules: Rules, options: { patchStatus?: Record<number, number>; ignore?: number[]; reorder?: boolean; moved?: number } = {}, session: Session = devSession()) {
+function core(rules: Rules, options: { patchStatus?: Record<number, number>; ignore?: number[]; reorder?: boolean; moved?: number } = {}, session: Session = cookieSession("acme.dev.schemeserve.com")) {
   const fake = fakeFetch(async (url, init) => {
     const match = /^\/rules\/(\d+)$/.exec(new URL(url).pathname);
     const record = match ? rules.get(Number(match[1])) : undefined;
@@ -103,7 +103,7 @@ describe("ruleStep", () => {
       { ruleId: 12, conditionId: 121, before: "[Shop_Value]", after: "[Trading_Value]" },
       { ruleId: 15, conditionId: 150, before: "Shop", after: "Trading" },
     ]);
-    const outcome = await ruleStep({ api, step });
+    const outcome = await ruleStep({ api, environment: "dev", step });
     expect(outcome).toMatchObject({ state: "done", check: "matches" });
     expect(outcome.message).toBe([RULE_STEP_TEXT.done, RULE_STEP_TEXT.written(12), RULE_STEP_TEXT.written(15)].join("\n"));
     expect(calls(fake)).toEqual(["GET /rules/12", "PATCH /rules/12", "GET /rules/12", "GET /rules/15", "PATCH /rules/15", "GET /rules/15"]);
@@ -120,7 +120,7 @@ describe("ruleStep", () => {
   it("skips a rule that has the new names already, so the step can run a second time", async () => {
     const rules: Rules = new Map([[12, rawRule(12, [{ conditionId: 120, testValue: "Trading" }])]]);
     const { api, fake } = core(rules);
-    const outcome = await ruleStep({ api, step: rulesStep([{ ruleId: 12, conditionId: 120, before: "Shop", after: "Trading" }]) });
+    const outcome = await ruleStep({ api, environment: "dev", step: rulesStep([{ ruleId: 12, conditionId: 120, before: "Shop", after: "Trading" }]) });
     expect(outcome).toMatchObject({ state: "done", check: "matches" });
     expect(outcome.message).toBe([RULE_STEP_TEXT.done, RULE_STEP_TEXT.skipped(12)].join("\n"));
     expect(calls(fake)).toEqual(["GET /rules/12"]);
@@ -138,7 +138,7 @@ describe("ruleStep", () => {
       { ruleId: 13, conditionId: 130, before: "Shop", after: "Trading" },
       { ruleId: 14, conditionId: 140, before: "Shop", after: "Trading" },
     ]);
-    const outcome = await ruleStep({ api, step });
+    const outcome = await ruleStep({ api, environment: "dev", step });
     expect(outcome.state).toBe("failed");
     expect(outcome.message).toContain(RULE_STEP_TEXT.stopped);
     expect(outcome.message).toContain(RULE_STEP_TEXT.written(12));
@@ -151,7 +151,7 @@ describe("ruleStep", () => {
   it("writes nothing when the conditions move between the read and the patch, because the test fails", async () => {
     const rules: Rules = new Map([[12, rawRule(12, [{ conditionId: 120, testValue: "Shop" }, { conditionId: 121, testValue: "Yes" }])]]);
     const { api } = core(rules, { moved: 12 });
-    const outcome = await ruleStep({ api, step: rulesStep([{ ruleId: 12, conditionId: 120, before: "Shop", after: "Trading" }]) });
+    const outcome = await ruleStep({ api, environment: "dev", step: rulesStep([{ ruleId: 12, conditionId: 120, before: "Shop", after: "Trading" }]) });
     expect(outcome.state).toBe("failed");
     expect(outcome.message).toContain(RULE_STEP_TEXT.refused(12));
     expect(rules.get(12)?.conditions.map((condition) => condition.testValue)).toEqual(["Yes", "Shop"]);
@@ -160,14 +160,14 @@ describe("ruleStep", () => {
   it("accepts a read-back that gives the conditions in another order", async () => {
     const rules: Rules = new Map([[12, rawRule(12, [{ conditionId: 120, testValue: "Shop" }, { conditionId: 121, testValue: "Yes" }])]]);
     const { api } = core(rules, { reorder: true });
-    const outcome = await ruleStep({ api, step: rulesStep([{ ruleId: 12, conditionId: 120, before: "Shop", after: "Trading" }]) });
+    const outcome = await ruleStep({ api, environment: "dev", step: rulesStep([{ ruleId: 12, conditionId: 120, before: "Shop", after: "Trading" }]) });
     expect(outcome).toMatchObject({ state: "done", check: "matches" });
   });
 
   it("does not write a rule whose test value changed after the proposal", async () => {
     const rules: Rules = new Map([[12, rawRule(12, [{ conditionId: 120, testValue: "Other" }])]]);
     const { api, fake } = core(rules);
-    const outcome = await ruleStep({ api, step: rulesStep([{ ruleId: 12, conditionId: 120, before: "Shop", after: "Trading" }]) });
+    const outcome = await ruleStep({ api, environment: "dev", step: rulesStep([{ ruleId: 12, conditionId: 120, before: "Shop", after: "Trading" }]) });
     expect(outcome.state).toBe("not run");
     expect(outcome.message).toContain(RULE_STEP_TEXT.changed(12));
     expect(calls(fake)).toEqual(["GET /rules/12"]);
@@ -176,7 +176,7 @@ describe("ruleStep", () => {
   it("fails when the rule does not read back with the new names", async () => {
     const rules: Rules = new Map([[12, rawRule(12, [{ conditionId: 120, testValue: "Shop" }])]]);
     const { api } = core(rules, { ignore: [12] });
-    const outcome = await ruleStep({ api, step: rulesStep([{ ruleId: 12, conditionId: 120, before: "Shop", after: "Trading" }]) });
+    const outcome = await ruleStep({ api, environment: "dev", step: rulesStep([{ ruleId: 12, conditionId: 120, before: "Shop", after: "Trading" }]) });
     expect(outcome).toMatchObject({
       state: "failed",
       check: "differs",
@@ -188,9 +188,44 @@ describe("ruleStep", () => {
   it("sends no patch on live with the own login", async () => {
     const rules: Rules = new Map([[12, rawRule(12, [{ conditionId: 120, testValue: "Shop" }])]]);
     const { api, fake } = core(rules, {}, await ownLiveSession());
-    const outcome = await ruleStep({ api, step: rulesStep([{ ruleId: 12, conditionId: 120, before: "Shop", after: "Trading" }]) });
+    const outcome = await ruleStep({ api, environment: "live", step: rulesStep([{ ruleId: 12, conditionId: 120, before: "Shop", after: "Trading" }]) });
     expect(outcome.state).toBe("not run");
     expect(calls(fake).filter((call) => call.startsWith("PATCH"))).toEqual([]);
     expect(rules.get(12)?.conditions[0].testValue).toBe("Shop");
+  });
+
+  // Slice 13 Task 2: the Core error of R2, item 5. This check also stops a stored plan that the person continues.
+  describe("a rule whose actions have parameters", () => {
+    const LOADED = [{ actionId: 5, actionTypeId: 2, actionTypeName: "Refer", parameters: [{ parameterValueId: 8, name: "Reason", value: "Check" }] }];
+    const PLAIN = [{ ...LOADED[0], parameters: [] }];
+    const step = () => rulesStep([{ ruleId: 12, conditionId: 120, before: "Shop", after: "Trading" }]);
+    const holding = (actions: unknown): Rules => new Map([[12, { ...rawRule(12, [{ conditionId: 120, testValue: "Shop" }]), actions } as ReturnType<typeof rawRule>]]);
+
+    // undefined is a read with no actions field.
+    it.each([
+      ["with parameters", LOADED],
+      ["with no actions in the read", undefined],
+      ["with an empty list of actions", []],
+    ])("sends no patch on live for a rule %s", async (_name, actions) => {
+      const rules = holding(actions);
+      const { api, fake } = core(rules, {}, cookieSession("acme.schemeserve.com"));
+      const outcome = await ruleStep({ api, environment: "live", step: step() });
+      expect(outcome.state).toBe("not run");
+      expect(outcome.message).toContain(RULE_STEP_TEXT.unsafeOnLive(12));
+      expect(outcome.records).toEqual([{ id: 12, write: "not written" }]);
+      expect(calls(fake)).toEqual(["GET /rules/12"]);
+    });
+
+    it("patches a rule on live when no action has a parameter", async () => {
+      const { api, fake } = core(holding(PLAIN), {}, cookieSession("acme.schemeserve.com"));
+      expect(await ruleStep({ api, environment: "live", step: step() })).toMatchObject({ state: "done" });
+      expect(calls(fake)).toEqual(["GET /rules/12", "PATCH /rules/12", "GET /rules/12"]);
+    });
+
+    it("still patches the rule on dev", async () => {
+      const { api, fake } = core(holding(LOADED));
+      expect(await ruleStep({ api, environment: "dev", step: step() })).toMatchObject({ state: "done" });
+      expect(calls(fake)).toContain("PATCH /rules/12");
+    });
   });
 });

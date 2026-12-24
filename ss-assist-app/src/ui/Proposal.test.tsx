@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ENVIRONMENTS } from "../domain/environments";
 import type { Proposal } from "../domain/proposal";
 import { makeProposal, makeStep } from "../../test/make-proposal";
 import { ContextPart } from "./ContextPart";
@@ -134,9 +135,15 @@ describe("ProposalView", () => {
     expect(enabledConfirmButtons()).toEqual([]);
   });
 
-  it("shows a malformed proposal on live with the banner and the live part 3 text", () => {
+  it("shows a malformed proposal on live as any other when the session can write", () => {
     render(<ProposalView proposal={{ environment: "live" } as Proposal} number={1} session={session} readOnly={false} />);
-    expect(screen.getByRole("status").textContent).toContain("Changes cannot be applied on live. This environment is read only.");
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(within(part("Change")).getByText("Nothing to confirm")).toBeTruthy();
+  });
+
+  it("shows a malformed proposal on live with the banner and the live part 3 text in a read only session", () => {
+    render(<ProposalView proposal={{ environment: "live" } as Proposal} number={1} session={session} readOnly />);
+    expect(screen.getByRole("status").textContent).toContain("Local dev does not write to live, so Assist cannot apply a change here.");
     expect(within(part("Change")).getByText("No change can be signed off here")).toBeTruthy();
     expect(screen.queryByText("Nothing to confirm")).toBeNull();
   });
@@ -150,7 +157,7 @@ describe("ProposalView", () => {
 
   it("in a read only session shows a proposal on dev with the banner and no Confirm button", () => {
     render(<ProposalView proposal={makeProposal()} number={1} session={session} readOnly />);
-    expect(screen.getByRole("status").textContent).toContain("Changes cannot be applied on live. This environment is read only.");
+    expect(screen.getByRole("status").textContent).toContain("Local dev does not write to live, so Assist cannot apply a change here.");
     expect(within(part("Change")).getByText("No change can be signed off here")).toBeTruthy();
     expect(screen.queryAllByRole("button").filter((button) => /confirm/i.test(button.textContent ?? ""))).toEqual([]);
   });
@@ -242,18 +249,12 @@ describe("ProposalView", () => {
 
   it("on live shows the read only banner and no Confirm button", () => {
     render(<ProposalView proposal={liveProposal()} number={1} session={session} readOnly />);
-    expect(screen.getByRole("status").textContent).toContain("Changes cannot be applied on live. This environment is read only.");
+    expect(screen.getByRole("status").textContent).toContain("Local dev does not write to live, so Assist cannot apply a change here.");
     const change = part("Change");
     expect(within(change).getByText("No change can be signed off here")).toBeTruthy();
     expect(screen.queryAllByRole("button").filter((button) => /confirm/i.test(button.textContent ?? ""))).toEqual([]);
     const stages = within(screen.getByRole("list", { name: "The loop" })).getAllByRole("listitem");
     expect(stages[2].textContent).toBe("3 Applynot available on live");
-  });
-
-  it("treats a proposal on live as read only even when readOnly is false", () => {
-    render(<ProposalView proposal={liveProposal()} number={1} session={session} readOnly={false} />);
-    expect(screen.getByText("No change can be signed off here")).toBeTruthy();
-    expect(screen.queryAllByRole("button").filter((button) => /confirm/i.test(button.textContent ?? ""))).toEqual([]);
   });
 
   it("enables no Confirm button in slice 0, even for a valid proposal with steps", () => {
@@ -264,7 +265,7 @@ describe("ProposalView", () => {
       liveProposal(),
     ];
     for (const proposal of cases) {
-      render(<ProposalView proposal={proposal} number={1} session={session} readOnly={proposal.environment === "live"} />);
+      render(<ProposalView proposal={proposal} number={1} session={session} readOnly={false} />);
       expect(enabledConfirmButtons()).toEqual([]);
       cleanup();
     }
@@ -274,10 +275,10 @@ describe("ProposalView", () => {
 describe("ProposalView Confirm and part 4", () => {
   const steps = [makeStep({ n: 1 }), makeStep({ n: 2, dependsOn: [1] })];
 
-  it.each(["dev", "labs", "beta"] as const)("enables Confirm on %s for a valid proposal with steps and a handler", (environment) => {
+  it.each(["dev", "labs", "beta", "live"] as const)("enables Confirm on %s for a valid proposal with steps and a handler", (environment) => {
     const onConfirm = vi.fn();
     const base = makeProposal();
-    const destination = { environment, base: `https://api.${environment}.schemeserve.com`, accountId: "1" };
+    const destination = { environment, base: ENVIRONMENTS[environment].base, accountId: "1" };
     const proposal = makeProposal({
       environment,
       context: { ...base.context, sources: base.context.sources.map((source) => ({ ...source, environment })) },
@@ -288,10 +289,10 @@ describe("ProposalView Confirm and part 4", () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
-  it("gives no Confirm button on live, also with a handler and steps", () => {
+  it("gives no Confirm button on live in a read only session, also with a handler and steps", () => {
     const onConfirm = vi.fn();
     const proposal = { ...liveProposal(), change: { steps } };
-    render(<ProposalView proposal={proposal} number={1} session={session} readOnly={false} onConfirm={onConfirm} />);
+    render(<ProposalView proposal={proposal} number={1} session={session} readOnly onConfirm={onConfirm} />);
     expect(screen.queryAllByRole("button").filter((button) => /confirm/i.test(button.textContent ?? ""))).toEqual([]);
   });
 

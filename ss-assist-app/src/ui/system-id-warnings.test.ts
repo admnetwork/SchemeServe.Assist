@@ -161,7 +161,7 @@ function proposalOf(change: OneChange, base: EditBase) {
   const request = "ShopName - Shop => Trading";
   return buildSchemeEditProposal({
     id: "scheme-edit-1",
-    identity: { environment: "dev", accountId: 7 },
+    identity: { environment: "dev", accountId: 7, readOnly: false },
     request,
     base,
     context: curatedContext(base.set, [], request),

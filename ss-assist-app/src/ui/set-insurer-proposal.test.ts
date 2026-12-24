@@ -52,7 +52,7 @@ function base(overrides: Partial<EditBase> = {}): EditBase {
 function build(change: OneChange, editBase: EditBase = base()) {
   return buildSchemeEditProposal({
     id: "scheme-edit-1",
-    identity: { environment: "dev", accountId: 7 },
+    identity: { environment: "dev", accountId: 7, readOnly: false },
     request: "Set the insurer of Main.",
     base: editBase,
     context: curatedContext(editBase.set, [], "Set the insurer of Main.", editBase.insurers),

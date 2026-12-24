@@ -62,14 +62,14 @@ function reply(change: OneChange | null, overrides: Partial<ChangeReply> = {}): 
   };
 }
 
-type BuildOptions = { environment?: "dev" | "live"; request?: string; editBase?: EditBase };
+type BuildOptions = { environment?: "dev" | "live"; readOnly?: boolean; request?: string; editBase?: EditBase };
 
 function build(change: OneChange | null, options: BuildOptions = {}) {
   const editBase = options.editBase ?? base();
   const request = options.request ?? "Change the shop questions.";
   return buildSchemeEditProposal({
     id: "scheme-edit-1",
-    identity: { environment: options.environment ?? "dev", accountId: 7 },
+    identity: { environment: options.environment ?? "dev", accountId: 7, readOnly: options.readOnly ?? false },
     request,
     base: editBase,
     context: curatedContext(editBase.set, editBase.lookups ?? [], request),
@@ -366,8 +366,18 @@ describe("buildSchemeEditProposal", () => {
     expect(plain).toEqual({ change: { groups: [], pages: 0, questions: 0 }, modelReason: "The set asks for the shop name." });
   });
 
-  it("gives no steps on live", () => {
-    const { proposal } = build(UPDATE_REQUIRED, { environment: "live" });
+  it("gives the save and Publish on live when the session can write", () => {
+    const { proposal, newSet } = build(UPDATE_REQUIRED, { environment: "live" });
+    expect(proposal.change.steps.map((item) => [item.operation, item.destination.environment])).toEqual([
+      ["question-set.save", "live"],
+      ["question-set.publish", "live"],
+    ]);
+    expect(newSet).toBeDefined();
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
+  });
+
+  it("gives no steps in a read-only session on live", () => {
+    const { proposal } = build(UPDATE_REQUIRED, { environment: "live", readOnly: true });
     expect(proposal.environment).toBe("live");
     expect(proposal.change.steps).toEqual([]);
     expect(proposal.action.checks?.length).toBe(14);
@@ -394,7 +404,7 @@ describe("buildSchemeEditProposal", () => {
     const request = "Change the shop questions.";
     const input = {
       id: "scheme-edit-1",
-      identity: { environment: "dev" as const, accountId: 7 },
+      identity: { environment: "dev" as const, accountId: 7, readOnly: false },
       request,
       base: editBase,
       context: curatedContext(editBase.set, editBase.lookups ?? [], request),
@@ -419,7 +429,7 @@ describe("buildSchemeEditProposal", () => {
     const missing: OneChange = { op: "remove-question", formName: "NoSuchQuestion" };
     const { proposal } = buildSchemeEditProposal({
       id: "scheme-edit-2",
-      identity: { environment: "dev", accountId: 7 },
+      identity: { environment: "dev", accountId: 7, readOnly: false },
       request,
       base: editBase,
       context: curatedContext(editBase.set, editBase.lookups ?? [], request),
@@ -435,7 +445,7 @@ describe("buildSchemeEditProposal", () => {
     const editBase = base();
     const input = (request: string) => ({
       id: "scheme-edit-3",
-      identity: { environment: "dev" as const, accountId: 7 },
+      identity: { environment: "dev" as const, accountId: 7, readOnly: false },
       request,
       base: editBase,
       context: curatedContext(editBase.set, editBase.lookups ?? [], request),
@@ -514,7 +524,7 @@ describe("buildSchemeEditProposal: coverage", () => {
   function withCoverage(coverage: CoverageStatement | undefined, editBase = base()) {
     return buildSchemeEditProposal({
       id: "scheme-edit-1",
-      identity: { environment: "dev", accountId: 7 },
+      identity: { environment: "dev", accountId: 7, readOnly: false },
       request: "Change all Yes/No to Text",
       base: editBase,
       context: curatedContext(editBase.set, editBase.lookups ?? [], "Change all Yes/No to Text"),
@@ -599,12 +609,14 @@ const noOutside = (): OutsideReads => ({
   documentTemplates: READ([]),
 });
 
-function buildWithOutside(change: OneChange, outside: OutsideReads | undefined) {
+type Identity = Parameters<typeof buildSchemeEditProposal>[0]["identity"];
+
+function buildWithOutside(change: OneChange, outside: OutsideReads | undefined, identity: Identity = { environment: "dev", accountId: 7, readOnly: false }) {
   const editBase = base();
   const request = "ShopName - Shop => Trading";
   return buildSchemeEditProposal({
     id: "scheme-edit-1",
-    identity: { environment: "dev", accountId: 7 },
+    identity,
     request,
     base: editBase,
     context: curatedContext(editBase.set, editBase.lookups ?? [], request),
@@ -926,7 +938,7 @@ describe("buildSchemeEditProposal: the evidence of the model changes", () => {
     const request = "Change the system id ShopName to TradingName.";
     return buildSchemeEditProposal({
       id: "scheme-edit-1",
-      identity: { environment: "dev", accountId: 7 },
+      identity: { environment: "dev", accountId: 7, readOnly: false },
       request,
       base: editBase,
       context: curatedContext(editBase.set, editBase.lookups ?? [], request),
@@ -981,11 +993,56 @@ describe("buildSchemeEditProposal: the rule test values of a system id change", 
     };
   }
 
-  function withRules(rules: Rule[], change: OneChange = RENAME) {
+  function withRules(rules: Rule[], change: OneChange = RENAME, identity?: Identity) {
     const outside = noOutside();
     outside.rules = READ(rules);
-    return buildWithOutside(change, outside);
+    return buildWithOutside(change, outside, identity);
   }
+
+  // Slice 13 Task 2: the Core error of R2, item 5. A patch of a rule whose actions have parameters can change an
+  // unrelated rule, so Assist does not make this change on live.
+  describe("the rules whose actions have parameters", () => {
+    const LIVE_USER: Identity = { environment: "live", accountId: 7, readOnly: false };
+    const action = (parameters: Rule["actions"][number]["parameters"]) => ({ actionId: 5, actionTypeId: 2, actionTypeName: "Refer", parameters });
+    const withActions = (item: Rule, actions: Rule["actions"]): Rule => ({ ...item, actions });
+    const plain = withActions(rule(31, "ShopName"), [action([])]);
+    const loaded = withActions(rule(32, "ShopName"), [action([]), action([{ parameterValueId: 8, name: "Reason", value: "Check" }])]);
+    // Core leaves out the actions of a rule in some reads, and the parser gives an empty list. Assist cannot tell then.
+    const unclear = rule(33, "ShopName");
+    const ID = "scheme-edit:live-rule-patch";
+
+    it("gives no steps on live, and one short reason that names each such rule", () => {
+      const { proposal, newSet, writePlan } = withRules([plain, loaded, unclear], RENAME, LIVE_USER);
+      expect(proposal.change.steps).toEqual([]);
+      expect(newSet).toBeUndefined();
+      expect(writePlan).toBeUndefined();
+      const issue = proposal.action.issues.find((item) => item.id === ID);
+      expect(issue).toMatchObject({ blocking: true, title: "Assist cannot make this change on live" });
+      expect(issue?.reason).toContain("Rule 32, Rule 33");
+      expect(issue?.reason).not.toContain("Rule 31");
+      expect(validateProposal(proposal, { readOnly: false }).map((item) => item.id)).toEqual([ID]);
+      // No issue says that a step changes a rule.
+      expect(proposal.action.issues.some((item) => /^Step \d/m.test(item.reason))).toBe(false);
+    });
+
+    it("gives the rules step on live when no action has a parameter", () => {
+      const { proposal } = withRules([plain], RENAME, LIVE_USER);
+      expect(proposal.change.steps.map((item) => item.operation)).toContain("rules.update");
+      expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
+    });
+
+    it("does not stop a change on live that patches no such rule", () => {
+      const other = withActions(rule(34, "Yes"), loaded.actions);
+      const { proposal } = withRules([other], RENAME, LIVE_USER);
+      expect(proposal.change.steps.map((item) => item.operation)).toEqual(["question-set.save", "question-set.publish"]);
+    });
+
+    it.each(["dev", "labs", "beta"] as const)("does not change %s", (environment) => {
+      const { proposal } = withRules([loaded, unclear], RENAME, { environment, accountId: 7, readOnly: false });
+      expect(proposal.change.steps.map((item) => item.operation)).toContain("rules.update");
+      expect(validateProposal(proposal)).toEqual([]);
+    });
+  });
 
   it("does not block a reference in a test value, and adds the rules step after the set save and Publish", () => {
     const { proposal } = withRules([rule(31, "ShopName"), rule(32, "[ShopName_Value] and [Amount]")]);
@@ -1052,7 +1109,7 @@ describe("buildSchemeEditProposal: the rule test values of a system id change", 
     const editBase = base({ set });
     const { proposal } = buildSchemeEditProposal({
       id: "scheme-edit-1",
-      identity: { environment: "dev", accountId: 7 },
+      identity: { environment: "dev", accountId: 7, readOnly: false },
       request,
       base: editBase,
       context: curatedContext(editBase.set, editBase.lookups ?? [], request),

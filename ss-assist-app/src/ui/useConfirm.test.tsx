@@ -22,6 +22,12 @@ function twoSteps(overrides: Partial<Proposal> = {}): Proposal {
   });
 }
 
+function liveSteps(): Proposal {
+  const { change } = twoSteps();
+  const destination = { environment: "live", base: "https://api.schemeserve.com", accountId: "1" } as const;
+  return twoSteps({ environment: "live", change: { steps: change.steps.map((step) => ({ ...step, destination })) } });
+}
+
 function done(message = "Saved"): StepRun {
   return vi.fn(async (): Promise<StepOutcome> => ({ state: "done", message }));
 }
@@ -127,7 +133,7 @@ describe("useConfirm", () => {
   it("runs once for one proposal, also after two calls in the same moment and after it finishes", async () => {
     const held = deferred<StepOutcome>();
     const first = vi.fn(() => held.promise);
-    const { result, rerender } = renderHook(() => useConfirm());
+    const { result, rerender } = renderHook(() => useConfirm({ readOnly: false }));
     const proposal = twoSteps();
 
     await act(async () => {
@@ -152,7 +158,7 @@ describe("useConfirm", () => {
 
   it("runs another proposal on its own", async () => {
     const first = done();
-    const { result } = renderHook(() => useConfirm());
+    const { result } = renderHook(() => useConfirm({ readOnly: false }));
     await act(async () => {
       await result.current.confirm(twoSteps({ id: "p1" }), fns(first), ALL_INCLUDED);
       await result.current.confirm(twoSteps({ id: "p2" }), fns(first), ALL_INCLUDED);
@@ -160,12 +166,24 @@ describe("useConfirm", () => {
     expect(first).toHaveBeenCalledTimes(2);
   });
 
-  it("runs no step of a proposal on live", async () => {
+  // Slice 13 Task 2.
+  it("runs a proposal on live when the session can write", async () => {
     const first = done();
-    const { result } = renderHook(() => useConfirm());
-    const live = twoSteps({ environment: "live" });
+    const { result } = renderHook(() => useConfirm({ readOnly: false }));
     await act(async () => {
-      expect(await result.current.confirm(live, fns(first), ALL_INCLUDED)).toBeUndefined();
+      expect(await result.current.confirm(liveSteps(), fns(first), ALL_INCLUDED)).toBeDefined();
+    });
+    expect(first).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["live", () => liveSteps()],
+    ["dev", () => twoSteps()],
+  ] as const)("runs no step on %s in a read-only session", async (_name, build) => {
+    const first = done();
+    const { result } = renderHook(() => useConfirm({ readOnly: true }));
+    await act(async () => {
+      expect(await result.current.confirm(build(), fns(first), ALL_INCLUDED)).toBeUndefined();
     });
     expect(first).not.toHaveBeenCalled();
     expect(result.current.runs.size).toBe(0);
@@ -175,7 +193,7 @@ describe("useConfirm", () => {
     const held = deferred<StepOutcome>();
     const first = vi.fn(() => held.promise);
     const other = done();
-    const { result } = renderHook(() => useConfirm());
+    const { result } = renderHook(() => useConfirm({ readOnly: false }));
 
     await act(async () => {
       void result.current.confirm(twoSteps({ id: "p1" }), fns(first), ALL_INCLUDED);
@@ -199,7 +217,7 @@ describe("useConfirm", () => {
 
   it("runs no step of a proposal with an issue", async () => {
     const first = done();
-    const { result } = renderHook(() => useConfirm());
+    const { result } = renderHook(() => useConfirm({ readOnly: false }));
     const blocked = twoSteps({
       action: { ...makeProposal().action, issues: [{ id: "x", title: "Blocked", reason: "Blocked", blocking: true }] },
     });
@@ -228,7 +246,7 @@ describe("useConfirm with a cleanup", () => {
       order.push("step 2");
       return { state: "done" };
     };
-    const { result } = renderHook(() => useConfirm());
+    const { result } = renderHook(() => useConfirm({ readOnly: false }));
     const proposal = twoSteps();
     await act(async () => {
       await result.current.confirm(proposal, fns(first, second), ALL_INCLUDED, cleanup);
@@ -244,7 +262,7 @@ describe("useConfirm with a cleanup", () => {
 
   it("adds the notes of the cleanup to the finished run, and keeps the step results", async () => {
     const cleanup = vi.fn(async (): Promise<RunNotes> => ({ notes: ["A plain note."], debugNotes: ["A debug note."] }));
-    const { result } = renderHook(() => useConfirm());
+    const { result } = renderHook(() => useConfirm({ readOnly: false }));
     const proposal = twoSteps();
     await act(async () => {
       await result.current.confirm(proposal, fns(done("First"), done("Second")), ALL_INCLUDED, cleanup);
@@ -269,7 +287,7 @@ describe("useConfirm with a cleanup", () => {
 
   it("calls the cleanup when a step throws, and when a step fails", async () => {
     const cleanup = vi.fn(async (): Promise<RunNotes> => ({ notes: [], debugNotes: [] }));
-    const { result } = renderHook(() => useConfirm());
+    const { result } = renderHook(() => useConfirm({ readOnly: false }));
     const throws: StepRun = async () => {
       throw new Error("boom");
     };
@@ -285,7 +303,7 @@ describe("useConfirm with a cleanup", () => {
     const cleanup = vi.fn(async (): Promise<RunNotes> => {
       throw new Error("boom");
     });
-    const { result } = renderHook(() => useConfirm());
+    const { result } = renderHook(() => useConfirm({ readOnly: false }));
     const proposal = twoSteps();
     await act(async () => {
       await result.current.confirm(proposal, fns(done("First"), done("Second")), ALL_INCLUDED, cleanup);
@@ -310,7 +328,7 @@ describe("useConfirm with a cleanup", () => {
       order.push("next step");
       return { state: "done" };
     };
-    const { result } = renderHook(() => useConfirm());
+    const { result } = renderHook(() => useConfirm({ readOnly: false }));
     await act(async () => {
       await result.current.confirm(twoSteps({ id: "p1" }), fns(done()), ALL_INCLUDED, cleanup);
     });
@@ -330,7 +348,7 @@ describe("useConfirm with a cleanup", () => {
     const held = deferred<StepOutcome>();
     const first = vi.fn(() => held.promise);
     const cleanup = vi.fn(async (): Promise<RunNotes> => ({ notes: ["Note."], debugNotes: [] }));
-    const { result, unmount } = renderHook(() => useConfirm());
+    const { result, unmount } = renderHook(() => useConfirm({ readOnly: false }));
     let run: Promise<unknown> = Promise.resolve();
     await act(async () => {
       run = result.current.confirm(twoSteps(), fns(first), ALL_INCLUDED, cleanup);

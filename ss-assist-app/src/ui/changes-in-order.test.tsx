@@ -7,6 +7,7 @@ import { lockUrls, lockRoutes } from "../../test/edit-lock-double";
 import { SEARCH_SIZE } from "../client/schemes";
 import type { OneChange } from "../domain/change/one-change";
 import { App } from "./App";
+import { startOnLive } from "../../test/live-sessions";
 import { pickProposal } from "../../test/history";
 
 // Changes in order. Spec: docs/specs/done/slice-2-scheme-edit.md, "Add a page, and changes in order".
@@ -18,7 +19,6 @@ import { pickProposal } from "../../test/history";
 const SESSION_URL = "/apps/assist/api/session";
 const ACT_URL = "/apps/assist/api/act";
 const DEV = "https://api.dev.schemeserve.com";
-const LIVE = "https://api.schemeserve.com";
 const MODEL = "@cf/zai-org/glm-5.3";
 const SCHEME_ID = 55;
 const SCHEME_NAME = "Synthetic cargo";
@@ -70,7 +70,7 @@ const TEXT = {
   otherSave: "Another change saved the question set first. Assist did not make a proposal for change 2 of 2.",
   retired: "Assist does not know if an earlier save landed. Assist did not make a proposal for change 2 of 2.",
   doesNotApply: "Change 2 of 3 does not apply to the question set. Assist did not make a proposal for change 3 of 3.",
-  live: "Live is read-only. Assist did not make a proposal for change 2 of 2.",
+  readOnly: "This session is read-only. Assist did not make a proposal for change 2 of 2.",
   noSave: "Change 1 of 2 needs no save, so Assist made a proposal for change 2 of 2 from the same question set.",
   sameSet: "Assist made this change from the same question set as change 1 of 2. This is the last change of your request.",
   skipNote: "This change needs no save, so Assist shows the next change now.",
@@ -115,12 +115,12 @@ function acts(...replies: OneChange[][]): FetchHandler {
 // A small SchemeServe double. The saved set is state: a save replaces it, unless a test gives its own handler.
 // Publish writes a new template row with a new id. After it, the saved read gives the published template, because
 // its row is newer than the saved file (QSA/DAL/QuestionSetsData.cs:213-217).
-function server(extra: Record<string, FetchHandler> = {}, base = DEV, environment: "dev" | "live" = "dev", initial: () => QuestionSetJson = validSet) {
+function server(extra: Record<string, FetchHandler> = {}, base = DEV, initial: () => QuestionSetJson = validSet) {
   let saved: Record<string, unknown> = initial();
   let published: Record<string, unknown> = initial();
   let nextId = 3002;
   const table: Record<string, FetchHandler> = {
-    [SESSION_URL]: () => json(200, { environment, accessGroup: "Administrators", userId: 42 }),
+    [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
     [`${base}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
     [`${base}/schemes/`]: () => json(200, page([scheme()])),
     [`${base}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
@@ -501,15 +501,29 @@ describe("changes in order", () => {
     expect(screen.queryByRole("heading", { name: /change 2 of 2/ })).toBeNull();
   });
 
-  it("drops the later change on live, where the session is read-only, and says why", async () => {
-    const api = await start(server({}, LIVE, "live"), "acme.schemeserve.com");
+  it("with a cookie session on live, shows change 2 after the save of change 1", async () => {
+    const api = server();
+    await startOnLive("cookie", api);
+    await openScheme();
     request();
     await proposal(2);
-    expect(await messages().findByText(TEXT.live)).toBeTruthy();
+    expect(part("Action").getByText(TEXT.next)).toBeTruthy();
+    fireEvent.click(confirmButton());
+    await proposal(3, LATER);
+    expect(posts(api)).toHaveLength(1);
+  });
+
+  it("with an own session on live, drops the later change and says why", async () => {
+    const api = server();
+    await startOnLive("own", api);
+    await openScheme();
+    request();
+    await proposal(2);
+    expect(await messages().findByText(TEXT.readOnly)).toBeTruthy();
     // The note of change 1 matches the conversation: no proposal follows.
     expect(part("Action").getByText(TEXT.dropNote)).toBeTruthy();
     expect(part("Action").queryByText(TEXT.next)).toBeNull();
-    expect(api.calls.filter((call) => call.url.startsWith(`${LIVE}/`)).every((call) => call.init.method === "GET")).toBe(true);
+    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/`)).every((call) => call.init.method === "GET")).toBe(true);
   });
 
   it("gives one save and one proposal for change 2 after a double click on Confirm", async () => {
@@ -643,7 +657,7 @@ describe("the coverage of a request kind, in changes in order", () => {
   }
 
   it("shows the same coverage on proposal 3, after the save of a new first page, as on proposal 2", async () => {
-    await start(server({ [ACT_URL]: acts([FIRST_PAGE, TO_TEXT]) }, DEV, "dev", yesNoSet));
+    await start(server({ [ACT_URL]: acts([FIRST_PAGE, TO_TEXT]) }, DEV, yesNoSet));
     request(YES_NO_REQUEST);
     await proposal(2, YES_NO_REQUEST);
     const summary = "Yes/No: 1 question and 1 column match. The planned changes cover 1 of 2.";
