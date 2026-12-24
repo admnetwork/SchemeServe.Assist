@@ -45,13 +45,18 @@ type FakeOptions = {
   // Holds the answer of the person to the browser.
   wait?: Promise<void>;
   types?: readonly string[];
-  // False: a second recorder on the same stream throws.
-  together?: boolean;
+  // What a second recorder on the same stream does. false: start() throws. "events": it gives an error event and stops, and it
+  // never starts.
+  together?: boolean | "events";
+  // The clock of the browser. It goes on while a test holds the timers of the page.
+  later?: (run: () => void, ms: number) => void;
+  // The first recorder gives no stop event.
+  losesStop?: boolean;
   policy?: boolean;
   bytes?: number;
 };
 
-export function fakeMicrophone({ refuse, wait, types = ["audio/webm;codecs=opus", "audio/mp4"], together = true, policy = true, bytes = 0 }: FakeOptions = {}): FakeMicrophone {
+export function fakeMicrophone({ refuse, wait, types = ["audio/webm;codecs=opus", "audio/mp4"], together = true, later = (run, ms) => void setTimeout(run, ms), losesStop = false, policy = true, bytes = 0 }: FakeOptions = {}): FakeMicrophone {
   const tracks: FakeTrack[] = [];
   const recorders: FakeRecorder[] = [];
 
@@ -73,10 +78,18 @@ export function fakeMicrophone({ refuse, wait, types = ["audio/webm;codecs=opus"
     start(): void {
       if (this.state !== "inactive") throw new DOMException("state", "InvalidStateError");
       if (this.track.readyState === "ended") throw new DOMException("ended", "NotSupportedError");
-      if (!together && recorders.some((other) => other.state === "recording")) throw new DOMException("busy", "NotSupportedError");
+      const isBusy = recorders.some((other) => other.state === "recording");
+      if (together === false && isBusy) throw new DOMException("busy", "NotSupportedError");
       this.state = "recording";
+      if (together === "events" && isBusy) {
+        later(() => {
+          this.dispatchEvent(new Event("error"));
+          this.end();
+        }, STOP_MS);
+        return;
+      }
       this.track.onEnd.add(this.end);
-      setTimeout(() => {
+      later(() => {
         if (this.state !== "recording") return;
         this.from = Date.now();
         this.mimeType = this.options.mimeType ?? types[0];
@@ -93,9 +106,9 @@ export function fakeMicrophone({ refuse, wait, types = ["audio/webm;codecs=opus"
       this.state = "inactive";
       this.track.onEnd.delete(this.end);
       const parts = this.from === 0 ? [] : [new Uint8Array([0x1a, 0x45, 0xdf, 0xa3]), JSON.stringify({ from: this.from, to: Date.now() }), new Uint8Array(bytes)];
-      setTimeout(() => {
+      later(() => {
         this.dispatchEvent(Object.assign(new Event("dataavailable"), { data: new Blob(parts, { type: this.mimeType }) }));
-        this.dispatchEvent(new Event("stop"));
+        if (!losesStop || recorders[0] !== (this as FakeRecorder)) this.dispatchEvent(new Event("stop"));
       }, STOP_MS);
     };
   }

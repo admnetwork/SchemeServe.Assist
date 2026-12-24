@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { turnChatOn } from "../../../test/chat-page";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { fakeMicrophone, type FakeMicrophone } from "../../../test/fake-recorder";
+import { question, setWithPages } from "../../../test/question-set-builder";
 import { App } from "../App";
 import { VOICE_TEXT } from "./useDictation";
 
@@ -11,6 +12,8 @@ import { VOICE_TEXT } from "./useDictation";
 
 const DATA = "ss-assist.chat-data";
 const undo: (() => void)[] = [];
+// SchemeServe answers 401 from now on.
+let sessionOver = false;
 
 function giveMicrophone(): FakeMicrophone {
   const mic = fakeMicrophone();
@@ -23,10 +26,19 @@ function giveMicrophone(): FakeMicrophone {
   return mic;
 }
 
+const page = (items: unknown[]) => ({ skip: 0, size: 100, sortBy: null, sortDirection: 0, totalItemCount: items.length, items });
+const SCHEME = { schemeId: 55, name: "Synthetic cargo", description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7 };
+const SET = setWithPages([{ ...question("Loss"), text: "What is the EML of the cargo?" }]);
+
 async function start(text = "The roof is flat.") {
   const api = fakeFetch((url) => {
     if (url === "/apps/assist/api/session") return json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 });
     if (url.endsWith("/users/self")) return json(200, { firstname: "Test", surname: "Person" });
+    if (sessionOver && !url.startsWith("/")) return json(401, {});
+    if (url.includes("/schemes/?")) return json(200, page([SCHEME]));
+    if (url.includes("/schemes/55")) return json(200, SCHEME);
+    if (url.includes("/questionsets/scheme/")) return json(200, SET);
+    if (url.includes("/datalookups/")) return json(200, page([]));
     if (url === "/apps/assist/api/transcribe") return json(200, { text, audioMs: 1000, speechMs: 1000 });
     return json(404, {});
   });
@@ -41,6 +53,7 @@ const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resol
 
 beforeEach(() => {
   localStorage.clear();
+  sessionOver = false;
   undo.push(turnChatOn());
 });
 afterEach(() => {
@@ -85,5 +98,44 @@ describe("the microphone of the composer", () => {
     expect(mic.isOn()).toBe(false);
     expect(routes()).toEqual(["/apps/assist/api/transcribe"]);
     expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  async function find() {
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  }
+
+  it("goes on when a scheme opens, and uses the names of that scheme", async () => {
+    const mic = giveMicrophone();
+    const { api } = await start();
+    fireEvent.click(screen.getByRole("radio", { name: "Use real data" }));
+    fireEvent.click(microphone() as HTMLButtonElement);
+    await wait(100);
+    await find();
+    fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 55" }));
+    await screen.findByRole("heading", { name: /Open Synthetic cargo/ });
+    expect(mic.isOn()).toBe(true);
+    expect(screen.getByText(/^Recording$/)).toBeTruthy();
+    fireEvent.click(microphone() as HTMLButtonElement);
+    await waitFor(() => expect(box().value).toBe("The roof is flat."));
+    const sent = api.calls.filter((call) => call.url.endsWith("/transcribe")).map((call) => JSON.parse(String(call.init.body)) as { names: string[] });
+    expect(sent.map(({ names }) => names)).toEqual([["EML"]]);
+  });
+
+  it("stops when the session ends, and sends no audio", async () => {
+    const mic = giveMicrophone();
+    const { routes } = await start();
+    fireEvent.click(screen.getByRole("radio", { name: "Use real data" }));
+    fireEvent.click(microphone() as HTMLButtonElement);
+    await wait(100);
+    expect(mic.isOn()).toBe(true);
+    sessionOver = true;
+    await find();
+    await waitFor(() => expect(microphone()).toBeNull());
+    expect(mic.tracks.map((track) => track.readyState)).toEqual(["ended"]);
+    await wait(50);
+    expect(mic.recorders.every((recorder) => recorder.state === "inactive")).toBe(true);
+    expect(routes()).toEqual([]);
   });
 });

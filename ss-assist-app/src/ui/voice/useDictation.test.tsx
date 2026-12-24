@@ -33,10 +33,10 @@ function start({ replies = [], mic = fakeMicrophone(), draft = "", ...rest }: Se
     return replies[bodies.length - 1]?.(body) ?? heard(`Text ${bodies.length}.`);
   });
   const sent = vi.fn();
-  function Box({ schemeId }: { schemeId?: number }) {
+  function Box({ item }: { item?: number }) {
     const [value, setValue] = useState(draft);
     const input = useRef<HTMLTextAreaElement>(null);
-    const dictation = useDictation({ session, fetch: api.fetch, value, onValue: setValue, schemeId, names: () => rest.names ?? [], blocked: rest.blocked, browser: mic.browser });
+    const dictation = useDictation({ session, fetch: api.fetch, value, onValue: setValue, item, names: () => rest.names ?? [], blocked: rest.blocked, browser: mic.browser });
     return (
       <form onSubmit={sent}>
         <textarea ref={input} aria-label="Box" value={value} onChange={(event) => setValue(event.target.value)} />
@@ -45,8 +45,8 @@ function start({ replies = [], mic = fakeMicrophone(), draft = "", ...rest }: Se
       </form>
     );
   }
-  const view = render(<Box schemeId={55} />);
-  return { mic, bodies, signals, api, sent, session, view, open: (schemeId: number) => view.rerender(<Box schemeId={schemeId} />) };
+  const view = render(<Box item={55} />);
+  return { mic, bodies, signals, api, sent, session, view, open: (item: number) => view.rerender(<Box item={item} />) };
 }
 
 const box = () => screen.getByLabelText("Box") as HTMLTextAreaElement;
@@ -172,6 +172,17 @@ describe("a long talk", () => {
     expect(box().value).toBe("First. Second.");
   });
 
+  it("puts the whole number in the place of the number that the cut broke", async () => {
+    start({ draft: "After", replies: [() => heard("The sum insured is 1"), () => heard("sum insured is 100,000 pounds.")] });
+    act(() => {
+      box().focus();
+      box().setSelectionRange(0, 0);
+    });
+    await talk(70_000);
+    expect(box().value).toBe("The sum insured is 100,000 pounds. After");
+    expect(box().selectionStart).toBe(34);
+  });
+
   it("does not send a next part that holds only the overlap", async () => {
     const { bodies, mic } = start();
     await talk(59_000);
@@ -240,6 +251,16 @@ describe("a part with no text or a failure", () => {
     expect(screen.getByText("free")).toBeTruthy();
   });
 
+  it("joins only two parts that follow each other", async () => {
+    const no = () => json(503, { error: "unavailable" });
+    start({ replies: [no, no, () => heard("the limit is five."), () => heard("Check the limit")] });
+    await talk(130_000);
+    await press("Throw away part 2");
+    await press("Try again, part 1");
+    await pass(100);
+    expect(box().value).toBe("Check the limit the limit is five.");
+  });
+
   it.each([
     [422, "unreadable-audio"],
     [415, "unsupported_type"],
@@ -269,7 +290,7 @@ describe("a part with no text or a failure", () => {
 
 describe("the microphone goes off", () => {
   it.each([
-    ["another scheme", (page: ReturnType<typeof start>) => page.open(66)],
+    ["another item", (page: ReturnType<typeof start>) => page.open(66)],
     ["the end of the page", (page: ReturnType<typeof start>) => page.view.unmount()],
     ["a page that the browser hides", () => void window.dispatchEvent(new Event("pagehide"))],
     ["Throw away", () => void fireEvent.click(screen.getByRole("button", { name: "Throw away the recording" }))],
@@ -286,12 +307,12 @@ describe("the microphone goes off", () => {
     expect(page.mic.recorders.every((recorder) => recorder.state === "inactive")).toBe(true);
   });
 
-  it("says why after another scheme, and the next recording works", async () => {
+  it("says why after another item, and the next recording works", async () => {
     const { open, mic } = start({ replies: [() => heard("New.")] });
     await press("Microphone");
     await pass(1000);
     open(66);
-    expect(alerts()).toContain(VOICE_TEXT.otherScheme);
+    expect(alerts()).toContain(VOICE_TEXT.otherItem);
     await talk(2000);
     expect(box().value).toBe("New.");
     expect(mic.isOn()).toBe(false);
