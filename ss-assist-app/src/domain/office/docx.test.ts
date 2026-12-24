@@ -49,6 +49,17 @@ const FULL: DocxDocument = {
 };
 
 describe("writeDocx: the parts", () => {
+  it("shows the header text on each page", () => {
+    const parts = partsOf({ ...FULL, header: "Synthetic & made up" });
+    expect(textOf(parts["word/header1.xml"].documentElement)).toBe("Synthetic & made up");
+    const section = all(parts["word/document.xml"], "sectPr")[0];
+    const reference = section.firstElementChild!;
+    expect(reference.localName).toBe("headerReference");
+    const id = reference.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id");
+    const target = [...parts["word/_rels/document.xml.rels"].documentElement.children].find((one) => one.getAttribute("Id") === id);
+    expect(target?.getAttribute("Target")).toBe("header1.xml");
+  });
+
   it("holds only the parts that the document needs", () => {
     expect(Object.keys(unzipSync(writeDocx(FULL))).sort()).toEqual([
       "[Content_Types].xml",

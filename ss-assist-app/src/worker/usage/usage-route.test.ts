@@ -132,6 +132,10 @@ const CASES: Record<RouteTask, () => Case> = {
     body: { pageTitle: "Property", pageId: null, section: { title: "Property", text: "Ask the year built." }, index: { pages: [], otherNames: [] } },
     step: glm({}),
   }),
+  "write-submission": () => ({
+    body: { style: "tidy", section: "Property", items: [{ id: "a1", label: "Roof", kind: "text", values: ["Slate"], row: null }], again: null },
+    step: glm({}),
+  }),
   echo: () => ({ body: { message: "Say hello", sources: [] }, step: glm("Hello.") }),
 };
 

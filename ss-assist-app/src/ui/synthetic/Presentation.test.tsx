@@ -1,0 +1,114 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { smallSet } from "../../../test/outcome-scheme";
+import { App } from "../App";
+import { downloadFile } from "../bundle/download";
+
+// The presentation of an answer set in the page (slice 13 Task 38). All names, values, and ids are made up.
+
+vi.mock("../bundle/download", () => ({ downloadFile: vi.fn() }));
+
+const SCHEME = { schemeId: 40001, name: "Synthetic homes", description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, insurers: [], viaAgent: false };
+type Item = { id: string; label: string; values: string[]; row: { table: string; number: number } | null };
+type Body = { task: string; items: Item[] };
+// One list for each row, and one for the other answers. The words are those of the question.
+function blocksOf({ items }: Body, leave: (item: Item) => boolean = () => false) {
+  const key = ({ row }: Item) => (row === null ? "" : `${row.table} ${row.number}`);
+  return [...new Set(items.map(key))].map((title) => ({ kind: "list", title: title || null, statements: items.filter((item) => key(item) === title && !leave(item)).map(({ id, label, values }) => ({ text: `${label}: ${values.join(" ")}`, ids: [id] })) })).filter(({ statements }) => statements.length > 0);
+}
+
+function server(answer: (body: Body) => Response | Promise<Response>) {
+  return fakeFetch((url, init) => {
+    const { pathname, search } = new URL(url, "http://localhost");
+    if (pathname === "/apps/assist/api/act") return answer(JSON.parse(String(init.body)) as Body);
+    if (pathname === "/apps/assist/api/session") return json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 });
+    if (pathname === "/users/self") return json(200, { firstname: "Test", surname: "Person" });
+    if (pathname.startsWith("/questionsets/scheme/")) return json(200, { ...smallSet(), schemeId: 40001 });
+    if (pathname.startsWith("/rules")) return json(200, []);
+    if (pathname === "/schemes/" && search !== "") return json(200, { skip: 0, size: 20, sortBy: null, sortDirection: "ASC", totalItemCount: 1, items: [SCHEME] });
+    if (pathname.startsWith("/schemes/")) return json(200, SCHEME);
+    return json(200, { totalItemCount: 0, items: [] });
+  });
+}
+const panel = () => within(screen.getByRole("region", { name: "Proposal" }));
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+const good = (body: Body) => json(200, { blocks: blocksOf(body), model: "glm", durationMs: 5, issues: [] });
+
+async function makeSet(answer: Parameters<typeof server>[0]) {
+  const api = server(answer);
+  render(<App page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} fetch={api.fetch} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Open or find" }));
+  fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  press("Find");
+  fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic homes, id 40001" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Make answer sets" })).toHaveProperty("disabled", false));
+  press("Make answer sets");
+  await panel().findByLabelText("Outcome");
+  press("Make");
+  await panel().findByRole("button", { name: "Write the presentation of answer set 1" }, { timeout: 8_000 });
+  return api;
+}
+const write = () => press("Write the presentation of answer set 1");
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.mocked(downloadFile).mockClear();
+});
+afterEach(cleanup);
+
+describe("the presentation of an answer set", () => {
+  it("writes and proves the text, shows each section, and downloads both files", { timeout: 20_000 }, async () => {
+    const api = await makeSet(good);
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    write();
+    expect(await panel().findByText("Assist found each answer in the text.")).toBeTruthy();
+    expect(within(panel().getByRole("list", { name: "Sections of answer set 1" })).getAllByText("Passed").length).toBeGreaterThan(0);
+    press("Download Markdown");
+    press("Download DOCX");
+    const names = vi.mocked(downloadFile).mock.calls.map(([name]) => name);
+    expect(names).toEqual([expect.stringMatching(/^synthetic-submission-40001-set-1-\d{4}-\d{2}-\d{2}\.md$/), expect.stringMatching(/\.docx$/)]);
+    expect(new TextDecoder().decode(vi.mocked(downloadFile).mock.calls[0]![1])).toContain("Synthetic");
+    expect(JSON.stringify(setItem.mock.calls)).not.toContain("BuildingSum");
+    expect(api.calls.every(({ url, init }) => (init.method ?? "GET") === "GET" || url.startsWith("/apps/assist/"))).toBe(true);
+    setItem.mockRestore();
+  });
+
+  it("names each answer that failed the proof, and still gives the download", { timeout: 20_000 }, async () => {
+    await makeSet((body) => json(200, { blocks: blocksOf(body, ({ label }) => /ClaimsYN|Claims YN/.test(label)), model: "glm", durationMs: 5, issues: [] }));
+    write();
+    expect(await panel().findByText(/^This document failed the check of Assist\./)).toBeTruthy();
+    expect(within(panel().getByRole("list", { name: "Answers that failed the check" })).getByText(/Claims ?YN/)).toBeTruthy();
+    press("Download Markdown");
+    expect(vi.mocked(downloadFile).mock.calls[0]![0]).toMatch(/-failed-check\.md$/);
+  });
+
+  it("stops the work, and keeps the document when the person shows another view", { timeout: 20_000 }, async () => {
+    let calls = 0;
+    await makeSet(() => {
+      calls += 1;
+      return new Promise<Response>(() => undefined);
+    });
+    write();
+    press("Stop the presentation of answer set 1");
+    expect(await panel().findByText(/^You stopped the work/)).toBeTruthy();
+    const before = calls;
+    press("Open or find");
+    press("Make answer sets");
+    expect(await panel().findByText(/^You stopped the work/)).toBeTruthy();
+    expect(calls).toBe(before);
+  });
+
+  it("offers the tidy and the untidy style", { timeout: 20_000 }, async () => {
+    const styles: string[] = [];
+    await makeSet((body) => {
+      styles.push((body as unknown as { style: string }).style);
+      return good(body);
+    });
+    fireEvent.change(panel().getByLabelText("Style of answer set 1"), { target: { value: "untidy" } });
+    write();
+    await panel().findByText("Assist found each answer in the text.");
+    expect(new Set(styles)).toEqual(new Set(["untidy"]));
+  });
+});
