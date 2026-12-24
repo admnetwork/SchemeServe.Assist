@@ -878,11 +878,16 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
 
 **Description:** A model makes the checklist from the text that code cannot read. Each item quotes the words that it comes from, and code checks that the quote is in the text. The same call reads conditions in plain words, such as "Required for blocks and HMOs", and names the question and the answers. Code checks that both exist. A long text with no headings gets sections of a safe size, and no part is lost. For each part that Assist does not build, the view gives the reason, and says what the underwriter can add to the specification.
 
+**Reuse from data ingestion (slice 5):** the specification build already uses the same PDF reader. Data ingestion has the same problem and solves it in this way: a model gives each fact with an exact quote, and code drops a fact whose quote is not in the text. `quoteMatcher` in `src/domain/ingest/facts.ts` finds the quote, also when the PDF breaks its lines. `SubmissionSource.tsx` shows the place in the document. Use both here, so that each question and each reason can take the underwriter to its words in the specification.
+
+**Idea from Nic, for a check of inferred conditions:** the model says which words gave the condition, such as "blocks" for the option "Block of flats". Code accepts this when the words share a stem with exactly one option of that question. When two options fit, such as "flats" for "Flat" and "Block of flats", or when the text has a negative word, code asks the underwriter. This only confirms a condition that the model built. It never makes one. It is an idea and not a criterion of this task.
+
 **Acceptance criteria:**
 - [ ] The E4 specification in plain language, with no table and no numbered heading, as a PDF, gives a build. The same answer key scores it, so the two results compare directly.
 - [ ] Nic or Ben sets the pass marks for this form. A right reason or a clear question to the underwriter is a good result.
 - [ ] Each item of the checklist has a quote that is in the text. Code refuses an item with no such quote.
 - [ ] No part of the text is lost: each part is built, or the view names it with a reason.
+- [ ] From a question or a reason, the underwriter can go to its words in the specification.
 - [ ] A PDF of scanned pages gives a clear message, or uses the page reader of slice 5.
 
 **Verification:**
