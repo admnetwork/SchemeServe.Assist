@@ -1,0 +1,151 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, renderHook, screen, waitFor, act } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { callOf, done, reply, say, storedChoice, turnChatOn } from "../../test/chat-page";
+import { fakeAccessToken, fakeFetch, json } from "../../test/fake-fetch";
+import { makeProposal, makeStep } from "../../test/make-proposal";
+import { openCookieSession } from "../client/cookie-session";
+import type { Session } from "../client/session";
+import { sessionLog } from "../client/session-log";
+import type { ChatEvent } from "../domain/chat/stream";
+import { LoopWorkspace } from "./LoopWorkspace";
+import { useConfirm, type StepFn } from "./useConfirm";
+import { createJobs } from "./usage/job";
+import { sendAudio } from "./voice/send-audio";
+
+// The session log of the steps, the chat, and the microphone (slice 13 Task 21). All names and values are made up.
+
+const CHAT_URL = "/apps/assist/api/chat";
+const CLIENT = "Zebedee Quill";
+const CLIENT_TEXT = /zebedee|quill/i;
+
+function devSession(): Session {
+  const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
+  if (!opened.ok) throw new Error("no session");
+  return opened.session;
+}
+
+const linesOf = (session: Session) => sessionLog(session).lines.map(({ at: _at, ms: _ms, ...rest }) => rest);
+const toolLines = (session: Session) => linesOf(session).filter(({ action }) => action === "tool");
+
+let chatOff: () => void;
+beforeEach(() => {
+  chatOff = turnChatOn();
+  localStorage.setItem("ss-assist.chat-data", storedChoice("real"));
+});
+afterEach(() => {
+  cleanup();
+  chatOff();
+  localStorage.clear();
+  sessionStorage.clear();
+  vi.restoreAllMocks();
+});
+
+describe("the steps of a write", () => {
+  const steps = () =>
+    makeProposal({
+      title: CLIENT,
+      change: { steps: [makeStep({ n: 1, target: CLIENT }), makeStep({ n: 2, target: CLIENT, dependsOn: [1] }), makeStep({ n: 3, target: CLIENT })] },
+    });
+  const runs: StepFn[] = [
+    { operation: "update", run: async () => ({ state: "failed", message: `SchemeServe refused ${CLIENT}` }) },
+    { operation: "update", run: async () => ({ state: "done", message: CLIENT }) },
+    { operation: "update", run: async () => Promise.reject(new Error(CLIENT)) },
+  ];
+
+  it("adds one line for each step, with its state and no text of it", async () => {
+    const session = devSession();
+    const { result } = renderHook(() => useConfirm(session.identity, session));
+    await act(async () => void (await result.current.confirm(steps(), runs, () => true)));
+    expect(linesOf(session)).toEqual([
+      { action: "step", stage: "update", code: "step-failed" },
+      { action: "step", stage: "update", code: "step-not-run" },
+      { action: "step", stage: "update", code: "step-outcome-unknown" },
+    ]);
+    expect(JSON.stringify(sessionLog(session))).not.toMatch(CLIENT_TEXT);
+  });
+
+  it("does the write also when the log fails", async () => {
+    const session = devSession();
+    const { result } = renderHook(() => useConfirm(session.identity, session));
+    vi.spyOn(performance, "now").mockImplementation(() => {
+      throw new Error("synthetic");
+    });
+    let run: Awaited<ReturnType<typeof result.current.confirm>>;
+    await act(async () => void (run = await result.current.confirm(steps(), [runs[1], runs[1], runs[1]], () => true)));
+    expect(run!.result.steps.map(({ state }) => state)).toEqual(["done", "done", "done"]);
+    expect(linesOf(session)).toEqual([]);
+  });
+});
+
+describe("the chat", () => {
+  async function talk(replies: (ChatEvent[] | Response)[], text = "Hello") {
+    const session = devSession();
+    let n = 0;
+    const api = fakeFetch((url) => {
+      if (url !== CHAT_URL) return url.startsWith("/") ? new Response(null, { status: 204 }) : json(500, { message: CLIENT });
+      const next = replies[n++];
+      return next instanceof Response ? next : reply(...(next ?? [say(CLIENT), done()]));
+    });
+    render(<LoopWorkspace session={session} fetch={api.fetch} onSessionEnded={() => undefined} chat />);
+    const composer = await screen.findByLabelText("Message to Assist");
+    fireEvent.change(composer, { target: { value: text } });
+    fireEvent.keyDown(composer, { key: "Enter" });
+    await waitFor(() => expect(screen.getByTestId("chat-status").textContent).toMatch(/complete|failed|paused/));
+    return { session, api };
+  }
+
+  it("adds one line for each tool call, with no argument, no result, and no name of the model", async () => {
+    const { session, api } = await talk(
+      [[done(callOf("c1", "find_scheme", { text: CLIENT }), callOf("c2", "Zebedee_Quill", { name: CLIENT }), callOf("c3", "read_question_set", { [CLIENT]: CLIENT }))]],
+      `Tell me about ${CLIENT}`,
+    );
+    expect(toolLines(session)).toEqual([
+      { action: "tool", stage: "find_scheme", status: 500, code: "http" },
+      { action: "tool", stage: "unknown-tool", code: "refused" },
+      { action: "tool", stage: "read_question_set", code: "refused" },
+    ]);
+    expect(linesOf(session)).toContainEqual(expect.objectContaining({ route: "GET /schemes", status: 500, code: "http" }));
+    expect(JSON.stringify(sessionLog(session))).not.toMatch(CLIENT_TEXT);
+    // The log goes nowhere: no request and no usage event has a line of it, and no storage has it.
+    const sent = JSON.stringify(api.calls.map(({ init }) => init.body ?? ""));
+    const stored = JSON.stringify([{ ...localStorage }, { ...sessionStorage }]);
+    for (const part of ["unknown-tool", "GET /schemes", '"at":', '\\"at\\":']) for (const text of [sent, stored]) expect(text).not.toContain(part);
+  });
+
+  it("gives the code of a reply that failed inside the stream", async () => {
+    const { session } = await talk([[say(CLIENT), { type: "error", error: "time-limit" } as ChatEvent]]);
+    expect(linesOf(session)).toContainEqual({ action: "chat", stage: "reply", code: "time-limit", correlationId: expect.any(String) });
+    expect(JSON.stringify(sessionLog(session))).not.toMatch(CLIENT_TEXT);
+  });
+
+  it("answers also when the log fails", async () => {
+    const push = vi.spyOn(Object, "freeze").mockImplementation(((value: unknown) => {
+      if (typeof value === "object" && value !== null && "action" in value && "stage" in value) throw new Error("synthetic");
+      return value;
+    }) as typeof Object.freeze);
+    const { session } = await talk([[done(callOf("c1", "find_scheme", { text: "a" }))]]);
+    expect(screen.getByTestId("chat-status").textContent).toBe("The reply is complete.");
+    push.mockRestore();
+    expect(linesOf(session)).toEqual([]);
+  });
+});
+
+describe("the microphone", () => {
+  it("keeps no audio, no name, and no transcript", async () => {
+    const session = devSession();
+    let status = 200;
+    const api = fakeFetch(() => json(status, status === 200 ? { text: CLIENT, audioMs: 1, speechMs: 1 } : { error: "unreadable-audio", message: CLIENT }));
+    const jobs = createJobs("voice", session, api.fetch);
+    const job = jobs.open();
+    const part = { blob: new Blob([CLIENT]), type: "audio/webm" };
+    const { signal } = new AbortController();
+    expect(await sendAudio(jobs.send(job), part, [CLIENT], signal)).toMatchObject({ ok: true, answer: { text: CLIENT } });
+    status = 422;
+    expect(await sendAudio(jobs.send(job), part, [CLIENT], signal)).toEqual({ ok: false, problem: "unreadable-audio" });
+    await waitFor(() => expect(linesOf(session)).toHaveLength(2));
+    const line = { action: "model", stage: "voice", route: "POST /apps/assist/api/transcribe", correlationId: job.jobId };
+    expect(linesOf(session)).toEqual([{ ...line, status: 200 }, { ...line, status: 422, code: "unreadable-audio" }]);
+    expect(JSON.stringify(sessionLog(session))).not.toMatch(CLIENT_TEXT);
+  });
+});
