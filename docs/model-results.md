@@ -963,10 +963,10 @@ The probe asks if GLM 5.3 can carry the chat of slice 13 (Task 5). It has no sco
 | Model | `@cf/zai-org/glm-5.3` |
 | Method | `stream: true` with four function tools and `tool_choice` `auto`. No output cap. |
 | Run by | An agent session, through the eval Worker (`pnpm eval:chat-probe`). |
-| Prompt hash | `cbf14f354934c0b8695cb93b19424c84cb305e52a54c81770d32a5c529bc040e` |
-| Calls | 79, all ok: 15 answers, 15 conversations of 4 calls, 3 answers without the token option, and one long reply. Three smoke calls came before them. |
+| Prompt hash | `cbf14f354934c0b8695cb93b19424c84cb305e52a54c81770d32a5c529bc040e`. Long reply 2: `b40157dcf1392aaf8ab73c5e8591c2797ec0d23e3d6129123d12b2ce3cf3b9bb` |
+| Calls | 80, all ok: 15 answers, 15 conversations of 4 calls, 3 answers without the token option, and two long replies. Three smoke calls came before them. |
 | Pacing | One call at a time, with 3.5 s or more between two starts. The order of the efforts changed in each run. |
-| Raw results | `inputs/eval-runs/2026-12-24-chat-probe/` and `inputs/eval-runs/2026-12-24-chat-probe-smoke/` |
+| Raw results | `inputs/eval-runs/2026-12-24-chat-probe/`, `inputs/eval-runs/2026-12-24-chat-probe-long2/`, and `inputs/eval-runs/2026-12-24-chat-probe-smoke/` |
 
 The scheme and each tool result are made up.
 
@@ -977,8 +977,8 @@ The scheme and each tool result are made up.
 | Does `stream` work with `tools`? | Yes | All 42 replies with a tool call that were long enough to measure came in parts, over 0.05 to 0.87 s. Three more replies had 14 tokens in one or two parts, which is too short to measure. In all 15 plain answers with tools on offer, the text came in many parts, about 30 for each answer. |
 | Can one reply hold text and several calls? | Yes | The first reply of all 15 conversations held a sentence and more than one call. |
 | Does a `tool` message work over three rounds? | Yes | All 15 conversations passed three rounds. Each one gave a code that only the last tool result held. |
-| Does the last part of a stream hold the token counts? | Yes | 76 of 76 streams with `stream_options.include_usage`, and 3 of 3 without it. |
-| Does a stream at `max` pass 235 seconds? | Not proven | The one long reply ended by itself after 187.1 s. See [The long reply](#the-long-reply). |
+| Does the last part of a stream hold the token counts? | Yes | 77 of 77 streams with `stream_options.include_usage`, and 3 of 3 without it. |
+| Does a stream at `max` pass 235 seconds? | Yes | The second long reply streamed for 933.3 s and ended by itself. See [The long reply](#the-long-reply). |
 
 ### Times
 
@@ -999,11 +999,13 @@ The question asked for a guide of 250 questions at `max`, with no tools.
 | Run | First text | Total | Tokens in | Tokens out | Result |
 |---|---|---|---|---|---|
 | 1 | 167.0 s | 187.1 s | 317 | 29,374 | A normal end. The model wrote 27 of the 250 questions and offered the others in later messages. |
-| 2, with a larger question | Not run yet | | | | |
+| 2, with a larger question | 641.5 s | 933.3 s | 567 | 271,379 | A normal end. The model wrote all 200 cases. |
 
 - The model gave only reasoning for the first 167 s. The reasoning parts never stopped for more than 0.3 s.
 - The model chose to stop. No limit cut the reply.
-- Run 2 asks for 200 worked premium cases, so its prompt hash is different.
+- Run 2 asks for 200 worked premium cases, so its prompt hash is different. Its parts never stopped for more than 0.4 s.
+- Run 2 used 108,624 neurons, which is about 1.19 USD at the price in `src/domain/usage/rates.ts`.
+- Other programs used the computer during run 2. Its times come from the platform, but they are one sample.
 
 ### The stream shape
 
@@ -1024,16 +1026,17 @@ No reply had content in another shape. No tool call had broken arguments or no i
 - The prompt cache was warm. In the median, 576 of the 643 tokens came from the cache. The first message of a real chat can have fewer cached tokens.
 - The questions are easy. They need little reasoning, so the efforts are closer together here than for a hard question.
 - Each tool takes one text argument. The probe does not test nested arguments, which failed with `tools` in E1 and E6.
-- Only one long call ran, and it did not reach 235 s.
+- Only two long calls ran, one of them past 235 s. Both went through the eval Worker on a computer. A deployed Worker can have another limit.
 - The runs show times and shapes. They do not show the quality of an answer. E7 measures that.
 
 ### What it means for the product
 
 - The chat can stream its text and its tool calls in one request. It does not need the fallback that shows a reply only when it is complete.
-- At `max`, a hard question can show only reasoning for almost three minutes. So the chat must show that the model is thinking, with the time so far. The reasoning parts come all the time, so the browser can tell a busy model from a dead stream.
+- At `max`, a hard question can show only reasoning for almost three minutes, and a very large one for more than ten. So the chat must show that the model is thinking, with the time so far. The reasoning parts come all the time, so the browser can tell a busy model from a dead stream.
 - A normal end does not prove a complete answer. The model can do a part of a large task and offer the rest. A large task needs units with a coverage check, as in the other slices.
 - The adapter must take the token total from the last part. If a stream is cut, only the sum of the parts is available.
-- The time limit of a Deep reply stays open until the second long call. The chat must handle a stream that stops near 235 s.
+- A streamed reply can run far past 235 s. The calls that failed near 235 s in the earlier evaluations did not stream. The chat must still handle a stream that stops early.
+- One very large Deep reply can cost more than 1 USD. The person must be able to stop it at any time.
 
 ## Choices
 
