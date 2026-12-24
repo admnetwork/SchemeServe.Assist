@@ -45,10 +45,20 @@ describe("scoreSuggestions", () => {
   });
 });
 
+describe("suggestionsText", () => {
+  it("gives the words of the model for a quote that is not in the specification, and the question that is the same", () => {
+    const [first, second] = [SUGGESTED[1]!, SUGGESTED[2]!];
+    const text = suggestionsText({ state: "ok", durationMs: 0, promptTokens: 0, completionTokens: 0, score: score([{ ...first, quote: "Refer each zebra" }, second, second]) }).join("\n");
+    expect(text).toContain('quote. Not in the specification: "Refer each zebra"');
+    expect(text).toContain(`repeated: "${second.question}"`);
+  });
+});
+
 describe("the hashes", () => {
   it("keeps the prompt hash of the build, so the saved runs stay comparable", async () => {
     expect(await e4PromptHash()).toBe("93dafee6cfd9e25623666d23051a35524357156971efc5fecec9c302e25d11a4");
-    expect(await e4SuggestPromptHash()).toMatch(/^[0-9a-f]{64}$/);
+    // Real calls measure this prompt.
+    expect(await e4SuggestPromptHash()).toBe("3801f6e625fb17a657bcb8cdf0312b5281ed8c6f501ae6a750bdcd3424018b13");
     expect(await e4SuggestPromptHash()).not.toBe(await e4PromptHash());
     expect(SUGGEST_REPLY_SCHEMA).toHaveProperty("properties.suggestions");
   });

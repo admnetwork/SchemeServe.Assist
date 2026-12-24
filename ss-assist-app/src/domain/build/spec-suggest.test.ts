@@ -1,16 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { addTable } from "../../../test/spec-build";
+import { addTable, item } from "../../../test/spec-build";
 import { kennel, list, q, sectionsOf } from "../../../test/spec-kennel";
 import { MULTI_ROW_TYPES } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import { newColumnTypes } from "../change/one-change";
 import { checksOf } from "./spec-build";
 import {
+  MAX_OPTION_CHARS,
   MAX_SHOWN_OPTIONS,
   SUGGEST_TYPES,
   acceptSuggestion,
   acceptedOf,
   checkSuggestions,
+  isCurrent,
+  likeOf,
   needsSuggestions,
   parseSuggestReply,
   recordSuggestions,
@@ -93,7 +96,7 @@ describe("checkSuggestions", () => {
     const { suggestions, dropped } = check({ ...BITE, quote: "Decline a dog  that has\nbitten a person" }, COUNT);
     expect(dropped).toEqual([]);
     expect(suggestions).toMatchObject([
-      { quote: "Decline a dog that has bitten a person", sectionId: "section-2", text: BITE.question, type: "YesNo", table: "Dogs", reason: BITE.reason, like: null },
+      { quote: "Decline a dog that has bitten a person", sectionId: "section-2", text: BITE.question, type: "YesNo", table: "Dogs", reason: BITE.reason },
       { sectionId: "section-2", text: COUNT.question, type: "Number", table: null, page: "PageKennel" },
     ]);
     expect(new Set(suggestions.map(({ id }) => id)).size).toBe(2);
@@ -111,17 +114,40 @@ describe("checkSuggestions", () => {
   ])("drops %s, and gives the reason", (_name, change, why) => {
     const { suggestions, dropped } = check({ ...BITE, ...change });
     expect(suggestions).toEqual([]);
-    expect(dropped).toEqual([{ text: (change as { question?: string }).question ?? BITE.question, why }]);
+    expect(dropped).toMatchObject([{ text: (change as { question?: string }).question ?? BITE.question, why }]);
   });
 
-  it("drops a question that the set asks in the same words, and a second suggestion with the same words", () => {
-    const { suggestions, dropped } = check({ ...COUNT, question: "What is the name of the kennel?" }, COUNT, { ...COUNT, question: "how many dogs can the kennel hold" });
+  it("drops a question that the set asks in the same words, and a second suggestion with the same words, and names the other question", () => {
+    const { suggestions, dropped } = check({ ...COUNT, question: "The kennel name?" }, COUNT, { ...COUNT, question: "how many dogs can a kennel hold" });
     expect(suggestions.map(({ text }) => text)).toEqual([COUNT.question]);
-    expect(dropped.map(({ why }) => why)).toEqual(["asked", "repeated"]);
+    expect(dropped).toEqual([{ text: "The kennel name?", why: "asked", same: "Kennel name" }, { text: "how many dogs can a kennel hold", why: "repeated", same: COUNT.question }]);
   });
 
-  it("keeps a question that can be the same as another one, and names that one", () => {
-    expect(check({ ...COUNT, question: "Trading name of kennel" }).suggestions).toMatchObject([{ like: "Kennel name" }]);
+  it.each([
+    ["Has the kennel been renovated?", "When was the kennel renovated?"],
+    ["Who built the kennel?", "When was the kennel built?"],
+    ["Kennel name", "What is the name of the kennel?"],
+  ])("keeps a question when the set asks %j and it asks %j, and the person can compare the two", (asked, question) => {
+    const { set } = kennel({ operations: [q("Asked", asked)] });
+    const { suggestions, dropped } = checkSuggestions(reply([{ ...COUNT, question }]), set, SECTIONS);
+    expect(dropped).toEqual([]);
+    expect(likeOf(set, suggestions[0]!)).toBe(asked);
+    // The same words in two suggestions.
+    expect(check({ ...COUNT, question: asked.replace("name", "colour") }, { ...COUNT, question: question.replace("name", "colour") }).suggestions).toHaveLength(2);
+  });
+
+  it("gives the words of the model for a quote that the specification does not have", () => {
+    expect(check({ ...BITE, quote: "Decline each cat" }).dropped).toEqual([{ text: BITE.question, why: "quote", quote: "Decline each cat" }]);
+  });
+
+  it("keeps a quote with other signs, and gives the text of the specification", () => {
+    expect(check({ ...BITE, quote: "“decline a dog that has **bitten** a person.”" }).suggestions).toMatchObject([{ quote: "Decline a dog that has bitten a person" }]);
+  });
+
+  it("drops a list with an answer that is too long", () => {
+    const answers = (length: number) => ({ ...COUNT, controlType: "DropDown", options: ["Yes", "x".repeat(length)] });
+    expect(check(answers(MAX_OPTION_CHARS)).dropped).toEqual([]);
+    expect(check(answers(MAX_OPTION_CHARS + 1)).dropped).toMatchObject([{ why: "long-option" }]);
   });
 
   it("drops a second suggestion that differs only in the type", () => {
@@ -180,7 +206,7 @@ describe("withAccepted", () => {
 
   it("does not add a question that a new run of a section now asks, or one whose table is gone, and says why", () => {
     const asked = kennel({ operations: [TABLE, q("Hold", COUNT.question, "Number")] }).set;
-    expect(withAccepted(asked, suggestions)).toMatchObject({ added: [{ text: BITE.question }], notAdded: [{ id: suggestions[1]!.id, why: "asked" }] });
+    expect(withAccepted(asked, suggestions)).toMatchObject({ added: [{ text: BITE.question }], notAdded: [{ id: suggestions[1]!.id, why: "asked", same: COUNT.question }] });
     const noTable = kennel({ operations: [q("KennelName", "Kennel name")] }).set;
     expect(withAccepted(noTable, suggestions)).toMatchObject({ added: [{ text: COUNT.question }], notAdded: [{ id: suggestions[0]!.id, why: "table" }] });
   });
@@ -189,6 +215,25 @@ describe("withAccepted", () => {
     const before = JSON.stringify(SET);
     withAccepted(SET, suggestions);
     expect(JSON.stringify(SET)).toBe(before);
+  });
+});
+
+describe("likeOf", () => {
+  const HEATING = { ...BITE, question: "What type of heating does the property have?" };
+  const heated = kennel({ operations: [addTable("PageKennel", "Dogs", [], { text: "Dogs", columns: [item("Breed"), item("Heating", { text: "Heating" })] })] }).set;
+
+  it("compares an accepted question with the build of now, and not with itself", () => {
+    const { suggestions } = checkSuggestions(reply([HEATING]), kennel({ operations: [TABLE] }).set, SECTIONS);
+    const before = withAccepted(kennel({ operations: [TABLE] }).set, suggestions);
+    expect(before.added).toHaveLength(1);
+    expect(likeOf(before.set, suggestions[0]!, before.added[0]!.name)).toBeNull();
+    const after = withAccepted(heated, suggestions);
+    expect(after.added).toHaveLength(1);
+    expect(likeOf(after.set, suggestions[0]!, after.added[0]!.name)).toBe("Heating");
+  });
+
+  it("does not compare a question with its own table", () => {
+    expect(likeOf(SET, check(BITE).suggestions[0]!)).toBeNull();
   });
 });
 
@@ -209,6 +254,12 @@ describe("the state of the suggestions", () => {
     expect(needsSuggestions(first, structuredClone(SET))).toBe(false);
     expect(needsSuggestions(first, kennel({ operations: [TABLE] }).set)).toBe(true);
     expect(needsSuggestions(recordSuggestions(first, SET, SECTIONS, { failure: { kind: "call-failed", message: "No." } }), SET)).toBe(true);
+    expect(needsSuggestions(recordSuggestions(undefined, SET, SECTIONS, { failure: { kind: "too-large" } }), SET)).toBe(false);
+  });
+
+  it("knows if the list is for the build of now", () => {
+    expect(isCurrent(first, SET)).toBe(true);
+    expect(isCurrent(first, kennel({ operations: [TABLE] }).set)).toBe(false);
   });
 
   it("keeps the accepted suggestions after a new call, and replaces the other ones", () => {

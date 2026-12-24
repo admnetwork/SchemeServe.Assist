@@ -3,7 +3,7 @@ import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "
 import { afterEach, expect, it, vi } from "vitest";
 import { buildJobs } from "../../../test/build-hand-over";
 import { json } from "../../../test/fake-fetch";
-import { PLAN, REPLIES, modelFailure, planReply, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
+import { PLAN, REPLIES, addColumns, item, modelFailure, planReply, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
 import { buildIds, type BuiltBundle } from "../../domain/build/built-bundle";
 import { specSections } from "../../domain/build/spec-sections";
 import { BuildPanel } from "./BuildPanel";
@@ -114,7 +114,7 @@ it("adds a suggestion after Accept, says so in the coverage, and removes it afte
 it("lets the person import the build while the call runs, and keeps the build after a stop", async () => {
   let isHeld = true;
   await build(() => (isHeld ? never() : sectionReply(SUGGESTED)));
-  await waitFor(() => expect(status()).toContain(SUGGEST_TEXT.working));
+  await waitFor(() => expect(status()).toContain(`${SUGGEST_TEXT.working} ${SUGGEST_TEXT.ready}`));
   expect(button(STEP_TEXT.import).disabled).toBe(false);
   fireEvent.click(button(SPEC_BUILD_TEXT.stop));
   expect(status()).toContain(SPEC_BUILD_TEXT.done);
@@ -162,22 +162,129 @@ it("makes the call after a resume of a stopped build", async () => {
   expect(api.bodies("build-suggest")).toHaveLength(1);
 });
 
-it("keeps an accepted suggestion when a section runs again, and calls the new questions no fault", async () => {
-  let heating = 0;
-  const api = await build(
-    () => sectionReply(SUGGESTED),
-    (body) => (body.section.title.startsWith("3") && ++heating === 1 ? modelFailure() : sectionReply(REPLIES[body.section.title])),
-  );
+// Section 3 fails the first time.
+const HEATING = { ...AGE, question: "What type of heating does the property have?" };
+function heatingFails() {
+  let calls = 0;
+  const column = { ...addColumns("Premises"), columns: [item("Heating", { text: "Heating" })] };
+  return (body: ActBody) => (!body.section.title.startsWith("3") ? sectionReply(REPLIES[body.section.title]) : ++calls === 1 ? modelFailure() : sectionReply({ operations: [column], notBuilt: null }));
+}
+
+it("holds the call while a section failed, and makes it when the section is built", async () => {
+  const api = await build(() => sectionReply(SUGGESTED), heatingFails());
   await finished();
-  fireEvent.click(accept(AGE.question));
+  expect(api.bodies("build-suggest")).toEqual([]);
+  expect(screen.getByText(SUGGEST_TEXT.held)).toBeTruthy();
+  expect(button(SUGGEST_TEXT.now)).toBeTruthy();
+  fireEvent.click(button(`${SPEC_BUILD_TEXT.runAgain}: 3. Heating`));
+  await waitFor(() => expect(row(AGE.question).getByText(AGE.quote)).toBeTruthy());
+  expect(api.bodies("build-suggest")).toHaveLength(1);
+  expect(screen.queryByText(SUGGEST_TEXT.held)).toBeNull();
+  expect(screen.getByText(SUGGEST_TEXT.lead)).toBeTruthy();
+});
+
+it("looks now when the person asks for it, and says that a suggestion can repeat a section that is not built", async () => {
+  let isHeld = true;
+  await build(() => (isHeld ? never() : sectionReply(SUGGESTED)), heatingFails());
+  await finished();
+  fireEvent.click(button(SUGGEST_TEXT.now));
+  await waitFor(() => expect(status()).toContain(SUGGEST_TEXT.working));
+  expect(status()).not.toContain(SUGGEST_TEXT.ready);
+  expect(status()).toContain("1 problem blocks");
+  fireEvent.click(button(SPEC_BUILD_TEXT.stop));
+  isHeld = false;
+  fireEvent.click(button(SUGGEST_TEXT.again));
+  await waitFor(() => expect(screen.getByText(SUGGEST_TEXT.leadOpen)).toBeTruthy());
+  expect(screen.queryByText(SUGGEST_TEXT.lead)).toBeNull();
+});
+
+it("gives the button to look now for a stopped build, and calls again after the resume", async () => {
+  let isHeld = true;
+  const api = await build(() => sectionReply(SUGGESTED), (body) => (isHeld && body.section.title.startsWith("3") ? never() : sectionReply(REPLIES[body.section.title])));
+  await waitFor(() => expect(api.bodies("build-page")).toHaveLength(3));
+  expect(screen.queryByRole("button", { name: SUGGEST_TEXT.now })).toBeNull();
+  fireEvent.click(button(SPEC_BUILD_TEXT.stop));
+  fireEvent.click(button(SUGGEST_TEXT.now));
+  await waitFor(() => expect(row(AGE.question).getByText(AGE.quote)).toBeTruthy());
+  expect(button(SPEC_BUILD_TEXT.goOn)).toBeTruthy();
+  isHeld = false;
+  // The new questions of section 3 need a new call.
+  fireEvent.click(button(SPEC_BUILD_TEXT.goOn));
+  await finished();
+  expect(api.bodies("build-suggest")).toHaveLength(2);
+});
+
+it("keeps the button to look now after a reason not to build the last section that failed", async () => {
+  await build(() => sectionReply(SUGGESTED), heatingFails());
+  await finished();
+  fireEvent.change(screen.getByLabelText("Reason not to build 3. Heating"), { target: { value: "By hand." } });
+  fireEvent.submit(screen.getByLabelText("Reason not to build 3. Heating").closest("form")!);
+  expect(status()).toContain(SPEC_BUILD_TEXT.ready);
+  fireEvent.click(button(SUGGEST_TEXT.now));
+  await waitFor(() => expect(screen.getByText(SUGGEST_TEXT.leadOpen)).toBeTruthy());
+});
+
+it("tells the person to compare an accepted question with a question that a later run of a section built", async () => {
+  const api = await build(() => sectionReply({ suggestions: [HEATING, CRIME], notes: [] }), heatingFails());
+  await finished();
+  fireEvent.click(button(SUGGEST_TEXT.now));
+  await waitFor(() => expect(accept(HEATING.question)).toBeTruthy());
+  fireEvent.click(accept(HEATING.question));
+  expect(row(HEATING.question).queryByText(SUGGEST_TEXT.likeAccepted("Heating"))).toBeNull();
   fireEvent.click(button(`${SPEC_BUILD_TEXT.runAgain}: 3. Heating`));
   await waitFor(() => expect(api.bodies("build-suggest")).toHaveLength(2));
   await finished();
-  expect(row(AGE.question).getByText(SUGGEST_TEXT.accepted)).toBeTruthy();
+  expect(row(HEATING.question).getByText(SUGGEST_TEXT.accepted)).toBeTruthy();
+  expect(row(HEATING.question).getByText(SUGGEST_TEXT.likeAccepted("Heating"))).toBeTruthy();
   expect(accept(CRIME.question)).toBeTruthy();
   // The section calls and the correction calls never get the accepted question. The second suggestion call does.
-  expect(JSON.stringify([...api.bodies("build-page"), ...api.bodies("build-correct")])).not.toContain("year was the property");
-  expect(JSON.stringify(api.bodies("build-suggest")[1]!.pages)).toContain(AGE.question);
+  expect(JSON.stringify([...api.bodies("build-page"), ...api.bodies("build-correct")])).not.toContain(HEATING.question);
+  expect(JSON.stringify(api.bodies("build-suggest")[1]!.pages)).toContain(HEATING.question);
+  fireEvent.click(undo(HEATING.question));
+  expect(row(HEATING.question).getByText(SUGGEST_TEXT.like("Heating"))).toBeTruthy();
+});
+
+it("shows the words of the model for a rule that is not in the specification, and names the question that the build asks", async () => {
+  const same = { ...CRIME, question: "Text of the TradingName" };
+  await build(() => sectionReply({ suggestions: [LOST, same], notes: [] }));
+  await finished();
+  const list = screen.getByRole("list", { name: SUGGEST_TEXT.dropped(2) });
+  expect(list.textContent).toContain(`${SUGGEST_TEXT.why.quote} ${SUGGEST_TEXT.notInText(LOST.quote)}`);
+  expect(list.textContent).toContain(`${SUGGEST_TEXT.why.asked} ${SUGGEST_TEXT.same("Text of TradingName")}`);
+});
+
+it("says that notes and dropped items alone are from before the last change", async () => {
+  let calls = 0;
+  await build(() => (++calls === 1 ? sectionReply({ suggestions: [LOST], notes: SUGGESTED.notes }) : modelFailure()), heatingFails());
+  await finished();
+  fireEvent.click(button(SUGGEST_TEXT.now));
+  await screen.findByRole("list", { name: SUGGEST_TEXT.dropped(1) });
+  expect(screen.queryByText(SUGGEST_TEXT.old)).toBeNull();
+  fireEvent.click(button(`${SPEC_BUILD_TEXT.runAgain}: 3. Heating`));
+  await waitFor(() => expect(screen.getByText(SUGGEST_TEXT.old)).toBeTruthy());
+  expect(screen.getByRole("list", { name: SUGGEST_TEXT.notes })).toBeTruthy();
+});
+
+it("names the number of open suggestions in the status", async () => {
+  await build(() => sectionReply(SUGGESTED));
+  await finished();
+  expect(status()).toContain(SUGGEST_TEXT.count(2));
+  fireEvent.click(accept(AGE.question));
+  expect(status()).toContain(SUGGEST_TEXT.count(1));
+  fireEvent.click(accept(CRIME.question));
+  expect(status()).not.toMatch(/suggests/);
+});
+
+it("gives no new try when the specification is too large for the call", async () => {
+  const api = await build(() => json(413, { error: "too_large", message: "Too large." }));
+  await finished();
+  expect(screen.getByText(SUGGEST_TEXT.tooLarge, { exact: false })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: SUGGEST_TEXT.again })).toBeNull();
+  expect(screen.queryByRole("button", { name: SUGGEST_TEXT.now })).toBeNull();
+  fireEvent.click(button(`${SPEC_BUILD_TEXT.runAgain}: 3. Heating`));
+  await waitFor(() => expect(api.bodies("build-page")).toHaveLength(4));
+  await finished();
+  expect(api.bodies("build-suggest")).toHaveLength(1);
 });
 
 it("says that Assist found no missing question, and that the person must still read the rules", async () => {
