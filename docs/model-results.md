@@ -34,6 +34,7 @@ timestamp: 2026-12-02T00:00:00Z
 - [E4 run 2, after Task 27: 2026-12-23](#e4-run-2-after-task-27-2026-12-23)
 - [E4 run 3, one call for each section: 2026-12-23](#e4-run-3-one-call-for-each-section-2026-12-23)
 - [E4 run 4, the prompt of main: 2026-12-23](#e4-run-4-the-prompt-of-main-2026-12-23)
+- [E4 run 5, the SchemeServe rules: 2026-12-24](#e4-run-5-the-schemeserve-rules-2026-12-24)
 - [Choices](#choices)
 
 ## How to read this page
@@ -919,6 +920,38 @@ This run does not pass the gate as written.
 - Cover Selection added the accidental damage cover as a column of the property table, which an earlier section made. This is the first real use of `add-columns`.
 - "Found" needs a page with the title of the expected page. The titles of the plan change between runs, so this measure went from 37 to 7. The measure by text on any page gave 43 in both runs.
 - The longest call took 186 s, against 117 s in run 3. The limit is about 235 s, so a long section can still pass it.
+
+## E4 run 5, the SchemeServe rules: 2026-12-24
+
+The model, the method, and the specification are the same as in run 4. The prompts now hold the general rules of Task 29 ([SchemeServe rules](schemeserve-rules.md)). The hash is `cc23c67e8939d0958f46f4300e8b9c5400b0bfa84b1430120cf4b7b2b5edce7f`. The raw results are in `inputs/eval-runs/e4-2026-12-24-run5/`. The plan of run 3 also gave each section its own page, so run 3 is the fair comparison for "Found" and "Same type".
+
+| Measure | Run 3 | Run 4 | Run 5 |
+|---|---|---|---|
+| Found | 37 / 76 | 7 / 76 | 39 / 76 |
+| By form name | 7 / 76 | 7 / 76 | 10 / 76 |
+| Same type | 23 / 76 | 7 / 76 | 23 / 76 |
+| Exact | 3 / 76 | 3 / 76 | 2 / 76 |
+| Risk groups | 1 / 8 | 1 / 8 | 1 / 8 |
+| Triggers | 0 / 20 | 0 / 20 | 0 / 20 |
+| Found by text on any page | 43 / 76 | 43 / 76 | 45 / 76 |
+| Yes or no names that end in YN, of those found by text | 0 / 16 | 0 / 17 | 20 / 20 |
+
+| Call | Page | Result | Duration | Tokens in | Tokens out |
+|---|---|---|---|---|---|
+| Plan | | Usable | 76 s | 1,494 | 9,642 |
+| Proposer and Broker Details | Client Details | Built | 105 s | 5,585 | 15,954 |
+| Policy Details | General Questions | Built | 90 s | 5,622 | 12,097 |
+| Property Schedule | Property Schedule | Built | 224 s | 6,303 | 33,174 |
+| Cover Selection | Cover Selection | Built | 44 s | 5,820 | 6,138 |
+| Claims History | Claims History | Built | 47 s | 5,800 | 7,152 |
+| Assumptions and Declarations | Assumptions and Declarations | Built | 37 s | 5,916 | 6,248 |
+
+- The rules changed the names. Each yes or no question that the text match found has a name that ends in YN. No such name did before.
+- The other scores moved by 3 or less. One run cannot show if that is an effect of the rules.
+- 15 of the 16 questions with another type are yes or no questions. The model gives `YesNo`, and the expected set has `Radio`. The other one is a postcode, which the model gives the type `Postcode`.
+- The model built the proposer name and the correspondence address with the expected types. They do not match by text, because the model put the note of the specification in the question text. So the text measure is 2 too low here.
+- The model left out the broker name and gave the reason. It also named each referral and decline rule that it could not build.
+- The Property Schedule call took 224 s. The limit is about 235 s. In runs 3 and 4 it took 117 s and 96 s. A longer section can fail, and the person must then press "Run again".
 
 ## Choices
 

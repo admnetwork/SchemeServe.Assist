@@ -689,22 +689,26 @@ Status: done. Merged to `main` on 2026-12-24. The view takes a text, Markdown, W
 
 #### Task 29: The SchemeServe rules in Assist
 
+Status: done. Merged to `main` on 2026-12-24. [The SchemeServe rules](../../schemeserve-rules.md) gives the rules, their sources, and the list for Jess. E4 run 5 used them. Each yes or no name that it found ends in YN, and no other score changed by more than 3. The name of a MultiPage stays the full name of the part (Nic, 2026-12-23), not `MP`.
+
 **Description:** Jess's three grounding files (v23) hold the rules for how a person builds a product in SchemeServe. Nic decided on 2026-12-24 that Assist holds them, so no person uploads them. The rules are part of the code, with a version and a source. Each model call of the specification build gets only the rules that it needs. Rules of one customer, held in SchemeServe at site level, are a later slice.
 
 **Acceptance criteria:**
-- [x] The three source files are in `docs/schemeserve-rules/`, unchanged. Nic confirmed on 2026-12-24 that they are cleared for this use.
-- [ ] The rules are one module. Each rule names the file and the section that it comes from.
-- [ ] Code checks each rule that code can check. The prompt has the other rules.
-- [ ] Each rule about the API agrees with Core, with the file and line. Where they differ, Core wins, and a list for Jess records the difference.
-- [ ] The plan call and the page call each get their own rules. They get no rules about rating, documents, reports, or case work.
-- [ ] No rule comes from the examples of one product only. No insurer name is in a prompt.
-- [ ] A test fails when the prompt holds a form name of the E4 expected set. A general name can be an exception, with its reason in the test.
+- [x] The three source files are in `docs/schemeserve-rules/`, unchanged. Nic said on 2026-12-24 that they are cleared for this use.
+- [x] The rules are one module. Each rule names the file and the section that it comes from.
+- [x] Code checks each rule that code can check. The prompt has the other rules.
+- [x] Each rule about the API agrees with Core, with the file and line. Where they differ, Core wins, and a list for Jess records the difference.
+- [x] The plan call and the page call each get their own rules. They get no rules about rating, documents, reports, or case work.
+- [x] No rule comes from the examples of one product only. No insurer name is in a prompt.
+- [x] A test fails when the prompt holds a form name of the E4 expected set. A general name can be an exception, with its reason in the test.
 
 **Verification:**
-- [ ] `pnpm test` covers the rules, their selection, and the E4 name test.
-- [ ] The agent runs E4 with the rules and compares it with run 4, which had none.
+- [x] `pnpm test` covers the rules, their selection, and the E4 name test.
+- [x] The agent runs E4 with the rules and compares it with run 4, which had none.
 
 **The E4 answers are in the files.** The files use the Property Owners product of E4 as their example. The experiment sent some of their sections with each page call. Those sections hold 31 form names that E4 expects. Neither the specification nor the default set gives those names. So the 42 of 76 of the experiment is not a fair target. If Assist sends those sections, E4 measures a copy of the answers. A second test product that the files do not use gives a better measure. Do not use the Newsagents files of the experiment for this: Nic says that they are stale.
+
+**Note from E4 run 5:** the Property Schedule call took 224 s, and the limit is about 235 s. If a section fails for this reason, split it by its rows. Do not lower the effort without the approval of Nic.
 
 **Dependencies:** Task 22.
 **Files likely touched:** `src/domain/build/`, `src/worker/prompts/build-plan.ts`, `src/worker/prompts/build-page.ts`, `eval/e4/`, `docs/`, their tests.
