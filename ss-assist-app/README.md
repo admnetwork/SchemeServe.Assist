@@ -46,7 +46,7 @@ In the echo body, each source is a summary with only `name` (no more than 80 cha
 
 `POST /apps/assist/api/chat` makes one model call and streams the reply. The body is `{messages, mode, tools}` (`src/domain/chat/request.ts`). `mode` is `fast` or `deep`, and `tools` holds the names of registry tools. The Worker sets the system message, the tool definitions, and the effort.
 
-A 200 reply has one JSON object on each line. `src/domain/chat/stream.ts` defines the events and has the parser of the browser. The other statuses are those of the act route. A time limit before the stream starts gives 504.
+A 200 reply has one JSON object on each line. `src/domain/chat/stream.ts` defines the events and has the parser of the browser. The other statuses are those of the act route. A time limit before the stream starts gives 504. When the browser leaves before the stream starts, the usage event has the status 499.
 
 ## The usage route
 

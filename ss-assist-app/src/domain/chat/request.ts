@@ -9,6 +9,8 @@ export const CHAT_MODES = ["fast", "deep"] as const;
 export type ChatMode = (typeof CHAT_MODES)[number];
 
 // calls are the tool calls of an earlier reply. A tool message has the result of the call with the id callId.
+// The caller leaves out an assistant message with no text and no calls. It comes from a Stop, a cut, or an error before
+// the first text. Two user messages in sequence are accepted.
 export type ChatTurnMessage =
   | { role: "user"; content: string }
   | { role: "assistant"; content: string; calls?: readonly ToolCall[] }

@@ -5,7 +5,8 @@
 //
 // Statuses: 405, 403, 415, 400, and 413 as in act.ts. The route waits until the platform accepts the call. So a failure
 // before that point has the status of modelErrorStatus, or 504 for a time limit. After it, the status is 200, and a
-// failure is the last event of the stream.
+// failure is the last event of the stream. The status is 499 when the browser left before the platform accepted the call.
+// Only the usage event shows it.
 //
 // When the browser leaves:
 // - request.signal aborts, and the route stops the model call. The compatibility date is before 2026-11-17, so
@@ -13,7 +14,8 @@
 //   https://developers.cloudflare.com/workers/configuration/compatibility-flags/#enable-requestsignal-for-incoming-requests
 //   https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/#request-cancellation
 //   The second page says that the cancellation "can continue down that chain", from the UI Worker to this Worker.
-// - The docs do not say that the platform cancels a JavaScript stream then. When it does, the route stops the call too.
+// - The docs do not say that the platform cancels a JavaScript stream then. Local workerd 1.20261023.1 does (measured on
+//   2026-12-24), and the route then stops the call too. Before the platform accepts the call, only the signal can stop it.
 // - A write never waits for the browser. So with no sign at all, the call ends at its own end, and nothing holds it.
 // The entry (index.ts) keeps the Worker alive for done with ctx.waitUntil.
 
