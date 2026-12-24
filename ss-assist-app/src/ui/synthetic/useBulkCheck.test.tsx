@@ -1,12 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { madeSet } from "../../../test/bulk-check";
+import { madeSet, sessionOf } from "../../../test/bulk-check";
 import { deferred, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
-import { openSession, type Session, type SessionMode } from "../../client/session";
 import { sessionLog } from "../../client/session-log";
-import { bindToken } from "../../client/token-access";
-import type { EnvironmentName } from "../../client/environments";
 import { BULK_TEXT, useBulkCheck, withBulkCheck, type CheckTarget } from "./useBulkCheck";
 
 // The run of the bulk check with a fake Core (slice 13 Task 40). All names, values, and ids are made up.
@@ -31,13 +28,6 @@ function core({ validate, initialise }: Core = {}) {
   };
   const fake = fakeFetch(handler);
   return { ...fake, checks: () => fake.calls.filter(({ url }) => url.endsWith(":validate-all")) };
-}
-
-function sessionOf(mode: SessionMode = "cookie", environment: EnvironmentName = "dev", canRefresh = true) {
-  const state = openSession({ mode, environment, accountId: 7, userId: 42 });
-  const session: Session = { ...state, signOut: () => state.end(), ...(canRefresh ? { refresh: async () => true } : {}) };
-  bindToken(session, () => "t-1");
-  return { session, end: () => state.end() };
 }
 
 const targetOf = (count: number, over: Partial<CheckTarget> = {}): CheckTarget => ({ schemeId: SCHEME_ID, questionSetId: SET_ID, quoteType: "FirstPremium", sets: Array.from({ length: count }, (_, i) => madeSet(i + 1)), ...over });
