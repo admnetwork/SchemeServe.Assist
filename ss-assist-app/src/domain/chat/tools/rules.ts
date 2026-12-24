@@ -8,8 +8,7 @@ import { pageFrom } from "../index-text";
 import { sourceText } from "../source-text";
 import type { ChatTool, SchemeRules } from "../tool";
 import { safeRule, WITHHELD_NOTE, type SafeRule } from "../withheld";
-import { FROM_SCHEMA, idSchema, needsScheme, NO_VERSION, numberArgs, pastEnd, readLine, refused } from "./common";
-import { failed } from "./scheme";
+import { failed, FROM_SCHEMA, idSchema, needsScheme, NO_VERSION, numberArgs, onOpenScheme, pastEnd, readLine, refused } from "./common";
 
 // The tool that reads the rules of the open scheme (slice 13 Task 13). It uses the load and the words of the rules view.
 
@@ -47,7 +46,8 @@ export function ruleLine({ rule, withheld }: SafeRule, { questionTexts }: Scheme
 
 function indexItem(safe: SafeRule, data: SchemeRules) {
   const summary = ruleLine(safe, data);
-  return { id: safe.rule.ruleId, ...(summary === undefined ? { noWords: true } : { summary }), ...scopeOf(safe.rule, data) };
+  const words = safe.withheld.size > 0 ? { withheld: true } : summary === undefined ? { noWords: true } : { summary };
+  return { id: safe.rule.ruleId, ...words, ...scopeOf(safe.rule, data) };
 }
 
 const isFilled = ({ value }: RuleParameter): boolean => value !== null && value.trim() !== "";
@@ -101,6 +101,7 @@ function oneRule(safe: SafeRule, data: SchemeRules) {
 const NO_WORDS = "noWords is true where code has no words for the rule or the part. Do not guess what it does. Give its type and its parameters.";
 
 const INDEX_NOTE = [
+  "withheld is true for a rule with a part that code held back. The part can hold a password or a key, or Assist does not know its type. The list has no words for the rule. Read the rule by its id for its other parts.",
   "The order is not the run order.",
   "The words leave out the reason of a Refer or a Decline. The list also leaves out the parameters, the place in the run order, and the warnings. Read one rule by its id for them.",
   NO_WORDS,
@@ -117,9 +118,13 @@ const RULE_NOTE = [
 ].join(" ");
 
 // What each result says about the data: the count of SchemeServe, the version, and each part that was not read.
+// Core lists only the rules of the master account of the person (RulesApi/DAL/RulesDb.cs:181), as it does for the ratings.
+export const NO_RULES = "SchemeServe gives an empty list of rules also for a scheme of another master account. So do not say that the scheme has no rule.";
+
 export function rulesNote({ total, notRead }: SchemeRules): string {
   return [
     `SchemeServe has ${total === 1 ? "1 rule" : `${total} rules`} for this scheme.`,
+    ...(total === 0 ? [NO_RULES] : []),
     ...(notRead.length > 0 ? [`Assist did not read these parts: ${notRead.join(" ")}`] : []),
   ].join(" ");
 }
@@ -146,9 +151,7 @@ export const readRules: ChatTool<{ ruleId?: number; from?: number }> = {
     return read;
   },
   blocked: needsScheme,
-  async run({ ruleId, from = 1 }, { environment, scheme }, { reads }) {
-    // blocked refuses a call with no scheme before this point.
-    if (!scheme) return failed(UNREADABLE, { kind: "not-opened" });
+  run: onOpenScheme(UNREADABLE, async ({ ruleId, from = 1 }, { environment, scheme }, { reads }) => {
     const read = await reads.loadRules(scheme.schemeId);
     if (!read.ok) return failed(UNREADABLE, read);
     const { data } = read;
@@ -162,7 +165,7 @@ export const readRules: ChatTool<{ ruleId?: number; from?: number }> = {
       }
       return {
         state: "done",
-        text: sourceText({ source: SOURCE, environment, note: `One rule. ${rulesNote(data)} ${RULES_VERSION} ${RULE_NOTE}`, data: { rule: oneRule(safeRule(rule), data) } }),
+        text: sourceText({ source: SOURCE, environment, scheme, note: `One rule. ${rulesNote(data)} ${RULES_VERSION} ${RULE_NOTE}`, data: { rule: oneRule(safeRule(rule), data) } }),
         line: `Read rule ${ruleId}${parts(data)}`,
       };
     }
@@ -171,8 +174,8 @@ export const readRules: ChatTool<{ ruleId?: number; from?: number }> = {
     if (!page) return pastEnd(data.rules.length);
     return {
       state: "done",
-      text: sourceText({ source: SOURCE, environment, note: `${rulesNote(data)} ${page.note} ${RULES_VERSION} ${INDEX_NOTE}`, data: { rules: page.items } }),
+      text: sourceText({ source: SOURCE, environment, scheme, note: `${rulesNote(data)} ${page.note} ${RULES_VERSION} ${INDEX_NOTE}`, data: { rules: page.items } }),
       line: `${readLine(page, "rule")}${parts(data)}`,
     };
-  },
+  }),
 };

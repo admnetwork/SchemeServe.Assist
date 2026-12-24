@@ -8,9 +8,8 @@ import { parseQuestionSet, type ParseIssue } from "../../question-set/parse";
 import { pageFrom, PAGE_CHARS } from "../index-text";
 import { sourceText } from "../source-text";
 import { readArgs, type ChatReads, type ChatTool, type OpenScheme, type ReadResult, type SchemeRules, type ToolFailure } from "../tool";
-import { endsSession, failureText, FROM_SCHEMA, needsScheme, optionalNumber, pastEnd } from "./common";
+import { endsSession, failed, failureText, FROM_SCHEMA, needsScheme, onOpenScheme, optionalNumber, pastEnd } from "./common";
 import { RULES_VERSION, rulesNote } from "./rules";
-import { failed } from "./scheme";
 
 // The tool that gives the results of the checks (slice 13 Task 13). It runs the checks of the open and of the rules view on the
 // same reads. A check is code, so it needs no write and no model.
@@ -130,14 +129,12 @@ export const readChecks: ChatTool<{ checkId?: string; from?: number }> = {
     return issues.length > 0 ? { ok: false, issues } : { ok: true, args: { checkId, from } };
   },
   blocked: needsScheme,
-  async run({ checkId, from = 1 }, { environment, scheme }, { reads }) {
-    // blocked refuses a call with no scheme before this point.
-    if (!scheme) return failed(UNREADABLE, { kind: "not-opened" });
+  run: onOpenScheme(UNREADABLE, async ({ checkId, from = 1 }, { environment, scheme }, { reads }) => {
     const checked = await schemeChecks(scheme, reads);
     if (!checked.ok) return failed(UNREADABLE, checked.failure);
     const missing = checked.missing.map(({ note }) => `. ${note}`).join("");
     const answer = (note: string, checks: unknown[], line: string) =>
-      ({ state: "done", text: sourceText({ source: "the checks of Assist on the open scheme", environment, note: `${note} ${checked.notes.join(" ")} ${NOTE}`, data: { checks } }), line: `${line}${missing}` }) as const;
+      ({ state: "done", text: sourceText({ source: "the checks of Assist on the open scheme", environment, scheme, note: `${note} ${checked.notes.join(" ")} ${NOTE}`, data: { checks } }), line: `${line}${missing}` }) as const;
 
     if (checkId !== undefined) {
       const row = checked.rows.find(({ result }) => result.id === checkId);
@@ -152,5 +149,5 @@ export const readChecks: ChatTool<{ checkId?: string; from?: number }> = {
     const fits = JSON.stringify(whole).length <= PAGE_CHARS;
     const note = fits ? "The list has each finding." : "The list gives the number of findings only. Read one check by its id for its findings.";
     return answer(`Checks: ${checkSummary(results)} ${note}`, fits ? whole : checked.rows.map((row) => rowOf(row)), `Read ${checkSummary(results).slice(0, -1)}`);
-  },
+  }),
 };

@@ -86,6 +86,8 @@ function send(text: string) {
 
 async function openByHand() {
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  const change = screen.queryByRole("button", { name: "Change scheme" });
+  if (change) fireEvent.click(change);
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 55" }));

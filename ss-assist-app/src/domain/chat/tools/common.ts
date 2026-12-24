@@ -1,6 +1,7 @@
 import type { ParseIssue } from "../../question-set/parse";
 import { counted, type Page } from "../index-text";
-import { readArgs, wholeNumber, type ChatState, type ParsedArgs, type ToolFailure, type ToolResult } from "../tool";
+import { sourceText } from "../source-text";
+import { readArgs, wholeNumber, type ChatPorts, type ChatState, type OpenScheme, type ParsedArgs, type ToolFailure, type ToolResult } from "../tool";
 
 // The parts that the read tools of a scheme share (slice 13 Task 13).
 
@@ -35,6 +36,31 @@ export function numberArgs<Key extends string>(value: unknown, keys: readonly Ke
     if (number !== undefined) args[key] = number;
   }
   return issues.length === 0 ? { ok: true, args } : { ok: false, issues };
+}
+
+export function failed(what: string, failure: ToolFailure): ToolResult {
+  const status = failure.status === undefined ? "" : `, status ${failure.status}`;
+  return {
+    state: "failed",
+    text: `${what} The kind of failure is ${failure.kind}${status}.`,
+    line: what,
+    failure: failure.status === undefined ? { kind: failure.kind } : { kind: failure.kind, status: failure.status },
+  };
+}
+
+type OpenState = ChatState & Readonly<{ scheme: OpenScheme }>;
+
+// The run of a tool that reads the open scheme. A result that is not "done" gets the scheme here. A result that is "done"
+// gives the scheme to sourceText itself. scheme-in-result.test.ts checks both for each tool.
+export function onOpenScheme<Args>(what: string, run: (args: Args, state: OpenState, ports: ChatPorts) => Promise<ToolResult>) {
+  return async (args: Args, state: ChatState, ports: ChatPorts): Promise<ToolResult> => {
+    const { environment, scheme } = state;
+    // blocked refuses a call with no scheme before this point.
+    if (!scheme) return failed(what, { kind: "not-opened" });
+    const result = await run(args, { ...state, scheme }, ports);
+    if (result.state === "done") return result;
+    return { ...result, text: `${result.text}\n${sourceText({ source: "the scheme of this call", environment, note: "The call used this scheme.", scheme, data: {} })}` };
+  };
 }
 
 export const refused = (reason: string, line: string): ToolResult => ({ state: "refused", text: `The call was refused. ${reason}`, line });

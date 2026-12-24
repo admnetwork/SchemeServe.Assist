@@ -1,21 +1,12 @@
 import type { ParseIssue } from "../../question-set/parse";
-import { sourceText } from "../source-text";
-import { MAX_ID } from "./common";
-import { readArgs, wholeNumber, type ChatTool, type OpenScheme, type ToolFailure, type ToolResult } from "../tool";
+import type { ChatTurnMessage } from "../request";
+import { schemeData, sourceText } from "../source-text";
+import { readArgs, wholeNumber, type ChatState, type ChatTool, type OpenScheme, type ToolResult } from "../tool";
+import { failed, MAX_ID } from "./common";
 
 // The tools that find and open a scheme.
 
 const VERSIONS = ["saved", "published"] as const;
-
-export function failed(what: string, failure: ToolFailure): ToolResult {
-  const status = failure.status === undefined ? "" : `, status ${failure.status}`;
-  return {
-    state: "failed",
-    text: `${what} The kind of failure is ${failure.kind}${status}.`,
-    line: what,
-    failure: failure.status === undefined ? { kind: failure.kind } : { kind: failure.kind, status: failure.status },
-  };
-}
 
 export const findScheme: ChatTool<{ text: string }> = {
   name: "find_scheme",
@@ -112,3 +103,42 @@ export const openScheme: ChatTool<{ schemeId: number; version: OpenScheme["versi
     return opened(scheme);
   },
 };
+
+// The scheme that is open in the page now. The person can open another one by hand at any time. So the page gives this
+// result to the model with each message of the person, and after a change in a turn. It is the result of a call, as each other
+// source text is. So the Worker needs no new part in the request, and the text cannot look like a text of the person.
+
+const OPEN_NOW = "This scheme is open in the page now. The person can open another one at any time. Each result names its scheme. A result with another scheme or version says nothing about this one, so read again.";
+const NONE_NOW = "No scheme is open in the page now. A result that names a scheme is about a scheme that was open before.";
+
+function openNow({ environment, scheme }: ChatState): string {
+  return sourceText({ source: "the page of Assist", environment, note: scheme ? OPEN_NOW : NONE_NOW, data: { scheme: scheme ? schemeData(scheme) : null } });
+}
+
+export const readOpenScheme: ChatTool<Record<string, never>> = {
+  name: "read_open_scheme",
+  class: "read",
+  description:
+    "Tell which scheme and version are open in the page now. Assist runs this itself with each message of the person and after a change of the open scheme, so you seldom need it. It takes no argument.",
+  help: "Tells the model which scheme is open.",
+  schema: { type: "object", properties: {}, required: [], additionalProperties: false },
+  parse(value) {
+    const read = readArgs(value, []);
+    return read.ok ? { ok: true, args: {} } : read;
+  },
+  blocked: () => "",
+  async run(_args, state) {
+    return { state: "done", text: openNow(state), line: state.scheme ? `Scheme ${state.scheme.schemeId} is open` : "No scheme is open" };
+  },
+};
+
+// A call of read_open_scheme with its result, for the history. id must be new in the history.
+export function openSchemeMessages(state: ChatState, id: string): [ChatTurnMessage, ChatTurnMessage] {
+  return [
+    { role: "assistant", content: "", calls: [{ id, name: readOpenScheme.name, arguments: "{}" }] },
+    { role: "tool", callId: id, content: openNow(state) },
+  ];
+}
+
+// A text that changes when the model must hear of the open scheme again. Undefined with no scheme.
+export const openSchemeKey = ({ scheme }: ChatState): string | undefined => (scheme ? JSON.stringify(schemeData(scheme)) : undefined);

@@ -3,13 +3,13 @@ import { readChecks } from "./tools/checks";
 import { readEndorsements, readLookups, readRatings } from "./tools/library";
 import { readQuestionSet } from "./tools/question-set";
 import { readRules } from "./tools/rules";
-import { findScheme, openScheme } from "./tools/scheme";
+import { findScheme, openScheme, readOpenScheme } from "./tools/scheme";
 import { searchScheme } from "./tools/search";
 
 // The one list of chat tools. The Worker and the browser both read it. The browser sends tool names only, and the
 // Worker makes the definitions from this list.
 // No tool exists for Confirm, Publish, the edit lock, sign-in, a change of environment, a URL, or a write route.
-export const CHAT_TOOLS: readonly AnyChatTool[] = Object.freeze([findScheme, openScheme, readQuestionSet, searchScheme, readRules, readEndorsements, readLookups, readRatings, readChecks]);
+export const CHAT_TOOLS: readonly AnyChatTool[] = Object.freeze([findScheme, openScheme, readOpenScheme, readQuestionSet, searchScheme, readRules, readEndorsements, readLookups, readRatings, readChecks]);
 
 // The form that GLM 5.3 takes in tools[]. See src/worker/model.ts.
 export type ToolDefinition = { type: "function"; function: { name: string; description: string; parameters: JsonSchema } };

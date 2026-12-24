@@ -175,7 +175,8 @@ describe("the read client", () => {
     const call: ToolCall = { id: "call-1", name, arguments: JSON.stringify(args) };
     const outcome = await runCall(call, STATE, ports);
     expect(outcome.state).toBe("done");
-    expect(fake.calls.length).toBeGreaterThan(0);
+    // The page knows the open scheme, so this tool reads nothing.
+    expect(fake.calls.length > 0).toBe(name !== "read_open_scheme");
     for (const sent of fake.calls) {
       expect(sent.init.method).toBe("GET");
       expect(new URL(sent.url).origin).toBe("https://api.dev.schemeserve.com");

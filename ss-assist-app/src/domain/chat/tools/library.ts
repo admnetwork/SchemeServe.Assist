@@ -5,9 +5,8 @@ import { insurerLabel, type InsurerNames } from "../../rules/insurer-label";
 import { counted, cutPage, PAGE_CHARS, pageFrom } from "../index-text";
 import { sourceText } from "../source-text";
 import type { ChatReads, ChatTool, CountedRecords, LookupRows, ReadResult, ToolFailure } from "../tool";
-import { callsService, WITHHELD_NOTE } from "../withheld";
-import { endsSession, failureText, FROM_SCHEMA, idSchema, needsScheme, NO_VERSION, numberArgs, pastEnd, readLine, refused } from "./common";
-import { failed } from "./scheme";
+import { safeRatingItem, WITHHELD_NOTE } from "../withheld";
+import { endsSession, failed, failureText, FROM_SCHEMA, idSchema, needsScheme, NO_VERSION, numberArgs, onOpenScheme, pastEnd, readLine, refused } from "./common";
 
 // The tools for the endorsements, the lookups, and the ratings of the open scheme (slice 13 Task 13). Each one gives an index
 // first, and one item with a second call. Each *_USE map says what the tool does with each field, so a field that is new in a
@@ -26,6 +25,9 @@ async function namesOf<T>(needed: boolean, what: string, read: () => Promise<Rea
 
 export const insurerNamesFor = (ids: readonly unknown[], schemeId: number, reads: ChatReads): Promise<Names> =>
   namesOf(ids.some((id) => typeof id === "number" && id !== 0), "insurers", () => reads.listInsurers(schemeId), ({ insurerId, name }) => [insurerId, name]);
+
+export const riskGroupNamesFor = (entries: readonly RatingEntry[], schemeId: number, reads: ChatReads): Promise<Names> =>
+  namesOf(entries.some(({ riskGroupId }) => riskGroupId !== null), "risk groups", () => reads.listRiskGroups(schemeId), ({ riskGroupId, name }) => [riskGroupId, name]);
 
 const joined = (...texts: (string | readonly string[])[]): string => texts.flat().filter((text) => text !== "").join(" ");
 
@@ -70,6 +72,8 @@ export function endorsementItem(raw: Raw, names: InsurerNames) {
 export const missingEndorsements = ({ items, reported }: CountedRecords): string =>
   items.length === reported ? "" : `SchemeServe reported ${counted(reported, "endorsement")}, and Assist read ${items.length}. So the list is not complete.`;
 
+const ENDORSEMENTS_UNREADABLE = "Assist could not read the endorsements.";
+
 export const readEndorsements: ChatTool<{ endorsementId?: number; from?: number }> = {
   name: "read_endorsements",
   class: "read",
@@ -84,15 +88,12 @@ export const readEndorsements: ChatTool<{ endorsementId?: number; from?: number 
   },
   parse: (value) => numberArgs(value, ["endorsementId", "from"]),
   blocked: needsScheme,
-  async run({ endorsementId, from = 1 }, { environment, scheme }, { reads, plainText }) {
-    const what = "Assist could not read the endorsements.";
-    // blocked refuses a call with no scheme before this point.
-    if (!scheme) return failed(what, { kind: "not-opened" });
+  run: onOpenScheme(ENDORSEMENTS_UNREADABLE, async ({ endorsementId, from = 1 }, { environment, scheme }, { reads, plainText }) => {
     const read = await reads.listEndorsements(scheme.schemeId);
-    if (!read.ok) return failed(what, read);
+    if (!read.ok) return failed(ENDORSEMENTS_UNREADABLE, read);
     const { items, reported } = read.data;
     const insurers = await insurerNamesFor(items.map((raw) => raw.insurerId), scheme.schemeId, reads);
-    if (!insurers.ok) return failed(what, insurers.failure);
+    if (!insurers.ok) return failed(ENDORSEMENTS_UNREADABLE, insurers.failure);
     const source = "the endorsement library of the open scheme";
     const leftOut = `The result leaves out ${Object.values(ENDORSEMENT_LEFT_OUT).join("; ")}.`;
     const notes = joined(missingEndorsements(read.data), insurers.notes, unknownFields(items, ENDORSEMENT_USE.endorsement), NO_VERSION("endorsements"), leftOut);
@@ -113,6 +114,7 @@ export const readEndorsements: ChatTool<{ endorsementId?: number; from?: number 
         text: sourceText({
           source,
           environment,
+          scheme,
           note: joined("One endorsement.", page.complete ? "The body is complete." : `The body is long, so it comes in parts. ${page.note}`, "The body has no formatting, images, or links.", notes),
           data: { endorsement: { ...item, body: page.items.join("") } },
         }),
@@ -124,10 +126,10 @@ export const readEndorsements: ChatTool<{ endorsementId?: number; from?: number 
     if (!page) return pastEnd(items.length);
     return {
       state: "done",
-      text: sourceText({ source, environment, note: joined(page.note, notes, "The list leaves out the body of each endorsement. Read one endorsement by its id for it."), data: { endorsements: page.items } }),
+      text: sourceText({ source, environment, scheme, note: joined(page.note, notes, "The list leaves out the body of each endorsement. Read one endorsement by its id for it."), data: { endorsements: page.items } }),
       line: `${readLine(page, "endorsement")}${items.length === reported ? "" : `, but SchemeServe reported ${reported}`}`,
     };
-  },
+  }),
 };
 
 // Lookups
@@ -174,6 +176,8 @@ export async function lookupsOfScheme(scheme: { schemeId: number; version: "save
   };
 }
 
+const LOOKUPS_UNREADABLE = "Assist could not read the lookups.";
+
 export const readLookups: ChatTool<{ lookupId?: number; from?: number }> = {
   name: "read_lookups",
   class: "read",
@@ -188,10 +192,7 @@ export const readLookups: ChatTool<{ lookupId?: number; from?: number }> = {
   },
   parse: (value) => numberArgs(value, ["lookupId", "from"]),
   blocked: needsScheme,
-  async run({ lookupId, from = 1 }, { environment, scheme }, { reads }) {
-    const what = "Assist could not read the lookups.";
-    // blocked refuses a call with no scheme before this point.
-    if (!scheme) return failed(what, { kind: "not-opened" });
+  run: onOpenScheme(LOOKUPS_UNREADABLE, async ({ lookupId, from = 1 }, { environment, scheme }, { reads }) => {
 
     if (lookupId !== undefined) {
       const skip = Math.floor((from - 1) / LOOKUP_BLOCK) * LOOKUP_BLOCK;
@@ -212,6 +213,7 @@ export const readLookups: ChatTool<{ lookupId?: number; from?: number }> = {
         text: sourceText({
           source: "one data lookup",
           environment,
+          scheme,
           note: joined(page.note, order, "The values of a row are in the order of the columns. A column with no name has the name Column and its place.", LOOKUP_NOTE, `The result leaves out ${LOOKUP_LEFT_OUT.folder}.`),
           data: { lookup: { id: lookupId, name: displayName, columns }, rows: page.items },
         }),
@@ -220,7 +222,7 @@ export const readLookups: ChatTool<{ lookupId?: number; from?: number }> = {
     }
 
     const named = await lookupsOfScheme(scheme, reads);
-    if (!named.ok) return failed(what, named.failure);
+    if (!named.ok) return failed(LOOKUPS_UNREADABLE, named.failure);
     const page = pageFrom(named.lookups, from, "lookup");
     if (!page) return pastEnd(named.lookups.length);
     return {
@@ -228,6 +230,7 @@ export const readLookups: ChatTool<{ lookupId?: number; from?: number }> = {
       text: sourceText({
         source: "the data lookups of the open scheme",
         environment,
+        scheme,
         note: joined(
           `The list has the lookups that the ${scheme.version} question set names. A rule or a rating can name another lookup.`,
           page.note,
@@ -239,7 +242,7 @@ export const readLookups: ChatTool<{ lookupId?: number; from?: number }> = {
       }),
       line: readLine(page, "lookup"),
     };
-  },
+  }),
 };
 
 // Ratings
@@ -262,16 +265,9 @@ export const RATING_USE = {
 
 const COMMERCIAL = "The names, the values, and the ranges are commercial data of the insurer. Use them only to answer the person, and give no more of them than the answer needs.";
 
-// A rating item for the model. The name can hold a parameter after its first ":", so a name that is held back stops there.
-export function ratingItem({ name, parameter, value, rangeMin, rangeMax }: RatingItemBody) {
-  const head = name.split(":")[0].trim();
-  if (callsService(head)) return { name: head, withheld: true };
-  return { name, parameter: parameter ?? undefined, value: value ?? undefined, rangeMin, rangeMax };
-}
-
 export function ratingRows({ body }: RatingRead) {
   return body.tables.flatMap(({ rows }, table) =>
-    rows.map(({ conditions, actions }, row) => ({ table: table + 1, row: row + 1, conditions: conditions.map(ratingItem), actions: actions.map(ratingItem) })),
+    rows.map(({ conditions, actions }, row) => ({ table: table + 1, row: row + 1, conditions: conditions.map((item) => safeRatingItem("rating condition", item)), actions: actions.map((item) => safeRatingItem("rating action", item)) })),
   );
 }
 
@@ -297,11 +293,16 @@ export function ratingScope(entry: RatingScope, insurers: InsurerNames, groups: 
   };
 }
 
+// Core lists only the ratings of the master account of the person (RatingsApi/DAL/RatingsDb.cs:92, client/ratings.ts).
+export const NO_RATINGS = "SchemeServe gave no rating. It gives an empty list also for a scheme of another master account. So do not say that the scheme has no rating.";
+
 const RATING_NOTE = joined(
   NO_VERSION("ratings"),
   "The list leaves out the draft ratings, and the charges in the question set.",
   "from and to are the effective dates. If one is absent, SchemeServe gave no such date.",
 );
+
+const RATINGS_UNREADABLE = "Assist could not read the ratings.";
 
 export const readRatings: ChatTool<{ ratingId?: number; from?: number }> = {
   name: "read_ratings",
@@ -317,19 +318,17 @@ export const readRatings: ChatTool<{ ratingId?: number; from?: number }> = {
   },
   parse: (value) => numberArgs(value, ["ratingId", "from"]),
   blocked: needsScheme,
-  async run({ ratingId, from = 1 }, { environment, scheme }, { reads }) {
-    const what = "Assist could not read the ratings.";
-    // blocked refuses a call with no scheme before this point.
-    if (!scheme) return failed(what, { kind: "not-opened" });
+  run: onOpenScheme(RATINGS_UNREADABLE, async ({ ratingId, from = 1 }, { environment, scheme }, { reads }) => {
     const list = await reads.listRatings(scheme.schemeId);
-    if (!list.ok) return failed(what, list);
+    if (!list.ok) return failed(RATINGS_UNREADABLE, list);
     if (ratingId !== undefined && !list.data.some((entry) => entry.ratingId === ratingId)) {
-      return refused("The open scheme has no rating with this id. A draft rating is not in the list. Use read_ratings with no argument to find the id.", `Found no rating ${ratingId} in the open scheme`);
+      const reason = list.data.length === 0 ? NO_RATINGS : "The open scheme has no rating with this id. A draft rating is not in the list. Use read_ratings with no argument to find the id.";
+      return refused(reason, `Found no rating ${ratingId} in the open scheme`);
     }
     const insurers = await insurerNamesFor(list.data.map((entry) => entry.insurerId), scheme.schemeId, reads);
-    if (!insurers.ok) return failed(what, insurers.failure);
-    const groups = await namesOf(list.data.some((entry) => entry.riskGroupId !== null), "risk groups", () => reads.listRiskGroups(scheme.schemeId), ({ riskGroupId, name }) => [riskGroupId, name]);
-    if (!groups.ok) return failed(what, groups.failure);
+    if (!insurers.ok) return failed(RATINGS_UNREADABLE, insurers.failure);
+    const groups = await riskGroupNamesFor(list.data, scheme.schemeId, reads);
+    if (!groups.ok) return failed(RATINGS_UNREADABLE, groups.failure);
     const source = "the ratings of the open scheme";
     const notes = joined(insurers.notes, groups.notes, RATING_NOTE);
 
@@ -346,6 +345,7 @@ export const readRatings: ChatTool<{ ratingId?: number; from?: number }> = {
         text: sourceText({
           source,
           environment,
+          scheme,
           note: joined(
             "One rating.",
             COMMERCIAL,
@@ -371,8 +371,8 @@ export const readRatings: ChatTool<{ ratingId?: number; from?: number }> = {
     if (!page) return pastEnd(list.data.length);
     return {
       state: "done",
-      text: sourceText({ source, environment, note: joined(page.note, notes, "A rating can be in the list for more than one record type. Read one rating by its id for its rows."), data: { ratings: page.items } }),
+      text: sourceText({ source, environment, scheme, note: joined(page.note, list.data.length === 0 ? NO_RATINGS : "", notes, "A rating can be in the list for more than one record type. Read one rating by its id for its rows."), data: { ratings: page.items } }),
       line: readLine(page, "rating"),
     };
-  },
+  }),
 };

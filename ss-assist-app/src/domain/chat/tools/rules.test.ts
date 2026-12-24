@@ -31,7 +31,7 @@ describe("read_rules, the index", () => {
   });
 
   it("says when a rule has no words, and does not guess them", async () => {
-    const outcome = await read({}, [rawRule(5012, [{ type: "Made-up type" }], [{ type: "Refer" }])]);
+    const outcome = await read({}, [rawRule(5012, [{ type: "Made-up type", testValue: null }], [{ type: "Refer" }])]);
     const [rule] = dataOf<Index>(outcome.text).rules;
     expect(rule).toMatchObject({ id: 5012, noWords: true });
     expect(rule).not.toHaveProperty("summary");
@@ -47,7 +47,7 @@ describe("read_rules, the index", () => {
   });
 
   it("with no rule, says that the scheme can be of another account", async () => {
-    expect(noteOf((await read({}, [])).text)).toContain("SchemeServe gives no rule also for a scheme of another master account.");
+    expect(noteOf((await read({}, [])).text)).toContain("SchemeServe gives an empty list of rules also for a scheme of another master account.");
   });
 
   it("gives a large list in pages, and takes from as text", async () => {

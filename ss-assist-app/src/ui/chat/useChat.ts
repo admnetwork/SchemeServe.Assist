@@ -6,6 +6,7 @@ import { StaleSessionError, type Session } from "../../client/session";
 import { CHAT_TOOLS, runCall, type ToolOutcome } from "../../domain/chat/registry";
 import type { ChatMode, ChatTurnMessage } from "../../domain/chat/request";
 import type { ChatState, OpenScheme, ToolCall } from "../../domain/chat/tool";
+import { openScheme as openSchemeTool, openSchemeKey, openSchemeMessages } from "../../domain/chat/tools/scheme";
 import { afterReply, continueTurn, MAX_MODEL_CALLS, NEW_TURN, type PauseReason, type PauseStep, type TurnState } from "../../domain/chat/turn";
 import type { JobOutcome } from "../../domain/usage/event";
 import type { JobContext } from "../../domain/usage/job-context";
@@ -118,6 +119,8 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, s
   const [started, setStarted] = useState(false);
   // The conversation for the model. Each assistant message with calls has a result for each call before the next request.
   const history = useRef<ChatTurnMessage[]>([]);
+  // The open scheme that the history gives to the model, as openSchemeKey.
+  const told = useRef<string | undefined>(undefined);
   const current = useRef<Turn | undefined>(undefined);
   const waitingRef = useRef<Waiting | undefined>(undefined);
   const mounted = useRef(false);
@@ -128,6 +131,16 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, s
   const wait = useCallback((next: Waiting | undefined) => {
     waitingRef.current = next;
     setWaiting(next);
+  }, []);
+
+  // Give the open scheme to the model: with each message of the person (always), and after a change of it in a turn. With no
+  // open scheme, the model hears so only after a scheme was open.
+  const tellScheme = useCallback((always: boolean) => {
+    const now = latest.current.state();
+    const key = openSchemeKey(now);
+    if (key === told.current && (!always || key === undefined)) return;
+    told.current = key;
+    history.current.push(...openSchemeMessages(now, `page-${history.current.length}`));
   }, []);
 
   // Give a result to each call of the last assistant message that has none.
@@ -182,6 +195,8 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, s
         }
         if (!isCurrent(turn)) return false;
         history.current.push({ role: "tool", callId: call.id, content: outcome.text });
+        // The result of open_scheme gives the scheme to the model.
+        if (call.name === openSchemeTool.name && outcome.state === "done") told.current = openSchemeKey(latest.current.state());
         if (part !== undefined) turn.reply.setTool(part, { state: outcome.state, line: outcome.line, result: outcome.text });
       }
       return true;
@@ -210,6 +225,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, s
         let next = calls;
         for (;;) {
           if (!(await runCalls(turn, next))) return;
+          tellScheme(false);
           turn.text = "";
           reply.set({ thinkingSince: Date.now() });
           const body = { messages: history.current, mode: turn.mode, tools: CHAT_TOOLS.map((tool) => tool.name) };
@@ -268,7 +284,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, s
         }
       }
     },
-    [jobs, isCurrent, runCalls, keepText, closeCalls, rest, wait],
+    [jobs, isCurrent, runCalls, tellScheme, keepText, closeCalls, rest, wait],
   );
 
   // End the turn that runs, and the turn that waits. Nothing of them comes later. A stop keeps the text so far.
@@ -315,12 +331,13 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, s
       setDraft("");
       setStarted(true);
       history.current.push({ role: "user", content: text });
+      tellScheme(true);
       const reply = createReply();
       addChat(text);
       addChat(reply);
       await run({ job: jobs.open(), reply, controller: new AbortController(), mode, state: NEW_TURN, text: "", parts: new Map(), store: newReadStore() });
     },
-    [addChat, setDraft, closeCalls, jobs, run, mode, dataNow],
+    [addChat, setDraft, closeCalls, tellScheme, jobs, run, mode, dataNow],
   );
 
   const take = useCallback(() => {
@@ -344,6 +361,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, s
   const reset = useCallback(() => {
     leave();
     history.current = [];
+    told.current = undefined;
     wait(undefined);
     setBusy(false);
     setStatus("");

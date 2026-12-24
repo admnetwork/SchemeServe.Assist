@@ -78,11 +78,11 @@ export const RATING_LIMIT_TEXT = {
 } as const;
 
 // The condition and action names that the post accepts, with case (RS:127-131, :145-149, the enums at :462-543).
-const CONDITION_NAMES: ReadonlySet<string> = new Set([
+export const CONDITION_NAMES: ReadonlySet<string> = new Set([
   "AccountRef", "Answer", "Cover", "Modifier", "Rate", "Result", "Formula", "TableFormula", "RecordType", "CLR", "MonthDiff", "DayDiff", "YearDiff",
   "BrokerPostcodeArea", "ClientPostcodeArea", "ClientPostcodeFull", "AnswerPostcodeArea", "AnswerLookup", "TableRowCount", "TableRowLookup", "HasGroup", "HasTag",
 ]);
-const ACTION_NAMES: ReadonlySet<string> = new Set([
+export const ACTION_NAMES: ReadonlySet<string> = new Set([
   "Invalid", "SetFee", "SetResult", "SetRate", "SetCover", "SetValue", "SetFeeFromLookup", "SetResultFromLookup", "SetRateFromLookup", "SetCoverFromLookup",
   "SetNextValueFromLookupAndDelete", "SetCaseExternalReference", "SetHighestRateFromLookup", "SetHighestCoverFromLookup", "SetHighestFeeFromLookup",
   "SetLowestRateFromLookup", "SetLowestCoverFromLookup", "SetLowestFeeFromLookup", "IncludeEndorsement", "IncludeEndorsements", "IncludeEndorsementsFromLookup",

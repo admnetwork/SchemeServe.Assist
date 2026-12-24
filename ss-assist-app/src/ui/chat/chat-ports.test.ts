@@ -62,7 +62,7 @@ describe("the reads of the chat tools", () => {
   it("finds the rule from the words of the person, and uses the reads of the search for the rule", async () => {
     const { run, fake, ruleReads } = setup({ "/ratings/": () => json(200, page([])) });
     const found = await run("search_scheme", { text: "thatch" });
-    expect(found.line).toBe("Found 1 match in 6 sources");
+    expect(found.line).toBe("Found 1 match in 6 sources, and 1 was not searched in full");
     const [hit] = dataOf<{ hits: { source: string; id: number }[] }>(found.text).hits;
     expect(hit).toMatchObject({ source: "rules", id: 5010 });
     const before = fake.calls.length;

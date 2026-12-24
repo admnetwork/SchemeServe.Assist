@@ -3,14 +3,13 @@ import { insurerLabel } from "../../rules/insurer-label";
 import { matchPlaces, searchFields, searchQuery, type SearchField } from "../../rules/search";
 import { counted, pageFrom } from "../index-text";
 import { sourceText } from "../source-text";
-import { readArgs, type ChatPorts, type ChatTool, type OpenScheme, type ReadResult, type ToolFailure } from "../tool";
+import { readArgs, type ChatPorts, type ChatReads, type ChatTool, type OpenScheme, type ReadResult, type ToolFailure } from "../tool";
 import { safeRule } from "../withheld";
 import { schemeChecks } from "./checks";
-import { endsSession, failureText, FROM_SCHEMA, needsScheme, optionalNumber, pastEnd } from "./common";
-import { endorsementItem, insurerNamesFor, LOOKUP_BLOCK, lookupBlock, lookupsOfScheme, ratingRows, ratingScope, readOneRating } from "./library";
+import { endsSession, failed, failureText, FROM_SCHEMA, needsScheme, onOpenScheme, optionalNumber, pastEnd } from "./common";
+import { endorsementItem, insurerNamesFor, LOOKUP_BLOCK, lookupBlock, lookupsOfScheme, NO_RATINGS, ratingRows, ratingScope, readOneRating, riskGroupNamesFor } from "./library";
 import { LEFT_OUT, questionPages } from "./question-set";
-import { ruleLine } from "./rules";
-import { failed } from "./scheme";
+import { NO_RULES, ruleLine } from "./rules";
 
 // One search across the sources of the open scheme (slice 13 Task 13). It searches what the read tools show, with the reads
 // that they use. So a second call for a hit sends no new read in the same turn. The match is that of the rules view: a part
@@ -31,14 +30,16 @@ const PLACES = 10;
 type Hit = { source: SourceName; id: number | string; name?: string; code?: string; page?: string; places: string[]; morePlaces?: number };
 // gaps has one text for each part of the source that the search did not cover.
 type Searched = { kind: "searched"; hits: Hit[]; count: number; of: number; gaps: string[]; notes?: string[] };
-type Outcome = Searched | { kind: "failed"; failure: ToolFailure };
+type Outcome = Searched | { kind: "failed"; failure: ToolFailure } | { kind: "skipped" };
 type Search = (query: string, scheme: OpenScheme, ports: ChatPorts) => Promise<Outcome>;
 
 const failure = (result: ToolFailure): Outcome => ({ kind: "failed", failure: result });
 
-// Each text of a value, with its place. A list gives the place of the list, and an object in a list gives its name too.
+// Each text and each number of a value, with its place. A list gives the place of the list, and an object in a list gives
+// its name too.
 function strings(value: unknown, place: string, toText: (text: string) => string): SearchField[] {
   if (typeof value === "string") return [{ place, text: toText(value).toLowerCase() }];
+  if (typeof value === "number") return [{ place, text: String(value) }];
   if (Array.isArray(value)) {
     return value.flatMap((item: unknown) => {
       const name = typeof item === "object" && item !== null && "name" in item && typeof item.name === "string" ? ` ${item.name}` : "";
@@ -85,7 +86,7 @@ async function readEach<T>(ids: readonly number[], read: (id: number) => Promise
   return { read: answers, gaps };
 }
 
-const heldBack = (count: number): string[] => (count === 0 ? [] : [`${counted(count, "item")} that can hold a password were not searched.`]);
+const heldBack = (count: number): string[] => (count === 0 ? [] : [`Code held back the parameters or the value of ${counted(count, "item")}, so they are not in the search.`]);
 
 const searchQuestions: Search = async (query, scheme, { reads, plainText }) => {
   const read = await reads.getQuestionSet(scheme.schemeId, scheme.version);
@@ -93,10 +94,10 @@ const searchQuestions: Search = async (query, scheme, { reads, plainText }) => {
   const parsed = parseQuestionSet(read.data);
   if (!parsed.ok) return failure({ kind: "bad-json" });
   const pages = questionPages(parsed.set);
-  const hits = pages.flatMap(({ id, title, questions }) => {
+  const hits = pages.flatMap(({ id, title, questions, ...settings }) => {
     const page = title === null ? undefined : plainText(title);
     return [
-      ...hit(query, strings(title, "page title", plainText), { source: "questions", id: id ?? "", name: page }),
+      ...hit(query, [...strings(title, "page title", plainText), ...strings({ id, ...settings }, "page", plainText)], { source: "questions", id: id ?? "", name: page }),
       ...questions.flatMap((question) => {
         const full = (question.columns ?? []).map(({ name }) => ({ place: `columns ${name}, full name`, text: `${question.name}_${name}`.toLowerCase() }));
         const fields = [...strings(question, "", plainText), ...full];
@@ -118,13 +119,18 @@ const searchRules: Search = async (query, scheme, { reads }) => {
     kind: "searched",
     hits: safe.flatMap((item) => {
       // The words of a rule with a part that code held back would not be the whole rule.
-      const fields = searchFields(item.rule, names).filter(({ place }) => item.withheld.size === 0 || (place !== "summary" && !place.endsWith("words")));
+      const shown = searchFields(item.rule, names).filter(({ place }) => item.withheld.size === 0 || (place !== "summary" && !place.endsWith("words")));
+      const fields = [...shown, { place: "priority", text: String(item.rule.priority) }];
       return hit(query, fields, { source: "rules", id: item.rule.ruleId, name: ruleLine(item, data) });
     }),
     count: data.rules.length,
     of: data.total,
-    gaps: data.notRead.length > 0 ? [`Assist did not read these parts: ${data.notRead.join(" ")}`] : [],
-    notes: heldBack(safe.reduce((sum, { withheld }) => sum + withheld.size, 0)),
+    gaps: [
+      ...(data.total === 0 ? [NO_RULES] : []),
+      ...(data.notRead.length > 0 ? [`Assist did not read these parts: ${data.notRead.join(" ")}`] : []),
+      ...heldBack(safe.reduce((sum, { withheld }) => sum + withheld.size, 0)),
+    ],
+    notes: ["The names of the parameters are not in the search."],
   };
 };
 
@@ -151,7 +157,7 @@ const searchLookups: Search = async (query, scheme, { reads }) => {
     const table = each.read.get(id);
     if (table && table.rowCount > table.rows.length) long += 1;
     const fields = [
-      ...strings(name, "name", (text) => text),
+      ...strings([name, table?.displayName], "name", (text) => text),
       ...strings(table?.columns, "column name", (text) => text),
       ...(table?.rows ?? []).flatMap((row, index) => row.flatMap((cell, column) => (cell === null ? [] : [{ place: `row ${index + 1}, column ${table?.columns[column] ?? column + 1}`, text: cell.toLowerCase() }]))),
     ];
@@ -166,8 +172,8 @@ const searchRatings: Search = async (query, scheme, { reads }) => {
   if (!list.ok) return failure(list);
   const insurers = await insurerNamesFor(list.data.map(({ insurerId }) => insurerId), scheme.schemeId, reads);
   if (!insurers.ok) return failure(insurers.failure);
-  // A rating can be in the list for more than one record type. One hit is enough.
-  const entries = new Map([...list.data].reverse().map((entry) => [entry.ratingId, entry]));
+  const groups = await riskGroupNamesFor(list.data, scheme.schemeId, reads);
+  if (!groups.ok) return failure(groups.failure);
   const ids = [...new Set(list.data.map(({ ratingId }) => ratingId))];
   const each = await readEach(ids, async (id): Promise<ReadResult<ReturnType<typeof ratingRows>>> => {
     const one = await readOneRating(id, scheme.schemeId, reads);
@@ -176,20 +182,24 @@ const searchRatings: Search = async (query, scheme, { reads }) => {
   if ("failure" in each) return failure(each.failure);
   let held = 0;
   const hits = ids.flatMap((id) => {
-    const entry = entries.get(id);
-    const scope = entry && ratingScope(entry, insurers.names, new Map());
-    const fields = (each.read.get(id) ?? []).flatMap(({ table, row, conditions, actions }) =>
+    // A rating can be in the list for more than one record type. One hit is enough.
+    const scopes = list.data.filter(({ ratingId }) => ratingId === id).map((entry) => ratingScope(entry, insurers.names, groups.names));
+    const rows = (each.read.get(id) ?? []).flatMap(({ table, row, conditions, actions }) =>
       ([["condition", conditions], ["action", actions]] as const).flatMap(([kind, items]) =>
         items.flatMap((item) => {
           if ("withheld" in item) held += 1;
-          return strings(Object.values(item).filter((value) => typeof value === "string"), `table ${table}, row ${row}, ${kind} ${item.name}`, (text) => text);
+          const { rangeMin, rangeMax, ...texts } = { rangeMin: undefined, rangeMax: undefined, ...item };
+          const place = `table ${table}, row ${row}, ${kind} ${item.name}`;
+          return [...strings(Object.values(texts), place, (text) => text), ...strings({ rangeMin, rangeMax }, place, (text) => text)];
         }),
       ),
     );
-    return hit(query, fields, { source: "ratings", id, name: scope && [scope.recordType, scope.riskGroup, scope.insurer].filter((text) => text !== undefined).join(", ") });
+    const [scope] = scopes;
+    const fields = [...scopes.flatMap((item) => strings(item, "", (text) => text)), ...rows];
+    return hit(query, fields, { source: "ratings", id, name: [scope.recordType, scope.riskGroup, scope.insurer].filter((text) => text !== undefined).join(", ") });
   });
   const values = "A hit in a rating gives the place only, because the values are commercial data. Read the rating for them. The draft ratings are not in the search.";
-  return { kind: "searched", hits, count: each.read.size, of: ids.length, gaps: [...each.gaps, ...insurers.notes], notes: [values, ...heldBack(held)] };
+  return { kind: "searched", hits, count: each.read.size, of: ids.length, gaps: [...(ids.length === 0 ? [NO_RATINGS] : []), ...each.gaps, ...insurers.notes, ...groups.notes, ...heldBack(held)], notes: [values] };
 };
 
 const searchChecks: Search = async (query, scheme, { reads }) => {
@@ -222,13 +232,32 @@ const SEARCHES: Readonly<Record<SourceName, Search>> = {
 const isWhole = (outcome: Outcome): boolean => outcome.kind === "searched" && outcome.gaps.length === 0 && outcome.count === outcome.of;
 
 function stateText(name: SourceName, outcome: Outcome): string {
+  if (outcome.kind === "skipped") return `${name}: not searched, because SchemeServe refused more calls for now.`;
   if (outcome.kind === "failed") return `${name}: not searched, because the read failed (${failureText(outcome.failure)}).`;
   const { count, of, gaps, notes = [] } = outcome;
   return [isWhole(outcome) ? `${name}: searched ${count}.` : `${name}: searched in part, ${count} of ${of}.`, ...gaps, ...notes].join(" ");
 }
 
+// The reads of one search. After a 429, no new read starts, and refused gives true.
+function readsUntilRefused(reads: ChatReads): { reads: ChatReads; refused: () => boolean } {
+  let refused = false;
+  const guarded = Object.entries(reads).map(([name, read]) => [
+    name,
+    async (...args: never[]): Promise<ReadResult<unknown>> => {
+      if (refused) return { ok: false, kind: "http", status: 429 };
+      const result = await (read as (...given: never[]) => Promise<ReadResult<unknown>>)(...args);
+      if (!result.ok && result.status === 429) refused = true;
+      return result;
+    },
+  ]);
+  // Each entry has the name and the answer of the read that it calls.
+  return { reads: Object.fromEntries(guarded) as ChatReads, refused: () => refused };
+}
+
 const COVER = "The search does not cover the document templates, the email templates, the settings of the scheme, or the cases.";
 const COMPARES = "The search compares the text only. Another word or another spelling can be in the scheme. Try a shorter part of the word, or another word, before you say that the scheme does not have it.";
+
+const UNREADABLE = "Assist could not search the scheme.";
 
 export const searchScheme: ChatTool<{ text: string; source?: SourceName; from?: number }> = {
   name: "search_scheme",
@@ -258,19 +287,21 @@ export const searchScheme: ChatTool<{ text: string; source?: SourceName; from?: 
     return text === null || issues.length > 0 ? { ok: false, issues } : { ok: true, args: { text, source, from } };
   },
   blocked: needsScheme,
-  async run({ text, source, from = 1 }, { environment, scheme }, ports) {
-    const what = "Assist could not search the scheme.";
-    // blocked refuses a call with no scheme before this point.
-    if (!scheme) return failed(what, { kind: "not-opened" });
+  run: onOpenScheme(UNREADABLE, async ({ text, source, from = 1 }, { environment, scheme }, ports) => {
     const outcomes: { name: SourceName; outcome: Outcome }[] = [];
     // One source after the other, so that a later source uses the reads of an earlier one, and the calls stay few at one time.
-    for (const name of source ? [source] : SEARCH_SOURCES) {
-      const outcome = await SEARCHES[name](text, scheme, ports);
-      if (outcome.kind === "failed" && (endsSession(outcome.failure) || outcome.failure.kind === "stopped")) return failed(what, outcome.failure);
+    const names = source ? [source] : SEARCH_SOURCES;
+    const { reads, refused } = readsUntilRefused(ports.reads);
+    for (const name of names) {
+      const outcome: Outcome = refused() ? { kind: "skipped" } : await SEARCHES[name](text, scheme, { ...ports, reads });
+      if (outcome.kind === "failed" && (endsSession(outcome.failure) || outcome.failure.kind === "stopped")) return failed(UNREADABLE, outcome.failure);
       outcomes.push({ name, outcome });
     }
     const [first] = outcomes;
-    if (first.outcome.kind === "failed" && outcomes.every(({ outcome }) => outcome.kind === "failed")) return failed(what, first.outcome.failure);
+    if (first.outcome.kind === "failed" && outcomes.every(({ outcome }) => outcome.kind !== "searched")) {
+      const result = failed(UNREADABLE, first.outcome.failure);
+      return { ...result, text: `${result.text} Assist did not search these sources: ${names.join(", ")}.` };
+    }
 
     const hits = outcomes.flatMap(({ outcome }) => (outcome.kind === "searched" ? outcome.hits : []));
     const page = pageFrom(hits, from, "hit");
@@ -279,15 +310,14 @@ export const searchScheme: ChatTool<{ text: string; source?: SourceName; from?: 
     const conclusion =
       partly.length > 0
         ? `The search is not complete. Do not say that the scheme does not have the text. Say which sources were not searched in full: ${partly.join(", ")}.`
-        : hits.length === 0
-          ? "Each source was searched in full."
-          : "";
+        : "Assist searched each item that it read. The line of each source names the parts that are not in the search.";
     const matches = hits.length === 0 ? "no match" : counted(hits.length, "match", "matches");
     return {
       state: "done",
       text: sourceText({
         source: "the search of the open scheme",
         environment,
+        scheme,
         note: [
           `Hits: ${hits.length}. ${page.note}`,
           conclusion,
@@ -303,5 +333,5 @@ export const searchScheme: ChatTool<{ text: string; source?: SourceName; from?: 
       }),
       line: `Found ${matches} in ${counted(outcomes.length, "source")}${partly.length > 0 ? `, and ${partly.length} ${partly.length === 1 ? "was" : "were"} not searched in full` : ""}`,
     };
-  },
+  }),
 };

@@ -3,7 +3,7 @@ import { summarizeQuestionSet } from "../../question-set/summary";
 import type { Question, QuestionOption, QuestionPage, QuestionSet, TableColumn } from "../../question-set/types";
 import { sourceText } from "../source-text";
 import { readArgs, type ChatTool } from "../tool";
-import { failed } from "./scheme";
+import { failed, onOpenScheme } from "./common";
 
 // The tool that reads the questions of the open scheme (slice 13 Task 10). It gives what the form asks and its limits, and it
 // names the parts that it leaves out. JSON leaves out a field with no value.
@@ -163,9 +163,7 @@ export const readQuestionSet: ChatTool<Record<string, never>> = {
     return read.ok ? { ok: true, args: {} } : read;
   },
   blocked: ({ scheme }) => (scheme ? "" : "No scheme is open. Open a scheme first."),
-  async run(_args, { environment, scheme }, { reads }) {
-    // blocked refuses a call with no scheme before this point.
-    if (!scheme) return failed(UNREADABLE, { kind: "not-opened" });
+  run: onOpenScheme(UNREADABLE, async (_args, { environment, scheme }, { reads }) => {
     const read = await reads.getQuestionSet(scheme.schemeId, scheme.version);
     if (!read.ok) return failed(UNREADABLE, read);
     const parsed = parseQuestionSet(read.data);
@@ -176,10 +174,11 @@ export const readQuestionSet: ChatTool<Record<string, never>> = {
       text: sourceText({
         source: `the ${scheme.version} question set of the open scheme`,
         environment,
+        scheme,
         note: `Pages: ${pages}. Questions: ${questions}. ${NOTE}`,
-        data: { scheme, pages: questionPages(parsed.set) },
+        data: { pages: questionPages(parsed.set) },
       }),
       line,
     };
-  },
+  }),
 };
