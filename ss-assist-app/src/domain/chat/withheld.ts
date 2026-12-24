@@ -225,17 +225,26 @@ function isCardNumber(digits: string): boolean {
 }
 
 // The text with a mark in the place of each card number. A number can stand beside other digits, such as an expiry date, so
-// code tries each run of whole groups.
+// code tries each run of whole groups. A run stops at 19 digits, so the time grows only with the length of the text.
 function holdCards(text: string): string {
   return text.replace(new RegExp(String.raw`(?<!\d)${NUMBER}`, "g"), (run: string) => {
     if (digitsOf(run) < 13) return run;
-    const groups = [...run.matchAll(/\d+/g)].map(({ 0: group, index }) => ({ start: index, end: index + group.length }));
-    for (let from = 0; from < groups.length; from += 1)
-      for (let to = groups.length - 1; to >= from; to -= 1) {
-        const [start, end] = [groups[from].start, groups[to].end];
-        if (isCardNumber(run.slice(start, end).replace(/\D/g, ""))) return `${run.slice(0, start)}${HELD}${holdCards(run.slice(end))}`;
+    const groups = [...run.matchAll(/\d+/g)].map(({ 0: digits, index }) => ({ digits, start: index, end: index + digits.length }));
+    let safe = "";
+    let done = 0;
+    for (let from = 0; from < groups.length; from += 1) {
+      let digits = "";
+      let last: number | undefined;
+      for (let to = from; to < groups.length && digits.length + groups[to].digits.length <= 19; to += 1) {
+        digits += groups[to].digits;
+        if (isCardNumber(digits)) last = to;
       }
-    return run;
+      if (last === undefined) continue;
+      safe += run.slice(done, groups[from].start) + HELD;
+      done = groups[last].end;
+      from = last;
+    }
+    return safe + run.slice(done);
   });
 }
 
