@@ -41,9 +41,9 @@ const NOT_GIVEN: [string, string] = [
   "Not done: the chat named the number of a message that Assist did not give.",
 ];
 
-// The scheme edit does not get the open proposal. So the model must say if the last message adds to it.
-const openProposal = (draft: number, message: number | undefined): [string, string] => [
-  `Proposal ${draft} is open, and you gave no start. The new proposal takes its place, so it must have all of the changes. ${message === undefined ? `Give the first words of the message that asked for proposal ${draft} in from. If that message is not in this conversation, give the first words of the last message.` : `Call the tool with fromMessage ${message}.`}`,
+// The scheme edit does not get the open proposal. When code does not know its messages, the model must name them.
+const openProposal = (draft: number): [string, string] => [
+  `Proposal ${draft} is open, and you gave no start. The new proposal takes its place, so it must have all of the changes. Give the first words of the message that asked for proposal ${draft} in from. If that message is not in this conversation, give the first words of the last message.`,
   `Not done: the chat did not say if your message adds to proposal ${draft}.`,
 ];
 
@@ -67,7 +67,7 @@ export const proposeScheme: ChatTool<Args> = {
     "Assist sends the words of the person, and not your words. With no argument, it sends the last message of the person. When the request started in an earlier message, give the first words of that message in from, exactly as the person wrote them. Assist then sends each message of the person from that one to the last.",
     "The scheme edit sees more than you: the data lookups of the account, and the insurers of the scheme and of the account. If the person names a lookup or an insurer that you cannot find, call the tool, and do not ask first. If the person names none, ask.",
     "In place of from, fromMessage takes the number of a message that a result of Assist gives. Do not count the messages yourself.",
-    "While a proposal is open, from or fromMessage is required. It is then the message of that proposal, also when the last message asks for another change of the scheme. The new proposal takes the place of the open one and has all of the changes. After a proposal is saved, not-saved, or closed, leave both out, because the last message is a new request. Give from only when nobody can understand the last message without the earlier one, such as \"you missed two of them\".",
+    "While a proposal is open, the new proposal takes its place and has all of the changes. So Assist also sends each message of the open proposal, and you do not need from. After a proposal is saved, not-saved, or closed, leave both out, because the last message is a new request. Give from only when nobody can understand the last message without the earlier one, such as \"you missed two of them\".",
     "If you suggested a detail, the person must say it or choose it first. When the last message answers a question of your reply directly before it, such as \"1\", \"the first one\", or \"yes\", set answersQuestion to true, and give the start of the request in from. Assist then sends that reply too, as the question that the person answered.",
     "Call it one time for a request, also when the request has a part that Assist cannot build. It writes nothing.",
   ].join(" "),
@@ -105,16 +105,20 @@ export const proposeScheme: ChatTool<Args> = {
     const isAnswer = answersQuestion === true || needsQuestion(said.at(-1) ?? "", replied, false);
     if (isElsewhere && isAnswer) return refused(QUESTION.otherScheme.reason, QUESTION.otherScheme.line);
     if (answersQuestion && !answered?.includes("?")) return refused(QUESTION.none.reason, QUESTION.none.line);
+    // The new proposal takes the place of the open one, so it needs each message of it. Code decides this, and not the model.
+    const open = proposals.find(({ number }) => number === draft);
     const isNamed = from !== undefined || fromMessage !== undefined;
-    if (fromMessage !== undefined && !proposals.some(({ message }) => message === fromMessage)) return refused(...NOT_GIVEN);
-    const found = wordsOfPerson(said, { from, message: fromMessage, answers: answersQuestion, first: saidFrom });
-    if (isNamed && !found.ok) return refused(found.reason, found.line);
+    if (open?.message === undefined && fromMessage !== undefined && !proposals.some(({ message }) => message === fromMessage)) return refused(...NOT_GIVEN);
+    const named = wordsOfPerson(said, { from, message: fromMessage, answers: answersQuestion, first: saidFrom });
+    const ofOpen = open?.message === undefined ? undefined : wordsOfPerson(said, { message: open.message, answers: answersQuestion, first: saidFrom });
+    // A start before the open proposal stays. A later one, and one that code cannot use, gives way.
+    const found = ofOpen && !(ofOpen.ok && named.ok && named.words.length > ofOpen.words.length) ? ofOpen : named;
+    if ((isNamed || ofOpen) && !found.ok) return refused(found.reason, found.line);
     // A start that is the last message itself is no earlier start, so the answer would go with no word of the request.
     if (needsQuestion(said.at(-1) ?? "", replied, answersQuestion, found.ok && found.words.length > 1)) return refused(QUESTION.forgotten.reason, QUESTION.forgotten.line);
     // An answer alone is no request, and it always has an earlier message.
     if (answersQuestion && found.ok && found.words.length === 1 && (isNamed || draft === undefined)) return refused(QUESTION.noStart.reason, QUESTION.noStart.line);
-    const open = proposals.find(({ number }) => number === draft);
-    if (draft !== undefined && !isNamed) return refused(...openProposal(draft, open?.message));
+    if (draft !== undefined && !isNamed && !ofOpen) return refused(...openProposal(draft));
     if (!found.ok) return refused(found.reason, found.line);
     const { words } = found;
     const result = shownResult(await views.proposeScheme(words, answered), ({ proposal, changes, blocked, canConfirm, notNamed = [] }) => {

@@ -88,6 +88,9 @@ export const CHAT_TEXT = {
   schemeChanged: "Assist did not go on, because you opened another scheme or closed the scheme after your message. Write the request again for the scheme that is open now.",
   wordsHoldData: (kinds: readonly string[], inQuestion = false) =>
     `Assist made no proposal, and sent nothing to the scheme edit. ${inQuestion ? "The question that you answered holds" : "The words for the change hold"} personal data: ${kinds.join(", ")}. Write the ${inQuestion ? "whole request in one message" : "request again"} without it, or choose "Use real data" and send the request again.`,
+  // A new proposal needs the messages of the open one, so the same request without the value does not help.
+  openHoldsData: (kinds: readonly string[], draft: number) =>
+    `Assist made no proposal, and sent nothing to the scheme edit. Your earlier messages for proposal ${draft} hold personal data: ${kinds.join(", ")}. A new proposal takes the place of proposal ${draft}, so it needs these messages. Choose "Use real data" and send the request again, or select "New conversation" and write the whole request without it.`,
   // The status line for a screen reader.
   status: {
     started: "Assist started a reply.",
@@ -400,6 +403,9 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
             if (hidden === text) return undefined;
             const { answered: _question, ...rest } = sent;
             const own = JSON.stringify(rest);
+            const { draft, proposals } = stateNow();
+            const last = words[words.length - 1];
+            if (draft !== undefined && proposals?.some(({ number }) => number === draft) && labels.hideData(own) !== own && labels.hideData(last) === last) return CHAT_TEXT.openHoldsData(kindsIn(hidden), draft);
             return CHAT_TEXT.wordsHoldData(kindsIn(hidden), labels.hideData(own) === own);
           };
           // The words also show in the proposal, so the check runs before the page starts. It runs again on the finished request.
