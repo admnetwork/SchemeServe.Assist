@@ -114,17 +114,20 @@ function liveChecks(text: string, name = "source.tsx"): string[] {
   return found;
 }
 
+// A test that parses each source file takes about 2 s alone, and more than the default 5 s while other tests run.
+const PARSES_ALL = 30_000;
+
 describe("the checks that name live", () => {
   it("are in the allowed files only", () => {
     expect(Object.keys(sources).length).toBeGreaterThan(100);
     const uses = Object.entries(sources).flatMap(([path, text]) => (path in ALLOWED ? [] : liveChecks(text, path).map((use) => `${path}: ${use}`)));
     expect(uses).toEqual([]);
-  });
+  }, PARSES_ALL);
 
   it("reads each source file with no parse error, so that no check is lost", () => {
     const errors = Object.entries(sources).filter(([path, text]) => (parse(path, text) as unknown as { parseDiagnostics: unknown[] }).parseDiagnostics.length > 0);
     expect(errors.map(([path]) => path)).toEqual([]);
-  });
+  }, PARSES_ALL);
 
   it("are in each allowed file, so that the list has no old entry", () => {
     for (const path of Object.keys(ALLOWED)) expect(liveChecks(sources[path] ?? "", path), path).not.toEqual([]);
