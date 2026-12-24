@@ -6,7 +6,8 @@ import type { ToolCall } from "./tool";
 // The number of model calls in one turn before a pause. It protects the shared limit of 20 requests a minute.
 export const MAX_MODEL_CALLS = 12;
 
-// modelCalls counts the replies since the start of the turn or the last Continue. seen has one key for each tool call.
+// modelCalls counts the replies since the start of the turn or the last Continue. seen has the key of each tool call
+// since the start of the turn. Continue stays in the same turn, so it keeps seen.
 export type TurnState = Readonly<{ modelCalls: number; seen: readonly string[] }>;
 
 export const NEW_TURN: TurnState = Object.freeze({ modelCalls: 0, seen: Object.freeze([]) });
@@ -15,7 +16,10 @@ export type PauseReason = "model-calls" | "repeated-call";
 
 export type RunStep = Readonly<{ kind: "run"; calls: readonly ToolCall[]; turn: TurnState }>;
 
-export type TurnStep = Readonly<{ kind: "end" }> | RunStep | Readonly<{ kind: "pause"; reason: PauseReason; calls: readonly ToolCall[] }>;
+// calls are the calls that did not run. turn is the turn before the reply that has them.
+export type PauseStep = Readonly<{ kind: "pause"; reason: PauseReason; calls: readonly ToolCall[]; turn: TurnState }>;
+
+export type TurnStep = Readonly<{ kind: "end" }> | RunStep | PauseStep;
 
 // The same value gives the same text, whatever the order of the keys.
 function canonical(value: unknown): string {
@@ -40,13 +44,13 @@ function keyOf(call: ToolCall): string {
 export function afterReply(turn: TurnState, calls: readonly ToolCall[]): TurnStep {
   if (calls.length === 0) return { kind: "end" };
   const seen = [...turn.seen, ...calls.map(keyOf)];
-  if (new Set(seen).size !== seen.length) return { kind: "pause", reason: "repeated-call", calls };
+  if (new Set(seen).size !== seen.length) return { kind: "pause", reason: "repeated-call", calls, turn };
   const modelCalls = turn.modelCalls + 1;
-  if (modelCalls >= MAX_MODEL_CALLS) return { kind: "pause", reason: "model-calls", calls };
+  if (modelCalls >= MAX_MODEL_CALLS) return { kind: "pause", reason: "model-calls", calls, turn };
   return { kind: "run", calls, turn: { modelCalls, seen } };
 }
 
-// The step after the person presses Continue: run the calls of the pause, with a new count.
-export function continueTurn(calls: readonly ToolCall[]): RunStep {
-  return { kind: "run", calls, turn: { modelCalls: 0, seen: [...new Set(calls.map(keyOf))] } };
+// The step after the person presses Continue: run the calls of the pause, with a new count and the same earlier calls.
+export function continueTurn({ calls, turn }: PauseStep): RunStep {
+  return { kind: "run", calls, turn: { modelCalls: 0, seen: [...new Set([...turn.seen, ...calls.map(keyOf)])] } };
 }
