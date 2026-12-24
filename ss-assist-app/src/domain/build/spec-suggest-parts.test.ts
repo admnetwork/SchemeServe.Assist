@@ -64,6 +64,19 @@ describe("specParts", () => {
     expect(textOf(specParts(specSections(line)))).toBe(line);
   });
 
+  it("gives each section the titles and the lines above it, also when they are in another part", () => {
+    const parts = specParts(specSections(`1. Exceptions\n${"Ask the name.\n\n".repeat(400)}Do not refer any of these:\n1.1 Boats\nRaced boats.\n`));
+    expect(parts).toHaveLength(2);
+    expect(parts[1]!.pieces).toMatchObject([{ title: "1.1 Boats", above: ["1. Exceptions", "Do not refer any of these:"] }]);
+    expect(parts[0]!.pieces).toMatchObject([{ above: [] }]);
+  });
+
+  it("repeats the cell that an empty first cell repeats, at the start of a piece", () => {
+    const text = `1. Rules\n| Action | Trigger |\n| --- | --- |\n| Do not refer | Cats |\n${"|  | A dog of a very old kind |\n".repeat(400)}`;
+    const pieces = specParts(specSections(text)).flatMap((part) => part.pieces);
+    expect(pieces[1]!.lead).toBe("| Action | Trigger |\n| --- | --- |\n| Do not refer |\n");
+  });
+
   it("gives no part for no section", () => {
     expect(specParts([])).toEqual([]);
   });
@@ -86,6 +99,16 @@ describe("runParts", () => {
     expect(PARTS_IN_FLIGHT).toBe(3);
     expect(most).toBe(PARTS_IN_FLIGHT);
     expect(started).toEqual(many.map(({ id }) => id));
+  });
+
+  it("starts no other call after 3 failed calls in a row", async () => {
+    const count = async (ends: ("next" | "failed")[]) => {
+      let calls = 0;
+      await runParts(many, async () => ends[calls++] ?? "next");
+      return calls;
+    };
+    expect(await count(Array(8).fill("failed"))).toBeLessThan(many.length);
+    expect(await count(["failed", "failed", "next", "failed", "failed", "next"])).toBe(many.length);
   });
 
   it("makes one call for each part, and no other call after a stop", async () => {

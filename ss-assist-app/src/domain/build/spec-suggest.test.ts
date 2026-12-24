@@ -49,7 +49,7 @@ const pageOf = (set: QuestionSet, id = "PageKennel") => set.questionPages.find((
 
 describe("suggestInput", () => {
   it("has the title and the text of each section, in order", () => {
-    expect(suggestInput(SET, SECTIONS, PART).sections).toEqual(SECTIONS.map(({ title, text }) => ({ title, text })));
+    expect(suggestInput(SET, SECTIONS, PART).sections).toEqual(SECTIONS.map(({ title, text }) => ({ title, above: [], text })));
   });
 
   it("has each question with its text, type, options, and place", () => {
@@ -164,6 +164,28 @@ describe("checkSuggestions", () => {
     expect(sections).toHaveLength(2);
     const { suggestions } = checkSuggestions(reply([{ ...COUNT, quote: "dogs that bite" }]), SET, sections);
     expect(suggestions).toMatchObject([{ quote: "1. Part\nAsk the name. Decline if:\n[…]\n2. Dogs that bite", sectionId: "section-2" }]);
+  });
+
+  it.each([
+    ["1. Exceptions\nDo not refer any of these:\n1.1 Boats\nA boat over 20 years old.\n", "A boat over 20 years old", "1. Exceptions\nDo not refer any of these:\n1.1 Boats\nA boat over 20 years old."],
+    ["1. Exceptions\nDo not refer any of these:\n1.1 Boats\nRaced boats.\n1.2 Cars\nA car over 20 years old.\n2. Rules\nAsk the name.\n", "A car over 20 years old", "1. Exceptions\nDo not refer any of these:\n1.2 Cars\nA car over 20 years old."],
+    ["1. Exceptions\nDo not refer any of these:\n1.1 Boats\nRaced boats.\n2. Rules\nRefer a car over 20 years old.\n", "Refer a car over 20", "Refer a car over 20 years old."],
+    ["1. Rules that do not apply any more\n1.1 Boats\nRefer a boat over 20 years old.\n", "Refer a boat over 20 years old", "1. Rules that do not apply any more\n1.1 Boats\nRefer a boat over 20 years old."],
+    ["1. Rules\nThese rules do not apply any more.\n1.1 Boats\nRefer a boat over 20 years old.\n", "Refer a boat over 20 years old", "1. Rules\nThese rules do not apply any more.\n1.1 Boats\nRefer a boat over 20 years old."],
+    ["# Do not refer\n## Boats\nBoats that are raced.\n", "Boats that are raced", "Do not refer\nBoats\nBoats that are raced."],
+    ["# Do not refer\n## 1. Boats\nBoats that are raced.\n", "Boats that are raced", "Do not refer\n1. Boats\nBoats that are raced."],
+    ["1. Cats\nRefer a cat.\n\n**Do not refer**\n\n2. Boats\nBoats that are raced.\n", "Boats that are raced", "**Do not refer**\n2. Boats\nBoats that are raced."],
+    ["Do not refer any of these:\n1. Boats\nBoats that are raced.\n", "Boats that are raced", "Do not refer any of these:\n1. Boats\nBoats that are raced."],
+    ["Do not refer\n\nCars that are old\n\nVans that are old\n", "Vans that are old", "Do not refer\nCars that are old\nVans that are old"],
+  ])("shows the titles and the lines above the section in %j", (text, words, rule) => {
+    const [one] = checkSuggestions(reply([{ ...COUNT, quote: words }]), SET, specSections(text)).suggestions;
+    expect(one!.quote).toBe(rule);
+    expect(one!.quote.slice(one!.mark.start, one!.mark.end)).toBe(words);
+  });
+
+  it("gives the note to compare for two questions about the same words", () => {
+    const { suggestions } = check(BITE, { ...BITE, question: "Name of the vet" }, COUNT);
+    expect(suggestions.map(({ near }) => near)).toEqual([[], ["Name of the vet"], [BITE.question]]);
   });
 
   it("drops a list with an answer that is too long", () => {
@@ -295,7 +317,7 @@ describe("the state of the suggestions", () => {
     const parts = specParts(THREE);
     expect(parts).toHaveLength(3);
     const input = suggestInput(SET, THREE, parts[1]!);
-    expect(input.sections).toEqual([{ title: "2. Part", text: THREE[1]!.text }]);
+    expect(input.sections).toEqual([{ title: "2. Part", above: [], text: THREE[1]!.text }]);
     expect(input.otherSections).toEqual(["1. Part", "3. Part"]);
     expect(input.pages).toEqual(suggestInput(SET, SECTIONS, PART).pages);
   });

@@ -137,7 +137,7 @@ const CASES: Record<RouteTask, () => Case> = {
     step: glm({}),
   }),
   "build-suggest": () => ({
-    body: { sections: [{ title: "Property", text: "Decline a wooden roof." }], otherSections: ["Prices"], pages: [] },
+    body: { sections: [{ title: "Property", above: [], text: "Decline a wooden roof." }], otherSections: ["Prices"], pages: [] },
     step: glm({}),
   }),
   "write-submission": () => ({

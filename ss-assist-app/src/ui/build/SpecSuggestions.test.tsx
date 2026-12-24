@@ -55,7 +55,7 @@ it("makes one call after the build, with the whole specification and the questio
   const [body, ...more] = api.bodies("build-suggest");
   expect(more).toEqual([]);
   expect(Object.keys(body!).sort()).toEqual(["otherSections", "pages", "sections", "task"]);
-  expect(body!.sections).toEqual(specSections(TEXT).map(({ title, text }) => ({ title, text })));
+  expect(body!.sections).toEqual(specSections(TEXT).map(({ title, text }) => ({ title, above: [], text })));
   expect(JSON.stringify(body!.pages)).toContain("Premises_Heating");
   expect((JSON.parse(String(api.calls.at(-1)!.init.body)) as ActBody).task).toBe("build-suggest");
 });
@@ -357,6 +357,24 @@ it("keeps the other parts when one fails, names its sections, and tries only tha
   expect(api.bodies("build-suggest")).toHaveLength(4);
   expect(row(CRIME.question).getByText(SUGGEST_TEXT.accepted)).toBeTruthy();
   expect(screen.queryByRole("list", { name: SUGGEST_TEXT.missing })).toBeNull();
+});
+
+it("stops the other parts after 3 failed calls in a row, and says why", async () => {
+  // The last section is long, so it is in many parts.
+  const text = LONG + PAD.repeat(12);
+  const parts = specParts(specSections(text));
+  let isFailing = true;
+  const api = await build(() => (isFailing ? json(502, { error: "bad-reply", message: "No answer." }) : sectionReply({ suggestions: [], notes: [] })), undefined, vi.fn(), vi.fn(), text);
+  await finished();
+  const made = api.bodies("build-suggest").length;
+  expect(made).toBeLessThan(parts.length);
+  const missing = screen.getByRole("list", { name: SUGGEST_TEXT.missing });
+  expect(missing.children).toHaveLength(parts.length);
+  expect(missing.textContent).toContain(SUGGEST_TEXT.failures);
+  isFailing = false;
+  fireEvent.click(button(SUGGEST_TEXT.again));
+  await waitFor(() => expect(screen.queryByRole("list", { name: SUGGEST_TEXT.missing })).toBeNull());
+  expect(api.bodies("build-suggest")).toHaveLength(made + parts.length);
 });
 
 it("makes no automatic new try, as the other build calls", async () => {

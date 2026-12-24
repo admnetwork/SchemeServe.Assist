@@ -518,6 +518,13 @@ describe("the suggestions after the build", { timeout: 60_000 }, () => {
     expect(summary().suggestions).toMatchObject({ state: "incomplete", error: "unavailable" });
   });
 
+  it("starts no other call after 3 failed calls in a row, as the product", async () => {
+    const { suggests, run, summary } = harness(ALL(), new Map(), "", [], steps(() => ({ error: platformError(504) })));
+    await run();
+    expect(suggests.calls.length).toBeLessThan(PARTS.length);
+    expect(summary().suggestions).toMatchObject({ state: "failed", error: "unavailable" });
+  });
+
   it("keeps the report of the build when each part fails, and says so in the score", async () => {
     const first = harness(ALL(), new Map(), "", [], steps(() => ({ reply: choicesReply("no JSON") })));
     await first.run();
@@ -597,7 +604,7 @@ describe("eval worker, POST /e4", () => {
     ["a section call with no index", { ...page, index: undefined }],
     ["a correction call with no fault", { ...page, caseId: "fix-1~round-1~section-1", faults: [], questions: [], controls: [] }],
     ["a suggestion call with no section", { caseId: "suggest~section-1~section-2", method: "response_format", strict: true, sections: [], otherSections: [], pages: [] }],
-    ["a suggestion call with no part", { caseId: "suggest", method: "response_format", strict: true, sections: [page.section], otherSections: [], pages: [] }],
+    ["a suggestion call with no part", { caseId: "suggest", method: "response_format", strict: true, sections: [{ ...page.section, above: [] }], otherSections: [], pages: [] }],
     ["round 0", { ...page, caseId: "fix-1~round-0~section-1", faults: [{ id: "a", question: null, text: "b" }], questions: [], controls: [] }],
   ])("refuses %s with 400 and makes no call", async (_name, body) => {
     const own = env([]);
@@ -606,7 +613,7 @@ describe("eval worker, POST /e4", () => {
   });
 
   it("sends the suggestion call with a prompt hash of its own", async () => {
-    const response = await worker.fetch(post({ caseId: "suggest~section-9.1~section-9.2", method: "response_format", strict: true, sections: [page.section], otherSections: [], pages: [] }), env([step({ suggestions: [], notes: [] })]));
+    const response = await worker.fetch(post({ caseId: "suggest~section-9.1~section-9.2", method: "response_format", strict: true, sections: [{ ...page.section, above: [] }], otherSections: [], pages: [] }), env([step({ suggestions: [], notes: [] })]));
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ caseId: "suggest~section-9.1~section-9.2", promptHash: await e4SuggestPromptHash(), value: { suggestions: [], notes: [] } });
   });

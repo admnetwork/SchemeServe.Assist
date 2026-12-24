@@ -59,8 +59,40 @@ describe("ruleAround", () => {
     expect(shown("Decline a kennel with:\n\n- cats\n- birds\n\nAsk the name.\n", "Decline a kennel with")).toBe("Decline a kennel with:\n\n- cats\n- birds");
   });
 
+  it("shows each short line above a paragraph that can be a heading", () => {
+    expect(shown("Do not refer\n\nCars that are old\n\nVans that are old\n", "Vans that are old")).toBe("Do not refer\nCars that are old\nVans that are old");
+    expect(shown("Do not refer\n\nCars that are old.\n\nVans that are old.\n", "Vans that are old")).toBe("Do not refer\n[…]\nVans that are old.");
+    expect(shown("Do not refer\n\n- Cars\n\nVans that are old\n", "Vans that are old")).toBe("Do not refer\n[…]\nVans that are old");
+    // Lines with no empty line between them, as in the text of a PDF.
+    expect(shown("Ask the name.\nDo not refer\nCars that are old.\nVans that are old.\n", "Vans that are old")).toBe("Do not refer\n[…]\nVans that are old.");
+  });
+
+  it("shows the headings that a heading in the section is under", () => {
+    expect(shown("# Rules\n\n### Not covered\n\n#### Boats\n\nRaced.\n", "Raced", "Rules")).toBe("### Not covered\n#### Boats\nRaced.");
+  });
+
+  it("shows the cell that an empty first cell repeats, and a row that is a title of the next rows", () => {
+    const head = "| Action | Kind | Trigger |\n| --- | --- | --- |\n";
+    expect(shown(`${head}| Refer | Cats | Old |\n| Do not refer | Cars | Old |\n|  | Vans | Old |\n| | | Raced |\n`, "Raced")).toBe("| Action | Kind | Trigger |\n[…]\n| Do not refer |\n[…]\n|  | Vans |\n[…]\n| | | Raced |");
+    expect(shown(`${head}| Do not refer | | |\n| R1 | Cars | Old |\n| R2 | Vans | Raced |\n`, "Raced")).toBe("| Action | Kind | Trigger |\n| Do not refer | | |\n[…]\n| R2 | Vans | Raced |");
+  });
+
+  it.each([
+    ["Refer a van. This does not apply to a new van. Ask the name.", "Refer a van", "Refer a van. This does not apply to a new van."],
+    ["Refer a van.\n\nExcept a new van.\n\nHowever, refer a red van. Ask the name.", "Refer a van", "Refer a van.\nExcept a new van.\nHowever, refer a red van."],
+    ["Refer:\n- a van\n- a car\n\nUnless it is new.", "a van", "Refer:\n- a van\n[…]\nUnless it is new."],
+    ["| R1 | Refer a van |\n| R2 | Refer a car |\n\nThis does not apply to a new van.", "Refer a van", "| R1 | Refer a van |\n[…]\nThis does not apply to a new van."],
+  ])("shows the exception after the rule in %j", (text, words, rule) => {
+    expect(shown(`1. Rules\n${text}\n`, words)).toBe(rule);
+  });
+
+  it("joins the two parts of a sentence with an empty line between them", () => {
+    expect(shown("Ask the name.\n\nDo not refer\n\na van that is old. Ask the age.\n", "a van that is old")).toBe("Do not refer\n\na van that is old.");
+    expect(shown("- Do not refer\n\na van that is old\n", "a van that is old")).toBe("- Do not refer\n\na van that is old");
+  });
+
   it("shows the line that introduces paragraphs with no list mark", () => {
-    expect(shown("Do not cover:\n\nCats\n\nDogs that bite\n\nBirds\n", "Dogs that bite")).toBe("Do not cover:\n[…]\nDogs that bite");
+    expect(shown("Do not cover:\n\nCats\n\nDogs that bite\n\nBirds\n", "Dogs that bite")).toBe("Do not cover:\nCats\nDogs that bite");
   });
 
   it("shows a heading in the section, but not the title of the section", () => {
