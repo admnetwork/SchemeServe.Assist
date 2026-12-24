@@ -99,7 +99,7 @@ Bug report arrives
   Test PASSES (proving the fix works)
        │
        ▼
-  Run full test suite (no regressions)
+  Run full test suite with run-heavy.sh (no regressions)
 ```
 
 **Example:**
@@ -374,7 +374,7 @@ For detailed testing patterns, examples, and anti-patterns, see `docs/testing-pa
 After completing any implementation:
 
 - [ ] Every new behavior has a corresponding test
-- [ ] All tests pass: `<test-command>` (see `CLAUDE.md` → Common Commands)
+- [ ] All tests pass: `.agent/tools/run-heavy.sh -- <test-command>` (see `CLAUDE.md` → Common Commands)
 - [ ] Bug fixes include a reproduction test that failed before the fix
 - [ ] Test names describe the behavior being verified
 - [ ] No tests were skipped or disabled

@@ -82,6 +82,11 @@ Sibling repositories sit beside this one. `../SchemeServe.Home/AGENTS.md` lists 
 # Run `nvm use 22` first. Do not pin the Node version in a file.
 # nvm is nvm.fish. From a zsh or bash shell, wrap the command:
 #   fish -c 'nvm use 22 >/dev/null; and pnpm test'
+# Other sessions share this machine. Run pnpm test, pnpm build, pnpm typecheck, build:dev, and copy:workers in the queue,
+# from the repo root or with the path to the tool. A run of a few test files needs no queue.
+#   .agent/tools/run-heavy.sh --status                                  # who runs now, and is there room
+#   ../.agent/tools/run-heavy.sh -- fish -c 'nvm use 22 >/dev/null; and pnpm test'
+# Exit code 75 means that the command did not run.
 pnpm install --frozen-lockfile   # install from the lockfile
 pnpm dev                         # wrangler dev and vite: http://localhost:5174/apps/assist/
                                  # ASSIST_PORT (vite, 5174) and ASSIST_WORKER_PORT (wrangler, 8788) set other ports

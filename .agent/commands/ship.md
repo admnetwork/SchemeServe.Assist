@@ -12,7 +12,7 @@ Integrate the current branch into `trunk` following trunk-based development (see
 
 ## Steps
 
-1. **Check the branch tip.** Run this project's test and build commands (see `CLAUDE.md` → Common Commands). If this project defines none, run its documented manual verification procedure instead. Check that every commit message passes this project's commit-lint check if one exists (e.g. `npx commitlint --from origin/trunk`). Repair violations before you continue — never `--no-verify`.
+1. **Check the branch tip.** Run this project's test and build commands (see `CLAUDE.md` → Common Commands), each through `.agent/tools/run-heavy.sh -- <command>`, because other sessions share this machine. If this project defines none, run its documented manual verification procedure instead. Check that every commit message passes this project's commit-lint check if one exists (e.g. `npx commitlint --from origin/trunk`). Repair violations before you continue — never `--no-verify`.
 
 2. **Check for harness drift.** Run the tier-1 tool directly. A gate reads the tool, never the `audit-harness` skill's prose reading of it, because a gate has to be deterministic and mechanically checkable:
    ```bash
