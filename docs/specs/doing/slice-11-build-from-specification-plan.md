@@ -657,14 +657,16 @@ Assist added this task on 2026-12-23, after the second E4 run. One wrong positio
 
 #### Task 22: The specification build view
 
+Status: done. Merged to `main` on 2026-12-24. The view takes a text, Markdown, Word, or PDF file. The build starts from the default question set of a new scheme, or from the whole question set of a reference scheme. A failed section blocks the download and the import. While a build makes its calls, the controls that close it are off. After that, they ask before they drop a build that exists only in the page. Sign out, a new valid file, and a change of the reference drop a build with no question. No real model call or real import used this view yet, so the manual check is open.
+
 **Description:** The build panel takes a specification. It shows the plan with the section of each page for the person to `Confirm`, then builds one page at a time. Each page shows its coverage and its open questions. A failed page shows "Run again". The person marks a page not built with a reason. Import and download work as in Task 15.
 
 **Acceptance criteria:**
-- [ ] No page call starts before the plan `Confirm`.
-- [ ] A failed page blocks the import until it is built or marked not built.
+- [x] No page call starts before the plan `Confirm`.
+- [x] A failed page blocks the import until it is built or marked not built.
 
 **Verification:**
-- [ ] Component tests with the fake AI.
+- [x] Component tests with the fake AI.
 - [ ] Manual check: Nic builds a set from a synthetic specification on dev.
 
 **Note from Task 28:** the build makes one call for each section, not for each page. Show the state of each section, and give "Run again" for a section. Use `planPageTitles` for the titles of the plan call.
