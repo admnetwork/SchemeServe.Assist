@@ -34,7 +34,8 @@ const NOT_READ: ComposerSenderInput["scheme"] = { ...SAVED, editBase: undefined 
 type Kind = LoopView["kind"];
 
 // Renders the hook, sends one message, and gives the note and a log of what happened, in order.
-async function choose(viewKind: Kind, input: Partial<Omit<ComposerSenderInput, "viewKind" | "senders" | "setDraft" | "say">> = {}, text = "Add a page") {
+// With chat, the page has the chat.
+async function choose(viewKind: Kind, { chat = false, ...input }: Partial<Omit<ComposerSenderInput, "viewKind" | "senders" | "setDraft" | "say">> & { chat?: boolean } = {}, text = "Add a page") {
   const log: string[] = [];
   const sender = (name: string) => async (message: string) => {
     log.push(`${name}: ${message}`);
@@ -46,7 +47,14 @@ async function choose(viewKind: Kind, input: Partial<Omit<ComposerSenderInput, "
       rulesRead: false,
       statusProposal: false,
       buildOpen: false,
-      senders: { echo: sender("echo"), schemeEdit: sender("schemeEdit"), rules: sender("rules"), cases: sender("cases") },
+      caseOpen: false,
+      senders: {
+        echo: sender("echo"),
+        schemeEdit: sender("schemeEdit"),
+        rules: sender("rules"),
+        cases: sender("cases"),
+        ...(chat ? { chat: sender("chat") } : {}),
+      },
       setDraft: (draft) => log.push(`draft: ${draft}`),
       say: (speaker, message) => log.push(`${speaker}: ${message}`),
       ...input,
@@ -152,5 +160,44 @@ describe("useComposerSender, with a build", () => {
 
   it("does not hold the message on another view", async () => {
     expect((await choose("empty", { buildOpen: true })).log).toEqual(["echo: Add a page"]);
+  });
+});
+
+// Slice 13 Task 10. With no case open, the chat gets the message on each view that has no loop of its own.
+describe("useComposerSender, with the chat", () => {
+  const SCHEMES: [string, ComposerSenderInput["scheme"]][] = [
+    ["no scheme", NO_SCHEME],
+    ["the Saved version", SAVED],
+    ["the Published version", PUBLISHED],
+    ["a retired base", RETIRED],
+    ["an open in progress", OPENING],
+    ["a set that is not readable", NOT_READ],
+  ];
+
+  it.each(SCHEMES)("sends to the chat with %s, and gives no note", async (_name, scheme) => {
+    for (const view of PLAIN_VIEWS) {
+      expect(await choose(view, { chat: true, scheme })).toEqual({ log: ["chat: Add a page"], note: undefined });
+    }
+  });
+
+  it("keeps the sender and the note of today while a case is open", async () => {
+    const open = { chat: true, caseOpen: true };
+    expect(await choose("proposal", { ...open, scheme: NO_SCHEME })).toEqual({ log: ["echo: Add a page"], note: undefined });
+    expect(await choose("proposal", { ...open, scheme: SAVED })).toEqual({ log: ["schemeEdit: Add a page"], note: undefined });
+    expect(await choose("proposal", { ...open, scheme: PUBLISHED })).toEqual({ log: ["echo: Add a page"], note: OPEN_SAVED });
+    expect(await choose("proposal", { ...open, scheme: RETIRED })).toEqual({ log: ["echo: Add a page"], note: LOAD_AGAIN });
+    expect(await choose("proposal", { ...open, scheme: NOT_READ })).toEqual({ log: ["echo: Add a page"], note: UNREADABLE });
+  });
+
+  it("keeps the senders of the rules view, the cases, and the build", async () => {
+    expect((await choose("rules", { chat: true, scheme: SAVED, rulesRead: true })).log).toEqual(["rules: Add a page"]);
+    expect((await choose("find", { chat: true })).log).toEqual(["cases: Add a page"]);
+    expect((await choose("case", { chat: true, caseOpen: true })).log).toEqual(["cases: Add a page"]);
+    expect((await choose("proposal", { chat: true, statusProposal: true })).log).toEqual(["cases: Add a page"]);
+    expect((await choose("build", { chat: true, buildOpen: true })).log[2]).toBe(`assist: ${BUILD_TYPED}`);
+  });
+
+  it("gives the fixed reply to a typed yes on the submission view", async () => {
+    expect((await choose("ingest", { chat: true, scheme: SAVED }, "yes")).log[2]).toBe(`assist: ${INGEST_TYPED_YES}`);
   });
 });

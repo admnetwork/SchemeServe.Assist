@@ -72,6 +72,11 @@ function clarityVars(name: (typeof ENVIRONMENTS)[number]): Table {
   return id === undefined ? {} : { CLARITY_PROJECT_ID: id };
 }
 
+// Slice 13 Task 10: only dev has the chat, until Checkpoint B3. Task 20 removes the flag.
+function chatVars(name: (typeof ENVIRONMENTS)[number]): Table {
+  return name === "dev" ? { CHAT_ENABLED: "true" } : {};
+}
+
 for (const [file, text] of CONFIGS) {
   const parsed = parse(text) as Table;
   const environments = table(parsed, "env") ?? {};
@@ -181,8 +186,8 @@ describe("wrangler.toml UI Worker settings", () => {
         expect(settings).not.toHaveProperty("ai");
       });
 
-      it("sets DEPLOYMENT_ENV and the Clarity id only", () => {
-        expect(table(settings, "vars")).toEqual({ DEPLOYMENT_ENV: environment, ...clarityVars(environment) });
+      it("sets DEPLOYMENT_ENV, the Clarity id, and the chat flag only", () => {
+        expect(table(settings, "vars")).toEqual({ DEPLOYMENT_ENV: environment, ...clarityVars(environment), ...chatVars(environment) });
       });
     });
   }

@@ -258,6 +258,36 @@ describe("ui worker Clarity", () => {
   });
 });
 
+// Slice 13 Task 10: the UI Worker writes the chat flag into the page. Only the text "true" turns the chat on.
+describe("ui worker chat flag", () => {
+  const PAGE = "<!doctype html><html><head><title>Assist</title></head><body></body></html>";
+  const META = '<meta name="assist-chat" content="on" />';
+  const page = async () => new Response(PAGE, { headers: { "Content-Type": "text/html" } });
+
+  it("writes the flag into the page, and does not change the CSP", async () => {
+    const { env } = fake("dev", session(200), page);
+    env.CHAT_ENABLED = "true";
+    const response = await worker.fetch(get(`${DEV}/apps/assist/`), env);
+    expect(await response.text()).toBe(PAGE.replace("</head>", `${META}</head>`));
+    expect(response.headers.get("Content-Security-Policy")).toBe(CSP_DEV);
+  });
+
+  it("writes the flag beside the Clarity id", async () => {
+    const { env } = fake("dev", session(200), page);
+    env.CHAT_ENABLED = "true";
+    env.CLARITY_PROJECT_ID = "synthid42";
+    const text = await (await worker.fetch(get(`${DEV}/apps/assist/`), env)).text();
+    expect(text).toContain(META);
+    expect(text).toContain('<meta name="clarity-project-id" content="synthid42" />');
+  });
+
+  it.each([undefined, "", "false", "TRUE", "1"])("gives the page as it is for the var %j", async (value) => {
+    const { env } = fake("dev", session(200), page);
+    env.CHAT_ENABLED = value;
+    expect(await (await worker.fetch(get(`${DEV}/apps/assist/`), env)).text()).toBe(PAGE);
+  });
+});
+
 // Clarity loads the CSS of a recorded page from our host with no session, so the built CSS files are public
 // (Nic, 2026-12-22). Every other path stays behind the page gate.
 describe("ui worker public CSS", () => {
