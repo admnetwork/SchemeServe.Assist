@@ -210,6 +210,13 @@ describe("the check before the download", { timeout: 20_000 }, () => {
     expect(open.getByText("Gideon: line 7")).toBeTruthy();
   });
 
+  it("lets the person keep a word that is also a last name with an initial", async () => {
+    await search("Sam Cone called.\nA scone.", [["Person", "Sam Cone"]]);
+    expect(within(panel().getByRole("list", { name: "Original text in the copy" })).getByText(/This can be a last name with an initial, or another word\./)).toBeTruthy();
+    press("Keep scone in line 2");
+    expect(panel().queryByRole("list", { name: "Original text in the copy" })).toBeNull();
+  });
+
   it("gives the reason of each question", async () => {
     await search("Rose Baker, account number 12345678.\nthe baker\nending 5678\nsigned RB", [["Person", "Rose Baker"]]);
     const list = within(panel().getByRole("list", { name: "Original text in the copy" }));
@@ -224,6 +231,7 @@ describe("the check before the download", { timeout: 20_000 }, () => {
     const limits = panel().getByText(/The check does not look for/).textContent!;
     expect(limits).toMatch(/such as 3\.5 or 3-5/);
     expect(limits).toMatch(/initials in small letters/);
+    expect(limits).toMatch(/a short last name in small letters with an initial that is not in the list/);
     expect(panel().getByText(/A new number can, in a rare case, belong to a real company or person/)).toBeTruthy();
   });
 

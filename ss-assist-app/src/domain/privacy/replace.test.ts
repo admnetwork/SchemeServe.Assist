@@ -53,6 +53,18 @@ describe("the names of a clean copy", () => {
     expect(copy.text).toBe(`${name} left. **${name}** left. **${name}** left. *${name}* left.`);
   });
 
+  it("keeps the pair of each mark when a name starts or ends outside it", () => {
+    const { copy } = make("Jane Penworth left. **Jane Pen**worth left. Jane Pen**worth left**.", [person("Jane Penworth")]);
+    const [, first, last] = /^(\S+) (\S+) left/.exec(copy.text)!;
+    expect(copy.text).toBe(`${first} ${last} left. **${first} ${last}** left. ${first} **${last} left**.`);
+  });
+
+  it("reads an escaped underscore as a mark between two words", () => {
+    const { copy } = make("File asha\\_patel sent. Asha Patel left.", [person("asha_patel"), person("Asha Patel")]);
+    const [, first, last] = / (\S+) (\S+) left\.$/.exec(copy.text)!;
+    expect(copy.text).toContain(`File ${first!.toLowerCase()}\\_${last!.toLowerCase()} sent.`);
+  });
+
   it("shows the text and the count of a value outside longer values", () => {
     const { values, copy } = make("Mrs Jane Penworth called. Mail jane@quillby.example. Jane left. Jane met Mrs Jane Penworth.", [person("Jane"), person("Jane Penworth")]);
     const jane = valueOf(values, "Jane");

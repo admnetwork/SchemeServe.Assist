@@ -58,6 +58,23 @@ describe("findLeftovers", () => {
     expect(check(`${name}\n${text}`, [{ kind: "Person", quote: name }]).map(([one]) => one)).toEqual([found]);
   });
 
+  it.each<[string, ModelItem, string, string]>([
+    ["a file name", { kind: "Person", quote: "asha_patel" }, "File asha\\_patel sent.\nPatel left.", "Patel"],
+    ["a file name that is another text", { kind: "Other", quote: "asha\\_patel" }, "File asha\\_patel sent.\nPatel left.", "Patel"],
+    ["a mark between two names", { kind: "Person", quote: "ASHAPATEL" }, "ASHA*PATEL* x.\nPatel left.", "Patel"],
+    ["a mark in a firm", { kind: "Company", quote: "UNIT 4NORWICH" }, "UNIT 4**NORWICH**.\nNorwich depot", "Norwich"],
+  ])("finds each part of a value with a mark in it: %s", (_, item, text, found) => {
+    expect(check(text, [item]).map(([one, line]) => [one, line])).toEqual([[found, 2]]);
+  });
+
+  it("asks about a last name with an unknown initial", () => {
+    expect(check("Mr Patel\nAPatel. JPatel.", [{ kind: "Person", quote: "Mr Patel" }])).toEqual([["APatel", 2, "word"], ["JPatel", 2, "word"]]);
+  });
+
+  it.each([["Sam Cone", "scone"], ["Sam Lade", "slade"]])("lets the person keep a normal word that is also %s with an initial", (name, word) => {
+    expect(check(`${name}\na ${word}`, [{ kind: "Person", quote: name }])).toEqual([[word, 2, "word"]]);
+  });
+
   it("reads no initial from another word", () => {
     expect(check("Tom Green\nIt isn't green.", [{ kind: "Person", quote: "Tom Green" }])).toEqual([["green", 2, "word"]]);
   });
