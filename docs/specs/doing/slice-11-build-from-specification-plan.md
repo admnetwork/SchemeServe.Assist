@@ -759,6 +759,26 @@ Nic approved this task on 2026-12-24. In run 5, none of the 13 conditional quest
 **Files likely touched:** `src/worker/prompts/build-page.ts`, `src/domain/build/spec-build.ts`, the trigger code of the build, `src/ui/build/`, their tests.
 **Estimated scope:** M. Split it if the columns of a MultiPage need their own trigger form.
 
+#### Task 32: Conditions in the check after an import
+
+Status: done. Merged to `main` on 2026-12-24. The review of Task 31 found the gap, and Nic approved the task on the same day. No import ran on dev with this check.
+
+**Description:** After an import, Assist reads the saved set and the published set again. That check compared the pages, the questions, and the risk groups. It now also compares the conditions of the pages, the questions, and the columns. A lost or changed condition makes the step fail and names the question.
+
+**Acceptance criteria:**
+- [x] A lost or changed condition of a page, a question, or a column is missing in the result, with its name.
+- [x] The order of the conditions, and the fields that Core changes on a read, give no difference.
+- [x] A condition that Core never keeps, such as one with no rule, gives no failure.
+
+**Verification:**
+- [x] Unit tests, and the import tests with the fake Core.
+
+**Limit:** the check does not compare the test parameter, because Core changes its text for a lookup.
+
+**Dependencies:** None.
+**Files likely touched:** `src/domain/bundle/import-set.ts`, its test.
+**Estimated scope:** S.
+
 #### Task 23: The E4 run and the gate
 
 **Description:** The agent runs `pnpm eval:e4` alone, with no other test run, against the eval Worker. It records the results in [Model Results](../../model-results.md). Nic sets the gate number. If a page call passes the time limit, split the page by its sections and run again. Do not lower the effort without Nic's approval.
