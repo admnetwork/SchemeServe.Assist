@@ -9,6 +9,12 @@ import { findForms } from "./forms";
 const found = (text: string) => findDocumentForms(text).map(({ kind, start, end }) => [kind, text.slice(start, end)]);
 
 describe("findDocumentForms", () => {
+  it("finds each company number and each short phone of a row", () => {
+    expect(found("Company number 01234567, SC123456 and 07654321")).toEqual([["Company number", "01234567"], ["Company number", "SC123456"], ["Company number", "07654321"]]);
+    expect(found("Tel 01632 960789 / 960790/791")).toEqual([["Phone", "01632 960789"], ["Phone", "960790"], ["Phone", "791"]]);
+    expect(found("Tel 01632 960789 / 2026")).toEqual([["Phone", "01632 960789"]]);
+  });
+
   it.each([
     ["Sort code: 12-34-56", "Sort code", "12-34-56"],
     ["sort code 01-02-03", "Sort code", "01-02-03"],

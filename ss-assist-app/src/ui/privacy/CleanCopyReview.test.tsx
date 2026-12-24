@@ -8,7 +8,7 @@ import { pressGuard } from "./FindPersonal";
 
 // The review and the clean copy (slice 13 Task 43). Each value is made up. No call goes to a model.
 
-vi.mock("../bundle/download", () => ({ downloadFile: vi.fn() }));
+vi.mock("../bundle/download", () => ({ downloadFile: vi.fn(() => () => undefined) }));
 
 type Items = [string, string][];
 const panel = () => within(screen.getByRole("region", { name: "Proposal" }));
@@ -133,6 +133,46 @@ describe("the check before the download", { timeout: 20_000 }, () => {
     expect(panel().queryByRole("list", { name: "Original text in the copy" })).toBeNull();
   });
 
+  it("does not keep a place after a title or beside a name with the others, and lets the person undo", async () => {
+    await search("Rose Baker called.\nthe baker\nmrs baker rang\nthe baker\nthe baker", [["Person", "Rose Baker"]]);
+    press("Keep all 3 places of baker in small letters");
+    const list = within(panel().getByRole("list", { name: "Original text in the copy" }));
+    expect(list.getAllByRole("listitem")).toHaveLength(1);
+    expect(list.getByText(/Line 3/)).toBeTruthy();
+    const kept = () => within(panel().getByRole("list", { name: "Normal words that you kept" }));
+    expect(kept().getAllByRole("listitem").map((item) => item.textContent!.match(/Line \d/)![0])).toEqual(["Line 2", "Line 4", "Line 5"]);
+    press("Ask again about baker in line 4");
+    expect(kept().getAllByRole("listitem")).toHaveLength(2);
+    expect(list.getAllByRole("listitem")).toHaveLength(2);
+    press("Ask again about each place");
+    expect(panel().queryByRole("list", { name: "Normal words that you kept" })).toBeNull();
+  });
+
+  it("finds a name that marks of bold text break, because the DOCX does not show the marks", async () => {
+    await search("Jane called.\nJ**ane** left.", [["Person", "Jane"]]);
+    fireEvent.click(signOff());
+    expect(button("Download DOCX").disabled).toBe(true);
+    press(/^Replace J\*\*ane in line 2$/);
+    expect(copyText()).not.toMatch(/ane/);
+  });
+
+  it("names each refused value and each refused place with its line", async () => {
+    const names = ["Asha", "Bertil", "Corin", "Delphi", "Edmund", "Farida", "Gideon"];
+    await search(names.map((name) => `${name} and ${name}`).join("\n"), names.map((name) => ["Person", name]));
+    for (const name of names.slice(0, 6)) press(`Keep the original of ${name}`);
+    press("Show the places of Gideon");
+    fireEvent.click(panel().getAllByRole("checkbox", { name: "Replace Gideon in line 7" })[0]!);
+    const open = within(panel().getByRole("list", { name: "Look at this before you download" }));
+    names.slice(0, 6).forEach((name, index) => expect(open.getByText(`${name}: line ${index + 1} (2 places)`)).toBeTruthy());
+    expect(open.getByText("Gideon: line 7")).toBeTruthy();
+  });
+
+  it("says what the check does not look for, and that a new number can be real in a rare case", async () => {
+    await search("Jane called.", [["Person", "Jane"]]);
+    expect(panel().getByText(/The check does not look for/)).toBeTruthy();
+    expect(panel().getByText(/A new number can, in a rare case, belong to a real company or person/)).toBeTruthy();
+  });
+
   it("needs the sign-off again after each change of the copy", async () => {
     await search("Jane met Tom.", [["Person", "Jane"], ["Person", "Tom"]]);
     expect(button("Download Markdown").disabled).toBe(true);
@@ -147,10 +187,11 @@ describe("the check before the download", { timeout: 20_000 }, () => {
     await search("Jane met Tom on 01/03/2027. ![](x.png)", [["Person", "Jane"], ["Person", "Tom"], ["Person", "Nobody Here"]]);
     press("Keep the original of Tom");
     const open = within(panel().getByRole("list", { name: "Look at this before you download" }));
-    expect(open.getByText(/1 quote of the model is not in the text: Nobody Here/)).toBeTruthy();
+    expect(open.getByText(/1 quote of the model is not in the text/)).toBeTruthy();
+    expect(open.getByText("Nobody Here")).toBeTruthy();
     expect(open.getByText(/did not read 1 image/)).toBeTruthy();
-    expect(open.getByText(/1 date stays as it is: 01\/03\/2027/)).toBeTruthy();
-    expect(open.getByText(/1 other value stays as it is: Tom/)).toBeTruthy();
+    expect(open.getByText("01/03/2027: line 1")).toBeTruthy();
+    expect(open.getByText("Tom: line 1")).toBeTruthy();
   });
 
   it("names each part that was not checked", async () => {
@@ -176,6 +217,18 @@ describe("the download", { timeout: 20_000 }, () => {
     expect(JSON.stringify([setItem.mock.calls, api.calls.slice(calls)])).not.toMatch(/zebedee|penworth/i);
     expect(document.body.textContent).not.toMatch(/anonym/i);
     expect(panel().getByText(/A person must read this copy before it goes to anyone/)).toBeTruthy();
+  });
+
+  it("releases the files of the download when the person removes the document", async () => {
+    const release = vi.fn();
+    vi.mocked(downloadFile).mockReturnValue(release);
+    await search("Jane met Tom.", [["Person", "Jane"], ["Person", "Tom"]]);
+    fireEvent.click(signOff());
+    press("Download Markdown");
+    press("Download DOCX");
+    expect(release).not.toHaveBeenCalled();
+    press("Remove the document");
+    expect(release).toHaveBeenCalledTimes(2);
   });
 
   it("goes when the person removes the document", async () => {

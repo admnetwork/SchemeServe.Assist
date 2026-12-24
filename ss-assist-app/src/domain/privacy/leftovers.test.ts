@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { cleanDocument } from "./clean-file";
 import { findPersonal, type ModelItem } from "./find";
 import { findLeftovers } from "./leftovers";
 import { cleanCopy, readSource, reviewValues, type Choice } from "./replace";
@@ -10,7 +11,7 @@ function check(text: string, items: ModelItem[], choice: Choice = {}) {
   const values = reviewValues(findPersonal(text, items).values);
   const choices = new Map(values.map(({ key }) => [key, choice]));
   const copy = cleanCopy(source, values, choices, 7);
-  return findLeftovers(source, copy, values, choices).map(({ text: found, line, isWord, inNew }) => [found, line, isWord ? "word" : "value", ...(inNew ? ["new"] : [])]);
+  return findLeftovers(source, copy, cleanDocument(copy.text), values, choices).map(({ text: found, line, isWord, inNew }) => [found, line, isWord ? "word" : "value", ...(inNew ? ["new"] : [])]);
 }
 const jane: ModelItem = { kind: "Person", quote: "Jane Penworth" };
 
@@ -65,5 +66,14 @@ describe("findLeftovers", () => {
 
   it("finds an original value in the new text of the person", () => {
     expect(check("Jane Penworth", [jane], { typed: "Mary Penworth" })).toEqual([["Penworth", 1, "value", "new"]]);
+  });
+
+  it("says which normal word stands after a title or beside a name", () => {
+    const text = "Rose Baker\nthe baker\nmrs baker rang\nask Jane baker\nthe baker";
+    const items: ModelItem[] = [{ kind: "Person", quote: "Rose Baker" }, { kind: "Person", quote: "Jane" }];
+    const source = readSource(text, false);
+    const values = reviewValues(findPersonal(text, items).values);
+    const copy = cleanCopy(source, values, new Map(), 7);
+    expect(findLeftovers(source, copy, cleanDocument(copy.text), values, new Map()).map(({ line, isName }) => [line, isName])).toEqual([[2, false], [3, true], [4, true], [5, false]]);
   });
 });

@@ -125,6 +125,16 @@ describe("the other values of a clean copy", () => {
     expect(three).not.toBe(one);
   });
 
+  it.each(["POL-000001", "A1", "FSI/2208/0001", "LM-0002-9"])("shares no group of digits with the reference %s", (text) => {
+    const made = make(`ref ${text}`, [other(text)]).copy.text;
+    const groups = (one: string) => (one.match(/\d+/g) ?? []).map(Number);
+    expect(groups(made).filter((group) => groups(text).includes(group))).toEqual([]);
+  });
+
+  it("gives a short phone after a slash its own new value", () => {
+    expect(make("Tel 01632 960789 / 960790 now").copy.text).toMatch(/^Tel 01632 960(\d{3}) \/ 960(?!\1)(?!790)\d{3} now$/);
+  });
+
   it("replaces a reference in its form, and a free text with a label", () => {
     const { copy } = make("Policy LMU-774201-B, the only left-handed mayor of Marlby", [other("LMU-774201-B"), other("the only left-handed mayor of Marlby")]);
     expect(copy.text).toMatch(/^Policy X{3}-\d{6}-X, \[Removed detail 1\]$/);
