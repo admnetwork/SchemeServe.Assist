@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, type Ref } from "react";
 import { failReasons } from "../../domain/build/acturis-result";
-import { HAND_OVER_TEXT, handOver } from "../../domain/build/hand-over";
+import { HAND_OVER_TEXT, handOver, notInBase } from "../../domain/build/hand-over";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
 import type { BuiltItem, SectionFailure, SectionState } from "../../domain/build/spec-build";
 import { isOpenSection, itemsOf, specReview, type SpecReview } from "../../domain/build/spec-result";
@@ -31,7 +31,7 @@ export const SPEC_BUILD_TEXT = {
   noUsablePlan: "There is no usable plan.",
   planReady: "The plan is ready. Check it, then confirm it.",
   building: (n: number, of: number, title: string) => `Assist builds section ${n} of ${of}: "${title}".`,
-  keepOpen: "Keep this view open. If you leave it or reload the page, the build stops and Assist loses its results.",
+  keepOpen: "Keep this page open. If you close or reload it, or load another file or reference, the build stops and Assist loses its results.",
   done: "The build ended.",
   notComplete: "The build is not complete.",
   stoppedByPerson: "You stopped the build. The results so far stay.",
@@ -55,14 +55,17 @@ export const SPEC_BUILD_TEXT = {
   tablesLead: "A suggestion comes from Assist, because the specification did not give the value. Change it in SchemeServe after the import if it is not correct.",
   specification: "from the specification",
   suggestion: "suggestion of Assist",
+  addedOptions: "Options that a section added to a question of an earlier section or of the base question set",
+  otherPages: "Items that are not on the page of the plan",
+  notInBase: "Pages of the reference scheme that its bundle does not hold, so they are not in the base",
   addedColumns: "Columns that a section added to a table of an earlier section or of the base question set",
   emptyPages: "Pages with no question",
-  nothingToCheck: "The build has no new table, no added column, and no page without a question.",
+  nothingToCheck: "The build has no new table, no column or option on an earlier question, no item on another page, and no page without a question.",
   setLead: "These are all the pages of the new question set: the pages that the build started from, and the pages that Assist built.",
   onPage: (count: number) => (count === 0 ? "The specification gave no question to this page." : `The specification gave ${plural(count, "question", "questions")} to this page.`),
   baseFails: "The reference scheme does not pass these checks. They block the import of the build. Correct the scheme and export it again, or remove the reference.",
   referenceLead:
-    "Load the bundle of a scheme that Assist exported. The build then starts from its whole question set, with each page, question, trigger, and risk group. It also uses its category, insurers, and settings. The model gets the page titles and the form names. A change of the reference removes the plan and each built section, so load it first.",
+    "Load the bundle of a scheme that Assist exported. The build then starts from its whole question set, with each page, question, trigger, and risk group of the bundle. It copies no rule, endorsement, document, or rating. A charge can take its cover from a rating file, and the new scheme does not have that file. The build also uses its category, insurers, and settings. The model gets the page titles and the form names. A change of the reference removes the plan and each built section, so load it first.",
 } as const;
 
 type Counts = { built: number; notBuilt: number; failed: number; notRun: number };
@@ -127,6 +130,7 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
     [result, running, reading, name, reference],
   );
   const baseFails = useMemo(() => (reference === undefined ? [] : failReasons(base).reasons), [reference, base]);
+  const missing = useMemo(() => (reference === undefined ? [] : notInBase(reference)), [reference]);
   const review = useMemo(() => (build === undefined ? undefined : specReview(build, base)), [build, base]);
   const off = running || reading;
   return (
@@ -138,6 +142,16 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
           <p>{SPEC_BUILD_TEXT.baseFails}</p>
           <ul className="build-limits">
             {baseFails.map(({ text }) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {missing.length > 0 && (
+        <div className="banner banner--unknown-outcome">
+          <p className="build-limits__lead">{SPEC_BUILD_TEXT.notInBase}</p>
+          <ul className="build-limits" aria-label={SPEC_BUILD_TEXT.notInBase}>
+            {missing.map((text) => (
               <li key={text}>{text}</li>
             ))}
           </ul>
@@ -376,17 +390,18 @@ function controlText({ text, formName, controlType, options }: Question | TableC
 
 // One built item, with the values of the built set.
 function itemText(item: BuiltItem, set: QuestionSet): string {
+  const onPage = (pageId: string) => `on the page "${set.questionPages.find((page) => page.questionPageId === pageId)?.pageTitle ?? pageId}"`;
   if (item.kind === "page") return `New page "${set.questionPages.find((page) => page.questionPageId === item.pageId)?.pageTitle ?? item.pageId}"`;
   const question = set.questionPages.flatMap((page) => page.questions).find(({ formName }) => formName === item.formName);
   if (question === undefined) return item.formName;
   if (item.kind === "option") return `Option "${item.key}" of the question ${item.formName}`;
-  if (item.kind === "question") return `Question ${controlText(question)}`;
-  if (item.kind === "table") return `Table ${controlText(question)}`;
+  if (item.kind === "question") return `Question ${controlText(question)}, ${onPage(item.pageId)}`;
+  if (item.kind === "table") return `Table ${controlText(question)}, ${onPage(item.pageId)}`;
   const column = question.columns.find(({ formName }) => formName === item.column);
   return `Column of the table ${item.formName}: ${column === undefined ? item.column : controlText(column)}`;
 }
 
-function Review({ review: { tables, addedColumns, emptyPages }, sections }: { review: SpecReview; sections: readonly SpecSection[] }) {
+function Review({ review: { tables, addedColumns, addedOptions, otherPages, emptyPages }, sections }: { review: SpecReview; sections: readonly SpecSection[] }) {
   const id = useId();
   const titleOf = (sectionId: string) => sections.find((section) => section.id === sectionId)?.title ?? sectionId;
   return (
@@ -394,7 +409,7 @@ function Review({ review: { tables, addedColumns, emptyPages }, sections }: { re
       <h2 id={id} className="export-card__title">
         {SPEC_BUILD_TEXT.review}
       </h2>
-      {tables.length + addedColumns.length + emptyPages.length === 0 && <p className="compare__note">{SPEC_BUILD_TEXT.nothingToCheck}</p>}
+      {tables.length + addedColumns.length + addedOptions.length + otherPages.length + emptyPages.length === 0 && <p className="compare__note">{SPEC_BUILD_TEXT.nothingToCheck}</p>}
       {tables.length > 0 && (
         <>
           <h3 className="export-card__label">{SPEC_BUILD_TEXT.tables}</h3>
@@ -423,6 +438,26 @@ function Review({ review: { tables, addedColumns, emptyPages }, sections }: { re
               </tbody>
             </table>
           </div>
+        </>
+      )}
+      {otherPages.length > 0 && (
+        <>
+          <h3 className="export-card__label">{SPEC_BUILD_TEXT.otherPages}</h3>
+          <ul className="build-limits" aria-label={SPEC_BUILD_TEXT.otherPages}>
+            {otherPages.map(({ sectionId, planned, page, isNew, names }, index) => (
+              <li key={index}>{`Section "${titleOf(sectionId)}", planned for the page "${planned}": ${isNew ? `the section added the page "${page}"${names.length === 0 ? "" : ` with ${names.join(", ")}`}` : `${names.join(", ")} on the page "${page}"`}`}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {addedOptions.length > 0 && (
+        <>
+          <h3 className="export-card__label">{SPEC_BUILD_TEXT.addedOptions}</h3>
+          <ul className="build-limits" aria-label={SPEC_BUILD_TEXT.addedOptions}>
+            {addedOptions.map(({ sectionId, formName, options, inBase }) => (
+              <li key={`${sectionId}:${formName}`}>{`${options.join(", ")}: in the question ${formName}${inBase ? " of the reference scheme" : ""}, from the section "${titleOf(sectionId)}"`}</li>
+            ))}
+          </ul>
         </>
       )}
       {addedColumns.length > 0 && (

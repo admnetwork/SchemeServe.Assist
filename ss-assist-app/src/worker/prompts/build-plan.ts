@@ -15,7 +15,7 @@
 //    for each specification.
 // 2. The user message: the page titles of the reference set, then the sections as id and title, in text order.
 
-import { MAX_PAGE_TITLE_CHARS } from "../../domain/build/spec-index";
+import { MAX_PAGE_TITLE_CHARS, MAX_SECTION_TITLE_CHARS } from "../../domain/build/spec-index";
 import { PLAN_SCHEMA, planSchema, type PlanSection } from "../../domain/build/spec-plan";
 import type { ChatMessage, ModelRequest } from "../model";
 
@@ -29,7 +29,6 @@ export const BUILD_PLAN_OUTPUT_NAME = "build_plan";
 // accepts a strict enum is E3 runs 6 and 7, with 9 to 86 ids in each enum (docs/model-results.md, "E3 runs 4 to 7, the
 // silent drops"). 300 is a provisional limit. The E4 run of Task 23 sets the final value.
 export const MAX_PLAN_SECTIONS = 300;
-export const MAX_SECTION_TITLE_CHARS = 500;
 export const MAX_PAGE_TITLES = 500;
 
 // The ids that spec-sections.ts gives: "section-<n>" from 1.

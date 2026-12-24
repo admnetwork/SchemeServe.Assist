@@ -7,6 +7,7 @@ import { SchemeChip } from "./SchemeChip";
 
 // The reason that Start is off.
 const START_BUSY = "Assist is busy. Start is off until the run ends.";
+const FIND_BUSY = "Assist is busy with a build. Open or find is off until the build stops.";
 
 export type SubjectBarProps = {
   session: Session;
@@ -46,6 +47,8 @@ export type SubjectBarProps = {
   // True while a loop, a scheme edit, a Confirm, an import run, a request in words, a submission run, or an export
   // read is in progress. Start is then off, and its title gives the reason.
   startOff?: boolean;
+  // True while a specification build makes its calls. Open or find is then off, because it closes the build.
+  findOff?: boolean;
   onSessionEnded?: () => void;
   // Give both to control the find panel from outside, such as from a starting point.
   // Without them, the bar keeps the open state itself.
@@ -54,7 +57,7 @@ export type SubjectBarProps = {
 };
 
 export function SubjectBar(props: SubjectBarProps) {
-  const { session, fetch, subject, subjectFailed, openCase, onShowCase, showCaseOff = false, onOpen, onVersion, onCompare, compareOff = false, onSubmission, onExport, onLoadEndorsements, loadEndorsementsOff = false, onImport, importOff = false, onStart, startOff = false, onSessionEnded } =
+  const { session, fetch, subject, subjectFailed, openCase, onShowCase, showCaseOff = false, onOpen, onVersion, onCompare, compareOff = false, onSubmission, onExport, onLoadEndorsements, loadEndorsementsOff = false, onImport, importOff = false, onStart, startOff = false, findOff = false, onSessionEnded } =
     props;
   const [ownFinding, setOwnFinding] = useState(false);
   const controlled = props.finding !== undefined && props.onFinding !== undefined;
@@ -135,6 +138,8 @@ export function SubjectBar(props: SubjectBarProps) {
           ref={button}
           type="button"
           className="small-button"
+          disabled={findOff}
+          title={findOff ? FIND_BUSY : undefined}
           aria-expanded={finding}
           aria-controls={finding ? "find-scheme" : undefined}
           onClick={() => setFinding(!finding)}

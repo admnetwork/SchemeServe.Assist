@@ -16,11 +16,10 @@
 //    build, then the section as title and text.
 
 import { SECTION_REPLY_SCHEMA, sectionReplySchema, type IndexPage, type IndexTable, type SpecNameIndex } from "../../domain/build/spec-build";
-import { MAX_INDEX_NAME_CHARS, MAX_PAGE_TITLE_CHARS, isIndexName, isIndexTitle } from "../../domain/build/spec-index";
+import { MAX_INDEX_NAME_CHARS, MAX_PAGE_TITLE_CHARS, isIndexName, isIndexTitle, MAX_SECTION_TITLE_CHARS } from "../../domain/build/spec-index";
 import { MULTI_ROW_TYPES } from "../../domain/question-set/control-types";
 import { RESERVED_NAMES } from "../../domain/question-set/reserved-names";
 import type { ChatMessage, ModelRequest } from "../model";
-import { MAX_SECTION_TITLE_CHARS } from "./build-plan";
 
 // The name of the schema for the response_format method.
 export const BUILD_PAGE_OUTPUT_NAME = "build_page";

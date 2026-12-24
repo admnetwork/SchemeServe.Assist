@@ -5,6 +5,8 @@
 
 export const MAX_INDEX_NAME_CHARS = 200;
 export const MAX_PAGE_TITLE_CHARS = 200;
+// The limit of a section title in the body of a plan call and of a section call.
+export const MAX_SECTION_TITLE_CHARS = 500;
 
 const CONTROL = /[\u0000-\u001f\u007f]/;
 

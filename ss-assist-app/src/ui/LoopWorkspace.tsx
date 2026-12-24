@@ -64,7 +64,8 @@ import { useRulesRequest } from "./rules/useRulesRequest";
 import { testReply } from "./rules/test-text";
 import { useRuleTest, type TestChoices } from "./rules/useRuleTest";
 import { EmptyProposal } from "./StartingPoints";
-import { BUILD_TEXT, BuildPanel, type BuildHandOver } from "./build/BuildPanel";
+import { BUILD_TEXT, BuildPanel, NO_ACTIVITY, type BuildHandOver } from "./build/BuildPanel";
+import { LeaveBuild } from "./build/LeaveBuild";
 import { buildIds } from "../domain/build/built-bundle";
 import { SubjectBar } from "./SubjectBar";
 import { SAVE_TEXT } from "./save-step";
@@ -84,7 +85,8 @@ import { Workspace, type PanelStorage } from "./Workspace";
 export type SessionHistory = {
   items: readonly SessionItem[];
   current?: string;
-  select: (id: string) => void;
+  // Absent while a specification build makes its calls, because a pick closes the build.
+  select?: (id: string) => void;
 };
 
 export type LoopWorkspaceProps = {
@@ -281,8 +283,39 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   const [buildOpen, setBuildOpen] = useState(false);
   const buildShown = loop.view.kind === "build";
   const [builtIds] = useState(() => buildIds());
+  // Slice 11 Task 22: a build of several minutes must not go with no word to the person. While it makes a call, each control
+  // that closes it is off. After that, such a control asks first, when the build has results that are only in this page.
+  const [activity, setActivity] = useState(NO_ACTIVITY);
+  const buildRuns = buildOpen && activity.running;
+  const [leaving, setLeaving] = useState<{ go: () => void }>();
+  const leaveFrom = useRef<Element | null>(null);
+  const isBuildKept = (bundleId: string | undefined): boolean => {
+    const map = bundleId === undefined ? undefined : importRun.mapFor(bundleId, environment);
+    const made = map && entryOf(map, mappingKey("scheme", map.bundleId));
+    return made?.how === "created" && !incompleteImports(mapStorage, environment, made.targetId).some((item) => item.bundleId === bundleId);
+  };
+  const leaveBuild = (go: () => void) => {
+    if (buildRuns) return;
+    if (!buildOpen || activity.results === undefined || isBuildKept(activity.results.bundleId)) return go();
+    leaveFrom.current = document.activeElement;
+    setLeaving({ go });
+  };
+  // A run that starts closes the question. The person uses the control again after the run.
   useEffect(() => {
-    if (!importShown && !buildShown) setBuildOpen(false);
+    if (buildRuns) setLeaving(undefined);
+  }, [buildRuns]);
+  // The question goes, so the focus goes back to the control. When the control is gone too, it goes to the heading in view.
+  const endLeave = () => {
+    setLeaving(undefined);
+    const from = leaveFrom.current;
+    if (from instanceof HTMLElement && from.isConnected && from !== document.body) return from.focus();
+    [...(panel.current?.querySelectorAll<HTMLElement>("h1[tabindex='-1']") ?? [])].find((item) => item.closest("[hidden]") === null)?.focus();
+  };
+  useEffect(() => {
+    if (importShown || buildShown) return;
+    setBuildOpen(false);
+    setActivity(NO_ACTIVITY);
+    setLeaving(undefined);
   }, [importShown, buildShown]);
   // The endorsement load of the open scheme (slice 11 Task 3). It reads with GET only. The file and the reads stay in
   // its React state, and go when the person leaves the view.
@@ -323,10 +356,12 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       setFinding(false);
       return;
     }
-    findPurpose.current = "open";
-    const shown = !confirmer.running && loop.showFind();
-    if (shown && scheme.subject) return;
-    setFinding(true);
+    leaveBuild(() => {
+      findPurpose.current = "open";
+      const shown = !confirmer.running && loop.showFind();
+      if (shown && scheme.subject) return;
+      setFinding(true);
+    });
   }
   // "Change scheme" in the find panel opens the scheme search of the subject bar.
   function changeScheme() {
@@ -479,7 +514,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     if (await rules.open(ref)) showTestTab();
   }
   // While a loop or a Confirm runs, the case chip does nothing.
-  const showCaseOff = confirmer.running || loop.busy || view.kind === "running";
+  const showCaseOff = confirmer.running || loop.busy || view.kind === "running" || buildRuns;
   // "Compare versions" in the subject bar: the compare view of the open scheme takes the proposal column.
   const compareSchemeId = scheme.subject?.schemeId;
   const startCompare = versions.start;
@@ -547,9 +582,13 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   );
 
   const shownId = shown?.proposal.id;
+  // The top bar gets a function that stays the same, so a render of the workspace does not render the top bar again.
+  const pick = useRef((id: string) => select(id));
+  pick.current = (id) => leaveBuild(() => select(id));
+  const pickFromHistory = useCallback((id: string) => pick.current(id), []);
   useEffect(() => {
-    onHistory?.({ items, current: shownId, select });
-  }, [items, shownId, select, onHistory]);
+    onHistory?.({ items, current: shownId, ...(buildRuns ? {} : { select: pickFromHistory }) });
+  }, [items, shownId, pickFromHistory, buildRuns, onHistory]);
   useEffect(() => {
     if (!focusHeading.current) return;
     focusHeading.current = false;
@@ -586,8 +625,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       loop.say("assist", TEXT.ingestTypedYes);
     };
   }
-  // With the build view open, each message gets a fixed reply. It calls no model, and the build stays.
-  if (view.kind === "build") {
+  // With the build view open, or the import view of a build, each message gets a fixed reply. It calls no model, and the
+  // build stays.
+  if (view.kind === "build" || (view.kind === "import" && buildOpen)) {
     onSend = async (text: string) => {
       loop.setDraft("");
       loop.say("you", text);
@@ -673,7 +713,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // "Import a bundle" is, and also while a request in words, a submission run, or an export read is in progress.
   const ingestRuns = ingest.state.kind === "loading" || ingest.state.kind === "mapping" || ingest.retrying.size > 0;
   const exportReads = scheme.subject !== undefined && exporter.stateFor(scheme.subject.schemeId).status === "reading";
-  const startOff = importOff || composerBusy || ingestRuns || exportReads;
+  const startOff = importOff || composerBusy || ingestRuns || exportReads || buildRuns;
   // "Load endorsements" (slice 11 Task 3): an open scheme on dev, labs, or beta. It shows, but is off, while any run or
   // a bundle export read is in progress, because the load reads through the queue of the export.
   const endorsementLoadOff = compareOff || importOff || exportReads;
@@ -689,10 +729,13 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   const startShown = scheme.subject !== undefined || cases.openCase !== undefined || view.kind !== "empty";
   const onStart = startShown
     ? () => {
-        if (startOff || !loop.showStart()) return;
-        setFinding(false);
-        closeCase();
-        scheme.clear();
+        if (startOff) return;
+        leaveBuild(() => {
+          if (!loop.showStart()) return;
+          setFinding(false);
+          closeCase();
+          scheme.clear();
+        });
       }
     : undefined;
   // The submission card is off while a run is in progress. With no scheme open the status stays "opening", so compareOff is no guide.
@@ -1149,7 +1192,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         openCase={cases.openCase ? { caseId: cases.openCase.caseId, caseRecordId: cases.openCase.record.caseRecordId } : undefined}
         onShowCase={() => {
           // As for the find panel, a run in progress keeps the proposal column.
-          if (!showCaseOff) loop.showCase();
+          if (!showCaseOff) leaveBuild(() => loop.showCase());
         }}
         showCaseOff={showCaseOff}
         onOpen={(choice) => void openChoice(choice)}
@@ -1180,6 +1223,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         importOff={importOff}
         onStart={onStart}
         startOff={startOff}
+        findOff={buildRuns}
         onSessionEnded={onSessionEnded}
         finding={finding}
         onFinding={onFinding}
@@ -1203,9 +1247,18 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         proposal={
           <div ref={panel}>
             {resumePanel}
+            {leaving && buildOpen && (
+              <LeaveBuild
+                onLeave={() => {
+                  endLeave();
+                  leaving.go();
+                }}
+                onCancel={endLeave}
+              />
+            )}
             {buildOpen && canImport && (
               <div hidden={!buildShown}>
-                <BuildPanel handOver={buildActions} send={fetch} onSessionEnded={onSessionEnded} shown={buildShown} />
+                <BuildPanel handOver={buildActions} send={fetch} onSessionEnded={onSessionEnded} shown={buildShown} onActivity={setActivity} />
               </div>
             )}
             {proposal}

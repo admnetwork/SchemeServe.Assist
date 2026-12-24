@@ -3,7 +3,7 @@ import { checkBundle, type BundleCheck } from "../bundle/check";
 import { bundleRecords } from "../bundle/mapping";
 import { questionSetSlots } from "../bundle/question-set";
 import { manifestFormat, readBundleFiles, type LoadedFile, type LoadRefusal } from "../bundle/read";
-import type { BundleRecord, BundleScheme, BundleSource, Reference, SchemeField, SourceId } from "../bundle/types";
+import type { BundleRecord, BundleScheme, BundleSource, Reference, SchemeField, SourceId, Unmoved } from "../bundle/types";
 import { parseQuestionSet } from "../question-set/parse";
 import type { QuestionSet } from "../question-set/types";
 import type { ActurisReference } from "./acturis-result";
@@ -22,6 +22,10 @@ export type LoadedReference = ActurisReference & {
   lookups: BundleRecord[];
   // Each lookup that any page uses and the bundle holds, whole. A specification build starts from the whole set.
   setLookups: BundleRecord[];
+  // Each page of the scheme that the export could not put in the bundle: a page with no page id, or with the id of an
+  // earlier page (questionSetRecords in question-set.ts). An entry with an item is a trigger or a validator whose target
+  // does not exist. Core's read removes it too (dropLostLinks in cut.ts), so it is not in the list.
+  unmovedPages: Unmoved[];
   // The insurers of an export with an insurer cut. The bundle then holds these only.
   insurerCut: string[];
 };
@@ -72,6 +76,7 @@ export async function readReferenceBundle(list: readonly LoadedFile[]): Promise<
       references: manifest.references,
       lookups: usedLookups(selectFixedPages(parsed.set).base, records),
       setLookups: usedLookups(parsed.set, records),
+      unmovedPages: manifest.unmoved.filter(({ kind, item }) => kind === "page" && item === undefined),
       insurerCut: manifest.cut.insurers.map(({ name, sourceId }) => name || String(sourceId)),
     },
   };

@@ -57,7 +57,10 @@ export const HAND_OVER_TEXT = {
   noFixedPages: `No reference scheme is loaded, so the new scheme does not get these pages: ${FIXED_PAGE_TITLES.join(", ")}. SchemeServe adds "Cover Details" itself.`,
   noSchemeRecord: "Without a reference scheme, the bundle has no category, no insurer, and no scheme setting. The import asks for the category. Add the insurers in the import proposal.",
   newSchemeBase: 'No reference scheme is loaded, so the build started from the question set that SchemeServe gives a new scheme. The new scheme keeps its pages: "Client Details", "General Questions", "Cover Details", "Additional Notes", and "Endorsements".',
-  referenceBase: (name: string) => `The build started from the whole question set of the reference scheme "${name}". The new scheme gets each of its pages, questions, triggers, and risk groups.`,
+  referenceBase: (name: string) => `The build started from the whole question set of the reference scheme "${name}". The new scheme gets each page, question, trigger, and risk group of its bundle.`,
+  notCopied: "The build copies no rule, endorsement, document, or rating of the reference scheme. Add them in SchemeServe after the import.",
+  chargeCover: (names: readonly string[]) => `${names.length === 1 ? "This charge takes its" : "These charges take their"} cover from a rating file: ${names.join(", ")}. The new scheme has no rating file, so SchemeServe uses a cover of 0 until you add one.`,
+  notInBase: (pages: readonly string[]) => `The bundle of the reference scheme does not hold these pages, so the new scheme does not get them. ${pages.join(" ")}`,
   questionsOnly: "Assist built pages, questions, options, and tables only. It built no rule, rating, trigger, risk group, endorsement, or document from the specification.",
   lookupLead: (count: number) => `This build has ${count === 1 ? "1 lookup" : `${count} lookups`}. SchemeServe refuses a quote in these cases, also when the question is not required:`,
   lookupEmpty: "A visible question or column on a lookup has no answer. Each unused column of a numbered part is an empty answer. A MultiPage with no row fails too.",
@@ -119,8 +122,26 @@ function nameProblemOf(name: string): string | undefined {
 }
 
 function specificationNotes(reference: LoadedReference | undefined): string[] {
-  const base = reference === undefined ? [HAND_OVER_TEXT.newSchemeBase, HAND_OVER_TEXT.noSchemeRecord] : [HAND_OVER_TEXT.referenceBase(reference.source.schemeName), ...insurerCutNotes(reference)];
+  const base = reference === undefined ? [HAND_OVER_TEXT.newSchemeBase, HAND_OVER_TEXT.noSchemeRecord] : [HAND_OVER_TEXT.referenceBase(reference.source.schemeName), ...referenceNotes(reference), ...insurerCutNotes(reference)];
   return [...base, HAND_OVER_TEXT.questionsOnly];
+}
+
+// Core gives a charge with no source column the marker "setInRatingFile" (SchemeServe.QuestionSetsApi/Models/
+// SchemeServeObjects/TemplateParser.cs:529). The quote looks for a column with that name, and uses a cover of 0 when there is
+// none (SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:1813-1838). The cover can then only come from a rating file.
+const COVER_IN_RATING_FILE = "setinratingfile";
+
+function referenceNotes(reference: LoadedReference): string[] {
+  const charges = reference.set.questionPages.flatMap((page) => page.questions.flatMap((question) => question.charges));
+  const names = charges.filter(({ coverSourceColumnName }) => coverSourceColumnName?.toLowerCase() === COVER_IN_RATING_FILE).map(({ name, formName }) => name || (formName ?? ""));
+  const pages = notInBase(reference);
+  return [HAND_OVER_TEXT.notCopied, ...(names.length === 0 ? [] : [HAND_OVER_TEXT.chargeCover(unique(names))]), ...(pages.length === 0 ? [] : [HAND_OVER_TEXT.notInBase(pages)])];
+}
+
+// Each page of the reference scheme that its bundle does not hold, with the reason of the export. sourceId is the position
+// of the page in the scheme, from 0.
+export function notInBase({ unmovedPages }: LoadedReference): string[] {
+  return unmovedPages.map(({ sourceId, name, reason }) => `Page ${Number(sourceId) + 1} of the reference scheme${name === undefined ? "" : `, with the page id "${name}"`}: ${reason}`);
 }
 
 function insurerCutNotes(reference: LoadedReference | undefined): string[] {

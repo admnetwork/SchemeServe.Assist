@@ -4,8 +4,8 @@ import { RESERVED_PAGE_IDS } from "../change/one-change";
 import { failReasons, type ImportReason } from "./acturis-result";
 import { coverageOf, type Coverage, type UnitRecord } from "./coverage";
 import type { HandOverBuild } from "./hand-over";
-import type { BuiltItem, SectionState, SpecBuild } from "./spec-build";
-import type { SpecPlan } from "./spec-plan";
+import { specNameIndex, type BuiltItem, type SectionState, type SpecBuild } from "./spec-build";
+import { pageKey, type SpecPlan } from "./spec-plan";
 import type { SpecSection } from "./spec-sections";
 import type { TableSettingRecords } from "./spec-table";
 
@@ -78,13 +78,21 @@ export function itemsOf(section: SectionState): BuiltItem[] {
 // What the person must look at after the build:
 // - tables: each new table, and where each of its settings came from.
 // - addedColumns: the columns that a section added to a table of another section, or of the base set (inBase).
+// - addedOptions: the options that a section added to a question of another section, or of the base set (inBase).
+// - otherPages: what a section put on a page that is not the page of the plan: a page that it added, or the questions and
+//   tables that it added to the page. The model can do this, because a page and a question name their own place.
 // - emptyPages: each page with no question, without Core's own pages. A section can add a page and then change only another
 //   page.
 export type SpecReview = {
   tables: ({ sectionId: string; formName: string } & TableSettingRecords)[];
   addedColumns: { sectionId: string; table: string; columns: string[]; inBase: boolean }[];
+  addedOptions: { sectionId: string; formName: string; options: string[]; inBase: boolean }[];
+  otherPages: OtherPage[];
   emptyPages: { pageId: string; title: string }[];
 };
+
+// planned and page are page titles. isNew is true when the section added the page. names holds the form names.
+type OtherPage = { sectionId: string; planned: string; page: string; isNew: boolean; names: string[] };
 
 export function specReview(build: SpecBuild, base: QuestionSet): SpecReview {
   const sections = build.pages.flatMap((page) => page.sections);
@@ -99,8 +107,34 @@ export function specReview(build: SpecBuild, base: QuestionSet): SpecReview {
     }
     return [...byTable].map(([table, columns]) => ({ sectionId: section.sectionId, table, columns, inBase: inBase.has(table) }));
   });
+  const addedOptions = sections.flatMap((section) => {
+    const items = itemsOf(section);
+    const own = new Set(items.flatMap((item) => (item.kind === "question" ? [item.formName] : [])));
+    const byQuestion = new Map<string, string[]>();
+    for (const item of items) {
+      if (item.kind === "option" && !own.has(item.formName)) byQuestion.set(item.formName, [...(byQuestion.get(item.formName) ?? []), item.key]);
+    }
+    return [...byQuestion].map(([formName, options]) => ({ sectionId: section.sectionId, formName, options, inBase: inBase.has(formName) }));
+  });
   const emptyPages = build.set.questionPages.flatMap(({ questionPageId, pageTitle, questions }) =>
     questions.length > 0 || RESERVED_PAGE_IDS.includes(questionPageId ?? "") ? [] : [{ pageId: questionPageId ?? "", title: pageTitle ?? "" }],
   );
-  return { tables, addedColumns, emptyPages };
+  return { tables, addedColumns, addedOptions, otherPages: otherPages(build), emptyPages };
+}
+
+function otherPages({ set, pages }: SpecBuild): OtherPage[] {
+  const listed = specNameIndex(set).pages;
+  const titleOf = (id: string) => set.questionPages.find(({ questionPageId }) => questionPageId === id)?.pageTitle ?? id;
+  return pages.flatMap(({ title: planned, sections }) => {
+    const plannedId = listed.find(({ title }) => pageKey(title) === pageKey(planned))?.id;
+    return sections.flatMap((section) => {
+      const items = itemsOf(section);
+      const added = new Set(items.flatMap((item) => (item.kind === "page" ? [item.pageId] : [])));
+      const byPage = new Map([...added].map((id) => [id, [] as string[]]));
+      for (const item of items) {
+        if (item.kind === "question" || item.kind === "table") byPage.set(item.pageId, [...(byPage.get(item.pageId) ?? []), item.formName]);
+      }
+      return [...byPage].filter(([id]) => id !== plannedId).map(([id, names]) => ({ sectionId: section.sectionId, planned, page: titleOf(id), isNew: added.has(id), names }));
+    });
+  });
 }

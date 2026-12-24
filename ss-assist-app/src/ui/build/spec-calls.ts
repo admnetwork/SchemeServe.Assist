@@ -1,6 +1,6 @@
 import type { FetchLike } from "../../client/auth";
 import { parseSectionReply, sectionPlace, type SectionOutcome, type SpecBuild } from "../../domain/build/spec-build";
-import { MAX_PAGE_TITLE_CHARS } from "../../domain/build/spec-index";
+import { MAX_PAGE_TITLE_CHARS, MAX_SECTION_TITLE_CHARS } from "../../domain/build/spec-index";
 import { checkPlanCoverage, parsePlan, planPageTitles, refusedPageTitles, type PlanProblem, type SpecPlan } from "../../domain/build/spec-plan";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import type { QuestionSet } from "../../domain/question-set/types";
@@ -16,7 +16,8 @@ export const CALL_TEXT = {
   noAnswer: "The call gave no answer. Check the network connection.",
   status: (status: number) => `The call failed with the HTTP status ${status}.`,
   code: (code: number) => `Workers AI error ${code}.`,
-  shorten: "Shorten the headings of the specification, or the page titles of the reference scheme, and load the file again.",
+  shortenHeadings: `A heading of the specification has more than ${MAX_SECTION_TITLE_CHARS} characters. Shorten it, and load the file again.`,
+  shortenPages: `A page title of the reference scheme has more than ${MAX_PAGE_TITLE_CHARS} characters. Shorten it in the reference scheme, and export the scheme again.`,
   unreadablePlan: "The model gave a plan that Assist cannot read.",
   pageTitle: (places: readonly number[]) =>
     `The model gave a page title of more than ${MAX_PAGE_TITLE_CHARS} characters, or a title with a line end. The calls of that page would fail. ${places.length === 1 ? "The page" : "The pages"} in the plan: ${places.map((place) => place + 1).join(", ")}.`,
@@ -74,12 +75,22 @@ function isPlanProblem(value: unknown): value is PlanProblem {
   return typeof value === "object" && value !== null && Object.hasOwn(PROBLEM_TEXT, String((value as { kind?: unknown }).kind));
 }
 
+// What the person can do about a 400. It names a title only when that title is over a limit of the route
+// (readBuildPlanInput in src/worker/prompts/build-plan.ts). For another cause, the text of the route is all that Assist knows.
+function advice(sections: readonly SpecSection[], pageTitles: readonly string[]): string[] {
+  return [
+    ...(sections.some(({ title }) => title.length > MAX_SECTION_TITLE_CHARS) ? [CALL_TEXT.shortenHeadings] : []),
+    ...(pageTitles.some((title) => title.length > MAX_PAGE_TITLE_CHARS) ? [CALL_TEXT.shortenPages] : []),
+  ];
+}
+
 export async function planCall(send: FetchLike, signal: AbortSignal, sections: readonly SpecSection[], base: QuestionSet): Promise<PlanOutcome> {
-  const reply = await sendAct(send, { task: "build-plan", sections: sections.map(({ id, title }) => ({ id, title })), pageTitles: planPageTitles(base) }, signal);
+  const pageTitles = planPageTitles(base);
+  const reply = await sendAct(send, { task: "build-plan", sections: sections.map(({ id, title }) => ({ id, title })), pageTitles }, signal);
   const refused = (...texts: string[]): PlanOutcome => ({ ok: false, ended: false, texts });
   if (reply === null || reply.status !== 200) {
     const failure = callFailure(reply);
-    return { ok: false, ended: reply?.status === 401, texts: [callFailureText(failure), ...(reply?.status === 400 ? [CALL_TEXT.shorten] : [])] };
+    return { ok: false, ended: reply?.status === 401, texts: [callFailureText(failure), ...(reply?.status === 400 ? advice(sections, pageTitles) : [])] };
   }
   const body = bodyOf(reply);
   // The route found a problem of the coverage.

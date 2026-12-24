@@ -4,7 +4,8 @@ import { ProblemRows, REFUSAL_TEXT } from "../bundle/ImportPanel";
 import { WorkingLine } from "../parts/WorkingLine";
 
 // The reference scheme of the build (slice 11 Task 15): a bundle that Assist exported. It is optional. The browser reads
-// it, and nothing leaves the browser. A bundle with a problem gives its problems, and the build has no reference then.
+// it, and nothing leaves the browser. A bundle with a problem gives its problems, and the build keeps the reference
+// that it had, if any.
 
 export const REFERENCE_TEXT = {
   title: "Reference scheme (optional)",
@@ -18,12 +19,14 @@ export const REFERENCE_TEXT = {
   facts: ({ exported, source }: LoadedReference) => `Scheme id ${String(source.schemeId)}, ${exported.questionSetVersion} question set, exported ${new Date(exported.readAt).toLocaleDateString("en-GB")}.`,
   remove: "Remove the reference scheme",
   refused: "Assist cannot use this reference bundle:",
+  kept: (name: string) => `The build still uses "${name}". Nothing changed.`,
   without: "The build has no reference scheme now. You can go on without one, or choose another bundle.",
 } as const;
 
-export type ReferenceState = { status: "none" } | { status: "reading" } | { status: "loaded"; reference: LoadedReference } | { status: "failed"; read: Extract<ReferenceRead, { ok: false }> };
+// loaded stays while Assist reads another bundle, and when Assist refuses that bundle.
+export type ReferenceState = { loaded?: LoadedReference; reading: boolean; failed?: Extract<ReferenceRead, { ok: false }> };
 
-export function ReferenceStep({ state, lead = REFERENCE_TEXT.lead, onFiles, onRemove }: { state: ReferenceState; lead?: string; onFiles: (files: File[]) => void; onRemove: () => void }) {
+export function ReferenceStep({ state: { loaded, reading, failed }, lead = REFERENCE_TEXT.lead, onFiles, onRemove }: { state: ReferenceState; lead?: string; onFiles: (files: File[]) => void; onRemove: () => void }) {
   const titleId = useId();
   const inputId = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -34,27 +37,27 @@ export function ReferenceStep({ state, lead = REFERENCE_TEXT.lead, onFiles, onRe
         {REFERENCE_TEXT.title}
       </h2>
       <p className="compare__note">{lead}</p>
-      {state.status === "reading" && <WorkingLine text={REFERENCE_TEXT.reading} />}
-      {state.status === "loaded" && (
+      {reading && <WorkingLine text={REFERENCE_TEXT.reading} />}
+      {loaded && (
         <div role="status">
-          <p className="banner banner--all-done">{REFERENCE_TEXT.loaded(state.reference.source.schemeName, state.reference.exported.environment)}</p>
-          <p className="compare__note">{REFERENCE_TEXT.facts(state.reference)}</p>
+          <p className="banner banner--all-done">{REFERENCE_TEXT.loaded(loaded.source.schemeName, loaded.exported.environment)}</p>
+          <p className="compare__note">{REFERENCE_TEXT.facts(loaded)}</p>
         </div>
       )}
-      {state.status === "failed" && (
+      {failed && (
         <div role="alert">
-          <p className="error">{[REFERENCE_TEXT.refused, ...(state.read.kind === "files" ? [REFUSAL_TEXT[state.read.refusal]] : state.read.kind === "unusable" ? [state.read.text] : [])].join(" ")}</p>
-          {state.read.kind === "bundle" && <ProblemRows checked={state.read.checked} />}
-          <p className="compare__note">{REFERENCE_TEXT.without}</p>
+          <p className="error">{[REFERENCE_TEXT.refused, ...(failed.kind === "files" ? [REFUSAL_TEXT[failed.refusal]] : failed.kind === "unusable" ? [failed.text] : [])].join(" ")}</p>
+          {failed.kind === "bundle" && <ProblemRows checked={failed.checked} />}
+          <p className="compare__note">{loaded ? REFERENCE_TEXT.kept(loaded.source.schemeName) : REFERENCE_TEXT.without}</p>
         </div>
       )}
       {/* The button stays on while a bundle loads, because a button that goes off loses the focus. A newer load replaces an
           older one. */}
       <div className="export-row">
         <button ref={choose} type="button" className="small-button" onClick={() => input.current?.click()}>
-          {state.status === "loaded" ? REFERENCE_TEXT.other : REFERENCE_TEXT.choose}
+          {loaded ? REFERENCE_TEXT.other : REFERENCE_TEXT.choose}
         </button>
-        {state.status === "loaded" && (
+        {loaded && (
           <button
             type="button"
             className="small-button"

@@ -1,5 +1,7 @@
 import { memo, useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
 import type { FetchLike } from "../../client/auth";
+import type { SpecBuild } from "../../domain/build/spec-build";
+import { downloadFile } from "../bundle/download";
 import { handOver, suggestedSchemeName, suggestedSpecName } from "../../domain/build/hand-over";
 import { readReferenceBundle } from "../../domain/build/reference-bundle";
 import { rowAccount, type ActurisSource, type FailedUnit, type QuestionUnit, type SheetAccount } from "../../domain/build/units";
@@ -15,10 +17,10 @@ import { MultiPageStep } from "./MultiPageStep";
 import { partTree, readSourceBytes, repeatText, typeCounts, type PartNode, type SourceRead } from "./read-view";
 import { ReferenceStep, type ReferenceState } from "./ReferenceStep";
 import { CONVERT_REFUSAL } from "../ingest/SubmissionDrop";
-import { SPEC_BUILD_TEXT, SpecBuild, specStages } from "./SpecBuild";
+import { SPEC_BUILD_TEXT, SpecBuild as SpecBuildView, specStages } from "./SpecBuild";
 import { readSpecification, specKind, type SpecReadRefusal } from "./spec-read";
 import { useActurisBuild } from "./useActurisBuild";
-import { useSpecBuild, type SpecSource } from "./useSpecBuild";
+import { useSpecBuild, type SpecBuildState, type SpecSource } from "./useSpecBuild";
 
 // The read view of "Build from a source" (slice 11 Task 7). The person drops an Acturis workbook. The browser reads it
 // with the Task 6 read and shows the product, the parts as a tree with their repeat limits, the questions and the
@@ -61,6 +63,7 @@ export const BUILD_TEXT = {
   undo: "Set the last change back",
   firstOnly: "Assist read only the first file.",
   unreadable: "The browser could not read the file.",
+  kept: "The build in this view did not change.",
   notRead: "Assist reads the source file only. It reads no environment.",
 } as const;
 
@@ -72,29 +75,36 @@ const SPEC_REFUSAL: Readonly<Record<SpecReadRefusal, string>> = {
   empty: "The file has no text.",
 };
 
-type ReadState =
-  | { status: "empty" }
-  | { status: "reading"; spec: boolean }
-  | { status: "spec"; source: SpecSource; firstOnly: boolean }
-  | { status: "refused"; reason: string }
-  | { status: "read"; read: SourceRead; firstOnly: boolean; file: string };
+// The last file that Assist read. A file in progress, and a file that Assist refuses, do not change it, so a wrong file
+// cannot remove a build. n is new for each file, so each one starts with closed lists.
+type Loaded = { status: "empty" } | { status: "spec"; n: number; source: SpecSource } | { status: "read"; n: number; source: ActurisSource; file: string };
+
+// What a control outside the panel must know before it closes the panel.
+// - running: a model call is in progress.
+// - results: a specification build that the person did not download. bundleId is the last bundle of it that went to the
+//   import panel.
+export type BuildActivity = { running: boolean; results?: { bundleId?: string } };
+export const NO_ACTIVITY: BuildActivity = { running: false };
 
 export type BuildHandOver = HandOverActions;
 
 // send makes the calls to the Worker for a specification. shown is false while the import panel takes the place of this panel.
-type Props = { handOver: BuildHandOver; send: FetchLike; onSessionEnded: () => void; shown?: boolean };
+type Props = { handOver: BuildHandOver; send: FetchLike; onSessionEnded: () => void; shown?: boolean; onActivity?: (activity: BuildActivity) => void };
 
-export function BuildPanel({ handOver: actions, send, onSessionEnded, shown = true }: Props) {
+export function BuildPanel({ handOver: actions, send, onSessionEnded, shown = true, onActivity }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
   const specInput = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
-  const [state, setState] = useState<ReadState>({ status: "empty" });
+  const [state, setState] = useState<Loaded>({ status: "empty" });
+  const [reading, setReading] = useState<{ spec: boolean }>();
+  const [refused, setRefused] = useState<string>();
+  const [firstOnly, setFirstOnly] = useState(false);
   // A newer drop replaces the read of an older one that is still in progress.
   const token = useRef(0);
 
-  const [reference, setReference] = useState<ReferenceState>({ status: "none" });
+  const [reference, setReference] = useState<ReferenceState>({ reading: false });
   const referenceToken = useRef(0);
   // The name that the person gave. Undefined shows the suggestion.
   const [name, setName] = useState<string>();
@@ -114,15 +124,21 @@ export function BuildPanel({ handOver: actions, send, onSessionEnded, shown = tr
     const file = files?.[0];
     if (!file) return;
     // A drop of more than one file reads the first file only, and says so.
-    const firstOnly = (files?.length ?? 0) > 1;
     const mine = ++token.current;
     const isSpec = specKind(file.name) !== null;
-    setState({ status: "reading", spec: isSpec });
-    setName(undefined);
+    setReading({ spec: isSpec });
+    setRefused(undefined);
+    const end = (result: { next: Loaded } | { reason: string }) => {
+      setReading(undefined);
+      setFirstOnly((files?.length ?? 0) > 1);
+      if ("reason" in result) return setRefused(result.reason);
+      setState(result.next);
+      setName(undefined);
+    };
     if (isSpec) {
       const result = await readSpecification(send, file).catch(() => ({ ok: false as const, reason: "failed" as const }));
       if (mine !== token.current) return;
-      setState(result.ok ? { status: "spec", source: { file: file.name, read: result }, firstOnly } : { status: "refused", reason: SPEC_REFUSAL[result.reason] });
+      end(result.ok ? { next: { status: "spec", n: mine, source: { file: file.name, read: result } } } : { reason: SPEC_REFUSAL[result.reason] });
       if (!result.ok && result.reason === "session-ended") onSessionEnded();
       return;
     }
@@ -132,14 +148,14 @@ export function BuildPanel({ handOver: actions, send, onSessionEnded, shown = tr
     } catch {
       read = { ok: false, reason: BUILD_TEXT.unreadable };
     }
-    if (mine === token.current) setState({ status: "read", read, firstOnly, file: file.name });
+    if (mine === token.current) end(read.ok ? { next: { status: "read", n: mine, source: read.source, file: file.name } } : { reason: read.reason });
   }
 
   async function takeReference(files: File[]) {
     const mine = ++referenceToken.current;
-    setReference({ status: "reading" });
+    setReference(({ loaded }) => ({ loaded, reading: true }));
     const result = await readReferenceBundle(files);
-    if (mine === referenceToken.current) setReference(result.ok ? { status: "loaded", reference: result.reference } : { status: "failed", read: result });
+    if (mine === referenceToken.current) setReference(({ loaded }) => (result.ok ? { loaded: result.reference, reading: false } : { loaded, reading: false, failed: result }));
   }
 
   function onDrop(event: DragEvent<HTMLDivElement>) {
@@ -148,15 +164,14 @@ export function BuildPanel({ handOver: actions, send, onSessionEnded, shown = tr
     void take(event.dataTransfer?.files ?? null);
   }
 
-  const read = state.status === "read" ? state.read : undefined;
-  const refused = state.status === "refused" ? state.reason : read && !read.ok ? read.reason : undefined;
-  const source = read?.ok ? read.source : undefined;
+  const source = state.status === "read" ? state.source : undefined;
   const specSource = state.status === "spec" ? state.source : undefined;
-  const loaded = reference.status === "loaded" ? reference.reference : undefined;
-  // The build has no reference scheme while Assist reads one, so handOver blocks both actions until the read ends.
-  const readingReference = reference.status === "reading";
+  // While Assist reads a reference scheme, handOver blocks both actions, because the build can change at the end of the read.
+  const { loaded, reading: readingReference } = reference;
   const { choices, change, undo, defaults, result, stopped } = useActurisBuild(source, loaded);
   const spec = useSpecBuild({ send, onSessionEnded, source: specSource, reference: loaded });
+  const activity = useSpecActivity(spec, actions);
+  useEffect(() => onActivity?.(activity.now), [onActivity, activity.now]);
   const schemeName = name ?? (source !== undefined ? suggestedSchemeName(source) : specSource !== undefined ? suggestedSpecName({ file: specSource.file, kind: specSource.read.kind, text: specSource.read.text }) : "");
   const handOverState = useMemo(() => (result === undefined ? undefined : handOver({ result, stopped, reading: readingReference, schemeName, reference: loaded })), [result, stopped, readingReference, schemeName, loaded]);
   const status = useRef<HTMLParagraphElement>(null);
@@ -164,7 +179,7 @@ export function BuildPanel({ handOver: actions, send, onSessionEnded, shown = tr
   const stages: Stage[] = specSource !== undefined ? specStages(specSource, spec) : [
     {
       name: "Load",
-      status: state.status === "reading" ? "reading" : source ? `${plural(source.units.length, "unit", "units")} read` : "not started",
+      status: reading ? "reading" : source ? `${plural(source.units.length, "unit", "units")} read` : "not started",
       done: source !== undefined,
       current: source === undefined,
     },
@@ -186,20 +201,21 @@ export function BuildPanel({ handOver: actions, send, onSessionEnded, shown = tr
         </h1>
         <LoopStrip stages={stages} />
       </header>
-      {state.status === "reading" && <p className="compare__note">{state.spec ? BUILD_TEXT.readingSpec : BUILD_TEXT.reading}</p>}
-      {(state.status === "read" || state.status === "spec") && state.firstOnly && <p className="compare__note">{BUILD_TEXT.firstOnly}</p>}
-      {source && <ActurisReadView source={source} />}
-      {(source ?? specSource) && <ReferenceStep state={reference} lead={specSource && SPEC_BUILD_TEXT.referenceLead} onFiles={(files) => void takeReference(files)} onRemove={() => setReference({ status: "none" })} />}
-      {specSource && (
-        <SpecBuild
-          source={specSource}
+      {reading && <p className="compare__note">{reading.spec ? BUILD_TEXT.readingSpec : BUILD_TEXT.reading}</p>}
+      {firstOnly && <p className="compare__note">{BUILD_TEXT.firstOnly}</p>}
+      {state.status === "read" && <ActurisReadView key={`read-${state.n}`} source={state.source} />}
+      {(source ?? specSource) && <ReferenceStep state={reference} lead={specSource && SPEC_BUILD_TEXT.referenceLead} onFiles={(files) => void takeReference(files)} onRemove={() => setReference(({ reading }) => ({ reading }))} />}
+      {state.status === "spec" && (
+        <SpecBuildView
+          key={`spec-${state.n}`}
+          source={state.source}
           spec={spec}
           reference={loaded}
           reading={readingReference}
           name={schemeName}
           suggested={name === undefined && schemeName !== ""}
           onName={setName}
-          actions={actions}
+          actions={activity.actions}
           importButton={importButton}
         />
       )}
@@ -209,9 +225,8 @@ export function BuildPanel({ handOver: actions, send, onSessionEnded, shown = tr
         </p>
       )}
       {state.status === "read" && source && defaults && result && handOverState && (
-        // The views leave the page while the next workbook loads. So a new workbook starts with closed lists and with no
-        // accepted suggestion.
-        <div className={`build-steps${stopped ? " build-steps--stopped" : ""}`}>
+        // Each workbook has its own key. So a new workbook starts with closed lists and with no accepted suggestion.
+        <div key={`build-${state.n}`} className={`build-steps${stopped ? " build-steps--stopped" : ""}`}>
           <div className="build-status">
             <BuildStatus result={result} handOver={handOverState} focus={status} />
             {stopped && (
@@ -265,10 +280,10 @@ export function BuildPanel({ handOver: actions, send, onSessionEnded, shown = tr
         <span className="submission-drop__title">{BUILD_TEXT.dropTitle}</span>
         <p className="submission-drop__text">{BUILD_TEXT.dropLead}</p>
         <div className="submission-drop__buttons">
-          <button type="button" className="small-button" disabled={state.status === "reading"} onClick={() => input.current?.click()}>
+          <button type="button" className="small-button" disabled={reading !== undefined} onClick={() => input.current?.click()}>
             {BUILD_TEXT.choose}
           </button>
-          <button type="button" className="small-button" disabled={state.status === "reading"} onClick={() => specInput.current?.click()}>
+          <button type="button" className="small-button" disabled={reading !== undefined} onClick={() => specInput.current?.click()}>
             {BUILD_TEXT.chooseSpec}
           </button>
         </div>
@@ -305,12 +320,38 @@ export function BuildPanel({ handOver: actions, send, onSessionEnded, shown = tr
         <p className="submission-drop__small">{BUILD_TEXT.kinds}</p>
         {refused && (
           <p className="error" role="alert">
-            {refused}
+            {state.status === "empty" ? refused : `${refused} ${BUILD_TEXT.kept}`}
           </p>
         )}
       </div>
     </article>
   );
+}
+
+// The activity of a specification build, and the hand-over actions that record what the person did with it. The last build
+// that the person downloaded or imported is known by its identity: each new result of a section makes a new build. A
+// reason not to build a section is not a new build, and the person can give it again.
+function useSpecActivity({ build, work }: SpecBuildState, actions: BuildHandOver): { now: BuildActivity; actions: BuildHandOver } {
+  const [downloaded, setDownloaded] = useState<SpecBuild>();
+  const [sent, setSent] = useState<{ build: SpecBuild; bundleId: string }>();
+  const running = work !== undefined;
+  const hasResults = build !== undefined && build !== downloaded && build.pages.some((page) => page.sections.some(({ state }) => state === "built" || state === "not-built"));
+  const bundleId = sent !== undefined && sent.build === build ? sent.bundleId : undefined;
+  const now = useMemo<BuildActivity>(() => ({ running, ...(hasResults ? { results: { bundleId } } : {}) }), [running, hasResults, bundleId]);
+  return {
+    now,
+    actions: {
+      ...actions,
+      download: (...given) => {
+        (actions.download ?? downloadFile)(...given);
+        setDownloaded(build);
+      },
+      onImport: (bundle) => {
+        if (build !== undefined) setSent({ build, bundleId: bundle.manifest.bundleId });
+        actions.onImport(bundle);
+      },
+    },
+  };
 }
 
 // The source units of a workbook: the product, the row account, the failed rows, and the parts.
