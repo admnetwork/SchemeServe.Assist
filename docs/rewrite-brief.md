@@ -33,7 +33,7 @@ The originals are in `ss-intent-assistant` git history under `next-iteration/`.
 | Topic | Decision |
 |---|---|
 | Scope of the first release | Full scheme builds, cases, and submission ingestion, as one joined-up product. Scheme copy, synthetic submissions, and voice stay in. |
-| Parked | Claims and payments. |
+| Parked | Claims. Payments were parked until 2026-12-24. They are now slice 16 (Nic). |
 | Removed | Agent access to product capabilities and bounded agent delegation. They conflict with the rules below. |
 | Product rules | All of the experiment's rules stay: the browser makes every SchemeServe call, only Confirm writes, no case or client data is persisted. Live was read-only until 2026-12-23. Now the deployment is the gate, and only local dev blocks writes to live (Nic). |
 | Session cookie | Under a SchemeServe hostname the browser sends `ss_access` to the Worker. The Worker may verify it to check access. It never calls SchemeServe with it, never stores it, and never forwards it. This follows the pattern of the other Workers. |
@@ -369,6 +369,7 @@ On 2026-12-03 Nic dropped slice 9 because of the auth and security issues of a r
 On 2026-12-03 Nic added slice 2a for the feedback of the first user who is not an AdmSuperUser.
 On 2026-12-04 Nic added slice 14, usage and cost logging, for the CTO's request. It gates the deploy to labs and beta, so its work comes before that deploy. The number gives no order.
 On 2026-12-14 Nic added slice 15, the system id change, because scheme builders change system ids often.
+On 2026-12-24 Nic added slice 16, payments.
 Each slice ends with a feature that Nic can use in the UI on dev.
 Scheme work and case work alternate, so the product joins up early.
 
@@ -390,6 +391,7 @@ Scheme work and case work alternate, so the product joins up early.
 | 13. Chat, voice, and generation | Writes on live. A chat that starts any action except a write. Reports, voice, and author notes. A product specification and synthetic submissions. Removal of personal data. Excel tables, and "Get quote" after Publish. [Spec](specs/doing/slice-13-chat-and-generation.md). | Nic approved the spec and the plan on 2026-12-24. |
 | 14. Usage and cost logging | One usage event for each model call and each job: tokens, neurons, duration, outcome, site, user, job, workflow, and input size. The Worker writes each event to Arden through the logs sink, with its own System token. Core counts the SchemeServe calls of a job by the job's correlation id. An AdmSuperUser-only usage page in Assist reads Arden and gives the cost for each site, workflow, and job, with a CSV export. See [the spec](specs/doing/slice-14-usage-cost-logging.md). | The CTO blocks the deploy to labs and beta until SchemeServe can monitor the usage cost. Nic added it on 2026-12-04. It comes before the labs deploy. |
 | 15. System id change | Change the system ids of questions and columns. One proposal updates each reference in the set, the rules, the ratings, the rates, the email templates, and the endorsements. A failed write continues from the failed step. See [the spec](specs/doing/slice-15-system-id-change.md). | Scheme builders do this often, during the build and on schemes in use. Nic added it on 2026-12-14. |
+| 16. Payments | An own provider layer in place of Spreedly, with Opayo and Stripe behind it, and a first test payment on dev. See [the idea](specs/idea/slice-16-payments.md). | Nic added it on 2026-12-24. A broker can have to prove a payment before a case goes on cover. It has no spec yet. |
 | Maybe. Page and risk group edit modes | Edit pages and risk groups in place, as the Mono question set editor does. See [Question Set Editor Review](question-set-editor-review.md). | Only if time allows. Nic's choice on 2026-11-26. |
 
 ## Open decisions

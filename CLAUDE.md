@@ -42,7 +42,7 @@ First release:
 - Submission ingestion: attach a broker submission to a case and map it to answers.
 - Synthetic submissions and voice input.
 
-Claims and payments are parked.
+Claims are parked. Payments are slice 16 (`docs/specs/idea/slice-16-payments.md`).
 
 `docs/rewrite-brief.md` holds the decisions, the designs to carry over, and the slice order. Read it before architectural work.
 
