@@ -9,6 +9,7 @@ timestamp: 2026-11-27T00:00:00Z
 # Spec: Slice 4, case status
 
 Status: approved by Nic, 2026-11-26.
+Note, 2026-12-24: the statuses that a user can set now follow the access group, with the routes `:setoncover` and `:proceed` below `Administrators`. See [slice 13, Tools](../doing/slice-13-chat-and-generation.md#tools).
 Source: slice 4 in [Rewrite Brief](../../rewrite-brief.md#slice-order). Core facts cite `../SchemeServe.Core` at commit `247c7db`.
 Design: the C artboards in `design/handoff/assist-main-screen/`, from `design/PROMPT-case-status.md`, received on 2026-11-26. The canvas note `findpanel` in `canvas.json` says where the find panel lives. The build follows [design/README.md](../../../design/README.md#where-the-build-differs-from-the-artboards) where an artboard shows what the platform cannot do.
 Depends on: [Slice 2](slice-2-scheme-edit.md) for the Confirm surface and the step runner. [Slice 3](slice-3-rules-view.md) for the case reads and the rule test. Phase 3 also depends on [Model Analysis](model-analysis.md) and a new evaluation set, E6.

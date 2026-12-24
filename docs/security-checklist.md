@@ -49,6 +49,10 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - `namesForSpeech` in `src/domain/voice/names.ts` makes these names. It gets the question set only, so it cannot use an answer or a client.
 - The text of a chat reply is untrusted. `src/ui/chat/Markdown.tsx` makes React elements from a fixed list only. A link, an image, and raw HTML show as plain text.
 - A tool call of the model must match a strict schema. A chat tool gets a client that refuses each write.
+- `propose_status_change` takes a status and a case id only when the person wrote them, or answered a question that names them (`src/domain/case/status-words.ts`).
+- The access group comes from the claim of the session. It decides only which statuses Assist offers (`src/domain/case/status-access.ts`). Core decides each write. An unknown group gets no status.
+- A refused status change never goes to another route. The allow list has `:setstatus`, `:setoncover`, and `:proceed`, and each one goes one time after `Confirm`.
+- `map_submission` and `propose_quote` give counts only. They never give a value of a submission. With "Hide personal data", the chat starts no mapping.
 - `make_answer_sets` has a strict schema and makes at most 10 sets in one call. The limits in `src/domain/synthetic/outcome.ts` end each search, and a stop of the chat ends it too.
 - The usage page checks each Arden row with the event schema. It counts a row that fails and leaves it out.
 - A text cell of a CSV file cannot start a formula.

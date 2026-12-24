@@ -497,12 +497,17 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** The chat starts a status change, a mapping of a dropped submission, and a quote proposal. The composer then has one sender, and the echo loop goes.
 
 **Acceptance criteria:**
-- [ ] A status request gives the normal proposal, with its consequences and its warnings.
-- [ ] With "Hide personal data", the chat does not start the mapping. It says why, and the button says that the text goes as it is.
-- [ ] The composer has one sender on every view. A typed "yes" still writes nothing on any view.
-- [ ] A search for a case by the client name obeys the data choice. The page says that the name goes into the address of a SchemeServe request.
+- [x] A status request gives the normal proposal, with its consequences and its warnings.
+- [x] With "Hide personal data", the chat does not start the mapping. It says why, and the button says that the text goes as it is.
+- [x] The composer has one sender on every view where the chat is on. A typed "yes" still writes nothing on any view.
+- [x] The status that a person can set follows the access group of the session. See the spec, [Tools](slice-13-chat-and-generation.md#tools).
+- [x] A search for a case by the client name obeys the data choice. The page says that the name goes into the address of a SchemeServe request.
 
 **Open question for Nic:** After Task 15, the chat gets only the counts of a list of cases. Can the chat also read the id, status, type, and dates of the rows? The rows would then need a switch of their own in the "Can see" panel.
+
+**Point for Nic:** a user below `Administrators` can set Pending only from Draft, Quotation, User Saved, and More Info. This is a safe rule of Assist, not a rule of Core. Is the list right? It is `TO_PENDING` in `src/domain/case/status-access.ts`. See [R26](../../core-issues/r26-proceed-no-status-check.md).
+
+**Point for Nic:** the chat does not know the date of today. A request such as "cases from last week" can thus get wrong dates, or a question. The filters of the list show the dates.
 
 **Verification:**
 - [ ] The tests of the case request and the ingestion pass.
@@ -512,7 +517,7 @@ H: 45 -> 46    47    48 (docs, last)
 **Dependencies:** Task 16
 
 **Files likely touched:**
-- `src/domain/chat/tools/propose-case.ts`, `src/ui/chat/tool-handlers.ts`, `src/ui/useComposerSender.ts`, `src/ui/useLoop.ts`, `src/worker/routes/act.ts`
+- `src/domain/chat/tools/propose-case.ts`, `src/domain/chat/tools/ingest.ts`, `src/domain/case/status-access.ts`, `src/ui/chat/tool-handlers.ts`, `src/ui/useComposerSender.ts`, `src/ui/useLoop.ts`, `src/worker/routes/act.ts`
 
 **Estimated scope:** Medium
 
