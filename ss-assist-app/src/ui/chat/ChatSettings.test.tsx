@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callOf, done, openReply, reply, say, turnChatOn, type OpenReply } from "../../../test/chat-page";
 import { fakeAccessToken, fakeFetch, json, type FakeFetch } from "../../../test/fake-fetch";
@@ -126,7 +126,8 @@ describe("the first use", () => {
     for (const part of [
       "It can miss a name in free text.",
       "Assist stores no case data and no client data on its server.",
-      "Cloudflare states that it does not train on the content, and that it does not keep the content after the reply.",
+      "Cloudflare states that it does not train on the content. It states that it keeps the content only as long as it needs it to give the reply, with limited exceptions, for example for legal duties.",
+      "It can keep computed data of a prompt in a cache, and it does not state for how long.",
     ])
       expect(text).toContain(part);
   });
@@ -234,13 +235,15 @@ describe("Fast and Deep", () => {
     expect(modes(api)).toEqual(["fast", "fast", "fast"]);
   });
 
-  it.each<[string, ChatEvent]>([
-    ["reaches its time limit", { type: "error", error: "time-limit", message: "Synthetic." }],
-    ["is cut", { type: "end", end: "cut" }],
+  it.each<[string, ChatEvent[]]>([
+    ["reaches its time limit", [{ type: "error", error: "time-limit", message: "Synthetic." }]],
+    ["is cut", [{ type: "end", end: "cut" }]],
+    // The stream closes with no last event.
+    ["loses its connection", []],
   ])("offers Fast for one reply when a Deep reply %s, and leaves the switch on Deep", async (_name, last) => {
     localStorage.setItem(MODE, "deep");
     const same = (id: string) => [done(callOf(id, "find_scheme", { text: "Synthetic" }))];
-    const api = server([[say("A part"), last], same("c1"), same("c2")]);
+    const api = server([[say("A part"), ...last], same("c1"), same("c2")]);
     await start(api);
     send("Hard question");
     await waitFor(() => expect(button("Try in Fast")).toBeTruthy());
@@ -256,6 +259,80 @@ describe("Fast and Deep", () => {
     send("Next");
     await screen.findByText("Made-up reply 5.");
     expect(modes(api)).toEqual(["deep", "fast", "fast", "fast", "deep"]);
+  });
+});
+
+// Another tab writes the storage, and the browser then sends the event to this tab.
+describe("a change in another tab", () => {
+  const same = (id: string) => [done(callOf(id, "find_scheme", { text: "Synthetic" }))];
+  function otherTab(value: string | null) {
+    if (value === null) localStorage.removeItem(DATA);
+    else localStorage.setItem(DATA, value);
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key: DATA, newValue: value, storageArea: localStorage })));
+  }
+
+  it("takes over the choice of the other tab, and lets the draft go", async () => {
+    const api = server();
+    await start(api);
+    send("Hello");
+    otherTab("real");
+    expect(screen.queryByText(REASON)).toBeNull();
+    press("Send");
+    await screen.findByText("Made-up reply 1.");
+  });
+
+  it("asks again when the other tab stores a value that this version does not know, and the question stays open after the pick", async () => {
+    localStorage.setItem(DATA, "real");
+    const api = server();
+    await start(api);
+    otherTab("hide");
+    expect(radio("Use real data")?.checked).toBe(false);
+    send("Hello");
+    expect(bodies(api)).toEqual([]);
+    pick("Use real data");
+    expect(radio("Use real data")?.checked).toBe(true);
+  });
+
+  it("reads the choice at the moment of a send, also before the event comes", async () => {
+    localStorage.setItem(DATA, "real");
+    const api = server();
+    await start(api);
+    localStorage.setItem(DATA, "hide");
+    send("Hello");
+    expect(await screen.findByText(REASON)).toBeTruthy();
+    expect(composer().value).toBe("Hello");
+    expect(bodies(api)).toEqual([]);
+  });
+
+  it("does not stop a turn that runs", async () => {
+    localStorage.setItem(DATA, "real");
+    const open: OpenReply[] = [];
+    const api = server([
+      (init) => {
+        open.push(openReply(init.signal));
+        return open[0].response;
+      },
+    ]);
+    await start(api);
+    send("First");
+    await waitFor(() => expect(open).toHaveLength(1));
+    otherTab("hide");
+    open[0].send(done(callOf("c1", "find_scheme", { text: "Synthetic" })));
+    await screen.findByText("Made-up reply 2.");
+    expect(modes(api)).toHaveLength(2);
+  });
+
+  it("holds Continue of a paused turn until the person picks again", async () => {
+    localStorage.setItem(DATA, "real");
+    const api = server([same("c1"), same("c2")]);
+    await start(api);
+    send("First");
+    await waitFor(() => expect(button("Continue")).toBeTruthy());
+    otherTab("hide");
+    expect(button("Continue")?.disabled).toBe(true);
+    pick("Use real data");
+    press("Continue");
+    await screen.findByText("Made-up reply 3.");
   });
 });
 

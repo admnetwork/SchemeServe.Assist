@@ -28,6 +28,14 @@ describe("workspace height", () => {
   });
 });
 
+// Slice 13 Task 11. The dock scrolls when the open data question does not fit. The conversation must not shrink to nothing.
+describe("the dock", () => {
+  it("keeps a height for the conversation, and scrolls", () => {
+    expect(rule(layoutCss, ".dock")).toMatch(/overflow-y:\s*auto/);
+    expect(rule(layoutCss, ".dock__messages")).toMatch(/min-height:\s*[1-9]\d+px/);
+  });
+});
+
 // Neither James nor Nic remembered that the panes can change size (slice 2a, S.4).
 describe("divider handle", () => {
   function renderDivider() {

@@ -12,7 +12,7 @@ const DATA = "ss-assist.chat-data";
 
 function storageOf(values: Record<string, string> = {}) {
   const kept = new Map(Object.entries(values));
-  const storage: SettingsStorage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => void kept.set(key, value) };
+  const storage: SettingsStorage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => void kept.set(key, value), removeItem: (key) => void kept.delete(key) };
   return { kept, storage };
 }
 
@@ -65,5 +65,47 @@ describe("useChatSettings", () => {
     act(() => settings.current.setMode("deep"));
     act(() => settings.current.setData("real"));
     expect(settings.current).toMatchObject({ mode: "deep", data: "real" });
+  });
+
+  it("removes the old value when the storage refuses the new one, so that it does not come back after a reload", () => {
+    const { kept, storage } = storageOf({ [DATA]: "real", [MODE]: "deep" });
+    storage.setItem = () => {
+      throw new DOMException("Full", "QuotaExceededError");
+    };
+    const settings = read(storage);
+    act(() => settings.current.setMode("fast"));
+    act(() => settings.current.setData("real"));
+    expect(kept.size).toBe(0);
+    expect(settings.current).toMatchObject({ mode: "fast", data: "real" });
+    expect(settings.current.dataNow()).toBe("real");
+    expect(read(storage).current).toMatchObject({ mode: "fast", data: undefined });
+  });
+
+  it("keeps the choice of the page when the storage refuses the removal too", () => {
+    const { storage } = storageOf({ [DATA]: "hide" });
+    storage.setItem = storage.removeItem = () => {
+      throw new DOMException("Denied", "SecurityError");
+    };
+    const settings = read(storage);
+    act(() => settings.current.setData("real"));
+    expect(settings.current.dataNow()).toBe("real");
+    expect(settings.current.data).toBe("real");
+  });
+
+  it("reads the choice of another tab at the event, and at each use", () => {
+    const { kept, storage } = storageOf({ [DATA]: "real" });
+    const settings = read(storage);
+    kept.set(DATA, "hide");
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key: "other" })));
+    expect(settings.current.data).toBe("real");
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key: DATA })));
+    expect(settings.current.data).toBeUndefined();
+    kept.set(DATA, "real");
+    act(() => void expect(settings.current.dataNow()).toBe("real"));
+    expect(settings.current.data).toBe("real");
+    // The other tab cleared the whole storage. The event then has no key.
+    kept.clear();
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key: null })));
+    expect(settings.current.data).toBeUndefined();
   });
 });

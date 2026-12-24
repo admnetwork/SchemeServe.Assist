@@ -28,7 +28,7 @@ function show(first: ChatEvent[], { data }: { data?: DataChoice } = { data: "rea
   const onSessionEnded = () => {};
   const { result } = renderHook(() => {
     const loop = useLoop({ session, fetch: api.fetch, onSessionEnded });
-    return useChat({ session, fetch: api.fetch, onSessionEnded, loop, mode: "deep", data, state: () => ({ environment: "dev" }), openScheme: async () => false });
+    return useChat({ session, fetch: api.fetch, onSessionEnded, loop, mode: "deep", dataNow: () => data, state: () => ({ environment: "dev" }), openScheme: async () => false });
   });
   return { result, bodies };
 }
