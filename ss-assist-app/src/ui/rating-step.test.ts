@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { fakeAccessToken, fakeFetch, json } from "../../test/fake-fetch";
+import { fakeAccessToken, fakeFetch, json, tokenResponse } from "../../test/fake-fetch";
 import { createApiClient } from "../client/api";
+import { signIn } from "../client/auth";
 import { openCookieSession } from "../client/cookie-session";
+import type { Session } from "../client/session";
 import { parseRatingRead, type RatingBody, type RatingChange } from "../domain/change/rating-names";
 import { buildWritePlan, type WriteStep } from "../domain/change/write-steps";
 import { RATING_STEP_TEXT, ratingStep } from "./rating-step";
@@ -50,7 +52,20 @@ type Ratings = Map<number, Raw>;
 // rating after a post with 500.
 type Options = { postStatus?: number; postThrows?: boolean; keepOld?: boolean; corrupt?: boolean; failNew?: boolean; failOld?: boolean };
 
-function core(ratings: Ratings, options: Options = {}, hostname = "acme.dev.schemeserve.com") {
+function devSession(): Session {
+  const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
+  if (!opened.ok) throw new Error("no session");
+  return opened.session;
+}
+
+// The session that cannot write: the own login on live (session.ts, openSession).
+async function ownLiveSession(): Promise<Session> {
+  const signedIn = await signIn({ environment: "live", username: "test", password: "synthetic", accountId: 7 }, { fetch: fakeFetch(() => tokenResponse()).fetch });
+  if (!signedIn.ok) throw new Error("no session");
+  return signedIn.session;
+}
+
+function core(ratings: Ratings, options: Options = {}, session: Session = devSession()) {
   let nextId = 900;
   let posted = false;
   const fake = fakeFetch(async (url, init) => {
@@ -96,9 +111,7 @@ function core(ratings: Ratings, options: Options = {}, hostname = "acme.dev.sche
     if (method !== "GET") return json(405, {});
     return record ? json(200, structuredClone(record)) : json(404, {});
   });
-  const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname });
-  if (!opened.ok) throw new Error("no session");
-  return { api: createApiClient(opened.session, { fetch: fake.fetch }), fake };
+  return { api: createApiClient(session, { fetch: fake.fetch }), fake };
 }
 
 const CHANGE: RatingChange = { table: 0, row: 0, item: "condition", index: 0, field: "parameter", slot: { kind: "part", part: 0 }, before: "Shop", after: "Trading" };
@@ -222,7 +235,7 @@ describe("ratingStep", () => {
 
   it("does not send the rating when this session cannot write", async () => {
     const ratings: Ratings = new Map([[801, rawRating(801, "Shop|Yes")]]);
-    const { api, fake } = core(ratings, {}, "acme.schemeserve.com");
+    const { api, fake } = core(ratings, {}, await ownLiveSession());
     const outcome = await ratingStep({ api, step: ratingsStep([801]) });
     expect(outcome.state).toBe("not run");
     expect(outcome.message).toBe([RATING_STEP_TEXT.stopped, RATING_STEP_TEXT.notSent(801)].join("\n"));

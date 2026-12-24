@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { fakeAccessToken, fakeFetch, json } from "../../test/fake-fetch";
+import { fakeAccessToken, fakeFetch, json, tokenResponse } from "../../test/fake-fetch";
 import { createApiClient } from "../client/api";
+import { signIn } from "../client/auth";
 import { openCookieSession } from "../client/cookie-session";
+import type { Session } from "../client/session";
 import { buildWritePlan, type WriteStep } from "../domain/change/write-steps";
 import { RULE_STEP_TEXT, ruleStep } from "./rule-step";
 
@@ -33,11 +35,24 @@ function rawRule(ruleId: number, conditions: RawCondition[]) {
 
 type Rules = Map<number, ReturnType<typeof rawRule>>;
 
+function devSession(): Session {
+  const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
+  if (!opened.ok) throw new Error("no session");
+  return opened.session;
+}
+
+// The session that cannot write: the own login on live (session.ts, openSession).
+async function ownLiveSession(): Promise<Session> {
+  const signedIn = await signIn({ environment: "live", username: "test", password: "synthetic", accountId: 7 }, { fetch: fakeFetch(() => tokenResponse()).fetch });
+  if (!signedIn.ok) throw new Error("no session");
+  return signedIn.session;
+}
+
 // A fake Core. patchStatus answers each PATCH of a rule id with that status. ignore keeps the record as it is after a
 // PATCH. Each other PATCH applies the replace operations to the record.
 // reorder gives the conditions in the other order after a PATCH, as a read with no ORDER BY can. moved swaps the order
 // of the conditions between the first GET and the PATCH.
-function core(rules: Rules, options: { patchStatus?: Record<number, number>; ignore?: number[]; reorder?: boolean; moved?: number } = {}, hostname = "acme.dev.schemeserve.com") {
+function core(rules: Rules, options: { patchStatus?: Record<number, number>; ignore?: number[]; reorder?: boolean; moved?: number } = {}, session: Session = devSession()) {
   const fake = fakeFetch(async (url, init) => {
     const match = /^\/rules\/(\d+)$/.exec(new URL(url).pathname);
     const record = match ? rules.get(Number(match[1])) : undefined;
@@ -63,9 +78,7 @@ function core(rules: Rules, options: { patchStatus?: Record<number, number>; ign
     if (options.reorder) record.conditions = [...record.conditions].reverse();
     return json(200, structuredClone(record));
   });
-  const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname });
-  if (!opened.ok) throw new Error("no session");
-  return { api: createApiClient(opened.session, { fetch: fake.fetch }), fake };
+  return { api: createApiClient(session, { fetch: fake.fetch }), fake };
 }
 
 function rulesStep(edits: { ruleId: number; conditionId: number; before: string; after: string }[]): WriteStep {
@@ -172,9 +185,9 @@ describe("ruleStep", () => {
     expect(outcome.message).toContain(RULE_STEP_TEXT.differs(12));
   });
 
-  it("sends no patch on live", async () => {
+  it("sends no patch on live with the own login", async () => {
     const rules: Rules = new Map([[12, rawRule(12, [{ conditionId: 120, testValue: "Shop" }])]]);
-    const { api, fake } = core(rules, {}, "acme.schemeserve.com");
+    const { api, fake } = core(rules, {}, await ownLiveSession());
     const outcome = await ruleStep({ api, step: rulesStep([{ ruleId: 12, conditionId: 120, before: "Shop", after: "Trading" }]) });
     expect(outcome.state).toBe("not run");
     expect(calls(fake).filter((call) => call.startsWith("PATCH"))).toEqual([]);

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { fakeAccessToken, fakeFetch, json } from "../../test/fake-fetch";
+import { fakeAccessToken, fakeFetch, json, tokenResponse } from "../../test/fake-fetch";
 import { createApiClient } from "../client/api";
+import { signIn } from "../client/auth";
 import { openCookieSession } from "../client/cookie-session";
+import type { Session } from "../client/session";
 import type { TextRecordEdit } from "../domain/change/text-tokens";
 import { storedWritePlan } from "../domain/change/write-plan-store";
 import { buildWritePlan, type StoredWriteStep, type WriteStep } from "../domain/change/write-steps";
@@ -21,10 +23,23 @@ function emailTemplate(id: number, subject: string, body: string, extra: Raw = {
   return { emailTemplateId: id, schemeId: 55, displayName: `Template ${id}`, emailTemplateType: "Quote", subject, body, bodyJson: "", masterAccountId: 7, isDefaultSystemTemplate: false, ...extra };
 }
 
+function devSession(): Session {
+  const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
+  if (!opened.ok) throw new Error("no session");
+  return opened.session;
+}
+
+// The session that cannot write: the own login on live (session.ts, openSession).
+async function ownLiveSession(): Promise<Session> {
+  const signedIn = await signIn({ environment: "live", username: "test", password: "synthetic", accountId: 7 }, { fetch: fakeFetch(() => tokenResponse()).fetch });
+  if (!signedIn.ok) throw new Error("no session");
+  return signedIn.session;
+}
+
 // A fake Core for /endorsements/{id} and /emails/templates/{id}. patchStatus answers each PATCH of a path with that
 // status. ignore keeps the record as it is after a PATCH. Each other PATCH applies the operations in order to a copy,
 // and a failed test gives 400 with no write. changeBeforePatch changes a field of the record after the first GET.
-function core(records: Map<string, Raw>, options: { patchStatus?: Record<string, number>; ignore?: string[]; changeBeforePatch?: { path: string; field: string; value: string } } = {}, hostname = "acme.dev.schemeserve.com") {
+function core(records: Map<string, Raw>, options: { patchStatus?: Record<string, number>; ignore?: string[]; changeBeforePatch?: { path: string; field: string; value: string } } = {}, session: Session = devSession()) {
   const fake = fakeFetch(async (url, init) => {
     const path = new URL(url).pathname;
     const record = records.get(path);
@@ -49,9 +64,7 @@ function core(records: Map<string, Raw>, options: { patchStatus?: Record<string,
     if (!options.ignore?.includes(path)) records.set(path, copy);
     return json(200, structuredClone(records.get(path)));
   });
-  const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname });
-  if (!opened.ok) throw new Error("no session");
-  return { api: createApiClient(opened.session, { fetch: fake.fetch }), fake };
+  return { api: createApiClient(session, { fetch: fake.fetch }), fake };
 }
 
 function textStepOf(edits: TextRecordEdit[], operation: "endorsements.update" | "email-templates.update"): WriteStep {
@@ -153,9 +166,9 @@ describe("textStep for the endorsements", () => {
     expect(outcome.message).toContain(TEXT_STEP_TEXT.differs("endorsements", 41));
   });
 
-  it("sends no patch on live", async () => {
+  it("sends no patch on live with the own login", async () => {
     const records = new Map<string, Raw>([["/endorsements/41", endorsement(41, "Clause", "<p>[Shop]</p>")]]);
-    const { api, fake } = core(records, {}, "acme.schemeserve.com");
+    const { api, fake } = core(records, {}, await ownLiveSession());
     const outcome = await textStep({ api, step: textStepOf([bodyEdit(41)], "endorsements.update") });
     expect(outcome.state).toBe("not run");
     expect(calls(fake).filter((call) => call.startsWith("PATCH"))).toEqual([]);
