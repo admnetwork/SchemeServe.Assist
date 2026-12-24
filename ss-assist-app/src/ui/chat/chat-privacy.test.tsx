@@ -20,6 +20,7 @@ const page = (items: unknown[]) => ({ skip: 0, size: 100, sortBy: null, sortDire
 const SCHEME = { schemeId: 55, name: "Synthetic cargo", description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7 };
 const MARINE = { ...SCHEME, schemeId: 66, name: "Synthetic marine" };
 const CASE_ROW = { caseRecordId: 790001, caseId: 620001, schemeId: 55, clientId: 5, status: "Quotation", type: "First Premium", masterAccountId: 7 };
+const OTHER_ROW = { ...CASE_ROW, caseRecordId: 790002, caseId: 620002 };
 const RECORD = { ...CASE_ROW, lcid: 2057, questionSetId: 9, caseRecordRiskGroups: [], tags: [], agentId: 6, schemeSiteId: 1, referred: false, totalPremium: 120, inceptionDate: "2026-01-01T00:00:00", expiryDate: "2026-12-31T00:00:00" };
 const SET = setWithPages([question("Born", "Client.DOB"), question("Site", "Address"), question("Premises", "Address"), question("Rows", "TableControl", [column("Code", "Postcode")])]);
 const ANSWERS = [
@@ -45,7 +46,8 @@ function server(replies: Next[] = [], reads: CaseReads = {}) {
     if (path === `${DEV}/schemes/66`) return json(200, MARINE);
     if (path === `${DEV}/datalookups/`) return json(200, page([]));
     if (path.startsWith(`${DEV}/questionsets/scheme/`)) return reads.set ? reads.set() : json(200, SET);
-    if (path === `${DEV}/cases/caserecords/`) return json(200, page([CASE_ROW]));
+    if (path === `${DEV}/cases/caserecords/`) return json(200, page([parsed.search.includes("620002") ? OTHER_ROW : CASE_ROW]));
+    if (path === `${DEV}/cases/caserecords/790002`) return json(200, { ...RECORD, ...OTHER_ROW });
     if (path === `${DEV}/cases/caserecords/790001`) return json(200, RECORD);
     if (path === `${DEV}/cases/caserecords/790001/answers`) return reads.answers ? reads.answers() : json(200, ANSWERS);
     if (path === `${DEV}/clients/5`) return reads.client ? reads.client() : json(200, PRIYA);
@@ -89,13 +91,13 @@ function send(text: string) {
   fireEvent.keyDown(composer(), { key: "Enter" });
 }
 
-async function openCase() {
+async function openCase(id = 620001) {
   const panel = () => within(screen.getByRole("region", { name: "Proposal" }));
   press("Open or find");
   fireEvent.click(await panel().findByRole("button", { name: "Case id" }));
-  fireEvent.change(panel().getByLabelText("Case id"), { target: { value: "620001" } });
+  fireEvent.change(panel().getByLabelText("Case id"), { target: { value: String(id) } });
   fireEvent.click(panel().getByRole("button", { name: "Open case" }));
-  await panel().findByRole("heading", { name: "Case 620001: no proposal open" });
+  await panel().findByRole("heading", { name: `Case ${id}: no proposal open` });
 }
 
 // Until Task 14, the composer does not send to the chat while a case is open. So the person opens a case, and then a scheme
@@ -150,6 +152,22 @@ describe("a conversation with Hide personal data", () => {
       "**[Client name 1]** was born on [Client date of birth 1].",
       "Write to [Email 1] and call [Phone 1]",
     ]);
+  });
+
+  // Slice 13 Task 23.
+  it("drops a draft of a report about a case when another case opens", async () => {
+    const draft = { wanted: "Read the case.", happened: "The chat did not find [Client name 1].", expected: "The client." };
+    const api = server([[done(callOf("c1", "report_problem", draft))], [say("The report is open."), done()]]);
+    await start(api);
+    await openCase();
+    await waitFor(() => expect(button("Personal data: hidden")).toBeTruthy());
+    send("The chat did not find Priya Exampleton. Report it.");
+    await log().findByText("The report is open.");
+    await idle();
+    const happened = () => (screen.getByLabelText("What happened") as HTMLTextAreaElement).value;
+    expect(happened()).toBe("The chat did not find Priya Exampleton.");
+    await openCase(620002);
+    expect(happened()).toBe("");
   });
 
   it("runs a search in the browser with the real value, and gives the result with labels to the model", async () => {
