@@ -1,4 +1,4 @@
-import { foldKey, itemKey, NOTE_LIMIT, parseItemKey, validSavedAt, type Note, type NoteKind } from "./note";
+import { foldKey, itemKey, keyProblem, letterText, NOTE_LIMIT, parseItemKey, validSavedAt, type KeyProblem, type Note, type NoteKind } from "./note";
 
 // The notes of a scheme as the columns and rows of one data lookup, and back. Spec:
 // docs/specs/doing/slice-13-chat-and-generation.md, "Where the notes live". Pure functions: the client reads and writes.
@@ -18,6 +18,8 @@ const NOTE_COLUMNS = ["Note", "Note 2", "Note 3", "Note 4"] as const;
 
 export type NotesColumn = { readonly position: number; readonly name: string; readonly dataType: "VarChar" | "NVarChar" };
 
+// The columns are the only mark of the format. The lookup has no version. So a change of the format must change the name
+// of a column. Else this read takes a table of the new format as a table of this one.
 export const NOTES_COLUMNS: readonly NotesColumn[] = ["Item", "Kind", "Name", ...NOTE_COLUMNS, "Author", "Date"].map((name, index) => ({
   position: index + 1,
   name,
@@ -35,6 +37,9 @@ export function notesLookupName(schemeId: number): string {
 
 // Cells that must not go to Core as they are.
 // FORMULA_CELL: Excel can run a cell that starts with one of these characters as a formula.
+// The mark protects the start of a cell only. It does not protect the CSV file that Core makes from the lookup: Core
+// writes each cell with no quotes (DataLookupsApi/DAL/DataLookupFileArchive.cs:80). So a comma or a line end in a note
+// starts a new cell there, and that cell can start with "=". The file that Assist offers (Task 27) must quote each cell.
 // DATE_CELL: Core changes the text to a date. The test is wider than Newtonsoft's.
 // Such a cell gets one apostrophe in front. The apostrophes at the start of a text are part of each test. So the read
 // knows each apostrophe that the write added, and removes that one only. A text such as "'Thatched' roof" gets no mark.
@@ -76,25 +81,31 @@ export function noteFit(text: string): NoteFit {
   return over > 0 ? { ok: false, kind: "no-room", over } : { ok: true };
 }
 
+// same-key: other is the key of another note, and Core sees the two keys as one key.
 export type NoteWriteIssue =
-  | { kind: "bad-key" | "duplicate" | "bad-date" | "broken-character"; key: string }
+  | (KeyProblem & { key: string })
+  | { kind: "bad-date"; key: string }
+  | { kind: "same-key"; key: string; other: string }
+  | { kind: "broken-character"; key: string; column: "Note" | "Name" | "Author" }
   | { kind: "too-long"; key: string; length: number }
   | { kind: "no-room"; key: string; over: number }
   | { kind: "cell-too-long"; key: string; column: "Name" | "Author" };
 
 function writeIssue({ item, name, text, author, savedAt }: Note): NoteWriteIssue | undefined {
   const key = itemKey(item);
-  if (parseItemKey(key) === undefined) return { kind: "bad-key", key };
+  const problem = keyProblem(key);
+  if (problem !== undefined) return { ...problem, key };
   if (!validSavedAt(savedAt)) return { kind: "bad-date", key };
   const fit = noteFit(text);
   if (!fit.ok) {
     if (fit.kind === "too-long") return { kind: fit.kind, key, length: fit.length };
     if (fit.kind === "no-room") return { kind: fit.kind, key, over: fit.over };
-    return { kind: fit.kind, key };
+    return { kind: fit.kind, key, column: "Note" };
   }
-  if (BROKEN_PAIR.test(name + "\n" + author)) return { kind: "broken-character", key };
-  if (protect(name).length > CELL_LIMIT) return { kind: "cell-too-long", key, column: "Name" };
-  if (protect(author).length > CELL_LIMIT) return { kind: "cell-too-long", key, column: "Author" };
+  for (const [column, value] of [["Name", name], ["Author", author]] as const) {
+    if (BROKEN_PAIR.test(value)) return { kind: "broken-character", key, column };
+    if (protect(value).length > CELL_LIMIT) return { kind: "cell-too-long", key, column };
+  }
   return undefined;
 }
 
@@ -104,7 +115,8 @@ export function notesTable(notes: readonly Note[]): { ok: true; table: NotesTabl
   const rows = new Map<string, string[]>();
   for (const note of notes) {
     const key = itemKey(note.item);
-    const issue = writeIssue(note) ?? (rows.has(foldKey(key)) ? { kind: "duplicate" as const, key } : undefined);
+    const other = rows.get(foldKey(key))?.[0];
+    const issue = writeIssue(note) ?? (other === undefined ? undefined : { kind: "same-key" as const, key, other });
     if (issue !== undefined) issues.push(issue);
     else rows.set(foldKey(key), [key, KIND_WORDS[note.item.kind], protect(note.name), ...noteCells(note.text).cells, protect(note.author), note.savedAt]);
   }
@@ -113,48 +125,76 @@ export function notesTable(notes: readonly Note[]): { ok: true; table: NotesTabl
   return { ok: true, table: { columns: [...NOTES_COLUMNS], rows: sorted.map(([, items], index) => ({ rowNumber: index + 1, items })) } };
 }
 
-// row counts from 1, in the order of the read.
-export type NoteReadIssue = { kind: "columns" } | { kind: "bad-row"; row: number } | { kind: "bad-key" | "bad-kind" | "duplicate" | "gap" | "bad-date"; row: number; key: string };
+// The first column that differs, with what is wrong. position is the position of the wanted column, or of the extra one.
+export type ColumnsIssue = { kind: "columns"; position: number } & (
+  | { wrong: "missing"; wanted: string }
+  | { wrong: "extra"; found: string }
+  | { wrong: "name" | "type"; name: string; wanted: string; found: string }
+  | { wrong: "position"; name: string; found: number }
+);
+
+// row counts from 1, in the order of the read. key is absent when the row has no key.
+export type NoteReadIssue =
+  | ColumnsIssue
+  | { kind: "no-rows" }
+  | { kind: "cell-count"; row: number; key?: string; cells: number }
+  | { kind: "not-text"; row: number; key?: string; column: string }
+  | (KeyProblem & { row: number; key: string })
+  | { kind: "bad-kind" | "duplicate" | "bad-date"; row: number; key: string }
+  | { kind: "gap"; row: number; key: string; column: string };
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function sameColumns(columns: unknown): boolean {
-  return (
-    Array.isArray(columns) &&
-    columns.length === NOTES_COLUMNS.length &&
-    NOTES_COLUMNS.every((wanted, index) => {
-      const column: unknown = columns[index];
-      return isObject(column) && column.position === wanted.position && column.name === wanted.name && column.dataType === wanted.dataType;
-    })
-  );
+const textOf = (value: unknown) => (typeof value === "string" ? value : "");
+
+function columnsIssue(columns: unknown): ColumnsIssue | undefined {
+  const list = (Array.isArray(columns) ? columns : []).map((column: unknown) => (isObject(column) ? column : {}));
+  for (const [index, { position, name, dataType }] of NOTES_COLUMNS.entries()) {
+    const column = list[index];
+    const at = list.findIndex((other) => other.name === name);
+    if (at >= 0 && at !== index) return { kind: "columns", wrong: "position", position, name, found: at + 1 };
+    if (column === undefined) return { kind: "columns", wrong: "missing", position, wanted: name };
+    if (column.name !== name) return { kind: "columns", wrong: "name", position, name, wanted: name, found: textOf(column.name) };
+    // Core reads a type name in any case and writes the member name of SqlDbType
+    // (SchemeServe.Libs/SchemeServe.Core.Common/Extensions/Enum.cs, TryParse and ToPrettyString).
+    const type = textOf(column.dataType);
+    if (type.toLowerCase() !== dataType.toLowerCase()) return { kind: "columns", wrong: "type", position, name, wanted: dataType, found: type };
+    if (column.position !== position) return { kind: "columns", wrong: "position", position, name, found: Number(column.position) };
+  }
+  const extra = list[NOTES_COLUMNS.length];
+  return extra === undefined ? undefined : { kind: "columns", wrong: "extra", position: NOTES_COLUMNS.length + 1, found: textOf(extra.name) };
 }
 
-// The cells of a row as text, with null as "", or undefined when the row does not have one cell for each column.
-function rowCells(row: unknown): string[] | undefined {
-  if (!isObject(row) || !Array.isArray(row.items) || row.items.length !== NOTES_COLUMNS.length) return undefined;
+// The cells of a row as text, with null as "".
+function rowCells(value: unknown, row: number): { cells: string[] } | { issue: NoteReadIssue } {
+  const items: unknown[] = isObject(value) && Array.isArray(value.items) ? value.items : [];
+  const key = textOf(items[0]) === "" ? {} : { key: textOf(items[0]) };
+  if (items.length !== NOTES_COLUMNS.length) return { issue: { kind: "cell-count", row, ...key, cells: items.length } };
   const cells: string[] = [];
-  for (const item of row.items as unknown[]) {
-    if (item !== null && typeof item !== "string") return undefined;
+  for (const [index, item] of items.entries()) {
+    if (item !== null && typeof item !== "string") return { issue: { kind: "not-text", row, ...key, column: NOTES_COLUMNS[index].name } };
     cells.push(item ?? "");
   }
-  return cells;
+  return { cells };
 }
 
 function readRow(value: unknown, row: number, seen: Set<string>): { note: Note } | { issue: NoteReadIssue } {
-  const cells = rowCells(value);
-  if (cells === undefined) return { issue: { kind: "bad-row", row } };
+  const read = rowCells(value, row);
+  if ("issue" in read) return read;
+  const { cells } = read;
   const [key, kind, name] = cells;
   const parts = cells.slice(3, 3 + NOTE_COLUMNS.length);
   const [author, savedAt] = cells.slice(3 + NOTE_COLUMNS.length);
   const item = parseItemKey(key);
-  if (item === undefined) return { issue: { kind: "bad-key", row, key } };
+  if (item === undefined) return { issue: { ...(keyProblem(key) ?? { kind: "bad-key" }), row, key } };
   if (seen.has(foldKey(key))) return { issue: { kind: "duplicate", row, key } };
   seen.add(foldKey(key));
   if (kind !== KIND_WORDS[item.kind]) return { issue: { kind: "bad-kind", row, key } };
   // The write fills the columns in order. An empty column before a full one means that a part of the note is lost.
-  if (parts.some((part, index) => part === "" && parts.slice(index + 1).some((later) => later !== ""))) return { issue: { kind: "gap", row, key } };
+  const gap = parts.findIndex((part, index) => part === "" && parts.slice(index + 1).some((later) => later !== ""));
+  if (gap >= 0) return { issue: { kind: "gap", row, key, column: NOTE_COLUMNS[gap] } };
   if (!validSavedAt(savedAt)) return { issue: { kind: "bad-date", row, key } };
   return { note: { item, name: unprotect(name), text: parts.map(unprotect).join(""), author: unprotect(author), savedAt } };
 }
@@ -162,8 +202,9 @@ function readRow(value: unknown, row: number, seen: Set<string>): { note: Note }
 // The notes of the columns and rows that Core sent (DataLookupRecord). The read is strict, because another tool or
 // person can edit the lookup: one issue refuses the whole table, so the caller never gets a part of the notes.
 export function readNotes({ columns, rows }: { columns: unknown; rows: unknown }): { ok: true; notes: Note[] } | { ok: false; issues: NoteReadIssue[] } {
-  if (!sameColumns(columns)) return { ok: false, issues: [{ kind: "columns" }] };
-  if (!Array.isArray(rows)) return { ok: false, issues: [{ kind: "bad-row", row: 1 }] };
+  const wrongColumn = columnsIssue(columns);
+  if (wrongColumn !== undefined) return { ok: false, issues: [wrongColumn] };
+  if (!Array.isArray(rows)) return { ok: false, issues: [{ kind: "no-rows" }] };
   const seen = new Set<string>();
   const read = rows.map((row: unknown, index) => readRow(row, index + 1, seen));
   const issues = read.flatMap((result) => ("issue" in result ? [result.issue] : []));
@@ -173,40 +214,72 @@ export function readNotes({ columns, rows }: { columns: unknown; rows: unknown }
 
 const count = (value: number) => value.toLocaleString("en-GB");
 
-const KEY_SHOWN = 80;
-const shownKey = (key: string) => `"${key.length > KEY_SHOWN ? `${key.slice(0, KEY_SHOWN)}...` : key}"`;
+// A value of the lookup in a text, cut to 80 characters.
+const SHOWN_LIMIT = 80;
+export const shown = (value: string) => `"${value.length > SHOWN_LIMIT ? `${value.slice(0, SHOWN_LIMIT)}...` : value}"`;
 
-function reason(issue: NoteReadIssue | NoteWriteIssue): string {
+function columnsText(issue: ColumnsIssue): string {
+  switch (issue.wrong) {
+    case "missing":
+      return `Column ${issue.position} is missing. It must be "${issue.wanted}".`;
+    case "extra":
+      return `Column ${issue.position}, ${shown(issue.found)}, is not a column of the notes table.`;
+    case "name":
+      return `Column ${issue.position} has the name ${shown(issue.found)}. It must be "${issue.wanted}".`;
+    case "type":
+      return `Column ${issue.position}, "${issue.name}", has the type ${shown(issue.found)}. It must be "${issue.wanted}".`;
+    case "position":
+      return `The column "${issue.name}" has the position ${issue.found}. It must have the position ${issue.position}.`;
+  }
+}
+
+const isRead = (issue: NoteReadIssue | NoteWriteIssue) => "row" in issue;
+
+// What is wrong, and for a write what to do next. A read has one next step for each row: NEXT_ROW.
+function reason(issue: Exclude<NoteReadIssue | NoteWriteIssue, ColumnsIssue>): string {
   switch (issue.kind) {
-    case "columns":
-      return `The lookup does not have the columns of the notes table: ${NOTES_COLUMNS.map(({ name }) => name).join(", ")}.`;
-    case "bad-row":
-      return "The row does not have one text for each column.";
+    case "no-rows":
+      return "SchemeServe sent no list of rows. Load the notes again.";
+    case "cell-count":
+      return `The row has ${issue.cells} cells. It must have ${NOTES_COLUMNS.length}.`;
+    case "not-text":
+      return `The cell in the column "${issue.column}" is not text.`;
     case "bad-key":
-      return "The item does not have a known kind and a valid id.";
+      return `The item does not have a known kind and a valid id.${isRead(issue) ? "" : " It cannot have a note."}`;
+    case "bad-letter":
+      return `${letterText(issue.letter)}${isRead(issue) ? "" : " Change the system id or the page id."}`;
     case "bad-kind":
       return "The Kind column does not agree with the item.";
     case "duplicate":
       return "Another row has the same item.";
+    case "same-key":
+      return issue.key === issue.other
+        ? "Two notes have the same item. Load the notes again."
+        : `This key and ${shown(issue.other)} differ only in case. SchemeServe sees them as one key, so only one of them can have a note. Change one of the two ids.`;
     case "gap":
-      return "A part of the note is empty, but a later part has text.";
+      return `The column "${issue.column}" is empty, but a later part of the note has text.`;
     case "bad-date":
-      return 'The date does not have the form "2026-12-24T10:15Z".';
+      return `The date does not have the form "2026-12-24T10:15Z".${isRead(issue) ? "" : " Save the note again."}`;
     case "too-long":
-      return `The note has ${count(issue.length)} characters. The limit is ${count(NOTE_LIMIT)}.`;
+      return `The note has ${count(issue.length)} characters. The limit is ${count(NOTE_LIMIT)}. Make the note shorter.`;
     case "no-room":
-      return `The note is too long for its columns by ${count(issue.over)}. Make it shorter.`;
+      return `The note is too long for its columns by ${count(issue.over)}. Make the note shorter.`;
     case "broken-character":
-      return "The text has a broken character.";
+      return `The ${issue.column} text has a broken character. Remove the character.`;
     case "cell-too-long":
-      return `The ${issue.column} column holds at most ${count(CELL_LIMIT)} characters.`;
+      return `The ${issue.column} column holds at most ${count(CELL_LIMIT)} characters. Make the text shorter.`;
   }
 }
 
-// One issue in words, for the person. It holds no text of a note. Render it as plain text.
+const NEXT_COLUMNS = "Correct the columns of the lookup in SchemeServe, then load the notes again.";
+const NEXT_ROW = "Correct the row in the lookup in SchemeServe, then load the notes again.";
+
+// One issue in words, for the person, with the next step. It holds no text of a note. Render it as plain text.
 export function noteIssueText(issue: NoteReadIssue | NoteWriteIssue): string {
-  const place = ["row" in issue ? `Row ${issue.row}` : "", "key" in issue ? shownKey(issue.key) : ""].filter((part) => part !== "").join(", ");
-  return place === "" ? reason(issue) : `${place}: ${reason(issue)}`;
+  if (issue.kind === "columns") return `${columnsText(issue)} ${NEXT_COLUMNS}`;
+  const place = ["row" in issue ? `Row ${issue.row}` : "", "key" in issue && issue.key !== undefined ? shown(issue.key) : ""].filter((part) => part !== "").join(", ");
+  const text = isRead(issue) ? `${reason(issue)} ${NEXT_ROW}` : reason(issue);
+  return place === "" ? text : `${place}: ${text}`;
 }
 
 const noteLine = ({ item, name, text, author, savedAt }: Note) => JSON.stringify([itemKey(item), name, text, author, savedAt]);

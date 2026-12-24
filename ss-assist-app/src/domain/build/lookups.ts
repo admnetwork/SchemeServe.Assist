@@ -1,5 +1,6 @@
 import { lookupRecord } from "../bundle/library";
 import type { BundleRecord } from "../bundle/types";
+import { fitsVarChar } from "../varchar";
 import type { UnitRecord } from "./coverage";
 import { mustGet } from "./names";
 import { oncePer } from "./once-per-source";
@@ -39,14 +40,6 @@ export const ANSWER_REASONS = {
   questionNotBuilt: (reason: string) => `The question of this answer is not built. Reason: ${reason}`,
   questionFailed: "The question of this answer failed.",
 } as const;
-
-// The characters of Windows-1252 outside Latin-1. A VarChar column holds these, Latin-1, and no other character. SQL Server
-// changes each other one to "?", with no error.
-const WINDOWS_1252 = "\u20ac\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\u017d\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\u017e\u0178";
-
-function fitsVarChar(text: string): boolean {
-  return [...text].every((character) => /[\u0000-\u007f\u00a0-\u00ff]/.test(character) || WINDOWS_1252.includes(character));
-}
 
 // The check of an answer on a quote throws for an answer with this character, also when the lookup holds the answer
 // (DL/BLL/DataLookupService.cs:174-177).
