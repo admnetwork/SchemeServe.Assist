@@ -87,12 +87,14 @@ function fakeApi(post: PostReply, readRecord: unknown = record()) {
   return { api, calls };
 }
 
-async function run(api: ApiClient, change: StatusChange = CHANGE) {
+async function run(api: ApiClient, change: StatusChange = CHANGE, accessGroup: string | undefined = "Administrators") {
   let detail: StatusRunDetail | undefined;
   const outcome = await statusStep({
     api,
     caseId: CASE_ID,
     change,
+    accessGroup,
+    laterQuote: false,
     referredBefore: false,
     historyBefore: true,
     onDetail: (value) => {

@@ -638,7 +638,7 @@ describe("review changes", () => {
   });
 
   it("turns the picker off with the busy reason, linked to each option", () => {
-    render(<StatusPicker current="Quotation" onPick={() => {}} offReason={PICKER_TEXT.busy} />);
+    render(<StatusPicker record={{ status: "Quotation", referred: false, laterQuote: false }} accessGroup="Administrators" onPick={() => {}} offReason={PICKER_TEXT.busy} />);
     const group = within(screen.getByRole("group", { name: "Set the status of the latest record" }));
     const options = group.getAllByRole("button") as HTMLButtonElement[];
     expect(options.every((option) => option.disabled)).toBe(true);

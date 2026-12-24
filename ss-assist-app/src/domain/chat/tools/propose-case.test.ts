@@ -92,3 +92,7 @@ it("does not let a typed yes beside a status proposal start a scheme change", as
   const state: ChatState = { ...OPEN, said: ["Add a page.", "yes"], openStatus: 3 };
   expect((await runCall(callFor("propose_scheme_change", { from: "Add a" }), state, portsWith({}))).text).toMatch(/typed yes does not confirm/);
 });
+
+it("takes no access group from the model", () => {
+  expect(proposeStatus.parse({ status: "Lapsed", accessGroup: "Administrators" }).ok).toBe(false);
+});

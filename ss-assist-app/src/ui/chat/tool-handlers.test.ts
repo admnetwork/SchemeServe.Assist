@@ -108,3 +108,26 @@ describe("the rules view for a tool", () => {
     expect(own.ok && own.data).not.toHaveProperty("ownText");
   });
 });
+
+// Slice 13 Task 17.
+describe("a status that the signed-in user cannot set", () => {
+  const CASE = { openId: "open-1", caseId: 620001 } as ChatPage["openCase"];
+  const wanted = { status: "Lapsed", words: ["Lapse it"], message: 1 } as const;
+  const setUp = (statusRefusal: ChatPage["statusRefusal"]) => {
+    const calls = { pickStatus: vi.fn(), openCaseById: vi.fn(async () => CASE) };
+    const page = { blocked: () => undefined, openCase: CASE, statusRefusal, ...calls } as unknown as ChatPage;
+    return { ...calls, views: chatViews(() => page, CLIENT, new AbortController().signal, () => true, () => []) };
+  };
+
+  it("gives the reason of the access group, and reads no case", async () => {
+    const { views, pickStatus, openCaseById } = setUp(() => "Made-up reason of the group.");
+    expect(await views.proposeStatus({ ...wanted, caseId: 620002 })).toEqual({ ok: false, refused: "Made-up reason of the group." });
+    expect([...pickStatus.mock.calls, ...openCaseById.mock.calls]).toEqual([]);
+  });
+
+  it("gives the reason of the record, and opens no proposal", async () => {
+    const { views, pickStatus } = setUp((_status, openCase) => (openCase ? "Made-up reason of the record." : undefined));
+    expect(await views.proposeStatus(wanted)).toEqual({ ok: false, refused: "Made-up reason of the record." });
+    expect(pickStatus).not.toHaveBeenCalled();
+  });
+});
