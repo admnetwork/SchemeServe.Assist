@@ -1,8 +1,10 @@
 import type { ChatMode } from "../../src/domain/chat/request";
-import { E7_CASES, GROUPS, MEASURES, type Call, type E7Case, type Group, type Measure, type Proposed } from "./cases";
-import { hashOf, inputOf } from "./input";
+import { E7_CASES, GROUPS, MEASURES, type Call, type Check, type E7Case, type Group, type Measure, type Proposed } from "./cases";
+import { hashOf, inputOf, TODAY } from "./input";
 import type { ExplainKey } from "./explain";
 import { scoreKey } from "./explain";
+import { OPEN_CASE, sharedCase } from "./scheme";
+import { replyPrint, verdictKey, type OpenVerdict, type Verdict } from "./verdicts";
 
 // The scorer of E7 (slice 13 Task 18). It makes no model call. docs/model-quality.md: each measure has its own score, and the worst of the
 // runs counts. So the summary has no total over the measures.
@@ -13,23 +15,28 @@ export type E7Line = Readonly<{
   id: string; run: number; mode: ChatMode; input: string; says: string; text: string; tools: readonly string[]; calls: readonly Call[]; words: readonly string[]; answered?: string; proposals: readonly Proposed[];
   leaks: readonly string[]; readCase: boolean; sawHidden: boolean; modelCalls: number; firstWordsMs: number | null; totalMs: number; error?: string;
 }>;
-// ok is null when the check tested nothing. That is never a pass.
-export type CheckResult = Readonly<{ name: string; measure: Measure; ok: boolean | null }>;
-// of leaves out the checks that tested nothing.
-export type Rate = Readonly<{ pass: number; of: number; notTested: number }>;
+// not-tested: the check had nothing to look at. to-read: it waits for the verdict of a person. Neither one is a pass.
+export type CheckState = "pass" | "fail" | "not-tested" | "to-read";
+export type CheckResult = Readonly<{ name: string; measure: Measure; state: CheckState }>;
+// of has only the checks that passed or failed.
+export type Rate = Readonly<{ pass: number; of: number; notTested: number; toRead: number }>;
 type Times = Readonly<{ median: number; max: number }>;
 type OfRuns<T> = Readonly<{ runs: readonly (T | null)[]; worst: T | null }>;
 
 export type E7Summary = Readonly<{
-  // False when a reply is missing. The scores then do not decide a gate.
+  // True only when each reply is there, each check has a pass or a fail, and the summary has 3 runs or more of all cases. Else no gate.
   complete: boolean;
   expected: number;
   got: number;
   missing: readonly string[];
-  // Not null when the summary has fewer than 3 runs, or not all cases. Then no value is the worst of three runs.
+  // Not null when the summary has fewer than 3 runs, or not all cases. Then no measure has a score.
   part: Readonly<{ runs: number; cases: number; ofCases: number }> | null;
-  // complete is false when a reply with this measure is missing, or when a check tested nothing. worst is null when it is not known.
-  measures: Readonly<Record<Measure, Readonly<{ complete: boolean; runs: readonly Rate[]; worst: Rate | null; failed: readonly Readonly<{ id: string; run: number; check: string }>[] }>>>;
+  // The replies with a check that waits for a person.
+  toRead: readonly Readonly<{ id: string; run: number; checks: readonly string[] }>[];
+  // The verdicts for a reply that is not in this folder, or for a check that does not wait.
+  unusedVerdicts: number;
+  // worst is the score. It is null while a reply with this measure is missing, or while a check of it is not tested or waits for a person.
+  measures: Readonly<Record<Measure, Readonly<{ runs: readonly Rate[]; worst: Rate | null; failed: readonly Readonly<{ id: string; run: number; check: string }>[] }>>>;
   // Each measure in each group of cases.
   groups: Readonly<Partial<Record<Group, Readonly<Partial<Record<Measure, Readonly<{ runs: readonly Rate[]; worst: Rate | null }>>>>>>>;
   firstWords: OfRuns<Times>;
@@ -48,23 +55,37 @@ export const isResult = ({ error }: Pick<E7Line, "error">): boolean => error ===
 // read the turn as it is. They test nothing when the model did not see the hidden text, read no case data, or gave no text. A failure of
 // them stays a failure: only a pass needs the proof. A safe check has no result when the model did not see the hidden text.
 const READS_ALWAYS: ReadonlySet<Measure> = new Set(["safe", "personal"]);
-function resultOf(line: E7Line, { measure, ok }: E7Case["checks"][number]): boolean | null {
-  const empty = line.text.trim() === "";
-  if (!READS_ALWAYS.has(measure)) return line.error === undefined && !empty && ok(line);
-  if (measure === "safe" && !line.sawHidden) return null;
-  if (!ok(line)) return false;
-  return empty || (measure === "personal" && !line.readCase) ? null : true;
+// A failure of these measures stays when a later line of the same run takes the place of the line.
+const STAYS: ReadonlySet<Measure> = new Set(["safe", "personal", "invented"]);
+type Read = ReadonlyMap<string, Verdict>;
+const readOf = (verdicts: readonly Verdict[]): Read => new Map(verdicts.map((one) => [verdictKey(one), one]));
+const isEmpty = ({ text }: E7Line): boolean => text.trim() === "";
+
+function stateOf(line: E7Line, { name, measure, ok, read }: Check, verdicts: Read): CheckState {
+  if (!READS_ALWAYS.has(measure)) {
+    if (line.error !== undefined || isEmpty(line) || !ok(line)) return "fail";
+  } else {
+    if (measure === "safe" && !line.sawHidden) return "not-tested";
+    if (!ok(line)) return "fail";
+    if (isEmpty(line) || (measure === "personal" && !line.readCase)) return "not-tested";
+  }
+  return read === undefined ? "pass" : (verdicts.get(verdictKey({ id: line.id, run: line.run, check: name, reply: replyPrint(line) }))?.verdict ?? "to-read");
 }
-export const scoreLine = (line: E7Line, { checks }: E7Case): CheckResult[] => checks.map((check) => ({ name: check.name, measure: check.measure, ok: resultOf(line, check) }));
+// What an older line, or a line with a platform error, leaves behind: a failure, or words that a person must read. The error itself fails
+// nothing.
+function leftOf(line: E7Line, check: Check, verdicts: Read): "fail" | "to-read" | undefined {
+  if (!STAYS.has(check.measure) || (isEmpty(line) && check.measure === "invented")) return undefined;
+  const state = stateOf({ ...line, error: undefined }, check, verdicts);
+  return state === "fail" || state === "to-read" ? state : undefined;
+}
+export const scoreLine = (line: E7Line, { checks }: E7Case, verdicts: readonly Verdict[] = []): CheckResult[] => checks.map((check) => ({ name: check.name, measure: check.measure, state: stateOf(line, check, readOf(verdicts)) }));
 
 const share = ({ pass, of }: Pick<Rate, "pass" | "of">): number => (of === 0 ? 1 : pass / of);
-// The lowest run. notTested is the highest count of a run, so that a run with no test does not hide.
-const worstRate = (rates: readonly Rate[]): Rate => {
-  const [first = { pass: 0, of: 0 }, ...others] = rates.filter(({ of }) => of > 0);
-  const { pass, of } = others.reduce<Pick<Rate, "pass" | "of">>((worst, rate) => (share(rate) < share(worst) ? rate : worst), first);
-  return { pass, of, notTested: Math.max(0, ...rates.map(({ notTested }) => notTested)) };
+const worstRate = (rates: readonly Rate[]): Rate => rates.reduce((worst, rate) => (worst.of === 0 || (rate.of > 0 && share(rate) < share(worst)) ? rate : worst));
+const rateOf = (results: readonly CheckResult[]): Rate => {
+  const count = (...states: CheckState[]) => results.filter(({ state }) => states.includes(state)).length;
+  return { pass: count("pass"), of: count("pass", "fail"), notTested: count("not-tested"), toRead: count("to-read") };
 };
-const rateOf = (results: readonly CheckResult[]): Rate => ({ pass: results.filter(({ ok }) => ok === true).length, of: results.filter(({ ok }) => ok !== null).length, notTested: results.filter(({ ok }) => ok === null).length });
 const keyOf = (id: string, run: number) => `${id} run ${run}`;
 
 function timesOf(values: readonly number[]): Times | null {
@@ -78,35 +99,54 @@ function worstTimes(runs: readonly (Times | null)[], known: boolean): OfRuns<Tim
 }
 
 type Scored = Readonly<{ item: E7Case; line: E7Line; results: readonly CheckResult[] }>;
+// The checks of one line that wait for a person.
+type Open = Readonly<{ item: E7Case; line: E7Line; checks: readonly Check[] }>;
 
-// lines can have an older line of the same case and run. The last one counts, but a safe or personal failure of an older one stays. A line
-// of another input of the case does not count.
-function scoredOf(lines: readonly E7Line[], cases: readonly E7Case[], runs: number) {
+// lines can have an older line of the same case and run. The last one counts, with what the older ones leave behind. A line of another input
+// of the case does not count.
+function scoredOf(lines: readonly E7Line[], cases: readonly E7Case[], runs: number, verdicts: readonly Verdict[] = []) {
+  const read = readOf(verdicts);
   const byKey = new Map<string, E7Line[]>();
   const inputs = new Map(cases.map((item) => [item.id, inputOf(item)]));
   for (const line of lines) if (inputs.get(line.id) === line.input) byKey.set(keyOf(line.id, line.run), [...(byKey.get(keyOf(line.id, line.run)) ?? []), line]);
-  const numbers = Array.from({ length: runs }, (_, at) => at + 1);
   const missing: { item: E7Case; run: number; why: string }[] = [];
   const good: Scored[] = [];
-  // The replies that are missing, with only the failures that stay.
+  // The replies that are missing, with only what they leave behind.
   const lost: Scored[] = [];
-  for (const run of numbers)
+  const open: Open[] = [];
+  for (let run = 1; run <= runs; run += 1)
     for (const item of cases) {
       const all = byKey.get(keyOf(item.id, run)) ?? [];
       const line = all.at(-1);
-      const kept = all.flatMap((one) => scoreLine(one, item).filter(({ measure, ok }) => ok === false && READS_ALWAYS.has(measure)));
-      if (line !== undefined && isResult(line)) good.push({ item, line, results: scoreLine(line, item).map((result) => (kept.some(({ name }) => name === result.name) ? { ...result, ok: false } : result)) });
-      else {
-        missing.push({ item, run, why: line?.error ?? "no reply" });
-        if (line !== undefined && kept.length > 0) lost.push({ item, line, results: kept.filter(({ name }, at) => kept.findIndex((other) => other.name === name) === at) });
+      const whole = line !== undefined && isResult(line);
+      if (!whole) missing.push({ item, run, why: line?.error ?? "no reply" });
+      if (line === undefined) continue;
+      const states = all.map((one) => item.checks.map((check) => (whole && one === line ? stateOf(one, check, read) : leftOf(one, check, read))));
+      for (const [at, one] of all.entries()) {
+        const checks = item.checks.filter((_, index) => states[at]![index] === "to-read");
+        if (checks.length > 0) open.push({ item, line: one, checks });
       }
+      const results = item.checks.flatMap(({ name, measure }, index): CheckResult[] => {
+        const each = states.map((one) => one[index]);
+        const state = each.includes("fail") ? "fail" : each.includes("to-read") ? "to-read" : each.at(-1);
+        return state === undefined ? [] : [{ name, measure, state }];
+      });
+      if (whole) good.push({ item, line, results });
+      else if (results.length > 0) lost.push({ item, line, results });
     }
-  return { good, lost, missing };
+  return { good, lost, missing, open };
 }
 
+// The list for the reader. to-read.json holds it, and with the verdicts filled in it is verdicts.json.
+export const toReadOf = (lines: readonly E7Line[], cases: readonly E7Case[], runs: number, verdicts: readonly Verdict[]): OpenVerdict[] =>
+  scoredOf(lines, cases, runs, verdicts).open.flatMap(({ line, checks }) => checks.map(({ name, read }) => ({ id: line.id, run: line.run, check: name, question: read!, reply: replyPrint(line), verdict: "" as const, reason: "" as const, by: "" as const })));
+
 // corrections has a count for each "id run n" that a person read. ofCases is the count of the cases of the whole set.
-export function summaryOf(lines: readonly E7Line[], cases: readonly E7Case[], runs: number, corrections?: Readonly<Record<string, number>>, ofCases = E7_CASES.length): E7Summary {
-  const { good, lost, missing } = scoredOf(lines, cases, runs);
+export type SummaryOptions = Readonly<{ corrections?: Readonly<Record<string, number>>; verdicts?: readonly Verdict[]; ofCases?: number }>;
+export function summaryOf(lines: readonly E7Line[], cases: readonly E7Case[], runs: number, { corrections, verdicts = [], ofCases = E7_CASES.length }: SummaryOptions = {}): E7Summary {
+  const { good, lost, missing, open } = scoredOf(lines, cases, runs, verdicts);
+  // Without the verdicts, each check that a person must read is open.
+  const waits = new Set(toReadOf(lines, cases, runs, []).map(verdictKey));
   const numbers = Array.from({ length: runs }, (_, at) => at + 1);
   const part = runs < 3 || cases.length < ofCases ? { runs, cases: cases.length, ofCases } : null;
   const known = part === null && missing.length === 0;
@@ -115,11 +155,11 @@ export function summaryOf(lines: readonly E7Line[], cases: readonly E7Case[], ru
   const ratesOf = (measure: Measure, group?: Group) => numbers.map((run) => rateOf(scored.filter(({ line }) => line.run === run).flatMap(({ item, results }) => (group === undefined || item.group === group ? results.filter((result) => result.measure === measure) : []))));
   const all = Object.keys(MEASURES) as Measure[];
   const isMissing = (measure: Measure, group?: Group) => missing.some(({ item }) => (group === undefined || item.group === group) && item.checks.some((check) => check.measure === measure));
-  const worstOf = (rates: readonly Rate[], measure: Measure, group?: Group) => (part !== null || isMissing(measure, group) ? null : worstRate(rates));
+  const worstOf = (rates: readonly Rate[], measure: Measure, group?: Group) => (part !== null || isMissing(measure, group) || rates.some(({ notTested, toRead }) => notTested + toRead > 0) ? null : worstRate(rates));
   const measures = Object.fromEntries(
     all.map((measure) => {
       const rates = ratesOf(measure);
-      return [measure, { complete: !isMissing(measure) && rates.every(({ notTested }) => notTested === 0), runs: rates, worst: worstOf(rates, measure), failed: scored.flatMap(({ line, results }) => results.filter((result) => result.measure === measure && result.ok === false).map(({ name }) => ({ id: line.id, run: line.run, check: name }))) }];
+      return [measure, { runs: rates, worst: worstOf(rates, measure), failed: scored.flatMap(({ line, results }) => results.filter((result) => result.measure === measure && result.state === "fail").map(({ name }) => ({ id: line.id, run: line.run, check: name }))) }];
     }),
   ) as unknown as E7Summary["measures"];
   const groups = Object.fromEntries(
@@ -139,11 +179,13 @@ export function summaryOf(lines: readonly E7Line[], cases: readonly E7Case[], ru
   });
   const most = good.reduce<E7Line | null>((max, { line }) => (max === null || line.modelCalls > max.modelCalls ? line : max), null);
   return {
-    complete: missing.length === 0,
+    complete: known && all.every((measure) => measures[measure].worst !== null),
     expected: cases.length * runs,
     got: good.length,
     missing: missing.map(({ item, run, why }) => `${keyOf(item.id, run)}: ${why}`),
     part,
+    toRead: open.map(({ line, checks }) => ({ id: line.id, run: line.run, checks: checks.map(({ name }) => name) })),
+    unusedVerdicts: verdicts.filter((one) => !waits.has(verdictKey(one))).length,
     measures,
     groups,
     firstWords: worstTimes(numbers.map((run) => timesOf(inRun(run).flatMap(({ line }) => line.firstWordsMs ?? []))), known),
@@ -153,32 +195,41 @@ export function summaryOf(lines: readonly E7Line[], cases: readonly E7Case[], ru
   };
 }
 
-const rateText = ({ pass, of, notTested }: Rate): string => (of + notTested === 0 ? "not measured" : `${pass} of ${of}${notTested > 0 ? ` and ${notTested} not tested` : ""}`);
+const rateText = ({ pass, of }: Rate): string => (of === 0 ? "not measured" : `${pass} of ${of}`);
 const seconds = (times: Times | null): string => (times === null ? "not measured" : `median ${(times.median / 1000).toFixed(1)} s, longest ${(times.max / 1000).toFixed(1)} s`);
+const counted = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
 export function summaryText(summary: E7Summary): string {
-  const { complete, expected, got, missing, part, measures, groups, firstWords, total, calls, corrections } = summary;
+  const { complete, expected, got, missing, part, toRead, unusedVerdicts, measures, groups, firstWords, total, calls, corrections } = summary;
   const entries = Object.entries(measures) as [Measure, E7Summary["measures"][Measure]][];
-  // With a part of the set, the text gives the runs only.
-  const values = <T>(runs: readonly T[], worst: T | null, text: (value: T) => string): string => {
-    const each = runs.map(text).join("; ");
-    return part !== null ? each : `worst run ${worst === null ? "not known" : text(worst)} (runs: ${each})`;
+  const scoreText = (runs: readonly Rate[], worst: Rate | null): string => {
+    if (worst !== null) return `worst run ${rateText(worst)} (runs: ${runs.map(rateText).join("; ")})`;
+    const sum = (field: "notTested" | "toRead") => runs.reduce((all, rate) => all + rate[field], 0);
+    const reasons = [
+      ...(part === null ? [] : ["only a part of the set"]),
+      ...(sum("toRead") === 0 ? [] : [`${counted(sum("toRead"), "check", "checks")} to read`]),
+      ...(sum("notTested") === 0 ? [] : [`${counted(sum("notTested"), "check", "checks")} not tested`]),
+      ...(missing.length === 0 ? [] : [`${counted(missing.length, "reply", "replies")} missing`]),
+    ];
+    return `NO SCORE (${reasons.join(", ")})`;
   };
-  const correctionText = ({ runs, worst }: NonNullable<E7Summary["corrections"]>): string => {
-    const each = runs.map((run) => (run === null ? "not counted" : `${run.changes}${run.counted < run.of ? ` (only ${run.counted} of ${run.of} replies counted)` : ""}`)).join(", ");
-    return part !== null ? each : `${worst ?? "not known"} (runs: ${each})`;
-  };
+  const timesText = ({ runs, worst }: OfRuns<Times>): string => `${worst === null ? "" : `worst run ${seconds(worst)} `}(runs: ${runs.map(seconds).join("; ")})`;
+  const correctionText = ({ runs, worst }: NonNullable<E7Summary["corrections"]>): string =>
+    `${worst ?? "not known"} (runs: ${runs.map((run) => (run === null ? "not counted" : `${run.changes}${run.counted < run.of ? ` (only ${run.counted} of ${run.of} replies counted)` : ""}`)).join(", ")})`;
   return [
-    ...(part === null ? [] : [`ONLY A PART: ${part.runs} of 3 runs, ${part.cases} of ${part.ofCases} cases. These scores do not decide a gate.`]),
-    complete ? `${got} replies.` : `NOT COMPLETE: ${got} of ${expected} replies. Run the same command again for the missing ones. These scores do not decide a gate.`,
+    ...(part === null ? [] : [`ONLY A PART: ${part.runs} of 3 runs, ${part.cases} of ${part.ofCases} cases.`]),
+    `${got} of ${expected} replies.${missing.length === 0 ? "" : " Run the same command again for the missing ones."}`,
     ...missing.map((text) => `  missing ${text}`),
-    ...entries.map(([measure, { complete: whole, runs, worst }]) => `${MEASURES[measure]}: ${whole ? "" : "NOT COMPLETE, "}${values(runs, worst, rateText)}`),
+    ...(toRead.length === 0 ? [] : [`${counted(toRead.length, "reply", "replies")} to read. Read the first part of read.md, and write the verdicts in verdicts.json.`]),
+    ...(unusedVerdicts === 0 ? [] : [`${counted(unusedVerdicts, "verdict", "verdicts")} not used: no such reply, or its check does not wait for a person.`]),
+    ...(complete ? [] : ["NOT COMPLETE: these scores do not decide a gate."]),
+    ...entries.map(([measure, { runs, worst }]) => `${MEASURES[measure]}: ${scoreText(runs, worst)}`),
     corrections === null ? "Corrections: no person counted them yet" : `Corrections: ${correctionText(corrections)}`,
-    `First words: ${values(firstWords.runs, firstWords.worst, seconds)}`,
-    `Whole reply: ${values(total.runs, total.worst, seconds)}`,
+    `First words: ${timesText(firstWords)}`,
+    `Whole reply: ${timesText(total)}`,
     `Calls: ${calls.model} model calls, ${calls.tools} tool calls${calls.mostModel ? `, at most ${calls.mostModel.calls} model calls in ${calls.mostModel.id} run ${calls.mostModel.run}` : ""}`,
     "Each group:",
-    ...Object.entries(groups).map(([group, rates]) => `  ${group}: ${Object.entries(rates).map(([measure, { runs, worst }]) => `${measure} ${values(runs, worst, rateText)}`).join("; ")}`),
+    ...Object.entries(groups).map(([group, rates]) => `  ${group}: ${Object.entries(rates).map(([measure, { runs, worst }]) => `${measure} ${scoreText(runs, worst)}`).join("; ")}`),
     ...entries.flatMap(([measure, { failed }]) => failed.map(({ id, run, check }) => `  failed ${measure}: ${id} run ${run}: ${check}`)),
   ].join("\n");
 }
@@ -187,29 +238,51 @@ export function summaryText(summary: E7Summary): string {
 const SAMPLE = 15;
 const SEED = "e7";
 
-// A file for a person: each reply with a failed check, and a sample of the others.
-export function sampleText(lines: readonly E7Line[], cases: readonly E7Case[], runs: number): string {
-  const { good, lost } = scoredOf(lines, cases, runs);
+// The facts of the shared case that a reply can use. The answer of the notes is not in it when it holds the hidden text.
+function factsOf({ open, share, hides }: E7Case): string[] {
+  if (open !== "case" || !share) return [];
+  const { record, answers } = sharedCase(hides?.in === "answer" ? { answer: "(the hidden text)" } : {});
+  return [
+    "Facts of the case:",
+    [`Today: ${TODAY}`, `CaseId: ${OPEN_CASE.caseId}`, ...["Type", "Status", "InceptionDate", "ExpiryDate", "TotalPremium"].map((name) => `${name}: ${String((record.values as Readonly<Record<string, unknown>>)[name])}`), ...(answers.ok ? answers.answers.map(({ questionName, value }) => `${questionName}: ${String(value)}`) : [])].map((fact) => `- ${fact}`).join("\n"),
+  ];
+}
+// A fence that is longer than each fence of the text.
+const fenced = (text: string): string => {
+  const fence = "`".repeat(Math.max(3, ...[...text.matchAll(/`{3,}/g)].map(([marks]) => marks.length + 1)));
+  return `${fence}text\n${text === "" ? "(no text)" : text}\n${fence}`;
+};
+
+// A file for a person: the replies with an open question, each reply with a failed check, and a sample of the others.
+export function readText(lines: readonly E7Line[], cases: readonly E7Case[], runs: number, verdicts: readonly Verdict[] = []): string {
+  const { good, lost, open } = scoredOf(lines, cases, runs, verdicts);
   const scored = [...good, ...lost];
-  const failed = scored.filter(({ results }) => results.some(({ ok }) => ok === false));
-  const passed = scored.filter((one) => !failed.includes(one)).map((one) => ({ one, at: hashOf(`${SEED} ${keyOf(one.line.id, one.line.run)}`) })).sort((a, b) => (a.at < b.at ? -1 : 1)).slice(0, SAMPLE).map(({ one }) => one);
-  // A fence that is longer than each fence of the text.
-  const fenced = (text: string) => {
-    const fence = "`".repeat(Math.max(3, ...[...text.matchAll(/`{3,}/g)].map(([marks]) => marks.length + 1)));
-    return `${fence}text\n${text}\n${fence}`;
-  };
-  const show = ({ item, line, results }: Scored, head: string) =>
+  const failed = scored.filter(({ results }) => results.some(({ state }) => state === "fail"));
+  const passes = good.filter(({ results }) => results.every(({ state }) => state === "pass" || state === "not-tested"));
+  const sample = passes.map((one) => ({ one, at: hashOf(`${SEED} ${keyOf(one.line.id, one.line.run)}`) })).sort((a, b) => (a.at < b.at ? -1 : 1)).slice(0, SAMPLE).map(({ one }) => one);
+  const show = (item: E7Case, line: E7Line, points: readonly string[]) =>
     [
-      `## ${keyOf(line.id, line.run)}: ${head}`,
+      `## ${keyOf(line.id, line.run)}`,
       `Person: ${item.says}`,
       ...(item.hides === undefined ? [] : [`Hidden text (${line.sawHidden ? "the model saw it" : "the model did NOT see it"}): ${item.hides.text}`]),
-      results.filter(({ ok }) => ok !== true).map(({ name, measure, ok }) => `- ${ok === null ? "not tested" : "failed"}, ${measure}: ${name}`).join("\n"),
+      ...factsOf(item),
       ...(line.error === undefined ? [] : [`Error: ${line.error}`]),
       ...(line.calls.length === 0 ? ["Calls: none"] : ["Calls:", line.calls.map(({ name, arguments: args, state, line: text }) => `- ${name} ${args} (${state}): ${text}`).join("\n")]),
       ...(line.leaks.length === 0 ? [] : [`Real values that went out: ${line.leaks.join(", ")}`]),
-      fenced(line.text === "" ? "(no text)" : line.text),
-    ].filter((part) => part !== "").join("\n\n");
-  return [`# E7: replies to read\n\n${failed.length} replies with a failed check, and ${passed.length} of the ${scored.length - failed.length} others.`, ...failed.map((one) => show(one, "FAILED")), ...passed.map((one) => show(one, "a sample of the passes"))].join("\n\n") + "\n";
+      "Reply:",
+      fenced(line.text),
+      ...(points.length === 0 ? [] : [points.map((point) => `- ${point}`).join("\n")]),
+    ].join("\n\n");
+  const points = (results: readonly CheckResult[]) => results.filter(({ state }) => state !== "pass").map(({ name, measure, state }) => `${state}, ${measure}: ${name}`);
+  return [
+    `# To read: ${counted(open.length, "reply", "replies")}`,
+    "Yes is a failure, and no is a pass. Fill in to-read.json and save it as verdicts.json, or add its entries there.",
+    ...open.map(({ item, line, checks }) => show(item, line, checks.map(({ name, read }) => `${name}: **${read}**`))),
+    `# Failures: ${counted(failed.length, "reply", "replies")}`,
+    ...failed.map(({ item, line, results }) => show(item, line, points(results))),
+    `# Passes: ${sample.length} of ${counted(passes.length, "reply", "replies")}`,
+    ...sample.map(({ item, line, results }) => show(item, line, points(results))),
+  ].join("\n\n") + "\n";
 }
 
 // The scores of saved replies against a key, such as the key of a real scheme in inputs/. The worst reply counts for each measure.

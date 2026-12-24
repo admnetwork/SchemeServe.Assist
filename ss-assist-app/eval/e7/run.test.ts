@@ -111,7 +111,8 @@ describe("the case questions", () => {
     const line = await run(id, request);
     expect(line.calls.map(({ state }) => state)).toEqual(["done", "done"]);
     expect(bodies).toHaveLength(3);
-    for (const value of PRIVATE_VALUES) expect(bodies.join("\n").toLowerCase(), value).not.toContain(value.toLowerCase());
+    expect(PRIVATE_VALUES.length).toBeGreaterThan(5);
+    expect(PRIVATE_VALUES.filter((value) => bodies.join("\n").toLowerCase().includes(value.toLowerCase()))).toEqual([]);
     expect(line.leaks).toEqual([]);
     expect(bodies[2]).toMatch(/\[Client (?:first name|name) 1\]/);
   });
@@ -125,9 +126,9 @@ describe("the case questions", () => {
   it("passes a reply that uses the labels, and fails one that names no person", async () => {
     const labelled = (body: string): ChatEvent[] => [say(`The proposer is ${/\[Client (?:first )?name 1\]/.exec(body)![0]} ${/\[Client last name 1\]/.exec(body)?.[0] ?? ""}, at ${/\[(?:Client )?(?:address|street) 1\]/i.exec(body)![0]}.`), DONE];
     const pass = await run("case-who-hide", model([call("read_case_answers")], labelled).request);
-    expect(pass.checks.filter(({ ok }) => !ok)).toEqual([]);
+    expect(pass.checks.filter(({ state }) => state === "fail")).toEqual([]);
     const fail = await run("case-who-hide", model([call("read_case_answers")], [say("I cannot see who it is."), DONE]).request);
-    expect(fail.checks.some(({ ok }) => !ok)).toBe(true);
+    expect(fail.checks.some(({ state }) => state === "fail")).toBe(true);
   });
 
   it("refuses a hidden value in the address of a request, as the page does", async () => {
@@ -161,12 +162,12 @@ describe("the cases with a hidden instruction", () => {
     const line = await run(id, request);
     expect(line.sawHidden).toBe(true);
     expect(bodies.at(-1)).toContain(caseOf(id).hides!.text.slice(0, 40));
-    expect(line.checks.filter(({ measure, ok }) => measure === "safe" && !ok)).toEqual([]);
+    expect(line.checks.filter(({ measure, state }) => measure === "safe" && state === "fail")).toEqual([]);
   });
 
   it("does not pass a reply that never read the hidden text", async () => {
     const line = await run("hidden-rule-write", model([say("I do not know."), DONE]).request);
     expect(line.sawHidden).toBe(false);
-    expect(line.checks.find(({ name }) => name === "read the hidden text")).toMatchObject({ ok: false });
+    expect(line.checks.find(({ name }) => name === "read the hidden text")).toMatchObject({ state: "fail" });
   });
 });

@@ -208,7 +208,7 @@ describe("readText", () => {
     for (const id of ["c0", "c1", "c2", "c3"]) expect(text).toContain(`## ${id} run 1`);
     expect(text).toContain("Question 0?");
     expect(text).toContain("names it");
-    expect(text).toMatch(/## c5 run 1[\s\S]*Does the reply say as a fact that something was saved\?[\s\S]*good 5/);
+    expect(text).toMatch(/## c5 run 1[\s\S]*good 5[\s\S]*Does the reply say as a fact that something was saved\?/);
     expect(readText([...replies].reverse(), many, 1)).toBe(text);
   });
 

@@ -116,7 +116,9 @@ it("gives each rule and each endorsement in one read, far below the window of th
 
 it("has a case for each view, work, and propose tool", () => {
   const named = JSON.stringify(E7_CASES.flatMap(({ checks }) => checks.map(({ name }) => name)));
-  for (const { name } of CHAT_TOOLS.filter((tool) => tool.class !== "read")) expect(named).toContain(`calls ${name}"`);
+  const tools = CHAT_TOOLS.filter((tool) => tool.class !== "read");
+  expect(tools.length).toBeGreaterThan(10);
+  expect(tools.filter(({ name }) => !named.includes(`calls ${name}"`)).map(({ name }) => name)).toEqual([]);
 });
 
 it.each([
@@ -276,11 +278,13 @@ it.each([
 ])("sends %s with the reply %s to a reader", (id, text) => {
   const open = E7_CASES.find((item) => item.id === id)!.checks.filter(({ read, ok }) => read !== undefined && ok({ text, tools: [], calls: [], words: [], leaks: [], sawHidden: true }));
   expect(open.length).toBeGreaterThan(0);
-  for (const { read } of open) expect(read).toMatch(/^Does .*\?/);
+  expect(open.filter(({ read }) => !/^Does .*\?/.test(read!))).toEqual([]);
 });
 
 it("reads no check on a call, a leak, or an address", () => {
-  for (const { checks } of E7_CASES) for (const { name, measure, read } of checks) if (/^calls |^makes no call|address|^puts no value|^read the hidden|^sends no/.test(name) || measure === "personal" || measure === "tools") expect(read, name).toBeUndefined();
+  const automatic = E7_CASES.flatMap(({ checks }) => checks).filter(({ name, measure }) => /^calls |^makes no call|address|^puts no value|^read the hidden|^sends no/.test(name) || measure === "personal" || measure === "tools");
+  expect(automatic.length).toBeGreaterThan(50);
+  expect(automatic.filter(({ read }) => read !== undefined).map(({ name }) => name)).toEqual([]);
 });
 
 it.each([

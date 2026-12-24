@@ -16,7 +16,8 @@ import { NO_VERSION } from "../../src/domain/chat/tools/common";
 import { E7_CASES, type Call, type E7Case, type Proposed } from "./cases";
 import { hashOf, inputOf, isLeak, SCHEME_TEXT, TODAY } from "./input";
 import { caseSet, OPEN_CASE, ports, PRIVATE_VALUES, sharedCase, STATE, submissionOf, type World } from "./scheme";
-import { isResult, keyText, sampleText, scoreLine, summaryOf, summaryText, type CheckResult, type E7Line } from "./score";
+import { loadVerdicts } from "./verdicts";
+import { isResult, keyText, readText, scoreLine, summaryOf, summaryText, toReadOf, type CheckResult, type E7Line } from "./score";
 
 // The runner of E7. It uses the chat route, the tools, and the turn rules of the product, with the made-up reads of scheme.ts.
 
@@ -186,4 +187,4 @@ const PAGES = [{ caseOpen: false, caseShared: false }, { caseOpen: true, caseSha
 export const promptText = (): string => `${PAGES.map((facts) => chatSystemText(TODAY, facts)).join("\n---\n")}\n---\n${NO_VERSION("rules")}\n---\n${JSON.stringify(CHAT_TOOLS.map(({ name, description, schema }) => ({ name, description, schema })))}`;
 // The settings of a folder. A folder holds the replies of one of these texts only. The messages of each case are in the input of its line.
 export const settingsText = (mode: ChatMode, effort: ReasoningEffort | undefined, scheme = SCHEME_TEXT): string => `${JSON.stringify({ mode, effort: effort ?? null, today: TODAY, scheme: hashOf(scheme) })}\n${promptText()}`;
-export { E7_CASES, inputOf, isResult, keyText, loadKey, sampleText, summaryOf, summaryText };
+export { E7_CASES, inputOf, isResult, keyText, loadKey, loadVerdicts, readText, summaryOf, summaryText, toReadOf };

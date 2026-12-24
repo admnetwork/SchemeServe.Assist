@@ -13,10 +13,10 @@
 //   --key <file> --reply <file> [--reply <file>]
 //                       Score saved replies about a real scheme against its key. It makes no model call. Both stay in inputs/.
 //
-// The folder gets results.jsonl (one line for each reply, with the whole text), prompt.txt, summary.json, and
-// read.md (each failure and 15 passes, for a person). The same command again asks only for the missing replies, and it keeps each older
+// The folder gets results.jsonl (one line for each reply, with the whole text), prompt.txt, summary.json,
+// read.md (the replies that need a verdict, each failure, and 15 passes), and to-read.json (the list for verdicts.json). The same command again asks only for the missing replies, and it keeps each older
 // line. A reply of a case that changed does not count. corrections.json in the folder can hold the count of changes of a person, such as
-// {"quick-tour run 1": 2}.
+// {"quick-tour run 1": 2}. The exit code is 1 while the summary is not complete.
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -46,7 +46,7 @@ const server = await createServer({
   server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] },
 });
 try {
-  const { E7_CASES, inputOf, isResult, keyText, loadKey, runCase, sampleText, settingsText, summaryOf, summaryText } = await server.ssrLoadModule("/eval/e7/run.ts");
+  const { E7_CASES, inputOf, isResult, keyText, loadKey, loadVerdicts, readText: textToRead, runCase, settingsText, summaryOf, summaryText, toReadOf } = await server.ssrLoadModule("/eval/e7/run.ts");
   if (values.key !== undefined) {
     const key = loadKey(values.key, readText);
     const replies = values.reply.map((path) => ({ name: basename(path), text: readText(path) ?? "" }));
@@ -81,7 +81,7 @@ try {
           for (let job = jobs.shift(); job; job = jobs.shift()) {
             const result = await runCase(job[0], values.mode, job[1], values.base, { effort: values.effort, ready });
             appendFileSync(file("results.jsonl"), `${JSON.stringify(result)}\n`);
-            const failed = result.checks.filter(({ ok }) => ok === false).map(({ name }) => name);
+            const failed = result.checks.filter(({ state }) => state === "fail").map(({ name }) => name);
             console.log(`${result.id} ${job[1]}: ${(result.totalMs / 1000).toFixed(1)} s, ${result.modelCalls} model calls${result.error ? `, ${result.error}` : ""}${failed.length > 0 ? `, failed: ${failed.join("; ")}` : ""}`);
           }
         };
@@ -91,12 +91,14 @@ try {
     if (!values["dry-run"]) {
       const lines = linesNow();
       if (lines.length === 0) throw new Error(`The folder ${values.out} has no replies, so there is no score.`);
+      const verdicts = loadVerdicts(readText(file("verdicts.json")));
       const corrections = readText(file("corrections.json"));
-      const summary = summaryOf(lines, cases, runs, corrections === undefined ? undefined : JSON.parse(corrections));
+      const summary = summaryOf(lines, cases, runs, { verdicts, ...(corrections === undefined ? {} : { corrections: JSON.parse(corrections) }) });
       writeFileSync(file("summary.json"), JSON.stringify(summary, null, 2));
-      writeFileSync(file("read.md"), sampleText(lines, cases, runs));
+      writeFileSync(file("read.md"), textToRead(lines, cases, runs, verdicts));
+      writeFileSync(file("to-read.json"), JSON.stringify(toReadOf(lines, cases, runs, verdicts), null, 2));
       console.log(summaryText(summary));
-      console.log(`Read ${file("read.md")}: each failure, and a sample of the passes.`);
+      console.log(`Read ${file("read.md")}: the replies that need a verdict, each failure, and a sample of the passes.`);
       if (!summary.complete) process.exitCode = 1;
     }
   }
