@@ -924,9 +924,16 @@ Nic decided this on 2026-12-24: "This needs to be the way we do it." It comes be
 **Dependencies:** none. Tasks 34 and 35 use it.
 **Estimated scope:** M.
 
-#### Task 37: Measure again the choices that came from the time limit
+#### Task 37: Reverse the choices that came from the time limit only
 
-Nic asked for this on 2026-12-24, so that no old choice holds Assist back. Each row needs a measure of quality, time, and cost before a change.
+Nic decided this on 2026-12-24. When the time limit was the only reason for a choice, reverse the choice in the code. When it has another good reason, such as parallel work, keep it. Measure quality, time, and cost before and after, and merge a reversal only with its measure.
+
+**The split of the work:** the session of slice 13 does the rows of the effort, the mapping units, personal data, and made-up sections. It also removes the limit of 240 s for a page read. This slice does the other rows.
+
+**Decisions of this slice, 2026-12-24:**
+- Long lists stay out of the mapping calls. A list of 2,511 options in each unit is a waste, and Clef takes at most 255. Task 49 of slice 13 adds a call with the full list for a value that matches no option.
+- `tools` with `strict: true` stays out of use. `response_format` works, so a change gives nothing.
+- One call for each section stays, because one failure then loses one section. Sections at the same time are the possible gain in time. The E4 gate must pass with them.
 
 | Choice | Where | Question |
 |---|---|---|
@@ -954,8 +961,10 @@ Nic decided this on 2026-12-24: "we need live progress for this", for the build 
 **Description:** The Worker tells the browser when the model thinks and when it writes its reply. Each screen shows it in its working line, in the same words. It never sends the reasoning or a part of the reply, because code must check the whole reply first. Assist shows no percentage and no estimate of the end, because it cannot know them.
 
 **Acceptance criteria:**
-- [ ] The working line of each long model call tells if the model thinks or writes: the build, the corrections, the suggestions, ingestion, page reading, personal data, made-up submissions, the scheme edit, the rules, and the case request.
-- [ ] With calls at the same time, the line is true for all of them and does not change back and forth.
+- [ ] The working line of each long model call tells if the model thinks or writes.
+- [ ] The build, its corrections, its suggestions, the scheme edit, the rules, and the case request show it.
+- [ ] Ingestion, page reading, personal data, and made-up submissions show it.
+- [ ] With calls at the same time, the line gives the number of parts that are done and the number of calls that work. It does not change back and forth.
 - [ ] When the model sends nothing for a time, the line says so and does not say that the model thinks.
 - [ ] A screen reader hears each change of the step, and not each signal.
 - [ ] An old page with a new Worker, and a new page with an old Worker, work as before.
