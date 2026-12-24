@@ -62,8 +62,8 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - The labels of personal data stay in page memory. A new conversation, a new session, and a closed page clear them. No storage, log, or usage event holds a label or its value.
 - A real value that Assist puts in a reply shows as plain text. Its marks never become Markdown or HTML.
 - The audio of the microphone stays in page memory until its text comes or the person throws it away. No storage holds it. A new session and a closed page stop the microphone and remove the audio. In a box that belongs to one item, another item does the same.
-- While the microphone is on, the page shows a sign with the time. Speech sends no message and confirms nothing.
-- The Workers send no `Permissions-Policy` header, so the page can ask for the microphone. A header that is added later must have `microphone=(self)`.
+- While the microphone is on, the page shows a sign with the time. Speech sends no message and signs nothing off.
+- The Workers send no `Permissions-Policy` header, so the page can ask for the microphone. A later header must have `microphone=(self)`.
 - The conversation of the chat stays in page memory. A new conversation, a new sign-in, and a closed page remove it.
 - A failure line of the sink holds four keys: the service, the code, and two ids. It holds no payload, token, or error text.
 - The usage page keeps no body, header, or query string of a Core record.
