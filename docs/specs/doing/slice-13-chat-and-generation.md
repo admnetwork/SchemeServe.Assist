@@ -271,15 +271,21 @@ Rules of the view and work tools (Task 15):
 
 The rules of `propose_scheme_change` (Task 16):
 
-- The tool starts the scheme edit of slice 2 and stops at the proposal. It writes nothing, and only `Confirm` writes. A typed "yes" beside an open proposal opens no proposal and writes nothing.
-- The scheme edit gets messages of the person only. With no argument, code sends the last message. The model can point at earlier messages with their first words. Code then sends each whole message, in the order of the conversation. A text that starts no message of the person stops the call. So a text of the model, a rule, or a case cannot go as the words of the person.
-- The proposal shows these messages above `Confirm`, under "Your words for this change".
+- The tool starts the scheme edit of slice 2 and stops at the proposal. It writes nothing, and only `Confirm` writes. A typed "yes" beside an open proposal opens no proposal and writes nothing. The same is true for "yes please", "ok", and "go on".
+- The scheme edit gets messages of the person. With no argument, code sends the last message. The model can point at the message where the request starts, with its first words. Code then sends each whole message of the person from that one to the last. So a message that takes a request back goes too. A text that starts no message of the person stops the call.
+- No message from before the open of the scheme can go, because it can be about another scheme.
+- A text that the person pastes in the message box counts as the words of the person. The proposal shows it in full.
+- **The one exception (coordinator, 2026-12-24, open for Nic):** the last message can answer a question of the chat, such as "1" or "yes". The scheme edit then also gets the reply directly before it, as a separate part. The model gives only a flag, and code takes the reply. The model of the chat wrote this text, so the prompt says to take from it only what the person chose. No result of a tool goes.
+- Code refuses the flag when that reply has no question mark. It refuses a message of 3 words or fewer after a question when the flag is absent. A number or a "yes" never goes without its question.
+- The proposal shows these messages above `Confirm`, under "Your words for this change", and the question that the person answered. The scheme edit gets no other text of the conversation, and no record of the proposal before it.
+- While a proposal is open, the model must name the message where the request starts. So "Make it required" goes with the message of the open proposal.
 - When a case or a submission was in the conversation, the proposal says so above `Confirm`. The note stays when the source goes off. A new conversation removes it.
-- With "Hide personal data", the tool sends no message that holds a hidden value. The reason names the kind of the value and not the value. It gives two ways to go on: write the request again without the value, or choose "Use real data".
+- With "Hide personal data", the tool sends no message and no question that holds a hidden value. Code checks the finished request, without the context of the scheme. The reason names the kind of the value and not the value. It gives two ways to go on: write the request again without the value, or choose "Use real data".
 - One message of the person gives at most one proposal. A new message can open a second proposal. The first one stays in "This session".
 - The tool needs the Saved version. It does not run while other work runs, or while a panel holds input that the person did not submit.
 - What Assist can build comes from the list of operations in the code (`src/domain/change/can-build.ts`). The tool, its result, and the prompt use this list. The result tells the model to name each part that the proposal does not have.
 - When no proposal opens, the view from before shows again, and the tool line gives the reason. The words stay in the conversation.
+- "Send again" and "Continue" stop when another scheme is open than at the message. The words go back in the message box.
 - With the chat off, the message box sends a scheme edit as in slice 2.
 
 Actions with no tool:

@@ -474,7 +474,9 @@ H: 45 -> 46    47    48 (docs, last)
 
 **Open point for Nic:** with the chat on, no control starts a scheme edit by hand. The person must ask the chat. The edit task uses the same model service, so a button does not help much when the service is down. After a failed reply, "Send again" sends the same message. If you want a way by hand, one option is a control "Propose this as a change" on a message of the person. It sends that message to the scheme edit with no chat model.
 
-**Not checked on the model:** the tests use a fixed reply for the first criterion. The E7 cases `propose-*` check it on the model.
+**Point for Nic:** when the last message answers a question of the chat, the scheme edit also gets that question. The model of the chat wrote it. This is an exception to the fourth criterion. The proposal shows the question above `Confirm`.
+
+**Not checked on the model:** the tests use a fixed reply for the first criterion. The E7 cases `propose-*` and the set `pnpm eval:e1 --cases parts` check it on the model.
 
 **Known limit:** the prompt of the scheme edit has no rule for a request with a question and a referral. The model of the edit can refuse the whole request. The chat then says that the request is no change to the question set.
 
