@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
+import { writeReach } from "../../test/write-reach";
+import { CHAT_TOOLS, runCall } from "../domain/chat/registry";
+import type { ChatViews, ToolCall } from "../domain/chat/tool";
+import { createApiClient } from "./api";
+import { publishQuestionSet } from "./question-sets";
+import { chatReads, readClientOf } from "./read-client";
+import { openSession, type Session } from "./session";
+import { bindToken } from "./token-access";
+
+// Every file of src that is not a test, as text, by its path from src.
+const texts = import.meta.glob<string>("../**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true });
+const files: Record<string, string> = {};
+for (const [key, source] of Object.entries(texts)) {
+  const path = key.startsWith("../") ? key.slice(3) : `client/${key.slice(2)}`;
+  if (!/\.test\.tsx?$/.test(path)) files[path] = source;
+}
+
+const PORT = "client/read-client.ts";
+const chatFiles = Object.keys(files).filter((file) => file.startsWith("domain/chat/"));
+const TOOL = "domain/chat/tools/made-up.ts";
+
+// The finds for a made-up tool file beside the real files.
+function reachOf(source: string, more: Record<string, string> = {}): string[] {
+  return writeReach({ ...files, ...more, [TOOL]: source }, [TOOL]);
+}
+
+describe("the imports of the chat tools", () => {
+  it("finds the tool files", () => {
+    expect(chatFiles).toEqual(expect.arrayContaining(["domain/chat/registry.ts", "domain/chat/tools/scheme.ts"]));
+  });
+
+  it.each([...chatFiles, PORT])("%s reaches no write", (file) => {
+    expect(writeReach(files, [file])).toEqual([]);
+  });
+
+  it.each([
+    ["a create in a file that also reads", 'import { createScheme } from "../../../client/schemes"; export const run = () => createScheme;'],
+    ["a save", 'import { saveQuestionSet } from "../../../client/question-sets"; export const run = saveQuestionSet;'],
+    ["a status change under another name", 'import { setStatus as read } from "../../../client/quote"; export function run() { return read; }'],
+    ["the validation check", 'import { validateAll } from "../../../client/quote"; export const run = validateAll;'],
+    ["the edit lock", 'import { takeEditLock } from "../../../client/edit-lock"; export const run = { takeEditLock };'],
+    ["an update", 'import { patchRuleTestValues } from "../../../client/rules"; export const run = patchRuleTestValues;'],
+    ["a whole module", 'import * as schemes from "../../../client/schemes"; export const run = schemes.getScheme;'],
+    ["a dynamic import", 'export const run = () => import("../../../client/schemes");'],
+    ["a dynamic import with a name that is not a literal", "export const run = (name: string) => import(name);"],
+    ["a re-export", 'export { createScheme as run } from "../../../client/schemes";'],
+    ["an export of a whole module", 'export * from "../../../client/schemes";'],
+    ["the full client", 'import { createApiClient } from "../../../client/api"; export const run = createApiClient;'],
+    ["a direct call", "export const run = (api: any) => api.post('/schemes/', {});"],
+    ["a member by its text", "export const run = (api: any) => api['patch']('/rules/1');"],
+    ["a member by its name", "export const run = ({ delete: remove }: any) => remove('/rules/1');"],
+    ["fetch", 'export const run = () => fetch("https://example.invalid");'],
+    ["fetch of the global object", 'export const run = () => globalThis.fetch("https://example.invalid");'],
+    ["a file that does not exist", 'import { x } from "./absent"; export const run = x;'],
+  ])("the walk finds %s", (_label, source) => {
+    expect(reachOf(source).length).toBeGreaterThan(0);
+  });
+
+  it("the walk finds a write behind two other files", () => {
+    const more = {
+      "domain/chat/tools/one.ts": 'export * from "./two";',
+      "domain/chat/tools/two.ts": 'import { createScheme } from "../../../client/schemes"; const inner = () => createScheme; export const helper = () => inner();',
+    };
+    const found = reachOf('import { helper } from "./one"; export const run = helper;', more);
+    expect(found.join("\n")).toContain("client/schemes.ts createScheme");
+  });
+
+  it.each([
+    ["a read in a file that also writes", 'import { getScheme } from "../../../client/schemes"; export const run = getScheme;'],
+    ["a type of the full client", 'import type { ApiClient } from "../../../client/api"; export const run = (api: ApiClient) => api.get("/schemes/1");'],
+    ["a word in a text", 'export const run = () => "post and fetch";'],
+  ])("the walk accepts %s", (_label, source) => {
+    expect(reachOf(source)).toEqual([]);
+  });
+});
+
+function devSession(): Session {
+  const session: Session = { ...openSession({ mode: "cookie", environment: "dev", accountId: 7, userId: 42 }), signOut: () => {} };
+  bindToken(session, () => "t-1");
+  return session;
+}
+
+function clientWith(handler: FetchHandler) {
+  const fake = fakeFetch(handler);
+  return { fake, client: readClientOf(createApiClient(devSession(), { fetch: fake.fetch })) };
+}
+
+const SCHEME = { schemeId: 12, name: "Synthetic motor" };
+const schemeReply: FetchHandler = (url) => json(200, url.includes("?") ? { totalItemCount: 1, items: [SCHEME] } : SCHEME);
+const views: ChatViews = { openScheme: async () => true };
+
+// One valid call of each tool. A new tool needs a line here.
+const CALLS: Record<string, unknown> = {
+  find_scheme: { text: "Synthetic" },
+  open_scheme: { schemeId: 12 },
+};
+
+describe("the read client", () => {
+  it("has get only", () => {
+    expect(Object.keys(clientWith(schemeReply).client)).toEqual(["get"]);
+  });
+
+  it("is not a client that a write function takes", () => {
+    const { client } = clientWith(schemeReply);
+    // The type check of the build fails when the next line has no type error.
+    // @ts-expect-error A ReadClient has no post.
+    const write = () => publishQuestionSet(client, 12);
+    expect(write).toBeTypeOf("function");
+  });
+
+  it("finds schemes and reads one scheme with GET", async () => {
+    const { client, fake } = clientWith(schemeReply);
+    const reads = chatReads(client);
+    expect(await reads.findSchemes("Synthetic")).toMatchObject({ ok: true, data: { items: [SCHEME], full: false } });
+    expect(await reads.getScheme(12)).toMatchObject({ ok: true, data: SCHEME });
+    expect(fake.calls.map((call) => [call.init.method, call.url])).toEqual([
+      ["GET", "https://api.dev.schemeserve.com/schemes/?Search=Synthetic&Size=100"],
+      ["GET", "https://api.dev.schemeserve.com/schemes/12"],
+    ]);
+  });
+
+  it("has a call for each tool in this test", () => {
+    expect(Object.keys(CALLS).sort()).toEqual(CHAT_TOOLS.map((tool) => tool.name).sort());
+  });
+
+  it.each(Object.entries(CALLS))("%s sends GET only, to the environment of the session", async (name, args) => {
+    const { client, fake } = clientWith(schemeReply);
+    const call: ToolCall = { id: "call-1", name, arguments: JSON.stringify(args) };
+    const outcome = await runCall(call, { environment: "dev" }, { reads: chatReads(client), views });
+    expect(outcome.state).toBe("done");
+    expect(fake.calls.length).toBeGreaterThan(0);
+    for (const sent of fake.calls) {
+      expect(sent.init.method).toBe("GET");
+      expect(new URL(sent.url).origin).toBe("https://api.dev.schemeserve.com");
+    }
+  });
+});

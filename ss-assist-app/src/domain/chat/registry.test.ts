@@ -1,0 +1,230 @@
+import { describe, expect, it } from "vitest";
+import { CHAT_TOOLS, runCall, toolDefinitions } from "./registry";
+import type { AnyChatTool, ChatReads, ChatState, ChatViews, FoundSchemes, OpenScheme, ReadResult, ToolCall } from "./tool";
+
+const STATE: ChatState = { environment: "dev" };
+
+function call(name: string, args: unknown): ToolCall {
+  return { id: "call-1", name, arguments: typeof args === "string" ? args : JSON.stringify(args) };
+}
+
+// The reads and the views of a chat, with a record of each use. By default, scheme 12 is the one scheme.
+function ports(options: { found?: ReadResult<FoundSchemes>; scheme?: ReadResult<Record<string, unknown>>; opens?: boolean } = {}) {
+  const used: unknown[] = [];
+  const reads: ChatReads = {
+    findSchemes: async (text) => {
+      used.push(["findSchemes", text]);
+      return options.found ?? { ok: true, data: { items: [{ schemeId: 12, name: "Synthetic motor" }], full: false } };
+    },
+    getScheme: async (id) => {
+      used.push(["getScheme", id]);
+      return options.scheme ?? { ok: true, data: { schemeId: 12, name: "Synthetic motor", settings: "not for the model" } };
+    },
+  };
+  const views: ChatViews = {
+    openScheme: async (scheme: OpenScheme) => {
+      used.push(["openScheme", scheme]);
+      return options.opens ?? true;
+    },
+  };
+  return { ports: { reads, views }, used };
+}
+
+// The JSON between the marks of a source text.
+function dataOf(text: string): unknown {
+  return JSON.parse(text.split("<source-data>\n")[1].split("\n</source-data>")[0]);
+}
+
+const EACH_TOOL = CHAT_TOOLS.map((tool) => [tool.name, tool] as const);
+
+describe("the registry", () => {
+  it("starts with find a scheme and open a scheme", () => {
+    expect(CHAT_TOOLS.map((tool) => [tool.name, tool.class])).toEqual([
+      ["find_scheme", "read"],
+      ["open_scheme", "read"],
+    ]);
+  });
+
+  it.each(EACH_TOOL)("%s has a unique name, texts, and a closed schema", (name, tool) => {
+    expect(name).toMatch(/^[a-z]+(?:_[a-z]+)*$/);
+    expect(CHAT_TOOLS.filter((other) => other.name === name)).toHaveLength(1);
+    expect(tool.description.trim()).not.toBe("");
+    expect(tool.help.trim()).not.toBe("");
+    expect(tool.schema).toMatchObject({ type: "object", additionalProperties: false });
+  });
+
+  it.each(EACH_TOOL)("%s takes no host, URL, or environment", (_name, tool) => {
+    const keys = Object.keys(tool.schema.properties as Record<string, unknown>);
+    expect(keys.filter((key) => /host|url|uri|env|base|route|path/i.test(key))).toEqual([]);
+  });
+});
+
+describe("toolDefinitions", () => {
+  it("gives the definitions of the named tools in the order of the registry", () => {
+    const result = toolDefinitions(["open_scheme", "find_scheme"]);
+    expect(result.ok && result.tools.map((tool) => tool.function.name)).toEqual(["find_scheme", "open_scheme"]);
+    const [find] = CHAT_TOOLS;
+    expect(result.ok && result.tools[0]).toEqual({
+      type: "function",
+      function: { name: find.name, description: find.description, parameters: find.schema },
+    });
+  });
+
+  it("gives no definition for an empty list", () => {
+    expect(toolDefinitions([])).toEqual({ ok: true, tools: [] });
+  });
+
+  it.each([
+    ["an unknown name", ["find_scheme", "save_scheme"]],
+    ["a name of an object member", ["constructor"]],
+    ["a repeated name", ["find_scheme", "find_scheme"]],
+    ["a definition", [{ name: "find_scheme" }]],
+    ["a text", "find_scheme"],
+    ["nothing", undefined],
+  ])("refuses %s", (_label, names) => {
+    expect(toolDefinitions(names)).toEqual({ ok: false });
+  });
+});
+
+describe("runCall refuses, with a reason that the model can read, and reads nothing", () => {
+  it.each([
+    ["an unknown tool", call("save_scheme", { schemeId: 12 }), /no tool with this name.*find_scheme, open_scheme/],
+    ["a name of an object member", call("constructor", {}), /no tool with this name/],
+    ["arguments that are not JSON", call("find_scheme", "{text:"), /not valid JSON/],
+    ["arguments that are not an object", call("find_scheme", [1]), /\$: expected an object/],
+    ["an extra argument", call("find_scheme", { text: "motor", url: "https://example.invalid" }), /\$: expected only text/],
+    ["an extra __proto__ argument", call("find_scheme", '{"text":"motor","__proto__":{}}'), /\$: expected only text/],
+    ["an environment argument", call("open_scheme", { schemeId: 12, environment: "live" }), /\$: expected only schemeId, version/],
+    ["a missing argument", call("find_scheme", {}), /\$\.text: expected/],
+    ["a wrong type", call("find_scheme", { text: 12 }), /\$\.text: expected/],
+    ["a blank text", call("find_scheme", { text: "  " }), /\$\.text: expected/],
+    ["a text that is not valid Unicode", call("find_scheme", '{"text":"\\ud800"}'), /\$\.text: expected/],
+    ["an id as text", call("open_scheme", { schemeId: "12" }), /\$\.schemeId: expected/],
+    ["an id of zero", call("open_scheme", { schemeId: 0 }), /\$\.schemeId: expected/],
+    ["an id that is not whole", call("open_scheme", { schemeId: 1.5 }), /\$\.schemeId: expected/],
+    ["an id above the largest id", call("open_scheme", { schemeId: 2_147_483_648 }), /\$\.schemeId: expected/],
+    ["an unknown version", call("open_scheme", { schemeId: 12, version: "qbuilding.xml" }), /\$\.version: expected/],
+    ["a null version", call("open_scheme", { schemeId: 12, version: null }), /\$\.version: expected/],
+  ])("%s", async (_label, refused, reason) => {
+    const { ports: given, used } = ports();
+    const outcome = await runCall(refused, STATE, given);
+    expect(outcome).toMatchObject({ callId: "call-1", state: "refused" });
+    expect(outcome.text).toMatch(reason);
+    expect(used).toEqual([]);
+  });
+
+  it("without the text of the model in the reason", async () => {
+    const { ports: given } = ports();
+    const outcomes = [
+      await runCall(call("made_up_name", {}), STATE, given),
+      await runCall(call("find_scheme", { text: "motor", madeUpKey: "made-up value" }), STATE, given),
+    ];
+    for (const outcome of outcomes) {
+      expect(outcome.text).not.toMatch(/made.?up/i);
+      expect(outcome.line).not.toMatch(/made.?up/i);
+    }
+  });
+});
+
+describe("a tool that cannot run now", () => {
+  it("is refused with its reason, and does not run", async () => {
+    const { ports: given } = ports();
+    let ran = false;
+    const tool: AnyChatTool = {
+      name: "made_up_tool",
+      class: "view",
+      description: "Synthetic",
+      help: "Synthetic",
+      schema: { type: "object", properties: {}, required: [], additionalProperties: false },
+      parse: () => ({ ok: true, args: {} }),
+      blocked: (state) => `Turn on the case source on ${state.environment}.`,
+      run: async () => {
+        ran = true;
+        return { state: "done", text: "", line: "" };
+      },
+    };
+    const outcome = await runCall(call("made_up_tool", {}), STATE, given, [tool]);
+    expect(outcome).toMatchObject({ callId: "call-1", state: "refused" });
+    expect(outcome.text).toContain("Turn on the case source on dev.");
+    expect(outcome.line).toContain("Turn on the case source on dev.");
+    expect(ran).toBe(false);
+  });
+});
+
+describe("find_scheme", () => {
+  it("gives the id and the name of each match, as source text", async () => {
+    const items = [{ schemeId: 12, name: "Synthetic motor", description: "Test only" }, { schemeId: 13, name: "Synthetic van" }];
+    const { ports: given, used } = ports({ found: { ok: true, data: { items, full: false } } });
+    const outcome = await runCall(call("find_scheme", { text: " Synthetic " }), STATE, given);
+    expect(used).toEqual([["findSchemes", "Synthetic"]]);
+    expect(outcome).toMatchObject({ state: "done", line: "Found 2 schemes" });
+    expect(outcome.text).toContain("on dev");
+    expect(outcome.text).toContain("Schemes in the list: 2.");
+    expect(dataOf(outcome.text)).toEqual({ schemes: [{ schemeId: 12, name: "Synthetic motor" }, { schemeId: 13, name: "Synthetic van" }] });
+  });
+
+  it("says that the list is not complete when Core gave a full page", async () => {
+    const { ports: given } = ports({ found: { ok: true, data: { items: [{ schemeId: 12, name: "Synthetic motor" }], full: true } } });
+    const outcome = await runCall(call("find_scheme", { text: "Synthetic" }), STATE, given);
+    expect(outcome.text).toContain("The list is not complete.");
+    expect(outcome.line).toBe("Found 1 scheme, and more can match");
+  });
+
+  it("says when no scheme matches", async () => {
+    const { ports: given } = ports({ found: { ok: true, data: { items: [], full: false } } });
+    expect(await runCall(call("find_scheme", { text: "none" }), STATE, given)).toMatchObject({ state: "done", line: "Found no scheme" });
+  });
+
+  it("gives a failed read as a failure with its kind", async () => {
+    const { ports: given } = ports({ found: { ok: false, kind: "http", status: 500 } });
+    const outcome = await runCall(call("find_scheme", { text: "motor" }), STATE, given);
+    expect(outcome).toMatchObject({ state: "failed", failure: { kind: "http", status: 500 } });
+    expect(outcome.text).toContain("status 500");
+  });
+});
+
+describe("open_scheme", () => {
+  it("reads the scheme, opens the Saved version, and gives the id, the name, and the version only", async () => {
+    const { ports: given, used } = ports();
+    const outcome = await runCall(call("open_scheme", { schemeId: 12 }), STATE, given);
+    const scheme = { schemeId: 12, name: "Synthetic motor", version: "saved" };
+    expect(used).toEqual([["getScheme", 12], ["openScheme", scheme]]);
+    expect(outcome).toMatchObject({ state: "done", line: "Opened scheme 12" });
+    expect(dataOf(outcome.text)).toEqual(scheme);
+  });
+
+  it("opens the Published version when the call asks for it", async () => {
+    const { ports: given, used } = ports();
+    await runCall(call("open_scheme", { schemeId: 12, version: "published" }), STATE, given);
+    expect(used[1]).toEqual(["openScheme", { schemeId: 12, name: "Synthetic motor", version: "published" }]);
+  });
+
+  it.each([404, 403])("refuses an id that the environment does not give (status %s), and opens nothing", async (status) => {
+    const { ports: given, used } = ports({ scheme: { ok: false, kind: "http", status } });
+    const outcome = await runCall(call("open_scheme", { schemeId: 99 }), STATE, given);
+    expect(outcome.state).toBe("refused");
+    expect(outcome.text).toContain("dev gives no scheme with this id");
+    expect(outcome.text).toContain("find_scheme");
+    expect(used).toEqual([["getScheme", 99]]);
+  });
+
+  it("opens nothing when the record has another id", async () => {
+    const { ports: given, used } = ports({ scheme: { ok: true, data: { schemeId: 13, name: "Synthetic van" } } });
+    const outcome = await runCall(call("open_scheme", { schemeId: 12 }), STATE, given);
+    expect(outcome).toMatchObject({ state: "failed", failure: { kind: "bad-json" } });
+    expect(used).toEqual([["getScheme", 12]]);
+  });
+
+  it("gives a failed read as a failure, and opens nothing", async () => {
+    const { ports: given, used } = ports({ scheme: { ok: false, kind: "session-ended", status: 401 } });
+    const outcome = await runCall(call("open_scheme", { schemeId: 12 }), STATE, given);
+    expect(outcome).toMatchObject({ state: "failed", failure: { kind: "session-ended", status: 401 } });
+    expect(used).toEqual([["getScheme", 12]]);
+  });
+
+  it("does not say that the scheme is open when the view did not open it", async () => {
+    const { ports: given } = ports({ opens: false });
+    const outcome = await runCall(call("open_scheme", { schemeId: 12 }), STATE, given);
+    expect(outcome).toMatchObject({ state: "failed", failure: { kind: "not-opened" } });
+  });
+});
