@@ -188,6 +188,19 @@ describe("a yes or no of the model that the fact does not say", () => {
     }
   });
 
+  it.each(["Tick", "Kind"])("does not ask on %s when another fact clearly says the same, and asks when it says the opposite", (name) => {
+    const to2 = (own: Fact, value: string) => to(own, { kind: "question", name }, value, value === own.value ? undefined : "Synthetic reason");
+    const [clear, more, opposite] = [fact("a", "No"), fact("b", "No claims to report"), fact("c", "Yes")];
+    for (const facts of [[clear, more], [more, clear]]) {
+      const { checked, decide } = run(facts, facts.map((own) => to2(own, "No")));
+      expect(checked.answers.map((answer) => answer.value)).toEqual([stored(name, "No")]);
+      expect(decide()).toEqual([]);
+    }
+    const { checked, decide } = run([opposite, more], [to2(opposite, "Yes"), to2(more, "No")]);
+    expect(checked.answers).toEqual([]);
+    expect(decide()).toEqual([expect.objectContaining({ kind: "conflict", name, closed: null })]);
+  });
+
   it("asks about None on a tick box", () => {
     for (const text of ["None", "none.", "None known", "Nil"]) expect([text, read(text, "No").sent]).toEqual([text, []]);
   });

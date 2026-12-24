@@ -106,7 +106,7 @@ describe("compareAnswers", () => {
 
     it("compares the stored form, and shows the word of the ingestion", () => {
       expect(tick("Yes").answers[0]).toMatchObject({ state: "right", given: [{ value: "Yes", isSent: true }] });
-      expect(tick("No").answers[0]).toMatchObject({ state: "wrong", given: [{ value: "No", isSent: true }] });
+      expect(tick("No").answers[0]).toMatchObject({ state: "wrong", given: [{ value: "No", isSent: false }] });
     });
 
     it("takes Yes as right also when the request does not have the answer", () => {
