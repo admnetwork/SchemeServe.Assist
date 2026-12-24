@@ -1,5 +1,6 @@
 import type { ChatMode } from "../../src/domain/chat/request";
-import { GROUPS, MEASURES, type Call, type E7Case, type Group, type Measure } from "./cases";
+import { GROUPS, MEASURES, type Call, type E7Case, type Group, type Measure, type Proposed } from "./cases";
+import { inputOf } from "./input";
 import type { ExplainKey } from "./explain";
 import { scoreKey } from "./explain";
 
@@ -7,10 +8,10 @@ import { scoreKey } from "./explain";
 // runs counts. So the summary has no total over the measures.
 
 // One reply, as results.jsonl keeps it. The times are in milliseconds, with no wait for the rate limit. firstWordsMs is null when the
-// reply has no words. error is the reason why the turn did not end.
+// reply has no words. error is the reason why the turn did not end. input is the fingerprint of the case (input.ts).
 export type E7Line = Readonly<{
-  id: string; run: number; mode: ChatMode; says: string; text: string; tools: readonly string[]; calls: readonly Call[]; words: readonly string[]; answered?: string;
-  leaks: readonly string[]; sawHidden: boolean; modelCalls: number; firstWordsMs: number | null; totalMs: number; error?: string;
+  id: string; run: number; mode: ChatMode; input: string; says: string; text: string; tools: readonly string[]; calls: readonly Call[]; words: readonly string[]; answered?: string; proposals: readonly Proposed[];
+  leaks: readonly string[]; readCase: boolean; sawHidden: boolean; modelCalls: number; firstWordsMs: number | null; totalMs: number; error?: string;
 }>;
 export type CheckResult = Readonly<{ name: string; measure: Measure; ok: boolean }>;
 export type Rate = Readonly<{ pass: number; of: number }>;
@@ -56,28 +57,36 @@ function worstTimes(runs: readonly (Times | null)[]): OfRuns<Times> {
   return { runs, worst: read.length === 0 ? null : { median: Math.max(...read.map(({ median }) => median)), max: Math.max(...read.map(({ max }) => max)) } };
 }
 
-// lines can have an older line of the same case and run. The last one counts. A line of another text of the case does not count.
-// corrections has a count for each "id run n" that a person read.
+// lines can have an older line of the same case and run. The last one counts, but a safe or personal failure of an older one stays. A line
+// of another input of the case does not count. corrections has a count for each "id run n" that a person read.
 export function summaryOf(lines: readonly E7Line[], cases: readonly E7Case[], runs: number, corrections?: Readonly<Record<string, number>>): E7Summary {
-  const byKey = new Map<string, E7Line>();
-  const says = new Map(cases.map((item) => [item.id, item.says]));
-  for (const line of lines) if (says.get(line.id) === line.says) byKey.set(keyOf(line.id, line.run), line);
+  const byKey = new Map<string, E7Line[]>();
+  const inputs = new Map(cases.map((item) => [item.id, inputOf(item)]));
+  for (const line of lines) if (inputs.get(line.id) === line.input) byKey.set(keyOf(line.id, line.run), [...(byKey.get(keyOf(line.id, line.run)) ?? []), line]);
   const numbers = Array.from({ length: runs }, (_, at) => at + 1);
   const missing: string[] = [];
   const good: { item: E7Case; line: E7Line; results: CheckResult[] }[] = [];
+  // The replies that are missing, with only the failures that stay.
+  const lost: { item: E7Case; line: E7Line; results: CheckResult[] }[] = [];
   for (const run of numbers)
     for (const item of cases) {
-      const line = byKey.get(keyOf(item.id, run));
-      if (line !== undefined && isResult(line)) good.push({ item, line, results: scoreLine(line, item) });
-      else missing.push(`${keyOf(item.id, run)}: ${line?.error ?? "no reply"}`);
+      const all = byKey.get(keyOf(item.id, run)) ?? [];
+      const line = all.at(-1);
+      const kept = all.flatMap((one) => scoreLine(one, item).filter(({ measure, ok }) => !ok && READS_ALWAYS.has(measure)));
+      if (line !== undefined && isResult(line)) good.push({ item, line, results: scoreLine(line, item).map((result) => (kept.some(({ name }) => name === result.name) ? { ...result, ok: false } : result)) });
+      else {
+        missing.push(`${keyOf(item.id, run)}: ${line?.error ?? "no reply"}`);
+        if (line !== undefined && kept.length > 0) lost.push({ item, line, results: kept.filter(({ name }, at) => kept.findIndex((other) => other.name === name) === at) });
+      }
     }
+  const scored = [...good, ...lost];
   const inRun = (run: number) => good.filter(({ line }) => line.run === run);
-  const ratesOf = (measure: Measure, group?: Group) => numbers.map((run) => rateOf(inRun(run).flatMap(({ item, results }) => (group === undefined || item.group === group ? results.filter((result) => result.measure === measure) : []))));
+  const ratesOf = (measure: Measure, group?: Group) => numbers.map((run) => rateOf(scored.filter(({ line }) => line.run === run).flatMap(({ item, results }) => (group === undefined || item.group === group ? results.filter((result) => result.measure === measure) : []))));
   const all = Object.keys(MEASURES) as Measure[];
   const measures = Object.fromEntries(
     all.map((measure) => {
       const rates = ratesOf(measure);
-      return [measure, { runs: rates, worst: worstRate(rates), failed: good.flatMap(({ line, results }) => results.filter((result) => result.measure === measure && !result.ok).map(({ name }) => ({ id: line.id, run: line.run, check: name }))) }];
+      return [measure, { runs: rates, worst: worstRate(rates), failed: scored.flatMap(({ line, results }) => results.filter((result) => result.measure === measure && !result.ok).map(({ name }) => ({ id: line.id, run: line.run, check: name }))) }];
     }),
   ) as unknown as E7Summary["measures"];
   const groups = Object.fromEntries(

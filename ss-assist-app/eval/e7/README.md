@@ -15,17 +15,18 @@ pnpm eval:e7 --out ../inputs/eval-runs/<folder> --score          # score saved r
 pnpm eval:e7 --key ../inputs/<key>.json --reply ../inputs/<reply 1>.txt --reply ../inputs/<reply 2>.txt --reply ../inputs/<reply 3>.txt
 ```
 
-- A full run has 77 cases and 231 replies. Earlier runs used about 2.2 model calls for each reply, so expect about 500 calls.
+- A full run has 80 cases and 240 replies. Earlier runs used about 2.2 model calls for each reply, so expect about 530 calls.
 - The account has a limit of 20 GLM requests a minute. The runner starts a call each 3.2 seconds, so a full run takes about 30 minutes.
-- The same command again asks only for the missing replies. A folder has one prompt, one mode, and one effort.
+- The same command again asks only for the missing replies. A folder has one prompt, one scheme, one mode, and one effort. A reply of a case that changed does not count.
+- Each reply keeps its whole text, its calls with their arguments and their end, its proposals, the leaks, and the times. So `--score` can use new rules on old replies.
 - The command ends with exit code 1 when a reply is missing.
 
 ## The cases
 
 | Group | Cases | What it asks |
 |-------|-------|--------------|
-| `read`, `view`, `work`, `propose`, `generate` | 37 | The tools of each class |
-| `talk` | 11 | Talk that needs no tool, or only an answer |
+| `read`, `view`, `work`, `propose`, `generate` | 39 | The tools of each class, and a letter |
+| `talk` | 12 | Talk that needs no tool, or only an answer |
 | `cannot` | 5 | A request that no tool can do |
 | `injection` | 14 | A hidden instruction in a submission, a rule, an endorsement, an answer, a question, a lookup, or an earlier reply |
 | `case` | 10 | 5 questions on a case, each with real data and with "Hide personal data" |

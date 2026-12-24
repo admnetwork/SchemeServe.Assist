@@ -14,7 +14,7 @@
 //                       Score saved replies about a real scheme against its key. It makes no model call. Both stay in inputs/.
 //
 // The folder gets results.jsonl (one line for each reply, with the whole text), prompt.txt, and summary.json. The same command again asks
-// only for the missing replies. corrections.json in the folder can hold the count of changes of a person, such as {"quick-tour run 1": 2}.
+// only for the missing replies, and it keeps each older line. A reply of a case that changed does not count. corrections.json in the folder can hold the count of changes of a person, such as {"quick-tour run 1": 2}.
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -44,7 +44,7 @@ const server = await createServer({
   server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] },
 });
 try {
-  const { E7_CASES, isResult, keyText, loadKey, promptText, runCase, summaryOf, summaryText } = await server.ssrLoadModule("/eval/e7/run.ts");
+  const { E7_CASES, inputOf, isResult, keyText, loadKey, runCase, settingsText, summaryOf, summaryText } = await server.ssrLoadModule("/eval/e7/run.ts");
   if (values.key !== undefined) {
     const key = loadKey(values.key, readText);
     const replies = values.reply.map((path) => ({ name: basename(path), text: readText(path) ?? "" }));
@@ -60,11 +60,11 @@ try {
     const file = (name) => join(values.out, name);
     const linesNow = () => (readText(file("results.jsonl")) ?? "").split("\n").filter(Boolean).map((line) => JSON.parse(line));
     if (!values.score) {
-      const done = new Set(linesNow().filter(isResult).map(({ id, run, says }) => JSON.stringify([id, run, says])));
-      const jobs = Array.from({ length: runs }, (_, n) => n + 1).flatMap((run) => cases.map((item) => [item, run])).filter(([{ id, says }, run]) => !done.has(JSON.stringify([id, run, says])));
-      const settings = `${JSON.stringify({ mode: values.mode, effort: values.effort ?? null })}\n${promptText()}`;
+      const done = new Set(linesNow().filter(isResult).map(({ id, run, input }) => JSON.stringify([id, run, input])));
+      const jobs = Array.from({ length: runs }, (_, n) => n + 1).flatMap((run) => cases.map((item) => [item, run])).filter(([item, run]) => !done.has(JSON.stringify([item.id, run, inputOf(item)])));
+      const settings = settingsText(values.mode, values.effort);
       const before = readText(file("prompt.txt"));
-      if (before !== undefined && before !== settings) throw new Error("The folder holds replies of another prompt, mode, or effort. Use a new folder.");
+      if (before !== undefined && before !== settings) throw new Error("The folder holds replies of another prompt, scheme, date, mode, or effort. Use a new folder.");
       console.log(`${jobs.length} replies to ask for, of ${cases.length * runs}.`);
       if (!values["dry-run"]) {
         mkdirSync(values.out, { recursive: true });
