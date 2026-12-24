@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { REAL_EMAIL_ENVIRONMENTS, type EnvironmentName } from "../../domain/environments";
 
 export const TYPED_REPLY_NOTE = "A typed reply never confirms. This button is the only thing that writes.";
@@ -67,6 +67,9 @@ type ConfirmBoxProps = {
 export function ConfirmBox({ count, environment, state, unit = "change", save, publish, text, emails = false }: ConfirmBoxProps) {
   const warning = emails ? emailWarning(environment) : null;
   const live = environment === "live";
+  // A screen reader reads the live text with the button.
+  const liveNoteId = useId();
+  const describedBy = live ? liveNoteId : undefined;
   if (state.kind === "confirmed" && !live && save === undefined && publish === undefined && text === undefined && warning === null) {
     return (
       <div className="confirm-box confirm-box--confirmed">
@@ -86,7 +89,9 @@ export function ConfirmBox({ count, environment, state, unit = "change", save, p
       <div className="confirm-box__row">
         {live && (
           <div className="confirm-box__step">
-            <p className="confirm-box__step-text">{LIVE_NOTE}</p>
+            <p id={liveNoteId} className="confirm-box__step-text">
+              {LIVE_NOTE}
+            </p>
           </div>
         )}
         {save !== undefined && (
@@ -108,11 +113,11 @@ export function ConfirmBox({ count, environment, state, unit = "change", save, p
         {state.kind === "confirmed" ? (
           <span className="confirm-box__confirmed">Confirmed</span>
         ) : enabled ? (
-          <button type="button" className="primary-button" onClick={state.onConfirm}>
+          <button type="button" className="primary-button" aria-describedby={describedBy} onClick={state.onConfirm}>
             {label}
           </button>
         ) : (
-          <button type="button" className="confirm-button--blocked" disabled aria-disabled="true">
+          <button type="button" className="confirm-button--blocked" disabled aria-disabled="true" aria-describedby={describedBy}>
             {label}
           </button>
         )}
