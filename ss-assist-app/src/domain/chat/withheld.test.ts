@@ -266,6 +266,14 @@ describe("safeAnswer", () => {
 });
 
 describe("safeLines", () => {
+  it("reads a long row of numbers in a short time, and finds a card number in it", () => {
+    const row = Array.from({ length: 1500 }, (_, index) => 10 + (index % 90)).join(" ");
+    const start = performance.now();
+    const { lines } = safeLines([`${row} 4111 1111 1111 1111 ${row}`]);
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(lines[0]).not.toContain("4111 1111 1111 1111");
+  });
+
   it.each([
     ["Sort code: 12-34-56  Account number: 12345678", 'Sort code: "withheld"  Account number: "withheld"'],
     ["Bank account no 12345678", 'Bank account no "withheld"'],
