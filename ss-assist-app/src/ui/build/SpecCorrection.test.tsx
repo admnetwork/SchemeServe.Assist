@@ -216,7 +216,7 @@ it("says when the words of the specification are not clear about a cover that mo
 it("gives the person a cover that Assist did not move", () => {
   marina("", [item("HullYN", { text: "Hull type" })]);
   const texts = items(CORRECTION_TEXT.notMoved).join("\n");
-  expect(texts).toContain('"Hull cover required?" is asked one time for the policy, but "Hull sum insured" is asked for each item of "Boats".');
+  expect(texts).toContain('"Hull cover required?" is asked one time for the policy, but it shows "Hull sum insured" for each item of "Boats".');
   expect(texts).not.toMatch(/BoatsTbl|HullYN/);
 });
 
@@ -231,4 +231,15 @@ it("names a cover that the specification gives to each item, and one with no cle
     expect(items(title).join("\n")).toContain(text);
     cleanup();
   }
+});
+
+it("gives the person a question that shows an amount for each item, and does not call it a cover", () => {
+  const bodies = [rows("B1 | Boat name | Text | Yes | ", "B2 | Trailer value | Money | Yes | "), rows("P1 | Is the proposer VAT registered? | Yes/No | Yes | ")];
+  const boats = addTable("PageKennel", "BoatsTbl", [], { text: "Boats", columns: [item("BoatName", { text: "Boat name" }), item("TrailerValue", { text: "Trailer value", controlType: "Money" })] });
+  const build = kennel({ operations: [boats] }, { operations: [q("VatYN", "Is the proposer VAT registered?", "YesNo")], conditions: [when("VatYN", ["Yes"], "BoatsTbl_TrailerValue")] });
+  render(<SpecCorrection corrections={startCorrections(build, checklistOf(...bodies))} sections={sectionsOf(...bodies)} off={false} canCorrectAgain={false} onCorrectAgain={vi.fn()} />);
+  const texts = items(CORRECTION_TEXT.notMoved).join("\n");
+  expect(texts).toContain('"Is the proposer VAT registered?" is asked one time for the policy, but it shows "Trailer value" for each item of "Boats". Assist did not move it, because it is not clear that each item needs its own answer.');
+  expect(texts + CORRECTION_TEXT.notMoved + CORRECTION_TEXT.notMovedLead).not.toMatch(/cover/i);
+  expect(CORRECTION_TEXT.notMovedLead).toContain("You can ask for");
 });
