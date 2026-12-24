@@ -19,8 +19,7 @@ import type { ItemKind, SubmissionItem } from "./submission-items";
 //   or a name. It does not find a value that is also a word of a question, such as "Flat", because such a word is normal.
 // - It finds a word that changes the value only from the two lists, and only directly beside the value. So it does not find
 //   "Slate, which corrugated iron replaced last year", or "Slate and asbestos".
-// - When two answers with the same value share it, the question of each one must stand in the same part of the text as the
-//   value. A comma does not end that part. So "No intruder alarm, sprinklers fitted throughout" can prove two answers of No.
+// - Two answers can share one value. The question of each one must then stand in the same part of the text as the value. A comma does not end that part. So "No intruder alarm, sprinklers fitted throughout" can prove two answers of No.
 // - It accepts a date with the month first when only one reading is possible, such as "February 1, 2026".
 // - It refuses some correct texts: a yes with no Yes ("The property has flooded"), "No intruder alarm" when a second question
 //   is about an alarm, a dash directly before an amount ("excess -£500"), and a number with another unit ("200 miles").
