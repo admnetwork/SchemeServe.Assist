@@ -849,7 +849,7 @@ Nic asked for this on 2026-12-24. It does not hold the gate runs of Task 23.
 | Wrong place | At most 2 |
 | Changed wording with the same meaning | At most 3 |
 
-Two marks are provisional. The agent proposed them later, and Nic did not approve the numbers yet. All 13 conditions work, and a build takes at most 15 minutes. Before that, Nic approved 11 of 13.
+Nic approved two more marks on the same day. All 13 conditions work. A build takes at most 15 minutes for a specification of this size, which Nic calls one of the larger schemes of today. Nic hopes that this time gets shorter.
 
 **State on 2026-12-23:** four runs are done, and Nic must set the measure and the number. Runs 3 and 4 each gave 7 by form name and 43 by text on any page. "Found" was 37 and then 7, because it depends on the page titles of the plan. The specification asks for about 61 of the 76 items.
 
