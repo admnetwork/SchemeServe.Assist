@@ -39,6 +39,17 @@ function build(questionSet: unknown, masterAccountId = 7, choice: typeof CHOICE 
 
 afterEach(cleanup);
 
+// The rule checks need the owner, because SchemeServe hides the endorsements of another account (slice 13 Task 15).
+describe("buildSchemeProposal, the account of the scheme", () => {
+  it.each([
+    ["the account of the session", 7, false],
+    ["another account", 8, true],
+    ["no account that Assist can read", 0, true],
+  ])("with %s", (_label, account, otherAccount) => {
+    expect(build(validSet(), account).scheme.otherAccount).toBe(otherAccount);
+  });
+});
+
 describe("buildSchemeProposal, risk groups", () => {
   it("marks the risk groups as read when the list is not empty", () => {
     const opened = build(validSet());

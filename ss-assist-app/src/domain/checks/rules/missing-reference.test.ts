@@ -88,6 +88,34 @@ describe("missing-reference", () => {
     });
   });
 
+  // Core lists the endorsements and the templates of the account of the user only (EndorsementLibsDb.cs, GetList, and
+  // DocumentTemplateDb.cs:93).
+  it("gives no warning for an endorsement or a document of a scheme of another account, and says why", () => {
+    const rules = [rule(10, { actions: [include("SYN09A", 1), generateDocument("Synthetic Gone", 2)] })];
+    for (const fields of [{}, { library: [], templates: [] }]) {
+      const outcome = run(rules, { ...fields, otherAccount: true });
+      expect(outcome).toMatchObject({ state: "not evaluated", findings: [] });
+      expect(outcome.state === "not evaluated" && outcome.reason).toBe(
+        "The scheme belongs to another account, or Assist could not read its account. SchemeServe can hide the endorsements and the document templates of another account. So Assist cannot say if 1 endorsement name and 1 document name are missing.",
+      );
+    }
+  });
+
+  it("still checks the insurers and the questions of a scheme of another account", () => {
+    const rules = [rule(10, { insurerId: RE, conditions: [getAnswer("SYN_Gone", "Yes")], actions: [include("SYN09A", 1)] })];
+    expect(run(rules, { library: [], otherAccount: true })).toEqual({
+      state: "failed",
+      findings: [
+        { target: "10", ruleIds: [10], message: "Rule 10 is under insurer 42, which is not an insurer of the scheme." },
+        { target: "10", ruleIds: [10], message: "Rule 10 names question SYN_Gone, which is not in the Published question set." },
+      ],
+    });
+  });
+
+  it("passes for a scheme of another account when SchemeServe gives each name", () => {
+    expect(run([rule(1, { actions: [include("SYN01A", 1), generateDocument("Synthetic Schedule", 3)] })], { otherAccount: true })).toEqual({ state: "passed", findings: [] });
+  });
+
   it("does not run when a source was not read, and names each source that is missing", () => {
     const rules = [rule(10, { insurerId: RE, actions: [include("SYN09A")] })];
     for (const missing of ["library", "templates", "insurerIds", "nameIndex"] as const) {

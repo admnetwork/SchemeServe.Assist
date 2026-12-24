@@ -95,6 +95,13 @@ function documentRule(ruleId: number, version: string) {
   };
 }
 
+describe("the account of the scheme", () => {
+  it("goes to the rule checks", async () => {
+    expect((await load()).data.checkSources.otherAccount).toBe(false);
+    expect((await load({}, { ...SCHEME, otherAccount: true })).data.checkSources.otherAccount).toBe(true);
+  });
+});
+
 describe("the rules that the two document rules check confirms by id", () => {
   const list = [documentRule(11, "1"), documentRule(12, "2"), { ...documentRule(13, "3"), caseRecordStatus: "Quotation" }];
 

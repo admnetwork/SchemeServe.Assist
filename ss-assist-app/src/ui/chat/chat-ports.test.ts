@@ -109,6 +109,23 @@ describe("the reads of the chat tools", () => {
   });
 });
 
+// SchemeServe hides the endorsements of another account (slice 13 Task 15). The session has the account 7.
+describe("the check missing-reference", () => {
+  const rule = rawRule(5011, [{ type: "Always Run" }], [{ type: "Include Endorsement", values: { EndorsementValue: "SYN77" } }]);
+  const outcomeOf = async (record: object) => {
+    const { run } = setup({ "/rules/": () => json(200, [rule]), "/schemes/40001": () => json(200, { schemeId: 40001, name: "Synthetic homes", insurers: [41], ...record }) });
+    return dataOf<{ checks: { state: string; findingCount: number }[] }>((await run("read_checks", { checkId: "missing-reference" })).text).checks[0];
+  };
+
+  it("warns for a scheme of the account of the session", async () => {
+    expect(await outcomeOf({ masterAccountId: 7 })).toMatchObject({ findingCount: 1 });
+  });
+
+  it.each([{ masterAccountId: 8 }, {}])("gives no false warning for %j", async (record) => {
+    expect(await outcomeOf(record)).toMatchObject({ findingCount: 0, reason: expect.stringContaining("SchemeServe can hide the endorsements") });
+  });
+});
+
 describe("the reuse of a read in one turn", () => {
   it("reads the rules once for three calls", async () => {
     const { run, ruleReads, fake } = setup();
