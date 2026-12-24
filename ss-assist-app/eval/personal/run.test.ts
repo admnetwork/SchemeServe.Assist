@@ -32,7 +32,7 @@ describe("the documents", () => {
   });
 
   it("have a document of more than two parts, and each kind of the model", () => {
-    expect(Math.max(...Object.values(DOCUMENTS).map(({ text }) => documentParts(text).length))).toBeGreaterThan(2);
+    expect(Math.max(...Object.values(DOCUMENTS).map(({ text }) => documentParts(text, 8000).length))).toBeGreaterThan(2);
     const kinds = new Set(Object.values(DOCUMENTS).flatMap(({ key }) => key.map(({ kind }) => kind)));
     for (const kind of MODEL_KINDS) expect(kinds).toContain(kind);
   });
@@ -44,7 +44,15 @@ describe("runDocument", () => {
     expect(score.missed).toEqual([]);
     expect(score.wrong).toEqual([]);
     expect(score.notChecked).toBe(0);
-    expect(calls.length).toBe(documentParts(DOCUMENTS[name]!.text).length);
+    expect(calls.length).toBe(1);
+  });
+
+  it("cuts a document in parts of the given size, and gives the cost and the waiting time", async () => {
+    const parts = documentParts(DOCUMENTS.fleet!.text, 8000);
+    const { score, calls, measures } = await runDocument("fleet", 1, perfect("fleet"), 8000);
+    expect(score.missed).toEqual([]);
+    expect(calls).toHaveLength(parts.length);
+    expect(measures).toMatchObject({ calls: parts.length, callsWithNoTokens: parts.length, usdFullRate: null, waitSeconds: expect.any(Number) });
   });
 });
 

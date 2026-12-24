@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { documentParts, findPersonal, imageCount, isListWhole, isShortList, OVERLAP_CHARS, parsePersonalItems, PART_CHARS, partsCover, PART_LIMIT_CHARS, type ModelItem } from "./find";
+import { documentParts, findPersonal, imageCount, isListWhole, isShortList, OVERLAP_CHARS, parsePersonalItems, partsCover, type ModelItem } from "./find";
 
 // The personal data of a document (slice 13 Task 42). Each value is made up.
 
 const values = (text: string, items: ModelItem[] = []) => findPersonal(text, items).values.map(({ kind, by, places }) => [kind, by, ...places.map(({ start, end }) => text.slice(start, end))]);
 
 describe("documentParts", () => {
+  const SIZE = 8000;
   const texts: [string, string][] = [
     ["a short text", "Jane Testley"],
     ["paragraphs", "A line of the proposal.\nAnother line.\n\n".repeat(1200)],
@@ -16,20 +17,20 @@ describe("documentParts", () => {
   ];
 
   it.each(texts)("covers each character, with an overlap: %s", (_name, text) => {
-    const parts = documentParts(text);
+    const parts = documentParts(text, SIZE);
     expect(partsCover(parts, text)).toBe(true);
     expect(parts.map(({ number }) => number)).toEqual(parts.map((_, index) => index + 1));
     for (const [index, part] of parts.entries()) {
-      expect(part.end - part.start).toBeLessThanOrEqual(PART_LIMIT_CHARS);
+      expect(part.end - part.start).toBeLessThanOrEqual(SIZE);
       expect(text.slice(part.start, part.end)).not.toMatch(/\p{Surrogate}/u);
       if (index > 0) expect(parts[index - 1]!.end - part.start).toBeGreaterThanOrEqual(OVERLAP_CHARS);
     }
-    if (text.length > PART_LIMIT_CHARS) expect(parts.length).toBeGreaterThan(1);
+    if (text.length > SIZE) expect(parts.length).toBeGreaterThan(1);
   });
 
   it("holds each value of up to the overlap whole in one part, also at an edge", () => {
     const text = "Some words of the text.\n".repeat(1500);
-    const parts = documentParts(text);
+    const parts = documentParts(text, SIZE);
     for (let start = 0; start + OVERLAP_CHARS <= text.length; start += 7) expect(parts.some((part) => part.start <= start && part.end >= start + OVERLAP_CHARS)).toBe(true);
   });
 
@@ -39,15 +40,16 @@ describe("documentParts", () => {
 
   it("sees a gap, a part that is not there, and an end that is too early", () => {
     const text = "Some words of the text.\n".repeat(1500);
-    const parts = documentParts(text);
+    const parts = documentParts(text, SIZE);
     expect(partsCover(parts.filter(({ number }) => number !== 2), text)).toBe(false);
     expect(partsCover(parts.slice(1), text)).toBe(false);
     expect(partsCover(parts.slice(0, -1), text)).toBe(false);
     expect(partsCover([], text)).toBe(false);
   });
 
-  it("keeps the part small enough for one call", () => {
-    expect(PART_CHARS).toBeLessThanOrEqual(PART_LIMIT_CHARS);
+  // Nic, 2026-12-24: the limit of 8,000 characters came from the time limit of a call that does not stream.
+  it("gives one part for the whole document when no size is given", () => {
+    for (const [, text] of texts) expect(documentParts(text).map(({ start, end }) => [start, end])).toEqual([[0, text.length]]);
   });
 });
 
