@@ -30,6 +30,7 @@
 // read-page act task, and sends the same request: the messages, the schema, the vision model, and max_tokens
 // (readPageRequest). The value is the parsed reply. The vision runner (eval/vision-runner.ts) checks the lines.
 // POST /chat-probe streams one chat call with made-up scheme text (slice 13 Task 5). See eval/chat-probe.ts.
+// POST /transcribe-probe sends one made-up recording to Whisper (slice 13 Task 24). See eval/transcribe-probe.ts.
 // The runner sends the E3 context and submission, because the question set of E3 is in inputs/, which git ignores.
 // It reads only the bundled JSON. It never calls SchemeServe. It holds no case or client data. It logs nothing.
 
@@ -98,6 +99,7 @@ import type { Fact } from "../src/domain/ingest/facts";
 import { buildPageRequest, readBuildPageInput } from "../src/worker/prompts/build-page";
 import { buildPlanRequest, readBuildPlanInput } from "../src/worker/prompts/build-plan";
 import { chatProbeResponse } from "./chat-probe";
+import { transcribeProbeResponse } from "./transcribe-probe";
 import { READ_PAGE_SCHEMA, readPageInput, readPageRequest, VISION_MODEL } from "../src/worker/prompts/read-page";
 
 export type EvalEnv = ModelEnv;
@@ -504,6 +506,9 @@ export default {
         return json({ error: "bad_request", message: "The body must be JSON." }, 400);
       }
       return callE3(env, e3Body);
+    }
+    if (url.pathname === "/transcribe-probe") {
+      return request.method === "POST" ? transcribeProbeResponse(env, request) : json({ error: "method_not_allowed" }, 405);
     }
     if (url.pathname === "/e4") {
       if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
