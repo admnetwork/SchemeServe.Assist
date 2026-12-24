@@ -46,6 +46,8 @@ function messageText({ speaker, text, quote, chat }: Message): string {
   return `### ${speaker === "you" ? "You" : "Assist"}\n\n${body}`;
 }
 
+export const conversationText = (messages: readonly Message[]): string => (messages.length === 0 ? "No messages." : messages.map(messageText).join("\n\n"));
+
 export function feedbackReport({ comment, environment, at, messages, scheme, caseId, settings, sources }: FeedbackInput): string {
   return [
     "# Feedback on SchemeServe Assist",
@@ -61,7 +63,7 @@ export function feedbackReport({ comment, environment, at, messages, scheme, cas
     "## Comment",
     comment.trim() || "No comment.",
     "## Conversation",
-    ...(messages.length === 0 ? ["No messages."] : messages.map(messageText)),
+    conversationText(messages),
   ]
     .join("\n\n")
     .concat("\n");

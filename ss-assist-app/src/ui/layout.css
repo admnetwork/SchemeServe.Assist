@@ -582,6 +582,40 @@
   resize: vertical;
 }
 
+.feedback__field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+
+.feedback__choice label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.feedback__choice .composer__note {
+  margin: 0;
+}
+
+.feedback__show {
+  align-self: flex-start;
+}
+
+.feedback__whole {
+  max-height: 200px;
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 11px;
+}
+
 .feedback__actions {
   display: flex;
   flex-wrap: wrap;

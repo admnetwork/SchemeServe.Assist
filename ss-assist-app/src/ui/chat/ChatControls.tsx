@@ -4,6 +4,7 @@ import { ChatButton } from "./ChatButton";
 import type { ChatSettingsState } from "./chat-settings";
 import type { FeedbackControl } from "./FeedbackPanel";
 import { ModeSwitch } from "./ChatSettings";
+import type { ReportControl } from "./ReportPanel";
 import type { SourcesControl } from "./SourcesPanel";
 import type { ChatOffer } from "./useChat";
 
@@ -29,6 +30,7 @@ export type ChatControl = {
   // Fast or Deep, and the data choice. Absent when the message does not go to the chat.
   settings?: ChatSettingsState;
   feedback?: FeedbackControl;
+  report?: ReportControl;
   // The receiver of the message, when it is not the chat, or when a tool of the chat changed the view.
   to?: string;
 };

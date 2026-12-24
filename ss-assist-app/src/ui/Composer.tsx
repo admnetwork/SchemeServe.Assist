@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 import { ChangeChoice, CHAT_NOTE, ChatControls, type ChatControl } from "./chat/ChatControls";
 import { ChatSettings, DATA_CHOICE_NOTE } from "./chat/ChatSettings";
 import { useFeedbackPanel } from "./chat/FeedbackPanel";
+import { useReportPanel } from "./chat/ReportPanel";
 import { useSourcesPanel } from "./chat/SourcesPanel";
 import { useGrow } from "./useGrow";
 import { MicrophoneButton, MicrophoneLine } from "./voice/Microphone";
@@ -33,6 +34,7 @@ export function Composer({ draft, busy, onDraft, onSend, note, chat, voice }: Co
   const noteId = useId();
   const sources = useSourcesPanel(chat?.sources, input);
   const feedback = useFeedbackPanel(chat?.feedback, input);
+  const report = useReportPanel(chat?.report, input);
   const footNote = chat && !chat.change?.on ? CHAT_NOTE : COMPOSER_NOTE;
   // The note below the box. The microphone uses its place while it has something to say.
   const line = (text = footNote) => (voice ? <MicrophoneLine dictation={voice.dictation} asSpoken={voice.asSpoken} input={input} note={text} /> : <p className="composer__note">{text}</p>);
@@ -97,15 +99,17 @@ export function Composer({ draft, busy, onDraft, onSend, note, chat, voice }: Co
         {note ?? (toText && `${toText}.`) ?? ""}
       </p>
       {feedback.panel}
+      {report.panel}
       {sources.panel}
       {chat?.settings ? (
-        <ChatSettings settings={chat.settings} busy={chat.busy} line={line} to={to} sources={sources.button} feedback={feedback.button} input={input} />
+        <ChatSettings settings={chat.settings} busy={chat.busy} line={line} to={to} sources={sources.button} feedback={feedback.button} report={report.button} input={input} />
       ) : (
         <div className="composer__foot">
           {to}
           {line()}
           {sources.button}
           {feedback.button}
+          {report.button}
         </div>
       )}
     </form>

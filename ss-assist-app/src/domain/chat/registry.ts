@@ -5,6 +5,7 @@ import { readChecks } from "./tools/checks";
 import { readEndorsements, readLookups, readRatings } from "./tools/library";
 import { proposeScheme } from "./tools/propose-scheme";
 import { readQuestionSet } from "./tools/question-set";
+import { giveFeedback, reportProblem } from "./tools/report";
 import { readRules } from "./tools/rules";
 import { findScheme, openScheme, readOpenScheme } from "./tools/scheme";
 import { searchScheme } from "./tools/search";
@@ -23,6 +24,7 @@ export const CHAT_TOOLS: readonly AnyChatTool[] = Object.freeze([
   ...[testRules, compareVersions],
   makeAnswerSets,
   ...[proposeScheme],
+  ...[reportProblem, giveFeedback],
 ]);
 
 // The form that GLM 5.3 takes in tools[]. See src/worker/model.ts.

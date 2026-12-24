@@ -4,6 +4,7 @@ import type { ApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import { isAdmSuperUser } from "../client/claims";
 import type { Session } from "../client/session";
+import { sessionLog } from "../client/session-log";
 import type { Source } from "../domain/proposal";
 import { recordText } from "../domain/rule-test/case";
 import type { SchemeChoice } from "./FindScheme";
@@ -49,11 +50,15 @@ import { useQuoteWrite } from "./ingest/useQuoteWrite";
 import { knownValues } from "../domain/privacy/known-values";
 import { dockLine } from "./chat/chat-reply";
 import { useChatSettings } from "./chat/chat-settings";
-import { feedbackReport } from "./chat/feedback";
+import { conversationText, feedbackReport } from "./chat/feedback";
 import type { FeedbackControl } from "./chat/FeedbackPanel";
 import type { ChangeControl } from "./chat/ChatControls";
 import { DATA_CHOICE_NOTE } from "./chat/ChatSettings";
 import type { SourceItem } from "./chat/SourcesPanel";
+import type { ReportControl } from "./chat/ReportPanel";
+import { useForms } from "./chat/useForms";
+import { problemReport } from "../domain/session-log/report";
+import { BUILD_VERSION } from "./build-version";
 import { chatViews, type ChatPage } from "./chat/tool-handlers";
 import { useChat, type KnownCase } from "./chat/useChat";
 import { useSources } from "./chat/useSources";
@@ -800,6 +805,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     return unsentText();
   };
   const chatPage = useRef<ChatPage | undefined>(undefined);
+  // "Give feedback" and "Report a problem". A tool of the chat can open each one.
+  const forms = useForms();
   // The view that a tool of the chat opened. While it shows, the composer still sends to the chat, and not to the requests in
   // words of that view, and the box names its receiver. Temporary until Task 17, when the chat gets each message.
   const [viewByChat, setViewByChat] = useState<typeof view.kind | undefined>(undefined);
@@ -935,13 +942,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     ...(submissionNow() ? [{ name: "submission" as const, on: shares.submission !== 0, off: chatSettings.data !== "real" }] : []),
   ];
   // "Give feedback" (slice 13 Task 23, first part). The comment stays in page memory only.
-  const [comment, setComment] = useState("");
   const feedback: FeedbackControl = {
-    comment,
-    setComment,
+    ...forms.feedback,
     report: (at) =>
       feedbackReport({
-        comment,
+        comment: forms.feedback.comment,
         environment,
         at,
         messages: loop.messages,
@@ -949,6 +954,20 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         caseId: openCaseId,
         settings: chatSettings,
         sources: sourceItems.filter(({ on, off }) => on && !off).map(({ name }) => name),
+      }),
+  };
+  // "Report a problem" (slice 13 Task 23). It reads the log at the moment of use, and needs no model.
+  const report: ReportControl = {
+    ...forms.report,
+    report: (at, withConversation) =>
+      problemReport({
+        words: forms.report.words,
+        environment,
+        version: BUILD_VERSION,
+        at,
+        scheme: scheme.subject,
+        log: sessionLog(session),
+        conversation: withConversation ? conversationText(loop.messages) : undefined,
       }),
   };
   // The microphone of the composer (slice 13 Task 25). When the text goes to the chat, the audio has the rules of the chat: no
@@ -1105,6 +1124,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     tookView: setViewByChat,
     showCompare,
     openCaseById: openCaseByChat,
+    forms: forms.byTool,
     panels: {
       export: onExport ?? CHAT_VIEW_TEXT.needsScheme,
       "answer-sets": onSynthetic ?? CHAT_VIEW_TEXT.needsScheme,
@@ -1651,7 +1671,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         conversation={
           <Conversation environment={environment} messages={loop.messages} chat={chatOn} />
         }
-        composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, to: composer.to, offerOff: chatSettings.data === undefined, settings: composer.toChat ? chatSettings : undefined, change, sources: composer.toChat || chat.busy || chat.offer ? { items: sourceItems, set: sources.set, shareAll: sources.shareAll } : undefined, feedback } : undefined} />}
+        composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, to: composer.to, offerOff: chatSettings.data === undefined, settings: composer.toChat ? chatSettings : undefined, change, sources: composer.toChat || chat.busy || chat.offer ? { items: sourceItems, set: sources.set, shareAll: sources.shareAll } : undefined, feedback, report } : undefined} />}
         lastReply={lastReply}
         messageCount={1 + loop.messages.length}
         context={

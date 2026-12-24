@@ -15,6 +15,7 @@ import type { PersonalData } from "../privacy/known-values";
 import type { ListSchemeCasesRequest } from "../case/case-request";
 import type { CaseAnswer, CaseRecord } from "../rule-test/case";
 import type { InsurerNames } from "../rules/insurer-label";
+import type { ReportWords } from "../session-log/report";
 import type { RuleProblem } from "../rules/parse";
 import type { RulesViewState } from "../rules/filter";
 import type { Rule } from "../rules/types";
@@ -162,6 +163,10 @@ export type ChatViews = Readonly<{
   // answered is the question of the chat that the last message answers.
   // check reads the finished request of the scheme edit, without the context of the scheme. A text says why it must not go out.
   proposeScheme(words: readonly string[], answered?: string, check?: SentCheck): Promise<Shown<SchemeProposed>>;
+  // Open "Report a problem" with a draft of the words. kept is true when the words of the person stayed in place of the draft.
+  openReport(draft: ReportWords): Promise<Shown<{ kept: boolean }>>;
+  // Open "Give feedback".
+  openFeedback(): Promise<Shown<Readonly<Record<string, never>>>>;
 }>;
 
 // The proposal of a scheme edit. changes has a short name of each change, in order. blocked is true when an issue blocks its
