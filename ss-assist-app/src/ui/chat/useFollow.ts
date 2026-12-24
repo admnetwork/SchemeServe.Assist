@@ -18,6 +18,8 @@ export function useFollow(list: RefObject<HTMLElement>, count: number, on: boole
     };
     const observer = new ResizeObserver(toEnd);
     observer.observe(list.current);
+    // The message box grows with its text, and then the conversation gets less room.
+    observer.observe(box);
     box.addEventListener("scroll", onScroll, { passive: true });
     toEnd();
     return () => {

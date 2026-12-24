@@ -29,6 +29,8 @@ afterEach(() => {
 
 describe("the height of the message box", () => {
   it("grows with a long paste, and gets small again after Send", () => {
+    // jsdom says that it has field-sizing. This browser does not.
+    vi.stubGlobal("CSS", { supports: () => false });
     fakeLayout();
     render(<Page />);
     fireEvent.change(box(), { target: { value: "line\n".repeat(11) } });

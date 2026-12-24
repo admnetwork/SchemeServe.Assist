@@ -345,7 +345,15 @@
   background: var(--surface-input);
 }
 
+/* The box grows with its text, from two lines to 40% of the window, and then it scrolls. useGrow.ts does the same for a
+   browser with no field-sizing. */
 .composer__input {
+  box-sizing: border-box;
+  field-sizing: content;
+  min-height: calc(2 * 1.5em + 4px);
+  max-height: 40vh;
+  padding: 2px;
+  line-height: 1.5;
   resize: none;
   border: 0;
   background: transparent;

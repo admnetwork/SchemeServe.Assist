@@ -3,6 +3,7 @@ import { ChangeChoice, CHAT_NOTE, ChatControls, type ChatControl } from "./chat/
 import { ChatSettings, DATA_CHOICE_NOTE } from "./chat/ChatSettings";
 import { useFeedbackPanel } from "./chat/FeedbackPanel";
 import { useSourcesPanel } from "./chat/SourcesPanel";
+import { useGrow } from "./useGrow";
 import { MicrophoneButton, MicrophoneLine } from "./voice/Microphone";
 import type { Dictation } from "./voice/useDictation";
 
@@ -27,6 +28,7 @@ type ComposerProps = {
 // Enter sends. Shift+Enter adds a line. A typed reply is a message. It never confirms a proposal.
 export function Composer({ draft, busy, onDraft, onSend, note, chat, voice }: ComposerProps) {
   const input = useRef<HTMLTextAreaElement>(null);
+  useGrow(input, draft);
   const sendButton = useRef<HTMLButtonElement>(null);
   const noteId = useId();
   const sources = useSourcesPanel(chat?.sources, input);
