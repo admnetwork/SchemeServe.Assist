@@ -9,6 +9,7 @@ import { parseRunArgs, readLines, runCommand, type CommandIo, type E1Line } from
 import worker from "../worker";
 import { buildOf, loadE4, type E4Summary } from "./build";
 import { PASS_MARKS } from "./pass-marks";
+import { KEY_APPROVAL } from "./answer-key";
 import { savedScoreText, scoreSavedRun } from "./saved";
 
 // E4 offline: the runner, the eval Worker, and the fake AI binding. No test calls a real model.
@@ -156,7 +157,7 @@ describe("runCommand, the eval:e4 command offline", () => {
     const { ai, files, run, summary } = harness(ALL());
     await run();
     const { keyScore } = summary();
-    expect(keyScore.approved).toBeNull();
+    expect(keyScore.approved).toEqual(KEY_APPROVAL);
     expect(keyScore.matches.map(({ ref }) => ref)).toEqual(["Q1", "Q6", "Q10"]);
     expect(keyScore.built).toEqual({ of: 63, passed: 3 });
     // The plan leaves out each other section with a reason, but the two sections that it builds give none.

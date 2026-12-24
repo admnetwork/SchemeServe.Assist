@@ -86,7 +86,7 @@ describe("answer-key.md", () => {
     for (const { question, suggested } of OPEN_QUESTIONS) expect(sheet).toContain(`| ${question} | ${suggested} |`);
     for (const { question, ruling } of RULINGS) expect(sheet).toContain(`| ${question} | ${ruling} | Nic, 2026-12-24 |`);
     expect(sheet).toContain("## Not asked");
-    expect(sheet).toContain("The final approval of the whole key is open.");
+    expect(sheet).toContain("Nic approved this key on 2026-12-24.");
     for (const text of NOT_CHECKED) expect(sheet).toContain(`\n- ${text}`);
   });
 });
