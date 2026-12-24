@@ -346,6 +346,16 @@ describe("fromArdenRow", () => {
     ["a job summary", jobSummary()],
   ];
 
+  it("reads back a chat that stopped before its stream, with the status 499", () => {
+    const event: ModelCallEvent = {
+      ...common, workflow: "chat", kind: "model-call", jobId: JOB_ID, route: "chat", task: "chat", status: 499, model: "@cf/zai-org/glm-5.3", effort: "max", outcome: "stopped",
+      durationMs: 900, wallMs: 950, requestBytes: 400, responseBytes: 60, promptBytes: 380, rates: "2026-12-04",
+    };
+    const record = toArdenRecord(event, CALL_OPTIONS);
+    expect(record).toMatchObject({ requestPath: "/apps/assist/usage/chat", responseStatusCode: 499 });
+    expect(fromArdenRow(rowOf(record))).toEqual(event);
+  });
+
   it("reads back an uppercase id of the event in lowercase", () => {
     const event = { ...modelCall(), eventId: EVENT_ID.toUpperCase(), jobId: JOB_ID.toUpperCase() };
     expect(fromArdenRow(rowOf(recordOf(event)))).toEqual(modelCall());

@@ -243,6 +243,22 @@ describe("the figures", () => {
     );
   });
 
+  it("shows a chat in the report and in the CSV", () => {
+    const { report, of } = make([
+      makeCall(1, { route: "chat", task: "chat", workflow: "chat", effort: "max" }),
+      makeCall(2, { route: "chat", task: "chat", workflow: "chat", effort: "high", outcome: "stopped", status: 499 }),
+      makeSummary(3, { workflow: "chat", browserEvents: 2 }),
+    ]);
+    expect(report.siteWorkflows).toMatchObject([{ workflow: "chat", jobs: 1, jobsNotComplete: 0, modelCalls: 2 }]);
+    expect(report.jobs).toMatchObject([{ workflow: "chat", workflowSource: "measured", modelCalls: 2 }]);
+    expect(of("Cost for each site and workflow")).toMatchObject([{ Workflow: "chat", Jobs: "1" }]);
+    expect(of("Complete jobs")).toMatchObject([{ "Job id": JOB_A, Workflow: "chat" }]);
+    expect(of("Usage records").filter((row) => row.Kind === "model-call")).toMatchObject([
+      { Workflow: "chat", Task: "chat", "Outcome of the call": "ok" },
+      { Workflow: "chat", Task: "chat", "Outcome of the call": "stopped" },
+    ]);
+  });
+
   it("gives each complete job and each job that is not complete", () => {
     const { report, of } = make(EVENTS);
     expect(of("Complete jobs").map((row) => row["Job id"])).toEqual(report.jobs.map((job) => job.jobId));
