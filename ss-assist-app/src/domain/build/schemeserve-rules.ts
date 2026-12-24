@@ -234,7 +234,7 @@ export const SCHEMESERVE_RULES = [
   },
   {
     id: "reset-if-hidden",
-    text: "SchemeServe clears the answer of a conditional question when it hides.",
+    text: "A conditional question has Reset if hidden on. Core then sets it to its default value when it hides, and keeps the old answer when it has no default value.",
     source: { file: "build", section: "Default When the Specification Is Silent" },
     core: "SchemeServe.QuestionSetsApi/Models/QuestionSets/Question.cs:175, TableColumn.cs:29",
     calls: ["section"],

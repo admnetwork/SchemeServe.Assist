@@ -886,7 +886,7 @@ async function buildPageTask(body: Record<string, unknown>, model: Model): Promi
   const reply = await runModel(model, request);
   if ("status" in reply) return reply;
 
-  const parsed = parseSectionReply(reply.value);
+  const parsed = parseSectionReply(reply.value, { needsConditions: true });
   const issue = !parsed.ok ? UNREADABLE_BUILD_PAGE : isEmptyReply(parsed.reply) ? EMPTY_BUILD_PAGE : null;
   const result: BuildPageReply = { reply: parsed.ok && issue === null ? parsed.reply : null, model: reply.model, durationMs: reply.durationMs, issues: issue === null ? [] : [issue] };
   return { status: 200, body: result };

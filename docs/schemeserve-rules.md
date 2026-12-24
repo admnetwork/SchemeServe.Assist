@@ -96,7 +96,7 @@ These rules add to the words of the files, or differ from them:
 
 - `required-by-default`: the files make a follow-up question required when its trigger shows it. The build does the same since Task 31. Core does not check a hidden question (QA `BLL/InternalValidationServiceDataProcessor.cs:395-421`), so a hidden required question does not stop a quote. When Assist cannot build a condition, the question always shows. Code then makes it optional.
 - `required-by-default`, for columns: Core checks a required column of a `TableControl` also when the table has no rows, and it then refuses the quote. Core always checks the first row of a MultiPage (QA `BLL/InternalValidationServiceDataProcessor.cs:50-95`, `DAL/ValidationData.cs:152-155`, `:738-771`). So the rule keeps these columns optional, unless the MultiPage always has an item. A column that depends on another column of its table can be required. With no answer in the row, the condition is not true, so Core does not check the column.
-- `reset-if-hidden`: Core clears an answer to the default value only (QA `BLL/InternalValidationServiceDataProcessor.cs:268-276`). A built question has no default value, so only the quote form can clear the answer. The code of that form is not in the repositories that we read. Test it on dev.
+- `reset-if-hidden`: Core clears an answer to the default value only (QA `BLL/InternalValidationServiceDataProcessor.cs:270-276`). A built question has no default value, so only the quote form can clear the answer. The code of that form is not in the repositories that we read. Test it on dev.
 - `yes-no-suffix`: this is the default of Assist. The files ask for `YN` only "where the product follows that convention". A system ID in the specification wins.
 - `client-person-or-company`: the files say not to guess, and to ask the product owner. The build cannot stop to ask. So it uses `Client.CompanyName`, and the model names the doubt in `notBuilt`. The reason is in Core:
   - `Client.CompanyName` takes a name in one field, and Core uses it as the name of a new client.
@@ -116,12 +116,16 @@ A condition names the question that controls another one, and the answers that s
 | A question or a table | A question on any page | Yes |
 | A column | A column of the same table | Yes, for each row |
 | A column | A question outside a table | Yes, for all rows |
-| A question or a table | A column of a MultiPage | Yes, when one row matches |
+| A question or a table | A column of a MultiPage | Yes, when one row matches. No, when the MultiPage has a condition of its own. |
 | A question or a table | A column of a TableControl | No. Core never reads the row `_Row#0` of a TableControl (QA `BLL/InternalValidationServiceDataProcessor.cs:71-129`). |
 | A column | A column of another table | No. Core tests the row with the same number in the other table (QA `BLL/RuleEvaluationService.cs:69-78`). |
 
+- When a table hides, Core still tests the old answers in its rows (QA `BLL/RuleEvaluationService.cs:111-121`). A question outside the table would then show and stop the quote. So Assist does not build that condition when the table has a condition of its own.
+- Core never adds the row `_Row#0` of a TableControl. So it works out no condition of a column for that row, and it does not check the row. The quote form decides what shows there.
+- A column of a TableControl is always optional when a question outside the table controls it. With no row, Core tests the column one time, and a required column would stop the quote. Code sets this.
 - The controlling question can be a yes or no question, a Radio, a DropDown, a CheckBox with a tick, or a number.
 - A number condition is "is", "more than", or "at least". Core reads an empty number as 0 (QA `BLL/RuleEvaluationService.cs:381-405`), so "is 0" is not built.
+- "At least" works on a number, such as names behind a count. It does not work on a DropDown with an option such as "3+". For a DropDown, the model lists each answer.
 - "Less than" is not built. The editor shows `LESS_THAN` as "Less than or equal to", and Core compares with "less than". An empty number also matches it.
 - Core reads the text of an `EQUAL` test as a number or a date when it can (QSA `BLL/QuestionSetSerializerService.cs:881-899`). So an option with a digit or the name of a month gets a `REGEX` test.
 - Core tests a column in place of a question when the column has the same form name (QA `DAL/ValidationData.cs:797-811`). Assist does not build that condition.

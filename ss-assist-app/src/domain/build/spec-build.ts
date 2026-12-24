@@ -21,7 +21,7 @@ import { isMultiRow, loadOrDiscountType, parseControlType } from "../question-se
 import { buildNameIndex } from "../question-set/names";
 import type { ParseIssue } from "../question-set/parse";
 import type { Question, QuestionPage, QuestionSet } from "../question-set/types";
-import { askedConditions, conditionsSchema, readConditions, recordsOf, withConditions, type AskedCondition, type ConditionRecord, type ConditionsOfSection, type SpecCondition } from "./spec-conditions";
+import { CONDITION_REASON, askedConditions, conditionsSchema, readConditions, recordsOf, withConditions, type AskedCondition, type ConditionRecord, type ConditionsOfSection, type SpecCondition } from "./spec-conditions";
 import { MAX_INDEX_NAME_CHARS, MAX_PAGE_TITLE_CHARS, isIndexName, isIndexTitle } from "./spec-index";
 import { pageKey, type PlanPage } from "./spec-plan";
 import { resolveTable, type ColumnsOperation, type TableOperation, type TableSettingRecords } from "./spec-table";
@@ -87,11 +87,12 @@ export type SectionFailure =
 
 // The state of one section of a build. notBuilt of a built section is the reason for the part that it does not build.
 // conditions holds what the section asked for, and conditionRecords gives the state of each one. checks holds the results of
-// the checks on the set after the section.
+// the checks on the set after the section. A section that gives only conditions of unknown questions is not built, and it
+// also keeps them, so that no condition goes without a record.
 export type SectionState =
   | { sectionId: string; state: "not-run" }
   | { sectionId: string; state: "built"; items: BuiltItem[]; conditions?: AskedCondition[]; notBuilt: string | null; checks: CheckResult[] }
-  | { sectionId: string; state: "not-built"; reason: string }
+  | { sectionId: string; state: "not-built"; reason: string; conditions?: AskedCondition[] }
   | { sectionId: string; state: "failed"; failure: SectionFailure };
 
 // The pages of one build with their sections, both in plan order, and the set of the sections that are built so far.
@@ -215,12 +216,14 @@ function readOperation(value: unknown, path: string): Parsed<BuildChange> {
 
 // Read a section reply strictly: only operations, conditions, and notBuilt. Each operation is a change of a build op that a
 // slice 2 reader reads. notBuilt is a reason that is not blank, or null. A reply can leave out conditions, because the
-// saved replies of E4 before Task 31 have none. It never throws.
-export function parseSectionReply(value: unknown): { ok: true; reply: SectionReply } | { ok: false; issues: ParseIssue[] } {
+// saved replies of E4 before Task 31 have none. needsConditions is true for a reply of the model: with no such field, the
+// conditions would be lost with no record, so the reply does not parse. It never throws.
+export function parseSectionReply(value: unknown, { needsConditions = false } = {}): { ok: true; reply: SectionReply } | { ok: false; issues: ParseIssue[] } {
   try {
     if (!isObject(value) || Object.keys(value).some((key) => !REPLY_KEYS.includes(key)) || !Object.hasOwn(value, "operations") || !Object.hasOwn(value, "notBuilt")) {
       return { ok: false, issues: [{ path: "$", message: `expected an object with only ${REPLY_KEYS.join(", ")}` }] };
     }
+    if (needsConditions && !Object.hasOwn(value, "conditions")) return { ok: false, issues: [{ path: "$.conditions", message: "expected a list" }] };
     const { operations, conditions: given = [], notBuilt } = value;
     if (!Array.isArray(operations)) return { ok: false, issues: [{ path: "$.operations", message: "expected a list" }] };
     const read = operations.map((item, index) => readOperation(item, `$.operations[${index}]`));
@@ -243,8 +246,8 @@ function buildsNothing(operations: readonly BuildChange[]): boolean {
 }
 
 // True for a reply that builds nothing and gives no reason. The section must run again.
-export function isEmptyReply({ operations, notBuilt }: SectionReply): boolean {
-  return buildsNothing(operations) && notBuilt === null;
+export function isEmptyReply({ operations, conditions = [], notBuilt }: SectionReply): boolean {
+  return buildsNothing(operations) && conditions.length === 0 && notBuilt === null;
 }
 
 function isListed({ questionPageId: id }: QuestionPage): boolean {
@@ -355,7 +358,7 @@ function namesOf(items: readonly BuiltItem[]): Set<string> {
 }
 
 function conditionsOf({ pages }: Pick<SpecBuild, "pages">): ConditionsOfSection[] {
-  return pages.flatMap((page) => page.sections).flatMap((section) => (section.state === "built" && section.conditions !== undefined ? [{ sectionId: section.sectionId, conditions: section.conditions, own: namesOf(section.items) }] : []));
+  return pages.flatMap((page) => page.sections).flatMap((section) => ("conditions" in section && section.conditions !== undefined ? [{ sectionId: section.sectionId, conditions: section.conditions }] : []));
 }
 
 // The state of each condition that the sections asked for, in plan order, on the set of the build.
@@ -545,11 +548,15 @@ export function recordSection(build: SpecBuild, sectionId: string, outcome: Sect
   const fail = (failure: SectionFailure) => withState({ sectionId, state: "failed", failure });
   if ("failure" in outcome) return fail(outcome.failure);
   const { operations, conditions = [], notBuilt } = outcome.reply;
+  if (isEmptyReply(outcome.reply)) return fail({ kind: "empty-reply" });
   // A page with no question is not kept. The next section that builds adds the page.
-  if (buildsNothing(operations)) return notBuilt === null ? fail({ kind: "empty-reply" }) : withState({ sectionId, state: "not-built", reason: notBuilt });
-  const applied = applyAll(build.set, operations, sectionId, itemsAfter(build, sectionId));
+  const applied = applyAll(build.set, buildsNothing(operations) ? [] : operations, sectionId, itemsAfter(build, sectionId));
   if (applied.failed.length > 0) return fail({ kind: "not-applied", operations: applied.failed });
-  const asked = askedConditions(conditions, namesOf(applied.items), applied.set);
+  const asked = askedConditions(conditions, namesOf(applied.items), namesOf(build.pages.flatMap((page) => page.sections).flatMap(itemsOf)), applied.set);
+  // A section with no change can still give the condition of an earlier question. It then changes the set, so it is built.
+  if (applied.items.length === 0 && !asked.some(({ hasTarget }) => hasTarget)) {
+    return withState({ sectionId, state: "not-built", reason: notBuilt ?? CONDITION_REASON.section, ...(asked.length === 0 ? {} : { conditions: asked }) });
+  }
   const built = { sectionId, state: "built" as const, items: applied.items, ...(asked.length === 0 ? {} : { conditions: asked }), notBuilt };
   const set = withConditions(applied.set, conditionsOf(withState({ ...built, checks: [] })));
   const checks = checksOf(set, options);

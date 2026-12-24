@@ -179,7 +179,7 @@ describe("a condition on a table and its columns", () => {
     expect(inPlay(table(type), {}).required).toEqual([]);
   });
 
-  // Core never adds the row "_Row#0" of a TableControl (IVS:89-94), so it works out no condition for that row and does not
+  // Core never adds the row "_Row#0" of a TableControl (IVS:84-101), so it works out no condition for that row and does not
   // check it. questionsInPlay gives that row, so it is no proof there. Row 1 is the first row that both read.
   it("tests a column of a TableControl for a row after row 0", () => {
     const { shown } = inPlay(table("TableControl"), { "Trailers_LockYN_Row#1": "Yes", "Trailers_LockYN_Row#2": "No" });

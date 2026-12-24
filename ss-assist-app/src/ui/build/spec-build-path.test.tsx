@@ -55,7 +55,7 @@ it.skipIf(!inAssistRepo)("builds the E4 specification from the start card to the
   const run = async (_model: string, inputs: Record<string, unknown>) => {
     const { name } = (inputs.response_format as { json_schema: { name: string } }).json_schema;
     names.push(name);
-    return choicesReply(JSON.stringify(name === "build_plan" ? PLAN : REPLIES[next++]));
+    return choicesReply(JSON.stringify(name === "build_plan" ? PLAN : { conditions: [], ...REPLIES[next++] }));
   };
   const env = { DEPLOYMENT_ENV: "dev", AI_MODEL: "@cf/zai-org/glm-5.3", AI: { run } } as unknown as Env;
   const api = fakeFetch((url, init) => {

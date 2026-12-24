@@ -66,6 +66,8 @@ export const SPEC_BUILD_TEXT = {
   conditions: "Questions that show only for some answers",
   conditionsLead: "SchemeServe hides each of these for each other answer, and it then needs no answer. Compare them with the specification.",
   openConditions: "Conditions that Assist did not build",
+  lostConditions: "Conditions of a question that Assist does not know",
+  lostConditionsLead: "Assist cannot say which question each of these is for, so that question always shows. Look for a question of the section that is required and must not be. Make it optional and add its condition in SchemeServe after the import. These points do not block the import.",
   openConditionsLead: "Each of these questions always shows, and a person can leave it empty. These points do not block the import. Add the condition in SchemeServe after the import.",
   ruleNotes: "SchemeServe rules that the build does not follow",
   ruleNotesLead: "These points do not block the import. SchemeServe accepts them. Change them in SchemeServe after the import if you do not want them.",
@@ -80,7 +82,7 @@ export const SPEC_BUILD_TEXT = {
 // The condition in words: "MooringName shows when MooredYN is Yes."
 function conditionText({ target, question, test, answers }: ConditionRecord): string {
   const value = answers.join(" or ");
-  return `${target} shows when ${question} is ${test === "more-than" ? `more than ${value}` : test === "at-least" ? `${value} or more` : value}.`;
+  return `${target.trim() === "" ? "A question" : target} shows when ${question} is ${test === "more-than" ? `more than ${value}` : test === "at-least" ? `${value} or more` : value}.`;
 }
 
 const recordText = (record: ConditionRecord) => `${conditionText(record)}${record.state === "built" ? "" : ` Not built: ${record.reason}`}`;
@@ -438,7 +440,8 @@ function Review({ review: { tables, addedColumns, addedOptions, otherPages, empt
   const titleOf = (sectionId: string) => sections.find((section) => section.id === sectionId)?.title ?? sectionId;
   const conditionLists = [
     { label: SPEC_BUILD_TEXT.conditions, lead: SPEC_BUILD_TEXT.conditionsLead, records: conditions.filter(({ state }) => state === "built") },
-    { label: SPEC_BUILD_TEXT.openConditions, lead: SPEC_BUILD_TEXT.openConditionsLead, records: conditions.filter(({ state }) => state === "not-built") },
+    { label: SPEC_BUILD_TEXT.openConditions, lead: SPEC_BUILD_TEXT.openConditionsLead, records: conditions.filter((record) => record.state === "not-built" && record.hasTarget) },
+    { label: SPEC_BUILD_TEXT.lostConditions, lead: SPEC_BUILD_TEXT.lostConditionsLead, records: conditions.filter((record) => record.state === "not-built" && !record.hasTarget) },
   ];
   return (
     <section className="export-card" aria-labelledby={id}>
