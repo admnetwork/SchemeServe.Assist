@@ -21,7 +21,7 @@ describe("documentParts", () => {
     expect(parts.map(({ number }) => number)).toEqual(parts.map((_, index) => index + 1));
     for (const [index, part] of parts.entries()) {
       expect(part.end - part.start).toBeLessThanOrEqual(PART_LIMIT_CHARS);
-      expect(text.slice(part.start, part.end).isWellFormed()).toBe(true);
+      expect(text.slice(part.start, part.end)).not.toMatch(/\p{Surrogate}/u);
       if (index > 0) expect(parts[index - 1]!.end - part.start).toBeGreaterThanOrEqual(OVERLAP_CHARS);
     }
     if (text.length > PART_LIMIT_CHARS) expect(parts.length).toBeGreaterThan(1);
