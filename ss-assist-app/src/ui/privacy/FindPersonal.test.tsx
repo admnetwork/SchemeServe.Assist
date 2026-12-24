@@ -5,7 +5,7 @@ import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-f
 import { openSession } from "../../client/session";
 import { sessionLog } from "../../client/session-log";
 import { App } from "../App";
-import { FindPersonal } from "./FindPersonal";
+import { FindPersonal, pressGuard } from "./FindPersonal";
 
 // The panel that finds the personal data of a document (slice 13 Task 42). Each value is made up. No call goes to a model.
 
@@ -42,7 +42,11 @@ function paste(text: string) {
 const file = (name: string, text: string) => new File([text], name);
 const values = () => within(panel().getByRole("table", { name: "Personal data that Assist found" })).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent));
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  // The tests press faster than a person. The tests of the guard set the time of the product.
+  pressGuard.ms = 0;
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -151,6 +155,105 @@ describe("the result", () => {
     expect(within(await panel().findByRole("list", { name: "Parts not checked" })).getAllByRole("listitem")).toHaveLength(1);
     await act(async () => held.resolve(list(["Person", "Jane Testley"])));
     expect(values()).toEqual([["Phone", "07700 900123", "1", "Code"]]);
+  });
+});
+
+describe("a second press", () => {
+  const SEND = "Send the original text and find";
+  const AGAIN = "Send the parts that were not checked again";
+  const pass = () => new Promise((done) => setTimeout(done, 150));
+
+  it("on Send does not stop the search", async () => {
+    const held = deferred<Response>();
+    const api = server(() => held.promise);
+    await open(api);
+    paste(TEXT);
+    const send = button(SEND);
+    fireEvent.click(send);
+    fireEvent.click(send);
+    await waitFor(() => expect(acts(api)).toHaveLength(1));
+    expect(panel().getByText(/Assist has the answer for 0 of 1 part/)).toBeTruthy();
+    expect(acts(api)[0]!.init.signal!.aborted).toBe(false);
+  });
+
+  it("on Stop does not send the text again", async () => {
+    const api = server(() => new Promise<Response>(() => undefined));
+    await open(api);
+    paste(TEXT);
+    press(SEND);
+    await waitFor(() => expect(acts(api)).toHaveLength(1));
+    const stop = button("Stop");
+    fireEvent.click(stop);
+    fireEvent.click(stop);
+    await pass();
+    expect(acts(api)).toHaveLength(1);
+    expect(button(AGAIN)).not.toBe(stop);
+  });
+
+  it("directly after a change does nothing, on each button that then shows", async () => {
+    pressGuard.ms = 100;
+    const api = server(() => new Promise<Response>(() => undefined));
+    await open(api);
+    paste(TEXT);
+    press(SEND);
+    expect(acts(api)).toHaveLength(0);
+    await pass();
+    press(SEND);
+    press("Stop");
+    press("Remove the document");
+    await waitFor(() => expect(acts(api)).toHaveLength(1));
+    expect(acts(api)[0]!.init.signal!.aborted).toBe(false);
+    await pass();
+    press("Stop");
+    press(AGAIN);
+    press("Remove the document");
+    expect(acts(api)).toHaveLength(1);
+    await pass();
+    press(AGAIN);
+    await waitFor(() => expect(acts(api)).toHaveLength(2));
+  });
+
+  it("keeps the focus on Send, and moves it to the result at the end", async () => {
+    const held = deferred<Response>();
+    await open(server(() => held.promise));
+    paste(TEXT);
+    button(SEND).focus();
+    press(SEND);
+    expect(document.activeElement).toBe(button(SEND));
+    await act(async () => held.resolve(list(["Person", "Jane Testley"])));
+    await waitFor(() => expect(document.activeElement).toBe(panel().getByText(/The model answered for the one part/)));
+  });
+});
+
+describe("images and short lists", () => {
+  it("says before the choice that Assist reads no images, and joins the notice to the file input", async () => {
+    await open(server(() => list()));
+    const input = panel().getByLabelText("Document file");
+    const notice = document.getElementById(input.getAttribute("aria-describedby")!)!;
+    expect(notice.textContent).toMatch(/A DOCX file goes to the Assist Worker when you choose it/);
+    expect(notice.textContent).toMatch(/Assist reads no images/);
+  });
+
+  it("does not call the list whole when the text has the mark of an image", async () => {
+    await open(server(() => list(["Person", "Jane Testley"])));
+    paste("![]()\nJane Testley");
+    press("Send the original text and find");
+    expect((await panel().findByRole("alert")).textContent).toMatch(/not whole/);
+    expect(panel().getByText(/The text has the mark of 1 image/)).toBeTruthy();
+  });
+
+  it("says in each result that Assist reads no images", async () => {
+    await open(server(() => list(["Person", "Jane Testley"])));
+    paste(TEXT);
+    press("Send the original text and find");
+    expect((await panel().findByText(/The model answered for the one part/)).textContent).toMatch(/Assist reads no images/);
+  });
+
+  it("names a part of some length where the model listed very few values", async () => {
+    await open(server(() => list(["Person", "Jane Testley"])));
+    paste(`Jane Testley\n${"Made up words of the document.\n".repeat(60)}`);
+    press("Send the original text and find");
+    expect(await panel().findByText(/The model listed very few values in this part: 1 \(lines 1 to 6\d\)\./)).toBeTruthy();
   });
 });
 

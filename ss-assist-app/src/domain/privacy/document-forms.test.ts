@@ -13,6 +13,19 @@ describe("findDocumentForms", () => {
     ["Sort code: 12-34-56", "Sort code", "12-34-56"],
     ["sort code 01-02-03", "Sort code", "01-02-03"],
     ["| Sort code | 123456 |", "Sort code", "123456"],
+    ["sort code 12.34.56", "Sort code", "12.34.56"],
+    ["Sort code: 12/34/56", "Sort code", "12/34/56"],
+    ["acc: 12-345-678", "Account number", "12-345-678"],
+    ["Acc. Number: 123 45678", "Account number", "123 45678"],
+    ["IBAN GB85-TEST-1234-5612-3456-78", "IBAN", "GB85-TEST-1234-5612-3456-78"],
+    ["NI no QQ.12.34.56.C", "National Insurance number", "QQ.12.34.56.C"],
+    ["VAT 999-9999-73", "VAT number", "999-9999-73"],
+    ["V.A.T. 999999973", "VAT number", "999999973"],
+    ["Company registration number 9999 9991", "Company number", "9999 9991"],
+    ["his van is zz99 zzz", "Vehicle registration", "zz99 zzz"],
+    ["zz99 zzz (vehicle 1)", "Vehicle registration", "zz99 zzz"],
+    ["The van is ZZ99-ZZZ", "Vehicle registration", "ZZ99-ZZZ"],
+    ["dob 010280", "Date of birth", "010280"],
     ["pay 40-50-60 please", "Sort code", "40-50-60"],
     ["Account number: 12345678", "Account number", "12345678"],
     ["a/c no. 1234 5678", "Account number", "1234 5678"],
@@ -62,6 +75,8 @@ describe("findDocumentForms", () => {
     "Smith & Co 240000",
     "Build 20261224 of version 1.2.3",
     "There were 10 vans and at 10 the shop opens",
+    "we sent in10 day and up20 men",
+    "dob 320280 and part 010280",
     "Order 4111 1111 1111 1112",
     "IBAN GB73 TEST 1234 5612 3456 78",
     "BIC code is with Barclays",
@@ -72,8 +87,8 @@ describe("findDocumentForms", () => {
   });
 
   it("gives the same date the same id in another writing, also with a short year", () => {
-    const ids = findDocumentForms("DOB 01/02/1980. Born 1 February 1980. dob 01.02.80").map(({ id }) => id);
-    expect(ids).toHaveLength(3);
+    const ids = findDocumentForms("DOB 01/02/1980. Born 1 February 1980. dob 01.02.80. DOB 010280").map(({ id }) => id);
+    expect(ids).toHaveLength(4);
     expect(new Set(ids).size).toBe(1);
   });
 

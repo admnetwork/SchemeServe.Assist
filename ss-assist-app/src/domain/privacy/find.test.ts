@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { documentParts, findPersonal, isListWhole, OVERLAP_CHARS, parsePersonalItems, PART_CHARS, partsCover, PART_LIMIT_CHARS, type ModelItem } from "./find";
+import { documentParts, findPersonal, imageCount, isListWhole, isShortList, OVERLAP_CHARS, parsePersonalItems, PART_CHARS, partsCover, PART_LIMIT_CHARS, type ModelItem } from "./find";
 
 // The personal data of a document (slice 13 Task 42). Each value is made up.
 
@@ -68,6 +68,21 @@ describe("findPersonal", () => {
     expect(values(text, [{ kind: "Person", quote: "Jane Testley" }])).toEqual([["Person", "model", "Jane Testley", "JANE  TESTLEY", "Jane\nTestley"]]);
   });
 
+  it("finds a quote that the text holds over a hyphen and a line end, or over the cells of a table", () => {
+    expect(values("Jane Test-\nley signed.", [{ kind: "Person", quote: "Jane Testley" }])).toEqual([["Person", "model", "Jane Test-\nley"]]);
+    expect(values("Jane Made-\nUp signed.", [{ kind: "Person", quote: "Jane Made-Up" }])).toEqual([["Person", "model", "Jane Made-\nUp"]]);
+    expect(values("| Name | Jane | Testley |", [{ kind: "Person", quote: "Jane Testley" }])).toEqual([["Person", "model", "Jane | Testley"]]);
+    expect(findPersonal("Jane Test-\nleyson", [{ kind: "Person", quote: "Jane Testley" }]).refused).toHaveLength(1);
+  });
+
+  it("takes one initial only for a person, as a capital letter and a word of its own", () => {
+    const text = "J agrees. J. Testley and O'Jay met j at a J-shaped yard.";
+    expect(values(text, [{ kind: "Person", quote: "J" }])).toEqual([["Person", "model", "J", "J"]]);
+    expect(findPersonal(text, [{ kind: "Other", quote: "J" }]).refused).toHaveLength(1);
+    expect(findPersonal(text, [{ kind: "Person", quote: "7" }]).refused).toHaveLength(1);
+    expect(values("A shop. I asked A. about it.", [{ kind: "Person", quote: "A" }])).toEqual([["Person", "model", "A"]]);
+  });
+
   it("reads through the marks of Markdown", () => {
     const text = "**Jane** Testley of Testley \\& Sons";
     expect(values(text, [{ kind: "Person", quote: "Jane Testley" }, { kind: "Company", quote: "Testley & Sons" }])).toEqual([["Person", "model", "Jane** Testley"], ["Company", "model", "Testley \\& Sons"]]);
@@ -121,12 +136,29 @@ describe("findPersonal", () => {
 });
 
 describe("isListWhole", () => {
-  const one = { answered: [true, true], refused: 0, unread: 0 };
-  it("needs an answer for each part, no refused quote, and each page read", () => {
+  const one = { answered: [true, true], refused: 0, unread: 0, images: 0 };
+  it("needs an answer for each part, no refused quote, each page read, and no image", () => {
     expect(isListWhole(one)).toBe(true);
     expect(isListWhole({ ...one, answered: [true, false] })).toBe(false);
     expect(isListWhole({ ...one, answered: [] })).toBe(false);
     expect(isListWhole({ ...one, refused: 1 })).toBe(false);
     expect(isListWhole({ ...one, unread: 1 })).toBe(false);
+    expect(isListWhole({ ...one, images: 1 })).toBe(false);
+  });
+});
+
+describe("imageCount", () => {
+  it.each<[string, number]>([["![]()", 1], ["Text ![logo](a.png) and ![](data:image/png;base64,AAAA)", 2], ["<img src='a.png'>", 1], ["Wow! [a link](x)", 0], ["No image", 0]])("counts the image marks in %j", (text, count) => {
+    expect(imageCount(text)).toBe(count);
+  });
+});
+
+describe("isShortList", () => {
+  it("is true for a part of some length with very few values", () => {
+    expect(isShortList(400, 1)).toBe(false);
+    expect(isShortList(1500, 2)).toBe(true);
+    expect(isShortList(1500, 3)).toBe(false);
+    expect(isShortList(8000, 4)).toBe(true);
+    expect(isShortList(8000, 5)).toBe(false);
   });
 });
