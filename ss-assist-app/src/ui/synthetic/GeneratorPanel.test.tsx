@@ -207,3 +207,8 @@ describe("the generator panel", () => {
     expect(await panel().findByLabelText("Outcome")).toBeTruthy();
   });
 });
+
+it("has no box for instructions, because nothing reads them yet (Task 38)", async () => {
+  await openPanel();
+  expect(panel().queryByLabelText("Instructions")).toBeNull();
+});
