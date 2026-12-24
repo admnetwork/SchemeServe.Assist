@@ -276,9 +276,10 @@ it("names the number of open suggestions in the status", async () => {
 });
 
 it("gives no new try when the specification is too large for the call", async () => {
-  const api = await build(() => json(413, { error: "too_large", message: "Too large." }));
+  const api = await build(() => json(413, { error: "too_large", message: "Too large." }), heatingFails());
   await finished();
-  expect(screen.getByText(SUGGEST_TEXT.tooLarge, { exact: false })).toBeTruthy();
+  fireEvent.click(button(SUGGEST_TEXT.now));
+  await screen.findByText(SUGGEST_TEXT.tooLarge, { exact: false });
   expect(screen.queryByRole("button", { name: SUGGEST_TEXT.again })).toBeNull();
   expect(screen.queryByRole("button", { name: SUGGEST_TEXT.now })).toBeNull();
   fireEvent.click(button(`${SPEC_BUILD_TEXT.runAgain}: 3. Heating`));

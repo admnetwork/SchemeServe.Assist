@@ -141,7 +141,8 @@ The report gives these lists:
 - The found cases. A match needs only the main words of the case in the question or in the text of its table. So read each found question too.
 - The missed cases, and the cases that the build asks already.
 - The other suggestions, for a person to judge. Code cannot say if one is useful.
-- The suggestions that code dropped, each with its reason, and the notes about questions of the build.
+- The suggestions that code dropped, each with its reason. The list also gives the words of the model that are not in the specification, or the question that has the same words.
+- The notes about questions of the build.
 
 The time of the call is apart in the report. The saved score adds it to the time of the build for the 15-minute mark, because the person waits for it. The person can use the build before this call ends.
 

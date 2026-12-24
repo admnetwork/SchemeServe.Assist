@@ -1,0 +1,110 @@
+import { QUOTE_FOLDS, foldQuoteText } from "../ingest/facts";
+
+// The place in the specification of a quote that a model gave (slice 11 Task 34). A model copies the words of a rule, but it
+// can write other signs. So the compare gives no weight to:
+// - the kind of a quotation mark, an apostrophe, or a dash, and capital letters
+// - the Markdown signs ** and \, and an HTML entity in the place of its sign
+// - the white space, and the "|" between two cells
+// - the commas in a number, so "£50000" is "£50,000"
+// - quotation marks and one full stop at the ends of the quote.
+// Each word, each number, their order, and each other sign must be the same, with nothing left out. The caller shows the
+// text of the specification at the place, and never the quote.
+//
+// This compare is for a specification only. Data ingestion has its own compare (quoteFinder in facts.ts).
+
+// The compared text, with the place in the source of each of its characters.
+type Folded = { text: string; starts: number[]; ends: number[] };
+type Place = { start: number; end: number };
+
+const ENTITIES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", pound: "£", euro: "€", ndash: "-", mdash: "-", minus: "-", lsquo: "'", rsquo: "'", ldquo: '"', rdquo: '"', hellip: "…", bull: "•", ge: "≥", le: "≤", times: "×" };
+const ENTITY = /&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]{2,6}));/iy;
+// A backslash before a sign is Markdown.
+const ESCAPE = /\\(?=[!-/:-@[-`{-~])/y;
+
+function entityAt(text: string, at: number): { sign: string; length: number } | null {
+  ENTITY.lastIndex = at;
+  const found = ENTITY.exec(text);
+  if (found === null) return null;
+  const [all, decimal, hex, name] = found;
+  if (name !== undefined) return Object.hasOwn(ENTITIES, name) ? { sign: ENTITIES[name]!, length: all.length } : null;
+  const code = decimal === undefined ? Number.parseInt(hex!, 16) : Number(decimal);
+  return code > 0 && code <= 0x10ffff ? { sign: String.fromCodePoint(code), length: all.length } : null;
+}
+
+const plainSign = (sign: string) => sign.replace(/[‘’‚‛]/, "'").replace(/[“”„‟]/, '"').replace(/[‐-―−]/, "-").replace(/[\s|]/, " ").toLowerCase();
+
+function foldSigns(text: string): Folded {
+  // A list, because a read of a growing text on each step makes a long specification very slow.
+  const signs: string[] = [];
+  const [starts, ends]: [number[], number[]] = [[], []];
+  let at = 0;
+  while (at < text.length) {
+    ESCAPE.lastIndex = at;
+    // "2**3" keeps its signs, because it must not become another number.
+    const isBold = text.startsWith("**", at) && !/^\d\*\*\d/.test(text.slice(Math.max(at - 1, 0), at + 3));
+    if (isBold || ESCAPE.test(text)) {
+      at += isBold ? 2 : 1;
+      continue;
+    }
+    const entity = entityAt(text, at);
+    const source = entity?.sign ?? String.fromCodePoint(text.codePointAt(at)!);
+    const end = at + (entity?.length ?? source.length);
+    const sign = plainSign(source);
+    if (sign !== " " || (signs.length > 0 && signs.at(-1) !== " ")) {
+      signs.push(sign);
+      for (let unit = 0; unit < sign.length; unit += 1) {
+        starts.push(at);
+        ends.push(end);
+      }
+    }
+    at = end;
+  }
+  return { text: signs.join(""), starts, ends };
+}
+
+const THOUSANDS = /(?<![\d.,])\d{1,3}(?:,\d{3})+(?![\d]|,\d)/g;
+
+function withoutCommas({ text, starts, ends }: Folded): Folded {
+  const commas = new Set([...text.matchAll(THOUSANDS)].flatMap(({ 0: number, index }) => [...number].flatMap((sign, n) => (sign === "," ? [index + n] : []))));
+  const isKept = (_: unknown, index: number) => !commas.has(index);
+  return { text: text.split("").filter(isKept).join(""), starts: starts.filter(isKept), ends: ends.filter(isKept) };
+}
+
+const foldAll = (text: string) => withoutCommas(foldSigns(text));
+
+// A whole word or a whole number: with its minus sign, its decimals, and its percent sign.
+const WHOLE = /(?:(?<![\p{L}\p{N}])(?:-£?|\.)(?=\p{N}))?[\p{L}\p{N}]+(?:(?:(?<=\p{N})[.,](?=\p{N})|(?<=\p{L})'(?=\p{L}))[\p{L}\p{N}]+)*(?:(?<=\p{N}) ?%)?/gu;
+
+// The places that are inside a whole word or number. A quote cannot start or end there.
+function insideOf(text: string): Uint8Array {
+  const inside = new Uint8Array(text.length + 1);
+  for (const { 0: whole, index } of text.matchAll(WHOLE)) inside.fill(1, index + 1, index + whole.length);
+  return inside;
+}
+
+// The compare of facts.ts for the white space and for the marker of a definition list, and then the compare of the signs.
+function finderFor(text: string, fold: (typeof QUOTE_FOLDS)[number]): (quote: string) => Place | null {
+  const first = foldQuoteText(text, fold);
+  const all = foldAll(first.folded);
+  const inside = insideOf(all.text);
+  return (quote) => {
+    const words = foldAll(foldQuoteText(quote, fold).folded).text.replace(/^["' ]+/, "").replace(/["' ]*\.?["' ]*$/, "");
+    if (!/[\p{L}\p{N}]/u.test(words)) return null;
+    for (let at = all.text.indexOf(words); at !== -1; at = all.text.indexOf(words, at + 1)) {
+      const end = at + words.length;
+      if (inside[at] === 0 && inside[end] === 0) return { start: first.offsets[all.starts[at]!]!, end: first.offsets[all.ends[end - 1]! - 1]! + 1 };
+    }
+    return null;
+  };
+}
+
+export function specQuoteFinder(text: string): (quote: string) => Place | null {
+  const finders = QUOTE_FOLDS.map((fold) => finderFor(text, fold));
+  return (quote) => {
+    for (const find of finders) {
+      const place = find(quote);
+      if (place !== null) return place;
+    }
+    return null;
+  };
+}

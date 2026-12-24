@@ -66,6 +66,13 @@ describe("specQuoteFinder", () => {
     expect(text.slice(place.start)).toBe("over 1 dog.");
   });
 
+  it("reads a specification of a million characters in a short time", () => {
+    const text = "| R1 | Refer a **kennel** with over £50,000 of dogs &amp; cats |\n".repeat(16_000);
+    const startedAt = performance.now();
+    expect(specQuoteFinder(text)("over £5,000")).toBeNull();
+    expect(performance.now() - startedAt).toBeLessThan(10_000);
+  });
+
   it("does not fail on an entity with no character", () => {
     expect(specQuoteFinder("Refer &#99999999; dogs")("Refer &#99999999; dogs")).toEqual({ start: 0, end: 22 });
   });

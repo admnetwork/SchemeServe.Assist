@@ -107,7 +107,7 @@ export function suggestionsText({ state, error, durationMs, promptTokens, comple
     ...list("Missed cases", score.missed),
     ...list("Cases that the build asks already", score.inBuild),
     ...list("Other suggestions, for a person to judge", score.others.map(({ text, quote, reason }) => `"${text}" The rule: "${quote}" The model says: ${reason}`)),
-    ...list("Suggestions that code dropped", score.dropped.map(({ text, why }) => `"${text}": ${why}`)),
+    ...list("Suggestions that code dropped", score.dropped.map(({ text, why, same, quote }) => `"${text}": ${why}${same === undefined ? "" : `: "${same}"`}${quote === undefined ? "" : `. Not in the specification: "${quote}"`}`)),
     ...list("Notes about questions of the build", score.notes.map(({ text, note }) => `"${text}": ${note}`)),
   ];
 }

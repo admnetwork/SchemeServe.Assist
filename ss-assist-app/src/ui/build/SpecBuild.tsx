@@ -8,6 +8,7 @@ import type { ConditionRecord } from "../../domain/build/spec-conditions";
 import { isOpenSection, itemsOf, specReview, type SpecReview } from "../../domain/build/spec-result";
 import { specRuleNotes, type RuleNote } from "../../domain/build/spec-rule-notes";
 import type { SpecSection } from "../../domain/build/spec-sections";
+import { acceptedOf } from "../../domain/build/spec-suggest";
 import type { TableSetting } from "../../domain/build/spec-table";
 import { ALL_CHECKS } from "../../domain/checks/run-checks";
 import type { Question, QuestionSet, TableColumn } from "../../domain/question-set/types";
@@ -212,17 +213,19 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
         <>
           <SectionList spec={spec} conditions={review.conditions} sections={sections} off={off} onRunAgain={(id) => then(() => spec.runAgain(id))()} />
           {spec.corrections !== undefined && <SpecCorrection corrections={spec.corrections} sections={sections} off={off} canCorrectAgain={spec.canCorrectAgain} onCorrectAgain={then(spec.correctAgain)} />}
-          {spec.suggest !== undefined && (
+          {(spec.suggest !== undefined || spec.canSuggestAgain) && (
             <SpecSuggestions
               suggest={spec.suggest}
+              built={build.set}
+              isPart={sectionsOf(spec).some(isOpenSection)}
               suggested={result.suggested}
               set={result.build.set}
               sections={sections}
               off={off}
-              canTryAgain={spec.canSuggestAgain && !reading}
+              canLook={spec.canSuggestAgain && !reading}
               onAccept={spec.accept}
               onUndo={spec.undo}
-              onTryAgain={then(spec.suggestAgain)}
+              onLook={then(spec.suggestAgain)}
             />
           )}
           <Review review={review} notes={notes} sections={sections} />
@@ -254,7 +257,7 @@ function Status({ spec, sections, reasons, focus, off, onStop, onGoOn }: StatusP
               key={work.startedAt}
               live={false}
               startedAt={work.startedAt}
-              text={workText(work, sections)}
+              text={workText(work, sections, reasons)}
             />
           ) : (
             statusText(spec, counts, reasons)
@@ -278,9 +281,9 @@ function Status({ spec, sections, reasons, focus, off, onStop, onGoOn }: StatusP
   );
 }
 
-function workText(work: SpecWork, sections: readonly SpecSection[]): string {
+function workText(work: SpecWork, sections: readonly SpecSection[], reasons = 0): string {
   if (work.step === "plan") return SPEC_BUILD_TEXT.planning;
-  if (work.step === "suggest") return SUGGEST_TEXT.working;
+  if (work.step === "suggest") return `${SUGGEST_TEXT.working} ${reasons === 0 ? SUGGEST_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}`;
   const title = sections.find(({ id }) => id === work.sectionId)?.title ?? "";
   return work.step === "correct" ? CORRECTION_TEXT.working(work.round, work.n, work.of, title) : SPEC_BUILD_TEXT.building(work.n, work.of, title);
 }
@@ -288,7 +291,8 @@ function workText(work: SpecWork, sections: readonly SpecSection[]): string {
 function statusText(spec: SpecBuildState, counts: Counts, reasons = 0): string {
   const { plan, planProblems, build } = spec;
   if (build === undefined) return plan !== undefined ? SPEC_BUILD_TEXT.planReady : planProblems.length > 0 ? SPEC_BUILD_TEXT.noUsablePlan : SPEC_BUILD_TEXT.noPlan;
-  return `${progressText(spec, counts)} ${reasons === 0 ? SPEC_BUILD_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}`;
+  const open = (spec.suggest?.suggestions.length ?? 0) - acceptedOf(spec.suggest).length;
+  return `${progressText(spec, counts)} ${reasons === 0 ? SPEC_BUILD_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}${open === 0 ? "" : ` ${SUGGEST_TEXT.count(open)}`}`;
 }
 
 // How far the build is. The compare view shows it too (Task 17).

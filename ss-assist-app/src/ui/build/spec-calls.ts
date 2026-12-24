@@ -132,7 +132,10 @@ export async function correctionCall(send: FetchLike, signal: AbortSignal, input
 // The call that suggests the questions that the specification needs but does not ask for (spec-suggest.ts).
 export async function suggestCall(send: FetchLike, signal: AbortSignal, input: SuggestInput): Promise<{ outcome: SuggestOutcome; ended: boolean }> {
   const reply = await sendAct(send, { task: "build-suggest", ...input }, signal);
-  if (reply === null || reply.status !== 200) return { outcome: { failure: { kind: "call-failed", message: callFailureText(callFailure(reply)) } }, ended: reply?.status === 401 };
+  if (reply === null || reply.status !== 200) {
+    const failure = callFailure(reply);
+    return { outcome: { failure: failure.error === "too-large" ? { kind: "too-large" } : { kind: "call-failed", message: callFailureText(failure) } }, ended: reply?.status === 401 };
+  }
   const parsed = parseSuggestReply(bodyOf(reply).reply);
   return { outcome: parsed.ok ? { reply: parsed.reply } : { failure: { kind: "unreadable" } }, ended: false };
 }
