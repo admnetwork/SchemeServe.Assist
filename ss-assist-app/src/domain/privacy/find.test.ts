@@ -84,6 +84,26 @@ describe("findPersonal", () => {
     expect(values("ask rose about it", [{ kind: "Person", quote: "Rose" }])).toEqual([["Person", "model", "rose"]]);
   });
 
+  it.each([
+    ["Ms Vane agrees.", "Vane", "Ms Vane"],
+    ["third party was a mr t. okonjo", "t. okonjo", "mr t. okonjo"],
+    ["Mr. and Mrs. Pellworth own it.", "Pellworth", "Mr. and Mrs. Pellworth"],
+    ["Prof. Dr Jane Testley", "Jane Testley", "Prof. Dr Jane Testley"],
+    ["**Mrs** Testley", "Testley", "Mrs** Testley"],
+    ["Contact:\nMiss\nJane Testley", "Jane Testley", "Miss\nJane Testley"],
+  ])("adds the title before the name of a person: %j", (text, quote, whole) => {
+    expect(values(text, [{ kind: "Person", quote }])).toEqual([["Person", "model", whole]]);
+  });
+
+  it("adds no other word, and no title before a company", () => {
+    expect(values("They miss Jane Testley. Items Jane Testley", [{ kind: "Person", quote: "Jane Testley" }])).toEqual([["Person", "model", "Jane Testley", "Jane Testley"]]);
+    expect(values("Mr Pellworth Lettings", [{ kind: "Company", quote: "Pellworth Lettings" }])).toEqual([["Company", "model", "Pellworth Lettings"]]);
+  });
+
+  it("gives a name with its title one time, when the model lists it with and without the title", () => {
+    expect(values("Ms Vane agrees.", [{ kind: "Person", quote: "Vane" }, { kind: "Person", quote: "Ms Vane" }])).toEqual([["Person", "model", "Ms Vane"]]);
+  });
+
   it("gives a value one time, for two parts that list it and for code that finds it", () => {
     const text = "Jane Testley, jane@testley.example.com, ZE1 9ZZ";
     const items: ModelItem[] = [{ kind: "Person", quote: "Jane Testley" }, { kind: "Person", quote: "Jane Testley," }, { kind: "Other", quote: "jane@testley.example.com" }, { kind: "Address", quote: "ZE1 9ZZ" }];

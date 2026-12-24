@@ -122,6 +122,25 @@ describe("the result", () => {
     expect(values()).toEqual([["Person", "Jane Testley", "1", "Model"]]);
   });
 
+  // The first call and the automatic second call hit the time limit. The wait between them is 5 s.
+  it("shows a part whose calls hit the time limit as not checked, keeps the values of code, and can try again", { timeout: 25_000 }, async () => {
+    let late = true;
+    const api = server(() => (late ? json(502, { error: "unavailable" }) : list(["Person", "Jane Testley"])));
+    await open(api);
+    paste(TEXT);
+    press("Send the original text and find");
+    expect(await panel().findByText(/One part can take about 4 minutes/)).toBeTruthy();
+    const failed = await panel().findByRole("list", { name: "Parts not checked" }, { timeout: 15_000 });
+    expect(failed.textContent).toMatch(/not available, or it took too long/);
+    expect(acts(api)).toHaveLength(2);
+    expect(values()).toEqual([["Phone", "07700 900123", "1", "Code"]]);
+    late = false;
+    press("Send the parts that were not checked again");
+    await waitFor(() => expect(values()).toHaveLength(2));
+    expect(panel().queryByRole("alert")).toBeNull();
+    expect(acts(api)).toHaveLength(3);
+  });
+
   it("stops after a press, and says which parts were not checked", async () => {
     const held = deferred<Response>();
     await open(server(() => held.promise));

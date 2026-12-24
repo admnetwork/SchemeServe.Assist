@@ -48,6 +48,14 @@ describe("POST /apps/assist/api/act, task find-personal", () => {
     expect(body).toMatchObject({ items: null, issues: [{ id: "act:unreadable-personal", blocking: true }] });
   });
 
+  it.each([[platformError(408)], [platformError(504)], [new DOMException("late", "TimeoutError")]])("gives unavailable when the call hits the time limit", async (error) => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { status, body } = await post([{ error }]);
+    expect(status).toBeGreaterThanOrEqual(500);
+    expect(body.error).toBe("unavailable");
+  });
+
   it("makes no call for a body that is not valid, and logs no value of a body or a reply", async () => {
     const logs = ["log", "warn", "error", "info"].map((name) => vi.spyOn(console, name as "log").mockImplementation(() => undefined));
     const bad = await post([], { ...BODY, fileName: "Testley.pdf" });

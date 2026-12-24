@@ -25,6 +25,11 @@ describe("the find-personal prompt", () => {
     expect(findPersonalFixedPart()).toMatch(/exact copy/);
   });
 
+  it("says that a row label is no reference, and still asks to list a text in doubt", () => {
+    expect(findPersonalFixedPart()).toMatch(/the label or the number of a row/);
+    expect(findPersonalFixedPart()).toMatch(/When you are not sure, list the text/);
+  });
+
   it("reads a body with the text only", () => {
     expect(readFindPersonalInput({ task: "find-personal", text: "Jane" }, ["task"])).toEqual({ text: "Jane" });
     for (const body of [{ task: "find-personal" }, { task: "find-personal", text: " " }, { task: "find-personal", text: 3 }, { task: "find-personal", text: "Jane", name: "file.pdf" }, { task: "find-personal", text: "x".repeat(PART_LIMIT_CHARS + 1) }]) {
