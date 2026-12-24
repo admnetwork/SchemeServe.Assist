@@ -2,7 +2,7 @@
 // https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/
 // limit({ key }) resolves to { success }. The limit and the period are in wrangler.api.toml. The count is approximate,
 // and each Cloudflare location has its own.
-// The key is the id of the verified user. No log and no reply holds it.
+// The key is the id of the verified user. This check logs nothing.
 
 import type { AccessAllowed } from "./access";
 

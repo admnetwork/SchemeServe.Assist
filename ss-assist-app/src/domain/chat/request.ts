@@ -6,8 +6,9 @@ import type { ToolCall } from "./tool";
 
 export const CHAT_MODES = ["fast", "deep"] as const;
 
-// The most calls in one assistant message. The browser pauses a reply with more than about 20 calls, but that reply stays in
-// the history. So this limit is far above the pause, or the Worker would refuse each later message of that conversation.
+// The most calls in one assistant message. A reply stays in the history of the page. So this limit is far above the calls
+// of a usual reply, or the Worker would refuse each later message of that conversation. The page does not limit the calls of
+// one reply yet (slice 13 Task 20).
 export const MAX_CALLS_PER_MESSAGE = 200;
 
 export type ChatMode = (typeof CHAT_MODES)[number];
