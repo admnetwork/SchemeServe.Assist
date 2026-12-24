@@ -4,7 +4,7 @@ import { makeScenario } from "../../../test/synthetic";
 import { schemeRule } from "../../../test/outcome-scheme";
 import { generateAnswers } from "./answers";
 import type { GeneratorData } from "./make-sets";
-import { MAX_SECTION_ITEMS, submissionPlan } from "./submission-items";
+import { submissionPlan } from "./submission-items";
 
 // The answers of a made-up set as the units of a presentation (slice 13 Task 38). All names and values are made up.
 
@@ -21,9 +21,9 @@ const SET = setOf([
   page("Page2", [q("Claims", "TableControl", { text: "Previous claims", columns: [col("Amount", "Number", { required: true, text: "Amount" }), col("Settled", "Radio", { required: true, text: "Settled", options: yesNo() })] })]),
 ]);
 const dataOf = (set = SET, rules: GeneratorData["rules"]["rules"] = []): GeneratorData => ({ set, lookups: new Map(), notRead: [], rules: { rules, problems: [], insurerNames: new Map(), questionTexts: new Map(), choiceQuestions: new Set(["Listed"]), checkSources: {} } as unknown as GeneratorData["rules"] });
-const plan = (fixed: Record<string, string> = {}, set = SET, rules: GeneratorData["rules"]["rules"] = []) => {
+const plan = (fixed: Record<string, string> = {}, set = SET, rules: GeneratorData["rules"]["rules"] = [], maxItems?: number) => {
   const answers = generateAnswers(set, makeScenario({ fixed }));
-  return { answers, plan: submissionPlan(dataOf(set, rules), { answers }, { quoteType: "FirstPremium", fixed }) };
+  return { answers, plan: submissionPlan(dataOf(set, rules), { answers }, { quoteType: "FirstPremium", fixed }, maxItems) };
 };
 
 describe("submissionPlan", () => {
@@ -81,10 +81,13 @@ describe("submissionPlan", () => {
     expect(plan({}, set).plan.sections[0]!.items.map(({ label }) => label)).toEqual(["Value (Building Value)", "Value (Stock Value)"]);
   });
 
-  it("slices a long page, and leaves no answer out", () => {
-    const names = Array.from({ length: MAX_SECTION_ITEMS + 3 }, (_, index) => `Question${index + 1}`);
-    const { sections } = plan({}, setOf([page("Page1", names.map((name) => q(name, "Number", { required: true })))])).plan;
-    expect(sections.map(({ items }) => items.length)).toEqual([MAX_SECTION_ITEMS, 3]);
-    expect(new Set(sections.map(({ title }) => title)).size).toBe(2);
+  // Nic, 2026-12-24: the limit of 20 answers came from the time limit of a call that does not stream.
+  it("keeps a long page in one section, slices it at a given size, and leaves no answer out", () => {
+    const names = Array.from({ length: 23 }, (_, index) => `Question${index + 1}`);
+    const set = setOf([page("Page1", names.map((name) => q(name, "Number", { required: true }))), page("Page2", [q("Last", "Number", { required: true })])]);
+    expect(plan({}, set).plan.sections.map(({ items }) => items.length)).toEqual([23, 1]);
+    const { sections } = plan({}, set, [], 20).plan;
+    expect(sections.map(({ items }) => items.length)).toEqual([20, 3, 1]);
+    expect(new Set(sections.map(({ title }) => title)).size).toBe(3);
   });
 });
