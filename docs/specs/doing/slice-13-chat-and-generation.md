@@ -203,7 +203,7 @@ A switch in the composer sets the mode of the next message.
 | Deep | `max` | Hard questions about a scheme or a case. |
 
 - The browser keeps the last choice. It is a setting, so it can stay in browser storage.
-- Earlier calls at `max` that did not stream exceeded the limit of about 235 seconds. In the probe of 2026-12-24, a streamed reply ran for 933 seconds with no error. If a Deep reply fails in this way, Assist says so and offers Fast. It never changes the mode without the person.
+- Earlier calls at `max` that did not stream exceeded the limit of about 235 seconds. In the probe of 2026-12-24, a streamed reply ran for 933 seconds with no error. If a Deep reply stops before its end, Assist says so and offers Fast. It never changes the mode without the person.
 - A model task that the chat starts keeps its own effort in both modes. This applies to a scheme edit and to the mapping of a submission.
 
 ### Sources

@@ -206,13 +206,13 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** Spec [The model](slice-13-chat-and-generation.md#the-model). Add a probe route to the eval Worker. It uses made-up scheme text and no case data. Record the results in `docs/model-results.md`.
 
 **Acceptance criteria:**
-- [ ] The record answers five questions. Does `stream` work with `tools`? Can one reply hold text and several calls? Does a `tool` message work over three rounds? Does the last part of a stream hold the token counts? Does a stream at `max` pass 235 seconds?
-- [ ] The record has the time to the first words and the total time. It covers at least five runs at each of `max`, `high`, and `low`.
-- [ ] The record says which stream shape the adapter must read.
+- [x] The record answers five questions. Does `stream` work with `tools`? Can one reply hold text and several calls? Does a `tool` message work over three rounds? Does the last part of a stream hold the token counts? Does a stream at `max` pass 235 seconds?
+- [x] The record has the time to the first words and the total time. It covers at least five runs at each of `max`, `high`, and `low`.
+- [x] The record says which stream shape the adapter must read.
 
 **Verification:**
-- [ ] The agent runs the probe alone. The run gives a saved result.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] The agent runs the probe alone. The run gives a saved result.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** None
 

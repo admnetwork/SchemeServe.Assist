@@ -961,7 +961,7 @@ The probe asks if GLM 5.3 can carry the chat of slice 13 (Task 5). It has no sco
 | Item | Value |
 |---|---|
 | Model | `@cf/zai-org/glm-5.3` |
-| Method | `stream: true` with four function tools and `tool_choice` `auto`. No output cap. |
+| Method | `stream: true` with four function tools and `tool_choice` `auto`. The two long replies had no tools. No output cap. |
 | Run by | An agent session, through the eval Worker (`pnpm eval:chat-probe`). |
 | Prompt hash | `cbf14f354934c0b8695cb93b19424c84cb305e52a54c81770d32a5c529bc040e`. Long reply 2: `b40157dcf1392aaf8ab73c5e8591c2797ec0d23e3d6129123d12b2ce3cf3b9bb` |
 | Calls | 80, all ok: 15 answers, 15 conversations of 4 calls, 3 answers without the token option, and two long replies. Three smoke calls came before them. |
@@ -974,7 +974,7 @@ The scheme and each tool result are made up.
 
 | Question | Answer | Evidence |
 |---|---|---|
-| Does `stream` work with `tools`? | Yes | All 42 replies with a tool call that were long enough to measure came in parts, over 0.05 to 0.87 s. Three more replies had 14 tokens in one or two parts, which is too short to measure. In all 15 plain answers with tools on offer, the text came in many parts, about 30 for each answer. |
+| Does `stream` work with `tools`? | Yes | All 42 replies with a tool call that were long enough to measure came in parts, over 0.05 to 0.87 s. Three more replies had 14 tokens in one or two parts, which is too short to measure. The rule that leaves them out came after the run, so the saved summary still says "sometimes". In all 15 plain answers with tools on offer, the text came in many parts, about 30 for each answer. |
 | Can one reply hold text and several calls? | Yes | The first reply of all 15 conversations held a sentence and more than one call. |
 | Does a `tool` message work over three rounds? | Yes | All 15 conversations passed three rounds. Each one gave a code that only the last tool result held. |
 | Does the last part of a stream hold the token counts? | Yes | 77 of 77 streams with `stream_options.include_usage`, and 3 of 3 without it. |
