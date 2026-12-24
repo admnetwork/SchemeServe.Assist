@@ -136,6 +136,7 @@ const CASES: Record<RouteTask, () => Case> = {
     body: { style: "tidy", section: "Property", items: [{ id: "a1", label: "Roof", kind: "text", values: ["Slate"], row: null }], again: null },
     step: glm({}),
   }),
+  "find-personal": () => ({ body: { text: SUBMISSION }, step: glm({}), fields: { submissionChars: SUBMISSION_CHARS } }),
   echo: () => ({ body: { message: "Say hello", sources: [] }, step: glm("Hello.") }),
 };
 

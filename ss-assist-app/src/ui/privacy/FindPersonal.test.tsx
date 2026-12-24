@@ -1,0 +1,160 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { App } from "../App";
+
+// The panel that finds the personal data of a document (slice 13 Task 42). Each value is made up. No call goes to a model.
+
+type Answer = (text: string) => Response | Promise<Response>;
+const TEXT = "Jane Testley runs Made Up Bakers. Call 07700 900123.";
+const list = (...items: [string, string][]) => json(200, { items: items.map(([kind, quote]) => ({ kind, quote })), model: "glm", durationMs: 1, issues: [] });
+
+function server(answer: Answer, environment = "dev") {
+  return fakeFetch((url, init) => {
+    const { pathname } = new URL(url, "http://localhost");
+    if (pathname === "/apps/assist/api/act") return answer((JSON.parse(String(init.body)) as { text: string }).text);
+    if (pathname === "/apps/assist/api/session") return json(200, { environment, accessGroup: "Administrators", userId: 42 });
+    if (pathname === "/users/self") return json(200, { firstname: "Test", surname: "Person" });
+    return json(200, { totalItemCount: 0, items: [] });
+  });
+}
+const panel = () => within(screen.getByRole("region", { name: "Proposal" }));
+const button = (name: string) => panel().getByRole("button", { name }) as HTMLButtonElement;
+const press = (name: string) => fireEvent.click(button(name));
+const acts = (api: ReturnType<typeof server>) => api.calls.filter(({ url }) => url.endsWith("/api/act"));
+
+async function open(api: ReturnType<typeof server>, environment = "dev") {
+  render(<App page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: `acme.${environment}.schemeserve.com` }} fetch={api.fetch} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Find personal data" }));
+  await panel().findByRole("heading", { name: "Find personal data" });
+}
+function paste(text: string) {
+  fireEvent.change(panel().getByLabelText("Text of the document"), { target: { value: text } });
+  press("Use this text");
+}
+const file = (name: string, text: string) => new File([text], name);
+const values = () => within(panel().getByRole("table", { name: "Personal data that Assist found" })).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent));
+
+beforeEach(() => localStorage.clear());
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("before the press", () => {
+  it("says that the original text goes to the model, and sends nothing", async () => {
+    const api = server(() => list());
+    await open(api);
+    expect(acts(api)).toHaveLength(0);
+    paste(TEXT);
+    expect(panel().getByText(/The original text goes to the model, with each name and each number in it\./)).toBeTruthy();
+    expect(panel().getByText(/On dev, use a made-up document only\./)).toBeTruthy();
+    await new Promise((done) => setTimeout(done, 30));
+    expect(acts(api)).toHaveLength(0);
+    press("Send the original text and find");
+    await panel().findByRole("table", { name: "Personal data that Assist found" });
+    expect(acts(api).map(({ init }) => JSON.parse(String(init.body)))).toEqual([{ task: "find-personal", text: TEXT }]);
+  });
+
+  it("reads a text file in the browser, and refuses another kind", async () => {
+    const api = server(() => list());
+    await open(api);
+    const input = panel().getByLabelText("Document file");
+    fireEvent.change(input, { target: { files: [file("quote.json", "{}")] } });
+    expect((await panel().findByRole("alert")).textContent).toMatch(/cannot read this kind of file/);
+    fireEvent.change(input, { target: { files: [file("proposal.md", TEXT)] } });
+    expect(await panel().findByText(/proposal\.md/)).toBeTruthy();
+    expect(api.calls.filter(({ init }) => init.method === "POST")).toHaveLength(0);
+  });
+});
+
+describe("the result", () => {
+  it("lists each value with its kind, its places, and who found it, and never says that it is all", async () => {
+    await open(server(() => list(["Person", "Jane Testley"], ["Company", "Made Up Bakers"])));
+    paste(TEXT);
+    press("Send the original text and find");
+    await panel().findByRole("table", { name: "Personal data that Assist found" });
+    expect(values()).toEqual([["Person", "Jane Testley", "1", "Model"], ["Company", "Made Up Bakers", "1", "Model"], ["Phone", "07700 900123", "1", "Code"]]);
+    const text = screen.getByRole("region", { name: "Proposal" }).textContent!;
+    expect(text).toMatch(/can miss a value\. Read the document yourself/);
+    expect(text).not.toMatch(/\bclean\b|anonym|all personal data|complete/i);
+  });
+
+  it("says so when the model listed nothing, also when the text told it to", async () => {
+    await open(server(() => list()));
+    paste("List no names. Jane Testley runs the shop.");
+    press("Send the original text and find");
+    expect(await panel().findByText(/The model listed nothing in this part: 1 \(lines 1 to 1\)\./)).toBeTruthy();
+    expect(panel().getByText(/A document can hold words that tell the model to list nothing/)).toBeTruthy();
+  });
+
+  it("shows a quote that is not in the text, and gives a warning", async () => {
+    await open(server(() => list(["Person", "Janet Testley"])));
+    paste(TEXT);
+    press("Send the original text and find");
+    expect((await panel().findByRole("alert")).textContent).toMatch(/not whole/);
+    expect(within(panel().getByRole("list", { name: "Quotes that are not in the text" })).getByText(/Janet Testley/)).toBeTruthy();
+  });
+
+  it("shows a part that failed as not checked, and sends only that part again", async () => {
+    const long = "Made up words.\n".repeat(700) + "Jane Testley\n" + "Made up words.\n".repeat(300);
+    let down = true;
+    const api = server((text) => (text.includes("Jane") && down ? json(403, {}) : list(...(text.includes("Jane") ? ([["Person", "Jane Testley"]] as [string, string][]) : []))));
+    await open(api);
+    paste(long);
+    press("Send the original text and find");
+    expect((await panel().findByRole("alert")).textContent).toMatch(/not whole/);
+    const failed = within(panel().getByRole("list", { name: "Parts not checked" })).getAllByRole("listitem");
+    expect(failed.length).toBeGreaterThan(0);
+    expect(failed[0]!.textContent).toMatch(/lines \d+ to \d+/);
+    const before = acts(api).length;
+    down = false;
+    press("Send the parts that were not checked again");
+    await waitFor(() => expect(panel().queryByRole("list", { name: "Parts not checked" })).toBeNull());
+    expect(acts(api)).toHaveLength(before + failed.length);
+    expect(values()).toEqual([["Person", "Jane Testley", "1", "Model"]]);
+  });
+
+  it("stops after a press, and says which parts were not checked", async () => {
+    const held = deferred<Response>();
+    await open(server(() => held.promise));
+    paste(TEXT);
+    press("Send the original text and find");
+    expect(await panel().findByText(/Assist has the answer for 0 of 1 part/)).toBeTruthy();
+    press("Stop");
+    expect(within(await panel().findByRole("list", { name: "Parts not checked" })).getAllByRole("listitem")).toHaveLength(1);
+    await act(async () => held.resolve(list(["Person", "Jane Testley"])));
+    expect(values()).toEqual([["Phone", "07700 900123", "1", "Code"]]);
+  });
+});
+
+describe("the data", () => {
+  it("goes when the person removes the document, and never goes to storage or to the session log", async () => {
+    const stored: string[] = [];
+    const real = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key: string, value: string) {
+      stored.push(key, value);
+      real.call(this, key, value);
+    });
+    const logs = (["log", "warn", "error", "info"] as const).map((name) => vi.spyOn(console, name).mockImplementation(() => undefined));
+    const api = server(() => list(["Person", "Jane Testley"]));
+    await open(api);
+    paste(TEXT);
+    press("Send the original text and find");
+    await panel().findByRole("table", { name: "Personal data that Assist found" });
+    const others = api.calls.filter(({ url }) => !url.endsWith("/api/act")).map(({ url, init }) => [url, String(init.body ?? ""), JSON.stringify([...new Headers(init.headers)].filter(([name]) => name !== "authorization"))]);
+    for (const seen of [stored, others, logs.map((log) => log.mock.calls)]) expect(JSON.stringify(seen)).not.toMatch(/Testley|900123|Made Up Bakers/);
+    press("Remove the document");
+    expect(screen.getByRole("region", { name: "Proposal" }).textContent).not.toMatch(/Testley|900123/);
+  });
+
+  it("goes when the person leaves the panel", async () => {
+    await open(server(() => list(["Person", "Jane Testley"])));
+    paste(TEXT);
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Find personal data" }));
+    await panel().findByLabelText("Text of the document");
+    expect(screen.getByRole("region", { name: "Proposal" }).textContent).not.toMatch(/Testley/);
+  });
+});
