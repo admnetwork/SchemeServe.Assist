@@ -130,9 +130,9 @@ Read on 2026-12-23 and 2026-12-24. "Not stated" means that the source does not s
 | `readAllPages` already reads past the limit of 100 items that Ben met in Postman. | `src/client/paged-list.ts:62` |
 | The usage event has a closed list of workflows and tasks, and rates for tokens only. | `src/domain/usage/event.ts:17-35`, `rates.ts` |
 | The specification build of slice 11 cannot build a trigger or a risk group. It can build a table with its columns. | [Slice 11 plan](slice-11-build-from-specification-plan.md), Task 26 |
-| Cloudflare states that it does not train models on Workers AI content, and that it does not keep inputs or outputs after the reply. | [Data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/) |
+| Cloudflare states that it does not train models on Workers AI content. It states that it keeps inputs and outputs only as long as it needs them to process the request and deliver the response. Limited exceptions apply, for example for legal obligations. Read again on 2026-12-24. | [Data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/) |
 | AI Gateway logs and caches are an exception. They can keep content. | The same page |
-| The prompt cache keeps computed tensors of a prompt. How long it keeps them is not stated. | [Prompt caching](https://developers.cloudflare.com/workers-ai/features/prompt-caching/) |
+| The prompt cache stores the computed input tensors of a prompt, by default for some models. How long it keeps them is not stated. The probe of 2026-12-24 saw cached tokens on GLM 5.3. | [Prompt caching](https://developers.cloudflare.com/workers-ai/features/prompt-caching/) |
 | `PUT /datalookups/{id}` replaces every row and column of a lookup. PATCH is not implemented. | `DataLookupsApi/BLL/DataLookupService.cs`, `Replace` and `Update` |
 | Assist creates lookups today, but it has no route that changes one. | `src/client/allowlist.ts`, `WRITE_ROUTES` |
 | The first column of a lookup is its key. A duplicate key gives a 400. An `NVarChar` cell holds at most 4,000 characters. | `DataLookupsApi/DAL/DataLookupDb.cs:411-433`, `:463-510` |
@@ -270,7 +270,11 @@ The choice shows these limits in plain words: code finds the known values and th
 The choice also says where the data goes, and only what the source states:
 
 - Assist stores no case data and no client data on its server.
-- Cloudflare states that it does not train on the content, and that it does not keep the content after the reply.
+- Cloudflare states that it does not train on the content.
+- Cloudflare states that it keeps the content only as long as it needs it to give the reply. Limited exceptions apply, for example for legal duties.
+- Cloudflare can keep computed data of a prompt in a cache, and it does not state for how long.
+
+These statements on Cloudflare are from 2026-12-24. The two pages in [Facts](#facts) are their source.
 
 If the calls go through AI Gateway later, its logs and its cache must be off. If they are on, this text is false.
 
