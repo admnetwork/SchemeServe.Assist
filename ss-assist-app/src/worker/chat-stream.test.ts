@@ -77,9 +77,20 @@ describe("ChatStreamReader", () => {
     expect(endOf("")).toEqual({ end: "cut" });
   });
 
-  it("accepts a finish reason with no [DONE], and a [DONE] with no finish reason", () => {
+  it("accepts a finish reason with no [DONE]", () => {
     expect(endOf(read(textPart("Hello", "stop")))).toEqual({ end: "complete", calls: [] });
-    expect(endOf(read(textPart("Hello")) + SSE_DONE)).toEqual({ end: "complete", calls: [] });
+  });
+
+  // A second call that never came would be lost silently.
+  it("gives cut for a [DONE] with no finish reason", () => {
+    expect(endOf(read(textPart("Hello")) + SSE_DONE)).toEqual({ end: "cut" });
+    expect(endOf(read(callPart([{ index: 0, id: "a", name: "find_scheme", arguments: "{}" }])) + SSE_DONE)).toEqual({ end: "cut" });
+  });
+
+  it("gives cut for the finish reason length, with the text so far and no calls", () => {
+    const { end, reader } = readAll([bytes(read(textPart("Hel"), callPart([{ index: 0, id: "a", name: "find_scheme", arguments: '{"te' }], "length")) + SSE_DONE)]);
+    expect(end).toEqual({ end: "cut" });
+    expect(reader.text).toBe("Hel");
   });
 
   const first = { index: 0, id: "a", name: "find_scheme", arguments: "{}" };
@@ -87,7 +98,8 @@ describe("ChatStreamReader", () => {
   it.each<[string, unknown[]]>([
     ["no text and no call", [firstPart(), deltaPart({}, "stop")]],
     ["the finish reason tool_calls with no call", [textPart("Hello", "tool_calls")]],
-    ["the finish reason length", [textPart("Hello", "length")]],
+    ["the finish reason content_filter", [textPart("Hello", "content_filter")]],
+    ["an unknown finish reason", [textPart("Hello", "made_up")]],
     ["arguments that are not JSON", [callPart([{ ...first, arguments: '{"text": ' }], "tool_calls")]],
     ["arguments that are not an object", [callPart([{ ...first, arguments: "[1]" }], "tool_calls")]],
     ["no arguments", [callPart([{ index: 0, id: "a", name: "find_scheme" }], "tool_calls")]],

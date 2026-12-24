@@ -764,6 +764,41 @@ describe("workersAiModel chat", () => {
     expect(reports).toEqual([{ ...BASE, outcome: "unavailable", durationMs: 250, promptTokens: 600, completionTokens: 2, platformStatus: 504 }]);
   });
 
+  // The codes of https://developers.cloudflare.com/workers-ai/platform/errors/, and an HTTP status in the code field.
+  it.each<[unknown, ModelErrorKind, Record<string, number>, true | undefined]>([
+    [3040, "rate-limited", { platformCode: 3040 }, undefined],
+    [3036, "rate-limited", { platformCode: 3036 }, undefined],
+    [429, "rate-limited", { platformStatus: 429 }, undefined],
+    [502, "unavailable", { platformStatus: 502 }, undefined],
+    [503, "unavailable", { platformStatus: 503 }, undefined],
+    [504, "unavailable", { platformStatus: 504 }, true],
+    ["504", "unavailable", { platformStatus: 504 }, true],
+    [408, "unavailable", { platformStatus: 408 }, true],
+    [3007, "unavailable", { platformCode: 3007 }, true],
+    [5007, "failed", { platformCode: 5007 }, undefined],
+    [400, "failed", { platformStatus: 400 }, undefined],
+  ])("maps the code %s of an error part to %s", async (code, kind, detail, timedOut) => {
+    const { reports, reply } = start(fakeStream([sse(firstPart()), sse({ error: { message: "Synthetic platform text", code } })]));
+    const error = await reply.then(() => undefined, (reason: unknown) => reason);
+    expect(error).toMatchObject({ kind });
+    expect((error as ModelError).timedOut).toBe(timedOut);
+    expect(reports).toEqual([{ ...BASE, outcome: kind, durationMs: 250, promptTokens: 600, completionTokens: 0, ...detail }]);
+  });
+
+  it.each<[string, unknown, true | undefined]>([
+    ["a 504", platformError(504), true],
+    ["a TimeoutError", Object.assign(new Error("Synthetic"), { name: "TimeoutError" }), true],
+    ["a timeout text", new Error("AiError: 3007: Request timed out"), true],
+    ["a 503", platformError(503), undefined],
+    ["a rate limit", platformError(429, "Synthetic timeout text"), undefined],
+  ])("marks a time limit on the error, before and during the stream: %s", async (_, error, timedOut) => {
+    for (const step of [{ error }, fakeStream([sse(firstPart())], { error })]) {
+      const failure = await start(step).reply.then(() => undefined, (reason: unknown) => reason);
+      expect(failure).toBeInstanceOf(ModelError);
+      expect((failure as ModelError).timedOut).toBe(timedOut);
+    }
+  });
+
   it("says that the stream opened before the first text", async () => {
     const order: string[] = [];
     await start(fakeStream(COMPLETE), REQUEST, { onOpen: () => void order.push("open"), onText: (text) => void order.push(text) }).reply;
