@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createApiClient, type ApiFailureKind } from "../../client/api";
+import { createApiClient, type ApiClient, type ApiFailureKind } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
 import { getDataLookup } from "../../client/data-lookups";
 import { initialise, validateAll } from "../../client/quote";
@@ -119,8 +119,8 @@ export type AdjustTarget = {
 };
 
 // quoteType is FirstPremium for new business, Adjustment for an adjustment, and Renewal for a renewal. adjust is the
-// case of an adjustment or a renewal.
-type Loaded = { initialise: Initialise; set: QuestionSet; ratingFigures: Set<string>; quoteType: QuoteType; adjust: AdjustTarget | null };
+// case of an adjustment or a renewal. jobId is the usage job of the submission.
+type Loaded = { initialise: Initialise; set: QuestionSet; ratingFigures: Set<string>; quoteType: QuoteType; adjust: AdjustTarget | null; jobId: string };
 
 // The names of the questions of control type InceptionDate. Core sets the inception of the record from such an answer
 // (QA/BLL/CaseRecordCreationService.cs:510-520).
@@ -182,6 +182,8 @@ export type QuoteInput = {
   // The question set of the scheme. The proposed new client reads its Client.* questions (slice 5 Task 20).
   set: QuestionSet;
   adjustment?: AdjustmentQuote;
+  // The usage job of the submission, for the SchemeServe calls of the proposal (slice 14 Task 11).
+  jobId?: string;
 };
 
 // How a submission starts: the model mapping, the manual form with no model, a quote request with no model, or a fixed
@@ -443,7 +445,9 @@ function becauseOf(shown: ShownBecause, context: Parameters<typeof decisionView>
 }
 
 export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options) {
-  const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
+  // The client of a usage job (slice 14 Task 11). Each operation gets it at its start, with the job of its own
+  // submission, so a late call never sends the id of a later submission.
+  const clientOf = useCallback((jobId: string) => createApiClient(session, { fetch, jobId }), [session, fetch]);
   const environment = session.identity.environment;
   const [state, setState] = useState<IngestState>({ kind: "empty" });
   // The draft as the person and code set it. draft below is this draft without the answers that the person left out.
@@ -757,6 +761,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       openFacts,
       openRequestIssues,
       set: loaded.set,
+      jobId: loaded.jobId,
     };
     const adjust = loaded.adjust;
     if (adjust !== null) {
@@ -800,7 +805,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       // Only the reply of the latest check changes the state. A newer check owns the checking flag.
       const latest = () => isCurrent(own) && number === checkNumber.current;
       try {
-        const result = await validateAll(api, { requestId, schemeId: id, questionSetId, quoteType: target.quoteType }, answers);
+        const result = await validateAll(clientOf(target.jobId), { requestId, schemeId: id, questionSetId, quoteType: target.quoteType }, answers);
         if (!latest()) return;
         setChecking(false);
         if (!result.ok) {
@@ -820,7 +825,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         setFailure({ key: answersKey, text: `${INGEST_TEXT.checkFailed} ${INGEST_TEXT.unexpected}` });
       }
     },
-    [api, isCurrent],
+    [clientOf, isCurrent],
   );
 
   // The check by itself: once after the load, then after each change once no decision is open. A change waits
@@ -840,7 +845,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // Read one data lookup once, with GET. A second request for the same id gets the same read. The options go to the
   // lookup state of the rows, and the read becomes a source. Undefined when the lookup was not read.
   const readLookup = useCallback(
-    (id: number, own: number): Promise<string[] | undefined> => {
+    (api: ApiClient, id: number, own: number): Promise<string[] | undefined> => {
       const earlier = requested.current.get(id);
       if (earlier !== undefined) return earlier;
       setLookups((current) => new Map(current).set(id, { kind: "reading" }));
@@ -881,7 +886,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       requested.current.set(id, read);
       return read;
     },
-    [api, environment, isCurrent],
+    [environment, isCurrent],
   );
 
   // The model job (mapping-run.ts): read each data lookup that the curated context names, then extract, the units, and
@@ -891,11 +896,12 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       const set = target.set;
       const pages = withoutNeverShown(setBehaviour(set, target.quoteType)).behaviour.pages;
       const read = new Map<string, string[]>();
+      const api = clientOf(target.jobId);
       await Promise.all(
         namedLookupIds(pages).map(async (id) => {
           const number = Number(id);
           if (!Number.isSafeInteger(number) || number <= 0) return;
-          const options = await readLookup(number, own);
+          const options = await readLookup(api, number, own);
           if (options !== undefined) read.set(id, options);
         }),
       );
@@ -934,7 +940,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       // The effect of the check by itself sends the first check.
       setState({ kind: "ready", submission, loaded: target, review: { mapping: result.mapping, clef: result.clef, lookups: read, run: result } });
     },
-    [fetch, readLookup, isCurrent],
+    [fetch, clientOf, readLookup, isCurrent],
   );
 
   // Converts a PDF or a DOCX to text through the Worker (slice 5 Task 18). The drop then starts on the text.
@@ -960,6 +966,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       if (schemeId === undefined) return;
       clear();
       job.current = ownJob ?? openJob({ browserInputKind: submission.kind, browserInputChars: submission.characters });
+      const { jobId } = job.current;
+      const api = clientOf(jobId);
       lastAdjust.current = adjust;
       const own = token.current;
       const controller = new AbortController();
@@ -1055,7 +1063,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
           .catch(() => null);
         if (!isCurrent(own)) return;
         if (conventionRows !== null) setConventionRead({ read: conventionRows, readAt: new Date().toISOString() });
-        const target: Loaded = { initialise: defaults.data, set: parsed.set, ratingFigures: ratingFigureNames(parsed.set), quoteType, adjust };
+        const target: Loaded = { initialise: defaults.data, set: parsed.set, ratingFigures: ratingFigureNames(parsed.set), quoteType, adjust, jobId };
         if (mode === "model") {
           let mapped = submission;
           if (vision !== null) {
@@ -1089,7 +1097,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         fail(INGEST_TEXT.unexpected);
       }
     },
-    [api, fetch, schemeId, environment, clear, isCurrent, mapWithModel],
+    [clientOf, fetch, schemeId, environment, clear, isCurrent, mapWithModel],
   );
 
   // A misfit or a gate that appears after the review opened, for example after an answer brings a question into play,
@@ -1127,13 +1135,15 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
 
   // A FileLookup row reads its lookup once, with GET, when the row first shows.
   useEffect(() => {
+    if (!loaded) return;
     const own = token.current;
+    const api = clientOf(loaded.jobId);
     const controls = [...rows.map((row) => row.control), ...decisions.map((decision) => decision.control)];
     for (const control of controls) {
       if (control.kind !== "lookup" || control.lookupId === null) continue;
-      void readLookup(control.lookupId, own);
+      void readLookup(api, control.lookupId, own);
     }
-  }, [rows, decisions, readLookup]);
+  }, [loaded, rows, decisions, clientOf, readLookup]);
 
   // An answer of the person. An empty answer removes it, so the default counts again.
   const answer = useCallback((name: string, value: string) => {
@@ -1306,7 +1316,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         setDefaultsRead({ kind: "failed", text });
       };
       try {
-        const defaults = await initialise(api, schemeId, target.quoteType);
+        const defaults = await initialise(clientOf(target.jobId), schemeId, target.quoteType);
         if (!isCurrent(own)) return;
         if (!defaults.ok) {
           if (ended(defaults.kind)) return endedRef.current();
@@ -1326,7 +1336,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         failed(INGEST_TEXT.unexpected);
       }
     },
-    [schemeId, api, isCurrent],
+    [schemeId, clientOf, isCurrent],
   );
 
   // True when the read starts. The caller frees the result only then.

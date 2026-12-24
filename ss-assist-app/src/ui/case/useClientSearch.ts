@@ -125,10 +125,12 @@ type ClientSearchOptions = {
   session: Session;
   fetch: FetchLike;
   onSessionEnded: () => void;
+  // The usage job that the search belongs to. Absent for a search that is not part of a job.
+  jobId?: string;
 };
 
-export function useClientSearch({ session, fetch, onSessionEnded }: ClientSearchOptions) {
-  const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
+export function useClientSearch({ session, fetch, onSessionEnded, jobId }: ClientSearchOptions) {
+  const api = useMemo(() => createApiClient(session, { fetch, jobId }), [session, fetch, jobId]);
   const revision = session.identity.revision;
   // React state only.
   const [state, setState] = useState<ClientSearchState>(() => emptyState(revision));

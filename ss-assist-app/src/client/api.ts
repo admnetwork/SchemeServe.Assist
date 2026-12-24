@@ -1,3 +1,4 @@
+import { isGuid } from "../domain/usage/event";
 import { canSend } from "./allowlist";
 import type { FetchLike } from "./auth";
 import { isKnownBase } from "./environments";
@@ -102,6 +103,11 @@ const HEADER_SAFE = /^[\x20-\x7e]+$/;
 // The time limit of a write. A read has none. A save that never answers would keep the result "running" for ever.
 export const WRITE_TIMEOUT_MS = 120_000;
 
+// The header that Core uses as the CorrelationId of its Arden record of a call (SchemeServe.Core.Common/Constants.cs:8).
+export const CORRELATION_HEADER = "x-ss-correlationid";
+// The one switch of the header. Set it to false when a gateway refuses the header in a preflight.
+const SEND_CORRELATION_ID: boolean = true;
+
 function isTimeout(error: unknown): boolean {
   return error instanceof DOMException && error.name === "TimeoutError";
 }
@@ -162,8 +168,14 @@ export function withTrailingSlash(path: string): string {
 // Which error body a call reads: none, the body of a 400 (errorBody), or the body of any error status but 401 (errorText).
 type ErrorRead = "none" | "bad-request" | "any";
 
-export function createApiClient(session: Session, options: { fetch?: FetchLike } = {}): ApiClient {
+// jobId is the id of the usage job that the calls belong to (slice 14, The SchemeServe calls of a job). Each call of the
+// client sends it, also the second try after a 401. Make one client for each job, so that a late call keeps its id. With
+// no job id, or with a value that is not a GUID, the client sends no correlation header.
+export type ApiClientOptions = { fetch?: FetchLike; jobId?: string };
+
+export function createApiClient(session: Session, options: ApiClientOptions = {}): ApiClient {
   const send = options.fetch ?? defaultFetch;
+  const correlationId = SEND_CORRELATION_ID && isGuid(options.jobId) ? options.jobId : undefined;
 
   async function call<T>(
     method: Method,
@@ -225,6 +237,7 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     const token = tokenOf(session);
     if (!token) return { kind: "done", result: { ok: false, kind: "no-token" } };
     const headers: Record<string, string> = { accept: "application/json", authorization: `Bearer ${token}` };
+    if (correlationId !== undefined) headers[CORRELATION_HEADER] = correlationId;
     const init: RequestInit = { method, headers, redirect: "error", cache: "no-store" };
     if (method !== "GET") init.signal = AbortSignal.timeout(body instanceof RawFile && body.timeoutMs !== undefined ? body.timeoutMs : WRITE_TIMEOUT_MS);
     if (body instanceof RawFile) {

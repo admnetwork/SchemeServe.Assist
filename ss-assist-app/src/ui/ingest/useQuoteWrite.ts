@@ -171,13 +171,15 @@ const OPERATION_OF = { quote: "quote.create", adjustment: "quote.adjust", renewa
 const STATE_WORD = { done: "Done", held: "Held", failed: "Failed", "not run": "Not run", "outcome unknown": "Outcome unknown" } as const;
 
 export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer, ingest }: Options) {
-  const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
+  // The usage job of the submission (slice 14 Task 11). The steps of a run keep the client of the moment of Confirm.
+  const jobId = ingest.quote?.jobId;
+  const api = useMemo(() => createApiClient(session, { fetch, jobId }), [session, fetch, jobId]);
   const { environment, readOnly } = session.identity;
   const writable = !readOnly && environment !== "live";
-  const clientSearch = useClientSearch({ session, fetch, onSessionEnded });
+  const clientSearch = useClientSearch({ session, fetch, onSessionEnded, jobId });
   // The automatic search with the proposed name (slice 5 Task 20). It has its own state, so that it never replaces the
   // results of the person's own search in Find.
-  const autoClientSearch = useClientSearch({ session, fetch, onSessionEnded });
+  const autoClientSearch = useClientSearch({ session, fetch, onSessionEnded, jobId });
   const [client, setClient] = useState<ClientRow | null>(null);
   const [agent, setAgent] = useState<AgentRow | null>(null);
   const [agentSearch, setAgentSearch] = useState<AgentSearch>({ kind: "none" });
