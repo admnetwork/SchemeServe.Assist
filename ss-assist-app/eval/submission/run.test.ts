@@ -18,13 +18,19 @@ function valueOf({ kind, values }: Item, style: string): string {
   return kind === "number" && !value.includes(".") ? Number(value).toLocaleString("en-GB") : value;
 }
 
+function groupBy<T>(items: Iterable<T>, keyOf: (item: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const item of items) groups.set(keyOf(item), [...(groups.get(keyOf(item)) ?? []), item]);
+  return groups;
+}
+
 // The tidy form has a table for rows. The untidy form has the answers in the reverse order, and a list for each row.
 function write({ items, style }: { items: Item[]; style: string }) {
   const statement = (item: Item) => ({ text: `${item.label}${style === "tidy" ? ": " : " - "}${valueOf(item, style)}`, ids: [item.id] });
   const flat = items.filter(({ row }) => row === null);
-  const rows = Map.groupBy(items.filter(({ row }) => row !== null), ({ row }) => `${row!.table} ${row!.number}`);
+  const rows = groupBy(items.filter(({ row }) => row !== null), ({ row }) => `${row!.table} ${row!.number}`);
   if (style === "untidy") return [{ kind: "text", title: null, statements: flat.reverse().map(statement) }, ...[...rows].map(([title, own]) => ({ kind: "list", title, statements: own.reverse().map(statement) }))].filter(({ statements }) => statements.length > 0);
-  const tables = [...Map.groupBy(rows.values(), (own) => own[0]!.row!.table)].map(([title, list]) => {
+  const tables = [...groupBy(rows.values(), (own) => own[0]!.row!.table)].map(([title, list]) => {
     const head = [...new Set(list.flat().map(({ label }) => label))];
     return { kind: "table", title, head, rows: list.map((own) => head.map((label) => { const item = own.find((one) => one.label === label); return item ? { text: valueOf(item, style), ids: [item.id] } : { text: "", ids: [] }; })) };
   });

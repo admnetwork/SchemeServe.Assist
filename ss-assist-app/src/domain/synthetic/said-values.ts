@@ -51,7 +51,7 @@ function numberOf(match: RegExpMatchArray, text: string): Pick<Extract<Said, { k
   const value = Number(match[2]!.replace(/,/g, ""));
   const start = match.index!;
   const end = start + match[0].length;
-  const unit = match[1] ? "money" : null;
+  const unit: "money" | null = match[1] ? "money" : null;
   const suffix = (match[3] ?? match[4] ?? "").toLowerCase().replace(/\s/g, "");
   const unread = { numbers: [] as number[], unit };
   // A part of a code, a fraction, a range, or a time is not a number of its own.
