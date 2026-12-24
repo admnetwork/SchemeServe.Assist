@@ -118,13 +118,12 @@ describe("safeRule", () => {
 
   const formulaOf = (FormulaOne: string, testValue = "true") => safeRule(ruleOf(1, [{ type: "Formula", values: { FormulaOne }, testValue }], [REFER]));
 
-  // The question is about a secret, so each text, long number, and other date in the formula goes. The rest explains the rule.
+  // The question is about a secret, so each text and long number in the formula goes. The rest explains the rule.
   it.each([
     ['[ApiPassword] = "synthetic-secret"', '[ApiPassword] = "withheld"'],
     ["IF([PasswordPolicy_Value]='Weak', 1, 0) = 1", 'IF([PasswordPolicy_Value]="withheld", 1, 0) = 1'],
     ["[ApiPassword] = 12345678", '[ApiPassword] = "withheld"'],
     ["[ApiPassword] = 1.23456", '[ApiPassword] = "withheld"'],
-    ["[ApiToken] = #synthetic-secret#", '[ApiToken] = "withheld"'],
     ["[Header_Value] = 'Bearer synthetic-secret'", '[Header_Value] = "withheld"'],
   ])("holds back the values of the formula %s", (text, shown) => {
     const { rule, withheld } = formulaOf(text);
@@ -132,7 +131,7 @@ describe("safeRule", () => {
     expect(withheld.size).toBe(1);
   });
 
-  it.each(["[ApiPassword] = synthetic", "[ApiPassword] = 'synthetic", "[ApiPassword] & 'synthetic'", "[ApiPassword = synthetic] = 1", "MADEUP([ApiPassword])", "[ApiPassword] = 1a2b"])(
+  it.each(["[ApiPassword] = synthetic", "[ApiPassword] = #synthetic-secret#", "[ApiPassword] = 'synthetic", "[ApiPassword] & 'synthetic'", "[ApiPassword = synthetic] = 1", "MADEUP([ApiPassword])", "[ApiPassword] = 1a2b"])(
     "holds back the whole formula %s, because code cannot find each value in it",
     (text) => {
       const { rule, withheld } = formulaOf(text);

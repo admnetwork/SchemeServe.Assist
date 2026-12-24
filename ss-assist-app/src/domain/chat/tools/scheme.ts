@@ -112,7 +112,7 @@ const OPEN_NOW = "This scheme is open in the page now. The person can open anoth
 const OPENING_NOW = "The page opens a scheme now. It is not open yet, so no tool can read it. A result that names a scheme is about a scheme that was open before.";
 const NONE_NOW = "No scheme is open in the page now. A result that names a scheme is about a scheme that was open before.";
 
-const WRITTEN = "The page sent a write to SchemeServe after the earlier results. They can be out of date, so read again before you use them.";
+const WRITTEN = "The page sent a write or a check to SchemeServe after the earlier results. They can be out of date, so read again before you use them.";
 
 function openNow({ environment, scheme, opening }: ChatState, written = false): string {
   const note = scheme ? OPEN_NOW : opening ? OPENING_NOW : NONE_NOW;

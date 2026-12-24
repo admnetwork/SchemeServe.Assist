@@ -182,14 +182,14 @@ This phase changes the code only. A deployment to live still needs its enrolment
 6. The turn ends when the reply has no tool call, or when the person presses "Stop".
 
 The loop runs in the browser, because the browser makes every SchemeServe call.
-After 12 model calls in one turn, Assist pauses and shows "Continue". The same tool call with the same arguments twice in a turn also pauses it. For a read of the open scheme, this applies only when the scheme, the version, and the count of the writes are also the same.
+After 12 model calls in one turn, Assist pauses and shows "Continue". The same tool call with the same arguments twice in a turn also pauses it. For a read of the open scheme, the scheme, its version, and the count of the writes must also be the same. The opening state must be the same too: a scheme opens at that time, or none does. A check that uses a POST counts as a write.
 The pause protects the shared limit of 20 requests a minute. It is not a limit on the output of the model.
 
 ### What it feels like
 
 - The reply streams, and each tool call shows as one line, such as "Read 121 rules". The person can open the line to see the arguments and the result.
-- With each message, the page tells the model which scheme is open. It does so again in a turn after a change of the scheme or a write. It uses the tool `read_open_scheme`. This call does not show as a line, because it reads nothing from SchemeServe and the page shows the open scheme. If the model calls the tool itself, the call shows as a line.
-- After a write, the page tells the model that the earlier results can be out of date.
+- With each message, the page tells the model which scheme is open or opens. It does so again in a turn after a change of the scheme or a write. Before the first scheme opens, the page sends nothing about it, unless it sent a write after the last message. It uses the tool `read_open_scheme`. This call does not show as a line, because it reads nothing from SchemeServe and the page shows the open scheme. If the model calls the tool itself, the call shows as a line.
+- After a write or a check that uses a POST, the page tells the model that the earlier results can be out of date.
 - The chat can answer, ask, disagree, and suggest. It does not need an action to reply.
 - The chat remembers the whole conversation of the page.
 - The views follow the chat. A request about rules opens the rules view beside the reply.

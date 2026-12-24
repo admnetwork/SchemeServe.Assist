@@ -1,5 +1,7 @@
 import { DEV_TYPE_TABLE } from "../bundle/type-table";
 import { ACTION_NAMES, CONDITION_NAMES, itemNameHead, type RatingItemBody } from "../change/rating-names";
+import { lex } from "../formula/lexer";
+import { parseFormula } from "../formula/parse";
 import type { Rule, RuleAction, RuleCondition, RuleParameter } from "../rules/types";
 
 // Some rule actions and rating items call another service, and their parameters can hold a user name, a password, or a key.
@@ -15,6 +17,9 @@ import type { Rule, RuleAction, RuleCondition, RuleParameter } from "../rules/ty
 // 4. It names a question whose name looks like a secret, such as ApiPassword. Its type is known, so the name of the
 //    question stays, and only the value goes. A cyber scheme can refer on PasswordPolicy, and the model must explain that.
 //    The test value of a condition stays when the question set proves that the answer is one of a fixed list.
+// 5. It is a value for an Authorization header: it starts with Basic or Bearer. This holds for each name.
+// 6. It is a formula that names such a question, or that holds a text as in 5. The formula stays, with a mark in place of
+//    each text and long number. When Assist cannot parse the formula, the whole formula goes.
 // The rating engine reads a name with no regard to case (bundle/rating-lookups.ts), so each comparison does that too.
 
 export type ItemKind = "condition" | "action" | "rating condition" | "rating action";
@@ -42,7 +47,7 @@ const AUTHORISATION = /authori[sz]ation/i;
 const isSecretName = (name: string): boolean => SECRET_QUESTION.test(name) || AUTHORISATION.test(name);
 
 export const WITHHELD_NOTE =
-  "withheld is true where code held back parameters, the test value, or the value. They can hold a password or a key, or Assist does not know the type. Say so if the person asks about them.";
+  "withheld is true where code held back parameters, the test value, or the value. They can hold a password or a key, or Assist does not know the type. In a formula, the text \"withheld\" is in the place of a value. Say so if the person asks about them.";
 
 // True for a type whose parameters or value can hold a credential. typeId is the id of a rule type.
 export function withheldType(kind: ItemKind, name: string | null, typeId?: number): boolean {
@@ -52,11 +57,56 @@ export function withheldType(kind: ItemKind, name: string | null, typeId?: numbe
   return CALLS_BY_NAME.has(key) || CALLS_A_SERVICE.test(key) || isSecretName(key) || !KNOWN[kind].has(key);
 }
 
+const isAuthorisationValue = (text: string): boolean => /^\s*["']?\s*(?:basic|bearer)\s+\S/i.test(text);
+const holdsSecret = (formula: string): boolean => SECRET_QUESTION.test(formula) || /["']\s*(?:basic|bearer)\s+\S/i.test(formula);
+// True for a value that is too short to be a secret: empty, true, false, or a number of three digits or fewer.
+const isPlain = (text: string): boolean => /^\s*(?:true|false|[-\d.]*)\s*$/i.test(text) && text.replace(/\D/g, "").length <= 3;
+
+// The formula with a mark in place of each value that can be a secret. Null when the parser refuses the formula, because then
+// code cannot find each value. A date stays, because the parser refuses a date that is not real. The parser takes each text between "[" and "]" as a name, so an odd name also gives null.
+function safeFormula(formula: string): string | null {
+  // The parameter of a TableFormula starts with the name of the table: Table|formula.
+  const table = /^[\w .-]+\|/.exec(formula)?.[0] ?? "";
+  const text = formula.slice(table.length);
+  const read = lex(text);
+  if (!read.ok || !parseFormula(text).ok) return null;
+  let safe = "";
+  let end = 0;
+  for (const token of read.tokens) {
+    if (token.kind === "reference" && !/^[\w.# -]+$/.test(token.text)) return null;
+    const holds = token.kind === "text" ? token.value.trim() !== "" : token.kind === "number" && !isPlain(token.text);
+    if (!holds) continue;
+    const length = token.kind === "number" ? token.text.length : text.indexOf(text[token.position], token.position + 1) + 1 - token.position;
+    safe += `${text.slice(end, token.position)}"withheld"`;
+    end = token.position + length;
+  }
+  return table + safe + text.slice(end);
+}
+
+// A reference beside an operator, as in "[ApiToken] = x". A reason such as "The answer [Roof_Value] is not valid" has none.
+const LOOKS_LIKE_A_FORMULA = /\]\s*(?:=|<>|[<>]=|[+*&])|(?:=|<>|[<>]=|[+*&])\s*\[/;
+
+// The value as the model can see it. Null when all of it is held back. isFormula is true for a parameter that is a formula.
+function safeValue(value: string, isFormula = false): string | null {
+  if (isAuthorisationValue(value)) return null;
+  if (!holdsSecret(value)) return value;
+  return isFormula || LOOKS_LIKE_A_FORMULA.test(value) || parseFormula(value).ok ? safeFormula(value) : value;
+}
+
 const isFilled = (value: string | null): boolean => value !== null && value.trim() !== "";
 const hasSecretName = ({ name }: RuleParameter): boolean => name !== null && isSecretName(name);
 // The parameters that name a question or a column: QuestionName, QuestionName1, QuestionName2, ColumnName, and ColumnIndex.
 const namesQuestion = ({ name }: RuleParameter): boolean => /^(?:QuestionName\d*|ColumnName|ColumnIndex)$/i.test(name ?? "");
 const namesSecretQuestion = (parameter: RuleParameter): boolean => namesQuestion(parameter) && SECRET_QUESTION.test(parameter.value ?? "");
+
+const isFormulaParameter = ({ name }: RuleParameter): boolean => /^formula/i.test(name ?? "");
+
+function safeParameter(parameter: RuleParameter): RuleParameter[] {
+  if (parameter.value === null) return [parameter];
+  const value = safeValue(parameter.value, isFormulaParameter(parameter));
+  if (value === parameter.value) return [parameter];
+  return value === null ? [] : [{ ...parameter, value }];
+}
 
 // True when the set proves that the one question or column of a condition has a fixed list of answers.
 function isChoice({ parameters }: RuleCondition, choices: ReadonlySet<string>): boolean {
@@ -75,10 +125,13 @@ export function safeRule(rule: Rule, choices: ReadonlySet<string> = new Set()): 
   const withheld = new Set<RuleCondition | RuleAction>();
   const keep = <Item extends RuleCondition | RuleAction>(item: Item, holdsAll: boolean, choice = false): Item => {
     const holdsValue = !choice && item.parameters.some(namesSecretQuestion);
-    const parameters = holdsAll ? [] : item.parameters.filter((parameter) => !hasSecretName(parameter) && (!holdsValue || namesQuestion(parameter)));
-    const losesTest = (holdsAll || holdsValue) && "testValue" in item && isFilled(item.testValue);
-    if (!losesTest && !item.parameters.some((parameter) => !parameters.includes(parameter) && isFilled(parameter.value))) return item;
-    const safe = { ...item, parameters, ...(losesTest ? { testValue: null } : {}) };
+    const parameters = holdsAll ? [] : item.parameters.filter((parameter) => !hasSecretName(parameter) && (!holdsValue || namesQuestion(parameter))).flatMap(safeParameter);
+    const given = "testValue" in item ? item.testValue : null;
+    // The result of a formula about a secret can be the secret.
+    const isResult = item.parameters.some((parameter) => isFormulaParameter(parameter) && holdsSecret(parameter.value ?? ""));
+    const testValue = given === null || !isFilled(given) ? given : holdsAll || holdsValue || (isResult && !isPlain(given)) ? null : safeValue(given);
+    if (testValue === given && !item.parameters.some((parameter) => !parameters.includes(parameter) && isFilled(parameter.value))) return item;
+    const safe = { ...item, parameters, ...("testValue" in item ? { testValue } : {}) };
     withheld.add(safe);
     return safe;
   };
@@ -91,6 +144,23 @@ export function safeRule(rule: Rule, choices: ReadonlySet<string> = new Set()): 
 export function safeRatingItem(kind: "rating condition" | "rating action", { name, parameter, value, rangeMin, rangeMax }: RatingItemBody) {
   const head = itemNameHead(name);
   if (withheldType(kind, head)) return { name: head, withheld: true };
-  if (SECRET_QUESTION.test(name) || SECRET_QUESTION.test(parameter ?? "")) return { name, parameter: parameter ?? undefined, withheld: true };
-  return { name, parameter: parameter ?? undefined, value: value ?? undefined, rangeMin, rangeMax };
+  const isFormula = /^(?:table)?formula$/i.test(head);
+  const start = name.indexOf(":") + 1;
+  const tail = start === 0 ? "" : safeValue(name.slice(start), isFormula);
+  const shown = {
+    name: tail === null ? head : start === 0 ? name : name.slice(0, start) + tail,
+    parameter: parameter == null ? undefined : (safeValue(parameter, isFormula) ?? undefined),
+  };
+  const isSecret = holdsSecret(name) || holdsSecret(parameter ?? "") || tail === null || (parameter != null && shown.parameter === undefined);
+  if (isSecret && !isFormula) return { ...shown, withheld: true };
+  // The result of a formula about a secret can be the secret.
+  const keeps = (given: unknown): boolean => given == null || !isSecret || isPlain(String(given));
+  const safe = {
+    ...shown,
+    value: value == null || !keeps(value) ? undefined : (safeValue(value) ?? undefined),
+    rangeMin: keeps(rangeMin) ? rangeMin : undefined,
+    rangeMax: keeps(rangeMax) ? rangeMax : undefined,
+  };
+  const loses = safe.name !== name || safe.parameter !== (parameter ?? undefined) || safe.value !== (value ?? undefined) || safe.rangeMin !== rangeMin || safe.rangeMax !== rangeMax;
+  return loses ? { ...safe, withheld: true } : safe;
 }
