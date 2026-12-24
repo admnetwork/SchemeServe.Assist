@@ -156,6 +156,16 @@ The speech probe sends made-up recordings to Whisper (slice 13 Task 24). It need
 2. Start the local eval Worker in one terminal: `pnpm eval:worker`.
 3. Start the probe in a second terminal: `pnpm eval:transcribe-probe`. Add names of recordings to run only those.
 
+## Run the presentation evaluation
+
+This evaluation writes broker presentations with GLM 5.3 from made-up answer sets (slice 13 Task 38). The code of the product proves each text. It sends no data of a real scheme.
+
+1. Select Node 22: `nvm use 22`.
+2. Start the local eval Worker in one terminal: `pnpm eval:worker`.
+3. Start the run in a second terminal: `pnpm eval:submission --out ../inputs/eval-runs/<name>`.
+
+The default run writes each of the two sets in the tidy and in the untidy style, one time. Options: `--runs 3`, `--styles tidy`, `--only shop`. The folder gets the Markdown and the DOCX of each document, and one line for each document in `results.jsonl`. The line has the state of each section, the answers that failed, and the texts that no answer gives. It also has each call and its time. Read the documents too: the proof finds a wrong value, but it does not judge the English.
+
 ## Deploy by copy
 
 The Workers repo (`SchemeServe.CloudFlare.Workers`) deploys this package from `workers/ss-assist-app/`. CircleCI deploys it from `main` only. A deployed Worker name is `api` or `ui`, never `app`. Nic requests each real copy. Do not run the script into the Workers repo without that request.
@@ -232,6 +242,6 @@ After the merge, the workflow name changes from `ss-assist-ui` to `ss-assist-app
 
 ### What else the copy holds
 
-The copy includes `scripts/copy-to-workers.sh`, `scripts/copy-files.sh`, and the `copy:workers`, `eval:worker`, `eval:e1`, `eval:e4`, `eval:e5`, and `eval:e6` scripts in `package.json`, so that `package.json` stays identical. They do nothing useful in the Workers repo.
+The copy includes `scripts/copy-to-workers.sh`, `scripts/copy-files.sh`, and the `copy:workers`, `eval:worker`, `eval:e1`, `eval:e4`, `eval:e5`, `eval:e6`, and `eval:submission` scripts in `package.json`, so that `package.json` stays identical. They do nothing useful in the Workers repo.
 
 The copy includes `scripts/dev.mjs` and `scripts/dev-env.mjs`. They are for local dev only. In the Workers repo, `npm run dev` also looks for the `schemeserve-sandpit` keychain entry. Without that entry, it runs `wrangler dev --local` and the model is not available. A deploy does not use these scripts.

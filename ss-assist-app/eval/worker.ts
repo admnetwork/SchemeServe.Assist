@@ -29,6 +29,8 @@
 // "<name>~page-<n>" (slice 5 Task 18c, review R2 of 2026-11-28). The Worker reads the body with the checks of the
 // read-page act task, and sends the same request: the messages, the schema, the vision model, and max_tokens
 // (readPageRequest). The value is the parsed reply. The vision runner (eval/vision-runner.ts) checks the lines.
+// POST /submission is the write-submission task of the act route, with no access check (slice 13 Task 38). It takes no other
+// task. The runner (eval/submission/run.ts) makes the answers up and proves the text.
 // POST /chat-probe streams one chat call with made-up scheme text (slice 13 Task 5). See eval/chat-probe.ts.
 // POST /transcribe-probe sends one made-up recording to Whisper (slice 13 Task 24). See eval/transcribe-probe.ts.
 // The runner sends the E3 context and submission, because the question set of E3 is in inputs/, which git ignores.
@@ -98,6 +100,7 @@ import { clefItems, type E3Cases } from "./e3/score";
 import type { Fact } from "../src/domain/ingest/facts";
 import { buildPageRequest, readBuildPageInput } from "../src/worker/prompts/build-page";
 import { buildPlanRequest, readBuildPlanInput } from "../src/worker/prompts/build-plan";
+import { act } from "../src/worker/routes/act";
 import { chat } from "../src/worker/routes/chat";
 import { chatProbeResponse } from "./chat-probe";
 import { transcribeProbeResponse } from "./transcribe-probe";
@@ -492,6 +495,12 @@ export default {
     if (url.pathname === "/chat") {
       const reply = await chat(request, { ...env, DEPLOYMENT_ENV: "dev" }, "local", workersAiModel(env));
       return "stream" in reply ? new Response(reply.stream, { headers: { "content-type": "text/event-stream" } }) : json(reply.body, reply.status);
+    }
+    if (url.pathname === "/submission") {
+      const body: unknown = await request.clone().json().catch(() => null);
+      if ((body as { task?: unknown } | null)?.task !== "write-submission") return json({ error: "bad_request", message: "The task must be write-submission." }, 400);
+      const reply = await act(request, { ...env, DEPLOYMENT_ENV: "dev" }, "local", workersAiModel(env), workersAiDecider(env));
+      return json(reply.body, reply.status);
     }
     if (url.pathname === "/chat-probe") {
       if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
