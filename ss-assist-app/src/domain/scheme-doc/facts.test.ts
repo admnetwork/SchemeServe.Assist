@@ -4,6 +4,9 @@ import { rawRule, validSet } from "../../../test/chat-reads";
 import schemeRules from "../../../test/fixtures/rules/scheme-rules.json";
 import { endorsement, http, noteFor, notesLookup, ofKind, ok, ratingEntry, rawRating, readsWith, refer, template } from "../../../test/scheme-facts";
 import type { ReadResult } from "../chat/tool";
+import { ACTURIS_FIXTURES, baseSet, loadActurisFixture } from "../../../test/acturis-units";
+import { buildFromUnits } from "../build/acturis-build";
+import { NO_CHOICES } from "../build/choices";
 import { DEV_TYPE_TABLE } from "../bundle/type-table";
 import { parseQuestionSet } from "../question-set/parse";
 import { summarizeQuestionSet } from "../question-set/summary";
@@ -519,6 +522,7 @@ describe("the mark of a condition", () => {
     ["a column of a question with a charge", { type: "Get Table Column (by name)", values: { QuestionName: "StockItems", ColumnName: "Value" }, testValue: "5000" }, "none"],
     ["a column index of a question with a charge", { type: "Get Table Column", values: { QuestionName: "StockItems", ColumnIndex: "2" }, testValue: "5000" }, "none"],
     ["a formula of a question with a charge", formula("[StockItems_Row#1_Value] > 5000"), "none"],
+    ["a pattern, whose brackets are no reference", { ...NORMAL, operator: "Regular_Expression", testValue: "^[A-Z]+$" }, "none"],
     ["the amount of a charge", { type: "Get Answer", values: { QuestionName: "StockCharge" }, testValue: "3" }, "commercial"],
     ["a question of the Calculation group", { type: "Get Answer", values: { QuestionName: "Hazard" }, testValue: "3" }, "commercial"],
     ["a rating figure", { type: "Get Answer", values: { QuestionName: "SiteTotal" }, testValue: "3" }, "commercial"],
@@ -590,6 +594,81 @@ describe("the mark of a trigger", () => {
   ])("is decided for %s", (_name, over, reason) => {
     const { insurer, internal } = triggerOf(over);
     expect([insurer, internal ?? "none"]).toEqual(["any", reason]);
+  });
+});
+
+// A money word in the name of a question makes a test commercial only when the test can show a figure.
+describe("the mark of a test of a question with a money word in its name", () => {
+  const { units } = loadActurisFixture(ACTURIS_FIXTURES.commercialCombined);
+  const { set: combined } = buildFromUnits({ units, base: baseSet(), choices: NO_CHOICES });
+  const BOTH = { questionSet: ok(combined), publishedSet: ok(combined) };
+  const FEE = "EntertainmentActivityIsAFeeChargedForThisActivity1";
+  const ofFee = (testValue: string, operator = "Equal_To"): Part => ({ type: "Get Multipage Child (by name)", values: { QuestionName: "Trade", ColumnName: FEE }, testValue, operator });
+
+  it("has the fee questions in the Commercial Combined workbook", () => {
+    const trade = combined.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === "Trade");
+    expect(trade?.columns.filter(({ formName }) => formName?.includes("IsAFeeCharged"))).toHaveLength(20);
+  });
+
+  it.each([
+    ["Yes", "Equal_To", "none"],
+    ["No", "Not_Equal_To", "none"],
+    ["", "Equal_To", "none"],
+    ["", "Not_Equal_To", "none"],
+    ["Yes, No", "Contained_In_List", "none"],
+    ["50", "Greater_Than", "commercial"],
+    ["Yes 5", "Contains", "commercial"],
+    ["\u00bd", "Equal_To", "commercial"],
+    ["\u00a3", "Contains", "commercial"],
+    ["^[A-Z]+$", "Regular_Expression", "commercial"],
+    ["Synthetic fees", "In_File", "commercial"],
+    ["[Trade_Row#1_TradeBusinessDescription]", "Equal_To", "commercial"],
+    [`Trade_${FEE}`, "Equal_To", "commercial"],
+  ])("is decided for the value %j with %s", (value, operator, reason) => {
+    expect(reasonOf([ofFee(value, operator)], [REFER], BOTH)).toBe(reason);
+  });
+
+  it("is not commercial for the digit of a row count or of a column index", () => {
+    const rows = (testValue: string): Part => ({ type: "Table Row Count", values: { QuestionName: "Trade" }, operator: "Greater_Than", testValue });
+    const cell = (testValue: string): Part => ({ type: "Get Multipage", values: { QuestionName: "Trade", ColumnIndex: "12" }, testValue });
+    expect(reasonOf([rows("3")], [REFER], BOTH)).toBe("none");
+    expect(reasonOf([cell("Yes")], [REFER], BOTH)).toBe("none");
+    // The base of the index is not known, so the value 50 can be a fee.
+    expect(reasonOf([cell("50")], [REFER], BOTH)).toBe("commercial");
+    const named = ok(set((made) => void (made.questionPages[0].questions[2].formName = "AgreedFees")));
+    expect(reasonOf([{ type: "Table Row Count", values: { QuestionName: "AgreedFees" }, testValue: "3" }], [REFER], { questionSet: named, publishedSet: named })).toBe("none");
+  });
+
+  it("is commercial for a formula, and for an answer that a rule sets", () => {
+    expect(reasonOf([{ type: "Formula", values: { FormulaOne: `[Trade_Row#1_${FEE}] = "Yes"` }, testValue: "True" }], [REFER], BOTH)).toBe("commercial");
+    expect(reasonOf([ALWAYS], [setAnswer(`Trade_${FEE}`, "Yes")], BOTH)).toBe("commercial");
+  });
+
+  it.each(["BasicPremiumTotal", "Hazard", "SiteTotal", "StockCharge"])("does not open %s, which is a figure for another reason", (QuestionName) => {
+    expect(reasonOf([{ type: "Get Answer", values: { QuestionName }, testValue: "Yes" }], [REFER], FIGURES)).toBe("commercial");
+    expect(reasonOf([{ type: "Get Answer", values: { QuestionName }, testValue: "" }], [REFER], FIGURES)).toBe("commercial");
+  });
+
+  it("stays unknown when Assist did not read a set", () => {
+    expect(reasonOf([ofFee("Yes")], [REFER], { ...BOTH, publishedSet: http(500) })).toBe("unknown");
+  });
+
+  it.each([
+    [{ testValue: "Yes" }, undefined],
+    [{ testValue: "" }, undefined],
+    [{ testValue: null }, undefined],
+    [{ testValue: "Yes", testParameterColumnIndex: 3, testQuestionName: "Trade" }, undefined],
+    [{ testValue: "50" }, "commercial"],
+    [{ testValue: "50", testParameterColumnIndex: 3, testQuestionName: "Trade" }, "commercial"],
+    [{ testValue: "TradeBusinessDescription", testValueType: "Field" }, "commercial"],
+    [{ testValue: "Yes", testType: "IN_LOOKUP" }, "commercial"],
+    [{ testValue: "Yes", testValueType: "Lookup" }, "commercial"],
+    [{ testValue: "Yes", testParameter: "Synthetic fees 2" }, "commercial"],
+  ])("is decided for a trigger with %j", (over, reason) => {
+    const base = set().questionPages[0].questionTriggers[0];
+    const questionSet = ok({ ...combined, pageTriggers: [], questionPages: combined.questionPages.map((page, index) => ({ ...page, questionTriggers: index === 0 ? [{ ...base, rules: [{ ...base.rules[0], testQuestionName: FEE, testParameterColumnIndex: 0, ...over }] }] : [] })) } as QuestionSet);
+    const [trigger] = ofKind(factsOf({ questionSet }), "trigger");
+    expect(trigger.mark.internal).toBe(reason);
   });
 });
 
