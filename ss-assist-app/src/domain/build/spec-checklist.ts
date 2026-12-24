@@ -1,7 +1,8 @@
 import { convertMarks } from "../ingest/convert-marks";
 import { answerType } from "./spec-answer-types";
 import { headingText, isContent, type SpecSection } from "./spec-sections";
-import { listInNote, readList } from "./spec-texts";
+import { resolveCondition } from "./spec-condition-text";
+import { answersInNote, plainWords, readAnswers, type AnswerList } from "./spec-texts";
 
 // The checklist of a specification (slice 11 Task 33): each question that a clear table asks for. The compare of a build
 // (spec-compare.ts) and the changes of code (spec-required.ts) use it. No model gives a value of it.
@@ -11,10 +12,12 @@ import { listInNote, readList } from "./spec-texts";
 //
 // A table is a list of questions when its headings say so (HEADINGS). The words of its rows have no effect.
 // 1. A heading of "question" is enough when each other heading is also a known one, or when the table has a column for the
-//    type, the required setting, the options, or the condition. "Question | Answer | Outcome" is then not a list of
-//    questions, because it can be a list of rules.
+//    type or the required setting. "Question | Condition | Outcome" is then not a list of questions, because it can be a
+//    list of rules.
 // 2. A heading of "field" is less clear, because a report also has fields. It needs a column for the type, the required
 //    setting, or the answer that a declaration needs.
+// 3. A table with no type is not a list of questions when most of its questions are also in a table of the section that has
+//    the types. It says something about these questions, such as a rule.
 //
 // Nothing is lost silently. The text, the tables, and the rows that give no item are in notRead of their section. The words
 // of a cell that code does not use are in other of the item.
@@ -38,6 +41,11 @@ export type ChecklistItem = {
   notes: string | null;
   // The cells that code does not use, with their headings.
   other: { heading: string; text: string }[];
+  // Words that can limit when the question applies, but code is not certain that they do. condition is then null.
+  // canHide is true when the words can be about when to ask the question. Code then never makes it required.
+  doubt?: { text: string; canHide: boolean };
+  // How certain the options are (AnswerList in spec-texts.ts).
+  optionsAre?: Pick<AnswerList, "isOpen" | "isFromNote">;
 };
 
 // - text: the text outside the tables.
@@ -56,6 +64,7 @@ const HEADINGS = {
   ref: ["ref", "ref no", "reference", "question ref", "question no", "question number", "question id", "no", "number", "id", "#"],
   type: ["answer type", "question type", "type of answer", "response type", "field type", "input type", "control type", "data type", "type", "answer format", "format", "control"],
   required: ["required", "is required", "mandatory", "compulsory", "required/optional", "mandatory/optional", "m/o", "m/o/c"],
+  optional: ["optional", "is optional"],
   options: ["options", "answer options", "response options", "dropdown options", "list options", "choices", "possible answers", "allowed values", "permitted values", "list values"],
   condition: ["condition", "conditions", "display condition", "show when", "show if", "shown when", "shown if", "displayed when", "visible when", "visible if", "asked when", "asked if", "conditional on", "depends on", "dependency"],
   // The answer that a declaration needs. It is not the required setting.
@@ -67,7 +76,8 @@ const ROLES = Object.keys(HEADINGS) as Role[];
 
 const DELIMITER_ROW = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 
-const headingKey = (cell: string) => cell.toLowerCase().replace(/\([^()]*\)/g, " ").replace(/[^\p{L}\p{N}#/]+/gu, " ").replace(/\s*\/\s*/g, "/").trim();
+// A legend after a colon, such as "Mandatory: Y/N", is not a part of the heading.
+const headingKey = (cell: string) => cell.toLowerCase().replace(/:.*$/s, "").replace(/\([^()]*\)/g, " ").replace(/[^\p{L}\p{N}#/]+/gu, " ").replace(/\s*\/\s*/g, "/").trim();
 
 // The text of a cell without its Markdown marks. A mark around only a part of the cell stays.
 function cellText(cell: string): string {
@@ -118,8 +128,8 @@ function columnsOf(headings: readonly string[]): Columns | null {
   const placeOf = (role: Role) => HEADINGS[role].map((heading) => keys.indexOf(heading)).find((place) => place !== -1);
   const columns: Columns = Object.fromEntries(ROLES.flatMap((role) => (placeOf(role) === undefined ? [] : [[role, placeOf(role)]])));
   const has = (...roles: Role[]) => roles.some((role) => columns[role] !== undefined);
-  if (has("question")) return has("type", "required", "options", "condition") || keys.every((key) => ROLES.some((role) => (HEADINGS[role] as readonly string[]).includes(key))) ? columns : null;
-  return has("field") && has("type", "required", "answer") ? columns : null;
+  if (has("question")) return has("type", "required", "optional") || keys.every((key) => ROLES.some((role) => (HEADINGS[role] as readonly string[]).includes(key))) ? columns : null;
+  return has("field") && has("type", "required", "optional", "answer") ? columns : null;
 }
 
 const REQUIRED_WORDS = ["yes", "y", "required", "mandatory", "m", "compulsory", "always", "true", "✓", "✔"];
@@ -128,15 +138,26 @@ const CONDITIONAL = /^(?:conditional(?:ly required)?|cond|c)\b[\s:,.(–—-]*(.
 const REQUIRED_WHEN = /^(?:(?:yes|y|required|mandatory)\b[\s:,(–—-]*)?((?:only )?(?:if|when|where)\b.*?)\)?$/is;
 
 function readRequired(cell: string): { required: RequiredSetting | null; condition: string | null } {
-  const key = cell.toLowerCase().replace(/[.*]+$/, "").trim();
+  const key = cell.toLowerCase().replace(/[.*†]+$/, "").trim();
   if (REQUIRED_WORDS.includes(key)) return { required: "required", condition: null };
   if (OPTIONAL_WORDS.includes(key)) return { required: "optional", condition: null };
-  const words = (CONDITIONAL.exec(cell) ?? REQUIRED_WHEN.exec(cell))?.[1];
-  return words === undefined ? { required: null, condition: null } : { required: "conditional", condition: words === "" ? null : words };
+  const conditional = CONDITIONAL.exec(cell)?.[1];
+  if (conditional !== undefined) return { required: "conditional", condition: conditional === "" ? null : conditional };
+  const words = REQUIRED_WHEN.exec(cell)?.[1];
+  return words === undefined || isNoAnswer(words) ? { required: null, condition: null } : { required: "conditional", condition: words };
 }
 
-const NO_CONDITION = /^(|-|–|—|none|no|n\/a|always|not applicable)$/i;
-const CONDITION_WORDS = /\b(if|when|where|unless|only for)\b|^(required|mandatory|asked?|shown?|displayed|visible|needed|applies|applicable) (for|to|on|in)\b/i;
+const OPPOSITE: Readonly<Record<RequiredSetting, RequiredSetting>> = { required: "optional", optional: "required", conditional: "conditional" };
+
+// The words of a condition column that limit nothing, such as "Always shown" or "All cases".
+const NO_CONDITION = /^(|[-–—]+|none|no|n\/a|not applicable|(always|unconditional(ly)?)( \p{L}+)?|(all|any|every|each)( (cases?|times?|quotes?|quote types|types|business|policies|risks|customers|clients|applicants|proposers|circumstances|situations))?)\.?$/iu;
+// A quote type is not an answer of a question.
+const QUOTE_TYPES = /^((new business|renewals?|mta|mtas|mid[- ]?term adjustments?|adjustments?|cancellations?|nb|for|on|and|or|only|quotes?|cases?)[\s,&/.]*)+$/i;
+// Words about the knowledge of the person, not about an answer, such as "if known" or "where applicable".
+const NO_ANSWER = /^(?:only\s+)?(?:if|when|where|as)\s+(?:(?:it|they|this|there)\s+)?(?:(?:is|are)\s+)?(?:known|available|applicable|relevant|appropriate|possible|any|held|needed|necessary|required|supplied|provided|different)\.?$/i;
+const isNoAnswer = (text: string) => NO_ANSWER.test(text.trim());
+
+const CONDITION_WORDS = /\b(if|when|where|unless|only for|subject to|depend(?:s|ing) on|provided that|follow[- ]?up (?:to|of|from))\b|^(required|mandatory|asked?|shown?|displayed|visible|needed|applies|applicable) (for|to|on|in)\b/i;
 // What an underwriter does with an answer. Such a sentence can also have "if" or "unless".
 const RULE_WORDS = /\b(refer(s|red|rals?)?|declin\w*|endorse\w*|loadings?|discounts?)\b/i;
 
@@ -145,11 +166,51 @@ export function hasConditionWords(text: string): boolean {
   return CONDITION_WORDS.test(text);
 }
 
+// True when the sentence says what an answer leads to, not when a question shows.
+export function isRule(text: string): boolean {
+  return RULE_WORDS.test(text);
+}
+
 // The words of the condition of a conditional question: the first sentence of the notes that gives one, or the start of the
 // question, such as "If boarded, how many nights?".
 function findCondition(notes: string, question: string): string | null {
   const sentences = notes.split(/(?<=[.;])\s+|\n/).map((sentence) => sentence.trim().replace(/[.;]$/, ""));
-  return sentences.find((sentence) => hasConditionWords(sentence) && !RULE_WORDS.test(sentence)) ?? /^(?:if|when|where)\b[^,?]*(?=,)/i.exec(question)?.[0] ?? null;
+  return sentences.find((sentence) => hasConditionWords(sentence) && !RULE_WORDS.test(sentence)) ?? conditionAtStart(question);
+}
+
+// "When did you start, and why?" asks for the time, and it is not a condition.
+function conditionAtStart(question: string): string | null {
+  return /^(?:if|when|where)\b(?!\s+(?:is|are|was|were|do|does|did|will|would|can|could|has|have)\b)[^,?]*(?=,)/i.exec(question)?.[0] ?? null;
+}
+
+// A sentence about when to ask the question.
+const ABOUT_ASKING = /\b(ask(ed)?|required?|show[ns]?|display(ed)?|visible|appl(y|ies)|applicable|needed|completed?|answer(ed)?|mandatory|relevant|follow[- ]?up)\b|^(only )?(if|when|where|unless|subject to|depend\w* on)\b/i;
+// "If yes, ask K3" is about the answer of this question, so it says when to ask another one.
+const ABOUT_OWN_ANSWER = /^(?:if|when|where)\s+(?:the answer is\s+|answered\s+)?["“']?(?:yes|no|so|not|ticked|selected)\b["”']?\s*[,:–-]\s*\S/i;
+const HAS_IF = /\b(if|when|where|unless|subject to|depend\w* on|follow[- ]?up|only)\b/i;
+
+// Words that let a person give no answer, or that name an answer of another question.
+const LEFT_EMPTY = /\b(skip|omit|leave (it |this )?(blank|empty)|ignore)\b|=\s*["“']?(yes|no)\b/i;
+// "Shop owners only". A list of answers, such as "Bells only, monitored", has a comma.
+const FOR_SOME = /^[^,;:]+\bonly$/i;
+
+// The doubt about a question that the table does not mark as conditional.
+function findDoubt(notes: string, question: string): ChecklistItem["doubt"] {
+  const start = conditionAtStart(question);
+  if (start !== null) return { text: start, canHide: !isNoAnswer(start) };
+  const sentences = notes.split(/(?<=[.;])\s+|\n/).map((sentence) => sentence.trim().replace(/[.;]$/, "")).filter((sentence) => (hasConditionWords(sentence) || LEFT_EMPTY.test(sentence) || FOR_SOME.test(sentence)) && !RULE_WORDS.test(sentence) && !ABOUT_OWN_ANSWER.test(sentence));
+  const canHide = (sentence: string) => LEFT_EMPTY.test(sentence) || (ABOUT_ASKING.test(sentence) && HAS_IF.test(sentence));
+  const text = sentences.find(canHide) ?? sentences[0];
+  return text === undefined ? undefined : { text, canHide: canHide(text) };
+}
+
+// The words of a condition column. The heading "Condition" is also used for a limit on the answer, and the other headings,
+// such as "Show when", are about when to ask the question.
+function readConditionCell(cell: string, heading: string): Pick<ChecklistItem, "condition" | "doubt"> {
+  if (NO_CONDITION.test(cell)) return { condition: null };
+  if (QUOTE_TYPES.test(cell)) return { condition: null, doubt: { text: cell, canHide: false } };
+  const isClear = !isNoAnswer(cell) && (!headingKey(heading).startsWith("condition") || headingKey(heading) === "conditional on" || hasConditionWords(cell) || /=|\bis\b|^(yes|no) to\b/i.test(cell));
+  return isClear ? { condition: cell } : { condition: null, doubt: { text: cell, canHide: true } };
 }
 
 const orNull = (text: string) => (text === "" ? null : text);
@@ -159,26 +220,35 @@ function itemOf(headings: readonly string[], cells: readonly string[], columns: 
   const text = cell("question") || cell("field");
   const type = orNull(cell("type"));
   const read = type === null ? null : answerType(type);
-  const setting = readRequired(cell("required"));
+  const asked = readRequired(cell("required") || cell("optional"));
+  const setting = cell("required") === "" && asked.required !== null ? { ...asked, required: OPPOSITE[asked.required] } : asked;
   const notes = cell("notes");
-  const given = NO_CONDITION.test(cell("condition")) ? null : cell("condition");
-  const inColumn = readList(cell("options"));
-  const options = inColumn ?? (read?.kind === "choice" ? ((read.detail === null ? null : readList(read.detail)) ?? listInNote(notes)) : null);
+  const given = readConditionCell(cell("condition"), headings[columns.condition ?? -1] ?? "");
+  const inColumn = readAnswers(cell("options"));
+  const isChoice = read?.kind === "choice" || read?.kind === "several";
+  const list = inColumn ?? (isChoice ? ((read.detail === null ? null : readAnswers(read.detail)) ?? answersInNote(notes)) : null);
+  const { answers = null, ...optionsAre } = list ?? {};
   const used: Role[] = ["question", "ref", "type", "notes", "condition"];
   if (columns.question === undefined) used.push("field");
-  if (setting.required !== null) used.push("required");
+  // A mark after the setting, such as "Yes*", points to a text that code did not find.
+  if (setting.required !== null && !/[*†]$/.test(cell("required"))) used.push("required", "optional");
   if (inColumn !== null) used.push("options");
   const usedPlaces = used.map((role) => columns[role]);
+  const words = given.condition ?? setting.condition ?? (setting.required === "conditional" ? findCondition(notes, text) : null);
+  const condition = words === null || (given.condition === null && isNoAnswer(words)) ? null : words;
+  const doubt = condition !== null ? undefined : (given.doubt ?? (words === null ? findDoubt(notes, text) : { text: words, canHide: true }));
   return {
     ...place,
     ref: orNull(cell("ref")),
     text,
     type,
-    options,
+    options: answers,
     required: setting.required,
-    condition: given ?? setting.condition ?? (setting.required === "conditional" ? findCondition(notes, text) : null),
+    condition,
     notes: orNull(notes),
     other: headings.flatMap((heading, index) => (usedPlaces.includes(index) || (cells[index] ?? "") === "" ? [] : [{ heading, text: cells[index]! }])),
+    ...(doubt === undefined ? {} : { doubt }),
+    ...(Object.keys(optionsAre).length === 0 ? {} : { optionsAre }),
   };
 }
 
@@ -191,17 +261,32 @@ function isQuestionRow(headings: readonly string[], cells: readonly string[], co
   return !describes || cells.some((cell, index) => index !== place && cell !== "");
 }
 
+// True when the table has no type, and at least half of its questions are in a table of the section that has the types.
+function isAboutOthers(table: Table, tables: readonly Table[]): boolean {
+  const columns = columnsOf(table.headings);
+  if (columns === null || columns.type !== undefined) return false;
+  const textsOf = ({ headings, rows }: Table) => {
+    const places = columnsOf(headings)!;
+    return rows.map((row) => plainWords(cellsOf(row)[places.question ?? places.field!] ?? "")).filter((text) => text !== "");
+  };
+  const typed = new Set(tables.filter((other) => columnsOf(other.headings)?.type !== undefined).flatMap(textsOf));
+  const own = textsOf(table);
+  return own.length > 0 && own.filter((text) => typed.has(text)).length * 2 >= own.length;
+}
+
 function readSection({ id: sectionId, title }: SpecSection, lines: readonly string[]): ChecklistSection {
   const heading = lines.findIndex((line) => headingText(line) === title);
   const items: ChecklistItem[] = [];
   const notRead: NotRead[] = [];
-  for (const part of partsOf(lines.filter((_, index) => index !== heading))) {
+  const parts = partsOf(lines.filter((_, index) => index !== heading));
+  const tables = parts.flatMap((part) => ("table" in part ? [part.table] : []));
+  for (const part of parts) {
     if ("text" in part) {
       notRead.push({ kind: "text", text: part.text });
       continue;
     }
     const { headings, rows, lines: all } = part.table;
-    const columns = columnsOf(headings);
+    const columns = isAboutOthers(part.table, tables) ? null : columnsOf(headings);
     if (columns === null) {
       notRead.push({ kind: "table", text: all.join("\n").trim() });
       continue;
@@ -221,10 +306,38 @@ export function specChecklist(sections: readonly SpecSection[]): Checklist {
   const linesOf = ({ text }: SpecSection) => text.replace(/\n$/, "").split("\n").map((line) => line.replace(/\r$/, ""));
   const marks = convertMarks(sections.flatMap(linesOf));
   let at = 0;
-  return {
-    sections: sections.map((section) => {
-      const lines = linesOf(section).filter(() => !marks[at++]);
-      return readSection(section, lines);
+  const read = sections.map((section) => readSection(section, linesOf(section).filter(() => !marks[at++])));
+  return { sections: withClearDoubts(read) };
+}
+
+// The note of another question that says when to ask this one, such as "If yes, ask K2" in the row of K1. A row with its own
+// condition or doubt names the other question for that, so it gives nothing here.
+function noteFrom({ id, ref }: ChecklistItem, all: readonly ChecklistItem[]): string | null {
+  if (ref === null || !/\p{L}.*\d|\d\.\d/u.test(ref)) return null;
+  const names = new RegExp(`(?<![\\p{L}\\p{N}.])${ref.replace(/[^\p{L}\p{N}]/gu, "\\$&")}(?![\\p{L}\\p{N}]|\\.\\p{N})`, "iu");
+  const found = all.find((other) => other.id !== id && other.condition === null && other.doubt === undefined && other.notes !== null && names.test(other.notes) && /\b(yes|no|if|when|where|unless|ask|opens?|shows?|leads? to)\b/i.test(other.notes) && !RULE_WORDS.test(other.notes));
+  return found?.notes ?? null;
+}
+
+const ABOUT_SECTION = /\b(this|these|the following) (section|part|page|questions?|table|fields?)\b|\bthis (is|applies)\b/i;
+
+// The words of the title, or of the text that code did not read, that can limit when all questions of the section show.
+function sectionLimit({ title, notRead }: ChecklistSection): string | null {
+  const sentences = notRead.filter(({ kind }) => kind === "text").flatMap(({ text }) => text.split(/(?<=[.;!?])\s+|\n/).map((sentence) => sentence.trim()));
+  const limits = (text: string) => hasConditionWords(text) && !RULE_WORDS.test(text);
+  return limits(title) ? title : (sentences.find((sentence) => limits(sentence) && ABOUT_SECTION.test(sentence)) ?? null);
+}
+
+// A doubt that code can read as an answer of another question is a condition, such as "Only asked where K1 is Yes".
+function withClearDoubts(sections: readonly ChecklistSection[]): ChecklistSection[] {
+  const all = sections.flatMap(({ items }) => items);
+  return sections.map((section) => ({
+    ...section,
+    items: section.items.map(({ doubt: own, ...item }) => {
+      const words = item.condition === null && !own?.canHide ? (noteFrom(item, all) ?? sectionLimit(section)) : null;
+      const doubt = words === null ? own : { text: words, canHide: true };
+      if (doubt === undefined) return item;
+      return doubt.canHide && resolveCondition(doubt.text, item, all) !== null ? { ...item, condition: doubt.text } : { ...item, doubt };
     }),
-  };
+  }));
 }

@@ -72,13 +72,16 @@ describe("setRequired", () => {
     expect(inPlay("No")).not.toContain("Trainer");
   });
 
-  it("holds the setting when a later section completes the condition", () => {
+  it("does not change the setting in silence when a later section completes the condition", () => {
     const checklist = SPEC("K1 | Trainer | Text | Conditional | If trained");
     const build = record(start(), "section-1", [page, q("Trainer", "Trainer", false)], [yes("TrainedYN", "Trainer")]);
     const early = setRequired(build, checklist);
     expect(requiredOf(early.build)).toMatchObject({ Trainer: false });
     const later = record(early.build, "section-2", [q("TrainedYN", "Trained?", true, "YesNo")]);
-    expect(requiredOf(later)).toMatchObject({ Trainer: true });
+    expect(requiredOf(later)).toMatchObject({ Trainer: false });
+    const late = setRequired(later, checklist);
+    expect(requiredOf(late.build)).toMatchObject({ Trainer: true });
+    expect(late.changes).toMatchObject([{ name: "Trainer", required: true }]);
   });
 
   it("changes nothing for a match that is not certain", () => {
