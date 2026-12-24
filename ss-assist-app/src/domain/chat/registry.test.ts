@@ -2,6 +2,7 @@ import { QUESTION_SET_FIELDS } from "../question-set/parse";
 import { FIELD_USE, LEFT_OUT } from "./tools/question-set";
 import { describe, expect, it } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
+import { NO_READS } from "../../../test/chat-reads";
 import { CHAT_TOOLS, runCall, toolDefinitions } from "./registry";
 import type { AnyChatTool, ChatReads, ChatState, ChatViews, FoundSchemes, OpenScheme, ReadResult, ToolCall } from "./tool";
 
@@ -15,6 +16,7 @@ function call(name: string, args: unknown): ToolCall {
 function ports(options: { found?: ReadResult<FoundSchemes>; scheme?: ReadResult<Record<string, unknown>>; set?: ReadResult<unknown>; opens?: boolean } = {}) {
   const used: unknown[] = [];
   const reads: ChatReads = {
+    ...NO_READS,
     findSchemes: async (text) => {
       used.push(["findSchemes", text]);
       return options.found ?? { ok: true, data: { items: [{ schemeId: 12, name: "Synthetic motor" }], full: false } };
@@ -34,7 +36,7 @@ function ports(options: { found?: ReadResult<FoundSchemes>; scheme?: ReadResult<
       return options.opens ?? true;
     },
   };
-  return { ports: { reads, views }, used };
+  return { ports: { reads, views, plainText: (html: string) => html }, used };
 }
 
 // The JSON between the marks of a source text.
@@ -45,11 +47,13 @@ function dataOf(text: string): unknown {
 const EACH_TOOL = CHAT_TOOLS.map((tool) => [tool.name, tool] as const);
 
 describe("the registry", () => {
-  it("has the tools that find a scheme, open it, and read its question set", () => {
+  it("has the tools that find a scheme, open it, and read it", () => {
     expect(CHAT_TOOLS.map((tool) => [tool.name, tool.class])).toEqual([
       ["find_scheme", "read"],
       ["open_scheme", "read"],
       ["read_question_set", "read"],
+      ["read_rules", "read"],
+      ["read_checks", "read"],
     ]);
   });
 

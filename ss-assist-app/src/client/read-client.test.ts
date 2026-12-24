@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
@@ -6,6 +7,7 @@ import { CHAT_TOOLS, runCall } from "../domain/chat/registry";
 import type { ChatState, ChatViews, ToolCall } from "../domain/chat/tool";
 import { createApiClient } from "./api";
 import { publishQuestionSet } from "./question-sets";
+import { chatPorts, newReadStore } from "../ui/chat/chat-ports";
 import { chatReads, readClientOf } from "./read-client";
 import { openSession, type Session } from "./session";
 import { bindToken } from "./token-access";
@@ -19,6 +21,8 @@ for (const [key, source] of Object.entries(texts)) {
 }
 
 const PORT = "client/read-client.ts";
+// The rest of the reads: they use the rules load and the plain text of the views.
+const UI_PORT = "ui/chat/chat-ports.ts";
 const chatFiles = Object.keys(files).filter((file) => file.startsWith("domain/chat/"));
 const TOOL = "domain/chat/tools/made-up.ts";
 
@@ -32,7 +36,7 @@ describe("the imports of the chat tools", () => {
     expect(chatFiles).toEqual(expect.arrayContaining(["domain/chat/registry.ts", "domain/chat/tools/scheme.ts"]));
   });
 
-  it.each([...chatFiles, PORT])("%s reaches no write", (file) => {
+  it.each([...chatFiles, PORT, UI_PORT])("%s reaches no write", (file) => {
     expect(writeReach(files, [file])).toEqual([]);
   });
 
@@ -94,12 +98,21 @@ function devSession(): Session {
 
 function clientWith(handler: FetchHandler) {
   const fake = fakeFetch(handler);
-  return { fake, client: readClientOf(createApiClient(devSession(), { fetch: fake.fetch })) };
+  const session = devSession();
+  const api = createApiClient(session, { fetch: fake.fetch });
+  const ports = chatPorts({ client: api, session, store: newReadStore(), state: () => STATE, views, isCurrent: () => true });
+  return { fake, client: readClientOf(api), ports };
 }
 
 const SCHEME = { schemeId: 12, name: "Synthetic motor" };
-const schemeReply: FetchHandler = (url) =>
-  url.includes("/questionsets/") ? new Response(validRaw, { status: 200 }) : json(200, url.includes("?") ? { totalItemCount: 1, items: [SCHEME] } : SCHEME);
+// The scheme that a call names. Each other route gives an answer in the form of Core.
+const schemeReply: FetchHandler = (url) => {
+  const { pathname, search } = new URL(url);
+  if (pathname.startsWith("/questionsets/")) return new Response(validRaw, { status: 200 });
+  if (pathname.startsWith("/rules")) return json(200, []);
+  if (pathname === "/schemes/" && search !== "") return json(200, { totalItemCount: 1, items: [SCHEME] });
+  return json(200, pathname.startsWith("/schemes/") ? SCHEME : { totalItemCount: 0, items: [] });
+};
 const views: ChatViews = { openScheme: async () => true };
 
 // One valid call of each tool. A new tool needs a line here.
@@ -107,6 +120,8 @@ const CALLS: Record<string, unknown> = {
   find_scheme: { text: "Synthetic" },
   open_scheme: { schemeId: 12 },
   read_question_set: {},
+  read_rules: {},
+  read_checks: {},
 };
 // Scheme 13 is open, for the tools that read the open scheme.
 // Another scheme than the one of open_scheme, because a call for the scheme that is open sends nothing.
@@ -141,9 +156,9 @@ describe("the read client", () => {
   });
 
   it.each(Object.entries(CALLS))("%s sends GET only, to the environment of the session", async (name, args) => {
-    const { client, fake } = clientWith(schemeReply);
+    const { ports, fake } = clientWith(schemeReply);
     const call: ToolCall = { id: "call-1", name, arguments: JSON.stringify(args) };
-    const outcome = await runCall(call, STATE, { reads: chatReads(client), views });
+    const outcome = await runCall(call, STATE, ports);
     expect(outcome.state).toBe("done");
     expect(fake.calls.length).toBeGreaterThan(0);
     for (const sent of fake.calls) {

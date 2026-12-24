@@ -1,0 +1,129 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from "vitest";
+import { callFor, dataOf, THATCH, validSet } from "../../../test/chat-reads";
+import { fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { createApiClient } from "../../client/api";
+import { openSession, type Session } from "../../client/session";
+import { bindToken } from "../../client/token-access";
+import { runCall } from "../../domain/chat/registry";
+import type { ChatState } from "../../domain/chat/tool";
+import { chatPorts, newReadStore } from "./chat-ports";
+
+// The real reads of the chat tools on a fake SchemeServe. All data is made up.
+
+const DEV = "https://api.dev.schemeserve.com";
+const views = { openScheme: async () => true };
+const page = (items: unknown[]) => ({ skip: 0, size: 100, sortBy: null, sortDirection: "ASC", totalItemCount: items.length, items });
+
+function publishedSet() {
+  const set = validSet() as { questionPages: { questions: { formName: string; text: string }[] }[] };
+  const [shop] = set.questionPages[0].questions;
+  set.questionPages[0].questions.push({ ...shop, formName: "RoofType", text: "<b>What is the roof made of?</b>" });
+  return set;
+}
+
+function setup(extra: Record<string, FetchHandler> = {}) {
+  const table: Record<string, FetchHandler> = {
+    "/schemes/40001": () => json(200, { schemeId: 40001, name: "Synthetic homes", insurers: [41] }),
+    "/insurers/41": () => json(200, { insurerId: 41, name: "Synthetic Mutual" }),
+    "/rules/": () => json(200, [THATCH]),
+    "/questionsets/scheme/40001/published": () => json(200, publishedSet()),
+    "/questionsets/scheme/40001/saved": () => json(200, validSet()),
+    "/endorsements/": () => json(200, page([])),
+    "/documenttemplates/": () => json(200, page([])),
+    ...extra,
+  };
+  const fake = fakeFetch((url, init) => (table[new URL(url).pathname] ?? table[`${new URL(url).pathname}/`] ?? (() => json(404, {})))(url, init));
+  const session: Session = { ...openSession({ mode: "cookie", environment: "dev", accountId: 7, userId: 42 }), signOut: () => {} };
+  bindToken(session, () => "t-1");
+  const client = createApiClient(session, { fetch: fake.fetch });
+  const state: { openId: number } = { openId: 1 };
+  const chatState = (): ChatState => ({ environment: "dev", scheme: { schemeId: 40001, name: "Synthetic homes", version: "saved" }, openId: state.openId });
+  const ports = chatPorts({ client, session, store: newReadStore(), state: chatState, views, isCurrent: () => true });
+  const run = (name: string, args: unknown = {}) => runCall(callFor(name, args), chatState(), ports);
+  const ruleReads = () => fake.calls.filter(({ url }) => /\/rules\/?\?/.test(url)).length;
+  return { fake, client, state, run, ruleReads };
+}
+
+describe("the reads of the chat tools", () => {
+  it("answers why the scheme refers a thatched roof, with the question text of the Published set", async () => {
+    const { run, fake } = setup();
+    const outcome = await run("read_rules");
+    expect(outcome.state).toBe("done");
+    expect(dataOf<{ rules: unknown[] }>(outcome.text).rules).toEqual([
+      expect.objectContaining({ id: 5010, summary: "Refers when the answer to “What is the roof made of?” is Thatched" }),
+    ]);
+    for (const { url, init } of fake.calls) {
+      expect(init.method).toBe("GET");
+      expect(new URL(url).origin).toBe(DEV);
+    }
+  });
+
+  it("gives the kind and the status of a rules read that failed", async () => {
+    const { run } = setup({ "/rules/": () => json(403, {}) });
+    expect(await run("read_rules")).toMatchObject({ state: "failed", failure: { kind: "http", status: 403 } });
+  });
+
+  it.each(["/rules/", "/schemes/40001", "/insurers/41"])("ends with the session when %s gets 401", async (path) => {
+    const { run } = setup({ [path]: () => json(401, {}) });
+    expect(await run("read_rules")).toMatchObject({ state: "failed", failure: { kind: "session-ended" } });
+  });
+
+  it("reads the rules with no insurer list when it cannot read the scheme record, and says so", async () => {
+    const { run } = setup({ "/schemes/40001": () => json(500, {}) });
+    const outcome = await run("read_rules");
+    expect(outcome.state).toBe("done");
+    expect(outcome.text).toContain("Insurers of the scheme not read");
+  });
+});
+
+describe("the reuse of a read in one turn", () => {
+  it("reads the rules once for three calls", async () => {
+    const { run, ruleReads, fake } = setup();
+    await run("read_rules");
+    const { length } = fake.calls;
+    await run("read_rules", { ruleId: 5010 });
+    expect(fake.calls).toHaveLength(length);
+    await run("read_checks");
+    expect(ruleReads()).toBe(1);
+  });
+
+  it("reads again after a new open of the same scheme", async () => {
+    const { run, ruleReads, state } = setup();
+    await run("read_rules");
+    state.openId += 1;
+    await run("read_rules", { ruleId: 5010 });
+    expect(ruleReads()).toBe(2);
+  });
+
+  it("reads again after a write of any client of the session, also a write that failed", async () => {
+    const { run, ruleReads, client } = setup();
+    await run("read_rules");
+    await client.patch("/rules/5010", []);
+    await run("read_rules", { ruleId: 5010 });
+    expect(ruleReads()).toBe(2);
+  });
+
+  it("does not keep a read when a write ended while it ran", async () => {
+    let answer = () => {};
+    const { run, ruleReads, client } = setup({
+      "/rules/5010": () => new Promise<Response>((resolve) => (answer = () => resolve(json(200, {})))),
+    });
+    const write = client.patch("/rules/5010", []);
+    const read = run("read_rules");
+    answer();
+    await write;
+    await read;
+    await run("read_rules");
+    expect(ruleReads()).toBe(2);
+  });
+
+  it("does not keep a read that failed", async () => {
+    let status = 500;
+    const { run, ruleReads } = setup({ "/rules/": () => (status === 500 ? json(500, {}) : json(200, [THATCH])) });
+    expect((await run("read_rules")).state).toBe("failed");
+    status = 200;
+    expect((await run("read_rules")).state).toBe("done");
+    expect(ruleReads()).toBe(2);
+  });
+});
