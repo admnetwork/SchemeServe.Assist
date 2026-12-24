@@ -26,7 +26,7 @@ const QUESTION = {
     line: "Not done: your message answers a question about another scheme.",
   },
   noStart: {
-    reason: "The last message answers your question, so it is not the full request. Call the tool again with answersQuestion true, and give the start of the request in from. If the last message is the full request, give its own first words.",
+    reason: "The last message answers your question, so the request started in an earlier message. Call the tool again with answersQuestion true, and give the first words of that earlier message in from. If your question holds the full change, from is the message of the person that led to your question. If the last message is a full request of its own, set answersQuestion to false.",
     line: "Not done: the chat did not say where your request starts.",
   },
   forgotten: {
@@ -111,8 +111,8 @@ export const proposeScheme: ChatTool<Args> = {
     if (isNamed && !found.ok) return refused(found.reason, found.line);
     // A start that is the last message itself is no earlier start, so the answer would go with no word of the request.
     if (needsQuestion(said.at(-1) ?? "", replied, answersQuestion, found.ok && found.words.length > 1)) return refused(QUESTION.forgotten.reason, QUESTION.forgotten.line);
-    // An answer alone is no request. With one message in the conversation, there is no earlier one to name.
-    if (answersQuestion && !isNamed && said.length > 1 && draft === undefined) return refused(QUESTION.noStart.reason, QUESTION.noStart.line);
+    // An answer alone is no request, and it always has an earlier message.
+    if (answersQuestion && found.ok && found.words.length === 1 && (isNamed || draft === undefined)) return refused(QUESTION.noStart.reason, QUESTION.noStart.line);
     const open = proposals.find(({ number }) => number === draft);
     if (draft !== undefined && !isNamed) return refused(...openProposal(draft, open?.message));
     if (!found.ok) return refused(found.reason, found.line);

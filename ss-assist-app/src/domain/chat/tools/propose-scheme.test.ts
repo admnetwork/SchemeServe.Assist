@@ -217,7 +217,7 @@ describe("an answer to a question of the chat", () => {
     for (const args of [{}, { answersQuestion: true }]) {
       const { sent, outcome } = await propose(args, answer("On the page Shop details, and yes, it is required."));
       expect(sent).toEqual([]);
-      expect(outcome.text).toContain("start of the request in from");
+      expect(outcome.text).toMatch(/start of the request in from|earlier message in from/);
     }
     expect((await propose({ from: "Add a roof" }, answer("On the page Shop details, and yes, it is required."))).sent).toHaveLength(1);
     const own = await propose({ from: "On the page", answersQuestion: true }, answer("On the page Shop details."));
