@@ -431,33 +431,12 @@ describe("own login", () => {
     expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe("");
   });
 
-  it("shows History, 0 proposals at the first render after a new sign-in", async () => {
-    const proposal = (environment: Proposal["environment"]): Proposal => ({
-      id: "p-1",
-      title: "Echo",
-      environment,
-      accountId: "7",
-      context: { sources: [], notRead: [] },
-      action: {
-        method: { kind: "model", model: "m", task: "echo", durationMs: 1 },
-        coverage: [],
-        evidence: [{ kind: "model-reply", quote: "Echo" }],
-        questions: [],
-        issues: [],
-      },
-      change: { steps: [] },
-      result: null,
-    });
-    const api = ownRoutes(DEV, {
-      "/apps/assist/api/act": (_url, init) => json(200, proposal(JSON.parse(String(init.body)).environment ?? "dev")),
-    });
-    render(<App fetch={api.fetch} page={LOCAL_PAGE} />);
+  it("starts with no proposal and no draft after a new sign-in", async () => {
+    render(<App fetch={ownRoutes(DEV).fetch} page={LOCAL_PAGE} />);
     await fillSignIn();
     fireEvent.click(screen.getByRole("button", { name: "Sign in to dev" }));
     await screen.findByText("Ada Lovelace");
-    fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "Echo" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(await screen.findByRole("button", { name: "History, 1 proposal" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "A synthetic draft" } });
 
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await fillSignIn();
@@ -466,6 +445,7 @@ describe("own login", () => {
     await screen.findByText("Ada Lovelace");
     expect(topBarCounts[0]).toBe(0);
     expect(screen.getByRole("button", { name: "History, 0 proposals" })).toBeTruthy();
+    expect((screen.getByLabelText("Message to Assist") as HTMLTextAreaElement).value).toBe("");
   });
 
   it("writes nothing to browser storage or cookies", async () => {

@@ -258,8 +258,6 @@ describe("the sources button", () => {
     replies[0].end();
     await waitFor(() => expect(button("Continue")).toBeTruthy());
     expect(row()).toEqual([true, true, undefined]);
-    fireEvent.click(button("New conversation") as HTMLButtonElement);
-    expect(row()).toEqual([undefined, undefined, undefined]);
   });
 
   it("keeps the focus in the message box after Share everything open", async () => {

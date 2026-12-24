@@ -165,7 +165,7 @@ describe("a conversation about a scheme", () => {
     expect(JSON.parse(String(chatCalls(api)[0].init.body))).toEqual({
       messages: [{ role: "user", content: REQUEST }],
       mode: "fast",
-      tools: ["find_scheme", "open_scheme", "read_open_scheme", "read_question_set", "search_scheme", "read_rules", "read_endorsements", "read_lookups", "read_ratings", "read_checks", "read_case", "read_case_answers", "read_submission", "read_submission_facts", "show_rules", "show_rule", "show_warnings", "compare_insurers", "show_insurer_change", "compare_schemes", "list_cases", "search_clients", "open_case", "open_panel", "test_rules", "compare_versions", "make_answer_sets", "propose_scheme_change", "report_problem", "give_feedback"],
+      tools: ["find_scheme", "open_scheme", "read_open_scheme", "read_question_set", "search_scheme", "read_rules", "read_endorsements", "read_lookups", "read_ratings", "read_checks", "read_case", "read_case_answers", "read_submission", "read_submission_facts", "show_rules", "show_rule", "show_warnings", "compare_insurers", "show_insurer_change", "compare_schemes", "list_cases", "search_clients", "open_case", "open_panel", "test_rules", "compare_versions", "make_answer_sets", "propose_scheme_change", "report_problem", "give_feedback", "propose_status_change"],
     });
     const last = messagesOf(chatCalls(api)[2]);
     expect(last.map((message) => message.role)).toEqual(["user", "assistant", "tool", "assistant", "tool", "tool"]);
@@ -960,12 +960,13 @@ describe("a new sign-in", () => {
 });
 
 describe("the page with no chat flag", () => {
-  it("sends to the echo loop, and shows no control of the chat", async () => {
+  it("sends nothing with no scheme, and shows no control of the chat", async () => {
     off();
     const api = server();
     await start(api);
     send("Hello");
-    await waitFor(() => expect(api.calls.some((call) => call.url === ACT_URL)).toBe(true));
+    expect(screen.getByText("Open a scheme or a case first.")).toBeTruthy();
+    expect(api.calls.some((call) => call.url === ACT_URL)).toBe(false);
     expect(chatCalls(api)).toEqual([]);
     expect(screen.queryByTestId("chat-status")).toBeNull();
     expect(button("New conversation")).toBeNull();
