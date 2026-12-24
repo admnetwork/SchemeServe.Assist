@@ -350,7 +350,7 @@ More fields of a `job-summary`:
 
 | Field | Type | Note |
 |---|---|---|
-| `outcome` | `confirmed`, `not-confirmed`, `failed`, or `abandoned` | `abandoned` when the page closes with the job open. |
+| `outcome` | `confirmed`, `not-confirmed`, `failed`, or `abandoned` | `confirmed` when SchemeServe made the record, also when Assist could not read it back. `failed` when the last step failed. `not-confirmed` when the person removed the submission. `abandoned` when the page closes with the job open. |
 | `browserMs` | Whole number | From the start of the job to its end, on the browser clock. |
 | `browserEvents` | Whole number | The count of the act and convert replies of the job that named a usage event. The usage page uses it as a check. |
 
@@ -373,7 +373,7 @@ The reply of the binding has no neuron count in its types. So `neurons` is a com
 The job id is the `CorrelationId` of the Arden record, and Arden accepts only a GUID there. So a job id is a GUID.
 The browser makes it with `crypto.randomUUID()` when a job starts:
 
-- Ingestion: at the drop or the paste of a submission. The job ends at the read-back, at a failure, or when the person removes the submission.
+- Ingestion: at the drop or the paste of a submission. The job ends when SchemeServe made the quote, at a failure with no way to go on, or when the person removes the submission. A failure from which the person can try again, or answer by hand, keeps the job open.
 - Scheme edit, rules, case, and build: at the send of each request in words.
 - Export and import: at the start of each run.
 
@@ -544,6 +544,7 @@ The feature that ends the slice. An AdmSuperUser opens "Usage" in Assist on dev.
 4. The browser reads one day for each call, so that one reply stays small. It reads on with `Skip` until it has `TotalItemCount` rows. This works with paging and without it.
 5. The browser checks each row with the same schema as the Worker. It counts a row that does not match and leaves it out of the sums.
 6. The browser adds up the rows and shows:
+   - For each model, and in total: model calls, tokens in and out, neurons, and the USD estimate. Success criterion 10 compares these neurons with the dashboard.
    - For each site and workflow: jobs, model calls, tokens in and out, neurons, the USD estimate, and the calls with no usage.
    - For each job: the same, with the input size and the outcome.
    - For ingestion: the cost of each job against its pages, its characters, and its count of mapping units. The page gives the median and the 95th percentile.
@@ -607,7 +608,11 @@ How the report handles it:
 
 **6. The page does not count calls outside a job.** They are not in the cost of a job. See the last item of [The SchemeServe calls of a job](#the-schemeserve-calls-of-a-job).
 
-**7. CPU time is for the Worker as a whole.** A Worker cannot read its own CPU time. Cloudflare analytics give it for each Worker script, not for each job. The page shows wall time for each call. Nic adds the request count and the CPU percentiles of the script from Cloudflare analytics to the report by hand.
+**7. A page that comes back keeps its first summary.** The browser sends `abandoned` when the page closes. If the browser restores the page and the person goes on, the outcome stays `abandoned`. The cost stays accurate, because the later calls keep the job id.
+
+**8. The summary limit is approximate.** Cloudflare counts the 30 summaries a minute for each location, not for the whole network.
+
+**9. CPU time is for the Worker as a whole.** A Worker cannot read its own CPU time. Cloudflare analytics give it for each Worker script, not for each job. The page shows wall time for each call. Nic adds the request count and the CPU percentiles of the script from Cloudflare analytics to the report by hand.
 
 ## Post-quantum readiness
 

@@ -339,14 +339,14 @@ Status: done. Merged to `main` on 2026-12-23.
 **Description:** Spec phase B, steps 10 and 11, for the ingestion. Add `worker/routes/usage.ts` for `POST /apps/assist/api/usage`. The ingestion sends the summary at the read-back, at a failure, or when the person removes the submission.
 
 **Acceptance criteria:**
-- [ ] A good summary gives one `job-summary` event. A body with an extra key, a bad value, or over 4 KiB gives a 400 and no event.
-- [ ] The site and the user of the event come from the token, never from the body.
-- [ ] A rate limit binding, keyed by user id, refuses the 31st summary in a minute with a 429 and no event. A test uses a fake binding.
-- [ ] One ingestion sends exactly one summary, with `browserEvents` equal to the count of `X-Assist-Usage-Event` replies.
+- [x] A good summary gives one `job-summary` event. A body with an extra key, a bad value, or over 4 KiB gives a 400 and no event.
+- [x] The site and the user of the event come from the token, never from the body.
+- [x] A rate limit binding, keyed by user id, refuses the 31st summary in a minute with a 429 and no event. A test uses a fake binding.
+- [x] One ingestion sends exactly one summary, with `browserEvents` equal to the count of `X-Assist-Usage-Event` replies.
 
 **Verification:**
-- [ ] `usage.test.ts` and the ingest tests pass.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `usage.test.ts` and the ingest tests pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 10
 
@@ -377,6 +377,7 @@ Status: done. Merged to `main` on 2026-12-23.
 ### Checkpoint B: one job in Arden
 
 - [ ] All tests pass and the build is clean.
+- [ ] The Workers repo change adds `ratelimits` to the keys that `infra/scripts/deploy-assist.mjs` allows for the API Worker, with the one entry `USAGE_RATE_LIMIT`. Without it, the script refuses the deploy.
 - [ ] After a copy and a deploy to dev, Nic runs one ingestion. Then he does the check by Nic of [spec phase B](slice-14-usage-cost-logging.md#phase-b-the-job-the-input-size-and-the-api-calls).
 - [ ] Record in the spec how a Core record of a browser call differs from a record of a call between services.
 
@@ -427,12 +428,12 @@ Status: done. Merged to `main` on 2026-12-23.
 **Description:** Spec phase C, step 3. Add `ui/usage/`, the page of [The usage page](slice-14-usage-cost-logging.md#the-usage-page), with "Count Core calls". The Usage entry shows only for an AdmSuperUser. A person who is not an AdmSuperUser gets a message that the page needs one.
 
 **Acceptance criteria:**
-- [ ] An AdmSuperUser sees the cost for each site, workflow, and job for a period.
-- [ ] Each figure shows its class (Cloudflare cost or load on Core) and its source (measured or reported by the browser). USD says "estimate" with the rate date.
-- [ ] The page writes nothing to browser storage.
+- [x] An AdmSuperUser sees the cost for each site, workflow, and job for a period.
+- [x] Each figure shows its class (Cloudflare cost or load on Core) and its source (measured or reported by the browser). USD says "estimate" with the rate date.
+- [x] The page writes nothing to browser storage.
 
 **Verification:**
-- [ ] UI tests from fixed rows pass.
+- [x] UI tests from fixed rows pass.
 - [ ] Manual check by Nic on dev: the page shows the jobs of Checkpoint B.
 
 **Dependencies:** Tasks 11, 12
