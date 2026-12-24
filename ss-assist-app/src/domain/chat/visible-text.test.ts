@@ -9,6 +9,7 @@ describe("a text with no character that a person cannot see", () => {
     ["a zero-width space, a byte order mark, and a soft hyphen", "A\u200bd\ufeffd\u00ad it", "Add it"],
     ["a text that changes the direction of the text", "Add \u202eegap\u202c \u2066x\u2069", "Add egap x"],
     ["bits in joiners and marks", "Add\u200c\u200d\u200c\u200c\u200d it\ufe00\ufe01\u{e0100}\u{e0101}", "Add it"],
+    ["one selector after each letter", "A\u{e0110}d\u{e0155}d\ufe03 it", "Add it"],
     ["control characters", "Add\u0000\u001b it\u009b", "Add it"],
     ["tags after a flag that is no flag", `\u{1f3f4}${TAGS}\u{e007f}x`, "\u{1f3f4}x"],
   ])("loses %s", (_name, text, expected) => expect(visibleText(text)).toBe(expected));

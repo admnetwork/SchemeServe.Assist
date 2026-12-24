@@ -1,5 +1,6 @@
 import { isTypedConfirm } from "../typed-confirm";
 import type { ChatTurnMessage } from "./request";
+import { visibleText } from "./visible-text";
 
 // The words of the person for a scheme edit (slice 13 Task 16). Spec: docs/specs/doing/slice-13-chat-and-generation.md,
 // "The injection boundary".
@@ -9,18 +10,15 @@ import type { ChatTurnMessage } from "./request";
 // One text of the model can go, and only as a separate part: the reply directly before the last message, when the person answers a
 // question in it, such as "1" or "the first one". Code takes it from the conversation. The page shows it above Confirm.
 
-// Characters that show nothing, such as Unicode tags. The person cannot see a text in them above Confirm.
-const INVISIBLE = /[\p{Cf}\p{Variation_Selector}]|[^\P{Cc}\n\t]/gu;
-
 // said has each message of the person, in order. replied is the text of the reply directly before the last one, as the page showed
-// it, with no tool result.
+// it, with no tool result. Both have no character that the person cannot see.
 export function conversationOf(messages: readonly ChatTurnMessage[]): { said: string[]; replied?: string } {
   const places = messages.flatMap((message, at) => (message.role === "user" ? [at] : []));
-  const said = places.map((at) => messages[at].content);
+  const said = places.map((at) => visibleText(messages[at].content));
   const [before, last] = places.slice(-2);
   if (last === undefined) return { said };
   const texts = messages.slice(before + 1, last).flatMap((message) => (message.role === "assistant" && message.content.trim() !== "" ? [message.content] : []));
-  return texts.length === 0 ? { said } : { said, replied: texts.join("\n\n").replace(INVISIBLE, "") };
+  return texts.length === 0 ? { said } : { said, replied: visibleText(texts.join("\n\n")) };
 }
 
 const SHORT_ANSWER_WORDS = 3;
@@ -38,7 +36,7 @@ export type Words = Readonly<{ ok: true; words: readonly string[] }> | Readonly<
 
 const flat = (text: string): string => text.replace(/\s+/g, " ").trim().toLowerCase();
 // The model can end a start of a message with dots.
-const startOf = (text: string): string => flat(text).replace(/(?:…|\.{3,})$/, "").trimEnd();
+const startOf = (text: string): string => flat(visibleText(text)).replace(/(?:…|\.{3,})$/, "").trimEnd();
 
 const TEXT = {
   notSaid: {
@@ -93,5 +91,5 @@ export function wordsOfPerson(said: readonly string[], { from, message, answers 
     start = found[found.length - 1];
   }
   const words = last < 0 ? [] : said.slice(start);
-  return !answers && words.every(isTypedConfirm) ? { ok: false, ...TEXT.onlyYes } : { ok: true, words };
+  return !answers && words.every((text) => text.trim() === "" || isTypedConfirm(text)) ? { ok: false, ...TEXT.onlyYes } : { ok: true, words };
 }

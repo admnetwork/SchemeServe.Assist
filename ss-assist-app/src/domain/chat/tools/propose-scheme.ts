@@ -103,6 +103,7 @@ export const proposeScheme: ChatTool<Args> = {
     const { words } = found;
     const result = shownResult(await views.proposeScheme(words, answered), ({ proposal, changes, blocked, canConfirm, notNamed = [] }) => {
       const lost = (open?.changes ?? []).filter((name) => !changes.includes(name));
+      // The names of changes and pages are texts of the record, so they go in data. A note has only fixed texts and numbers.
       const notes = [
         `Proposal ${proposal} is open beside the chat, with ${counted(changes.length, "change")}. Nothing is written. Only the person's Confirm writes.`,
         `Compare changes with the request. Name each part of the request that the proposal does not have. Assist cannot build ${cannotBuildText()} from words.`,
@@ -110,14 +111,14 @@ export const proposeScheme: ChatTool<Args> = {
         ...(blocked ? ["The proposal has an issue that blocks Confirm. The page shows the issue, so ask the person to read it."] : []),
         ...(canConfirm ? [] : ["The proposal has no Confirm in this session."]),
         ...(draft === undefined ? [] : [`Proposal ${draft} is still in "This session". The person can select it there.`]),
-        ...(lost.length === 0 ? [] : [`This proposal does not have ${counted(lost.length, "change")} of proposal ${draft}: ${lost.slice(0, MAX_LOST).join("; ")}${lost.length > MAX_LOST ? "; and more" : ""}. Tell the person that these are not in proposal ${proposal}.`]),
-        ...(notNamed.length === 0 ? [] : [`The words of the person do not name this page of the proposal: ${notNamed.map((title) => JSON.stringify(title)).join(", ")}. Tell the person which page the proposal uses. If the person named another page, say that this scheme does not have it.`]),
+        ...(lost.length === 0 ? [] : [`This proposal does not have ${counted(lost.length, "change")} of proposal ${draft}. lostChanges names ${lost.length > MAX_LOST ? `the first ${MAX_LOST}` : "each one"}. Tell the person that these are not in proposal ${proposal}.`]),
+        ...(notNamed.length === 0 ? [] : ["The words of the person do not name each page in pagesNotNamed, and the proposal puts a new question on it. Tell the person which page the proposal uses. If the person named another page, say that this scheme does not have it."]),
         // No words of the person here: with "Hide personal data", a cut name would go to the model.
         `If the person asks for more while this proposal is open, call the tool with fromMessage ${said.length - words.length + 1}.`,
       ];
       return {
         state: "done",
-        text: sourceText({ source: "the proposal of the page", environment, scheme, note: notes.join(" "), data: { proposal, changes } }),
+        text: sourceText({ source: "the proposal of the page", environment, scheme, note: notes.join(" "), data: { proposal, changes, ...(lost.length === 0 ? {} : { lostChanges: lost.slice(0, MAX_LOST) }), ...(notNamed.length === 0 ? {} : { pagesNotNamed: notNamed }) } }),
         line: `Proposal ${proposal} is open, from ${words.length === 1 ? "your message" : `${words.length} of your messages`}${lost.length === 0 ? "" : `. It does not have ${counted(lost.length, "change")} of proposal ${draft}`}`,
       };
     });
