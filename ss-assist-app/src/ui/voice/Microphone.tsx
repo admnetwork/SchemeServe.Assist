@@ -8,7 +8,7 @@ import { VOICE_TEXT, type Dictation } from "./useDictation";
 type PartProps = {
   dictation: Dictation;
   input: RefObject<HTMLTextAreaElement>;
-  // True with "Hide personal data": the page says that the audio goes as spoken.
+  // True when the page must say that the audio goes as spoken: with "Hide personal data", and where no data choice was made.
   asSpoken?: boolean;
 };
 

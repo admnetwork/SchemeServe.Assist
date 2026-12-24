@@ -775,7 +775,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       return data === undefined ? MICROPHONE_OFF : data === "hide" ? chat.whyNot() : undefined;
     },
   });
-  const voice = { dictation, off: composer.toChat && chatSettings.data === undefined ? MICROPHONE_OFF : undefined, asSpoken: chatSettings.data === "hide" };
+  // Before the data choice, the line shows only where the microphone can start.
+  const asSpoken = chatSettings.data === "hide" || (chatSettings.data === undefined && !composer.toChat);
+  const voice = { dictation, off: composer.toChat && chatSettings.data === undefined ? MICROPHONE_OFF : undefined, asSpoken };
   const composerBusy =
     loop.busy || edit.busy || requests.busy || caseRequest.busy || chat.busy || (subject !== undefined && scheme.status === "opening");
 

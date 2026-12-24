@@ -6,6 +6,9 @@
 // specification of MediaRecorder does not say that a browser must allow it. When a browser refuses, the last part
 // stops first, and the next part has the gap in gapMs.
 //
+// A browser can run a timer of a hidden tab only once a minute. So each recorder gives a chunk each 250 ms, and each chunk
+// starts the check too. The chunks of one recorder together are its complete recording.
+//
 // The audio is in page memory only. After stop, drop, or a lost microphone, each track stops, and the light of the browser
 // goes off.
 
@@ -48,8 +51,9 @@ function accessProblem(error: unknown, browser: RecordingBrowser): AccessProblem
 }
 
 // ms is the length of the recording. overlaps is true when the part starts with the last speech of the part before it.
+// overlapMs is the real length of that speech. It is long when the page could not change the recorder on time.
 // gapMs is the time between the part before it and this part, when the two parts do not overlap.
-export type RecordedPart = { blob: Blob; type: string; ms: number; overlaps: boolean; gapMs?: number };
+export type RecordedPart = { blob: Blob; type: string; ms: number; overlaps: boolean; overlapMs?: number; gapMs?: number };
 
 export type TalkEvents = {
   started: () => void;
@@ -66,7 +70,7 @@ export type Talk = {
   drop: () => void;
 };
 
-type Take = { recorder: MediaRecorder; data: Blob[]; type: string; begunAt: number; from?: number; haltedAt?: number; overlaps: boolean; gapMs?: number; dropped: boolean; isDone: boolean };
+type Take = { recorder: MediaRecorder; data: Blob[]; type: string; begunAt: number; from?: number; haltedAt?: number; overlaps: boolean; overlapMs?: number; gapMs?: number; dropped: boolean; isDone: boolean };
 
 export function startTalk(browser: RecordingBrowser, events: TalkEvents): Talk {
   let stream: MediaStream | undefined;
@@ -115,12 +119,14 @@ export function startTalk(browser: RecordingBrowser, events: TalkEvents): Talk {
       take.overlaps = take === next;
     });
     recorder.addEventListener("dataavailable", ({ data }) => {
-      if (!take.dropped) take.data.push(data);
+      if (take.dropped) return;
+      take.data.push(data);
+      check();
     });
     recorder.addEventListener("stop", () => {
       if (!take.dropped && !take.isDone) takeEnded(take);
     });
-    recorder.start();
+    recorder.start(CHECK_MS);
     return take;
   };
 
@@ -131,8 +137,9 @@ export function startTalk(browser: RecordingBrowser, events: TalkEvents): Talk {
     halt(current);
   };
 
-  // Each check reads the clock and the two recorders, and does the step that is due. So a timer that comes late, for example
-  // after a sleep, or a browser that refuses a recorder, cannot stop the change to the next part.
+  // The timer and each chunk start this check. It reads the clock and the two recorders, and does only the step that is due. So
+  // two checks together do a step one time, and a timer that comes late, for example after a sleep, or a browser that refuses
+  // a recorder, cannot stop the change to the next part.
   const check = () => {
     const now = Date.now();
     if (!current || !stream) return;
@@ -171,12 +178,13 @@ export function startTalk(browser: RecordingBrowser, events: TalkEvents): Talk {
     const type = take.type || take.recorder.mimeType;
     const blob = new Blob(take.data, { type });
     take.data = [];
-    const { from, overlaps, gapMs } = take;
-    events.part({ blob, type, ms: from === undefined ? 0 : end - from, overlaps, gapMs });
+    const { from, overlaps, overlapMs, gapMs } = take;
+    events.part({ blob, type, ms: from === undefined ? 0 : end - from, overlaps, overlapMs, gapMs });
     if (ended) return;
     current = next;
     next = undefined;
     if (current) {
+      if (current.overlaps && current.from !== undefined) current.overlapMs = end - current.from;
       if (current.isDone) takeEnded(current);
       return;
     }

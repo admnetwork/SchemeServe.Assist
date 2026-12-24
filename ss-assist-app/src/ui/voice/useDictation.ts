@@ -35,6 +35,7 @@ export const VOICE_TEXT = {
   otherItem: "The recording stopped, because you opened another item. Assist removed the audio that had no text yet.",
   empty: (part: number) => `Part ${part} gave no text. The model found no speech in it. Speak louder or nearer to the microphone, and say it again.`,
   little: (part: number, speech: number, audio: number) => `The model used only ${speech} of the ${audio} seconds of part ${part}. It can miss quiet speech. Compare the text with what you said.`,
+  twice: (part: number, seconds: number) => `Part ${part} starts with about ${seconds} seconds of speech that part ${part - 1} has too. Some words can be there two times. Read the text.`,
   gap: (part: number, ms: number) => `The browser stopped for ${ms} ms before part ${part}. A word can be missing there.`,
   failed: {
     "rate-limited": "The model is busy. Wait a minute, then try again.",
@@ -51,6 +52,9 @@ export const VOICE_TEXT = {
 
 // The reason of the composer before the data choice of the chat.
 export const MICROPHONE_OFF = "The microphone is off. First choose how the chat uses personal data.";
+
+// The join removes the words of about 2 seconds of speech (OVERLAP_MS). Above this limit, some words can stay two times.
+const LONG_OVERLAP_MS = 4000;
 
 // A second try cannot help.
 const FINAL: readonly SendProblem[] = ["unreadable-audio", "unsupported_type", "too_large"];
@@ -225,6 +229,7 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
       const part: Part = { ...recorded, number: count.current, state: "sending", text: "" };
       parts.current.push(part);
       if (recorded.gapMs !== undefined) note(VOICE_TEXT.gap(part.number, recorded.gapMs));
+      if (recorded.overlapMs !== undefined && recorded.overlapMs > LONG_OVERLAP_MS) note(VOICE_TEXT.twice(part.number, seconds(recorded.overlapMs)));
       if (recorded.blob.size > 0) return void send(part);
       part.state = "ready";
       note(VOICE_TEXT.empty(part.number));
@@ -292,6 +297,19 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
     document.addEventListener("keydown", keyDown);
     return () => document.removeEventListener("keydown", keyDown);
   }, [isOn, stop]);
+
+  // "No new text came" goes away with the next action of the person. The listeners come after the press that ended the recording,
+  // and after the focus that this press gave to the box, so a screen reader still announces the status.
+  const isNothing = !isOn && view.end === "nothing";
+  useEffect(() => {
+    if (!isNothing) return;
+    const clear = () => setView((now) => ({ ...now, end: undefined }));
+    const actions = ["pointerdown", "keydown", "focusin"] as const;
+    for (const action of actions) document.addEventListener(action, clear);
+    return () => {
+      for (const action of actions) document.removeEventListener(action, clear);
+    };
+  }, [isNothing]);
 
   const itemNow = useRef(item);
   useEffect(() => {
