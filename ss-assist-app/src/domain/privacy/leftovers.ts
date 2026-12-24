@@ -214,7 +214,11 @@ export function findLeftovers(source: SourceText, copy: CleanCopy, document: Cle
     }
     return edits[low - 1];
   };
-  const isIn = (edit: PlacedEdit | undefined, at: number): edit is PlacedEdit => edit !== undefined && at < edit.copyEnd;
+  // The edit whose new text holds a place of the copy.
+  const editWith = (at: number): PlacedEdit | undefined => {
+    const edit = editAt(at);
+    return edit !== undefined && at < edit.copyEnd ? edit : undefined;
+  };
   // Each place that the person left as it is.
   const left = values.flatMap((value) => {
     const active = new Set(activePlaces(value, choices.get(value.key)));
@@ -235,21 +239,19 @@ export function findLeftovers(source: SourceText, copy: CleanCopy, document: Cle
         const copyStart = at[folded.from[from]!]!;
         const copyEnd = at[folded.to[to - 1]! - 1]! + 1;
         if (seen.has(`${copyStart}:${copyEnd}`)) continue;
-        const first = editAt(copyStart);
-        const last = editAt(copyEnd - 1);
-        const inFirst = isIn(first, copyStart);
-        const inLast = isIn(last, copyEnd - 1);
-        const typed = inFirst && first.isTyped === true ? first : inLast && last.isTyped === true ? last : undefined;
+        const first = editWith(copyStart);
+        const last = editWith(copyEnd - 1);
+        const typed = [first, last].find((edit) => edit?.isTyped === true);
         // Code never puts an original value in a new one, so a match in its text is an accident.
-        if (typed === undefined && inFirst && inLast) continue;
+        if (typed === undefined && first !== undefined && last !== undefined) continue;
         seen.add(`${copyStart}:${copyEnd}`);
-        const start = inFirst ? first.end : copyStart - (first?.after ?? 0);
-        const end = inLast ? last.start : copyEnd - (last?.after ?? 0);
+        const start = first?.end ?? copyStart - (editAt(copyStart)?.after ?? 0);
+        const end = last?.start ?? copyEnd - (editAt(copyEnd - 1)?.after ?? 0);
         if (typed === undefined && left.some((place) => place.start <= start && end <= place.end)) continue;
         const shown = copy.text.slice(copyStart, copyEnd);
         const isName = !isInitials && isWord && isByName(folded, from, to, (place) => {
-          const near = editAt(at[folded.from[place]!]!);
-          return isIn(near, at[folded.from[place]!]!) && near.key !== null && kindOf.get(near.key) === "Person";
+          const near = editWith(at[folded.from[place]!]!);
+          return near !== undefined && near.key !== null && kindOf.get(near.key) === "Person";
         });
         found.push({
           id: `${start}:${id}`,

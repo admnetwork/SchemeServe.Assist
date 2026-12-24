@@ -3,7 +3,7 @@ import type { FetchLike } from "../../client/auth";
 import { isAdmSuperUser } from "../../client/claims";
 import type { Session } from "../../client/session";
 import type { CallFigures, CoreFigures, FigureName, FigureSource, IngestionJobRow, JobNotCompleteRow, JobRow, ModelFigures, ModelRow, SiteWorkflowRow, SourcedNumber, UsageReport } from "../../domain/usage/report";
-import { downloadFile } from "../bundle/download";
+import { downloadFile, type Download } from "../bundle/download";
 import { EnvTag } from "../EnvTag";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
@@ -31,7 +31,7 @@ import { useUsageReport, type CoreCount, type UsageReady, type UsageState } from
 // Assist cost, and the load of each job on Core. It reads the log records of the environment of the session, and it
 // writes nothing. useUsageReport holds the rows in memory.
 
-type UsagePageProps = { session: Session; fetch: FetchLike; onSessionEnded: () => void; download?: typeof downloadFile };
+type UsagePageProps = { session: Session; fetch: FetchLike; onSessionEnded: () => void; download?: Download };
 
 export function UsagePage(props: UsagePageProps) {
   const heading = useRef<HTMLHeadingElement>(null);

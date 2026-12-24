@@ -4,6 +4,9 @@
 // The wait before the revoke, in milliseconds.
 export const REVOKE_DELAY_MS = 60_000;
 
+// The form of downloadFile for a page that does not use the function that it returns.
+export type Download = (name: string, bytes: Uint8Array, type?: string) => void;
+
 // The function that it returns revokes the URL at once. A page with personal data calls it when its document goes.
 export function downloadFile(name: string, bytes: Uint8Array, type = "application/zip"): () => void {
   // A Blob takes a view of an ArrayBuffer only. A view of a SharedArrayBuffer is copied first.
