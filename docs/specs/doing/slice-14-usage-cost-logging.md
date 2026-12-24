@@ -374,8 +374,11 @@ The job id is the `CorrelationId` of the Arden record, and Arden accepts only a 
 The browser makes it with `crypto.randomUUID()` when a job starts:
 
 - Ingestion: at the drop or the paste of a submission. The job ends when SchemeServe made the quote, at a failure with no way to go on, or when the person removes the submission. A failure from which the person can try again, or answer by hand, keeps the job open.
-- Scheme edit, rules, case, and build: at the send of each request in words.
-- Export and import: at the start of each run.
+- Scheme edit, rules, and case: at the send of each request in words. A follow-up request is a new job. A job with a proposal stays open until its write ends, a newer proposal replaces it, or its scheme or case closes.
+- Build: at the drop of the specification file, so that the conversion is in the job. It is `confirmed` when the person downloads the build or gives it to the import. The workbook build makes no request, so it has no job.
+- Export: at the start of each read. It is `confirmed` at the first download.
+- Import: at the start of the run. It is `confirmed` when the run made at least one write.
+- A change that the person picks by hand, with no request in words, has no job.
 
 The browser sends the job on each act and convert call in one header:
 
@@ -612,7 +615,11 @@ How the report handles it:
 
 **8. The summary limit is approximate.** Cloudflare counts the 30 summaries a minute for each location, not for the whole network.
 
-**9. CPU time is for the Worker as a whole.** A Worker cannot read its own CPU time. Cloudflare analytics give it for each Worker script, not for each job. The page shows wall time for each call. Nic adds the request count and the CPU percentiles of the script from Cloudflare analytics to the report by hand.
+**9. An outcome can be wrong in rare cases.** The person can apply an older proposal after a newer one replaced it. Its job then already ended as `not-confirmed`. A page that closes between a status write and its read-back gives `abandoned`. The outcome never changes a cost.
+
+**10. The conversion of a specification shows as ingestion.** The Worker takes the workflow of a call from its task. A conversion has one task only. The job summary says `build`.
+
+**11. CPU time is for the Worker as a whole.** A Worker cannot read its own CPU time. Cloudflare analytics give it for each Worker script, not for each job. The page shows wall time for each call. Nic adds the request count and the CPU percentiles of the script from Cloudflare analytics to the report by hand.
 
 ## Post-quantum readiness
 

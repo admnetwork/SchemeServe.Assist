@@ -360,12 +360,12 @@ Status: done. Merged to `main` on 2026-12-23.
 **Description:** Spec phase B, steps 5, 8, and 12. Scheme edit, rules, case, and build open a job at the send of each request in words. Export and import open one at the start of each run. Each sends `X-Assist-Job` on its act calls, gives its client the job id, and sends one summary at the end.
 
 **Acceptance criteria:**
-- [ ] Each workflow sends one job id on all its act calls and its SchemeServe calls, and one summary.
-- [ ] The reads before a job, such as find and open a scheme, send no job id.
+- [x] Each workflow sends one job id on all its act calls and its SchemeServe calls, and one summary.
+- [x] The reads before a job, such as find and open a scheme, send no job id.
 
 **Verification:**
-- [ ] The tests of each hook pass, with the new cases.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] The tests of each hook pass, with the new cases.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Tasks 8, 9
 
@@ -448,12 +448,12 @@ Status: done. Merged to `main` on 2026-12-23.
 **Description:** Spec phase C, step 4. Add `ui/usage/usage-csv.ts` and "Export CSV". The file holds the rows of the period, the sums, and the Core figures of each job that the page counted.
 
 **Acceptance criteria:**
-- [ ] The CSV gives the same figures as the page.
-- [ ] Each column names its class and its source.
+- [x] The CSV gives the same figures as the page.
+- [x] Each column names its class and its source.
 
 **Verification:**
-- [ ] `usage-csv.test.ts` passes.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `usage-csv.test.ts` passes.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 16
 
@@ -467,11 +467,11 @@ Status: done. Merged to `main` on 2026-12-23.
 **Description:** Spec phase C, step 5. Add `docs/usage-logging.md`: the event, the delivery, the page, and the rules. Add the usage rules to `docs/security-checklist.md`. Add the doc to `docs/index.md`.
 
 **Acceptance criteria:**
-- [ ] The doc names the one outbound route, the token scope, the trust split, and the failure count query.
-- [ ] The security checklist has a check for each rule of the exception.
+- [x] The doc names the one outbound route, the token scope, the trust split, and the failure count query.
+- [x] The security checklist has a check for each rule of the exception.
 
 **Verification:**
-- [ ] The doc links resolve.
+- [x] The doc links resolve.
 
 **Dependencies:** Task 17
 
