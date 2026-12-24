@@ -227,7 +227,7 @@ describe("a text that the person typed in the rules view", () => {
 
 describe("input that the person did not submit", () => {
   // Each tool that changes the view, and the opens of a scheme and of a case.
-  const TOOLS: [string, unknown][] = [["show_rules", {}], ["list_cases", {}], ["open_panel", { panel: "export" }], ["open_scheme", { schemeId: 40055 }], ["open_case", { caseId: 620001 }]];
+  const TOOLS: [string, unknown][] = [["show_rules", {}], ["list_cases", {}], ["open_panel", { panel: "export" }], ["open_scheme", { schemeId: 40066 }], ["open_case", { caseId: 620001 }]];
   const calls = done(...TOOLS.map(([name, args]) => callOf(name, name, args)));
 
   it("keeps the pasted text of a submission, and each tool names it", async () => {

@@ -24,6 +24,7 @@ export function shownResult<T>(shown: Shown<T>, done: (data: T) => ToolResult): 
 
 const NOT_OPENED = "The view did not open.";
 const RULES_SOURCE = "the rules view of the page";
+const OWN_TEXT = "The search box has a text that this call did not set, such as a text of the person. It can hide rules. You do not get the text. Tell the person about it when the count matters.";
 const EDITABLE = "The page shows it beside the chat, and the person can change each control.";
 
 // The arguments with each number that the model gave as text as a number. Another value stays, so that the parser refuses it.
@@ -63,7 +64,7 @@ export const showRules: ChatTool<FilterRequest> = {
   },
   blocked: needsSchemeView,
   run: onOpenScheme(NOT_OPENED, async (request, { environment, scheme }, { views }) =>
-    shownResult(await views.showRules(request), ({ total, read, shown = 0, filters, choices }) => ({
+    shownResult(await views.showRules(request), ({ total, read, shown = 0, filters, ownText, choices }) => ({
       state: "done",
       text: sourceText({
         source: RULES_SOURCE,
@@ -72,6 +73,7 @@ export const showRules: ChatTool<FilterRequest> = {
         note: [
           `The view shows ${shown} of ${total} rules. ${EDITABLE} You get the count, and not the rules.`,
           ...(read < total ? [`Assist could not read ${total - read} ${total - read === 1 ? "rule" : "rules"}, so the view does not show ${total - read === 1 ? "it" : "them"}.`] : []),
+          ...(ownText ? [OWN_TEXT] : []),
           ...(total === 0 ? [NO_RULES] : []),
         ].join(" "),
         data: { shown, total, filters, choices },
@@ -320,6 +322,8 @@ export const searchClients: ChatTool<{ text: string }> = {
   },
 };
 
+const TURN_ON = 'The person can turn on "Open case" in the "Can see" panel below the message box. You cannot turn it on.';
+
 export const openCase: ChatTool<{ caseId: number }> = {
   name: "open_case",
   class: "view",
@@ -334,7 +338,8 @@ export const openCase: ChatTool<{ caseId: number }> = {
   },
   blocked: () => "",
   async run({ caseId }, { environment, openCase: open, openBlocked, shares }: ChatState, { views }: ChatPorts) {
-    const canRead = shares !== undefined && shares.case !== 0 && open?.caseId === caseId;
+    const isShared = shares !== undefined && shares.case !== 0;
+    const canRead = isShared && open?.caseId === caseId;
     const done = (): ToolResult => ({
       state: "done",
       text: sourceText({
@@ -345,8 +350,9 @@ export const openCase: ChatTool<{ caseId: number }> = {
       }),
       line: `Opened case ${caseId}`,
     });
-    if (open?.caseId === caseId) return done();
-    if (openBlocked) return refused(openBlocked, openBlocked);
+    if (canRead) return done();
+    // With the case off, each id gets the same text. Another text for the id of the open case would say which case is open.
+    if (openBlocked) return refused(open && !isShared ? `${openBlocked} ${TURN_ON}` : openBlocked, openBlocked);
     return shownResult(await views.openCase(caseId), done);
   },
 };

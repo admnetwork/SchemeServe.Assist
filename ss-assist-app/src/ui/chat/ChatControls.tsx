@@ -33,6 +33,8 @@ export type ChatControl = {
   // Fast or Deep, and the data choice. Absent when the message does not go to the chat.
   settings?: ChatSettingsState;
   feedback?: FeedbackControl;
+  // The receiver of the message, when it is not the chat, or when a tool of the chat changed the view.
+  to?: string;
 };
 
 export type ChangeControl = { what: keyof typeof CHANGES; on: boolean; set: (on: boolean) => void };

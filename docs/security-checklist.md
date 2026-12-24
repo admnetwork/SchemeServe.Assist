@@ -72,6 +72,7 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - The conversation of the chat stays in page memory. A new conversation, a new sign-in, and a closed page remove it.
 - `runCall` in `src/domain/chat/registry.ts` refuses each tool whose source is off. Only the switches of the "Can see" panel change a source, and no tool can.
 - `src/ui/chat/tool-handlers.ts` gives the view tools the hooks of the page, with a client that can only read. A test follows its imports and finds no write.
+- A chat tool can need more than one source. Its result goes out of the history when one of them goes off. No view tool gives the model a text that the person typed in a view.
 - `runCall` refuses each tool while the page writes to SchemeServe. `LoopWorkspace.tsx` counts a `Confirm`, an import, an endorsement load, and a write that continues.
 - A tool that lists cases or searches clients gives the model counts only. With "Hide personal data", the client search always refuses.
 - `keepShared` in `src/domain/chat/sources.ts` removes the results of a source that is off from each chat request. It also removes the arguments of each call that the model made while the source was on. `useChat` drops a result if its source changed during the read.

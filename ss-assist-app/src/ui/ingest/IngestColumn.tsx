@@ -17,6 +17,7 @@ import type { QuoteWrite } from "./useQuoteWrite";
 import type { ManualRow } from "../../domain/ingest/manual-rows";
 import { offerView, type AdjustmentOffer } from "./adjustment-offer";
 import { COVER_KEYS, ID_KEYS, requestNote, type RequestIssue } from "../../domain/quote/quote-request";
+import type { ReportUnsent } from "../useUnsent";
 
 // The proposal column of a submission, artboard S01 before the drop. After it: the progress of the model job, then the
 // facts review (slice 5 Tasks 10 and 11), or the manual form (Tasks 3 and 4). With the check Valid, part 3 shows the new
@@ -284,6 +285,7 @@ export type IngestColumnProps = {
   renewal?: AdjustmentOffer;
   // The open case. A quote request body with another CaseId is refused (quote request plan Task 25).
   caseId?: number;
+  onUnsent?: ReportUnsent;
 };
 
 // The case of the purpose: the target of an offered adjustment or renewal, or null for new business.
@@ -304,7 +306,7 @@ function applyStatus(quote: QuoteWrite | undefined): string {
   return quote.proposal === null ? "waiting for a Valid check" : "waiting for Confirm";
 }
 
-export function IngestColumn({ ingest, schemeName, environment, quote, adjustment, renewal, caseId }: IngestColumnProps) {
+export function IngestColumn({ ingest, schemeName, environment, quote, adjustment, renewal, caseId, onUnsent }: IngestColumnProps) {
   const { state, rows, values, lookups, check, review } = ingest;
   const open = review !== null ? review.counts.needYou : rows.filter((row) => row.open).length;
   const targets: DecisionTarget[] =
@@ -403,6 +405,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
           onSample={sample ? ingest.startSample : undefined}
           convert={ingest.convert}
           jobs={ingest.jobs}
+          onUnsent={onUnsent}
         />
       ) : (
         <>

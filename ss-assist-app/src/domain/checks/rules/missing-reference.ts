@@ -122,10 +122,9 @@ export const missingReference: RuleCheck = {
     const counts = Object.entries(undecided)
       .filter(([, names]) => names.size > 0)
       .map(([what, { size }]) => `${size} ${what} ${size === 1 ? "name" : "names"}`);
-    if (findings.length === 0 && counts.length > 0) {
-      const total = undecided.endorsement.size + undecided.document.size;
-      return ruleNotEvaluated(`${HIDDEN_RECORDS} So Assist cannot say if ${joinWords(counts)} ${total === 1 ? "is" : "are"} missing.`);
-    }
-    return ruleFailed(findings);
+    if (counts.length === 0) return ruleFailed(findings);
+    const total = undecided.endorsement.size + undecided.document.size;
+    const note = `${HIDDEN_RECORDS} So Assist cannot say if ${joinWords(counts)} ${total === 1 ? "is" : "are"} missing.`;
+    return findings.length === 0 ? ruleNotEvaluated(note) : { state: "failed", findings, note };
   },
 };

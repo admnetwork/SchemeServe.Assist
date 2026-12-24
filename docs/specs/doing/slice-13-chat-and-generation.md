@@ -255,16 +255,18 @@ Rules of the view and work tools (Task 15):
 
 - Each tool uses the action of the control in the view. So the filter, the comparison, and the test have one copy of their code. The controls show the choices of the tool, and the person can change each one.
 - `show_rules` sets the search and the filters. `show_rule`, `show_warnings`, `compare_insurers`, `show_insurer_change`, and `compare_schemes` use the other actions of the rules view.
+- The model gets the search text of the rules view only when its own call set it. If another text is on, the result says so and does not give the text. The person can type a name there.
 - A comparison gives the ids of the rules and the names of the parts that differ. It does not give the values. The model reads a rule by its id for them.
-- `test_rules` needs "Open case" and "Open scheme" on. It tests the open case only, and it gives ids and reasons. It gives no answer of the case.
+- `test_rules` needs "Open case" and "Open scheme" on. It tests the open case only, and it gives ids and reasons. It gives no answer of the case. Its result has two sources, so it goes out of the history when one of them goes off. A list that is longer than a page is cut, and the note says how many of the total it has.
 - `compare_versions` compares two versions of the question set. It does not give the user name of the person who published a version.
 - `list_cases` and `search_clients` show the rows to the person. The model gets the counts only, also with real data, because no switch covers a list. The result tells the model that the person must open the case.
 - With "Hide personal data", `search_clients` always refuses. Code cannot know if a text is the name of a person, and the name goes into the address of a request. With real data, the tool line shows the text of the search.
-- `open_case` opens a case by its id. It does not turn on "Open case".
+- `open_case` opens a case by its id. It does not turn on "Open case". While a case is open and "Open case" is off, each id gets the same refusal. So the model does not learn which case is open.
 - `open_panel` opens the export, the import, the build, the submission, the endorsement load, or the open case. The model cannot press a button in a panel.
 - No tool runs while the page writes, for example during a `Confirm` or an import. The page tells the model once when a write starts, and once when it ends. It then tells the model to read again.
 - A tool does not change the view while other work runs, or while a build, a bundle, or an endorsement file is open. That work can be lost when its panel closes.
-- After a tool opens the rules view or the find panel, the message box still sends to the chat. When the person opens one of them by hand, the box sends a request in words as before. This difference goes in Task 17.
+- The same rule applies to input that only a panel holds. That is a pasted text or a file for a submission, and the choices of the export panel. It also applies to an open "Get quote" form. `open_scheme` and `open_case` stop for it too. The reason names the input.
+- After a tool opens the rules view or the find panel, the message box still sends to the chat. When the person opens one of them by hand, the box sends a request in words as before. A tool does not change the receiver of a view that the person opened. The line below the box shows the receiver, such as "To: rules request", when it is not the chat. It shows "To: chat" after a tool changed the view. This difference goes in Task 17.
 
 Actions with no tool:
 

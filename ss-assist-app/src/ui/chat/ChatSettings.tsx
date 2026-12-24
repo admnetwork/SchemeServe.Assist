@@ -58,6 +58,8 @@ type ChatSettingsProps = {
   busy: boolean;
   // The left part of the line below the message box. A given text goes in place of the usual note.
   line: (note?: string) => ReactNode;
+  // The receiver of the message, at the start of the line.
+  to: ReactNode;
   // The button for the sources, left of the button for the data choice.
   sources: ReactNode;
   // The button for feedback, at the end of the line.
@@ -67,7 +69,7 @@ type ChatSettingsProps = {
 
 // The question shows until the person picks. The pick closes it, and the focus goes to the message box. The line below
 // always names the choice, and opens the question again.
-export function ChatSettings({ settings: { mode, data, setData }, busy, line, sources, feedback, input }: ChatSettingsProps) {
+export function ChatSettings({ settings: { mode, data, setData }, busy, line, to, sources, feedback, input }: ChatSettingsProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const shown = open || data === undefined;
@@ -118,6 +120,7 @@ export function ChatSettings({ settings: { mode, data, setData }, busy, line, so
         </div>
       )}
       <div className="composer__foot">
+        {to}
         {line(mode === "deep" ? TEXT.deepNote : undefined)}
         {sources}
         {data !== undefined && (

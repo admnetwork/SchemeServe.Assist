@@ -7,7 +7,7 @@ import { writeCount } from "../../client/write-count";
 import { UNKNOWN_LABEL, type ChatPrivacy } from "../../domain/chat/hide-request";
 import { CHAT_TOOLS, runCall, type ToolOutcome } from "../../domain/chat/registry";
 import { MAX_CALLS_PER_MESSAGE, type ChatMode, type ChatTurnMessage } from "../../domain/chat/request";
-import { keepShared, START_SHARES, type CallStamp, type Shares, type Stamp } from "../../domain/chat/sources";
+import { keepShared, sourcesOf, START_SHARES, type CallStamp, type Shares, type Stamp } from "../../domain/chat/sources";
 import type { ChatPorts, ChatState, OpenScheme, Personal, ToolCall } from "../../domain/chat/tool";
 import { openScheme as openSchemeTool, openSchemeKey, openSchemeMessages } from "../../domain/chat/tools/scheme";
 import { afterReply, continueTurn, MAX_CALLS_AT_ONCE, MAX_MODEL_CALLS, NEW_TURN, pauseBeforeRest, type CallContext, type PauseReason, type PauseStep, type RunStep, type TurnState } from "../../domain/chat/turn";
@@ -247,7 +247,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
     history.current.push(...messages);
     const share = (now.shares ?? START_SHARES).scheme;
     // With the scheme off, the text has nothing of the scheme, so it can stay.
-    if (share !== 0) stamps.current.results.set(messages[1], { source: "scheme", share, canHide: true });
+    if (share !== 0) stamps.current.results.set(messages[1], { shares: { scheme: share }, canHide: true });
   }, [session]);
 
   // The open scheme, the sources, and the writes at this moment, for the test of a repeated call.
@@ -307,17 +307,20 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
         if (labels.hideData(call.arguments) !== call.arguments) return refuse(NO_DATA.inAddress);
         if (!isChecked) return refuse(NO_DATA.notChecked);
       }
-      const source = tool?.source;
-      const shareNow = () => (source === undefined ? 0 : (latest.current.state().shares ?? START_SHARES)[source]);
-      const share = shareNow();
-      const views = guardViews(ports.views, () => shareNow() === share);
+      const sources = tool ? sourcesOf(tool) : [];
+      const sharesNow = () => latest.current.state().shares ?? START_SHARES;
+      const before = sharesNow();
+      const isShared = () => sources.every((name) => sharesNow()[name] === before[name]);
+      const views = guardViews(ports.views, isShared);
       const outcome = await runCall(call, { ...latest.current.state(), hide: hides() }, { ...ports, views });
       if (endsPage(outcome)) return { outcome };
-      if (shareNow() !== share) return refuse(NO_DATA.changed);
+      if (!isShared()) return refuse(NO_DATA.changed);
       const personal: Personal | undefined = outcome.state === "done" ? outcome.personal : undefined;
       if (personal?.data) labels.know(knownValues(personal.data));
       if (personal && !personal.complete && hides()) return refuse(NO_DATA.notHidden);
-      return source === undefined || share === 0 ? { outcome } : { outcome, stamp: { source, share, canHide: personal?.complete ?? true } };
+      // With a source off, the tool did not run, so the result has nothing of it.
+      if (sources.length === 0 || sources.some((name) => before[name] === 0)) return { outcome };
+      return { outcome, stamp: { shares: Object.fromEntries(sources.map((name) => [name, before[name]])), canHide: personal?.complete ?? true } };
     },
     [dataNow, labels, whyNot],
   );

@@ -48,7 +48,8 @@ export type RuleFinding = Finding & { ruleIds: number[] };
 
 export type RuleCheckOutcome =
   | { state: "passed"; findings: RuleFinding[] }
-  | { state: "failed"; findings: RuleFinding[] }
+  // note says what the check could not decide beside its findings.
+  | { state: "failed"; findings: RuleFinding[]; note?: string }
   | { state: "not evaluated"; findings: RuleFinding[]; reason: string };
 
 export type RuleCheck = {

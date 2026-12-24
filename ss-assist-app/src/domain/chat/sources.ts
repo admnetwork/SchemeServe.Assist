@@ -53,8 +53,15 @@ export function forSubjects(state: SourceState, subjects: Subjects, byTool = fal
   return newSubmission ? { ...state, subjects, shares: { ...state.shares, submission: 0 } } : state;
 }
 
-// Where the data of a tool result came from. canHide is false when code cannot hide all of its personal data.
-export type Stamp = Readonly<{ source: SourceName; share: number; canHide: boolean }>;
+// Where the data of a tool result came from: the share of each source that the tool needs. canHide is false when code cannot
+// hide all of its personal data.
+export type Stamp = Readonly<{ shares: Readonly<Partial<Record<SourceName, number>>>; canHide: boolean }>;
+
+// Each source that a tool needs. Its first source comes first.
+export const sourcesOf = ({ source, alsoNeeds = [] }: Readonly<{ source: SourceName; alsoNeeds?: readonly SourceName[] }>): readonly SourceName[] => [source, ...alsoNeeds];
+
+// True when the person still shares each source of a result, with no change since the tool ran.
+const stillShared = ({ shares }: Stamp, now: Shares): boolean => SOURCE_NAMES.every((name) => shares[name] === undefined || shares[name] === now[name]);
 
 // What the model could see when it made the calls of a reply: the shares of the request, and if the request had labels. The
 // arguments of a call can hold a value of each source of that time, whatever its tool is and whatever its result is.
@@ -86,7 +93,7 @@ export function keepShared(history: ChatTurnMessage[], stamps: Stamps, shares: S
     if (message.role === "tool") {
       const stamp = stamps.results.get(message);
       if (!stamp) return message;
-      if (stamp.share !== shares[stamp.source]) return { ...message, content: REMOVED.source };
+      if (!stillShared(stamp, shares)) return { ...message, content: REMOVED.source };
       return hide && !stamp.canHide ? { ...message, content: REMOVED.hide } : message;
     }
     const stamp = stamps.calls.get(message);

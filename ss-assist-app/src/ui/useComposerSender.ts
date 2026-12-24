@@ -31,7 +31,8 @@ export type ComposerSenderInput = {
   };
   // True when useRules has the rules of the rules view.
   rulesRead: boolean;
-  // True when a tool of the chat opened the view that shows. Temporary until Task 17.
+  // True when a tool of the chat opened the view that shows. In the rules view and the find panel, the message then goes to the
+  // chat. Temporary until Task 17.
   byChat?: boolean;
   // True when the shown proposal is a status proposal of a case.
   statusProposal: boolean;
@@ -55,9 +56,19 @@ export type ComposerSenderInput = {
 // choice is true while the person can choose the scheme edit in place of the chat. Temporary until Task 16.
 // caseChoice is true while the person can choose a request on cases in place of the chat. Temporary until Task 17.
 // toChat is true when the chat gets the message.
-export type ComposerSender = { onSend: ComposerSend; note?: string; choice?: boolean; caseChoice?: boolean; toChat?: boolean };
+// to names the receiver, for the line below the message box: when it is not the chat, and when a tool changed the view. So a
+// person who writes sees where the message goes. Absent when the page has no chat.
+export type ComposerSender = { onSend: ComposerSend; note?: string; choice?: boolean; caseChoice?: boolean; toChat?: boolean; to?: string };
 
-export function useComposerSender({ viewKind, scheme, rulesRead, byChat = false, statusProposal, buildOpen, caseOpen, changeScheme, changeCase, chatNote, senders, setDraft, say }: ComposerSenderInput): ComposerSender {
+const TO = { chat: "chat", rules: "rules request", cases: "case request", scheme: "scheme change", none: "no one" } as const;
+
+export function useComposerSender(input: ComposerSenderInput): ComposerSender {
+  const sender = chooseSender(input);
+  if (!input.senders.chat) return { ...sender, to: undefined };
+  return sender.toChat ? { ...sender, to: input.byChat ? TO.chat : undefined } : sender;
+}
+
+function chooseSender({ viewKind, scheme, rulesRead, byChat = false, statusProposal, buildOpen, caseOpen, changeScheme, changeCase, chatNote, senders, setDraft, say }: ComposerSenderInput): ComposerSender {
   // A fixed reply calls no model and changes nothing.
   const replyWith = (reply: string, text: string) => {
     setDraft("");
@@ -67,18 +78,18 @@ export function useComposerSender({ viewKind, scheme, rulesRead, byChat = false,
 
   // With the build view open, or the import view of a build, each message gets a fixed reply, and the build stays.
   if (viewKind === "build" || (viewKind === "import" && buildOpen)) {
-    return { onSend: async (text) => replyWith(TEXT.buildTyped, text) };
+    return { onSend: async (text) => replyWith(TEXT.buildTyped, text), to: TO.none };
   }
   // On the view of an open case, the chat gets the message, or the person chooses a request on cases.
   if (senders.chat && viewKind === "case" && caseOpen && !statusProposal) {
-    return changeCase ? { onSend: senders.cases, caseChoice: true } : { onSend: senders.chat, caseChoice: true, note: chatNote, toChat: true };
+    return changeCase ? { onSend: senders.cases, caseChoice: true, to: TO.cases } : { onSend: senders.chat, caseChoice: true, note: chatNote, toChat: true };
   }
   // The chat opened the rules view or the find panel, so the conversation goes on.
   const toChat = byChat && senders.chat !== undefined;
   // With the find panel, the case view, or a status proposal, the composer sends a request in words on cases.
-  if ((viewKind === "find" && !toChat) || viewKind === "case" || statusProposal) return { onSend: senders.cases };
+  if ((viewKind === "find" && !toChat) || viewKind === "case" || statusProposal) return { onSend: senders.cases, to: TO.cases };
   // With the rules view open, the composer sends a request in words about the rules.
-  if (viewKind === "rules" && rulesRead && !toChat) return { onSend: senders.rules };
+  if (viewKind === "rules" && rulesRead && !toChat) return { onSend: senders.rules, to: TO.rules };
 
   // The chat gets the message, with each state of the scheme. It only reads, so it needs no Saved version.
   // Until Task 16, the person can choose the scheme edit of today in place of the chat.
@@ -102,8 +113,8 @@ function canChangeScheme({ subject, editBase }: ComposerSenderInput["scheme"]): 
 // A change applies to the Saved version only, so with the Published version open it sends nothing.
 function senderOfScheme({ subject, status, editBase, isRetired }: ComposerSenderInput["scheme"], senders: ComposerSenderInput["senders"]): ComposerSender {
   const { echo, schemeEdit } = senders;
-  if (!subject) return { onSend: echo };
-  if (subject.version === "published") return { onSend: echo, note: TEXT.openSaved };
-  if (editBase) return isRetired(editBase) ? { onSend: echo, note: SAVE_TEXT.reload } : { onSend: schemeEdit };
-  return status === "opening" ? { onSend: echo } : { onSend: echo, note: TEXT.setUnreadable };
+  if (!subject) return { onSend: echo, to: TO.none };
+  if (subject.version === "published") return { onSend: echo, note: TEXT.openSaved, to: TO.none };
+  if (editBase) return isRetired(editBase) ? { onSend: echo, note: SAVE_TEXT.reload, to: TO.none } : { onSend: schemeEdit, to: TO.scheme };
+  return status === "opening" ? { onSend: echo, to: TO.none } : { onSend: echo, note: TEXT.setUnreadable, to: TO.none };
 }

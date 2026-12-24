@@ -10,6 +10,7 @@ import { useDebug } from "../debug";
 import { plural } from "../text";
 import { EXPORT_KINDS, type ExportCut, type ExportDone, type ExportPlan, type ExportState, type PlanBatch } from "./useExport";
 import { WorkingLine } from "../parts/WorkingLine";
+import { useUnsent, type ReportUnsent } from "../useUnsent";
 
 // What the panel gives to Read beside the version and the kinds (useExport, ExportExtras). Slice 10 Task 17.
 export type ReadExtras = { ratingFiles: string[]; picked: number[] };
@@ -183,6 +184,8 @@ export type ExportPanelProps = {
   settingsLimited?: boolean;
   onChoose: (cut: ExportCut) => void;
   onDownload: (shape: BundleShape, summary: boolean) => void;
+  // Told while the panel holds a choice that it alone has. The cut of the plan is in useExport.
+  onUnsent?: ReportUnsent;
 };
 
 // A size in bytes, KB, or MB, with one decimal place above 1 KB.
@@ -284,7 +287,9 @@ function unmovedText(count: number, summary: boolean): string {
   return `${plural(count, "item", "items")} of the cut did not go in the bundle. ${lists}`;
 }
 
-export function ExportPanel({ name, version, state, off, settingsLimited = false, onRead, onChoose, onDownload }: ExportPanelProps) {
+const FIRST_KINDS: BundleKind[] = ["question-set", "ratings"];
+
+export function ExportPanel({ name, version, state, off, settingsLimited = false, onRead, onChoose, onDownload, onUnsent }: ExportPanelProps) {
   const { debug } = useDebug();
   const heading = useRef<HTMLHeadingElement>(null);
   const versionId = useId();
@@ -303,7 +308,7 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
   const shapeName = useId();
   const [chosen, setChosen] = useState<QuestionSetVersion>(version);
   // Slice 12 Task 3: the export chooses the ratings by default, as part of the whole scheme.
-  const [kinds, setKinds] = useState<BundleKind[]>(["question-set", "ratings"]);
+  const [kinds, setKinds] = useState<BundleKind[]>(FIRST_KINDS);
   // The shape that the person picked. Until then, the recommended shape of the plan applies.
   const [shape, setShape] = useState<BundleShape | undefined>(undefined);
   const [summary, setSummary] = useState(true);
@@ -342,6 +347,10 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
   useEffect(() => {
     if (planPicked !== undefined) setPicked(planPicked);
   }, [planPicked]);
+
+  const typedLimits = planRules !== undefined && planBytes !== undefined && (rulesText !== String(planRules) || megabytesText !== megabytes(planBytes));
+  const ownPicks = picked.length !== (planPicked?.length ?? 0) || picked.some((id) => !planPicked?.includes(id));
+  useUnsent(chosen !== version || !sameKinds(kinds, FIRST_KINDS) || shape !== undefined || !summary || typedLimits || ratingFiles.length > 0 || ownPicks, onUnsent);
 
   // The extras of a read: the rating files and the picks go only with the Lookups kind.
   const extrasOf = (): ReadExtras => (kinds.includes("lookups") ? { ratingFiles, picked } : { ratingFiles: [], picked: [] });

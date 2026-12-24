@@ -1,6 +1,6 @@
 import type { ParseIssue } from "../../question-set/parse";
 import { parseViewRequest, type TestRequest } from "../../rules/view-request";
-import { counted, pageFrom } from "../index-text";
+import { counted, cutPage, pageFrom } from "../index-text";
 import { sourceText } from "../source-text";
 import { START_SHARES } from "../sources";
 import { readArgs, wholeNumber, type ChatState, type ChatTool, type VersionRef } from "../tool";
@@ -19,15 +19,12 @@ const TEST_NOTE = [
   "Read a rule by its id before you say what it does. The person can change the inputs on the Test tab.",
 ].join(" ");
 
-const SCHEME_OFF = 'The rule test reads the rules of the open scheme. Ask the person to turn on "Open scheme" in the "Can see" panel below the message box.';
-
 function testBlocked(state: ChatState): string {
   const reason = caseBlocked(state);
   if (reason !== "") return reason;
-  // The switch of the case comes first (sourceBlocked in registry.ts). Before it, no text says what else is open.
+  // The switches come first (sourceBlocked in registry.ts). Before them, no text says what else is open.
   const shares = state.shares ?? START_SHARES;
-  if (shares.case === 0) return "";
-  if (shares.scheme === 0) return SCHEME_OFF;
+  if (shares.case === 0 || shares.scheme === 0) return "";
   const noScheme = needsScheme(state);
   if (noScheme !== "") return noScheme;
   if (state.openCase?.record.schemeId !== state.scheme?.schemeId) return "The open case is on another scheme, so Assist cannot test these rules on it.";
@@ -38,6 +35,7 @@ export const testRules: ChatTool<TestArgs> = {
   name: "test_rules",
   class: "work",
   source: "case",
+  alsoNeeds: ["scheme"],
   description:
     "Test the rules of the open scheme on the open case, and show the test to the person. It tests at the status of the case and with the insurer of the case when you give none. It gives the rules that fire, the rules that Assist could not decide, and why.",
   help: "Tests the rules of the open scheme on the open case. It writes nothing.",
@@ -65,12 +63,16 @@ export const testRules: ChatTool<TestArgs> = {
   blocked: testBlocked,
   run: onOpenScheme("The rule test did not run.", async (choices, { environment, scheme }, { views }) =>
     shownResult(await views.testRules(choices), (test) => {
-      const { caseId, refused: reason, fired, questions } = test;
+      const { caseId, refused: reason, questions } = test;
+      const fired = cutPage(test.fired, 1, test.fired.length, "rule");
+      const notEvaluated = cutPage(test.notEvaluated, 1, test.notEvaluated.length, "rule");
+      const cuts = [["fired", fired], ["notEvaluated", notEvaluated]] as const;
+      const cut = cuts.flatMap(([key, { items, total, complete }]) => (complete ? [] : [` ${key} has ${items.length} of ${total} rules. The page shows each one.`])).join("");
       const extra = reason !== null ? " The test did not run. refused has the reason." : questions.length > 0 ? " The test stopped at a question. The person must answer the fields of questions on the Test tab." : "";
       return {
         state: "done",
-        text: sourceText({ source: "the rule test of the page", environment, scheme, note: `${TEST_NOTE}${extra}`, data: { ...test } }),
-        line: reason !== null ? `The rule test did not run on case ${caseId}` : `Tested the rules on case ${caseId}: ${counted(fired.length, "rule fires", "rules fire")}`,
+        text: sourceText({ source: "the rule test of the page", environment, scheme, note: `${TEST_NOTE}${cut}${extra}`, data: { ...test, fired: fired.items, notEvaluated: notEvaluated.items } }),
+        line: reason !== null ? `The rule test did not run on case ${caseId}` : `Tested the rules on case ${caseId}: ${counted(fired.total, "rule fires", "rules fire")}`,
       };
     }),
   ),

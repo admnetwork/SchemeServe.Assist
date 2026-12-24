@@ -74,6 +74,7 @@ export function CheckRow({ result, showSource = false, findingExtra, openCheckId
         </div>
       )}
       {result.state === "not evaluated" && <p className="check-row__reason">{result.reason}</p>}
+      {result.state === "failed" && result.note !== undefined && <p className="check-row__reason">{result.note}</p>}
       {result.state === "failed" && result.findings.length > 0 && (
         <FindingList
           findings={result.findings.slice(0, SHOWN_FINDINGS)}

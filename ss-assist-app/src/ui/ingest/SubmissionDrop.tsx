@@ -21,6 +21,7 @@ import { openJob, type Jobs } from "../usage/job";
 import type { ConvertRefusal, ConvertResult } from "./convert-file";
 import { readBundle, wantsBundle } from "./read-bundle";
 import { WorkingLine } from "../parts/WorkingLine";
+import { useUnsent, type ReportUnsent } from "../useUnsent";
 
 // The submission drop, artboard S01, with the build rules of design/README.md: the character limit, .txt and .md only
 // in phase 1, one submission at a time, and both conditions of a renewal. Phase 1 takes new business only.
@@ -187,14 +188,17 @@ export type SubmissionDropProps = {
   convert?: (file: File, kind: ConvertKind, job: JobContext) => Promise<ConvertResult>;
   // Opens each job. It also ends the job of a drop that gives no submission (slice 14 Task 12).
   jobs?: Pick<Jobs, "open" | "update" | "endIfCalled">;
+  // Told while the drop holds a pasted text or converts a file.
+  onUnsent?: ReportUnsent;
 };
 
-export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onSample, convert, adjustment, renewal, jobs = NO_SUMMARIES }: SubmissionDropProps) {
+export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onSample, convert, adjustment, renewal, jobs = NO_SUMMARIES, onUnsent }: SubmissionDropProps) {
   const [converting, setConverting] = useState(false);
   const [over, setOver] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [pasting, setPasting] = useState(false);
   const [pasted, setPasted] = useState("");
+  useUnsent(converting || pasted.trim() !== "", onUnsent);
   const [mode, setMode] = useState<ReadMode>("model");
   const [chosen, setChosen] = useState<Purpose>("new-business");
   const adjustOffered = adjustment?.offered === true;

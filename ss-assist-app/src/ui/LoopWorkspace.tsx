@@ -151,6 +151,12 @@ const CHAT_OPEN_TEXT = {
     `Proposal ${number} is not finished. The chat does not open another scheme, because the proposal then stops. To leave the proposal, select Start, or use Open or find.`,
 } as const;
 
+// Input that only a panel holds. The chat then opens nothing and changes no view (slice 13 Task 15).
+const CHAT_UNSENT_TEXT = {
+  submission: "The page has a text or a file for a submission that the person did not submit. The chat does not change the view, because that input is then lost. The person can submit it, or remove it.",
+  exports: "The page has choices of the person in the export panel. The chat does not change the view, because the choices are then lost. The person can leave the panel.",
+} as const;
+
 // Why no tool of the chat changes the view now, or runs at all (slice 13 Task 15).
 const CHAT_VIEW_TEXT = {
   writing: "Assist writes to SchemeServe now. No tool of the chat runs until the write ends.",
@@ -158,6 +164,7 @@ const CHAT_VIEW_TEXT = {
   build: "A build is open. The chat does not change the view, because the build can then be lost.",
   bundle: "A bundle is loaded. The chat does not change the view, because the import then closes.",
   endorsements: "An endorsement file is loaded. The chat does not change the view, because the file then closes.",
+  form: "A quote form is open. The chat does not change the view, because the answers can then be lost. The person can remove the form.",
   needsScheme: "The page offers this panel only with a scheme open.",
   noScheme: "The page offers this panel only with no scheme open. To close the scheme, the person selects Start.",
   readOnly: "This session cannot write, so the page does not offer this panel.",
@@ -701,12 +708,26 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   const exportReads = scheme.subject !== undefined && exporter.stateFor(scheme.subject.schemeId).status === "reading";
   // Slice 13 Task 10: the chat. It opens a scheme with the open of this page, and never over work that the open drops.
   const chatOpened = useRef(0);
+  // The panels report the input that only they hold.
+  const unsent = useRef({ submission: false, exports: false, endorsements: false });
+  const reportUnsent = useMemo(() => {
+    const report = (name: keyof typeof unsent.current) => (has: boolean) => {
+      unsent.current[name] = has;
+    };
+    return { submission: report("submission"), exports: report("exports"), endorsements: report("endorsements") };
+  }, []);
+  const unsentText = (): string | undefined => {
+    const { submission, exports, endorsements } = unsent.current;
+    return submission ? CHAT_UNSENT_TEXT.submission : exports || endorsements ? CHAT_UNSENT_TEXT.exports : undefined;
+  };
   const chatBlock = (): string | undefined => {
     if (scheme.openingChoice()) return CHAT_OPEN_TEXT.opening;
     if (importOff || buildHeld || requests.busy || caseRequest.busy || resume.continuing || ingestRuns || exportReads) return CHAT_OPEN_TEXT.running;
     if (scheme.openCount() !== chatOpened.current) return CHAT_OPEN_TEXT.byHand;
     if (buildOpen) return CHAT_OPEN_TEXT.build;
     if (importer.state.status !== "empty") return CHAT_OPEN_TEXT.bundle;
+    const held = unsentText();
+    if (held) return held;
     if (cases.openCase) return CHAT_OPEN_TEXT.openCase;
     if (ingest.state.kind !== "empty") return ingest.state.submission === null ? CHAT_OPEN_TEXT.form : CHAT_OPEN_TEXT.submission;
     if (subjectSchemeId !== undefined && endorsementLoader.stateFor(subjectSchemeId).status !== "idle") return CHAT_OPEN_TEXT.endorsements;
@@ -727,12 +748,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     if (scheme.openingChoice() || cases.stateNow().kind === "reading" || importOff || buildHeld || requests.busy || caseRequest.busy) return CHAT_VIEW_TEXT.running;
     if (buildOpen) return CHAT_VIEW_TEXT.build;
     if (importer.state.status !== "empty") return CHAT_VIEW_TEXT.bundle;
-    return subjectSchemeId !== undefined && endorsementLoader.stateFor(subjectSchemeId).status !== "idle" ? CHAT_VIEW_TEXT.endorsements : undefined;
+    if (ingest.state.kind !== "empty" && ingest.state.submission === null) return CHAT_VIEW_TEXT.form;
+    if (subjectSchemeId !== undefined && endorsementLoader.stateFor(subjectSchemeId).status !== "idle") return CHAT_VIEW_TEXT.endorsements;
+    return unsentText();
   };
   const chatPage = useRef<ChatPage | undefined>(undefined);
   // The view that a tool of the chat opened. While it shows, the composer still sends to the chat, and not to the requests in
-  // words of that view. Temporary until Task 17, when the chat gets each message.
-  const [viewByChat, setViewByChat] = useState<"rules" | "find" | undefined>(undefined);
+  // words of that view, and the box names its receiver. Temporary until Task 17, when the chat gets each message.
+  const [viewByChat, setViewByChat] = useState<typeof view.kind | undefined>(undefined);
   useEffect(() => {
     if (view.kind !== "running" && view.kind !== viewByChat) setViewByChat(undefined);
   }, [view.kind, viewByChat]);
@@ -789,6 +812,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     openScheme: async (choice, client, signal) => {
       // The person can start other work while the tool reads the scheme record.
       if (signal.aborted || chatBlockNow.current() !== undefined || sources.now().scheme === 0) return false;
+      const before = view.kind;
       return sources.byTool(async () => {
         const opening = scheme.open(choice, client);
         const count = scheme.openCount();
@@ -801,6 +825,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         signal.removeEventListener("abort", cancel);
         // The next call reads the state of the page, so let the page render the open scheme first.
         await new Promise((resolve) => setTimeout(resolve, 0));
+        if (opened !== undefined && before !== "proposal") setViewByChat("proposal");
         return opened !== undefined;
       });
     },
@@ -1016,11 +1041,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     showFind: (tab) => {
       setFinding(false);
       setFindTab(tab);
-      const shows = loop.showFind();
-      if (shows) setViewByChat("find");
-      return shows;
+      return loop.showFind();
     },
-    onRules: () => setViewByChat("rules"),
+    tookView: setViewByChat,
     showCompare,
     openCaseById: openCaseByChat,
     panels: {
@@ -1151,6 +1174,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         adjustment={adjustmentOffer(cases.openCase, scheme.subject.schemeId)}
         renewal={renewalOffer(cases.openCase, scheme.subject.schemeId, renewable)}
         caseId={cases.openCase?.caseId}
+        onUnsent={reportUnsent.submission}
       />
     );
   } else if (view.kind === "export" && scheme.subject) {
@@ -1175,6 +1199,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
           onRead={(version, kinds, extras) => void exporter.read(exportSubject.schemeId, version, kinds, extras)}
           onChoose={(cut) => void exporter.choose(exportSubject.schemeId, cut)}
           onDownload={(shape, summary) => void exporter.download(exportSubject.schemeId, shape, summary)}
+          onUnsent={reportUnsent.exports}
         />
         {/* Slice 11 Task 2: the endorsement file of the open scheme. It only reads, so it shows on every environment. It reads
             through the queue of the bundle export, and Read is off while a bundle read runs. */}
@@ -1186,6 +1211,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
           schemeId={exportSubject.schemeId}
           schemeName={exportSubject.name}
           off={compareOff || exportReads}
+          onUnsent={reportUnsent.endorsements}
         />
       </>
     );
@@ -1556,7 +1582,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         conversation={
           <Conversation environment={environment} messages={loop.messages} chat={chatOn} />
         }
-        composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, offerOff: chatSettings.data === undefined, settings: composer.toChat ? chatSettings : undefined, change, sources: composer.toChat || chat.busy || chat.offer ? { items: sourceItems, set: sources.set, shareAll: sources.shareAll } : undefined, feedback } : undefined} />}
+        composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, to: composer.to, offerOff: chatSettings.data === undefined, settings: composer.toChat ? chatSettings : undefined, change, sources: composer.toChat || chat.busy || chat.offer ? { items: sourceItems, set: sources.set, shareAll: sources.shareAll } : undefined, feedback } : undefined} />}
         lastReply={lastReply}
         messageCount={1 + loop.messages.length}
         context={

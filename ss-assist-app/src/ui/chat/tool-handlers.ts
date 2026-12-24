@@ -44,8 +44,8 @@ export type ChatPage = Readonly<{
   // Each one shows its panel, and closes the scheme search. False when a run keeps the view.
   showFind: (tab: FindTab) => boolean;
   showCompare: () => void;
-  // The rules view shows for a tool.
-  onRules: () => void;
+  // A tool opened this view. A view that already showed stays with the person who opened it.
+  tookView: (view: Loop["view"]["kind"]) => void;
   openCaseById: (caseId: number, client: ApiClient, signal: AbortSignal) => Promise<OpenCase | { failed: string } | undefined>;
   // The control of each panel. A text says why the page does not offer the panel now.
   panels: Readonly<Record<Panel, (() => void) | string>>;
@@ -122,24 +122,22 @@ function comparedVersions({ plain }: Compared) {
 export function chatViews(page: () => ChatPage, client: ApiClient, signal: AbortSignal, isCurrent: () => boolean): Omit<ChatViews, "openScheme"> {
   // Open the rules view of the open scheme. The data is that of the view that shows then.
   async function openRules(): Promise<Shown<RulesData>> {
-    const { scheme, blocked, rules, view } = page();
+    const { scheme, blocked, rules, view, tookView } = page();
     const reason = blocked();
     if (reason !== undefined) return refused(reason);
     if (!scheme) return refused(VIEW_TEXT.noScheme);
     const shown = () => (page().view === "rules" && page().rules.data?.scheme.openId === scheme.openId ? page().rules.data : undefined);
-    const give = (data: RulesData): Shown<RulesData> => {
-      page().onRules();
-      return { ok: true, data };
-    };
     const now = view === "rules" ? shown() : undefined;
-    if (now) return give(now);
+    if (now) return { ok: true, data: now };
     if (!(await rules.open(scheme, { client, quiet: true }))) {
       await pause(0);
       return isCurrent() && page().view === "failed" ? notRead(VIEW_TEXT.rulesFailed) : refused(VIEW_TEXT.left);
     }
     // The view shows the rules at once, and the data comes with the same render.
     const data = await waitFor(shown, () => isCurrent() && (page().view === "rules" || page().view === "running"));
-    return data ? give(data) : refused(VIEW_TEXT.left);
+    if (!data) return refused(VIEW_TEXT.left);
+    if (view !== "rules") tookView("rules");
+    return { ok: true, data };
   }
 
   // The refusal of the check that a request in words has too. The model names the other scheme, and the tool found it.
@@ -163,14 +161,16 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
     if (applied.kind === "failed") return notRead(applied.reply);
     const { insurers, recordTypes, statuses } = rulesRequestContext(data);
     const { view, comparison } = applied;
-    const { showRaw: _showRaw, ...filters } = view?.state ?? { showRaw: false };
+    const { showRaw: _showRaw, text, ...filters } = view?.state ?? { showRaw: false, text: "" };
+    // The person can type a name in the search box, so the model gets only a text that its own call set.
+    const isOwn = request.kind === "filter" && request.text !== undefined;
     return {
       ok: true,
       data: {
         total: data.total,
         read: data.rules.length,
         choices: { insurers, recordTypes, statuses },
-        ...(view ? { shown: view.count, filters: filters as RulesShown["filters"] } : {}),
+        ...(view ? { shown: view.count, filters: { ...filters, ...(isOwn ? { text } : {}) } as RulesShown["filters"], ...(isOwn || text === "" ? {} : { ownText: true as const }) } : {}),
         ...(comparison ? { comparison: comparedRules(comparison) } : {}),
       },
     };
@@ -219,7 +219,7 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
   };
 
   const compareVersions: ChatViews["compareVersions"] = async (from, to) => {
-    const { scheme, blocked, versions, showCompare } = page();
+    const { scheme, blocked, versions, showCompare, view, tookView } = page();
     const reason = blocked();
     if (reason !== undefined) return refused(reason);
     if (!scheme) return refused(VIEW_TEXT.noScheme);
@@ -227,6 +227,7 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
     const keyOf = (version: VersionRef) => (typeof version === "number" ? `history:${version}` : version);
     const started = versions.start(schemeId, client, { from: keyOf(from), to: keyOf(to) });
     showCompare();
+    if (view !== "compare") tookView("compare");
     const list = await started;
     if (!list || list.status === "reading") return refused(VIEW_TEXT.left);
     const choiceOf = (version: VersionRef): VersionChoice | undefined => {
@@ -247,11 +248,18 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
     return { ok: true, data: { changes: comparedVersions(state), earlier } };
   };
 
+  function openFind(tab: FindTab): boolean {
+    const { view, showFind, tookView } = page();
+    const shows = showFind(tab);
+    if (shows && view !== "find") tookView("find");
+    return shows;
+  }
+
   const listCases: ChatViews["listCases"] = async (request) => {
     const reason = page().blocked();
     if (reason !== undefined) return refused(reason);
     if (!page().scheme) return refused(VIEW_TEXT.noScheme);
-    if (!page().showFind("scheme")) return refused(VIEW_TEXT.left);
+    if (!openFind("scheme")) return refused(VIEW_TEXT.left);
     await page().caseList.show(listFilters(request), client);
     // The person can change a filter during the read.
     const state = await waitFor(
@@ -268,7 +276,7 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
   const searchClients: ChatViews["searchClients"] = async (text) => {
     const reason = page().blocked();
     if (reason !== undefined) return refused(reason);
-    if (!page().showFind("client")) return refused(VIEW_TEXT.left);
+    if (!openFind("client")) return refused(VIEW_TEXT.left);
     await page().clientSearch.searchFor(text, client);
     const inTime = isCurrentFor(PANEL_WAIT_MS, isCurrent);
     const search = await waitFor(
@@ -287,7 +295,9 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
   };
 
   const openCase: ChatViews["openCase"] = async (caseId) => {
-    const result = await page().openCaseById(caseId, client, signal);
+    const { view, openCaseById, tookView } = page();
+    const result = await openCaseById(caseId, client, signal);
+    if (result && !("failed" in result) && view !== "case") tookView("case");
     await pause(0);
     if (!result) return refused(VIEW_TEXT.left);
     return "failed" in result ? notRead(result.failed) : { ok: true, data: { schemeId: result.record.schemeId } };
@@ -296,9 +306,11 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
   const openPanel: ChatViews["openPanel"] = async (panel) => {
     const reason = page().blocked();
     if (reason !== undefined) return refused(reason);
-    const control = page().panels[panel];
+    const { panels, view, tookView } = page();
+    const control = panels[panel];
     if (typeof control === "string") return refused(control);
     control();
+    if (view !== VIEW_OF[panel]) tookView(VIEW_OF[panel]);
     const shown = await waitFor(() => (page().view === VIEW_OF[panel] ? true : undefined), isCurrentFor(PANEL_WAIT_MS, isCurrent));
     return shown ? { ok: true, data: { panel } } : refused(VIEW_TEXT.left);
   };

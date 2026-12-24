@@ -1,5 +1,5 @@
 import type { AnyChatTool, ChatPorts, ChatState, JsonSchema, ToolCall, ToolResult } from "./tool";
-import { START_SHARES, type SourceName } from "./sources";
+import { sourcesOf, START_SHARES, type SourceName } from "./sources";
 import { readCase, readCaseAnswers } from "./tools/case";
 import { readChecks } from "./tools/checks";
 import { readEndorsements, readLookups, readRatings } from "./tools/library";
@@ -57,10 +57,10 @@ const SOURCE_TEXT: Readonly<Record<SourceName, { what: string; control: string }
   submission: { what: "the submission", control: "Submission" },
 };
 
-// Why the call gets nothing from its source. Undefined when the person shares it.
+// Why the call gets nothing from a source. Undefined when the person shares it.
 // find_scheme and open_scheme need the scheme source too. Another scheme sets the choices back, so without this rule the
 // model could turn the source on.
-function sourceBlocked({ source, blocked }: Pick<AnyChatTool, "source" | "blocked">, state: ChatState): { reason: string; line: string } | undefined {
+function sourceBlocked(source: SourceName, blocked: AnyChatTool["blocked"], state: ChatState): { reason: string; line: string } | undefined {
   // With no case or submission in the page, a switch does not help. A scheme tool must not say if a scheme is open.
   const closed = source === "scheme" ? "" : blocked(state);
   if (closed !== "") return { reason: closed, line: closed };
@@ -101,8 +101,10 @@ export async function runCall(
   const parsed = tool.parse(json.value);
   if (!parsed.ok) return refuse(`The arguments are wrong. ${parsed.issues.map(({ path, message }) => `${path}: ${message}.`).join(" ")}`, badArguments);
 
-  const off = sourceBlocked(tool, state);
-  if (off) return refuse(off.reason, off.line);
+  for (const source of sourcesOf(tool)) {
+    const off = sourceBlocked(source, tool.blocked, state);
+    if (off) return refuse(off.reason, off.line);
+  }
   const reason = tool.blocked(state);
   if (reason !== "") return refuse(reason, reason);
 

@@ -22,7 +22,7 @@ type Use = "shown" | keyof typeof CHECK_LEFT_OUT;
 
 export const CHECK_USE = {
   // level and state give the word of the state.
-  result: { id: "shown", level: "shown", title: "shown", state: "shown", findings: "shown", source: "source", reason: "shown" } satisfies Record<keyof CheckResult | "reason", Use>,
+  result: { id: "shown", level: "shown", title: "shown", state: "shown", findings: "shown", source: "source", reason: "shown", note: "shown" } satisfies Record<keyof CheckResult | "reason" | "note", Use>,
   finding: { target: "shown", message: "shown", ruleIds: "shown", debug: "debug" } satisfies Record<keyof RuleFinding, Use>,
 } as const;
 
@@ -41,6 +41,7 @@ function rowOf({ part, result }: Row, findings?: readonly FindingRow[]) {
     state: STATE_LABEL[plainState(result)],
     ...(result.state === "not evaluated" ? { reason: result.reason } : {}),
     findingCount: result.findings.length,
+    ...(result.state === "failed" && result.note !== undefined ? { note: result.note } : {}),
     ...(findings && findings.length > 0 ? { findings } : {}),
   };
 }

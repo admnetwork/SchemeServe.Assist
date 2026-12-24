@@ -9,6 +9,7 @@ import { endorsementOf, writeEndorsementFile, type Endorsement } from "../../dom
 import { WorkingLine } from "../parts/WorkingLine";
 import { failureReason, plural } from "../text";
 import { downloadFile } from "../bundle/download";
+import { useUnsent, type ReportUnsent } from "../useUnsent";
 
 // Export the endorsements of the open scheme as the endorsement file (slice 11 Task 2).
 // Plan: docs/specs/doing/slice-11-build-from-specification-plan.md, Task 2.
@@ -105,13 +106,16 @@ export type EndorsementExportProps = {
   off?: boolean;
   // Gives a file to the person. Tests can give a double.
   download?: (name: string, bytes: Uint8Array, type: string) => void;
+  // Told while a read runs, or while the person has a choice here.
+  onUnsent?: ReportUnsent;
 };
 
-export function EndorsementExport({ session, queue, onSessionEnded, schemeId, schemeName, off = false, download = downloadFile }: EndorsementExportProps) {
+export function EndorsementExport({ session, queue, onSessionEnded, schemeId, schemeName, off = false, download = downloadFile, onUnsent }: EndorsementExportProps) {
   const titleId = useId();
   const insurerId = useId();
   const [state, setState] = useState<State>({ status: "idle" });
   const [choice, setChoice] = useState<InsurerChoice>("all");
+  useUnsent(state.status === "reading" || choice !== "all", onUnsent);
   const latest = useRef(0);
   const mounted = useRef(false);
   const endedRef = useRef(onSessionEnded);

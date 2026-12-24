@@ -94,7 +94,10 @@ export type RulesShown = Readonly<{
   total: number;
   read: number;
   shown?: number;
-  filters?: Omit<RulesViewState, "showRaw">;
+  // text is there only when the call set it.
+  filters?: Omit<RulesViewState, "showRaw" | "text"> & { text?: string };
+  // The search box has a text that the call did not set, such as a text of the person. The text stays in the page.
+  ownText?: true;
   choices: Readonly<{ insurers: readonly Readonly<{ id: number; name: string }>[]; recordTypes: readonly string[]; statuses: readonly string[] }>;
   comparison?: ComparedRules;
 }>;
@@ -219,8 +222,10 @@ export type ParsedArgs<Args> = { ok: true; args: Args } | { ok: false; issues: P
 export type ChatTool<Args> = {
   readonly name: string;
   readonly class: "read" | "view" | "work" | "propose" | "generate";
-  // The tool runs only while the person shares this source. runCall checks it.
+  // The tool runs only while the person shares this source, and each one of alsoNeeds. runCall checks it. The result goes out
+  // of the history when one of them goes off.
   readonly source: SourceName;
+  readonly alsoNeeds?: readonly SourceName[];
   // True when an argument goes into the address of a request, which SchemeServe keeps in its log. With "Hide personal data", such
   // a call never runs with a hidden value (useChat.ts).
   readonly inAddress?: true;
