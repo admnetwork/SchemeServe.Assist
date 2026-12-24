@@ -31,6 +31,7 @@ export const UNFILLED_TEXT = {
   "register-number": "The number can belong to a real person or company.",
   "real-contact": "The only possible answer holds an email or a phone number that can be real.",
   "too-few-rows": "The table has fewer rows than the check of Core needs for these columns.",
+  "row-name": 'The name of the question has "_Row" in it, so Core reads its answers as rows of the table. Change the name in the scheme.',
   refused: "The check of the answers refused each value.",
 } as const;
 export type UnfilledReason = keyof typeof UNFILLED_TEXT;
@@ -193,9 +194,18 @@ function numberCandidates(random: Random, request: ValueRequest, context: ValueC
 
 type TextKind = "email" | "phone" | "mobile" | "postcode" | "firstName" | "surname" | "person" | "company" | "address" | "description" | "title" | "count" | "birth" | "sortCode" | "register" | "other";
 
-// The words of a number that a register or a bank gives, such as "Company registration number".
-const REGISTER_NUMBER =
-  /\b(?:company|companies house|charity|vat|tax|paye|fca|firm|registration|registered|national insurance|ni|nhs|passport|licen[cs]e|bank|account|card|policy)(?:\s+\w+){0,3}?\s+(?:number(?!\s+of\b)|no\.|ref(?:erence)?\b)|\b(?:vrn|utr|frn|crn|nino|iban)\b/i;
+// The words of a number that a register or a bank gives, such as "Company registration number" and "VAT No".
+const REGISTERS = String.raw`\b(?:company|companies house|charity|vat|tax|paye|fca|firm|registration|registered|national insurance|ni|nhs|passport|licen[cs]e|bank|account|card|policy)`;
+const REGISTER_NUMBER = new RegExp(
+  [
+    String.raw`${REGISTERS}(?:[\s./#-]+\w+){0,3}?[\s./#-]+(?:number(?!\s+of\b)|ref(?:erence)?\b)`,
+    String.raw`${REGISTERS}(?:[\s./#-]+(?:reg|registration|registered|house|account|policy))*[\s./#-]+no\b`,
+    String.raw`\b(?:vrn|utr|frn|crn|nino|iban)\b`,
+  ].join("|"),
+  "i",
+);
+// The words that suggest such a number in a text question only. A number question can ask an amount without VAT.
+const REGISTER_WORDS = /\bvat\b|\b(?:company|charity|business|firm)[\s./#-]+reg(?:istration)?\b/i;
 
 function textKind({ type, words }: ValueRequest): TextKind {
   switch (type) {
@@ -224,7 +234,8 @@ function textKind({ type, words }: ValueRequest): TextKind {
   if (/\btitle\s*\d*\s*$/i.test(words) && !/\bjob\b/i.test(words)) return "title";
   if (/\bnumber of\b|\bhow many\b/i.test(words)) return "count";
   if (/\b(?:contact|full|director|proposer|insured|client|policyholder|driver|employee|person)(?:'?s)? name\b/i.test(words)) return "person";
-  return /\bnames?\b/i.test(words) ? "company" : "other";
+  if (/\bnames?\b/i.test(words)) return "company";
+  return type !== "Number" && REGISTER_WORDS.test(words) ? "register" : "other";
 }
 
 const ALL_DIGITS = Array.from({ length: 10 }, (_, index) => index + 1);

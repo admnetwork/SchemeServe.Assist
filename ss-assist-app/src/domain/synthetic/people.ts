@@ -72,11 +72,15 @@ export function hasRealEmail(text: string): boolean {
   return (text.match(/[^\s<>()[\],;:"|]+@[^\s<>()[\],;:"|]+/g) ?? []).some((email) => !isMadeUpEmail(email.replace(/\.+$/, "")));
 }
 
-// True for a text with an email or a phone number that can belong to a real person. A phone number here starts with 0 or
-// "+" and has 10 digits or more.
-export function hasRealContact(text: string): boolean {
+// True for a text with a phone number that can belong to a real person. A phone number here starts with 0 or "+" and has
+// 10 digits or more.
+export function hasRealPhone(text: string): boolean {
   const phones = (text.match(/(?:\+|\b0)[\d ().-]{8,}\d/g) ?? []).map((phone) => phone.replace(/\(0\)/, "").replace(/\D/g, "")).filter((digits) => digits.length >= 10);
-  return hasRealEmail(text) || phones.some((digits) => !DRAMA_PHONE.test(digits.replace(/^(?:00)?44/, "0")));
+  return phones.some((digits) => !DRAMA_PHONE.test(digits.replace(/^(?:00)?44/, "0")));
+}
+
+export function hasRealContact(text: string): boolean {
+  return hasRealEmail(text) || hasRealPhone(text);
 }
 
 // True for an email of the reserved domain in a plain form, which Core's email check accepts

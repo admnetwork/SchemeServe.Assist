@@ -7,6 +7,7 @@ import { isPlaceholder, quoteScope, setBehaviour, type QuestionBehaviour, type Q
 import { compositeSuffixes, isMultiRow, parseControlType } from "../question-set/control-types";
 import type { Question, QuestionSet } from "../question-set/types";
 import { choiceOptionsOf, quoteAnswers, ratingFigureNames, rowName, type QuoteAnswer } from "../quote/quote-answers";
+import { hasRealPhone } from "./people";
 import { between, seededRandom, type Scenario } from "./scenario";
 import { checkFixed, DATE_TYPES, holds, isDate, LOOKUP_TYPES, makeValue, NO_ANSWER_TYPES, pageRules, ruleText, UNFILLED_TEXT, validatorRules, type UnfilledReason, type ValueContext, type ValueRequest } from "./values";
 
@@ -38,13 +39,24 @@ export type FixedIssue = { name: string; problem: "unknown-question" | "not-in-p
 // why. name is the answer name that Core checks.
 export type ValidatorFailure = { name: string; problem: "fails" | "not-read"; rule: string; detail: string | null };
 
+// A fixed answer that goes out as the person gave it, and that the person must see. real-phone: it holds a phone number
+// that can belong to a real person.
+export type FixedNote = { name: string; note: "real-phone" };
+
+// What Core does with the answers. invalid: Core refuses them, or a fixed answer did not go out. unknown: only a rule or a
+// state that code cannot evaluate is left.
+export type Verdict = "valid" | "invalid" | "unknown";
+
+// Each fault is in one list only: unfilled, fixedIssues, failures, or changing.
 export type GeneratedAnswers = {
+  verdict: Verdict;
   // The answers as a quote request sends them, in the order of the set. A question that is not in play has none.
   answers: QuoteAnswer[];
   // The optional answers that stay empty on purpose, such as a tick box with no tick.
   blank: string[];
   unfilled: Unfilled[];
   fixedIssues: FixedIssue[];
+  fixedNotes: FixedNote[];
   failures: ValidatorFailure[];
   // False when the questions in play did not settle. Then changing names the questions that come in and out of play, and
   // they have no answer.
@@ -74,10 +86,10 @@ class Generator {
   private readonly defaultOf: ReadonlyMap<string, string>;
   // One empty cell for each row, so that questionsInPlay gives the questions of each row.
   readonly rowCells: Record<string, string> = {};
+  // The table of each folded column name.
+  private readonly tables: ReadonlyMap<string, string>;
   // The counts of rows that the scenario gives, by the name of the table.
   private readonly counts = new Map<string, number>();
-  // The folded names that the rules of the triggers read. A rule can name a column without its table (VD:799-806).
-  private readonly triggerNames: ReadonlySet<string>;
   // The names of the scenario that are not a table with columns.
   private readonly unknownCounts: string[] = [];
   readonly fixed = new Map<string, { name: string; value: string }>();
@@ -104,14 +116,7 @@ class Generator {
       rules: validatorRules(this.scope),
       inception: () => this.inception(),
     };
-    const columns = [...this.scope.columnParents.keys()];
-    const triggers = [...set.pageTriggers, ...this.scope.pages.flatMap((page) => page.questionTriggers)];
-    this.triggerNames = new Set(
-      triggers
-        .flatMap((trigger) => trigger.rules.flatMap((rule) => [rule.testQuestionName, rule.testValueType === "Field" ? rule.testValue : null]))
-        .flatMap((name) => (name === null ? [] : [name, ...columns.filter((column) => column.endsWith(`_${name}`))]))
-        .map(upper),
-    );
+    this.tables = new Map([...this.scope.columnParents].map(([name, parent]) => [upper(name), parent.formName ?? ""]));
     const body = this.defaultBody();
     this.defaults = Object.fromEntries(body.map((answer) => [answer.questionName, answer.value]));
     this.defaultOf = new Map(body.map((answer) => [upper(answer.questionName.replace(/_Row#0$/, "")), answer.value]));
@@ -142,7 +147,7 @@ class Generator {
       else this.counts.set(table, count);
     }
     for (const [parent, type] of this.scope.multiRow) {
-      const column = this.scope.questions.find((scoped) => scoped.parent === parent);
+      const column = this.scope.questions.find((scoped) => scoped.parent === parent && !this.hasRowName(scoped.name));
       if (column === undefined) continue;
       const given = this.counts.get(parent);
       // The count of the scenario stays as it is. shortTables reports a count that is too low.
@@ -166,52 +171,73 @@ class Generator {
 
   // The defaults that take part in the triggers. A table with no rows has none.
   get activeDefaults(): Record<string, string> {
-    const empty = [...this.counts].filter(([, count]) => count <= 0).map(([parent]) => upper(`${parent}_`));
-    return Object.fromEntries(Object.entries(this.defaults).filter(([name]) => !empty.some((prefix) => upper(name).startsWith(prefix))));
+    return Object.fromEntries(Object.entries(this.defaults).filter(([name]) => (this.counts.get(this.tableOf(name) ?? "") ?? 1) > 0));
   }
 
-  // The answers that questionsInPlay needs: those that a trigger rule reads, and one cell for each row. It searches all
-  // the columns for each cell of row 0, so the full answers of a large set take more than one second.
-  triggerAnswers(answers: Record<string, string>): Record<string, string> {
-    return Object.fromEntries(Object.entries(answers).filter(([name]) => name in this.rowCells || [name, name.replace(/_Row.*$/, "")].some((item) => this.triggerNames.has(upper(item)))));
+  // The table that owns a cell name, or undefined. The longest column name wins, because the name of one table can start
+  // with the name of another.
+  private tableOf(cell: string): string | undefined {
+    for (let name = upper(cell.replace(/_Row#\d+$/i, "")); ; name = name.slice(0, name.lastIndexOf("_"))) {
+      const parent = this.tables.get(name);
+      if (parent !== undefined || !name.includes("_")) return parent;
+    }
+  }
+
+  // True for a question whose answers Core reads as rows of a table. Core cuts an answer name at its first "_Row".
+  // It adds the rest as a row of each table whose name starts the answer name (IVS:96-129). So an answer "M_RowQ_Row#1"
+  // adds the row "_RowQ_Row#1", and each pass here then gives longer names. No such question gets an answer.
+  hasRowName(formName: string): boolean {
+    if (!formName.includes("_Row") || (!this.scope.columnParents.has(formName) && formName.endsWith("_RowCount"))) return false;
+    return [...this.scope.multiRow.keys()].some((parent) => upper(formName).startsWith(upper(`${parent}_`)));
   }
 
   // False for a column with no row, and for a row past the count of the scenario.
   hasRow(question: InPlayQuestion): boolean {
     if (question.parent === null) return true;
     const count = this.counts.get(question.parent);
-    return question.row !== null && (count === undefined || Number(/\d+$/.exec(question.row)?.[0] ?? 0) < count);
+    const row = /^_Row#(\d+)$/.exec(question.row ?? "");
+    return row !== null && (count === undefined || Number(row[1]) < count);
   }
 
   // Core checks the bare name of each column when a table has no row after row 0 (IVS:50-129). It always checks row 0 of
   // a multi-page. So a required column and a lookup column fail there. questions gives the questions in play
   // for the answers that Core reads.
-  private bareQuestions(answers: readonly QuoteAnswer[]): { short: Map<string, { count: number; needed: number }>; questions: InPlayQuestion[] } {
+  private bareQuestions(answers: readonly QuoteAnswer[]): { short: Map<string, { count: number; needed: number }>; questions: InPlayQuestion[]; unknown: InPlayQuestion[] } {
     const short = new Map<string, { count: number; needed: number }>();
     for (const [parent, count] of this.counts) {
       const needed = parseControlType(this.scope.multiRow.get(parent)!) === "MultiPage" ? 1 : 2;
       if (count >= needed) continue;
       short.set(parent, { count, needed });
     }
-    if (short.size === 0) return { short, questions: [] };
-    const tables = [...short].filter(([, { needed }]) => needed === 2).map(([parent]) => upper(`${parent}_`));
-    const kept = [...Object.entries(this.defaults), ...answers.map((answer) => [answer.questionName, answer.value] as const)].filter(([name]) => !tables.some((prefix) => upper(name).startsWith(prefix)));
-    const { questions, unknown } = questionsInPlay(this.set, this.triggerAnswers(foldedAnswers(kept)), this.scenario.quoteType, { now: this.now });
-    return { short, questions: [...questions, ...unknown].filter((question) => question.parent !== null && short.has(question.parent)) };
+    if (short.size === 0) return { short, questions: [], unknown: [] };
+    const kept = [...Object.entries(this.defaults), ...answers.map((answer) => [answer.questionName, answer.value] as const)].filter(([name]) => short.get(this.tableOf(name) ?? "")?.needed !== 2);
+    const { questions, unknown } = questionsInPlay(this.set, foldedAnswers(kept), this.scenario.quoteType, { now: this.now });
+    const isShort = (question: InPlayQuestion) => question.parent !== null && short.has(question.parent) && !this.hasRowName(question.formName);
+    return { short, questions: questions.filter(isShort), unknown: unknown.filter(isShort) };
   }
 
-  shortTables(answers: readonly QuoteAnswer[]): { unfilled: Unfilled[]; questions: InPlayQuestion[] } {
-    const { short, questions } = this.bareQuestions(answers);
+  // reported holds the answer names that the entries of unfilled stand for.
+  // extra holds the questions in play in a row past the count of the scenario. Core gives a table each row of an answer
+  // whose name starts with the name of the table. So the rows of T_X are also rows of T.
+  shortTables(answers: readonly QuoteAnswer[], extra: readonly InPlayQuestion[]): { unfilled: Unfilled[]; questions: InPlayQuestion[]; unknown: InPlayQuestion[]; reported: string[] } {
+    const { short, questions, unknown } = this.bareQuestions(answers);
+    const reported: string[] = [];
     const unfilled = [...short].flatMap(([parent, { count, needed }]): Unfilled[] => {
-      const columns = questions.filter((question) => {
-        const type = parseControlType(question.controlType);
-        const needsValue = question.required || (type !== null && LOOKUP_TYPES.includes(type));
-        return question.parent === parent && needsValue && (needed === 2 || !this.defaultOf.has(upper(question.formName)));
-      });
+      const fails = (question: InPlayQuestion) => question.parent === parent && needsAnswer(question) && (needed === 2 || !this.defaultOf.has(upper(question.formName)));
+      const certain = questions.filter(fails);
+      const columns = certain.length > 0 ? certain : unknown.filter(fails);
+      reported.push(...columns.map((question) => question.name));
       const names = [...new Set(columns.map((question) => question.formName))];
-      return names.length === 0 ? [] : [{ name: parent, required: true, reason: "too-few-rows", detail: `${count} of ${needed}: ${names.join(", ")}` }];
+      return names.length === 0 ? [] : [{ name: parent, required: true, reason: certain.length > 0 ? "too-few-rows" : "in-play-unknown", detail: `${count} of ${needed}: ${names.join(", ")}` }];
     });
-    return { unfilled, questions };
+    for (const [parent, count] of this.counts) {
+      const columns = extra.filter((question) => question.parent === parent && needsAnswer(question));
+      if (short.has(parent) || columns.length === 0) continue;
+      const needed = Math.max(...columns.map((question) => Number(/\d+$/.exec(question.row ?? "")?.[0] ?? 0) + 1));
+      reported.push(...columns.map((question) => question.name));
+      unfilled.push({ name: parent, required: true, reason: "too-few-rows", detail: `${count} of ${needed}: ${[...new Set(columns.map((question) => question.formName))].join(", ")}` });
+    }
+    return { unfilled, questions, unknown, reported };
   }
 
   // Run each rule of the page validators on the final answers, as IVS:50-69 and IVS:380-459 do. A page rule carries no
@@ -347,7 +373,8 @@ class Generator {
 
   // Record a value that the present validation refused. The next round tries another one.
   refuse({ question, name, value, detail }: Refused): void {
-    const key = upper(name);
+    // The copy of an email has the value of its part, so the part gets the next value.
+    const key = upper(this.partsOf(question).find((part) => part.copies.includes(name))?.name ?? name);
     if (this.fixed.has(key)) this.fixedRefused.set(key, detail);
     else this.refused.set(key, (this.refused.get(key) ?? new Set()).add(value));
     // The end date of the cover reads the start date. Each other question stands alone.
@@ -368,8 +395,9 @@ class Generator {
       if (this.fixedRefused.has(key)) return [{ name, problem: "not-valid", detail: this.fixedRefused.get(key)! }];
       if (used.has(key)) return [];
       const row = Number(/\d+$/.exec(key)?.[0] ?? 0);
-      const table = [...this.counts].find(([parent, count]) => /_ROW#\d+$/.test(key) && key.startsWith(upper(`${parent}_`)) && row >= count);
-      return [{ name, problem: "not-in-play", detail: table === undefined ? null : `The scenario gives ${table[1]} for the count of rows of ${table[0]}.` }];
+      const table = this.tableOf(key);
+      const count = table === undefined ? undefined : this.counts.get(table);
+      return [{ name, problem: "not-in-play", detail: count === undefined || row < count ? null : `The scenario gives ${count} for the count of rows of ${table}.` }];
     });
     return [...issues, ...counts];
   }
@@ -383,9 +411,20 @@ class Generator {
   }
 }
 
+// True for a question that Core refuses when it has no answer.
+// An empty lookup answer fails also when the question is optional (docs/core-issues/r24-empty-table-lookup-column-fails.md).
+function needsAnswer(question: InPlayQuestion): boolean {
+  const type = parseControlType(question.controlType);
+  return question.required || (type !== null && LOOKUP_TYPES.includes(type));
+}
+
 type Settled = {
   questions: InPlayQuestion[];
   unknown: InPlayQuestion[];
+  // The questions of both lists that Core reads as rows of a table. They get no answer.
+  rowNames: { questions: InPlayQuestion[]; unknown: InPlayQuestion[] };
+  // The questions in play in a row that the scenario does not give.
+  extra: InPlayQuestion[];
   stable: boolean;
   stop: GeneratedAnswers["stop"];
   passes: number;
@@ -404,13 +443,17 @@ function settle(set: QuestionSet, scenario: Scenario, generator: Generator, maxP
   const defaults = generator.activeDefaults;
   for (let passes = 1; ; passes += 1) {
     const given = filled.flatMap((question) => partValues(generator.partsOf(question)).map((answer) => [answer.questionName, answer.value] as const));
-    const found = questionsInPlay(set, generator.triggerAnswers(foldedAnswers(generator.rowCells, defaults, given)), scenario.quoteType, { now: generator.now });
-    const questions = found.questions.filter((question) => generator.hasRow(question));
-    const unknown = found.unknown.filter((question) => generator.hasRow(question));
+    const found = questionsInPlay(set, foldedAnswers(generator.rowCells, defaults, given), scenario.quoteType, { now: generator.now });
+    const hasRowName = (question: InPlayQuestion) => generator.hasRowName(question.formName);
+    const isUsable = (question: InPlayQuestion) => !hasRowName(question) && generator.hasRow(question);
+    const questions = found.questions.filter(isUsable);
+    const unknown = found.unknown.filter(isUsable);
+    const rowNames = { questions: found.questions.filter(hasRowName), unknown: found.unknown.filter(hasRowName) };
+    const extra = found.questions.filter((question) => !hasRowName(question) && question.row !== null && !generator.hasRow(question));
     filled = [...questions, ...unknown.filter((question) => generator.isFixed(question))];
     const names = new Set(filled.map((question) => question.name));
     const key = JSON.stringify([[...names], unknown.map((question) => question.name)]);
-    if (states.at(-1)?.key === key) return { questions: filled, unknown, stable: true, stop: null, passes, changing: [] };
+    if (states.at(-1)?.key === key) return { questions: filled, unknown, rowNames, extra, stable: true, stop: null, passes, changing: [] };
     const first = states.findIndex((state) => state.key === key);
     if (first < 0 && passes < maxPasses) {
       states.push({ key, names });
@@ -422,7 +465,7 @@ function settle(set: QuestionSet, scenario: Scenario, generator: Generator, maxP
     const all = new Set(loop.flatMap((state) => [...state]));
     const changing = [...all].filter((name) => !loop.every((state) => state.has(name)));
     const left = new Set(changing);
-    return { questions: filled.filter((question) => !left.has(question.name)), unknown, stable: false, stop: first >= 0 ? "loop" : "pass-limit", passes, changing };
+    return { questions: filled.filter((question) => !left.has(question.name)), unknown, rowNames, extra, stable: false, stop: first >= 0 ? "loop" : "pass-limit", passes, changing };
   }
 }
 
@@ -480,12 +523,28 @@ export function generateAnswers(set: QuestionSet, scenario: Scenario, options: A
   const answers: QuoteAnswer[] = [];
   const blank: string[] = [];
   const unfilled: Unfilled[] = [];
+  const fixedNotes: FixedNote[] = [];
   const used = new Set<string>();
+  // The answer names of the faults that unfilled, fixedIssues, and changing give. A validator that fails on one of them is
+  // the same fault.
+  const reported = new Set<string>(settled.changing.map(upper));
+  const report = (names: readonly string[]) => names.forEach((name) => reported.add(upper(name)));
+  let refuses = !settled.stable;
+  let isUnknown = false;
   for (const question of settled.questions) {
     const parts = generator.partsOf(question);
-    for (const part of parts) if (part.fixed && part.value !== null) used.add(upper(part.name));
-    const missing = parts.find((part) => part.unfilled !== null)?.unfilled;
-    if (missing) unfilled.push(missing);
+    for (const part of parts) {
+      if (part.unfilled !== null) report([question.name, part.name, ...part.copies]);
+      if (!part.fixed || part.value === null) continue;
+      used.add(upper(part.name));
+      if (hasRealPhone(part.value)) fixedNotes.push({ name: part.name, note: "real-phone" });
+    }
+    // fixedIssues names a fixed answer that is not valid.
+    const missing = parts.find((part) => part.unfilled !== null && part.unfilled.reason !== "fixed-answer")?.unfilled;
+    if (missing) {
+      unfilled.push(missing);
+      if (needsAnswer(question)) refuses = true;
+    }
     for (const answer of partValues(parts)) {
       // Core puts back a default for a question with no answer, so an empty answer goes out over a default.
       if (answer.value !== "" || defaults.has(upper(answer.questionName))) answers.push(answer);
@@ -495,11 +554,49 @@ export function generateAnswers(set: QuestionSet, scenario: Scenario, options: A
   const placed = new Set(settled.questions.map((question) => question.name));
   for (const question of settled.unknown) {
     const type = parseControlType(question.controlType);
-    if (placed.has(question.name) || (type !== null && NO_ANSWER_TYPES.includes(type) && !question.required)) continue;
+    if (placed.has(question.name) || reported.has(upper(question.name)) || (type !== null && NO_ANSWER_TYPES.includes(type) && !question.required)) continue;
     unfilled.push({ name: question.name, required: question.required, reason: "in-play-unknown", detail: null });
+    report([question.name]);
+    isUnknown = true;
   }
-  const short = generator.shortTables(answers);
-  unfilled.push(...short.unfilled);
-  const failures = generator.failures(answers, [...settled.questions, ...short.questions], settled.unknown, settled.changing);
-  return { answers, blank, unfilled, fixedIssues: generator.fixedIssues(used), failures, stable: settled.stable, stop: settled.stop, passes: settled.passes, changing: settled.changing };
+  const { rowNames } = settled;
+  const named = new Set<string>();
+  for (const question of [...rowNames.questions, ...rowNames.unknown]) {
+    report([question.name]);
+    if (named.has(question.formName)) continue;
+    named.add(question.formName);
+    unfilled.push({ name: question.formName, required: question.required, reason: "row-name", detail: null });
+    // The default of a question outside the table also adds a wrong row.
+    if (needsAnswer(question) || (question.parent === null && defaults.has(upper(question.formName)))) refuses = true;
+  }
+  const short = generator.shortTables(answers, settled.extra);
+  const { changing } = settled;
+  unfilled.push(...short.unfilled.filter((item) => item.reason !== "in-play-unknown" || !changing.includes(item.name)));
+  report(short.reported);
+  if (short.unfilled.some((item) => item.reason === "too-few-rows")) refuses = true;
+  else if (short.unfilled.length > 0) isUnknown = true;
+
+  const inPlay = [...settled.questions, ...rowNames.questions, ...short.questions, ...settled.extra];
+  const failures = generator.failures(answers, inPlay, [...settled.unknown, ...rowNames.unknown, ...short.unknown], settled.changing);
+  if (failures.some((failure) => failure.problem === "fails")) refuses = true;
+  else if (failures.length > 0) isUnknown = true;
+  // The set or the loop is the cause when such a fixed answer does not go out, and another list names it.
+  const fixedIssues = generator.fixedIssues(used).filter(({ name, problem }) => {
+    const answerName = upper(rowName(name));
+    return problem !== "not-in-play" || !(reported.has(answerName) || [...named].some((formName) => answerName.replace(/_ROW#\d+$/, "") === upper(formName)));
+  });
+  if (fixedIssues.length > 0) refuses = true;
+  return {
+    verdict: refuses ? "invalid" : isUnknown ? "unknown" : "valid",
+    answers,
+    blank,
+    unfilled,
+    fixedIssues,
+    fixedNotes,
+    failures: failures.filter((failure) => !reported.has(upper(failure.name))),
+    stable: settled.stable,
+    stop: settled.stop,
+    passes: settled.passes,
+    changing: settled.changing,
+  };
 }

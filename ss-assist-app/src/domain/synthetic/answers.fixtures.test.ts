@@ -74,6 +74,7 @@ describe.each(FIXTURES)("the answers for $name", ({ set, lookups, seeds }) => {
       expect(JSON.parse(JSON.stringify(result))).toEqual(result);
       expect(result.stable).toBe(true);
       expect(result.failures).toEqual([]);
+      expect(result.verdict).toBe(result.unfilled.some((item) => item.required) ? "invalid" : "valid");
 
       const names = result.answers.map((answer) => answer.questionName);
       expect(new Set(names.map((name) => name.toLowerCase())).size).toBe(names.length);

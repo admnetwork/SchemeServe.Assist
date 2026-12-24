@@ -300,6 +300,22 @@ describe("a question name that Core reads as a row", () => {
   });
 });
 
+// Core gives a table each row of an answer whose name starts with the name of the table (IVS:96-129). So the third row of
+// T_X is also a third row of T.
+describe("a table whose name starts with the name of another table", () => {
+  const set = setOf([page("Page1", [q("T", "MultiPage", { columns: [col("P", "Text", { required: true })] }), q("T_X", "MultiPage", { columns: [col("P1", "Text", { required: true })] })])]);
+
+  it("reports the row that Core adds and that the scenario does not give", () => {
+    const result = run(set, { rows: { T: 2, T_X: 3 } });
+    expect(result).toMatchObject({ verdict: "invalid", unfilled: [{ name: "T", required: true, reason: "too-few-rows", detail: "2 of 3: T_P" }] });
+    expect(run(set, { rows: { T: 3, T_X: 3 } })).toMatchObject({ verdict: "valid", unfilled: [] });
+  });
+
+  it("names the right table for a fixed answer past the count", () => {
+    expect(run(set, { rows: { T: 1, T_X: 1 }, fixed: { "T_X_P1_Row#1": "Lathe" } }).fixedIssues).toEqual([{ name: "T_X_P1_Row#1", problem: "not-in-play", detail: "The scenario gives 1 for the count of rows of T_X." }]);
+  });
+});
+
 describe("the verdict", () => {
   const verdict = (set: QuestionSet, fields: Parameters<typeof run>[1] = {}, extra: AnswerOptions = {}) => run(set, fields, extra).verdict;
 
@@ -322,7 +338,7 @@ describe("the verdict", () => {
   });
 
   it("is invalid for a validator that fails, and names the fault one time", () => {
-    const result = run(one(q("Q", "Text"), [rule("Q", "REGEX", "String", "^ZX-[0-9]{3}-Q$")]));
+    const result = run(one(q("Q", "Text"), [rule("Q", "REGEX", "String", "^ZX[0-9]{3}Q$")]));
     expect(result).toMatchObject({ verdict: "invalid", unfilled: [{ name: "Q", reason: "pattern" }], failures: [] });
   });
 
