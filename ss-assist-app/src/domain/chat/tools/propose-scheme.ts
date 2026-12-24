@@ -25,8 +25,12 @@ const QUESTION = {
     reason: "Your question before the last message was about another scheme. The person opened this scheme after it. Do not use the answer here. Ask the person what to change in the open scheme.",
     line: "Not done: your message answers a question about another scheme.",
   },
+  noStart: {
+    reason: "The last message answers your question, so it is not the full request. Call the tool again with answersQuestion true, and give the start of the request in from. If the last message is the full request, give its own first words.",
+    line: "Not done: the chat did not say where your request starts.",
+  },
   forgotten: {
-    reason: "The last message is short, and your reply before it asks a question. If the message answers the question, call the tool again with answersQuestion true, and give the start of the request in from. If the message is a request of its own, set answersQuestion to false. If it is not clear, ask the person.",
+    reason: "Your reply before the last message asks a question. If the message answers the question, call the tool again with answersQuestion true, and give the start of the request in from. If the message is a request of its own, set answersQuestion to false. If it is not clear, ask the person.",
     line: "Not done: the chat did not say if your message answers its question.",
   },
 } as const;
@@ -67,7 +71,7 @@ export const proposeScheme: ChatTool<Args> = {
     properties: {
       from: { type: "string", description: "The first words of the message of the person where the request starts. Leave it out when the last message says it all and no proposal is open." },
       fromMessage: { type: "integer", minimum: 1, description: "The number of that message, only when a result of Assist gives it. Do not give from too." },
-      answersQuestion: { type: "boolean", description: "True when the last message answers a question of your reply directly before it. False when a short message is a request of its own." },
+      answersQuestion: { type: "boolean", description: "True when the last message answers a question of your reply directly before it. False when it is a request of its own. Give it each time your reply directly before asks a question." },
     },
     required: [],
     additionalProperties: false,
@@ -95,7 +99,9 @@ export const proposeScheme: ChatTool<Args> = {
     const isAnswer = answersQuestion === true || needsQuestion(said.at(-1) ?? "", replied, false);
     if (isElsewhere && isAnswer) return refused(QUESTION.otherScheme.reason, QUESTION.otherScheme.line);
     if (answersQuestion && !answered?.includes("?")) return refused(QUESTION.none.reason, QUESTION.none.line);
-    if (needsQuestion(said.at(-1) ?? "", replied, answersQuestion)) return refused(QUESTION.forgotten.reason, QUESTION.forgotten.line);
+    if (needsQuestion(said.at(-1) ?? "", replied, answersQuestion, from !== undefined || fromMessage !== undefined)) return refused(QUESTION.forgotten.reason, QUESTION.forgotten.line);
+    // An answer alone is no request. With one message in the conversation, there is no earlier one to name.
+    if (answersQuestion && from === undefined && fromMessage === undefined && said.length > 1 && draft === undefined) return refused(QUESTION.noStart.reason, QUESTION.noStart.line);
     const open = proposals.find(({ number }) => number === draft);
     if (draft !== undefined && from === undefined && fromMessage === undefined) return refused(...openProposal(draft, open?.message));
     const found = wordsOfPerson(said, { from, message: fromMessage, answers: answersQuestion, first: saidFrom });
