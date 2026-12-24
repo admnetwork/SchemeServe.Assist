@@ -452,6 +452,21 @@ describe("ui worker denials", () => {
 });
 
 describe("ui worker API forward", () => {
+  it("gives a streamed reply to the browser part by part", async () => {
+    let api!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({ start: (controller) => void (api = controller) });
+    const { env } = fake("dev", async () => new Response(body, { headers: { "Content-Type": "application/x-ndjson" } }));
+    const response = await worker.fetch(new Request(`${DEV}/apps/assist/api/chat`, { method: "POST", body: "{}" }), env);
+    expect(response.headers.get("Content-Type")).toBe("application/x-ndjson");
+    const reader = response.body!.getReader();
+    for (const part of [1, 2]) {
+      api.enqueue(new Uint8Array([part]));
+      expect(await reader.read()).toEqual({ done: false, value: new Uint8Array([part]) });
+    }
+    api.close();
+    expect((await reader.read()).done).toBe(true);
+  });
+
   it("sends an API request to API with its method, headers, and body as sent", async () => {
     const { env, api, assets } = fake("dev", async () => new Response("{}", { status: 200 }));
     const request = new Request(`${DEV}/apps/assist/api/act`, {

@@ -700,6 +700,17 @@ describe("workersAiModel chat", () => {
     expect(reports).toEqual([{ ...BASE, outcome: "ok", durationMs: 250, promptTokens: 600, cachedPromptTokens: 512, completionTokens: 30 }]);
   });
 
+  it("says that the model thinks for each chunk with reasoning and no text, and gives no reasoning", async () => {
+    const seen: unknown[][] = [];
+    const thought = sse(reasoningPart("Made-up thought"));
+    const { reply } = start(fakeStream([sse(firstPart()), thought, thought + sse(textPart("Hel")), thought, sse(textPart("lo", "stop")), SSE_DONE]), REQUEST, {
+      onThinking: (...args: unknown[]) => void seen.push(["thinking", ...args]),
+      onText: (text) => void seen.push([text]),
+    });
+    expect(await reply).toMatchObject({ end: "complete", text: "Hello" });
+    expect(seen).toEqual([["thinking"], ["Hel"], ["thinking"], ["lo"]]);
+  });
+
   it("gives one call", async () => {
     const { reply } = start(fakeStream([sse(firstPart()), sse(FIND), SSE_DONE]));
     expect(await reply).toMatchObject({ end: "complete", text: "", calls: [{ id: "call-a", name: "find_scheme", arguments: '{"text": "Shops"}' }] });

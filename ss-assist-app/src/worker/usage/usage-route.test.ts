@@ -10,7 +10,7 @@ import { curatedContext } from "../../domain/change/context";
 import { mappingContext } from "../../domain/ingest/mapping-context";
 import { setBehaviour } from "../../domain/ingest/set-behaviour";
 import { CONVERT_MIME, SUBMISSION_MAX_CHARACTERS } from "../../domain/ingest/submission";
-import { checkUsageEvent, MODEL_TASKS, type ConversionEvent, type ModelCallEvent, type ModelTask } from "../../domain/usage/event";
+import { ACT_TASKS, checkUsageEvent, type ConversionEvent, type ModelCallEvent } from "../../domain/usage/event";
 import { neuronsOf } from "../../domain/usage/rates";
 import { workflowOfTask } from "../../domain/usage/workflow";
 import { CLEF } from "../decision";
@@ -95,10 +95,14 @@ const clef = (labels: string[]): FakeAiStep => ({
   reply: clefChoiceReply(Object.fromEntries(labels.map((label, index) => [label, index === 0 ? 0.9 : 0.1 / (labels.length - 1)])), { inputTokens: 50 }),
 });
 
+// The tasks of the act route. chat.test.ts covers the chat route.
+const ROUTE_TASKS = [...ACT_TASKS, "echo"] as const;
+type RouteTask = (typeof ROUTE_TASKS)[number];
+
 type Case = { body: Record<string, unknown>; step: FakeAiStep; model?: string; fields?: Partial<ModelCallEvent> };
 
 // One good request for each task that the Worker can call a model for.
-const CASES: Record<ModelTask, () => Case> = {
+const CASES: Record<RouteTask, () => Case> = {
   "scheme-edit": () => ({ body: { request: "Make ShopName optional.", context: curatedContext(validSet(), [], "Make ShopName optional.") }, step: glm({ changes: [] }) }),
   "rules-request": () => ({
     body: { request: "Compare them.", context: { schemeId: 101, insurers: [{ id: 501, name: "North Insurer" }], recordTypes: ["All"], statuses: ["Quotation"], formNames: ["SumInsured"] } },
@@ -131,11 +135,11 @@ const CASES: Record<ModelTask, () => Case> = {
   echo: () => ({ body: { message: "Say hello", sources: [] }, step: glm("Hello.") }),
 };
 
-const rawOf = (task: ModelTask, body: Record<string, unknown>): string => JSON.stringify(task === "echo" ? body : { task, ...body });
+const rawOf = (task: RouteTask, body: Record<string, unknown>): string => JSON.stringify(task === "echo" ? body : { task, ...body });
 const SIZE_FIELDS = ["submissionChars", "fileBytes", "fileKind", "unitPages", "facts", "effort"] as const;
 
 describe("the usage event of each act task", () => {
-  it.each(MODEL_TASKS)("%s gives one checked event with its task, workflow, and sizes", async (task) => {
+  it.each(ROUTE_TASKS)("%s gives one checked event with its task, workflow, and sizes", async (task) => {
     const { body, step, model = MODEL, fields = {} } = CASES[task]();
     const raw = rawOf(task, body);
     const response = await send("act", new FakeAi([step]), raw);
@@ -175,7 +179,7 @@ describe("the usage event of each act task", () => {
   });
 
   // Local dev mode makes no collector, so its calls are the calls with no observer.
-  it.each(MODEL_TASKS)("%s sends the same model input with and without the observer", async (task) => {
+  it.each(ROUTE_TASKS)("%s sends the same model input with and without the observer", async (task) => {
     const { body, step } = CASES[task]();
     const [observed, plain] = [new FakeAi([step]), new FakeAi([step])];
     await send("act", observed, rawOf(task, body));

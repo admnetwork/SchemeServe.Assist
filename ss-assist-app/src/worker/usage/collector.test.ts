@@ -39,6 +39,15 @@ describe("usageCollector", () => {
     expect(error.mock.calls).toEqual([[JSON.stringify({ service: "ss-assist", code: "usage_event_invalid", messageId: null, correlationId: null })]]);
   });
 
+  it("gives a chat its own route and workflow, and the event id that the reply already named", () => {
+    const id = "0b9f6c1e-5a43-4b0e-9d0a-2f6f1c7e8a11";
+    const usage = usageCollector(OWNER);
+    usage.modelCall({ ...REPORT, task: "chat", outcome: "cut" });
+    const events = usage.finish(200, 5, id);
+    expect(events).toMatchObject([{ route: "chat", task: "chat", workflow: "chat", outcome: "cut", eventId: id }]);
+    expect(checkUsageEvent(events[0]).ok).toBe(true);
+  });
+
   it("gives no event when no platform call ran", () => {
     const usage = usageCollector(OWNER);
     usage.measure({ requestBytes: 4 });

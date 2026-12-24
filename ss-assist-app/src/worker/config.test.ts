@@ -195,6 +195,13 @@ describe("wrangler.api.toml API Worker settings", () => {
     expect(apiConfig.compatibility_date).toBe(config.compatibility_date);
   });
 
+  // Slice 13 Task 7: request.signal then aborts when the browser leaves a chat. The compatibility date is before the
+  // date on which the flag is the default.
+  it("turns on the signal of the incoming request", () => {
+    expect(apiConfig.compatibility_flags).toEqual(["enable_request_signal"]);
+    for (const environment of ENVIRONMENTS) expect(table(apiEnv, environment)).not.toHaveProperty("compatibility_flags");
+  });
+
   // Only the UI Worker can call the API Worker, through the service binding.
   it("disables workers.dev and preview URLs", () => {
     expect(apiConfig.workers_dev).toBe(false);

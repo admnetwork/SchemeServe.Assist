@@ -133,12 +133,13 @@ describe("checkUsageEvent: events that match the schema", () => {
     for (const outcome of ["confirmed", "not-confirmed", "failed", "abandoned"]) accepts({ ...jobSummary(), outcome });
   });
 
-  it("accepts each act task, the echo task, and each workflow", () => {
+  it("accepts each act task, the echo task, the chat task, and each workflow", () => {
     for (const task of ["scheme-edit", "rules-request", "case-request", "case-status", "extract-facts", "map-submission",
-      "choose-option", "read-page", "build-plan", "build-page", "echo"])
+      "choose-option", "read-page", "build-plan", "build-page", "echo", "chat"])
       accepts({ ...modelCall(), task });
-    for (const workflow of ["ingestion", "scheme-edit", "rules", "case", "build", "export", "import", "echo"])
+    for (const workflow of ["ingestion", "scheme-edit", "rules", "case", "build", "export", "import", "echo", "chat"])
       accepts({ ...jobSummary(), workflow });
+    accepts({ ...modelCall(), route: "chat", task: "chat", workflow: "chat" });
   });
 
   it("accepts each environment, each browser input kind, each effort, each file kind, and each model", () => {
