@@ -12,6 +12,7 @@ timestamp: 2026-12-24T00:00:00Z
 - [How a rule gets into Assist](#how-a-rule-gets-into-assist)
 - [How to take a new version](#how-to-take-a-new-version)
 - [The rules](#the-rules)
+- [Conditions](#conditions)
 - [What Assist does not use](#what-assist-does-not-use)
 - [Differences for Jess](#differences-for-jess)
 - [Open points for Nic](#open-points-for-nic)
@@ -82,6 +83,8 @@ Tests compare the records with this page and with the headings of the files. `ev
 | `no-broker-identity` | section | Prompt | | 01, Broker Information |
 | `cover-details-follow` | section | Prompt | | 02, Typical Question-Page Flow |
 | `required-by-default` | section | Prompt | | 02, Requiredness and Conditional Follow-Ups |
+| `conditional-question` | section | Numbered | The build makes the trigger | 02, Trigger Design |
+| `reset-if-hidden` | section | | The build sets it | 02, Default When the Specification Is Silent |
 | `all-quote-types` | section | Numbered | | 02, Journey Defaults |
 | `no-prompt-option` | section | Prompt | Note | 01, Version 19 Authoritative Page-Level Validator Structure |
 | `no-calculated-value` | section | Prompt | | 01, Core Terminology |
@@ -91,8 +94,9 @@ The numbered rules of a prompt win over the list. So a numbered rule names the e
 
 These rules add to the words of the files, or differ from them:
 
-- `required-by-default`: the files make a follow-up question required when its trigger shows it. The build has no trigger, so the question always shows. The rule keeps it optional, and the model names the condition in `notBuilt`.
-- `required-by-default`, for columns: Core checks a required column of a `TableControl` also when the table has no rows, and it then refuses the quote. Core always checks the first row of a MultiPage (QA `BLL/InternalValidationServiceDataProcessor.cs:50-95`, `DAL/ValidationData.cs:152-155`, `:738-771`). So the rule keeps these columns optional, unless the MultiPage always has an item.
+- `required-by-default`: the files make a follow-up question required when its trigger shows it. The build does the same since Task 31. Core does not check a hidden question (QA `BLL/InternalValidationServiceDataProcessor.cs:395-421`), so a hidden required question does not stop a quote. When Assist cannot build a condition, the question always shows. Code then makes it optional.
+- `required-by-default`, for columns: Core checks a required column of a `TableControl` also when the table has no rows, and it then refuses the quote. Core always checks the first row of a MultiPage (QA `BLL/InternalValidationServiceDataProcessor.cs:50-95`, `DAL/ValidationData.cs:152-155`, `:738-771`). So the rule keeps these columns optional, unless the MultiPage always has an item. A column that depends on another column of its table can be required. With no answer in the row, the condition is not true, so Core does not check the column.
+- `reset-if-hidden`: Core clears an answer to the default value only (QA `BLL/InternalValidationServiceDataProcessor.cs:268-276`). A built question has no default value, so only the quote form can clear the answer. The code of that form is not in the repositories that we read. Test it on dev.
 - `yes-no-suffix`: this is the default of Assist. The files ask for `YN` only "where the product follows that convention". A system ID in the specification wins.
 - `client-person-or-company`: the files say not to guess, and to ask the product owner. The build cannot stop to ask. So it uses `Client.CompanyName`, and the model names the doubt in `notBuilt`. The reason is in Core:
   - `Client.CompanyName` takes a name in one field, and Core uses it as the name of a new client.
@@ -103,11 +107,31 @@ These rules add to the words of the files, or differ from them:
 - `neutral-text`: the files give this rule for the help text. The ops have no help text. So the rule is about the text of the question, which the files also want neutral (02, "Required Remediation").
 - `separate-pages`: the files give a page of its own to the optional covers only. They list the main risks and the claims as steps of the order. The page for the repeated items also agrees with `multipage-own-page` in [Acturis Conventions](acturis-conventions.md).
 
+## Conditions
+
+A condition names the question that controls another one, and the answers that show it. The model gives the names and the answers. Code makes the trigger in `spec-conditions.ts`. The comment at its start gives the contract of Core, with the lines.
+
+| Controlled item | Controlled by | Built |
+|---|---|---|
+| A question or a table | A question on any page | Yes |
+| A column | A column of the same table | Yes, for each row |
+| A column | A question outside a table | Yes, for all rows |
+| A question or a table | A column of a MultiPage | Yes, when one row matches |
+| A question or a table | A column of a TableControl | No. Core never reads the row `_Row#0` of a TableControl (QA `BLL/InternalValidationServiceDataProcessor.cs:71-129`). |
+| A column | A column of another table | No. Core tests the row with the same number in the other table (QA `BLL/RuleEvaluationService.cs:69-78`). |
+
+- The controlling question can be a yes or no question, a Radio, a DropDown, a CheckBox with a tick, or a number.
+- A number condition is "is", "more than", or "at least". Core reads an empty number as 0 (QA `BLL/RuleEvaluationService.cs:381-405`), so "is 0" is not built.
+- "Less than" is not built. The editor shows `LESS_THAN` as "Less than or equal to", and Core compares with "less than". An empty number also matches it.
+- Core reads the text of an `EQUAL` test as a number or a date when it can (QSA `BLL/QuestionSetSerializerService.cs:881-899`). So an option with a digit or the name of a month gets a `REGEX` test.
+- Core tests a column in place of a question when the column has the same form name (QA `DAL/ValidationData.cs:797-811`). Assist does not build that condition.
+- A condition with a wrong name or answer, or in a loop, does not fail the section. The question stays, always shows, and is optional. The build view and the coverage give the reason.
+
 ## What Assist does not use
 
 | Rule of the files | Reason |
 |---|---|
-| Triggers, "Reset if hidden", numbered follow-ups behind a count, and hidden storage pages | No op adds a trigger. Without one, each such question shows on each quote. |
+| Hidden storage pages, and page triggers | A specification does not ask for them, and the build has no field for them. |
 | Validations, date windows, and regular expressions | No op adds a validation. |
 | "- Select -" as the first option | The files contradict it later, and it is not safe without a validation. See difference 3. |
 | Help text | No op sets it. |
@@ -157,4 +181,5 @@ This list covers only the parts of the files about question sets. The Core lines
 ## Open points for Nic
 
 - The files recommend `MP` for a MultiPage, and the reference scheme uses it. Nic chose the full name of the part for the Acturis build (`multipage-system-id`). Assist keeps that choice here too. A change to `MP` also raises the E4 measure by form name, because the expected set has that name.
+- Assist builds only the conditions in [Conditions](#conditions). A person must add each other condition in SchemeServe.
 - `required-by-default` changes the default of a specification build. Before, the build made a question required only when the specification said so. The Acturis build keeps `not-required`.

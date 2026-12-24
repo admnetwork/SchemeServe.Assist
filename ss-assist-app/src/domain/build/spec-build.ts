@@ -21,6 +21,7 @@ import { isMultiRow, loadOrDiscountType, parseControlType } from "../question-se
 import { buildNameIndex } from "../question-set/names";
 import type { ParseIssue } from "../question-set/parse";
 import type { Question, QuestionPage, QuestionSet } from "../question-set/types";
+import { askedConditions, conditionsSchema, readConditions, recordsOf, withConditions, type AskedCondition, type ConditionRecord, type ConditionsOfSection, type SpecCondition } from "./spec-conditions";
 import { MAX_INDEX_NAME_CHARS, MAX_PAGE_TITLE_CHARS, isIndexName, isIndexTitle } from "./spec-index";
 import { pageKey, type PlanPage } from "./spec-plan";
 import { resolveTable, type ColumnsOperation, type TableOperation, type TableSettingRecords } from "./spec-table";
@@ -40,8 +41,8 @@ import { resolveTable, type ColumnsOperation, type TableOperation, type TableSet
 // an earlier section runs again after a later one. The same rule applies to the columns of a table and to the pages.
 
 // The ops that a build uses. A build starts from a set with no lookups, so a lookup question is not allowed. add-table
-// and add-columns are not ops of the chat (BuildOnlyChange in one-change.ts). No op adds a trigger or a risk group, so
-// a build cannot make one.
+// and add-columns are not ops of the chat (BuildOnlyChange in one-change.ts). No op adds a risk group, so a build cannot
+// make one. The conditions of a reply are not operations, because code makes their triggers (spec-conditions.ts).
 const CHAT_OPS = ["add-page", "add-question", "add-option"] as const;
 export const BUILD_OPS = [...CHAT_OPS, "add-table", "add-columns"] as const;
 
@@ -49,8 +50,8 @@ export const BUILD_OPS = [...CHAT_OPS, "add-table", "add-columns"] as const;
 export type BuildChange = Omit<AddPage, "after"> | Omit<AddQuestion, "after"> | AddOption | TableOperation | ColumnsOperation;
 
 // notBuilt is the reason of the model for each part of the section that gives no operation, or null when the operations
-// build all of it.
-export type SectionReply = { operations: BuildChange[]; notBuilt: string | null };
+// build all of it. conditions is absent when the reply gives none, as each reply before Task 31.
+export type SectionReply = { operations: BuildChange[]; conditions?: SpecCondition[]; notBuilt: string | null };
 
 // The name index that the model sees. It holds no question text, no option, and no rule.
 // - pages: the pages of the set so far, without Core's own pages. Each page has its form names in order, and a table has
@@ -85,10 +86,11 @@ export type SectionFailure =
   | { kind: "check-failed"; checkIds: string[] };
 
 // The state of one section of a build. notBuilt of a built section is the reason for the part that it does not build.
-// checks holds the results of the checks on the set after the section.
+// conditions holds what the section asked for, and conditionRecords gives the state of each one. checks holds the results of
+// the checks on the set after the section.
 export type SectionState =
   | { sectionId: string; state: "not-run" }
-  | { sectionId: string; state: "built"; items: BuiltItem[]; notBuilt: string | null; checks: CheckResult[] }
+  | { sectionId: string; state: "built"; items: BuiltItem[]; conditions?: AskedCondition[]; notBuilt: string | null; checks: CheckResult[] }
   | { sectionId: string; state: "not-built"; reason: string }
   | { sectionId: string; state: "failed"; failure: SectionFailure };
 
@@ -166,6 +168,7 @@ function replyShape(variants: Schema[]): Schema {
   return object(
     {
       operations: { type: "array", description: "The changes that build the section, in the order that they must apply.", items: { type: "object", anyOf: variants } },
+      conditions: conditionsSchema(),
       notBuilt: { anyOf: [text, { type: "null" }], description: "Each part of the section that gives no change, with the reason, or null when the changes build all of it." },
     },
     "The changes that build one section of a page.",
@@ -180,6 +183,8 @@ const EXISTING_PAGE_SCHEMA = replyShape(operationVariants().filter((variant) => 
 export function sectionReplySchema(pageId: string | null): Schema {
   return pageId === null ? SECTION_REPLY_SCHEMA : EXISTING_PAGE_SCHEMA;
 }
+
+const REPLY_KEYS = ["operations", "conditions", "notBuilt"];
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; issues: ParseIssue[] };
 
@@ -208,21 +213,23 @@ function readOperation(value: unknown, path: string): Parsed<BuildChange> {
   return { ok: true, value: change };
 }
 
-// Read a section reply strictly: exactly operations and notBuilt. Each operation is a change of a build op that a slice 2
-// reader reads. notBuilt is a reason that is not blank, or null. It never throws.
+// Read a section reply strictly: only operations, conditions, and notBuilt. Each operation is a change of a build op that a
+// slice 2 reader reads. notBuilt is a reason that is not blank, or null. A reply can leave out conditions, because the
+// saved replies of E4 before Task 31 have none. It never throws.
 export function parseSectionReply(value: unknown): { ok: true; reply: SectionReply } | { ok: false; issues: ParseIssue[] } {
   try {
-    if (!isObject(value) || Object.keys(value).length !== 2 || !Object.hasOwn(value, "operations") || !Object.hasOwn(value, "notBuilt")) {
-      return { ok: false, issues: [{ path: "$", message: "expected an object with only operations and notBuilt" }] };
+    if (!isObject(value) || Object.keys(value).some((key) => !REPLY_KEYS.includes(key)) || !Object.hasOwn(value, "operations") || !Object.hasOwn(value, "notBuilt")) {
+      return { ok: false, issues: [{ path: "$", message: `expected an object with only ${REPLY_KEYS.join(", ")}` }] };
     }
-    const { operations, notBuilt } = value;
+    const { operations, conditions: given = [], notBuilt } = value;
     if (!Array.isArray(operations)) return { ok: false, issues: [{ path: "$.operations", message: "expected a list" }] };
     const read = operations.map((item, index) => readOperation(item, `$.operations[${index}]`));
-    const issues = read.flatMap((item) => (item.ok ? [] : item.issues));
+    const { conditions, issues: conditionIssues } = readConditions(given, "$.conditions");
+    const issues = [...read.flatMap((item) => (item.ok ? [] : item.issues)), ...conditionIssues];
     const reason = typeof notBuilt === "string" && notBuilt.trim() !== "" ? notBuilt.trim() : null;
     if (notBuilt !== null && reason === null) issues.push({ path: "$.notBuilt", message: "expected a string that is not blank, or null" });
     if (issues.length > 0) return { ok: false, issues };
-    return { ok: true, reply: { operations: read.flatMap((item) => (item.ok ? [item.value] : [])), notBuilt: reason } };
+    return { ok: true, reply: { operations: read.flatMap((item) => (item.ok ? [item.value] : [])), ...(conditions.length === 0 ? {} : { conditions }), notBuilt: reason } };
   } catch {
     // A getter or a proxy in the input can throw. Fixed text only.
     return { ok: false, issues: [{ path: "$", message: "could not be read" }] };
@@ -340,6 +347,20 @@ export function sectionPlace(build: SpecBuild, sectionId: string): { pageTitle: 
 function itemsAfter({ pages }: SpecBuild, sectionId: string): BuiltItem[] {
   const sections = pages.flatMap((page) => page.sections);
   return sections.slice(sections.findIndex((section) => section.sectionId === sectionId) + 1).flatMap(itemsOf);
+}
+
+// The names of the questions, tables, and columns of the items, as Core gives them.
+function namesOf(items: readonly BuiltItem[]): Set<string> {
+  return new Set(items.flatMap((item) => (item.kind === "question" || item.kind === "table" ? [item.formName] : item.kind === "column" ? [`${item.formName}_${item.column}`] : [])));
+}
+
+function conditionsOf({ pages }: Pick<SpecBuild, "pages">): ConditionsOfSection[] {
+  return pages.flatMap((page) => page.sections).flatMap((section) => (section.state === "built" && section.conditions !== undefined ? [{ sectionId: section.sectionId, conditions: section.conditions, own: namesOf(section.items) }] : []));
+}
+
+// The state of each condition that the sections asked for, in plan order, on the set of the build.
+export function conditionRecords(build: SpecBuild): ConditionRecord[] {
+  return recordsOf(build.set, conditionsOf(build));
 }
 
 // The position of a new item in a list, as the name of the item before it, or null for the start: before the first item
@@ -513,6 +534,7 @@ export type SectionOutcome = { reply: SectionReply } | { failure: SectionFailure
 // caller can give a set from an earlier state. A failed section keeps the set, so the other sections keep their result,
 // and the next section of the page can still add the page. A section that is built keeps its result: a second outcome
 // gives the same build back. A section that failed or built nothing can run again. A warn check never fails a section.
+// A condition never fails a section either: the question stays, and conditionRecords gives the reason.
 // It never changes the input.
 export function recordSection(build: SpecBuild, sectionId: string, outcome: SectionOutcome, options: BuildOptions = {}): SpecBuild {
   if (findSection(build, sectionId).state.state === "built") return build;
@@ -522,13 +544,16 @@ export function recordSection(build: SpecBuild, sectionId: string, outcome: Sect
   });
   const fail = (failure: SectionFailure) => withState({ sectionId, state: "failed", failure });
   if ("failure" in outcome) return fail(outcome.failure);
-  const { operations, notBuilt } = outcome.reply;
+  const { operations, conditions = [], notBuilt } = outcome.reply;
   // A page with no question is not kept. The next section that builds adds the page.
   if (buildsNothing(operations)) return notBuilt === null ? fail({ kind: "empty-reply" }) : withState({ sectionId, state: "not-built", reason: notBuilt });
   const applied = applyAll(build.set, operations, sectionId, itemsAfter(build, sectionId));
   if (applied.failed.length > 0) return fail({ kind: "not-applied", operations: applied.failed });
-  const checks = checksOf(applied.set, options);
+  const asked = askedConditions(conditions, namesOf(applied.items), applied.set);
+  const built = { sectionId, state: "built" as const, items: applied.items, ...(asked.length === 0 ? {} : { conditions: asked }), notBuilt };
+  const set = withConditions(applied.set, conditionsOf(withState({ ...built, checks: [] })));
+  const checks = checksOf(set, options);
   const checkIds = newFailures(checksOf(build.set, options), checks);
   if (checkIds.length > 0) return fail({ kind: "check-failed", checkIds });
-  return withState({ sectionId, state: "built", items: applied.items, notBuilt, checks }, applied.set);
+  return withState({ ...built, checks }, set);
 }

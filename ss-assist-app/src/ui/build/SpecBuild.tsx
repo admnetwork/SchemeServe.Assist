@@ -1,8 +1,9 @@
-import { useEffect, useId, useMemo, useRef, type Ref } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, type Ref } from "react";
 import { failReasons } from "../../domain/build/acturis-result";
 import { HAND_OVER_TEXT, handOver, notInBase } from "../../domain/build/hand-over";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
 import type { BuiltItem, SectionFailure, SectionState } from "../../domain/build/spec-build";
+import type { ConditionRecord } from "../../domain/build/spec-conditions";
 import { isOpenSection, itemsOf, specReview, type SpecReview } from "../../domain/build/spec-result";
 import { specRuleNotes, type RuleNote } from "../../domain/build/spec-rule-notes";
 import type { SpecSection } from "../../domain/build/spec-sections";
@@ -62,15 +63,27 @@ export const SPEC_BUILD_TEXT = {
   notInBase: "Pages of the reference scheme that its bundle does not hold, so they are not in the base",
   addedColumns: "Columns that a section added to a table of an earlier section or of the base question set",
   emptyPages: "Pages with no question",
+  conditions: "Questions that show only for some answers",
+  conditionsLead: "SchemeServe hides each of these for each other answer, and it then needs no answer. Compare them with the specification.",
+  openConditions: "Conditions that Assist did not build",
+  openConditionsLead: "Each of these questions always shows, and a person can leave it empty. These points do not block the import. Add the condition in SchemeServe after the import.",
   ruleNotes: "SchemeServe rules that the build does not follow",
   ruleNotesLead: "These points do not block the import. SchemeServe accepts them. Change them in SchemeServe after the import if you do not want them.",
-  nothingToCheck: "The build has no new table, no column or option on an earlier question, no item on another page, no page without a question, and no point about the SchemeServe rules.",
+  nothingToCheck: "The build has no new table, no column or option on an earlier question, no item on another page, no page without a question, no condition, and no point about the SchemeServe rules.",
   setLead: "These are all the pages of the new question set: the pages that the build started from, and the pages that Assist built.",
   onPage: (count: number) => (count === 0 ? "The specification gave no question to this page." : `The specification gave ${plural(count, "question", "questions")} to this page.`),
   baseFails: "The reference scheme does not pass these checks. They block the import of the build. Correct the scheme and export it again, or remove the reference.",
   referenceLead:
     "Load the bundle of a scheme that Assist exported. The build then starts from its whole question set, with each page, question, trigger, and risk group of the bundle. It copies no rule, endorsement, document, or rating. SchemeServe starts a charge with no source column with a cover of 0, so the new scheme needs its own rating. The build also uses its category, insurers, and settings. The model gets the page titles and the form names. A change of the reference removes the plan and each built section, so load it first.",
 } as const;
+
+// The condition in words: "MooringName shows when MooredYN is Yes."
+function conditionText({ target, question, test, answers }: ConditionRecord): string {
+  const value = answers.join(" or ");
+  return `${target} shows when ${question} is ${test === "more-than" ? `more than ${value}` : test === "at-least" ? `${value} or more` : value}.`;
+}
+
+const recordText = (record: ConditionRecord) => `${conditionText(record)}${record.state === "built" ? "" : ` Not built: ${record.reason}`}`;
 
 type Counts = { built: number; notBuilt: number; failed: number; notRun: number };
 
@@ -186,7 +199,7 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
       {build === undefined && plan !== undefined && <PlanStep plan={plan} sections={sections} base={base} off={off} onConfirm={then(spec.confirm)} />}
       {build !== undefined && plan !== undefined && result !== undefined && state !== undefined && review !== undefined && (
         <>
-          <SectionList spec={spec} sections={sections} off={off} onRunAgain={(id) => then(() => spec.runAgain(id))()} />
+          <SectionList spec={spec} conditions={review.conditions} sections={sections} off={off} onRunAgain={(id) => then(() => spec.runAgain(id))()} />
           <Review review={review} notes={notes} sections={sections} />
           <BuiltSetView build={result.build} lead={SPEC_BUILD_TEXT.setLead} noteOf={(pageId) => SPEC_BUILD_TEXT.onPage(countOnPage(spec, pageId))} />
           <HandOverStep build={result.build} reference={reference} file={source.file} fileKind="specification" name={name} suggested={suggested} onName={onName} state={state} actions={actions} importButton={importButton} />
@@ -254,7 +267,7 @@ export function progressText(spec: SpecBuildState, counts: Counts = countsOf(spe
   return `${lead} ${SPEC_BUILD_TEXT.counts(counts)}`;
 }
 
-function SectionList({ spec, sections, off, onRunAgain }: { spec: SpecBuildState; sections: readonly SpecSection[]; off: boolean; onRunAgain: (sectionId: string) => void }) {
+function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: SpecBuildState; conditions: readonly ConditionRecord[]; sections: readonly SpecSection[]; off: boolean; onRunAgain: (sectionId: string) => void }) {
   const id = useId();
   const { build, plan, leftOut, leaveOut, work } = spec;
   if (build === undefined || plan === undefined) return null;
@@ -282,6 +295,7 @@ function SectionList({ spec, sections, off, onRunAgain }: { spec: SpecBuildState
                         section={section}
                         state={state}
                         set={build.set}
+                        openConditions={conditions.filter((record) => record.sectionId === state.sectionId && record.state === "not-built")}
                         running={running === state.sectionId}
                         off={off}
                         given={isOpenSection(state) ? leftOut[state.sectionId] : undefined}
@@ -302,11 +316,11 @@ function SectionList({ spec, sections, off, onRunAgain }: { spec: SpecBuildState
   );
 }
 
-type RowProps = { section: SpecSection; state: SectionState; set: QuestionSet; running: boolean; off: boolean; given: string | undefined; onReason: (reason: string | undefined) => void; onRunAgain: () => void };
+type RowProps = { section: SpecSection; state: SectionState; set: QuestionSet; openConditions: readonly ConditionRecord[]; running: boolean; off: boolean; given: string | undefined; onReason: (reason: string | undefined) => void; onRunAgain: () => void };
 
 // given is the reason of the person for a section that the build leaves out. A built section keeps its result, so it has no
 // "Run again".
-function SectionRow({ section, state, set, running, off, given, onReason, onRunAgain }: RowProps) {
+function SectionRow({ section, state, set, openConditions, running, off, given, onReason, onRunAgain }: RowProps) {
   const reason = useRef<HTMLInputElement>(null);
   const setBack = useRef<HTMLButtonElement>(null);
   // The form and the button replace each other, so the focus goes to the one that comes.
@@ -337,6 +351,11 @@ function SectionRow({ section, state, set, running, off, given, onReason, onRunA
           <AssistSays text={state.notBuilt} />
         </>
       )}
+      {openConditions.map((record) => (
+        <p key={record.id} className="compare__note">
+          {recordText(record)}
+        </p>
+      ))}
       {items.length > 0 && (
         <Disclosure label={`the ${plural(items.length, "built item", "built items")}`} of={title}>
           {() => (
@@ -414,15 +433,19 @@ function itemText(item: BuiltItem, set: QuestionSet): string {
   return `Column of the table ${item.formName}: ${column === undefined ? item.column : controlText(column)}`;
 }
 
-function Review({ review: { tables, addedColumns, addedOptions, otherPages, emptyPages }, notes, sections }: { review: SpecReview; notes: readonly RuleNote[]; sections: readonly SpecSection[] }) {
+function Review({ review: { tables, addedColumns, addedOptions, otherPages, emptyPages, conditions }, notes, sections }: { review: SpecReview; notes: readonly RuleNote[]; sections: readonly SpecSection[] }) {
   const id = useId();
   const titleOf = (sectionId: string) => sections.find((section) => section.id === sectionId)?.title ?? sectionId;
+  const conditionLists = [
+    { label: SPEC_BUILD_TEXT.conditions, lead: SPEC_BUILD_TEXT.conditionsLead, records: conditions.filter(({ state }) => state === "built") },
+    { label: SPEC_BUILD_TEXT.openConditions, lead: SPEC_BUILD_TEXT.openConditionsLead, records: conditions.filter(({ state }) => state === "not-built") },
+  ];
   return (
     <section className="export-card" aria-labelledby={id}>
       <h2 id={id} className="export-card__title">
         {SPEC_BUILD_TEXT.review}
       </h2>
-      {tables.length + addedColumns.length + addedOptions.length + otherPages.length + emptyPages.length + notes.length === 0 && <p className="compare__note">{SPEC_BUILD_TEXT.nothingToCheck}</p>}
+      {tables.length + addedColumns.length + addedOptions.length + otherPages.length + emptyPages.length + conditions.length + notes.length === 0 && <p className="compare__note">{SPEC_BUILD_TEXT.nothingToCheck}</p>}
       {tables.length > 0 && (
         <>
           <h3 className="export-card__label">{SPEC_BUILD_TEXT.tables}</h3>
@@ -452,6 +475,19 @@ function Review({ review: { tables, addedColumns, addedOptions, otherPages, empt
             </table>
           </div>
         </>
+      )}
+      {conditionLists.map(({ label, lead, records }) =>
+        records.length === 0 ? null : (
+          <Fragment key={label}>
+            <h3 className="export-card__label">{label}</h3>
+            <p className="compare__note">{lead}</p>
+            <ul className="build-limits" aria-label={label}>
+              {records.map((record) => (
+                <li key={record.id}>{`${recordText(record)} From the section "${titleOf(record.sectionId)}".`}</li>
+              ))}
+            </ul>
+          </Fragment>
+        ),
       )}
       {otherPages.length > 0 && (
         <>

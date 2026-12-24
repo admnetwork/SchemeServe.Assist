@@ -61,7 +61,7 @@ export const HAND_OVER_TEXT = {
   notCopied: "The build copies no rule, endorsement, document, or rating of the reference scheme. Add them in SchemeServe after the import.",
   chargeCover: (names: readonly string[]) => `SchemeServe starts ${names.length === 1 ? "this charge" : "these charges"} with a cover of 0: ${names.join(", ")}. No column of the table gives the cover. The build copies no rating, so the new scheme needs its own rating.`,
   notInBase: (pages: readonly string[]) => `The bundle of the reference scheme does not hold these pages, so the new scheme does not get them. ${pages.join(" ")}`,
-  questionsOnly: "Assist built pages, questions, options, and tables only. It built no rule, rating, trigger, risk group, endorsement, or document from the specification.",
+  questionsOnly: "Assist built pages, questions, options, tables, and the conditions that show or hide a question only. It built no rule, rating, risk group, endorsement, or document from the specification.",
   lookupLead: (count: number) => `This build has ${count === 1 ? "1 lookup" : `${count} lookups`}. SchemeServe refuses a quote in these cases, also when the question is not required:`,
   lookupEmpty: "A visible question or column on a lookup has no answer. Each unused column of a numbered part is an empty answer. A MultiPage with no row fails too.",
   lookupOther: "The answer is not in the lookup.",

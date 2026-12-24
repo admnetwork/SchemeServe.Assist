@@ -4,7 +4,8 @@ import { RESERVED_PAGE_IDS } from "../change/one-change";
 import { failReasons, type ImportReason } from "./acturis-result";
 import { coverageOf, type Coverage, type UnitRecord } from "./coverage";
 import type { HandOverBuild } from "./hand-over";
-import { specNameIndex, type BuiltItem, type SectionState, type SpecBuild } from "./spec-build";
+import type { ConditionRecord } from "./spec-conditions";
+import { conditionRecords, specNameIndex, type BuiltItem, type SectionState, type SpecBuild } from "./spec-build";
 import { pageKey, type SpecPlan } from "./spec-plan";
 import type { SpecSection } from "./spec-sections";
 import type { TableSettingRecords } from "./spec-table";
@@ -22,6 +23,9 @@ export type SpecInput = { sections: readonly SpecSection[]; plan: SpecPlan; buil
 export type SpecResult = {
   build: HandOverBuild;
   coverage: Coverage;
+  // The coverage of the conditions, apart from the sections, as the triggers of an Acturis build have their own coverage
+  // (triggers.ts). A condition that is not built has its reason, and it does not block the import.
+  conditions: Coverage;
   failedChecks: CheckResult[];
   importState: { canImport: boolean; reasons: ImportReason[] };
 };
@@ -68,7 +72,9 @@ export function specResult({ sections, plan, build, leftOut }: SpecInput): SpecR
     ...(coverage.blocked || coverage.counts.built > 0 ? [] : [SPEC_REASON.nothing]),
   ];
   const all: ImportReason[] = [...texts.map((text) => ({ from: "coverage" as const, text })), ...reasons];
-  return { build: { set: build.set, lookups: [] }, coverage, failedChecks, importState: { canImport: all.length === 0, reasons: all } };
+  const asked = conditionRecords(build);
+  const conditions = coverageOf(asked.map(({ id }) => id), asked.map((record): UnitRecord => (record.state === "built" ? { unitId: record.id, state: "built" } : { unitId: record.id, state: "not-built", reason: record.reason })));
+  return { build: { set: build.set, lookups: [] }, coverage, conditions, failedChecks, importState: { canImport: all.length === 0, reasons: all } };
 }
 
 export function itemsOf(section: SectionState): BuiltItem[] {
@@ -83,12 +89,14 @@ export function itemsOf(section: SectionState): BuiltItem[] {
 //   tables that it added to the page. The model can do this, because a page and a question name their own place.
 // - emptyPages: each page with no question, without Core's own pages. A section can add a page and then change only another
 //   page.
+// - conditions: each condition, with the reason of each one that is not built.
 export type SpecReview = {
   tables: ({ sectionId: string; formName: string } & TableSettingRecords)[];
   addedColumns: { sectionId: string; table: string; columns: string[]; inBase: boolean }[];
   addedOptions: { sectionId: string; formName: string; options: string[]; inBase: boolean }[];
   otherPages: OtherPage[];
   emptyPages: { pageId: string; title: string }[];
+  conditions: ConditionRecord[];
 };
 
 // planned and page are page titles. isNew is true when the section added the page. names holds the form names.
@@ -119,7 +127,7 @@ export function specReview(build: SpecBuild, base: QuestionSet): SpecReview {
   const emptyPages = build.set.questionPages.flatMap(({ questionPageId, pageTitle, questions }) =>
     questions.length > 0 || RESERVED_PAGE_IDS.includes(questionPageId ?? "") ? [] : [{ pageId: questionPageId ?? "", title: pageTitle ?? "" }],
   );
-  return { tables, addedColumns, addedOptions, otherPages: otherPages(build), emptyPages };
+  return { tables, addedColumns, addedOptions, otherPages: otherPages(build), emptyPages, conditions: conditionRecords(build) };
 }
 
 function otherPages({ set, pages }: SpecBuild): OtherPage[] {
