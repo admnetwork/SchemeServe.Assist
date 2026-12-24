@@ -35,6 +35,12 @@ const QUESTION = {
   },
 } as const;
 
+// A number from the model itself can be a wrong count.
+const NOT_GIVEN: [string, string] = [
+  "fromMessage takes only a number from a result of Assist in this conversation, and no result of Assist gave this number. Give the first words of the message where the request starts in from.",
+  "Not done: the chat named the number of a message that Assist did not give.",
+];
+
 // The scheme edit does not get the open proposal. So the model must say if the last message adds to it.
 const openProposal = (draft: number, message: number | undefined): [string, string] => [
   `Proposal ${draft} is open, and you gave no start. The new proposal takes its place, so it must have all of the changes. ${message === undefined ? `Give the first words of the message that asked for proposal ${draft} in from. If that message is not in this conversation, give the first words of the last message.` : `Call the tool with fromMessage ${message}.`}`,
@@ -99,12 +105,16 @@ export const proposeScheme: ChatTool<Args> = {
     const isAnswer = answersQuestion === true || needsQuestion(said.at(-1) ?? "", replied, false);
     if (isElsewhere && isAnswer) return refused(QUESTION.otherScheme.reason, QUESTION.otherScheme.line);
     if (answersQuestion && !answered?.includes("?")) return refused(QUESTION.none.reason, QUESTION.none.line);
-    if (needsQuestion(said.at(-1) ?? "", replied, answersQuestion, from !== undefined || fromMessage !== undefined)) return refused(QUESTION.forgotten.reason, QUESTION.forgotten.line);
-    // An answer alone is no request. With one message in the conversation, there is no earlier one to name.
-    if (answersQuestion && from === undefined && fromMessage === undefined && said.length > 1 && draft === undefined) return refused(QUESTION.noStart.reason, QUESTION.noStart.line);
-    const open = proposals.find(({ number }) => number === draft);
-    if (draft !== undefined && from === undefined && fromMessage === undefined) return refused(...openProposal(draft, open?.message));
+    const isNamed = from !== undefined || fromMessage !== undefined;
+    if (fromMessage !== undefined && !proposals.some(({ message }) => message === fromMessage)) return refused(...NOT_GIVEN);
     const found = wordsOfPerson(said, { from, message: fromMessage, answers: answersQuestion, first: saidFrom });
+    if (isNamed && !found.ok) return refused(found.reason, found.line);
+    // A start that is the last message itself is no earlier start, so the answer would go with no word of the request.
+    if (needsQuestion(said.at(-1) ?? "", replied, answersQuestion, found.ok && found.words.length > 1)) return refused(QUESTION.forgotten.reason, QUESTION.forgotten.line);
+    // An answer alone is no request. With one message in the conversation, there is no earlier one to name.
+    if (answersQuestion && !isNamed && said.length > 1 && draft === undefined) return refused(QUESTION.noStart.reason, QUESTION.noStart.line);
+    const open = proposals.find(({ number }) => number === draft);
+    if (draft !== undefined && !isNamed) return refused(...openProposal(draft, open?.message));
     if (!found.ok) return refused(found.reason, found.line);
     const { words } = found;
     const result = shownResult(await views.proposeScheme(words, answered), ({ proposal, changes, blocked, canConfirm, notNamed = [] }) => {

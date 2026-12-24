@@ -23,8 +23,8 @@ export function conversationOf(messages: readonly ChatTurnMessage[]): { said: st
 
 const SHORT_ANSWER_WORDS = 3;
 
-// The model can forget to say that the last message answers its question. flag is what the model said, and hasStart is true when it
-// named the message where the request starts. After a question, a message with no flag and no start does not go: in a run of E7, "On
+// The model can forget to say that the last message answers its question. flag is what the model said, and hasStart is true when an
+// earlier message goes too. After a question, a message with no flag and no start does not go: in a run of E7, "On
 // the page Shop details, and yes, it is required." went alone, with no word of the request. A short message needs the flag also with a
 // start. A number or a yes never goes without its question, also with the flag false.
 export function needsQuestion(last: string, replied: string | undefined, flag: boolean | undefined, hasStart = false): boolean {
