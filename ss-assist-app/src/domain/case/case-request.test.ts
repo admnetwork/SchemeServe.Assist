@@ -168,11 +168,17 @@ describe("checkCaseRequest", () => {
     }
   });
 
-  it("refuses a propose-status on live, and accepts the other kinds on live", () => {
-    const live: CaseRequestContext = { ...context, environment: "live" };
+  it("accepts each kind on live when the session can write", () => {
+    for (const kind of CASE_REQUEST_KINDS) {
+      const request = parsed(VALID[kind]);
+      expect(checkCaseRequest(request, { ...context, environment: "live" })).toEqual({ ok: true, request });
+    }
+  });
+
+  it("refuses a propose-status on live when the session cannot write, and accepts the other kinds", () => {
+    const live: CaseRequestContext = { ...context, environment: "live", canWrite: false };
     const result = checkCaseRequest(parsed(VALID["propose-status"]), live);
-    expect(result.ok).toBe(false);
-    expect(result.request.kind).toBe("none");
+    expect(result).toEqual({ ok: false, request: { kind: "none", reason: "This session cannot write. Assist does not change a status." } });
     for (const kind of CASE_REQUEST_KINDS.filter((item) => item !== "propose-status")) {
       expect(checkCaseRequest(parsed(VALID[kind]), live).ok).toBe(true);
     }
@@ -206,7 +212,7 @@ describe("checkCaseRequest", () => {
   });
 
   it("gives a fixed reason with no value from the request", () => {
-    const result = checkCaseRequest(parsed({ kind: "propose-status", caseId: 987654, status: "NTU" }), { ...context, environment: "live" });
+    const result = checkCaseRequest(parsed({ kind: "propose-status", caseId: 987654, status: "NTU" }), { ...context, environment: "live", canWrite: false });
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.request.reason).not.toMatch(/987654|NTU/);

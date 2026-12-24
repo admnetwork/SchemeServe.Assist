@@ -5,7 +5,9 @@ import answersRaw from "../../../test/fixtures/case/answers.json?raw";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { SEARCH_SIZE } from "../../client/schemes";
+import { ownLiveSession } from "../../../test/live-session";
 import { App } from "../App";
+import { LoopWorkspace } from "../LoopWorkspace";
 
 // Slice 4 Task 16: requests in words on cases. The composer sends the typed request and the curated context to
 // /api/act. A fake act route gives the CaseRequest, as the fake model would. The browser checks it and runs it.
@@ -131,6 +133,11 @@ type Server = ReturnType<typeof server>;
 async function start(api: Server, env: Env = "dev") {
   render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: HOSTS[env] }} />);
   await screen.findByText("Test Person");
+}
+
+// The own login on live (local dev). It is read-only (session.ts, openSession).
+async function startOwnLive(api: Server) {
+  render(<LoopWorkspace session={await ownLiveSession()} fetch={api.fetch} onSessionEnded={() => {}} width={1440} />);
 }
 
 function proposalPanel() {
@@ -350,11 +357,22 @@ describe("a status request", () => {
     expect(setStatusCalls(api)).toHaveLength(0);
   });
 
-  it("refuses a status request on live with the fixed reason, and builds no proposal", async () => {
+  it("builds the proposal on live in a cookie session, and writes nothing", async () => {
     const api = server("live");
     await schemeAndFind(api, "live");
     await ask(api, `Put case ${CASE_ID} on User Saved`, { request: { kind: "propose-status", caseId: CASE_ID, status: "User Saved" } });
-    expect(lastReplyText()).toBe("I did not run the request. Live is read-only. Assist does not change a status on live. Nothing changed.");
+    await proposalPanel().findByRole("heading", { name: `Proposal 2: Set case ${CASE_ID} to User Saved` });
+    expect(lastReplyText()).toContain(`I opened case ${CASE_ID} and built a proposal to set its latest record to User Saved.`);
+    expect(setStatusCalls(api)).toHaveLength(0);
+  });
+
+  it("refuses a status request in an own session on live with the fixed reason, and builds no proposal", async () => {
+    const api = server("live");
+    await startOwnLive(api);
+    await openScheme();
+    await showFind();
+    await ask(api, `Put case ${CASE_ID} on User Saved`, { request: { kind: "propose-status", caseId: CASE_ID, status: "User Saved" } });
+    expect(lastReplyText()).toBe("I did not run the request. This session cannot write. Assist does not change a status. Nothing changed.");
     expect(api.calls.some((call) => call.url.endsWith(CASE_PATH))).toBe(false);
   });
 });

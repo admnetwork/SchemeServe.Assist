@@ -2,6 +2,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, header, json } from "../../../test/fake-fetch";
+import { cookieLiveSession, ownLiveSession } from "../../../test/live-session";
 import { setOf } from "../../../test/property-owners-set";
 import { openCookieSession } from "../../client/cookie-session";
 import { openSession, StaleSessionError, type Session } from "../../client/session";
@@ -62,6 +63,36 @@ describe("useQuoteWrite", () => {
     // The person can press Confirm again.
     act(() => result.current.confirm());
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+  });
+});
+
+// Slice 13 Task 3: the write follows readOnly of the session, not the environment.
+describe("useQuoteWrite on live", () => {
+  function hookOn(session: Session) {
+    const fake = fakeFetch(() => json(200, { schemeId: 55, viaAgent: false }));
+    const confirm = vi.fn(async () => undefined);
+    const confirmer = { runs: new Map(), running: false, confirm } as unknown as ReturnType<typeof useConfirm>;
+    const loop = { say: vi.fn() };
+    const ingest = { quote: QUOTE, check: VALID };
+    const { result } = renderHook(() => useQuoteWrite({ session, fetch: fake.fetch, onSessionEnded: () => {}, loop, confirmer, ingest }));
+    return { result, confirm, calls: fake.calls };
+  }
+
+  it("builds the proposal in a cookie session, and its Confirm starts the run", async () => {
+    const { result, confirm } = hookOn(cookieLiveSession());
+    expect(result.current.writable).toBe(true);
+    expect(result.current.proposal?.change.steps[0]).toMatchObject({ operation: "quote.create", destination: { environment: "live" } });
+    act(() => result.current.confirm());
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+  });
+
+  it("builds no proposal in an own session, and Confirm starts no run", async () => {
+    const { result, confirm, calls } = hookOn(await ownLiveSession());
+    expect(result.current.writable).toBe(false);
+    expect(result.current.proposal).toBeNull();
+    act(() => result.current.confirm());
+    expect(confirm).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(0);
   });
 });
 

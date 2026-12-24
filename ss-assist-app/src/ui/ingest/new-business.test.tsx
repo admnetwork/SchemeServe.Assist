@@ -2,11 +2,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { ownLiveSession } from "../../../test/live-session";
 import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { presentationPdf } from "../../../test/pdf-fixture";
 import { App } from "../App";
+import { LoopWorkspace } from "../LoopWorkspace";
 import { EMAIL_OPERATIONS } from "../Proposal";
+import { INGEST_COLUMN_TEXT } from "./IngestColumn";
 import { QUOTE_WRITE_TEXT } from "./useQuoteWrite";
 
 // The attach waits ATTACH_WAIT_MS after a not-ready 503. The tests do not wait.
@@ -22,6 +25,7 @@ const SESSION_URL = "/apps/assist/api/session";
 const DEV = "https://api.dev.schemeserve.com";
 const LIVE = "https://api.schemeserve.com";
 const PAGE = { cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" };
+const LIVE_HOST = "acme.schemeserve.com";
 const SCHEME_ID = 55;
 const SCHEME_NAME = "Synthetic property owners";
 const QUESTION_SET_ID = 9;
@@ -251,6 +255,11 @@ async function start(api: Api = routes(), hostname = PAGE.hostname) {
   render(<App fetch={api.fetch} page={{ ...PAGE, hostname }} />);
   await screen.findByText("Test Person");
   return api;
+}
+
+// The own login on live (local dev). It is read-only (session.ts, openSession).
+async function startOwnLive(api: Api) {
+  render(<LoopWorkspace session={await ownLiveSession()} fetch={api.fetch} onSessionEnded={() => {}} width={1440} />);
 }
 
 function proposalPanel() {
@@ -546,9 +555,25 @@ describe("the proposal and the check", () => {
 });
 
 describe("live", () => {
-  it("shows no proposal and sends no quote", async () => {
+  it("shows the quote step and the email warning in a cookie session, with no read-only text", async () => {
     const api = routes({ environment: "live" });
-    await start(api, "acme.schemeserve.com");
+    await start(api, LIVE_HOST);
+    await openScheme();
+    await dropSubmission();
+    await answerAll();
+    await proposalPanel().findByRole("listitem", { name: "Step 1: Create the quote" });
+    expect(proposalPanel().getByRole("button", { name: /^Confirm 2 changes on live$/ })).toBeTruthy();
+    expect(proposalPanel().getByText("This is live. The change affects real customers.")).toBeTruthy();
+    expect(proposalPanel().getByText(/On live the emails that the platform sends are real/)).toBeTruthy();
+    expect(proposalPanel().queryByText(INGEST_COLUMN_TEXT.liveCheck)).toBeNull();
+    expect(proposalPanel().queryByText(INGEST_COLUMN_TEXT.noWrite)).toBeNull();
+    expect(proposalPanel().queryByText("not available on live")).toBeNull();
+    expect(quoteCalls(api, LIVE)).toHaveLength(0);
+  });
+
+  it("shows no proposal and sends no quote in an own session", async () => {
+    const api = routes({ environment: "live" });
+    await startOwnLive(api);
     await openScheme();
     await dropSubmission();
     await answerAll();
@@ -557,7 +582,8 @@ describe("live", () => {
     expect(proposalPanel().queryByRole("listitem", { name: "Step 1: Create the quote" })).toBeNull();
     expect(proposalPanel().queryByRole("button", { name: /^Confirm/ })).toBeNull();
     expect(quoteCalls(api, LIVE)).toHaveLength(0);
-    // Slice 5 Task 20: no automatic client search on live.
+    expect(proposalPanel().getByText(INGEST_COLUMN_TEXT.noWrite)).toBeTruthy();
+    // Slice 5 Task 20: no automatic client search in a read-only session.
     expect(api.calls.some((call) => call.url.startsWith(`${LIVE}/clients/`))).toBe(false);
   });
 });

@@ -20,7 +20,11 @@ import {
 
 // The new business proposal of slice 5 Task 14. Synthetic data only. No value comes from inputs/.
 
-const SESSION = { environment: "dev", accountId: 7 } as const;
+const SESSION = { environment: "dev", accountId: 7, readOnly: false } as const;
+// The two sessions on live: a cookie session can write, and the own login is read-only (session.ts, openSession).
+const LIVE_COOKIE = { environment: "live", accountId: 7, readOnly: false } as const;
+const LIVE_OWN = { environment: "live", accountId: 7, readOnly: true } as const;
+const LIVE_DESTINATION = { environment: "live", base: "https://api.schemeserve.com", accountId: "7" };
 
 function draftOf(entries: [string, string, DraftAnswer["source"]][]): Map<string, DraftAnswer> {
   return new Map(entries.map(([name, value, source]) => [name, { value, source }]));
@@ -118,9 +122,16 @@ describe("buildQuoteProposal", () => {
     expect(validateProposal(buildQuoteProposal(input(), SESSION)).some((issue) => issue.id === "quote:request-issues")).toBe(false);
   });
 
-  it("gives no step on live", () => {
-    const proposal = buildQuoteProposal(input(), { environment: "live", accountId: 7 });
+  it("gives the step on live when the session can write", () => {
+    const proposal = buildQuoteProposal(input(), LIVE_COOKIE);
+    expect(proposal.change.steps).toMatchObject([{ operation: "quote.create", destination: LIVE_DESTINATION }]);
+    expect(proposal.action.issues.map((issue) => issue.id)).not.toContain("quote:live");
+  });
+
+  it("gives no step in a read-only session on live", () => {
+    const proposal = buildQuoteProposal(input(), LIVE_OWN);
     expect(proposal.change.steps).toEqual([]);
+    expect(proposal.action.issues.map((issue) => issue.id)).toContain("quote:live");
   });
 
   it("gives a new id when the body, the picks, or the cover change, and the same id for the same input", () => {
@@ -243,8 +254,16 @@ describe("the attach step", () => {
     expect(buildQuoteProposal(input({ attach: { ...ATTACH, visibleToAgentsAndClients: false } }), SESSION).id).not.toBe(id);
   });
 
-  it("gives no step on live", () => {
-    expect(buildQuoteProposal(input({ attach: ATTACH }), { environment: "live", accountId: 7 }).change.steps).toEqual([]);
+  it("gives both steps on live when the session can write", () => {
+    const steps = buildQuoteProposal(input({ attach: ATTACH }), LIVE_COOKIE).change.steps;
+    expect(steps).toMatchObject([
+      { operation: "quote.create", destination: LIVE_DESTINATION },
+      { operation: "case.attach-file", destination: LIVE_DESTINATION },
+    ]);
+  });
+
+  it("gives no step in a read-only session on live", () => {
+    expect(buildQuoteProposal(input({ attach: ATTACH }), LIVE_OWN).change.steps).toEqual([]);
   });
 });
 
@@ -326,8 +345,16 @@ describe("buildAdjustmentProposal", () => {
     expect(issues.find((issue) => issue.id === "quote:open-facts")).toMatchObject({ blocking: true, reason: expect.stringMatching(/^1 fact is open\./) });
   });
 
-  it("gives no step on live", () => {
-    expect(buildAdjustmentProposal(adjustment(), { environment: "live", accountId: 7 }).change.steps).toEqual([]);
+  it("gives the step on live when the session can write", () => {
+    const proposal = buildAdjustmentProposal(adjustment(), LIVE_COOKIE);
+    expect(proposal.change.steps[0]).toMatchObject({ operation: "quote.adjust", destination: LIVE_DESTINATION });
+    expect(proposal.action.issues.map((issue) => issue.id)).not.toContain("quote:live");
+  });
+
+  it("gives no step in a read-only session on live", () => {
+    const proposal = buildAdjustmentProposal(adjustment(), LIVE_OWN);
+    expect(proposal.change.steps).toEqual([]);
+    expect(proposal.action.issues.map((issue) => issue.id)).toContain("quote:live");
   });
 
   it("gives a new id when the changes or the effective date change", () => {
@@ -354,6 +381,23 @@ describe("buildRenewalProposal: open facts (Task 9n)", () => {
     const issues = validateProposal(buildRenewalProposal({ ...base, openFacts: 2 }, SESSION));
     expect(issues.find((issue) => issue.id === "quote:open-facts")).toMatchObject({ blocking: true, reason: expect.stringMatching(/^2 facts are open\./) });
     expect(validateProposal(buildRenewalProposal(base, SESSION)).some((issue) => issue.id === "quote:open-facts")).toBe(false);
+  });
+});
+
+describe("buildRenewalProposal on live", () => {
+  const changes: AdjustmentChange[] = [{ questionName: "FlatCount", before: "12", after: "14", source: "fact" }];
+  const renewal = { caseId: 910001, caseRecordId: 920001, changes, checkedAt: "2026-11-27T10:00:00.000Z", openDecisions: 0 };
+
+  it("gives the step when the session can write", () => {
+    const proposal = buildRenewalProposal(renewal, LIVE_COOKIE);
+    expect(proposal.change.steps).toMatchObject([{ operation: "quote.renew", destination: LIVE_DESTINATION }]);
+    expect(proposal.action.issues.map((issue) => issue.id)).not.toContain("quote:live");
+  });
+
+  it("gives no step in a read-only session", () => {
+    const proposal = buildRenewalProposal(renewal, LIVE_OWN);
+    expect(proposal.change.steps).toEqual([]);
+    expect(proposal.action.issues.map((issue) => issue.id)).toContain("quote:live");
   });
 });
 

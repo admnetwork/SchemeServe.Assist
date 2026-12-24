@@ -69,6 +69,21 @@ describe("the E6 cases", () => {
     }
   });
 
+  // Slice 13 Task 3: the session decides, not the environment. The refusal of a status request on live needs a session
+  // that cannot write.
+  it("gives no refusal on live for a session that can write, and the fixed refusal for a session that cannot", () => {
+    const statusCases = cases.filter((c) => c.expected.kind === "propose-status");
+    expect(statusCases.length).toBeGreaterThanOrEqual(10);
+    for (const c of statusCases) {
+      const context = { ...caseRequestContext(c.context), environment: "live" as const };
+      expect(checkCaseRequest(c.expected, { ...context, canWrite: true }), c.id).toEqual({ ok: true, request: c.expected });
+      expect(checkCaseRequest(c.expected, { ...context, canWrite: false }), c.id).toEqual({
+        ok: false,
+        request: { kind: "none", reason: "This session cannot write. Assist does not change a status." },
+      });
+    }
+  });
+
   it("gives each accepted answer the expected kind, a strict shape, and a pass from checkCaseRequest", () => {
     for (const c of cases.filter((x) => x.accept !== undefined)) {
       expect(c.accept!.length, c.id).toBeGreaterThan(0);

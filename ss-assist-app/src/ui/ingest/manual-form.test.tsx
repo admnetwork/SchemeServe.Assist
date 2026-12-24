@@ -2,12 +2,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { ownLiveSession } from "../../../test/live-session";
 import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { SESSION_ENDED_MESSAGE } from "../../client/cookie-session";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { presentationPdf } from "../../../test/pdf-fixture";
 import { syntheticDocx } from "../../../test/convert-fixtures";
 import { App } from "../App";
+import { LoopWorkspace } from "../LoopWorkspace";
 import { PANEL_SIZES_KEY } from "../Workspace";
 
 // The tests run the legacy build of pdf.js in Node. The page loads the browser build and its worker from its own origin.
@@ -544,8 +546,16 @@ describe("the manual form, its scheme, and live", () => {
     expect(proposalPanel().queryByRole("group", { name: /^D\d+ / })).toBeNull();
   });
 
-  it("shows the live banner, and sends the check and no other POST on a live session", async () => {
-    const api = await start(routes({}, LIVE, "live"), "acme.schemeserve.com");
+  it("shows no read-only banner on live in a cookie session, because the session can write", async () => {
+    await start(routes({}, LIVE, "live"), "acme.schemeserve.com");
+    await openScheme();
+    await openDrop();
+    expect(proposalPanel().queryByText("On live, Assist sends the check only. SchemeServe saves a copy of each check.")).toBeNull();
+  });
+
+  it("shows the live banner, and sends the check and no other POST in an own session on live", async () => {
+    const api = routes({}, LIVE, "live");
+    render(<LoopWorkspace session={await ownLiveSession()} fetch={api.fetch} onSessionEnded={() => {}} width={1440} />);
     await openScheme();
     await openDrop();
     expect(proposalPanel().getByText("On live, Assist sends the check only. SchemeServe saves a copy of each check.")).toBeTruthy();

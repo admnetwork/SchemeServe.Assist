@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import answersRaw from "../../../test/fixtures/case/answers.json?raw";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { ownLiveSession } from "../../../test/live-session";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { REFERRED_NO_READABLE_REASON } from "../../domain/case/referrals";
 import { READ_BACK_TEXT } from "../../domain/case/status-read-back";
@@ -476,10 +477,10 @@ describe("only the Confirm button writes", () => {
   });
 });
 
-describe("the case on live", () => {
+describe("the case on live with the own login", () => {
   it("shows no picker and no Confirm, and sends no call other than GET", async () => {
     const api = server({ env: "live" });
-    await start(api, "live");
+    render(<LoopWorkspace session={await ownLiveSession()} fetch={api.fetch} onSessionEnded={() => {}} width={1440} />);
     await openCase();
     expect(proposalPanel().queryByRole("group", { name: "Set the status of the latest record" })).toBeNull();
     expect(proposalPanel().queryByRole("button", { name: /^Confirm/ })).toBeNull();

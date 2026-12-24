@@ -5,7 +5,7 @@ import { TARGET_STATUSES } from "./statuses";
 
 // A synthetic latest record. No value comes from inputs/.
 const RECORD: StatusRecord = { caseId: 910001, caseRecordId: 900101, status: "Quotation", referred: false };
-const DEV = { environment: "dev", accountId: 7 } as const;
+const DEV = { environment: "dev", accountId: 7, readOnly: false } as const;
 
 describe("buildStatusProposal", () => {
   it.each(TARGET_STATUSES)("gives one step to %s that validateProposal accepts", (target) => {
@@ -30,20 +30,29 @@ describe("buildStatusProposal", () => {
   });
 
   it.each(["labs", "beta"] as const)("gives the step on %s with that base", (environment) => {
-    const p = buildStatusProposal(RECORD, "User Saved", { environment, accountId: 7 });
+    const p = buildStatusProposal(RECORD, "User Saved", { environment, accountId: 7, readOnly: false });
     expect(p.change.steps[0].destination).toEqual({ environment, base: `https://api.${environment}.schemeserve.com`, accountId: "7" });
     expect(validateProposal(p)).toEqual([]);
   });
 
-  it("gives no step on live, because live is read-only", () => {
-    const p = buildStatusProposal(RECORD, "User Saved", { environment: "live", accountId: 7 });
+  it("gives the step on live with the live base when the session can write, with the email warning", () => {
+    const p = buildStatusProposal(RECORD, "User Saved", { environment: "live", accountId: 7, readOnly: false });
+    expect(p.change.steps).toHaveLength(1);
+    expect(p.change.steps[0].destination).toEqual({ environment: "live", base: "https://api.schemeserve.com", accountId: "7" });
+    expect(p.change.steps[0].after).toEqual({ status: "User Saved" });
+    expect(p.action.issues).toEqual([]);
+    expect(p.action.checks?.find((check) => check.id === "emails-are-real")?.state).toBe("failed");
+  });
+
+  it("gives no step in a read-only session on live", () => {
+    const p = buildStatusProposal(RECORD, "User Saved", { environment: "live", accountId: 7, readOnly: true });
     expect(p.change.steps).toEqual([]);
     expect(p.action.issues.map((issue) => issue.id)).toContain("case-status:live");
     expect(validateProposal(p)).toEqual([]);
   });
 
   it("gives the seven status warnings as warn checks, and a shown warning does not block", () => {
-    const p = buildStatusProposal({ ...RECORD, referred: true }, "On Cover", { environment: "beta", accountId: 7 });
+    const p = buildStatusProposal({ ...RECORD, referred: true }, "On Cover", { environment: "beta", accountId: 7, readOnly: false });
     const checks = p.action.checks ?? [];
     expect(checks).toHaveLength(7);
     expect(checks.every((check) => check.level === "warn")).toBe(true);

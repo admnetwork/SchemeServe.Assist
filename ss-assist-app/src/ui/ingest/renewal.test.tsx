@@ -2,11 +2,14 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { ownLiveSession } from "../../../test/live-session";
 import { col, page, q, setOf } from "../../../test/property-owners-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import type { Disposition } from "../../domain/ingest/facts";
 import { App } from "../App";
+import { LoopWorkspace } from "../LoopWorkspace";
 import { EMAIL_OPERATIONS } from "../Proposal";
+import { INGEST_COLUMN_TEXT } from "./IngestColumn";
 
 // The attach waits ATTACH_WAIT_MS after a not-ready 503. The tests do not wait.
 vi.mock("../../client/documents", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../client/documents")>()), ATTACH_WAIT_MS: 0 }));
@@ -303,6 +306,11 @@ async function start(api: Api, hostname = PAGE.hostname) {
   return api;
 }
 
+// The own login on live (local dev). It is read-only (session.ts, openSession).
+async function startOwnLive(api: Api) {
+  render(<LoopWorkspace session={await ownLiveSession()} fetch={api.fetch} onSessionEnded={() => {}} width={1440} />);
+}
+
 function proposalPanel() {
   return within(screen.getByRole("region", { name: "Proposal" }));
 }
@@ -555,9 +563,28 @@ describe("Confirm", () => {
 });
 
 describe("live", () => {
-  it("shows no proposal and sends no renewal", async () => {
+  it("shows the renewal step and the email warning in a cookie session, with no read-only text", async () => {
     const api = routes({ environment: "live" });
     await start(api, LIVE_HOST);
+    await openScheme();
+    await openCase();
+    await showDrop();
+    fireEvent.click(purpose("Renewal"));
+    drop();
+    await (await checkStatus()).findByText("Valid");
+    await proposalPanel().findByRole("listitem", { name: "Step 1: Create the renewal" });
+    expect(proposalPanel().getByRole("button", { name: /^Confirm 2 changes on live$/ })).toBeTruthy();
+    expect(proposalPanel().getByText("This is live. The change affects real customers.")).toBeTruthy();
+    expect(proposalPanel().getByText(/On live the emails that the platform sends are real/)).toBeTruthy();
+    expect(proposalPanel().queryByText(INGEST_COLUMN_TEXT.liveCheck)).toBeNull();
+    expect(proposalPanel().queryByText(INGEST_COLUMN_TEXT.noWrite)).toBeNull();
+    expect(proposalPanel().queryByText("not available on live")).toBeNull();
+    expect(renewalCalls(api, LIVE)).toHaveLength(0);
+  });
+
+  it("shows no proposal and sends no renewal in an own session", async () => {
+    const api = routes({ environment: "live" });
+    await startOwnLive(api);
     await openScheme();
     await openCase();
     await showDrop();
