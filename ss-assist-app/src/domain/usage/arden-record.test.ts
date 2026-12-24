@@ -161,6 +161,18 @@ function rowOf(record: ArdenLogInput): Record<string, unknown> {
   };
 }
 
+// The page reads each event back from Arden, so a field that the map does not know would hide the whole event.
+describe("the event of a transcription", () => {
+  it("comes back from the Arden row with its audio length and its cost", () => {
+    const { promptTokens: _in, completionTokens: _out, cachedPromptTokens: _cached, reasoningTokens: _reasoning, effort: _effort, fileKind: _kind, ...rest } = modelCall();
+    const event: ModelCallEvent = { ...rest, workflow: "voice", route: "transcribe", task: "transcribe", model: "@cf/openai/whisper-large-v3-turbo", audioMs: 60159, neurons: 46.7541 };
+    const record = recordOf(event);
+    expect(record.requestPath).toBe("/apps/assist/usage/voice");
+    expect(record.requestParameters.audioMs).toBe("60159");
+    expect(fromArdenRow(rowOf(record))).toEqual(event);
+  });
+});
+
 describe("toArdenRecord", () => {
   it("maps a model call field by field", () => {
     expect(toArdenRecord(modelCall(), CALL_OPTIONS)).toEqual({

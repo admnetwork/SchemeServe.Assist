@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parse } from "smol-toml";
 import { RATES } from "../domain/usage/rates";
 import { CLEF, CLEF_FLASH } from "./decision";
+import { WHISPER } from "./model";
 import { VISION_MODEL } from "./prompts/read-page";
 
 // Every model that the Worker can call must be in the rate table. Then a model call always gets neurons, and its
@@ -32,7 +33,7 @@ describe("the rate table covers every model of the Worker", () => {
     for (const model of configuredModels(source)) expect(Object.keys(RATES.models)).toContain(model);
   });
 
-  it.each([CLEF, CLEF_FLASH, VISION_MODEL])("has the fixed model %s", (model) => {
+  it.each([CLEF, CLEF_FLASH, VISION_MODEL, WHISPER])("has the fixed model %s", (model) => {
     expect(Object.keys(RATES.models)).toContain(model);
   });
 });

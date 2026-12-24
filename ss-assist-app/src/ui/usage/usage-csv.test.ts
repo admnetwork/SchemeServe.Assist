@@ -577,8 +577,8 @@ describe("each column of a row", () => {
   it.each<[string, UsageEvent, Row]>([
     [
       "a model call",
-      makeCall(1, { ...browserFields, ...callFields, siteId: 300, userId: 8, workflow: "case", task: "read-page", browserInputKind: "pdf", effort: "low", outcome: "bad-reply", fileKind: "png", promptTokens: 38, cachedPromptTokens: 39, reasoningTokens: 41, neurons: 42.5 }),
-      { ...callCells, "Usage record id": guid(1), Kind: "model-call", Workflow: "case", Task: "read-page", Model: "'@cf/zai-org/glm-5.3", "Input kind": "pdf", Effort: "low", "Outcome of the call": "bad-reply", "File kind": "png", "Tokens in": "38", "Cached tokens in": "39", "Tokens out": "40", "Reasoning tokens": "41", Neurons: "42.5" },
+      makeCall(1, { ...browserFields, ...callFields, siteId: 300, userId: 8, workflow: "case", task: "read-page", browserInputKind: "pdf", effort: "low", outcome: "bad-reply", fileKind: "png", promptTokens: 38, cachedPromptTokens: 39, reasoningTokens: 41, neurons: 42.5, audioMs: 50 }),
+      { ...callCells, "Usage record id": guid(1), Kind: "model-call", Workflow: "case", Task: "read-page", Model: "'@cf/zai-org/glm-5.3", "Input kind": "pdf", Effort: "low", "Outcome of the call": "bad-reply", "File kind": "png", "Tokens in": "38", "Cached tokens in": "39", "Tokens out": "40", "Reasoning tokens": "41", Neurons: "42.5", "Audio length in ms": "50" },
     ],
     [
       "a conversion",

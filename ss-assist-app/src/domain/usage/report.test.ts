@@ -206,7 +206,7 @@ describe("usageReport: the fixed tables", () => {
     expect(report.jobsNotComplete).toEqual([]);
     expect(report.ingestion.jobs).toEqual([]);
     expect(report.ingestion.usdPerJob).toEqual({ jobs: 0, jobsWithBrowserSize: 0, jobsWithUnpricedCalls: 0, median: null, p95: null });
-    expect(report.rates).toEqual({ usdPer1000Neurons: 0.011, priceDate: "2026-12-04", eventRateDates: [], mixedRateDates: false });
+    expect(report.rates).toEqual({ usdPer1000Neurons: 0.011, priceDate: "2026-12-24", eventRateDates: [], mixedRateDates: false });
   });
 });
 
@@ -499,7 +499,7 @@ describe("usageReport: the load on Core", () => {
 describe("usageReport: the rate dates", () => {
   it("says when the period has events with different rate dates", () => {
     const report = usageReport({ events: [makeCall(1, { rates: "2027-01-02" }), makeCall(2), makeSummary(3)] });
-    expect(report.rates).toEqual({ usdPer1000Neurons: 0.011, priceDate: "2026-12-04", eventRateDates: ["2026-12-04", "2027-01-02"], mixedRateDates: true });
+    expect(report.rates).toEqual({ usdPer1000Neurons: 0.011, priceDate: "2026-12-24", eventRateDates: ["2026-12-04", "2027-01-02"], mixedRateDates: true });
   });
 
   it("gives one date when the events agree", () => {
@@ -543,6 +543,23 @@ describe("usageReport: the cost for each model", () => {
 
   it("counts a repeated event id once", () => {
     expect(usageReport({ events: [makeCall(1), makeCall(1)] }).models.total.modelCalls).toBe(1);
+  });
+});
+
+describe("usageReport: transcriptions", () => {
+  const voice = (n: number, over: Partial<ModelCallEvent> = {}) =>
+    makeCall(n, { route: "transcribe", task: "transcribe", workflow: "voice", model: "@cf/openai/whisper-large-v3-turbo", promptTokens: undefined, completionTokens: undefined, neurons: undefined, ...over });
+
+  it("adds the cost of the known calls, and counts a call with no known cost apart", () => {
+    const { models, siteWorkflows } = usageReport({ events: [voice(1, { audioMs: 60_000, neurons: 46.63 }), voice(2)] });
+    expect(siteWorkflows).toMatchObject([{ workflow: "voice", modelCalls: 2, neurons: 46.63, tokensIn: null, modelCallsWithNoNeurons: 1 }]);
+    expect(models.rows).toMatchObject([{ model: "@cf/openai/whisper-large-v3-turbo", usdEstimate: 46.63 * 0.011 / 1000 }]);
+  });
+
+  it("gives an unknown cost, and never zero, when no transcription has a length", () => {
+    const { siteWorkflows, models } = usageReport({ events: [voice(1), voice(2)] });
+    expect(siteWorkflows).toMatchObject([{ usdEstimate: null, neurons: null, modelCallsWithNoNeurons: 2 }]);
+    expect(models.rows).toMatchObject([{ usdEstimate: null }]);
   });
 });
 

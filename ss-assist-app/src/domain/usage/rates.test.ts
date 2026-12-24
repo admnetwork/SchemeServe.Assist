@@ -1,22 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { RATES, USD_PER_1000_NEURONS, neuronsOf } from "./rates";
 
-// The neurons per M tokens of the Workers AI pricing page, read on 2026-12-04
+// The neurons per M tokens of the Workers AI pricing page, read on 2026-12-24
 // (docs/specs/doing/slice-14-usage-cost-logging.md, Cloudflare prices).
 const M = 1_000_000;
 
 describe("RATES", () => {
   it("names its source and the date read", () => {
     expect(RATES.source).toBe("https://developers.cloudflare.com/workers-ai/platform/pricing/");
-    expect(RATES.date).toBe("2026-12-04");
+    expect(RATES.date).toBe("2026-12-24");
     expect(USD_PER_1000_NEURONS).toBe(0.011);
   });
 
-  it("holds exactly the four models", () => {
+  it("holds exactly the five models", () => {
     expect(Object.keys(RATES.models).sort()).toEqual([
       "@cf/cloudflare/clef",
       "@cf/cloudflare/clef-flash",
       "@cf/meta/llama-4-scout-17b-16e-instruct",
+      "@cf/openai/whisper-large-v3-turbo",
       "@cf/zai-org/glm-5.3",
     ]);
   });
@@ -52,6 +53,15 @@ describe("neuronsOf", () => {
   it("gives no neurons for output tokens of a model with no output rate", () => {
     expect(neuronsOf("@cf/cloudflare/clef", { promptTokens: M, completionTokens: M })).toBeCloseTo(21818, 6);
     expect(neuronsOf("@cf/cloudflare/clef-flash", { completionTokens: M })).toBe(0);
+  });
+
+  it("bills Whisper for the length of the audio, and never for tokens", () => {
+    const whisper = "@cf/openai/whisper-large-v3-turbo";
+    expect(neuronsOf(whisper, { audioMs: 60_000 })).toBeCloseTo(46.63, 6);
+    // The probe of slice 13 Task 24: 5 minutes gave 233.7394 neurons on the platform.
+    expect(neuronsOf(whisper, { audioMs: 300_757 })).toBeCloseTo(233.7383, 3);
+    expect(neuronsOf(whisper, { promptTokens: 0, completionTokens: 0 })).toBeUndefined();
+    expect(neuronsOf("@cf/zai-org/glm-5.3", { audioMs: 60_000 })).toBeUndefined();
   });
 
   it("gives no neurons for a model id that is not in the table", () => {

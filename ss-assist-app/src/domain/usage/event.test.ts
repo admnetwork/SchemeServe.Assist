@@ -133,13 +133,14 @@ describe("checkUsageEvent: events that match the schema", () => {
     for (const outcome of ["confirmed", "not-confirmed", "failed", "abandoned"]) accepts({ ...jobSummary(), outcome });
   });
 
-  it("accepts each act task, the echo task, the chat task, and each workflow", () => {
+  it("accepts each act task, the echo task, the chat and transcribe tasks, and each workflow", () => {
     for (const task of ["scheme-edit", "rules-request", "case-request", "case-status", "extract-facts", "map-submission",
-      "choose-option", "read-page", "build-plan", "build-page", "echo", "chat"])
+      "choose-option", "read-page", "build-plan", "build-page", "echo", "chat", "transcribe"])
       accepts({ ...modelCall(), task });
-    for (const workflow of ["ingestion", "scheme-edit", "rules", "case", "build", "export", "import", "echo", "chat"])
+    for (const workflow of ["ingestion", "scheme-edit", "rules", "case", "build", "export", "import", "echo", "chat", "voice"])
       accepts({ ...jobSummary(), workflow });
     accepts({ ...modelCall(), route: "chat", task: "chat", workflow: "chat" });
+    accepts({ ...modelCall(), route: "transcribe", task: "transcribe", workflow: "voice", model: "@cf/openai/whisper-large-v3-turbo" });
   });
 
   it("accepts each environment, each browser input kind, each effort, each file kind, and each model", () => {
@@ -191,6 +192,13 @@ describe("checkUsageEvent: events that match the schema", () => {
         largest[key] = USAGE_NUMBER_MAX;
     accepts(largest);
     expect(bytesOf(largest)).toBeLessThan(USAGE_EVENT_MAX_BYTES);
+  });
+
+  it("accepts audioMs in a model call only, from 0 to 1,000,000,000", () => {
+    accepts({ ...modelCall(), audioMs: 0 });
+    accepts({ ...modelCall(), audioMs: USAGE_NUMBER_MAX });
+    for (const value of [-1, USAGE_NUMBER_MAX + 1, 1.5, "10", null]) refuses({ ...modelCall(), audioMs: value });
+    refuses({ ...conversion(), audioMs: 10 });
   });
 
   it("accepts textChars in a conversion only, from 0 to 1,000,000,000", () => {
