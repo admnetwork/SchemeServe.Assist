@@ -316,6 +316,8 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] A test proves that the chat opens a scheme with GET calls only. It takes no edit lock.
 - [ ] After Stop, or a new message during a pause, each tool call in the history has a result.
 - [ ] The tests of `useComposerSender` show which sender each scheme state gets, also with a note. The composer is busy while a turn runs.
+- [ ] A tool accepts a whole number as text, for example `"123"`. GLM 5.3 sent ids as text in E6. The tool still refuses each other wrong type. A later tool accepts a boolean or a list as JSON text in the same way.
+- [ ] While only reasoning comes, the chat shows that Assist is thinking, with the time so far. Stop works in that time.
 
 **Verification:**
 - [ ] `useChat.test.tsx` and `Markdown.test.tsx` pass.
