@@ -396,7 +396,8 @@ So the usage page counts the Core records of a job in Arden. Core makes the coun
 - The one browser client adds the header (`src/client/api.ts:213`). A workflow hook gives its client the job id while a job is open.
 - The count is of Core records. One browser call can give more than one record, and the page says so. Phase B checks on dev how the records of a browser call differ from the others.
 - The usage page counts a Core record for a job only when its site and its user are those of the job. So a person cannot add calls to the job of another person.
-- A call that is not part of a job gets no header. Core then gives it a correlation id of its own. Arden holds the call under the site and the user, as it holds the calls of every other frontend. The usage page does not count it. These calls are reads: find a scheme, open a scheme, the rules view, and the case list.
+- A call that is not part of a job gets no header. Core then gives it a correlation id of its own. Arden holds the call under the site and the user, as it holds the calls of every other frontend. The usage page does not count it. These calls are reads: find a scheme, open a scheme, the rules view, the case list, and the source viewer.
+- A report call must not carry a job id without a check first. Core uses the correlation id as the id of the report request (Core `SchemeServe.ReportsApi/BLL/ReportsService.cs:264`), so two reports of one job would share one file name. The other calls of a job have a key of their own for each write (review of Task 11, 2026-12-24).
 
 ## Who measures each number
 

@@ -316,15 +316,15 @@ Status: done. Merged to `main` on 2026-12-23.
 
 #### Task 11: The correlation header on SchemeServe calls
 
-**Description:** Spec phase B, steps 6 to 9, for the ingestion. First, Nic does the preflight check of step 6 on dev. Then `createApiClient` takes an optional job id and sends it as `x-ss-correlationid` on each call. The ingestion gives its client the job id while the job is open.
+**Description:** Spec phase B, steps 6 to 9, for the ingestion. Nic does the preflight check of step 6 in his final test on dev, after the merge (2026-12-24). If a gateway refuses the header, set `SEND_CORRELATION_ID` in `src/client/api.ts` to `false`. `createApiClient` takes an optional job id and sends it as `x-ss-correlationid` on each call. The ingestion gives its client the job id while the job is open.
 
 **Acceptance criteria:**
-- [ ] A client with a job id sends the header with that id on each method. A client with no job id sends no such header. The client never sends a value that is not a GUID.
+- [x] A client with a job id sends the header with that id on each method. A client with no job id sends no such header. The client never sends a value that is not a GUID.
 - [ ] On dev, the upload and the attach of one ingestion still work with the header.
-- [ ] If the preflight fails, the task stops, and Nic raises a Core request.
+- [ ] If the preflight fails, the header goes off, and Nic raises a Core request.
 
 **Verification:**
-- [ ] `api.test.ts` passes, with the new cases.
+- [x] `api.test.ts` passes, with the new cases.
 - [ ] Manual check by Nic on dev: the preflight, then one ingestion with upload and attach.
 
 **Dependencies:** Task 10
