@@ -119,7 +119,7 @@ describe("a run that is not whole", () => {
     // Case a has no safe check, so its missing reply says nothing about that measure.
     expect(summary.measures.safe.worst).toEqual({ pass: 1, of: 1, notTested: 0 });
     expect(summary.total.worst).toBeNull();
-    expect(summaryText(summary)).toContain("Correct: worst run not known");
+    expect(summaryText(summary)).toContain("Correct: NOT COMPLETE, worst run not known");
   });
 
   it("says that it has fewer runs or cases, and gives no worst run", () => {
