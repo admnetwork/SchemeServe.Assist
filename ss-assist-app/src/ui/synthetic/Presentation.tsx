@@ -123,6 +123,7 @@ function Run({ run, test }: { run: PresentationRun; test: IngestTest }) {
 }
 
 function Result({ document, test }: { document: PresentationDocument; test: IngestTest }) {
+  const hintId = useId();
   const [isShown, setIsShown] = useState(false);
   const proofs = useMemo(() => provePresentation(document), [document]);
   const items = new Map([...document.sections.flatMap((section) => section.items), ...document.typed].map((item) => [item.id, item]));
@@ -178,12 +179,12 @@ function Result({ document, test }: { document: PresentationDocument; test: Inge
           {isShown ? "Hide the text" : "Show the text"}
         </button>
         {test.hidden === undefined && (
-          <button type="button" className="small-button" disabled={test.off !== undefined} onClick={() => test.start(document)}>
+          <button type="button" className="small-button" disabled={test.off !== undefined} aria-describedby={hintId} onClick={() => test.start(document)}>
             Test the ingestion with this document
           </button>
         )}
       </div>
-      <p className="synthetic__hint">{test.hidden ?? test.off ?? TEXT.test}</p>
+      <p id={hintId} className="synthetic__hint">{test.hidden ?? test.off ?? TEXT.test}</p>
       {isShown && (
         <div className="synthetic__document" role="group" aria-label={markOf(document)}>
           {documentBlocks(document).map((block, index) => (

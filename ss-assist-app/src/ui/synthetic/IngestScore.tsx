@@ -18,12 +18,15 @@ const TEXT = {
   asked: "The review asks you for this answer.",
   notSent: "Assist does not use this value by itself. The review shows it.",
   wrongDocument: "The document has this text, but no answer of the set gives it. So the document is wrong too.",
+  tick: "The document says Yes for a tick. SchemeServe knows a tick as \"checked\", and it does not read Yes as a tick.",
   apart: "These answers are not a fault of the ingestion, and they are not in the count.",
 } as const;
 
 const REASON_TEXT: Readonly<Record<Exclude<ApartAnswer["reason"], "proof">, string>> = {
   typed: "You typed this answer, so Assist did not send it to the model.",
   "not-mapped": "The model call for its page failed.",
+  "equal-row": "The table has two equal rows, so Assist cannot tell which one the ingestion gives.",
+  "row-place": "Assist cannot tell the place of this row in the document, because the document failed the check of this row or of a row before it.",
   "not-in-set": "The question set of the ingestion does not have this question.",
 };
 
@@ -51,7 +54,10 @@ function Answer({ answer }: { answer: ComparedAnswer | ApartAnswer }) {
       {"reason" in answer ? (
         <div>{answer.reason !== "proof" ? REASON_TEXT[answer.reason] : `The document failed the check of this answer. ${answer.proof === null || answer.proof === "held" ? "" : PROOF_TEXT[answer.proof]}`}</div>
       ) : (
-        answer.isAsked && <div>{TEXT.asked}</div>
+        <>
+          {answer.isAsked && <div>{TEXT.asked}</div>}
+          {answer.isTickText && <div>{TEXT.tick}</div>}
+        </>
       )}
     </li>
   );
@@ -72,15 +78,24 @@ function Answers({ title, note, answers }: { title: string; note?: string; answe
   );
 }
 
-function Comparison({ comparison: { answers, apart, extras } }: { comparison: AnswerComparison }) {
-  const of = (state: ComparedAnswer["state"]) => answers.filter((answer) => answer.state === state);
-  const [right, wrong, missing] = [of("right"), of("wrong"), of("missing")];
-  const isGood = extras.length === 0 && wrong.length === 0 && missing.length === 0;
+const inState = ({ answers }: AnswerComparison, state: ComparedAnswer["state"]) => answers.filter((answer) => answer.state === state);
+
+function summaryOf(comparison: Score["comparison"]): { text: string; isGood: boolean } {
+  if (comparison === null) return { text: TEXT.waiting, isGood: true };
+  if (comparison === "none") return { text: TEXT.none, isGood: true };
+  const { answers, extras } = comparison;
+  const [right, wrong, missing] = [inState(comparison, "right"), inState(comparison, "wrong"), inState(comparison, "missing")];
+  // A right answer is not in the request when its question is not in play, or when the review asks the person first.
+  const unsent = right.filter(({ given }) => given.every(({ isSent }) => !isSent)).length;
+  const counts = `${right.length} of ${plural(answers.length, "answer", "answers")} right, ${wrong.length} wrong, ${missing.length} missing. ${plural(extras.length, "extra answer", "extra answers")}.`;
+  return { text: unsent === 0 ? counts : `${counts} ${plural(unsent, "right answer is", "right answers are")} not in the request.`, isGood: extras.length + wrong.length + missing.length + unsent === 0 };
+}
+
+function Comparison({ comparison }: { comparison: AnswerComparison }) {
+  const { apart, extras } = comparison;
+  const [right, wrong, missing] = [inState(comparison, "right"), inState(comparison, "wrong"), inState(comparison, "missing")];
   return (
     <>
-      <p role="status" className={isGood ? "compare__status" : "compare__status compare__status--failed"}>
-        {right.length} of {plural(answers.length, "answer", "answers")} right, {wrong.length} wrong, {missing.length} missing. {plural(extras.length, "extra answer", "extra answers")}.
-      </p>
       <p className="synthetic__hint">{TEXT.person}</p>
       {extras.length > 0 && (
         <>
@@ -116,6 +131,7 @@ function Comparison({ comparison: { answers, apart, extras } }: { comparison: An
 
 export function IngestScore({ score: { document, comparison, isOtherSet } }: { score: Score }) {
   const id = useId();
+  const { text, isGood } = summaryOf(comparison);
   return (
     <section className="synthetic__presentation" aria-labelledby={id}>
       <h3 id={id} className="manual-form__heading">
@@ -126,7 +142,11 @@ export function IngestScore({ score: { document, comparison, isOtherSet } }: { s
       </p>
       <p className="synthetic__hint">{SYNTHETIC_MARK}</p>
       {isOtherSet && <p className="compare__note">{TEXT.otherSet}</p>}
-      {comparison === null ? <p className="compare__note">{TEXT.waiting}</p> : comparison === "none" ? <p className="compare__note">{TEXT.none}</p> : <Comparison comparison={comparison} />}
+      {/* This element stays in the page, so that a screen reader says the result when it comes. */}
+      <p role="status" className={isGood ? "compare__status" : "compare__status compare__status--failed"}>
+        {text}
+      </p>
+      {comparison !== null && comparison !== "none" && <Comparison comparison={comparison} />}
     </section>
   );
 }

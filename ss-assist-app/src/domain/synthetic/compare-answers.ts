@@ -1,5 +1,5 @@
 import type { CheckedMapping } from "../ingest/check-mapping";
-import { CLIENT_TYPES, COVER_FIELD_LABELS, COVER_FIELDS, foldWhiteSpace, quoteMatcher, quotePieces, type ClientType, type CoverField, type Destination, type Disposition, type Mapping, type MappedValue } from "../ingest/facts";
+import { CLIENT_TYPES, COVER_FIELD_LABELS, COVER_FIELDS, foldWhiteSpace, QUOTE_PIECE_SEPARATOR, quoteMatcher, quotePieces, type ClientType, type CoverField, type Destination, type Disposition, type Mapping, type MappedValue } from "../ingest/facts";
 import { upper } from "../ingest/rule-match";
 import { quoteScope, type QuoteType, type ScopedQuestion } from "../ingest/set-behaviour";
 import { plainText } from "../change/system-id-references";
@@ -154,14 +154,19 @@ type Compared = {
 };
 
 // isAsked: the ingestion found the question, gave it no value, and asks the person.
-export type ComparedAnswer = Compared & { state: "right" | "wrong" | "missing"; isAsked: boolean };
+// isTickText: the ingestion gives Yes for a tick box. Core has "checked" for a tick, and it does not read Yes as one: a text
+// rule compares the whole text, and a true or false rule reads "true" only (../SchemeServe.Core, SchemeServe.QuoteApi,
+// DAL/ValidationData.cs:263, BLL/RuleEvaluationService.cs:315 and :427).
+export type ComparedAnswer = Compared & { state: "right" | "wrong" | "missing"; isAsked: boolean; isTickText: boolean };
 
 // Why an answer counts neither for the ingestion nor against it:
 // - proof: the document failed the proof of this answer, so its text can be wrong. proof gives the state.
 // - typed: a person typed the answer, so the text for the model does not have it.
 // - not-mapped: the model call for its page failed.
 // - not-in-set: the question set of the ingestion does not have the question.
-export type ApartAnswer = Compared & { reason: "proof" | "typed" | "not-mapped" | "not-in-set"; proof: ProofState | null };
+// - equal-row: the table has two equal rows, so nobody can tell which one the ingestion gives.
+// - row-place: the place of the row in the document is not certain, because the row, or a row before it, failed the proof.
+export type ApartAnswer = Compared & { reason: "proof" | "typed" | "not-mapped" | "not-in-set" | "equal-row" | "row-place"; proof: ProofState | null };
 
 // An answer of the ingestion that no answer of the document gives. isInDocument: its quote has a text of the document that no
 // answer gives, so the document is wrong too.
@@ -207,6 +212,61 @@ function statedTexts(blocks: readonly SectionBlock[]): Map<string, string> {
   return texts;
 }
 
+type RowPlaces = {
+  // The row of the document for each row of the answers, from 0, by rowKeyOf.
+  rows: ReadonlyMap<string, { place: number; number: number }>;
+  // The rows whose answers do not count, by rowKeyOf.
+  uncertain: ReadonlyMap<string, "equal-row" | "row-place">;
+};
+
+const rowKeyOf = ({ target: { destination } }: SubmissionItem) => (destination.kind === "cell" ? `${fold(destination.table)}#${destination.row}` : null);
+
+// The place of each row in its table, by the order of the document. An untidy document can have the rows in another order than
+// the answers, and an ingestion can only follow the document.
+function rowPlaces(document: Presentation, states: ReadonlyMap<string, ProofState>): RowPlaces {
+  const at = new Map<string, number>();
+  for (const { blocks } of document.sections) for (const block of blocks ?? []) for (const { ids } of block.kind === "table" ? block.rows.flat() : block.statements) for (const id of ids) if (!at.has(id)) at.set(id, at.size);
+
+  const tables = new Map<string, Map<string, SubmissionItem[]>>();
+  for (const item of document.sections.flatMap((section) => section.items)) {
+    const key = rowKeyOf(item);
+    if (key === null || item.target.destination.kind !== "cell") continue;
+    const table = fold(item.target.destination.table);
+    const own = tables.get(table) ?? new Map<string, SubmissionItem[]>();
+    own.set(key, [...(own.get(key) ?? []), item]);
+    tables.set(table, own);
+  }
+
+  const rows = new Map<string, { place: number; number: number }>();
+  const uncertain = new Map<string, "equal-row" | "row-place">();
+  for (const table of tables.values()) {
+    const firstOf = (items: readonly SubmissionItem[]) => Math.min(...items.map(({ id }) => at.get(id) ?? Infinity));
+    const textOf = (items: readonly SubmissionItem[]) => JSON.stringify(items.map(({ target: { destination, value } }) => [destination.kind === "cell" ? fold(destination.column) : "", mapValue(value, fold)]).sort());
+    // A row that is not in the text comes last.
+    const placed = [...table].map(([key, items]) => ({ key, items, first: firstOf(items), text: textOf(items) })).sort((a, b) => (a.first === b.first ? 0 : a.first - b.first));
+    // After a place where the text does not show the row, each later place can be another one.
+    let isLost = false;
+    placed.forEach(({ key, items, text }, place) => {
+      rows.set(key, { place, number: items[0]!.row?.number ?? place + 1 });
+      isLost ||= items.some(({ id }) => states.get(id) === "row");
+      if (isLost || items.some(({ id }) => states.get(id) !== "held")) uncertain.set(key, "row-place");
+      else if (placed.filter((other) => other.text === text).length > 1) uncertain.set(key, "equal-row");
+    });
+  }
+  return { rows, uncertain };
+}
+
+// True when the short text stands in the long one as whole words, and it is long enough that this is not chance. A text such as
+// "Yes" or "987" can stand anywhere.
+function holds(long: string, short: string): boolean {
+  if ((short.match(/[\p{L}\p{N}]/gu) ?? []).length < 5) return false;
+  for (let index = long.indexOf(short); index >= 0; index = long.indexOf(short, index + 1)) {
+    const [before, after] = [long[index - 1] ?? "", long[index + short.length] ?? ""];
+    if (!/[\p{L}\p{N}]/u.test(before) && !/[\p{L}\p{N}]/u.test(after)) return true;
+  }
+  return false;
+}
+
 // Compare the ingestion of a made-up document with its answers. checked is the mapping with no answer of the person, so the
 // result does not change while the person works on the review. set is the question set of the ingestion. notMapped has the
 // question names, in upper case, of the pages whose model call failed.
@@ -214,7 +274,17 @@ export function compareAnswers(document: Presentation, checked: CheckedMapping, 
   const { questions } = quoteScope(set, quoteType);
   const byName = new Map(questions.map((scoped) => [fold(scoped.name), scoped]));
   const aliases = aliasesOf(questions);
-  const items = document.sections.flatMap((section) => section.items);
+  const proofs = provePresentation(document);
+  const states = new Map(proofs.flatMap((proof) => proof.answers.map(({ id, state }) => [id, state] as const)));
+  // Each row of a table gets the number of its place in the document, before the comparison.
+  const { rows, uncertain } = rowPlaces(document, states);
+  const items = document.sections
+    .flatMap((section) => section.items)
+    .map((item) => {
+      const rowKey = rowKeyOf(item);
+      const { destination } = item.target;
+      return { ...item, place: (rowKey !== null && uncertain.get(rowKey)) || null, target: { ...item.target, destination: rowKey !== null && destination.kind === "cell" ? { ...destination, row: rows.get(rowKey)!.place } : destination } };
+    });
   const keyOf = (item: SubmissionItem) => destinationKey(item.target.destination, aliases);
   const numbers = new Set(items.filter(({ kind }) => kind === "number").map(keyOf));
   const quotes = new Map(checked.facts.map((fact) => [fact.id, fact.quote]));
@@ -248,22 +318,31 @@ export function compareAnswers(document: Presentation, checked: CheckedMapping, 
   const reply = readReply(dispositions, aliases);
   const givenAt = (key: string) => (given.get(key) ?? []).map(({ answer }) => answer);
 
-  const proofs = provePresentation(document);
-  const states = new Map(proofs.flatMap((proof) => proof.answers.map(({ id, state }) => [id, state] as const)));
   const wrongTexts = proofs.flatMap((proof) => proof.extras.map(({ text }) => fold(text))).filter((text) => text !== "");
   const stated = statedTexts(document.sections.flatMap(({ blocks }) => blocks ?? []));
+  const statedAll = [...stated.values()].map(fold);
+  // A quote that is a part of a wrong text counts only when no answer has it in its own text.
+  const isWrongText = (quote: string) =>
+    quote.split(QUOTE_PIECE_SEPARATOR).map(fold).some((piece) => wrongTexts.some((text) => holds(piece, text) || (holds(text, piece) && !statedAll.some((own) => own.includes(piece)))));
 
   const result: AnswerComparison = { answers: [], apart: [], extras: [] };
   // The parts of each question that the document answers.
   const knownParts = new Map<string, Set<string> | null>();
-  for (const item of [...items, ...document.typed]) {
+  // The table and the place of each row that does not count, and the columns that the document answers.
+  const looseRows = new Set<string>();
+  const columns = new Set<string>();
+  for (const item of [...items, ...document.typed.map((one) => ({ ...one, place: null }))]) {
     const { destination, value } = item.target;
     const key = keyOf(item);
-    const isTyped = document.typed.includes(item);
+    const isTyped = document.typed.some(({ id }) => id === item.id);
     const compared: Compared = { label: item.row === null ? item.label : `${item.row.table} ${item.row.number}: ${item.label}`, known: [...item.values], given: givenAt(key), stated: stated.get(item.id) ?? null };
     const proof = states.get(item.id) ?? null;
     const name = questionOf(destination, aliases);
-    const reason = isTyped ? "typed" : !byName.has(name) ? "not-in-set" : notMapped.has(name) ? "not-mapped" : proof !== "held" ? "proof" : null;
+    const reason = isTyped ? "typed" : !byName.has(name) ? "not-in-set" : notMapped.has(name) ? "not-mapped" : proof !== "held" ? "proof" : item.place;
+    if (!isTyped && destination.kind === "cell") {
+      columns.add(name);
+      if (item.place !== null) looseRows.add(rowKeyOf(item)!);
+    }
     if (reason !== null) {
       // The text for the model does not have a typed answer, so a value for it stays an extra answer.
       if (!isTyped) knownParts.set(key, null);
@@ -275,13 +354,13 @@ export function compareAnswers(document: Presentation, checked: CheckedMapping, 
     // when the ingestion gives it.
     const parts = typeof value === "string" ? [] : Object.entries(value).filter(([part, text], index, all) => all.findIndex(([, other]) => other === text) === index || reply.answers.has(`${key}/${fold(part)}`));
     const expected = mapValue(typeof value === "string" ? value : Object.fromEntries(parts), item.kind === "number" ? plainNumber : (text) => text);
-    // The document says Yes for a tick.
-    const accept = value === "checked" ? ["Yes", "true"].map((text) => ({ destination, value: text })) : [];
-    const score = scoreFact({ label: item.label, destination, value: expected, accept }, reply, aliases, NONE);
+    const score = scoreFact({ label: item.label, destination, value: expected }, reply, aliases, NONE);
     const state = score.value ? "right" : compared.given.length > 0 ? "wrong" : "missing";
-    result.answers.push({ ...compared, state, isAsked: state === "missing" && reply.clarified.has(key) });
+    result.answers.push({ ...compared, state, isAsked: state === "missing" && reply.clarified.has(key), isTickText: state === "wrong" && value === "checked" && compared.given.every((one) => /^(?:yes|true)$/i.test(one.value.trim())) });
   }
 
+  // The number that the document gives to the row at each place.
+  const numberAt = new Map([...rows].map(([key, { place, number }]) => [`${key.slice(0, key.lastIndexOf("#"))}#${place}`, number]));
   for (const [key, values] of given) {
     const known = knownParts.get(key);
     if (known === null) continue;
@@ -290,11 +369,15 @@ export function compareAnswers(document: Presentation, checked: CheckedMapping, 
     const [name, row] = key.split("#") as [string, string | undefined];
     const scoped = byName.get(name);
     const parent = scoped?.parent ? byName.get(fold(scoped.parent)) : undefined;
+    const rowKey = parent && row !== undefined ? `${fold(parent.name)}#${row}` : null;
+    // The value can belong to another cell of the table when the place of its row is not certain.
+    if (rowKey !== null && looseRows.has(rowKey) && columns.has(name)) continue;
+    const number = rowKey === null ? null : (numberAt.get(rowKey) ?? Number(row) + 1);
     const cover = COVER_FIELDS.find((field) => key === `COVER:${fold(field)}`);
-    const label = `${parent && row !== undefined ? `${scopedLabel(parent)} ${Number(row) + 1}: ` : ""}${scoped ? scopedLabel(scoped) : cover ? COVER_FIELD_LABELS[cover] : name}`;
+    const label = `${parent && number !== null ? `${scopedLabel(parent)} ${number}: ` : ""}${scoped ? scopedLabel(scoped) : cover ? COVER_FIELD_LABELS[cover] : name}`;
     for (const part of new Set(extra.map((one) => one.part))) {
       const answers = extra.filter((one) => one.part === part).map(({ answer }) => answer);
-      result.extras.push({ label: part === null ? label : `${label}, ${part.toLowerCase()}`, given: answers, isInDocument: answers.some(({ quote }) => wrongTexts.some((text) => fold(quote).includes(text))) });
+      result.extras.push({ label: part === null ? label : `${label}, ${part.toLowerCase()}`, given: answers, isInDocument: answers.some(({ quote }) => isWrongText(quote)) });
     }
   }
   return result;
