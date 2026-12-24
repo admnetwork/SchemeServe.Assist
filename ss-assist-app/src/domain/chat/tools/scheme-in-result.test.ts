@@ -53,12 +53,13 @@ describe("the scheme in a result", () => {
 // Slice 13 Task 15. The tests of each tool check the scheme in a good result.
 describe("the scheme in the result of a view or work tool", () => {
   const ARGS: Record<string, unknown> = { show_rule: { ruleId: 5010 }, compare_insurers: { left: 41, right: 42 }, show_insurer_change: { mode: "run-off", insurer: 41 }, compare_schemes: { schemeId: 40066 } };
-  // A proposal needs a message of the person.
-  const SAYS: ChatState = { ...STATE, scheme: { schemeId: 40001, name: NAME, version: "saved" }, said: ["Add a page"] };
+  // A proposal needs a message of the person, and the mapping needs a submission.
+  const submission: ChatState["submission"] = { submission: { name: "made-up.txt", kind: "text", text: "Made-up", characters: 7 }, stage: "ready", decisions: [] };
+  const SAYS: ChatState = { ...STATE, scheme: { schemeId: 40001, name: NAME, version: "saved" }, said: ["Add a page"], submission };
   const names = CHAT_TOOLS.filter((tool) => tool.source === "scheme" && tool.class !== "read" && tool.class !== "generate" && tool.blocked({ environment: "dev" }) !== "").map(({ name }) => name);
 
   it("is a rule for each tool that needs an open scheme", () => {
-    expect(names).toEqual(["show_rules", "show_rule", "show_warnings", "compare_insurers", "show_insurer_change", "compare_schemes", "list_cases", "compare_versions", "propose_scheme_change"]);
+    expect(names).toEqual(["show_rules", "show_rule", "show_warnings", "compare_insurers", "show_insurer_change", "compare_schemes", "list_cases", "compare_versions", "propose_scheme_change", "map_submission", "propose_quote"]);
   });
 
   it.each(names)("%s names it when the view does not open", async (name) => {
