@@ -82,7 +82,10 @@ describe("answer-key.md", () => {
 
   it("has one row for each requirement and each open question", () => {
     const sheet = answerKeySheet();
-    for (const { ref, text } of ROWS) expect(sheet).toContain(`\n| ${ref} | ${text} |`);
+    for (const { ref, text } of ROWS) {
+      const accepted = ANSWER_KEY.find((item) => item.ref === ref)?.accepted ?? [];
+      expect(sheet).toContain(`\n| ${ref} | ${[text, ...accepted.map((wording) => `Also: ${wording}`)].join("<br>")} |`);
+    }
     for (const { question, suggested } of OPEN_QUESTIONS) expect(sheet).toContain(`| ${question} | ${suggested} |`);
     for (const { question, ruling } of RULINGS) expect(sheet).toContain(`| ${question} | ${ruling} | Nic, 2026-12-24 |`);
     expect(sheet).toContain("## Not asked");
