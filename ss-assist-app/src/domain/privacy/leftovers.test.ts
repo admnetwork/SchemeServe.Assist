@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cleanDocument } from "./clean-file";
 import { findPersonal, type ModelItem } from "./find";
-import { findLeftovers } from "./leftovers";
+import { findKeptWords, findLeftovers } from "./leftovers";
 import { cleanCopy, readSource, reviewValues, type Choice } from "./replace";
 
 // The search of a clean copy for the original values and their parts (slice 13 Task 43). Each value is made up.
@@ -67,6 +67,10 @@ describe("findLeftovers", () => {
     expect(check(text, [item]).map(([one, line]) => [one, line])).toEqual([[found, 2]]);
   });
 
+  it("asks about a last name with an apostrophe and an unknown initial", () => {
+    expect(check("Mr O'Neil\nTONeil.", [{ kind: "Person", quote: "Mr O'Neil" }])).toEqual([["TONeil", 2, "word"]]);
+  });
+
   it("asks about a last name with an unknown initial", () => {
     expect(check("Mr Patel\nAPatel. JPatel.", [{ kind: "Person", quote: "Mr Patel" }])).toEqual([["APatel", 2, "word"], ["JPatel", 2, "word"]]);
   });
@@ -101,6 +105,37 @@ describe("findLeftovers", () => {
   it("leaves a place that the person refused", () => {
     expect(check("Jane Penworth\nJane Penworth", [jane], { kept: new Set([14]) })).toEqual([]);
     expect(check("Jane Penworth\nask Penworth", [jane], { action: "keep" })).toEqual([]);
+  });
+
+  describe("the words of a value that the person keeps", () => {
+    function keptWords(text: string, items: ModelItem[], keep: string, choice: Choice = { action: "keep" }) {
+      const source = readSource(text, false);
+      const values = reviewValues(findPersonal(text, items).values, text);
+      const choices = new Map([[values.find((value) => value.text === keep)!.key, choice]]);
+      const copy = cleanCopy(source, values, choices, 7);
+      const file = cleanDocument(copy.text);
+      const leftovers = findLeftovers(source, copy, file, values, choices);
+      return { leftovers, words: findKeptWords(source, copy, file, values, choices, leftovers).map(({ text: word, line }) => [word, line]) };
+    }
+
+    it("lists a name at another place, and does not block for it", () => {
+      expect(keptWords("Jane Penworth\nask Penworth", [jane], "Jane Penworth")).toEqual({ leftovers: [], words: [["Penworth", 2]] });
+      const firm = "Penworth Roofing Ltd is the firm.\nMr Penworth phoned.\nThe roofing of a Ltd firm.";
+      expect(keptWords(firm, [{ kind: "Company", quote: "Penworth Roofing Ltd" }], "Penworth Roofing Ltd")).toEqual({ leftovers: [], words: [["Penworth", 2]] });
+    });
+
+    it("lists the last name and the initials when only the first name goes", () => {
+      const text = "Jane Penworth called.\nPenworth left. Mrs Penworth.\nJP. Jane.";
+      expect(keptWords(text, [jane, { kind: "Person", quote: "Jane" }], "Jane Penworth")).toEqual({ leftovers: [], words: [["Penworth", 2], ["Penworth", 2], ["JP", 3]] });
+    });
+
+    it("leaves out a normal word, but not after a title", () => {
+      expect(keptWords("Rose Baker\nthe baker rose\nMrs Baker", [{ kind: "Person", quote: "Rose Baker" }], "Rose Baker").words).toEqual([["Baker", 3]]);
+    });
+
+    it("does not list a word that blocks the download", () => {
+      expect(keptWords("Jane Penworth\nJane Penworth\nask Penworth", [jane], "Jane Penworth", { kept: new Set([0]) })).toEqual({ leftovers: [expect.objectContaining({ text: "Penworth", line: 3 })], words: [] });
+    });
   });
 
   it.each<[string, (keys: Record<string, string>) => [string, Choice][]]>([

@@ -115,6 +115,23 @@ describe("the review of a clean copy", { timeout: 20_000 }, () => {
     expect(docx).not.toContain("Jane left");
   });
 
+  it("lists the words of a kept value at other places, does not block for them, and says how to replace one", async () => {
+    await search(`Penworth Roofing Ltd.\n${"Mr Penworth phoned.\n".repeat(23)}`, [["Company", "Penworth Roofing Ltd"]]);
+    press("Keep the original of Penworth Roofing Ltd");
+    const open = within(panel().getByRole("list", { name: "Look at this before you download" }));
+    const group = open.getByText(/23 places have a word of a value that you kept\. .*"Text to add"/).closest("li")!;
+    const items = within(group).getAllByRole("listitem");
+    expect(items[0]!.textContent).toBe("Penworth: line 2. You kept Penworth Roofing Ltd.");
+    expect(items).toHaveLength(21);
+    expect(items[20]!.textContent).toBe("3 more places are not in this list.");
+    fireEvent.click(signOff());
+    expect(button("Download Markdown").disabled).toBe(false);
+    fireEvent.change(panel().getByLabelText("Text to add"), { target: { value: "Mr Penworth" } });
+    press("Add to the list");
+    expect(copyText()).toMatch(/^Penworth Roofing Ltd\.\nMr (?!Penworth)/);
+    expect(open.queryByText(/a word of a value that you kept/)).toBeNull();
+  });
+
   it("does not list a kept value at a place where a longer value goes", async () => {
     await search("Jane Penworth called.\nJane left.", [["Person", "Jane Penworth"], ["Person", "Jane"]]);
     press("Keep the original of Jane");
@@ -231,6 +248,7 @@ describe("the check before the download", { timeout: 20_000 }, () => {
     const limits = panel().getByText(/The check does not look for/).textContent!;
     expect(limits).toMatch(/such as 3\.5 or 3-5/);
     expect(limits).toMatch(/initials in small letters/);
+    expect(limits).toMatch(/such as tom\*lee\*/);
     expect(limits).toMatch(/a short last name in small letters with an initial that is not in the list/);
     expect(panel().getByText(/A new number can, in a rare case, belong to a real company or person/)).toBeTruthy();
   });
