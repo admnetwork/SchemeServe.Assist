@@ -331,6 +331,18 @@ describe("planBatches", () => {
     expect(joinLookupParts(parts)).toEqual({ ok: true, body: lookup.body });
   });
 
+  it("puts a lookup row that is over the size limit alone in a batch of its own", async () => {
+    const rows = ["small", "y".repeat(3000), "small"].map((text, index) => ({ rowNumber: index + 1, items: [`K${index}`, text] }));
+    const lookup = lookupRecord(3301, rows);
+    const limits = { ...DEFAULT_BATCH_LIMITS, maxBytes: 1500 };
+    const { manifest, files } = await manifestOf({ bundleId: BUNDLE_ID, limits, lookups: [lookup], endorsements: [], rules: [] });
+    const over = manifest.batches.filter((batch) => batchOverLimit(batch, limits));
+    expect(over).toHaveLength(1);
+    const records = recordsOf(files, over[0].file);
+    expect(records.map(({ body }) => (body as { rows: unknown[] }).rows)).toEqual([[rows[1]]]);
+    expect(joinLookupParts(manifest.batches.flatMap((batch) => recordsOf(files, batch.file)))).toEqual({ ok: true, body: lookup.body });
+  });
+
   it("keeps the question set in one batch over the size limit, because SchemeServe saves the whole set at once", () => {
     const pages: BundleRecord[] = Array.from({ length: 5 }, (_value, index) => ({ unit: { kind: "page", sourceId: `Page${index}` }, sourceIds: [], body: { text: "z".repeat(1000) } }));
     const batches = planBatches({
