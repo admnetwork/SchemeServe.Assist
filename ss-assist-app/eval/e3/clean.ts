@@ -14,6 +14,8 @@ type E3Case = E3Cases["cases"][number];
 export type CleanCase = { original: string; copy: CleanCopy; back: Restorer };
 
 const NAMES = /name|address|agent|broker|director|insured|contact|lender|interest/i;
+// The answer to a question such as "Is there an interested party?" is no name.
+const NOT_A_NAME = /^\s*(?:yes|no|none|n\/a|unknown)\s*$/i;
 const partsOf = (value: E3Case["facts"][number]["value"]): string[] => (typeof value === "string" ? [value] : Object.values(value));
 
 export function cleanCase(item: Pick<E3Case, "facts">, original: string): CleanCase {
@@ -21,7 +23,7 @@ export function cleanCase(item: Pick<E3Case, "facts">, original: string): CleanC
     const about = `${label} ${"name" in destination ? destination.name : ""}`;
     if (!NAMES.test(about)) return [];
     const kind = /address/i.test(about) ? "Address" : "Person";
-    return [partsOf(value).join(" "), ...partsOf(value)].filter((text) => /\p{L}{3}/u.test(text) && quote.includes(text)).map((text) => ({ kind, quote: text }));
+    return [partsOf(value).join(" "), ...partsOf(value)].filter((text) => /\p{L}{3}/u.test(text) && !NOT_A_NAME.test(text) && quote.includes(text)).map((text) => ({ kind, quote: text }));
   });
   const source = readSource(original, false);
   const copy = cleanCopy(source, reviewValues(findPersonal(original, items).values, original), new Map(), 7);
