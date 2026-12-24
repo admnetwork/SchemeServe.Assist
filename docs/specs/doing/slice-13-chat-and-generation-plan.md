@@ -680,7 +680,7 @@ H: 45 -> 46    47    48 (docs, last)
 **Verification:**
 - [x] The report tests pass.
 - [ ] Manual check: Nic causes a failure, and a developer finds the call from the report.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 21
 

@@ -106,7 +106,7 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - A failure of the session log never stops a request, a write, or the chat.
 - "Report a problem" makes one file from the words of the person, the facts of code, and the session log (`src/domain/session-log/report.ts`). Assist sends the file nowhere and stores no part of it. The conversation goes in only when the person selects it, and the choice goes back to off when the form closes.
 - A tool can only open the report with a draft of the words. It cannot give a log line, an environment, or a time, and it cannot press Copy or Download. Each line of the words has a quote mark in the file, so the words cannot look like a log line.
-- A draft that the person did not change goes away at a new conversation and when another scheme opens. A draft that the person changed stays, with a note that it can hold real client details.
+- A draft that the person did not change goes away at a new conversation and when another scheme takes the place of the last one. A draft that the person changed stays, with a note that it can hold real client details.
 - Each message in the files of "Report a problem" and "Give feedback" has a quote mark on each line, so a reply of the model cannot forge a log line or a message of the person.
 - Known limit of the draft: the tool tells the model to write no client details, but code does not check this. With "Hide personal data", the draft shows the real values, as a chat reply does. The person must read the draft, and the form says so.
 

@@ -36,12 +36,14 @@ export function useForms(hidesNow: () => boolean, schemeId: number | undefined) 
     const last = now.current;
     if (hasWords(last.words)) keep(isOwn(last) ? { ...last, older: true } : { words: NO_WORDS });
   }, [keep]);
-  // A close of the scheme changes nothing until another scheme opens. This runs before a tool of the same reply can write a draft.
+  // The first open of a scheme changes nothing, because a draft can be about that open. A close changes nothing until another
+  // scheme opens. This runs before a tool of the same reply can write a draft.
   const lastScheme = useRef(schemeId);
   useLayoutEffect(() => {
     if (schemeId === undefined || schemeId === lastScheme.current) return;
+    const isFirst = lastScheme.current === undefined;
     lastScheme.current = schemeId;
-    startAgain();
+    if (!isFirst) startAgain();
   }, [schemeId, startAgain]);
 
   const hides = useRef(hidesNow);
