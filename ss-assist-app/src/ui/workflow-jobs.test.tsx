@@ -28,6 +28,8 @@ const SAVE_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/`;
 const PUBLISH_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}:publish`;
 const STATUS_URL = `${DEV}/quote/${RECORD_ID}:setstatus`;
 const LONG = { timeout: 4000 };
+// A test with three proposals and a held call.
+const LONG_TEST = 15_000;
 
 const NOT_REQUIRED: OneChange = { op: "update-question", formName: "ShopName", field: "required", value: false };
 const ADD_PAGE: OneChange = {
@@ -177,6 +179,19 @@ async function send(text: string) {
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
 }
 
+// The outcome of the job of each act call, in the order of the requests.
+const outcomeOfEach = (api: Server) => actJobs(api).map((id) => summariesOf(api).filter(({ jobId }) => jobId === id).map(({ outcome }) => outcome));
+
+// A release of the edit lock that waits for the test.
+function heldRelease() {
+  const held = deferred<void>();
+  const release: FetchHandler = async () => {
+    await held.promise;
+    return new Response(null, { status: 202 });
+  };
+  return { routes: { [lockUrls(DEV).release]: release }, resolve: () => held.resolve() };
+}
+
 // The calls after the first call of the act route for a request, and before it.
 function around(calls: readonly FetchCall[]) {
   const at = calls.findIndex((call) => call.url === ACT_URL);
@@ -322,6 +337,70 @@ describe("the job of a scheme edit", () => {
     expect(summariesOf(api).map(({ jobId, outcome }) => [jobId, outcome])).toEqual([[second, "failed"], [first, "confirmed"]]);
     await waitFor(() => expect(callsTo(api, lockUrls(DEV).release)).toHaveLength(1));
     for (const url of [SAVE_URL, PUBLISH_URL, lockUrls(DEV).take, lockUrls(DEV).release]) expect(callsTo(api, url).map(jobIdOf)).toEqual([first]);
+  });
+
+  it("keeps the job of a save in progress when a follow-up request gives a proposal", async () => {
+    const held = deferred<void>();
+    const api = server({
+      [SAVE_URL]: async (_url, init) => {
+        await held.promise;
+        return json(200, JSON.parse(String(init.body)));
+      },
+    });
+    await start(api);
+    await openScheme();
+    api.acts.push(editReply(NOT_REQUIRED), editReply(ADD_PAGE));
+    await send("First");
+    await heading("Proposal 2: First");
+    confirm();
+    await waitFor(() => expect(callsTo(api, SAVE_URL)).toHaveLength(1));
+    await send("Second");
+    await heading("Proposal 3: Second");
+    expect(summariesOf(api)).toEqual([]);
+    held.resolve();
+    await ended(api, 2);
+    expect(outcomeOfEach(api)).toEqual([["confirmed"], ["not-confirmed"]]);
+  }, LONG_TEST);
+
+  // Confirm waits for the release of the edit lock of the run before it. A follow-up request can come in that wait.
+  it("keeps the job of a confirmed proposal that waits for the run before it", async () => {
+    const lock = heldRelease();
+    const api = server(lock.routes);
+    await start(api);
+    await openScheme();
+    api.acts.push(editReply(NOT_REQUIRED), editReply(ADD_PAGE), editReply({ ...NOT_REQUIRED, value: true } as OneChange));
+    await send("First");
+    await heading("Proposal 2: First");
+    confirm();
+    await ended(api, 1);
+    await send("Second");
+    await heading("Proposal 3: Second");
+    confirm();
+    await send("Third");
+    await heading("Proposal 4: Third");
+    expect(callsTo(api, SAVE_URL)).toHaveLength(1);
+    expect(summariesOf(api)).toHaveLength(1);
+    lock.resolve();
+    await ended(api, 3);
+    expect(callsTo(api, SAVE_URL).map(jobIdOf)).toEqual(actJobs(api).slice(0, 2));
+    expect(outcomeOfEach(api)).toEqual([["confirmed"], ["confirmed"], ["not-confirmed"]]);
+  }, LONG_TEST);
+
+  it("goes out as confirmed when the page closes after the save, before the run ends", async () => {
+    const held = deferred<Response>();
+    const api = server({ [PUBLISH_URL]: () => held.promise });
+    await start(api);
+    await openScheme();
+    api.acts.push(editReply(NOT_REQUIRED));
+    await send("First");
+    await heading("Proposal 2: First");
+    confirm();
+    await waitFor(() => expect(callsTo(api, PUBLISH_URL)).toHaveLength(1));
+    window.dispatchEvent(new Event("pagehide"));
+    expectOneJob(api, "scheme-edit confirmed");
+    held.resolve(json(500, { error: "synthetic" }));
+    await waitFor(() => expect(callsTo(api, lockUrls(DEV).release)).toHaveLength(1));
+    expect(summariesOf(api)).toHaveLength(1);
   });
 
   it("is one job for all the changes of a request", async () => {
@@ -508,6 +587,50 @@ describe("the job of a case request", () => {
     await ended(api, 2);
     expect(summariesOf(api).map(({ jobId, outcome }) => [jobId, outcome])).toEqual(actJobs(api).map((id) => [id, "not-confirmed"]));
   });
+
+  it("keeps the job of a status write in progress when a later request gives a proposal", async () => {
+    const held = deferred<Response>();
+    const api = server({ [STATUS_URL]: () => held.promise });
+    await findCase(api);
+    api.acts.push(propose(), propose("Lapsed"));
+    await send("First");
+    await heading(`Proposal 2: Set case ${CASE_ID} to User Saved`);
+    confirm();
+    await waitFor(() => expect(callsTo(api, STATUS_URL)).toHaveLength(1));
+    await send("Second");
+    await heading(`Proposal 3: Set case ${CASE_ID} to Lapsed`);
+    expect(summariesOf(api)).toEqual([]);
+    held.resolve(json(400, { title: "Synthetic refusal" }));
+    await ended(api, 2);
+    // The read of the case after the write replaces the open case, so the later proposal ends too.
+    expect(outcomeOfEach(api)).toEqual([["failed"], ["not-confirmed"]]);
+  }, LONG_TEST);
+
+  // The Confirm of a status change waits for the release of the edit lock of a scheme edit.
+  it("keeps the job of a confirmed status change that waits for the run before it", async () => {
+    const lock = heldRelease();
+    const api = server(lock.routes);
+    await start(api);
+    await openScheme();
+    api.acts.push(editReply(NOT_REQUIRED), propose(), propose("Lapsed"));
+    await send("Make the shop name optional");
+    await heading("Proposal 2: Make the shop name optional");
+    confirm();
+    await ended(api, 1);
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    await heading(`Find a case on ${SCHEME_NAME}: no proposal open`);
+    await send("First");
+    await heading(`Proposal 3: Set case ${CASE_ID} to User Saved`);
+    confirm();
+    await send("Second");
+    await heading(`Proposal 4: Set case ${CASE_ID} to Lapsed`);
+    expect(callsTo(api, STATUS_URL)).toEqual([]);
+    expect(summariesOf(api)).toHaveLength(1);
+    lock.resolve();
+    await ended(api, 3);
+    expect(callsTo(api, STATUS_URL).map(jobIdOf)).toEqual([actJobs(api)[1]]);
+    expect(outcomeOfEach(api)).toEqual([["confirmed"], ["confirmed"], ["not-confirmed"]]);
+  }, LONG_TEST);
 
   it("gives no id and no summary to a case that the person opens by hand", async () => {
     const api = server();

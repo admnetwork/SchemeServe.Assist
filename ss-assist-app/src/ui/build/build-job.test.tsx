@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { deferred, fakeAccessToken, fakeFetch, json, type FakeFetch } from "../../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, header, json, type FakeFetch } from "../../../test/fake-fetch";
 import { PLAN, planReply, modelFailure, REPLIES, sectionReply, SPEC, specAct } from "../../../test/spec-build";
 import { jobIdOf, jobIdsOf, summariesOf } from "../../../test/usage-jobs";
 import { openCookieSession } from "../../client/cookie-session";
 import { buildIds, type BuiltBundle } from "../../domain/build/built-bundle";
+import { JOB_HEADER, parseJobContext } from "../../domain/usage/job-context";
 import { createJobs, USAGE_ROUTE } from "../usage/job";
 import { BuildPanel } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
@@ -73,6 +74,8 @@ describe("the job of a specification build", () => {
       },
     ]);
     expect(jobIdsOf(calls())).toEqual(Array(5).fill(summary!.jobId));
+    // Each act call has the count of the characters too.
+    expect(calls().map((call) => parseJobContext(header(call.init, JOB_HEADER))?.browserInputChars)).toEqual(Array(5).fill(SPEC.length));
   });
 
   it("ends as not confirmed when a new file replaces the build, and as failed when the last call failed", async () => {

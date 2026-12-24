@@ -87,7 +87,7 @@ describe("the job of an import run", () => {
     expect(fake.calls).toEqual([]);
   });
 
-  it("goes out as abandoned when the page closes during the run, also after a write", async () => {
+  it("goes out as confirmed when the page closes during the run, after a write", async () => {
     const held = deferred<Response>();
     const { result, fake, writes } = setup(made, async (proposal, runs, isIncluded) => {
       const run = await runSteps(proposal.change.steps, runs, isIncluded);
@@ -102,6 +102,6 @@ describe("the job of an import run", () => {
     window.dispatchEvent(new Event("pagehide"));
     held.resolve(json(200, {}));
     await act(async () => void (await run));
-    expect(summariesOf(fake).map(({ outcome }) => outcome)).toEqual(["abandoned"]);
+    expect(summariesOf(fake).map(({ outcome }) => outcome)).toEqual(["confirmed"]);
   });
 });

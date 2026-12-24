@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { jobIdOf, jobIdsOf } from "../../../test/usage-jobs";
 import { openCookieSession } from "../../client/cookie-session";
+import { RawFile } from "../../client/api";
 import type { Session } from "../../client/session";
 import { JOB_HEADER, parseJobContext } from "../../domain/usage/job-context";
 import { changeMade, createJobs, openJob, USAGE_ROUTE, withJob } from "./job";
@@ -181,6 +182,15 @@ describe("the jobs of a workflow", () => {
     status = 200;
     await client.post("/insurers/", {});
     expect(onWrite).toHaveBeenCalledTimes(1);
+  });
+
+  it("clientOf does not tell of a file upload, because it makes no change of its own", async () => {
+    const fake = fakeFetch(() => json(200, {}));
+    const own = createJobs("import", devSession(), fake.fetch);
+    const onWrite = vi.fn();
+    const result = await own.clientOf(own.open(), onWrite).post("/fileuploads/upload", new RawFile("synth.txt", new Blob(["x"])));
+    expect(result.ok).toBe(true);
+    expect(onWrite).not.toHaveBeenCalled();
   });
 
   it("a job whose change was made ends as confirmed on each way to end", () => {
