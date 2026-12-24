@@ -101,7 +101,8 @@ describe("compareAnswers", () => {
 
   describe("a tick box", () => {
     const AGREED: Known = { label: "Agreed", destination: question("Agree"), value: "checked", kind: "yes-no", text: "Agreed: Yes" };
-    const tick = (as: string, set = SET) => compare(documentOf([AGREED]), [{ quote: "Agreed: Yes", value: "Yes", to: question("Agree"), as }], [], set);
+    const tick = (as: string, set = SET) =>
+      compare(documentOf([AGREED, ROOF]), [{ quote: "Agreed: Yes", value: "Yes", to: question("Agree"), as }, { quote: "Roof: Slate", value: "Slate", to: question("Roof") }], [], set);
 
     it("compares the stored form, and shows the word of the ingestion", () => {
       expect(tick("Yes").answers[0]).toMatchObject({ state: "right", given: [{ value: "Yes", isSent: true }] });
