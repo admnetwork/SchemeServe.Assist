@@ -21,7 +21,7 @@ const TEXT = {
   blocked: "The copy still has original text at these places, so there is no download yet.",
   notSearched:
     "The check looks for each value, each word of a name, a last name with an initial, initials in capital letters, the last 4 to 6 digits of a number, and the day and month of a birth. " +
-    "The check does not look for a nickname, a wrong spelling, a year of birth alone, a day of birth such as 3.5 or 3-5, initials in small letters, a short last name in small letters with an initial that is not in the list, a short name in one word with another word, a name that two table cells divide, a name of three letters or fewer in small letters beside a mark (such as tom*lee*), a job or an event that shows who a person is, or a text in an image.",
+    "The check does not look for a nickname, a wrong spelling, a year of birth alone, a day of birth such as 3.5 or 3-5, initials in small letters, a short last name in small letters with an initial that is not in the list, a short name in one word with another word, a name that two table cells divide, a name of three letters or fewer in small letters beside a mark (such as tom*lee*), a name that is also a normal word and that is in a value you kept, a job or an event that shows who a person is, or a text in an image.",
   rare: "A new number can, in a rare case, belong to a real company or person. Do not call it, pay it, or look it up.",
   inNew: "The new text in the list holds an original value. Give it another text.",
 } as const;
@@ -44,7 +44,6 @@ const BY_TEXT = { code: "Code", model: "Model", person: "You" } as const;
 
 // One list shows this many items. The page says how many more there are.
 const MAX_ITEMS = 50;
-const MAX_KEPT_WORDS = 20;
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
 type Open = { parts: readonly string[]; quotes: readonly string[]; images: number };
@@ -399,8 +398,23 @@ function KeptWords({ source, kept, review }: { source: SourceText; kept: readonl
 
 // Such as "Tom: line 1", or "Tom: lines 1, 4 (3 places)" when a line has two places.
 function linesOf(source: SourceText, text: string, places: readonly { start: number }[]): string {
-  const lines = [...new Set(places.map(({ start }) => lineOf(source.text, start)))];
-  return `${oneLine(text)}: ${lines.length === 1 ? "line" : "lines"} ${lines.join(", ")}${places.length > lines.length ? ` (${places.length} places)` : ""}`;
+  return withLines(text, places.map(({ start }) => lineOf(source.text, start)));
+}
+function withLines(text: string, all: readonly number[]): string {
+  const lines = [...new Set(all)];
+  return `${oneLine(text)}: ${lines.length === 1 ? "line" : "lines"} ${lines.join(", ")}${all.length > lines.length ? ` (${all.length} places)` : ""}`;
+}
+
+// One item for each word and the value that the person kept, with each line. A limit on this list could hide a name.
+function keptWordItems(words: readonly Leftover[], values: readonly ReviewValue[]): string[] {
+  const groups = new Map<string, Leftover[]>();
+  for (const word of words) {
+    const key = JSON.stringify([oneLine(word.text), word.value]);
+    const group = groups.get(key);
+    if (group) group.push(word);
+    else groups.set(key, [word]);
+  }
+  return [...groups.values()].map((group) => `${withLines(group[0]!.text, group.map(({ line }) => line))}. You kept ${oneLine(values.find(({ key }) => key === group[0]!.value)!.text)}.`);
 }
 
 type Point = { text: string; items?: readonly string[] };
@@ -428,10 +442,7 @@ function OpenPoints({ document, source, values, copy, decided, keptWords, review
       places.length > 0 && { text: "You kept the original at these places.", items: places.map(({ value, kept }) => linesOf(source, value.text, kept)) },
       keptWords.length > 0 && {
         text: `${plural(keptWords.length, "place has", "places have")} a word of a value that you kept. To replace one, put the name in "Text to add" and add it to the list.`,
-        items: [
-          ...keptWords.slice(0, MAX_KEPT_WORDS).map(({ text, line, value }) => `${oneLine(text)}: line ${line}. You kept ${oneLine(values.find(({ key }) => key === value)!.text)}.`),
-          ...(keptWords.length > MAX_KEPT_WORDS ? [`${plural(keptWords.length - MAX_KEPT_WORDS, "more place is", "more places are")} not in this list.`] : []),
-        ],
+        items: keptWordItems(keptWords, values),
       },
       dates.length > 0 && { text: `${plural(dates.length, "date stays as it is", "dates stay as they are")}. If one is a date of birth, replace it in the list.`, items: listOf(dates) },
     ];
