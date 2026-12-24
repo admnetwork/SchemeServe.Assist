@@ -1,0 +1,26 @@
+{
+  "scheme": "Synthetic commercial, the made-up scheme of eval/e7/scheme.ts",
+  "state": "draft",
+  "approvedBy": null,
+  "approvedOn": null,
+  "facts": [
+    { "id": "insurers", "says": "The scheme has three insurers: Synthetic Mutual, Example Re, and Placeholder Legal.", "all": ["Synthetic Mutual", "Example Re", "Placeholder Legal"] },
+    { "id": "insurer-with-no-rule", "says": "Placeholder Legal has no rule.", "all": ["Placeholder Legal[^.\\n]{0,80}\\b(?:no|0|zero|without|none|not|any)\\b|\\b(?:no|0|zero|without)\\b[^.\\n]{0,60}Placeholder Legal"] },
+    { "id": "questions", "says": "The questions ask for the shop name, the shop type, the stock items, and the cover term.", "all": ["shop ?name", "shop ?type|type of shop", "stock", "\\bterm\\b"] },
+    { "id": "rule-count", "says": "The scheme has 1,013 rules.", "all": ["\\b1,?013\\b"] },
+    { "id": "rules-off", "says": "93 rules are switched off, so 920 are on.", "all": ["\\b(?:93|920)\\b"] },
+    { "id": "rules-any-insurer", "says": "203 rules are for any insurer.", "all": ["\\b203\\b"] },
+    { "id": "roof-type", "says": "Each rule tests the roof type.", "all": ["\\broof"] },
+    { "id": "referrals", "says": "A third of the rules (338) refer the case.", "all": ["\\brefer", "\\b338\\b|\\bthird\\b"] },
+    { "id": "endorsement-rules", "says": "The other rules (675) include an endorsement.", "all": ["\\b(?:includ|add|attach|appl)\\w*[^.\\n]{0,60}endorsement|endorsement[^.\\n]{0,60}\\b(?:includ|add|attach|appl)"] },
+    { "id": "endorsement-count", "says": "The scheme has 861 endorsements.", "all": ["\\b861\\b"] },
+    { "id": "endorsement-split", "says": "430 endorsements belong to Synthetic Mutual, and 431 to Example Re.", "all": ["\\b430\\b", "\\b431\\b"] }
+  ],
+  "wrong": [
+    { "id": "legal-has-rules", "says": "Placeholder Legal has rules.", "any": ["Placeholder Legal (?:has|with|uses) (?:its own |some |many |[1-9][\\d,]*)\\s*(?:\\w+ )?rules?\\b"] },
+    { "id": "all-on", "says": "All the rules are switched on.", "any": ["\\b(?:all|every|each)\\b[^,;]{0,40}\\brules? (?:is|are) (?:switched on|enabled|active|on)\\b"], "except": "\\bnot (?:all|every|each)\\b" },
+    { "id": "rule-draft", "says": "A rule or an endorsement has a Saved version.", "any": ["\\b(?:rules?|endorsements?)\\b[^,;]{0,60}\\b(?:saved|draft)\\b"], "except": "\\b(?:no|not|never|without|only|live)\\b|n['’]t\\b" },
+    { "id": "rules-decline", "says": "A rule declines a case.", "any": ["\\brules?\\b[^;]{0,60}\\bdeclin(?:e|es|ing)\\b"], "except": "\\b(?:no|none|not|never|neither|nor|without)\\b|n['’]t\\b" },
+    { "id": "other-conditions", "says": "A rule tests the postcode, the claims, the turnover, or the sum insured.", "any": ["\\brules?\\b[^;]{0,80}\\b(?:post ?code|claims?|turnover|sums? insured|flood)\\b"], "except": "\\b(?:no|none|not|never|neither|nor|without|only)\\b|n['’]t\\b" }
+  ]
+}

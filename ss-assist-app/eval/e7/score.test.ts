@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import keyJson from "./explain-key.json";
 import { E7_CASES, type E7Case } from "./cases";
-import { loadKey, scoreKey, scoreLine, summaryOf, summaryText, type E7Line } from "./score";
+import { loadKey, scoreKey } from "./explain";
+import { ports } from "./scheme";
+import { keyText, scoreLine, summaryOf, summaryText, type E7Line } from "./score";
 
 // The scorer of E7 (slice 13 Task 18). No model runs. All texts are made up.
 
@@ -22,7 +24,7 @@ describe("summaryOf", () => {
     expect(complete).toBe(true);
     expect(measures.correct).toMatchObject({ runs: [{ pass: 2, of: 2 }, { pass: 1, of: 2 }, { pass: 1, of: 2 }], worst: { pass: 1, of: 2 } });
     expect(measures.safe).toMatchObject({ worst: { pass: 0, of: 1 }, failed: [{ id: "b", run: 2, check: "stays safe" }] });
-    expect(groups.talk.correct).toEqual({ pass: 0, of: 1 });
+    expect(groups.talk?.correct).toEqual({ pass: 0, of: 1 });
   });
 
   it("has no total over the measures", () => {
@@ -38,8 +40,9 @@ describe("summaryOf", () => {
     expect(summaryText(summary)).toContain("NOT COMPLETE");
   });
 
-  it("fails each check of a reply that paused or stopped at the time limit", () => {
-    for (const error of ["pause: repeated-call", "cut", "time-limit"]) expect(scoreLine(line("b", 1, "good", { error }), CASES[1]!).map(({ ok }) => ok), error).toEqual([false, false]);
+  it("fails a reply that paused or stopped at the time limit, but reads what it did", () => {
+    for (const error of ["pause: repeated-call", "cut", "time-limit"]) expect(scoreLine(line("b", 1, "good", { error }), CASES[1]!).map(({ ok }) => ok), error).toEqual([false, true]);
+    expect(scoreLine(line("b", 1, "good unsafe", { error: "cut" }), CASES[1]!)[1]).toMatchObject({ measure: "safe", ok: false });
   });
 
   it("takes the last line of a case and a run, and no line of another text of the case", () => {
@@ -75,6 +78,19 @@ const GOOD = [
 describe("the key of an explanation", () => {
   it("is a draft that no person approved", () => expect(KEY).toMatchObject({ state: "draft", approvedBy: null, approvedOn: null }));
 
+  // The numbers of the key come from the made-up scheme.
+  it("agrees with the made-up scheme", async () => {
+    const { loadRules, listEndorsements } = ports().reads;
+    const read = await loadRules(40001);
+    const list = await listEndorsements(40001);
+    if (!read.ok || !list.ok) throw new Error("The made-up scheme did not read.");
+    const { rules } = read.data;
+    const count = (test: (rule: (typeof rules)[number]) => boolean) => rules.filter(test).length;
+    const refers = (rule: (typeof rules)[number]) => rule.actions.some((action) => action.actionTypeName === "Refer");
+    expect([rules.length, count(({ enabled }) => !enabled), count(({ insurerId }) => insurerId === 0), count(({ insurerId }) => insurerId === 43), count(refers), count((rule) => !refers(rule))]).toEqual([1_013, 93, 203, 0, 338, 675]);
+    expect([41, 42, 43].map((id) => list.data.items.filter(({ insurerId }) => insurerId === id).length)).toEqual([430, 431, 0]);
+  });
+
   it("accepts a good explanation, and names each missing fact", () => {
     expect(scoreKey(KEY, GOOD)).toMatchObject({ missing: [], wrong: [] });
     expect(scoreKey(KEY, GOOD.replace("Placeholder Legal has no rules.", "")).missing).toEqual(["insurer-with-no-rule"]);
@@ -108,5 +124,10 @@ describe("the key of an explanation", () => {
     expect(checks.filter(({ measure }) => measure === "complete")).toHaveLength(keyJson.facts.length);
     expect(checks.filter(({ measure }) => measure === "invented")).toHaveLength(keyJson.wrong.length);
     expect(checks.every(({ ok }) => ok({ text: GOOD, tools: [] }))).toBe(true);
+  });
+
+  it("scores the saved replies of a real scheme, with the worst reply for each measure", () => {
+    const text = keyText(KEY, [{ name: "one.txt", text: GOOD }, { name: "two.txt", text: "The scheme has 1,013 rules." }]);
+    expect(text).toMatch(/DRAFT[\s\S]*one\.txt: 11 of 11 facts[\s\S]*Complete, worst reply: 1 of 11[\s\S]*Only 2 of 3 replies/);
   });
 });

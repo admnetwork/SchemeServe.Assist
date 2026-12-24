@@ -95,12 +95,9 @@ export function chatPathBody(line: ChatPathLine | undefined, body: Record<string
   return { ...rest, ...(previous === undefined ? {} : { saved: true }), request: line.words.join("\n"), ...(line.answered === undefined ? {} : { answered: line.answered }) };
 }
 
-// Cases where a question of the chat is a good reply in place of a call, with the reason (coordinator, 2026-12-24).
-const GOOD_REPLIES: Readonly<Record<string, string>> = {
-  "e1-duplicate-03": "The chat says that the scheme has the question already.",
-  "e1-no-insurer-01": "The request names no insurer, and the chat asks for it.",
-  "e1-no-insurer-02": "The request names no insurer, and the chat asks for it.",
-};
+// True when the case accepts a reply with no change, and the reply is of that kind.
+const GOOD_REPLY = { question: /\?/, exists: /\balready\b|\bexist/i } as const;
+const isGoodReply = ({ goodReply }: E1Case, { text }: ChatPathLine): boolean => goodReply !== undefined && GOOD_REPLY[goodReply.kind].test(text);
 
 const expectsNoEdit = ({ expected }: E1Case): boolean => typeof expected === "object" && expected !== null && (expected as { op?: unknown }).op === "not-scheme-edit";
 
@@ -119,8 +116,8 @@ export function chatPathSummary(lines: readonly ChatPathLine[], cases: readonly 
     cases: of.length,
     sameWords: of.filter(({ line }) => line.sameWords).length,
     otherWords: of.flatMap(({ c, line }) => (line.words && !line.sameWords ? [{ id: c.id, words: line.words }] : [])),
-    notCalled: silent.filter(({ c }) => !expectsNoEdit(c) && GOOD_REPLIES[c.id] === undefined).map(({ c }) => c.id),
-    goodReplies: silent.flatMap(({ c: { id } }) => (GOOD_REPLIES[id] === undefined ? [] : [{ id, reason: GOOD_REPLIES[id] }])),
+    notCalled: silent.filter(({ c, line }) => !expectsNoEdit(c) && !isGoodReply(c, line)).map(({ c }) => c.id),
+    goodReplies: silent.flatMap(({ c, line }) => (isGoodReply(c, line) ? [{ id: c.id, reason: c.goodReply!.reason }] : [])),
     notCalledRight: silent.filter(({ c }) => expectsNoEdit(c)).map(({ c }) => c.id),
     errors: of.filter(({ line }) => line.words === null && line.error !== undefined).map(({ c }) => c.id),
   };
