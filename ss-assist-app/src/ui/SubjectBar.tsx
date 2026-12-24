@@ -8,6 +8,7 @@ import { SchemeChip } from "./SchemeChip";
 // The reason that Start is off.
 const START_BUSY = "Assist is busy. Start is off until the run ends.";
 const USAGE_BUSY = "Assist is busy. Usage is off until the run ends.";
+const PERSONAL_BUSY = "Assist is busy. Find personal data is off until the run ends.";
 const FIND_BUSY = "Assist is busy. Open or find is off until the run ends.";
 
 export type SubjectBarProps = {
@@ -57,6 +58,10 @@ export type SubjectBarProps = {
   findOff?: boolean;
   // Opens the usage page (slice 14 Task 16). Give it only for an AdmSuperUser.
   onUsage?: () => void;
+  // Opens the panel that finds the personal data of a document (slice 13 Task 42).
+  onPersonal?: () => void;
+  // True while a run is in progress. Find personal data is then off.
+  personalOff?: boolean;
   // True while a run is in progress. Usage is then off, and its title gives the reason.
   usageOff?: boolean;
   onSessionEnded?: () => void;
@@ -67,7 +72,7 @@ export type SubjectBarProps = {
 };
 
 export function SubjectBar(props: SubjectBarProps) {
-  const { session, fetch, subject, subjectFailed, openCase, onShowCase, showCaseOff = false, onOpen, onVersion, versionsOff, onCompare, compareOff = false, onSubmission, onExport, onSynthetic, onLoadEndorsements, loadEndorsementsOff = false, onImport, importOff = false, onStart, startOff = false, findOff = false, onUsage, usageOff = false, onSessionEnded } =
+  const { session, fetch, subject, subjectFailed, openCase, onShowCase, showCaseOff = false, onOpen, onVersion, versionsOff, onCompare, compareOff = false, onSubmission, onExport, onSynthetic, onLoadEndorsements, loadEndorsementsOff = false, onImport, importOff = false, onStart, startOff = false, findOff = false, onUsage, usageOff = false, onPersonal, personalOff = false, onSessionEnded } =
     props;
   const [ownFinding, setOwnFinding] = useState(false);
   const controlled = props.finding !== undefined && props.onFinding !== undefined;
@@ -165,6 +170,11 @@ export function SubjectBar(props: SubjectBarProps) {
           </svg>
           Open or find
         </button>
+        {onPersonal && (
+          <button type="button" className="small-button" disabled={personalOff} aria-disabled={personalOff} title={personalOff ? PERSONAL_BUSY : undefined} onClick={onPersonal}>
+            Find personal data
+          </button>
+        )}
         {onUsage && (
           <button type="button" className="small-button" disabled={usageOff} aria-disabled={usageOff} title={usageOff ? USAGE_BUSY : undefined} onClick={onUsage}>
             Usage

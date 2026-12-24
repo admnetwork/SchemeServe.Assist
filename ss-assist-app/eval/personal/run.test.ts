@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import { json } from "../../test/fake-fetch";
+import { documentParts, MODEL_KINDS, type ModelItem } from "../../src/domain/privacy/find";
+import { DOCUMENTS, markedDocument } from "./documents";
+import { DOCUMENT_NAMES, runDocument } from "./run";
+import { scoreDocument, totalOf } from "./score";
+
+// The evaluation of the personal data search (slice 13 Task 42), with a model that makes no mistake and with one that makes
+// known mistakes. No call goes to a model. Each value is made up.
+
+const isModelKind = (kind: string): kind is ModelItem["kind"] => (MODEL_KINDS as readonly string[]).includes(kind);
+const perfect = (name: string) => async (_url: string, init: RequestInit) => {
+  const { text } = JSON.parse(String(init.body)) as { text: string };
+  const items = DOCUMENTS[name]!.key.filter(({ kind, value }) => isModelKind(kind) && text.includes(value)).map(({ kind, value }) => ({ kind, quote: value }));
+  return json(200, { items, model: "fake", durationMs: 1, issues: [] });
+};
+
+describe("markedDocument", () => {
+  it("gives the text with no mark, and the key", () => {
+    expect(markedDocument("Ask {{Person:Jane Testley}} on {{Phone:07700 900123}}. {{Person:Jane Testley}} knows.")).toEqual({
+      text: "Ask Jane Testley on 07700 900123. Jane Testley knows.",
+      key: [{ kind: "Person", value: "Jane Testley" }, { kind: "Phone", value: "07700 900123" }],
+    });
+  });
+});
+
+describe("the documents", () => {
+  it.each(Object.entries(DOCUMENTS))("%s has a key and no mark", (_name, { text, key }) => {
+    expect(text).not.toMatch(/\{\{|\}\}/);
+    expect(key.length).toBeGreaterThan(3);
+    for (const { value } of key) expect(text).toContain(value);
+  });
+
+  it("have a document of more than two parts, and each kind of the model", () => {
+    expect(Math.max(...Object.values(DOCUMENTS).map(({ text }) => documentParts(text).length))).toBeGreaterThan(2);
+    const kinds = new Set(Object.values(DOCUMENTS).flatMap(({ key }) => key.map(({ kind }) => kind)));
+    for (const kind of MODEL_KINDS) expect(kinds).toContain(kind);
+  });
+});
+
+describe("runDocument", () => {
+  it.each(Object.keys(DOCUMENTS))("gives a full score for %s with a model that makes no mistake", async (name) => {
+    const { score, calls } = await runDocument(name, 1, perfect(name));
+    expect(score.missed).toEqual([]);
+    expect(score.wrong).toEqual([]);
+    expect(score.notChecked).toBe(0);
+    expect(calls.length).toBe(documentParts(DOCUMENTS[name]!.text).length);
+  });
+});
+
+it("finds a person whole when the model leaves the title out", async () => {
+  for (const name of DOCUMENT_NAMES) {
+    const bare: Parameters<typeof runDocument>[2] = async (url, init) => {
+      const { items } = (await (await perfect(name)(url, init)).json()) as { items: ModelItem[] };
+      return json(200, { items: items.map(({ kind, quote }) => ({ kind, quote: quote.replace(/^(?:mr|mrs|ms) /i, "") })), model: "fake", durationMs: 1, issues: [] });
+    };
+    expect((await runDocument(name, 1, bare)).score.missed).toEqual([]);
+  }
+});
+
+describe("scoreDocument", () => {
+  const document = markedDocument("{{Person:Jane Testley}} of {{Company:Made Up Bakers}}, 1 roof. Jane Testley, {{Phone:07700 900123}}.");
+  const score = (items: ModelItem[]) => scoreDocument(document, items, { refused: 0, notChecked: 0 });
+
+  it("counts found, missed, and wrong by kind", () => {
+    const { byKind, missed, wrong } = score([{ kind: "Person", quote: "Jane Testley" }, { kind: "Other", quote: "1 roof" }]);
+    expect(byKind).toEqual({ Person: { found: 1, missed: 0, wrong: 0 }, Company: { found: 0, missed: 1, wrong: 0 }, Phone: { found: 1, missed: 0, wrong: 0 }, Other: { found: 0, missed: 0, wrong: 1 } });
+    expect(missed).toEqual([{ kind: "Company", value: "Made Up Bakers", part: false }]);
+    expect(wrong).toEqual([{ kind: "Other", value: "1 roof" }]);
+  });
+
+  it("counts a value as missed when a part of it stays", () => {
+    expect(score([{ kind: "Person", quote: "Jane" }, { kind: "Company", quote: "Made Up Bakers" }]).missed).toEqual([{ kind: "Person", value: "Jane Testley", part: true }]);
+  });
+
+  it("counts a value as found when two items cover it, or when the item has another kind", () => {
+    expect(score([{ kind: "Person", quote: "Jane" }, { kind: "Person", quote: "Testley" }, { kind: "Other", quote: "Made Up Bakers" }]).missed).toEqual([]);
+  });
+
+  it("adds the scores by kind", () => {
+    const one = score([]);
+    expect(totalOf([one, one])).toEqual({ Person: { found: 0, missed: 2, wrong: 0 }, Company: { found: 0, missed: 2, wrong: 0 }, Phone: { found: 2, missed: 0, wrong: 0 } });
+  });
+});

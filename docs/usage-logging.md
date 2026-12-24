@@ -41,6 +41,8 @@ Local dev mode sends no record, because it has no verified site or user.
 
 A model call of the task `write-submission` has the workflow `synthetic`. One presentation is one job. The job is `confirmed` when the document is made.
 
+A model call of the task `find-personal` has the workflow `privacy`. One search of a document is one job. The job is `confirmed` when a part has an answer. The event has the count of characters of the part, and no text of it. The conversion of a DOCX for the search is a job of its own.
+
 A model call of the task `transcribe` has the route `transcribe` and the workflow `voice`. Its `audioMs` is the length of the recording, from the reply of the model. It has no token count, because Whisper bills the length.
 
 An event holds ids, counts, sizes, durations, and names from closed lists. It never holds text of a submission, a prompt, a reply, a file name, or a token.

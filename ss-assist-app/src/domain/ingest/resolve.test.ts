@@ -891,13 +891,12 @@ describe("checkMapping and resolveDecisions: the column of a tick box", () => {
   const toSelf: Disposition = { factId: "k2", state: "mapped", destination: { kind: "question", name: "SCYN" }, value: "Yes", conversion: "The statement is negative, so the business is self contained: No under not self contained gives Yes." };
   const run = (text: string) => checkMapping({ facts: [listed, notSelf], dispositions: [toListed, toSelf] }, text, tickSet(), "FirstPremium", { now: NOW });
 
-  it("sends a proven reading as today, and a value of the fact through its conversion", () => {
+  // Since the review of the tick box fix (2026-12-24), a Yes for a fact that says No waits for the person, also with a proven
+  // reading. Code cannot tell a negative statement from a wrong value.
+  it("sends a proven reading, and asks about a value that is the opposite of the fact", () => {
     const checked = run(PROVEN);
-    expect(checked.answers).toEqual([
-      { factId: "k1", name: "Listed", value: "No" },
-      { factId: "k2", name: "SCYN", value: "Yes" },
-    ]);
-    expect(checked.issues.filter((issue) => issue.blocking)).toEqual([]);
+    expect(checked.answers).toEqual([{ factId: "k1", name: "Listed", value: "No" }]);
+    expect(checked.issues.filter((issue) => issue.blocking)).toEqual([expect.objectContaining({ kind: "unproven-conversion", name: "SCYN", value: "Yes" })]);
   });
 
   it("holds back a reading that code cannot prove, and preselects the model's value for the person's accept", () => {

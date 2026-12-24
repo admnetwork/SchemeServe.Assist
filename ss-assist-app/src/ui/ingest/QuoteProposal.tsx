@@ -13,6 +13,7 @@ import { EMAIL_OPERATIONS, NO_APPLY, Part } from "../Proposal";
 import { SAVE_TEXT } from "../save-step";
 import { RESULT_LABEL } from "../SchemeEditParts";
 import { plainCell } from "../plain-read-back";
+import { EMPTY } from "../plain-values";
 import { plural } from "../text";
 import { ClientAgentPick } from "./ClientAgentPick";
 import type { QuoteWrite } from "./useQuoteWrite";
@@ -108,6 +109,10 @@ export const RENEWAL_VIEW_TEXT = {
   result: "Renewal result",
   running: "Assist is making the renewal.",
 } as const;
+
+// An answer of the request, as Assist sends it. An empty answer has a word, because it takes off a tick of the case or of the
+// default.
+const sentCell = (value: string | undefined) => (value === "" ? EMPTY : value);
 
 // The texts that differ by purpose.
 function purposeText(write: QuoteWrite) {
@@ -209,7 +214,7 @@ function QuoteStepRow({ step, state, noSubmission }: { step: Step; state: StateL
                       <code className="step-diff__path">{name}</code>
                     </td>
                     <td>{beforeText(before[name])}</td>
-                    <td>{after[name]?.value}</td>
+                    <td>{sentCell(after[name]?.value)}</td>
                     <td>{after[name] ? SOURCE_LABEL[after[name].source] : ""}</td>
                   </tr>
                 ))}
@@ -289,7 +294,7 @@ function CaseStepRow({ step, state, write }: { step: Step; state: StateLabel; wr
                     <code className="step-diff__path">{name}</code>
                   </td>
                   <td>{before[name]?.value ?? ADJUSTMENT_VIEW_TEXT.noAnswer}</td>
-                  <td>{after[name]?.value}</td>
+                  <td>{sentCell(after[name]?.value)}</td>
                   <td>{after[name] ? SOURCE_LABEL[after[name].source] : ""}</td>
                 </tr>
               ))}

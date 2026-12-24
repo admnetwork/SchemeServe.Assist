@@ -50,6 +50,9 @@
 // - task "write-submission": the route calls GLM 5.3 once, at its default effort, for the text of one section of a made-up
 //   presentation (slice 13 Task 38). The body holds made-up answers and the words of their questions only. The route
 //   checks the form of the reply. The browser proves the text against the answers (src/domain/synthetic/proof.ts).
+// - task "find-personal": the route calls GLM 5.3 once, at its default effort, for the names, companies, and addresses in
+//   one part of a document (slice 13 Task 42). The body holds the original text of the part only. The browser makes the
+//   parts, and checks each quote against the text (src/domain/privacy/find.ts).
 // It logs no request body, no field of the context, no image, no model text, and no token. It stores nothing.
 
 import { isEnvironmentName } from "../../domain/environments";
@@ -90,6 +93,8 @@ import { isEmptyReply, parseSectionReply, type SectionReply } from "../../domain
 import { parseCorrectionReply, type CorrectionReply } from "../../domain/build/spec-correct";
 import { buildCorrectRequest, readBuildCorrectInput } from "../prompts/build-correct";
 import { buildPageRequest, readBuildPageInput } from "../prompts/build-page";
+import { parsePersonalItems, type ModelItem } from "../../domain/privacy/find";
+import { findPersonalRequest, readFindPersonalInput } from "../prompts/find-personal";
 import { parseBlocks, type SectionBlock } from "../../domain/synthetic/presentation";
 import { readWriteSubmissionInput, writeSubmissionRequest } from "../prompts/write-submission";
 
@@ -169,6 +174,10 @@ export type BuildCorrectReply = { reply: CorrectionReply | null; model: string; 
 // The reply of the write-submission task. blocks is null when the model reply is not the text of a section, and issues then
 // holds one blocking issue. The browser reads the blocks again and proves them.
 export type WriteSubmissionReply = { blocks: SectionBlock[] | null; model: string; durationMs: number; issues: Issue[] };
+
+// The reply of the find-personal task. items is null when the model reply is not a list of kinds and quotes, and issues then
+// holds one blocking issue. The part then has no answer. The Worker stores and logs none of the items.
+export type FindPersonalReply = { items: ModelItem[] | null; model: string; durationMs: number; issues: Issue[] };
 
 // One body limit for every task. Slice 0 sized 256 KiB for the echo body, which holds no scheme data.
 // The curated context of a large question set can be larger. Nic chose one limit of 10 MiB for all tasks on
@@ -328,6 +337,13 @@ const UNREADABLE_SUBMISSION: Issue = {
   blocking: true,
 };
 
+const UNREADABLE_PERSONAL: Issue = {
+  id: "act:unreadable-personal",
+  title: "The model did not give a list that Assist can read",
+  reason: "The reply of the model is not one list of personal data in the expected form. This part of the document is not checked. Send the part again.",
+  blocking: true,
+};
+
 const LOCAL_ACCOUNT_NOTE: Issue = {
   id: "local:account",
   title: "No verified account in local dev",
@@ -463,7 +479,8 @@ export async function act(
     if (body.task === "build-page") return buildPageTask(body, model);
     if (body.task === "build-correct") return buildCorrectTask(body, model);
     if (body.task === "write-submission") return writeSubmission(body, model);
-    return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, read-page, build-plan, build-page, build-correct, or write-submission, or absent for the echo task.");
+    if (body.task === "find-personal") return findPersonalTask(body, model, observer);
+    return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, read-page, build-plan, build-page, build-correct, write-submission, or find-personal, or absent for the echo task.");
   }
   if (Object.keys(body).some((key) => key !== "message" && key !== "sources" && key !== "environment"))
     return bad("The request body can hold only message, sources, and environment.");
@@ -967,5 +984,18 @@ async function writeSubmission(body: Record<string, unknown>, model: Model): Pro
   const value = isObject(reply.value) ? reply.value.blocks : undefined;
   const blocks = parseBlocks(value, input.items.map(({ id }) => id));
   const result: WriteSubmissionReply = { blocks, model: reply.model, durationMs: reply.durationMs, issues: blocks === null ? [UNREADABLE_SUBMISSION] : [] };
+  return { status: 200, body: result };
+}
+
+// The find-personal task. The body holds exactly task and text, so a file name or a case gives 400. The route sends no effort
+// and no token cap. It keeps no copy and logs no field.
+async function findPersonalTask(body: Record<string, unknown>, model: Model, observer?: RouteObserver): Promise<ActResult> {
+  const input = readFindPersonalInput(body, ["task"]);
+  if (typeof input === "string") return bad(input);
+  observer?.measure({ submissionChars: characterCount(input.text, MAX_SUBMISSION_CHARS) });
+  const reply = await runModel(model, findPersonalRequest(input.text));
+  if ("status" in reply) return reply;
+  const items = parsePersonalItems(reply.value);
+  const result: FindPersonalReply = { items, model: reply.model, durationMs: reply.durationMs, issues: items === null ? [UNREADABLE_PERSONAL] : [] };
   return { status: 200, body: result };
 }

@@ -42,7 +42,8 @@ function act(body: Body, leave: (label: string) => boolean, gate?: string): Resp
   }
   if (body.task === "extract-facts") {
     const top = body.submission.split("\n### ")[0]!;
-    const facts = [...top.matchAll(/^- ([^:\n]+): (.+)$/gm)].map(([line, label, value], index) => ({ id: `fact-${index + 1}`, topic: "submission", label, value, source: "submission", quote: line!.slice(2) }));
+    // The fact of a wrong gate has no yes or no as its value. Else Assist asks the person and does not send the gate.
+    const facts = [...top.matchAll(/^- ([^:\n]+): (.+)$/gm)].map(([line, label, value], index) => ({ id: `fact-${index + 1}`, topic: "submission", label, value: gate && nameOf(label!) === "ClaimsYN" ? label : value, source: "submission", quote: line!.slice(2) }));
     return json(200, { facts, dropped: [], model: "glm", durationMs: 5, issues: [] });
   }
   if (body.task === "map-submission") {
@@ -195,7 +196,7 @@ describe("the test of the ingestion with a made-up document", () => {
 
 describe("the result line of the test", () => {
   const base = { label: "Roof", known: ["Slate"], given: [{ value: "Slate", quote: "Roof: Slate", isSent: true }], stated: "Roof: Slate" };
-  const right: ComparedAnswer = { ...base, state: "right", isAsked: false, isTickText: false };
+  const right: ComparedAnswer = { ...base, state: "right", isAsked: false };
   const apart: AnswerComparison["apart"][number] = { ...base, reason: "proof", proof: "wrong" };
   const extra = { label: "Trade", given: base.given, isInDocument: false };
   const lineOf = (comparison: AnswerComparison | "none") => {

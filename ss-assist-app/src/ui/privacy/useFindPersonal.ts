@@ -1,0 +1,146 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { FetchLike } from "../../client/auth";
+import type { Session } from "../../client/session";
+import { convertedSubmission, convertKind, pastedSubmission, readSubmission, submissionKind, tooLargeToRead, type SubmissionResult } from "../../domain/ingest/submission";
+import type { UnreadPage } from "../../domain/ingest/pdf-layout";
+import { documentParts, partsCover } from "../../domain/privacy/find";
+import type { JobOutcome } from "../../domain/usage/event";
+import type { BrowserInput, JobContext } from "../../domain/usage/job-context";
+import { convertFile, type ConvertRefusal } from "../ingest/convert-file";
+import { useJobs } from "../usage/useJobs";
+import { runParts, stoppedParts, waitingPart, type PartProgress } from "./personal-run";
+
+// The document of the panel "Find personal data" and its run (slice 13 Task 42). The text and the list stay in the React state
+// of the panel. They go when the person removes the document or leaves the panel.
+
+export type PersonalDocument = { name: string; text: string; characters: number; unread: readonly UnreadPage[]; input: BrowserInput };
+export type PersonalRun = { status: "working" | "stopped" | "done"; parts: readonly PartProgress[]; startedAt: number; isAgain: boolean };
+export type DocumentRefusal = "kind" | "empty" | "too-long" | "unreadable" | { convert: ConvertRefusal };
+
+type Work = { control: AbortController; job: JobContext };
+type Options = { session: Session; fetch: FetchLike; onSessionEnded: () => void };
+
+export function useFindPersonal({ session, fetch, onSessionEnded }: Options) {
+  const [document, setDocument] = useState<PersonalDocument | null>(null);
+  const [run, setRun] = useState<PersonalRun | null>(null);
+  const [isReading, setIsReading] = useState(false);
+  const [refusal, setRefusal] = useState<DocumentRefusal | null>(null);
+  const jobs = useJobs("privacy", session, fetch);
+  const work = useRef<Work | null>(null);
+  // A new number makes a read in progress stale.
+  const reads = useRef(0);
+  const ended = useRef(onSessionEnded);
+  ended.current = onSessionEnded;
+
+  const finish = useCallback(
+    (own: Work, outcome: JobOutcome) => {
+      if (work.current === own) work.current = null;
+      own.control.abort();
+      jobs.end(own.job, outcome);
+    },
+    [jobs],
+  );
+  const leave = useCallback(() => {
+    reads.current += 1;
+    if (work.current !== null) finish(work.current, "abandoned");
+  }, [finish]);
+  useEffect(() => leave, [leave]);
+
+  const take = useCallback((result: SubmissionResult, input: BrowserInput, unread: readonly UnreadPage[] = []) => {
+    if (!result.ok) return setRefusal(result.reason);
+    const { name, text, characters } = result.submission;
+    setRefusal(null);
+    setRun(null);
+    setDocument({ name, text, characters, unread, input: { ...input, browserInputChars: characters } });
+  }, []);
+
+  const usePasted = useCallback((text: string) => take(pastedSubmission(text), { browserInputKind: "pasted", browserInputBytes: new TextEncoder().encode(text).length }), [take]);
+
+  const useFile = useCallback(
+    async (file: File) => {
+      const own = (reads.current += 1);
+      const toConvert = convertKind(file.name);
+      const kind = toConvert ?? submissionKind(file.name);
+      if (kind === null || kind === "quote-request") return setRefusal("kind");
+      if (toConvert === null && tooLargeToRead(file.size)) return setRefusal("too-long");
+      const input: BrowserInput = { browserInputKind: kind, browserInputBytes: file.size, browserInputFiles: 1 };
+      setRefusal(null);
+      setIsReading(true);
+      try {
+        if (toConvert === null) {
+          const text = await readText(file);
+          if (own === reads.current) take(readSubmission(file.name, text), input);
+          return;
+        }
+        // Only a DOCX makes a call. A PDF does not leave the browser.
+        const job = jobs.open(input);
+        const result = await convertFile(jobs.send(job), file, toConvert);
+        jobs.endIfCalled(job, result.ok ? "confirmed" : "failed");
+        if (own !== reads.current) return;
+        if (!result.ok) {
+          setRefusal({ convert: result.reason });
+          if (result.reason === "session-ended") ended.current();
+          return;
+        }
+        take(convertedSubmission(file.name, toConvert, result.text), { ...input, ...(result.pages === undefined ? {} : { browserInputPages: result.pages }) }, result.unread);
+      } catch {
+        if (own === reads.current) setRefusal("unreadable");
+      } finally {
+        if (own === reads.current) setIsReading(false);
+      }
+    },
+    [jobs, take],
+  );
+
+  // One press of the person sends the parts that have no answer. Nothing else calls it.
+  const find = useCallback(() => {
+    if (document === null || work.current !== null) return;
+    const { text } = document;
+    const parts = run?.parts ?? documentParts(text).map(waitingPart);
+    if (!partsCover(parts, text)) throw new Error("The parts do not hold the whole document.");
+    const own: Work = { control: new AbortController(), job: jobs.open(document.input) };
+    work.current = own;
+    const isCurrent = () => work.current === own && session.current() === session.identity;
+    setRun({ status: "working", parts, startedAt: Date.now(), isAgain: run !== null });
+    const show = (next: readonly PartProgress[], status: PersonalRun["status"]) => setRun((old) => old && { ...old, parts: next, status });
+    runParts({ send: jobs.send(own.job), signal: own.control.signal, current: isCurrent, text, parts, onProgress: (next) => show(next, "working"), onSessionEnded: () => ended.current() })
+      .then((next) => {
+        if (!isCurrent()) return;
+        show(next, "done");
+        finish(own, next.some(({ state }) => state === "answered") ? "confirmed" : "failed");
+      })
+      .catch(() => {
+        if (!isCurrent()) return;
+        setRun((old) => old && { ...old, status: "stopped", parts: stoppedParts(old.parts) });
+        finish(own, "failed");
+      });
+  }, [document, run, jobs, session, finish]);
+
+  // Stop the calls. The answers that came stay.
+  const stop = useCallback(() => {
+    if (work.current === null) return;
+    finish(work.current, "not-confirmed");
+    setRun((old) => old && { ...old, status: "stopped", parts: stoppedParts(old.parts) });
+  }, [finish]);
+
+  const remove = useCallback(() => {
+    leave();
+    setDocument(null);
+    setRun(null);
+    setRefusal(null);
+    setIsReading(false);
+  }, [leave]);
+
+  return { document, run, isReading, refusal, usePasted, useFile, find, stop, remove };
+}
+
+// Blob.text() where the browser has it, else FileReader.
+function readText(file: File): Promise<string> {
+  if (typeof file.text === "function") return file.text();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(reader.error ?? new Error("read failed"));
+    reader.readAsText(file);
+  });
+}

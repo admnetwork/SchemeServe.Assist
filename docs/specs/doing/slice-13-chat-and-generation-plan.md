@@ -1142,12 +1142,12 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** Spec [Removal of personal data](slice-13-chat-and-generation.md#removal-of-personal-data), points 1 and 2. Extend `src/domain/privacy/` with bank details, registration numbers, and dates. Add the act task that lists names, companies, and addresses with a quote.
 
 **Acceptance criteria:**
-- [ ] Code refuses a quote that is not in the text. A long document goes in units, with a coverage check.
-- [ ] The person sees that the original text goes to the model, and starts the step.
-- [ ] A set of made-up submissions gives the found and the missed values. The result is in `docs/model-results.md`.
+- [x] Code refuses a quote that is not in the text. A long document goes in units, with a coverage check.
+- [x] The person sees that the original text goes to the model, and starts the step.
+- [x] A set of made-up submissions gives the found and the missed values. The result is in `docs/model-results.md`.
 
 **Verification:**
-- [ ] The form, prompt, and parser tests pass.
+- [x] The form, prompt, and parser tests pass.
 - [ ] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 12, Task 38
@@ -1160,6 +1160,10 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 #### Task 43: The review and the clean copy
 
 **Description:** Points 3 to 6 of the same section. Code replaces each value. The person reviews the original beside the clean copy, then downloads it.
+
+**Notes from Task 42:**
+- One place can go across table cells or rows, such as "Jane |\n| Penworth". A plain replacement then breaks the table.
+- The quote of one letter, such as "B" for a person, also takes the letter in "Class B" and "Plan B". The person must be able to refuse one place.
 
 **Acceptance criteria:**
 - [ ] The person can add, change, or refuse a replacement. The same value gets the same new value.

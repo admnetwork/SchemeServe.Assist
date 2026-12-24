@@ -1,7 +1,8 @@
 import type { CheckedMapping } from "../ingest/check-mapping";
 import { CLIENT_TYPES, COVER_FIELD_LABELS, COVER_FIELDS, foldWhiteSpace, QUOTE_PIECE_SEPARATOR, quoteMatcher, quotePieces, type ClientType, type CoverField, type Destination, type Disposition, type Mapping, type MappedValue } from "../ingest/facts";
 import { upper } from "../ingest/rule-match";
-import { quoteScope, type QuoteType, type ScopedQuestion } from "../ingest/set-behaviour";
+import { quoteScope, setBehaviour, type QuoteType, type ScopedQuestion } from "../ingest/set-behaviour";
+import { isPlainTick, tickAnswer } from "../ingest/tick-box";
 import { plainText } from "../change/system-id-references";
 import { compositeSuffixes, parseControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
@@ -154,10 +155,7 @@ type Compared = {
 };
 
 // isAsked: the ingestion found the question, gave it no value, and asks the person.
-// isTickText: the ingestion gives Yes for a tick box. Core has "checked" for a tick, and it does not read Yes as one: a text
-// rule compares the whole text, and a true or false rule reads "true" only (../SchemeServe.Core, SchemeServe.QuoteApi,
-// DAL/ValidationData.cs:263, BLL/RuleEvaluationService.cs:315 and :427).
-export type ComparedAnswer = Compared & { state: "right" | "wrong" | "missing"; isAsked: boolean; isTickText: boolean };
+export type ComparedAnswer = Compared & { state: "right" | "wrong" | "missing"; isAsked: boolean };
 
 // Why an answer counts neither for the ingestion nor against it:
 // - proof: the document failed the proof of this answer, so its text can be wrong. proof gives the state.
@@ -286,6 +284,7 @@ export function compareAnswers(document: Presentation, checked: CheckedMapping, 
     });
   const keyOf = (item: SubmissionItem) => destinationKey(item.target.destination, aliases);
   const numbers = new Set(items.filter(({ kind }) => kind === "number").map(keyOf));
+  const ticks = new Set(setBehaviour(set, quoteType).pages.flatMap((page) => page.questions.filter(isPlainTick).map(({ name }) => fold(name))));
   const quotes = new Map(checked.facts.map((fact) => [fact.id, fact.quote]));
 
   // The value that the body has for a disposition, because code can give it another form. Null when the body does not have it.
@@ -309,8 +308,13 @@ export function compareAnswers(document: Presentation, checked: CheckedMapping, 
     if (disposition.state !== "mapped") return disposition;
     const key = destinationKey(disposition.destination, aliases);
     const sent = sentValue(disposition);
-    const value = numbers.has(key) ? mapValue(sent ?? disposition.value, plainNumber) : (sent ?? disposition.value);
-    const parts: [string | null, string][] = typeof value === "string" ? [[partOf(disposition.destination), value]] : Object.entries(value);
+    // The comparison uses the stored form of a tick box, and the page shows the word of the ingestion (tick-box.ts).
+    const isTick = ticks.has(questionOf(disposition.destination, aliases));
+    const stored = isTick && typeof disposition.value === "string" ? tickAnswer(disposition.value) : null;
+    const own = sent ?? stored ?? disposition.value;
+    const value = numbers.has(key) ? mapValue(own, plainNumber) : own;
+    const shown = isTick ? disposition.value : value;
+    const parts: [string | null, string][] = typeof shown === "string" ? [[partOf(disposition.destination), shown]] : Object.entries(shown);
     given.set(key, [...(given.get(key) ?? []), ...parts.map(([part, text]) => ({ part: part === null ? null : fold(part), answer: { value: text, quote: quotes.get(disposition.factId) ?? "", isSent: sent !== null } }))]);
     return { ...disposition, value };
   });
@@ -355,7 +359,7 @@ export function compareAnswers(document: Presentation, checked: CheckedMapping, 
     const expected = mapValue(typeof value === "string" ? value : Object.fromEntries(parts), item.kind === "number" ? plainNumber : (text) => text);
     const score = scoreFact({ label: item.label, destination, value: expected }, reply, aliases, NONE);
     const state = score.value ? "right" : compared.given.length > 0 ? "wrong" : "missing";
-    result.answers.push({ ...compared, state, isAsked: state === "missing" && reply.clarified.has(key), isTickText: state === "wrong" && value === "checked" && compared.given.every((one) => /^(?:yes|true)$/i.test(one.value.trim())) });
+    result.answers.push({ ...compared, state, isAsked: state === "missing" && reply.clarified.has(key) });
   }
 
   // The number that the document gives to the row at each place.

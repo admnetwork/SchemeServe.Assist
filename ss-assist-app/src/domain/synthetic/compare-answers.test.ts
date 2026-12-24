@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { col, page, propertyOwnersSet, q, setOf, yesNo } from "../../../test/property-owners-set";
+import { col, page, propertyOwnersSet, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { makeScenario } from "../../../test/synthetic";
 import { checkMapping } from "../ingest/check-mapping";
 import type { Destination, Disposition, Fact, MappedValue } from "../ingest/facts";
@@ -58,12 +58,12 @@ function documentOf(known: readonly Known[], over: Partial<Presentation> = {}): 
 }
 
 type Mapped = { quote: string; value: string; to?: Destination; as?: MappedValue; disposition?: Disposition };
-function compare(document: Presentation, mapped: readonly Mapped[], notRead: string[] = []) {
+function compare(document: Presentation, mapped: readonly Mapped[], notRead: string[] = [], set = SET) {
   const facts = mapped.map(({ quote, value }, index): Fact => ({ id: `f${index + 1}`, topic: "t", label: "l", value, source: "submission", quote }));
   const dispositions = mapped.map(
     ({ to, as, value, disposition }, index): Disposition => (disposition ? { ...disposition, factId: `f${index + 1}` } : { factId: `f${index + 1}`, state: "mapped", destination: to!, value: as ?? value, conversion: "Made up" }),
   );
-  return compareAnswers(document, checkMapping({ facts, dispositions }, submissionText(document), SET, "FirstPremium"), SET, "FirstPremium", new Set(notRead));
+  return compareAnswers(document, checkMapping({ facts, dispositions }, submissionText(document), set, "FirstPremium"), set, "FirstPremium", new Set(notRead));
 }
 const states = (result: ReturnType<typeof compareAnswers>) => Object.fromEntries(result.answers.map(({ label, state }) => [label, state]));
 
@@ -99,11 +99,21 @@ describe("compareAnswers", () => {
     expect(states(compare(documentOf([TURNOVER]), [{ quote: "Turnover: 250000", value: "250000", to: question("Turnover"), as: "250000.00" }]))).toEqual({ Turnover: "right" });
   });
 
-  it("does not take Yes as right for a tick box, because Core knows a tick as the text checked", () => {
-    const document = documentOf([{ label: "Agreed", destination: question("Agree"), value: "checked", kind: "yes-no", text: "Agreed: Yes" }]);
-    const tick = (as: string) => compare(document, [{ quote: "Agreed: Yes", value: "Yes", to: question("Agree"), as }]).answers[0];
-    expect(tick("Yes")).toMatchObject({ state: "wrong", isTickText: true });
-    expect(tick("No")).toMatchObject({ state: "wrong", isTickText: false });
+  describe("a tick box", () => {
+    const AGREED: Known = { label: "Agreed", destination: question("Agree"), value: "checked", kind: "yes-no", text: "Agreed: Yes" };
+    const tick = (as: string, set = SET) =>
+      compare(documentOf([AGREED, ROOF]), [{ quote: "Agreed: Yes", value: "Yes", to: question("Agree"), as }, { quote: "Roof: Slate", value: "Slate", to: question("Roof") }], [], set);
+
+    it("compares the stored form, and shows the word of the ingestion", () => {
+      expect(tick("Yes").answers[0]).toMatchObject({ state: "right", given: [{ value: "Yes", isSent: true }] });
+      expect(tick("No").answers[0]).toMatchObject({ state: "wrong", given: [{ value: "No", isSent: false }] });
+    });
+
+    it("takes Yes as right also when the request does not have the answer", () => {
+      const [first, ...rest] = SET.questionPages;
+      const hidden = { ...SET, questionPages: [{ ...first!, questionTriggers: [show("Agree", rule("Roof", "EQUAL", "String", "Tile"))] }, ...rest] };
+      expect(tick("Yes", hidden).answers[0]).toMatchObject({ state: "right", given: [{ value: "Yes", isSent: false }] });
+    });
   });
 
   it("compares each part of a name, through the client type of its question", () => {

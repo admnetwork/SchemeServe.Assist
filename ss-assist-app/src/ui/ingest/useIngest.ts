@@ -11,11 +11,12 @@ import type { CoverField, Mapping } from "../../domain/ingest/facts";
 import { isPlaceholder, lookupOptions } from "../../domain/ingest/set-behaviour";
 import { manualRows, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
 import { acceptAllPicks, acceptClef, acceptConvention, acceptDerived, acceptPick, CLEF_THRESHOLD, resolveDecisions, undoPick, type ClefProposal, type Decision } from "../../domain/ingest/resolve";
+import { tickAnswer } from "../../domain/ingest/tick-box";
 import { checkConventions } from "../../domain/ingest/conventions";
 import { conventionSourceFor, type ConventionRead } from "./convention-sources";
 import { shownBecauseOf, withShownBecause, type ShownBecause } from "../../domain/ingest/shown-because";
 import type { DeriveRefusal } from "../../domain/ingest/derived";
-import { buildReview, factLocation, keepDecisions, lineText, openFactIds, optionLabels, withoutMarked, type DecisionRegistry, type QuoteSpan, type ReviewModel } from "../../domain/ingest/review";
+import { buildReview, factLocation, keepDecisions, lineText, openFactIds, optionLabels, tickText, withoutMarked, type DecisionRegistry, type QuoteSpan, type ReviewModel } from "../../domain/ingest/review";
 import { submissionSources, type Submission } from "../../domain/ingest/submission";
 import type { Source } from "../../domain/proposal";
 import { parseQuestionSet } from "../../domain/question-set/parse";
@@ -369,7 +370,7 @@ export function decisionView(
   switch (decision.kind) {
     case "misfit":
       // A value that code derived shows its calculation in place of the misfit note (T9f).
-      if (derived === null) notes.push(decision.control.kind === "no-options" ? decision.message : `The value ${decision.value} fits no option.`);
+      if (derived === null) notes.push(decision.control.kind === "no-options" ? decision.message : decision.control.kind === "tick" ? `The value is ${decision.value}. ${decision.message}` : `The value ${decision.value} fits no option.`);
       break;
     case "derive":
       if (derived === null) notes.push(decision.message);
@@ -422,7 +423,7 @@ export function decisionView(
   // Why a misfit or a gate has no proposal of Clef: a long list, or a Clef call that failed.
   if ((decision.kind === "misfit" || decision.kind === "gate") && clef === null) {
     if (decision.control.kind === "options" && isLongList(decision.control.options)) notes.push(DECISION_TEXT.longList);
-    else if (decision.kind === "misfit" && isTickMarks(decision.value)) notes.push(DECISION_TEXT.tickMarks);
+    else if (decision.kind === "misfit" && decision.control.kind !== "tick" && isTickMarks(decision.value)) notes.push(DECISION_TEXT.tickMarks);
     else if (decision.clefRefused !== null) notes.push(CLEF_REFUSED_TEXT[decision.clefRefused]);
     else if (context.clefFailed.has(decision.key)) notes.push(MAPPING_TEXT.clefFailed);
   }
@@ -454,7 +455,8 @@ export function decisionView(
     convention,
     labels: decision.formName === null ? undefined : context.labels.get(fold(decision.formName)),
     // A conflict of a misfit and a fitted answer has no values to offer, so the row shows every option (review R1 of 9q).
-    choices: decision.kind === "conflict" && decision.values.length > 0 ? decision.values : undefined,
+    // A tick box has its own control for its two states.
+    choices: decision.kind === "conflict" && decision.control.kind !== "tick" && decision.values.length > 0 ? decision.values : undefined,
     ...(decision.kind === "answers" ? { picks: decision.picks.map((pick) => pickRow(pick, context.labels)) } : {}),
     ...(decision.shownBecause === undefined ? {} : { because: becauseOf(decision.shownBecause, context) }),
     ...(issueFacts.length === 0 ? {} : { issueFacts }),
@@ -465,6 +467,8 @@ export function decisionView(
 function pickRow(pick: Extract<Decision, { kind: "answers" }>["picks"][number], labels: ReadonlyMap<string, ReadonlyMap<string, string>>): PickRow {
   const own = pick.formName === null ? undefined : labels.get(fold(pick.formName));
   const shown = (value: string) => own?.get(value) ?? value;
+  // The accepted answer of a tick box is the stored form of the model's word, so the row shows that word.
+  const given = (value: string) => (tickAnswer(pick.value) === value ? pick.value : tickText(shown(value)));
   return {
     key: pick.key,
     name: pick.name,
@@ -475,7 +479,7 @@ function pickRow(pick: Extract<Decision, { kind: "answers" }>["picks"][number], 
     state: pick.state,
     issue: pick.issue,
     done: pick.done,
-    given: pick.given.length === 0 ? null : pick.given.map((answer) => shown(answer.value)).join(", "),
+    given: pick.given.length === 0 ? null : pick.given.map((answer) => given(answer.value)).join(", "),
     parts: pick.parts,
   };
 }
@@ -1188,7 +1192,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     }
   }, [loaded, rows, decisions, clientOf, readLookup]);
 
-  // An answer of the person. An empty answer removes it, so the default counts again.
+  // An answer of the person. An empty answer removes it, so the default counts again. For a tick box, an empty answer
+  // says that the box is not ticked. It stays in the draft, so a tick of the default, the case, or a fact does not count.
   const answer = useCallback((name: string, value: string) => {
     const key = name.toLowerCase();
     const part = partsRef.current.find((item) => item.name.toLowerCase() === key);
@@ -1199,7 +1204,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     }
     setDraft((current) => {
       const next = new Map(current);
-      if (value === "") next.delete(name);
+      if (value === "" && part?.control.kind !== "tick") next.delete(name);
       else next.set(name, { value, source: "person" } satisfies DraftAnswer);
       return next;
     });

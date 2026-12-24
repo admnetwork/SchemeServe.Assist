@@ -6,6 +6,7 @@ import type { RowPart } from "./manual-rows";
 import { visionMarkOf, type VisionMark, type VisionPage } from "./page-vision";
 import { closedOf, type Closed, type Decision } from "./resolve";
 import { upper } from "./rule-match";
+import { isPlainTick, NOT_TICKED } from "./tick-box";
 import { optionLabels, setBehaviour, type QuestionBehaviour, type QuoteType } from "./set-behaviour";
 
 // The model of the facts review (slice 5 Task 10, artboards S03 and S04): the counts of the summary line, the stable
@@ -221,10 +222,16 @@ function shownValue(value: MappedValue, name: string | null, labels: ReadonlyMap
   return (name === null ? undefined : labels.get(fold(name))?.get(value)) ?? value;
 }
 
+// The text of an empty answer that closes a decision. Only a tick box that is not ticked gives one (closedOf).
+export const NOT_TICKED_TEXT = "Not ticked";
+export function tickText(value: string): string {
+  return value === NOT_TICKED ? NOT_TICKED_TEXT : value;
+}
+
 // The value of a closed decision as a person reads it: an option shows its label. A decision of more than one part
 // shows each part with its name (Task 9z). labels holds the option labels of the question.
 export function closedValue(closed: Closed, labels: ReadonlyMap<string, string> | undefined): string {
-  const shown = (value: string) => labels?.get(value) ?? value;
+  const shown = (value: string) => labels?.get(value) ?? tickText(value);
   if (closed.answers.length === 1) return shown(closed.answers[0]!.value);
   return closed.answers.map((answer) => `${answer.name} = ${shown(answer.value)}`).join(", ");
 }
@@ -232,7 +239,7 @@ export function closedValue(closed: Closed, labels: ReadonlyMap<string, string> 
 // The value of a closed "answers" decision (Task 9aa): each accepted answer with its name, and an option with its label.
 // "" when the person accepted no answer.
 export function answersValue(closed: Closed, labels: ReadonlyMap<string, ReadonlyMap<string, string>>): string {
-  return closed.answers.map((answer) => `${answer.name} = ${labels.get(fold(answer.name.replace(/_Row#?\d+$/i, "")))?.get(answer.value) ?? answer.value}`).join(", ");
+  return closed.answers.map((answer) => `${answer.name} = ${labels.get(fold(answer.name.replace(/_Row#?\d+$/i, "")))?.get(answer.value) ?? tickText(answer.value)}`).join(", ");
 }
 
 // The value that the body sends for a part of a fact: the answer of the check, else the mapped value. The check can
@@ -387,7 +394,8 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
         formName: question?.name ?? null,
         // A cover date that no question takes shows the name of its field (Task 9ad).
         questionText: question?.text ?? (part.destination.kind === "cover" ? COVER_FIELD_LABELS[part.destination.field] : null),
-        value: shownValue(sent, question?.name ?? null, labels),
+        // A tick box shows the value of the model, such as "Yes", because the quote shows it. The body has the stored form.
+        value: shownValue(question !== null && isPlainTick(question) ? part.value : sent, question?.name ?? null, labels),
         conversion: part.conversion ?? null,
         changedByYou: changed.has(fact.id),
         ...(!toNumber && part.conversion !== undefined && foldWhiteSpace(part.conversion) === GATE_YES_CONVERSION ? { noAmountQuestion: true as const } : {}),
