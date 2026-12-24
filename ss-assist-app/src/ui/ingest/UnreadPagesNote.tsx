@@ -1,5 +1,5 @@
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
-import { VISION_CALL_LIMIT_MS, type PageRead, type UncheckedReason, type VisionFailure } from "./page-vision-run";
+import type { PageRead, UncheckedReason, VisionFailure } from "./page-vision-run";
 import { WorkingLine } from "../parts/WorkingLine";
 
 // The note of the pages of a PDF that Assist could not read (slice 5 Task 18b), before the decisions. The text has no
@@ -24,7 +24,6 @@ export const UNREAD_PAGES_TEXT = {
 } as const;
 
 const FAILURE_TEXT: Readonly<Record<Exclude<VisionFailure, "box-check">, string>> = {
-  "timed-out": `The vision model gave no reply in ${VISION_CALL_LIMIT_MS / 1000} s.`,
   render: "Assist could not make an image of the page.",
   "image-too-large": "The image of the page is too large to send.",
   failed: "The model call failed.",

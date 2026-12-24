@@ -1,6 +1,6 @@
 import type { FetchLike } from "../../client/auth";
 import { fileSections, type BundleFile, type FileSection } from "../../domain/ingest/file-bundle";
-import { judgePage, mergeVisionPages, PAGE_IMAGE_MAX_CHARS, VISION_CALL_LIMIT_MS, type UncheckedReason, type VisionPage, type VisionRead } from "../../domain/ingest/page-vision";
+import { judgePage, mergeVisionPages, PAGE_IMAGE_MAX_CHARS, type UncheckedReason, type VisionPage, type VisionRead } from "../../domain/ingest/page-vision";
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
 import { characterCount, SUBMISSION_MAX_CHARACTERS, type Submission } from "../../domain/ingest/submission";
 import { inPool, sendAct } from "./mapping-run";
@@ -13,8 +13,9 @@ import type { OpenPageImages } from "./page-render";
 //    for one request only. The body holds the image and the option words of the page. It holds no file name and no
 //    page number.
 // 4. Code checks each reply against the option words of the page and the state of each box (page-vision.ts). A reply
-//    that misses an option word, gives another state, does not parse, or comes after VISION_CALL_LIMIT_MS, and a model
-//    error, leave the page not read. Nic's decision of 2026-11-28: a page is "read" only when code checked each box of
+//    that misses an option word, gives another state, or does not parse, and a model error, leave the page not read. A page
+//    call has no time limit (Nic, 2026-12-24). The person can stop the job, and then each call stops.
+//    Nic's decision of 2026-11-28: a page is "read" only when code checked each box of
 //    it. A page with no text layer, with no box, or with a box of no known state or no option word is "unchecked".
 // 5. The text of each page read goes into the submission at the place of the page, under a header that says the vision
 //    model read it. The caller starts the mapping only after this job ends, so the facts come from the full text.
@@ -25,9 +26,6 @@ import type { OpenPageImages } from "./page-render";
 // header leaves the pages of that file not read. Each page of the progress names its file.
 
 export const VISION_PARALLEL_LIMIT = 2;
-
-// The time limit of one page call (VISION_CALL_LIMIT_MS of page-vision.ts). A page call past it stays not read.
-export { VISION_CALL_LIMIT_MS };
 
 // The progress of one page. unchecked: read, with no text layer to check against.
 export type PageReadStatus = "waiting" | "reading" | "read" | "unchecked" | "not-read";
@@ -41,7 +39,6 @@ export type VisionFailure =
   | "rate-limited"
   | "unreadable"
   | "box-check"
-  | "timed-out"
   | "too-long"
   | "session-ended"
   | "forbidden"
@@ -235,23 +232,6 @@ async function readPdfPages(input: VisionInput, maxCharacters: number): Promise<
   const done: VisionRead[] = [];
   // The session ends once, though more than one page call gets a 401.
   let ended = false;
-  // One page call, stopped after VISION_CALL_LIMIT_MS or on the abort of the job.
-  const callPage = async (body: Record<string, unknown>) => {
-    const own = new AbortController();
-    const stop = () => own.abort();
-    signal.addEventListener("abort", stop);
-    let late = false;
-    const timer = setTimeout(() => {
-      late = true;
-      own.abort();
-    }, VISION_CALL_LIMIT_MS);
-    try {
-      return { reply: await sendAct(send, body, own.signal), late };
-    } finally {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", stop);
-    }
-  };
   const original = submission.original;
   const images = original === undefined ? null : await input.open(original).catch(() => null);
   if (!live()) {
@@ -269,9 +249,8 @@ async function readPdfPages(input: VisionInput, maxCharacters: number): Promise<
         if (rendered === null) return set(index, { status: "not-read", failure: "render" });
         if (rendered.image.length > PAGE_IMAGE_MAX_CHARS) return set(index, { status: "not-read", failure: "image-too-large" });
         // The body holds the words only. The states stay in the browser, so that the model cannot copy them.
-        const { reply, late } = await callPage({ task: "read-page", image: rendered.image, options: rendered.options.map((option) => option.word) });
+        const reply = await sendAct(send, { task: "read-page", image: rendered.image, options: rendered.options.map((option) => option.word) }, signal);
         if (!live()) return;
-        if (late) return set(index, { status: "not-read", failure: "timed-out" });
         if (reply === null) return set(index, { status: "not-read", failure: "failed" });
         if (reply.status !== 200) {
           const failure = failureOf(reply.status);
