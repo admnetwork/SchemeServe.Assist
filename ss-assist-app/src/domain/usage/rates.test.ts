@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RATES, USD_PER_1000_NEURONS, neuronsOf } from "./rates";
+import { RATES, USD_PER_1000_NEURONS, neuronsOf, usdOf } from "./rates";
 
 // The neurons per M tokens of the Workers AI pricing page, read on 2026-12-24
 // (docs/specs/doing/slice-14-usage-cost-logging.md, Cloudflare prices).
@@ -21,6 +21,10 @@ describe("RATES", () => {
       "@cf/zai-org/glm-5.3",
     ]);
   });
+});
+
+it("gives the USD of a number of neurons", () => {
+  expect(usdOf(2000)).toBeCloseTo(0.022, 9);
 });
 
 describe("neuronsOf", () => {

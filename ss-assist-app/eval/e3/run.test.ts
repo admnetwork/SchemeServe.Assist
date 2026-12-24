@@ -714,6 +714,28 @@ describe("runCommand, the eval:e3 command offline", () => {
     expect(() => parseRunArgs(["--score", "/run"])).toThrow(/e3/);
   });
 
+  it("gives the tokens, the cost, and the waiting time of each case, and the same figures with --score", async () => {
+    const GLM_ONLY = [...ARGS, "--methods", "response_format:strict-on"];
+    const { io, files } = harness(expectedStep);
+    await runCommand(parseRunArgs(GLM_ONLY), "/run", io);
+    // Known figures: each call takes 1 s, and unit 1 of the first case failed one time before.
+    const first = cases.cases[0]!.id;
+    const lines = readLines(files.get("/run/e3.jsonl")!).map((line) => ({ ...line, model: "@cf/zai-org/glm-5.3", durationMs: 1000, attemptDurationsMs: [1000], promptTokens: 1000, completionTokens: 100 }));
+    const { value: _value, promptTokens: _in, completionTokens: _out, ...failed } = lines.find(({ caseId }) => caseId === `${first}~unit-1`)!;
+    files.set("/run/e3.jsonl", [{ ...failed, error: "unavailable" }, ...lines].map((line) => JSON.stringify(line)).join("\n"));
+    await runCommand(parseRunArgs(GLM_ONLY), "/run", io);
+    const text = files.get("/run/e3-summary.json")!;
+    const { measures } = JSON.parse(text) as E3Summary;
+    expect(measures.map(({ configuration }) => configuration)).toEqual(["response_format:strict-on"]);
+    const units = plan.glm.filter(({ caseId }) => caseId === first).length;
+    const own = measures[0]!.cases[0]!;
+    expect(own).toMatchObject({ id: first, calls: units + 2, callsWithNoTokens: 1, tokensIn: 1000 * (units + 1), tokensOut: 100 * (units + 1), usd: null, waitSeconds: 1 + 1 + 5 + 1 });
+    expect(measures[0]!.cases).toHaveLength(cases.cases.length);
+    expect(measures[0]!.total).toMatchObject({ calls: lines.length + 1, tokensIn: 1000 * lines.length, longestWaitSeconds: 8 });
+    await runCommand(parseRunArgs([...GLM_ONLY, "--score", "/run"]), "/again", io);
+    expect(files.get("/again/e3-summary.json")).toBe(text);
+  });
+
   it("scores the cases with the same inputs, from more than one folder, and names the other cases", async () => {
     const CLEAN = [...ARGS, "--methods", "response_format:strict-on", "--clean", "yes"];
     const noFacts = (caseId: string) => (caseId.endsWith("~extract") ? { reply: choicesReply(JSON.stringify({ facts: [] })) } : undefined);
