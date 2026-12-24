@@ -159,6 +159,11 @@ const guid = matches(GUID);
 const count = wholeIn(0, USAGE_NUMBER_MAX);
 // The ids of the ss_access token are whole numbers from 1 to the largest 32-bit integer (src/worker/access.ts:133).
 const id = wholeIn(1, 2147483647);
+
+// The checks of a job id and of a browser number. The grammar of X-Assist-Job uses them too (job-context.ts).
+export const isGuid = (value: unknown): value is string => guid(value);
+export const isUsageNumber = (value: unknown): value is number => count(value);
+
 const httpStatus = wholeIn(100, 599);
 
 // A time or a date that reads back to the same text, so that 2026-02-30 fails.

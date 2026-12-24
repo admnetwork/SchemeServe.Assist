@@ -5,6 +5,7 @@
 
 import type { EnvironmentName } from "../../domain/environments";
 import { MODEL_TASKS, type ConversionEvent, type ConversionOutcome, type FileKind, type ModelCallEvent, type ModelTask } from "../../domain/usage/event";
+import type { JobContext } from "../../domain/usage/job-context";
 import { neuronsOf, RATES, type RatedModel } from "../../domain/usage/rates";
 import { workflowOfTask } from "../../domain/usage/workflow";
 import type { ModelCallReport } from "../model";
@@ -45,7 +46,8 @@ function isModelTask(task: string | undefined): task is ModelTask {
 }
 
 // Make the collector at the start of the route, because wallMs starts here.
-export function usageCollector(owner: UsageOwner, clock: () => number = Date.now): UsageCollector {
+// source is the owner, and the job when the browser sent a good X-Assist-Job header. Each event gets both.
+export function usageCollector(source: UsageOwner & Partial<JobContext>, clock: () => number = Date.now): UsageCollector {
   const started = clock();
   const calls: Call[] = [];
   const measures: RouteMeasures = {};
@@ -63,7 +65,7 @@ export function usageCollector(owner: UsageOwner, clock: () => number = Date.now
         eventId: crypto.randomUUID(),
         startedAt: new Date(endedAt - durationMs).toISOString(),
         endedAt: new Date(endedAt).toISOString(),
-        ...owner,
+        ...source,
         status,
         durationMs,
         wallMs,

@@ -48,6 +48,8 @@ import { isLongList } from "../../domain/ingest/long-lists";
 import { namedLookupIds } from "../../domain/ingest/mapping-context";
 import { withoutNeverShown } from "../../domain/ingest/never-show";
 import { setBehaviour } from "../../domain/ingest/set-behaviour";
+import type { JobContext } from "../../domain/usage/job-context";
+import { openJob, withJob } from "../usage/job";
 import { convertFile, type ConvertResult } from "./convert-file";
 import type { ConvertKind } from "../../domain/ingest/submission";
 import { unreadBlock } from "../../domain/ingest/pdf-layout";
@@ -486,6 +488,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const mounted = useRef(false);
   // The controller of the model calls of the current submission. Remove, a change of scheme, and a new drop abort it.
   const abort = useRef<AbortController | null>(null);
+  // The usage job of the current submission (slice 14 Task 10). Each act call of the submission sends it, also a retry
+  // and a late Clef call. Its characters are those of the text that the model gets.
+  const job = useRef<JobContext | null>(null);
   // The decision keys that got a Clef call after the review opened.
   const askedLate = useRef(new Set<string>());
   const endedRef = useRef(onSessionEnded);
@@ -506,6 +511,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     token.current += 1;
     abort.current?.abort();
     abort.current = null;
+    job.current = null;
     askedLate.current = new Set();
     checkNumber.current += 1;
     requested.current = new Map();
@@ -901,7 +907,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         ]),
       );
       const outcome = await runMapping({
-        send: fetch,
+        send: withJob(fetch, job.current),
         submission: submission.text,
         formFieldValues: submission.formFieldValues,
         set,
@@ -931,10 +937,11 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   );
 
   // Converts a PDF or a DOCX to text through the Worker (slice 5 Task 18). The drop then starts on the text.
+  // dropJob is the job of the drop. A conversion starts before its submission does, so the drop gives the job.
   // A 401 ends the session, as each other call does.
   const convert = useCallback(
-    async (file: File, kind: ConvertKind): Promise<ConvertResult> => {
-      const result = await convertFile(fetch, file, kind);
+    async (file: File, kind: ConvertKind, dropJob?: JobContext): Promise<ConvertResult> => {
+      const result = await convertFile(withJob(fetch, dropJob), file, kind);
       if (!result.ok && result.reason === "session-ended") endedRef.current();
       return result;
     },
@@ -946,10 +953,12 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // With adjust, the load is for an adjustment of that case (slice 5 Task 16): :initialise with quoteType=Adjustment,
   // or with quoteType=Renewal for a renewal (slice 5 Task 17),
   // and the answers of the case's latest record, which the open of the case read. The check lays them over the defaults.
+  // ownJob is the job of the drop. A start with none, such as the sample, opens one.
   const start = useCallback(
-    async (submission: Submission, mode: StartMode = "model", adjust: AdjustTarget | null = null) => {
+    async (submission: Submission, mode: StartMode = "model", adjust: AdjustTarget | null = null, ownJob?: JobContext) => {
       if (schemeId === undefined) return;
       clear();
+      job.current = ownJob ?? openJob({ browserInputKind: submission.kind, browserInputChars: submission.characters });
       lastAdjust.current = adjust;
       const own = token.current;
       const controller = new AbortController();
@@ -961,7 +970,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       const vision =
         mode === "model" && wantsVision(submission)
           ? readUnreadPages({
-              send: fetch,
+              send: withJob(fetch, job.current),
               submission,
               open: (file) => openPageImages(file),
               signal: controller.signal,
@@ -1054,6 +1063,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
             if (result === "error") return fail(INGEST_TEXT.unexpected);
             if (result === null) return;
             mapped = result.submission;
+            if (job.current !== null) job.current = { ...job.current, browserInputChars: mapped.characters };
             setPageReads(result.reads);
             setSources((current) => [...submissionSources(mapped, environment, readAt), ...current.slice(submissionSources(submission, environment, readAt).length)]);
             if ((mapped.visionPages ?? []).length === 0 && noPageRead(mapped)) {
@@ -1097,7 +1107,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     });
     if (asks.length === 0) return;
     for (const ask of asks) askedLate.current.add(ask.decision.key);
-    void runClef({ send: fetch, signal: controller.signal, current: () => isCurrent(own), asks }).then((result) => {
+    void runClef({ send: withJob(fetch, job.current), signal: controller.signal, current: () => isCurrent(own), asks }).then((result) => {
       if (!isCurrent(own)) return;
       setState((current) => {
         if (current.kind !== "ready" || current.review === null || current.review.run === undefined) return current;
@@ -1185,7 +1195,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       const inFlight = retryingRef.current;
       inFlight.add(unitId);
       setRetrying((current) => new Set(current).add(unitId));
-      const outcome = await retryUnit({ send: fetch, signal: controller.signal, run, unitId });
+      const outcome = await retryUnit({ send: withJob(fetch, job.current), signal: controller.signal, run, unitId });
       inFlight.delete(unitId);
       // A stale reply clears the flag too, so the button never stays disabled.
       setRetrying((current) => {
@@ -1272,9 +1282,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
 
   const startSample = useCallback(() => void start(sampleSubmission(), { mapping: SAMPLE_MAPPING, clef: SAMPLE_CLEF }), [start]);
 
-  // The manual form on the submission of a failed model step, with no model call.
+  // The manual form on the submission of a failed model step, with no model call. The submission keeps its job.
   const startByHand = useCallback(() => {
-    if (state.kind === "failed") void start(state.submission, "manual", lastAdjust.current);
+    if (state.kind === "failed") void start(state.submission, "manual", lastAdjust.current, job.current ?? undefined);
   }, [state, start]);
 
   // Run again on a new business quote request (slice 5 Task 24). It reads :initialise again, so the check gets a new

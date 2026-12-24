@@ -1315,7 +1315,7 @@ describe("the job of an ingestion", () => {
     const calls = jobCalls(api).slice(first);
     expect(calls.filter((call) => call.task === "read-page")).toHaveLength(2);
     expect(ids(calls)).toHaveLength(1);
-    for (const call of calls) expect(call.input).toMatch(new RegExp(`^kind=pdf;bytes=${file.size};pages=5;chars=[1-9]\\d*;files=1$`));
+    for (const call of calls) expect(call.input).toMatch(new RegExp(`^kind=pdf;bytes=${file.size};pages=7;chars=[1-9]\\d*;files=1$`));
   });
 
   it("pasted text gets a job of its own, with no count of files", async () => {

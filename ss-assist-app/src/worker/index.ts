@@ -1,4 +1,5 @@
 import { ENVIRONMENTS, environmentFromHostname, isEnvironmentName } from "../domain/environments";
+import { JOB_HEADER, parseJobContext } from "../domain/usage/job-context";
 import { checkAccess, isLocalDev, type AccessAllowed } from "./access";
 import { API_PATH, isApiPath, json, text, withPrivateCache, withSecurityHeaders } from "./headers";
 import { loadAccessConfig, type KeyEnv } from "./keys";
@@ -26,10 +27,12 @@ const USAGE_EVENT_HEADER = "X-Assist-Usage-Event";
 // undefined when there is no event or the user has no site. With the off-switch on, it still gives the id.
 type Usage = { collector: UsageCollector; report(status: number, responseBytes: number): string | undefined };
 
-function usageOf(env: Env, access: AccessAllowed, host: string, ctx: WaitContext): Usage | undefined {
+function usageOf(env: Env, access: AccessAllowed, host: string, jobHeader: string | null, ctx: WaitContext): Usage | undefined {
   if (!isEnvironmentName(access.environment)) return undefined;
   const { userId, accountId, environment } = access;
-  const collector = usageCollector({ siteId: accountId ?? 0, userId, environment, host });
+  // A header that does not parse gives an event with no job. It never refuses the request.
+  const job = parseJobContext(jobHeader);
+  const collector = usageCollector({ siteId: accountId ?? 0, userId, environment, host, ...job });
   return {
     collector,
     report(status, responseBytes) {
@@ -110,7 +113,7 @@ export default {
     }
 
     // Local dev mode has no verified site and no verified user, so it measures nothing.
-    const usage = access === "local" || ctx === undefined ? undefined : usageOf(env, access, url.host, ctx);
+    const usage = access === "local" || ctx === undefined ? undefined : usageOf(env, access, url.host, request.headers.get(JOB_HEADER), ctx);
     const reply = api(request, env, url.pathname, access, usage);
     // The browser can leave during a long model call, and the platform can then cancel the request. The neurons are
     // spent, so hold the request open for the call and its event. The platform gives at most 30 s more.
