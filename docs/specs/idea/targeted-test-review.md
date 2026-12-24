@@ -52,7 +52,7 @@ The finder cannot see a mock that is the only thing tested, or an important beha
 |---|---|---|---|---|
 | 2026-12-24 | `computed-expected`, batch 1 | 42 | 9 | 0 |
 | 2026-12-24 | `computed-table` and part of `loop-no-count`, by two automatic guards | all test files | 0 | 0 |
-| 2026-12-24 | `loop-no-count`, by a recorder of the checks that never ran | 430 files | 2 | 0 |
+| 2026-12-24 | `loop-no-count`, by a recorder of the checks that never ran | 430 files | 1 | 0 |
 
 A gap is a place where a break of the product function passed each related test. Batch 1 covered the writes, ids, ratings, usage figures, and refusal messages. Its gaps were the key of a rating strip, the codes of the import reasons, and the check of an answer against another section. The other six were refusal messages of a quote request. Each one now has a literal expected value, and each break now fails a test.
 
@@ -60,7 +60,7 @@ The other 33 places were safe, and 26 of them have a break of the source as proo
 
 The second row is not a review of places. Two guards now run in each unit test (`docs/testing-patterns.md`, "Tests that check nothing"). No table was empty by mistake. 18 tests ran no assertion, and each one now has one. None of the 18 was a gap. Ten had a lookup that fails when the text is absent. Eight had a loop or a condition that finds nothing when the product is correct. The old form of four of these eight ran against a break of the product, and each one failed. The guard stays, because a new test with no assertion is more often an error.
 
-The third row is a recorder (`tools/test-review/idle.config.mjs`). It ran the 430 files in which a check can be skipped, with 24,377 checks and 1,188 loops. Only 30 checks never ran. 19 of the 21 loops with no item look at browser storage, and each one failed when the product wrote a key that is not permitted. Two cases had no test at all, and each one now has a test: a lookup row that is over the size limit alone, and one shared word more than the overlap of two recordings.
+The third row is a recorder (`tools/test-review/idle.config.mjs`). It ran the 430 files in which a check can be skipped, with 24,377 checks and 1,188 loops. Only 30 checks never ran. 21 loops had no item, and 19 of them look at browser storage. Each of the 19 failed when the product wrote a key that is not permitted. One case had no test at all, and it now has one: a lookup row that is over the size limit alone.
 
 These two results close `computed-table` and `loop-no-count`.
 
