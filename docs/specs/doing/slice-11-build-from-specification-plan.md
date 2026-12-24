@@ -903,6 +903,48 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
 **Files likely touched:** `src/domain/build/`, `src/worker/prompts/`, `src/worker/routes/act.ts`, `src/ui/build/`, `eval/e4/`.
 **Estimated scope:** L. Split it into the sections, the checklist call, and the evaluation.
 
+#### Task 36: Stream every model call
+
+Nic decided this on 2026-12-24: "This needs to be the way we do it." It comes before Task 35.
+
+**The cause:** each structured call waited for the complete reply. Workers AI stopped such a call after about 235 seconds, with no reply. Assist treated this as a limit of the platform. It comes from our design, because it applies only to a call that does not stream.
+
+**The proof, 2026-12-24:** the call of Task 34 failed at 235 s. The same request with `stream: true` ended normally after 321 s. A property section ended after 292 s. Both used `response_format` with `strict: true`, and both replies were complete and valid JSON. The longest silence between two parts was 0.3 s.
+
+**Description:** The adapter streams each chat model call and collects the reply. Code checks the complete reply, as before. The Worker also keeps the connection to the browser open during a long call. No part of Assist holds a time limit of a provider. A later provider, such as Claude through Azure Foundry, follows the same rule behind the same adapter.
+
+**Acceptance criteria:**
+- [ ] Each structured call streams, with the same prompt, schema, and effort as before.
+- [ ] A stream that breaks is an error. A part of a reply never counts as a complete reply.
+- [ ] A call of more than 5 minutes reaches the browser through the UI Worker and the API Worker.
+- [ ] When the person stops, or the browser leaves, the model call stops too.
+- [ ] No code, rule, or current design names 235 seconds as a limit. The test records keep their measures, with a note.
+- [ ] The E4 gate and the E3 runs give results that are not worse.
+
+**Dependencies:** none. Tasks 34 and 35 use it.
+**Estimated scope:** M.
+
+#### Task 37: Measure again the choices that came from the time limit
+
+Nic asked for this on 2026-12-24, so that no old choice holds Assist back. Each row needs a measure of quality, time, and cost before a change.
+
+| Choice | Where | Question |
+|---|---|---|
+| Ingestion runs at the effort `high` | `MAPPING_EFFORT` in `src/worker/routes/act.ts` | Does `max` give better results now? Nic decides the effort. |
+| A mapping unit has at most 40 questions | `UNIT_MAX_QUESTIONS` in `src/domain/ingest/units.ts` | Are larger units better? Units run in parallel, so units stay. |
+| Long lists go to a separate step | `src/domain/ingest/long-lists.ts` | Is the split still right for quality and cost? |
+| A part of the search for personal data has 8,000 characters | `PART_CHARS` in `src/domain/privacy/find.ts` | Does a larger part find more or fewer names? |
+| A made-up section has at most 20 answers | `MAX_SECTION_ITEMS` in `src/domain/synthetic/submission-items.ts` | Can it be larger? |
+| `tools` with `strict: true` is not in use | [Model Results](../../model-results.md) | Does it finish when it streams? |
+| One call for each section of a specification | `src/domain/build/` | It stays, for the check of each section and for parallel work. Measure sections at the same time, for a shorter build. |
+
+**Acceptance criteria:**
+- [ ] Each row has a measure and a decision in Model Results.
+- [ ] Nic decides each change of effort.
+
+**Dependencies:** Task 36. The rows of ingestion, personal data, and made-up submissions belong to slices 5 and 13. Agree each one with the session of that slice.
+**Estimated scope:** M.
+
 ### Checkpoint 5: Specification build
 - [ ] Tests pass, the build is clean.
 - [ ] Success criteria 6 and 7 of the spec.
