@@ -527,7 +527,7 @@ describe("Confirm and save", () => {
     await openScheme();
     await proposalReady();
     await confirmAndWait();
-    for (const [key] of setItem.mock.calls) expect(key).toBe(PANEL_SIZES_KEY);
+    expect(setItem.mock.calls.map(([key]) => key).filter((key) => key !== PANEL_SIZES_KEY)).toEqual([]);
   });
 
   it("stops the wait for the lookups when the person opens another version, so the composer is free", async () => {
