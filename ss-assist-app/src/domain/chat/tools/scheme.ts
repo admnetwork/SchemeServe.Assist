@@ -1,6 +1,6 @@
 import type { ParseIssue } from "../../question-set/parse";
 import { sourceText } from "../source-text";
-import { readArgs, type ChatTool, type OpenScheme, type ToolFailure, type ToolResult } from "../tool";
+import { readArgs, wholeNumber, type ChatTool, type OpenScheme, type ToolFailure, type ToolResult } from "../tool";
 
 // The tools that find and open a scheme.
 
@@ -8,7 +8,7 @@ import { readArgs, type ChatTool, type OpenScheme, type ToolFailure, type ToolRe
 const MAX_ID = 2_147_483_647;
 const VERSIONS = ["saved", "published"] as const;
 
-function failed(what: string, failure: ToolFailure): ToolResult {
+export function failed(what: string, failure: ToolFailure): ToolResult {
   const status = failure.status === undefined ? "" : `, status ${failure.status}`;
   return {
     state: "failed",
@@ -78,15 +78,16 @@ export const openScheme: ChatTool<{ schemeId: number; version: OpenScheme["versi
   parse(value) {
     const read = readArgs(value, ["schemeId", "version"]);
     if (!read.ok) return read;
-    const { schemeId, version: given } = read.fields;
+    const { version: given } = read.fields;
     const issues: ParseIssue[] = [];
-    const isId = typeof schemeId === "number" && Number.isInteger(schemeId) && schemeId >= 1 && schemeId <= MAX_ID;
+    const schemeId = wholeNumber(read.fields.schemeId);
+    const isId = schemeId !== undefined && schemeId >= 1 && schemeId <= MAX_ID;
     if (!isId) issues.push({ path: "$.schemeId", message: `expected an integer from 1 to ${MAX_ID}` });
     const version = given === undefined ? "saved" : VERSIONS.find((name) => name === given);
     if (version === undefined) issues.push({ path: "$.version", message: `expected one of ${VERSIONS.join(", ")}` });
     return isId && version !== undefined ? { ok: true, args: { schemeId, version } } : { ok: false, issues };
   },
-  blocked: () => "",
+  blocked: ({ openBlocked }) => openBlocked ?? "",
   async run({ schemeId, version }, { environment }, { reads, views }) {
     const record = await reads.getScheme(schemeId);
     // Core gives 404 for an id that does not exist, and 403 for a scheme that the person may not read.

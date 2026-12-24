@@ -24,6 +24,8 @@ export type OpenScheme = Readonly<{ schemeId: number; name: string; version: "sa
 export type ChatReads = Readonly<{
   findSchemes(text: string): Promise<ReadResult<FoundSchemes>>;
   getScheme(schemeId: number): Promise<ReadResult<Readonly<Record<string, unknown>>>>;
+  // The question set as Core sent it. The tool parses it.
+  getQuestionSet(schemeId: number, version: OpenScheme["version"]): Promise<ReadResult<unknown>>;
 }>;
 
 // The view actions that a tool can use. The UI gives them. They write nothing.
@@ -35,7 +37,9 @@ export type ChatViews = Readonly<{
 export type ChatPorts = Readonly<{ reads: ChatReads; views: ChatViews }>;
 
 // What the chat knows when a call comes. environment is the environment of the session, never an argument of a call.
-export type ChatState = Readonly<{ environment: EnvironmentName }>;
+// scheme is the open scheme of the page. openBlocked says why the chat must not open a scheme now, such as a proposal that
+// waits for Confirm. It is a fixed text of code, for the person and the model.
+export type ChatState = Readonly<{ environment: EnvironmentName; scheme?: OpenScheme; openBlocked?: string }>;
 
 // text goes to the model. line is the one line that the person sees, as plain text.
 // "refused": code did not accept the call. "failed": the call was good, but a read or a view failed.
@@ -73,7 +77,14 @@ export function readArgs(value: unknown, keys: readonly string[]): { ok: true; f
     return { ok: false, issues: [{ path: "$", message: "expected an object" }] };
   }
   if (Object.keys(value).some((key) => !keys.includes(key))) {
-    return { ok: false, issues: [{ path: "$", message: `expected only ${keys.join(", ")}` }] };
+    return { ok: false, issues: [{ path: "$", message: keys.length === 0 ? "expected no argument" : `expected only ${keys.join(", ")}` }] };
   }
   return { ok: true, fields: value as Record<string, unknown> };
+}
+
+// A whole number that is not negative, or undefined. GLM 5.3 sometimes sends a number as text (E6), so "123" is 123.
+// Digits only, with no sign, space, point, or zero in front. Each other type is refused.
+export function wholeNumber(value: unknown): number | undefined {
+  if (typeof value === "string") return /^(?:0|[1-9][0-9]{0,14})$/.test(value) ? Number(value) : undefined;
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
