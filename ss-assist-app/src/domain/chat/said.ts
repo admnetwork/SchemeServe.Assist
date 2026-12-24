@@ -1,10 +1,35 @@
 import { isTypedConfirm } from "../typed-confirm";
+import type { ChatTurnMessage } from "./request";
 
 // The words of the person for a scheme edit (slice 13 Task 16). Spec: docs/specs/doing/slice-13-chat-and-generation.md,
 // "The injection boundary".
-// The model can only point at an earlier message, by its first words. Code then takes the whole message from the conversation.
-// So no text of the model, a rule, an endorsement, a case, or a submission can go to the scheme edit as words of the person.
-// A message goes as a whole, because a part of it can say the opposite.
+// The model can only point at the message where the request starts, by its first words. Code then takes each message of the person
+// from that one to the last, as a whole. So no text of the model, a rule, an endorsement, a case, or a submission can go to the
+// scheme edit as words of the person. No message in between stays out, because it can take the request back.
+// One text of the model can go, and only as a separate part: the reply directly before the last message, when the person answers a
+// question in it, such as "1" or "the first one". Code takes it from the conversation. The page shows it above Confirm.
+
+// said has each message of the person, in order. replied is the text of the reply directly before the last one, as the page showed
+// it, with no tool result.
+export function conversationOf(messages: readonly ChatTurnMessage[]): { said: string[]; replied?: string } {
+  const places = messages.flatMap((message, at) => (message.role === "user" ? [at] : []));
+  const said = places.map((at) => messages[at].content);
+  const [before, last] = places.slice(-2);
+  if (last === undefined) return { said };
+  const texts = messages.slice(before + 1, last).flatMap((message) => (message.role === "assistant" && message.content.trim() !== "" ? [message.content] : []));
+  return texts.length === 0 ? { said } : { said, replied: texts.join("\n\n") };
+}
+
+const SHORT_ANSWER_WORDS = 3;
+
+// The model can forget to say that the last message answers its question. flag is what the model said. A short message after a
+// question then needs the flag, also the flag false. A number or a yes never goes without its question.
+export function needsQuestion(last: string, replied: string | undefined, flag: boolean | undefined): boolean {
+  if (flag === true || !replied?.includes("?")) return false;
+  const text = last.trim();
+  if (isTypedConfirm(text) || /^[\W_]*\d*[\W_]*$/.test(text)) return true;
+  return flag === undefined && text.split(/\s+/).length <= SHORT_ANSWER_WORDS;
+}
 
 export type Words = Readonly<{ ok: true; words: readonly string[] }> | Readonly<{ ok: false; reason: string; line: string }>;
 
@@ -14,8 +39,12 @@ const startOf = (text: string): string => flat(text).replace(/(?:…|\.{3,})$/, 
 
 const TEXT = {
   notSaid: {
-    reason: "The person wrote no message that starts with these words. earlier takes the first words of a message of the person, exactly as the person wrote them. If the person did not say it, ask the person to say it.",
+    reason: "The person wrote no message that starts with these words. from takes the first words of a message of the person, exactly as the person wrote them. If the person did not say it, ask the person to say it.",
     line: "Not done: the chat named words that you did not write.",
+  },
+  otherScheme: {
+    reason: "The person wrote that message before this scheme opened, so it can be about another scheme. Ask the person to write the request again for this scheme.",
+    line: "Not done: you wrote that message before you opened this scheme. Write the request again.",
   },
   manyMatch: {
     reason: "These words start more than one message of the person. Give more words of the message.",
@@ -27,18 +56,29 @@ const TEXT = {
   },
 } as const;
 
-// said has each message of the person, in order. The last one always goes, unless it is a typed yes.
-export function wordsOfPerson(said: readonly string[], earlier: readonly string[] = []): Words {
+export type WordsRequest = Readonly<{
+  // The first words of the message where the request starts. Without it, only the last message goes.
+  from?: string;
+  // True when the last message answers a question of the chat.
+  answers?: boolean;
+  // The place of the first message that belongs to the open scheme.
+  first?: number;
+}>;
+
+export function wordsOfPerson(said: readonly string[], { from, answers = false, first = 0 }: WordsRequest = {}): Words {
   const last = said.length - 1;
-  const texts = said.map(flat);
-  const places = new Set<number>(last < 0 ? [] : [last]);
-  for (const text of earlier) {
-    const start = startOf(text);
-    const found = start === "" ? [] : texts.flatMap((message, at) => (message.startsWith(start) ? [at] : []));
-    if (found.length === 0) return { ok: false, ...TEXT.notSaid };
+  let start = last;
+  if (from !== undefined) {
+    const texts = said.map(flat);
+    const begin = startOf(from);
+    const all = begin === "" ? [] : texts.flatMap((message, at) => (message.startsWith(begin) ? [at] : []));
+    if (all.length === 0) return { ok: false, ...TEXT.notSaid };
+    // The last message always belongs to the turn, and the page checks its scheme.
+    const found = all.filter((at) => at >= first || at === last);
+    if (found.length === 0) return { ok: false, ...TEXT.otherScheme };
     if (new Set(found.map((at) => texts[at])).size > 1) return { ok: false, ...TEXT.manyMatch };
-    places.add(found[found.length - 1]);
+    start = found[found.length - 1];
   }
-  const words = [...places].sort((a, b) => a - b).map((at) => said[at]).filter((text) => !isTypedConfirm(text));
-  return words.length === 0 ? { ok: false, ...TEXT.onlyYes } : { ok: true, words };
+  const words = last < 0 ? [] : said.slice(start);
+  return !answers && words.every(isTypedConfirm) ? { ok: false, ...TEXT.onlyYes } : { ok: true, words };
 }

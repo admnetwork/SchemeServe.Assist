@@ -563,12 +563,13 @@ function runModel(model: Model, request: ModelRequest): Promise<ModelReply | Act
 
 // The scheme-edit task. The body holds task, request, and context. It can hold previous: the record of the previous
 // proposal on the same scheme, with names only (slice 2a Task 9). It can hold listChanges: the system id changes of the
-// list items of a mixed request, with names only (slice 15 Task 5). It holds no other key.
-const SCHEME_EDIT_KEYS: readonly string[] = ["task", "request", "context", "previous", "listChanges"];
+// list items of a mixed request, with names only (slice 15 Task 5). It can hold answered: the question of the chat that the last
+// message of the request answers (slice 13 Task 16). It holds no other key.
+const SCHEME_EDIT_KEYS: readonly string[] = ["task", "request", "context", "previous", "listChanges", "answered"];
 
 async function schemeEdit(body: Record<string, unknown>, model: Model): Promise<ActResult> {
   if (Object.keys(body).some((key) => !SCHEME_EDIT_KEYS.includes(key)))
-    return bad("The scheme-edit body can hold only task, request, context, previous, and listChanges.");
+    return bad("The scheme-edit body can hold only task, request, context, previous, listChanges, and answered.");
   const { request } = body;
   if (typeof request !== "string" || !request.trim()) return bad("request must be text that is not empty.");
   if (request.length > MAX_MESSAGE_CHARS) return bad(`request can hold no more than ${MAX_MESSAGE_CHARS} characters.`);
@@ -591,7 +592,13 @@ async function schemeEdit(body: Record<string, unknown>, model: Model): Promise<
     listChanges = readList.listChanges;
   }
 
-  const messages = oneChangeMessages(context, request, previous, listChanges);
+  const { answered } = body;
+  if (Object.hasOwn(body, "answered")) {
+    if (typeof answered !== "string" || !answered.trim()) return bad("answered must be text that is not empty.");
+    if (answered.length > MAX_MESSAGE_CHARS) return bad(`answered can hold no more than ${MAX_MESSAGE_CHARS} characters.`);
+  }
+
+  const messages = oneChangeMessages(context, request, previous, listChanges, answered as string | undefined);
   if (estimatedTokens(messages) > MODEL_WINDOW_TOKENS) {
     return error(413, "too_large_for_model", "The question set is too large for one model call.");
   }

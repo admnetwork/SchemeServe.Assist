@@ -31,6 +31,7 @@ import { publishStepNumber, type WriteOperation, type WriteStep } from "../domai
 import { ruleStep } from "./rule-step";
 import { ratingStep } from "./rating-step";
 import { textStep } from "./text-step";
+import type { SentCheck } from "../domain/chat/tool";
 import { ACT_ROUTE, loopIssue, type FromChat, type Loop } from "./useLoop";
 import type { ReadAgain } from "./useOpenScheme";
 
@@ -84,7 +85,8 @@ function sentence(...parts: string[]): string {
 // status is the status of a reply from the act route that is not 200, when there is one.
 type Outcome =
   | { kind: "reply"; reply: SchemeEditReply }
-  | { kind: "failed"; reason: string; status?: number };
+  | { kind: "failed"; reason: string; status?: number }
+  | { kind: "refused"; reason: string };
 
 // The key of the subject of a record of the previous proposal: the environment, the session revision, and the scheme
 // (slice 2a Task 9). Only a Saved set takes a scheme edit, so the scheme also names the version.
@@ -186,7 +188,12 @@ async function failureReason(response: Response, elapsedMs: number): Promise<str
 // One call to the act route. It carries the request, the curated context, and the record of the previous proposal on the
 // same scheme when one exists (slice 2a Task 9), and no token. For a mixed request, request is the other words, and
 // listChanges are the system id changes of the list items (slice 15 Task 5).
-async function runAct(send: FetchLike, request: string, context: CuratedContext, previous?: PreviousProposal, listChanges?: readonly ChangeSystemId[], signal?: AbortSignal): Promise<Outcome> {
+async function runAct(send: FetchLike, request: string, context: CuratedContext, previous?: PreviousProposal, listChanges?: readonly ChangeSystemId[], { signal, answered, check }: { signal?: AbortSignal; answered?: string; check?: SentCheck } = {}): Promise<Outcome> {
+  const sent = { task: "scheme-edit", request, ...(previous === undefined ? {} : { previous }), ...(listChanges === undefined ? {} : { listChanges }), ...(answered === undefined ? {} : { answered }) };
+  // The check reads all of the body but the context, so a new field cannot go past it. The context is the question set of the
+  // scheme, its insurers, and its lookups. A word there can be the same as a client name, and it is no text of the person.
+  const reason = check?.(sent);
+  if (reason !== undefined) return { kind: "refused", reason };
   let response: Response;
   const started = Date.now();
   try {
@@ -197,7 +204,7 @@ async function runAct(send: FetchLike, request: string, context: CuratedContext,
       redirect: "error",
       ...(signal ? { signal } : {}),
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ task: "scheme-edit", request, context, ...(previous === undefined ? {} : { previous }), ...(listChanges === undefined ? {} : { listChanges }) }),
+      body: JSON.stringify({ ...sent, context }),
     });
   } catch {
     return { kind: "failed", reason: TEXT.unreachable };
@@ -219,10 +226,11 @@ export type SchemeEditEnd =
   | { kind: "proposal"; number: number; changes: string[]; blocked: boolean; canConfirm: boolean }
   | { kind: "not-scheme-edit"; reason: NotSchemeEditReason }
   | { kind: "failed"; reason: string }
+  | { kind: "refused"; reason: string }
   | { kind: "stopped" };
 
 // A request of the chat. The abort of signal stops it. tell gets its end.
-type ChatRequest = { fromChat: FromChat; signal: AbortSignal; began: (token: number) => void; tell: (end: SchemeEditEnd) => void };
+type ChatRequest = { fromChat: FromChat; signal: AbortSignal; check?: SentCheck; began: (token: number) => void; tell: (end: SchemeEditEnd) => void };
 
 // The changes that wait for the save of one proposal.
 // - n is the place of the change of that proposal. of is the count of the changes of the request.
@@ -649,19 +657,20 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       const sent = modelRequest(text, list);
       // The context holds the fields that the spec decision table lists, the risk group and insurer names, the account
       // insurer names, and the lookup shortlist of the words that go to the model. No other part of the set goes out.
-      const context = curatedContext(base.set, base.lookups ?? [], sent.request, base.insurers, base.accountInsurers);
+      // The answer "1" names no lookup, so the shortlist also takes the words of the question that it answers.
+      const answered = chat?.fromChat.answered;
+      const context = curatedContext(base.set, base.lookups ?? [], answered === undefined ? sent.request : `${sent.request}\n${answered}`, base.insurers, base.accountInsurers);
       // The record of the previous proposal goes out only for the same session and scheme (slice 2a Task 9).
       const subject = previousSubject(identity, used.schemeId);
-      // Words of more than one message of the chat hold the earlier request, so they stand alone, and no record goes with them.
-      const standsAlone = chat !== undefined && chat.fromChat.words.length > 1;
-      const prior = !standsAlone && previous.current?.subject === subject ? previous.current.record : undefined;
+      // A request of the chat has no record. The record holds words that the proposal does not show, and that no check saw.
+      const prior = !chat && previous.current?.subject === subject ? previous.current.record : undefined;
       let outcome: Outcome;
       if (byCode) {
         outcome = { kind: "reply", reply: { changes: [], model: "", durationMs: 0, issues: [] } };
         running.current = false;
       } else {
         try {
-          outcome = await runAct(jobs.send(job), sent.request, context, prior, sent.listChanges, chat?.signal);
+          outcome = await runAct(jobs.send(job), sent.request, context, prior, sent.listChanges, { signal: chat?.signal, answered, check: chat?.check });
         } catch {
           outcome = { kind: "failed", reason: TEXT.unexpected };
         } finally {
@@ -673,6 +682,10 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       setBusy(false);
       if (!current()) return;
       if (!isOpenBase(used)) return drop();
+      if (outcome.kind === "refused") {
+        jobs.end(job, "failed");
+        return chat?.tell(outcome);
+      }
       if (outcome.kind === "failed") {
         jobs.end(job, "failed");
         // A 400 can come from a record that the Worker refuses. Drop the record, so that it never blocks the next request.
@@ -733,7 +746,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       // request that is not a scheme edit, keeps the record of the proposal before it.
       // The browser reads the record with the reader of the Worker, and keeps it only when it reads. A record above a limit
       // is not cut: Assist keeps no record, and the next request goes without one.
-      if (changes.length > 0) {
+      if (changes.length > 0 && !chat) {
         const read = readPreviousProposal(previousProposal(base.set, text, replyChanges));
         previous.current = read.ok ? { subject, record: read.previous } : undefined;
       }
@@ -807,7 +820,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
   // The same request from a tool of the chat (slice 13 Task 16). It stops at the proposal, as send does. With no proposal, the
   // view from before shows again. The words are messages of the person, and only code chooses them (said.ts).
   const sendFromChat = useCallback(
-    async (fromChat: FromChat, signal: AbortSignal): Promise<SchemeEditEnd> => {
+    async (fromChat: FromChat, signal: AbortSignal, check?: SentCheck): Promise<SchemeEditEnd> => {
       let end: SchemeEditEnd = { kind: "stopped" };
       if (running.current || !openBase || signal.aborted) return end;
       let token: number | undefined;
@@ -815,7 +828,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       const stopNow = () => stopWait.current?.();
       signal.addEventListener("abort", stopNow);
       try {
-        await runRequest(fromChat.words.join("\n"), job, { fromChat, signal, began: (given) => (token = given), tell: (given) => (end = given) });
+        await runRequest(fromChat.words.join("\n"), job, { fromChat, signal, check, began: (given) => (token = given), tell: (given) => (end = given) });
       } finally {
         signal.removeEventListener("abort", stopNow);
         endUnlessWaits(job, "not-confirmed");

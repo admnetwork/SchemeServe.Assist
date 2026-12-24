@@ -140,6 +140,8 @@ export const PANELS = ["export", "import", "build", "submission", "endorsements"
 export type Panel = (typeof PANELS)[number];
 
 // The view actions that a tool can use. The UI gives them (src/ui/chat/tool-handlers.ts). They write nothing.
+export type SentCheck = (sent: Readonly<Record<string, unknown>>) => string | undefined;
+
 export type ChatViews = Readonly<{
   // True when the view opened the scheme.
   openScheme(scheme: OpenScheme): Promise<boolean>;
@@ -152,7 +154,9 @@ export type ChatViews = Readonly<{
   openCase(caseId: number): Promise<Shown<{ schemeId: number }>>;
   openPanel(panel: Panel): Promise<Shown<{ panel: Panel }>>;
   // Start the scheme edit with these messages of the person, and open its proposal. It writes nothing to SchemeServe.
-  proposeScheme(words: readonly string[]): Promise<Shown<SchemeProposed>>;
+  // answered is the question of the chat that the last message answers.
+  // check reads the finished request of the scheme edit, without the context of the scheme. A text says why it must not go out.
+  proposeScheme(words: readonly string[], answered?: string, check?: SentCheck): Promise<Shown<SchemeProposed>>;
 }>;
 
 // The proposal of a scheme edit. changes has a short name of each change, in order. blocked is true when an issue blocks its
@@ -211,6 +215,10 @@ export type ChatState = Readonly<{
   hide?: boolean;
   // Each message of the person in this conversation, in order, as the person wrote it.
   said?: readonly string[];
+  // The place in said of the first message that belongs to the open scheme.
+  saidFrom?: number;
+  // The reply directly before the last message of the person, as the page showed it (conversationOf in said.ts).
+  replied?: string;
   // The number of the proposal that a tool made for the last message of the person.
   proposed?: number;
   // The number of the proposal that waits for the person now.

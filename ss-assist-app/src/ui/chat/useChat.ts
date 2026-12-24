@@ -9,7 +9,9 @@ import { UNKNOWN_LABEL, type ChatPrivacy } from "../../domain/chat/hide-request"
 import { CHAT_TOOLS, runCall, type ToolOutcome } from "../../domain/chat/registry";
 import { MAX_CALLS_PER_MESSAGE, type ChatMode, type ChatTurnMessage } from "../../domain/chat/request";
 import { keepShared, sourcesOf, START_SHARES, type CallStamp, type Shares, type Stamp } from "../../domain/chat/sources";
-import type { ChatPorts, ChatState, OpenScheme, Personal, ToolCall } from "../../domain/chat/tool";
+import { conversationOf } from "../../domain/chat/said";
+import type { ChatPorts, ChatState, SentCheck, OpenScheme, Personal, ToolCall } from "../../domain/chat/tool";
+import { openCase as openCaseTool } from "../../domain/chat/tools/views";
 import { openScheme as openSchemeTool, openSchemeKey, openSchemeMessages } from "../../domain/chat/tools/scheme";
 import { afterReply, continueTurn, MAX_CALLS_AT_ONCE, MAX_MODEL_CALLS, NEW_TURN, pauseBeforeRest, type CallContext, type PauseReason, type PauseStep, type RunStep, type TurnState } from "../../domain/chat/turn";
 import { knownValues, LABEL_KINDS, type KnownValue } from "../../domain/privacy/known-values";
@@ -78,8 +80,10 @@ export const CHAT_TEXT = {
     `Assist sent nothing to the model. It could not read all of case ${caseId}, so it cannot hide the personal data of that case. Open the case again, or choose "Use real data" and send a new message.${isOpen ? "" : " You can also start a new conversation."}`,
   // With "Hide personal data", the words of the person for a scheme edit hold a value that code hides (slice 13 Task 16). The text
   // names the kinds, and never the value.
-  wordsHoldData: (kinds: readonly string[]) =>
-    `Assist made no proposal, and sent nothing to the scheme edit. The words for the change hold personal data: ${kinds.join(", ")}. Write the request again without it, or choose "Use real data" and send the request again.`,
+  // inQuestion is true when only the question that the person answered holds one.
+  schemeChanged: "Assist did not go on, because you opened another scheme or closed the scheme after your message. Write the request again for the scheme that is open now.",
+  wordsHoldData: (kinds: readonly string[], inQuestion = false) =>
+    `Assist made no proposal, and sent nothing to the scheme edit. ${inQuestion ? "The question that you answered holds" : "The words for the change hold"} personal data: ${kinds.join(", ")}. Write the ${inQuestion ? "whole request in one message" : "request again"} without it, or choose "Use real data" and send the request again.`,
   // The status line for a screen reader.
   status: {
     started: "Assist started a reply.",
@@ -135,6 +139,7 @@ type Turn = {
   log?: ReturnType<typeof startLine>;
   // The message of the person that started the turn, and the number of the proposal that a tool made for it.
   said: string;
+  message: ChatTurnMessage;
   proposed?: number;
   // The count of the model calls and the earlier tool calls.
   state: TurnState;
@@ -180,6 +185,9 @@ type ChatOptions = {
 
 const NO_CASE = () => undefined;
 
+// The tools that can open a scheme for the message of the person.
+const OPENS_SCHEME: ReadonlySet<string> = new Set([openSchemeTool.name, openCaseTool.name]);
+
 const PERSONAL_SOURCES = ["case", "submission"] as const;
 
 // The kinds of the values in a text that code hides, such as "client name". hidden is the text with the labels in place of them.
@@ -217,6 +225,8 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
   const isKnown = useRef(true);
   // The cases of this conversation that Assist could not read. A good read of the case, or a new conversation, removes one.
   const unread = useRef(new Set<number>());
+  // The open scheme of each message of the person. A tool of its turn can change it.
+  const homes = useRef(new WeakMap<ChatTurnMessage, number | undefined>());
   // The sources with personal data that a request of this conversation held. A reply can repeat the data after its source goes off,
   // so only a new conversation clears it.
   const used = useRef(new Set<FromChat["used"][number]>());
@@ -329,6 +339,15 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
 
   const isCurrent = useCallback((turn: Turn) => current.current === turn && !turn.controller.signal.aborted && session.current() === session.identity, [session]);
 
+  const schemeNow = () => latest.current.state().scheme?.schemeId;
+  // The place of the first message of the person that belongs to the open scheme, with each message after it.
+  const firstHere = useCallback(() => {
+    const asked = history.current.filter((message) => message.role === "user");
+    let at = asked.length;
+    while (at > 0 && homes.current.get(asked[at - 1]) === schemeNow()) at -= 1;
+    return at;
+  }, []);
+
   // Run one call with the sources of this moment. When the person turned the source off, or opened another case, during the
   // read, the result does not go out, and a scheme does not open. The known values of a result get their labels before the
   // result enters the history. stamp is absent when the text has no data.
@@ -354,20 +373,30 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
         ...shared,
         // The words come from the history, so they have the real values and no label. The scheme edit has no labels, so with "Hide
         // personal data" words with a hidden value do not go to it.
-        proposeScheme: async (words) => {
-          if (hides()) {
+        proposeScheme: async (words, answered) => {
+          const check: SentCheck = (sent) => {
+            if (!hides()) return undefined;
             const reason = whyNot();
-            if (reason !== undefined) return { ok: false, refused: reason };
-            const kinds = kindsIn(words.map((text) => (labels.hideData(text) === text ? "" : labels.hideData(text))).join("\n"));
-            if (words.some((text) => labels.hideData(text) !== text)) return { ok: false, refused: CHAT_TEXT.wordsHoldData(kinds) };
-          }
-          const shown = await shared.proposeScheme(words);
+            if (reason !== undefined) return reason;
+            const text = JSON.stringify(sent);
+            const hidden = labels.hideData(text);
+            if (hidden === text) return undefined;
+            const { answered: _question, ...rest } = sent;
+            const own = JSON.stringify(rest);
+            return CHAT_TEXT.wordsHoldData(kindsIn(hidden), labels.hideData(own) === own);
+          };
+          // The words also show in the proposal, so the check runs before the page starts. It runs again on the finished request.
+          const reason = check({ request: words.join("\n"), ...(answered === undefined ? {} : { answered }) });
+          if (reason !== undefined) return { ok: false, refused: reason };
+          const shown = await shared.proposeScheme(words, answered, check);
           if (shown.ok) turn.proposed = shown.data.proposal;
           return shown;
         },
       };
-      const said = history.current.flatMap((message) => (message.role === "user" ? [message.content] : []));
-      const outcome = await runCall(call, { ...latest.current.state(), hide: hides(), said, proposed: turn.proposed }, { ...ports, views });
+      // The history has the texts with their real values, as the page showed them.
+      const { said, replied } = conversationOf(history.current);
+      const saidFrom = firstHere();
+      const outcome = await runCall(call, { ...latest.current.state(), hide: hides(), said, saidFrom, replied, proposed: turn.proposed }, { ...ports, views });
       if (endsPage(outcome)) return { outcome };
       if (!isShared()) return refuse(NO_DATA.changed);
       const personal: Personal | undefined = outcome.state === "done" ? outcome.personal : undefined;
@@ -377,7 +406,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       if (sources.length === 0 || sources.some((name) => before[name] === 0)) return { outcome };
       return { outcome, stamp: { shares: Object.fromEntries(sources.map((name) => [name, before[name]])), canHide: personal?.complete ?? true } };
     },
-    [dataNow, labels, whyNot],
+    [dataNow, labels, whyNot, firstHere],
   );
 
   // Run the calls of one reply, in order. False when the turn ended.
@@ -411,6 +440,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
         if (stamp) stamps.current.results.set(message, stamp);
         // The result of open_scheme gives the scheme to the model.
         if (call.name === openSchemeTool.name && outcome.state === "done") told.current = { ...told.current, scheme: openSchemeKey(latest.current.state()) };
+        if (outcome.state === "done" && OPENS_SCHEME.has(call.name)) homes.current.set(turn.message, schemeNow());
         if (part !== undefined) turn.reply.setTool(part, { state: outcome.state, line: outcome.line, result: outcome.text });
       }
       return true;
@@ -423,7 +453,6 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
     async (turn: Turn, first?: RunStep): Promise<void> => {
       current.current = turn;
       turn.store = newReadStore();
-      latest.current.onStart?.();
       setBusy(true);
       wait(undefined);
       setStatus(CHAT_TEXT.status.started);
@@ -576,12 +605,15 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       }
       setDraft("");
       setStarted(true);
-      history.current.push({ role: "user", content: text });
+      const message: ChatTurnMessage = { role: "user", content: text };
+      history.current.push(message);
+      homes.current.set(message, schemeNow());
       tellScheme(true);
       const reply = createReply();
       addChat(text);
       addChat(reply);
-      await run({ job: jobs.open(), reply, controller: new AbortController(), mode, state: NEW_TURN, said: text, text: "", parts: new Map(), store: newReadStore(), hide: false, unknown: new Set() });
+      latest.current.onStart?.();
+      await run({ job: jobs.open(), reply, controller: new AbortController(), mode, state: NEW_TURN, said: text, message, text: "", parts: new Map(), store: newReadStore(), hide: false, unknown: new Set() });
     },
     [addChat, setDraft, closeCalls, tellScheme, jobs, run, mode, dataNow],
   );
@@ -589,6 +621,17 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
   const take = useCallback(() => {
     const waits = waitingRef.current;
     if (!waits || current.current || dataNow() === undefined) return;
+    // The message belongs to the scheme that was open. A second try must not change another scheme.
+    if (homes.current.get(waits.turn.message) !== schemeNow()) {
+      closeCalls(waits.turn, NO_RESULT.newMessage);
+      jobs.end(waits.turn.job, waits.outcome);
+      wait(undefined);
+      waits.turn.reply.set({ note: CHAT_TEXT.schemeChanged });
+      setStatus(CHAT_TEXT.schemeChanged);
+      setDraft((draft) => (draft.trim() === "" ? waits.turn.said : draft));
+      return;
+    }
+    latest.current.onStart?.();
     if (waits.kind === "pause") {
       const step = continueTurn(waits.step, contextNow());
       waits.turn.state = step.turn;
@@ -606,7 +649,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       waits.turn.state = NEW_TURN;
     }
     void run(waits.turn);
-  }, [run, dataNow, contextNow, jobs]);
+  }, [run, dataNow, contextNow, jobs, closeCalls, wait, setDraft]);
 
   const reset = useCallback(() => {
     leave();

@@ -97,17 +97,23 @@ const USED_WORDS = { case: "a case", submission: "a submission" } as const;
 
 // The messages of the person that made the change, and a note when the chat used a case or a submission. A text in a case or a
 // submission can lead the model, so the person checks the change before Confirm.
-function ChatOrigin({ fromChat: { words, used } }: { fromChat: FromChat }) {
+function ChatOrigin({ fromChat: { words, answered, used } }: { fromChat: FromChat }) {
   return (
     <div className="chat-origin">
       <p className="proposal-part__text">
-        The chat started this change. It used only these words of yours:
+        {answered === undefined ? "The chat started this change. It used only these words of yours:" : "The chat started this change. It used these words of yours, and the question that you answered:"}
       </p>
       <ul className="chat-origin__words" aria-label="Your words for this change">
         {words.map((text, index) => (
           <li key={index}>{text}</li>
         ))}
       </ul>
+      {answered !== undefined && (
+        <figure className="chat-origin__question" aria-label="The question that you answered">
+          <figcaption>The chat wrote this question. Check that the change has only what you chose:</figcaption>
+          <blockquote>{answered}</blockquote>
+        </figure>
+      )}
       {used.length > 0 && (
         <p className="chat-origin__used">
           The chat used {used.map((name) => USED_WORDS[name]).join(" and ")} in this conversation. Check that the change is what you asked for, and that it holds no personal data.

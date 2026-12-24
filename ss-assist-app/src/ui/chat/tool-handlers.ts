@@ -331,14 +331,15 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
     return shown ? { ok: true, data: { panel } } : refused(VIEW_TEXT.left);
   };
 
-  const proposeScheme: ChatViews["proposeScheme"] = async (words) => {
+  const proposeScheme: ChatViews["proposeScheme"] = async (words, answered, check) => {
     const { blocked, editBlocked, edit } = page();
     const reason = blocked() ?? editBlocked();
     if (reason !== undefined) return refused(reason);
-    const end = await edit({ words, used: used() }, signal);
+    const end = await edit({ words, used: used(), ...(answered === undefined ? {} : { answered }) }, signal, check);
     // The next call reads the state of the page, so let the page render the proposal first.
     await pause(0);
     if (end.kind === "stopped") return refused(VIEW_TEXT.left);
+    if (end.kind === "refused") return refused(end.reason);
     if (end.kind === "not-scheme-edit") return refused(NO_PROPOSAL[end.reason]);
     if (end.kind === "failed") return notRead(`Assist made no proposal. ${end.reason}`);
     const { number, changes, blocked: hasIssue, canConfirm } = end;
