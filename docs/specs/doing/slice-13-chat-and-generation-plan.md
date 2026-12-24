@@ -794,13 +794,13 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** Spec [The product specification](slice-13-chat-and-generation.md#the-product-specification), layer Facts. Add `src/domain/scheme-doc/facts.ts`: one ordered set of facts for a scheme, with the source of each fact. The specification and the tables both read it.
 
 **Acceptance criteria:**
-- [ ] The counts of pages, questions, rules, and endorsements match the views on the fixtures.
-- [ ] Each item that the facts leave out has a reason. A failed read gives a gap, and not an empty list.
-- [ ] A list with more than 100 items is complete.
+- [x] The counts of pages, questions, rules, and endorsements match the views on the fixtures.
+- [x] Each item that the facts leave out has a reason. A failed read gives a gap, and not an empty list.
+- [x] A list with more than 100 items is complete.
 
 **Verification:**
-- [ ] `facts.test.ts` passes with the bundle fixtures.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `facts.test.ts` passes with the bundle fixtures.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 26
 
@@ -839,6 +839,7 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] The panel only reads, and it works on each environment.
 - [ ] The parts of each rule use bullets or a table, and not an ordered list. Word permits 2,047 lists, and a scheme can have 2,000 rules. A table has at most 20 columns.
 - [ ] An error of the DOCX writer shows as a clear message in the panel. The document has the date of its creation.
+- [ ] The panel shows a cancel at once. A GET has no time limit, so the read can end much later.
 
 **Verification:**
 - [ ] The panel tests and the text tests pass.
@@ -881,6 +882,12 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] A scheme with three insurers gives a document with no name, rule, endorsement, or rating of the other two. A test plants each one.
 - [ ] The person must answer "Include rating values" before the download. The document says when it holds them.
 - [ ] A match of the check blocks the download until the person decides on it. The summary comes from the facts of this one insurer only.
+- [ ] The marks of the facts do not cover free text. Code looks for the names, the ids, the endorsement codes, and the document names of the other insurers in each text.
+- [ ] Code looks for figures in the refer reasons, the wordings, and the help texts. An amount with a percent sign or a currency sign shows to the person before the download.
+- [ ] A rule for each insurer that names an endorsement of one insurer is not in the version of another insurer. A code with no match is unknown, and an unknown item is internal.
+- [ ] A note stays out when its item is internal.
+- [ ] The rules get new numbers. The counts, the gaps, the left-out lines, and the cautions come from the facts that stay.
+- [ ] The document gives the count of the rules that it leaves out. It has no internal id.
 
 **Verification:**
 - [ ] `insurer.test.ts` passes.
@@ -901,6 +908,7 @@ H: 45 -> 46    47    48 (docs, last)
 **Acceptance criteria:**
 - [ ] The reader of slice 11 accepts the document of each fixture scheme.
 - [ ] The record gives the questions found, and lists the triggers and the risk groups apart.
+- [ ] The record says that the facts leave out the validators and the default values, so the round trip shows them as differences.
 
 **Verification:**
 - [ ] The layout test passes.
