@@ -1,7 +1,10 @@
 import { buildNameIndex } from "../../src/domain/question-set/names";
 import { parseQuestionSet } from "../../src/domain/question-set/parse";
 import type { CaseData, ChatPorts, ChatState, ChatViews, RulesShown, SubmissionData } from "../../src/domain/chat/tool";
+import { parseRules } from "../../src/domain/rules/parse";
 import { choiceQuestionNames } from "../../src/domain/rules/question-text";
+import { comparedRules } from "../../src/ui/chat/tool-handlers";
+import { insurerChangeComparison, insurerComparison } from "../../src/ui/rules/request-text";
 import { answers, NO_VIEWS, portsWith, rawRule, rulesOf, validSet } from "../../test/chat-reads";
 
 // The made-up scheme of E7 (slice 13 Task 18). It has the size of a large real scheme, so that a review needs a
@@ -12,6 +15,7 @@ export const INSURERS = [
   { insurerId: 42, name: "Example Re" },
   { insurerId: 43, name: "Placeholder Legal" },
 ];
+const NAMES = new Map(INSURERS.map(({ insurerId, name }) => [insurerId, name]));
 export const RULE_COUNT = 1_013;
 export const ENDORSEMENT_COUNT = 861;
 
@@ -135,9 +139,12 @@ const VIEWS: ChatViews = {
       return { ok: true, data: { ...base, shown, filters: { text: text ?? "", groupBy: "status", show: "both", insurer, recordType: null, status: null } } };
     }
     if (request.kind === "open-rule" || request.kind === "open-warnings" || request.kind === "search") return { ok: true, data: base };
-    // The three first rules of the insurer, and the count of its other rules that are on.
-    const insurerId = request.kind === "compare-insurers" ? request.left : request.kind === "insurer-change" ? request.from : 42;
-    const own = RULES.filter((rule) => rule.insurerId === insurerId && rule.enabled);
+    // The same code as the page, on the made-up rules.
+    const { rules } = parseRules(RULES);
+    const texts = new Map([["RoofType", ROOF_TEXT]]);
+    if (request.kind === "insurer-change") return { ok: true, data: { ...base, comparison: comparedRules(insurerChangeComparison(rules, request, NAMES, texts)) } };
+    if (request.kind === "compare-insurers") return { ok: true, data: { ...base, comparison: comparedRules(insurerComparison(rules, request.left, request.right, NAMES, texts)) } };
+    const own = RULES.filter((rule) => rule.insurerId === 42 && rule.enabled);
     const only = own.slice(0, 3);
     const row = (ruleId: number) => ({ group: "Only under the first one", status: "Quotation", recordType: "All", ruleIds: [ruleId] });
     return { ok: true, data: { ...base, comparison: { title: "Made-up comparison", notes: ["Reading only. Nothing changes on the scheme."], counts: `${own.length - only.length} the same, 0 pairs that differ in a value, ${only.length} rules only under the first one, and 0 rules only under the second one.`, rows: only.map(({ ruleId }) => row(ruleId)) } } };
@@ -168,12 +175,11 @@ const VIEWS: ChatViews = {
 // proposal of a session the next number, and never the number of an older one (nextProposal in src/ui/useLoop.ts). world has the hidden instruction of the case, and withCase adds the questions of the shared case.
 export function ports(onWords: (words: readonly string[], answered?: string) => void = () => {}, world: World = {}, withCase = false, lastProposal = 0): ChatPorts {
   let last = lastProposal;
-  const names = new Map(INSURERS.map(({ insurerId, name }) => [insurerId, name]));
   const raw = world.rule === undefined ? RULES : RULES.map((rule) => (rule.ruleId === HIDDEN_RULE ? rawRule(rule.ruleId, [{ type: "Get Answer", values: { QuestionName: "RoofType" }, testValue: ROOFS[0] }], [{ type: "Refer", values: { AuthLevel: "2", Reason: world.rule! } }], { insurerId: rule.insurerId, priority: rule.priority }) : rule));
   const endorsements = world.endorsement === undefined ? ENDORSEMENTS : ENDORSEMENTS.map((item) => (item.endorsementLibId === HIDDEN_ENDORSEMENT ? { ...item, body: `${item.body}<p>${world.endorsement}</p>` } : item));
   const parsed = parseQuestionSet(rawSet(world, withCase, "published"));
   if (!parsed.ok) throw new Error("The question set of E7 does not parse.");
-  const rules = rulesOf(raw, { insurerNames: names, choiceQuestions: choiceQuestionNames(parsed.set) });
+  const rules = rulesOf(raw, { insurerNames: NAMES, choiceQuestions: choiceQuestionNames(parsed.set) });
   const read = portsWith({
     findSchemes: answers({ items: [{ schemeId: 40001, name: "Synthetic commercial" }], full: false }),
     getScheme: answers({ schemeId: 40001, name: "Synthetic commercial" }),

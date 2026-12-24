@@ -1,5 +1,6 @@
 import { parseQuestionSet, type ParseIssue } from "../../question-set/parse";
 import { insurerLabel } from "../../rules/insurer-label";
+import { isAnyInsurer } from "../../rules/run-order";
 import { matchPlaces, searchFields, searchQuery, type SearchField } from "../../rules/search";
 import { counted, pageFrom } from "../index-text";
 import { sourceText } from "../source-text";
@@ -24,7 +25,7 @@ import {
   riskGroupNamesFor,
 } from "./library";
 import { LEFT_OUT, questionPages } from "./question-set";
-import { NO_RULES, RULE_LEFT_OUT, ruleCounts, ruleLine } from "./rules";
+import { ANY_INSURER_NOTE, COUNTS_NOTE, NO_RULES, RULE_LEFT_OUT, ruleCounts, ruleLine } from "./rules";
 
 // One search across the sources of the open scheme (slice 13 Task 13). It searches what the read tools show, with the reads
 // that they use. So a second call for a hit sends no new read in the same turn. The match is that of the rules view: a part
@@ -130,7 +131,7 @@ const searchQuestions: Search = async (query, scheme, { reads, plainText }) => {
   return { kind: "searched", hits, count, of: count, gaps: [], notes: [`This is the ${scheme.version} question set.`, notSearched(...Object.values(LEFT_OUT), "the yes/no settings, such as required")] };
 };
 
-const MATCHED = "matchedRules is about each rule that matches, also on other pages: how many are on and off, for each insurer and each action. An insurer with 0 rules has no rule that matches. notSearchedInFull counts the other rules of the insurer with a part that code held back: do not say that such an insurer has no rule that matches. insurersNotShown counts the insurers that are not in the list. off is true for a hit that is switched off. Use these counts, and do not count the hits.";
+const MATCHED = `matchedRules is about each rule that matches, also on other pages: how many are on and off, for each insurer and each action. An insurer with 0 rules has no rule of its own that matches. notSearchedInFull counts the other rules of the insurer with a part that code held back: do not say that such an insurer has no rule of its own that matches. insurersNotShown counts the insurers that are not in the list. off is true for a hit that is switched off. Use these counts, and do not count the hits. ${COUNTS_NOTE}`;
 
 const MAX_INSURERS = 20;
 
@@ -174,7 +175,7 @@ const searchRules: Search = async (query, scheme, { reads }) => {
       ...heldBack(safe.reduce((sum, { withheld }) => sum + withheld.size, 0)),
     ],
     ...(hits.length === 0 ? {} : { matchedRules: matchedCounts(data, safe, matched) }),
-    notes: [...(hits.length === 0 ? [] : [MATCHED, ...(data.checkSources.insurerIds ? [] : ["Assist did not read the list of insurers, so an insurer with no match can be absent."])]), notSearched(...Object.values(RULE_LEFT_OUT), "the names of the parameters", "if a rule is on or off", "the place in the run order")],
+    notes: [...(hits.length === 0 ? [] : [...(data.rules.some((rule) => isAnyInsurer(rule) && matched.has(rule.ruleId)) ? [ANY_INSURER_NOTE] : []), MATCHED, ...(data.checkSources.insurerIds ? [] : ["Assist did not read the list of insurers, so an insurer with no match can be absent."])]), notSearched(...Object.values(RULE_LEFT_OUT), "the names of the parameters", "if a rule is on or off", "the place in the run order")],
   };
 };
 

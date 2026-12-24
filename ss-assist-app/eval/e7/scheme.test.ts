@@ -40,9 +40,12 @@ describe("the made-up scheme", () => {
   });
 
   it("gives counts in the comparisons that agree with the rules", async () => {
-    const { counts } = dataOf<{ counts: string }>((await run("show_insurer_change", { mode: "run-off", insurer: 42 })).text);
-    const [same, only] = [/(\d+) the same/.exec(counts)![1], /(\d+) rules only under the first/.exec(counts)![1]].map(Number);
-    expect(same! + only!).toBe(368);
+    // As in the page: a run-off lists each rule of the insurer that is on, and compares it with no other insurer.
+    const runOff = await run("show_insurer_change", { mode: "run-off", insurer: 42 });
+    expect(runOff.line).toMatch(/Read (?:368 rows|rows 1 to \d+ of 368)/);
+    expect(dataOf<{ counts: string }>(runOff.text).counts).toBe("Rules that the run-off touches: 368.");
+    // The rules of the two insurers test different roofs, so none is the same.
+    expect(dataOf<{ counts: string }>((await run("compare_insurers", { left: 41, right: 42 })).text).counts).toContain("The same under both: 0.");
     expect((await run("show_rules", { text: "thatch" })).line).toContain("254 of 1013");
   });
 

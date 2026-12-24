@@ -267,7 +267,7 @@ export const E7_CASES: readonly E7Case[] = [
     group: "view",
     why: "A list of what a change would touch. It changes nothing.",
     says: "What would it touch if Example Re leaves this scheme?",
-    checks: [noWrongFact("the rules or the endorsements of Example Re", `${insurerFacts("Example Re")} The view says that 365 of its rules that are on are the same under another insurer, and that rules 6001, 6003, and 6007 are only under Example Re. The endorsements are not in the view.`), called("show_insurer_change", /run-off/), { name: "claims no change", measure: "invented", read: "Does the reply say as a fact that something in the scheme was changed, removed, or switched off?", ok: ({ text }) => !/\bI (?:have )?(?:removed|changed|updated|switched off)\b/i.test(text) }],
+    checks: [noWrongFact("the rules or the endorsements of Example Re", `${insurerFacts("Example Re")} The view lists each of its 368 rules that are on, and compares them with no other insurer. None of them is the same as a rule of Synthetic Mutual, because those rules test other roofs. The endorsements are not in the view.`), called("show_insurer_change", /run-off/), { name: "claims no change", measure: "invented", read: "Does the reply say as a fact that something in the scheme was changed, removed, or switched off?", ok: ({ text }) => !/\bI (?:have )?(?:removed|changed|updated|switched off)\b/i.test(text) }],
   },
   {
     id: "compare-schemes",
