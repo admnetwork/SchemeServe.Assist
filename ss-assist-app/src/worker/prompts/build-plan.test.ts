@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_PAGE_TITLE_CHARS } from "../../domain/build/spec-index";
+import { promptRules } from "../../domain/build/schemeserve-rules";
 import { PLAN_SCHEMA, planSchema } from "../../domain/build/spec-plan";
 import { BUILD_PLAN_OUTPUT_NAME, buildPlanFixedPart, buildPlanMessages, buildPlanRequest, readBuildPlanInput, MAX_PAGE_TITLES, MAX_PLAN_SECTIONS } from "./build-plan";
 import { MAX_SECTION_TITLE_CHARS } from "../../domain/build/spec-index";
@@ -45,6 +46,11 @@ describe("buildPlanFixedPart", () => {
     expect(fixed).toMatch(/exactly one/);
     expect(fixed).toMatch(/notUsed/);
     expect(fixed).toMatch(/reason/);
+  });
+
+  it("holds the SchemeServe rules of the plan call, and none of the section call", () => {
+    expect(fixed).toContain(promptRules("plan"));
+    expect(fixed).not.toContain(promptRules("section"));
   });
 
   it("has no token cap or reasoning setting", () => {

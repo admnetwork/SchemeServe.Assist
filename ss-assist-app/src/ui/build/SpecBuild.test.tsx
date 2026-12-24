@@ -369,6 +369,22 @@ describe("the review", () => {
     expect(empty.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["General Questions"]);
   });
 
+  it("names each question that does not follow a SchemeServe rule, and does not block the import for it", async () => {
+    const api = specAct({
+      section: ({ section: { title } }) => sectionReply(title === "1. Proposer" ? { operations: [addQuestion("Page1", "Tracker", { controlType: "YesNo" })], notBuilt: null } : REPLIES[title]),
+    });
+    await toBuild(api);
+    await finished();
+    expect(within(screen.getByRole("list", { name: SPEC_BUILD_TEXT.ruleNotes })).getByRole("listitem").textContent).toMatch(/YN.*Tracker/);
+    expect(status()).toContain(SPEC_BUILD_TEXT.ready);
+  });
+
+  it("shows no rule note when the build follows the rules", async () => {
+    await toBuild();
+    await finished();
+    expect(screen.queryByRole("list", { name: SPEC_BUILD_TEXT.ruleNotes })).toBeNull();
+  });
+
   it("starts from the whole reference scheme, and says when a column goes in one of its tables", async () => {
     const reply = { operations: [addColumns("SynthPeople", "Age")], notBuilt: null };
     const api = specAct({

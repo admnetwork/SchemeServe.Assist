@@ -1,3 +1,4 @@
+import { promptRules } from "../../domain/build/schemeserve-rules";
 import { describe, expect, it } from "vitest";
 import { SECTION_REPLY_SCHEMA, sectionReplySchema } from "../../domain/build/spec-build";
 import { RESERVED_NAMES } from "../../domain/question-set/reserved-names";
@@ -118,6 +119,17 @@ describe("buildPageFixedPart", () => {
     expect(line).toContain("PageUnderwriting");
     expect(line).toMatch(/never add a question/i);
     expect(line).toMatch(/same title/);
+  });
+
+  it("holds the SchemeServe rules of the section call, and none of the plan call", () => {
+    expect(fixed).toContain(promptRules("section"));
+    expect(fixed).not.toContain(promptRules("plan"));
+  });
+
+  it("asks for a required question only when nothing hides it, because the build has no trigger", () => {
+    const line = fixed.split("\n").find((item) => item.includes('"required"') && item.startsWith("- "))!;
+    expect(line).toMatch(/every case/);
+    expect(line).toMatch(/depends on another answer/);
   });
 
   it("has no token cap or reasoning setting", () => {
