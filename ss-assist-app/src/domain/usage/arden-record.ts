@@ -133,7 +133,8 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
-function rowTime(value: unknown): string | undefined {
+// A time of a search row as ISO 8601 text in UTC with milliseconds, or undefined.
+export function rowTime(value: unknown): string | undefined {
   if (typeof value !== "string" || !ROW_TIME.test(value)) return undefined;
   const time = Date.parse(value);
   return Number.isNaN(time) ? undefined : new Date(time).toISOString();

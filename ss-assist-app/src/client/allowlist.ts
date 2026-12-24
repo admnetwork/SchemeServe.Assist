@@ -10,7 +10,7 @@ const AUTH_ROUTES = new Set(["/auth/token", "/auth/refresh"]);
 // schemes.ts imports it, so that a scheme id has one upper limit.
 export const MAX_ID = 2_147_483_647;
 
-// The write routes. Apart from the auth routes, only these and CHECK_ROUTES get a call other than GET.
+// The write routes. Apart from the auth routes, only these, CHECK_ROUTES, and READ_POST_ROUTES get a call other than GET.
 // A captured id is a whole number from 1, with no leading zero. A route has no query.
 // Save: QSA/Controllers/QuestionSetsController.cs:164-184. Publish: QuestionSetsController.cs:192-221.
 // Edit lock take: POST /interfaceaccess/access (SchemeServe.InterfaceAccessApi/Controllers/InterfaceAccessController.cs:12,
@@ -103,8 +103,20 @@ export const CHECK_ROUTES: readonly Readonly<{ method: "POST"; pattern: RegExp }
   }),
 ]);
 
+// The POST routes that only read. Each one writes nothing, so it is allowed on every environment, live included.
+// Arden search: POST /logs/search/adm (SchemeServe.LogsApi/Controllers/ArdenQueryController.cs:37-50, prefix from
+// SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:52). Core allows it only for an AdmSuperUser, and Arden does
+// not log it (ArdenQueryController.cs:15). Only logs.ts sends it. POST /logs/sink is not here.
+export const READ_POST_ROUTES: readonly Readonly<{ method: "POST"; pattern: RegExp }>[] = Object.freeze([
+  Object.freeze({ method: "POST", pattern: /^\/logs\/search\/adm$/ }),
+]);
+
 function isCheckRoute(method: string, path: string): boolean {
   return CHECK_ROUTES.some((route) => route.method === method && route.pattern.test(path));
+}
+
+function isReadPostRoute(method: string, path: string): boolean {
+  return READ_POST_ROUTES.some((route) => route.method === method && route.pattern.test(path));
 }
 
 function isWriteRoute(method: string, path: string): boolean {
@@ -172,7 +184,7 @@ function isDeniedRead(path: string): boolean {
 
 // A call goes only to a known base. POST to an exact auth route needs nothing more.
 // A GET goes out unless isDeniedRead refuses it. Under /documents, only the document list of one case goes out.
-// A call to CHECK_ROUTES needs canCheck.
+// A call to CHECK_ROUTES or READ_POST_ROUTES needs canCheck.
 // Any other call that is not GET must match WRITE_ROUTES and also needs canWrite.
 // canSend matches the path as text. It relies on isSafePath and urlFor in api.ts, which run first: they refuse a path
 // with "//", "..", "%", or a backslash, and a URL that the parser changes. So a path such as "//documents/1/file",
@@ -181,6 +193,6 @@ export function canSend(session: WriteScope, method: string, path: string): bool
   if (!isKnownBase(session.base)) return false;
   if (method === "GET") return !isDeniedRead(path);
   if (method === "POST" && AUTH_ROUTES.has(path)) return true;
-  if (isCheckRoute(method, path)) return canCheck(session);
+  if (isCheckRoute(method, path) || isReadPostRoute(method, path)) return canCheck(session);
   return isWriteRoute(method, path) && canWrite(session);
 }

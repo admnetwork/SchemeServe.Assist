@@ -115,7 +115,7 @@ function page(items: unknown[], totalItemCount: number): Response {
 }
 
 // Core with a LIMIT and an OFFSET. An empty page has a total of 0, because the total is a column of the first row
-// (SchemeServe.LogsApi/DAL/ArdenDb.cs:168-171).
+// (SchemeServe.LogsApi/DAL/ArdenDb.cs:168-169).
 function paged(rows: unknown[]): FetchHandler {
   return (_url, init) => {
     const { Skip, Size } = bodyOf(init);
