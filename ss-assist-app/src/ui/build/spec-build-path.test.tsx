@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { choicesReply } from "../../../test/fake-ai";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { correction } from "../../../test/spec-kennel";
 import { addColumns, addPage, addQuestion, addTable } from "../../../test/spec-build";
 import { specSections } from "../../domain/build/spec-sections";
 import worker, { type Env } from "../../worker/index";
@@ -55,6 +56,7 @@ it.skipIf(!inAssistRepo)("builds the E4 specification from the start card to the
   const run = async (_model: string, inputs: Record<string, unknown>) => {
     const { name } = (inputs.response_format as { json_schema: { name: string } }).json_schema;
     names.push(name);
+    if (name === "build_correct") return choicesReply(JSON.stringify(correction({})));
     return choicesReply(JSON.stringify(name === "build_plan" ? PLAN : { conditions: [], ...REPLIES[next++] }));
   };
   const env = { DEPLOYMENT_ENV: "dev", AI_MODEL: "@cf/zai-org/glm-5.3", AI: { run } } as unknown as Env;
@@ -82,7 +84,11 @@ it.skipIf(!inAssistRepo)("builds the E4 specification from the start card to the
 
   fireEvent.click(confirm);
   await waitFor(() => expect(panel().getByRole("status", { name: SPEC_BUILD_TEXT.statusLabel }).textContent).toContain(SPEC_BUILD_TEXT.done), { timeout: 10000 });
-  expect(names).toHaveLength(7);
+  expect(names.filter((name) => name !== "build_correct")).toHaveLength(7);
+  // The replies leave out many questions of the specification. Each of the 6 sections gets one correction call, and a round
+  // that corrects nothing is the last one.
+  expect(names.filter((name) => name === "build_correct").length).toBeGreaterThan(0);
+  expect(names.filter((name) => name === "build_correct").length).toBeLessThanOrEqual(6);
   expect(panel().getByRole<HTMLInputElement>("textbox", { name: STEP_TEXT.name }).value).toBe("Property Owners Scheme Specification");
 
   fireEvent.click(panel().getByRole("button", { name: STEP_TEXT.import }));
