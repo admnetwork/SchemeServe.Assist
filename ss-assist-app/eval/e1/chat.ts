@@ -15,10 +15,11 @@ import type { E1Case } from "./score";
 
 const STATE: ChatState = { environment: "dev", scheme: { schemeId: 40001, name: "Synthetic E1 scheme", version: "saved" }, openId: 1 };
 
-// words is null when the chat made no call of the tool. sameWords is true when the words are the request of the case only.
-export type ChatPathLine = { caseId: string; chatHash: string; words: string[] | null; sameWords: boolean; tools: string[]; text: string; modelCalls: number; error?: string };
+// words is null when the chat made no call of the tool. sameWords is true when the words are the request of the case only, or both
+// messages of a request in two messages, with the question that the second one answers.
+export type ChatPathLine = { caseId: string; chatHash: string; words: string[] | null; answered?: string; sameWords: boolean; tools: string[]; text: string; modelCalls: number; error?: string };
 
-function chatPorts(onWords: (words: readonly string[]) => void): ChatPorts {
+function chatPorts(onWords: (words: readonly string[], answered?: string) => void): ChatPorts {
   const read = portsWith({
     findSchemes: answers({ items: [{ schemeId: 40001, name: "Synthetic E1 scheme" }], full: false }),
     getScheme: answers({ schemeId: 40001, name: "Synthetic E1 scheme" }),
@@ -33,8 +34,8 @@ function chatPorts(onWords: (words: readonly string[]) => void): ChatPorts {
     ...read,
     views: {
       ...read.views,
-      proposeScheme: async (words) => {
-        onWords(words);
+      proposeScheme: async (words, answered) => {
+        onWords(words, answered);
         return { ok: true, data: { proposal: 3, changes: [], blocked: false, canConfirm: true } };
       },
     },
@@ -42,7 +43,8 @@ function chatPorts(onWords: (words: readonly string[]) => void): ChatPorts {
 }
 
 // The conversation before a follow-up case: the previous request, and its proposal, which the person did not confirm.
-export function messagesOf({ request, previous }: E1Case): ChatTurnMessage[] {
+export function messagesOf({ request, previous, before: first, answered = "On which page must the question go, and must it be required?" }: E1Case): ChatTurnMessage[] {
+  if (first !== undefined) return [{ role: "user", content: first }, { role: "assistant", content: answered }, ...openSchemeMessages(STATE, "page-0", false), { role: "user", content: request.slice(first.length + 1) }];
   const before: ChatTurnMessage[] = previous
     ? [
         { role: "user", content: previous.request },
@@ -59,13 +61,15 @@ type Request = Parameters<typeof runTurn>[0]["request"];
 
 export async function chatPathLine(c: E1Case, base: string, chatHash: string, request?: Request, run: Run = runTurn): Promise<ChatPathLine> {
   let words: string[] | null = null;
-  const ports = chatPorts((sent) => {
+  let answered: string | undefined;
+  const ports = chatPorts((sent, question) => {
     words = [...sent];
+    answered = question;
   });
   const state = c.previous ? { ...STATE, draft: 2 } : STATE;
   const { text, tools, modelCalls, error }: TurnResult = await run({ messages: messagesOf(c), state, ports, mode: "fast", base, request, until: () => words !== null });
   const sent = words as string[] | null;
-  return { caseId: c.id, chatHash, words: sent, sameWords: sent?.length === 1 && sent[0] === c.request, tools, text, modelCalls, ...(error ? { error } : {}) };
+  return { caseId: c.id, chatHash, words: sent, ...(answered === undefined ? {} : { answered }), sameWords: sent?.join("\n") === c.request && sent.length === (c.before === undefined ? 1 : 2) && (c.answered === undefined || answered === c.answered), tools, text, modelCalls, ...(error ? { error } : {}) };
 }
 
 // The hash of the chat prompt and the tools, so that a run does not go on with the lines of another prompt.
@@ -75,11 +79,11 @@ export async function chatPathHash(): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-// The body fields of the E1 call. As the page does, words of more than one message go with no record of the previous proposal.
+// The body fields of the E1 call. As the page does, words of the chat go with no record of the previous proposal.
 export function chatPathBody(line: ChatPathLine | undefined, body: Record<string, unknown>): Record<string, unknown> {
   if (!line?.words) return body;
-  const { previous, ...rest } = body;
-  return { ...rest, ...(previous === undefined || line.words.length > 1 ? {} : { previous }), request: line.words.join("\n") };
+  const { previous: _record, ...rest } = body;
+  return { ...rest, request: line.words.join("\n"), ...(line.answered === undefined ? {} : { answered: line.answered }) };
 }
 
 const expectsNoEdit = ({ expected }: E1Case): boolean => typeof expected === "object" && expected !== null && (expected as { op?: unknown }).op === "not-scheme-edit";

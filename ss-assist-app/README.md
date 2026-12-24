@@ -93,6 +93,8 @@ Options: `--methods json,tools:strict-on` (or a bare method name), `--interval-m
 - `e1-chat.jsonl`: the E1 call results.
 - `e1-chat-summary.json`: the scores of the cases that reached the scheme edit. Its `chat` part names the cases with other words than the request, and the cases with no call. Count each case of `notCalled` as wrong. The cases of `notCalledRight` expect no scheme edit.
 
+`--cases parts` runs the 7 cases of `eval/e1/parts.json` in place of the E1 set. It works with `--path chat` too. The files start with `e1-parts`.
+
 The results go to `inputs/eval-runs/<YYYY-MM-DD>/` in the repo root:
 
 - `e1.jsonl`: one line for each call result, with the model id, the method, the strict setting, the prompt hash, the duration of the final call and of each attempt, the tokens in and out, the 429 count, and the reply value or the error kind.

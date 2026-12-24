@@ -63,9 +63,12 @@ export function e1Messages(
   insurers: InsurerList,
   accountInsurers: InsurerList,
   previous?: PreviousProposal,
+  answered?: string,
 ): ChatMessage[] {
   const sent = modelRequest(request, readSystemIdList(request, set));
-  return oneChangeMessages(curatedContext(set, lookups, sent.request, insurers, accountInsurers), sent.request, previous, sent.listChanges);
+  // As in useSchemeEdit.ts, the shortlist also takes the words of the question that the person answered.
+  const words = answered === undefined ? sent.request : `${sent.request}\n${answered}`;
+  return oneChangeMessages(curatedContext(set, lookups, words, insurers, accountInsurers), sent.request, previous, sent.listChanges, answered);
 }
 
 // The SHA-256, as hex, of the fixed part (which holds the schema), the curated pages, the risk groups and the insurer

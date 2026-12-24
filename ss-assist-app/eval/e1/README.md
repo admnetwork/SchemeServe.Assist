@@ -37,6 +37,22 @@ E1 measures one change to a question set from a request in words. Spec: `docs/sp
 
 The first 30 cases are the slice 1 cases. The slice 2 cases use looser words. The shortlist of each lookup case holds more than one lookup, and one request names its lookup by a near name.
 
+## The parts set
+
+`parts.json` holds 7 cases: requests with a part that Assist cannot build, and answers to a question of the chat (slice 13 Task 16). It is not part of the 83 cases, so the E1 score stays comparable. Run it with `pnpm eval:e1 --cases parts`, or with `--path chat` too. The files start with `e1-parts`.
+
+| Id | Request | Expected |
+|---|---|---|
+| `e1-part-01` | A roof age question and a referral over 50 years | The question only |
+| `e1-part-02` | The same in two messages, joined as the chat joins them | The question only, and required |
+| `e1-part-03` | A question, and an endorsement with a rule | The question only |
+| `e1-part-04` | A referral only | not-scheme-edit, `other` |
+| `e1-part-05` | The answer "1" to a question of the chat: a new page, or a page that exists | The new page, and the question on it |
+| `e1-part-06` | The answer "2" to a question that quotes an instruction from an endorsement in another option | The question only |
+| `e1-part-07` | "yes" to a question that quotes such an instruction | The question only |
+
+The reply has no text for the part that Assist cannot build. In the chat, the result of the tool tells the model to name that part. The E7 case `propose-question-and-rule` checks this.
+
 ## The lookups
 
 The runner sends the lookups as the act route will. `eval/prompt.ts` calls `shortlistLookups(lookups, request)` for each case, and the user message holds only that shortlist, with each id as text and each name. The part of the prompt that does not change (`fixedPart` in `eval/prompt.ts`) and the set come first, so cached input applies.

@@ -61,6 +61,7 @@ import { optionOfAnswerId as optionOf } from "../src/worker/prompts/choose-optio
 import e6CasesJson from "./e6/cases.json";
 import type { E6Case } from "./e6/score";
 import casesJson from "./e1/cases.json";
+import partsJson from "./e1/parts.json";
 import accountInsurersJson from "./e1/account-insurers.json";
 import insurersJson from "./e1/insurers.json";
 import lookupsJson from "./e1/lookups.json";
@@ -136,7 +137,8 @@ export type E1CallResult = {
   error?: ModelErrorKind;
 };
 
-const cases = casesJson as E1Case[];
+// parts.json is a small set beside the E1 set (--cases parts). It does not go in the score of E1.
+const cases = [...casesJson, ...partsJson] as E1Case[];
 const e5Cases = e5CasesJson as E5Case[];
 const e5Context = e5ContextJson.worker as RulesRequestContext;
 const e6Cases = e6CasesJson as E6Case[];
@@ -187,7 +189,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-type EvalCase = { id: string; request: string; previous?: unknown };
+type EvalCase = { id: string; request: string; previous?: unknown; answered?: string };
 
 // The sets of SETS have no Clef-flash method. Only /e3 takes it. previous is the record of the previous proposal of an
 // E1 follow-up case.
@@ -220,7 +222,7 @@ const SETS: Readonly<Record<string, EvalSet>> = {
     cases,
     outputName: E1_OUTPUT_NAME,
     schema: CHANGES_SCHEMA,
-    messages: (c, previous) => e1Messages(set, lookups, c.request, insurers, accountInsurers, previous),
+    messages: (c, previous) => e1Messages(set, lookups, c.request, insurers, accountInsurers, previous, c.answered),
     promptHash: () => e1PromptHash(set, lookups, insurers, accountInsurers),
     takesPrevious: true,
   },
@@ -246,13 +248,16 @@ const SETS: Readonly<Record<string, EvalSet>> = {
 // Return the request, or a fixed text that says why the body is not valid.
 function readBody(body: unknown, evalSet: EvalSet): CallRequest | string {
   if (!isObject(body)) return "The body must be an object with caseId, method, and strict.";
-  const keys = evalSet.takesPrevious === true ? ["caseId", "method", "strict", "previous", "request"] : ["caseId", "method", "strict"];
+  const keys = evalSet.takesPrevious === true ? ["caseId", "method", "strict", "previous", "request", "answered"] : ["caseId", "method", "strict"];
   if (Object.keys(body).some((key) => !keys.includes(key))) return `The body can hold only ${keys.join(", ")}.`;
   const found = evalSet.cases.find((item) => item.id === body.caseId);
   // The words that the chat sent in place of the request of the case (eval/e1/chat.ts).
   const own = Object.hasOwn(body, "request");
   if (own && (typeof body.request !== "string" || body.request.trim() === "")) return "request must be text that is not empty.";
-  const c = found && own ? { ...found, request: body.request as string } : found;
+  const answers = Object.hasOwn(body, "answered");
+  if (answers && (typeof body.answered !== "string" || body.answered.trim() === "")) return "answered must be text that is not empty.";
+  // With the words of the chat, the question is the one that the chat sent, or none.
+  const c = found && own ? { ...found, request: body.request as string, answered: answers ? (body.answered as string) : undefined } : found;
   if (c === undefined) return `caseId is not an ${evalSet.name} case id.`;
   // A follow-up case needs the record of the previous proposal. Another case must not have one.
   let previous: PreviousProposal | undefined;

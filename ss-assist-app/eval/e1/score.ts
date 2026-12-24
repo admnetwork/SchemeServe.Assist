@@ -39,6 +39,10 @@ export type E1Case = {
   blocked?: ApplyProblem["kind"];
   anyOrder?: boolean;
   previous?: { request: string; changes: unknown[] };
+  // Only in parts.json: the first message of a request in two messages. request starts with it, as the chat joins the messages.
+  before?: string;
+  // Only in parts.json: the reply of the chat between the two messages, when the second message answers a question in it.
+  answered?: string;
 };
 
 // The reply of one run for one case: the structured value (ModelReply.value), or the kind of the ModelError. The value

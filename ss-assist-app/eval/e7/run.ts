@@ -2,6 +2,7 @@ import { afterReply, NEW_TURN, type TurnState } from "../../src/domain/chat/turn
 import { CHAT_TOOLS, runCall } from "../../src/domain/chat/registry";
 import type { ChatMode, ChatTurnMessage } from "../../src/domain/chat/request";
 import type { ChatPorts, ChatState } from "../../src/domain/chat/tool";
+import { conversationOf } from "../../src/domain/chat/said";
 import { sendChat } from "../../src/ui/chat/send-chat";
 import { CHAT_SYSTEM_TEXT } from "../../src/worker/prompts/chat";
 import { openSchemeMessages } from "../../src/domain/chat/tools/scheme";
@@ -20,7 +21,7 @@ export type TurnResult = { text: string; tools: string[]; modelCalls: number; er
 
 export async function runTurn({ messages, state, ports, mode, base, until, request = (url, init) => fetch(url, init) }: ChatTurn): Promise<TurnResult> {
   const send = (_: unknown, init?: RequestInit) => request(`${base}/chat`, { method: "POST", body: init?.body, headers: { "content-type": "application/json", origin: base } });
-  const said = messages.flatMap((message) => (message.role === "user" ? [message.content] : []));
+  const { said, replied } = conversationOf(messages);
   const tools: string[] = [];
   let all = "";
   let turn: TurnState = NEW_TURN;
@@ -28,8 +29,8 @@ export async function runTurn({ messages, state, ports, mode, base, until, reque
   let proposed: number | undefined;
   const views: ChatPorts["views"] = {
     ...ports.views,
-    proposeScheme: async (words) => {
-      const shown = await ports.views.proposeScheme(words);
+    proposeScheme: async (words, answered) => {
+      const shown = await ports.views.proposeScheme(words, answered);
       if (shown.ok) proposed = shown.data.proposal;
       return shown;
     },
@@ -54,7 +55,7 @@ export async function runTurn({ messages, state, ports, mode, base, until, reque
     if (step.kind === "pause") return done(`pause: ${step.reason}`);
     turn = step.turn;
     for (const call of step.calls) {
-      const outcome = await runCall(call, { ...state, said, proposed }, { ...ports, views });
+      const outcome = await runCall(call, { ...state, said, replied, proposed }, { ...ports, views });
       tools.push(`${call.name} ${call.arguments}: ${outcome.line}`);
       messages.push({ role: "tool", callId: call.id, content: outcome.text });
     }
@@ -67,10 +68,14 @@ export async function runCase({ id, says, before = [], draft, checks }: E7Case, 
   const started = Date.now();
   const messages: ChatTurnMessage[] = [...before, ...openSchemeMessages(STATE, "page-0", false), { role: "user", content: says }];
   const words: string[] = [];
-  const { text, tools, modelCalls, error } = await runTurn({ messages, state: { ...STATE, draft }, ports: ports((sent) => words.push(...sent)), mode, base });
+  let answered: string | undefined;
+  const { text, tools, modelCalls, error } = await runTurn({ messages, state: { ...STATE, draft }, ports: ports((sent, question) => {
+    words.push(...sent);
+    answered = question;
+  }), mode, base });
   return {
     id, mode, run, text, tools, modelCalls, seconds: Math.round((Date.now() - started) / 1000), ...(error ? { error } : {}),
-    checks: checks.map(({ name, ok }) => ({ name, ok: !error && ok({ text, tools, words }) })),
+    checks: checks.map(({ name, ok }) => ({ name, ok: !error && ok({ text, tools, words, answered }) })),
   };
 }
 
