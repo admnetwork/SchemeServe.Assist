@@ -4,7 +4,7 @@ import type { FetchLike } from "../../client/auth";
 import { StaleSessionError, type Session } from "../../client/session";
 import type { OpenScheme } from "../../domain/chat/tool";
 import { makeSets, readGenerator, requestProblem, type GeneratorData, type MadeSet, type SetRequest } from "../../domain/synthetic/make-sets";
-import { chatPorts, newReadStore } from "../chat/chat-ports";
+import { newReadStore, pageReads } from "../chat/chat-ports";
 import { failureReason } from "../text";
 import { pageWork } from "./page-work";
 
@@ -73,12 +73,11 @@ export function useGenerator({ session, fetch, onSessionEnded, scheme, openId }:
     };
     set({ status: "reading" });
     try {
-      const { reads } = chatPorts({
+      const reads = pageReads({
         client: createApiClient(session, { fetch }),
         session,
         store: newReadStore(),
         state: () => ({ environment: session.identity.environment, openId }),
-        views: { openScheme: async () => false },
         isCurrent,
       });
       const result = await readGenerator(target, reads, () => !isCurrent());

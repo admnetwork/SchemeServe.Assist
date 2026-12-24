@@ -34,9 +34,11 @@ type Options = {
   isCurrent: () => boolean;
 };
 
+type ReadOptions = Omit<Options, "views">;
+
 // The rules as the rules view reads them. The scheme record gives the insurer ids. Without it, the load says that it
 // did not read the insurers.
-async function rulesOf(api: ApiClient, reads: Pick<ChatReads, "getScheme">, { session, isCurrent }: Options, schemeId: number): Promise<ReadResult<SchemeRules>> {
+async function rulesOf(api: ApiClient, reads: Pick<ChatReads, "getScheme">, { session, isCurrent }: ReadOptions, schemeId: number): Promise<ReadResult<SchemeRules>> {
   const record = await reads.getScheme(schemeId);
   if (!record.ok && (record.kind === "session-ended" || record.kind === "signed-out")) return record;
   const insurerIds = record.ok ? schemeInsurerIds(record.data) : null;
@@ -49,7 +51,7 @@ async function rulesOf(api: ApiClient, reads: Pick<ChatReads, "getScheme">, { se
 
 // Use a good answer again while no scheme opened and no write of the session started or ended since the read began. A read
 // that failed is not kept. A turn that ended sends no new read.
-function reuse<Args extends unknown[], T>(name: string, read: (...args: Args) => Promise<ReadResult<T>>, { store, session, state, isCurrent }: Options) {
+function reuse<Args extends unknown[], T>(name: string, read: (...args: Args) => Promise<ReadResult<T>>, { store, session, state, isCurrent }: ReadOptions) {
   const stampNow = () => `${state().openId ?? 0} ${writeCount(session)}`;
   return async (...args: Args): Promise<ReadResult<T>> => {
     const key = JSON.stringify([name, ...args]);
@@ -64,27 +66,28 @@ function reuse<Args extends unknown[], T>(name: string, read: (...args: Args) =>
   };
 }
 
-export function chatPorts(options: Options): ChatPorts {
-  const { client, views, isCurrent } = options;
+// The reads alone. The generator panel uses them too, so the panel and the chat read a scheme in the same way.
+export function pageReads(options: ReadOptions): ChatReads {
+  const { client, isCurrent } = options;
   const api = readOnlyApi(client);
   const reads = chatReads(readClientOf(client));
   const getScheme = reuse("getScheme", reads.getScheme, options);
   return {
-    views,
-    plainText,
-    work: { ...pageWork, stopped: () => !isCurrent() },
-    reads: {
-      findSchemes: reads.findSchemes,
-      getScheme,
-      getQuestionSet: reuse("getQuestionSet", reads.getQuestionSet, options),
-      loadRules: reuse("loadRules", (schemeId: number) => rulesOf(api, { getScheme }, options, schemeId), options),
-      listEndorsements: reuse("listEndorsements", (schemeId: number) => getEndorsementRecords(api, schemeId, isCurrent), options),
-      listLookups: reuse("listLookups", () => listDataLookups(api, isCurrent), options),
-      getLookupRows: reuse("getLookupRows", (id: number, skip: number, size: number) => readLookupPage(api, id, skip, size), options),
-      listRatings: reuse("listRatings", (schemeId: number) => listRatings(api, schemeId, isCurrent), options),
-      getRating: reuse("getRating", (id: number) => getRating(api, id), options),
-      listInsurers: reuse("listInsurers", (schemeId: number) => listSchemeInsurers(api, schemeId, isCurrent), options),
-      listRiskGroups: reuse("listRiskGroups", (schemeId: number) => listSchemeRiskGroups(api, schemeId), options),
-    },
+    findSchemes: reads.findSchemes,
+    getScheme,
+    getQuestionSet: reuse("getQuestionSet", reads.getQuestionSet, options),
+    loadRules: reuse("loadRules", (schemeId: number) => rulesOf(api, { getScheme }, options, schemeId), options),
+    listEndorsements: reuse("listEndorsements", (schemeId: number) => getEndorsementRecords(api, schemeId, isCurrent), options),
+    listLookups: reuse("listLookups", () => listDataLookups(api, isCurrent), options),
+    getLookupRows: reuse("getLookupRows", (id: number, skip: number, size: number) => readLookupPage(api, id, skip, size), options),
+    listRatings: reuse("listRatings", (schemeId: number) => listRatings(api, schemeId, isCurrent), options),
+    getRating: reuse("getRating", (id: number) => getRating(api, id), options),
+    listInsurers: reuse("listInsurers", (schemeId: number) => listSchemeInsurers(api, schemeId, isCurrent), options),
+    listRiskGroups: reuse("listRiskGroups", (schemeId: number) => listSchemeRiskGroups(api, schemeId), options),
   };
+}
+
+export function chatPorts(options: Options): ChatPorts {
+  const { views, isCurrent } = options;
+  return { views, plainText, work: { ...pageWork, stopped: () => !isCurrent() }, reads: pageReads(options) };
 }

@@ -73,7 +73,7 @@ function holdsOne(values: readonly string[]): (text: string) => boolean {
 
 // The folded names of the hidden questions and columns that have a default.
 function hiddenDefaults(set: QuestionSet): Set<string> {
-  const nameOf = (item: { controlType: string; defaultValue?: string | null }, name: string) => (parseControlType(item.controlType) === "Hidden" && item.defaultValue ? [upper(name)] : []);
+  const nameOf = (item: { controlType: string | null; defaultValue?: string | null }, name: string) => (parseControlType(item.controlType) === "Hidden" && item.defaultValue ? [upper(name)] : []);
   return new Set(set.questionPages.flatMap(({ questions }) => questions.flatMap((question) => [...nameOf(question, question.formName ?? ""), ...question.columns.flatMap((column) => nameOf(column, `${question.formName}_${column.formName}`))])));
 }
 
