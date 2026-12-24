@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callOf, done, openReply, reply, say, turnChatOn, type OpenReply } from "../../../test/chat-page";
 import { fakeAccessToken, fakeFetch, json, type FakeFetch } from "../../../test/fake-fetch";
 import { column, question, setWithPages } from "../../../test/question-set-builder";
+import { CHAT_TOOLS } from "../../domain/chat/registry";
 import { readChatRequest, type ChatTurnMessage } from "../../domain/chat/request";
 import type { ChatEvent } from "../../domain/chat/stream";
 import { App } from "../App";
@@ -77,6 +78,9 @@ const log = () => within(screen.getByRole("log", { name: "Messages" }));
 const idle = () => waitFor(() => expect(button("Stop")).toBeNull());
 const texts = (api: FakeFetch) => api.calls.filter((call) => call.url === CHAT_URL).map((call) => String(call.init.body));
 const messages = (api: FakeFetch, at: number) => (JSON.parse(texts(api)[at]) as { messages: ChatTurnMessage[] }).messages;
+// The messages without the statements of the page on its open scheme.
+const talk = (api: FakeFetch, at: number) =>
+  messages(api, at).filter((message) => (message.role === "tool" ? !message.callId.startsWith("page-") : message.role === "user" || !message.calls?.some((call) => call.id.startsWith("page-"))));
 const searches = (api: FakeFetch) => api.calls.filter((call) => call.url.startsWith(`${DEV}/schemes/?`)).map((call) => decodeURIComponent(call.url));
 const same = (id: string, text = "Synthetic") => [done(callOf(id, "find_scheme", { text }))];
 
@@ -96,14 +100,14 @@ async function openCase() {
 
 // Until Task 14, the composer does not send to the chat while a case is open. So the person opens a case, and then a scheme
 // of another case. The case closes, and the conversation still hides its values.
-async function visitCase() {
+async function visitCase(marine = "Synthetic marine") {
   await openCase();
   press("Open or find");
   fireEvent.click(await screen.findByRole("button", { name: "Change scheme" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic marine, id 66" }));
-  await screen.findByRole("heading", { name: /Open Synthetic marine/ });
+  fireEvent.click(await screen.findByRole("button", { name: `Open ${marine}, id 66` }));
+  await screen.findByRole("heading", { name: new RegExp(`Open ${marine}`) });
   await waitFor(() => expect(button("Personal data: hidden") ?? button("Personal data: real data")).toBeTruthy());
 }
 
@@ -141,7 +145,7 @@ describe("a conversation with Hide personal data", () => {
       expect(text).not.toMatch(PRIVATE);
       expect(readChatRequest(JSON.parse(text))).toMatchObject({ ok: true });
     }
-    expect(messages(api, 1).map((message) => message.content)).toEqual([
+    expect(talk(api, 1).map((message) => message.content)).toEqual([
       "When was [Client name 1] of [Address 1] born? [Client date of birth 1]?",
       "**[Client name 1]** was born on [Client date of birth 1].",
       "Write to [Email 1] and call [Phone 1]",
@@ -212,6 +216,37 @@ describe("a conversation with Hide personal data", () => {
   });
 });
 
+describe("the scheme tools", () => {
+  it("hides the open scheme that the page tells, and the result of each tool of the registry", async () => {
+    // Each scheme read of this server holds the name of the client.
+    const name = "Exampleton marine for Priya";
+    const calls = CHAT_TOOLS.map((tool, n) => {
+      const values: Record<string, unknown> = { text: "Exampleton", schemeId: 66, version: "saved" };
+      return callOf(`c${n}`, tool.name, Object.fromEntries(((tool.schema.required ?? []) as string[]).map((field) => [field, values[field]])));
+    });
+    const base = server();
+    let n = 0;
+    const api = fakeFetch(async (url, init) => {
+      if (url === CHAT_URL) return (n += 1) === 1 ? reply(done(...calls.slice(0, 5))) : n === 2 ? reply(done(...calls.slice(5, 10))) : n === 3 && calls.length > 10 ? reply(done(...calls.slice(10))) : reply(say("Made-up end."), done());
+      const response = await base.fetch(url, init);
+      return /\/(?:schemes|questionsets)\//.test(url) ? json(response.status, JSON.parse((await response.text()).replaceAll("Synthetic marine", name).replaceAll("Test only", name))) : response;
+    });
+    await start(api);
+    await visitCase(name);
+    send("Tell me all");
+    await waitFor(() => expect(button("Continue") ?? log().queryByText("Made-up end.")).toBeTruthy(), { timeout: 5000 });
+    if (button("Continue")) press("Continue");
+    await log().findByText("Made-up end.");
+    const sent = texts(api);
+    expect(sent.join()).not.toMatch(PRIVATE);
+    // The statement of the page on its open scheme.
+    expect(messages(api, 0).at(-1)?.content).toContain('"name":"[Client last name 1] marine for [Client first name 1]"');
+    const results = messages(api, sent.length - 1).filter((message) => message.role === "tool" && /^c\d/.test(message.callId));
+    expect(results).toHaveLength(CHAT_TOOLS.length);
+    expect(results.some((message) => message.content.includes("[Client last name 1]"))).toBe(true);
+  });
+});
+
 describe("a change of the choice", () => {
   it("covers the whole conversation from the next message", async () => {
     localStorage.setItem(DATA, "real");
@@ -228,7 +263,7 @@ describe("a change of the choice", () => {
     send("Go on");
     await log().findByText("Made-up reply 2.");
     expect(texts(api)[1]).not.toMatch(PRIVATE);
-    expect(messages(api, 1)).toHaveLength(3);
+    expect(talk(api, 1)).toHaveLength(3);
   });
 
   it("hides each later model call of the turn that runs", async () => {
@@ -312,7 +347,7 @@ describe("a case that Assist did not read", () => {
     press("New conversation");
     send("Hello");
     await log().findByText("Made-up reply 1.");
-    expect(messages(api, 0)).toEqual([{ role: "user", content: "Hello" }]);
+    expect(talk(api, 0)).toEqual([{ role: "user", content: "Hello" }]);
   });
 
   it("sends after the person opens the case again, with the values hidden", async () => {
