@@ -13,6 +13,7 @@ describe("refuseOtherRuns", () => {
     ["playwright", "node /repo/node_modules/.bin/playwright test"],
     ["another evaluation", "node eval/run-e1.mjs --set e3"],
     ["another evaluation", "node /repo/ss-assist-app/eval/run-vision.mjs --pdf a.pdf"],
+    ["another evaluation", "node eval/run-chat-probe.mjs --smoke"],
   ])("refuses to start while %s runs: %s", (name, args) => {
     expect(() => refuseOtherRuns(`    1 /sbin/init\n  77 ${args}\n`, 10)).toThrow(`Another test run is active: ${name} (process 77).`);
   });

@@ -1,0 +1,205 @@
+import { describe, expect, it } from "vitest";
+import { chatProbeHash, type ProbeLine } from "./chat-probe";
+import { parseProbeArgs, runProbe, summarise, summaryText, PROBE_LINES_FILE, PROBE_SUMMARY_FILE, type CallRecord, type ProbeDeps } from "./chat-probe-runner";
+
+const MODEL = "@cf/zai-org/glm-5.3";
+const OUT = "/out";
+const USAGE = { prompt_tokens: 500, completion_tokens: 50, total_tokens: 550 };
+
+type Body = { scenario: string; effort: string; history?: { role: string }[] };
+
+const part = (atMs: number, value: unknown): ProbeLine => ({ type: "part", atMs, text: `data: ${JSON.stringify(value)}\n\n` });
+const textPart = (atMs: number, content: string, finish: string | null = null) => part(atMs, { choices: [{ delta: { content }, finish_reason: finish }] });
+const callsPart = (atMs: number, calls: [string, object][]) =>
+  part(atMs, {
+    choices: [{ delta: { tool_calls: calls.map(([name, args], index) => ({ index, id: `${name}-${atMs}`, type: "function", function: { name, arguments: JSON.stringify(args) } })) }, finish_reason: "tool_calls" }],
+  });
+const usagePart = (atMs: number) => part(atMs, { choices: [], usage: USAGE });
+
+const ROUNDS: ProbeLine[][] = [
+  [textPart(100, "I will look."), callsPart(200, [["search_rules", { text: "thatched" }], ["read_page", { name: "Premises" }]]), usagePart(300)],
+  [callsPart(200, [["read_rule", { id: "R-12" }]]), usagePart(300)],
+  [callsPart(200, [["read_endorsement", { id: "E-07" }]]), usagePart(300)],
+  [textPart(100, "The code is HX-417.", "stop"), usagePart(300)],
+];
+
+// The fake eval Worker: the model reply of each body, by scenario and by the number of assistant messages so far.
+function replyOf(body: Body): ProbeLine[] {
+  if (body.scenario === "rounds") return ROUNDS[(body.history ?? []).filter((message) => message.role === "assistant").length]!;
+  if (body.scenario === "answer-no-usage") return [textPart(100, "Three pages.", "stop")];
+  return [textPart(100, "Three pages.", "stop"), usagePart(300)];
+}
+
+function fake(reply: (body: Body, call: number) => ProbeLine[] | "hang" | "refused" = replyOf) {
+  const files = new Map<string, string>();
+  const bodies: Body[] = [];
+  const progress: string[] = [];
+  let now = 0;
+  const deps: ProbeDeps = {
+    fetch: async (_url, init) => {
+      const body = JSON.parse(init.body as string) as Body;
+      bodies.push(body);
+      const lines = reply(body, bodies.length);
+      if (lines === "refused") throw new TypeError("fetch failed");
+      const encode = (line: ProbeLine) => new TextEncoder().encode(`${JSON.stringify(line)}\n`);
+      const start: ProbeLine = { type: "start", model: MODEL, promptHash: await chatProbeHash() };
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encode(start));
+          if (lines === "hang") {
+            init.signal?.addEventListener("abort", () => controller.error(new DOMException("aborted", "AbortError")));
+            return;
+          }
+          controller.enqueue(encode({ type: "open", atMs: 50, stream: true }));
+          for (const line of lines) controller.enqueue(encode(line));
+          if (lines.at(-1)?.type !== "error") controller.enqueue(encode({ type: "end", atMs: 310 }));
+          controller.close();
+        },
+      });
+      return new Response(stream, { status: 200 });
+    },
+    now: () => now,
+    sleep: async (ms) => void (now += ms),
+    progress: (text) => void progress.push(text),
+    read: (path) => files.get(path),
+    append: (path, text) => void files.set(path, (files.get(path) ?? "") + text),
+    write: (path, text) => void files.set(path, text),
+    processes: () => "1 /sbin/init",
+    ownPid: 10,
+  };
+  const records = () => (files.get(`${OUT}/${PROBE_LINES_FILE}`) ?? "").split("\n").filter(Boolean).map((line) => JSON.parse(line) as CallRecord);
+  return { deps, files, bodies, progress, records };
+}
+
+describe("parseProbeArgs", () => {
+  it("has a full run of five by default, a smoke run, and a long run", () => {
+    expect(parseProbeArgs([])).toMatchObject({ mode: "full", runs: 5, retryFailed: false });
+    expect(parseProbeArgs(["--smoke"])).toMatchObject({ mode: "smoke", runs: 1 });
+    expect(parseProbeArgs(["--long", "--limit-s", "900"])).toMatchObject({ mode: "long", runs: 1, limitMs: 900_000 });
+    expect(parseProbeArgs(["--runs", "6", "--out", "x", "--retry-failed"])).toMatchObject({ runs: 6, outDir: "x", retryFailed: true });
+  });
+
+  it.each([[["--smoke", "--long"]], [["--runs", "0"]], [["--runs"]], [["--limit-s", "x"]], [["--interval-ms", "10"]], [["--base", "https://example.com"]], [["--other", "1"]]])("refuses %j", (argv) => {
+    expect(() => parseProbeArgs(argv)).toThrow();
+  });
+});
+
+describe("runProbe", () => {
+  it("runs one short call for each effort in a smoke run, and saves the raw parts of each", async () => {
+    const { deps, bodies, files, progress, records } = fake();
+    await runProbe(parseProbeArgs(["--smoke"]), OUT, deps);
+    expect(bodies.map((body) => [body.scenario, body.effort])).toEqual([["smoke", "max"], ["smoke", "high"], ["smoke", "low"]]);
+    expect(records()).toHaveLength(3);
+    expect(files.get(`${OUT}/raw/smoke~max~run-1~call-1.jsonl`)).toContain("Three pages.");
+    expect(progress.filter((text) => text.startsWith("Call "))).toHaveLength(3);
+    expect(files.has(`${OUT}/${PROBE_SUMMARY_FILE}`)).toBe(true);
+  });
+
+  it("sends the results of each tool call back, and records each call of the conversation", async () => {
+    const { deps, bodies, files, records } = fake();
+    const summary = await runProbe(parseProbeArgs(["--runs", "1"]), OUT, deps);
+    // For each effort: 1 answer, 4 calls of the rounds, and 1 answer without the token option.
+    expect(bodies).toHaveLength(18);
+    const last = bodies.filter((body) => body.scenario === "rounds" && body.effort === "max").at(-1)!;
+    expect(last.history!.map((message) => message.role)).toEqual(["assistant", "tool", "tool", "assistant", "tool", "assistant", "tool"]);
+    expect(last.history![0]).toMatchObject({ content: "I will look.", tool_calls: [{ id: "search_rules-200", type: "function", function: { name: "search_rules" } }, { id: "read_page-200" }] });
+    expect(last.history![1]).toMatchObject({ role: "tool", tool_call_id: "search_rules-200" });
+    expect(last.history![3]).toMatchObject({ content: null });
+    const first = records().find((record) => record.id === "rounds~max~run-1~call-1")!;
+    expect(first).toMatchObject({ status: "ok", model: MODEL, streamed: true, tools: true, includeUsage: true, worker: { openMs: 50, firstTextMs: 100, firstToolCallMs: 200, totalMs: 310 } });
+    expect(files.has(`${OUT}/raw/rounds~low~run-1~call-4.jsonl`)).toBe(true);
+    expect(summary.questions).toMatchObject({
+      streamWithTools: { answer: "yes" },
+      textAndSeveralCalls: { answer: "yes" },
+      toolMessages: { answer: "yes" },
+      usageInLastPart: { answer: "yes" },
+      longStream: { answer: "not measured" },
+    });
+  });
+
+  it("keeps the raw parts of the first run only, when the later calls are ok", async () => {
+    const { deps, files } = fake();
+    await runProbe(parseProbeArgs(["--runs", "2"]), OUT, deps);
+    expect([...files.keys()].filter((path) => path.includes("run-2"))).toEqual([]);
+  });
+
+  it("records a failed call, does not send it again, and goes on with the next conversation", async () => {
+    const failed: ProbeLine[] = [{ type: "error", atMs: 900, error: "unavailable", status: 504, duringStream: true }];
+    const { deps, bodies, records, files } = fake((body, call) => (call === 1 ? failed : replyOf(body)));
+    await runProbe(parseProbeArgs(["--smoke"]), OUT, deps);
+    expect(records()[0]).toMatchObject({ status: "failed", error: "unavailable", platformStatus: 504, duringStream: true, worker: { totalMs: 900 } });
+    expect(bodies).toHaveLength(3);
+    await runProbe(parseProbeArgs(["--smoke"]), OUT, deps);
+    expect(bodies).toHaveLength(3);
+    await runProbe(parseProbeArgs(["--smoke", "--retry-failed"]), OUT, deps);
+    expect(bodies).toHaveLength(4);
+    expect(records().at(-1)).toMatchObject({ id: "smoke~max~run-1~call-1", attempt: 2, status: "ok" });
+    expect(files.has(`${OUT}/raw/smoke~max~run-1~call-1.jsonl`)).toBe(true);
+    expect(files.has(`${OUT}/raw/smoke~max~run-1~call-1~attempt-2.jsonl`)).toBe(true);
+  });
+
+  it("continues a stopped conversation from its saved calls", async () => {
+    const { deps, bodies, records } = fake((body, call) => (call === 4 ? "refused" : replyOf(body)));
+    await expect(runProbe(parseProbeArgs(["--runs", "1"]), OUT, deps)).rejects.toThrow(/eval Worker/);
+    expect(records()).toHaveLength(3);
+    await runProbe(parseProbeArgs(["--runs", "1"]), OUT, deps);
+    expect(bodies[4]).toEqual(bodies[3]);
+    expect(records()).toHaveLength(18);
+    expect(new Set(records().map((record) => record.id)).size).toBe(18);
+  });
+
+  it("stops a call at its own time limit and records what arrived", async () => {
+    const { deps, records } = fake((body, call) => (call === 1 ? "hang" : replyOf(body)));
+    await runProbe({ ...parseProbeArgs(["--smoke"]), limitMs: 10 }, OUT, deps);
+    expect(records().map((record) => record.status)).toEqual(["timed-out", "ok", "ok"]);
+  });
+
+  it("marks a stream that ends with no finish reason as cut", async () => {
+    const { deps, records } = fake((body, call) => (call === 1 ? [textPart(100, "Half")] : replyOf(body)));
+    await runProbe(parseProbeArgs(["--smoke"]), OUT, deps);
+    expect(records()[0]).toMatchObject({ status: "failed", error: "cut", text: "Half" });
+  });
+
+  it("stops after three failed calls in a row", async () => {
+    const { deps, bodies } = fake(() => [{ type: "error", atMs: 1, error: "no-binding", duringStream: false }]);
+    await expect(runProbe(parseProbeArgs([]), OUT, deps)).rejects.toThrow(/3 calls in a row/);
+    expect(bodies).toHaveLength(3);
+  });
+
+  it("does not mix results of another prompt, and does not start beside another test run", async () => {
+    const { deps, files } = fake();
+    await runProbe(parseProbeArgs(["--smoke"]), OUT, deps);
+    const path = `${OUT}/${PROBE_LINES_FILE}`;
+    files.set(path, files.get(path)!.replaceAll(/"promptHash":"[0-9a-f]+"/g, '"promptHash":"old"'));
+    await expect(runProbe(parseProbeArgs(["--smoke"]), OUT, deps)).rejects.toThrow(/--out/);
+    await expect(runProbe(parseProbeArgs(["--smoke"]), "/new", { ...deps, processes: () => "77 node (vitest)" })).rejects.toThrow(/vitest/);
+  });
+});
+
+describe("summarise", () => {
+  async function longRecord(totalMs: number, change: Partial<CallRecord> = {}): Promise<CallRecord> {
+    const { deps, records } = fake(() => [textPart(5_000, "Item 1"), textPart(totalMs, "Item 250", "stop"), usagePart(totalMs)]);
+    await runProbe(parseProbeArgs(["--long"]), OUT, deps);
+    return { ...records()[0]!, ...change };
+  }
+
+  it("answers the long stream question from the time of the last part", async () => {
+    const answer = async (record: Promise<CallRecord>) => summarise([await record]).questions.longStream.answer;
+    expect(await answer(longRecord(300_000))).toBe("yes");
+    expect(await answer(longRecord(120_000))).toBe("not proven");
+    expect(await answer(longRecord(235_100, { status: "failed", error: "unavailable" }))).toBe("no");
+    expect(await answer(longRecord(300_000, { status: "failed", error: "unavailable" }))).toBe("yes");
+    expect(await answer(longRecord(60_000, { status: "failed", error: "unavailable" }))).toBe("not proven");
+  });
+
+  it("gives the median, the least, and the most of each time for each effort and scenario, from the ok calls only", async () => {
+    const { deps, records } = fake();
+    await runProbe(parseProbeArgs(["--smoke"]), OUT, deps);
+    const base = records()[2]!;
+    const at = (firstTextMs: number): CallRecord => ({ ...base, worker: { ...base.worker, firstTextMs } });
+    const summary = summarise([at(100), at(300), at(1100), { ...at(9000), status: "failed", error: "cut" }]);
+    expect(summary.groups).toHaveLength(1);
+    expect(summary.groups[0]).toMatchObject({ effort: "low", scenario: "smoke", calls: 4, ok: 3, errors: { cut: 1 }, worker: { firstTextMs: { count: 3, median: 300, min: 100, max: 1100 }, firstToolCallMs: null } });
+    expect(summaryText(summary)).toContain("| low | smoke | 3/4 |");
+  });
+});
