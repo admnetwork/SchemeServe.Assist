@@ -344,7 +344,8 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
   const quotes = useRef(new WeakMap<OneChange, readonly OneChange[]>());
   // The usage job of each request in words (slice 14 Task 13). It opens at the send. A request that gives no proposal
   // ends it at once. Else it stays open until no proposal of the request waits for its Confirm. jobOf holds the job of each
-  // proposal with a save, so a late call has the id of its own job. writing holds the proposals whose run goes.
+  // proposal with a save, so a late call has the id of its own job. writing holds the proposals that the person
+  // confirmed, until their run ends.
   const jobs = useJobs("scheme-edit", session, fetch);
   const jobOf = useRef(new Map<string, JobContext>());
   const writing = useRef(new Set<string>());
@@ -794,11 +795,14 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
     (id: string, included: (n: number) => boolean = () => true): { steps: StepFn[]; cleanup: RunCleanup } | undefined => {
       const save = pending.current.get(id);
       if (!save || !canConfirm(id) || isBlockedByWrite(id)) return undefined;
+      // The mark comes before step 1, because the run can wait for the release of the edit lock of the run before it.
+      writing.current.add(id);
+      const job = jobOf.current.get(id);
       // Slice 15 Task 12: a plan with a step outside the set goes to browser storage. Step 1 stores it before it runs,
       // and each step stores its state before and after it runs. A plan with the set save and Publish only does not
       // go to storage: it has no step to continue after a reload, as in slice 2.
       const schemeId = save.base.schemeId;
-      const api = jobs.clientOf(jobOf.current.get(id));
+      const api = jobs.clientOf(job);
       const plan = save.writePlan;
       const recorder = plan !== undefined && plan.steps.some((step) => !SET_OPERATIONS.has(step.operation)) ? writes : undefined;
       const recorded = (n: number, run: StepRun): StepRun => {
@@ -860,9 +864,10 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         run: recorded(1, async () => {
           const queue = queues.current.get(id);
           if (queue) queue.saving = true;
-          writing.current.add(id);
           try {
             const outcome = await saveStep({ api, pending: save, isCurrentBase: isOpenBase, onSaved, lock });
+            // The save landed, so the job is confirmed, also when the page closes before the run ends.
+            if (changeMade([{ ...outcome, n: 1 }])) jobs.made(job);
             if (outcome.state === "outcome unknown") retireBase(save.base);
             return outcome;
           } catch (error) {

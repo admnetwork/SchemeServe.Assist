@@ -242,9 +242,10 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
   // Task 9 reads it when the person confirms. It holds step numbers only.
   const [leftOut, setLeftOut] = useState<ReadonlyMap<string, ReadonlySet<number>>>(() => new Map());
 
-  // Refs give one request at a time and the next numbers without a wait for a render.
   // The usage jobs of the echo messages (slice 14 Task 13). An echo proposal has no step, so its job ends at the reply.
   const jobs = useJobs("echo", session, fetch);
+
+  // Refs give one request at a time and the next numbers without a wait for a render.
   const running = useRef(false);
   const nextMessage = useRef(1);
   const nextProposal = useRef(1);

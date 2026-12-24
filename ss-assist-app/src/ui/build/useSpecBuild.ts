@@ -95,13 +95,11 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
 
   const makePlan = useCallback(() => {
     if (source === undefined || latest.current.build !== undefined) return;
-    // A run keeps the send of its start, so a late call never gets the job of a new file (slice 14 Task 13).
-    const { send, onCall } = callers.current;
     start(async (signal, change) => {
       change((old) => ({ ...old, plan: undefined, planProblems: [], stopped: undefined, work: { step: "plan", startedAt: Date.now() } }));
-      const outcome = await planCall(send, signal, source.read.sections, base);
+      const outcome = await planCall(callers.current.send, signal, source.read.sections, base);
       if (signal.aborted) return;
-      onCall?.(!outcome.ok);
+      callers.current.onCall?.(!outcome.ok);
       change((old) => (outcome.ok ? { ...old, plan: outcome.plan } : { ...old, planProblems: outcome.texts }));
       if (!outcome.ok && outcome.ended) callers.current.onSessionEnded();
     });
@@ -110,6 +108,7 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
   const buildSections = useCallback(
     (from: SpecBuild, sectionIds: readonly string[]) => {
       if (source === undefined || sectionIds.length === 0) return;
+      // A run keeps the send of its start, so a later section never gets the job of a new file (slice 14 Task 13).
       const { send, onCall } = callers.current;
       start(async (signal, change) => {
         let build = from;

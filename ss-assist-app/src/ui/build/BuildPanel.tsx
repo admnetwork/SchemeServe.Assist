@@ -1,5 +1,4 @@
 import { memo, useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
-import type { FetchLike } from "../../client/auth";
 import type { SpecBuild } from "../../domain/build/spec-build";
 import { downloadFile } from "../bundle/download";
 import { handOver, suggestedSchemeName, suggestedSpecName } from "../../domain/build/hand-over";
@@ -91,11 +90,11 @@ export const NO_ACTIVITY: BuildActivity = { running: false };
 
 export type BuildHandOver = HandOverActions;
 
-// send makes the calls to the Worker for a specification. shown is false while the import panel takes the place of this panel.
-// jobs holds the usage jobs of the builds.
-type Props = { handOver: BuildHandOver; send: FetchLike; jobs?: Jobs; onSessionEnded: () => void; shown?: boolean; onActivity?: (activity: BuildActivity) => void };
+// jobs holds the usage jobs of the builds. It makes the calls to the Worker for a specification.
+// shown is false while the import panel takes the place of this panel.
+type Props = { handOver: BuildHandOver; jobs: Jobs; onSessionEnded: () => void; shown?: boolean; onActivity?: (activity: BuildActivity) => void };
 
-export function BuildPanel({ handOver: actions, send, jobs, onSessionEnded, shown = true, onActivity }: Props) {
+export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = true, onActivity }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
@@ -107,7 +106,7 @@ export function BuildPanel({ handOver: actions, send, jobs, onSessionEnded, show
   const [firstOnly, setFirstOnly] = useState(false);
   // A newer drop replaces the read of an older one that is still in progress.
   const token = useRef(0);
-  const usage = useBuildJob(jobs, send);
+  const usage = useBuildJob(jobs);
 
   const [reference, setReference] = useState<ReferenceState>({ reading: false });
   const referenceToken = useRef(0);

@@ -1313,7 +1313,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
             )}
             {buildOpen && canImport && (
               <div hidden={!buildShown}>
-                <BuildPanel handOver={buildActions} send={fetch} jobs={buildJobs} onSessionEnded={onSessionEnded} shown={buildShown} onActivity={setActivity} />
+                <BuildPanel handOver={buildActions} jobs={buildJobs} onSessionEnded={onSessionEnded} shown={buildShown} onActivity={setActivity} />
               </div>
             )}
             {proposal}

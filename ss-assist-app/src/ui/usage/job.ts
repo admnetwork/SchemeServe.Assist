@@ -33,6 +33,8 @@ export function withJob(send: FetchLike, job: JobContext | null | undefined): Fe
 }
 
 export const USAGE_ROUTE = "/apps/assist/api/usage";
+// The upload of a file (documents.ts).
+const UPLOAD_PATH = "/fileuploads/upload";
 
 // The open jobs of one workflow. Each job sends at most one summary (slice 14 Task 12). A workflow opens a job, sends its
 // act and convert calls through send, and ends it. A job that ended, or that is not of this workflow, changes nothing.
@@ -43,7 +45,8 @@ export type Jobs = {
   // The send of withJob. It also counts the calls of the job, and the replies that name a usage event.
   send(job: JobContext | null | undefined): FetchLike;
   // A SchemeServe client for the calls of the job. It keeps the id of the job, also after the job ends. With no job, its
-  // calls have no id. onWrite runs after each call that is not a GET and that SchemeServe took.
+  // calls have no id. onWrite runs after each call that is not a GET and that SchemeServe took. A
+  // file upload does not count, because the file changes nothing until a later write uses it.
   clientOf(job: JobContext | null | undefined, onWrite?: () => void): ApiClient;
   // SchemeServe made the change that the person confirmed, or the file was made. Each way to end the job then gives
   // "confirmed", also a failure or a closed page after it.
@@ -123,7 +126,7 @@ export function createJobs(
         const open = openJobs.get(jobId);
         if (open !== undefined) open.calls += 1;
         const response = await fetch(url, init);
-        if (response.ok && init.method !== "GET") onWrite?.();
+        if (response.ok && init.method !== "GET" && !url.endsWith(UPLOAD_PATH)) onWrite?.();
         return response;
       };
       return createApiClient(session, { fetch: send, jobId });

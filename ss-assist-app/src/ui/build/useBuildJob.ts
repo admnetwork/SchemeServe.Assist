@@ -9,7 +9,6 @@ import { specKind } from "./spec-read";
 // a DOCX is in it. It has the plan, each section, and each retry. It ends when a new file replaces the build or the panel
 // closes. A build that the person gave to the import panel or to a file ends as confirmed. A build with no call sends no
 // summary. The job holds the kind and the sizes of the file only, never its name or its text.
-// With no jobs, such as in a test of the panel, each send is the send of the panel.
 
 export type SpecDrop = {
   send: FetchLike;
@@ -19,7 +18,7 @@ export type SpecDrop = {
   refused: (outcome: JobOutcome) => void;
 };
 
-export function useBuildJob(jobs: Jobs | undefined, send: FetchLike) {
+export function useBuildJob(jobs: Jobs) {
   const [job, setJob] = useState<JobContext>();
   const current = useRef<JobContext | undefined>(undefined);
   // True when the last call of the build failed.
@@ -28,7 +27,7 @@ export function useBuildJob(jobs: Jobs | undefined, send: FetchLike) {
 
   // End the job of the build in the panel.
   const close = useCallback(() => {
-    if (current.current) jobs?.endIfCalled(current.current, failed.current ? "failed" : "not-confirmed");
+    if (current.current) jobs.endIfCalled(current.current, failed.current ? "failed" : "not-confirmed");
     current.current = undefined;
     failed.current = false;
   }, [jobs]);
@@ -43,7 +42,6 @@ export function useBuildJob(jobs: Jobs | undefined, send: FetchLike) {
 
   const drop = useCallback(
     (file: File): SpecDrop => {
-      if (jobs === undefined) return { send, accepted: () => {}, refused: () => {} };
       const kind = specKind(file.name);
       const next = jobs.open({ ...(kind === null ? {} : { browserInputKind: kind }), browserInputBytes: file.size, browserInputFiles: 1 });
       const refused = (outcome: JobOutcome) => jobs.endIfCalled(next, outcome);
@@ -51,24 +49,26 @@ export function useBuildJob(jobs: Jobs | undefined, send: FetchLike) {
         send: jobs.send(next),
         refused,
         accepted: (characters) => {
-          jobs.update({ ...next, browserInputChars: characters });
+          // The act calls and the summary have the count of the characters too.
+          const read = { ...next, browserInputChars: characters };
+          jobs.update(read);
           if (!open.current) return refused("not-confirmed");
           close();
-          current.current = next;
-          setJob(next);
+          current.current = read;
+          setJob(read);
         },
       };
     },
-    [jobs, send, close],
+    [jobs, close],
   );
 
   return {
     drop,
     close,
     // The send of the calls of the build. A run keeps the send of its start.
-    send: useMemo(() => jobs?.send(job) ?? send, [jobs, job, send]),
+    send: useMemo(() => jobs.send(job), [jobs, job]),
     onCall: useCallback((callFailed: boolean) => void (failed.current = callFailed), []),
     // The person gave the build to the import panel, or downloaded it.
-    handedOver: useCallback(() => jobs?.made(current.current), [jobs]),
+    handedOver: useCallback(() => jobs.made(current.current), [jobs]),
   };
 }

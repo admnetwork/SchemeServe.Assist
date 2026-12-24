@@ -4,6 +4,7 @@ import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } f
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { referenceSet } from "../../../test/acturis-reference";
 import { deferred, json, type FakeFetch } from "../../../test/fake-fetch";
+import { buildJobs } from "../../../test/build-hand-over";
 import { referenceBundle, zipOf } from "../../../test/reference-bundle";
 import { PLAN, REPLIES, SPEC, addColumns, addPage, addQuestion, modelFailure, planReply, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
 import { buildIds, type BuiltBundle } from "../../domain/build/built-bundle";
@@ -46,7 +47,7 @@ async function open(api: FakeFetch = specAct()) {
     <StrictMode>
       <BuildPanel
         handOver={{ environment: "dev", ids: buildIds(), off: false, schemeOf: () => undefined, onImport: (bundle) => void imported.push(bundle), download: (name) => void saved.push(name) }}
-        send={api.fetch}
+        jobs={buildJobs(api.fetch)}
         onSessionEnded={ended}
       />
     </StrictMode>,

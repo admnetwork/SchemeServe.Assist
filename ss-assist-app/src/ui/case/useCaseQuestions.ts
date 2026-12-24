@@ -74,7 +74,8 @@ type Options = {
   onSessionEnded: () => void;
   openCase: OpenCase | undefined;
   schemeSet: CaseSchemeSet;
-  // The client of the usage job that opened the case, when there is one.
+  // The client of the usage job that opened the case, when there is one. The view can ask for the questions after that job
+  // ended. The read then has the id of an ended job, as each late call of a job has.
   clientOf?: (openId: string) => ApiClient | undefined;
   // True while the case view shows. Only then does Assist get the questions.
   active: boolean;

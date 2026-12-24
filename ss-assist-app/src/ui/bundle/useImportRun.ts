@@ -202,12 +202,9 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
       running.current = true;
       setRunningNow(true);
       const job = jobs.open();
-      let wrote = false;
       // False only after a run in which no step failed.
       let failed = true;
-      const writes = jobs.clientOf(job, () => {
-        wrote = true;
-      });
+      const writes = jobs.clientOf(job, () => jobs.made(job));
       try {
         const { plan, proposal, manifest, records, review, target } = start;
         // One run of one import at a time across the tabs of the browser (re-review 4).
@@ -284,8 +281,8 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
       } finally {
         running.current = false;
         setRunningNow(false);
-        // A run that Assist or the runner refused made no call, so it sends no summary.
-        jobs.endIfCalled(job, wrote ? "confirmed" : failed ? "failed" : "not-confirmed");
+        // A run that Assist or the runner refused made no call, so it sends no summary. A run with a write is confirmed.
+        jobs.endIfCalled(job, failed ? "failed" : "not-confirmed");
       }
     },
     [storage, jobs, queue, confirmer, pauseMs, locks, session],

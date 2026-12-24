@@ -33,7 +33,7 @@ function open(act: FakeFetch) {
   const api = fakeFetch((url, init) => (url === USAGE_ROUTE ? new Response(null, { status: 204 }) : act.fetch(url, init)));
   const jobs = createJobs("build", session.session, api.fetch);
   const handOver = { environment: "dev" as const, ids: buildIds(), off: false, schemeOf: () => undefined, onImport: (bundle: BuiltBundle) => void imported.push(bundle), download: () => {} };
-  const { unmount } = render(<BuildPanel handOver={handOver} send={api.fetch} jobs={jobs} onSessionEnded={() => {}} />);
+  const { unmount } = render(<BuildPanel handOver={handOver} jobs={jobs} onSessionEnded={() => {}} />);
   const calls = () => api.calls.filter(({ url }) => url !== USAGE_ROUTE);
   return { api, calls, imported, unmount };
 }

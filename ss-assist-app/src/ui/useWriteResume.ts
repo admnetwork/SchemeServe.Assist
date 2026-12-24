@@ -98,6 +98,7 @@ export function useWriteResume({ session, fetch, storage, schemeId, onPublished 
       if (writeFinished(plan) || nothingWritten(plan)) {
         forgetWritePlan(storage, plan.environment, plan.userId, plan.schemeId);
         memory.current.delete(key);
+        clients.current.delete(key);
       } else {
         const stored = saveWritePlan(storage, plan);
         memory.current.set(key, { plan, notStored: !stored });
@@ -111,8 +112,8 @@ export function useWriteResume({ session, fetch, storage, schemeId, onPublished 
     () => ({
       start: (plan, client) => {
         const key = writePlanStorageKey(plan.environment, plan.userId, plan.schemeId);
+        clients.current.delete(key);
         if (client) clients.current.set(key, client);
-        else clients.current.delete(key);
         persist(plan);
       },
       step: (id, n, state, records) => {
@@ -156,7 +157,9 @@ export function useWriteResume({ session, fetch, storage, schemeId, onPublished 
   const dismiss = useCallback(() => {
     if (running.current || schemeId === undefined) return;
     forgetWritePlan(storage, environment, userId, schemeId);
-    memory.current.delete(writePlanStorageKey(environment, userId, schemeId));
+    const key = writePlanStorageKey(environment, userId, schemeId);
+    memory.current.delete(key);
+    clients.current.delete(key);
     setMessages(undefined);
     bump();
   }, [schemeId, storage, environment, userId, bump]);

@@ -71,8 +71,8 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
   const picks = useRef(new Map<string, StatusPick>());
   const lastPick = useRef<string | null>(null);
   const nextPick = useRef(1);
-  // The proposal whose run goes. The run ends its job.
-  const writing = useRef<string | null>(null);
+  // The proposals that the person confirmed. The run of each one ends its job.
+  const writing = useRef(new Set<string>());
   // What each run read, by proposal id, for the result view. In memory only.
   const [details, setDetails] = useState<ReadonlyMap<string, StatusRunDetail>>(() => new Map());
   // The same details for afterRun, which runs before the next render.
@@ -105,7 +105,7 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
       const items = openCase.history?.page?.items;
       // This pick replaces the last pick. A write that goes keeps its job.
       const last = lastPick.current;
-      if (last !== null && last !== writing.current) jobs.end(picks.current.get(last)?.job, "not-confirmed");
+      if (last !== null && !writing.current.has(last)) jobs.end(picks.current.get(last)?.job, "not-confirmed");
       picks.current.set(proposal.id, {
         job: via?.job,
         openId: openCase.openId,
@@ -129,7 +129,7 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
   // The person cannot confirm the last pick when its case is no longer open, so its job ends.
   useEffect(() => {
     const id = lastPick.current;
-    const item = id === null || id === writing.current ? undefined : picks.current.get(id);
+    const item = id === null || writing.current.has(id) ? undefined : picks.current.get(id);
     if (item && !isOpen(item.openId)) jobs.end(item.job, "not-confirmed");
   });
 
@@ -171,9 +171,10 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
       const item = picks.current.get(id);
       if (!item) return undefined;
       const api = jobs.clientOf(item.job);
-      const run = () => {
-        writing.current = id;
-        return statusStep({
+      // The mark comes before the step, because the run can wait for the release of the edit lock of the run before it.
+      writing.current.add(id);
+      const run = () =>
+        statusStep({
           api,
           caseId: item.caseId,
           change: { target: item.target, before: item.before, caseRecordId: item.caseRecordId, recordIdsBefore: item.recordIdsBefore ?? [] },
@@ -185,7 +186,6 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
             setDetails((current) => new Map(current).set(id, detail));
           },
         });
-      };
       return [{ operation: "case.set-status", run }];
     },
     [jobs],
@@ -205,7 +205,7 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
       const { job } = item;
       if (changeMade(run.result.steps)) jobs.made(job);
       void readCaseAgain(item.caseId, job && jobs.clientOf(job)).finally(() => {
-        writing.current = null;
+        writing.current.delete(id);
         jobs.end(job, "failed");
       });
     },
