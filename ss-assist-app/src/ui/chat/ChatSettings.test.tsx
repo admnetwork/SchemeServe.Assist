@@ -126,7 +126,11 @@ describe("the first use", () => {
     const text = describedBy(screen.getByRole("group", { name: "Personal data in the chat" }));
     for (const part of [
       "The model gets a label, such as [Client name 1], in place of each value that code finds.",
+      "Code knows only the cases that Assist read in this conversation.",
+      "It usually does not find the name of another person, such as a director or a broker.",
+      "It does not find bank, registration, or National Insurance numbers.",
       "It can miss a name in free text.",
+      "An answer can be less exact.",
       "Assist cannot take back what the model already got.",
       "This choice is for the chat only.",
       "Assist stores no case data and no client data on its server.",
@@ -135,6 +139,15 @@ describe("the first use", () => {
     ])
       expect(text).toContain(part);
     expect(text).not.toContain("Not available yet");
+  });
+
+  it("keeps the important gaps in view, and the details in a closed part", async () => {
+    await start(server());
+    const details = screen.getByText("What code finds, and what it misses").closest("details") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain("a UK postcode");
+    expect(details.textContent).not.toContain("a director or a broker");
+    expect(describedBy(radio("Hide personal data") as HTMLElement).split(" ").length).toBeLessThan(110);
   });
 
   it("does not send a draft when the person presses Enter on a setting", async () => {

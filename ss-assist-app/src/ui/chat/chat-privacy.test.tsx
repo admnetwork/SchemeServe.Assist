@@ -29,7 +29,10 @@ const PRIVATE = /priya|exampleton|1980|sample close/i;
 
 type Next = ChatEvent[] | ((init: RequestInit) => Response);
 
-function server(replies: Next[] = []) {
+const PRIYA = { clientId: 5, name: "Mrs Priya Exampleton", title: "Mrs", firstname: "Priya", surname: "Exampleton" };
+type CaseReads = { answers?: () => Response | Promise<Response>; client?: () => Response | Promise<Response> };
+
+function server(replies: Next[] = [], reads: CaseReads = {}) {
   let n = 0;
   return fakeFetch((url, init) => {
     const parsed = new URL(url, "https://assist.invalid");
@@ -43,8 +46,8 @@ function server(replies: Next[] = []) {
     if (path.startsWith(`${DEV}/questionsets/scheme/`)) return json(200, SET);
     if (path === `${DEV}/cases/caserecords/`) return json(200, page([CASE_ROW]));
     if (path === `${DEV}/cases/caserecords/790001`) return json(200, RECORD);
-    if (path === `${DEV}/cases/caserecords/790001/answers`) return json(200, ANSWERS);
-    if (path === `${DEV}/clients/5`) return json(200, { clientId: 5, name: "Mrs Priya Exampleton", title: "Mrs", firstname: "Priya", surname: "Exampleton" });
+    if (path === `${DEV}/cases/caserecords/790001/answers`) return reads.answers ? reads.answers() : json(200, ANSWERS);
+    if (path === `${DEV}/clients/5`) return reads.client ? reads.client() : json(200, PRIYA);
     if (path === CHAT_URL) {
       const next = replies[n];
       n += 1;
@@ -287,5 +290,90 @@ describe("a hiding that fails", () => {
     expect(broken).toHaveBeenCalled();
     broken.mockRestore();
     expect(texts(api)).toEqual([]);
+  });
+});
+
+describe("a case that Assist did not read", () => {
+  const notRead = (more = "") => `Assist sent nothing to the model. It could not read all of case 620001, so it cannot hide the personal data of that case. Open the case again, or choose "Use real data".${more}`;
+  const NEW = ' You can also start a new conversation.';
+  const failed = () => json(500, { error: "made-up" });
+
+  it.each<[string, CaseReads]>([
+    ["answers", { answers: failed }],
+    ["client", { client: failed }],
+  ])("sends nothing when the read of the %s failed, until the person starts a new conversation", async (_name, reads) => {
+    const api = server([], reads);
+    await start(api);
+    await visitCase();
+    send("Ask Priya Exampleton of 9 Sample Close");
+    expect(await log().findByText(notRead(NEW))).toBeTruthy();
+    await idle();
+    expect(texts(api)).toEqual([]);
+    press("New conversation");
+    send("Hello");
+    await log().findByText("Made-up reply 1.");
+    expect(messages(api, 0)).toEqual([{ role: "user", content: "Hello" }]);
+  });
+
+  it("sends after the person opens the case again, with the values hidden", async () => {
+    let reads = 0;
+    const api = server([], { answers: () => (reads++ === 0 ? failed() : json(200, ANSWERS)) });
+    await start(api);
+    await visitCase();
+    send("Ask Priya Exampleton");
+    await log().findByText(notRead(NEW));
+    await idle();
+    await visitCase();
+    send("Go on");
+    await log().findByText("Made-up reply 1.");
+    expect(texts(api)[0]).not.toMatch(PRIVATE);
+  });
+
+  it("sends real data after the person chooses it", async () => {
+    const api = server([], { client: failed });
+    await start(api);
+    await visitCase();
+    press("Personal data: hidden");
+    pick("Use real data");
+    send("Ask Priya Exampleton");
+    await log().findByText("Made-up reply 1.");
+    expect(texts(api)[0]).toContain("Priya Exampleton");
+  });
+
+  it("stops a turn that runs when a case opens and its answers are not read", async () => {
+    const { replies, handler } = held();
+    const api = server([handler], { answers: failed });
+    await start(api);
+    send("Ask Priya");
+    await waitFor(() => expect(replies).toHaveLength(1));
+    await openCase();
+    act(() => replies[0].send(...same("c1")));
+    expect(await log().findByText(notRead())).toBeTruthy();
+    expect(texts(api)).toHaveLength(1);
+  });
+
+  it("stops a turn that runs while Assist still reads the case", async () => {
+    const { replies, handler } = held();
+    const api = server([handler], { answers: () => new Promise<Response>(() => {}) });
+    await start(api);
+    send("Ask Priya");
+    await waitFor(() => expect(replies).toHaveLength(1));
+    press("Open or find");
+    fireEvent.click(await screen.findByRole("button", { name: "Case id" }));
+    fireEvent.change(screen.getByLabelText("Case id"), { target: { value: "620001" } });
+    fireEvent.click(screen.getByRole("button", { name: "Open case" }));
+    await waitFor(() => expect(api.calls.some((call) => call.url.endsWith("/790001/answers"))).toBe(true));
+    act(() => replies[0].send(...same("c1")));
+    expect(await log().findByText("Assist sent nothing to the model, because it still reads case 620001. Wait until the case is open. Then send the message again.")).toBeTruthy();
+    expect(texts(api)).toHaveLength(1);
+  });
+
+  it("hides the first name and the last name of the client record, also when its name is a company", async () => {
+    const api = server([], { client: () => json(200, { clientId: 5, name: "Quill Bakes Ltd", title: "Ms", firstname: "Odile", surname: "Fakenham" }) });
+    await start(api);
+    await visitCase();
+    send("does fakenham or odile own quill bakes?");
+    await log().findByText("Made-up reply 1.");
+    expect(messages(api, 0)[0].content).toBe("does [Client last name 1] or [Client first name 1] own [Client company 1]?");
   });
 });

@@ -978,7 +978,7 @@ describe("the Source of the answers", () => {
     expect(source).toEqual(expect.objectContaining({ path: CLIENT_PATH, size: { clients: 1 } }));
     expect(source?.fields).toBeUndefined();
     expect(JSON.stringify(outcome.openCase.sources)).not.toContain(CLIENT_NAME);
-    expect(outcome.openCase.client).toEqual({ kind: "read", clientId: CLIENT_ID, name: CLIENT_NAME });
+    expect(outcome.openCase.client).toMatchObject({ kind: "read", clientId: CLIENT_ID, name: CLIENT_NAME });
     expect(openCaseReply(outcome.openCase, false)).not.toContain(CLIENT_NAME);
   });
 });

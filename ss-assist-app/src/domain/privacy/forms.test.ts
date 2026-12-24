@@ -24,6 +24,9 @@ describe("findForms", () => {
     ["07700 900123 2 people", "Phone", "07700 900123"],
     ["020.7946.0958", "Phone", "020.7946.0958"],
     ["+33 1 99 00 12 34", "Phone", "+33 1 99 00 12 34"],
+    ["ref 07700900123", "Phone", "07700900123"],
+    ["phone no 0169772555", "Phone", "0169772555"],
+    ["+44 20 7946 - 0958", "Phone", "+44 20 7946 - 0958"],
     ["at ZE1 9ZZ now", "Postcode", "ZE1 9ZZ"],
     ["at ze19zz now", "Postcode", "ze19zz"],
     ["W1A 0ZZ", "Postcode", "W1A 0ZZ"],
@@ -45,6 +48,9 @@ describe("findForms", () => {
     "010 020 030 040",
     "person @ home, @type",
     "S5 page 3 of 10",
+    "SIC 01110 - 01190",
+    "id 0123456789",
+    "Ref: 0123456789, code 0123456789, policy no. 0123456789",
   ])("finds nothing in the scheme text %j", (text) => {
     expect(found(text)).toEqual([]);
   });

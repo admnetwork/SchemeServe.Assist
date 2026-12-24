@@ -110,6 +110,50 @@ describe("hide: short and common names", () => {
   });
 });
 
+describe("hide: an address in one line", () => {
+  it.each([
+    ["Fakery House, 9 Quill Road", ["9 Quill Road", "quill road", "Fakery House", "fakery house"]],
+    ["Flat 2, 14 Willow Lane", ["14 Willow Lane", "Willow Lane", "flat 2\n14 willow ln"]],
+    ["Flat 2 14 Willow Lane", ["14 Willow Lane", "willow lane", "Flat 2, 14 Willow Lane"]],
+    ["Flat 2\n14 Willow Lane", ["14 Willow Lane", "Flat 2, 14 Willow Lane"]],
+    ["Unit 5B Zebra Estate", ["Zebra Estate", "zebra estate", "unit 5b zebra estate"]],
+    ["Apartment 3, Zebra House, 9 Quill Road", ["9 Quill Road", "Zebra House"]],
+    ["The Old Fakery 14A Willow Lane", ["14A Willow Lane", "14a willow ln."]],
+    ["Flat A, 14-16 Willow Lane, Testford", ["14-16 Willow Lane", "Willow Lane", "Testford"]],
+  ])("hides each part of %j", (address1, parts) => {
+    const answers = [{ questionName: "Risk_AddressLine1", value: address1 }];
+    for (const labels of [labelsOf({ client: { address1 } }), labelsOf({ answers })])
+      for (const part of parts) {
+        const hidden = labels.hide(`Is ${part} listed?`);
+        expect(hidden).toMatch(/^Is (?:flat \[|\[)[A-Za-z ]+\d\]\.? listed\?$/i);
+        expect(labels.hide(labels.restore(hidden))).toBe(hidden);
+      }
+  });
+
+  it("does not hide a unit number in small letters", () => {
+    expect(labelsOf({ client: { address1: "Flat 2, 14 Willow Lane" } }).hide("a flat 2 per cent for unit 2")).toBe("a flat 2 per cent for unit 2");
+  });
+});
+
+describe("hide: encoded names and joined names", () => {
+  const sian = () => person("Siân", "O'Mockley-Smythe");
+  it.each([
+    ["?n=Sian%20O%27Mockley", "?n=[Client name 1]"],
+    ["n=Si%C3%A2n+O%27Mockley-Smythe", "n=[Client name 1]"],
+    ["Si&acirc;n O&rsquo;Mockley", "[Client name 1]"],
+    ["Sia&#x302;n", "[Client first name 1]"],
+    ["SianOMockley.pdf", "[Client name 1].pdf"],
+    ["sian_smythe.pdf", "[Client name 1].pdf"],
+    ["S. O'Mockley", "[Client name 1]"],
+  ])("hides %j", (text, hidden) => {
+    expect(sian().hide(text)).toBe(hidden);
+  });
+
+  it.each(["10% and 5%2", "100%ZZ", "a %FF b", "%E2%28%A1"])("keeps %j", (text) => {
+    expect(sian().hide(text)).toBe(text);
+  });
+});
+
 describe("hide: scheme text", () => {
   it("does not change the scheme fixtures", () => {
     expect(labelsOf().hideData(questionSetRaw)).toBe(questionSetRaw);
@@ -252,6 +296,18 @@ describe("restoreArguments", () => {
 
   it.each(['{"text":"[Client name 4]"}', '{"a":["x [email 9]"]}', '{"text":"Client name 4"}', '{"[Client name 4]":1}'])("says that a label in %s is not known", (text) => {
     expect(labelsOf().restoreArguments(text)).toEqual({ text, unknown: true });
+  });
+
+  it.each(["[Client name 1, 2]", "Client name 1s", "[Client name 1; Email 1]", "Contact name 3", "[Email 1, 2]", "ClientName1", "[Client name 1"])("refuses the rest of a label in %j", (text) => {
+    const labels = labelsOf();
+    labels.hide("Priya O'Exampleton a@example.com");
+    expect(labels.restoreArguments(JSON.stringify({ text })).unknown).toBe(true);
+  });
+
+  it("does not refuse the words of the conversation", () => {
+    const labels = labelsOf();
+    labels.hide("The questions are ClientName1 and Client name 2s, and I wrote [Client name 7]");
+    for (const text of ["ClientName1", "Client name 2s", "[Quoted text 1]", "Client names", "Address 1"]) expect(labels.restoreArguments(JSON.stringify({ text })).unknown).toBe(false);
   });
 
   it("leaves arguments with no label as they are", () => {
