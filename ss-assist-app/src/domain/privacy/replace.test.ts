@@ -199,6 +199,16 @@ describe("the dates of a clean copy", () => {
     expect(compact).not.toBe("010280");
   });
 
+  it("moves a date of birth to a date that the original does not have, in each writing", () => {
+    const start = Date.parse("1984-07-09");
+    const near = Array.from({ length: 121 }, (_, index) => [30 + index, -30 - index]).flat().map((days) => new Date(start + days * 86_400_000).toISOString().slice(0, 10));
+    // One free day stays. So each seed must find it.
+    const [free, ...taken] = near;
+    const writings = taken.map((date, index) => (index % 2 === 0 ? date : date.split("-").reverse().join("/")));
+    const { copy } = make(`Date of birth: 09/07/1984\n${writings.map((date) => `Loss on ${date}`).join("\n")}`);
+    expect(copy.text.split("\n")[0]).toBe(`Date of birth: ${free!.split("-").reverse().join("/")}`);
+  });
+
   it("keeps another date until the person asks for a replacement", () => {
     const text = "Cover starts on 01/03/2027.";
     expect(make(text).copy.text).toBe(text);

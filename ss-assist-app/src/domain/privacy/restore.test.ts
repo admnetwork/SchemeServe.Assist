@@ -195,6 +195,66 @@ describe("a value that code cannot put back for sure", () => {
   });
 });
 
+// The quote has no made-up value, but its value is not in it. The model can have taken the value from the made-up text of another line.
+describe("an answer that its quote does not hold", () => {
+  const TEXT = "Proposer: Jane Penworth\nDate of birth: 14/03/1981\nAddress: 27 Mockham Road, SW1A 1AA\nOccupation: baker\nAge band applies\nTerms: Standard terms\nConstruction: timber frame\nTurnover: £1,500,000, 25% abroad\nCover starts on 5 January 2027";
+  const { copy, back } = made(TEXT, [jane, { kind: "Address", quote: "27 Mockham Road" }], { "Jane Penworth": { typed: "Standard" }, "27 Mockham Road": { typed: "10 Samplewick Road" } });
+  const postcode = /Road, (.*)/.exec(copy.text)![1]!;
+  const isOpen = ({ answer }: ReturnType<typeof one>) => answer.notRestored === true && answer.value === "" && answer.conversion === undefined;
+
+  it.each([
+    ["Age band applies", "44"],
+    ["Occupation: baker", "10"],
+    ["Occupation: baker", "London"],
+    ["Occupation: baker", "Mr"],
+    ["Occupation: baker", "1981"],
+    ["Construction: timber frame", "Standard"],
+  ])("opens for the quote %s and the value %s", (quote, value) => {
+    const result = one(back, quote, value);
+    expect(isOpen(result)).toBe(true);
+    expect(result.fact.value).toBe(quote);
+    expect(result.changed.has("fact-1")).toBe(true);
+  });
+
+  it.each([
+    ["Occupation: baker", "BAKER"],
+    ["Turnover: £1,500,000, 25% abroad", "1500000"],
+    ["Turnover: £1,500,000, 25% abroad", "£1,500,000"],
+    ["Turnover: £1,500,000, 25% abroad", "25"],
+    ["Cover starts on 5 January 2027", "2027-01-05"],
+    ["Construction: timber frame", "timber  frame"],
+  ])("keeps the value for the quote %s and the value %s", (quote, value) => {
+    const { fact, answer, changed } = one(back, quote, value);
+    expect([fact.value, answer.value, answer.notRestored, changed.size]).toEqual([value, value, undefined, 0]);
+  });
+
+  it("keeps an answer that the quote holds when the value of the fact is not in it", () => {
+    const { fact, answer } = one(back, "Occupation: baker", "London", mapped("baker"));
+    expect([fact.value, answer.value]).toEqual(["Occupation: baker", "baker"]);
+  });
+
+  it("opens when the conversion holds a made-up value that is not in the quote", () => {
+    expect(isOpen(one(back, "Age band applies", "applies", mapped("Non-standard", `Postcode ${postcode} is a non-standard area`)))).toBe(true);
+    expect(isOpen(one(back, "Age band applies", "applies", mapped("applies", `Postcode ${postcode}`)))).toBe(true);
+  });
+
+  it("keeps an answer whose conversion holds a made-up value of the quote", () => {
+    const line = copy.text.split("\n")[2]!;
+    expect(one(back, line, postcode, mapped(postcode, `The postcode ${postcode}`)).answer).toMatchObject({ value: "SW1A 1AA", conversion: "The postcode SW1A 1AA" });
+  });
+
+  it("gives no value for a number that the quote does not hold, or for a reason with such a number", () => {
+    expect(isOpen(one(back, "Occupation: baker", "baker", mapped("44", "Born 1981, so 44")))).toBe(true);
+    expect(isOpen(one(back, "Occupation: baker", "baker", mapped("Senior", "Born 1981")))).toBe(true);
+    expect(one(back, "Construction: timber frame", "timber frame", mapped("Yes", "The frame is timber")).answer.value).toBe("Yes");
+  });
+
+  it("does not read a plain number of six digits as a date only", () => {
+    const { back: other } = made("Proposer: Jane Penworth\nSum insured 121200", [jane], JANE);
+    expect(one(other, "Sum insured 121200", "121200").answer.value).toBe("121200");
+  });
+});
+
 describe("the search of a final answer for a made-up value", () => {
   const { copy, back } = made("Jane Penworth, born 14/03/1981, SW1A 1AA, 01632 960789, Penworth Road 12", [jane, { kind: "Address", quote: "Penworth Road 12" }], JANE);
   const [, birth, postcode, phone] = /born (\S+), (\S+ \S+), (\d+ \d+)/.exec(copy.text)!;

@@ -69,7 +69,7 @@ function modelReply(body: Body): Response {
   return json(200, { ...base, option: "Thatched", score: 0.9 });
 }
 
-function server(act: Act = () => undefined) {
+function server(act: Act = () => undefined, set: unknown = SET) {
   let n = 0;
   return fakeFetch((url, init) => {
     const path = new URL(url, "https://assist.invalid").pathname;
@@ -78,7 +78,7 @@ function server(act: Act = () => undefined) {
     if (path === "/schemes/") return json(200, page([SCHEME]));
     if (path === "/schemes/40055") return json(200, SCHEME);
     if (path === "/datalookups/" || path === "/clients/") return json(200, page([]));
-    if (/^\/questionsets\/(?:9|scheme\/40055\/(?:saved|published))$/.test(path)) return json(200, SET);
+    if (/^\/questionsets\/(?:9|scheme\/40055\/(?:saved|published))$/.test(path)) return json(200, set);
     if (path === "/quote/schemes/40055:initialise")
       return json(200, { requestId: REQUEST_ID, schemeId: 40055, questionSetId: 9, answers: NAMES.map((questionName) => ({ questionName, value: "" })), quoteType: "First Premium", quoteStage: "Quote" });
     if (path.endsWith(":validate-all"))
@@ -114,8 +114,8 @@ async function open(api: FakeFetch) {
   await panel().findByRole("heading", { name: /Open Synthetic cargo/ });
   fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));
 }
-async function drop(name = "secret-file.md") {
-  fireEvent.change(await panel().findByLabelText("Submission file"), { target: { files: [new File([TEXT], name, { type: "text/markdown" })] } });
+async function drop(name = "secret-file.md", text = TEXT) {
+  fireEvent.change(await panel().findByLabelText("Submission file"), { target: { files: [new File([text], name, { type: "text/markdown" })] } });
 }
 async function makeCopy() {
   click("Send the original text and find");
@@ -246,6 +246,81 @@ describe("a submission with Hide personal data", () => {
     expect(await panel().findByText(CLEAN_TEXT.madeUp)).toBeTruthy();
     click(`${CLEAN_TEXT.isRight}: Area`);
     expect(panel().queryByText(CLEAN_TEXT.madeUp)).toBeNull();
+  });
+});
+
+describe("an answer and a request after the review opened", () => {
+  it("sends the text of the copy, not of the original, to the model for a question that comes into play after the restore", async () => {
+    // The question shows for the area SW1A only. The run has the made-up area, so the call comes after the restore, when the area is open.
+    // The value of the fact has no made-up text, but its quote has.
+    const line = "Wall: straw, seen by Quillet Exampleton";
+    const rule = { testQuestionName: "Area", warningText: null, testValue: "SW1A", testParameter: null, testParameterColumnIndex: 0, testType: "EQUAL", testValueType: "String", actionType: "DisplayTrigger" };
+    const template = SET.questionPages[0]!;
+    const set = {
+      ...SET,
+      questionPages: [{ ...template, questions: [...template.questions, { ...question("WallType"), text: "What are the walls made of?", ...list("Brick", "Stone") }], questionTriggers: [{ targetQuestion: "WallType", action: "Show", rules: [rule] }] }, ...SET.questionPages.slice(1)],
+    };
+    const api = server((body) => {
+      if (body.task === "extract-facts") {
+        const quotes = body.submission!.split("\n");
+        return json(200, { model: "synthetic", durationMs: 5, issues: [], dropped: [], facts: quotes.map((quote, index) => ({ id: `fact-${index + 1}`, topic: "risk", label: quote.split(": ")[0], value: quote.split(": ")[1]!.split(", seen")[0], source: "submission", quote })) });
+      }
+      if (body.task !== "map-submission") return undefined;
+      const names = [...NAMES, "WallType"];
+      const dispositions = body.facts!.map(({ id, value }, index) => ({ factId: id, state: "mapped", destination: { kind: "question", name: names[index] }, value: names[index] === "Area" ? value.split(" ")[0] : value }));
+      return json(200, { model: "synthetic", durationMs: 5, issues: [], dispositions, dropped: [], pageIds: ["Page1"] });
+    }, set);
+    await open(api);
+    await drop("secret-file.md", `${TEXT}\n${line}`);
+    await panel().findByText(CLEAN_TEXT.lead);
+    await makeCopy();
+    await signAndMap();
+    await reviewed();
+    const walls = () => mappingBodies(api).filter((body) => body.task === "choose-option" && JSON.stringify(body).includes("walls"));
+    await waitFor(() => expect(walls()).toHaveLength(1), { timeout: 8_000 });
+    expect(JSON.stringify(walls()[0])).toMatch(/straw, seen by /);
+    // The question set itself has the area SW1A, so this search leaves it out.
+    expect(mappingBodies(api).filter((body) => /Quillet|Exampleton|Quibble/.test(JSON.stringify(body)))).toEqual([]);
+  });
+
+  it("asks again for another made-up value of the same question, and for the same value of a new submission", async () => {
+    // Each copy gets the same made-up values.
+    vi.spyOn(crypto, "getRandomValues").mockImplementation((array) => (array as unknown as Uint32Array).fill(7) as never);
+    const api = server();
+    await toReview(api);
+    const lines = () => mappingBodies(api).filter(({ task }) => task === "extract-facts").at(-1)!.submission!.split("\n");
+    const [, name, postcode] = lines().map((line) => line.split(": ")[1]!);
+    const type = (value: string) => fireEvent.change(within(panel().getByRole("group", { name: /^D\d+ Area/ })).getByRole("textbox"), { target: { value } });
+    type(postcode!);
+    expect(await panel().findByText(CLEAN_TEXT.madeUp)).toBeTruthy();
+    click(`${CLEAN_TEXT.isRight}: Area`);
+    expect(panel().queryByText(CLEAN_TEXT.madeUp)).toBeNull();
+    type(name!);
+    expect(await panel().findByText(CLEAN_TEXT.madeUp)).toBeTruthy();
+    click("Remove the submission");
+    await drop();
+    await panel().findByText(CLEAN_TEXT.lead);
+    await makeCopy();
+    await signAndMap();
+    await reviewed();
+    await settle();
+    expect(lines()[2]).toBe(`Postcode: ${postcode}`);
+    type(postcode!);
+    expect(await panel().findByText(CLEAN_TEXT.madeUp)).toBeTruthy();
+  });
+
+  it("sends the number of each file of a bundle, and not its name", async () => {
+    const api = server(({ task }) => (task === "extract-facts" ? json(502, { error: "unavailable" }) : undefined));
+    await open(api);
+    const files = [new File([TEXT], "secret-file-a.md", { type: "text/markdown" }), new File(["Doors: oak"], "secret-file-b.md", { type: "text/markdown" })];
+    fireEvent.change(await panel().findByLabelText("Submission file"), { target: { files } });
+    await panel().findByText(CLEAN_TEXT.lead);
+    await makeCopy();
+    await signAndMap();
+    await waitFor(() => expect(mappingBodies(api).length).toBeGreaterThan(0));
+    const [body] = mappingBodies(api);
+    expect(body!.submission).toMatch(/file-1\.md[\s\S]*file-2\.md/);
+    expect(body!.submission).not.toMatch(REAL);
   });
 });
 
