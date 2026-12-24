@@ -93,7 +93,7 @@ function questionsNotInSet({ rules: data, set }: GeneratorData, outcome: Scenari
 }
 const MAX_NOT_IN_SET = 20;
 const NOT_IN_SET = "questionsNotInSet names each question that the switched-on rules test and that this version of the question set does not have, with the count of the rules. The rule test reads such an answer as empty. Tell the person the names.";
-const NO_RULE_LEFT = "Each rule that can give this outcome needs a value in such an answer. So no other insurer, status, or seed helps: tell the person the cause, and do not call this tool again for this outcome.";
+const NO_RULE_LEFT = "Each rule that can give this outcome needs a value in such an answer. So no other insurer, status, or seed helps: tell the person the cause, and do not call this tool again for this outcome. This is about this version of the question set only. The other version can have the question.";
 
 // The first items of a list, with "x of y" when the list has more.
 function cut<K extends string, T>(key: K, list: readonly T[], limit: number) {

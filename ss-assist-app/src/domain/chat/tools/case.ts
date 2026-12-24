@@ -1,10 +1,11 @@
 import { answerNames, answerRows } from "../../case/answers";
 import { REFERRED_NO_READABLE_REASON } from "../../case/referrals";
-import { COMPOSITE_SUFFIXES } from "../../question-set/control-types";
+import { parseControlType } from "../../question-set/control-types";
 import type { ParseIssue } from "../../question-set/parse";
 import { buildNameIndex } from "../../question-set/names";
 import { parseQuestionSet } from "../../question-set/parse";
 import type { QuestionSet } from "../../question-set/types";
+import { isOnlyTitle } from "../../privacy/known-values";
 import type { RecordField } from "../../rule-test/record-fields";
 import { choiceQuestionNames } from "../../rules/question-text";
 import { counted, pageFrom } from "../index-text";
@@ -127,22 +128,32 @@ export const readCase: ChatTool<Record<string, never>> = {
 
 const ROW = /_Row#\d+$/i;
 
-// The question and the row that a part of the name of a person belongs to, such as Proposer for Proposer_Title. Null for each other
-// answer. Core makes these parts for a name question.
-const NAME_PART = new RegExp(`^(.+)_(?:${COMPOSITE_SUFFIXES["Client.ContactName"]!.join("|")})(_Row#\\d+)?$`, "i");
-function personOf(name: string): string | null {
-  const found = NAME_PART.exec(name);
-  return found === null ? null : `${found[1]}${found[2] ?? ""}`.toLowerCase();
+// The parts that Core makes for each name question and name column, by the name in lower case, such as "proposer_title". Only the control
+// type proves a part: a plain question can have the name Job_Title.
+type NameParts = ReadonlyMap<string, { owner: string; isTitle: boolean }>;
+function namePartsOf(set: QuestionSet): NameParts {
+  return new Map(
+    buildNameIndex(set).entries.flatMap(({ name, owner, suffix, pageIndex, questionIndex, columnIndex }) => {
+      if (owner === null) return [];
+      const question = set.questionPages[pageIndex]!.questions[questionIndex]!;
+      const type = parseControlType((columnIndex === null ? question : question.columns[columnIndex]!).controlType);
+      return type === "Client.ContactName" || type === "Standard.ContactName" ? [[name.toLowerCase(), { owner: owner.toLowerCase(), isTitle: suffix === "Title" }] as const] : [];
+    }),
+  );
 }
 
 // The rows that match, and the other parts of the name of each person in them. A name with no title makes the model guess one.
-function withWholeNames<T extends { name: string }>(all: readonly T[], matches: (row: T) => boolean): (T & { added?: true })[] {
+function withWholeNames<T extends { name: string }>(all: readonly T[], parts: NameParts, matches: (row: T) => boolean): (T & { added?: true })[] {
+  const personOf = ({ name }: T): string | undefined => {
+    const part = parts.get(name.replace(ROW, "").toLowerCase());
+    return part && `${part.owner}${ROW.exec(name)?.[0].toLowerCase() ?? ""}`;
+  };
   const found = new Set(all.filter(matches));
-  const people = new Set([...found].map(({ name }) => personOf(name)));
+  const people = new Set([...found].map(personOf));
   return all.flatMap((row): (T & { added?: true })[] => {
     if (found.has(row)) return [row];
-    const person = personOf(row.name);
-    return person !== null && people.has(person) ? [{ ...row, added: true }] : [];
+    const person = personOf(row);
+    return person !== undefined && people.has(person) ? [{ ...row, added: true }] : [];
   });
 }
 
@@ -177,6 +188,7 @@ export const readCaseAnswers: ChatTool<{ text?: string; from?: number }> = {
     if (!set && endsSession(read.failure)) return failed("Assist could not read the question set of the case.", read.failure);
     const choices: ReadonlySet<string> = set ? choiceQuestionNames(set) : new Set();
     const known = set && new Set(buildNameIndex(set).entries.map(({ name }) => name.toLowerCase()));
+    const parts: NameParts = set ? namePartsOf(set) : new Map();
     let unknown = 0;
     const all = answerRows(openCase.answers.answers, set ? answerNames(set, ports.plainText) : null).map(({ name, text: question, value, deleted }) => {
       const base = name.replace(ROW, "");
@@ -186,12 +198,14 @@ export const readCaseAnswers: ChatTool<{ text?: string; from?: number }> = {
         unknown += 1;
         if (hide) return { ...about, notInSet: true };
       }
+      // A usual title gets no label, so the model reads it as it is. Any other text there can name a person.
+      if (hide && value !== null && parts.get(base.toLowerCase())?.isTitle && !isOnlyTitle(value)) return { ...about, withheld: true };
       const safe = value === null ? null : safeAnswer(name, question, value, choices.has(base));
       if (safe === value) return { ...about, value };
       return { ...about, value: safe ?? undefined, withheld: true };
     });
     const wanted = text?.toLowerCase();
-    const found = wanted === undefined ? all : withWholeNames(all, (row) => [row.question, row.name, "value" in row ? row.value : null].some((part) => part?.toLowerCase().includes(wanted)));
+    const found = wanted === undefined ? all : withWholeNames(all, parts, (row) => [row.question, row.name, "value" in row ? row.value : null].some((part) => part?.toLowerCase().includes(wanted)));
     const page = pageFrom(found, from, "answer");
     if (!page) return pastEnd(found.length);
     const personal = personalOf(openCase, set);
@@ -211,7 +225,7 @@ export const readCaseAnswers: ChatTool<{ text?: string; from?: number }> = {
           ...(wanted === undefined ? [] : [`Only the answers that match the text are in the list. The case has ${counted(all.length, "answer")}.`]),
           ...(found.some((row) => "added" in row) ? ["added is true for an answer that does not match the text. It is another part of the name of a person who matches."] : []),
           "The answers are those of the latest record. question is the text of the Published question set. deletedRow is true for a table row that the person deleted.",
-          "withheld is true where code held back a value. It can be a password, a key, or bank details.",
+          "withheld is true where code held back a value. It can be a password, a key, bank details, or a title that is not a usual one.",
           ...(hide && unknown > 0 ? ["notInSet is true for an answer whose question is not in the Published question set. Its value is not in the list, because code cannot hide the personal data in it."] : []),
           ...(set ? [] : [`Assist could not read the Published question set (${failureText((read as { failure: ToolFailure }).failure)}), so the answers have no question text.`]),
         ].join(" "),
