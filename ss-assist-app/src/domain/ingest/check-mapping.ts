@@ -7,7 +7,7 @@ import { COVER_FIELDS, foldWhiteSpace, quoteLocator, quoteMatcher, quotePieces, 
 import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "./in-play";
 import { foldOption } from "./long-lists";
 import { upper } from "./rule-match";
-import { quoteScope, setBehaviour, type QuestionBehaviour, type QuoteType, type ScopedQuestion } from "./set-behaviour";
+import { quoteScope, setBehaviour, type QuestionBehaviour, type QuoteScope, type QuoteType, type ScopedQuestion } from "./set-behaviour";
 
 // The checks of the evidence contract. Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md, "The evidence
 // contract". Each issue names its fact id, or null for an issue of the set, and says whether it blocks Confirm.
@@ -657,6 +657,7 @@ function findGate(
   given: ReadonlyMap<string, string>,
   shown: ReadonlySet<string>,
   maybe: ReadonlySet<string>,
+  columnParents: QuoteScope["columnParents"],
 ): { gate: string; gateValue: string } | null {
   for (const page of set.questionPages) {
     for (const trigger of page.questionTriggers) {
@@ -676,9 +677,7 @@ function findGate(
         // A rule with no row on a column of another multi-row question matches any row (in-play.ts, isMatch). So any
         // answered row answers the gate, and the gate to ask is the first row in play. Core does not read row 0 of a
         // table for such a rule, so that row is no gate.
-        const inTable = set.questionPages.some((other) =>
-          other.questions.some((item) => parseControlType(item.controlType) === "TableControl" && item.formName !== null && fold(test).startsWith(fold(`${item.formName}_`))),
-        );
+        const inTable = parseControlType(columnParents.get(test)?.controlType ?? null) === "TableControl";
         const isRead = (name: string) => withoutRow(name) === fold(test) && !(inTable && rowOf(name) === `${ROW}0`);
         const rows = (names: ReadonlySet<string>) => [...names].filter(isRead);
         const inPlay = [...rows(shown), ...rows(maybe)];
@@ -1578,6 +1577,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   // is not in play leaves the body. A rule can read that answer, and a cell answer adds its row, so code works out the
   // triggers again on the body without it. Then an answer can leave, or come back when its question is in play again.
   // Code repeats until the hidden answers do not change. A repeated set of hidden answers stops the loop, so it ends.
+  const { columnParents } = quoteScope(set, quoteType);
   type Pass = { inPlay: ReturnType<typeof questionsInPlay>; shown: Set<string>; maybe: Set<string>; given: Map<string, string> };
   const evaluate = (hidden: ReadonlySet<MappedAnswer>): Pass => {
     // Of two facts that give one name different values, the body sends the first until the person picks one (useIngest,
@@ -1605,7 +1605,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     for (const { target, answers: produced } of targets) {
       const owner = fold(target.owner);
       if (pass.shown.has(owner) || pass.maybe.has(owner)) for (const answer of produced) next.delete(answer);
-      else if (findGate(set, target, pass.given, pass.shown, pass.maybe) === null) for (const answer of produced) next.add(answer);
+      else if (findGate(set, target, pass.given, pass.shown, pass.maybe, columnParents) === null) for (const answer of produced) next.add(answer);
     }
     const key = hiddenKey(next);
     if (key === hiddenKey(hidden) || seen.has(key)) break;
@@ -1625,7 +1625,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
       for (const answer of produced) hidden.delete(answer);
       continue;
     }
-    const gate = isHidden ? null : findGate(set, target, pass.given, pass.shown, pass.maybe);
+    const gate = isHidden ? null : findGate(set, target, pass.given, pass.shown, pass.maybe, columnParents);
     if (gate !== null) {
       placed.push({ kind: "gate", factId, blocking: true, name: target.owner, ...gate });
     } else {

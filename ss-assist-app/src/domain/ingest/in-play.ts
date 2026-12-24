@@ -236,6 +236,17 @@ function buildTriggers(set: QuestionSet, scope: QuoteScope, quoteType: QuoteType
 // "_Row#0", which Core does not read.
 type RowIndexes = { read: Map<string, string[]>; tableRowZero: Set<string> };
 
+// The multi-row question that owns a cell name with no row suffix, or undefined. The name is a column name, or a part of
+// a composite column. The longest column name wins, because the name of one question can start with the name of another.
+function cellOwner(scope: QuoteScope, cell: string): Question | undefined {
+  let owner: { name: string; parent: Question } | undefined;
+  for (const [name, parent] of scope.columnParents) {
+    if (fold(cell) !== fold(name) && !fold(cell).startsWith(fold(`${name}_`))) continue;
+    if (owner === undefined || name.length > owner.name.length) owner = { name, parent };
+  }
+  return owner?.parent;
+}
+
 // IVS:71-129. Each multi-page has "_Row#0". Each answer name with a row suffix adds its suffix to its multi-row question.
 // The suffix is the text from the first "_Row" to the end. A name with "_Row#0" in it adds nothing.
 function multiRowIndexes(scope: QuoteScope, answerNames: readonly string[]): RowIndexes {
@@ -248,12 +259,13 @@ function multiRowIndexes(scope: QuoteScope, answerNames: readonly string[]): Row
     const at = answerName.indexOf(ROW);
     if (at === -1) continue;
     const suffix = answerName.slice(at);
-    for (const [multiRowName, type] of scope.multiRow) {
+    if (answerName.includes(ROW_ZERO)) {
+      const owner = suffix === ROW_ZERO ? cellOwner(scope, answerName.slice(0, at)) : undefined;
+      if (owner !== undefined && owner.controlType !== "MultiPage") tableRowZero.add(owner.formName ?? "");
+      continue;
+    }
+    for (const multiRowName of scope.multiRow.keys()) {
       if (!fold(answerName).startsWith(fold(`${multiRowName}_`)) || answerName.endsWith(ROW_COUNT)) continue;
-      if (answerName.includes(ROW_ZERO)) {
-        if (suffix === ROW_ZERO && type !== "MultiPage") tableRowZero.add(multiRowName);
-        continue;
-      }
       const list = read.get(multiRowName);
       if (list === undefined) read.set(multiRowName, [suffix]);
       else if (!list.includes(suffix)) list.push(suffix);
