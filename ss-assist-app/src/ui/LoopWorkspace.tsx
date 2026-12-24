@@ -4,6 +4,7 @@ import type { ApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import { isAdmSuperUser } from "../client/claims";
 import type { Session } from "../client/session";
+import { sessionLog } from "../client/session-log";
 import type { Source } from "../domain/proposal";
 import { recordText } from "../domain/rule-test/case";
 import type { SchemeChoice } from "./FindScheme";
@@ -49,11 +50,15 @@ import { useQuoteWrite } from "./ingest/useQuoteWrite";
 import { knownValues } from "../domain/privacy/known-values";
 import { dockLine } from "./chat/chat-reply";
 import { useChatSettings } from "./chat/chat-settings";
-import { feedbackReport } from "./chat/feedback";
+import { conversationText, feedbackReport } from "./chat/feedback";
 import type { FeedbackControl } from "./chat/FeedbackPanel";
 import type { ChangeControl } from "./chat/ChatControls";
 import { DATA_CHOICE_NOTE } from "./chat/ChatSettings";
 import type { SourceItem } from "./chat/SourcesPanel";
+import type { ReportControl } from "./chat/ReportPanel";
+import { useForms } from "./chat/useForms";
+import { problemReport } from "../domain/session-log/report";
+import { BUILD_VERSION } from "./build-version";
 import { chatViews, type ChatPage } from "./chat/tool-handlers";
 import { useChat, type KnownCase } from "./chat/useChat";
 import { useSources } from "./chat/useSources";
@@ -101,7 +106,9 @@ import { UsagePage } from "./usage/UsagePage";
 import { GeneratorPanel } from "./synthetic/GeneratorPanel";
 import { Presentation } from "./synthetic/Presentation";
 import { BULK_TEXT, checkTarget, useBulkCheck, withBulkCheck } from "./synthetic/useBulkCheck";
+import { IngestScore } from "./synthetic/IngestScore";
 import { useGenerator } from "./synthetic/useGenerator";
+import { useIngestScore } from "./synthetic/useIngestScore";
 import { usePresentation } from "./synthetic/usePresentation";
 import { Workspace, type PanelStorage } from "./Workspace";
 
@@ -653,6 +660,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   const showCompare = loop.showCompare;
   // It is off while any run is in progress: an open, a scheme edit, a Confirm, or the echo loop.
   const compareOff = loop.busy || edit.busy || confirmer.running || scheme.status === "opening" || view.kind === "running";
+  // The test of the ingestion with a made-up document (slice 13 Task 39). Its known answers stay in its React state only.
+  const showScore = () => {
+    if (!loop.showIngest()) return false;
+    setFinding(false);
+    focusHeading.current = true;
+    return true;
+  };
+  const ingestScore = useIngestScore({ ingest, environment, generator: generator.state, isBusy: compareOff || resume.continuing, show: showScore });
   const onCompare =
     compareSchemeId !== undefined
       ? () => {
@@ -818,6 +833,12 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       submissionId: ingest.submissionId(),
     };
   });
+  // "Give feedback" and "Report a problem". A tool of the chat can open each one.
+  const forms = useForms(() => chatSettings.dataNow() !== "real", {
+    schemeId: subjectSchemeId,
+    caseId: cases.state.kind === "reading" ? cases.state.caseId : cases.openCase?.caseId,
+    caseShared: sources.now().case !== 0,
+  });
   const submissionNow = (): SubmissionData | undefined => {
     const now = ingest.state;
     if (now.kind === "empty" || now.submission === null || ingest.submissionId() === undefined) return undefined;
@@ -935,13 +956,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     ...(submissionNow() ? [{ name: "submission" as const, on: shares.submission !== 0, off: chatSettings.data !== "real" }] : []),
   ];
   // "Give feedback" (slice 13 Task 23, first part). The comment stays in page memory only.
-  const [comment, setComment] = useState("");
   const feedback: FeedbackControl = {
-    comment,
-    setComment,
+    ...forms.feedback,
     report: (at) =>
       feedbackReport({
-        comment,
+        comment: forms.feedback.comment,
         environment,
         at,
         messages: loop.messages,
@@ -950,6 +969,24 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         settings: chatSettings,
         sources: sourceItems.filter(({ on, off }) => on && !off).map(({ name }) => name),
       }),
+  };
+  // "Report a problem" (slice 13 Task 23). It reads the log at the moment of use, and needs no model.
+  const report: ReportControl = {
+    ...forms.report,
+    report: (at, withConversation) =>
+      problemReport({
+        words: forms.report.words,
+        environment,
+        version: BUILD_VERSION,
+        at,
+        scheme: scheme.subject,
+        log: sessionLog(session),
+        conversation: withConversation ? conversationText(loop.messages) : undefined,
+      }),
+  };
+  const newConversation = () => {
+    chat.reset?.();
+    forms.startAgain();
   };
   // The microphone of the composer (slice 13 Task 25). When the text goes to the chat, the audio has the rules of the chat: no
   // audio goes out before the data choice, and none with "Hide personal data" while the chat cannot hide the text. The recording
@@ -1105,6 +1142,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     tookView: setViewByChat,
     showCompare,
     openCaseById: openCaseByChat,
+    forms: forms.byTool,
     panels: {
       export: onExport ?? CHAT_VIEW_TEXT.needsScheme,
       "answer-sets": onSynthetic ?? CHAT_VIEW_TEXT.needsScheme,
@@ -1235,6 +1273,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         renewal={renewalOffer(cases.openCase, scheme.subject.schemeId, renewable)}
         caseId={cases.openCase?.caseId}
         onUnsent={reportUnsent.submission}
+        score={ingestScore.score && <IngestScore score={ingestScore.score} />}
       />
     );
   } else if (view.kind === "export" && scheme.subject) {
@@ -1311,7 +1350,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   } else if (view.kind === "synthetic" && scheme.subject) {
     context = <ContextPart context={{ sources: [], notRead: [TEXT.synthetic] }} />;
     const { schemeId, name, version } = scheme.subject;
-    proposal = <GeneratorPanel key={schemeId} name={name || `scheme ${schemeId}`} version={version} environment={environment} generator={generator} check={{ ...bulkCheck, start: startCheck, off: importOff || resume.continuing ? BULK_OFF : undefined }} onUnsent={reportUnsent.synthetic} presentation={(set) => <Presentation set={set} presentations={presentations} />} />;
+    proposal = <GeneratorPanel key={schemeId} name={name || `scheme ${schemeId}`} version={version} environment={environment} generator={generator} check={{ ...bulkCheck, start: startCheck, off: importOff || resume.continuing ? BULK_OFF : undefined }} onUnsent={reportUnsent.synthetic} presentation={(set) => <Presentation set={set} presentations={presentations} test={ingestScore.test} />} />;
   } else if (view.kind === "usage") {
     // The usage page has no proposal. Its rows stay in the page, and go when the person leaves the view.
     context = <ContextPart context={{ sources: [], notRead: [TEXT.usage] }} />;
@@ -1651,7 +1690,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         conversation={
           <Conversation environment={environment} messages={loop.messages} chat={chatOn} />
         }
-        composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, to: composer.to, offerOff: chatSettings.data === undefined, settings: composer.toChat ? chatSettings : undefined, change, sources: composer.toChat || chat.busy || chat.offer ? { items: sourceItems, set: sources.set, shareAll: sources.shareAll } : undefined, feedback } : undefined} />}
+        composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, reset: chat.reset && newConversation, to: composer.to, offerOff: chatSettings.data === undefined, settings: composer.toChat ? chatSettings : undefined, change, sources: composer.toChat || chat.busy || chat.offer ? { items: sourceItems, set: sources.set, shareAll: sources.shareAll } : undefined, feedback, report } : undefined} />}
         lastReply={lastReply}
         messageCount={1 + loop.messages.length}
         context={

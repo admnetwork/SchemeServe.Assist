@@ -27,7 +27,7 @@ export const NO_READS: ChatReads = {
 
 // The page opens each scheme, and refuses each other view action. A test gives the views that its tool needs.
 const noView = async () => ({ ok: false, refused: "Not in this test." }) as const;
-export const NO_VIEWS: ChatViews = { openScheme: async () => true, showRules: noView, testRules: noView, compareVersions: noView, listCases: noView, searchClients: noView, openCase: noView, openPanel: noView, proposeScheme: noView };
+export const NO_VIEWS: ChatViews = { openScheme: async () => true, showRules: noView, testRules: noView, compareVersions: noView, listCases: noView, searchClients: noView, openCase: noView, openPanel: noView, proposeScheme: noView, openReport: noView, openFeedback: noView };
 
 export function portsWith(reads: Partial<ChatReads>): ChatPorts {
   // A tag strip that is enough for the made-up texts. The page uses plainText of src/ui.

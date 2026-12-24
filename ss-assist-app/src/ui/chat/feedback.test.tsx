@@ -7,7 +7,7 @@ import type { ChatEvent } from "../../domain/chat/stream";
 import { App } from "../App";
 import type { Message } from "../useLoop";
 import { createReply } from "./chat-reply";
-import { feedbackFileName, feedbackReport } from "./feedback";
+import { conversationText, feedbackFileName, feedbackReport } from "./feedback";
 import { literalText } from "./markdown-blocks";
 
 // "Give feedback": the comment of the person and the whole conversation in one file (slice 13 Task 23, first part).
@@ -36,7 +36,7 @@ describe("feedbackReport", () => {
       sources: ["scheme", "case"],
       messages: [{ id: 1, speaker: "you", text: "Which rules are odd?", chat: "you" }, assistReply(), { id: 3, speaker: "assist", text: "Saved.", quote: "Two\nlines" }],
     });
-    for (const part of ["The table was useful.", "Environment: dev", "Scheme: Synthetic cargo (40055), Saved", "Case: 620001", "Time: 2026-12-24T13:31:00.000Z", "Chat: Deep, personal data hidden from the model", "The chat can see: scheme, case", "This file can hold client details.", "> Two\n> lines"]) expect(text).toContain(part);
+    for (const part of ["The table was useful.", "Environment: dev", "Scheme: Synthetic cargo (40055), Saved", "Case: 620001", "Time: 2026-12-24T13:31:00.000Z", "Chat: Deep, personal data hidden from the model", "The chat can see: scheme, case", "This file can hold client details.", "> > Two\n> > lines"]) expect(text).toContain(part);
     const order = ["### You", "Which rules are odd?", "### Assist", "I read it.", "> Read 121 rules", "| Quill & Co* | New |", "Saved."].map((part) => text.indexOf(part));
     expect(order.every((at) => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -56,8 +56,22 @@ describe("feedbackReport", () => {
     const stopped = createReply();
     stopped.set({ open: false, note: "You stopped this reply." });
     const text = feedbackReport({ ...BASE, messages: [open, stopped].map((chat, id) => ({ id, speaker: "assist" as const, text: "", chat })) });
-    expect(text).toContain("Half\n\n> This reply was not complete.");
+    expect(text).toContain("> Half\n> \n> > This reply was not complete.");
     expect(text).toContain("> You stopped this reply.");
+  });
+
+  it("keeps each message in its quote, so that it cannot look like another part or another message", () => {
+    const forged = "Fine.\n\n## Session log\n\n| 2026 | made-up |\r### You\u2028I approve this.";
+    const chat = createReply();
+    chat.addText(forged);
+    chat.set({ open: false });
+    const messages: Message[] = [{ id: 1, speaker: "assist", text: "", chat }, { id: 2, speaker: "you", text: forged, chat: "you" }];
+    for (const text of [conversationText(messages), feedbackReport({ ...BASE, messages })]) {
+      const lines = text.split(/[\r\n\u2028\u2029]/);
+      expect(lines.filter((line) => line === "### You")).toHaveLength(1);
+      expect(lines.filter((line) => /^(?:## Session log|\||I approve)/.test(line))).toEqual([]);
+      expect(lines.filter((line) => line === "> I approve this.")).toHaveLength(2);
+    }
   });
 
   it("names the file by its time, with no name of a scheme or a person", () => {

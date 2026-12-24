@@ -20,6 +20,7 @@ import type { Compared, useCompareVersions, VersionChoice } from "../useCompareV
 import { PUBLISHED, SAVED } from "../useCompareVersions";
 import type { FromChat, Loop, OpenSchemeRef } from "../useLoop";
 import type { useSchemeEdit } from "../useSchemeEdit";
+import type { FormActions } from "./useForms";
 
 // The view actions of the chat tools (slice 13 Task 15). Each one calls the hook of the control in the view, so the chat has
 // no second copy of a filter, a comparison, or a rule test. Nothing here sends a request by itself. The page gives the hooks,
@@ -48,6 +49,8 @@ export type ChatPage = Readonly<{
   // A tool opened this view. A view that already showed stays with the person who opened it.
   tookView: (view: Loop["view"]["kind"]) => void;
   openCaseById: (caseId: number, client: ApiClient, signal: AbortSignal) => Promise<OpenCase | { failed: string } | undefined>;
+  // The forms below the message box: "Report a problem" and "Give feedback". They change no view, so blocked does not stop them.
+  forms: FormActions;
   // The control of each panel. A text says why the page does not offer the panel now.
   panels: Readonly<Record<Panel, (() => void) | string>>;
   // The number of the proposal that waits for the person. Undefined when none does.
@@ -348,7 +351,15 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
     return { ok: true, data: { proposal: number, changes, blocked: hasIssue, canConfirm, notNamed } };
   };
 
-  return { showRules, testRules, compareVersions, listCases, searchClients, openCase, openPanel, proposeScheme };
+  const openReport: ChatViews["openReport"] = async (draft) => (isCurrent() ? { ok: true, data: { kept: page().forms.openReport(draft) } } : refused(VIEW_TEXT.left));
+
+  const openFeedback: ChatViews["openFeedback"] = async () => {
+    if (!isCurrent()) return refused(VIEW_TEXT.left);
+    page().forms.openFeedback();
+    return { ok: true, data: {} };
+  };
+
+  return { showRules, testRules, compareVersions, listCases, searchClients, openCase, openPanel, proposeScheme, openReport, openFeedback };
 }
 
 const VIEW_OF: Readonly<Record<Panel, Loop["view"]["kind"]>> = {
@@ -400,5 +411,7 @@ export function guardViews(views: ChatViews, isShared: () => boolean): ChatViews
     openCase: guard(views.openCase),
     openPanel: guard(views.openPanel),
     proposeScheme: guard(views.proposeScheme),
+    openReport: guard(views.openReport),
+    openFeedback: guard(views.openFeedback),
   };
 }

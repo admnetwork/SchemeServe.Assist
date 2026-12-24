@@ -1,4 +1,4 @@
-import { Fragment, useId, useMemo, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { DOCX_MIME, type DocxBlock } from "../../domain/office/docx";
 import { documentBlocks, documentDocx, documentFileName, documentMarkdown, FAILED_TEXT, markOf, plainOf, provePresentation, type Presentation as PresentationDocument } from "../../domain/synthetic/document";
 import type { MadeSet } from "../../domain/synthetic/make-sets";
@@ -9,6 +9,7 @@ import type { UnitFailureKind } from "../ingest/mapping-run";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import type { SectionState } from "./presentation-run";
+import type { IngestTest } from "./useIngestScore";
 import type { PresentationRun, Presentations } from "./usePresentation";
 
 // The presentation of one answer set in the generator panel (slice 13 Task 38): the style, the progress of each section, the
@@ -22,6 +23,7 @@ const TEXT = {
   stopped: "You stopped the work. The sections that were done stay.",
   checking: "Assist is checking the text",
   notChecked: "Assist could not check the text because of an unexpected error, so there is no download. Write the presentation again.",
+  test: "The test sends this text to the model as a submission, and compares the result with the known answers. It opens the review of the submission. An answer that you typed is not in the text for the model.",
   busy: "Assist writes one presentation at a time.",
 } as const;
 
@@ -39,7 +41,7 @@ const SECTION_TEXT: Readonly<Record<SectionState, string>> = {
   stopped: "Stopped",
 };
 
-const PROOF_TEXT: Readonly<Record<Exclude<ProofState, "held">, string>> = {
+export const PROOF_TEXT: Readonly<Record<Exclude<ProofState, "held">, string>> = {
   missing: "The text does not have it.",
   wrong: "The text gives another value.",
   against: "Another part of the text goes against it.",
@@ -57,15 +59,23 @@ const FAILURE_TEXT: Readonly<Record<UnitFailureKind, string>> = {
   failed: "The call failed.",
 };
 
-export function Presentation({ set, presentations }: { set: MadeSet; presentations: Presentations }) {
+export function Presentation({ set, presentations, test }: { set: MadeSet; presentations: Presentations; test: IngestTest }) {
   const id = useId();
   const [style, setStyle] = useState<WritingStyle>("tidy");
   const run = presentations.runs.get(set);
   const isWorking = run?.status === "working";
   const isBusy = presentations.isWorking && !isWorking;
+  const title = useRef<HTMLHeadingElement>(null);
+  const wasWorking = useRef(isWorking);
+  // The stop button goes at the end of the work. When it had the focus, the focus goes to the title. It does not go to the
+  // write button, because a second press of a key then starts a new run.
+  useEffect(() => {
+    if (wasWorking.current && !isWorking && document.activeElement === document.body) title.current?.focus({ preventScroll: true });
+    wasWorking.current = isWorking;
+  }, [isWorking]);
   return (
     <section className="synthetic__presentation" aria-labelledby={`${id}-title`}>
-      <h4 id={`${id}-title`} className="synthetic__title">
+      <h4 ref={title} tabIndex={-1} id={`${id}-title`} className="synthetic__title">
         Presentation of answer set {set.number}
       </h4>
       <p className="synthetic__hint">{TEXT.lead}</p>
@@ -78,23 +88,23 @@ export function Presentation({ set, presentations }: { set: MadeSet; presentatio
             </option>
           ))}
         </select>
-        {isWorking ? (
+        {/* The write button stays in its place during the work, and "Stop" is another button. So two presses never do the opposite. */}
+        <button type="button" className="small-button" disabled={isBusy} aria-disabled={isWorking || isBusy} onClick={() => !isWorking && presentations.write(set, style)}>
+          Write the presentation of answer set {set.number}
+        </button>
+        {isWorking && (
           <button type="button" className="small-button" onClick={presentations.stop}>
             Stop the presentation of answer set {set.number}
-          </button>
-        ) : (
-          <button type="button" className="small-button" disabled={isBusy} onClick={() => presentations.write(set, style)}>
-            Write the presentation of answer set {set.number}
           </button>
         )}
       </div>
       {isBusy && <p className="synthetic__hint">{TEXT.busy}</p>}
-      {run !== undefined && <Run run={run} />}
+      {run !== undefined && <Run run={run} test={test} />}
     </section>
   );
 }
 
-function Run({ run }: { run: PresentationRun }) {
+function Run({ run, test }: { run: PresentationRun; test: IngestTest }) {
   const { status, document, startedAt, proof } = run;
   const done = document.sections.filter(({ state }) => state === "held" || state === "failed").length;
   return (
@@ -115,12 +125,13 @@ function Run({ run }: { run: PresentationRun }) {
           {TEXT.notChecked}
         </p>
       )}
-      {status !== "working" && proof === "done" && (document.typed.length > 0 || document.sections.some(({ blocks }) => blocks !== null) ? <Result document={document} /> : status !== "stopped" && <p role="alert" className="compare__status compare__status--failed">{TEXT.noText}</p>)}
+      {status !== "working" && proof === "done" && (document.typed.length > 0 || document.sections.some(({ blocks }) => blocks !== null) ? <Result document={document} test={test} /> : status !== "stopped" && <p role="alert" className="compare__status compare__status--failed">{TEXT.noText}</p>)}
     </>
   );
 }
 
-function Result({ document }: { document: PresentationDocument }) {
+function Result({ document, test }: { document: PresentationDocument; test: IngestTest }) {
+  const hintId = useId();
   const [isShown, setIsShown] = useState(false);
   const proofs = useMemo(() => provePresentation(document), [document]);
   const items = new Map([...document.sections.flatMap((section) => section.items), ...document.typed].map((item) => [item.id, item]));
@@ -175,7 +186,13 @@ function Result({ document }: { document: PresentationDocument }) {
         <button type="button" className="small-button" aria-expanded={isShown} onClick={() => setIsShown(!isShown)}>
           {isShown ? "Hide the text" : "Show the text"}
         </button>
+        {test.hidden === undefined && (
+          <button type="button" className="small-button" disabled={test.off !== undefined} aria-describedby={hintId} onClick={() => test.start(document)}>
+            Test the ingestion with this document
+          </button>
+        )}
       </div>
+      <p id={hintId} className="synthetic__hint">{test.hidden ?? test.off ?? TEXT.test}</p>
       {isShown && (
         <div className="synthetic__document" role="group" aria-label={markOf(document)}>
           {documentBlocks(document).map((block, index) => (

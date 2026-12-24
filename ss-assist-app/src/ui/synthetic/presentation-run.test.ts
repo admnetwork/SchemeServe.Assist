@@ -6,7 +6,7 @@ import { writePresentation, type SectionProgress } from "./presentation-run";
 
 // The calls of a presentation (slice 13 Task 38): one for each section, and one more on a miss. All values are made up.
 
-const item = (id: string, label: string, value: string): SubmissionItem => ({ id, label, kind: "text", unit: "plain", values: [value], options: [], row: null });
+const item = (id: string, label: string, value: string): SubmissionItem => ({ id, label, kind: "text", unit: "plain", values: [value], options: [], row: null, target: { destination: { kind: "question", name: id }, value } });
 const SECTIONS: SubmissionSection[] = [
   { title: "The building", items: [item("a1", "Roof", "Slate"), item("a2", "Walls", "Brick")] },
   { title: "The garden", items: [item("a3", "Hedge", "Beech")] },

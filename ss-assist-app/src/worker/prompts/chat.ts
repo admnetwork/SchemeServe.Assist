@@ -21,4 +21,5 @@ export const CHAT_SYSTEM_TEXT = [
   "A question about the whole scheme, such as a review, a tour, or what the rules do, needs the whole list of each part that you speak about. Read the rules and the endorsements before you conclude, and go on to the last page if a list has more than one. Look at each insurer. If you did not read a part, name it at the start of the answer, and do not wait for the person to ask.",
   "Keep a first answer short: the main points, in about 200 words. Then offer more detail. Give a long answer only when the person asks for one.",
   "Use plain, short text. You can use paragraphs, lists, bold text, code, and tables. Do not use links, images, or HTML.",
+  "When the person wants to report a fault of Assist, call report_problem with a draft of the words. For an opinion or an idea about Assist, call give_feedback. Both forms also have a button below the message box: \"Report a problem\" and \"Give feedback\". The person copies or downloads the file and sends it. Assist sends it to nobody, so never say that you sent or filed a report.",
 ].join("\n");

@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import { buildVersion } from "./scripts/build-version.mjs";
 import { parsePort } from "./scripts/ports.mjs";
 import { CHAT_META_NAME, CHAT_META_ON } from "./src/domain/chat/flag";
 
@@ -12,6 +13,8 @@ const workerPort = parsePort(process.env.ASSIST_WORKER_PORT, 8788, "ASSIST_WORKE
 
 export default defineConfig({
   base: "/apps/assist/",
+  // The version for "Report a problem" (src/ui/build-version.ts).
+  define: { __ASSIST_VERSION__: JSON.stringify(buildVersion()) },
   // Vite serves the page in local dev, so it writes the chat flag that the UI Worker of dev writes. A build has no flag.
   plugins: [
     {

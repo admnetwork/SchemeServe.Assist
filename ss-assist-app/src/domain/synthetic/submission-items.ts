@@ -1,5 +1,6 @@
 import { plainText } from "../change/system-id-references";
 import { isNumberControl } from "../ingest/check-mapping";
+import type { Destination, MappedValue } from "../ingest/facts";
 import { upper } from "../ingest/rule-match";
 import { quoteScope, type QuoteType, type ScopedQuestion } from "../ingest/set-behaviour";
 import { compositeSuffixes, DATE_TYPES, parseControlType } from "../question-set/control-types";
@@ -27,6 +28,9 @@ export type SubmissionItem = {
   options: readonly string[];
   // The table and the number of the row, from 1.
   row: { table: string; number: number } | null;
+  // Where the answer belongs, and the value that the request sends, for the check of the ingestion (Task 39). It does not go
+  // to the model.
+  target: { destination: Destination; value: MappedValue };
 };
 
 export type SubmissionSection = { title: string; items: SubmissionItem[] };
@@ -93,6 +97,7 @@ export function submissionPlan(data: Pick<GeneratorData, "set" | "rules" | "look
     const key = `${upper(scoped?.name ?? base)}|${row?.[1] ?? ""}`;
     const draft = drafts.get(key);
     if (draft && part !== null) {
+      draft.target = { ...draft.target, value: { ...(draft.target.value as Record<string, string>), [part]: value } };
       // An email question can send its value two times.
       if (!draft.values.includes(value)) draft.values.push(value);
       draft.typed ||= isTyped;
@@ -107,6 +112,10 @@ export function submissionPlan(data: Pick<GeneratorData, "set" | "rules" | "look
       name: words(scoped?.column?.formName ?? scoped?.name ?? base),
       values: [own.kind === "yes-no" ? (/^no$/i.test(value.trim()) ? "No" : "Yes") : value.replace(/\s+/gu, " ").trim()],
       options: own.kind === "text" && part === null ? (options.get((scoped?.name ?? "").toLowerCase()) ?? []) : [],
+      target: {
+        destination: scoped?.column && scoped.parent !== null ? { kind: "cell", table: scoped.parent, column: scoped.column.formName ?? "", row: Number(row?.[1] ?? 0) } : { kind: "question", name: scoped?.name ?? base },
+        value: part === null ? value : { [part]: value },
+      },
       row: table === null ? null : { table, number: Number(row?.[1] ?? 0) + 1 },
       page: scoped?.pageId ?? "",
       typed: isTyped,

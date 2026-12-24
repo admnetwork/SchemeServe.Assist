@@ -286,6 +286,8 @@ export type IngestColumnProps = {
   // The open case. A quote request body with another CaseId is refused (quote request plan Task 25).
   caseId?: number;
   onUnsent?: ReportUnsent;
+  // The test of the ingestion, when the submission is a made-up document (slice 13 Task 39).
+  score?: ReactNode;
 };
 
 // The case of the purpose: the target of an offered adjustment or renewal, or null for new business.
@@ -306,7 +308,7 @@ function applyStatus(quote: QuoteWrite | undefined): string {
   return quote.proposal === null ? "waiting for a Valid check" : "waiting for Confirm";
 }
 
-export function IngestColumn({ ingest, schemeName, environment, quote, adjustment, renewal, caseId, onUnsent }: IngestColumnProps) {
+export function IngestColumn({ ingest, schemeName, environment, quote, adjustment, renewal, caseId, onUnsent, score }: IngestColumnProps) {
   const { state, rows, values, lookups, check, review } = ingest;
   const open = review !== null ? review.counts.needYou : rows.filter((row) => row.open).length;
   const targets: DecisionTarget[] =
@@ -394,6 +396,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
         <LoopStrip stages={stages} />
       </header>
       {readOnly && <Banner kind="read-only" message={INGEST_COLUMN_TEXT.liveCheck} />}
+      {score}
       {state.kind === "empty" ? (
         <SubmissionDrop
           schemeName={schemeName}

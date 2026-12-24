@@ -1550,6 +1550,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     answer,
     checkNow,
     review,
+    // The defaults of the body, for the score of a made-up document (slice 13 Task 39).
+    defaults,
     reviewRows,
     notNeeded,
     markNotNeeded,

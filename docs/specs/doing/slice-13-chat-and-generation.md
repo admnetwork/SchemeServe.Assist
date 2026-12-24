@@ -388,6 +388,20 @@ A button that sends a report to Favro is parked. It needs an Assist user in Favr
 The conversation has the real values, also with "Hide personal data", so the panel and the file give a warning. The arguments and the results of the tools stay out.
 In "Report a problem", the report holds case or submission text only when the person adds it by hand. The report view gives a warning about that text.
 
+Rules of the report (Task 23):
+
+- The button stands beside "Give feedback". The form needs no model, no data choice, and no line in the log.
+- The person writes or edits three texts. Code writes each other part. The form can show the whole report before a copy.
+- The report has the scheme id, and no scheme name and no case id.
+- The conversation is a choice that is off. It goes back to off when the form closes.
+- `report_problem` opens the form with a draft of the three texts. If the person already wrote words there, they stay, and the draft does not go in.
+- A draft that the person did not change goes away at a new conversation. It also goes away when another scheme or case takes the place of the last one. The same is true when a case closes that the chat could read. The first open of a scheme or a case keeps it. The words of the person stay, with a note that they are from before and can hold real client details.
+- In the two files, each message of the conversation is a quote. So a reply cannot look like a log line or a message of the person.
+- `give_feedback` opens the comment box only.
+- A tool must have a source, so the two tools use the open scheme. With that source off, the model names the button.
+- The version is the last commit of the package folder. In the Workers repo, it is a commit of that repo.
+- A request with no correlation id has the text "missing" in its line.
+
 ## Voice and author notes
 
 ### Voice
@@ -499,6 +513,21 @@ The names and companies come from a made-up list. Emails use `example.com`. Phon
 | Demo | A document as Markdown or DOCX, with a "Synthetic" mark. The browser prints a PDF. The person can ask for a tidy or an untidy style. |
 | Bulk test quotes | Many answer sets with no prose. One press by the person runs each through Core's validation. Assist shows the pass rate and the failures by question. |
 | QA scenario | A JSON file for each scenario. See below. |
+
+The end-to-end test has these rules:
+
+- One button on the finished document starts it. The text goes in as a normal submission, so the same model calls apply. A case still needs a press of the `Confirm` button. The page shows the "Synthetic" mark.
+- The known answers stay in page memory. They never go to the model.
+- The text for the model leaves out the answers that a person typed. The comparison shows them apart.
+- An answer that failed the proof does not count. An answer on a page whose model call failed does not count.
+- An extra answer is one that the document does not have. The page shows it first, because a wrong case can come from it.
+- An untidy document can have the rows of a table in another order. So the comparison takes the number of a row from its first place in the document.
+- When the place of a row is not certain, the row does not count. This applies to a row that failed the proof. It also applies to the rows after a place where the text does not show the row. The place of the only row of a table is always certain. Two equal rows count, because both places expect the same values.
+- The first line gives the count of the answers that do not count. The result is good only when at least one answer counts, each of these is right, and there is no extra answer.
+- A right answer can be missing from the request, because its question is not in play or the review asks the person first. The first line gives the count of these.
+- "Yes" is not right for a tick box. The document says Yes for a tick, but Core has the text "checked" (`SchemeServe.QuoteApi/DAL/ValidationData.cs:263` and `:275`). Core does not check the value of a tick box, so it takes "Yes" with no error (`ValidationData.cs:320-359`). But a text rule compares the whole text, and a true or false rule reads "true" only (`BLL/RuleEvaluationService.cs:427` and `:315`). So a rule on the tick does not fire. The ingestion does not change "Yes" to "checked" today.
+- The comparison reads the mapping before the person changes the review.
+- It is for new business only. It is not on live, as the sample submission is not.
 
 A QA scenario file holds:
 

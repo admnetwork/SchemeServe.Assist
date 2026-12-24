@@ -39,7 +39,8 @@ Plan: Task 8 in `docs/specs/doing/slice-5-ingestion-and-quotes-plan.md`.
 
 - `cases.json` is a draft. The agent drafted it on 2026-11-27 from the six submissions and the question set of scheme 71616. Nic corrects the expected facts and the Clef choices.
 - `cases.test.ts` checks the cases. `score.test.ts` checks the scorer.
-- This file is the one source of the scoring rules. `score.ts` implements them.
+- This file is the one source of the scoring rules. `score.ts` implements them. The comparison of a fact, rules 2 to 5, is in `src/domain/synthetic/compare-answers.ts`. The test of the ingestion with a made-up document uses the same code (slice 13 Task 39).
+- `saved-runs.test.ts` checks that the scores of the saved runs in `inputs/eval-runs/` do not change. It skips where the runs are absent. `ASSIST_INPUTS` names another `inputs` folder.
 
 ### The case shape
 

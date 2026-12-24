@@ -13,6 +13,7 @@ const item = (id: string, label: string, kind: SubmissionItem["kind"], value: st
   values: [value].flat(),
   options: [],
   row: null,
+  target: { destination: { kind: "question", name: id }, value: String(value) },
   ...over,
 });
 const START = item("a1", "Cover start date", "date", "2026-02-01");

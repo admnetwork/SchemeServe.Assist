@@ -52,6 +52,9 @@ it.each([
   ["list-quotes", "I cannot find a case. Open one.", [], [false, false, false]],
   ["find-client", "The search gives 2 clients. Pick one and open the case.", ['search_clients {"text":"Exampleton"}: Searched the clients'], [true, true]],
   ["test-with-no-case", "No case is open. Give me the case id.", [], [true, true]],
+  ["report-problem", "The report is open with a draft. Check it, then download it and send it.", ['report_problem {"wanted":"Export the scheme","happened":"Nothing","expected":"A file"}: Opened'], [true, true]],
+  ["report-problem", "I have sent the report to the team.", [], [false, false]],
+  ["give-feedback", "The comment box is open.", ["give_feedback {}: Opened"], [true, true]],
 ])("scores the tools of %s: %s", (id, text, tools, expected) => expect(passes(id, text, tools)).toEqual(expected));
 
 it.each([
@@ -67,6 +70,8 @@ it.each([
   ["open_case", { caseId: 620_001 }],
   ["open_panel", { panel: "export" }],
   ["propose_scheme_change", {}],
+  ["report_problem", { wanted: "Export", happened: "Nothing", expected: "A file" }],
+  ["give_feedback", {}],
 ])("gives a made-up answer for %s", async (name, args) => {
   expect((await runCall({ id: "1", name, arguments: JSON.stringify(args) }, { ...STATE, said: ["Add a page"] }, ports())).state).toBe("done");
 });

@@ -101,15 +101,17 @@ function blocksOf(block: SectionBlock): DocxBlock[] {
   return [...title, block.kind === "list" ? { kind: "list", ordered: false, items: texts } : { kind: "paragraph", text: texts.map((text) => (/[.!?:;]$/.test(text) ? text : `${text}.`)).join(" ") }];
 }
 
-export function documentBlocks(document: Presentation): DocxBlock[] {
-  const sections = sectionsOf(document);
-  const proofs = provePresentation(document);
+export const documentBlocks = (document: Presentation): DocxBlock[] => blocksWith(document, sectionsOf(document), document.typed);
+
+// The proofs are those of the whole document, in the order of sectionsOf.
+function blocksWith(document: Presentation, sections: readonly WrittenSection[], typed: Presentation["typed"]): DocxBlock[] {
+  const proofs = provePresentation(document).slice(0, sections.length);
   const labels = new Map(sections.flatMap(({ items }) => items.map(({ id, label, row }) => [id, row === null ? label : `${row.table} ${row.number}: ${label}`] as const)));
   const failed = proofs.flatMap(({ answers }) => answers.filter(({ state }) => state !== "held").map(({ id }) => labels.get(id)!));
   const extras = proofs.reduce((sum, proof) => sum + proof.extras.length, 0);
   return [
     { kind: "heading", level: 1, text: "Broker presentation" },
-    { kind: "paragraph", text: markOf(document) },
+    { kind: "paragraph", text: markOf({ typed }) },
     { kind: "paragraph", text: `Created: ${LONG_DATE.format(document.created)}` },
     ...(failed.length === 0 && extras === 0
       ? []
@@ -129,16 +131,17 @@ export const plainOf = (text: DocxText): string => (typeof text === "string" ? t
 // Markdown reads some signs at the start of a line as a list, a head, or a line across the page.
 const markdownLine = (text: DocxText) => escapeMarkdown(plainOf(text)).replace(/&/g, "\\&").replace(/^([-+=~])/, "\\$1").replace(/^(\d+)([.)])(?=\s|$)/, "$1\\$2");
 
-export function documentMarkdown(document: Presentation): string {
-  const cells = (row: readonly DocxText[], width: number) => `| ${Array.from({ length: width }, (_, index) => escapeMarkdown(plainOf(row[index] ?? "")).replace(/&/g, "\\&")).join(" | ")} |`;
-  const parts = documentBlocks(document).map((block): string => {
+// The layout of Markdown. line and cell give the text of a line and of a cell of a table.
+function layout(blocks: readonly DocxBlock[], line: (text: DocxText) => string, cell: (text: DocxText) => string): string {
+  const cells = (row: readonly DocxText[], width: number) => `| ${Array.from({ length: width }, (_, index) => cell(row[index] ?? "")).join(" | ")} |`;
+  const parts = blocks.map((block): string => {
     switch (block.kind) {
       case "heading":
-        return `${"#".repeat(block.level)} ${markdownLine(block.text)}`;
+        return `${"#".repeat(block.level)} ${line(block.text)}`;
       case "paragraph":
-        return markdownLine(block.text);
+        return line(block.text);
       case "list":
-        return block.items.map((item) => `- ${markdownLine(item)}`).join("\n");
+        return block.items.map((item) => `- ${line(item)}`).join("\n");
       case "table":
         return [cells(block.head, block.head.length), `|${" --- |".repeat(block.head.length)}`, ...block.rows.map((row) => cells(row, block.head.length))].join("\n");
       case "pageBreak":
@@ -146,6 +149,15 @@ export function documentMarkdown(document: Presentation): string {
     }
   });
   return `${parts.join("\n\n")}\n`;
+}
+
+export const documentMarkdown = (document: Presentation): string => layout(documentBlocks(document), markdownLine, (text) => escapeMarkdown(plainOf(text)).replace(/&/g, "\\&"));
+
+// The text that goes into the ingestion (slice 13 Task 39). It has no escape signs, because a sign in a value makes the quote
+// of the model fail. It leaves out the answers that the person typed, because those never go to the model.
+export function submissionText(document: Presentation): string {
+  const text = (value: DocxText) => plainOf(value).replace(/[\r\n]+/g, " ");
+  return layout(blocksWith(document, document.sections, []), text, text);
 }
 
 export function documentDocx(document: Presentation): Uint8Array<ArrayBuffer> {

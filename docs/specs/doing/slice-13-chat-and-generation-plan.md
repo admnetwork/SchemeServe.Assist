@@ -669,16 +669,18 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** Add "Report a problem" and "Give feedback" as buttons and as tools. The person edits the draft, then copies or downloads it.
 
 **Acceptance criteria:**
-- [ ] The draft has the parts of the spec. The log lines come from code, and not from the model.
-- [ ] The view warns about case and client text before a copy. Nothing goes to another system.
-- [ ] The report also works when the model is not available.
+- [x] The draft has the parts of the spec. The log lines come from code, and not from the model.
+- [x] The view warns about case and client text before a copy. Nothing goes to another system.
+- [x] The report also works when the model is not available.
 
-**Built first (Nic, 2026-12-24):** the "Give feedback" button with a comment box, Download, and Copy. The file has the whole conversation. The code is in `src/ui/chat/feedback.ts` and `src/ui/chat/FeedbackPanel.tsx`. "Report a problem", the log lines, and the tool stay open.
+**Built first (Nic, 2026-12-24):** the "Give feedback" button with a comment box, Download, and Copy. The file has the whole conversation. The code is in `src/ui/chat/feedback.ts` and `src/ui/chat/FeedbackPanel.tsx`.
+
+**Built (2026-12-24):** "Report a problem" with the log lines, and the tools `report_problem` and `give_feedback`. The rules are in the spec, "Rules of the report". One function gives the text for the correlation id of a line: `idText` in `src/domain/session-log/report.ts`.
 
 **Verification:**
-- [ ] The report tests pass.
+- [x] The report tests pass.
 - [ ] Manual check: Nic causes a failure, and a developer finds the call from the report.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 21
 
@@ -1069,14 +1071,14 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** A generated document goes into the ingestion flow. Assist compares the mapped answers with the known ones, with the rules of the E3 scorer.
 
 **Acceptance criteria:**
-- [ ] The view shows each answer as right, wrong, or missing, with the quote.
-- [ ] The comparison code is in `src/domain/`, and E3 uses the same code.
-- [ ] The scenario stays in page memory.
+- [x] The view shows each answer as right, wrong, or missing, with the quote.
+- [x] The comparison code is in `src/domain/`, and E3 uses the same code.
+- [x] The scenario stays in page memory.
 
 **Verification:**
-- [ ] The scorer tests pass, and the scores of the saved E3 runs do not change.
+- [x] The scorer tests pass, and the scores of the saved E3 runs do not change.
 - [ ] Manual check: Nic runs one document on dev.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 38
 

@@ -63,6 +63,8 @@ const VIEWS: ChatViews = {
   searchClients: async () => ({ ok: true, data: { shown: 2, total: 2, notReadable: 0 } }),
   openCase: async () => ({ ok: true, data: { schemeId: 40001 } }),
   openPanel: async (panel) => ({ ok: true, data: { panel } }),
+  openReport: async () => ({ ok: true, data: { kept: false } }),
+  openFeedback: async () => ({ ok: true, data: {} }),
 };
 
 // The proposal of each change request of E7. onWords gets the words of the person that the tool sends.

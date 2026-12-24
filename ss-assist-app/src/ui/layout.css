@@ -84,6 +84,16 @@
   padding: 16px;
 }
 
+/* The conversation keeps a useful height when a form or the data choice is open below it. The footer then scrolls. */
+.panel--conversation .panel__body {
+  min-height: 140px;
+}
+
+.panel--conversation .panel__footer {
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .panel--context-stacked .panel__body {
   flex: none;
   overflow: visible;
@@ -538,7 +548,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 2px 14px;
 }
 
@@ -580,6 +590,60 @@
   font-family: var(--font-sans);
   font-size: 13px;
   resize: vertical;
+}
+
+/* The fields scroll, so that the conversation, the warning, and the buttons stay in view. The dock scrolls as a whole. */
+.feedback__fields {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 6px;
+  /* The room for the focus ring of a field. */
+  margin: 0 -4px;
+  padding: 4px;
+  /* The rest of the panel needs about 660px. */
+  max-height: max(110px, 100vh - 660px);
+  overflow-y: auto;
+}
+
+.dock .feedback__fields {
+  max-height: none;
+}
+
+.feedback__field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+
+.feedback__choice label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.feedback__choice .composer__note {
+  margin: 0;
+}
+
+.feedback__show {
+  align-self: flex-start;
+}
+
+.feedback__whole {
+  flex: none;
+  max-height: 200px;
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
 }
 
 .feedback__actions {

@@ -98,6 +98,7 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - `answerGuard` in `src/domain/synthetic/held-values.ts` decides which answers the model can get, for `make_answer_sets` and for `write-submission`. The known limit of `make_answer_sets` in this list applies to both. The document leaves out an answer that `answerGuard` holds back, and it gives the count.
 - The texts of a question set are data in JSON in the prompt. An instruction in such a text can change the reply of the model at most. The reply has a strict form, the page shows it as text, and the proof refuses a value that no answer gives.
 - Each section, each DOCX page, and the file name of a presentation has the word "Synthetic". A document that failed the check says so in its text and in its file name. When a person typed an answer, the mark says that such an answer can be real, and a section of its own holds these answers.
+- The test of the ingestion sends a made-up document to the model as a normal submission. The text leaves out each answer that a person typed. The known answers stay in page memory, and no call has them. The test is not on live.
 - The browser keeps the data choice with the environment, the account id, and the user id. It keeps no name and no email. Another user must choose again.
 - A failure line of the sink holds four keys: the service, the code, and two ids. It holds no payload, token, or error text.
 - The usage page keeps no body, header, or query string of a Core record.
@@ -105,6 +106,11 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - A line of the session log has fixed fields only. Each field is a value of a fixed list, a number in a range, a GUID, or a name of the tool registry. Do not add a field with free text.
 - A route name of the session log comes from the list in `routes.ts`, never from the URL. An error text of SchemeServe never goes in the log.
 - A failure of the session log never stops a request, a write, or the chat.
+- "Report a problem" makes one file from the words of the person, the facts of code, and the session log (`src/domain/session-log/report.ts`). Assist sends the file nowhere and stores no part of it. The conversation goes in only when the person selects it, and the choice goes back to off when the form closes.
+- A tool can only open the report with a draft of the words. It cannot give a log line, an environment, or a time, and it cannot press Copy or Download. Each line of the words has a quote mark in the file, so the words cannot look like a log line.
+- A draft that the person did not change goes away at a new conversation. It also goes away when another scheme or case takes the place of the last one. The same is true when a case closes that the chat could read. A draft that the person changed stays, with a note that it can hold real client details.
+- Each message in the files of "Report a problem" and "Give feedback" has a quote mark on each line. So a reply of the model cannot forge a log line or a message of the person.
+- Known limit of the draft: the tool tells the model to write no client details, but code does not check this. With "Hide personal data", the draft shows the real values, as a chat reply does. The person must read the draft, and the form says so.
 
 ## Dependencies
 
