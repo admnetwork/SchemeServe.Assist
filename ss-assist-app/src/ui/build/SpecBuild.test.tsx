@@ -1,0 +1,424 @@
+// @vitest-environment jsdom
+import { StrictMode } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { referenceSet } from "../../../test/acturis-reference";
+import { deferred, json, type FakeFetch } from "../../../test/fake-fetch";
+import { referenceBundle, zipOf } from "../../../test/reference-bundle";
+import { PLAN, REPLIES, SPEC, addColumns, addPage, addQuestion, modelFailure, planReply, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
+import { buildIds, type BuiltBundle } from "../../domain/build/built-bundle";
+import { checkBundle } from "../../domain/bundle/check";
+import { BuildPanel } from "./BuildPanel";
+import { STEP_TEXT } from "./HandOverStep";
+import { REFERENCE_TEXT } from "./ReferenceStep";
+import { SPEC_BUILD_TEXT } from "./SpecBuild";
+import { SPEC_PLAN_TEXT } from "./SpecPlan";
+
+// The build of a specification in the build panel (slice 11 Task 22), with a fake of the act route. Synthetic values only.
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
+const noButton = (name: string | RegExp) => expect(screen.queryByRole("button", { name })).toBeNull();
+const press = (name: string | RegExp) => fireEvent.click(button(name));
+const section = (title: string) => within(screen.getByRole("listitem", { name: title }));
+const runAgain = (title: string) => `${SPEC_BUILD_TEXT.runAgain}: ${title}`;
+const status = () => screen.getByRole("status", { name: SPEC_BUILD_TEXT.statusLabel }).textContent ?? "";
+const reasons = () => within(screen.getByRole("list", { name: "Reasons that block the import" })).getAllByRole("listitem").map((item) => item.textContent);
+
+function drop(text = SPEC, name = "synth.txt") {
+  fireEvent.change(screen.getByLabelText("Source specification"), { target: { files: [new File([text], name)] } });
+}
+
+async function open(api: FakeFetch = specAct()) {
+  const imported: BuiltBundle[] = [];
+  const saved: string[] = [];
+  const ended = vi.fn();
+  const view = render(
+    <StrictMode>
+      <BuildPanel
+        handOver={{ environment: "dev", ids: buildIds(), off: false, schemeOf: () => undefined, onImport: (bundle) => void imported.push(bundle), download: (name) => void saved.push(name) }}
+        send={api.fetch}
+        onSessionEnded={ended}
+      />
+    </StrictMode>,
+  );
+  drop();
+  await screen.findByRole("button", { name: SPEC_PLAN_TEXT.make });
+  return { ...view, imported, saved, ended };
+}
+
+async function toPlan(api?: FakeFetch) {
+  const given = await open(api);
+  press(SPEC_PLAN_TEXT.make);
+  await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
+  return given;
+}
+
+async function toBuild(api?: FakeFetch) {
+  const given = await toPlan(api);
+  press(SPEC_PLAN_TEXT.confirm);
+  return given;
+}
+
+const finished = () => waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.done));
+const mark = (title: string, reason: string) => {
+  fireEvent.change(screen.getByLabelText(`Reason not to build ${title}`), { target: { value: reason } });
+  fireEvent.click(section(title).getByRole("button", { name: "Do not build" }));
+};
+const failFor = (...titles: string[]) => (body: ActBody) => (titles.includes(body.section.title) ? modelFailure(3046) : sectionReply(REPLIES[body.section.title]));
+
+describe("the plan", () => {
+  it("sends nothing before the person asks for it, and sends the titles only", async () => {
+    const api = specAct();
+    await open(api);
+    expect(api.calls).toEqual([]);
+    expect(screen.getByText(/^4 sections/)).toBeTruthy();
+    press(SPEC_PLAN_TEXT.make);
+    await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
+    expect(api.calls).toHaveLength(1);
+    expect(api.bodies("build-plan")[0]).toEqual({
+      task: "build-plan",
+      sections: ["1. Proposer", "2. Premises", "3. Heating", "4. Notes for the team"].map((title, index) => ({ id: `section-${index + 1}`, title })),
+      pageTitles: ["Client Details", "General Questions", "Additional Notes"],
+    });
+  });
+
+  it("shows the sections of each page and each section that no page reads, and starts no page call before Confirm", async () => {
+    const api = specAct();
+    await toPlan(api);
+    const premises = within(screen.getByRole("listitem", { name: "Premises" }));
+    expect(premises.getByText("2. Premises")).toBeTruthy();
+    expect(premises.getByText("3. Heating")).toBeTruthy();
+    expect(premises.getByText(SPEC_PLAN_TEXT.newPage)).toBeTruthy();
+    expect(within(screen.getByRole("listitem", { name: "Client Details" })).queryByText(SPEC_PLAN_TEXT.newPage)).toBeNull();
+    expect(section("4. Notes for the team").getByText("It asks no question.")).toBeTruthy();
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))));
+    expect(api.bodies("build-page")).toEqual([]);
+    noButton(STEP_TEXT.import);
+  });
+
+  it("makes one plan call and one build for a double click", async () => {
+    const api = specAct();
+    await open(api);
+    const make = button(SPEC_PLAN_TEXT.make);
+    fireEvent.click(make);
+    fireEvent.click(make);
+    const confirm = await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await finished();
+    expect(api.calls).toHaveLength(4);
+  });
+
+  it.each([
+    ["a 400 of the route", () => json(400, { error: "bad_request", message: "Each section title must be text of no more than 500 characters." }), /Each section title must be text of no more than 500 characters\..*Shorten/s],
+    ["a 502 with the Workers AI code", () => modelFailure(3046), /The model call failed\..*Workers AI error 3046/s],
+    ["a 503 with no body of the route", () => new Response("busy", { status: 503 }), /HTTP status 503/],
+    ["a plan with a long page title", () => planReply({ ...PLAN, pages: [{ ...PLAN.pages[0], title: "x".repeat(201) }, PLAN.pages[1]] }), /200 characters/],
+    ["a plan with a line end in a page title", () => planReply({ ...PLAN, pages: [PLAN.pages[0], { ...PLAN.pages[1], title: "Two\nlines" }] }), /line end/],
+    ["a plan that leaves out a section", () => planReply({ ...PLAN, notUsed: [] }), /4\. Notes for the team/],
+    ["the coverage problems of the route", () => planReply(null, [{ id: "act:plan-missing-section", title: "The plan leaves out a section", reason: "r", blocking: true }], [{ kind: "missing", sectionId: "section-4" }]), /The plan leaves out a section.*4\. Notes for the team/s],
+    ["a reply that is not a plan", () => planReply({ pages: "x" }), /cannot read/],
+  ])("shows %s, builds nothing, and can run again", async (_name, answer, text) => {
+    let good = false;
+    const api = specAct({ plan: () => (good ? planReply(PLAN) : answer()) });
+    await open(api);
+    press(SPEC_PLAN_TEXT.make);
+    expect((await screen.findByRole("alert")).textContent).toMatch(text);
+    noButton(SPEC_PLAN_TEXT.confirm);
+    good = true;
+    press(SPEC_PLAN_TEXT.again);
+    await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("can stop, and ignores the late reply", async () => {
+    const late = deferred<Response>();
+    const api = specAct({ plan: () => late.promise });
+    await open(api);
+    press(SPEC_PLAN_TEXT.make);
+    press(SPEC_BUILD_TEXT.stop);
+    expect(api.calls[0]!.init.signal?.aborted).toBe(true);
+    await act(async () => late.resolve(planReply(PLAN)));
+    noButton(SPEC_PLAN_TEXT.confirm);
+    expect(button(SPEC_PLAN_TEXT.make)).toBeTruthy();
+  });
+});
+
+describe("the section calls", () => {
+  it("run one at a time in plan order, and each sees the names of the sections before it", async () => {
+    const first = deferred<Response>();
+    const api = specAct({ section: (body) => (body.section.title === "1. Proposer" ? first.promise : sectionReply(REPLIES[body.section.title])) });
+    await toBuild(api);
+    await waitFor(() => expect(api.bodies("build-page")).toHaveLength(1));
+    expect(section("1. Proposer").getByText(SPEC_BUILD_TEXT.states.running)).toBeTruthy();
+    expect(section("2. Premises").getByText(SPEC_BUILD_TEXT.states["not-run"])).toBeTruthy();
+    expect(status()).toContain("1 of 3");
+    expect(button(STEP_TEXT.import).disabled).toBe(true);
+    await act(async () => first.resolve(sectionReply(REPLIES["1. Proposer"])));
+    await finished();
+    const calls = api.bodies("build-page");
+    expect(calls.map((body) => [body.section.title, body.pageTitle, body.pageId])).toEqual([
+      ["1. Proposer", "Client Details", "Page1"],
+      ["2. Premises", "Premises", null],
+      ["3. Heating", "Premises", "PagePremises"],
+    ]);
+    expect(calls[1]!.section.text).toContain("Ask each property");
+    expect(JSON.stringify(calls[2]!.index)).toContain('"columns":["Street","Use"]');
+  });
+
+  it("keep a built section, with its open question and no Run again", async () => {
+    await toBuild();
+    await finished();
+    expect(section("2. Premises").getByText(SPEC_BUILD_TEXT.states.built)).toBeTruthy();
+    expect(section("2. Premises").getByText("The referral is a rule.")).toBeTruthy();
+    noButton(new RegExp(`^${SPEC_BUILD_TEXT.runAgain}`));
+    expect(section("4. Notes for the team").getByText("It asks no question.")).toBeTruthy();
+  });
+
+  it("show a failed section with the Workers AI code, block the hand-over, and run only that section again", async () => {
+    let good = false;
+    const api = specAct({ section: (body) => (good ? sectionReply(REPLIES[body.section.title]) : failFor("2. Premises")(body)) });
+    const { imported } = await toBuild(api);
+    await finished();
+    expect(section("2. Premises").getByText(/The model call failed\..*Workers AI error 3046/)).toBeTruthy();
+    expect(section("3. Heating").getByText(SPEC_BUILD_TEXT.states.failed)).toBeTruthy();
+    expect(section("3. Heating").getByText(/no question with the form name Premises|Premises/)).toBeTruthy();
+    expect(button(STEP_TEXT.import).disabled).toBe(true);
+    expect(button(STEP_TEXT.download).disabled).toBe(true);
+    expect(reasons().join()).toContain("2. Premises");
+    good = true;
+    press(runAgain("2. Premises"));
+    await waitFor(() => expect(section("2. Premises").getByText(SPEC_BUILD_TEXT.states.built)).toBeTruthy());
+    expect(section("3. Heating").getByText(SPEC_BUILD_TEXT.states.failed)).toBeTruthy();
+    press(runAgain("3. Heating"));
+    await waitFor(() => expect(button(STEP_TEXT.import).disabled).toBe(false));
+    expect(api.bodies("build-page").map((body) => body.section.title)).toEqual(["1. Proposer", "2. Premises", "3. Heating", "2. Premises", "3. Heating"]);
+    press(STEP_TEXT.import);
+    await waitFor(() => expect(imported).toHaveLength(1));
+    expect(imported[0]!.manifest.origin).toMatchObject({ file: "synth.txt", fileKind: "specification", schemeName: "synth" });
+    expect((await checkBundle(imported[0]!.files)).problems).toEqual([]);
+  });
+
+  it("let the person mark a failed section as not built with a reason, and set it back", async () => {
+    const { saved } = await toBuild(specAct({ section: failFor("3. Heating") }));
+    await finished();
+    mark("3. Heating", "");
+    expect(section("3. Heating").getByRole("alert").textContent).toBe("Give a reason.");
+    expect(button(STEP_TEXT.download).disabled).toBe(true);
+    mark("3. Heating", "By hand.");
+    expect(section("3. Heating").getByText("Reason: By hand.")).toBeTruthy();
+    noButton(runAgain("3. Heating"));
+    expect(button(STEP_TEXT.download).disabled).toBe(false);
+    press(STEP_TEXT.download);
+    await waitFor(() => expect(saved).toEqual(["assist-build-synth.zip"]));
+    press(`${SPEC_BUILD_TEXT.setBack}: 3. Heating`);
+    expect(button(STEP_TEXT.download).disabled).toBe(true);
+    expect(button(runAgain("3. Heating"))).toBeTruthy();
+  });
+
+  it("let the person mark the open sections of a page together", async () => {
+    await toBuild(specAct({ section: failFor("2. Premises", "3. Heating") }));
+    await finished();
+    fireEvent.change(screen.getByLabelText("Reason not to build the 2 open sections of Premises"), { target: { value: "Later." } });
+    fireEvent.click(within(screen.getByRole("listitem", { name: "Premises" })).getAllByRole("button", { name: "Do not build" }).at(-1)!);
+    expect(screen.getAllByText("Reason: Later.")).toHaveLength(2);
+    expect(button(STEP_TEXT.import).disabled).toBe(false);
+  });
+
+  it("can run a section again that the model did not build, and that section does not block", async () => {
+    let good = false;
+    const api = specAct({ section: (body) => sectionReply(body.section.title === "1. Proposer" && !good ? { operations: [], notBuilt: "It holds a rule." } : REPLIES[body.section.title]) });
+    await toBuild(api);
+    await finished();
+    expect(section("1. Proposer").getByText("It holds a rule.")).toBeTruthy();
+    expect(button(STEP_TEXT.import).disabled).toBe(false);
+    good = true;
+    press(runAgain("1. Proposer"));
+    await waitFor(() => expect(section("1. Proposer").getByText(SPEC_BUILD_TEXT.states.built)).toBeTruthy());
+  });
+
+  it.each([
+    ["not readable", null, "act:unreadable-build-page", /cannot read/],
+    ["empty", null, "act:build-page-empty", /gave no reason/],
+    ["with a change that does not apply", { operations: [addQuestion("PageNone", "Lost")], notBuilt: null }, undefined, /Change 1: .*PageNone/],
+  ])("show the reason for a reply that is %s", async (_name, reply, issue, text) => {
+    await toBuild(specAct({ section: (body) => (body.section.title === "1. Proposer" ? sectionReply(reply, issue === undefined ? [] : [{ id: issue, title: "t", reason: "r", blocking: true }]) : sectionReply(REPLIES[body.section.title])) }));
+    await finished();
+    expect(section("1. Proposer").getByText(text)).toBeTruthy();
+  });
+
+  it("stop at the press of Stop, keep the results, ignore the late reply, and go on with the sections that are left", async () => {
+    const late = deferred<Response>();
+    let hold = true;
+    const api = specAct({ section: (body) => (hold && body.section.title === "2. Premises" ? late.promise : sectionReply(REPLIES[body.section.title])) });
+    await toBuild(api);
+    await waitFor(() => expect(api.bodies("build-page")).toHaveLength(2));
+    press(SPEC_BUILD_TEXT.stop);
+    expect(api.calls.at(-1)!.init.signal?.aborted).toBe(true);
+    await act(async () => late.resolve(sectionReply(REPLIES["2. Premises"])));
+    expect(section("1. Proposer").getByText(SPEC_BUILD_TEXT.states.built)).toBeTruthy();
+    expect(section("2. Premises").getByText(SPEC_BUILD_TEXT.states["not-run"])).toBeTruthy();
+    expect(button(STEP_TEXT.import).disabled).toBe(true);
+    hold = false;
+    press(SPEC_BUILD_TEXT.goOn);
+    await finished();
+    expect(button(STEP_TEXT.import).disabled).toBe(false);
+    expect(api.bodies("build-page")).toHaveLength(4);
+  });
+
+  it("stop after three calls in a row that fail, and leave the others not started", async () => {
+    const long = Array.from({ length: 5 }, (_, index) => `${index + 1}. Part ${index + 1}\nAsk it.\n`).join("");
+    const plan = { pages: [{ title: "All", sectionIds: [1, 2, 3, 4, 5].map((n) => `section-${n}`) }], notUsed: [] };
+    const api = specAct({ plan: () => planReply(plan), section: () => modelFailure(3040) });
+    await open(api);
+    drop(long);
+    await screen.findByText(/^5 sections/);
+    press(SPEC_PLAN_TEXT.make);
+    fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm }));
+    await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.stoppedByFailures));
+    expect(api.bodies("build-page")).toHaveLength(3);
+    expect(section("4. Part 4").getByText(SPEC_BUILD_TEXT.states["not-run"])).toBeTruthy();
+    expect(button(SPEC_BUILD_TEXT.goOn)).toBeTruthy();
+  });
+
+  it("end the session on a 401, and make no more calls", async () => {
+    const api = specAct({ section: () => json(401, { error: "unauthorized" }) });
+    const { ended } = await toBuild(api);
+    await waitFor(() => expect(ended).toHaveBeenCalledTimes(1));
+    expect(api.bodies("build-page")).toHaveLength(1);
+  });
+});
+
+describe("a late reply", () => {
+  async function inFlight() {
+    const late = deferred<Response>();
+    const api = specAct({ section: (body) => (body.section.title === "1. Proposer" ? late.promise : sectionReply(REPLIES[body.section.title])) });
+    const given = await toBuild(api);
+    await waitFor(() => expect(api.bodies("build-page")).toHaveLength(1));
+    const resolve = () => act(async () => late.resolve(sectionReply(REPLIES["1. Proposer"])));
+    return { ...given, api, resolve, signal: api.calls.at(-1)!.init.signal! };
+  }
+
+  it("changes nothing after a new file", async () => {
+    const { api, resolve, signal } = await inFlight();
+    drop("1. Other\nAsk.\n", "other.txt");
+    await screen.findByText(/^1 section/);
+    expect(signal.aborted).toBe(true);
+    await resolve();
+    expect(button(SPEC_PLAN_TEXT.make)).toBeTruthy();
+    expect(screen.queryByRole("listitem", { name: "1. Proposer" })).toBeNull();
+    expect(api.bodies("build-page")).toHaveLength(1);
+  });
+
+  it("changes nothing after a new reference, and the plan starts again", async () => {
+    const { api, resolve, signal } = await inFlight();
+    await loadReference();
+    await screen.findByRole("button", { name: SPEC_PLAN_TEXT.make });
+    expect(signal.aborted).toBe(true);
+    await resolve();
+    noButton(STEP_TEXT.import);
+    expect(api.bodies("build-page")).toHaveLength(1);
+  });
+
+  it("starts no call after the panel closes", async () => {
+    const { api, resolve, signal, unmount } = await inFlight();
+    unmount();
+    expect(signal.aborted).toBe(true);
+    await resolve();
+    expect(api.bodies("build-page")).toHaveLength(1);
+  });
+});
+
+async function loadReference() {
+  const bytes = await zipOf(await referenceBundle());
+  fireEvent.change(screen.getByLabelText(REFERENCE_TEXT.input), { target: { files: [new File([bytes as BlobPart], "reference.zip")] } });
+  await screen.findByText(REFERENCE_TEXT.loaded("Synth Reference", "labs"));
+}
+
+describe("the review", () => {
+  it("marks each table setting, names each added column with its table and section, and names each page with no question", async () => {
+    await toBuild();
+    await finished();
+    const tables = within(screen.getByRole("table", { name: SPEC_BUILD_TEXT.tables }));
+    const cells = tables.getAllByRole("row")[1]!.textContent;
+    expect(cells).toMatch(/Premises.*2\. Premises.*Street.*suggestion.*suggestion.*25.*specification/);
+    const added = within(screen.getByRole("list", { name: SPEC_BUILD_TEXT.addedColumns }));
+    expect(added.getByRole("listitem").textContent).toMatch(/Heating.*Premises.*3\. Heating/);
+    const empty = within(screen.getByRole("list", { name: SPEC_BUILD_TEXT.emptyPages }));
+    expect(empty.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["General Questions"]);
+  });
+
+  it("starts from the whole reference scheme, and says when a column goes in one of its tables", async () => {
+    const reply = { operations: [addColumns("SynthPeople", "Age")], notBuilt: null };
+    const api = specAct({
+      plan: () => planReply({ pages: [{ title: "People", sectionIds: ["section-1"] }], notUsed: ["section-2", "section-3", "section-4"].map((sectionId) => ({ sectionId, reason: "None." })) }),
+      section: () => sectionReply(reply),
+    });
+    const { imported } = await open(api);
+    await loadReference();
+    press(SPEC_PLAN_TEXT.make);
+    fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm }));
+    await finished();
+    expect(api.bodies("build-plan")[0]!.pageTitles).toEqual(expect.arrayContaining(["Client Details", "Buildings", "People", "Underwriting"]));
+    expect(api.bodies("build-plan")[0]!.pageTitles).not.toContain("Cover Details");
+    expect(screen.getByRole("list", { name: SPEC_BUILD_TEXT.addedColumns }).textContent).toMatch(/Age.*SynthPeople.*reference scheme/);
+    press(STEP_TEXT.import);
+    await waitFor(() => expect(imported).toHaveLength(1));
+    const pages = [...imported[0]!.files.values()].map((bytes) => new TextDecoder().decode(bytes)).join();
+    for (const { pageTitle } of referenceSet().questionPages) expect(pages).toContain(`"${pageTitle}"`);
+  });
+
+  it("keeps the specification and the build in memory only", async () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    await toBuild();
+    await finished();
+    expect(setItem).not.toHaveBeenCalled();
+  });
+});
+
+describe("the read", () => {
+  it("shows the reason for a file with no text, and keeps the Acturis input for a workbook", async () => {
+    await open();
+    drop("  ", "blank.md");
+    expect((await screen.findByRole("alert")).textContent).toContain("no text");
+    expect(screen.getByLabelText("Source workbook")).toBeTruthy();
+  });
+
+  it("tells the person that a long text has no heading", async () => {
+    await open();
+    drop("word ".repeat(600));
+    expect(await screen.findByText(/^Assist found no heading/)).toBeTruthy();
+  });
+
+  it("does not make the plan while a reference bundle loads", async () => {
+    await open();
+    const wait = deferred<ArrayBuffer>();
+    const file = new File(["x"], "reference.zip");
+    Object.defineProperty(file, "arrayBuffer", { value: () => wait.promise });
+    fireEvent.change(screen.getByLabelText(REFERENCE_TEXT.input), { target: { files: [file] } });
+    expect(button(SPEC_PLAN_TEXT.make).disabled).toBe(true);
+    await act(async () => wait.resolve(new ArrayBuffer(1)));
+    await waitFor(() => expect(button(SPEC_PLAN_TEXT.make).disabled).toBe(false));
+  });
+});
+
+it("moves the focus to the status when a button goes away", async () => {
+  await toPlan();
+  press(SPEC_PLAN_TEXT.confirm);
+  expect(document.activeElement).toBe(screen.getByRole("status", { name: SPEC_BUILD_TEXT.statusLabel }).closest("[tabindex='-1']"));
+  await finished();
+});
+
+// addPage alone builds nothing, so it stays here only to keep the page of a section that changes another page.
+it("shows a page that a section added with no question", async () => {
+  await toBuild(specAct({ section: (body) => sectionReply(body.section.title === "3. Heating" ? { operations: [addColumns("Premises", "Heating")], notBuilt: null } : body.section.title === "1. Proposer" ? REPLIES["1. Proposer"] : { ...REPLIES["2. Premises"], operations: [...REPLIES["2. Premises"]!.operations, addPage("PageSpare", "Spare")] }) }));
+  await finished();
+  expect(within(screen.getByRole("list", { name: SPEC_BUILD_TEXT.emptyPages })).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["General Questions", "Spare"]);
+});
