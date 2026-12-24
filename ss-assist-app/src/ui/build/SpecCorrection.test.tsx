@@ -173,3 +173,22 @@ it("explains a system name that SchemeServe keeps", () => {
   showState(reply(startCorrections(kennel({ operations: [q("Fax", "Fax line")] }), checklistOf(body)), { operations: [q("ClientName", "Kennel name")] }), body);
   expect(items(CORRECTION_TEXT.notUsed).join()).toContain('SchemeServe keeps the system name "ClientName" for its own use, so "Kennel name" cannot have it.');
 });
+
+it("does not show a reason from before a change as if it is still true", () => {
+  const bodies = [rows("K1 | Kennel name | Text | Yes | ", "K2 | Monitoring firm | Text | Conditional | Required where alarm type is monitored"), rows("K3 | Alarm type | Dropdown | Yes | None, monitored")];
+  let state = startCorrections(kennel({ operations: [q("KennelName", "Kennel name"), q("Firm", "Monitoring firm")] }, { operations: [q("AlarmType", "Alarm type", "DropDown", list("None", "Linked"))] }), checklistOf(...bodies));
+  state = reply(state, { reasons: [{ fault: "condition:section-1/item:2", reason: "No such answer." }] });
+  state = reply(state, { questions: [version("AlarmType", "Alarm type", "DropDown", "None", "Monitored")] });
+  showState(recordCorrection(state, { failure: "call-failed" }, 1), ...bodies);
+  const text = screen.getByRole("list", { name: CORRECTION_TEXT.open }).textContent ?? "";
+  expect(text).toContain(CORRECTION_TEXT.causes["call-failed"]);
+  expect(text).toMatch(new RegExp(`${CORRECTION_TEXT.oldReason}.*No such answer\\.`));
+});
+
+it("says in plain words that two system names differ only in capital letters", () => {
+  const body = rows("K1 | Kennel name | Text | Yes | ", "K2 | Vet name | Text | Yes | ");
+  showState(reply(startCorrections(kennel({ operations: [q("KennelName", "Kennel name")] }), checklistOf(body)), { operations: [q("kennelname", "Vet name")] }), body);
+  const text = items(CORRECTION_TEXT.notUsed).join();
+  expect(text).toMatch(/"Vet name"/);
+  expect(text).not.toMatch(/"(Kennel|Vet) name" differs only in case|kennelname/i);
+});

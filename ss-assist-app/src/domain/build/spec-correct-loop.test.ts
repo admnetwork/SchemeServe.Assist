@@ -165,3 +165,17 @@ describe("the cause of a fault with no reason", () => {
     expect(causeAfter((state) => answer(state, {}))).toBe("no-reason");
   });
 });
+
+describe("a reason from before a change of the questions", () => {
+  const REASON = { reasons: [{ fault: "condition:section-1/item:2", reason: "The alarm type has no such answer." }] };
+  const firm = (state: CorrectionState) => openFaults(state).find(({ id }) => id === "condition:section-1/item:2");
+  const changed = () => answer(answer(start(), REASON), ALARM);
+
+  it("comes with the cause of the last call", () => {
+    expect(firm(answer(start(), REASON))).toMatchObject({ reason: expect.any(String), cause: null });
+    expect(firm(changed())).toMatchObject({ reason: "The alarm type has no such answer.", cause: "not-again" });
+    expect(firm(recordCorrection(changed(), { failure: "call-failed" }, 1))).toMatchObject({ reason: expect.any(String), cause: "call-failed" });
+    expect(firm(answer(changed(), {}))).toMatchObject({ reason: expect.any(String), cause: "no-reason" });
+    expect(firm(answer(changed(), { reasons: [{ fault: "condition:section-1/item:2", reason: "It always applies." }] }))).toMatchObject({ reason: "It always applies.", cause: null });
+  });
+});

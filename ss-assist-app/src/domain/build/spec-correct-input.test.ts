@@ -73,4 +73,12 @@ describe("correctionInput", () => {
     const { questions } = correctionInput(build, checklist, sectionsOf(body)[0]!, sendableFaults(compareBuild(checklist, build), "section-1"));
     expect(questions).toMatchObject([{ name: "AlarmType", controls: [{ show: "Firm", answers: ["Linked"], otherConditions: [{ question: "Size", test: "is", answers: ["Large"] }] }] }]);
   });
+
+  it("gives each condition when two of them test the same question", () => {
+    const body = rows("K1 | Alarm type | Dropdown | Yes | None, bell, monitored", "K2 | Monitoring firm | Text | Yes | Ask when it applies");
+    const checklist = checklistOf(body);
+    const build = kennel({ operations: [q("AlarmType", "Alarm type", "DropDown", list("None", "Bell", "Linked")), q("Firm", "Monitoring firm")], conditions: [when("AlarmType", ["Bell"], "Firm"), when("AlarmType", ["Linked"], "Firm")] });
+    const { questions } = correctionInput(build, checklist, sectionsOf(body)[0]!, sendableFaults(compareBuild(checklist, build), "section-1"));
+    expect(questions[0]!.controls.map(({ show, answers }) => [show, answers])).toEqual([["Firm", ["Bell"]], ["Firm", ["Linked"]]]);
+  });
 });

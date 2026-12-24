@@ -388,3 +388,88 @@ describe("a bare name", () => {
     expect(result.build).toBe(result.start);
   });
 });
+
+describe("a missing question with more than one answer", () => {
+  const checklist = checklistOf(rows("K1 | Kennel name | Text | Yes | ", "K2 | Services | Checkboxes: Boarding, grooming, training | Yes | ", "K3 | Vet name | Text | Yes | "));
+  const start = () => kennel({ operations: [q("KennelName", "Kennel name"), q("Vet", "Vet name")] });
+
+  it.each([["Boarding", "Grooming", "Training"], ["Services: Boarding", "Services: Grooming", "Services: Training"]])("gets one tick box for each answer: %s, %s, %s", (...texts) => {
+    const names = ["BoardingYN", "GroomingYN", "TrainingYN"];
+    const result = correct(checklist, start(), { operations: [...texts.map((text, index) => q(names[index]!, text, "CheckBox")), q("Walking", "Walking", "CheckBox")] });
+    expect(result.refused).toEqual([{ what: "add", name: "Walking", text: "Walking", why: "no-missing" }]);
+    expect(result.notKept).toBeNull();
+    expect(pageNames(result.build)).toEqual(["KennelName", ...names, "Vet"]);
+    expect(names.map((name) => fieldOf(result.build, name)?.required)).toEqual([false, false, false]);
+    expect(faultsOf(checklist, result.build)).toEqual([]);
+  });
+
+  it("gets no tick box when the reply gives a reason", () => {
+    const result = correct(checklist, start(), { operations: [q("BoardingYN", "Boarding", "CheckBox")], reasons: [{ fault: "missing:section-1/item:2", reason: "The case has them." }] });
+    expect(result.refused).toMatchObject([{ name: "BoardingYN", why: "has-reason" }]);
+    expect(result.build).toBe(result.start);
+  });
+});
+
+describe("two conditions on the question that changes", () => {
+  const checklist = checklistOf(rows("K1 | Alarm type | Dropdown | Yes | None, bell, monitored", "K2 | Monitoring firm | Text | Yes | Ask when it applies"));
+  const start = (...conditions: Reply["conditions"] & object[]) => kennel({ operations: [q("AlarmType", "Alarm type", "DropDown", list("None", "Bell", "Linked")), q("Firm", "Monitoring firm")], conditions });
+  const two = () => start(when("AlarmType", ["Bell"], "Firm"), when("AlarmType", ["Linked"], "Firm"));
+  const questions = [version("AlarmType", "Alarm type", "DropDown", "None", "Bell", "Monitored")];
+  const testsOf = (build: SpecBuild) => triggersOf(build, "Firm").flat(1).sort();
+  const BOTH = [["AlarmType", "Bell"], ["AlarmType", "Monitored"]];
+
+  it("keep the answer that is still in the options", () => {
+    const result = correct(checklist, two(), { questions, conditions: [when("AlarmType", ["Monitored"], "Firm")] });
+    expect(result.notKept).toBeNull();
+    expect(testsOf(result.build)).toEqual(BOTH);
+    expect(result.changes.at(-1)).toMatchObject({ kind: "condition", name: "Firm" });
+  });
+
+  it("keep that answer also when one condition has both answers, and give no answer two times", () => {
+    const one = correct(checklist, start(when("AlarmType", ["Bell", "Linked"], "Firm")), { questions, conditions: [when("AlarmType", ["Monitored"], "Firm")] });
+    expect(testsOf(one.build)).toEqual(BOTH);
+    const again = correct(checklist, two(), { questions, conditions: [when("AlarmType", ["bell", "Monitored"], "Firm")] });
+    expect(testsOf(again.build)).toEqual(BOTH);
+  });
+
+  it("do not lose an answer in silence when the reply gives nothing for it", () => {
+    for (const conditions of [[], [when("AlarmType", ["Bell"], "Firm")]]) {
+      const result = correct(checklist, two(), { questions, conditions });
+      expect(result.notKept).toEqual({ kind: "condition-lost", names: ["Firm"] });
+      expect(result.build).toBe(result.start);
+    }
+  });
+});
+
+describe("an added question in other words", () => {
+  const add = (item: string, ...operations: object[]) => {
+    const checklist = checklistOf(rows("K1 | Kennel name | Text | Yes | ", item));
+    return { checklist, ...correct(checklist, kennel({ operations: [q("KennelName", "Kennel name")] }), { operations }) };
+  };
+  const table = (text: string) => addTable("PageKennel", "Claims", [], { text, controlType: "TableControl", columns: [item("Date", { text: "Date of the event" })] });
+
+  it.each([
+    ["Number of dogs", "K2 | Number of dogs | Number | Yes | ", q("Dogs", "What is the number of dogs?", "Number"), "What is the number of dogs?"],
+    ["Claims table", "K2 | Claims table | Table | Yes | ", table("Claims"), "Claims"],
+    ["Claims details", "K2 | Claims details | Table | Yes | ", table("Claims details: date, type, amount"), "Claims details: date, type, amount"],
+  ])("is kept as a doubt for %s", (asked, row, operation, text) => {
+    const result = add(row, operation);
+    expect(result.refused).toEqual([]);
+    expect(result.notKept).toBeNull();
+    const [section] = compareBuild(result.checklist, result.build);
+    expect(section!.faults).toEqual([]);
+    expect(section!.unsure).toMatchObject([{ why: "reworded", item: { text: asked }, built: expect.arrayContaining([expect.objectContaining({ text })]) }]);
+  });
+
+  it("does not take the place of the question with the exact text", () => {
+    const result = add("K2 | Number of dogs | Number | Yes | ", q("Dogs", "What is the number of dogs?", "Number"), q("Exact", "Number of dogs", "Number"), q("Fax", "Fax line"));
+    expect(result.refused.map(({ name, why }) => [name, why])).toEqual([["Dogs", "no-missing"], ["Fax", "no-missing"]]);
+    expect(pageNames(result.build)).toEqual(["KennelName", "Exact"]);
+  });
+
+  it("is refused for a fault with a reason", () => {
+    const checklist = checklistOf(rows("K1 | Kennel name | Text | Yes | ", "K2 | Number of dogs | Number | Yes | "));
+    const result = correct(checklist, kennel({ operations: [q("KennelName", "Kennel name")] }), { operations: [q("Dogs", "What is the number of dogs?", "Number")], reasons: [{ fault: "missing:section-1/item:2", reason: "It is on the case." }] });
+    expect(result.refused).toMatchObject([{ name: "Dogs", why: "has-reason" }]);
+  });
+});
