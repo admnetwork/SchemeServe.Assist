@@ -154,13 +154,13 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** The status change, the case request, and the quote proposals read `readOnly`. The rule of the case request in words changes too, so the refusal cases of E6 need a check.
 
 **Acceptance criteria:**
-- [ ] With a cookie session on live, a status change and a new business quote reach `Confirm`, with the email warning.
-- [ ] With an own session on live, each one stops, as today.
-- [ ] Each E6 case that expects a live refusal has a read-only context, and its scorer test passes.
+- [x] With a cookie session on live, a status change and a new business quote reach `Confirm`, with the email warning.
+- [x] With an own session on live, each one stops, as today.
+- [x] Each E6 case that expects a live refusal has a read-only context, and its scorer test passes.
 
 **Verification:**
-- [ ] The tests of each changed file cover both sessions.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] The tests of each changed file cover both sessions.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 1
 
