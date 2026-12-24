@@ -44,8 +44,8 @@ function sharedRuns(a: readonly string[], b: readonly string[]): Shared[] {
 export function afterOverlap(before: string, text: string): { text: string; broken: string } {
   const rawA = wordsOf(before);
   const rawB = wordsOf(text);
-  // The places of the words with a letter or a number. A mark alone, such as "...", is no word.
-  const placesOf = (raw: readonly string[]) => raw.flatMap((word, at) => (bare(word) === "" ? [] : [at]));
+  // The places of the words. A mark alone, such as "...", is no word, and a filler can be in one of the two texts only.
+  const placesOf = (raw: readonly string[]) => raw.flatMap((word, at) => (["", "erm", "um", "uh"].includes(bare(word)) ? [] : [at]));
   const atA = placesOf(rawA).slice(-MAX_SHARED_WORDS - MAX_OTHER_WORDS);
   const atB = placesOf(rawB).slice(0, MAX_SHARED_WORDS + MAX_OTHER_WORDS + 1);
   const a = atA.map((at) => bare(rawA[at]));

@@ -37,6 +37,7 @@ timestamp: 2026-12-24T00:00:00Z
 - [E4 run 5, the SchemeServe rules: 2026-12-24](#e4-run-5-the-schemeserve-rules-2026-12-24)
 - [The chat probe of GLM 5.3: 2026-12-24](#the-chat-probe-of-glm-53-2026-12-24)
 - [The speech probe of Whisper: 2026-12-24](#the-speech-probe-of-whisper-2026-12-24)
+- [The dictation probe: 2026-12-24](#the-dictation-probe-2026-12-24)
 - [Choices](#choices)
 
 ## How to read this page
@@ -1122,6 +1123,74 @@ The reply has `text`, `word_count`, `segments`, `vtt`, `transcription_info`, and
 - The voice is synthetic and clear, with one accent. The probe does not measure how well the model reads a real person.
 - `vad_filter` can remove very quiet speech. The probe did not test this, and it did not test a loud room.
 
+## The dictation probe: 2026-12-24
+
+A person dictated about 190 words on dev. In the middle, the text had about 65 words of fluent English that he did not say, with near repeats. The probe asks if long and hard speech gives the same fault, and what helps.
+
+| Item | Value |
+|---|---|
+| Model | `@cf/openai/whisper-large-v3-turbo`, with `vad_filter`, `language` `en`, and the prompt of the product with no names |
+| Speech | `espeak-ng`, from two made-up texts of 305 and 272 words. `ffmpeg` added noise, echo, a low level, a filter, and a second voice. No recording has the voice of a person. |
+| Method | `node eval/run-dictation-probe.mjs`. It cuts the talk as the recorder does, with an overlap of 2 s, and joins the texts with the code of the page. |
+| Score | `eval/dictation-score.ts`: the shortest edit from the source to the text. A stretch ends at 3 right words in a row. |
+| Calls | 56, one at a time. 55 gave a reply, and one gave the platform error 8004. A second try of that recording gave a text. |
+| Cost | 1530 neurons for 33 minutes, about 0.017 USD |
+| Raw results | `inputs/eval-runs/2026-12-24-dictation-probe/` |
+
+The three settings are parts of 60 s as before, parts of 60 s with `condition_on_previous_text` false, and parts of 28 s with false. Each number uses the new join of the page.
+
+| Talk | Setting | Wrong | Lost | Added | Longest stretch not in the source |
+|---|---|---|---|---|---|
+| Clear | 60 s | 1 | 0 | 0 | 1 |
+| Noise | 60 s | 4 | 2 | 0 | 1 |
+| Noise | 28 s, false | 2 | 2 | 0 | 1 |
+| Loud noise | 60 s | 7 | 1 | 0 | 4 |
+| Low level | 60 s | 4 | 2 | 0 | 1 |
+| Fast and not clear | 60 s | 22 | 6 | 2 | 6 |
+| Changes of speed | 60 s | 10 | 5 | 0 | 2 |
+| Pauses with "erm" | 60 s | 8 | 0 | 2 | 3 |
+| Pauses with "erm" | 28 s, false | 4 | 1 | 0 | 1 |
+| A second voice | 60 s | 16 | 4 | 3 | 8 |
+| Far from the microphone | 60 s | 228 | 21 | 11 | 214 |
+| Far from the microphone | 60 s, false | 209 | 30 | 23 | 120 |
+| Far from the microphone | 28 s, false | 49 | 220 | 1 | 71 |
+| 24 s very quiet in the middle | 60 s | 3 | 90 | 0 | 1 |
+| 24 s very quiet in the middle | 60 s, false | 2 | 93 | 0 | 1 |
+| 24 s very quiet in the middle | 28 s, false | 12 | 81 | 0 | 15 |
+| 24 s not clear in the middle | 60 s | 75 | 9 | 10 | 21 |
+| 24 s not clear in the middle | 60 s, false | 77 | 9 | 8 | 21 |
+| 24 s not clear in the middle | 28 s, false | 66 | 5 | 13 | 19 |
+
+A talk with all the faults together is not in the table. Its second voice was louder than the first one in one run, so its score says nothing on the settings.
+
+### What the probe shows
+
+- The probe gave the same kind of fault, but not the same case. In the talk far from the microphone, 60 s gave long fluent text that nobody said, with loops. An example is "if there is a place to be in the north, if there is a place to be in the north". No talk gave a clear start, an invented middle, and a clear end.
+- In that talk, `condition_on_previous_text` false made the longest stretch shorter, from 214 to 120 words. Parts of 28 s made it 71 words. The model then gave no text for most of the talk. An empty part has a message, and a lost word is easier to see than an invented one.
+- In the two talks with a bad middle, the three settings are about equal. So shorter parts do not help with speech that the model cannot hear.
+- **The old join also made near repeats.** It needed the same words at the exact ends. In noise, the model reads the cut in two ways. In 11 of the 33 joins, the old code wrote 8 to 11 words two times. An example is "to be a little... I like the wording of that message to be a little more friendly". The new join permits some other words at the cut, and it removed the second copy in all 11.
+- **The model can lose quiet speech with no sign in the text.** In one talk, about 92 words are gone. The text goes on as one sentence: "Then we come to the heating, and put it on".
+
+### The sign for doubtful text
+
+| Mean log probability of a segment group | Groups | Words not in the source |
+|---|---|---|
+| -0.2 or more | 44 | At most 8% |
+| -0.44 to -0.2 | 18 | 0 to 26%, but 36% and 93% in the talk with all the faults |
+| Below -0.5 | 37 | 53% to 100% for most groups with 10 words or more |
+
+- `avg_logprob` separates the two well enough for one sign. The route gives `unsure` when a segment with words is below -0.5.
+- A segment of more than 10 s with less than one word a second had lost speech in each of the 3 cases. The route gives `unsure` for it too.
+- `temperature` and `compression_ratio` added nothing that `avg_logprob` did not show. Good text had a compression ratio up to 1.84, and most invented text was in the same range.
+- In the parts of 28 s, the sign came for each part with many wrong words. It did not come in the noise talk or in the talk with pauses.
+- The limit comes from the same recordings that the table shows. A real voice can need another limit.
+
+### Limits of the test
+
+- The voice is synthetic. The probe does not prove what went wrong in the dictation of the person, because no recording of it exists.
+- Each setting ran one time for a talk. At a higher temperature, the model gives another text each time.
+- 28 s with the default `condition_on_previous_text` did not run, so the probe does not show the effect of each change alone.
+
 ## Choices
 
 | Task | Choice | Evidence |
@@ -1131,7 +1200,7 @@ The reply has `text`, `word_count`, `segments`, `vtt`, `transcription_info`, and
 | Slice 4, one case request from words | GLM 5.3 with `response_format` and `strict: true`. Clef is not called. | E6: 30/30 on the whole request, checked, and 12/12 on the status. Clef also gives 12/12 on the status, but GLM 5.3 gives the status in the same call. Nic chose this method. |
 | Slice 5, the option for a misfit or an implicit gate | Clef, with the threshold 0.80. | E3 run 2: 23/30 right, 12/12 gates. At 0.80, 17 preselected, 16 right. Clef-flash was worse on accuracy, and preselects fewer items at each threshold from 0.60. Nic chose 0.80 on 2026-11-27. |
 | Slice 5, extract facts and map a unit | GLM 5.3 with `response_format` and `strict: true`, at the effort `high`. | E3 run 2: 7 of 24 units hit the time limit at the effort `max`. E3 high run 3: 301/322 destinations, 100% of the values right, 455/456 quotes, no time-out, p95 114 s. Derived against the cases of 2026-11-27: 305/326 and 8/8 gates. Nic chose `high` on 2026-11-27 (T9d). |
-| Slice 13, speech to text | Whisper large v3 turbo with `vad_filter`. | The speech probe: silence gives an empty text, and the names of the scheme come back right. |
+| Slice 13, speech to text | Whisper large v3 turbo with `vad_filter`, `condition_on_previous_text` false, and parts of about 28 s. | The speech probe: silence gives an empty text, and the names of the scheme come back right. The dictation probe: shorter invented text in the worst talk, and no lost quality in the clear talks. |
 | Do not use | `tools` with GLM 5.3, strict on or off. | Strict off sends nested values as text, and in E6 lists and case ids as text. Strict on hangs to the time limit. |
 
 E1 gates slice 2. On each of the six runs above, GLM 5.3 passes the gate with the chosen method. Nic accepted the second run on 2026-11-26 for the slice 2 UI. He also asked for a harder set, because underwriters' requests will be harder: see [E1 with harder requests](specs/idea/e1-hard-requests.md).
