@@ -135,6 +135,35 @@ describe("hide: an address in one line", () => {
   });
 });
 
+describe("hide: an address in one line with no comma", () => {
+  it.each([
+    ["14 Willow Lane Testford ZE1 9QX", ["14 Willow Lane", "willow lane", "Testford", "14 Willow Ln"]],
+    ["Fakery House 9 Quill Road Testford", ["9 Quill Road", "Fakery House", "Testford"]],
+    ["Flat 2 14 Church Hill Road Upper Testford", ["14 Church Hill Road", "Church Hill Road", "Upper Testford"]],
+    ["3 Quill Mews ZE1 9QX", ["3 Quill Mews", "Quill Mews"]],
+  ])("hides each part of %j", (address1, parts) => {
+    const labels = labelsOf({ client: { address1 } });
+    for (const part of [address1, ...parts]) expect(labels.hide(`Is ${part} listed?`)).toMatch(/^Is (?:\[[A-Za-z ]+\d\] ?)+ listed\?$/);
+    expect(labels.hide("The Road and the Lane and the Hill")).toBe("The Road and the Lane and the Hill");
+  });
+
+  it("does not read a rate or a sum as a flat", () => {
+    const labels = labelsOf({ client: { address1: "Flat 2, 14 Willow Lane" } });
+    for (const text of ["Flat 2.5% load", "Flat 2% load", "Flat 2 % load", "Flat 2 per cent load", "Flat 2,500 excess"]) expect(labels.hide(text)).toBe(text);
+    expect(labels.hide("Flat 2. Flat 2, yes")).toBe("[Client address 1]. [Client address 1], yes");
+  });
+});
+
+describe("hide: a very long value", () => {
+  it.each([["Flat 1 ", "address1"], ["14 Willow Lane ", "address1"], ["Zeb and ", "name"], ["a, ", "firstname"], ["Quill T/A ", "name"]] as const)("reads a long row of %j in a short time, and hides it as a whole", (word, field) => {
+    const text = word.repeat(Math.ceil(20_000 / word.length)).trim();
+    const start = performance.now();
+    const labels = labelsOf({ client: { [field]: text } });
+    expect(labels.hide(`x ${text} y`)).toMatch(/^x \[Client [a-z ]+ 1\],? y$/);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+});
+
 describe("hide: encoded names and joined names", () => {
   const sian = () => person("Siân", "O'Mockley-Smythe");
   it.each([

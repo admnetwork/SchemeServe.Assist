@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { question, setWithPages } from "../../../test/question-set-builder";
 import { knownValues, type PersonalData } from "./known-values";
 import { createLabels } from "./labels";
 
@@ -66,7 +67,7 @@ describe("two people of one case", () => {
   it("gives a shared form a label of its own, and another form the label of the only person", () => {
     const labels = labelsOf(john, row(1, "Jane", "Mockley"));
     expect(labels.hide("John Mockley, Jane Mockley, J Mockley, J. Mockley, Mockley, Jane")).toBe("[Client name 1], [Contact name 1], [Contact name 2], [Contact name 2], [Contact name 1]");
-    expect(labelsOf(john).hide("John Mockley, J Mockley")).toBe("[Client name 1], [Client name 1]");
+    expect(labelsOf(anna).hide("Anna Maria Testley, Anna Testley")).toBe("[Client name 1], [Client name 1]");
   });
 
   it("does not give the date of birth of one person for a short year that two people share", () => {
@@ -77,18 +78,97 @@ describe("two people of one case", () => {
   });
 });
 
-describe("many made-up families", () => {
+describe("an initial", () => {
+  it("comes back as written, so that a person of a later case cannot make an old reply wrong", () => {
+    const labels = labelsOf({ firstname: "John", surname: "Mockley" });
+    const hidden = labels.hide("J Mockley called John Mockley");
+    expect(hidden).toBe("[Client name 1] called [Client name 2]");
+    expect(labels.restore(hidden)).toBe("J Mockley called John Mockley");
+    labels.know(knownValues({ client: { firstname: "Jane", surname: "Mockley" } }));
+    expect(labels.restore(labels.hide("Mockley, J. and J Mockley"))).toMatch(/^Mockley, J\.? and J Mockley$/);
+  });
+});
+
+describe("a sole trader", () => {
+  it.each(["T/A", "t/a", "T/AS", "t/as", "T.A.", "t.a", "T / A", "TA", "trading as", "Trading As", "trading name", "(trading as)", ", t/a"])("gives the person and the firm for %j", (mark) => {
+    for (const labels of [labelsOf({ name: `Jane Testley ${mark} Quillcakes` }), labelsOf({}, [{ questionName: "ClientName", value: `Mrs Jane Testley ${mark} Quillcakes` }])]) {
+      expect(labels.hide("is testley here")).toBe("is [Client last name 1] here");
+      expect(labels.hide("Mrs Testley")).toBe("Mrs [Client last name 1]");
+      expect(labels.restore(labels.hide("J Testley of Quillcakes, Jane Testley"))).toBe("J Testley of Quillcakes, Jane Testley");
+      expect(labels.hide("J Testley of quillcakes, Jane Testley")).not.toMatch(/testley|quillcakes|jane/i);
+      expect(labels.hide("quillcakes")).toMatch(/^\[Client company \d\]$/);
+      expect(labels.hide(`Jane Testley ${mark} Quillcakes`)).toMatch(/^\[Client company \d\]$/);
+    }
+  });
+
+  it("reads a firm on the left, and a name of a firm with the word Trading", () => {
+    const labels = labelsOf({ name: "Fakenham Bakes Ltd t/a Quillcakes" });
+    expect(labels.hide("Fakenham Bakes and Quillcakes")).not.toMatch(/fakenham|quillcakes/i);
+    expect(labelsOf({ name: "Quillcakes Trading Ltd" }).hide("Quillcakes Trading Limited")).toBe("[Client company 1]");
+  });
+
+  it("reads the same text in the answer to a company question", () => {
+    const set = setWithPages([question("Trade", "Client.CompanyName")]);
+    const labels = createLabels();
+    labels.know(knownValues({ set, answers: [{ questionName: "Trade", value: "Jane Testley T/A Quillcakes" }] }));
+    expect(labels.hide("testley and quillcakes")).toBe("[Client last name 1] and [Client company 1]");
+  });
+});
+
+describe("a first name that holds two people", () => {
+  it.each(["John and Jane", "John & Jane", "John And Jane", "Mr John & Mrs Jane", "John, Jane"])("reads %j as two people", (firstname) => {
+    for (const labels of [labelsOf({ firstname, surname: "Mockley" }), labelsOf({}, row(1, firstname, "Mockley"))]) {
+      expect(labels.restore(labels.hide("John Mockley told Jane Mockley"))).toBe("John Mockley told Jane Mockley");
+      expect(labels.hide("john AND jane And the client")).toMatch(/^\[[^\]]+\] AND \[[^\]]+\] And the client$/);
+    }
+  });
+
+  it("reads two last names", () => {
+    const labels = labelsOf({ firstname: "John & Wilma", surname: "Mockley & Fakenham" });
+    expect(labels.restore(labels.hide("John Mockley told Wilma Fakenham and John Fakenham"))).toBe("John Mockley told Wilma Fakenham and John Fakenham");
+  });
+});
+
+describe("a firm with the names of partners", () => {
+  it.each(["Quill & Feather", "Quill and Feather", "Quill & Feather Bakes", "Quill, Feather & Fakery", "Quill + Feather"])("brings back %j as written", (name) => {
+    const labels = labelsOf({ name });
+    expect(labels.restore(labels.hide(`Is ${name} insured?`))).toBe(`Is ${name} insured?`);
+    expect(labels.hide(`Is ${name} insured?`)).toMatch(/^Is \[Client (?:company|name) 1\] insured\?$/);
+    expect(labels.hide("quill or feather")).toMatch(/^\[[^\]]+\] or \[[^\]]+\]$/);
+  });
+});
+
+describe("words that are no value", () => {
+  const WORDS = ["and", "or", "the", "of", "Mr", "Mrs", "None", "N/A", "n/a", "NA", "TBC", "Unknown", "-", "As above", "Same", "same as above", "Not known", "Nil", "Other", "x"];
+  it.each(WORDS)("never gives a label to %j, from any source", (word) => {
+    const names = ["Client.FirstName", "Client.Surname", "ClientName", "ClientAddress", "Risk_AddressLine1", "Risk_TownCity", "Risk_County", "Drivers_FirstName_Row#0", "Drivers_Surname_Row#0", "Contact_FullName", "ClientEmail"];
+    const client = { name: word, firstname: word, surname: word, address1: word, address2: word, townCity: word, county: word, postcode: word };
+    const values = knownValues({ client, answers: names.map((questionName) => ({ questionName, value: word })) });
+    expect(values).toEqual([]);
+  });
+
+  it("keeps the other parts of a value", () => {
+    const labels = labelsOf({ address1: "Unknown, 14 Willow Lane", firstname: "Unknown", surname: "Mockley" });
+    expect(labels.hide("Unknown Mockley of 14 Willow Lane, Unknown")).not.toMatch(/mockley|willow/i);
+    expect(labels.hide("Unknown risk")).toBe("Unknown risk");
+  });
+});
+
+describe("many made-up families and firms", () => {
   const FIRST = ["John", "Jane", "Anna", "Anna Maria", "Ann", "Zebedee", "Wilma", "Jo", "Rose", "May", "Tobias", "Jean-Paul", "Siân", "Bo", "Quillam"];
   const LAST = ["Mockley", "Fakenham", "Testley-Quill", "O'Fakely", "van der Testberg", "Tobias", "May", "Li", "Quillam", "Amos", "Mos"];
+  const FIRMS = ["Quillcakes", "Zebworth Roofing", "Feather & Fakery", "Quillam and Mockley", "Fakenham & Zebworth Bakes Ltd"];
+  const PRIVATE = /mockley|fakenham|testley|fakely|testberg|zebedee|wilma|quillam|quillcakes|zebworth|feather|fakery/i;
   type Person = { first: string; last: string };
-  const key = (text: string) => text.normalize("NFKD").replace(/[^A-Za-z]/g, "").toLowerCase();
+  const key = (text: string) => text.normalize("NFKD").replaceAll("&", "and").replace(/[^A-Za-z]/g, "").toLowerCase();
   const full = ({ first, last }: Person) => `${first} ${last}`;
-  const short = ({ first, last }: Person) => {
-    const names = first.split(/[ -]/);
-    const initials = names.map((name) => name[0]);
-    return [`${names[0]} ${last}`, `${initials[0]} ${last}`, `${initials.join(".")}. ${last}`, `${last}, ${first}`, `${last} ${initials[0]}`];
+  // The writings that can mean the full name. An initial never does.
+  const short = ({ first, last }: Person) => [`${first.split(/[ -]/)[0]} ${last}`, `${last}, ${first}`, `${last}, ${first.split(/[ -]/)[0]}`];
+  const half = ({ first, last }: Person) => last.split("-").flatMap((part) => (part === last ? [] : [`${first} ${part}`, `${first.split(/[ -]/)[0]} ${part}`]));
+  const initial = ({ first, last }: Person) => {
+    const initials = first.split(/[ -]/).map((name) => name[0]);
+    return [`${initials[0]} ${last}`, `${initials.join(".")}. ${last}`, `${last} ${initials[0]}`];
   };
-  const half = ({ first, last }: Person) => last.split("-").filter((part) => part !== last).map((part) => `${first} ${part}`);
 
   // A small random source with a seed, so that a failure comes again.
   function random(seed: number) {
@@ -99,31 +179,48 @@ describe("many made-up families", () => {
     };
   }
 
-  function familyOf(pick: (count: number) => number): { people: Person[]; data: PersonalData } {
+  // wholes: the texts that the case gives as one value.
+  function caseOf(pick: (count: number) => number): { people: Person[]; wholes: string[]; data: PersonalData } {
     const last = LAST[pick(LAST.length)];
     const people = Array.from({ length: 2 + pick(3) }, () => ({ first: FIRST[pick(FIRST.length)], last: pick(3) === 0 ? LAST[pick(LAST.length)] : last }));
-    const [one, two, ...rest] = people;
-    const form = pick(4);
-    const client: Client = form === 0 ? { firstname: one.first, surname: one.last } : { name: form === 1 ? `Mrs ${full(one)}` : form === 2 ? full(one) : `Mr ${full(one)} & Mrs ${full(two)}` };
-    const drivers = form === 3 ? rest : [two, ...rest];
-    return { people, data: { client, answers: drivers.flatMap((person, n) => row(n, person.first, person.last)) } };
+    const [one, two, ...others] = people;
+    const firm = FIRMS[pick(FIRMS.length)];
+    const join = [" & ", " and "][pick(2)];
+    const together = `${one.first}${join}${two.first}`;
+    const pair = () => ((two.last = one.last), [two]);
+    const forms: (() => { client: Client; wholes: string[]; used: Person[] })[] = [
+      () => ({ client: { firstname: one.first, surname: one.last }, wholes: [], used: [] }),
+      () => ({ client: { name: `Mrs ${full(one)}` }, wholes: [], used: [] }),
+      () => ({ client: { name: full(one), firstname: one.first, surname: one.last }, wholes: [], used: [] }),
+      () => ({ client: { name: `Mr ${full(one)}${join}Mrs ${full(two)}` }, wholes: [], used: [two] }),
+      () => ({ client: { firstname: together, surname: one.last }, wholes: [], used: pair() }),
+      () => ({ client: { name: `${together} ${one.last}` }, wholes: [`${together} ${one.last}`], used: one.first.includes(" ") ? [] : pair() }),
+      () => ({ client: { name: `${full(one)} ${["T/A", "trading as", "t.a."][pick(3)]} ${firm}` }, wholes: [firm], used: [] }),
+      () => ({ client: { name: firm }, wholes: [firm], used: [one] }),
+    ];
+    const { client, wholes, used } = forms[pick(forms.length)]();
+    const isFirmOnly = client?.name === firm;
+    const rows = [...(used.includes(two) ? [] : [two]), ...others];
+    const answers = rows.flatMap((person, n) => row(n, person.first, person.last));
+    const real = isFirmOnly || (client?.name === `${together} ${one.last}` && one.first.includes(" ")) ? people.slice(1) : people;
+    return { people: real, wholes, data: { client, answers } };
   }
 
   it("brings back the text as it was, or the full name of the only person that it can mean", () => {
-    for (let seed = 1; seed <= 1500; seed += 1) {
+    for (let seed = 1; seed <= 4000; seed += 1) {
       const pick = random(seed);
-      const { people, data } = familyOf(pick);
+      const { people, wholes, data } = caseOf(pick);
       const labels = createLabels();
       labels.know(knownValues(data));
       const written = Array.from({ length: 1 + pick(4) }, () => {
         const person = people[pick(people.length)];
-        const forms = [full(person), full(person), person.first, person.last, ...short(person), ...half(person)];
+        const forms = [full(person), full(person), person.first, person.last, ...short(person), ...half(person), ...initial(person), ...wholes, ...wholes];
         const text = forms[pick(forms.length)];
         return pick(4) === 0 ? text.toUpperCase() : text;
       });
       const text = written.join(" told ");
       const hidden = labels.hide(text);
-      const context = `seed ${seed}, ${JSON.stringify(people)}, ${text} => ${hidden}`;
+      const context = `seed ${seed}, ${JSON.stringify(data)}, ${text} => ${hidden}`;
       const restored = labels.restore(hidden).split(" told ");
       expect(restored, context).toHaveLength(written.length);
       restored.forEach((result, at) => {
@@ -131,23 +228,27 @@ describe("many made-up families", () => {
         const allowed = [own];
         const meant = new Set(people.filter((person) => [...short(person), ...half(person)].some((form) => key(form) === own)).map(full));
         const isName = people.some((person) => [full(person), person.first, person.last].some((name) => key(name) === own));
-        if (meant.size === 1 && !isName) allowed.push(key([...meant][0]));
+        const isInitial = people.some((person) => initial(person).some((form) => key(form) === own));
+        if (meant.size === 1 && !isName && !isInitial) allowed.push(key([...meant][0]));
         expect(allowed, context).toContain(key(result));
       });
       // The reply goes out again with the next request, and it hides again.
-      expect(labels.hide(labels.restore(hidden)), context).not.toMatch(/mockley|fakenham|testley|fakely|testberg|zebedee|wilma|quillam/i);
-      expect(hidden, context).not.toMatch(/mockley|fakenham|testley|fakely|testberg|zebedee|wilma|quillam/i);
+      expect(labels.hide(labels.restore(hidden)), context).not.toMatch(PRIVATE);
+      expect(hidden, context).not.toMatch(PRIVATE);
+      const plain = "and or the of And Or The Of AND OR, Mr and Mrs, T/A, trading as";
+      expect(labels.hide(plain), context).toBe(plain);
     }
   });
 
   it("hides each name with each mark between the people", () => {
-    for (let seed = 1; seed <= 500; seed += 1) {
+    for (let seed = 1; seed <= 1000; seed += 1) {
       const pick = random(seed * 7);
-      const { people, data } = familyOf(pick);
+      const { people, wholes, data } = caseOf(pick);
       const labels = createLabels();
       labels.know(knownValues(data));
-      const text = people.flatMap((person) => [full(person), ...short(person)]).join([", ", " ", "\n", " & ", ". ", "/"][pick(6)]);
-      expect(labels.hide(text), `seed ${seed}, ${text}`).not.toMatch(/mockley|fakenham|testley|fakely|testberg|zebedee|wilma|quillam/i);
+      const text = [...wholes, ...people.flatMap((person) => [full(person), ...short(person), ...initial(person)])].join([", ", " ", "\n", " & ", ". ", "/"][pick(6)]);
+      expect(labels.hide(text), `seed ${seed}, ${JSON.stringify(data)}, ${text}`).not.toMatch(PRIVATE);
+      expect(labels.hide(text.toLowerCase()), `seed ${seed}, small letters, ${JSON.stringify(data)}`).not.toMatch(PRIVATE);
     }
   });
 });

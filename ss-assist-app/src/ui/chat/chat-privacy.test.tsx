@@ -294,7 +294,7 @@ describe("a hiding that fails", () => {
 });
 
 describe("a case that Assist did not read", () => {
-  const notRead = (more = "") => `Assist sent nothing to the model. It could not read all of case 620001, so it cannot hide the personal data of that case. Open the case again, or choose "Use real data".${more}`;
+  const notRead = (more = "") => `Assist sent nothing to the model. It could not read all of case 620001, so it cannot hide the personal data of that case. Open the case again, or choose "Use real data" and send a new message.${more}`;
   const NEW = ' You can also start a new conversation.';
   const failed = () => json(500, { error: "made-up" });
 
