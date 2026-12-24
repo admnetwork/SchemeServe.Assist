@@ -1076,9 +1076,9 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 - [x] The scenario stays in page memory.
 
 **Verification:**
-- [ ] The scorer tests pass, and the scores of the saved E3 runs do not change.
+- [x] The scorer tests pass, and the scores of the saved E3 runs do not change.
 - [ ] Manual check: Nic runs one document on dev.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 38
 
