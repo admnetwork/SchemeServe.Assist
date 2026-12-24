@@ -631,7 +631,7 @@ The mapping of a clean copy (Task 44):
 - This rule also covers a quote with no made-up value, because the model can take a value from another line. The answer opens when the quote does not hold the value of the fact and code cannot prove it. A Yes or a No from a tick box of the quote stays.
 - An answer opens when the reason of the model has a made-up value, or a number of one, that is not in the quote.
 - A number that is not in the quote opens with no value, if code cannot prove it. Assist does not show the number of the model.
-- A limit: the quote can hold the value of the fact, and the model can still choose an option or a text answer from a made-up value on another line. When its reason does not name that value, code cannot see it. An option then goes into the answers, as with the original text.
+- A limit: the model can still choose an option from a made-up value on another line, when the quote holds the value of the fact. When its reason does not name that value, code cannot see it. The option then goes into the answers, as with the original text.
 - Code moves a date of birth to a date that the original text does not have.
 - Each other answer is an open decision with no value, and the original text is beside it. The review shows the count of these decisions.
 - The evidence of each answer is the original text at its own place.
