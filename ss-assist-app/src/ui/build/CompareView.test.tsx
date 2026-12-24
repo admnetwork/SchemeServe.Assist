@@ -2,7 +2,7 @@
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeUnits } from "../../../test/acturis-units";
-import { NO_CALLS, noHandOver } from "../../../test/build-hand-over";
+import { buildJobs, NO_CALLS, noHandOver } from "../../../test/build-hand-over";
 import { changedJson } from "../../../test/bundle";
 import { column, largeSearchSet, question, setWithPages, validSet } from "../../../test/question-set-builder";
 import { referenceBundle, referenceFile, zipOf } from "../../../test/reference-bundle";
@@ -421,7 +421,7 @@ describe("in the build panel", () => {
   it("follows each built section of a specification", async () => {
     let good = false;
     const api = specAct({ section: (body) => (!good && body.section.title === "2. Premises" ? modelFailure(3046) : sectionReply(REPLIES[body.section.title])) });
-    render(<BuildPanel handOver={noHandOver()} send={api.fetch} onSessionEnded={() => {}} />);
+    render(<BuildPanel handOver={noHandOver()} jobs={buildJobs(api.fetch)} onSessionEnded={() => {}} />);
     fireEvent.change(screen.getByLabelText("Source specification"), { target: { files: [new File([SPEC], "synth.txt")] } });
     fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.make }));
     fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm }));
@@ -440,7 +440,7 @@ describe("in the build panel", () => {
 
   it("compares a specification build that is not finished, with its state", async () => {
     const api = specAct({ plan: () => planReply(PLAN), section: (body) => (body.section.title === "2. Premises" ? modelFailure(3046) : sectionReply(REPLIES[body.section.title])) });
-    render(<BuildPanel handOver={noHandOver()} send={api.fetch} onSessionEnded={() => {}} />);
+    render(<BuildPanel handOver={noHandOver()} jobs={buildJobs(api.fetch)} onSessionEnded={() => {}} />);
     expect(screen.getByText(COMPARE_TEXT.noBuild)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Source specification"), { target: { files: [new File([SPEC], "synth.txt")] } });
     fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.make }));
