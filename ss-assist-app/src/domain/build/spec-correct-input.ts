@@ -84,7 +84,7 @@ export function correctionInput(build: SpecBuild, checklist: Checklist, section:
   return {
     ...sectionPlace(build, section.id),
     section: { title: section.title, text: section.text },
-    faults: faults.map((fault) => ({ id: faultId(fault), question: nameOf(fault), text: faultWords(fault, itemOf(fault), byName.get(nameOf(fault) ?? "")?.field.text ?? "") })),
+    faults: faults.map((fault) => ({ id: faultId(fault), question: nameOf(fault), text: faultWords(fault, itemOf(fault), byName.get(nameOf(fault) ?? "")?.field.text ?? "") + (fault.kind === "type" ? ` Types that fit: ${fault.accepted.join(", ")}.` : "") })),
     questions: names.flatMap((name) => {
       const found = byName.get(name);
       if (found === undefined) return [];

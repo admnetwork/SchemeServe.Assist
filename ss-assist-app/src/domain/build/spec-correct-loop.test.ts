@@ -46,6 +46,17 @@ describe("the rounds", () => {
     expect(state.required.map(({ name }) => name)).toEqual(["KennelName"]);
   });
 
+  it("names a condition that starts to work with the answers of a later correction", () => {
+    const bodies = [`${BODIES[0]!}`, BODIES[1]!];
+    let state = startCorrections(kennel({ operations: [q("KennelName", "Kennel name"), q("Firm", "Monitoring firm"), q("Fax", "Fax line")] }, { operations: [q("AlarmType", "Alarm type", "DropDown", list("None", "Linked"))] }), checklistOf(...bodies));
+    // The removal corrects a fault, so the build also keeps the condition that does not work yet.
+    state = answer(state, { ...FIRM, remove: ["Fax"] });
+    expect(state.changes.map(({ kind }) => kind)).toEqual(["removed"]);
+    state = answer(state, ALARM);
+    expect(state.changes.slice(1)).toMatchObject([{ kind: "changed", name: "AlarmType" }, { kind: "condition", name: "Firm", before: null, after: '"Alarm type" is Monitored' }]);
+    expect(state.next).toBeNull();
+  });
+
   it("stops when a round corrects nothing, and after the last round", () => {
     let state = answer(answer(start(), {}), {});
     expect(state.next).toBeNull();

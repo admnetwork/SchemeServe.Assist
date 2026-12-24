@@ -3,7 +3,7 @@ import type { Fault } from "./spec-compare";
 import type { ConditionRecord } from "./spec-conditions";
 
 // The faults of a build in words (slice 11 Task 33). The correction call and the view of the build use the same words, so a
-// person reads what the model got. Each text has the words of the specification and of the set, never of a reply.
+// person reads what the model got. The model also gets the control types that fit (spec-correct-input.ts). Each text has the words of the specification and of the set, never of a reply.
 
 const quoted = (text: string) => `"${text}"`;
 const listed = (texts: readonly string[]) => texts.map(quoted).join(", ");
@@ -40,7 +40,7 @@ export function faultWords(fault: Fault, item: ChecklistItem | undefined, text: 
     case "invented":
       return `The build asks ${quoted(fault.text)}. The specification does not ask for this question.`;
     case "type":
-      return `${quoted(text)} has the type ${fault.built}. The specification asks for ${quoted(fault.asked)}. Types that fit: ${fault.accepted.join(", ")}.`;
+      return `${quoted(text)} has the type ${fault.built}. The specification asks for ${quoted(fault.asked)}.`;
     case "options":
       return [`The answers of ${quoted(text)} are not the answers of the specification.`, ...(fault.missing.length === 0 ? [] : [`Missing: ${listed(fault.missing)}.`]), ...(fault.added.length === 0 ? [] : [`Not in the specification: ${listed(fault.added)}.`])].join(" ");
     case "required":

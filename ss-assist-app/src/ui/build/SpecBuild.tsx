@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useId, useMemo, useRef, type Ref } from "react";
+import { MAX_ROUNDS, openFaults } from "../../domain/build/spec-correct-loop";
 import { failReasons } from "../../domain/build/acturis-result";
 import { HAND_OVER_TEXT, handOver, notInBase } from "../../domain/build/hand-over";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
@@ -19,8 +20,9 @@ import { BuiltSetView } from "./BuiltSetView";
 import { Disclosure, ReasonForm } from "./choice-parts";
 import { HandOverStep, type HandOverActions } from "./HandOverStep";
 import { callFailureText } from "./spec-calls";
+import { CORRECTION_TEXT, SpecCorrection } from "./SpecCorrection";
 import { NotUsed, PlanStep, SectionText, SPEC_PLAN_TEXT, SpecReadView } from "./SpecPlan";
-import { MAX_FAILED_CALLS, type SpecBuildState, type SpecSource } from "./useSpecBuild";
+import { MAX_FAILED_CALLS, type SpecBuildState, type SpecSource, type SpecWork } from "./useSpecBuild";
 
 // The build of a specification (slice 11 Task 22): the sections, the plan and its Confirm, the state of each section, the
 // review, and the hand-over of Task 15. The words of the model have the label "Assist says". A build that the domain code
@@ -105,8 +107,8 @@ function countsOf(spec: SpecBuildState): Counts {
 export function specStages(source: SpecSource, spec: SpecBuildState): Stage[] {
   const { plan, build, work } = spec;
   const counts = countsOf(spec);
-  const isDone = build !== undefined && work === undefined && counts.failed + counts.notRun === 0;
-  const act = work?.step === "plan" ? "planning" : work !== undefined ? `building ${work.n} of ${work.of}` : isDone ? "built" : build !== undefined ? "not complete" : plan !== undefined ? "plan ready" : "not started";
+  const isDone = build !== undefined && work === undefined && !spec.canGoOn && counts.failed + counts.notRun === 0;
+  const act = work?.step === "plan" ? "planning" : work?.step === "correct" ? `correcting, round ${work.round} of at most ${MAX_ROUNDS}` : work !== undefined ? `building ${work.n} of ${work.of}` : isDone ? "built" : build !== undefined ? "not complete" : plan !== undefined ? "plan ready" : "not started";
   return [
     { name: "Load", status: `${plural(source.read.sections.length, "section", "sections")} read`, done: true, current: false },
     { name: "Act", status: act, done: isDone, current: true },
@@ -202,6 +204,7 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
       {build !== undefined && plan !== undefined && result !== undefined && state !== undefined && review !== undefined && (
         <>
           <SectionList spec={spec} conditions={review.conditions} sections={sections} off={off} onRunAgain={(id) => then(() => spec.runAgain(id))()} />
+          {spec.corrections !== undefined && <SpecCorrection corrections={spec.corrections} sections={sections} off={off} canCorrectAgain={spec.canCorrectAgain} onCorrectAgain={then(spec.correctAgain)} />}
           <Review review={review} notes={notes} sections={sections} />
           <BuiltSetView build={result.build} lead={SPEC_BUILD_TEXT.setLead} noteOf={(pageId) => SPEC_BUILD_TEXT.onPage(countOnPage(spec, pageId))} />
           <HandOverStep build={result.build} reference={reference} file={source.file} fileKind="specification" name={name} suggested={suggested} onName={onName} state={state} actions={actions} importButton={importButton} />
@@ -231,7 +234,7 @@ function Status({ spec, sections, reasons, focus, off, onStop, onGoOn }: StatusP
               key={work.startedAt}
               live={false}
               startedAt={work.startedAt}
-              text={work.step === "plan" ? SPEC_BUILD_TEXT.planning : SPEC_BUILD_TEXT.building(work.n, work.of, sections.find(({ id }) => id === work.sectionId)?.title ?? "")}
+              text={workText(work, sections)}
             />
           ) : (
             statusText(spec, counts, reasons)
@@ -244,7 +247,7 @@ function Status({ spec, sections, reasons, focus, off, onStop, onGoOn }: StatusP
               {SPEC_BUILD_TEXT.stop}
             </button>
           )}
-          {work === undefined && plan !== undefined && counts.notRun > 0 && (
+          {spec.canGoOn && (
             <button type="button" className="small-button" disabled={off} onClick={onGoOn}>
               {SPEC_BUILD_TEXT.goOn}
             </button>
@@ -253,6 +256,12 @@ function Status({ spec, sections, reasons, focus, off, onStop, onGoOn }: StatusP
       </div>
     </div>
   );
+}
+
+function workText(work: SpecWork, sections: readonly SpecSection[]): string {
+  if (work.step === "plan") return SPEC_BUILD_TEXT.planning;
+  const title = sections.find(({ id }) => id === work.sectionId)?.title ?? "";
+  return work.step === "correct" ? CORRECTION_TEXT.working(work.round, work.n, work.of, title) : SPEC_BUILD_TEXT.building(work.n, work.of, title);
 }
 
 function statusText(spec: SpecBuildState, counts: Counts, reasons = 0): string {
@@ -265,8 +274,9 @@ function statusText(spec: SpecBuildState, counts: Counts, reasons = 0): string {
 export function progressText(spec: SpecBuildState, counts: Counts = countsOf(spec)): string {
   const { work, stopped } = spec;
   const lead =
-    work !== undefined ? SPEC_BUILD_TEXT.inProgress : stopped === "person" ? SPEC_BUILD_TEXT.stoppedByPerson : stopped === "failures" ? SPEC_BUILD_TEXT.stoppedByFailures : counts.notRun > 0 ? SPEC_BUILD_TEXT.notComplete : SPEC_BUILD_TEXT.done;
-  return `${lead} ${SPEC_BUILD_TEXT.counts(counts)}`;
+    work !== undefined ? SPEC_BUILD_TEXT.inProgress : stopped === "person" ? SPEC_BUILD_TEXT.stoppedByPerson : stopped === "failures" ? SPEC_BUILD_TEXT.stoppedByFailures : counts.notRun > 0 || spec.canGoOn ? SPEC_BUILD_TEXT.notComplete : SPEC_BUILD_TEXT.done;
+  const left = work === undefined && spec.corrections !== undefined ? openFaults(spec.corrections).length : 0;
+  return `${lead} ${SPEC_BUILD_TEXT.counts(counts)}${left === 0 ? "" : ` ${CORRECTION_TEXT.left(left)}`}`;
 }
 
 function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: SpecBuildState; conditions: readonly ConditionRecord[]; sections: readonly SpecSection[]; off: boolean; onRunAgain: (sectionId: string) => void }) {

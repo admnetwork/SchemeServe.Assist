@@ -1,0 +1,170 @@
+import { useId, useMemo } from "react";
+import { compareBuild, type Unsure } from "../../domain/build/spec-compare";
+import type { CorrectionChange, FieldView, NotKept, Refused } from "../../domain/build/spec-correct";
+import { MAX_ROUNDS, openFaults, type CorrectionState } from "../../domain/build/spec-correct-loop";
+import type { RequiredChange } from "../../domain/build/spec-required";
+import type { SpecSection } from "../../domain/build/spec-sections";
+import { problemText } from "../change-problems";
+import { AssistSays } from "../SchemeEditParts";
+import { plural } from "../text";
+import { Disclosure } from "./choice-parts";
+
+// The correction of a build for the person (slice 11 Task 33): what Assist changed, the faults that stay with the reason of
+// the model, and what only a person can judge. Each line names a question by its text, because an underwriter does not
+// know the form names. The values before and after come from the question set, not from the model.
+
+export const CORRECTION_TEXT = {
+  title: "Compare with the specification",
+  working: (round: number, n: number, of: number, title: string) => `Assist corrects the build. Round ${round} of at most ${MAX_ROUNDS}, section ${n} of ${of}: "${title}".`,
+  left: (count: number) => `${plural(count, "fault stays", "faults stay")}.`,
+  clean: "Assist found no fault that stays.",
+  changed: "Changed by Assist to follow the specification",
+  open: "Faults that stay",
+  openLead: "The build does not agree with the specification here. Read each one. These points do not block the import. Assist can also be wrong about a fault.",
+  noReason: "Assist did not correct this, and the model gave no reason.",
+  again: "Try again to correct the faults",
+  unsure: "Questions for you to compare",
+  unsureLead: "Assist cannot say if these questions are the same.",
+  notChecked: "the parts that Assist cannot check",
+  notUsed: "Corrections that Assist did not use",
+} as const;
+
+const TYPE_WORDS: Readonly<Record<string, string>> = {
+  Text: "one line of text",
+  TextArea: "a box of text",
+  Number: "a number",
+  Money: "an amount",
+  YesNo: "Yes or No",
+  YesNoDropDown: "Yes or No",
+  DropDown: "a list",
+  Radio: "a choice",
+  CheckBox: "a tick box",
+  MultiPage: "a page for each item",
+  TableControl: "a table",
+};
+const typeWords = (type: string) => TYPE_WORDS[type] ?? `the type ${type}`;
+const answersOf = ({ options }: FieldView) => (options.length === 0 ? "no answers to choose" : `the answers ${options.join(", ")}`);
+
+function changeText(change: CorrectionChange): string {
+  switch (change.kind) {
+    case "added":
+      return `Assist added "${change.after.text}".`;
+    case "removed":
+      return `Assist removed "${change.before.text}".`;
+    case "condition":
+      return change.after === null ? `"${change.text}" now always shows. Before, it showed only when ${change.before}.` : `"${change.text}" now shows only when ${change.after}.${change.before === null ? "" : ` Before, it showed when ${change.before}.`}`;
+    case "changed": {
+      const { before, after } = change;
+      const texts = [
+        ...(before.text === after.text ? [] : [`"${before.text}" is now "${after.text}".`]),
+        ...(before.type === after.type ? [] : [`"${after.text}" had ${typeWords(before.type)} as its answer. It now has ${typeWords(after.type)}.`]),
+        ...(before.options.join("\n") === after.options.join("\n") ? [] : [`"${after.text}" had ${answersOf(before)}. It now has ${answersOf(after)}.`]),
+      ];
+      return texts.length === 0 ? `Assist made "${after.text}" again with the same words.` : texts.join(" ");
+    }
+  }
+}
+
+const requiredText = ({ text, required }: RequiredChange) => `"${text}" is now ${required ? "required" : "optional"}.`;
+
+const quoted = (texts: readonly string[]) => texts.map((text) => `"${text}"`).join(", ");
+
+function unsureText({ why, item, built }: Unsure): string {
+  const has = `The build has ${quoted(built.map(({ text }) => text))}`;
+  if (item === null) return `${has}. Assist did not find it in the tables of the specification, but the other text has its words.`;
+  const asks = `The specification asks "${item.text}".`;
+  return why === "repeated" ? `${asks} ${has}, so more than one question can be the right one.` : why === "other-section" ? `${asks} ${has} from another section.` : `${asks} ${has}.`;
+}
+
+function notUsedTexts(notKept: NotKept | null, refused: readonly Refused[], textOf: (name: string) => string): string[] {
+  const names = (list: readonly string[]) => quoted(list.map(textOf));
+  const reasons: string[] = [];
+  if (notKept !== null) {
+    const { kind } = notKept;
+    if (kind === "not-applied") reasons.push(`SchemeServe does not accept the correction. ${notKept.problems.map(problemText).join(" ")}`);
+    else if (kind === "check-failed") reasons.push("A check of the question set then fails.");
+    else if (kind === "condition-lost") reasons.push(`These questions then no longer show at the right time: ${names(notKept.names)}.`);
+    else if (kind === "match-lost") reasons.push(`Assist then no longer finds these questions of the specification: ${names(notKept.names)}.`);
+    else reasons.push(kind === "worse" ? "The build then has more faults." : "It corrects no fault.");
+  }
+  if (refused.length > 0) reasons.push(`Assist refused a change that no fault asks for: ${names([...new Set(refused.map(({ name }) => name))])}.`);
+  return reasons;
+}
+
+type Props = { corrections: CorrectionState; sections: readonly SpecSection[]; off: boolean; canCorrectAgain: boolean; onCorrectAgain: () => void };
+
+export function SpecCorrection({ corrections, sections, off, canCorrectAgain, onCorrectAgain }: Props) {
+  const id = useId();
+  const { required, changes, problems, build, checklist } = corrections;
+  const open = useMemo(() => openFaults(corrections), [corrections]);
+  const compared = useMemo(() => compareBuild(checklist, build), [checklist, build]);
+  const texts = useMemo(() => new Map(build.set.questionPages.flatMap((page) => page.questions).flatMap((question) => [[question.formName, question.text] as const, ...question.columns.map((column) => [`${question.formName ?? ""}_${column.formName ?? ""}`, column.text] as const)])), [build]);
+  const textOf = (name: string) => texts.get(name) ?? name;
+  const titleOf = (sectionId: string) => sections.find((section) => section.id === sectionId)?.title ?? sectionId;
+  const from = (sectionId: string) => ` Section "${titleOf(sectionId)}".`;
+  const unsure = compared.flatMap(({ sectionId, unsure: list }) => list.map((item) => unsureText(item) + from(sectionId)));
+  const notChecked = compared.flatMap(({ sectionId, notChecked: list }) => list.map(({ name, text }) => `"${textOf(name)}": ${text === "" ? "the specification gives no clear words" : text}${from(sectionId)}`));
+  const changed = [...required.map((change) => requiredText(change) + from(change.sectionId)), ...changes.map((change) => changeText(change) + from(change.sectionId))];
+  const notUsed = problems.map(({ sectionId, notKept, refused }) => `Section "${titleOf(sectionId)}": ${notUsedTexts(notKept, refused, textOf).join(" ")}`);
+  // A specification with no table of questions gives nothing to compare.
+  if (changed.length + open.length + unsure.length + notChecked.length + notUsed.length === 0 && corrections.calls.length === 0) return null;
+  return (
+    <section className="export-card" aria-labelledby={id}>
+      <h2 id={id} className="export-card__title">
+        {CORRECTION_TEXT.title}
+      </h2>
+      <TextList title={CORRECTION_TEXT.changed} texts={changed} />
+      {open.length === 0 ? (
+        <p className="compare__note">{CORRECTION_TEXT.clean}</p>
+      ) : (
+        <>
+          <h3 className="export-card__label">{CORRECTION_TEXT.open}</h3>
+          <p className="compare__note">{CORRECTION_TEXT.openLead}</p>
+          <ul className="build-limits" aria-label={CORRECTION_TEXT.open}>
+            {open.map(({ sectionId, id: faultKey, text, reason }) => (
+              <li key={faultKey}>
+                {text + from(sectionId)}
+                {reason === null ? corrections.next === null && <p className="compare__note">{CORRECTION_TEXT.noReason}</p> : <AssistSays text={reason} />}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {canCorrectAgain && (
+        <div className="export-row">
+          <button type="button" className="small-button" disabled={off} onClick={onCorrectAgain}>
+            {CORRECTION_TEXT.again}
+          </button>
+        </div>
+      )}
+      <TextList title={CORRECTION_TEXT.unsure} lead={CORRECTION_TEXT.unsureLead} texts={unsure} />
+      <TextList title={CORRECTION_TEXT.notUsed} texts={notUsed} />
+      {notChecked.length > 0 && (
+        <Disclosure label={CORRECTION_TEXT.notChecked} of={CORRECTION_TEXT.title}>
+          {() => (
+            <ul className="build-limits">
+              {notChecked.map((text, index) => (
+                <li key={index}>{text}</li>
+              ))}
+            </ul>
+          )}
+        </Disclosure>
+      )}
+    </section>
+  );
+}
+
+function TextList({ title, lead, texts }: { title: string; lead?: string; texts: readonly string[] }) {
+  if (texts.length === 0) return null;
+  return (
+    <>
+      <h3 className="export-card__label">{title}</h3>
+      {lead !== undefined && <p className="compare__note">{lead}</p>}
+      <ul className="build-limits" aria-label={title}>
+        {texts.map((text, index) => (
+          <li key={index}>{text}</li>
+        ))}
+      </ul>
+    </>
+  );
+}

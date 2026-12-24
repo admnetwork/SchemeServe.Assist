@@ -452,21 +452,30 @@ export function applyCorrection(job: CorrectionJob): CorrectionResult {
   const nextChecks = checksOf(next.set, job.options ?? {});
   return result({
     build: { set: next.set, pages: mapStates(next.pages, (state) => (state.sectionId === sectionId && state.state === "built" ? { ...state, checks: nextChecks } : state)) },
-    changes: changesOf(build, next, draft, new Set([...newTargets, ...alwaysShow].filter((name) => !own.has(name)))),
+    changes: changesOf(build, next, draft),
     required: required.filter(({ name }) => !own.has(name)),
     corrected: faults.filter((fault) => !left.has(faultId(fault))),
   });
 }
 
-function changesOf(build: SpecBuild, next: SpecBuild, draft: Draft, targets: ReadonlySet<string>): CorrectionChange[] {
+// The conditions that work, by the question that they show.
+function workingConditions(build: SpecBuild): Map<string, string> {
+  const byTarget = new Map<string, string>();
+  for (const { state, target, question, test, answers } of conditionRecords(build)) if (state === "built") byTarget.set(target, `${byTarget.get(target) ?? ""}${JSON.stringify([question, test, answers])}`);
+  return byTarget;
+}
+
+function changesOf(build: SpecBuild, next: SpecBuild, draft: Draft): CorrectionChange[] {
   const isTop = (name: string) => findField(build.set, name)?.column == null || !draft.removed.has(findField(build.set, name)!.question.formName ?? "");
+  // The new answers of a question can also complete an earlier condition of another question. So each question is here whose
+  // condition is different, not only those of the reply.
+  const [was, is] = [workingConditions(build), workingConditions(next)];
+  const own = namesOf(draft.added);
+  const targets = [...new Set([...was.keys(), ...is.keys()])].filter((name) => was.get(name) !== is.get(name) && !own.has(name) && !draft.removed.has(name));
   return [
     ...[...draft.changed].filter((name) => !draft.removed.has(name)).map((name): CorrectionChange => ({ kind: "changed", name, before: viewOf(build.set, name), after: viewOf(next.set, name) })),
     ...[...draft.removed].filter(isTop).map((name): CorrectionChange => ({ kind: "removed", name, before: viewOf(build.set, name) })),
     ...draft.added.flatMap((item): CorrectionChange[] => (itemName(item) === null ? [] : [{ kind: "added", name: itemName(item)!, after: viewOf(next.set, itemName(item)!) }])),
-    ...[...targets].flatMap((name): CorrectionChange[] => {
-      const [before, after] = [conditionOf(build, name), conditionOf(next, name)];
-      return before === after ? [] : [{ kind: "condition", name, text: viewOf(next.set, name).text, before, after }];
-    }),
+    ...targets.map((name): CorrectionChange => ({ kind: "condition", name, text: viewOf(next.set, name).text, before: conditionOf(build, name), after: conditionOf(next, name) })),
   ];
 }
