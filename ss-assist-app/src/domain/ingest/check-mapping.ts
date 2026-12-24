@@ -2,7 +2,7 @@ import { compositeSuffixes, DATE_QUESTION_TYPES, DATE_TYPES, parseControlType, t
 import type { QuestionSet } from "../question-set/types";
 import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, provenConversion, provenSplit, areTokensInOrder, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, type ProofKind, type SubLimit } from "./conversions";
 import type { Derivation } from "./derived";
-import { isPlainTick, tickAnswer, unsureYesNo } from "./tick-box";
+import { isPlainTick, tickAnswer, unsureYesNo, type UnsureYesNo } from "./tick-box";
 import { isTickMarks, needsTickProof, proveTickReading } from "./tick-column";
 import { COVER_FIELDS, foldWhiteSpace, quoteLocator, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue, type PieceSpan } from "./facts";
 import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "./in-play";
@@ -91,7 +91,7 @@ export type IssueDetail =
     // proved a value of the fact that passes it (Task 9ai). value is then that value of code. formFailed.value is the
     // model's value, and proof is the conversion text of code, or null when value is the fact value itself.
     // yesNo is the reason of unsureYesNo, for a yes or no that the fact does not clearly say (tick-box.ts).
-    | { kind: "unproven-conversion"; name: string; value: string; conversion: string; yesNo?: "word" | "limit"; cover?: CoverField; parts?: { name: string; value: string }[]; formFailed?: FormFailed }
+    | { kind: "unproven-conversion"; name: string; value: string; conversion: string; yesNo?: UnsureYesNo; cover?: CoverField; parts?: { name: string; value: string }[]; formFailed?: FormFailed }
     // The value of a part of a split is not the part that its conversion names (review of T9e).
     | { kind: "split-value"; name: string }
     // A number value of a fact with "of which" that is no amount of the fact, and that code cannot prove as an amount
@@ -508,7 +508,7 @@ function checkMapped(
   let filled = disposition;
   // The model's conversion of a value that code cannot prove (Task 9l), or null.
   let unproven: string | null = null;
-  let unsure: "word" | "limit" | null = null;
+  let unsure: UnsureYesNo | null = null;
   const numberType = parseControlType(target.scoped.controlType);
   if (remainder === null && typeof value === "string" && target.part === null && numberType !== null && NUMBER_TYPES.includes(numberType)) {
     // A number of a fact with "of which" that is no amount of the fact must be an amount less its part. subLimitParts
@@ -1586,9 +1586,9 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   // fitted answer went to the body beside the misfit decision, and the person's pick for the misfit replaced it unseen.
   // Now the fitted answer leaves the body, and the conflict decision shows both facts and every option of the question.
   // A value that code cannot prove does the same (review of Task 9l).
-  // A yes or no that one fact does not clearly say needs no decision when another fact clearly gives the same answer. A limit
-  // in one of the facts keeps its decision.
-  const agreed = issues.filter((issue) => issue.kind === "unproven-conversion" && issue.yesNo === "word" && answers.some((answer) => fold(answer.name) === fold(issue.name) && answer.value === issue.value));
+  // A fact that says no answer needs no decision when another fact clearly gives the same answer. An opposite answer or a
+  // limit in one of the facts keeps its decision.
+  const agreed = issues.filter((issue) => issue.kind === "unproven-conversion" && issue.yesNo === "no-answer" && answers.some((answer) => fold(answer.name) === fold(issue.name) && answer.value === issue.value));
   for (const issue of agreed) issues.splice(issues.indexOf(issue), 1);
   const misfitOf = new Map<string, string>();
   for (const issue of issues) if ((issue.kind === "misfit" || issue.kind === "unproven-conversion") && issue.blocking && issue.factId !== null && !misfitOf.has(fold(issue.name))) misfitOf.set(fold(issue.name), issue.factId);
