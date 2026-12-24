@@ -75,7 +75,7 @@ Task 16 compare ──> Task 17 compare view
                                                                   Checkpoint 4
 Task 18 E4 set + scorer (needs Task 16)
 Task 19 specification read ──> Task 20 plan call ──> Task 21 page call ──> Task 22 build view
-                                                         └──> Task 26 tables ──> Tasks 27, 28 ──> Task 23 E4 run and gate
+                                                         └──> Task 26 tables ──> Tasks 27, 28 ──> Task 29 rules (after Task 22) ──> Task 23 E4 run and gate
                                                                   Checkpoint 5
 Task 24 docs
 ```
@@ -685,6 +685,29 @@ Assist added this task on 2026-12-23, after the second E4 run. One wrong positio
 **Files likely touched:** `src/ui/build/BuildPanel.tsx`, `src/ui/build/SpecPlan.tsx`, their tests.
 **Estimated scope:** M.
 
+#### Task 29: The SchemeServe rules in Assist
+
+**Description:** Jess's three grounding files (v23) hold the rules for how a person builds a product in SchemeServe. Nic decided on 2026-12-24 that Assist holds them, so no person uploads them. The rules are part of the code, with a version and a source. Each model call of the specification build gets only the rules that it needs. Rules of one customer, held in SchemeServe at site level, are a later slice.
+
+**Acceptance criteria:**
+- [ ] The three source files are in the repo with their version and owner. Nic approves the names in them before the commit.
+- [ ] The rules are one module. Each rule names the file and the section that it comes from.
+- [ ] Code checks each rule that code can check. The prompt has the other rules.
+- [ ] Each rule about the API agrees with Core, with the file and line. Where they differ, Core wins, and a list for Jess records the difference.
+- [ ] The plan call and the page call each get their own rules. They get no rules about rating, documents, reports, or case work.
+- [ ] No rule comes from the examples of one product only. No insurer name is in a prompt.
+- [ ] A test fails when the prompt holds a form name of the E4 expected set. A general name can be an exception, with its reason in the test.
+
+**Verification:**
+- [ ] `pnpm test` covers the rules, their selection, and the E4 name test.
+- [ ] The agent runs E4 with the rules and compares it with run 4, which had none.
+
+**The E4 answers are in the files.** The files use the Property Owners product of E4 as their example. The experiment sent some of their sections with each page call. Those sections hold 31 form names that E4 expects. Neither the specification nor the default set gives those names. So the 42 of 76 of the experiment is not a fair target. If Assist sends those sections, E4 measures a copy of the answers. A second test product that the files do not use gives a better measure.
+
+**Dependencies:** Task 22.
+**Files likely touched:** `src/domain/build/`, `src/worker/prompts/build-plan.ts`, `src/worker/prompts/build-page.ts`, `eval/e4/`, `docs/`, their tests.
+**Estimated scope:** M.
+
 #### Task 23: The E4 run and the gate
 
 **Description:** The agent runs `pnpm eval:e4` alone, with no other test run, against the eval Worker. It records the results in [Model Results](../../model-results.md). Nic sets the gate number. If a page call passes the time limit, split the page by its sections and run again. Do not lower the effort without Nic's approval.
@@ -708,7 +731,9 @@ Assist added this task on 2026-12-23, after the second E4 run. One wrong positio
 
 **Note from the Task 18 review:** 14 of the 25 plain questions that the specification asks for have a form name that ends in `YN`. The specification does not give that convention, so many of them can fail the match by form name. Read `found` beside `byFormName`. The experiment gave its model three grounding documents, and E4 does not. So the two results are not fully comparable. The specification does not ask for the 8 questions of the page Calculations.
 
-**Dependencies:** Task 18, Task 21, Task 26, Task 27, Task 28.
+**Note from Task 29:** the prompts of the experiment held some of the expected form names. Set the gate from the E4 run with the rules of Task 29, not from the 42.
+
+**Dependencies:** Task 18, Task 21, Task 26, Task 27, Task 28, Task 29.
 **Files likely touched:** `docs/model-results.md`.
 **Estimated scope:** S.
 
