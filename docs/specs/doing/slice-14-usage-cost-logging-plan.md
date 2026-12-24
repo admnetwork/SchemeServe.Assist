@@ -387,12 +387,12 @@ Status: done. Merged to `main` on 2026-12-23.
 **Description:** Spec phase C, step 1, by steps 2 to 7 of [The usage page](slice-14-usage-cost-logging.md#the-usage-page). Add `client/logs.ts`. Add a read-POST list to the allowlist for `POST /logs/search/adm`. `canCheck` gates the list, so the search works on each environment, live included.
 
 **Acceptance criteria:**
-- [ ] The usage search filters `RequestPath` `StartsWith` `/apps/assist/usage/`, the dates, and an optional `SiteId`.
-- [ ] The read loop works with paging and without it. The client counts a row that does not match the schema and leaves it out.
-- [ ] The parse of a Core record keeps the method, the path, the status code, the site, the user, and the times only.
+- [x] The usage search filters `RequestPath` `StartsWith` `/apps/assist/usage/`, the dates, and an optional `SiteId`.
+- [x] The read loop works with paging and without it. The client counts a row that does not match the schema and leaves it out.
+- [x] The parse of a Core record keeps the method, the path, the status code, the site, the user, and the times only.
 
 **Verification:**
-- [ ] `logs.test.ts` and `allowlist.test.ts` pass.
+- [x] `logs.test.ts` and `allowlist.test.ts` pass.
 - [ ] Manual check by Nic on dev: one search for one day returns the usage rows of Checkpoint B.
 
 **Dependencies:** Task 6
@@ -407,13 +407,13 @@ Status: done. Merged to `main` on 2026-12-23.
 **Description:** Spec phase C, step 2. Add `domain/usage/report.ts`, pure code that turns rows into the tables of [The usage page](slice-14-usage-cost-logging.md#the-usage-page), steps 6 and 8. USD is an estimate with the rate date.
 
 **Acceptance criteria:**
-- [ ] Fixed rows give fixed tables. A repeated message id counts once.
-- [ ] A job with no summary, or with fewer call rows than `browserEvents`, is not complete. The report leaves it out of the cost for each job.
-- [ ] The report does not count a Core record of another site or user. It does not count a usage row as a Core call.
+- [x] Fixed rows give fixed tables. A repeated message id counts once.
+- [x] A job with no summary, or with fewer call rows than `browserEvents`, is not complete. The report leaves it out of the cost for each job.
+- [x] The report does not count a Core record of another site or user. It does not count a usage row as a Core call.
 
 **Verification:**
-- [ ] `report.test.ts` passes.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `report.test.ts` passes.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Tasks 1, 3
 

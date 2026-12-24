@@ -1510,7 +1510,7 @@
  },
  "task:slice-14-usage-cost-logging-plan.md#10": {
   "cardId": "c1b90aa1ed6b07111fa914ac",
-  "column": null,
+  "column": "doing",
   "deps": [
    "task:slice-14-usage-cost-logging-plan.md#9"
   ],
@@ -1552,7 +1552,7 @@
  },
  "task:slice-14-usage-cost-logging-plan.md#14": {
   "cardId": "7355e6f52f34ea2a5c95005e",
-  "column": null,
+  "column": "done",
   "deps": [
    "task:slice-14-usage-cost-logging-plan.md#6"
   ],
@@ -1563,7 +1563,7 @@
  },
  "task:slice-14-usage-cost-logging-plan.md#15": {
   "cardId": "8e513da37eb0dcbc12367c41",
-  "column": null,
+  "column": "done",
   "deps": [],
   "hash": "5f691cd35456eba2",
   "path": "docs/specs/doing/slice-14-usage-cost-logging-plan.md",
