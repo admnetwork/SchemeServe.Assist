@@ -219,6 +219,10 @@ git -C "<target>" clean -fdx -- workers/ss-assist-app && git -C "<target>" check
 
 The `checkout` part applies only when the Workers repo already tracks `workers/ss-assist-app/`. Otherwise the script prints only the `clean` part.
 
+### The version in a report
+
+"Report a problem" shows the version of the build. `scripts/build-version.mjs` reads it from git at build time: the last commit that changed this folder, and its time. The text starts with `Workers commit` in the Workers repo, and with `Assist commit` in this repo. A shallow clone does not have the older commits. There, the version can be the commit of the clone itself, also when that commit did not change this folder. Without git, the version is "not known".
+
 ### Workers repo changes for the two Workers
 
 The first copy after the split needs these changes in the Workers repo, on the same feature branch as the copy. Nic makes them. The script does not. The line numbers are from `origin/main` at commit `6913619`. The model is Network PoC (`ss-networkpoc-app`), which is also enrolled for dev only and deploys its API Worker before its UI Worker. `ss-workflows-app` uses the same order (`.circleci/WORKER-PIPELINES.md:13-14`).

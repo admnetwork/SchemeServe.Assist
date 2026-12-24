@@ -22,15 +22,18 @@ type FormPanelProps = {
   warning: string;
   fileName: (at: Date) => string;
   text: (at: Date) => string;
+  // The input of the form. After a change of it, the last file or copy is old, so its message goes away.
+  edited: string;
   // The controls above the warning.
   children: ReactNode;
 };
 
 export const warningId = (id: string): string => `${id}-warning`;
 
-export function FormPanel({ id, title, input, takesFocus, warning, fileName, text, children }: FormPanelProps) {
+export function FormPanel({ id, title, input, takesFocus, warning, fileName, text, edited, children }: FormPanelProps) {
   const panel = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState("");
+  useLayoutEffect(() => setStatus(""), [edited]);
   const first = useRef(takesFocus);
   useLayoutEffect(() => {
     const element = panel.current;

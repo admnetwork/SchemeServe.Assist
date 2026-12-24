@@ -11,6 +11,10 @@ export type ReportControl = FormControl & {
   setWords: (words: ReportWords) => void;
   // True when the words started as a draft of the chat.
   byChat: boolean;
+  // True when that draft has real values in place of the labels of the model.
+  hidden: boolean;
+  // True when the words are from before a new conversation or another scheme.
+  older: boolean;
   // The report as it is now. withConversation is the choice of the person.
   report: (at: Date, withConversation: boolean) => string;
 };
@@ -18,6 +22,8 @@ export type ReportControl = FormControl & {
 const TEXT = {
   title: "Report a problem",
   byChat: "The chat wrote this draft. Check it, and change what is not correct.",
+  hidden: 'With "Hide personal data", the draft has the real values, and not the labels.',
+  older: "These words are from before the new conversation or the other scheme. They can hold real client details. Check them, or remove them.",
   added: "Assist adds the environment, its version, the scheme id, the time, and the log of this session. The log has no answers and no names.",
   conversation: "Add the whole conversation",
   conversationWarning: 'The conversation can hold client details, also with "Hide personal data".',
@@ -39,13 +45,13 @@ const intoView = (element: HTMLElement | null) => element?.scrollIntoView?.({ bl
 type Input = RefObject<HTMLTextAreaElement>;
 
 // The choice to add the conversation goes back to off when the form closes.
-function Panel({ id, control: { words, setWords, byChat, report }, input, takesFocus }: { id: string; control: ReportControl; input: Input; takesFocus: boolean }) {
+function Panel({ id, control: { words, setWords, byChat, hidden, older, report }, input, takesFocus }: { id: string; control: ReportControl; input: Input; takesFocus: boolean }) {
   const [withConversation, setWithConversation] = useState(false);
   const [shown, setShown] = useState(false);
   const text = (at: Date) => report(at, withConversation);
   return (
-    <FormPanel id={id} title={TEXT.title} input={input} takesFocus={takesFocus} warning={TEXT.warning} fileName={reportFileName} text={text}>
-      {byChat && <p className="composer__note composer__note--strong">{TEXT.byChat}</p>}
+    <FormPanel id={id} title={TEXT.title} input={input} takesFocus={takesFocus} warning={TEXT.warning} fileName={reportFileName} text={text} edited={JSON.stringify([words, withConversation])}>
+      {(byChat || older) && <p className="composer__note composer__note--strong">{[older ? TEXT.older : TEXT.byChat, ...(hidden ? [TEXT.hidden] : [])].join(" ")}</p>}
       {BOXES.map(({ name, label }) => (
         <label key={name} className="feedback__field">
           {label}

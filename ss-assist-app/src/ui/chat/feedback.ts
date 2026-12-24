@@ -1,6 +1,7 @@
 import type { EnvironmentName } from "../../client/environments";
 import type { ChatMode } from "../../domain/chat/request";
 import type { SourceName } from "../../domain/chat/sources";
+import { quoted } from "../../domain/session-log/report";
 import type { Message } from "../useLoop";
 import type { DataChoice } from "./chat-settings";
 import type { ChatReply } from "./chat-reply";
@@ -26,12 +27,6 @@ const VERSIONS = { saved: "Saved", published: "Published" } as const;
 const MODES: Readonly<Record<ChatMode, string>> = { fast: "Fast", deep: "Deep" };
 const DATA: Readonly<Record<DataChoice, string>> = { real: "real data", hide: "personal data hidden from the model" };
 
-const quoted = (text: string): string =>
-  text
-    .split("\n")
-    .map((line) => `> ${line}`)
-    .join("\n");
-
 // The arguments and the result of a tool stay out: a result can be very long, and it can hold more than the person saw.
 function replyText(reply: ChatReply): string {
   const { parts, note, open } = reply.get();
@@ -41,9 +36,10 @@ function replyText(reply: ChatReply): string {
   return plainText(lines.filter((line) => line !== "").join("\n\n"));
 }
 
+// The body is a quote, so that no message can look like another message or another part of the file.
 function messageText({ speaker, text, quote, chat }: Message): string {
   const body = typeof chat === "object" ? replyText(chat) : [text, ...(quote === undefined ? [] : [quoted(quote)])].join("\n\n");
-  return `### ${speaker === "you" ? "You" : "Assist"}\n\n${body}`;
+  return `### ${speaker === "you" ? "You" : "Assist"}\n\n${quoted(body)}`;
 }
 
 export const conversationText = (messages: readonly Message[]): string => (messages.length === 0 ? "No messages." : messages.map(messageText).join("\n\n"));
@@ -54,7 +50,7 @@ export function feedbackReport({ comment, environment, at, messages, scheme, cas
     "This file can hold client details. Assist did not remove them.",
     [
       `- Environment: ${environment}`,
-      `- Scheme: ${scheme ? `${scheme.name} (${scheme.schemeId}), ${VERSIONS[scheme.version]}` : "none open"}`,
+      `- Scheme: ${scheme ? `${scheme.name.replace(/\s+/g, " ")} (${scheme.schemeId}), ${VERSIONS[scheme.version]}` : "none open"}`,
       ...(caseId === undefined ? [] : [`- Case: ${caseId}`]),
       `- Time: ${at.toISOString()}`,
       ...(settings ? [`- Chat: ${MODES[settings.mode]}, ${settings.data ? DATA[settings.data] : "no data choice"}`] : []),

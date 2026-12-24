@@ -20,7 +20,7 @@ import type { Compared, useCompareVersions, VersionChoice } from "../useCompareV
 import { PUBLISHED, SAVED } from "../useCompareVersions";
 import type { FromChat, Loop, OpenSchemeRef } from "../useLoop";
 import type { useSchemeEdit } from "../useSchemeEdit";
-import type { useForms } from "./useForms";
+import type { FormActions } from "./useForms";
 
 // The view actions of the chat tools (slice 13 Task 15). Each one calls the hook of the control in the view, so the chat has
 // no second copy of a filter, a comparison, or a rule test. Nothing here sends a request by itself. The page gives the hooks,
@@ -50,7 +50,7 @@ export type ChatPage = Readonly<{
   tookView: (view: Loop["view"]["kind"]) => void;
   openCaseById: (caseId: number, client: ApiClient, signal: AbortSignal) => Promise<OpenCase | { failed: string } | undefined>;
   // The forms below the message box: "Report a problem" and "Give feedback". They change no view, so blocked does not stop them.
-  forms: ReturnType<typeof useForms>["byTool"];
+  forms: FormActions;
   // The control of each panel. A text says why the page does not offer the panel now.
   panels: Readonly<Record<Panel, (() => void) | string>>;
   // The number of the proposal that waits for the person. Undefined when none does.

@@ -245,7 +245,7 @@ describe("the tools", () => {
     await send("Open scheme 55.", "Opened it.");
     expect(await saved()).toContain("- Scheme: 55, Saved");
   };
-  const events: [string, () => Promise<void> | void][] = [["a new conversation", () => press("New conversation")], ["another scheme", openScheme]];
+  const events: [string, () => Promise<void> | void][] = [["a new conversation", () => void press("New conversation")], ["another scheme", openScheme]];
 
   it("says that the draft has the real values, with Hide personal data only", async () => {
     await hiddenDraft();

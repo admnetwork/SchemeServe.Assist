@@ -32,10 +32,13 @@ export function idText({ route, correlationId }: LogLine): string {
 }
 
 // Each line of a text gets the quote mark, so that no text can look like another part of the report.
-function quoted(text: string): string {
-  const lines = (text.trim() || "Not given.").split(/\r\n|[\r\n\u0085\u2028\u2029]/);
-  return lines.map((line) => `> ${line}`).join("\n");
-}
+export const quoted = (text: string): string =>
+  text
+    .split(/\r\n|[\r\n\u0085\u2028\u2029]/)
+    .map((line) => `> ${line}`)
+    .join("\n");
+
+const wordsText = (text: string): string => quoted(text.trim() || "Not given.");
 
 const COLUMNS = ["Time", "Action", "Stage", "Route", "Status", "Duration", "Code", "Call", "Correlation id"];
 const row = (cells: readonly (string | number)[]): string => `| ${cells.join(" | ")} |`;
@@ -62,11 +65,11 @@ export function problemReport({ words, environment, version, at, scheme, log, co
   return [
     "# Problem in SchemeServe Assist",
     "## What I wanted",
-    quoted(words.wanted),
+    wordsText(words.wanted),
     "## What happened",
-    quoted(words.happened),
+    wordsText(words.happened),
     "## What I expected",
-    quoted(words.expected),
+    wordsText(words.expected),
     "## Where and when",
     [
       `- Environment: ${environment}`,

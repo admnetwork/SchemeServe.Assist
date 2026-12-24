@@ -84,6 +84,16 @@
   padding: 16px;
 }
 
+/* The conversation keeps a useful height when a form or the data choice is open below it. The footer then scrolls. */
+.panel--conversation .panel__body {
+  min-height: 140px;
+}
+
+.panel--conversation .panel__footer {
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .panel--context-stacked .panel__body {
   flex: none;
   overflow: visible;
@@ -588,7 +598,11 @@
   flex-direction: column;
   flex: none;
   gap: 6px;
-  max-height: 34vh;
+  /* The room for the focus ring of a field. */
+  margin: 0 -4px;
+  padding: 4px;
+  /* The rest of the panel needs about 600px. */
+  max-height: max(110px, 100vh - 600px);
   overflow-y: auto;
 }
 

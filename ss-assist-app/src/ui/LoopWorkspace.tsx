@@ -806,7 +806,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   };
   const chatPage = useRef<ChatPage | undefined>(undefined);
   // "Give feedback" and "Report a problem". A tool of the chat can open each one.
-  const forms = useForms();
+  const forms = useForms(() => chatSettings.dataNow() !== "real", subjectSchemeId);
   // The view that a tool of the chat opened. While it shows, the composer still sends to the chat, and not to the requests in
   // words of that view, and the box names its receiver. Temporary until Task 17, when the chat gets each message.
   const [viewByChat, setViewByChat] = useState<typeof view.kind | undefined>(undefined);
@@ -969,6 +969,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         log: sessionLog(session),
         conversation: withConversation ? conversationText(loop.messages) : undefined,
       }),
+  };
+  const newConversation = () => {
+    chat.reset?.();
+    forms.startAgain();
   };
   // The microphone of the composer (slice 13 Task 25). When the text goes to the chat, the audio has the rules of the chat: no
   // audio goes out before the data choice, and none with "Hide personal data" while the chat cannot hide the text. The recording
@@ -1671,7 +1675,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         conversation={
           <Conversation environment={environment} messages={loop.messages} chat={chatOn} />
         }
-        composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, to: composer.to, offerOff: chatSettings.data === undefined, settings: composer.toChat ? chatSettings : undefined, change, sources: composer.toChat || chat.busy || chat.offer ? { items: sourceItems, set: sources.set, shareAll: sources.shareAll } : undefined, feedback, report } : undefined} />}
+        composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, reset: chat.reset && newConversation, to: composer.to, offerOff: chatSettings.data === undefined, settings: composer.toChat ? chatSettings : undefined, change, sources: composer.toChat || chat.busy || chat.offer ? { items: sourceItems, set: sources.set, shareAll: sources.shareAll } : undefined, feedback, report } : undefined} />}
         lastReply={lastReply}
         messageCount={1 + loop.messages.length}
         context={

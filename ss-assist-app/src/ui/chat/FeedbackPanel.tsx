@@ -25,7 +25,7 @@ export function useFeedbackPanel(control: FeedbackControl | undefined, input: Re
   return {
     button,
     panel: control?.open && (
-      <FormPanel id={id} title={TEXT.title} input={input} takesFocus={takesFocus} warning={TEXT.warning} fileName={feedbackFileName} text={control.report}>
+      <FormPanel id={id} title={TEXT.title} input={input} takesFocus={takesFocus} warning={TEXT.warning} fileName={feedbackFileName} text={control.report} edited={control.comment}>
         <textarea
           className="feedback__comment"
           aria-label={TEXT.comment}
