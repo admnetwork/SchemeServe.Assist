@@ -72,6 +72,11 @@ describe("findPersonal", () => {
     expect(values("Jane Test-\nley signed.", [{ kind: "Person", quote: "Jane Testley" }])).toEqual([["Person", "model", "Jane Test-\nley"]]);
     expect(values("Jane Made-\nUp signed.", [{ kind: "Person", quote: "Jane Made-Up" }])).toEqual([["Person", "model", "Jane Made-\nUp"]]);
     expect(values("| Name | Jane | Testley |", [{ kind: "Person", quote: "Jane Testley" }])).toEqual([["Person", "model", "Jane | Testley"]]);
+    expect(values("Jane Pen-\nworth and Jane Penworth", [{ kind: "Person", quote: "Jane Penworth" }])).toEqual([["Person", "model", "Jane Pen-\nworth", "Jane Penworth"]]);
+    expect(values("Jane Penworth, | Jane | Penworth |, and Jane Made-Up", [{ kind: "Person", quote: "Jane Penworth" }, { kind: "Person", quote: "Jane Made-Up" }])).toEqual([
+      ["Person", "model", "Jane Penworth", "Jane | Penworth"],
+      ["Person", "model", "Jane Made-Up"],
+    ]);
     expect(findPersonal("Jane Test-\nleyson", [{ kind: "Person", quote: "Jane Testley" }]).refused).toHaveLength(1);
   });
 

@@ -190,7 +190,25 @@ describe("a second press", () => {
     expect(button(AGAIN)).not.toBe(stop);
   });
 
-  it("directly after a change does nothing, on each button that then shows", async () => {
+  it("on Stop works at once after Send, and no more parts go out", async () => {
+    pressGuard.ms = 100;
+    const api = server(() => new Promise<Response>(() => undefined));
+    await open(api);
+    paste("Made up words of the document.\n".repeat(1500));
+    await pass();
+    press(SEND);
+    const stop = button("Stop");
+    fireEvent.click(stop);
+    const before = acts(api).length;
+    fireEvent.click(stop);
+    press(AGAIN);
+    await pass();
+    expect(acts(api)).toHaveLength(before);
+    expect(acts(api).every(({ init }) => init.signal!.aborted)).toBe(true);
+    expect(panel().getByText(/^You stopped the search/)).toBeTruthy();
+  });
+
+  it("directly after a change does nothing, on each button except Stop", async () => {
     pressGuard.ms = 100;
     const api = server(() => new Promise<Response>(() => undefined));
     await open(api);
@@ -199,7 +217,6 @@ describe("a second press", () => {
     expect(acts(api)).toHaveLength(0);
     await pass();
     press(SEND);
-    press("Stop");
     press("Remove the document");
     await waitFor(() => expect(acts(api)).toHaveLength(1));
     expect(acts(api)[0]!.init.signal!.aborted).toBe(false);
