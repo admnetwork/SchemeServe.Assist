@@ -36,7 +36,7 @@ describe.each(["read_submission", "read_submission_facts"])("%s", (name) => {
   it("gives no data with the source off, and tells the model to ask the person", async () => {
     const outcome = await read(name, stateOf(MAPPED, { shares: { scheme: 1, case: 9, submission: 0 } }));
     expect(outcome).toMatchObject({ state: "refused", line: 'The chat asked for the submission. "Submission" is off.' });
-    expect(outcome.text).toContain('Ask the person to turn on "Submission" above the message box. You cannot turn it on.');
+    expect(outcome.text).toContain('Ask the person to turn on "Submission" in the "Can see" panel below the message box. You cannot turn it on.');
     expect(outcome.text).not.toMatch(/thatch|made-up\.txt/i);
   });
 

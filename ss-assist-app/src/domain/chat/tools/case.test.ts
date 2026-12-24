@@ -69,7 +69,7 @@ describe.each(["read_case", "read_case_answers"])("%s", (name) => {
     for (const shares of [undefined, { scheme: 1, case: 0, submission: 9 }]) {
       const { outcome, reads } = await run({ ...STATE, shares });
       expect(outcome).toMatchObject({ state: "refused", line: 'The chat asked for the open case. "Open case" is off.' });
-      expect(outcome.text).toBe('The call was refused. The person does not share the open case with you. Ask the person to turn on "Open case" above the message box. You cannot turn it on.');
+      expect(outcome.text).toBe('The call was refused. The person does not share the open case with you. Ask the person to turn on "Open case" in the "Can see" panel below the message box. You cannot turn it on.');
       expect(outcome.text).not.toMatch(/620001|790001/);
       expect(reads).toBe(0);
     }

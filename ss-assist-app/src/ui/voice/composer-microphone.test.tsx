@@ -14,6 +14,8 @@ const DATA = "ss-assist.chat-data";
 const undo: (() => void)[] = [];
 // SchemeServe answers 401 from now on.
 let sessionOver = false;
+// False: SchemeServe refuses the client record, so Assist does not read the case in full.
+let clientRead = true;
 
 function giveMicrophone(): FakeMicrophone {
   const mic = fakeMicrophone();
@@ -28,6 +30,7 @@ function giveMicrophone(): FakeMicrophone {
 
 const page = (items: unknown[]) => ({ skip: 0, size: 100, sortBy: null, sortDirection: 0, totalItemCount: items.length, items });
 const SCHEME = { schemeId: 55, name: "Synthetic cargo", description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7 };
+const CASE = { caseRecordId: 620002, caseId: 620001, schemeId: 55, clientId: 5, status: "Quotation", type: "First Premium", masterAccountId: 7, referred: false, totalPremium: 120, inceptionDate: "2026-01-01T00:00:00", expiryDate: "2026-12-31T00:00:00", createdDate: "2025-12-01T00:00:00", caseRecordRiskGroups: [], tags: [] };
 const SET = setWithPages([{ ...question("Loss"), text: "What is the EML of the cargo?" }]);
 
 async function start(text = "The roof is flat.") {
@@ -39,6 +42,11 @@ async function start(text = "The roof is flat.") {
     if (url.includes("/schemes/55")) return json(200, SCHEME);
     if (url.includes("/questionsets/scheme/")) return json(200, SET);
     if (url.includes("/datalookups/")) return json(200, page([]));
+    if (url.includes("/cases/caserecords/?")) return json(200, page([CASE]));
+    if (url.endsWith("/history")) return json(200, page([CASE]));
+    if (url.endsWith("/answers")) return json(200, [{ questionName: "Loss", value: "1200" }]);
+    if (url.includes("/cases/caserecords/")) return json(200, { ...CASE, lcid: 2057, questionSetId: 9, agentId: 6, schemeSiteId: 1 });
+    if (url.endsWith("/clients/5")) return clientRead ? json(200, { clientId: 5, name: "Mrs Priya Exampleton", title: "Mrs", firstname: "Priya", surname: "Exampleton" }) : json(403, {});
     if (url === "/apps/assist/api/transcribe") return json(200, { text, audioMs: 1000, speechMs: 1000 });
     return json(404, {});
   });
@@ -54,6 +62,7 @@ const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resol
 beforeEach(() => {
   localStorage.clear();
   sessionOver = false;
+  clientRead = true;
   undo.push(turnChatOn());
 });
 afterEach(() => {
@@ -154,6 +163,58 @@ describe("the microphone of the composer", () => {
     fireEvent.click(await screen.findByRole("radio", { name: "Change the scheme" }));
     expect(microphone()?.disabled).toBe(false);
     expect(document.getElementById(microphone()?.getAttribute("aria-describedby") ?? "")?.textContent).toBe(VOICE_TEXT.asSpoken);
+  });
+
+  async function openCase() {
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Case id" }));
+    fireEvent.change(screen.getByLabelText("Case id"), { target: { value: "620001" } });
+    fireEvent.click(screen.getByRole("button", { name: "Open case" }));
+    await screen.findByRole("heading", { name: "Case 620001: no proposal open" });
+  }
+  const NOT_READ = /It could not read all of case 620001, so it cannot hide the personal data of that case\./;
+
+  it("does not start with Hide personal data and a case that is not read in full, and sends no audio", async () => {
+    const mic = giveMicrophone();
+    localStorage.setItem(DATA, storedChoice("hide"));
+    clientRead = false;
+    const { routes } = await start();
+    await openCase();
+    fireEvent.click(microphone() as HTMLButtonElement);
+    expect(await screen.findByText(NOT_READ)).toBeTruthy();
+    await wait(100);
+    expect(mic.tracks).toHaveLength(0);
+    expect(microphone()?.getAttribute("aria-label")).toBe("Start the microphone");
+    expect(routes()).toEqual([]);
+    // Real data needs no labels.
+    fireEvent.click(screen.getByRole("button", { name: "Personal data: hidden" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use real data" }));
+    fireEvent.click(microphone() as HTMLButtonElement);
+    await wait(100);
+    expect(mic.isOn()).toBe(true);
+  });
+
+  it("holds a part of a recording that ends after such a case opened, and Try again sends it when Assist read the case", async () => {
+    const mic = giveMicrophone();
+    localStorage.setItem(DATA, storedChoice("hide"));
+    clientRead = false;
+    const { routes } = await start();
+    fireEvent.click(microphone() as HTMLButtonElement);
+    await wait(100);
+    expect(mic.isOn()).toBe(true);
+    await openCase();
+    fireEvent.click(microphone() as HTMLButtonElement);
+    expect(await screen.findByText(NOT_READ)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again, part 1" }));
+    await wait(50);
+    expect(routes()).toEqual([]);
+    expect(screen.getByRole("button", { name: "Try again, part 1" })).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+    clientRead = true;
+    await openCase();
+    fireEvent.click(screen.getByRole("button", { name: "Try again, part 1" }));
+    await waitFor(() => expect(box().value).toBe("The roof is flat."));
+    expect(routes()).toEqual(["/apps/assist/api/transcribe"]);
   });
 
   it("stops when the session ends, and sends no audio", async () => {

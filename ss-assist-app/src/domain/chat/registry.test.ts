@@ -191,7 +191,7 @@ describe("the source of the open scheme", () => {
     const { ports: given, used } = ports();
     const outcome = await runCall(call(name, args[name] ?? {}), off, given);
     expect(outcome).toMatchObject({ state: "refused", line: 'The chat asked for the open scheme. "Open scheme" is off.' });
-    expect(outcome.text).toContain('Ask the person to turn on "Open scheme" above the message box. You cannot turn it on.');
+    expect(outcome.text).toContain('Ask the person to turn on "Open scheme" in the "Can see" panel below the message box. You cannot turn it on.');
     expect(outcome.text).not.toMatch(/12|motor|saved/);
     expect(used).toEqual([]);
   });

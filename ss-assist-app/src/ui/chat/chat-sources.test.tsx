@@ -83,8 +83,14 @@ const composer = () => screen.getByLabelText("Message to Assist") as HTMLTextAre
 const button = (name: string) => screen.queryByRole("button", { name }) as HTMLButtonElement | null;
 const press = (name: string) => fireEvent.click(button(name) as HTMLButtonElement);
 const box = (name: string) => screen.queryByRole("checkbox", { name }) as HTMLInputElement | null;
-const turn = (name: string) => fireEvent.click(box(name) as HTMLInputElement);
-const row = () => ["Open scheme", "Open case", "Submission"].map((name) => box(name)?.checked);
+// The button in the line below the message box. It names each source that is on.
+const seen = () => screen.queryByRole("button", { name: /^Can see: / }) as HTMLButtonElement | null;
+const canSee = () => seen()?.textContent;
+const openPanel = () => void (seen()?.getAttribute("aria-expanded") === "false" && fireEvent.click(seen() as HTMLButtonElement));
+const sources = () => screen.queryByRole("group", { name: "The chat can see" });
+const turn = (name: string) => (openPanel(), fireEvent.click(box(name) as HTMLInputElement));
+const row = () => (openPanel(), ["Open scheme", "Open case", "Submission"].map((name) => box(name)?.checked));
+const shareAll = () => (openPanel(), press("Share everything open"));
 const log = () => within(screen.getByRole("log", { name: "Messages" }));
 const panel = () => within(screen.getByRole("region", { name: "Proposal" }));
 const idle = () => waitFor(() => expect(button("Stop")).toBeNull());
@@ -105,7 +111,7 @@ async function openCase(caseId = 620001) {
   fireEvent.click(panel().getByRole("button", { name: "Open case" }));
   await panel().findByRole("heading", { name: `Case ${caseId}: no proposal open` });
   // The scheme of the case opens after the case.
-  await waitFor(() => expect(box("Open scheme")).toBeTruthy());
+  await waitFor(() => expect(canSee()).toMatch(/^Can see: scheme/));
 }
 
 async function openScheme(name = "Synthetic cargo, id 40055") {
@@ -124,6 +130,7 @@ async function addSubmission() {
   fireEvent.change(panel().getByLabelText("Submission text"), { target: { value: "Broker text on a slate barn." } });
   fireEvent.click(panel().getByRole("radio", { name: "Answer the required questions by hand" }));
   fireEvent.click(panel().getByRole("button", { name: "Use this text" }));
+  openPanel();
   await screen.findByRole("checkbox", { name: /^Submission/ });
 }
 
@@ -141,19 +148,68 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-describe("the sources row", () => {
-  it("does not show while nothing is open", async () => {
+describe("the sources button", () => {
+  it("names each source that is on, and stays in the line below the message box while the panel is closed", async () => {
     await start(server());
-    expect(screen.queryByRole("group", { name: "The chat can see" })).toBeNull();
+    expect(canSee()).toBe("Can see: nothing open");
+    expect(seen()?.className).toBe("composer__foot-button");
+    expect(seen()?.parentElement).toBe(button("Personal data: real data")?.parentElement);
+    await openCase();
+    expect(canSee()).toBe("Can see: scheme");
+    expect(sources()).toBeNull();
+    turn("Open case");
+    expect(canSee()).toBe("Can see: scheme, case");
+    turn("Open scheme");
+    turn("Open case");
+    // A case is open, but the person shares nothing.
+    expect(canSee()).toBe("Can see: nothing");
+  });
+
+  it("opens and closes the panel, with a clear place for the focus", async () => {
+    await start(server());
+    await openCase();
+    const open = seen() as HTMLButtonElement;
+    expect(open.getAttribute("aria-expanded")).toBe("false");
+    expect(open.hasAttribute("aria-controls")).toBe(false);
+    fireEvent.click(open);
+    expect(open.getAttribute("aria-expanded")).toBe("true");
+    expect(sources()?.id).toBe(open.getAttribute("aria-controls"));
+    expect(document.activeElement).toBe(sources());
+    fireEvent.click(open);
+    expect(sources()).toBeNull();
+    expect(document.activeElement).toBe(open);
+  });
+
+  it("says what the person can open, while nothing is open", async () => {
+    await start(server());
+    openPanel();
+    expect(sources()?.textContent).toContain("Nothing is open. Open a scheme or a case, or add a submission, and it shows here.");
+    expect(within(sources() as HTMLElement).queryByRole("checkbox")).toBeNull();
+    expect(button("Share everything open")).toBeNull();
+  });
+
+  it("gives the focus to the message box when the panel goes away under the focus", async () => {
+    const { replies, handler } = held();
+    await start(server([handler]));
+    await openCase();
+    send("Read it");
+    await waitFor(() => expect(replies).toHaveLength(1));
+    fireEvent.click(screen.getByRole("radio", { name: "Change the case" }));
+    openPanel();
+    box("Open case")?.focus();
+    replies[0].send(say("I read it."), done());
+    replies[0].end();
+    await idle();
+    expect(seen()).toBeNull();
+    expect(document.activeElement).toBe(composer());
   });
 
   it("has a switch for each open source: the scheme on, the case off", async () => {
     const api = server();
     await start(api);
     await openCase();
-    expect(screen.getByRole("group", { name: "The chat can see" })).toBeTruthy();
     expect(row()).toEqual([true, false, undefined]);
-    press("Share everything open");
+    shareAll();
     expect(row()).toEqual([true, true, undefined]);
     expect(button("Share everything open")).toBeNull();
   });
@@ -161,12 +217,12 @@ describe("the sources row", () => {
   it("goes back to the start when another case or another scheme opens", async () => {
     await start(server());
     await openCase();
-    press("Share everything open");
+    shareAll();
     turn("Open scheme");
     expect(row()).toEqual([false, true, undefined]);
     await openCase(620011);
     expect(row()).toEqual([true, false, undefined]);
-    press("Share everything open");
+    shareAll();
     turn("Open scheme");
     await openScheme("Synthetic marine, id 40066");
     expect(row()).toEqual([true, undefined, undefined]);
@@ -197,9 +253,10 @@ describe("the sources row", () => {
   it("does not send the draft when the person presses Enter on a switch, and says what off does", async () => {
     await start(server());
     await openCase();
+    openPanel();
     const open = box("Open case") as HTMLInputElement;
     expect(fireEvent.keyDown(open, { key: "Enter" })).toBe(false);
-    const group = screen.getByRole("group", { name: "The chat can see" });
+    const group = sources() as HTMLElement;
     expect(document.getElementById(group.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Off removes the source and its earlier results from the next message. Earlier replies stay.");
   });
 
@@ -212,6 +269,7 @@ describe("the sources row", () => {
     send("Read it");
     await waitFor(() => expect(replies).toHaveLength(1));
     fireEvent.click(screen.getByRole("radio", { name: "Change the case" }));
+    expect(canSee()).toBe("Can see: scheme, case");
     expect(row()).toEqual([true, true, undefined]);
     replies[0].send(done(callOf("c1", "read_case")));
     replies[0].end();
@@ -224,8 +282,9 @@ describe("the sources row", () => {
   it("keeps the focus in the message box after Share everything open", async () => {
     await start(server());
     await openCase();
+    openPanel();
     button("Share everything open")?.focus();
-    press("Share everything open");
+    shareAll();
     expect(document.activeElement).toBe(composer());
   });
 });
@@ -248,7 +307,7 @@ describe("a source that is off", () => {
       expect(text).not.toMatch(PRIVATE);
       expect(readChatRequest(JSON.parse(text))).toMatchObject({ ok: true });
     }
-    expect(resultOf(api, 1, "c1")).toContain('Ask the person to turn on "Open case" above the message box. You cannot turn it on.');
+    expect(resultOf(api, 1, "c1")).toContain('Ask the person to turn on "Open case" in the "Can see" panel below the message box. You cannot turn it on.');
     expect(log().getByRole("button", { name: 'The chat asked for the open case. "Open case" is off.' })).toBeTruthy();
   });
 
@@ -489,7 +548,7 @@ describe("an open of a scheme by the chat", () => {
     turn("Open scheme");
     await act(async () => wait.resolve(answer()));
     await log().findByText("Made-up reply 3.");
-    expect(box("Open scheme")?.checked ?? false).toBe(false);
+    expect((openPanel(), box("Open scheme")?.checked ?? false)).toBe(false);
     expect(texts(api).slice(1).join()).not.toMatch(/Synthetic marine|RoofType/);
   });
 });
@@ -549,7 +608,7 @@ describe("a case with Hide personal data", () => {
     await start(api);
     await openCase();
     await addSubmission();
-    press("Share everything open");
+    shareAll();
     send("Read all");
     await log().findByText("Made-up reply 2.");
     await idle();
@@ -571,7 +630,7 @@ describe("the traces of a case", () => {
     const api = server([[done(callOf("c1", "read_case"), callOf("c2", "read_case_answers"))]]);
     await start(api);
     await openCase();
-    press("Share everything open");
+    shareAll();
     send("Read it");
     await log().findByText("Made-up reply 2.");
     await idle();
@@ -593,7 +652,7 @@ describe("the case view", () => {
     send("yes");
     await log().findByText("Made-up reply 1.");
     fireEvent.click(screen.getByRole("radio", { name: "Change the case" }));
-    expect(screen.queryByRole("group", { name: "The chat can see" })).toBeNull();
+    expect(seen()).toBeNull();
     send("Set it to On Cover");
     await waitFor(() => expect(api.calls.some((call) => call.url === "/apps/assist/api/act")).toBe(true));
     expect(texts(api)).toHaveLength(1);

@@ -124,12 +124,14 @@ describe("the first use", () => {
 
   it("states what the model gets, the limits, and the place of the data", async () => {
     await start(server());
-    expect(describedBy(button("Use real data") as HTMLElement)).toBe("The model gets the text and the answers as they are.");
+    expect(describedBy(button("Use real data") as HTMLElement)).toBe("The model gets the text and the answers as they are. In a case or a submission, code holds back each password, access code, and bank or card number that it recognizes.");
     const text = screen.getByRole("group", { name: "How can the chat use personal data?" }).textContent;
     for (const part of [
       "The model gets labels, such as [Client name 1].",
       "Code knows only the cases that Assist read in this conversation.",
-      "It usually misses other people, such as a director or a broker, and it does not find bank, registration, or National Insurance numbers.",
+      "It usually misses other people, such as a director or a broker, and it does not find registration or passport numbers.",
+      "In each text, it finds an email, a UK postcode, a phone number, and a National Insurance number by the usual form.",
+      "It does not do so in the text that you type.",
       "Code can miss a name in free text.",
       "An answer can be less exact.",
       "Assist cannot take back what the model already got.",
