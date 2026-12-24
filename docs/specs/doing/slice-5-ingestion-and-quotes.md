@@ -191,9 +191,9 @@ Sources (`ui/ingest/convention-sources.ts`):
 
 ### Mapping effort
 
-Nic decided on 2026-11-27, after the E3 runs at the effort `high` and `low`: the `extract-facts` and `map-submission` tasks run at the reasoning effort `high` on GLM 5.3. The act route sends `effort: "high"` on these two tasks only, through the one model adapter. Every other task sends no effort, so the model default `max` applies. A body cannot set the effort, and the route gives 400 for `effort` or `reasoning_effort` in a body.
+Nic decided on 2026-12-24 to reverse each choice that came from the time limit of about 235 s. A streamed call does not have that limit. So the `extract-facts` and `map-submission` tasks send no effort, and the model default `max` applies, as for every other task. A body cannot set the effort, and the route gives 400 for `effort` or `reasoning_effort` in a body.
 
-At `max`, 7 of 24 units exceeded the Workers AI time limit of about 235 s. At `high`, E3 high run 3 found 301 of 322 destinations, with every value right and no time-out, and a p95 of 114 s. At `low`, E3 found 246 of 326 destinations. This is an exception to model analysis GLM 5.3 rule 1. E3 must run with `--effort high` to match the act route. [Model Results](../../model-results.md#e3-at-the-effort-high-and-low-2026-11-27) holds the full tables.
+From 2026-11-27 (T9d) to this change, the two tasks ran at `high`. At `max`, 7 of 24 units had hit the time limit, so that run has no score. Thus no measure compares the accuracy of `max` with that of `high`. At `low`, E3 found fewer destinations than at `high`. E3 with no `--effort` matches the act route. [Model Results](../../model-results.md#e3-at-the-effort-high-and-low-2026-11-27) holds the tables.
 
 ### PDF transcript
 

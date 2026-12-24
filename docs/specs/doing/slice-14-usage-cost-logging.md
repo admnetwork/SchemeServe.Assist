@@ -1013,6 +1013,7 @@ These facts come from the evaluation runs of slice 5 ([Model Results](../../mode
 6. **Cached input can lower the input cost.** The facts and the submission come first in each unit. So a cached input token costs $0.26 per million, not $1.40. This is not measured yet. The usage events record cached tokens when the platform gives them.
 7. **Runs vary.** Runs 5 to 7 sent the same 7 submissions. Their tokens out were 183,836 to 202,432, about 5% either side of the middle.
 8. **A retry adds cost.** The browser calls a failed unit once more. Whether the failed call costs money is O5.
+9. **The effort changed.** On 2026-12-24 Nic reversed the choice in point 5, because a streamed call does not have that limit. The effort is now the model default `max`, and its cost needs a new measure.
 
 What this means for the choice, for discussion:
 

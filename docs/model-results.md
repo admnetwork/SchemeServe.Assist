@@ -633,6 +633,8 @@ The reasons:
 
 E3 must run with `--effort high` to match the act route. A run with no `--effort` measures the model default `max`.
 
+Note of 2026-12-24: Nic reversed this decision, because a streamed call does not have the time limit. The two tasks send no effort again. Now a run with no `--effort` matches the act route.
+
 ## E3 runs 4 to 7, the silent drops: 2026-11-27 and 2026-11-28
 
 These runs are at the effort `high`, as the act route sends it. Each one found a fault that the next task fixed. Runs 5 to 7 have 7 cases: s7 is the transcript of a synthetic PDF page.
@@ -1308,7 +1310,7 @@ The person can see a word that is there two times. A word that is gone has no si
 | Slice 3, one view action from a request in words | GLM 5.3 with `response_format` and `strict: true`. | E5: 44/48 fields in the first run, 50/52 with the prompt fix. Every reply valid, with the right kind. Nic accepted E5 on 2026-11-26. |
 | Slice 4, one case request from words | GLM 5.3 with `response_format` and `strict: true`. Clef is not called. | E6: 30/30 on the whole request, checked, and 12/12 on the status. Clef also gives 12/12 on the status, but GLM 5.3 gives the status in the same call. Nic chose this method. |
 | Slice 5, the option for a misfit or an implicit gate | Clef, with the threshold 0.80. | E3 run 2: 23/30 right, 12/12 gates. At 0.80, 17 preselected, 16 right. Clef-flash was worse on accuracy, and preselects fewer items at each threshold from 0.60. Nic chose 0.80 on 2026-11-27. |
-| Slice 5, extract facts and map a unit | GLM 5.3 with `response_format` and `strict: true`, at the effort `high`. | E3 run 2: 7 of 24 units hit the time limit at the effort `max`. E3 high run 3: 301/322 destinations, 100% of the values right, 455/456 quotes, no time-out, p95 114 s. Derived against the cases of 2026-11-27: 305/326 and 8/8 gates. Nic chose `high` on 2026-11-27 (T9d). |
+| Slice 5, extract facts and map a unit | GLM 5.3 with `response_format` and `strict: true`, at the default effort `max` since 2026-12-24. Before, at `high`. | E3 run 2: 7 of 24 units hit the time limit at the effort `max`. E3 high run 3: 301/322 destinations, 100% of the values right, 455/456 quotes, no time-out, p95 114 s. Derived against the cases of 2026-11-27: 305/326 and 8/8 gates. Nic chose `high` on 2026-11-27 (T9d). |
 | Slice 13, speech to text | Whisper large v3 turbo with `vad_filter`, `condition_on_previous_text` false, and parts of about 28 s. | The speech probe: silence gives an empty text, and the names of the scheme come back right. The dictation probe: shorter invented text in the worst talk. The clear talk did not run with parts of 28 s. |
 | Do not use | `tools` with GLM 5.3, strict on or off. | Strict off sends nested values as text, and in E6 lists and case ids as text. Strict on hangs to the time limit. |
 
