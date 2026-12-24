@@ -4,8 +4,8 @@
 //   pnpm test:changed [--base <ref>] [--list]
 //
 // vitest finds the tests that import a changed file. It cannot see two kinds of link, so this script adds them:
-// 1. A file that is not code, such as a fixture or a CSS file. The script adds each file that names it.
-// 2. A test that reads the source tree with fs or import.meta.glob. These guards run each time.
+// 1. A file that a test or a helper reads as text, such as a fixture or a CSS file. The script adds each file that names it.
+// 2. A test that lists the source tree with readdir or import.meta.glob. These guards run each time.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { freemem } from "node:os";
@@ -14,7 +14,8 @@ import { fileURLToPath } from "node:url";
 
 const CODE = /\.(ts|tsx|mjs|js)$/;
 const TEST = /\.test\.(ts|tsx|mjs)$/;
-const READS_TREE = /readFileSync|readdirSync|readFile\(|import\.meta\.glob/;
+const LISTS_TREE = /readdir(Sync)?\(|import\.meta\.glob/;
+const READS_FILE = /readFile(Sync)?\(|\?raw/;
 // A change to one of these can change each test.
 const REACHES_ALL = new Set(["package.json", "pnpm-lock.yaml", "tsconfig.json", "vitest.config.ts", "test/no-native-canvas.ts"]);
 const MIN_FREE_MB = 3000;
@@ -24,14 +25,14 @@ const MAX_FILES = 250;
 /** Selects the files to give to `vitest related`. `sources` maps each code file of the package to its text. */
 export function selectFiles(changed, sources) {
   const all = changed.filter((file) => REACHES_ALL.has(file));
-  const files = new Set([...sources].filter(([file, text]) => TEST.test(file) && READS_TREE.test(text)).map(([file]) => file));
+  const files = new Set([...sources].filter(([file, text]) => TEST.test(file) && LISTS_TREE.test(text)).map(([file]) => file));
   for (const file of changed) {
-    if (CODE.test(file)) {
-      if (sources.has(file)) files.add(file);
-      continue;
-    }
+    const code = CODE.test(file);
+    if (code && sources.has(file)) files.add(file);
     const name = path.basename(file);
-    for (const [source, text] of sources) if (!REACHES_ALL.has(source) && text.includes(name)) files.add(source);
+    for (const [source, text] of sources) {
+      if (!REACHES_ALL.has(source) && text.includes(name) && (!code || READS_FILE.test(text))) files.add(source);
+    }
   }
   return { all, files: [...files].sort() };
 }
@@ -80,7 +81,7 @@ async function main(args) {
     console.error(`test:changed: only ${free} MB of memory is free. No test ran. Try again later, or use run-heavy.sh.`);
     return 75;
   }
-  const workers = process.env.VITEST_MAX_WORKERS ?? "3";
+  const workers = process.env.VITEST_MAX_WORKERS ?? "4";
   const vitest = path.join(root, "node_modules/vitest/vitest.mjs");
   const run = spawnSync(process.execPath, [vitest, "related", "--run", `--maxWorkers=${workers}`, ...files], { cwd: root, stdio: "inherit" });
   return run.status ?? 1;

@@ -8,12 +8,12 @@ const sources = new Map([
   ["test/bundle.ts", 'import set from "./fixtures/set.json?raw";'],
   ["src/guard.test.ts", 'const files = import.meta.glob("./**/*.ts");'],
   ["vitest.config.ts", "css: { include: [/parts.css/] }"],
-  ["scripts/reader.mjs", 'readFileSync("x");'],
+  ["src/reader.test.ts", 'readFileSync("src/a.ts");'],
 ]);
 
 describe("selectFiles", () => {
-  it("gives a changed code file to vitest, and always adds the tests that read the tree", () => {
-    expect(selectFiles(["src/a.ts"], sources)).toEqual({ all: [], files: ["src/a.ts", "src/guard.test.ts"] });
+  it("gives a changed code file to vitest, and adds the tests that list the tree or read the file as text", () => {
+    expect(selectFiles(["src/a.ts"], sources)).toEqual({ all: [], files: ["src/a.ts", "src/guard.test.ts", "src/reader.test.ts"] });
   });
 
   it("adds each file that names a changed fixture or CSS file", () => {
