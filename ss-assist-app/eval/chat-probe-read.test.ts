@@ -149,6 +149,46 @@ describe("ChatRead", () => {
     expect(readAll([chunk({ role: "assistant", content: null, refusal: null, tool_calls: [], reasoning_content: "" }), chunk({}, "stop"), usage, ": ping\n\n", "event: x\nid: 1\n\n"]).unknown).toEqual([]);
   });
 
+  // The exact shape of the parts that GLM 5.3 sent in the smoke run of 2026-12-24. The text and the ids are made up.
+  it("reads the parts of GLM 5.3: both reasoning fields once, calls by index, and the total in the last part", () => {
+    const usage = (prompt: number, completion: number) => ({ prompt_tokens: prompt, completion_tokens: completion, total_tokens: prompt + completion, prompt_tokens_details: { cached_tokens: 0 }, neurons: 2.4 });
+    const event = (value: object) => `data: ${JSON.stringify(value)}\n\n`;
+    const head = { id: "chatcmpl-1", object: "chat.completion.chunk", created: 1798000000, model: "@cf/zai-org/glm-5.3" };
+    const glm = (delta: object, completion: number, end: object = { finish_reason: null, token_ids: null }) =>
+      event({ ...head, choices: [{ index: 0, delta, logprobs: null, ...end }], usage: usage(0, completion), p: "abc123" });
+    const result = readAll([
+      event({ ...head, choices: [{ index: 0, delta: { role: "assistant", content: "" }, logprobs: null, finish_reason: null }], usage: usage(600, 0), prompt_token_ids: null, prompt_text: null, p: "abc" }),
+      glm({ reasoning: "Two reads.", reasoning_content: "Two reads." }, 3),
+      glm({ content: "I will", reasoning: " Go.", reasoning_content: " Go." }, 4),
+      glm({ content: " read both." }, 3),
+      glm({ tool_calls: [{ id: "tool-a", type: "function", index: 0, function: { name: "read_page" } }] }, 5),
+      glm({ tool_calls: [{ index: 0, function: { arguments: '{"name": "Premises"}' } }] }, 6),
+      glm({ tool_calls: [{ id: "tool-b", type: "function", index: 1, function: { name: "search_rules" } }] }, 6),
+      glm({ tool_calls: [{ index: 1, function: { arguments: '{"text": "thatched"}' } }] }, 6, { finish_reason: "tool_calls", stop_reason: 154829, token_ids: null }),
+      event({ ...head, choices: [], usage: usage(0, 0), p: "abc" }),
+      event({ response: "", usage: usage(600, 33) }),
+      "data: [DONE]\n\n",
+    ]);
+    expect(result).toMatchObject({
+      text: "I will read both.",
+      textParts: 2,
+      reasoningChars: "Two reads. Go.".length,
+      reasoningFields: ["reasoning_content", "reasoning"],
+      toolCalls: [
+        { id: "tool-a", name: "read_page", arguments: '{"name": "Premises"}', pieces: 2, valid: true },
+        { id: "tool-b", name: "search_rules", arguments: '{"text": "thatched"}', pieces: 2, valid: true },
+      ],
+      finishReason: "tool_calls",
+      tokens: { promptTokens: 600, cachedPromptTokens: 0, completionTokens: 33 },
+      usageInLastPart: true,
+      done: true,
+      unknown: [],
+      unparsed: 0,
+    });
+    expect(result.first).toMatchObject({ part: at(10), reasoning: at(20), text: at(30), toolCall: at(50) });
+    expect(result.lastText).toEqual(at(40));
+  });
+
   it("lists each different shape once, with its count and its first part", () => {
     const { shapes } = readAll([chunk({ content: "a" }), chunk({ content: "b" }), chunk({}, "stop")]);
     expect(shapes).toEqual([

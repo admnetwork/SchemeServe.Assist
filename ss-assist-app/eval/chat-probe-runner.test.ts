@@ -186,6 +186,15 @@ describe("runProbe", () => {
     expect(new Set(records().map((record) => record.id)).size).toBe(18);
   });
 
+  it("continues a run of one round with the later rounds only", async () => {
+    const { deps, bodies, records } = fake();
+    await runProbe(parseProbeArgs(["--runs", "1"]), OUT, deps);
+    expect(bodies).toHaveLength(18);
+    await runProbe(parseProbeArgs([]), OUT, deps);
+    expect(records().slice(18).every((record) => record.run > 1)).toBe(true);
+    expect(bodies).toHaveLength(18 + 4 * 15);
+  });
+
   it("stops a call at its own time limit and records what arrived", async () => {
     const { deps, records } = fake((body, call) => (call === 1 ? "hang" : replyOf(body)));
     await runProbe({ ...parseProbeArgs(["--smoke"]), limitMs: 10 }, OUT, deps);
@@ -244,6 +253,46 @@ describe("summarise", () => {
     const apart = await ask(1_000, 3_500);
     expect(apart.answer).toBe("yes");
     expect(apart.evidence).toContain("2.500 s");
+  });
+
+  const reasoningPart = (atMs: number) => part(atMs, { choices: [{ delta: { reasoning_content: "Hm" } }] });
+
+  it("does not say that the text arrives live when only the reasoning streams, and gives the time of the text for each effort", async () => {
+    const ask = async (texts: number[]) => {
+      const answer = [reasoningPart(100), reasoningPart(3_000), ...texts.map((atMs, index) => textPart(atMs, "Word ", index === texts.length - 1 ? "stop" : null)), usagePart(9_000)];
+      const { deps } = fake((body) => (body.scenario === "answer" ? answer : replyOf(body)));
+      return runProbe(parseProbeArgs(["--runs", "1"]), OUT, deps);
+    };
+    const together = await ask([8_000, 8_002]);
+    expect(together.questions.textLive.answer).toBe("no");
+    expect(together.groups.find((group) => group.scenario === "answer" && group.effort === "low")!.worker).toMatchObject({ spanMs: { median: 8_900 }, textSpanMs: { median: 2 } });
+    expect((await ask([8_000])).questions.textLive.answer).toBe("no");
+    const apart = await ask([4_000, 5_000, 6_250]);
+    expect(apart.questions.textLive.answer).toBe("yes");
+    for (const effort of ["max", "high", "low"]) expect(apart.questions.textLive.evidence).toContain(`${effort}: 2.250 s`);
+    expect(summaryText(apart)).toContain("- Does the text arrive live with tools on offer? yes.");
+  });
+
+  it("does not answer the live text question from a smoke run", async () => {
+    const { deps } = fake();
+    expect((await runProbe(parseProbeArgs(["--smoke"]), OUT, deps)).questions.textLive.answer).toBe("not measured");
+  });
+
+  it("does not count a call with no name or with broken arguments in several calls", async () => {
+    const piece = (name: string, args: string) => ({ index: name === "read_page" ? 0 : 1, id: `id-${name}`, function: { name, arguments: args } });
+    const ask = async (name: string, args: string) => {
+      const calls = part(200, { choices: [{ delta: { tool_calls: [piece("read_page", '{"name":"Premises"}'), piece(name, args)] }, finish_reason: "tool_calls" }] });
+      const { deps } = fake(() => [textPart(100, "I look."), calls, usagePart(300)]);
+      return (await runProbe(parseProbeArgs(["--smoke"]), OUT, deps)).questions.textAndSeveralCalls.answer;
+    };
+    expect(await ask("search_rules", '{"text":"thatched"}')).toBe("yes");
+    expect(await ask("", '{"text":"thatched"}')).toBe("not proven");
+    expect(await ask("search_rules", '{"text":')).toBe("not proven");
+  });
+
+  it("does not take the token counts of one part, with no prompt tokens, for the total", async () => {
+    const { deps } = fake(() => [textPart(100, "Hi", "stop"), part(200, { choices: [], usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 } })]);
+    expect((await runProbe(parseProbeArgs(["--smoke"]), OUT, deps)).questions.usageInLastPart.answer).toBe("no");
   });
 
   it.each(["HX-417", "HX\u2011417", "HX\u2013417"])("finds the approval code written as %s", async (code) => {
