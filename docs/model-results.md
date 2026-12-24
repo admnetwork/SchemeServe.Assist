@@ -958,27 +958,35 @@ The model, the method, and the specification are the same as in run 4. The promp
 
 ### Run 5 against the answer key
 
-An agent scored the saved replies on 2026-12-24 with `pnpm eval:e4:score`, with no model call. The key is a draft that no expert approved, and it has no pass marks. `ss-assist-app/eval/e4/README.md` gives the rules of each measure.
+An agent scored the saved replies on 2026-12-24 with `pnpm eval:e4:score`, with no model call. The key is a draft that no expert approved, and it has no pass marks. `ss-assist-app/eval/e4/README.md` gives the rules of each measure. Each total comes from the key.
 
-| Measure | Result | What fails |
+| Measure | Result | What does not pass |
 |---|---|---|
-| Built | 62 / 62 | |
+| Built | 60 / 62 | Q4 and CL2 are "to check". |
 | Type | 61 / 62 | P30, the claims details of a property. The specification asks for a table, and the build has a text box. |
 | Options | 8 / 8 | |
-| Columns of the claims table | 7 / 7 | |
-| Required | 47 / 47 | The scorer did not judge 11 more questions, because their condition is wrong. |
+| Columns of the claims tables | 7 / 8 | P30. Not judged, because its type is wrong. |
+| Required | 47 / 58 | Q3, P11, P14, P15, P17 to P22, and P25. Not judged, because their condition is wrong. |
 | Condition | 0 / 13 | Q3, P11, P14, P15, P17 to P22, P25, P30, and CL2. None has a trigger. |
 | Always shown | 49 / 49 | |
 | Place | 61 / 62 | C8, accidental damage. The specification says that it applies per property, and the build asks one time for the policy. |
-| Missing, with a reason or with none | 0 and 0 | |
+| Missing | 0 | |
 | Invented | 0 | |
 | Left out by a rule | 1, with a reason | Q8, the broker name. |
 
+The two questions to check:
+
+| Ref | Expected | Built |
+|---|---|---|
+| Q4 | Correspondence address | Correspondence address (may differ from the property address) |
+| CL2 | Claims table | Claims |
+
 - The conditions are the one large gap. No operation could add a trigger in this run. Task 31 adds them.
+- An expert decides the two questions to check. The note of Q4 in the specification is "May differ from property address", without "the".
 - P30 and C8 depend on open questions of the key. Nic or Ben decides them.
-- 61 of the 62 matches have the exact text of the specification, without the notes in brackets. The other one is the claims table, with the text "Claims".
-- The first version of the scorer did not match that table, and it gave 61 of 62 for "Built". The word "table" in the specification tells the type, so the scorer now takes it from the type.
+- Each of the 8 lists has the right answers, but 24 of the labels are names, such as `BlockOfFlats` for "Block of flats". The question editor shows `key` as the label. The scorer reports these labels, and no measure counts them. Find out what the broker sees before you accept them.
 - The build has the page of the covers after the page of the properties. When P20 to P22 depend on the covers, they stay hidden until the person answers the later page. No measure checks this.
+- An earlier version of the scorer gave 62 of 62 for "Built" and 47 of 47 for "Required". A review found that it also gave a full score to wrong builds. It accepted a question with the opposite meaning, and its totals became smaller with the build. Do not use those results.
 
 ### The calls of run 5
 

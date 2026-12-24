@@ -1,6 +1,6 @@
 // The review sheet of the answer key: answer-key.md for the expert, in plain English.
 
-import { ANSWER_KEY, KEY_APPROVAL, OPEN_QUESTIONS, SUPPORTED_QUESTIONS, type KeyItem, type Place, type ShowWhen } from "./answer-key";
+import { ANSWER_KEY, KEY_APPROVAL, NOT_CHECKED, OPEN_QUESTIONS, SUPPORTED_QUESTIONS, type KeyItem, type Place, type ShowWhen } from "./answer-key";
 
 // The labels of the SchemeServe editor for the types of the key.
 const LABELS: Readonly<Record<string, string>> = {
@@ -47,7 +47,7 @@ function rowOf(item: KeyItem): string {
   const cells = item.leftOutByRule
     ? ["Left out by a rule of Assist, with a reason", "", "", "", ""]
     : [typesOf(item), optionsOf(item), requiredOf(item), conditionOf(item), item.places.map((place) => PLACES[place]).join(", or ")];
-  return `| ${[item.ref, item.text, ...cells].join(" | ")} |`;
+  return `| ${[item.ref, [item.text, ...(item.accepted ?? []).map((wording) => `Also: ${wording}`)].join("<br>"), ...cells].join(" | ")} |`;
 }
 
 export function answerKeySheet(): string {
@@ -60,13 +60,16 @@ export function answerKeySheet(): string {
     "",
     "1. Read each row beside section 5 of the specification. Change each cell that is wrong.",
     "2. Answer the open questions.",
-    "3. Set the pass mark of each measure. `README.md` lists the measures.",
+    "3. Read the wordings that a report gives as \"to check\". Tell the agent which ones you accept.",
+    "4. Set the pass mark of each measure. `README.md` lists the measures.",
     "",
     "`answer-key.ts` holds the key, and a test makes this page from it. Write your changes here or in a message. An agent then changes the key.",
     "",
-    "## The requirements",
+    "## The wording",
     "",
-    "The key does not check form names, page titles, or the order of the questions. The specification does not give them.",
+    "A question counts as built only when it has the text of the specification, or a wording that you accept. The note of its row can follow in brackets. A question with other words gets the state \"to check\", because the words can hide another meaning. An accepted wording goes in the list `accepted` of the requirement, and this page then shows it.",
+    "",
+    "## The requirements",
     "",
     "| Ref | Question | Accepted type | Options | Required | Condition | Place |",
     "|---|---|---|---|---|---|---|",
@@ -74,11 +77,15 @@ export function answerKeySheet(): string {
     "",
     "## Open questions",
     "",
-    "The key uses the suggested answer until the expert gives another one.",
+    "The key uses the suggested answer until the expert gives another one. The first questions have the most effect on the score. A question keeps its number.",
     "",
-    "| No. | Refs | Question | Suggested answer |",
-    "|---|---|---|---|",
-    ...OPEN_QUESTIONS.map(({ refs, question, suggested }, index) => `| ${index + 1} | ${refs} | ${question} | ${suggested} |`),
+    "| No. | Refs | Question | Suggested answer | What another answer changes |",
+    "|---|---|---|---|---|",
+    ...OPEN_QUESTIONS.map(({ no, refs, question, suggested, effect }) => `| ${no} | ${refs} | ${question} | ${suggested} | ${effect} |`),
+    "",
+    "## What the scorer does not check",
+    "",
+    ...NOT_CHECKED.map((text) => `- ${text}`),
     "",
     "## Questions from other sections",
     "",

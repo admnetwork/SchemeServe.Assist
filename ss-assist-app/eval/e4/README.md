@@ -9,7 +9,7 @@ E4 measures the build of a question set from a written specification. Spec: `doc
 - `build.ts` makes the input of each call and the report.
 - `score-key.ts` compares a build with the answer key. `shown.ts` tells when a question shows. `saved.ts` scores a saved run.
 - `score.ts` compares a build with the expected set.
-- `score-key.test.ts` and `score.test.ts` check the scorers. `perfect-build.ts` is a correct build for the first one. `run.test.ts` checks the run with the fake AI binding.
+- `score-key.test.ts` and `score.test.ts` check the scorers. `perfect-build.ts` is a right build for the first one. `run.test.ts` checks the run with the fake AI binding.
 
 The specification and the expected set are fake. Nic approved the commit of both on 2026-12-04. They hold no client data.
 
@@ -37,42 +37,44 @@ The key is a draft until Nic or Ben approves it. The expert reads `answer-key.md
 
 ### The measures
 
-Each measure is apart from the others. The report gives no average. It names each requirement that fails, with the reason.
+Each measure is apart from the others. The report gives no average. Each total comes from the key, so a small build cannot get a full score. A requirement that is missing, or that the scorer cannot judge, does not pass. The report names it with "not judged" and the reason.
 
 | Measure | Of | A requirement passes when |
 |---|---|---|
-| `built` | 62 | The build has a question for it. |
-| `type` | Built | The control type is an accepted one. A yes or no question can be a list with exactly Yes and No. |
-| `options` | Built lists of the correct type, at most 8 | The list has each option, and no option that the specification does not give. |
-| `columns` | 7, when the claims table has the correct type | The claims table has a column for it. One column can hold the amount paid and the amount outstanding. |
-| `required` | Built, with the exceptions below | The required flag has the value of the key. |
-| `condition` | Built conditional questions, at most 13 | The question shows for the answers of the key, and for no other answer. |
-| `alwaysShown` | The other built questions, at most 49 | No trigger can hide the question, and it shows for each quote type. |
-| `place` | Built | The question is in the policy, in each property, or in a policy table that names the property, as the key says. |
+| `built` | 62 | The build has a question with the text of the specification, or with a wording that the expert accepts. |
+| `type` | 62 | The control type is an accepted one. A yes or no question can be a list with exactly Yes and No. |
+| `options` | 8 | The list has each option, and no option that the specification does not give. |
+| `columns` | 8 | The policy claims table has a column for each of its 7 names. One column can hold the amount paid and the amount outstanding. The table of the property claims has a date, a type, or an amount. |
+| `required` | 58 | The required flag has the value of the key. |
+| `condition` | 13 | The question shows for the answers of the key, and in no other case. |
+| `alwaysShown` | 49 | No answer hides the question, and it shows for each quote type. |
+| `place` | 62 | The question is in the policy, in each property, or in a policy table that names the property, as the key says. |
 
-Four lists have no total:
+These lists have no pass mark in the key:
 
-- `missingWithReason` and `missingWithoutReason` hold the requirements that the build does not have.
-- `invented` holds each question and column that no part of the specification supports. A second copy of a question is also there.
+- `toCheck` holds each question that is possibly a requirement, with the expected text and the built text.
+- `missingWithReason` and `missingWithoutReason` hold the requirements that the build does not have. The first list shows what the build says. The sentence is for you to read, and it excuses nothing.
+- `invented` holds each question and column that no part of the specification supports. A second copy of a requirement is also there, and `copyOf` names the requirement.
 - `supported` holds each question that another section of the specification supports. It is not in the 63, so it does not count as built.
-- `leftOutByRule` holds the broker name (Q8). A rule of Assist leaves it out, so it is in no measure. The build must give the reason.
+- `propertyClaimsColumns` holds the columns of the table of the property claims. The specification does not name them.
+- `otherLabels` holds each option whose label is not the answer.
+- `leftOutByRule` holds the broker name (Q8). A rule of Assist leaves it out, so it is in no measure. It is the only question that a reason can excuse.
 
 ### The rules of the key scorer
 
-1. **Match.** The scorer matches by the text of the question. It removes a note in brackets, and it ignores case and punctuation. When no question has the text, the main words of the requirement are sufficient. `matches` in the report shows each match and its kind.
-2. **One to one.** Each question matches at most one requirement. The order of the questions, the page titles, and the form names have no effect.
-3. **Claims.** Two pairs of requirements have almost the same words: P29 with CL1, and P30 with CL2. The place separates them. A column of the property table never matches the policy claims table (CL2). A policy table with no property column never matches the claims of a property (P30).
-4. **Condition.** The scorer reads the triggers of the built set, not the reply of the model. It tries each answer of the questions that control the item. So a Hide trigger, a list of answers, or a trigger of the page can also be correct. A condition also fails when the question that controls it is not built.
-5. **Required, for a conditional question.** The flag must be true, because the specification requires the answer when the question applies. The scorer judges it only when the condition is correct. With no correct condition, no value is correct. A required question stops a quote to which it does not apply, and an optional one lets the person leave it empty. The condition measure holds that fault, and `requiredNotJudged` names the question.
-6. **Required, for other questions.** The specification does not decide the flag of the two claims tables, CL3, and CL4. So this measure leaves them out.
-7. **Reason.** A section that is not used, not built, or failed gives its reason for each of its requirements. For a built section, one sentence of `notBuilt` must name the requirement. The model also names a question when it explains a rule. So read each sentence in `missingWithReason`.
+1. **Wording.** The text must be that of the specification. Case and punctuation have no effect. The note of the same row can follow in brackets. A question that has only the main words of a requirement gets the state "to check". The main words do not show an opposite: "Has cover been declined?" and "Has cover not been declined?" have the same ones. Other text in brackets also gives "to check".
+2. **Accept a wording.** The expert reads `toCheck`. To accept a wording, add it to the list `accepted` of the requirement in `answer-key.ts`, and write the sheet again. The wording then counts as built in each run.
+3. **To check, in the other measures.** The scorer also judges the other measures of a question to check. The question can control a condition too. So one unclear wording lowers `built` only. Read these results as those of the question that the scorer found.
+4. **One to one.** Each question matches at most one requirement. The scorer takes the best total for the whole set (`assignment.ts`). The order of the questions, the page titles, and the form names have no effect.
+5. **Claims.** Two pairs of requirements have almost the same words: P29 with CL1, and P30 with CL2. The place separates them. A column of the property table never matches the policy claims table (CL2). A policy table with no property column never matches the claims of a property (P30).
+6. **Condition.** `shown.ts` tries the answers of each question that a trigger tests, for each quote type. `questionsInPlay`, the port of Core in the app, tells what shows. It tries each question with no answer, and it tries two properties. A question that shows before its control has an answer fails. When the controlling question is missing, the scorer does not judge the condition.
+7. **Hidden pages.** A question on a hidden page counts as hidden, because the person cannot see it. This is different from Core. In Core, a question whose own trigger is true stays in play on a hidden page.
+8. **Options.** SchemeServe gets `value` as the answer, and it checks that one (`SchemeServe.QuoteApi/DAL/ValidationData.cs:366` at 8274e3ec7). `key` is the label (`SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs:687`). The scorer checks `value`. A label fails only when it is another option of the list.
+9. **Required, for a conditional question.** The flag must be true, because the specification requires the answer when the question applies. The scorer judges it only when the condition is right.
+10. **Required, for other questions.** The specification does not decide the flag of the two claims tables, CL3, and CL4. So this measure leaves them out.
+11. **Reason.** A section that is not used, not built, or failed gives its reason for each of its requirements. For a built section, one sentence of `notBuilt` must have the ref or the whole text of the requirement. A sentence about a referral, a limit, or another rule does not count.
 
-The scorer does not check these points:
-
-- The order of the pages and the questions, and the names.
-- The type and the required flag of each column of a claims table. The specification does not give them.
-- What a question with no answer shows.
-- A chain of conditions, where the question that controls an item is hidden itself.
+The scorer does not check the points in the last part of `answer-key.md`, "What the scorer does not check".
 
 ### Score a saved run
 
@@ -86,7 +88,7 @@ Add `--json` for the whole score. The command applies the saved replies again wi
 
 ## The compare with the expected set
 
-This compare is information only. It is not the gate, because a correct build can have other words and names than one finished scheme.
+This compare is information only. It is not the gate, because a right build can have other words and names than one finished scheme.
 
 1. The scorer uses `compareBundles`, the compare of the product. The header of `src/domain/bundle/compare.ts` gives its match rules and the meaning of "exact".
 2. A column of a MultiPage or of a TableControl counts as a question.

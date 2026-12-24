@@ -85,6 +85,7 @@ describe("scoreKey", () => {
       place: [62, 62],
     });
     expect(score.propertyClaimsColumns).toEqual(["Property", "Date of the loss", "What happened"]);
+    expect(score.otherLabels).toEqual([]);
     expect(score.matches.every(({ by }) => by === "text")).toBe(true);
   });
 
@@ -217,6 +218,14 @@ describe("scoreKey", () => {
 
     it("fails a list whose answers are not the options", () => {
       expect(faultsAfter(optionsOf("P9", (options) => void (options[1]!.value = "2")))).toEqual({ ...NO_FAULTS, options: ["P9"] });
+    });
+
+    it("passes a label with other words than the answer, and lists it for a person", () => {
+      const set = perfectBuild();
+      optionsOf("P9", (options) => void (options[0]!.key = "NotListed"))(set);
+      const score = scoreKey(set, PERFECT_REASONS);
+      expect(faultsOf(score)).toEqual(NO_FAULTS);
+      expect(score.otherLabels).toEqual([{ ref: "P9", built: "Prop_FP9", labels: ["NotListed (answer Not listed)"] }]);
     });
 
     it("fails labels that show another option than the answer", () => {
