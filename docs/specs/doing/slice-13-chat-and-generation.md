@@ -525,7 +525,7 @@ The end-to-end test has these rules:
 - When the place of a row is not certain, the row does not count. This applies to a row that failed the proof. It also applies to the rows after a place where the text does not show the row. The place of the only row of a table is always certain. Two equal rows count, because both places expect the same values.
 - The first line gives the count of the answers that do not count. The result is good only when at least one answer counts, each of these is right, and there is no extra answer.
 - A right answer can be missing from the request, because its question is not in play or the review asks the person first. The first line gives the count of these.
-- "Yes" is not right for a tick box. The document says Yes for a tick, but Core has the text "checked" (`SchemeServe.QuoteApi/DAL/ValidationData.cs:263` and `:275`). Core does not check the value of a tick box, so it takes "Yes" with no error (`ValidationData.cs:320-359`). But a text rule compares the whole text, and a true or false rule reads "true" only (`BLL/RuleEvaluationService.cs:427` and `:315`). So a rule on the tick does not fire. The ingestion does not change "Yes" to "checked" today.
+- The ingestion changes a clear yes for a tick box to "checked", which is the text that Core has for a tick (`src/domain/ingest/tick-box.ts`). The comparison uses this stored form. The page shows the word of the ingestion, such as "Yes".
 - The comparison reads the mapping before the person changes the review.
 - It is for new business only. It is not on live, as the sample submission is not.
 

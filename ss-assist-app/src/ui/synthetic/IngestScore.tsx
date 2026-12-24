@@ -18,7 +18,6 @@ const TEXT = {
   asked: "The review asks you for this answer.",
   notSent: "Assist does not use this value by itself. The review shows it.",
   wrongDocument: "The document has this text, but no answer of the set gives it. So the document is wrong too.",
-  tick: "The document says Yes for a tick. SchemeServe knows a tick as \"checked\", and it does not read Yes as a tick.",
   apart: "These answers are not a fault of the ingestion, and they are not in the count.",
 } as const;
 
@@ -53,10 +52,7 @@ function Answer({ answer }: { answer: ComparedAnswer | ApartAnswer }) {
       {"reason" in answer ? (
         <div>{answer.reason !== "proof" ? REASON_TEXT[answer.reason] : `The document failed the check of this answer. ${answer.proof === null || answer.proof === "held" ? "" : PROOF_TEXT[answer.proof]}`}</div>
       ) : (
-        <>
-          {answer.isAsked && <div>{TEXT.asked}</div>}
-          {answer.isTickText && <div>{TEXT.tick}</div>}
-        </>
+        answer.isAsked && <div>{TEXT.asked}</div>
       )}
     </li>
   );

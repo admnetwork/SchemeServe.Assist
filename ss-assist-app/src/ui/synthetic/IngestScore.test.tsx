@@ -195,7 +195,7 @@ describe("the test of the ingestion with a made-up document", () => {
 
 describe("the result line of the test", () => {
   const base = { label: "Roof", known: ["Slate"], given: [{ value: "Slate", quote: "Roof: Slate", isSent: true }], stated: "Roof: Slate" };
-  const right: ComparedAnswer = { ...base, state: "right", isAsked: false, isTickText: false };
+  const right: ComparedAnswer = { ...base, state: "right", isAsked: false };
   const apart: AnswerComparison["apart"][number] = { ...base, reason: "proof", proof: "wrong" };
   const extra = { label: "Trade", given: base.given, isInDocument: false };
   const lineOf = (comparison: AnswerComparison | "none") => {
