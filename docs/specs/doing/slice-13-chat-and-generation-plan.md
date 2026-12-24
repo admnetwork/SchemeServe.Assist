@@ -309,20 +309,20 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** The walking skeleton. With no case open, the composer sends to the chat. The reply streams into the conversation, and each tool call shows as one line that opens. The first read tool gives the question set. The old senders stay for the other views until Tasks 16 and 17. Local dev and dev have the chat. A build flag keeps it off on other environments until Checkpoint B3.
 
 **Acceptance criteria:**
-- [ ] The request is "Open the scheme X and tell me what it asks about the roof". Assist finds the scheme, opens it, reads the questions, and answers.
-- [ ] Stop ends the turn and keeps the text so far. Continue goes on after a pause.
-- [ ] The Markdown shows paragraphs, lists, bold text, code, and tables only. An image, raw HTML, and a link show as plain text.
-- [ ] A typed "yes" beside an open proposal writes nothing.
-- [ ] A test proves that the chat opens a scheme with GET calls only. It takes no edit lock.
-- [ ] After Stop, or a new message during a pause, each tool call in the history has a result.
-- [ ] The tests of `useComposerSender` show which sender each scheme state gets, also with a note. The composer is busy while a turn runs.
-- [ ] A tool accepts a whole number as text, for example `"123"`. GLM 5.3 sent ids as text in E6. The tool still refuses each other wrong type. A later tool accepts a boolean or a list as JSON text in the same way.
-- [ ] While only reasoning comes, the chat shows that Assist is thinking, with the time so far. Stop works in that time.
+- [x] The request is "Open the scheme X and tell me what it asks about the roof". Assist finds the scheme, opens it, reads the questions, and answers.
+- [x] Stop ends the turn and keeps the text so far. Continue goes on after a pause.
+- [x] The Markdown shows paragraphs, lists, bold text, code, and tables only. An image, raw HTML, and a link show as plain text.
+- [x] A typed "yes" beside an open proposal writes nothing.
+- [x] A test proves that the chat opens a scheme with GET calls only. It takes no edit lock.
+- [x] After Stop, or a new message during a pause, each tool call in the history has a result.
+- [x] The tests of `useComposerSender` show which sender each scheme state gets, also with a note. The composer is busy while a turn runs.
+- [x] A tool accepts a whole number as text, for example `"123"`. GLM 5.3 sent ids as text in E6. The tool still refuses each other wrong type. A later tool accepts a boolean or a list as JSON text in the same way.
+- [x] While only reasoning comes, the chat shows that Assist is thinking, with the time so far. Stop works in that time.
 
 **Verification:**
-- [ ] `useChat.test.tsx` and `Markdown.test.tsx` pass.
+- [x] `useChat.test.tsx` and `Markdown.test.tsx` pass.
 - [ ] Manual check by Nic in `pnpm dev`.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 7, Task 8, Task 9
 
@@ -457,6 +457,7 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] The before and after values come from the record. The `Confirm` path does not change.
 - [ ] When a case or a submission was in the context, the proposal says so above `Confirm`.
 - [ ] The scheme edit task gets the words of the person, and not a summary by the model.
+- [ ] The temporary choice "Ask" or "Change the scheme" of Task 10 is gone.
 
 **Verification:**
 - [ ] The proposal tests pass.
