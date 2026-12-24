@@ -1,4 +1,4 @@
-import type { Disposition, Mapping } from "../../src/domain/ingest/facts";
+import { foldWhiteSpace, type Disposition, type Mapping } from "../../src/domain/ingest/facts";
 import { findPersonal, type ModelItem } from "../../src/domain/privacy/find";
 import { dateOf } from "../../src/domain/privacy/made-up-values";
 import { cleanCopy, readSource, reviewValues, type CleanCopy } from "../../src/domain/privacy/replace";
@@ -86,8 +86,12 @@ export function perfectAnswers(item: Pick<E3Case, "facts">, made: CleanCase): Pe
     const given = typeof value === "string" ? change(value) : Object.fromEntries(Object.entries(value).map(([part, text]) => [part, change(text)]));
     if (JSON.stringify(given) !== JSON.stringify(value)) score.changed += 1;
     const cleanQuote = inCopy(made, quote, start);
+    // A model gives text of the quote as the value of a fact. An answer that needs a step more, such as Yes, is not in the quote.
+    const text = typeof given === "string" ? given : Object.values(given).join(" ");
+    const isInQuote = foldWhiteSpace(quote) !== made.back.restore({ facts: [{ id: "fact-1", topic: "submission", label, value: text, source: "submission", quote: cleanQuote }], dispositions: [] }).mapping.facts[0]!.value;
+    const factValue = isInQuote ? text : cleanQuote;
     const { mapping } = made.back.restore({
-      facts: [{ id: "fact-1", topic: "submission", label, value: typeof given === "string" ? given : Object.values(given).join(" "), source: "submission", quote: cleanQuote }],
+      facts: [{ id: "fact-1", topic: "submission", label, value: factValue, source: "submission", quote: cleanQuote }],
       dispositions: [{ factId: "fact-1", state: "mapped", destination: destination as never, value: given, conversion: label }],
     });
     const answer = mapping.dispositions[0]!;

@@ -249,6 +249,18 @@ describe("an answer that its quote does not hold", () => {
     expect(one(back, "Construction: timber frame", "timber frame", mapped("Yes", "The frame is timber")).answer.value).toBe("Yes");
   });
 
+  it("keeps a reason with a number of the question, which is no made-up number", () => {
+    expect(one(back, "Occupation: baker", "baker", mapped("No", "Not over 65")).answer).toMatchObject({ value: "No", conversion: "Not over 65" });
+  });
+
+  it("keeps a Yes or a No that the model read from a tick box of the quote", () => {
+    const { back: other } = made("Proposer: Jane Penworth\n| Good repair | X | |\nListed building [ ]\nGood access", [jane], JANE);
+    expect(one(other, "| Good repair | X | |", "Yes").answer.value).toBe("Yes");
+    expect(one(other, "Listed building [ ]", "No", mapped("Yes", "Not listed")).answer.value).toBe("Yes");
+    expect(isOpen(one(other, "| Good repair | X | |", "London"))).toBe(true);
+    expect(isOpen(one(other, "Good access", "Yes"))).toBe(true);
+  });
+
   it("does not read a plain number of six digits as a date only", () => {
     const { back: other } = made("Proposer: Jane Penworth\nSum insured 121200", [jane], JANE);
     expect(one(other, "Sum insured 121200", "121200").answer.value).toBe("121200");

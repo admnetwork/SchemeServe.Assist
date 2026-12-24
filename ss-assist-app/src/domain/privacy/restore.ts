@@ -1,6 +1,7 @@
 import { provenConversion } from "../ingest/conversions";
 import { fileSections, sectionAt } from "../ingest/file-bundle";
 import { foldQuoteText, foldWhiteSpace, QUOTE_FOLDS, quoteLocator, quoteMatcher, quoteOfPieces, quotePieces, type Disposition, type Fact, type MappedValue, type Mapping, type PieceSpan } from "../ingest/facts";
+import { tickAnswer } from "../ingest/tick-box";
 import { fold, OTHER } from "./fold";
 import { phoneDigits } from "./forms";
 import { dateOf, writeDate } from "./made-up-values";
@@ -9,9 +10,14 @@ import { plainOf, type CleanCopy, type Edit } from "./replace";
 // The real values of a mapping of a clean copy (slice 13 Task 44). The model gets the clean text only. Code then puts the
 // real value back in each answer, from the edits of the copy. The model never does it.
 // - The place of the quote decides. Line n of the copy is line n of the original, so the edits give the original text of a quote.
-// - An answer beside a made-up value is sure only when each word of it is one of these: a whole new value with one original in
-//   the quote, or text of the quote that no edit covers. Each other answer opens, because the model can have taken it from a
-//   made-up value: "Mr" from a first name, an age from a moved date, or a region from a postcode.
+// - An answer is sure only when each word of it is one of these: a whole new value with one original in the quote, or text of the
+//   quote that no edit covers. Or code proves it from that text (conversions.ts). Each other answer opens, because the model can
+//   have taken it from a made-up value: "Mr" from a first name, an age from a moved date, or a region from a postcode. That
+//   value can also be on another line than the quote.
+// - One other answer stays: the quote has no made-up value, it holds the value of the fact, and the model changed that value, such
+//   as "thatch" to "Yes". It opens too when a number of the answer is not in the quote, or when the reason has a made-up value or
+//   a number of one that is not in the quote.
+// - A Yes or a No beside a tick box of the quote is a reading of that box. The check proves its column (tick-column.ts).
 // - An open answer gets notRestored and no value. No made-up value goes into it.
 
 const NO_REASON = "The reason of the model has a made-up value, so Assist does not show it.";
@@ -52,6 +58,9 @@ const wholeDate = (text: string): string | undefined => (WHOLE_DATE.test(text) ?
 const wholePhone = (text: string): string | undefined => (/^[+()\d\s./-]+$/.test(text) ? phoneDigits(text) : undefined);
 // A value with one of these is not the text that a person reads.
 const HAS_MARK = /[*`<>\\|\r\n]|&(?:#\w+|\w+);|%[0-9a-f]{2}/i;
+
+// A tick box of a transcript, or a cell of a table with an X only.
+const TICK_BOX = /\[[ xX]?\]|[✓✔☐☑☒]|\|\s*[xX]\s*(?=\||$)/u;
 
 // original is null when the edit gives no one value: an image, or a value in more than one piece.
 type Made = { out: string; plain: string; original: string | null };
@@ -190,19 +199,22 @@ export function restorer(original: string, copy: Pick<CleanCopy, "text" | "edits
   // Put the originals of the window in a text. isProse: the text is not an answer, so other words can stay, and a short number is no
   // new value.
   function put(text: string, { made, loose, isUnsure }: Window, isProse: boolean): string | null {
-    if (made.length === 0) return madeUpIn(text) === undefined ? text : null;
+    if (isProse && made.length === 0) return madeUpIn(text) === undefined ? text : null;
     if (isUnsure) return null;
     if (!isProse) {
       const date = wholeDate(text);
       if (date !== undefined) {
         const found = made.filter(({ out }) => wholeDate(out) === date);
         const isLoose = provenConversion("date", loose, date) !== null;
-        if (found.length === 0) return isLoose ? text : null;
-        const [first] = found;
-        const real = new Set(found.map((one) => (one.original === null ? undefined : wholeDate(one.original))));
-        const [day] = real;
-        if (isLoose || real.size !== 1 || day === undefined) return null;
-        return first!.plain === plainOf(text) ? first!.original : writeDate(day, text);
+        if (found.length === 0 && isLoose) return text;
+        // Six or eight digits can also be a plain number, so the search goes on.
+        if (found.length > 0) {
+          const [first] = found;
+          const real = new Set(found.map((one) => (one.original === null ? undefined : wholeDate(one.original))));
+          const [day] = real;
+          if (isLoose || real.size !== 1 || day === undefined) return null;
+          return first!.plain === plainOf(text) ? first!.original : writeDate(day, text);
+        }
       }
       const phone = wholePhone(text);
       const found = phone === undefined ? [] : made.filter(({ out }) => wholePhone(out) === phone);
@@ -243,7 +255,7 @@ export function restorer(original: string, copy: Pick<CleanCopy, "text" | "edits
     changes.sort((a, b) => b.start - a.start);
     let result = text;
     for (const { start, end, out } of changes) result = result.slice(0, start) + out + result.slice(end);
-    result = foldWhiteSpace(result);
+    if (changes.length > 0) result = foldWhiteSpace(result);
     return madeUpIn(result) === undefined ? result : null;
   }
 
@@ -256,6 +268,16 @@ export function restorer(original: string, copy: Pick<CleanCopy, "text" | "edits
     if (typeof value === "string") return put(value, window, false);
     const parts = Object.entries(value).map(([part, text]) => [part, text.trim() === "" ? text : put(text, window, false)] as const);
     return parts.some(([, text]) => text === null) ? null : (Object.fromEntries(parts) as Record<string, string>);
+  }
+
+  // The answer of a quote with no made-up value, when the model changed the value of the fact. Null when a number is not from the quote.
+  const madeNumbers = new Set(placed.flatMap(({ out }) => tokensOf(out)).flatMap(({ key }) => (/\d/.test(key) ? [key] : [])));
+  function changedValue(value: MappedValue, conversion: string | undefined, { loose }: Window): MappedValue | null {
+    const text = typeof value === "string" ? value : Object.values(value).join(" ");
+    const there = new Set(loose.flatMap(tokensOf).map(({ key }) => key));
+    const isNew = tokensOf(text).some(({ key }) => /\d/.test(key) && !there.has(key));
+    const isFromCopy = tokensOf(conversion ?? "").some(({ key }) => madeNumbers.has(key) && !there.has(key));
+    return isNew || isFromCopy || madeUpIn(text) !== undefined ? null : value;
   }
 
   function restore(mapping: Mapping) {
@@ -288,7 +310,8 @@ export function restorer(original: string, copy: Pick<CleanCopy, "text" | "edits
       window.isUnsure = window.made.length > 0 && isAmbiguous(pieces);
       const real = spans.map(({ start, end }) => original.slice(start, end));
       const quote = quoteOfPieces(isInOriginal(real) ? real : [original.slice(spans[0]!.start, spans.at(-1)!.end)]);
-      const value = put(fact.value, window, false);
+      const isTick = window.made.length === 0 && tickAnswer(fact.value) !== null && window.loose.some((run) => TICK_BOX.test(run));
+      const value = isTick ? fact.value : put(fact.value, window, false);
       windows.set(fact.id, { window, isLost: value === null });
       if (value !== fact.value) changed.add(fact.id);
       const label = prose(fact.label, window) ?? `Fact ${fact.id.replace(/\D/g, "")}`;
@@ -301,7 +324,8 @@ export function restorer(original: string, copy: Pick<CleanCopy, "text" | "edits
       switch (disposition.state) {
         case "mapped": {
           const { conversion, ...rest } = disposition;
-          const value = valueOf(disposition.value, window);
+          const isOutside = conversion !== undefined && madeUpIn(conversion) !== undefined && put(conversion, window, true) === null;
+          const value = isOutside ? null : (valueOf(disposition.value, window) ?? (isLost || window.made.length > 0 ? null : changedValue(disposition.value, conversion, window)));
           if (value === null || JSON.stringify(value) !== JSON.stringify(disposition.value)) changed.add(disposition.factId);
           if (value === null) return { ...rest, value: "", notRestored: true };
           const text = conversion === undefined ? undefined : (prose(conversion, window) ?? NO_CONVERSION);

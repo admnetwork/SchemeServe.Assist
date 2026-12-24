@@ -15,7 +15,9 @@ describe("a clean copy of each E3 submission", () => {
     const right = scores.reduce((sum, one) => sum + one.right, 0);
     const changed = scores.reduce((sum, one) => sum + one.changed, 0);
     const open = scores.flatMap((one) => one.open.map((label) => `${one.id} ${label}`));
-    expect({ right, changed, open }).toEqual({ right: 356, changed: 22, open: [] });
+    // Each open answer is a number that its quote does not hold: a limit of 0 for "Not required", a band, and two calculations.
+    const calculated = ["e3-s1 Employers liability", "e3-s2 Employers liability", "e3-s3 Employers liability", "e3-s3 Number of tenancy agreements", "e3-s5 Employers liability", "e3-s9 Loss of rent sum insured", "e3-s9 Wageroll, property maintenance"];
+    expect({ right, changed, open }).toEqual({ right: 349, changed: 22, open: calculated });
   });
 
   it("changes each submission, and keeps its lines", () => {
