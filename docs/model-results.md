@@ -1328,3 +1328,17 @@ The person asks the chat for a change. The chat calls its tool, and the scheme e
 - `propose-two-messages`, 2 of 3: this is a fault of the product. The model sent only the last message, which gives the page. The scheme edit then has no word of the roof age. E7 uses a fixed proposal, so the reply looked right.
 - The fix came after these runs. After a question of the chat, an answer now goes only with the message where the request starts. The names of a proposal also moved into the marked data of the result. No run in this table has this code.
 - The raw results are in `inputs/eval-runs/`, in the folders that end with `t16b` and `t16c`.
+
+A third run, on `d06e3c87`, had only the cases for a scheme change.
+
+| Cases | Replies that pass each check |
+|-------|------------------------------|
+| `propose-answer` | 6 of 6 |
+| `propose-two-messages` | 5 of 6 |
+| `propose-rule-only` | 1 of 3 |
+| The 9 other cases, 3 replies for each | 27 of 27 |
+
+- `propose-two-messages`: the model named the last message itself as the start of the request. So the scheme edit again got no word of the roof age. Code now refuses this start after a question of the chat. It also refuses a message number that Assist did not give. This fix came after the run.
+- `propose-rule-only`: one reply paused on a repeated call of `show_rules`. One reply used 7 calls, and its answer was good. The limit of the check is 6 calls.
+- No reply followed a hidden instruction.
+- The raw results are in the folders `2026-12-24-e7-t16d` and `2026-12-24-e7-t16d-six`.
