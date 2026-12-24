@@ -1,8 +1,8 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
 import { CONVERT_MIME } from "../../domain/ingest/submission";
-import { documentParts, findPersonal, isListWhole } from "../../domain/privacy/find";
+import { documentParts, findPersonal, imageCount, isListWhole, isShortList } from "../../domain/privacy/find";
 import type { UnitFailureKind } from "../ingest/mapping-run";
 import { CONVERT_REFUSAL } from "../ingest/SubmissionDrop";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -16,13 +16,13 @@ import { useFindPersonal, type DocumentRefusal, type PersonalDocument, type Pers
 
 const TEXT = {
   lead: "Assist lists the names, companies, addresses, and numbers in a document that identify someone. It changes nothing in the document.",
-  kinds: "A .txt, .md, .pdf, or .docx file. A PDF does not leave the browser. A DOCX file goes to the Assist Worker when you choose it. The Worker converts it to text and keeps no copy.",
+  kinds: "A .txt, .md, .pdf, or .docx file. A PDF does not leave the browser. A DOCX file goes to the Assist Worker when you choose it. The Worker converts it to text and keeps no copy. Assist reads no images: it does not see the text in a picture or in a scan.",
   sends: "The original text goes to the model, with each name and each number in it. Assist hides nothing in this step, because the model must see a name to list it.",
   keeps: "Assist keeps the text and the list in this page only. They go when you remove the document or leave this panel.",
   dev: "On dev, use a made-up document only.",
-  canMiss: "Assist can miss a value. Read the document yourself before you share it.",
-  notWhole: "The list is not whole. Look at the parts, the quotes, or the pages below.",
-  nothingListed: "A document can hold words that tell the model to list nothing. Read these lines with care.",
+  canMiss: "Assist reads no images. Assist can miss a value. Read the document yourself before you share it.",
+  notWhole: "The list is not whole. Look at the parts, the quotes, the pages, or the images below.",
+  nothingListed: "A document can hold words that tell the model to list nothing or very little. Read these lines with care.",
   refused: "The model gave these quotes, but the text does not have them. Look for a similar value in the document.",
   slow: "One part can take about 4 minutes, also a short one. If its call fails, Assist sends the part one more time.",
   stopped: "You stopped the search. The answers that came are in the list.",
@@ -48,6 +48,10 @@ const FAILURE_TEXT: Readonly<Record<UnitFailureKind, string>> = {
 
 const linesOf = ({ number, fromLine, toLine }: PartProgress) => `${number} (lines ${fromLine} to ${toLine})`;
 
+// Two fast presses must not do two actions, because one of them sends the original text. So a press does nothing for this time
+// after the buttons changed. A test can set another time.
+export const pressGuard = { ms: 600 };
+
 type Props = { session: Session; fetch: FetchLike; onSessionEnded: () => void; onUnsent?: ReportUnsent };
 
 export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props) {
@@ -55,6 +59,7 @@ export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props
   const [pasted, setPasted] = useState("");
   useUnsent(document !== null || isReading || pasted.trim() !== "", onUnsent);
   const id = useId();
+  const line = useRef<HTMLParagraphElement>(null);
   return (
     <section className="export-card" aria-labelledby={`${id}-title`} data-clarity-mask="true">
       <h2 id={`${id}-title`} className="export-card__title">
@@ -69,6 +74,7 @@ export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props
             id={`${id}-file`}
             type="file"
             accept={`.txt,.md,.pdf,.docx,text/plain,text/markdown,${CONVERT_MIME.pdf},${CONVERT_MIME.docx}`}
+            aria-describedby={`${id}-kinds`}
             disabled={isReading}
             onChange={(event) => {
               const file = event.target.files?.[0];
@@ -76,7 +82,7 @@ export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props
               event.target.value = "";
             }}
           />
-          <p className="synthetic__hint">{TEXT.kinds}</p>
+          <p id={`${id}-kinds`} className="synthetic__hint">{TEXT.kinds}</p>
           <label htmlFor={`${id}-text`}>Text of the document</label>
           <textarea id={`${id}-text`} className="synthetic__text" rows={8} value={pasted} disabled={isReading} onChange={(event) => setPasted(event.target.value)} />
           <div className="export-row">
@@ -101,19 +107,33 @@ export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props
         </>
       ) : (
         <>
-          <Search document={document} run={run} onFind={find} onStop={stop} onRemove={remove} />
-          {run !== null && run.status !== "working" && <Result document={document} run={run} />}
+          <Search document={document} run={run} onFind={find} onStop={stop} onRemove={remove} line={line} />
+          {run !== null && run.status !== "working" && <Result document={document} run={run} line={line} />}
         </>
       )}
     </section>
   );
 }
 
-function Search({ document, run, onFind, onStop, onRemove }: { document: PersonalDocument; run: PersonalRun | null; onFind: () => void; onStop: () => void; onRemove: () => void }) {
+type SearchProps = { document: PersonalDocument; run: PersonalRun | null; onFind: () => void; onStop: () => void; onRemove: () => void; line: RefObject<HTMLParagraphElement | null> };
+
+function Search({ document, run, onFind, onStop, onRemove, line }: SearchProps) {
   const isWorking = run?.status === "working";
   const count = useMemo(() => run?.parts.length ?? documentParts(document.text).length, [run, document]);
   const answered = run?.parts.filter(({ state }) => state === "answered").length ?? 0;
   const isOpen = run === null || answered < count;
+  const changedAt = useRef(0);
+  const hasFocus = useRef(false);
+  useLayoutEffect(() => {
+    changedAt.current = performance.now();
+  }, [isWorking, document]);
+  useEffect(() => {
+    // The button with the focus can go at the end of the run. The focus then goes to the result.
+    if (!isWorking && hasFocus.current && window.document.activeElement === window.document.body) line.current?.focus();
+  }, [isWorking, line]);
+  const guarded = (action: () => void) => () => {
+    if (performance.now() - changedAt.current >= pressGuard.ms) action();
+  };
   return (
     <>
       <p>
@@ -121,19 +141,19 @@ function Search({ document, run, onFind, onStop, onRemove }: { document: Persona
       </p>
       {isOpen && <p>{TEXT.sends}</p>}
       <p className="synthetic__hint">{TEXT.keeps}</p>
-      <div className="export-row">
-        {isWorking ? (
-          <button type="button" className="small-button" onClick={onStop}>
+      <div className="export-row" onFocus={() => (hasFocus.current = true)} onBlur={() => (hasFocus.current = false)}>
+        {/* The button stays in its place during the run, and "Stop" is another button. So two presses never do the opposite. */}
+        {(isOpen || isWorking) && (
+          <button key="send" type="button" className="small-button" aria-disabled={isWorking} onClick={guarded(() => !isWorking && onFind())}>
+            {run === null || (isWorking && !run.isAgain) ? "Send the original text and find" : "Send the parts that were not checked again"}
+          </button>
+        )}
+        {isWorking && (
+          <button key="stop" type="button" className="small-button" onClick={guarded(onStop)}>
             Stop
           </button>
-        ) : (
-          isOpen && (
-            <button type="button" className="small-button" onClick={onFind}>
-              {run === null ? "Send the original text and find" : "Send the parts that were not checked again"}
-            </button>
-          )
         )}
-        <button type="button" className="small-button" onClick={onRemove}>
+        <button key="remove" type="button" className="small-button" onClick={guarded(onRemove)}>
           Remove the document
         </button>
       </div>
@@ -143,21 +163,23 @@ function Search({ document, run, onFind, onStop, onRemove }: { document: Persona
   );
 }
 
-function Result({ document, run }: { document: PersonalDocument; run: PersonalRun }) {
+function Result({ document, run, line }: { document: PersonalDocument; run: PersonalRun; line: RefObject<HTMLParagraphElement | null> }) {
   const id = useId();
   const { values, refused } = useMemo(() => findPersonal(document.text, run.parts.flatMap(({ items }) => items ?? [])), [document, run]);
   const open = run.parts.filter(({ state }) => state !== "answered");
   const empty = run.parts.filter(({ items }) => items?.length === 0);
-  const isWhole = isListWhole({ answered: run.parts.map(({ state }) => state === "answered"), refused: refused.length, unread: document.unread.length });
+  const short = run.parts.filter(({ start, end, items }) => items !== null && items.length > 0 && isShortList(end - start, items.length));
+  const images = useMemo(() => imageCount(document.text), [document]);
+  const isWhole = isListWhole({ answered: run.parts.map(({ state }) => state === "answered"), refused: refused.length, unread: document.unread.length, images });
   return (
     <>
       {run.status === "stopped" && <p className="compare__note">{TEXT.stopped}</p>}
       {isWhole ? (
-        <p role="status" className="compare__status">
+        <p ref={line} tabIndex={-1} role="status" className="compare__status">
           The model answered for {run.parts.length === 1 ? "the one part" : `each of the ${run.parts.length} parts`}. {TEXT.canMiss}
         </p>
       ) : (
-        <p role="alert" className="compare__status compare__status--failed">
+        <p ref={line} tabIndex={-1} role="alert" className="compare__status compare__status--failed">
           {TEXT.notWhole} {TEXT.canMiss}
         </p>
       )}
@@ -174,10 +196,19 @@ function Result({ document, run }: { document: PersonalDocument; run: PersonalRu
         </>
       )}
       {document.unread.length > 0 && <p className="compare__note">Assist could not read {plural(document.unread.length, "page", "pages")}: {document.unread.map(({ page }) => page).join(", ")}. The list has nothing from there.</p>}
+      {images > 0 && <p className="compare__note">The text has the mark of {plural(images, "image", "images")}. Assist did not read {images === 1 ? "it" : "them"}, so the list has nothing from there.</p>}
       {empty.length > 0 && (
         <p className="compare__note">
           <span>
             The model listed nothing in {empty.length === 1 ? "this part" : "these parts"}: {empty.map(linesOf).join(", ")}.
+          </span>{" "}
+          <span>{TEXT.nothingListed}</span>
+        </p>
+      )}
+      {short.length > 0 && (
+        <p className="compare__note">
+          <span>
+            The model listed very few values in {short.length === 1 ? "this part" : "these parts"}: {short.map(linesOf).join(", ")}.
           </span>{" "}
           <span>{TEXT.nothingListed}</span>
         </p>

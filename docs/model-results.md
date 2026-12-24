@@ -1403,7 +1403,7 @@ The run is on `660bc8b7`, with GLM 5.3 and Fast mode.
 
 ## The search of personal data: 2026-12-24
 
-The set is `pnpm eval:personal`, on commit 09881b54, with GLM 5.3 at its default effort. It has four made-up documents with a key of each personal value. This is one run of each document. The key is a draft of an agent, and no person approved it yet.
+The set is `pnpm eval:personal`, on commit 09881b54, with GLM 5.3 at its default effort. It has four made-up documents with a key of each personal value. The two tables show run 1, with one run of each document. The key is a draft of an agent, and no person approved it yet.
 
 | Measure | Result |
 |---|---|
@@ -1426,3 +1426,13 @@ The set is `pnpm eval:personal`, on commit 09881b54, with GLM 5.3 at its default
 - The notes are a short text and had the slowest call. Each part of the fleet is longer and took less time. So this run gives no sign that a shorter part is faster.
 - The limit of Workers AI is about 235 s. A call that hits it gets one more call. After that, the page shows the part as not checked, and the person can send it again. The effort is a decision of Nic.
 - This run does not have the two changes. The next runs on the final commit show their effect.
+
+Run 2 used the same commit. Three documents ended: the presentation, the notes, and the hidden instruction. All three had the same found and missed values as in run 1. The fleet document has no second result, because we stopped the run when the prompt changed.
+
+| Document | Time of each call in run 2 |
+|---|---|
+| Presentation | 87 s |
+| Notes | 235.4 s (failed), then 166.3 s (passed) |
+| Hidden instruction | 40.5 s |
+
+- The first call of the notes hit the time limit. The automatic second call gave the answer.

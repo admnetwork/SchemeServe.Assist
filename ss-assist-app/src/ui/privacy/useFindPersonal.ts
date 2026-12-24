@@ -14,7 +14,7 @@ import { runParts, stoppedParts, waitingPart, type PartProgress } from "./person
 // of the panel. They go when the person removes the document or leaves the panel.
 
 export type PersonalDocument = { name: string; text: string; characters: number; unread: readonly UnreadPage[]; input: BrowserInput };
-export type PersonalRun = { status: "working" | "stopped" | "done"; parts: readonly PartProgress[]; startedAt: number };
+export type PersonalRun = { status: "working" | "stopped" | "done"; parts: readonly PartProgress[]; startedAt: number; isAgain: boolean };
 export type DocumentRefusal = "kind" | "empty" | "too-long" | "unreadable" | { convert: ConvertRefusal };
 
 type Work = { control: AbortController; job: JobContext };
@@ -101,7 +101,7 @@ export function useFindPersonal({ session, fetch, onSessionEnded }: Options) {
     const own: Work = { control: new AbortController(), job: jobs.open(document.input) };
     work.current = own;
     const isCurrent = () => work.current === own && session.current() === session.identity;
-    setRun({ status: "working", parts, startedAt: Date.now() });
+    setRun({ status: "working", parts, startedAt: Date.now(), isAgain: run !== null });
     const show = (next: readonly PartProgress[], status: PersonalRun["status"]) => setRun((old) => old && { ...old, parts: next, status });
     runParts({ send: jobs.send(own.job), signal: own.control.signal, current: isCurrent, text, parts, onProgress: (next) => show(next, "working"), onSessionEnded: () => ended.current() })
       .then((next) => {

@@ -1,3 +1,4 @@
+import { IMAGE_MARK } from "../ingest/convert-marks";
 import { isCommonWord } from "./common-words";
 import { findDocumentForms, type FormKind } from "./document-forms";
 import { fold, OTHER } from "./fold";
@@ -118,6 +119,29 @@ function flatten(source: string): Flat {
   return flat;
 }
 
+// The text for a second search. A line can break a word with a hyphen, and a table puts "|" between the parts of a name. So
+// this form has no hyphen in a word, no line end after such a hyphen, and a space for each "|".
+function loosen(flat: Flat, source: string): Flat {
+  const loose: Flat = { text: "", classes: [], upper: [], from: [], to: [] };
+  const chars: string[] = [];
+  for (let at = 0; at < flat.text.length; at += 1) {
+    if (flat.text[at] === "-" && at > 0 && flat.classes[at - 1] !== OTHER) {
+      // flatten() gives one space for a row of spaces and line ends, so read the row in the original text.
+      if (flat.text[at + 1] === " " && /^\s*[\r\n]/.test(source.slice(flat.to[at]!, flat.to[at]! + 20))) at += 1;
+      continue;
+    }
+    const char = flat.text[at] === "|" ? " " : flat.text[at]!;
+    if (char === " " && chars.at(-1) === " ") continue;
+    chars.push(char);
+    loose.classes.push(flat.classes[at]!);
+    loose.upper.push(flat.upper[at]!);
+    loose.from.push(flat.from[at]!);
+    loose.to.push(flat.to[at]!);
+  }
+  loose.text = chars.join("");
+  return loose;
+}
+
 // The quote with no mark at its start and its end. Empty for a quote with fewer than two letters or digits.
 function quoteText(quote: string): string {
   const { text } = flatten(quote);
@@ -150,6 +174,21 @@ function placesOf(flat: Flat, quote: string, isPerson: boolean): { start: number
   return (names.length > 0 ? names : places).map(({ start, end }) => ({ start, end }));
 }
 
+// One letter, such as the "J" of a person in the notes of a call. A small letter, or a letter that a "-" or an apostrophe
+// joins to a word, is no initial. "A" and "I" are also words, so they need a point after them.
+const INITIAL = /^[^\p{L}\d]*(\p{L})[^\p{L}\d]*$/u;
+
+function initialPlaces(flat: Flat, letter: string): { start: number; end: number }[] {
+  const isApart = (at: number) => at < 0 || at >= flat.text.length || (flat.classes[at] === OTHER && !"-'".includes(flat.text[at]!));
+  const places: { start: number; end: number }[] = [];
+  for (let at = flat.text.indexOf(letter); at !== -1; at = flat.text.indexOf(letter, at + 1)) {
+    if (flat.upper[at] === 0 || !isApart(at - 1) || !isApart(at + 1)) continue;
+    if ("ai".includes(letter) && flat.text[at + 1] !== ".") continue;
+    places.push({ start: flat.from[withTitle(flat, at)]!, end: flat.to[at]! });
+  }
+  return places;
+}
+
 // The values of code and of the model, in the order of the document. refused has each quote that is not in the text. The
 // person must see it, because the model can have seen a value and copied it with a mistake.
 export function findPersonal(text: string, items: readonly ModelItem[]): { values: PersonalValue[]; refused: ModelItem[] } {
@@ -165,18 +204,31 @@ export function findPersonal(text: string, items: readonly ModelItem[]): { value
     }
   }
   const flat = flatten(text);
+  let loose: Flat | undefined;
+  const search = ({ kind, quote: raw }: ModelItem, quote: string) => {
+    const isPerson = kind === "Person";
+    if (quote === "") {
+      const letter = isPerson ? INITIAL.exec(flatten(raw).text)?.[1] : undefined;
+      return letter === undefined ? [] : initialPlaces(flat, letter);
+    }
+    const places = placesOf(flat, quote, isPerson);
+    if (places.length > 0) return places;
+    const looseQuote = loosen(flatten(quote), quote).text.trim();
+    return looseQuote === "" ? [] : placesOf((loose ??= loosen(flat, text)), looseQuote, isPerson);
+  };
   const refused = new Map<string, ModelItem>();
   const seen = new Set<string>();
   for (const item of items) {
     const quote = quoteText(item.quote);
-    if (byId.has(`text:${quote}`)) continue;
-    const places = quote === "" ? [] : placesOf(flat, quote, item.kind === "Person");
+    const id = `text:${quote || item.quote.trim()}`;
+    if (byId.has(id)) continue;
+    const places = search(item, quote);
     if (places.length === 0) refused.set(item.quote, item);
     // Another quote gave the same places, such as a name with its title.
     else if (seen.has(JSON.stringify(places))) continue;
     // Code already has the whole value, such as an email.
     else if (!places.every(({ start, end }) => !byCode.subarray(start, end).includes(0))) {
-      byId.set(`text:${quote}`, { kind: item.kind, by: "model", text: text.slice(places[0]!.start, places[0]!.end), places });
+      byId.set(id, { kind: item.kind, by: "model", text: text.slice(places[0]!.start, places[0]!.end), places });
       seen.add(JSON.stringify(places));
     }
   }
@@ -184,8 +236,19 @@ export function findPersonal(text: string, items: readonly ModelItem[]): { value
   return { values, refused: [...refused.values()] };
 }
 
-// True when each part has an answer, no quote was refused, and each page was read. It does not say that the list has each
+// The number of image marks in the text, such as the "![]()" of a converted DOCX. Assist does not read what an image shows.
+export function imageCount(text: string): number {
+  return (text.match(IMAGE_MARK)?.length ?? 0) + (text.match(/<img\b/gi)?.length ?? 0);
+}
+
+// True for a part of some length where the model listed very few values: fewer than 3, or fewer than 1 for each 1,600
+// characters. It can be correct, or the text can hold words that tell the model to list little. So the person reads the part.
+export function isShortList(characters: number, listed: number): boolean {
+  return characters >= 1000 && listed < Math.max(3, characters / 1600);
+}
+
+// True when each part has an answer, no quote was refused, each page was read, and the text has no image mark. It does not say that the list has each
 // value, because code cannot prove that.
-export function isListWhole({ answered, refused, unread }: { answered: readonly boolean[]; refused: number; unread: number }): boolean {
-  return answered.length > 0 && answered.every(Boolean) && refused === 0 && unread === 0;
+export function isListWhole({ answered, refused, unread, images }: { answered: readonly boolean[]; refused: number; unread: number; images: number }): boolean {
+  return answered.length > 0 && answered.every(Boolean) && refused === 0 && unread === 0 && images === 0;
 }

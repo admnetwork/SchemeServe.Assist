@@ -1,5 +1,5 @@
 import { fold, type Folded } from "./fold";
-import { eachDate, findForms, type Found } from "./forms";
+import { eachDate, findForms, readDate, type Found } from "./forms";
 
 // The personal data of a document that code finds by its fixed shape (slice 13 Task 42): the forms of the chat (forms.ts),
 // bank details, registration numbers, dates, and web addresses.
@@ -27,19 +27,19 @@ type Candidate = { kind: FormKind; from: number; to: number; id?: string };
 const SMALL_WORDS = "(?:(?:no|nos|number|num|nr|ref|reference|code|is|of|the|registration|registered|reg|firm)[^a-z0-9]{1,12}){0,4}";
 const labelled = (words: string, value: string) => new RegExp(`(?<![a-z0-9])(?:${words})[^a-z0-9]{0,12}${SMALL_WORDS}(${value})(?![a-z0-9])`, "g");
 
-const CURRENT_PLATE = "[a-z]{2}\\d{2} ?[a-z]{3}";
+const CURRENT_PLATE = "[a-z]{2}\\d{2}[ -]?[a-z]{3}";
 const OLD_PLATE = "[a-z]\\d{1,3} ?[a-z]{3}|[a-z]{3} ?\\d{1,3} ?[a-z]";
-const VEHICLE_WORDS = "registration|reg|vrm|vehicle|number ?plate|index";
+const VEHICLE_WORDS = "registration|reg|vrm|vehicle|van|car|lorry|number ?plate|index";
 
 // Each form with its words, in the order of its right to a place. isUpper: the text writes the letters as capitals.
 const LABELLED: readonly { kind: FormKind; form: RegExp; isUpper?: boolean }[] = [
-  { kind: "Sort code", form: labelled("sort ?code|s/c", "\\d{2}[ -]?\\d{2}[ -]?\\d{2}") },
-  { kind: "Account number", form: labelled("account|acct?|a/c", "\\d{4} ?\\d{4}|\\d{6,7}") },
+  { kind: "Sort code", form: labelled("sort ?code|s/c", "\\d{2}[ ./-]?\\d{2}[ ./-]?\\d{2}") },
+  { kind: "Account number", form: labelled("account|acct?|a/c", "\\d{4} ?\\d{4}|\\d{2}[ -]\\d{3}[ -]\\d{3}|\\d{3}[ -]\\d{5}|\\d{6,7}") },
   { kind: "BIC", form: labelled("swift(?:/bic)?|bic(?:/swift)?", "[a-z]{6}[a-z0-9]{2}(?:[a-z0-9]{3})?"), isUpper: true },
-  { kind: "VAT number", form: labelled("vat", "(?:gb ?)?\\d{3} ?\\d{4} ?\\d{2}(?: ?\\d{3})?") },
+  { kind: "VAT number", form: labelled("vat|v\\.a\\.t", "(?:gb ?)?\\d{3}[ -]?\\d{4}[ -]?\\d{2}(?:[ -]?\\d{3})?") },
   { kind: "FCA number", form: labelled("fca|frn|firm reference|financial conduct authority", "\\d{6,7}") },
   { kind: "Charity number", form: labelled("charity|charity commission", "\\d{6,7}(?:-\\d{1,2})?|sco?\\d{5,6}") },
-  { kind: "Company number", form: labelled("company|co\\.? (?:no|number|reg)|companies house|registered in (?:england(?: (?:and|&) wales)?|wales|scotland|northern ireland)|registration|registered|crn", "\\d{6,8}|[a-z]{2}\\d{6}") },
+  { kind: "Company number", form: labelled("company|co\\.? (?:no|number|reg)|companies house|registered in (?:england(?: (?:and|&) wales)?|wales|scotland|northern ireland)|registration|registered|crn", "\\d{6,8}|\\d{4} \\d{4}|[a-z]{2}\\d{6}") },
   { kind: "Passport number", form: labelled("passport", "\\d{9}|[a-z]{1,2}\\d{7}") },
   { kind: "Tax reference", form: labelled("utr|unique taxpayer(?: reference)?", "\\d{5} ?\\d{5}") },
   { kind: "Vehicle registration", form: labelled(VEHICLE_WORDS, CURRENT_PLATE) },
@@ -47,12 +47,18 @@ const LABELLED: readonly { kind: FormKind; form: RegExp; isUpper?: boolean }[] =
 ];
 
 const ALONE = (value: string) => new RegExp(`(?<![a-z0-9])(${value})(?![a-z0-9])`, "g");
-const IBAN = ALONE("[a-z]{2}\\d{2}(?: ?[a-z0-9]{4}){2,7}(?: ?[a-z0-9]{1,3})?");
+const IBAN = ALONE("[a-z]{2}\\d{2}(?:[ -]?[a-z0-9]{4}){2,7}(?:[ -]?[a-z0-9]{1,3})?");
 const CARD = /(?<![a-z0-9])[2-6]\d{3}(?:[ -]?\d{4}){2}[ -]?\d{1,7}(?![a-z0-9])/g;
 const SORT_AND_ACCOUNT = /(?<![a-z0-9-])\d{2}([ -])\d{2}\1\d{2}[^a-z0-9]{1,12}(\d{8})(?![a-z0-9])/g;
 const SORT_ALONE = /(?<![a-z0-9-])\d{2}-\d{2}-\d{2}(?![a-z0-9-])/g;
-const VAT_ALONE = ALONE("gb ?\\d{3} ?\\d{4} ?\\d{2}");
+const VAT_ALONE = ALONE("gb ?\\d{3}[ -]?\\d{4}[ -]?\\d{2}");
 const PLATE_ALONE = ALONE(CURRENT_PLATE);
+// Small letters can be normal words, such as "in10 day". So they need a vehicle word before them (LABELLED) or after them.
+const PLATE_BEFORE_WORD = new RegExp(`(?<![a-z0-9])(${CURRENT_PLATE})[^a-z0-9]{1,12}(?:${VEHICLE_WORDS})(?![a-z0-9])`, "g");
+// The chat hides a National Insurance number with spaces or "-" (forms.ts). A document can also have points.
+const INSURANCE_WITH_POINTS = ALONE("[a-z]{2}\\.\\d{2}\\.\\d{2}\\.\\d{2}\\.[a-d]");
+// Six digits, such as 010280. They are a date only beside the words for a birth.
+const SHORT_COMPACT = /(?<!\d)(\d{2})(\d{2})(\d{2})(?!\d)/g;
 const LICENCE = ALONE("[a-z9]{5}\\d[0156]\\d[0-3]\\d{2}[a-z9]{2}[a-z0-9]{3}");
 const WEBSITE = /(?<![a-z0-9@.-])(?:(?:https?:\/\/|www\.)[^\s<>"'()[\]|]{3,2000}|(?:[a-z0-9-]{1,63}\.){1,4}(?:co\.uk|org\.uk|com|org|net|uk)(?:\/[^\s<>"'()[\]|]{0,2000})?)(?![a-z0-9@])/g;
 const BIRTH = /(?<![a-z])(?:d\.? ?o\.? ?b\.?|date of birth|birth ?date|birthday|born)[^a-z0-9]{0,12}(?:(?:is|on|the)[^a-z0-9]{1,4}){0,2}$/;
@@ -82,13 +88,9 @@ function numbersOf({ text, upper }: Folded): Candidate[] {
   };
   for (const { 0: whole, index } of text.matchAll(IBAN)) {
     // The words after the number can have the same form, so try the longest text first.
-    for (let value = whole; value.includes(" ") || value === whole; value = value.slice(0, value.lastIndexOf(" "))) {
-      if (isIban(value)) {
-        found.push({ kind: "IBAN", from: index, to: index + value.length });
-        break;
-      }
-      if (!value.includes(" ")) break;
-    }
+    let value = whole;
+    while (value !== "" && !isIban(value)) value = value.slice(0, Math.max(0, value.lastIndexOf(" "), value.lastIndexOf("-")));
+    if (value !== "") found.push({ kind: "IBAN", from: index, to: index + value.length });
   }
   for (const { 0: value, index } of text.matchAll(CARD)) if (isCard(value)) found.push({ kind: "Card number", from: index, to: index + value.length });
   for (const { kind, form, isUpper = false } of LABELLED) {
@@ -105,6 +107,8 @@ function numbersOf({ text, upper }: Folded): Candidate[] {
   for (const { 0: value, index } of text.matchAll(VAT_ALONE)) found.push({ kind: "VAT number", from: index, to: index + value.length });
   for (const { 0: value, index } of text.matchAll(LICENCE)) found.push({ kind: "Driving licence number", from: index, to: index + value.length });
   for (const { 0: value, index } of text.matchAll(PLATE_ALONE)) if (isUpperAt(index, index + value.length)) found.push({ kind: "Vehicle registration", from: index, to: index + value.length });
+  for (const { 1: value, index } of text.matchAll(PLATE_BEFORE_WORD)) found.push({ kind: "Vehicle registration", from: index, to: index + value!.length });
+  for (const { 0: value, index } of text.matchAll(INSURANCE_WITH_POINTS)) found.push({ kind: "National Insurance number", from: index, to: index + value.length, id: `insurance:${plain(value)}` });
   return found;
 }
 
@@ -136,14 +140,21 @@ export function findDocumentForms(text: string): FormPlace[] {
 
   // A date with a short year is the same as a date with the whole year, when only one such date is in the text.
   const dates: { place: FormPlace; year: string; rest: string }[] = [];
+  const isBirthAt = (at: number) => BIRTH.test(folded.text.slice(Math.max(0, at - 40), at));
   eachDate(folded, ({ start, end }, { year, rest, isCompact }, at) => {
-    const isBirth = BIRTH.test(folded.text.slice(Math.max(0, at - 40), at));
+    const isBirth = isBirthAt(at);
     if (isCompact && !isBirth) return false;
     const place: FormPlace = { kind: isBirth ? "Date of birth" : "Date", start, end, id: "" };
     if (!take(place)) return false;
     dates.push({ place, year, rest });
     return true;
   });
+  for (const { 0: value, 1: day, 2: month, 3: year, index } of folded.text.matchAll(SHORT_COMPACT)) {
+    const date = isBirthAt(index) ? readDate(`${day}/${month}/${year}`) : undefined;
+    if (date === undefined) continue;
+    const place: FormPlace = { kind: "Date of birth", start: folded.from[index]!, end: folded.to[index + value.length - 1]!, id: "" };
+    if (take(place)) dates.push({ place, year: year!, rest: date.slice(5) });
+  }
   const years = new Map<string, Set<string>>();
   for (const { year, rest } of dates) if (year.length === 4) years.set(year.slice(2) + rest, (years.get(year.slice(2) + rest) ?? new Set()).add(year));
   for (const { place, year, rest } of dates) {
