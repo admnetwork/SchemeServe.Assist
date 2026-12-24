@@ -29,7 +29,7 @@ It has the pages Client Details, General Questions, Cover Details, Additional No
 5. `recordSection` gives each question its position, applies the reply to the set, and runs the checks, as in the product. A section that fails keeps the set as it was before the section.
 
 6. Code sets the required settings, and it compares the build with the checklist of the specification (`src/domain/build/spec-checklist.ts`).
-7. Each section with a fault gets one correction call, one at a time. The call has only the faults of the section, the questions that have them, and the questions that a condition can need. There are at most 2 rounds. A round that corrects nothing is the last one.
+7. Each section with a fault gets one correction call, one at a time. The call has only the faults of the section, the questions that have them, and the questions that a condition can need. There are at most 2 rounds. A round that corrects nothing is the last one. After 3 failed correction calls in a row the run stops, as the build of the product does. A second run continues with the next call.
 
 The model gets the checklist and never the answer key. Code makes the checklist from `specification.txt` only. The correction starts when each section has a result.
 

@@ -29,6 +29,8 @@ export type SchemeServeRule = {
   // - list: promptRules gives the text to the prompt of each call.
   // - numbered: the numbered rules of the prompt say it already, so the list does not repeat it.
   prompt?: "list" | "numbered";
+  // The text for the correction call, when the text for a section names a part that the reply of that call does not have.
+  correction?: string;
   // What code does.
   // - check: a fail check of the set, by its id (run-checks.ts).
   // - refuse: the parse, the schema, or the apply of the build refuses the change, or code sets the value.
@@ -143,6 +145,7 @@ export const SCHEMESERVE_RULES = [
     core: "SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:1174-1181, :1205-1231",
     calls: ["section"],
     prompt: "list",
+    correction: 'When the client can be a person or a company and the specification asks for one name, use Client.CompanyName, because it takes both kinds of name in one field.',
     code: { kind: "note" },
   },
   {
@@ -230,6 +233,7 @@ export const SCHEMESERVE_RULES = [
     core: "SchemeServe.QuoteApi/DAL/ValidationData.cs:110-113, :152-155, :673-737, BLL/InternalValidationServiceDataProcessor.cs:50-95, :395-421",
     calls: ["section"],
     prompt: "list",
+    correction: 'Set "required" to false for each column of a TableControl, because SchemeServe refuses the quote when the table has no rows. Code sets it for each other question from the specification.',
   },
   {
     id: "conditional-question",
@@ -270,6 +274,7 @@ export const SCHEMESERVE_RULES = [
     source: { file: "core", section: "Core Terminology" },
     calls: ["section"],
     prompt: "list",
+    correction: 'Do not add a question for the premium, the tax, or the commission that SchemeServe calculates for this quote, also when the specification lists it. Give a reason for its fault. When the person enters the value, such as the premium of last year, a target premium, or an agreed commission, add the question.',
   },
   {
     id: "no-total-type",
@@ -284,9 +289,10 @@ export const SCHEMESERVE_RULES = [
 export type RuleId = (typeof SCHEMESERVE_RULES)[number]["id"];
 
 // The rules of one call as text for the fixed part of its prompt. It is the same for each specification, so that cached
-// input applies.
-export function promptRules(call: RuleCall): string {
+// input applies. The correction call builds a part of a section, so it gets the rules of a section.
+export function promptRules(call: RuleCall | "correction"): string {
   const rules: readonly SchemeServeRule[] = SCHEMESERVE_RULES;
-  const own = rules.filter((rule) => rule.prompt === "list" && rule.calls.includes(call));
-  return ["How a SchemeServe person builds a question set. When the specification asks for something else, the specification wins, unless the rule says that it does not. The numbered rules win over these rules, except where a numbered rule names an exception:", ...own.map(({ text }) => `- ${text}`)].join("\n");
+  const own = rules.filter((rule) => rule.prompt === "list" && rule.calls.includes(call === "correction" ? "section" : call));
+  const texts = own.map(({ text, correction }) => (call === "correction" ? (correction ?? text) : text));
+  return ["How a SchemeServe person builds a question set. When the specification asks for something else, the specification wins, unless the rule says that it does not. The numbered rules win over these rules, except where a numbered rule names an exception:", ...texts.map((text) => `- ${text}`)].join("\n");
 }

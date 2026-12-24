@@ -2,7 +2,7 @@ import { parseControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import { conditionRecords, conditionsOf, type SpecBuild } from "./spec-build";
 import type { Checklist } from "./spec-checklist";
-import { TICK_TEXT, expectedRequired, matchesOf, type KeptReason } from "./spec-compare";
+import { TICK_TEXT, boxFieldsOf, expectedRequired, matchesOf, type KeptReason } from "./spec-compare";
 import { withConditions } from "./spec-conditions";
 
 // The change of a build that code makes from the checklist with no model call (slice 11 Task 33). Required or optional
@@ -27,7 +27,7 @@ function withFlags(set: QuestionSet, flags: ReadonlyMap<string, boolean>): Quest
   return { ...set, questionPages };
 }
 
-// Set required for each question with a certain match. The result has each change for the view, and each question that a
+// Set required for each question with a certain match, and for each tick box of a question with more than one answer. The result has each change for the view, and each question that a
 // rule of Core keeps optional. It never changes the input, and a second run changes nothing.
 //
 // recordSection makes the conditions again after each section, and it then takes the required flag from the condition that
@@ -48,6 +48,12 @@ export function setRequired(build: SpecBuild, checklist: Checklist): { build: Sp
     flags.set(built.name, expected.value);
     if (expected.value !== built.field.required) changes.push({ ...place, required: expected.value, ...(expected.value && parseControlType(built.field.controlType) === "CheckBox" ? { note: TICK_TEXT } : {}) });
     if (expected.kept !== null) kept.push({ ...place, reason: expected.kept });
+  }
+  // A person can choose only some of the answers, so each tick box of a question with more than one answer is optional.
+  for (const { item, built } of boxFieldsOf(checklist, build)) {
+    wishes.set(built.name, false);
+    flags.set(built.name, false);
+    if (built.field.required) changes.push({ sectionId: item.sectionId, itemId: item.id, name: built.name, text: built.text, required: false });
   }
   const pages = build.pages.map((page) => ({
     ...page,

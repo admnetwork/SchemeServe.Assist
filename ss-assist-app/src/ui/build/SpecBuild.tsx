@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useMemo, useRef, type Ref } from "react";
-import { MAX_ROUNDS, openFaults } from "../../domain/build/spec-correct-loop";
+import { MAX_FAILED_CALLS, MAX_ROUNDS, openFaults } from "../../domain/build/spec-correct-loop";
 import { failReasons } from "../../domain/build/acturis-result";
 import { HAND_OVER_TEXT, handOver, notInBase } from "../../domain/build/hand-over";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
@@ -22,7 +22,7 @@ import { HandOverStep, type HandOverActions } from "./HandOverStep";
 import { callFailureText } from "./spec-calls";
 import { CORRECTION_TEXT, SpecCorrection } from "./SpecCorrection";
 import { NotUsed, PlanStep, SectionText, SPEC_PLAN_TEXT, SpecReadView } from "./SpecPlan";
-import { MAX_FAILED_CALLS, type SpecBuildState, type SpecSource, type SpecWork } from "./useSpecBuild";
+import { type SpecBuildState, type SpecSource, type SpecWork } from "./useSpecBuild";
 
 // The build of a specification (slice 11 Task 22): the sections, the plan and its Confirm, the state of each section, the
 // review, and the hand-over of Task 15. The words of the model have the label "Assist says". A build that the domain code

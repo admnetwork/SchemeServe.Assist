@@ -81,7 +81,8 @@ import {
   type E3Totals,
 } from "./e3/score";
 import { refuseOtherRuns } from "./active-runs";
-import { E4_PLAN_ID, e4Calls, loadE4, nextCorrection, planBody, planOf, sectionBody, summarizeE4, type E4Summary } from "./e4/build";
+import { MAX_FAILED_CALLS } from "../src/domain/build/spec-correct-loop";
+import { E4_PLAN_ID, e4Calls, isFailedFix, loadE4, nextCorrection, planBody, planOf, sectionBody, summarizeE4, type E4Summary } from "./e4/build";
 
 export { e1PromptHash, e3PromptHash, e5PromptHash, e6PromptHash };
 
@@ -843,9 +844,12 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       if (read.ok) {
         lines = await run(e4Calls(read.plan), hash, args.configurations, lines, (id, soFar) => sectionBody(read.plan, id, soFar, input), workerHash, 1, true);
         // The correction of the faults. Each call has its own id, and its line moves the correction on.
+        let failed = 0;
         for (let fix = nextCorrection(read.plan, lines, input, isDone); fix !== null; fix = nextCorrection(read.plan, lines, input, isDone)) {
+          if (failed >= MAX_FAILED_CALLS) throw new Error(`The run stops after ${failed} failed correction calls in a row. Check the eval Worker, then run again to resume.`);
           const { id, body } = fix;
           lines = await run([{ id }], hash, args.configurations, lines, () => body, workerHash, 1, true);
+          failed = isFailedFix(lines.at(-1)!) ? failed + 1 : 0;
         }
       } else {
         io.progress(`e4: no usable plan (${read.error}), so no section call.`);

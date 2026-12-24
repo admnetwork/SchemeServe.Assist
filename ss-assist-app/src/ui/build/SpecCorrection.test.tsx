@@ -86,7 +86,7 @@ it("lets the person try again when a fault has no reason, and says which correct
     return tries <= 2 ? sectionReply(correction({ questions: body.section.title.startsWith("2") ? [version("AlarmType", "Alarm type", "DropDown")] : [] })) : good(body);
   });
   await finished();
-  expect(screen.getByRole("list", { name: CORRECTION_TEXT.open }).textContent).toContain(CORRECTION_TEXT.noReason);
+  expect(screen.getByRole("list", { name: CORRECTION_TEXT.open }).textContent).toContain(CORRECTION_TEXT.causes["no-reason"]);
   expect(items(CORRECTION_TEXT.notUsed).join()).toContain("2. Alarm");
   fireEvent.click(screen.getByRole("button", { name: CORRECTION_TEXT.again }));
   await waitFor(() => expect(items(CORRECTION_TEXT.changed).join()).toContain("Monitored"));
@@ -170,6 +170,6 @@ it("uses the text of a question and not its form name, in the faults and in the 
 
 it("explains a system name that SchemeServe keeps", () => {
   const body = rows("K1 | Kennel name | Text | Yes | ");
-  showState(reply(startCorrections(kennel({ operations: [q("Fax", "Fax line")] }), checklistOf(body)), { operations: [q("Quote", "Kennel name")] }), body);
-  expect(items(CORRECTION_TEXT.notUsed).join()).toContain('SchemeServe keeps the system name "Quote" for its own use, so "Kennel name" cannot have it.');
+  showState(reply(startCorrections(kennel({ operations: [q("Fax", "Fax line")] }), checklistOf(body)), { operations: [q("ClientName", "Kennel name")] }), body);
+  expect(items(CORRECTION_TEXT.notUsed).join()).toContain('SchemeServe keeps the system name "ClientName" for its own use, so "Kennel name" cannot have it.');
 });

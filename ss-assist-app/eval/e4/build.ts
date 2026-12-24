@@ -99,6 +99,9 @@ function correctionOf(line: E1Line): CorrectionOutcome {
   return parsed.ok ? { reply: parsed.reply } : { failure: "unreadable" };
 }
 
+// True for a correction call that failed. The run stops after MAX_FAILED_CALLS of them in a row, as the build of the product.
+export const isFailedFix = (line: E1Line): boolean => "failure" in correctionOf(line) && (line.refusal !== undefined || line.error !== undefined);
+
 const timeOf = ({ attemptDurationsMs, durationMs }: E1Line) => (attemptDurationsMs.length > 0 ? attemptDurationsMs.reduce((sum, value) => sum + value, 0) : (durationMs ?? 0));
 
 // The correction so far, with the functions of the product. It starts after the lines of the sections, and code sets

@@ -242,10 +242,10 @@ describe("an invented question", () => {
 describe("a reason", () => {
   const checklist = checklistOf(rows("K1 | Kennel name | Text | Yes | ", "K2 | Number of dogs | Number | Yes | "));
 
-  it("stays with its fault, and a reason for a corrected or an unknown fault has no effect", () => {
+  it("stays with its fault, and a reason for an unknown fault has no effect", () => {
     const result = correct(checklist, kennel({ operations: [q("Dogs", "Number of dogs")] }), {
       questions: [version("Dogs", "Number of dogs", "Number")],
-      reasons: [{ fault: "missing:section-1/item:1", reason: " The case has the name. " }, { fault: "type:section-1/item:2", reason: "Done." }, { fault: "type:other", reason: "What?" }],
+      reasons: [{ fault: "missing:section-1/item:1", reason: " The case has the name. " }, { fault: "type:other", reason: "What?" }],
     });
     expect(result.reasons).toEqual([{ fault: "missing:section-1/item:1", reason: "The case has the name." }]);
   });

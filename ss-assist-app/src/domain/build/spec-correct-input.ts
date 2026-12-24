@@ -16,8 +16,9 @@ import { contentWords } from "./spec-texts";
 // set, and it gets the text of a question with no fault only when a condition can need that question.
 
 type Test = { test: ConditionTest; answers: string[] };
-// conditions show this question, and controls are the conditions of other questions on this one.
-export type FaultyQuestion = { name: string; text: string; type: string; options: string[]; conditions: ({ question: string } & Test)[]; controls: ({ show: string } & Test)[] };
+// conditions show this question, and controls are the conditions of other questions on this one. otherConditions are the
+// conditions of such a question on the other questions, because each one also shows it.
+export type FaultyQuestion = { name: string; text: string; type: string; options: string[]; conditions: ({ question: string } & Test)[]; controls: ({ show: string; otherConditions: ({ question: string } & Test)[] } & Test)[] };
 export type ControlQuestion = { name: string; text: string; type: string; options: string[] };
 // question is the form name of the question with the fault, or null for a missing question.
 export type CorrectionInput = {
@@ -97,7 +98,12 @@ export function correctionInput(build: SpecBuild, checklist: Checklist, section:
       return {
         ...shown(found),
         conditions: records.filter(({ target }) => target === name).map(({ question, test, answers }) => ({ question, test, answers: [...answers] })),
-        controls: records.filter(({ question }) => question === name).map(({ target, test, answers }) => ({ show: target, test, answers: [...answers] })),
+        controls: records.filter(({ question }) => question === name).map(({ target, test, answers }) => ({
+          show: target,
+          test,
+          answers: [...answers],
+          otherConditions: records.filter((other) => other.target === target && other.question !== name).map((other) => ({ question: other.question, test: other.test, answers: [...other.answers] })),
+        })),
       };
     }),
     controls: fields.filter((one) => controls.has(one.name) && !isMultiRow(one.field.controlType)).map(shown),

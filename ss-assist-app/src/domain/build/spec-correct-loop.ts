@@ -1,9 +1,10 @@
 import type { SpecBuild } from "./spec-build";
 import type { Checklist } from "./spec-checklist";
-import { compareBuild } from "./spec-compare";
+import type { Question, TableColumn } from "../question-set/types";
+import { compareBuild, type Fault } from "./spec-compare";
 import { applyCorrection, faultId, sendableFaults, type CorrectionChange, type CorrectionReply, type NotKept, type Refused } from "./spec-correct";
 import { correctionInput, type CorrectionInput } from "./spec-correct-input";
-import { faultWords } from "./spec-fault-words";
+import { faultWords, withoutNames } from "./spec-fault-words";
 import { setRequired, type RequiredChange, type RequiredKept } from "./spec-required";
 import type { SpecSection } from "./spec-sections";
 
@@ -20,6 +21,10 @@ import type { SpecSection } from "./spec-sections";
 // The first round corrects a section with the set of that time. The second round corrects what needed the correction of a
 // later section. A fault that is left after two tries is for the person.
 export const MAX_ROUNDS = 2;
+
+// A run of calls stops after this count of calls in a row that failed, in the browser and in E4. The cause is then probably
+// not the section, and one call can take almost 4 minutes.
+export const MAX_FAILED_CALLS = 3;
 
 export type CorrectionFailure = "call-failed" | "unreadable";
 export type CorrectionCall = {
@@ -40,45 +45,77 @@ export type CorrectionState = {
   // The sections that had a call in the round, and if one of these calls corrected a fault.
   done: string[];
   progress: boolean;
-  // The reason of the model for each fault that it did not correct, by faultId. Such a fault does not go again.
-  answers: Readonly<Record<string, string>>;
+  // The reason of the model for each fault that it did not correct, by faultId. seen is the state of the questions that
+  // the reason is about (seenOf). The fault goes again only when a question changed since then.
+  answers: Readonly<Record<string, { reason: string; seen: string }>>;
   // The settings that code changed from the reply of the model, without a setting that changed back.
   required: RequiredChange[];
   // The questions that a rule of SchemeServe keeps optional.
   kept: RequiredKept[];
   changes: (CorrectionChange & { sectionId: string; round: number })[];
   corrected: { sectionId: string; id: string; text: string }[];
-  // The replies that code did not use, or not all of it.
-  problems: { sectionId: string; round: number; notKept: NotKept | null; refused: Refused[] }[];
+  // The replies that code did not use, or not all of it. call is the place of the call in calls.
+  problems: { call: number; sectionId: string; round: number; notKept: NotKept | null; refused: Refused[] }[];
   calls: CorrectionCall[];
 };
 
-export type OpenFault = { sectionId: string; id: string; text: string; reason: string | null };
+// Why a fault has no reason of the model, from the last call of its section.
+// - not-tried: the section had no call since the fault is there, or code sets this part itself.
+// - not-kept, refused: the reply had a correction, and code did not use it.
+// - no-reason: the reply said nothing about the fault.
+export type OpenCause = CorrectionFailure | "not-tried" | "not-kept" | "refused" | "no-reason";
+// cause is null when there is a reason.
+export type OpenFault = { sectionId: string; id: string; text: string; reason: string | null; cause: OpenCause | null };
+
+function causeOf(fault: Fault, sectionId: string, { calls, problems }: Pick<CorrectionState, "calls" | "problems">): OpenCause {
+  const last = calls.map((call) => call.sectionId).lastIndexOf(sectionId);
+  if (last === -1 || fault.kind === "required") return "not-tried";
+  const { outcome } = calls[last]!;
+  if (outcome === "call-failed" || outcome === "unreadable" || outcome === "not-kept") return outcome;
+  const refused = problems.find(({ call }) => call === last)?.refused ?? [];
+  return refused.some(({ what, name }) => (fault.kind === "missing" ? what === "add" : name === fault.name)) ? "refused" : "no-reason";
+}
+
+// The questions of the set in one text: the parts that the reason of a fault can depend on. Code sets required, and it makes
+// the conditions again when a question changes.
+function seenOf({ set }: SpecBuild): string {
+  const partsOf = ({ formName, text, controlType, options }: Question | TableColumn) => [formName, text, controlType, (options ?? []).map(({ value }) => value)];
+  return JSON.stringify(set.questionPages.flatMap((page) => page.questions).map((question) => [partsOf(question), question.columns.map(partsOf)]));
+}
 
 // The faults of the build as it is now, in words, with the reason of the model or null. Code sets each required setting, so
 // a required fault is here only when a rule of the set prevents it.
-export function openFaults({ build, checklist, answers }: Pick<CorrectionState, "build" | "checklist" | "answers">): OpenFault[] {
+export function openFaults(state: Pick<CorrectionState, "build" | "checklist" | "answers" | "calls" | "problems">): OpenFault[] {
+  const { build, checklist, answers } = state;
   const items = new Map(checklist.sections.flatMap((section) => section.items).map((item) => [item.id, item]));
   const viewOf = ({ text, controlType }: { text?: string | null; controlType?: string | null }) => ({ text: text ?? "", type: controlType ?? "" });
   const builtOf = new Map(build.set.questionPages.flatMap((page) => page.questions).flatMap((question) => [[question.formName, viewOf(question)] as const, ...question.columns.map((column) => [`${question.formName ?? ""}_${column.formName ?? ""}`, viewOf(column)] as const)]));
+  const texts = new Map([...builtOf].map(([name, { text }]) => [name ?? "", text]));
+  const reasonWords = (reason: string) => withoutNames(reason, texts);
   return compareBuild(checklist, build).flatMap(({ sectionId, faults }) =>
     faults.map((fault) => {
       const id = faultId(fault);
-      return { sectionId, id, text: faultWords(fault, fault.kind === "invented" ? undefined : items.get(fault.itemId), (fault.kind === "missing" ? undefined : builtOf.get(fault.name)) ?? { text: "", type: "" }), reason: answers[id] ?? null };
+      const reason = answers[id]?.reason ?? null;
+      return { sectionId, id, text: faultWords(fault, fault.kind === "invented" ? undefined : items.get(fault.itemId), (fault.kind === "missing" ? undefined : builtOf.get(fault.name)) ?? { text: "", type: "" }, reasonWords), reason, cause: reason === null ? causeOf(fault, sectionId, state) : null };
     }),
   );
 }
 
 type Progress = Pick<CorrectionState, "build" | "checklist" | "answers" | "done" | "progress">;
 
-function faultsToSend({ build, checklist, answers }: Pick<Progress, "build" | "checklist" | "answers">, sectionId: string) {
-  return sendableFaults(compareBuild(checklist, build), sectionId).filter((fault) => answers[faultId(fault)] === undefined);
+// The faults of a section for the model: without a fault whose reason holds for the questions as they are now.
+function faultsToSend({ build, checklist, answers }: Pick<Progress, "build" | "checklist" | "answers">, sectionId: string, comparisons = compareBuild(checklist, build)): Fault[] {
+  const seen = seenOf(build);
+  return sendableFaults(comparisons, sectionId).filter((fault) => answers[faultId(fault)]?.seen !== seen);
 }
 
 function openSections(state: Progress): string[] {
   const comparisons = compareBuild(state.checklist, state.build);
-  return comparisons.filter(({ sectionId }) => sendableFaults(comparisons, sectionId).some((fault) => state.answers[faultId(fault)] === undefined)).map(({ sectionId }) => sectionId);
+  return comparisons.filter(({ sectionId }) => faultsToSend(state, sectionId, comparisons).length > 0).map(({ sectionId }) => sectionId);
 }
+
+// True when another run of the correction has a fault to send.
+export const canCorrect = (state: CorrectionState): boolean => state.next === null && openSections(state).length > 0;
 
 // The state with its next call. A round ends when each section with a fault had a call. The next round needs a correction in
 // this one, because a second call with the same input gives the same faults.
@@ -136,18 +173,19 @@ export function recordCorrection(state: CorrectionState, outcome: CorrectionOutc
   const words = new Map(openFaults(state).map(({ id, text }) => [id, text]));
   const result = applyCorrection({ build: state.build, checklist: state.checklist, sectionId, faults, reply: outcome.reply });
   const isCorrected = result.corrected.length > 0;
+  const seen = seenOf(result.build);
   return withNext(
     {
       ...state,
       build: result.build,
       done,
       progress: state.progress || isCorrected,
-      answers: { ...state.answers, ...Object.fromEntries(result.reasons.map(({ fault, reason }) => [fault, reason])) },
+      answers: { ...state.answers, ...Object.fromEntries(result.reasons.map(({ fault, reason }) => [fault, { reason, seen }])) },
       required: mergeRequired(state.required, result.required),
       kept: setRequired(result.build, state.checklist).kept,
       changes: [...state.changes, ...result.changes.map((change) => ({ ...change, sectionId, round }))],
       corrected: [...state.corrected, ...result.corrected.map((fault) => ({ sectionId, id: faultId(fault), text: words.get(faultId(fault)) ?? "" }))],
-      problems: result.notKept === null && result.refused.length === 0 ? state.problems : [...state.problems, { sectionId, round, notKept: result.notKept, refused: result.refused }],
+      problems: result.notKept === null && result.refused.length === 0 ? state.problems : [...state.problems, { call: state.calls.length, sectionId, round, notKept: result.notKept, refused: result.refused }],
       calls: callWith(result.notKept !== null ? "not-kept" : isCorrected ? "corrected" : "no-change"),
     },
     round,

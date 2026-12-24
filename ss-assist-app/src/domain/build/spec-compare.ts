@@ -91,6 +91,12 @@ function withoutRef(text: string, items: readonly ChecklistItem[]): string {
   return lead === undefined ? text : lead.replace(/^\s*[-–—:.)]?\s*/, "");
 }
 
+// True when a question with this text is certainly the question of the item.
+export function isTextOf(item: ChecklistItem, text: string): boolean {
+  const own = withoutRef(text, [item]);
+  return WAYS.some(([ofItem, ofBuilt]) => ofItem(item.text) !== "" && ofItem(item.text) === ofBuilt(own));
+}
+
 // The certain pairs, and what is left. A text that more than one item or question has gives no pair.
 function pairUp(allItems: readonly ChecklistItem[], allBuilt: readonly BuiltField[]): Paired {
   const result: Paired = { matches: [], repeated: [], items: [...allItems], built: [...allBuilt] };
@@ -465,8 +471,12 @@ function compareText(of: Of, { item, built }: Match): Judged {
 // A question with one CheckBox for each answer. Each one is optional, because a person can choose only some.
 function compareBoxes({ item, boxes, missing }: Boxes): Judged {
   const of = { itemId: item.id, name: boxes[0]!.name };
+  const wrong = item.options!.length > 1 ? boxes.find(({ field }) => field.required) : undefined;
   return {
-    faults: missing.length === 0 ? [] : [{ ...of, kind: "options", missing, added: [] }],
+    faults: [
+      ...(missing.length === 0 ? [] : [{ ...of, kind: "options" as const, missing, added: [] }]),
+      ...(wrong === undefined ? [] : [{ itemId: item.id, name: wrong.name, kind: "required" as const, asked: item.required ?? "optional", expected: false, built: true }]),
+    ],
     notChecked: item.required === "required" ? [{ ...of, what: "required", text: BOXES_TEXT }] : [],
   };
 }
@@ -502,6 +512,12 @@ function compareSection(pairs: SectionPairs, context: Context): SectionCompariso
 export function compareBuild(checklist: Checklist, build: SpecBuild): SectionComparison[] {
   const context = contextOf(checklist, build);
   return context.sections.map((pairs) => compareSection(pairs, context));
+}
+
+// Each CheckBox that is one of more answers to a question. A question with one answer is one tick box, such as a
+// declaration, and its person can have to tick it.
+export function boxFieldsOf(checklist: Checklist, build: SpecBuild): Match[] {
+  return contextOf(checklist, build).sections.flatMap(({ several }) => several.flatMap(({ item, boxes }) => (item.options!.length > 1 ? boxes.map((built) => ({ item, built })) : [])));
 }
 
 // The certain matches of all sections, in the order of the specification.

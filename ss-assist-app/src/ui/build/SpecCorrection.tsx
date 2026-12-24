@@ -1,9 +1,11 @@
 import { useId, useMemo } from "react";
-import { compareBuild, type Unsure } from "../../domain/build/spec-compare";
+import { compareBuild, type SectionComparison, type Unsure } from "../../domain/build/spec-compare";
 import type { CorrectionChange, FieldView, NotKept, Refused } from "../../domain/build/spec-correct";
-import { MAX_ROUNDS, openFaults, type CorrectionState } from "../../domain/build/spec-correct-loop";
+import { MAX_ROUNDS, openFaults, type CorrectionState, type OpenCause } from "../../domain/build/spec-correct-loop";
+import { withoutNames } from "../../domain/build/spec-fault-words";
 import type { RequiredChange } from "../../domain/build/spec-required";
 import type { SpecSection } from "../../domain/build/spec-sections";
+import type { ApplyProblem } from "../../domain/change/apply";
 import { problemText } from "../change-problems";
 import { AssistSays } from "../SchemeEditParts";
 import { plural } from "../text";
@@ -18,10 +20,20 @@ export const CORRECTION_TEXT = {
   working: (round: number, n: number, of: number, title: string) => `Assist corrects the build. Round ${round} of at most ${MAX_ROUNDS}, section ${n} of ${of}: "${title}".`,
   left: (count: number) => `${plural(count, "fault stays", "faults stay")}.`,
   clean: "Assist found no fault that stays.",
+  cleanInPart: "Assist found no fault that stays in the sections that it compared.",
+  unchecked: "Sections that Assist did not check",
+  uncheckedLead: "Compare these sections with the build yourself.",
   changed: "Changed by Assist to follow the specification",
   open: "Faults that stay",
   openLead: "The build does not agree with the specification here. Read each one. These points do not block the import. Assist can also be wrong about a fault.",
-  noReason: "Assist did not correct this, and the model gave no reason.",
+  causes: {
+    "call-failed": "Assist did not correct this, because the call to the model failed.",
+    unreadable: "Assist did not correct this, because it could not read the reply of the model.",
+    "not-kept": "The model gave a correction, but Assist did not use it. The list of the corrections that Assist did not use says why.",
+    refused: "The model gave a change that Assist refused. The list of the corrections that Assist did not use says why.",
+    "no-reason": "Assist did not correct this, and the model gave no reason.",
+    "not-tried": "Assist did not send this fault to the model.",
+  } satisfies Record<OpenCause, string>,
   again: "Try again to correct the faults",
   unsure: "Questions for you to compare",
   unsureLead: "Assist cannot say if these questions are the same.",
@@ -78,22 +90,73 @@ function unsureText({ why, item, built }: Unsure): string {
   return why === "repeated" ? `${asks} ${has}, so more than one question can be the right one.` : why === "other-section" ? `${asks} ${has} from another section.` : `${asks} ${has}.`;
 }
 
-function notUsedTexts(notKept: NotKept | null, refused: readonly Refused[], textOf: (name: string) => string): string[] {
-  const names = (list: readonly string[]) => quoted(list.map(textOf));
+const UNKNOWN = "a question that the build does not have";
+const PART_WORDS = { text: "the text", type: "the answer type", options: "the answers" } as const;
+
+// Why Assist did not check a section. missing is a section that the compare does not have, because the compare failed.
+function uncheckedText(title: string, state: SectionComparison["state"] | "missing"): string | null {
+  switch (state) {
+    case "compared":
+      return null;
+    case "not-read":
+      return `Assist can read no table of questions in "${title}".`;
+    case "no-result":
+      return `Assist has no result for "${title}".`;
+    case "not-in-plan":
+      return `The plan does not use "${title}".`;
+    case "missing":
+      return `Assist could not compare "${title}".`;
+  }
+}
+
+// The problem in plain words. problemText uses form names, so each one becomes the text of its question. SchemeServe keeps
+// some names, and the person must see such a name to understand the reason.
+function problemWords(problem: ApplyProblem, texts: ReadonlyMap<string, string>): string {
+  const textOf = (name: string) => (texts.has(name) ? `"${texts.get(name)}"` : UNKNOWN);
+  switch (problem.kind) {
+    case "name-reserved":
+      return `SchemeServe keeps the system name "${problem.formName}" for its own use, so ${textOf(problem.formName)} cannot have it.`;
+    case "name-refused":
+      return `The system name that the model gave ${textOf(problem.formName)} is in use.`;
+    case "name-has-whitespace":
+      return `The system name that the model gave ${textOf(problem.formName)} has a space.`;
+    case "question-not-found":
+    case "column-not-found":
+      return `The correction names ${UNKNOWN}.`;
+    default:
+      return "page" in problem ? "SchemeServe does not accept the page of the correction." : withoutNames(problemText(problem), texts);
+  }
+}
+
+// Why code refused changes, with the questions. Each reason comes one time.
+function refusedTexts(refused: readonly Refused[], textOf: (name: string) => string): string[] {
+  const listOf = (isOwn: (one: Refused) => boolean) => [...new Set(refused.filter(isOwn).map(({ name, text, parts }) => `${parts === undefined ? "" : `${parts.map((part) => PART_WORDS[part]).join(" and ")} of `}${text === undefined ? textOf(name) : `"${text}"`}`))].join(", ");
+  const reasons: [string, (one: Refused) => boolean][] = [
+    ["Assist refused a change that no fault asks for", ({ why }) => why === "no-fault" || why === "not-invented" || why === "no-missing"],
+    ["The model gave a change and also a reason not to make it, so Assist did not make it", ({ why }) => why === "has-reason"],
+    ["The correction does not say clearly which question it means", ({ why }) => why === "unclear-name"],
+    ["The table needs this column to tell its rows apart, so Assist kept it", ({ why }) => why === "key-column"],
+    ["A question cannot become a table here, and a table cannot become a question", ({ why }) => why === "table-type"],
+  ];
+  return reasons.flatMap(([words, isOwn]) => (refused.some(isOwn) ? [`${words}: ${listOf(isOwn)}.`] : []));
+}
+
+function notUsedTexts(notKept: NotKept | null, refused: readonly Refused[], texts: ReadonlyMap<string, string>): string[] {
+  const textOf = (name: string) => (texts.has(name) ? `"${texts.get(name)}"` : UNKNOWN);
+  const names = (list: readonly string[]) => list.map(textOf).join(", ");
   const reasons: string[] = [];
   if (notKept !== null) {
     const { kind } = notKept;
-    if (kind === "not-applied") reasons.push(`SchemeServe does not accept the correction. ${notKept.problems.map(problemText).join(" ")}`);
-    else if (kind === "check-failed") reasons.push("A check of the question set then fails.");
+    if (kind === "not-applied") {
+      // The text of the build wins, because a new version can give a question another text.
+      const all = new Map([...Object.entries(notKept.texts), ...texts]);
+      reasons.push(`SchemeServe does not accept the correction. ${[...new Set(notKept.problems.map((problem) => problemWords(problem, all)))].join(" ")}`);
+    } else if (kind === "check-failed") reasons.push("A check of the question set then fails.");
     else if (kind === "condition-lost") reasons.push(`These questions then no longer show at the right time: ${names(notKept.names)}.`);
     else if (kind === "match-lost") reasons.push(`Assist then no longer finds these questions of the specification: ${names(notKept.names)}.`);
     else reasons.push(kind === "worse" ? "The build then has more faults." : "It corrects no fault.");
   }
-  const refusedFor = (isUnsure: boolean) => [...new Set(refused.filter(({ why }) => (why === "has-reason") === isUnsure).map(({ name, text }) => text ?? textOf(name)))];
-  const [unsure, notAsked] = [refusedFor(true), refusedFor(false)];
-  if (notAsked.length > 0) reasons.push(`Assist refused a change that no fault asks for: ${quoted(notAsked)}.`);
-  if (unsure.length > 0) reasons.push(`The model gave a change and also a reason not to make it, so Assist did not make it: ${quoted(unsure)}.`);
-  return reasons;
+  return [...reasons, ...refusedTexts(refused, textOf)];
 }
 
 type Props = { corrections: CorrectionState; sections: readonly SpecSection[]; off: boolean; canCorrectAgain: boolean; onCorrectAgain: () => void };
@@ -103,16 +166,18 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
   const { required, changes, problems, build, checklist } = corrections;
   const open = useMemo(() => openFaults(corrections), [corrections]);
   const compared = useMemo(() => compareBuild(checklist, build), [checklist, build]);
-  const texts = useMemo(() => new Map(build.set.questionPages.flatMap((page) => page.questions).flatMap((question) => [[question.formName, question.text] as const, ...question.columns.map((column) => [`${question.formName ?? ""}_${column.formName ?? ""}`, column.text] as const)])), [build]);
-  const textOf = (name: string) => texts.get(name) ?? name;
+  const texts = useMemo(
+    () => new Map(build.set.questionPages.flatMap((page) => page.questions).flatMap((question) => [[question.formName ?? "", question.text ?? ""] as const, ...question.columns.map((column) => [`${question.formName ?? ""}_${column.formName ?? ""}`, column.text ?? ""] as const)])),
+    [build],
+  );
   const titleOf = (sectionId: string) => sections.find((section) => section.id === sectionId)?.title ?? sectionId;
   const from = (sectionId: string) => ` Section "${titleOf(sectionId)}".`;
   const unsure = compared.flatMap(({ sectionId, unsure: list }) => list.map((item) => unsureText(item) + from(sectionId)));
-  const notChecked = compared.flatMap(({ sectionId, notChecked: list }) => list.map(({ name, text }) => `"${textOf(name)}": ${text === "" ? "the specification gives no clear words" : text}${from(sectionId)}`));
+  const notChecked = compared.flatMap(({ sectionId, notChecked: list }) => list.map(({ name, text }) => `"${texts.get(name) ?? ""}": ${text === "" ? "the specification gives no clear words" : text}${from(sectionId)}`));
   const changed = [...required.map((change) => requiredText(change) + from(change.sectionId)), ...changes.map((change) => changeText(change) + from(change.sectionId))];
-  const notUsed = problems.map(({ sectionId, notKept, refused }) => `Section "${titleOf(sectionId)}": ${notUsedTexts(notKept, refused, textOf).join(" ")}`);
-  // A specification with no table of questions gives nothing to compare.
-  if (changed.length + open.length + unsure.length + notChecked.length + notUsed.length === 0 && corrections.calls.length === 0) return null;
+  const notUsed = problems.map(({ sectionId, notKept, refused }) => `Section "${titleOf(sectionId)}": ${notUsedTexts(notKept, refused, texts).join(" ")}`);
+  const states = new Map(compared.map(({ sectionId, state }) => [sectionId, state]));
+  const unchecked = sections.flatMap(({ id: sectionId, title }) => uncheckedText(title, states.get(sectionId) ?? "missing") ?? []);
   return (
     <section className="export-card" aria-labelledby={id}>
       <h2 id={id} className="export-card__title">
@@ -120,16 +185,16 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
       </h2>
       <TextList title={CORRECTION_TEXT.changed} texts={changed} />
       {open.length === 0 ? (
-        <p className="compare__note">{CORRECTION_TEXT.clean}</p>
+        <p className="compare__note">{unchecked.length === 0 ? CORRECTION_TEXT.clean : CORRECTION_TEXT.cleanInPart}</p>
       ) : (
         <>
           <h3 className="export-card__label">{CORRECTION_TEXT.open}</h3>
           <p className="compare__note">{CORRECTION_TEXT.openLead}</p>
           <ul className="build-limits" aria-label={CORRECTION_TEXT.open}>
-            {open.map(({ sectionId, id: faultKey, text, reason }) => (
+            {open.map(({ sectionId, id: faultKey, text, reason, cause }) => (
               <li key={faultKey}>
                 {text + from(sectionId)}
-                {reason === null ? corrections.next === null && <p className="compare__note">{CORRECTION_TEXT.noReason}</p> : <AssistSays text={reason} />}
+                {reason !== null ? <AssistSays text={withoutNames(reason, texts, true)} /> : corrections.next === null && cause !== null && <p className="compare__note">{CORRECTION_TEXT.causes[cause]}</p>}
               </li>
             ))}
           </ul>
@@ -142,6 +207,7 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
           </button>
         </div>
       )}
+      <TextList title={CORRECTION_TEXT.unchecked} lead={CORRECTION_TEXT.uncheckedLead} texts={unchecked} />
       <TextList title={CORRECTION_TEXT.unsure} lead={CORRECTION_TEXT.unsureLead} texts={unsure} />
       <TextList title={CORRECTION_TEXT.notUsed} texts={notUsed} />
       {notChecked.length > 0 && (

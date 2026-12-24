@@ -4,7 +4,7 @@ import { newSchemeSet } from "../../domain/build/new-scheme-set";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
 import { recordSection, startBuild, type SectionOutcome, type SpecBuild } from "../../domain/build/spec-build";
 import { specChecklist, type Checklist } from "../../domain/build/spec-checklist";
-import { correctionInputOf, openFaults, recordCorrection, roundPlace, startCorrections, type CorrectionOutcome, type CorrectionState } from "../../domain/build/spec-correct-loop";
+import { MAX_FAILED_CALLS, canCorrect, correctionInputOf, recordCorrection, roundPlace, startCorrections, type CorrectionOutcome, type CorrectionState } from "../../domain/build/spec-correct-loop";
 import type { SpecPlan } from "../../domain/build/spec-plan";
 import { specResult, type LeftOut, type SpecResult } from "../../domain/build/spec-result";
 import type { QuestionSet } from "../../domain/question-set/types";
@@ -18,10 +18,6 @@ import type { SpecReadResult } from "./spec-read";
 // is used only while its own run is the current one, so a late reply changes nothing.
 
 export type SpecSource = { file: string; read: Extract<SpecReadResult, { ok: true }> };
-
-// The build stops after this count of calls in a row that failed, as E4 does. The cause is then probably not the section,
-// and one call can take almost 4 minutes.
-export const MAX_FAILED_CALLS = 3;
 
 // The call in progress. n and of count the sections of this run, or the sections of the round of the correction.
 export type SpecWork =
@@ -54,7 +50,7 @@ export type SpecBuildState = Omit<State, "source" | "reference"> & {
   goOn: () => void;
   // True when a stopped run left a section or a correction.
   canGoOn: boolean;
-  // Sends the faults again that have no reason of the model.
+  // Sends the faults again that have no reason of the model, or whose reason is from before a change of the questions.
   correctAgain: () => void;
   canCorrectAgain: boolean;
   runAgain: (sectionId: string) => void;
@@ -211,7 +207,7 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
   const { plan, build, leftOut } = state;
   const result = useMemo(() => (source === undefined || plan === undefined || build === undefined ? undefined : specResult({ sections: source.read.sections, plan, build, leftOut })), [source, plan, build, leftOut]);
   const { corrections, work } = state;
-  const canCorrectAgain = useMemo(() => corrections !== undefined && corrections.next === null && openFaults(corrections).some(({ id, reason }) => reason === null && !id.startsWith("required:")), [corrections]);
+  const canCorrectAgain = useMemo(() => corrections !== undefined && canCorrect(corrections), [corrections]);
   return { ...state, base, result, makePlan, confirm, goOn, canGoOn: work === undefined && isOpen(state), correctAgain, canCorrectAgain: work === undefined && canCorrectAgain, runAgain, stop, leaveOut };
 }
 

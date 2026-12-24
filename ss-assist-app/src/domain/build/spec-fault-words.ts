@@ -17,9 +17,21 @@ export function conditionWords(records: readonly ConditionRecord[], textOf: (nam
   return records
     .map(({ question, test, answers }) => {
       const value = answers.join(" or ");
-      return `${quoted(textOf(question) || question)} is ${test === "more-than" ? `more than ${value}` : test === "at-least" ? `${value} or more` : value}`;
+      return `${quoted(textOf(question) || "a question with no text")} is ${test === "more-than" ? `more than ${value}` : test === "at-least" ? `${value} or more` : value}`;
     })
     .join(", or ");
+}
+
+// A text of code or of the model with the text of each question in place of its form name, because an underwriter does not
+// know the names. isStrict leaves a name that can be a usual word, such as Alias, because the model can mean the word.
+export function withoutNames(words: string, textOf: ReadonlyMap<string, string>, isStrict = false): string {
+  // The answers of a question can be the same word as a form name.
+  const [lead = "", ...answers] = words.split(/(?= Its answers are: )/);
+  const isName = (name: string) => textOf.has(name) && (!isStrict || /[a-z][A-Z]|_|\d/.test(name));
+  const named = lead
+    .replace(/^The question set has no question "[^"]*"/, "The condition names a question that the build does not have, or one")
+    .replace(/"([^"]*)"|\w+(?:\.\w+)*/g, (found: string, inQuotes?: string) => (isName(inQuotes ?? found) ? quoted(textOf.get(inQuotes ?? found) || "a question with no text") : found));
+  return named + answers.join("");
 }
 
 // What the specification asks for a question, from its row.
@@ -35,8 +47,9 @@ function askedWords({ type, options, optionsAre, required, condition, doubt, not
   return parts.length === 0 ? "" : ` with ${parts.join(", ")}`;
 }
 
-// item is the question of the checklist, and built is the question that the build has.
-export function faultWords(fault: Fault, item: ChecklistItem | undefined, { text, type }: { text: string; type: string }): string {
+// item is the question of the checklist, and built is the question that the build has. reasonWords changes the reasons of
+// the conditions for a person (withoutNames). The model gets the form names.
+export function faultWords(fault: Fault, item: ChecklistItem | undefined, { text, type }: { text: string; type: string }, reasonWords = (reason: string) => reason): string {
   switch (fault.kind) {
     case "missing":
       return `The specification asks ${quoted(fault.text)}${item === undefined ? "" : askedWords(item)}. No question of the build asks it.${fault.statement === undefined ? "" : ` The build has this note: ${quoted(fault.statement)}`}`;
@@ -51,7 +64,7 @@ export function faultWords(fault: Fault, item: ChecklistItem | undefined, { text
     case "required":
       return `${quoted(text)} is ${fault.built ? "required" : "optional"}. It must be ${fault.expected ? "required" : "optional"}.`;
     case "condition":
-      return conditionFaultWords(fault, item, text);
+      return conditionFaultWords({ ...fault, reasons: fault.reasons.map(reasonWords) }, item, text);
   }
 }
 
