@@ -1,6 +1,6 @@
-// The one model adapter. All model calls go through a Model or a Decider.
+// The one model adapter. All model calls go through a Model, a Decider, or a Transcriber.
 // workersAiModel makes the generative calls, and workersAiDecider makes the Clef decision calls (decision.ts).
-// Both call Workers AI through env.AI. A second provider can implement Model later.
+// workersAiTranscriber sends a recording to Whisper. All three call Workers AI through env.AI. A second provider can implement Model later.
 //
 // Rules (docs/specs/doing/model-analysis.md, "Rules for GLM 5.3 calls"):
 // - Send no max_tokens and no max_completion_tokens. The model defaults apply.
@@ -153,9 +153,11 @@ export type ChatReply = ChatEnd & { text: string; model: string; durationMs: num
 // - task: the task of a ModelRequest. A Clef call has no task here, because a DecisionRequest names none.
 // - effort: the effort that the request set. It is absent when the request set none.
 // - outcome: "ok", or the kind of the ModelError that the call gives. A chat stream can also be "cut" or "stopped"
-//   (ChatEnd). A stream with an incomplete end has only the sum of the tokens of the parts that came.
+//   (ChatEnd), and a transcription can be "stopped". A stream with an incomplete end has only the sum of the tokens of the parts that came.
 // - promptBytes: the UTF-8 bytes of the JSON of the messages. For a Clef call, of the state and the questions.
 // - Each token count is present only when the platform gives it as a whole number.
+// - audioMs: the length of a recording that Whisper read. The platform bills this length and gives zero tokens, so the
+//   report of a transcription has no token count.
 // - platformStatus and platformCode: the numbers of a platform error, as the ModelError keeps them.
 export type ModelCallReport = {
   model: string;
@@ -168,6 +170,7 @@ export type ModelCallReport = {
   cachedPromptTokens?: number;
   completionTokens?: number;
   reasoningTokens?: number;
+  audioMs?: number;
   platformStatus?: number;
   platformCode?: number;
 };
@@ -187,6 +190,20 @@ export interface Decider {
   decide(request: DecisionRequest): Promise<DecisionReply>;
 }
 
+// Whisper, with the source and the measures in docs/model-results.md (the probe of slice 13 Task 24).
+export const WHISPER = "@cf/openai/whisper-large-v3-turbo";
+
+// audio is a complete recording in base64. prompt gives words for the spelling.
+export type TranscribeRequest = { audio: string; language: string; prompt: string };
+
+// text is empty when the recording has no speech. audioMs is the length of the recording, and speechMs is the length that
+// the voice filter kept. Each one is present only when the platform gives it. stopped means that the caller aborted.
+export type TranscribeReply = { end: "complete"; text: string; audioMs?: number; speechMs?: number; model: string; durationMs: number } | { end: "stopped" };
+
+export interface Transcriber {
+  transcribe(request: TranscribeRequest, signal?: AbortSignal): Promise<TranscribeReply>;
+}
+
 export type ModelErrorKind = "rate-limited" | "unavailable" | "no-binding" | "bad-reply" | "bad-request" | "too-large" | "failed";
 
 const ERROR_TEXT: Readonly<Record<ModelErrorKind, string>> = {
@@ -201,7 +218,7 @@ const ERROR_TEXT: Readonly<Record<ModelErrorKind, string>> = {
 
 // The numbers of a platform error that the adapter keeps (Task 9o, Nic, 2026-11-29). status is the HTTP status. code is
 // the Workers AI error code, such as 3040 or 5007. Each is a number only. The adapter never keeps the platform text.
-// timedOut is true when a chat call reached a time limit of the platform. Only chat sets it.
+// timedOut is true when a call reached a time limit of the platform. Only chat and transcribe set it.
 export type PlatformDetail = { status?: number; code?: number; timedOut?: true };
 
 export class ModelError extends Error {
@@ -667,6 +684,53 @@ export function workersAiDecider(env: ModelEnv, clock: () => number = Date.now, 
       notify(observer, { ...base, outcome: read === null ? "bad-reply" : "ok", durationMs, ...clefTokens(reply) });
       if (read === null) throw new ModelError("bad-reply");
       return { ...read, model: request.model, durationMs };
+    },
+  };
+}
+
+// A length in seconds as whole milliseconds, or undefined when it is not a number of 0 or more.
+function lengthMs(seconds: unknown): number | undefined {
+  return typeof seconds === "number" && Number.isFinite(seconds) && seconds >= 0 ? Math.round(seconds * 1000) : undefined;
+}
+
+// The transcription call. vad_filter removes the parts with no speech before Whisper reads the audio. Without it, Whisper
+// wrote the prompt or "Thank you." for silence, and its no_speech_prob was 0 (the probe of slice 13 Task 24).
+// Source of the inputs, read on 2026-12-24:
+// https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/schema-input.json
+// observer is optional, as for workersAiModel.
+export function workersAiTranscriber(env: ModelEnv, clock: () => number = Date.now, observer?: ModelObserver): Transcriber {
+  return {
+    async transcribe({ audio, language, prompt }: TranscribeRequest, signal?: AbortSignal): Promise<TranscribeReply> {
+      const ai = env.AI;
+      if (ai === undefined) throw new ModelError("no-binding");
+      if (signal?.aborted) return { end: "stopped" };
+      const base = { model: WHISPER, task: "transcribe", promptBytes: new TextEncoder().encode(prompt).length };
+      const stopped = new Promise<typeof STOPPED>((resolve) => signal?.addEventListener("abort", () => resolve(STOPPED), { once: true }));
+
+      const started = clock();
+      let reply: unknown;
+      try {
+        reply = await Promise.race([stopped, (async () => ai.run(WHISPER, { audio, language, initial_prompt: prompt, vad_filter: true }))()]);
+      } catch (error) {
+        const failure = chatError(error);
+        notify(observer, errorReport(base, elapsed(clock, started), failure));
+        throw failure;
+      }
+      const durationMs = elapsed(clock, started);
+      if (reply === STOPPED) {
+        notify(observer, { ...base, outcome: "stopped", durationMs });
+        return { end: "stopped" };
+      }
+
+      const info = isObject(reply) && isObject(reply.transcription_info) ? reply.transcription_info : {};
+      // A recording of 0 s is not possible, so 0 means that the length is not known. The cost must not be zero then.
+      const audioMs = lengthMs(info.duration) || undefined;
+      const speechMs = lengthMs(info.duration_after_vad);
+      const text = isObject(reply) && typeof reply.text === "string" ? reply.text.trim() : null;
+      const length = audioMs === undefined ? {} : { audioMs };
+      notify(observer, { ...base, outcome: text === null ? "bad-reply" : "ok", durationMs, ...length });
+      if (text === null) throw new ModelError("bad-reply");
+      return { end: "complete", text, ...length, ...(speechMs === undefined ? {} : { speechMs }), model: WHISPER, durationMs };
     },
   };
 }

@@ -13,7 +13,7 @@ import type { CoreCount, UsageReady } from "./useUsageReport";
 const JOB_A = guid(901);
 const JOB_B = guid(902);
 const JOB_C = guid(903);
-const DATE = "2026-12-04";
+const DATE = "2026-12-24";
 const NOT_COUNTED: CoreCount = { run: { status: "idle" }, countedJobIds: [], records: [], unmatched: 0, gaps: [] };
 
 // A reader of RFC 4180 text. Each cell of a row is text.
@@ -142,7 +142,7 @@ describe("the form of the file", () => {
       const label = name === "coreResponseMs" ? "Core response time in ms" : FIGURE_LABELS[name];
       expect(head).toContain(`${label} [${markText(name, DATE)}]`);
     }
-    expect(head.find((text) => text.startsWith("USD estimate"))).toMatch(/estimate, rate table of 2026-12-04/);
+    expect(head.find((text) => text.startsWith("USD estimate"))).toMatch(/estimate, rate table of 2026-12-24/);
     // Only the columns that say what a row is, and the columns that give a source, have no mark.
     expect(head.filter((text) => !text.endsWith("]"))).toEqual(["Table", "Environment", "Item", "Value", "Source of the workflow", "Source of the cost figure", "Source of the input characters"]);
   });
@@ -182,6 +182,7 @@ describe("the form of the file", () => {
       "Rate table of the call [measured]",
       "Submission characters [measured]",
       "Input characters from the browser [reported by the browser]",
+      "Audio length in ms [measured]",
       "File bytes [measured]",
       "File kind [measured]",
       "Pages of the mapping unit [measured]",
@@ -330,7 +331,7 @@ describe("the figures", () => {
     expect(add("Tokens in")).toBe(report.models.total.tokensIn);
     expect(add("Tokens out")).toBe(report.models.total.tokensOut);
     const row = (n: number) => rows.find((item) => item["Usage record id"] === guid(n))!;
-    expect(row(1)).toMatchObject({ Kind: "model-call", Task: "map-submission", "Outcome of the call": "ok", Outcome: "", "Submission characters": "2000", "Rate table of the call": DATE });
+    expect(row(1)).toMatchObject({ Kind: "model-call", Task: "map-submission", "Outcome of the call": "ok", Outcome: "", "Submission characters": "2000", "Rate table of the call": "2026-12-04" });
     // The size of a converted text is not a token of a model.
     expect(row(3)).toMatchObject({ Kind: "conversion", Model: "toMarkdown", Neurons: "not known", "Tokens out": "", "Tokens of the converted text": "55" });
     expect(row(4)).toMatchObject({ Kind: "job-summary", Outcome: "confirmed", "Outcome of the call": "", Neurons: "", "Source of the workflow": "reported by the browser", "Calls that the browser counted": "3" });
@@ -623,7 +624,7 @@ describe("each column of a row", () => {
         "Request bytes": "1000",
         "Response bytes": "500",
         "Prompt bytes": "900",
-        "Rate table of the call": DATE,
+        "Rate table of the call": "2026-12-04",
       }),
     ]);
   });
@@ -647,7 +648,7 @@ describe("what the file says about itself", () => {
     expect(about("First day (UTC)")).toBe("2026-12-10");
     expect(about("Last day (UTC)")).toBe("2026-12-11");
     expect(about("Site filter")).toBe("every site");
-    expect(about("USD")).toMatch(/estimate.*\$0\.011.*2026-12-04/);
+    expect(about("USD")).toMatch(/estimate.*\$0\.011.*2026-12-24/);
     expect(about("not known")).toMatch(/Do not read it as zero/);
     expect(about("not counted")).toMatch(/Do not read it as zero/);
     expect(about("Empty cell")).toBeTruthy();

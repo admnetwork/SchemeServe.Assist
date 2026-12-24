@@ -61,6 +61,7 @@ const NUMBER_FIELDS = new Set([
   "completionTokens",
   "reasoningTokens",
   "neurons",
+  "audioMs",
   "submissionChars",
   "fileBytes",
   "unitPages",

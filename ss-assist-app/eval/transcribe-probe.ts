@@ -5,9 +5,7 @@
 // The reply is { model, atMs, reply }, with the whole reply of the platform, or { model, atMs, error, status?, code? }.
 // It holds no platform text of an error.
 
-import { ModelError, platformError, type ModelEnv } from "../src/worker/model";
-
-export const TRANSCRIBE_PROBE_MODEL = "@cf/openai/whisper-large-v3-turbo";
+import { ModelError, platformError, WHISPER, type ModelEnv } from "../src/worker/model";
 
 function base64Of(bytes: Uint8Array): string {
   let binary = "";
@@ -24,7 +22,7 @@ export async function transcribeProbeResponse(env: ModelEnv, request: Request): 
     ...(query.has("prompt") ? { initial_prompt: query.get("prompt") } : {}),
     ...(query.get("vad") === "true" ? { vad_filter: true } : {}),
   };
-  const model = TRANSCRIBE_PROBE_MODEL;
+  const model = WHISPER;
   const started = Date.now();
   try {
     if (env.AI === undefined) throw new ModelError("no-binding");

@@ -4,11 +4,12 @@ import { JOB_HEADER, parseJobContext, USAGE_EVENT_HEADER } from "../domain/usage
 import { checkAccess, isLocalDev, type AccessAllowed } from "./access";
 import { API_PATH, isApiPath, json, text, withPrivateCache, withSecurityHeaders } from "./headers";
 import { loadAccessConfig, type KeyEnv } from "./keys";
-import { workersAiDecider, workersAiModel, type ModelEnv } from "./model";
+import { workersAiDecider, workersAiModel, workersAiTranscriber, type ModelEnv } from "./model";
 import { act, type ActResult } from "./routes/act";
 import { chat, type ChatStream } from "./routes/chat";
 import { convert } from "./routes/convert";
 import { session } from "./routes/session";
+import { transcribe } from "./routes/transcribe";
 import { usage as jobSummary, type UsageEnv } from "./routes/usage";
 import { ardenSink, type ArdenSinkEnv } from "./usage/arden-sink";
 import { usageCollector, type UsageCollector } from "./usage/collector";
@@ -76,7 +77,7 @@ function streamed({ status, stream, done }: ChatStream, usage: Usage | undefined
 }
 
 // The summary of a job (slice 14 Task 12). The reply does not name its event, because the browser counts only the events
-// of act, convert, and chat.
+// of act, convert, chat, and transcribe.
 async function summary(request: Request, env: Env, access: AccessAllowed | "local", ctx?: WaitContext): Promise<Response> {
   const { status, body, event } = await jobSummary(request, env, access);
   if (event !== undefined && ctx !== undefined) deliver(ardenSink(env, access, { summaryStatus: status }), event, ctx);
@@ -96,6 +97,9 @@ async function api(request: Request, env: Env, pathname: string, access: AccessA
   }
   if (pathname === `${API_PATH}/chat`) {
     return measured(usage, () => chat(request, env, access, workersAiModel(env, Date.now, collector?.modelCall), collector), ctx);
+  }
+  if (pathname === `${API_PATH}/transcribe`) {
+    return measured(usage, () => transcribe(request, env, access, workersAiTranscriber(env, Date.now, collector?.modelCall), collector));
   }
   if (pathname === `${API_PATH}/convert`) {
     return measured(usage, () => convert(request, env, access, collector));

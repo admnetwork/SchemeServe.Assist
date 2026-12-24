@@ -117,6 +117,7 @@ const COLUMNS = {
   rates: { label: "Rate table of the call", mark: MEASURED },
   submissionChars: { label: "Submission characters", mark: MEASURED },
   browserInputChars: { label: "Input characters from the browser", mark: BROWSER },
+  audioMs: { label: "Audio length in ms", mark: MEASURED },
   fileBytes: { label: "File bytes", mark: MEASURED },
   fileKind: { label: "File kind", mark: MEASURED },
   unitPages: { label: "Pages of the mapping unit", mark: MEASURED },
@@ -353,6 +354,6 @@ function eventCells(event: UsageEvent): Row {
     facts: event.facts,
     ...(event.kind === "conversion"
       ? { textTokens: event.completionTokens, textChars: event.textChars }
-      : { tokensIn: known(event.promptTokens), tokensOut: known(event.completionTokens), cachedTokensIn: event.cachedPromptTokens, reasoningTokens: event.reasoningTokens }),
+      : { audioMs: event.kind === "model-call" ? event.audioMs : undefined, tokensIn: known(event.promptTokens), tokensOut: known(event.completionTokens), cachedTokensIn: event.cachedPromptTokens, reasoningTokens: event.reasoningTokens }),
   };
 }

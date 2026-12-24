@@ -14,7 +14,7 @@ export const USAGE_NUMBER_MAX = 1_000_000_000;
 
 export const EVENT_KINDS = ["model-call", "conversion", "job-summary"] as const;
 export const ENVIRONMENT_NAMES = ["dev", "labs", "beta", "live"] as const satisfies readonly EnvironmentName[];
-export const WORKFLOWS = ["ingestion", "scheme-edit", "rules", "case", "build", "export", "import", "echo", "chat"] as const;
+export const WORKFLOWS = ["ingestion", "scheme-edit", "rules", "case", "build", "export", "import", "echo", "chat", "voice"] as const;
 export const BROWSER_INPUT_KINDS = ["text", "markdown", "pasted", "bundle", "quote-request", "pdf", "docx"] as const;
 
 // The 10 tasks of the act route (src/worker/routes/act.ts). The echo task has no task key in its body.
@@ -31,16 +31,18 @@ export const ACT_TASKS = [
   "build-page",
 ] as const;
 
-// The task of a model call: one of the 10 act tasks, echo, or chat. The adapter names the echo task "echo" (act.ts).
-// chat is the one task of the chat route (src/worker/routes/chat.ts).
-export const MODEL_TASKS = [...ACT_TASKS, "echo", "chat"] as const;
-export const MODEL_ROUTES = ["act", "chat"] as const;
+// The task of a model call: one of the 10 act tasks, echo, chat, or transcribe. The adapter names the echo task "echo" (act.ts).
+// chat is the one task of the chat route (src/worker/routes/chat.ts), and transcribe is the one task of the transcribe
+// route (src/worker/routes/transcribe.ts).
+export const MODEL_TASKS = [...ACT_TASKS, "echo", "chat", "transcribe"] as const;
+export const MODEL_ROUTES = ["act", "chat", "transcribe"] as const;
 
 export const EFFORTS = ["max", "high", "low"] as const;
 // "ok", or a ModelErrorKind of src/worker/model.ts. The domain imports nothing from the Worker, so the list is here.
 // The adapter never reports no-binding, bad-request, or too-large today. Each comes from a refusal before the platform
 // call, and a refusal before the call gives no event. The kinds stay in the list, so that it matches ModelErrorKind.
-// Only a chat stream gives cut and stopped (ChatEnd of src/worker/model.ts): a stream that ended early, and an abort.
+// Only a chat stream gives cut (ChatEnd of src/worker/model.ts): a stream that ended early. Only a chat and a
+// transcription give stopped, for an abort.
 export const MODEL_CALL_OUTCOMES = ["ok", "rate-limited", "unavailable", "no-binding", "bad-reply", "bad-request", "too-large", "failed", "cut", "stopped"] as const;
 export const CONVERSION_OUTCOMES = ["ok", "not-convertible", "too-long", "failed"] as const;
 export const JOB_OUTCOMES = ["confirmed", "not-confirmed", "failed", "abandoned"] as const;
@@ -107,6 +109,8 @@ export type ModelCallEvent = EventBase &
     model: RatedModel;
     effort?: Effort;
     outcome: ModelCallOutcome;
+    // The length of the recording of a transcription, as the model gave it.
+    audioMs?: number;
   };
 
 export type ConversionEvent = EventBase &
@@ -237,6 +241,7 @@ const FIELDS_OF_KIND: Readonly<Record<EventKind, Record<string, [Test, boolean]>
     task: [oneOf(MODEL_TASKS), true],
     model: [isRatedModel, true],
     outcome: [oneOf(MODEL_CALL_OUTCOMES), true],
+    audioMs: [count, false],
   },
   conversion: {
     ...BASE_FIELDS,

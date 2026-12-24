@@ -104,7 +104,7 @@ export function usageCollector(source: UsageOwner & Partial<JobContext>, clock: 
           ...common(call.endedAt, report.durationMs),
           ...report,
           kind: "model-call",
-          route: task === "chat" ? "chat" : "act",
+          route: task === "chat" || task === "transcribe" ? task : "act",
           task,
           workflow: workflowOfTask(task),
           // The sink checks the model against the rate table.

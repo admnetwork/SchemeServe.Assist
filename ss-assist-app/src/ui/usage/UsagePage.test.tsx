@@ -119,13 +119,13 @@ describe("the report", () => {
     const head = (name: string, label: string) =>
       table(name).getAllByRole("columnheader").find((item) => item.querySelector("[data-label]")?.textContent === label)?.textContent ?? "";
     expect(head("Complete jobs", "Neurons")).toMatch(/Cloudflare cost, measured, computed/);
-    expect(head("Complete jobs", "USD estimate")).toMatch(/Cloudflare cost, measured, estimate, rate table of 2026-12-04/);
+    expect(head("Complete jobs", "USD estimate")).toMatch(/Cloudflare cost, measured, estimate, rate table of 2026-12-24/);
     expect(head("Complete jobs", "Input pages")).toMatch(/reported by the browser/);
     expect(head("Complete jobs", "Core records")).toMatch(/load on Core, measured/);
     expect(head("Cost for each site and workflow", "Jobs")).toMatch(/reported by the browser/);
     expect(cells("Complete jobs", JOB_A)["Input characters"]).toBe("2,000 measured");
     expect(cells("Complete jobs", JOB_A).Workflow).toBe("Ingestion measured");
-    expect(screen.getByText(/USD is an estimate/).textContent).toContain("2026-12-04");
+    expect(screen.getByText(/USD is an estimate/).textContent).toContain("2026-12-24");
   });
 
   it("shows an unknown figure as not known, with the counts of the calls with no neurons beside the cost", async () => {
