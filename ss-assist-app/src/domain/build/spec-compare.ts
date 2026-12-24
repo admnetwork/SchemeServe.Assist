@@ -83,6 +83,14 @@ const bare = (text: string) => plainWords(withoutNote(text));
 // The ways to be certain, in order: the same text, a note that the build adds, and a note that the build leaves out.
 const WAYS = [[whole, whole], [whole, bare], [bare, whole]] as const;
 
+// How a text can be a rewording of an item. "near" has most of the words. "word" has one word of the item, such as "Number of
+// helpers" and "How many helpers work there?". It is a doubt for the person and never a certain match.
+export function rewordingOf(item: Pick<ChecklistItem, "text">, text: string): "near" | "word" | null {
+  if (canBeSame(item.text, text)) return "near";
+  const words = contentWords(item.text);
+  return [...contentWords(text)].some((word) => words.has(word)) ? "word" : null;
+}
+
 type Paired = { matches: Match[]; repeated: { item: ChecklistItem; built: BuiltField[] }[]; items: ChecklistItem[]; built: BuiltField[] };
 
 // The text of a question without the reference of the specification before it, such as "K1 - Kennel name".
@@ -236,9 +244,8 @@ function compareLists({ section, state, paired, several }: SectionPairs, { secti
   const used: BuiltField[] = [];
   for (const item of paired.items) {
     const place = { id: item.id, text: item.text };
-    const near = candidates.filter((one) => canBeSame(item.text, one.text) || (isSeveral(item) && isBox(one)));
-    // One shared word can also be a rewording, such as "Number of helpers" and "How many helpers work there?".
-    const similar = near.length > 0 ? near : candidates.filter((one) => !used.includes(one) && !isTextOnly(one) && [...contentWords(one.text)].some((word) => contentWords(item.text).has(word)));
+    const near = candidates.filter((one) => rewordingOf(item, one.text) === "near" || (isSeveral(item) && isBox(one)));
+    const similar = near.length > 0 ? near : candidates.filter((one) => !used.includes(one) && !isTextOnly(one) && rewordingOf(item, one.text) !== null);
     const elsewhere = pairUp([item], others);
     const found = [...elsewhere.matches.map(({ built }) => built), ...elsewhere.repeated.flatMap(({ built }) => built)];
     const given = reason === null ? null : statementFor(item, reason);

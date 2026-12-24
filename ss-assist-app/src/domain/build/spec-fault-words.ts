@@ -29,7 +29,7 @@ export function withoutNames(words: string, textOf: ReadonlyMap<string, string>,
   const [lead = "", ...answers] = words.split(/(?= Its answers are: )/);
   const isName = (name: string) => textOf.has(name) && (!isStrict || /[a-z][A-Z]|_|\d/.test(name));
   const named = lead
-    .replace(/^The question set has no question "[^"]*"/, "The condition names a question that the build does not have, or one")
+    .replace(/^The question set has no question "[^"]*" that a person answers in the quote\./, "The condition names a question that the build does not have, or one that a person does not answer in the quote.")
     .replace(/"([^"]*)"|\w+(?:\.\w+)*/g, (found: string, inQuotes?: string) => (isName(inQuotes ?? found) ? quoted(textOf.get(inQuotes ?? found) || "a question with no text") : found));
   return named + answers.join("");
 }

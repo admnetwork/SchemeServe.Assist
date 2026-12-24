@@ -54,7 +54,7 @@ function correctionText({ state, rounds, calls, replayed, durationMs, promptToke
     ...(replayed < calls ? [`Only the first ${replayed} correction replies apply, because the code changed after the run.`] : []),
     ...list("Required settings that code changed", requiredChanges),
     ...list("Corrected faults", corrected),
-    ...list("Faults that stay", open.map(({ text, reason }) => `${text} ${reason === null ? "No reason." : `The model says: ${reason}`}`)),
+    ...list("Faults that stay", open.map(({ text, reason, cause }) => `${text} ${reason === null ? "No reason." : `The model says${cause == null ? "" : " (from before a change of the questions)"}: ${reason}`}`)),
     ...list("Corrections that code did not use", notKept.map(({ sectionId, round, why }) => `${sectionId}, round ${round}: ${why}`)),
   ];
 }

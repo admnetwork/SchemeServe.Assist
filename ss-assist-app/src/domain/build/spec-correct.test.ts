@@ -439,6 +439,13 @@ describe("two conditions on the question that changes", () => {
       expect(result.build).toBe(result.start);
     }
   });
+
+  it("go away with a question that the reply removes", () => {
+    const one = checklistOf(rows("K1 | Alarm type | Dropdown | Yes | None, bell, monitored"));
+    const result = correct(one, start(when("AlarmType", ["Linked"], "Firm")), { questions, remove: ["Firm"] });
+    expect(result.notKept).toBeNull();
+    expect(pageNames(result.build)).toEqual(["AlarmType"]);
+  });
 });
 
 describe("an added question in other words", () => {

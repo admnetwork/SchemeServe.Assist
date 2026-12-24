@@ -33,7 +33,9 @@ export const CORRECTION_TEXT = {
     refused: "The model gave a change that Assist refused. The list of the corrections that Assist did not use says why.",
     "no-reason": "Assist did not correct this, and the model gave no reason.",
     "not-tried": "Assist did not send this fault to the model.",
+    "not-again": "Assist did not send this fault to the model again after a question changed.",
   } satisfies Record<OpenCause, string>,
+  oldReason: "The model gave the next reason before a question of the build changed, so it can be out of date.",
   again: "Try again to correct the faults",
   unsure: "Questions for you to compare",
   unsureLead: "Assist cannot say if these questions are the same.",
@@ -120,6 +122,8 @@ function problemWords(problem: ApplyProblem, texts: ReadonlyMap<string, string>)
       return `The system name that the model gave ${textOf(problem.formName)} is in use.`;
     case "name-has-whitespace":
       return `The system name that the model gave ${textOf(problem.formName)} has a space.`;
+    case "name-case-only":
+      return `The system names of ${textOf(problem.formName)} and of ${texts.has(problem.existing) ? textOf(problem.existing) : "another question"} differ only in capital letters. SchemeServe cannot tell them apart.`;
     case "question-not-found":
     case "column-not-found":
       return `The correction names ${UNKNOWN}.`;
@@ -194,7 +198,9 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
             {open.map(({ sectionId, id: faultKey, text, reason, cause }) => (
               <li key={faultKey}>
                 {text + from(sectionId)}
-                {reason !== null ? <AssistSays text={withoutNames(reason, texts, true)} /> : corrections.next === null && cause !== null && <p className="compare__note">{CORRECTION_TEXT.causes[cause]}</p>}
+                {cause !== null && corrections.next === null && <p className="compare__note">{CORRECTION_TEXT.causes[cause]}</p>}
+                {cause !== null && reason !== null && <p className="compare__note">{CORRECTION_TEXT.oldReason}</p>}
+                {reason !== null && <AssistSays text={withoutNames(reason, texts, true)} />}
               </li>
             ))}
           </ul>

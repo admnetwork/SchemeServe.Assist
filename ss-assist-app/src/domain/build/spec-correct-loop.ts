@@ -47,7 +47,8 @@ export type CorrectionState = {
   progress: boolean;
   // The reason of the model for each fault that it did not correct, by faultId. seen is the state of the questions that
   // the reason is about (seenOf). The fault goes again only when a question changed since then.
-  answers: Readonly<Record<string, { reason: string; seen: string }>>;
+  // call is the place of its call in calls.
+  answers: Readonly<Record<string, { reason: string; seen: string; call: number }>>;
   // The settings that code changed from the reply of the model, without a setting that changed back.
   required: RequiredChange[];
   // The questions that a rule of SchemeServe keeps optional.
@@ -60,16 +61,18 @@ export type CorrectionState = {
 };
 
 // Why a fault has no reason of the model, from the last call of its section.
-// - not-tried: the section had no call since the fault is there, or code sets this part itself.
+// - not-tried: the section had no call, or code sets this part itself.
+// - not-again: the fault had a reason, and it had no call since a question changed.
 // - not-kept, refused: the reply had a correction, and code did not use it.
 // - no-reason: the reply said nothing about the fault.
-export type OpenCause = CorrectionFailure | "not-tried" | "not-kept" | "refused" | "no-reason";
-// cause is null when there is a reason.
+export type OpenCause = CorrectionFailure | "not-tried" | "not-again" | "not-kept" | "refused" | "no-reason";
+// cause is null when there is a reason that holds. With a cause, the reason is from before a change of the questions.
 export type OpenFault = { sectionId: string; id: string; text: string; reason: string | null; cause: OpenCause | null };
 
-function causeOf(fault: Fault, sectionId: string, { calls, problems }: Pick<CorrectionState, "calls" | "problems">): OpenCause {
+function causeOf(fault: Fault, sectionId: string, { calls, problems }: Pick<CorrectionState, "calls" | "problems">, answeredAt?: number): OpenCause {
   const last = calls.map((call) => call.sectionId).lastIndexOf(sectionId);
   if (last === -1 || fault.kind === "required") return "not-tried";
+  if (last === answeredAt) return "not-again";
   const { outcome } = calls[last]!;
   if (outcome === "call-failed" || outcome === "unreadable" || outcome === "not-kept") return outcome;
   const refused = problems.find(({ call }) => call === last)?.refused ?? [];
@@ -87,6 +90,7 @@ function seenOf({ set }: SpecBuild): string {
 // a required fault is here only when a rule of the set prevents it.
 export function openFaults(state: Pick<CorrectionState, "build" | "checklist" | "answers" | "calls" | "problems">): OpenFault[] {
   const { build, checklist, answers } = state;
+  const seen = seenOf(build);
   const items = new Map(checklist.sections.flatMap((section) => section.items).map((item) => [item.id, item]));
   const viewOf = ({ text, controlType }: { text?: string | null; controlType?: string | null }) => ({ text: text ?? "", type: controlType ?? "" });
   const builtOf = new Map(build.set.questionPages.flatMap((page) => page.questions).flatMap((question) => [[question.formName, viewOf(question)] as const, ...question.columns.map((column) => [`${question.formName ?? ""}_${column.formName ?? ""}`, viewOf(column)] as const)]));
@@ -95,8 +99,8 @@ export function openFaults(state: Pick<CorrectionState, "build" | "checklist" | 
   return compareBuild(checklist, build).flatMap(({ sectionId, faults }) =>
     faults.map((fault) => {
       const id = faultId(fault);
-      const reason = answers[id]?.reason ?? null;
-      return { sectionId, id, text: faultWords(fault, fault.kind === "invented" ? undefined : items.get(fault.itemId), (fault.kind === "missing" ? undefined : builtOf.get(fault.name)) ?? { text: "", type: "" }, reasonWords), reason, cause: reason === null ? causeOf(fault, sectionId, state) : null };
+      const answer = answers[id];
+      return { sectionId, id, text: faultWords(fault, fault.kind === "invented" ? undefined : items.get(fault.itemId), (fault.kind === "missing" ? undefined : builtOf.get(fault.name)) ?? { text: "", type: "" }, reasonWords), reason: answer?.reason ?? null, cause: answer?.seen === seen ? null : causeOf(fault, sectionId, state, answer?.call) };
     }),
   );
 }
@@ -180,7 +184,7 @@ export function recordCorrection(state: CorrectionState, outcome: CorrectionOutc
       build: result.build,
       done,
       progress: state.progress || isCorrected,
-      answers: { ...state.answers, ...Object.fromEntries(result.reasons.map(({ fault, reason }) => [fault, { reason, seen }])) },
+      answers: { ...state.answers, ...Object.fromEntries(result.reasons.map(({ fault, reason }) => [fault, { reason, seen, call: state.calls.length }])) },
       required: mergeRequired(state.required, result.required),
       kept: setRequired(result.build, state.checklist).kept,
       changes: [...state.changes, ...result.changes.map((change) => ({ ...change, sectionId, round }))],
