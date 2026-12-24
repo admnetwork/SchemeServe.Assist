@@ -32,6 +32,7 @@ describe("afterOverlap", () => {
     ["one other word before the last word", "the water must be off, or the escape of water.", "Water must be off, or the escape on water cover stops.", "water cover stops.", "water."],
     ["two other last words", "I think that we would also like the system.", "Think that we would also like a message for it.", "a message for it.", "the system."],
     ["another word between the shared words", "so we ask once for the whole site, and...", "We ask once for the pole site, and then about the shed.", "and then about the shed.", "and..."],
+    ["a filler at the start", "and somebody checks the store,", "Erm, somebody checks the store at night", "at night", ""],
     ["a broken word with a mark", "When there is no plan we decline, and I would like the word-", "When we decline, and I would like the wording of it", "wording of it", "word-"],
   ])("joins at the shared words with %s", (_, before, text, rest, broken) => {
     expect(afterOverlap(before, text)).toEqual({ text: rest, broken });
