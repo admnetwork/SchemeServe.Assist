@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { documentBlocks, documentFileName, documentDocx, documentMarkdown, SYNTHETIC_MARK, type Presentation } from "./document";
+import { documentBlocks, documentFileName, documentDocx, documentMarkdown, proveInSteps, provePresentation, SYNTHETIC_MARK, type Presentation } from "./document";
 import type { SubmissionItem } from "./submission-items";
 
 // The file of a made-up presentation (slice 13 Task 38). All names and values are made up.
@@ -70,6 +70,14 @@ describe("the document", () => {
     const typed = make({ typed: [item("a3", "Broker note", "Made-up note")] });
     expect(documentMarkdown(typed)).toContain("Broker note: Made-up note");
     expect(documentMarkdown(typed)).not.toContain("failed the check");
+    // A typed answer can be a real one, so no mark above it says that it is not.
+    const [top, own] = [documentMarkdown(typed).split(/^## /m)[0]!, documentMarkdown(typed).split("## Answers that a person typed")[1]!];
+    for (const part of [top, own]) {
+      expect(part).toContain("Synthetic");
+      expect(part).toContain("can be real");
+      expect(part).not.toContain("Not a real");
+    }
+    expect(textOf(documentDocx(typed), "word/header1.xml")).toContain("can be real");
   });
 
   it("says how many answers it leaves out", () => {
@@ -83,4 +91,13 @@ describe("the document", () => {
     for (const { values } of items) expect(docx).toContain(values[0]);
     expect(documentBlocks(wide).filter(({ kind }) => kind === "table").length).toBeGreaterThan(1);
   });
+});
+
+it("proves a finished document one time, and gives the page its control back between the sections", async () => {
+  const document = make();
+  let pauses = 0;
+  const proofs = await proveInSteps(document, async () => void (pauses += 1));
+  expect(pauses).toBeGreaterThanOrEqual(document.sections.length - 1);
+  expect(provePresentation(document)).toBe(proofs);
+  expect(proofs).toEqual(provePresentation(make()));
 });

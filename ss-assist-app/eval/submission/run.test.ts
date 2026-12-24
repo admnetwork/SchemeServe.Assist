@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { json } from "../../test/fake-fetch";
+import { proveSection } from "../../src/domain/synthetic/proof";
 import type { SubmissionItem } from "../../src/domain/synthetic/submission-items";
 import { planOf, runDocument, SET_NAMES } from "./run";
 
@@ -62,4 +63,30 @@ describe("the presentation evaluation", () => {
       expect(result.passed).toBe(false);
     }
   });
+});
+
+// The check of the review of Task 38: take out one answer, and put its id on the statement before it.
+it("finds each answer that is not in the text, when the statement before it names it", () => {
+  const held: string[] = [];
+  let tried = 0;
+  for (const name of SET_NAMES) {
+    for (let seed = 1; seed <= 12; seed += 1) {
+      const { sections } = planOf(name, `gone-${seed}`);
+      const all = sections.flatMap(({ items }) => items);
+      for (const { items } of sections) {
+        for (const [index, gone] of items.entries()) {
+          const before = items[index - 1];
+          if (before === undefined || before.row?.number !== gone.row?.number) continue;
+          tried += 1;
+          const own = items.filter(({ row }) => row?.table === gone.row?.table && row?.number === gone.row?.number);
+          const statements = own.filter((one) => one !== gone).map((one) => ({ text: `${one.label}: ${valueOf(one, "tidy")}`, ids: one === before ? [one.id, gone.id] : [one.id] }));
+          const title = gone.row === null ? null : `${gone.row.table} ${gone.row.number}`;
+          const { answers } = proveSection([{ kind: "list", title, statements }], own, all);
+          if (answers.find(({ id }) => id === gone.id)!.state === "held") held.push(`${gone.label} after ${before.label}`);
+        }
+      }
+    }
+  }
+  expect(tried).toBeGreaterThan(200);
+  expect(held).toEqual([]);
 });

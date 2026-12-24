@@ -61,3 +61,7 @@ describe("writeSubmissionRequest", () => {
     expect(user).toContain("It is old.");
   });
 });
+
+it("tells the model to give each row of a table its number", () => {
+  expect(writeSubmissionRequest(input()).messages[0]!.content).toContain('The first column has the head "Row" and the number of each row.');
+});

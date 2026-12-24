@@ -204,6 +204,12 @@ describe("the rows of a table", () => {
     expect(states(table([say("£500", "a1"), say("Fire", "a2")], [say("Storm", "a4"), say("£900", "a3")])).slice(0, 2)).not.toContain("held");
   });
 
+  it("proves a table with one column when the rows have their numbers", () => {
+    const block: SectionBlock = { kind: "table", title: "Previous claims", head: ["Row", "Cause"], rows: [[say("1"), say("Fire", "a2")], [say("2"), say("Storm", "a4")]] };
+    expect(states(block)).toEqual(["missing", "held", "missing", "held"]);
+    expect(prove(ROWS, [block], ROWS).extras).toEqual([]);
+  });
+
   it("proves a row in a list only when the text says which row it is", () => {
     const list = (title: string | null): SectionBlock => ({ kind: "list", title, statements: [say("Amount paid: £500", "a1"), say("Cause: fire", "a2")] });
     expect(states(list("Previous claims 1")).slice(0, 2)).toEqual(["held", "held"]);
@@ -223,4 +229,86 @@ describe("the rows of a table", () => {
     expect(prove([ROOF, TURNOVER], [block]).answers.map((one) => one.state)).toEqual(["held", "held"]);
     expect(prove([ROOF, TURNOVER], [block]).extras).toEqual([]);
   });
+});
+
+describe("a second answer with the same value", () => {
+  const alarm = item("a1", "Does the premises have an intruder alarm?", "yes-no", "No");
+  const sprinklers = item("a2", "Does the premises have sprinklers?", "yes-no", "No");
+  const buildings = item("a3", "Buildings sum insured", "number", "50000", { unit: "money" });
+  const contents = item("a4", "Contents sum insured", "number", "50000", { unit: "money" });
+  const all = [alarm, sprinklers, buildings, contents];
+  const states = (text: string, ...own: SubmissionItem[]) => prove(own, [{ kind: "text", title: null, statements: [say(text, ...own.map(({ id }) => id))] }], all).answers.map((one) => one.state);
+
+  it("needs a word of its own question", () => {
+    expect(states("Does the premises have an intruder alarm? No", alarm, sprinklers)).toEqual(["held", "unclear"]);
+    expect(states("Buildings sum insured: £50,000", buildings, contents)).toEqual(["held", "unclear"]);
+    expect(states("Buildings and contents sum insured: £50,000 each", buildings, contents)).toEqual(["held", "held"]);
+    expect(states("Intruder alarm: No. Sprinklers: No.", alarm, sprinklers)).toEqual(["held", "held"]);
+  });
+
+  it("tells two questions apart that differ in a number only", () => {
+    const [one, two] = [item("a1", "Director 1 age", "number", "40"), item("a2", "Director 2 age", "number", "40")];
+    expect(prove([one, two], [text(say("Director 1 age: 40", "a1"), say("Director 2 age: 40", "a2"))], [one, two]).answers.map((answer) => answer.state)).toEqual(["held", "held"]);
+    expect(prove([one, two], [text(say("Director 1 age: 40", "a1", "a2"))], [one, two]).answers.map((answer) => answer.state)).toEqual(["held", "unclear"]);
+  });
+});
+
+describe("a number with a sign, a currency, or a scale", () => {
+  it.each(["-£240,000", "£-240,000", "minus £240,000", "£(240,000)", "$240,000", "€240,000", "240,000 USD", "240,000 euros", "£240,000 billion", "£240,000bn"])("does not read %s as £240,000", (value) => {
+    expect(state(TURNOVER, `Annual turnover: ${value}`)).not.toBe("held");
+  });
+
+  it.each(["2 hundred", "2 dozen", "two hundred", "two dozen", "2 and a half"])("does not read %s as 2", (value) => {
+    expect(state(FLOORS, `Number of floors: ${value}`)).not.toBe("held");
+  });
+
+  it("reads a dash before the value as a dash, and a negative answer as negative", () => {
+    expect(state(TURNOVER, "Annual turnover - £240,000")).toBe("held");
+    const loss = item("a1", "Net result", "number", "-500", { unit: "money" });
+    for (const value of ["-£500", "minus £500", "-500"]) expect(prove([loss], [text(say(`Net result: ${value}`, "a1"))], [loss]).answers[0]!.state).toBe("held");
+    expect(prove([loss], [text(say("Net result: £500", "a1"))], [loss]).answers[0]!.state).toBe("wrong");
+  });
+});
+
+describe("a word beside the value that changes it", () => {
+  it.each([
+    [TURNOVER, "Annual turnover: over £240,000"],
+    [TURNOVER, "Annual turnover: less than £240,000"],
+    [TURNOVER, "Annual turnover: £240,000 a month"],
+    [ROOF, "Roof: Slate was replaced by iron"],
+    [CLAIMS, "Any claims in the last 5 years? No, except a fire"],
+  ])("does not prove $label in: %s", (one, sentence) => {
+    expect(state(one, sentence)).toBe("unclear");
+  });
+
+  it("does not count a word of the question", () => {
+    const rent = item("a1", "Monthly rent", "number", "900", { unit: "money" });
+    expect(prove([rent], [text(say("Rent: £900 a month", "a1"))], [rent]).answers[0]!.state).toBe("held");
+  });
+});
+
+describe("a value before its question", () => {
+  const buildings = item("a1", "Buildings sum insured", "number", "1500000", { unit: "money" });
+  const contents = item("a2", "Contents sum insured", "number", "50000", { unit: "money" });
+  const states = (sentence: string) => prove([buildings, contents], [text(say(sentence, "a1", "a2"))], [buildings, contents]).answers.map((one) => one.state);
+
+  it("counts when each value has its own question after it", () => {
+    expect(states("£1,500,000 buildings sum insured, £50,000 contents sum insured")).toEqual(["held", "held"]);
+    expect(states("£50,000 buildings sum insured, £1,500,000 contents sum insured")).toEqual(["unclear", "unclear"]);
+    expect(states("£1,500,000 buildings sum insured, £50,000")).not.toEqual(["held", "held"]);
+    expect(states("Buildings sum insured £50,000, contents sum insured £1,500,000, buildings")).not.toContain("held");
+  });
+});
+
+it("proves 600 answers in a short time", () => {
+  const stems = "roof wall building contents stock machinery turnover wages claims alarm heating address flood lease vehicle cargo glass".split(" ");
+  const kinds = ["number", "text", "yes-no", "date"] as const;
+  const items = Array.from({ length: 600 }, (_, n) => item(`a${n + 1}`, `${stems[n % 17]} ${stems[(n * 7 + 3) % 17]} value ${String.fromCharCode(97 + (n % 26), 97 + (Math.floor(n / 26) % 26))}x`, kinds[n % 4]!, [`12${n}`, `Made up ${n}`, "Yes", "2026-02-01"][n % 4]!));
+  const started = performance.now();
+  for (let from = 0; from < items.length; from += 20) {
+    const own = items.slice(from, from + 20);
+    prove(own, [text(...own.map(({ id, label, values }) => say(`${label}: ${values[0]}`, id)))], items);
+  }
+  // Below 0.5 s on this machine. The limit leaves room for a slower one. The first form of the proof took more than 7 s.
+  expect(performance.now() - started).toBeLessThan(2_400);
 });
