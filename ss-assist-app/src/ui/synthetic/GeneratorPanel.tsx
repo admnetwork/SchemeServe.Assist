@@ -11,6 +11,7 @@ import { WorkingLine } from "../parts/WorkingLine";
 import { insurerLabel } from "../rules/insurer-label";
 import { statusOptions } from "../rules/RuleTest";
 import { plural } from "../text";
+import { useUnsent, type ReportUnsent } from "../useUnsent";
 import { pageWork } from "./page-work";
 import "./synthetic.css";
 import type { Generator, GeneratorRun } from "./useGenerator";
@@ -65,9 +66,11 @@ export type GeneratorPanelProps = {
   version: "saved" | "published";
   environment: EnvironmentName;
   generator: Generator;
+  // Told while the form has a choice or a text that the last Make did not use.
+  onUnsent?: ReportUnsent;
 };
 
-export function GeneratorPanel({ name, version, environment, generator }: GeneratorPanelProps) {
+export function GeneratorPanel({ name, version, environment, generator, onUnsent }: GeneratorPanelProps) {
   const { state, read } = generator;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
@@ -98,14 +101,14 @@ export function GeneratorPanel({ name, version, environment, generator }: Genera
           {TEXT.readAgain}
         </button>
       )}
-      {state.status === "ready" && <Ready data={state.data} run={state.run} generator={generator} />}
+      {state.status === "ready" && <Ready data={state.data} run={state.run} generator={generator} onUnsent={onUnsent} />}
     </article>
   );
 }
 
-function Ready({ data, run, generator }: { data: GeneratorData; run: GeneratorRun | null; generator: Generator }) {
-  // The Agent fields that a run asked for, with the values of the person. They stay while the panel shows.
-  const [agent, setAgent] = useState<ReadonlyMap<string, string>>(new Map());
+function Ready({ data, run, generator, onUnsent }: { data: GeneratorData; run: GeneratorRun | null; generator: Generator; onUnsent?: ReportUnsent }) {
+  // The Agent fields that a run asked for, with the values of the person. They come back with the last request.
+  const [agent, setAgent] = useState<ReadonlyMap<string, string>>(() => new Map(run?.request.agentAnswers));
   const [problem, setProblem] = useState<string | null>(null);
   const isWorking = run !== null && run.working !== null;
   const asked = new Set([...agent.keys(), ...(run?.sets ?? []).flatMap(({ test }) => test.questions)]);
@@ -129,6 +132,7 @@ function Ready({ data, run, generator }: { data: GeneratorData; run: GeneratorRu
         onProblem={setProblem}
         onMake={(request) => setProblem(generator.make(request))}
         onStop={generator.stop}
+        onUnsent={onUnsent}
       />
       {run !== null && <Results run={run} data={data} />}
     </>
@@ -147,9 +151,24 @@ type FormProps = {
   onProblem: (problem: string | null) => void;
   onMake: (request: SetRequest) => void;
   onStop: () => void;
+  onUnsent?: ReportUnsent;
 };
 
-function RequestForm({ data, start, isWorking, asked, agent, onAgent, problem, onProblem, onMake, onStop }: FormProps) {
+// The choices of a request as one text, to compare the form with the last request.
+const choicesOf = (request: Partial<SetRequest>, agent: ReadonlyMap<string, string>): string =>
+  JSON.stringify([
+    request.outcome ?? { kind: "clean" },
+    request.count ?? 1,
+    request.quoteType ?? "FirstPremium",
+    request.status ?? "Quotation",
+    request.insurerId ?? null,
+    request.instructions ?? "",
+    request.seed ?? "1",
+    Object.entries(request.fixed ?? {}),
+    [...agent].filter(([, value]) => value.trim() !== "").sort(([a], [b]) => a.localeCompare(b)),
+  ]);
+
+function RequestForm({ data, start, isWorking, asked, agent, onAgent, problem, onProblem, onMake, onStop, onUnsent }: FormProps) {
   const id = useId();
   const { rules, insurerNames, questionTexts, checkSources } = data.rules;
   const [kind, setKind] = useState<ScenarioOutcome["kind"]>(start?.outcome.kind ?? "clean");
@@ -164,23 +183,28 @@ function RequestForm({ data, start, isWorking, asked, agent, onAgent, problem, o
   const insurers = [...new Set([...(checkSources.insurerIds ?? []), ...rules.flatMap((rule) => (rule.insurerId === 0 ? [] : [rule.insurerId]))])];
   const named = rules.filter((rule) => rule.enabled);
 
+  const fixed = readFixed(keep);
+  const chosen = {
+    outcome: kind === "rule" ? ({ kind, ruleId: Number(ruleId) } as const) : ({ kind } as const),
+    count: Number(count),
+    quoteType,
+    status,
+    insurerId: insurer === "" ? null : Number(insurer),
+    instructions: instructions.trim(),
+    seed,
+    ...(fixed.ok && fixed.fixed ? { fixed: fixed.fixed } : {}),
+  };
+  useUnsent(!fixed.ok || choicesOf(chosen, agent) !== choicesOf(start ?? {}, new Map(start?.agentAnswers)), onUnsent);
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (isWorking) return;
-    const fixed = readFixed(keep);
     if (!fixed.ok) return onProblem(`${TEXT.keepWrong} ${fixed.line}`);
     if (kind === "rule" && ruleId === "") return onProblem(TEXT.noRule);
     const agentAnswers = new Map([...agent].filter(([, value]) => value.trim() !== ""));
     onMake({
-      outcome: kind === "rule" ? { kind, ruleId: Number(ruleId) } : { kind },
-      count: Number(count),
-      quoteType,
-      status,
-      insurerId: insurer === "" ? null : Number(insurer),
-      instructions: instructions.trim(),
-      seed,
+      ...chosen,
       today: pageWork.today(),
-      ...(fixed.fixed ? { fixed: fixed.fixed } : {}),
       ...(agentAnswers.size > 0 ? { agentAnswers } : {}),
     });
   };

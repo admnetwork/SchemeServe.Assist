@@ -366,6 +366,7 @@ const PANEL_NAMES: Readonly<Record<Panel, string>> = {
   submission: "the submission",
   endorsements: "the endorsement load",
   case: "the open case",
+  "answer-sets": "the panel for answer sets",
 };
 
 const PANEL_NOTES: Partial<Record<Panel, string>> = {
@@ -374,6 +375,7 @@ const PANEL_NOTES: Partial<Record<Panel, string>> = {
     'The person adds the file or the text there. The button "Check now" runs the validation check of SchemeServe. It stores a copy of the request on the platform, so only the person presses it.',
   import: "The person chooses the files there. The person's Confirm writes the import.",
   endorsements: "The person chooses the file there. The person's Confirm writes the endorsements.",
+  "answer-sets": 'The person chooses there and presses "Make". make_answer_sets gives the same sets to you.',
   case: 'You can read the case only while "Open case" is on in the "Can see" panel.',
 };
 
@@ -382,8 +384,8 @@ export const openPanel: ChatTool<{ panel: Panel }> = {
   class: "view",
   source: "scheme",
   description:
-    "Open a panel of the page for the person. With a scheme open: export, submission, and endorsements (load endorsements from a file). With no scheme open: import, for a bundle, and build, for a scheme from a source. With a case open: case.",
-  help: "Opens a panel: the export, the import, the build, the submission, the endorsement load, or the open case.",
+    "Open a panel of the page for the person. With a scheme open: export, submission, endorsements (load endorsements from a file), and answer-sets (make sets of made-up answers). With no scheme open: import, for a bundle, and build, for a scheme from a source. With a case open: case.",
+  help: "Opens a panel: the export, the import, the build, the submission, the endorsement load, the open case, or the answer sets.",
   schema: { type: "object", properties: { panel: { type: "string", enum: [...PANELS] } }, required: ["panel"], additionalProperties: false },
   parse(value) {
     const read = readArgs(value, ["panel"]);

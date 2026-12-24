@@ -167,7 +167,7 @@ const CALLS: Record<string, unknown> = {
 };
 // The page has the open scheme and the submission in memory, so these tools read nothing.
 const NO_READ: ReadonlySet<string> = new Set(["read_open_scheme", "read_submission", "read_submission_facts"]);
-const readsNothing = (name: string) => NO_READ.has(name) || (name !== "compare_schemes" && CHAT_TOOLS.some((tool) => tool.name === name && tool.class !== "read"));
+const readsNothing = (name: string) => NO_READ.has(name) || (name !== "compare_schemes" && CHAT_TOOLS.some((tool) => tool.name === name && tool.class !== "read" && tool.class !== "generate"));
 // The case and the submission of the page (slice 13 Task 14).
 const RECORD = { caseRecordId: 790001, schemeId: 13, riskGroupIds: [], values: { CaseId: 620001 } };
 const CASE: CaseData = { openId: "case-1", caseId: 620001, records: 1, record: RECORD, history: null, referrals: null, answers: { ok: true, answers: [] }, client: { kind: "not-read", clientId: null }, notRead: [] };

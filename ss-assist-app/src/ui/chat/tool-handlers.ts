@@ -320,6 +320,7 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
 
 const VIEW_OF: Readonly<Record<Panel, Loop["view"]["kind"]>> = {
   export: "export",
+  "answer-sets": "synthetic",
   import: "import",
   build: "build",
   submission: "ingest",

@@ -217,13 +217,13 @@ describe("the panel for answer sets", () => {
   const finished = () => waitFor(() => expect(made()).toHaveLength(1), { timeout: 8_000 });
 
   it("opens by a tool, names the chat as the receiver, and keeps the sets when another tool changes the view", async () => {
-    const api = server([ask("c1", "open_panel", { panel: "answer-sets" }), [say("There."), done()], ask("c2", "show_rules"), [say("Rules."), done()], ask("c3", "open_scheme", { schemeId: 40055 }), [say("No."), done()]]);
+    const api = server([ask("c1", "open_panel", { panel: "answer-sets" }), [say("There."), done()], ask("c2", "show_rules"), [say("Rules."), done()], ask("c3", "open_scheme", { schemeId: 40055, version: "published" }), [say("No."), done()]]);
     await start(api);
     await openScheme();
     await send("Open the answer sets");
     expect(resultOf(api, "c1")).toContain("The page shows the panel");
     await region();
-    expect(screen.getByText(/To: chat/)).toBeTruthy();
+    expect(screen.getByText("To: chat")).toBeTruthy();
     fireEvent.click(panel().getByRole("button", { name: "Make" }));
     await finished();
     await send("Show the rules");

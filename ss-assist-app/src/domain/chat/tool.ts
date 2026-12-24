@@ -136,7 +136,7 @@ export type VersionsShown = Readonly<{
 export type ListShown = Readonly<{ shown: number; total: number; notReadable: number }>;
 
 // The panels that a tool can open. Each one is a control of the page.
-export const PANELS = ["export", "import", "build", "submission", "endorsements", "case"] as const;
+export const PANELS = ["export", "import", "build", "submission", "endorsements", "case", "answer-sets"] as const;
 export type Panel = (typeof PANELS)[number];
 
 // The view actions that a tool can use. The UI gives them (src/ui/chat/tool-handlers.ts). They write nothing.

@@ -53,7 +53,7 @@ describe("the scheme in a result", () => {
 // Slice 13 Task 15. The tests of each tool check the scheme in a good result.
 describe("the scheme in the result of a view or work tool", () => {
   const ARGS: Record<string, unknown> = { show_rule: { ruleId: 5010 }, compare_insurers: { left: 41, right: 42 }, show_insurer_change: { mode: "run-off", insurer: 41 }, compare_schemes: { schemeId: 40066 } };
-  const names = CHAT_TOOLS.filter((tool) => tool.source === "scheme" && tool.class !== "read" && tool.blocked({ environment: "dev" }) !== "").map(({ name }) => name);
+  const names = CHAT_TOOLS.filter((tool) => tool.source === "scheme" && tool.class !== "read" && tool.class !== "generate" && tool.blocked({ environment: "dev" }) !== "").map(({ name }) => name);
 
   it("is a rule for each tool that needs an open scheme", () => {
     expect(names).toEqual(["show_rules", "show_rule", "show_warnings", "compare_insurers", "show_insurer_change", "compare_schemes", "list_cases", "compare_versions"]);

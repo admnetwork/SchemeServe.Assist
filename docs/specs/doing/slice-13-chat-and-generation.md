@@ -262,10 +262,10 @@ Rules of the view and work tools (Task 15):
 - `list_cases` and `search_clients` show the rows to the person. The model gets the counts only, also with real data, because no switch covers a list. The result tells the model that the person must open the case.
 - With "Hide personal data", `search_clients` always refuses. Code cannot know if a text is the name of a person, and the name goes into the address of a request. With real data, the tool line shows the text of the search. With "Open scheme" off, the refusal first names the tab "Client name", where the person can search.
 - `open_case` opens a case by its id. It does not turn on "Open case". While a case is open and "Open case" is off, each id gets the same refusal. So the model does not learn which case is open.
-- `open_panel` opens the export, the import, the build, the submission, the endorsement load, or the open case. The model cannot press a button in a panel.
+- `open_panel` opens the export, the import, the build, the submission, the endorsement load, the open case, or the panel for answer sets. The model cannot press a button in a panel.
 - No tool runs while the page writes, for example during a `Confirm` or an import. The page tells the model once when a write starts, and once when it ends. It then tells the model to read again.
 - A tool does not change the view while other work runs, or while a build, a bundle, or an endorsement file is open. That work can be lost when its panel closes.
-- The same rule applies to input that only a panel holds. That is a pasted text or a file for a submission, and the choices of the export panel. `open_scheme` and `open_case` stop for it too. The reason names the input.
+- The same rule applies to input that only a panel holds. That is a pasted text or a file for a submission, and the choices of the export panel. It is also each choice for answer sets that the person did not use. `open_scheme` and `open_case` stop for it too. The reason names the input.
 - An open "Get quote" form does not stop a view tool, because the page holds the form and its answers. It stops `open_scheme`, which closes the form.
 - After a tool opens the rules view or the find panel, the message box still sends to the chat. When the person opens one of them by hand, the box sends a request in words as before. A tool does not change the receiver of a view that the person opened. The line below the box shows the receiver, such as "To: rules request", when it is not the chat. It shows "To: chat" after a tool changed the view. This difference goes in Task 17.
 

@@ -1,6 +1,8 @@
 import type { QuoteType } from "../../ingest/set-behaviour";
 import type { ParseIssue } from "../../question-set/parse";
 import { upper } from "../../ingest/rule-match";
+import { parseControlType } from "../../question-set/control-types";
+import type { QuestionSet } from "../../question-set/types";
 import type { RuleCondition } from "../../rules/types";
 import { heldParts, heldValues } from "../../synthetic/held-values";
 import { makeSets, MAX_SETS, readGenerator, requestProblem, type GeneratorData, type MadeSet, type SetRequest } from "../../synthetic/make-sets";
@@ -58,14 +60,32 @@ function cut<K extends string, T>(key: K, list: readonly T[], limit: number) {
 // A list of rules always says how many it shows.
 const cutRules = <K extends string, T>(key: K, list: readonly T[], limit: number) => ({ ...cut(key, list, limit), [`${key}Shown`]: `${Math.min(limit, list.length)} of ${list.length}` });
 
+// The held values from this length on count at each place of a text. A shorter one, such as "POST", is in many normal words,
+// so it counts as a whole word only. One character is no secret.
+const LONG_VALUE = 6;
+
+function holdsOne(values: readonly string[]): (text: string) => boolean {
+  const long = values.filter((value) => value.length >= LONG_VALUE).map(upper);
+  const short = values.filter((value) => value.length > 1 && value.length < LONG_VALUE).map((value) => upper(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const words = short.length === 0 ? null : new RegExp(`(?<![\\p{L}\\p{N}])(?:${short.join("|")})(?![\\p{L}\\p{N}])`, "u");
+  return (text) => long.some((value) => upper(text).includes(value)) || (words !== null && words.test(upper(text)));
+}
+
+// The folded names of the hidden questions and columns that have a default.
+function hiddenDefaults(set: QuestionSet): Set<string> {
+  const nameOf = (item: { controlType: string; defaultValue?: string | null }, name: string) => (parseControlType(item.controlType) === "Hidden" && item.defaultValue ? [upper(name)] : []);
+  return new Set(set.questionPages.flatMap(({ questions }) => questions.flatMap((question) => [...nameOf(question, question.formName ?? ""), ...question.columns.flatMap((column) => nameOf(column, `${question.formName}_${column.formName}`))])));
+}
+
 // The words of the sets for the model. Each text is one of these:
 // - a fixed text of Assist, with names, ids, and numbers.
 // - the words of a rule or a condition, and the reason of the rule test, only when safeRule holds nothing of it back.
 // - an answer that safeTestValue and safeAnswer let through.
 // said is a second check: a text or an answer that has a held value of the scheme does not show.
 function setsOf({ rules: data, set }: GeneratorData) {
-  const values = [...heldValues(data.rules, set, data.choiceQuestions)].map(upper);
-  const isHeldText = (value: string) => values.some((held) => upper(value).includes(held));
+  const isHeldText = holdsOne([...heldValues(data.rules, set, data.choiceQuestions)]);
+  // A person never types the answer of a hidden question, so its default can be a value of the scheme only.
+  const hidden = hiddenDefaults(set);
   const said = (value: string) => (isHeldText(value) ? HELD : value);
   const heldIds = new Map<number, ReadonlySet<RuleCondition>>();
   const hasHeldPart = (rule: SchemeRules["rules"][number]) => safeRule(rule, data.choiceQuestions).withheld.size > 0;
@@ -80,7 +100,7 @@ function setsOf({ rules: data, set }: GeneratorData) {
   const answerOf = (questionName: string, value: string) => {
     const name = questionName.replace(/_Row#\d+$/, "");
     const isChoice = data.choiceQuestions?.has(name) ?? false;
-    const isOut = isHeldText(value) || safeTestValue(name, value, isChoice) !== value;
+    const isOut = (value !== "" && hidden.has(upper(name))) || isHeldText(value) || safeTestValue(name, value, isChoice) !== value;
     const shown = isOut ? null : safeAnswer(questionName, data.questionTexts.get(name) ?? null, value, isChoice);
     return shown === null ? { name: questionName, withheld: true } : { name: questionName, value: shown };
   };
@@ -184,7 +204,7 @@ export const makeAnswerSets: ChatTool<Args> = {
     const sizeOf = (list: unknown) => JSON.stringify(list).length;
     const whole = sets.map((made) => words(made, true, LIST_LIMITS[0]));
     const isCut = (limit: number) => sets.some((made) => firedRules(made).length > limit || openRules(made).length > limit);
-    if (sizeOf(whole) <= PAGE_CHARS && from === 1) return answer(whole, `Request: ${counted(request.count, "set")}, seed "${request.seed}".`);
+    if (sizeOf(whole) <= PAGE_CHARS && from === 1) return answer(whole, `The request is for ${counted(request.count, "set")}.`);
     // The most of the lists that fits the room.
     const fitted = (room: number) => {
       const limit = LIST_LIMITS.find((item) => sizeOf(sets.map((made) => words(made, false, item))) <= room) ?? 0;

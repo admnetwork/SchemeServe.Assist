@@ -149,7 +149,7 @@ const CHAT_OPEN_TEXT = {
   submission: "A submission is open. The chat does not open another scheme, because the submission then closes. Use Open or find.",
   form: "A quote form is open. The chat does not open another scheme, because the form then closes. Use Open or find.",
   endorsements: "An endorsement file is loaded. The chat does not open another scheme, because the file then closes. Use Open or find.",
-  answerSets: "The page holds answer sets that you made. The chat does not open another scheme, because the sets then go. Use Open or find.",
+  answerSets: "The page holds answer sets that you made. The chat does not open another scheme or case, because the sets can then go. Use Open or find.",
   openCase: "A case is open. The chat does not open another scheme or case, because the open case then closes. Use Open or find.",
   proposal: (number: number) =>
     `Proposal ${number} is not finished. The chat does not open another scheme, because the proposal then stops. To leave the proposal, select Start, or use Open or find.`,
@@ -159,6 +159,7 @@ const CHAT_OPEN_TEXT = {
 const CHAT_UNSENT_TEXT = {
   submission: "The page has a text or a file for a submission that the person did not submit. The chat does not change the view, because that input is then lost. The person can submit it, or remove it. If the text does not show, the person can select \"Paste text\" again.",
   exports: "The page has choices of the person in the export panel. The chat does not change the view, because the choices are then lost. The person can leave the panel.",
+  synthetic: "The panel for answer sets has choices that the person did not use. The chat does not change the view, because the choices are then lost. The person can press \"Make\", or leave the panel.",
 } as const;
 
 // Why no tool of the chat changes the view now, or runs at all (slice 13 Task 15).
@@ -714,16 +715,16 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // Slice 13 Task 10: the chat. It opens a scheme with the open of this page, and never over work that the open drops.
   const chatOpened = useRef(0);
   // The panels report the input that only they hold.
-  const unsent = useRef({ submission: false, exports: false, endorsements: false });
+  const unsent = useRef({ submission: false, exports: false, endorsements: false, synthetic: false });
   const reportUnsent = useMemo(() => {
     const report = (name: keyof typeof unsent.current) => (has: boolean) => {
       unsent.current[name] = has;
     };
-    return { submission: report("submission"), exports: report("exports"), endorsements: report("endorsements") };
+    return { submission: report("submission"), exports: report("exports"), endorsements: report("endorsements"), synthetic: report("synthetic") };
   }, []);
   const unsentText = (): string | undefined => {
-    const { submission, exports, endorsements } = unsent.current;
-    return submission ? CHAT_UNSENT_TEXT.submission : exports || endorsements ? CHAT_UNSENT_TEXT.exports : undefined;
+    const { submission, exports, endorsements, synthetic } = unsent.current;
+    return submission ? CHAT_UNSENT_TEXT.submission : exports || endorsements ? CHAT_UNSENT_TEXT.exports : synthetic ? CHAT_UNSENT_TEXT.synthetic : undefined;
   };
   const chatBlock = (): string | undefined => {
     if (scheme.openingChoice()) return CHAT_OPEN_TEXT.opening;
@@ -1061,6 +1062,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     openCaseById: openCaseByChat,
     panels: {
       export: onExport ?? CHAT_VIEW_TEXT.needsScheme,
+      "answer-sets": onSynthetic ?? CHAT_VIEW_TEXT.needsScheme,
       submission: onSubmission ?? CHAT_VIEW_TEXT.needsScheme,
       endorsements: onLoadEndorsements ?? (readOnly ? CHAT_VIEW_TEXT.readOnly : CHAT_VIEW_TEXT.needsScheme),
       import: onImport ?? (readOnly ? CHAT_VIEW_TEXT.readOnly : CHAT_VIEW_TEXT.noScheme),
@@ -1264,7 +1266,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   } else if (view.kind === "synthetic" && scheme.subject) {
     context = <ContextPart context={{ sources: [], notRead: [TEXT.synthetic] }} />;
     const { schemeId, name, version } = scheme.subject;
-    proposal = <GeneratorPanel key={schemeId} name={name || `scheme ${schemeId}`} version={version} environment={environment} generator={generator} />;
+    proposal = <GeneratorPanel key={schemeId} name={name || `scheme ${schemeId}`} version={version} environment={environment} generator={generator} onUnsent={reportUnsent.synthetic} />;
   } else if (view.kind === "usage") {
     // The usage page has no proposal. Its rows stay in the page, and go when the person leaves the view.
     context = <ContextPart context={{ sources: [], notRead: [TEXT.usage] }} />;
