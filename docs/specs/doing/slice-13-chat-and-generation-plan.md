@@ -631,6 +631,8 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] The view warns about case and client text before a copy. Nothing goes to another system.
 - [ ] The report also works when the model is not available.
 
+**Built first (Nic, 2026-12-24):** the "Give feedback" button with a comment box, Download, and Copy. The file has the whole conversation. The code is in `src/ui/chat/feedback.ts` and `src/ui/chat/FeedbackPanel.tsx`. "Report a problem", the log lines, and the tool stay open.
+
 **Verification:**
 - [ ] The report tests pass.
 - [ ] Manual check: Nic causes a failure, and a developer finds the call from the report.

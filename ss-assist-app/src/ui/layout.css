@@ -548,6 +548,32 @@
   margin-left: auto;
 }
 
+/* Give feedback (slice 13 Task 23) */
+.feedback {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 0;
+}
+
+.feedback__comment {
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-input);
+  color: var(--text-strong);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  resize: vertical;
+}
+
+.feedback__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 /* The sources of the chat (slice 13 Task 14) */
 .sources {
   display: flex;
@@ -805,6 +831,13 @@
 .chat-markdown p {
   margin: 0;
   white-space: pre-wrap;
+}
+
+.chat-markdown hr {
+  width: 100%;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
 }
 
 .chat-markdown ul,

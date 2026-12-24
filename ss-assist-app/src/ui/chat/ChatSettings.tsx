@@ -59,12 +59,14 @@ type ChatSettingsProps = {
   line: (note?: string) => ReactNode;
   // The button for the sources, left of the button for the data choice.
   sources: ReactNode;
+  // The button for feedback, at the end of the line.
+  feedback: ReactNode;
   input: RefObject<HTMLTextAreaElement>;
 };
 
 // The question shows until the person picks. The pick closes it, and the focus goes to the message box. The line below
 // always names the choice, and opens the question again.
-export function ChatSettings({ settings: { mode, data, setData }, busy, line, sources, input }: ChatSettingsProps) {
+export function ChatSettings({ settings: { mode, data, setData }, busy, line, sources, feedback, input }: ChatSettingsProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const shown = open || data === undefined;
@@ -122,6 +124,7 @@ export function ChatSettings({ settings: { mode, data, setData }, busy, line, so
             Personal data: {DATA_NAMES[data]}
           </button>
         )}
+        {feedback}
       </div>
     </>
   );

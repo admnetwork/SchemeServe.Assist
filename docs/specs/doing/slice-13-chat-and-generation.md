@@ -325,7 +325,9 @@ The chat can answer "What happened?" and "Can Assist do this?" from two sources:
 
 The person edits the report, then copies or downloads it as Markdown. Assist sends nothing.
 A button that sends a report to Favro is parked. It needs an Assist user in Favro, and Nic must first agree the direction with the team and the CTO. This slice adds no code and no empty button for it.
-The report holds case or submission text only when the person adds it by hand. The report view gives a warning about that text.
+"Give feedback" has a first version before the session log (Nic, 2026-12-24). A button in the line below the message box opens a comment box. The file holds the comment, the environment, the scheme, the case id, the time, the settings, and the whole conversation. No model drafts it.
+The conversation has the real values, also with "Hide personal data", so the panel and the file give a warning. The arguments and the results of the tools stay out.
+In "Report a problem", the report holds case or submission text only when the person adds it by hand. The report view gives a warning about that text.
 
 ## Voice and author notes
 

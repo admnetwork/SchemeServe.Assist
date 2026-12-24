@@ -50,6 +50,8 @@ import { useQuoteWrite } from "./ingest/useQuoteWrite";
 import { knownValues } from "../domain/privacy/known-values";
 import { dockLine } from "./chat/chat-reply";
 import { useChatSettings } from "./chat/chat-settings";
+import { feedbackReport } from "./chat/feedback";
+import type { FeedbackControl } from "./chat/FeedbackPanel";
 import type { ChangeControl } from "./chat/ChatControls";
 import { DATA_CHOICE_NOTE } from "./chat/ChatSettings";
 import type { SourceItem } from "./chat/SourcesPanel";
@@ -806,6 +808,23 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     ...(cases.openCase ? [{ name: "case" as const, on: shares.case !== 0 }] : []),
     ...(submissionNow() ? [{ name: "submission" as const, on: shares.submission !== 0, off: chatSettings.data !== "real" }] : []),
   ];
+  // "Give feedback" (slice 13 Task 23, first part). The comment stays in page memory only.
+  const [comment, setComment] = useState("");
+  const feedback: FeedbackControl = {
+    comment,
+    setComment,
+    report: (at) =>
+      feedbackReport({
+        comment,
+        environment,
+        at,
+        messages: loop.messages,
+        scheme: scheme.subject,
+        caseId: openCaseId,
+        settings: chatSettings,
+        sources: sourceItems.filter(({ on, off }) => on && !off).map(({ name }) => name),
+      }),
+  };
   // The microphone of the composer (slice 13 Task 25). When the text goes to the chat, the audio has the rules of the chat: no
   // audio goes out before the data choice, and none with "Hide personal data" while the chat cannot hide the text. The recording
   // goes on when another scheme opens, because the chat can open one, and the draft stays too.
@@ -1425,7 +1444,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         conversation={
           <Conversation environment={environment} messages={loop.messages} chat={chatOn} />
         }
-        composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, offerOff: chatSettings.data === undefined, settings: composer.toChat ? chatSettings : undefined, change, sources: composer.toChat || chat.busy || chat.offer ? { items: sourceItems, set: sources.set, shareAll: sources.shareAll } : undefined } : undefined} />}
+        composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, offerOff: chatSettings.data === undefined, settings: composer.toChat ? chatSettings : undefined, change, sources: composer.toChat || chat.busy || chat.offer ? { items: sourceItems, set: sources.set, shareAll: sources.shareAll } : undefined, feedback } : undefined} />}
         lastReply={lastReply}
         messageCount={1 + loop.messages.length}
         context={

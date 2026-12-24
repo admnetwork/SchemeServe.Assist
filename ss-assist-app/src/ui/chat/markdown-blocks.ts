@@ -1,5 +1,5 @@
-// The reader of the small part of Markdown that a chat reply can use: paragraphs, headings, lists, bold text, code, and
-// tables (slice 13 Task 10). It gives data, and Markdown.tsx makes the elements. Each other mark stays as text, such as
+// The reader of the small part of Markdown that a chat reply can use: paragraphs, headings, lists, bold text, code,
+// tables, and rules (slice 13 Task 10). It gives data, and Markdown.tsx makes the elements. Each other mark stays as text, such as
 // a link, an image, or HTML. Each function reads the text one time, so a long reply cannot make it slow.
 
 export type Inline = string | { code: string } | { bold: Inline[] };
@@ -8,6 +8,8 @@ export type ListBlock = { kind: "list"; ordered: boolean; from: number; items: {
 
 export type Block =
   | { kind: "paragraph" | "heading" | "code"; text: string }
+  // A line across the reply, from a line such as "---".
+  | { kind: "rule" }
   // rows holds the source line of each row. See cellsOf.
   | { kind: "table"; head: string[]; rows: string[] }
   | ListBlock;
@@ -44,6 +46,8 @@ function indentOf(line: string): number {
   }
   return width;
 }
+
+const isRule = (line: string): boolean => indentOf(line) <= 3 && /^(-{3,}|\*{3,}|_{3,})$/.test(line.replace(/[ \t]/g, ""));
 
 // The cells of a table line. "\|" is a pipe inside a cell.
 export function cellsOf(line: string): string[] {
@@ -103,7 +107,7 @@ function listAt(lines: readonly string[], start: number, open: boolean): { block
       at = next;
     }
     const line = lines[at];
-    if (fenceOf(line) || tableAt(lines, at, open)) break;
+    if (isRule(line) || fenceOf(line) || tableAt(lines, at, open)) break;
     const indent = indentOf(line);
     const item = ITEM.exec(line);
     if (item) {
@@ -175,6 +179,11 @@ function blocksOf(lines: readonly string[], open: boolean): { block: Block; line
       found.push({ block: { kind: "table", head: table.head, rows }, line: start });
       continue;
     }
+    if (isRule(line)) {
+      at += 1;
+      found.push({ block: { kind: "rule" }, line: start });
+      continue;
+    }
     if (ITEM.test(line)) {
       const list = listAt(lines, at, open);
       at = list.end;
@@ -186,7 +195,7 @@ function blocksOf(lines: readonly string[], open: boolean): { block: Block; line
       const next = lines[at];
       const item = ITEM.exec(next);
       // A number other than 1 does not start a list inside a paragraph, such as a year at the start of a line.
-      if (isBlank(next) || fenceOf(next) || HEADING.test(next) || (item && (!/\d/.test(item[2]) || Number.parseInt(item[2], 10) === 1)) || tableAt(lines, at, open)) break;
+      if (isBlank(next) || isRule(next) || fenceOf(next) || HEADING.test(next) || (item && (!/\d/.test(item[2]) || Number.parseInt(item[2], 10) === 1)) || tableAt(lines, at, open)) break;
       text.push(next.trim());
     }
     found.push({ block: { kind: "paragraph", text: text.join("\n") }, line: start });

@@ -27,6 +27,7 @@ A second line.
 
 | not | a table |
 \`\`\`
+---
 After the code.
 | a line with a pipe
 ~~~
@@ -37,7 +38,7 @@ const kinds = (text: string, open = false) => readBlocks(text, open).map((block)
 
 describe("readBlocks", () => {
   it("reads paragraphs, a heading, lists, a table, and code", () => {
-    expect(kinds(DOCUMENT)).toEqual(["paragraph", "heading", "list", "list", "table", "code", "paragraph", "code"]);
+    expect(kinds(DOCUMENT)).toEqual(["paragraph", "heading", "list", "list", "table", "code", "rule", "paragraph", "code"]);
   });
 
   it("nests a list by its indent, and keeps a continued line in its item", () => {
@@ -81,6 +82,17 @@ describe("readBlocks", () => {
     const depth = depthOf(readBlocks(deep, false));
     expect(depth).toBeGreaterThan(1);
     expect(depth).toBeLessThanOrEqual(8);
+  });
+
+  it("reads a line of dashes, stars, or underscores as a rule, and not as a list, a table, or code", () => {
+    for (const mark of ["---", "***", "___", "- - -", " -----  "]) {
+      expect(readBlocks(`One\n${mark}\nTwo`, false)).toEqual([{ kind: "paragraph", text: "One" }, { kind: "rule" }, { kind: "paragraph", text: "Two" }]);
+      expect(readBlocks(`- Item\n\n${mark}\n- Next`, false).map(({ kind }) => kind)).toEqual(["list", "rule", "list"]);
+    }
+    for (const mark of ["--", "-*-", "--- text", "    ---"]) expect(readBlocks(mark, false).some(({ kind }) => kind === "rule")).toBe(false);
+    expect(readBlocks("| A |\n| --- |\n| 1 |", false).map(({ kind }) => kind)).toEqual(["table"]);
+    expect(readBlocks("```\n---\n```", false)).toEqual([{ kind: "code", text: "---" }]);
+    expect(readBlocks(`${"- ".repeat(50_000)}x`, false).some(({ kind }) => kind === "rule")).toBe(false);
   });
 });
 

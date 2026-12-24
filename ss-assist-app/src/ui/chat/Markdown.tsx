@@ -81,6 +81,8 @@ const BlockView = memo(function BlockView({ block }: { block: Block }) {
           </table>
         </div>
       );
+    case "rule":
+      return <hr />;
     case "list":
       return <List list={block} />;
   }

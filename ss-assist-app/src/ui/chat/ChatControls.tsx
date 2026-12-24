@@ -2,6 +2,7 @@ import type { RefObject } from "react";
 import { SegmentedChoice } from "../SegmentedChoice";
 import { ChatButton } from "./ChatButton";
 import type { ChatSettingsState } from "./chat-settings";
+import type { FeedbackControl } from "./FeedbackPanel";
 import { ModeSwitch } from "./ChatSettings";
 import type { SourcesControl } from "./SourcesPanel";
 import type { ChatOffer } from "./useChat";
@@ -31,6 +32,7 @@ export type ChatControl = {
   sources?: SourcesControl;
   // Fast or Deep, and the data choice. Absent when the message does not go to the chat.
   settings?: ChatSettingsState;
+  feedback?: FeedbackControl;
 };
 
 export type ChangeControl = { what: keyof typeof CHANGES; on: boolean; set: (on: boolean) => void };
