@@ -58,6 +58,8 @@ async function makeSets(api: ReturnType<typeof server>, count: number) {
 }
 const region = () => within(panel().getByRole("region", { name: "Check with SchemeServe" }));
 
+const status = () => region().getByRole("status").textContent;
+
 beforeEach(() => localStorage.clear());
 afterEach(() => {
   cleanup();
@@ -69,6 +71,7 @@ describe("the press", () => {
     const api = server(() => json(200, { status: "Valid", questions: {}, pages: {} }));
     await makeSets(api, 3);
     expect(region().getByText(/It keeps a copy of each check/).textContent).toMatch(/3 answer sets.*dev/);
+    expect(region().getByText(/This includes the answers that you typed\. Do not use real data\./)).toBeTruthy();
     expect(posts(api)).toHaveLength(0);
     press("Check 3 sets");
     expect(await region().findByText("3 of 3 valid.")).toBeTruthy();
@@ -112,22 +115,57 @@ describe("the page during a run", () => {
     await makeSets(api, 2);
     press("Check 2 sets");
     await waitFor(() => expect(posts(api)).toHaveLength(1));
-    expect(region().getByText(/checking answer set 1 of 2/)).toBeTruthy();
-    // Another scheme, another panel, and new sets wait, as during a Confirm.
+    expect(status()).toMatch(/checking answer set 1 of 2/);
+    // Another scheme, another version, another panel, and new sets wait, as during a Confirm.
     expect(button("Make").disabled).toBe(true);
     expect(panel().queryByRole("button", { name: "Read again" })).toBeNull();
-    press("Open or find");
-    expect(region().getByText(/checking answer set 1 of 2/)).toBeTruthy();
+    for (const name of ["Open or find", "Saved", "Published", "Start", "Export"]) expect(button(name).disabled, name).toBe(true);
+    expect(button("Published").title).toMatch(/until the check ends/);
+    press("Published");
     press("Stop the check");
-    expect(region().getByText(/stops after this set/)).toBeTruthy();
+    expect(status()).toMatch(/stops after this set/);
     await act(async () => held.resolve(json(200, { status: "Valid", questions: {}, pages: {} })));
-    expect(await region().findByText("1 of 1 valid, 1 not checked.")).toBeTruthy();
+    await waitFor(() => expect(status()).toBe("1 of 1 valid, 1 not checked. You stopped the check."));
+    for (const name of ["Open or find", "Saved", "Published"]) expect(button(name).disabled, name).toBe(false);
     expect(posts(api)).toHaveLength(1);
     // The result stays with its sets, and goes when the person makes new sets.
     choose("Count", "1");
     press("Make");
     await waitFor(() => expect(button("Check 1 set")).toBeTruthy(), { timeout: 15_000 });
     expect(region().queryByText(/1 of 1 valid/)).toBeNull();
+  });
+});
+
+describe("the focus and the screen reader", () => {
+  const valid = () => json(200, { status: "Valid", questions: {}, pages: {} });
+
+  it("keeps the focus on the press, and says the progress and the end in one live line", async () => {
+    const held = deferred<Response>();
+    await makeSets(server(() => held.promise), 1);
+    const line = region().getByRole("status");
+    button("Check 1 set").focus();
+    press("Check 1 set");
+    expect(document.activeElement).toBe(button("Check 1 set"));
+    expect(line.textContent).toMatch(/checking answer set 1 of 1/);
+    // A second press during the run does nothing.
+    expect(button("Check 1 set").getAttribute("aria-disabled")).toBe("true");
+    press("Check 1 set");
+    await act(async () => held.resolve(valid()));
+    await waitFor(() => expect(line.textContent).toBe("1 of 1 valid."));
+    expect(document.activeElement).toBe(button("Check 1 set"));
+    expect(region().getByRole("status")).toBe(line);
+  });
+
+  it("moves the focus to the result when the stop button goes", async () => {
+    const held = deferred<Response>();
+    await makeSets(server(() => held.promise), 2);
+    press("Check 2 sets");
+    button("Stop the check").focus();
+    press("Stop the check");
+    expect(document.activeElement).toBe(button("Stop the check"));
+    await act(async () => held.resolve(valid()));
+    await waitFor(() => expect(region().queryByRole("button", { name: "Stop the check" })).toBeNull());
+    expect(document.activeElement).toBe(region().getByRole("status"));
   });
 });
 

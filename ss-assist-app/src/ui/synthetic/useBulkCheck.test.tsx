@@ -141,6 +141,19 @@ describe("the bulk check", () => {
     expect(api.checks()).toHaveLength(1);
   });
 
+  it.each([
+    ["a lost connection", new TypeError("lost"), BULK_TEXT.startNetwork],
+    ["a time-out", new DOMException("late", "TimeoutError"), BULK_TEXT.startTimeout],
+  ])("says that no check went out after %s at the start", async (_name, error, reason) => {
+    const api = core({ initialise: () => Promise.reject(error) });
+    const { now, press, ended } = open(api, targetOf(1));
+    press();
+    await ended();
+    expect(now().run!.checks[0]).toMatchObject({ kind: "not-checked", reason });
+    expect(reason).toContain("sent no check");
+    expect(api.checks()).toHaveLength(0);
+  });
+
   it("puts a time limit on the start of the check too", async () => {
     const api = core();
     const { press, ended } = open(api, targetOf(1));
@@ -235,12 +248,13 @@ describe("a change during a run", () => {
 });
 
 describe("where the check is off", () => {
-  it("names the check that the own login on live still has", () => {
-    expect(BULK_TEXT.readOnly).toContain('"Check now"');
+  it("says why it is off on live, and names the check that is still there", () => {
+    expect(BULK_TEXT.live).toMatch(/made-up data.*"Check now"/);
   });
 
   it.each([
-    ["the own login on live", sessionOf("own", "live"), targetOf(1), BULK_TEXT.readOnly],
+    ["the own login on live", sessionOf("own", "live"), targetOf(1), BULK_TEXT.live],
+    ["the session of SchemeServe on live", sessionOf("cookie", "live"), targetOf(1), BULK_TEXT.live],
     ["a question set that is not published", sessionOf(), targetOf(1, { questionSetId: 0 }), BULK_TEXT.notPublished],
     ["a question set with no id", sessionOf(), targetOf(1, { questionSetId: undefined }), BULK_TEXT.notPublished],
   ])("sends nothing for %s, and says why", async (_name, own, target, problem) => {
@@ -252,9 +266,9 @@ describe("where the check is off", () => {
     expect(api.calls).toHaveLength(0);
   });
 
-  it("runs on live with the session of SchemeServe", async () => {
+  it.each(["dev", "labs", "beta"] as const)("runs on %s", async (environment) => {
     const api = core();
-    const { now, press, ended } = open(api, targetOf(1), sessionOf("cookie", "live"));
+    const { now, press, ended } = open(api, targetOf(1), sessionOf("cookie", environment));
     expect(now().problem).toBeNull();
     press();
     await ended();
