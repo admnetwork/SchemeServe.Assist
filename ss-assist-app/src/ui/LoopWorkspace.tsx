@@ -247,6 +247,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // waits as during a Confirm.
   const bulkCheck = useBulkCheck({ session, fetch, onSessionEnded, target: checkTarget(scheme.openChoice(), generator.state) });
   const confirmer = withBulkCheck(stepRunner, bulkCheck);
+  // An open find panel closes, because another scheme drops the sets and the result.
+  const startCheck = () => {
+    setFinding(false);
+    bulkCheck.start();
+  };
   // The proposals whose Load again the person used. Part 4 then hides it.
   const [loadedAgain, setLoadedAgain] = useState<ReadonlySet<string>>(() => new Set());
   // The one open case of the workspace. The subject bar shows its chip whenever a case is open.
@@ -1274,7 +1279,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   } else if (view.kind === "synthetic" && scheme.subject) {
     context = <ContextPart context={{ sources: [], notRead: [TEXT.synthetic] }} />;
     const { schemeId, name, version } = scheme.subject;
-    proposal = <GeneratorPanel key={schemeId} name={name || `scheme ${schemeId}`} version={version} environment={environment} generator={generator} check={{ ...bulkCheck, off: importOff || resume.continuing ? BULK_OFF : undefined }} onUnsent={reportUnsent.synthetic} />;
+    proposal = <GeneratorPanel key={schemeId} name={name || `scheme ${schemeId}`} version={version} environment={environment} generator={generator} check={{ ...bulkCheck, start: startCheck, off: importOff || resume.continuing ? BULK_OFF : undefined }} onUnsent={reportUnsent.synthetic} />;
   } else if (view.kind === "usage") {
     // The usage page has no proposal. Its rows stay in the page, and go when the person leaves the view.
     context = <ContextPart context={{ sources: [], notRead: [TEXT.usage] }} />;
@@ -1588,6 +1593,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         showCaseOff={showCaseOff}
         onOpen={(choice) => void openChoice(choice)}
         onVersion={scheme.changeVersion}
+        versionsOff={bulkCheck.running ? BULK_TEXT.version : undefined}
         onCompare={onCompare}
         compareOff={compareOff}
         onSubmission={onSubmission}
@@ -1599,7 +1605,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         importOff={importOff}
         onStart={onStart}
         startOff={startOff}
-        findOff={buildHeld}
+        findOff={buildHeld || bulkCheck.running}
         onUsage={onUsage}
         usageOff={usageOff}
         onSessionEnded={onSessionEnded}

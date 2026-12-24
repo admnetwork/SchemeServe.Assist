@@ -6,12 +6,14 @@ type SchemeChipProps = {
   subject: SchemeChoice;
   // True when the last open of this scheme failed. A click on a version then tries again.
   failed?: boolean;
+  // The reason that the versions are off, or undefined.
+  versionsOff?: string;
   // A choice of the other version reads that version again.
   onVersion(version: QuestionSetVersion): void;
 };
 
 // The subject chip for a scheme: name, id in mono, and the version of the question set.
-export function SchemeChip({ subject, failed = false, onVersion }: SchemeChipProps) {
+export function SchemeChip({ subject, failed = false, versionsOff, onVersion }: SchemeChipProps) {
   const failedId = useId();
   return (
     <div role="group" aria-label="Open scheme" className="subject-chip">
@@ -28,6 +30,8 @@ export function SchemeChip({ subject, failed = false, onVersion }: SchemeChipPro
             key={choice.value}
             type="button"
             className="subject-chip__version"
+            disabled={versionsOff !== undefined}
+            title={versionsOff}
             aria-pressed={subject.version === choice.value}
             aria-describedby={failed ? failedId : undefined}
             onClick={() => onVersion(choice.value)}

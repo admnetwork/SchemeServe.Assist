@@ -351,6 +351,14 @@
   cursor: pointer;
 }
 
+.subject-chip__version:disabled {
+  cursor: default;
+}
+
+.subject-chip__version:disabled:not([aria-pressed="true"]) {
+  color: var(--muted);
+}
+
 .subject-chip__version + .subject-chip__version {
   border-left: 1px solid var(--border);
 }

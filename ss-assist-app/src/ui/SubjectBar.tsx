@@ -26,6 +26,8 @@ export type SubjectBarProps = {
   showCaseOff?: boolean;
   onOpen?: (choice: SchemeChoice) => void;
   onVersion?: (version: QuestionSetVersion) => void;
+  // The reason that a change of version is off, or undefined.
+  versionsOff?: string;
   // Opens the compare of two versions of the question set. Absent when no scheme is open.
   onCompare?: () => void;
   // True while a run is in progress, such as an open, a scheme edit, or a Confirm. Compare versions is then off.
@@ -51,7 +53,7 @@ export type SubjectBarProps = {
   // read is in progress. Start is then off, and its title gives the reason.
   startOff?: boolean;
   // True while a specification build makes its calls, and while its import runs. Open or find is then off, because it
-  // closes the build.
+  // closes the build. A check of answer sets turns it off too, because another scheme drops the sets.
   findOff?: boolean;
   // Opens the usage page (slice 14 Task 16). Give it only for an AdmSuperUser.
   onUsage?: () => void;
@@ -65,7 +67,7 @@ export type SubjectBarProps = {
 };
 
 export function SubjectBar(props: SubjectBarProps) {
-  const { session, fetch, subject, subjectFailed, openCase, onShowCase, showCaseOff = false, onOpen, onVersion, onCompare, compareOff = false, onSubmission, onExport, onSynthetic, onLoadEndorsements, loadEndorsementsOff = false, onImport, importOff = false, onStart, startOff = false, findOff = false, onUsage, usageOff = false, onSessionEnded } =
+  const { session, fetch, subject, subjectFailed, openCase, onShowCase, showCaseOff = false, onOpen, onVersion, versionsOff, onCompare, compareOff = false, onSubmission, onExport, onSynthetic, onLoadEndorsements, loadEndorsementsOff = false, onImport, importOff = false, onStart, startOff = false, findOff = false, onUsage, usageOff = false, onSessionEnded } =
     props;
   const [ownFinding, setOwnFinding] = useState(false);
   const controlled = props.finding !== undefined && props.onFinding !== undefined;
@@ -96,7 +98,7 @@ export function SubjectBar(props: SubjectBarProps) {
           </button>
         )}
         {subject ? (
-          <SchemeChip subject={subject} failed={subjectFailed} onVersion={(version) => onVersion?.(version)} />
+          <SchemeChip subject={subject} failed={subjectFailed} versionsOff={versionsOff} onVersion={(version) => onVersion?.(version)} />
         ) : (
           <span className="subject-bar__empty">No subject yet</span>
         )}

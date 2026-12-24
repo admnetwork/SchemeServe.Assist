@@ -17,14 +17,15 @@ import type { GeneratorState } from "./useGenerator";
 // Core adds the answers of a check to the request that it holds under the same id (QuoteBlobService.cs:100-140). So each set
 // gets its own request id from :initialise. With one id, an answer of an earlier set would stay in the next check.
 // The check is not a business write (CHECK_ROUTES in src/client/allowlist.ts). This run still follows the rules of a write:
-// no run in a read-only session, and no other write at the same time.
+// no other write at the same time. It never runs on live, because each check saves a copy and the answers are made-up data. The
+// sample of the submission drop has the same rule (SubmissionDrop.tsx).
 // The run and its result belong to one list of sets, in React state only. When the list goes, the run ends after its call.
 
 // The run ends after this many failures in a row.
 const MAX_FAILURES = 3;
 
 export const BULK_TEXT = {
-  readOnly: "This sign-in cannot write on live, so Assist does not check the answer sets there. \"Check now\" in a quote form still checks one set of answers.",
+  live: "Assist does not check made-up answer sets on live, because SchemeServe saves a copy of each check, and the answers are made-up data. \"Check now\" in a quote form still checks one set of answers.",
   notPublished: "SchemeServe checks the published version of a question set only. These answer sets come from a version that is not published, so a question that is only in that version would look like a fault. Open the published version, and make the sets there.",
   empty: "The set has no answer, so there is nothing to check.",
   notReached: "The run ended before this set.",
@@ -35,9 +36,12 @@ export const BULK_TEXT = {
   unexpected: "The run ended because of an unexpected error.",
   notStarted: "SchemeServe did not start the check.",
   notChecked: "SchemeServe gave no result.",
+  startTimeout: "SchemeServe did not answer in time, so Assist sent no check.",
+  startNetwork: "Assist could not connect to SchemeServe, so it sent no check.",
   timeout: "SchemeServe did not answer in time. It can still have done the check.",
   network: "Assist lost the connection to SchemeServe. SchemeServe can still have done the check.",
   chat: "Assist checks answer sets with SchemeServe now. No tool of the chat runs until the check ends.",
+  version: "Assist checks answer sets with SchemeServe. The version cannot change until the check ends.",
   wait: "Assist checks answer sets with SchemeServe now. Wait until the check ends, or stop it.",
 } as const;
 
@@ -76,6 +80,9 @@ async function checkSet(api: ApiClient, target: CheckTarget & { questionSetId: n
   const { schemeId, questionSetId, quoteType } = target;
   const start = await initialise(api, schemeId, quoteType);
   if (!isCurrent()) return { kind: "gone" };
+  // No check went out yet, so the result of a lost call is known.
+  if (!start.ok && start.kind === "timeout") return { kind: "failed", reason: BULK_TEXT.startTimeout };
+  if (!start.ok && start.kind === "network") return { kind: "failed", reason: BULK_TEXT.startNetwork };
   if (!start.ok) return failed(BULK_TEXT.notStarted, start.kind, start.status);
   if (start.data.questionSetId !== questionSetId) return { kind: "failed", reason: BULK_TEXT.notStarted, end: BULK_TEXT.otherSet };
   // Core keeps the defaults that it saved, and Assist reads them in the same way (src/domain/synthetic/core-check.ts). So only
@@ -87,6 +94,9 @@ async function checkSet(api: ApiClient, target: CheckTarget & { questionSetId: n
 type Options = { session: Session; fetch: FetchLike; onSessionEnded: () => void; target: CheckTarget | undefined };
 
 const hasSetId = (target: CheckTarget): target is CheckTarget & { questionSetId: number } => target.questionSetId !== undefined && target.questionSetId > 0;
+
+// The own login on live is read-only, so readOnly adds no other case today. It keeps the rule of a write.
+const isOff = ({ identity }: Session): boolean => identity.environment === "live" || identity.readOnly;
 
 export function useBulkCheck({ session, fetch, onSessionEnded, target }: Options) {
   const [kept, setKept] = useState<{ sets: readonly MadeSet[]; run: BulkRun } | null>(null);
@@ -109,11 +119,11 @@ export function useBulkCheck({ session, fetch, onSessionEnded, target }: Options
 
   // An unpublished set has the id 0 (QuestionSetsApi/DAL/QuestionSetsData.cs:221, BLL/QuestionSetSerializerService.cs:129), and
   // Core refuses it (QuoteApi/Models/Validation/QuoteRequest.cs:24-25).
-  const problem = target === undefined ? null : session.identity.readOnly ? BULK_TEXT.readOnly : hasSetId(target) ? null : BULK_TEXT.notPublished;
+  const problem = target === undefined ? null : isOff(session) ? BULK_TEXT.live : hasSetId(target) ? null : BULK_TEXT.notPublished;
 
   const start = useCallback(() => {
     const own = targetNow.current;
-    if (own === undefined || !hasSetId(own) || session.identity.readOnly || active.current) return;
+    if (own === undefined || !hasSetId(own) || isOff(session) || active.current) return;
     active.current = true;
     stopping.current = false;
     setRunning(true);
