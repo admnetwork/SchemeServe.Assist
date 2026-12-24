@@ -525,7 +525,9 @@ H: 45 -> 46    47    48 (docs, last)
 
 **Built first (2026-12-24):** 8 cases from a review of a real conversation, the made-up scheme, and the runner `pnpm eval:e7`. They are in `eval/e7/`. The results are in [model results](../../model-results.md).
 
-**Built (2026-12-24):** 81 cases, the scorer, and the runner. `eval/e7/README.md` has the commands and the measures. No model run was a part of this task.
+**Built (2026-12-24):** 81 cases, the scorer, and the runner. `eval/e7/README.md` has the commands and the measures. The results of two full runs and one short run are in [model results](../../model-results.md#e7-the-whole-chat-set-slice-13-task-18-2026-12-24).
+
+**Open after the runs:** Nic or Ben must confirm that SchemeServe runs a rule for "Any insurer" for each named insurer. Assist reads it so, and Core does not have the rules engine.
 
 **After the first full run (2026-12-24):** a letter has no fact and no promise of its own. `make_answer_sets` names the questions that the rules test and the set does not have. `search_scheme` counts the rules that match. The made-up scheme now has one question set.
 
