@@ -236,6 +236,8 @@ describe("safeAnswer", () => {
     ["Q22", "Account manager start date", "01-02-19 12345678"],
     ["Q23", "Account premium", "12-34-56 12345678"],
     ["Q24", "Account premium, account to pay", "12345678"],
+    ["Q25", "Bank account policy holder", "12345678"],
+    ["Q26", "Account premium", "123456, 12345678"],
     ["Notes", "Notes", "GB82 WEST 1234 5698 7654 32"],
     ["LongNumber", "The number on the front", "4111 1111 1111 1111"],
     ["Q19", "CVV", "123"],
@@ -370,6 +372,15 @@ describe("safeLines", () => {
     ["Account premium, account 12345678", 'Account premium, account "withheld"'],
     ["Account for the premium 12345678", 'Account for the premium "withheld"'],
     ["Account premium 12-34-56 12345678", 'Account premium "withheld"'],
+    ["Bank account policy holder 12345678", 'Bank account policy holder "withheld"'],
+    ["Bank account premium 12345678", 'Bank account premium "withheld"'],
+    ["Bank account policy 12345678", 'Bank account policy "withheld"'],
+    ["Bank account period 12345678", 'Bank account period "withheld"'],
+    ["Account policy holder 12345678", 'Account policy holder "withheld"'],
+    ["Account premium refund to 12345678", 'Account premium refund to "withheld"'],
+    ["Account premium 12345678 12-34-56", 'Account premium "withheld"'],
+    ["Account premium 123456 12345678", 'Account premium "withheld"'],
+    ["Account premium 12345678, 123456", 'Account premium "withheld", "withheld"'],
     ["Account premium 1250000 sort code 12-34-56", 'Account premium "withheld" sort code "withheld"'],
   ])("holds back the value of %s", (line, safe) => expect(safeLines([line])).toEqual({ lines: [safe], held: 1 }));
 
@@ -388,6 +399,8 @@ describe("safeLines", () => {
   it("holds back only the columns of a bank number when a row has the columns of its heads", () => {
     expect(safeLines(["Contact phone, Account, Premium", "02079460000, A1, 1250000", "02079460000, 12345678, 1250000"]).lines.slice(1)).toEqual(["02079460000, A1, 1250000", '02079460000, "withheld", 1250000']);
     expect(safeLines(["| Contact phone | Account | Premium |", "|---|---|---|", "| 020 7946 0000 | 12345678 | 1250000 |"]).lines[2]).toBe('| 020 7946 0000 | "withheld" | 1250000 |');
+    // A number of 8 digits can be an account number in each column. A date is not one.
+    expect(safeLines(["Contact phone, Account, Reference, Start", "02079460000, A1, 12345678, 20-01-2019"]).lines[1]).toBe('02079460000, A1, "withheld", 20-01-2019');
     // A row with other columns, or with a sort code in another column, can have the number in each place.
     expect(safeLines(["Contact phone, Account, Premium", "A Fake, 02079460000, 12345678, 1250000"]).lines[1]).toBe('A Fake, "withheld", "withheld", "withheld"');
     expect(safeLines(["Account, Branch, Notes", "A1, 12-34-56, 12345678"]).lines[1]).toBe('A1, "withheld", "withheld"');

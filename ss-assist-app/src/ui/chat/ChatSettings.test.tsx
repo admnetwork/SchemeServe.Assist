@@ -134,7 +134,7 @@ describe("the first use", () => {
       "It does not do so in the text that you type.",
       "In a case, the chat does not get an answer whose question is not in the Published question set, apart from a yes, a no, or a short number.",
       "Code can miss a name in free text.",
-      "With real data, the model can put case data in the address of a SchemeServe search, and SchemeServe keeps the address in its log.",
+      "With real data, the model can put data of a case or a submission in the address of a SchemeServe request, and SchemeServe keeps the address in its log.",
       "An answer can be less exact.",
       "Assist cannot take back what the model already got.",
       "This choice is for the chat only.",

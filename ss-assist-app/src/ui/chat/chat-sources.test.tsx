@@ -645,6 +645,28 @@ describe("a case with Hide personal data", () => {
     expect(texts(api)[2]).not.toContain(value);
   }, 15_000);
 
+  // The text of an earlier reply stays in the history after its source goes off, so a later reply can still use it.
+  it("puts no value of an earlier reply in the address of a request after its source went off", async () => {
+    localStorage.setItem(DATA, storedChoice("real"));
+    const calls = Array.from({ length: 21 }, (_, index) => callOf(`c${index}`, "find_scheme", { text: index === 20 ? "Zed Nobodyson" : `word${index}` }));
+    const api = server([ask("r1", "read_case_answers"), [say("The answer names Zed Nobodyson."), done()], [done(...calls)]], { "/cases/caserecords/620002/answers": () => json(200, [{ questionName: "Unknown", value: "Zed Nobodyson called" }]) });
+    await start(api);
+    await openCase();
+    turn("Open case");
+    send("Read it");
+    await log().findByText("The answer names Zed Nobodyson.");
+    await idle();
+    turn("Open case");
+    send("Find a scheme for that person");
+    await waitFor(() => expect(button("Continue")).toBeTruthy());
+    press("Personal data: real data");
+    fireEvent.click(screen.getByRole("button", { name: "Hide personal data" }));
+    press("Continue");
+    await log().findByText("Made-up reply 4.");
+    expect(api.calls.map((call) => decodeURIComponent(call.url)).filter((url) => url.startsWith(DEV) && url.replaceAll("+", " ").includes("Nobodyson"))).toEqual([]);
+    expect(resultOf(api, 3, "c20")).toMatch(/^The call was refused\. Its arguments go into the address of a request/);
+  }, 15_000);
+
   it("removes a submission, and an answer of an unknown question, that the model got with real data", async () => {
     localStorage.setItem(DATA, storedChoice("real"));
     const api = server([[done(callOf("c1", "read_submission"), callOf("c2", "read_case_answers"))]]);
