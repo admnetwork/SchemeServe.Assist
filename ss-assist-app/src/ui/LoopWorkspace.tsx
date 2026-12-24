@@ -99,8 +99,10 @@ import { NOT_SCHEME_EDIT_TEXT, notSchemeEditRoute } from "./not-scheme-edit";
 import { useJobs } from "./usage/useJobs";
 import { UsagePage } from "./usage/UsagePage";
 import { GeneratorPanel } from "./synthetic/GeneratorPanel";
+import { Presentation } from "./synthetic/Presentation";
 import { BULK_TEXT, checkTarget, useBulkCheck, withBulkCheck } from "./synthetic/useBulkCheck";
 import { useGenerator } from "./synthetic/useGenerator";
+import { usePresentation } from "./synthetic/usePresentation";
 import { Workspace, type PanelStorage } from "./Workspace";
 
 export type SessionHistory = {
@@ -243,6 +245,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   const stepRunner = useConfirm(session.identity, session);
   // The answer sets of the open scheme (slice 13 Task 37). They stay in its React state only. It writes nothing.
   const generator = useGenerator({ session, fetch, onSessionEnded, scheme: scheme.openChoice(), openId: scheme.openCount() });
+  // The presentations of those answer sets (slice 13 Task 38). They stay in its React state only, and go with their set.
+  const presentations = usePresentation({ session, fetch, onSessionEnded, generator: generator.state, schemeId: scheme.subject?.schemeId });
   // The check of the answer sets with SchemeServe (slice 13 Task 40). Only its button starts it. While it runs, the page
   // waits as during a Confirm.
   const bulkCheck = useBulkCheck({ session, fetch, onSessionEnded, target: checkTarget(scheme.openChoice(), generator.state) });
@@ -1279,7 +1283,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   } else if (view.kind === "synthetic" && scheme.subject) {
     context = <ContextPart context={{ sources: [], notRead: [TEXT.synthetic] }} />;
     const { schemeId, name, version } = scheme.subject;
-    proposal = <GeneratorPanel key={schemeId} name={name || `scheme ${schemeId}`} version={version} environment={environment} generator={generator} check={{ ...bulkCheck, start: startCheck, off: importOff || resume.continuing ? BULK_OFF : undefined }} onUnsent={reportUnsent.synthetic} />;
+    proposal = <GeneratorPanel key={schemeId} name={name || `scheme ${schemeId}`} version={version} environment={environment} generator={generator} check={{ ...bulkCheck, start: startCheck, off: importOff || resume.continuing ? BULK_OFF : undefined }} onUnsent={reportUnsent.synthetic} presentation={(set) => <Presentation set={set} presentations={presentations} />} />;
   } else if (view.kind === "usage") {
     // The usage page has no proposal. Its rows stay in the page, and go when the person leaves the view.
     context = <ContextPart context={{ sources: [], notRead: [TEXT.usage] }} />;

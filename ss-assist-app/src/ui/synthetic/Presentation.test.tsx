@@ -5,6 +5,7 @@ import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { smallSet } from "../../../test/outcome-scheme";
 import { App } from "../App";
 import { downloadFile } from "../bundle/download";
+import { pageWork } from "./page-work";
 
 // The presentation of an answer set in the page (slice 13 Task 38). All names, values, and ids are made up.
 
@@ -62,16 +63,18 @@ describe("the presentation of an answer set", () => {
   it("writes and proves the text, shows each section, and downloads both files", { timeout: 20_000 }, async () => {
     const api = await makeSet(good);
     const setItem = vi.spyOn(Storage.prototype, "setItem");
+    const clock = vi.spyOn(pageWork, "date").mockReturnValue(new Date(2031, 4, 6));
     write();
     expect(await panel().findByText("Assist found each answer in the text.")).toBeTruthy();
     expect(within(panel().getByRole("list", { name: "Sections of answer set 1" })).getAllByText("Passed").length).toBeGreaterThan(0);
     press("Download Markdown");
     press("Download DOCX");
     const names = vi.mocked(downloadFile).mock.calls.map(([name]) => name);
-    expect(names).toEqual([expect.stringMatching(/^synthetic-submission-40001-set-1-\d{4}-\d{2}-\d{2}\.md$/), expect.stringMatching(/\.docx$/)]);
-    expect(new TextDecoder().decode(vi.mocked(downloadFile).mock.calls[0]![1])).toContain("Synthetic");
+    expect(names).toEqual([expect.stringMatching(/^synthetic-submission-40001-set-1-2031-05-06\.md$/), expect.stringMatching(/\.docx$/)]);
+    expect(new TextDecoder().decode(vi.mocked(downloadFile).mock.calls[0]![1])).toMatch(/Synthetic[^]*Created: 6 May 2031/);
     expect(JSON.stringify(setItem.mock.calls)).not.toContain("BuildingSum");
     expect(api.calls.every(({ url, init }) => (init.method ?? "GET") === "GET" || url.startsWith("/apps/assist/"))).toBe(true);
+    clock.mockRestore();
     setItem.mockRestore();
   });
 

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { NO_INSURER_REASON } from "../../domain/rule-test/run";
 import { RECORD_TYPE } from "../../domain/synthetic/case";
 import { MAX_SETS, outcomeName, type GeneratorData, type MadeSet, type SetRequest } from "../../domain/synthetic/make-sets";
@@ -71,9 +71,11 @@ export type GeneratorPanelProps = {
   check: BulkControl;
   // Told while the form has a choice or a text that the last Make did not use.
   onUnsent?: ReportUnsent;
+  // The presentation of a set (Task 38).
+  presentation?: (set: MadeSet) => ReactNode;
 };
 
-export function GeneratorPanel({ name, version, environment, generator, check, onUnsent }: GeneratorPanelProps) {
+export function GeneratorPanel({ name, version, environment, generator, check, onUnsent, presentation }: GeneratorPanelProps) {
   const { state, read } = generator;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
@@ -104,13 +106,13 @@ export function GeneratorPanel({ name, version, environment, generator, check, o
           {TEXT.readAgain}
         </button>
       )}
-      {state.status === "ready" && <Ready data={state.data} run={state.run} generator={generator} isChecking={check.running} onUnsent={onUnsent} />}
+      {state.status === "ready" && <Ready data={state.data} run={state.run} generator={generator} isChecking={check.running} onUnsent={onUnsent} presentation={presentation} />}
       {state.status === "ready" && <BulkResult check={check} data={state.data} environment={environment} />}
     </article>
   );
 }
 
-function Ready({ data, run, generator, isChecking, onUnsent }: { data: GeneratorData; run: GeneratorRun | null; generator: Generator; isChecking: boolean; onUnsent?: ReportUnsent }) {
+function Ready({ data, run, generator, isChecking, onUnsent, presentation }: { data: GeneratorData; run: GeneratorRun | null; isChecking: boolean } & Pick<GeneratorPanelProps, "generator" | "onUnsent" | "presentation">) {
   // The Agent fields that a run asked for, with the values of the person. They come back with the last request.
   const [agent, setAgent] = useState<ReadonlyMap<string, string>>(() => new Map(run?.request.agentAnswers));
   const [problem, setProblem] = useState<string | null>(null);
@@ -139,7 +141,7 @@ function Ready({ data, run, generator, isChecking, onUnsent }: { data: Generator
         onStop={generator.stop}
         onUnsent={onUnsent}
       />
-      {run !== null && <Results run={run} data={data} />}
+      {run !== null && <Results run={run} data={data} presentation={presentation} />}
     </>
   );
 }
@@ -344,7 +346,7 @@ function RequestForm({ data, start, isWorking, isChecking, asked, agent, onAgent
   );
 }
 
-function Results({ run, data }: { run: GeneratorRun; data: GeneratorData }) {
+function Results({ run, data, presentation }: { run: GeneratorRun; data: GeneratorData } & Pick<GeneratorPanelProps, "presentation">) {
   const { sets, working, request, startedAt, stopped, failed } = run;
   return (
     <section className="export-card" aria-label={TEXT.results}>
@@ -363,7 +365,7 @@ function Results({ run, data }: { run: GeneratorRun; data: GeneratorData }) {
         </p>
       )}
       {sets.map((set) => (
-        <SetView key={set.number} set={set} data={data} />
+        <SetView key={set.number} set={set} data={data} presentation={presentation?.(set)} />
       ))}
     </section>
   );
@@ -385,7 +387,7 @@ function Lines({ label, items }: { label: string; items: readonly { key: string;
   );
 }
 
-function SetView({ set, data }: { set: MadeSet; data: GeneratorData }) {
+function SetView({ set, data, presentation }: { set: MadeSet; data: GeneratorData; presentation?: ReactNode }) {
   const { number, answers, state, stop, tries, blockers, test, status, insurerId, steered } = set;
   const { rules, questionTexts, insurerNames } = data.rules;
   const verdict = VERDICT_TEXT[answers.verdict];
@@ -449,6 +451,7 @@ function SetView({ set, data }: { set: MadeSet; data: GeneratorData }) {
         </div>
         {steered.length > 0 && <p className="synthetic__hint">Assist set these answers to reach the outcome: {steered.join(", ")}.</p>}
       </details>
+      {presentation}
     </article>
   );
 }
