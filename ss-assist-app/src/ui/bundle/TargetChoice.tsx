@@ -17,9 +17,9 @@ export const TARGET_CHOICE_TEXT = {
   newScheme: "A new scheme",
   existingScheme: "An existing scheme",
   existingNote:
-    "Import adds the rules, and the endorsements, lookups, and templates that they need. It does not change the question set of the scheme, and it adds no insurer to the scheme.",
+    "Import adds the rules, and the endorsements, lookups, and templates that they need. It changes no page or question that the scheme already has. It adds a page only when the proposal shows it and you confirm. It adds no insurer to the scheme.",
   // Slice 12 Task 10b: for a bundle with no rules.
-  existingNoteNoRules: "Import adds the units of the bundle to the scheme. It does not change the question set of the scheme, and it adds no insurer to the scheme.",
+  existingNoteNoRules: "Import adds the units of the bundle to the scheme. It changes no page or question that the scheme already has. It adds a page only when the proposal shows it and you confirm. It adds no insurer to the scheme.",
   field: "Scheme name or id",
   hint: "Type part of the name, or the scheme id.",
   find: "Find",

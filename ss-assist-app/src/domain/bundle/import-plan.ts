@@ -116,7 +116,8 @@ export type NeededId = {
 // - dependency: the unit needs an item that is left out.
 // - insurer: the person removed the insurer of the unit from the new scheme.
 // - broken: the unit needs an id that is broken on the source too. A source id is never sent.
-// - target: an import into an existing scheme does not change its question set (slice 10 Task 4, Nic, 2026-12-03).
+// - target: an import into an existing scheme does not change what its question set already has (slice 10 Task 4, Nic,
+//   2026-12-03).
 // - match: the rule equals a rule of the existing target scheme, and the person did not choose Add (slice 10 Task 7).
 export type LeftOutBy = "you" | "dependency" | "insurer" | "broken" | "target" | "match";
 
@@ -299,7 +300,7 @@ export const PLAN_TEXT = {
     } The new scheme ends published.`,
   shared: (environment: string) =>
     `Shared on the source. Import creates the new scheme as not shared, because a shared scheme shows in the shared schemes list of every account on ${environment}. Tick Shared scheme on ${environment} by hand if this copy must be shared.`,
-  existingSet: "Import into an existing scheme does not change its question set.",
+  existingSet: "Import into an existing scheme does not change what its question set already has.",
   // Slice 10 Task 18.
   pageAdded: "An earlier run of this import added this page to the target.",
   pagesNotLive: "Publish is off. Import saves the new pages and does not publish them. The new pages are saved and not live.",

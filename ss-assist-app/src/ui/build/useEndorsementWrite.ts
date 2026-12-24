@@ -20,6 +20,8 @@ import { endorsementLoadProposal, endorsementLoadRun } from "./endorsement-steps
 // queue of the open scheme. The result stays in React state only.
 
 export const ENDORSEMENT_RUN_TEXT = {
+  otherEnvironment: (planned: string, signedIn: string) =>
+    `This load is for ${planned}, and you are signed in to ${signedIn}. Assist did not start, and it wrote nothing. Sign in to ${planned}, or load the file again.`,
   refused: "Another run is going, or Assist refused the proposal. Assist wrote nothing.",
   unexpected: "Assist stopped because of an unexpected error. The step may have run. Check the endorsements of the scheme.",
   otherTab: "Another tab of this browser loads endorsements into this scheme. Assist did not start. Wait for it to finish, or close it.",
@@ -52,7 +54,7 @@ function keyOf(schemeId: number, loadId: number): string {
 }
 
 export function useEndorsementWrite({ session, fetch, confirmer, queue, storage, pauseMs = WRITE_PAUSE_MS, locks = browserLocks() }: Options) {
-  const { readOnly } = session.identity;
+  const { readOnly, environment: signedIn } = session.identity;
   const writes = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   // The state belongs to one load of one scheme.
   const [state, setState] = useState<{ key: string; value: EndorsementLoadRunState } | undefined>(undefined);
@@ -65,6 +67,11 @@ export function useEndorsementWrite({ session, fetch, confirmer, queue, storage,
     async (start: EndorsementWriteStart): Promise<void> => {
       const { schemeId, environment, loadId, review } = start;
       if (running.current || !review.ready || readOnly) return;
+      // The base of each write comes from the session. So the load must be for the same environment.
+      if (environment !== signedIn) {
+        setState({ key: keyOf(schemeId, loadId), value: { status: "refused", reason: ENDORSEMENT_RUN_TEXT.otherEnvironment(environment, signedIn) } });
+        return;
+      }
       running.current = true;
       setRunningNow(true);
       const key = keyOf(schemeId, loadId);
@@ -105,7 +112,7 @@ export function useEndorsementWrite({ session, fetch, confirmer, queue, storage,
         setRunningNow(false);
       }
     },
-    [readOnly, writes, queue, confirmer, storage, locks, pauseMs],
+    [readOnly, signedIn, writes, queue, confirmer, storage, locks, pauseMs],
   );
 
   const stateFor = useCallback((schemeId: number, loadId: number): EndorsementLoadRunState => (state && state.key === keyOf(schemeId, loadId) ? state.value : { status: "idle" }), [state]);

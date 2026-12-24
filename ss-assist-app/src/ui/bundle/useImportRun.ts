@@ -82,6 +82,8 @@ export const MAP_FILE_TEXT = {
 } as const;
 
 export const RUN_TEXT = {
+  otherEnvironment: (planned: string, signedIn: string) =>
+    `This proposal is for ${planned}, and you are signed in to ${signedIn}. Assist did not start the import, and it wrote nothing. Sign in to ${planned}, or build the proposal again.`,
   busy: "Another run is going, or Assist refused the proposal. Assist wrote nothing.",
   otherTab: "Another tab of this browser runs this import on this environment. Assist did not start. Wait for it to finish, or close it.",
 } as const;
@@ -199,6 +201,13 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
   const run = useCallback(
     async (start: ImportStart, only?: ReadonlySet<string>): Promise<ConfirmRun | undefined> => {
       if (running.current) return undefined;
+      // The base of each write comes from the session. So the plan and the proposal must be for the same environment.
+      const signedIn = session.identity.environment;
+      const planned = [start.plan.environment, start.proposal.environment].find((environment) => environment !== signedIn);
+      if (planned !== undefined) {
+        setState({ status: "refused", reason: RUN_TEXT.otherEnvironment(planned, signedIn) });
+        return undefined;
+      }
       running.current = true;
       setRunningNow(true);
       const job = jobs.open();
