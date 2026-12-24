@@ -1,0 +1,59 @@
+/* The clean copy of a document (slice 13 Task 43). Colours come from the tokens only. */
+
+.clean-copy__lines {
+  max-height: 480px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.clean-copy__line {
+  display: grid;
+  grid-template-columns: 4ch minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  padding: 2px 8px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.clean-copy__line--head {
+  position: sticky;
+  top: 0;
+  border-top: 0;
+  background: var(--surface);
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.clean-copy__number {
+  color: var(--muted);
+  text-align: right;
+}
+
+.clean-copy__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.clean-copy__text mark {
+  border-bottom: 1px solid var(--warning-text);
+  background: var(--warning-surface);
+  color: var(--text-strong);
+}
+
+.clean-copy__places {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.clean-copy__field {
+  width: 100%;
+  min-width: 14ch;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-input);
+  color: var(--text);
+  font: inherit;
+}

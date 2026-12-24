@@ -9,13 +9,15 @@ import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import type { PartProgress } from "./personal-run";
+import { CleanCopyReview } from "./CleanCopyReview";
+import { useCleanCopy, type CleanCopyState } from "./useCleanCopy";
 import { useFindPersonal, type DocumentRefusal, type PersonalDocument, type PersonalRun } from "./useFindPersonal";
 
 // The panel "Find personal data" (slice 13 Task 42). The person gives a document, reads that its original text goes to the
 // model, and starts the search. The result never says that Assist found each value, because code cannot prove that.
 
 const TEXT = {
-  lead: "Assist lists the names, companies, addresses, and numbers in a document that identify someone. It changes nothing in the document.",
+  lead: "Assist lists the names, companies, addresses, and numbers in a document that identify someone. It changes nothing in the document. Then it makes a clean copy with made-up values, and you review it.",
   kinds: "A .txt, .md, .pdf, or .docx file. A PDF does not leave the browser. A DOCX file goes to the Assist Worker when you choose it. The Worker converts it to text and keeps no copy. Assist reads no images: it does not see the text in a picture or in a scan.",
   sends: "The original text goes to the model, with each name and each number in it. Assist hides nothing in this step, because the model must see a name to list it.",
   keeps: "Assist keeps the text and the list in this page only. They go when you remove the document or leave this panel.",
@@ -109,7 +111,7 @@ export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props
       ) : (
         <>
           <Search document={document} run={run} onFind={find} onStop={stop} onRemove={remove} line={line} />
-          {run !== null && run.status !== "working" && <Result document={document} run={run} line={line} />}
+          <Found document={document} run={run} line={line} />
         </>
       )}
     </section>
@@ -164,7 +166,15 @@ function Search({ document, run, onFind, onStop, onRemove, line }: SearchProps) 
   );
 }
 
-function Result({ document, run, line }: { document: PersonalDocument; run: PersonalRun; line: RefObject<HTMLParagraphElement> }) {
+// It stays while the document stays, so a second search of the open parts keeps the choices of the person.
+function Found({ document, run, line }: { document: PersonalDocument; run: PersonalRun | null; line: RefObject<HTMLParagraphElement> }) {
+  const review = useCleanCopy();
+  return run === null || run.status === "working" ? null : <Result document={document} run={run} line={line} review={review} />;
+}
+
+type ResultProps = { document: PersonalDocument; run: PersonalRun; line: RefObject<HTMLParagraphElement>; review: CleanCopyState };
+
+function Result({ document, run, line, review }: ResultProps) {
   const id = useId();
   const { values, refused } = useMemo(() => findPersonal(document.text, run.parts.flatMap(({ items }) => items ?? [])), [document, run]);
   const open = run.parts.filter(({ state }) => state !== "answered");
@@ -227,35 +237,7 @@ function Result({ document, run, line }: { document: PersonalDocument; run: Pers
           </ul>
         </>
       )}
-      {values.length > 0 ? (
-        <>
-          <h3 className="synthetic__label">Personal data that Assist found</h3>
-          <div className="export-table">
-            <table aria-label="Personal data that Assist found">
-              <thead>
-                <tr>
-                  <th scope="col">Kind</th>
-                  <th scope="col">Text</th>
-                  <th scope="col">Places</th>
-                  <th scope="col">Found by</th>
-                </tr>
-              </thead>
-              <tbody>
-                {values.map(({ kind, text, places, by }, index) => (
-                  <tr key={index}>
-                    <td>{kind}</td>
-                    <td>{text}</td>
-                    <td>{places.length}</td>
-                    <td>{by === "code" ? "Code" : "Model"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      ) : (
-        <p>Assist found no value.</p>
-      )}
+      <CleanCopyReview document={document} found={values} review={review} open={{ parts: open.map(linesOf), quotes: refused.map(({ quote }) => quote), images }} />
     </>
   );
 }

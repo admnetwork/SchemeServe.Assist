@@ -103,6 +103,9 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - The body of `find-personal` holds the task and the text only. The route refuses a body with another key, such as a file name. No storage, log, session log, or usage event holds the text, the list, or a value. Tests put a marker in the text and find none.
 - The text of a document is data. An instruction in it can make the model list nothing. The page then names each part with an empty or a very short list. It also gives the number of images that Assist did not read. A quote that is not in the text shows as refused. The page never says that the list has each value.
 - The document and its list stay in the state of the panel. They go when the person removes the document, or leaves the panel. A DOCX goes to the convert route of the Worker first, which keeps no copy.
+- Code makes the clean copy in the browser, and no model writes any text of it. The decisions of the person and the copy stay in the state of the panel. No request, storage, log, or usage event holds them.
+- A search of the copy for each original value and its parts blocks the download on a match. The person can keep a normal word, such as "May", at one place, and the page counts these places. The person can also refuse a value or a place. The page lists the refused values before the download.
+- The files of the clean copy come from its text only. They have no original file, property, comment, or image, and their name has the date only. The page never says that the copy holds no personal data.
 - The browser keeps the data choice with the environment, the account id, and the user id. It keeps no name and no email. Another user must choose again.
 - A failure line of the sink holds four keys: the service, the code, and two ids. It holds no payload, token, or error text.
 - The usage page keeps no body, header, or query string of a Core record.

@@ -88,7 +88,7 @@ describe("the result", () => {
     expect(values()).toEqual([["Person", "Jane Testley", "1", "Model"], ["Company", "Made Up Bakers", "1", "Model"], ["Phone", "07700 900123", "1", "Code"]]);
     const text = screen.getByRole("region", { name: "Proposal" }).textContent!;
     expect(text).toMatch(/can miss a value\. Read the document yourself/);
-    expect(text).not.toMatch(/\bclean\b|anonym|all personal data|complete/i);
+    expect(text).not.toMatch(/anonym|all personal data|complete/i);
   });
 
   it("says so when the model listed nothing, also when the text told it to", async () => {

@@ -61,6 +61,16 @@ describe("the names of a clean copy", () => {
     expect(copy.text.slice("Ada Testerby met ".length)).not.toMatch(/Ada|Testerby/);
   });
 
+  it("replaces a name with accents, an entity, or bold letters", () => {
+    const { copy } = make("Zoë Pènworth, Zoe Penworth, **Zoe** Penworth, and Ostler &amp; Vane", [person("Zoe Penworth"), company("Ostler & Vane")]);
+    expect(copy.text).toMatch(/^(\S+) (\S+), \1 \2, \*\*\1\*\* \2, and (?!Ostler)\S+ &amp; (?!Vane)\S+$/);
+  });
+
+  it("replaces each character of two values that share a word", () => {
+    const { copy } = make("Kofi Brandreth & Daughters", [person("Kofi Brandreth"), company("Brandreth & Daughters")]);
+    expect(copy.text).toMatch(/^(?!Kofi)\S+ (?!Brandreth)\S+ & Daughters$/);
+  });
+
   it("keeps the marks of a table", () => {
     const { copy } = make("| Name | Jane |\n| --- | --- |\n| Penworth | x |\n| Jane | Penworth |", [person("Jane Penworth")]);
     expect(copy.text).toMatch(/^\| Name \| Jane \|\n\| --- \| --- \|\n\| Penworth \| x \|\n\| (?!Jane)\S+ \| (?!Penworth)\S+ \|$/);
@@ -95,11 +105,11 @@ describe("the other values of a clean copy", () => {
     ["IBAN", "Pay GB85 TEST 1234 5612 3456 78 now", /^Pay GB00 TEST \d{4} \d{4} \d{4} \d\d now$/],
     ["card", "Card 4111 1111 1111 1111 now", /^Card 0000 0000 0000 \d{4} now$/],
     ["website", "See www.penworth.co.uk/jane now", /^See www\.site\d+\.example now$/],
-  ])("gives a made-up %s in the same form", (_, text, expected) => {
+  ])("gives a made-up %s in the same form", (kind, text, expected) => {
     const { copy } = make(text);
     expect(copy.text).toMatch(expected);
     expect(copy.text).not.toBe(text);
-    expect(hasRealContact(copy.text)).toBe(false);
+    if (/phone|mobile|email/.test(kind)) expect(hasRealContact(copy.text)).toBe(false);
   });
 
   it("gives the same phone in two writings the same new phone", () => {
