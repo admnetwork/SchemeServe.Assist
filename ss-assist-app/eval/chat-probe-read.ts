@@ -25,11 +25,15 @@ export type ShapeCount = { shape: string; count: number; firstPart: number };
 
 // parts counts the JSON parts. unparsed counts the parts that are not a JSON object. errorParts counts the JSON parts
 // with an error key. first.text is the first part whose text is more than white space.
+// lastText is the last such part, and textParts counts them.
+// tokens holds the usage of the last part with a usage. GLM 5.3 gives each part the tokens of that part only, and the
+// total in a last part { response: "", usage } (smoke run of 2026-12-24).
 // unknown lists each shape that held content which the reader did not take, with its place, such as
 // "delta.content:[{type:string,text:string}]". The raw parts hold that content.
 export type ChatReadResult = {
   parts: number;
   text: string;
+  textParts: number;
   reasoningChars: number;
   reasoningFields: string[];
   toolCalls: ReadCall[];
@@ -43,6 +47,7 @@ export type ChatReadResult = {
   unknown: string[];
   shapes: ShapeCount[];
   first: { part: At | null; reasoning: At | null; text: At | null; toolCall: At | null };
+  lastText: At | null;
   last: At | null;
 };
 
@@ -170,6 +175,7 @@ export class ChatRead {
   private readonly out: Omit<ChatReadResult, "toolCalls" | "shapes" | "unknown"> = {
     parts: 0,
     text: "",
+    textParts: 0,
     reasoningChars: 0,
     reasoningFields: [],
     finishReason: null,
@@ -180,6 +186,7 @@ export class ChatRead {
     unparsed: 0,
     errorParts: 0,
     first: { part: null, reasoning: null, text: null, toolCall: null },
+    lastText: null,
     last: null,
   };
 
@@ -224,17 +231,24 @@ export class ChatRead {
     const delta = isObject(inner) ? inner : {};
     for (const place of unknownIn(part, choice, delta)) this.unknown.add(place);
 
+    // GLM 5.3 gives the same text in both reasoning fields of a part, so equal texts count once.
+    const reasoning = new Set<string>();
     for (const field of REASONING_FIELDS) {
       const text = delta[field];
       if (typeof text !== "string" || text === "") continue;
       out.first.reasoning ??= at;
-      out.reasoningChars += text.length;
+      reasoning.add(text);
       if (!out.reasoningFields.includes(field)) out.reasoningFields.push(field);
     }
+    for (const text of reasoning) out.reasoningChars += text.length;
     const text = delta.content ?? part.response;
     if (typeof text === "string") {
       out.text += text;
-      if (text.trim() !== "") out.first.text ??= at;
+      if (text.trim() !== "") {
+        out.first.text ??= at;
+        out.lastText = at;
+        out.textParts += 1;
+      }
     }
     const calls = delta.tool_calls ?? part.tool_calls;
     if (Array.isArray(calls)) calls.forEach((call, position) => this.call(call, position, at));

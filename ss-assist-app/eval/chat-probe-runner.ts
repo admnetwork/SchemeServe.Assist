@@ -50,14 +50,15 @@ export type ProbeDeps = {
   ownPid: number;
 };
 
-// The times of one call in milliseconds, on one clock. spanMs is the time from the first part to the last part. A time is null when the event did not occur.
-export type CallTimes = { openMs: number | null; firstPartMs: number | null; firstReasoningMs: number | null; firstTextMs: number | null; firstToolCallMs: number | null; lastPartMs: number | null; spanMs: number | null; totalMs: number };
+// The times of one call in milliseconds, on one clock. spanMs is the time from the first part to the last part.
+// textSpanMs is the time from the first part to the last part that holds text. A time is null when the event did not occur.
+export type CallTimes = { openMs: number | null; firstPartMs: number | null; firstReasoningMs: number | null; firstTextMs: number | null; firstToolCallMs: number | null; lastPartMs: number | null; spanMs: number | null; textSpanMs: number | null; totalMs: number };
 
 // error is an error kind of the adapter, or one of: cut (no finish reason), length or content_filter (the finish reason),
 // error-part (the stream held an error), no-end (the Worker reply stopped), or http-<status>.
 // marks holds what a person must look at in a call: unknown-shape (content that the reader did not take), unparsed-part
 // (a part that is not JSON), and no-finish-reason (the stream ended with [DONE] and gave no finish reason).
-export type CallRecord = Omit<ChatReadResult, "first" | "last"> & {
+export type CallRecord = Omit<ChatReadResult, "first" | "last" | "lastText"> & {
   id: string;
   scenario: ScenarioName;
   effort: ReasoningEffort;
@@ -142,6 +143,7 @@ function times(pick: (at: At) => number, read: ChatReadResult, open: At | null, 
     firstToolCallMs: ms(read.first.toolCall),
     lastPartMs: ms(read.last),
     spanMs: read.first.part === null || read.last === null ? null : pick(read.last) - pick(read.first.part),
+    textSpanMs: read.first.text === null || read.lastText === null ? null : pick(read.lastText) - pick(read.first.text),
     totalMs: pick(total),
   };
 }
@@ -230,7 +232,7 @@ async function makeCall(args: ProbeArgs, sent: Sent, promptHash: string, deps: P
   }
   if (staleWorker) throw new Error("The eval Worker has another version of the probe. Restart pnpm eval:worker, then start the run again.");
 
-  const { first, last: lastPart, ...read } = chat.result();
+  const { first, last: lastPart, lastText, ...read } = chat.result();
   if (failure.error === undefined && !late) {
     if (end === null) failure = { error: "no-end" };
     else if (read.errorParts > 0) failure = { error: "error-part" };
@@ -243,7 +245,7 @@ async function makeCall(args: ProbeArgs, sent: Sent, promptHash: string, deps: P
     ...(read.finishReason === null && read.done ? ["no-finish-reason"] : []),
   ];
   const total: At = end ?? { worker: last.worker, client: clientMs() };
-  const all: ChatReadResult = { ...read, first, last: lastPart };
+  const all: ChatReadResult = { ...read, first, last: lastPart, lastText };
   const record: CallRecord = {
     id: sent.id,
     scenario,
@@ -342,7 +344,7 @@ function writeSummary(records: readonly CallRecord[], outDir: string, deps: Prob
 
 export type Spread = { count: number; median: number; min: number; max: number } | null;
 
-const TIME_NAMES = ["openMs", "firstPartMs", "firstReasoningMs", "firstTextMs", "firstToolCallMs", "spanMs", "totalMs"] as const;
+const TIME_NAMES = ["openMs", "firstPartMs", "firstReasoningMs", "firstTextMs", "firstToolCallMs", "spanMs", "textSpanMs", "totalMs"] as const;
 const TOKEN_NAMES = ["promptTokens", "cachedPromptTokens", "completionTokens", "reasoningTokens"] as const;
 
 type TimeSpreads = Record<(typeof TIME_NAMES)[number], Spread>;
@@ -365,7 +367,7 @@ export type ProbeSummary = {
   model: string | null;
   promptHash: string | null;
   calls: number;
-  questions: Record<"streamWithTools" | "textAndSeveralCalls" | "toolMessages" | "usageInLastPart" | "longStream", ProbeAnswer>;
+  questions: Record<"streamWithTools" | "textLive" | "textAndSeveralCalls" | "toolMessages" | "usageInLastPart" | "longStream", ProbeAnswer>;
   groups: ProbeGroup[];
   conversationTotalMs: Partial<Record<ReasoningEffort, Spread>>;
   finishReasons: Record<string, number>;
@@ -413,9 +415,25 @@ function plainHyphens(text: string): string {
 
 // Three decimals, because a span near zero is the finding.
 function spanText(values: readonly (number | null)[]): string {
-  const value = spread(values);
+  return exactText(spread(values));
+}
+
+function exactText(value: Spread): string {
   const exact = (ms: number) => `${(ms / 1000).toFixed(3)} s`;
   return value === null ? "not measured" : `${exact(value.median)} (${exact(value.min)} to ${exact(value.max)})`;
+}
+
+// The time of the text alone, because a stream of reasoning says nothing about the text. The answer scenario offers the
+// tools and gives about 100 words.
+function textLive(ok: readonly CallRecord[]): ProbeAnswer {
+  const answers = ok.filter((record) => record.scenario === "answer");
+  const live = answers.filter((record) => record.streamed === true && record.textParts > 1 && (record.worker.textSpanMs ?? 0) >= LEAST_SPAN_MS);
+  const efforts = REASONING_EFFORTS.flatMap((effort) => {
+    const list = answers.filter((record) => record.effort === effort);
+    if (list.length === 0) return [];
+    return [`${effort}: ${spanText(list.map((record) => record.worker.textSpanMs))} at the Worker, ${spanText(list.map((record) => record.client.textSpanMs))} at the client, ${spread(list.map((record) => record.textParts))!.median} parts with text.`];
+  });
+  return share(live.length, answers.length, [`${live.length} of ${answers.length} answers gave their text over ${LEAST_SPAN_MS} ms or more. Time from the first to the last part with text:`, ...efforts].join(" "));
 }
 
 function longStream(records: readonly CallRecord[]): ProbeAnswer {
@@ -437,7 +455,7 @@ export function summarise(records: readonly CallRecord[]): ProbeSummary {
   const withTools = ok.filter((record) => record.tools);
   const streamedCalls = withTools.filter((record) => record.toolCalls.length > 0);
   const inParts = streamedCalls.filter((record) => record.streamed === true && record.parts > 1 && (record.worker.spanMs ?? 0) >= LEAST_SPAN_MS);
-  const several = ok.filter((record) => record.toolCalls.length > 1);
+  const several = ok.filter((record) => record.toolCalls.filter((call) => call.valid && call.name !== "").length > 1);
   const mixed = several.filter((record) => record.text.trim() !== "");
 
   // A conversation proves the tool messages when three calls after a tool message are ok and the last one gives the code.
@@ -451,7 +469,8 @@ export function summarise(records: readonly CallRecord[]): ProbeSummary {
 
   const asked = ok.filter((record) => record.includeUsage);
   const notAsked = ok.filter((record) => !record.includeUsage);
-  const lastUsage = (list: readonly CallRecord[]) => list.filter((record) => record.usageInLastPart && record.tokens?.completionTokens !== undefined).length;
+  // Each part of GLM 5.3 has the counts of that part, with 0 prompt tokens after the first. Only a total has prompt tokens.
+  const lastUsage = (list: readonly CallRecord[]) => list.filter((record) => record.usageInLastPart && record.tokens?.completionTokens !== undefined && (record.tokens.promptTokens ?? 0) > 0).length;
 
   const groups = [...groupBy(records, (record) => `${record.effort} ${record.scenario}${record.scenario === "rounds" ? ` call ${record.call}` : ""}`)].map(([key, list]): ProbeGroup => {
     const good = list.filter((record) => record.status === "ok");
@@ -482,6 +501,7 @@ export function summarise(records: readonly CallRecord[]): ProbeSummary {
         streamedCalls.length,
         `${inParts.length} of ${streamedCalls.length} replies with a tool call came as a stream whose parts arrived over ${LEAST_SPAN_MS} ms or more. Time from the first part to the last part: ${spanText(streamedCalls.map((record) => record.worker.spanMs))} at the Worker, ${spanText(streamedCalls.map((record) => record.client.spanMs))} at the client.`,
       ),
+      textLive: textLive(ok),
       textAndSeveralCalls: {
         answer: mixed.length > 0 ? "yes" : streamedCalls.length === 0 ? "not measured" : "not proven",
         evidence: `${mixed.length} replies held text and more than one tool call. ${several.length} held more than one tool call. ${streamedCalls.length} held a tool call.`,
@@ -514,6 +534,7 @@ export function summarise(records: readonly CallRecord[]): ProbeSummary {
 
 const QUESTION_TEXT: Readonly<Record<keyof ProbeSummary["questions"], string>> = {
   streamWithTools: "Does stream work with tools?",
+  textLive: "Does the text arrive live with tools on offer?",
   textAndSeveralCalls: "Can one reply hold text and several calls?",
   toolMessages: "Does a tool message work over three rounds?",
   usageInLastPart: "Does the last part of a stream hold the token counts?",
@@ -525,7 +546,7 @@ export function summaryText(summary: ProbeSummary): string {
   const tokens = (value: Spread) => (value === null ? "-" : String(value.median));
   const rows = summary.groups.map(
     ({ effort, scenario, ok, calls, worker, client, tokens: counts }) =>
-      `| ${effort} | ${scenario} | ${ok}/${calls} | ${time(worker.firstPartMs)} | ${time(worker.firstReasoningMs)} | ${time(worker.firstTextMs)} | ${time(client.firstTextMs)} | ${time(worker.firstToolCallMs)} | ${time(worker.totalMs)} | ${tokens(counts.promptTokens)} | ${tokens(counts.cachedPromptTokens)} | ${tokens(counts.completionTokens)} | ${tokens(counts.reasoningTokens)} |`,
+      `| ${effort} | ${scenario} | ${ok}/${calls} | ${time(worker.firstPartMs)} | ${time(worker.firstReasoningMs)} | ${time(worker.firstTextMs)} | ${time(client.firstTextMs)} | ${worker.textSpanMs === null ? "-" : exactText(worker.textSpanMs)} | ${time(worker.firstToolCallMs)} | ${time(worker.totalMs)} | ${tokens(counts.promptTokens)} | ${tokens(counts.cachedPromptTokens)} | ${tokens(counts.completionTokens)} | ${tokens(counts.reasoningTokens)} |`,
   );
   return [
     `Model ${summary.model ?? "not known"}, ${summary.calls} calls, prompt hash ${summary.promptHash ?? "none"}.`,
@@ -539,8 +560,8 @@ export function summaryText(summary: ProbeSummary): string {
     "Each time is the median, with the least and the most. The Worker clock is the time inside the eval Worker. The client clock is the time at the runner.",
     "The order of the efforts changes in each run. Each run sends the same prompts, so the prompt cache can make a later call faster. The table gives the cached tokens.",
     "",
-    "| Effort | Scenario | OK | First part, Worker | First reasoning, Worker | First text, Worker | First text, client | First tool call, Worker | Total, Worker | Tokens in | Cached | Tokens out | Reasoning |",
-    "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    "| Effort | Scenario | OK | First part, Worker | First reasoning, Worker | First text, Worker | First text, client | First to last text, Worker | First tool call, Worker | Total, Worker | Tokens in | Cached | Tokens out | Reasoning |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ...rows,
     "",
     ...REASONING_EFFORTS.map((effort) => `- Model time of a whole rounds conversation at ${effort}: ${time(summary.conversationTotalMs[effort] ?? null)}.`),
