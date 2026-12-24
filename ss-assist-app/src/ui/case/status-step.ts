@@ -1,6 +1,6 @@
 import type { ApiClient } from "../../client/api";
 import { getCaseHistory, getCaseRecord, getReferrals } from "../../client/cases";
-import { setStatus, type SetStatusResult } from "../../client/quote";
+import { proceed, setOnCover, setStatus, type SetStatusResult } from "../../client/quote";
 import { referralReasons, type ParsedReferrals, type ReferralReasons } from "../../domain/case/referrals";
 import {
   compareStatus,
@@ -10,6 +10,7 @@ import {
   type StatusReply,
   type StatusResult,
 } from "../../domain/case/status-read-back";
+import { statusAccess, type StatusRoute } from "../../domain/case/status-access";
 import type { EnvironmentName } from "../../domain/environments";
 import { isReferred, recordText } from "../../domain/rule-test/case";
 import { emailWarning } from "../parts/ConfirmBox";
@@ -17,13 +18,14 @@ import type { StepOutcome } from "../useConfirm";
 
 // The step of a status change. Spec: docs/specs/done/slice-4-case-status.md, "The loop", Apply. Plan Task 10.
 // The step runner in useConfirm calls it after the person's Confirm, and only then.
-// 1. Send POST /quote/{id}:setstatus once, with the status only (setStatus).
+// 1. Send the change once, by the route of statusAccess. A refusal never goes to another route.
 // 2. After every call that was sent, read the record and the history again. A call that was not sent needs no read.
 // 3. compareStatus gives done, held, failed, or unknown. A 200 alone is never done.
 // 4. On held, read the referrals of the record again.
 // The values stay in memory. Nothing here writes to browser storage.
 
 export const STATUS_TEXT = {
+  notAllowed: (reason: string) => `Assist did not send the change. ${reason}`,
   done: (landed: string) => `The record read again has the status ${landed}.`,
   held: (landed: string, target: string) => `SchemeServe accepted the change, but the record read again has the status ${landed}, not ${target}.`,
   newRecords: (ids: readonly number[]) =>
@@ -72,6 +74,9 @@ export type StatusStepInput = {
   caseId: number;
   // The change that the person confirmed. before and recordIdsBefore come from the reads before the change.
   change: StatusChange;
+  // The access group of the session, and whether the case has a later quote. They give the route.
+  accessGroup: string | undefined;
+  laterQuote: boolean;
   // The referred flag of the record before the change, and the time of that read, for the result view.
   referredBefore: boolean;
   readAtBefore?: string | null;
@@ -139,13 +144,21 @@ function outcomeOf(result: StatusResult, target: string, newRecords: readonly nu
   }
 }
 
+function send(api: ApiClient, route: StatusRoute, { caseRecordId, target }: StatusChange): Promise<SetStatusResult> {
+  if (route === "setoncover") return setOnCover(api, caseRecordId);
+  return route === "proceed" ? proceed(api, caseRecordId) : setStatus(api, caseRecordId, target);
+}
+
 // It never throws. A throw of the write is a reply with no clear answer, so the read decides nothing and the
 // result is unknown.
-export async function statusStep({ api, caseId, change, referredBefore, readAtBefore = null, historyBefore, onDetail }: StatusStepInput): Promise<StepOutcome> {
+export async function statusStep({ api, caseId, change, accessGroup, laterQuote, referredBefore, readAtBefore = null, historyBefore, onDetail }: StatusStepInput): Promise<StepOutcome> {
+  // The proposal has no step for a status that the user cannot set. This check is the last one before the send.
+  const access = statusAccess(accessGroup, { status: change.before || null, referred: referredBefore, laterQuote }, change.target);
+  if (!access.ok) return { state: "failed", message: STATUS_TEXT.notAllowed(access.reason) };
   let reply: StatusReply;
   let said: string | null = null;
   try {
-    const written = await setStatus(api, change.caseRecordId, change.target);
+    const written = await send(api, access.route, change);
     reply = replyOf(written);
     said = messageOf(written);
   } catch {

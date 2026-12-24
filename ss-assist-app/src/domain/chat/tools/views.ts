@@ -282,7 +282,7 @@ export const listCases: ChatTool<ListSchemeCasesRequest> = {
   },
   blocked: needsSchemeView,
   run: onOpenScheme("Assist could not list the cases.", async (request, { environment, scheme }, { views }) => {
-    const checked = checkCaseRequest(request, { environment, canWrite: false, schemeId: scheme.schemeId, caseId: null });
+    const checked = checkCaseRequest(request, { environment, canWrite: false, accessGroup: undefined, schemeId: scheme.schemeId, caseId: null });
     if (!checked.ok) return refused(checked.request.reason, checked.request.reason);
     return shownResult(await views.listCases(request), (list) => ({
       state: "done",

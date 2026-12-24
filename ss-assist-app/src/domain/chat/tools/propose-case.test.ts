@@ -3,6 +3,7 @@ import { callFor, dataOf, noteOf, OPEN, portsWith } from "../../../../test/chat-
 import { runCall } from "../registry";
 import type { ChatState, ChatViews, Shown, StatusProposed, StatusWanted } from "../tool";
 import type { CaseData } from "../tool";
+import { proposeStatus } from "./propose-case";
 
 // The tool that starts a status change (slice 13 Task 17). All names and texts are made up.
 

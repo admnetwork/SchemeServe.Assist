@@ -29,7 +29,26 @@ export type SetStatusResult = ApiResult<CaseRecordReply> | BadStatus | RefusedWi
 export async function setStatus(api: ApiClient, caseRecordId: number, label: string): Promise<SetStatusResult> {
   if (!isId(caseRecordId)) return { ok: false, kind: "bad-path" };
   if (!isTargetStatus(label)) return { ok: false, kind: "bad-status" };
-  const result = await api.post(`/quote/${caseRecordId}:setstatus`, { status: label }, { errorText: true });
+  return postStatus(api, `/quote/${caseRecordId}:setstatus`, { status: label });
+}
+
+// The two routes of a user below Administrators (domain/case/status-access.ts). Each one sends one POST, as setStatus does. A
+// refusal never goes to another route.
+// The body of :setoncover is the autoRenew flag. JSON null leaves DoNotAutoRenew as it is (QuoteController.cs:176-191,
+// CaseRecordCreationService.cs, SetStatus: AutoRenew.HasValue). Core takes a null body (BaseApi/Startup.cs:308).
+export async function setOnCover(api: ApiClient, caseRecordId: number): Promise<SetStatusResult> {
+  if (!isId(caseRecordId)) return { ok: false, kind: "bad-path" };
+  return postStatus(api, `/quote/${caseRecordId}:setoncover`, null);
+}
+
+// Sets Pending. The route takes no body (QuoteController.cs:156-170).
+export async function proceed(api: ApiClient, caseRecordId: number): Promise<SetStatusResult> {
+  if (!isId(caseRecordId)) return { ok: false, kind: "bad-path" };
+  return postStatus(api, `/quote/${caseRecordId}:proceed`, undefined);
+}
+
+async function postStatus(api: ApiClient, path: string, body: unknown): Promise<SetStatusResult> {
+  const result = await api.post(path, body, { errorText: true });
   if (!result.ok) return result.kind === "http" && "body" in result ? withMessage(result) : result;
   const { record } = parseCaseRecordReply(result.data);
   return record === null ? { ok: false, kind: "bad-json", status: result.status } : { ok: true, status: result.status, data: record };

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiClient } from "../../client/api";
 import type { Session } from "../../client/session";
 import type { StatusCheckInput } from "../../domain/checks/case/types";
+import { hasLaterQuote, statusAccess, type AccessRecord } from "../../domain/case/status-access";
 import { buildStatusProposal } from "../../domain/case/status-proposal";
 import type { TargetStatus } from "../../domain/case/statuses";
 import type { Method } from "../../domain/proposal";
@@ -29,6 +30,17 @@ export const STATUS_CHANGE_TEXT = {
   readAgain: "Assist read the case again after this proposal. Pick the status again in the case view.",
 } as const;
 
+// What the open case says about a status change, for statusAccess.
+export function accessRecordOf({ record, history }: OpenCase): AccessRecord {
+  return { status: recordText(record, "Status"), referred: isReferred(record), laterQuote: hasLaterQuote(record.caseRecordId, history?.page?.items ?? []) };
+}
+
+// Why the signed-in user cannot set the status, or undefined when the user can try it. With no case, only the group decides.
+export function statusRefusal({ identity }: Session, target: TargetStatus, openCase?: OpenCase): string | undefined {
+  const access = statusAccess(identity.accessGroup, openCase ? accessRecordOf(openCase) : null, target);
+  return access.ok ? undefined : access.reason;
+}
+
 // A pick from a request in words (Task 16). openCase is the case that the request opened or found open, because the
 // render state may not hold it yet. The method is the model that read the request. The reply is the line
 // of the proposal in the conversation. It gets the facts of the pick, never model text.
@@ -53,6 +65,7 @@ type StatusPick = {
   before: string;
   target: TargetStatus;
   referred: boolean;
+  laterQuote: boolean;
   // The time of the read of the record, from its Source. Null when it is not known.
   readAt: string | null;
   // Null when Assist did not read the history before the change.
@@ -90,11 +103,10 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
       const openCase = via?.openCase ?? chat?.openCase ?? openCaseNow;
       if (!openCase || readOnly) return undefined;
       const { record } = openCase;
-      const read = recordText(record, "Status");
+      const { status: read, referred, laterQuote } = accessRecordOf(openCase);
       const status = read ?? "";
-      const referred = isReferred(record);
       const built = buildStatusProposal(
-        { caseId: openCase.caseId, caseRecordId: record.caseRecordId, status, referred },
+        { caseId: openCase.caseId, caseRecordId: record.caseRecordId, status, referred, laterQuote },
         target,
         session.identity,
       );
@@ -118,6 +130,7 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
         before: status,
         target,
         referred,
+        laterQuote,
         readAt: openCase.sources.find((source) => source.id === CASE_RECORD_SOURCE_ID)?.readAt ?? null,
         recordIdsBefore: items ? items.map((row) => row.caseRecordId) : null,
       });
@@ -184,6 +197,8 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
           api,
           caseId: item.caseId,
           change: { target: item.target, before: item.before, caseRecordId: item.caseRecordId, recordIdsBefore: item.recordIdsBefore ?? [] },
+          accessGroup: session.identity.accessGroup,
+          laterQuote: item.laterQuote,
           referredBefore: item.referred,
           readAtBefore: item.readAt,
           historyBefore: item.recordIdsBefore !== null,
@@ -194,7 +209,7 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
         });
       return [{ operation: "case.set-status", run }];
     },
-    [jobs],
+    [jobs, session],
   );
 
   // After the run: one conversation line, then a new read of the case, so the case view shows its status now.

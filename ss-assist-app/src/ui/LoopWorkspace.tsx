@@ -6,7 +6,6 @@ import { isAdmSuperUser } from "../client/claims";
 import type { Session } from "../client/session";
 import { sessionLog } from "../client/session-log";
 import type { Source } from "../domain/proposal";
-import { recordText } from "../domain/rule-test/case";
 import type { SchemeChoice } from "./FindScheme";
 import { CaseColumn, CaseContext } from "./case/CaseContext";
 import { caseSchemeSet, useCaseQuestions } from "./case/useCaseQuestions";
@@ -17,7 +16,7 @@ import { openCaseReply, useOpenCase } from "./case/useOpenCase";
 import { PICKER_TEXT, StatusPicker } from "./case/StatusPicker";
 import { StatusResult } from "./case/StatusResult";
 import { confirmTail, STATUS_TEXT } from "./case/status-step";
-import { useStatusChange } from "./case/useStatusChange";
+import { accessRecordOf, statusRefusal, useStatusChange } from "./case/useStatusChange";
 import { useCaseRequest } from "./case/useCaseRequest";
 import { CASE_REQUEST_TEXT, proposeReply } from "./case/case-request-text";
 import type { OpenCase } from "./case/useOpenCase";
@@ -598,6 +597,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     context: () => ({
       environment,
       canWrite: !readOnly,
+      accessGroup: session.identity.accessGroup,
       schemeId: scheme.subject?.schemeId ?? null,
       caseId: cases.openCase?.caseId ?? null,
     }),
@@ -642,6 +642,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         if (!openCase || openCase.caseId !== caseId) {
           return stop(`Case ${caseId} did not open. ${CASE_REQUEST_TEXT.noProposal} Send the request again.`);
         }
+        const refusal = statusRefusal(session, request.status, openCase);
+        if (refusal !== undefined) return stop(`${CASE_REQUEST_TEXT.noProposal} ${refusal}`);
         const id = pickStatus(request.status, {
           openCase,
           method,
@@ -1120,6 +1122,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     editBlocked: chatEditBlock,
     edit: edit.sendFromChat,
     openStatus: statusOpen(),
+    statusRefusal: (status, openCase) => statusRefusal(session, status, openCase),
     pickStatus: readOnly
       ? CHAT_VIEW_TEXT.noStatus
       : (status, pick) => {
@@ -1191,7 +1194,6 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     // The case view has no proposal, artboard C03. Context lists the record, the client, the history, the answers, and the
     // referrals of the open case.
     context = <CaseContext state={cases.state} questions={caseQuestions} />;
-    const openStatus = cases.openCase ? recordText(cases.openCase.record, "Status") : null;
     proposal = (
       <CaseColumn
         state={cases.state}
@@ -1199,7 +1201,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         readOnly={readOnly}
         statusControl={
           <StatusPicker
-            current={openStatus}
+            record={cases.openCase ? accessRecordOf(cases.openCase) : { status: null, referred: false, laterQuote: false }}
+            accessGroup={session.identity.accessGroup}
             onPick={(target) => pickStatus(target)}
             offReason={confirmer.running ? PICKER_TEXT.busy : undefined}
           />

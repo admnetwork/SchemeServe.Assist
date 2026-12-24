@@ -135,6 +135,7 @@ const views: ChatViews = {
   proposeScheme: async () => ({ ok: true, data: { proposal: 2, changes: [], blocked: false, canConfirm: true } }),
   openReport: async () => ({ ok: true, data: { kept: false } }),
   openFeedback: async () => ({ ok: true, data: {} }),
+  proposeStatus: async () => ({ ok: true, data: { proposal: 3, warnings: 0, blocked: false } }),
 };
 
 // One valid call of each tool. A new tool needs a line here.
@@ -169,6 +170,7 @@ const CALLS: Record<string, unknown> = {
   propose_scheme_change: {},
   report_problem: { wanted: "Export", happened: "Nothing", expected: "A file" },
   give_feedback: {},
+  propose_status_change: { status: "Declined" },
 };
 // The page has the open scheme and the submission in memory, so these tools read nothing.
 const NO_READ: ReadonlySet<string> = new Set(["read_open_scheme", "read_submission", "read_submission_facts", "report_problem"]);
@@ -190,7 +192,7 @@ const STATE: ChatState = {
   shares: { scheme: 1, case: 2, submission: 3 },
   openCase: CASE,
   submission: SUBMISSION,
-  said: ["Add a page"],
+  said: ["Add a page and decline this case"],
 };
 
 describe("the read client", () => {

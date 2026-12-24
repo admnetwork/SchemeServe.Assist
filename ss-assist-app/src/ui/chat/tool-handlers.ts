@@ -64,6 +64,8 @@ export type ChatPage = Readonly<{
   // The number of the status proposal that can still be confirmed.
   openStatus: number | undefined;
   // The pick of the status picker (slice 13 Task 17). It stops at the proposal. A text says why the session makes none.
+  // Why the signed-in user cannot set the status (domain/case/status-access.ts). With no case, only the access group decides.
+  statusRefusal: (status: TargetStatus, openCase?: OpenCase) => string | undefined;
   pickStatus: ((status: TargetStatus, pick: ChatPick) => StatusProposed | undefined) | string;
 }>;
 
@@ -362,6 +364,9 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
     if (reason !== undefined) return refused(reason);
     const canPick = page().pickStatus;
     if (typeof canPick === "string") return refused(canPick);
+    // The access group first, before the read of a case that is not open. Then the record.
+    const forGroup = page().statusRefusal(status);
+    if (forGroup !== undefined) return refused(forGroup);
     let target = page().openCase;
     if (caseId !== undefined && target?.caseId !== caseId) {
       const result = await page().openCaseById(caseId, client, signal);
@@ -372,6 +377,8 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
     }
     // The person can open another case during the read.
     if (!isCurrent() || !target || page().openCase?.openId !== target.openId) return refused(VIEW_TEXT.left);
+    const forRecord = page().statusRefusal(status, target);
+    if (forRecord !== undefined) return refused(forRecord);
     const { pickStatus } = page();
     if (typeof pickStatus === "string") return refused(pickStatus);
     const made = pickStatus(status, { openCase: target, fromChat: { words, used: used(), kind: "status", ...(answered === undefined ? {} : { answered }) } });
