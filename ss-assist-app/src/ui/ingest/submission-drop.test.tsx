@@ -109,6 +109,25 @@ describe("SubmissionDrop with PDF and DOCX", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  // Slice 14 Task 12: the job of the drop still ends, with the pages that the conversion gave.
+  it.each<[string, ConvertResult, string]>([
+    ["not-confirmed", { ok: true, text: SYNTHETIC_LINE, pages: 3 }, "a good result"],
+    ["failed", { ok: false, reason: "failed" }, "a failed conversion"],
+  ])("ends the job as %s after a scheme change", async (outcome, result, _name) => {
+    const { convert, finish } = held();
+    const job = { jobId: "5d3c2a90-7b1e-4f6a-8c55-0e9a41b7d302" };
+    const jobs = { open: vi.fn(() => job), update: vi.fn(), endIfCalled: vi.fn() };
+    const drop = (name: string) => <SubmissionDrop schemeName={name} onSubmission={vi.fn()} convert={convert} jobs={jobs} />;
+    const view = render(drop("Synthetic scheme"));
+    fireEvent.change(screen.getByLabelText("Submission file"), { target: { files: [new File([syntheticPdf()], "one.pdf")] } });
+    view.rerender(drop("Another synthetic scheme"));
+    expect(jobs.endIfCalled).not.toHaveBeenCalled();
+    finish(result);
+    const ended = result.ok ? { ...job, browserInputPages: 3 } : job;
+    await waitFor(() => expect(jobs.endIfCalled.mock.calls).toEqual([[ended, outcome]]));
+    expect(jobs.update.mock.calls).toEqual([[ended]]);
+  });
+
   it("drops a result that comes after the drop closes", async () => {
     const { convert, finish } = held();
     const { onSubmission, choose, view } = setup(convert);

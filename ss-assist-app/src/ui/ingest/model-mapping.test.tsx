@@ -1437,7 +1437,7 @@ describe("the summary of an ingestion", () => {
     const api = await openReview(measuredRoutes());
     window.dispatchEvent(new Event("pagehide"));
     remove();
-    expect(summaries(api)).toMatchObject([{ outcome: "abandoned", browserEvents: 6 }]);
+    expect(summaries(api)).toMatchObject([{ outcome: "abandoned", browserEvents: 6, browserInputChars: [...SUBMISSION_TEXT].length }]);
     expect(summaryCalls(api)[0]!.init.keepalive).toBe(true);
   });
 
@@ -1465,6 +1465,24 @@ describe("the summary of an ingestion", () => {
     await choose(docx("one.docx"));
     await proposalPanel().findByRole("alert");
     expect(summaries(api).slice(before.summaries)).toMatchObject([{ jobId: jobIds(api)[1], outcome: "failed", browserEvents: 1 }]);
+  });
+
+  it("a start of the sample during a conversion ends the job of the drop, not-confirmed, when the reply comes", async () => {
+    const reply = deferred<Response>();
+    const api = measuredRoutes({ convert: () => reply.promise });
+    const before = await emptyDrop(api);
+    await choose(docx("one.docx"));
+    await waitFor(() => expect(jobIds(api)).toHaveLength(2));
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Use the sample submission" }));
+    await settle();
+    expect(summaries(api)).toHaveLength(before.summaries);
+    reply.resolve(json(200, { text: SUBMISSION_TEXT }));
+    await waitFor(() => expect(summaries(api)).toHaveLength(before.summaries + 1));
+    expect(summaries(api).at(-1)).toMatchObject({ jobId: jobIds(api)[1], outcome: "not-confirmed", browserInputKind: "docx", browserEvents: 1 });
+    // The sample has a job of its own.
+    remove();
+    expect(summaries(api)).toHaveLength(before.summaries + 2);
+    expect(summaries(api).at(-1)!.jobId).not.toBe(jobIds(api)[1]);
   });
 
   it("a drop refused with no call sends none, also on pagehide", async () => {

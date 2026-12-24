@@ -52,7 +52,9 @@ describe("the jobs of a workflow", () => {
     const job = jobs.open({ browserInputKind: "docx", browserInputBytes: 9 });
     for (let index = 0; index < 3; index += 1) await jobs.send(job)("/synthetic", { method: "POST" });
     pass(2500.4);
-    jobs.end({ ...job, browserInputChars: 12 }, "confirmed");
+    jobs.update({ ...job, browserInputChars: 12 });
+    // The input of the summary is that of the last update, not that of the job that end gets.
+    jobs.end(job, "confirmed");
     jobs.end(job, "failed");
     expect(bodies()).toEqual([
       { jobId: job.jobId, workflow: "ingestion", outcome: "confirmed", browserMs: 2500, browserEvents: 2, browserInputKind: "docx", browserInputBytes: 9, browserInputChars: 12 },
@@ -96,7 +98,6 @@ describe("the jobs of a workflow", () => {
   it.each<[string, (parts: ReturnType<typeof setup>) => void]>([
     ["the session ended", ({ session }) => session.current.mockReturnValue(undefined)],
     ["the cookie is of another user or site", ({ session }) => session.checkCookie.mockReturnValue("ended")],
-    ["the workflow forgot the job", ({ jobs }) => jobs.forget()],
   ])("sends none when %s", (_name, change) => {
     const parts = setup();
     const job = parts.jobs.open();

@@ -1073,8 +1073,8 @@ describe("the summary of the job after Confirm", () => {
     ["Held", "confirmed", { quote: () => json(200, { caseRecord: caseRecord({ referred: true, totalPremium: 0 }) }) }],
     ["Failed", "failed", { quote: () => json(200, { validationErrors: [{ questionName: "PolicyholderType", errorMessage: "Synthetic message" }] }) }],
     ["Outcome unknown", "failed", { quote: () => json(500, {}) }],
-    // The quote is made, but Assist could not read its answers again.
-    ["Done", "failed", { answers: () => json(500, {}) }],
+    // The quote is made, so the record exists, also when Assist could not read its answers again.
+    ["Done", "confirmed", { answers: () => json(500, {}) }],
   ])("%s gives one summary, %s, and Remove sends no second one", async (text, outcome, options) => {
     const api = await toValid(routes(options));
     expect(summaries(api)).toEqual([]);
@@ -1087,5 +1087,16 @@ describe("the summary of the job after Confirm", () => {
     window.dispatchEvent(new Event("pagehide"));
     await settle();
     expect(summaries(api)).toHaveLength(1);
+  });
+
+  it("the summary has the job id of the SchemeServe calls of the submission", async () => {
+    const api = await toValid();
+    fireEvent.click(confirmButton()!);
+    await resultShows("Done");
+    await waitFor(() => expect(summaries(api)).toHaveLength(1));
+    const calls = api.calls.filter((call) => call.url.startsWith(DEV)).map((call) => ({ url: call.url, id: new Headers(call.init.headers).get("x-ss-correlationid") }));
+    const { jobId } = summaries(api)[0]!;
+    expect(calls.filter((call) => call.url === `${DEV}/quote/`)).toEqual([{ url: `${DEV}/quote/`, id: jobId }]);
+    expect([...new Set(calls.map((call) => call.id))]).toEqual([null, jobId]);
   });
 });
