@@ -1,14 +1,14 @@
 import { applyChange, type ApplyProblem } from "../change/apply";
 import { RESERVED_PAGE_IDS } from "../change/one-change";
 import { isNumberControl } from "../ingest/check-mapping";
-import { parseControlType } from "../question-set/control-types";
+import { isMultiRow, parseControlType } from "../question-set/control-types";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { checksOf, conditionRecords, conditionsOf, newFailures, withoutEmptyPages, type BuiltItem, type SectionState, type SpecBuild } from "./spec-build";
 import type { Checklist, ChecklistItem } from "./spec-checklist";
 import { boxFieldsOf, compareBuild, matchesOf, type Match } from "./spec-compare";
 import { resolveCondition } from "./spec-condition-text";
 import { withConditions, type ConditionRecord } from "./spec-conditions";
-import { askedItems, isItemOf, placeWords, subjectOf } from "./spec-place-words";
+import { askedItems, isItemOf, mentionsItems, placeWords, subjectOf, type CoverWords } from "./spec-place-words";
 import { plainWords } from "./spec-texts";
 
 // The place of a cover (slice 11 Task 33). Nic, 2026-12-24: a cover with its sum insured or value for each item is asked in
@@ -16,8 +16,9 @@ import { plainWords } from "./spec-texts";
 // model does not always obey it. So code moves such a question from its page to the MultiPage, with no model call.
 //
 // There are two ways to know that a cover is for each item: an amount of the table depends on it, or the specification says
-// it. Code moves a question only when it is clearly a cover, and when nothing else can need it on its page. When a cover
-// belongs in the table and a move is not possible, it stays and the person gets a doubt.
+// it. Code moves a question only when it is clearly a cover, and when nothing else can need it on its page. In each other case
+// with a sign that the question belongs in a table, it stays and the person gets a doubt. Code is silent only when the row or
+// the section of the question clearly says that it is for the policy, and nothing says "each item".
 
 type Cover = {
   sectionId: string;
@@ -33,17 +34,24 @@ export type PlaceMove = Cover & { tableText: string; from: string; name: string;
 // - asked-there: the table has a question with the same text.
 // - which-table: the specification asks the cover for each item, and not exactly one MultiPage has these items.
 // - used-elsewhere: a question outside the table needs the cover, or the cover has a condition of its own.
+// - missing-dependent: the specification has a question that needs it, and the build does not have that question.
 // - unsure-dependent: a question outside the table can need the cover, but its match with the specification is not certain.
+// - not-clear: an amount for each item depends on the question, or its row names the items, and code is not certain that the
+//   question is a cover for each item.
+// - words-differ: the specification says "each item" and also "the policy", or another section says "the policy".
+// - grid: the table is not a MultiPage. The ruling is about a MultiPage only.
 // - less-certain: a question of the specification then has no certain match.
 // - checks: the set or the compare has more faults after the move.
-export type PlaceDoubt = Cover & { tableText: string | null; name: string; why: "name-in-use" | "name-reserved" | "asked-there" | "which-table" | "used-elsewhere" | "unsure-dependent" | "less-certain" | "checks" };
+export type PlaceDoubt = Cover & { tableText: string | null; name: string; why: "name-in-use" | "name-reserved" | "asked-there" | "which-table" | "used-elsewhere" | "missing-dependent" | "unsure-dependent" | "not-clear" | "words-differ" | "grid" | "less-certain" | "checks" };
 
 const allQuestions = (set: QuestionSet) => set.questionPages.flatMap((page) => page.questions);
 const columnName = (table: Question, column: TableColumn) => `${table.formName ?? ""}_${column.formName ?? ""}`;
 const isSame = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const isYes = (answer: string) => ["yes", "ticked", "checked"].includes(plainWords(answer));
 
-function isYesNo({ controlType, options }: Question): boolean {
+const isMultiPage = ({ controlType }: Question) => parseControlType(controlType) === "MultiPage";
+
+function isYesNo({ controlType, options }: Pick<Question | TableColumn, "controlType" | "options">): boolean {
   const type = parseControlType(controlType);
   if (type === "YesNo" || type === "YesNoDropDown" || type === "CheckBox") return true;
   const answers = (options ?? []).map(({ value }) => plainWords(value ?? "")).filter((answer) => answer !== "");
@@ -66,20 +74,23 @@ function isAmount({ controlType, text, options }: TableColumn): boolean {
 const COVER_WORDS = /\b(?:cover(?:s|ed|age)?|to be insured|insure)\b/;
 const AMOUNT_ONLY = new Set(["sum", "value", "limit", "indemnity", "amount", "total", "cost", "rebuild", "rebuilding", "reinstatement", "replacement"]);
 function isCover(texts: readonly string[], title: string, amount: string | null): boolean {
-  if (texts.some((text) => /\bpolicy$/.test(plainWords(text)))) return false;
-  if ([...texts, title].some((text) => COVER_WORDS.test(plainWords(text)))) return true;
   const shared = [...subjectOf(amount ?? "")].filter((word) => !AMOUNT_ONLY.has(word));
-  return shared.length > 0 && texts.some((text) => shared.every((word) => subjectOf(text).has(word)));
+  const isShared = shared.length > 0 && texts.some((text) => shared.every((word) => subjectOf(text).has(word)));
+  const hasWords = (text: string) => COVER_WORDS.test(plainWords(text));
+  // "Is this a fleet policy?" is about the policy, but "Do you want hull cover on this policy?" is about the hull.
+  if (texts.some((text) => /\bpolicy$/.test(plainWords(text)))) return isShared && texts.some(hasWords);
+  return isShared || [...texts, title].some(hasWords);
 }
 
 // doubtful has the questions of the build that can be a question of the specification, by the id of its item.
-type Facts = { build: SpecBuild; checklist: Checklist; records: ConditionRecord[]; matches: Match[]; missing: ReadonlySet<string>; doubtful: ReadonlyMap<string, string[]> };
+type Facts = { build: SpecBuild; checklist: Checklist; records: ConditionRecord[]; matches: Match[]; missing: ReadonlySet<string>; invented: ReadonlySet<string>; doubtful: ReadonlyMap<string, string[]> };
 
 function factsOf(build: SpecBuild, checklist: Checklist): Facts {
   const compared = compareBuild(checklist, build);
   const missing = new Set(compared.flatMap(({ faults }) => faults.flatMap((fault) => (fault.kind === "missing" ? [fault.itemId] : []))));
+  const invented = new Set(compared.flatMap(({ faults }) => faults.flatMap((fault) => (fault.kind === "invented" ? [fault.name] : []))));
   const doubtful = new Map(compared.flatMap(({ unsure }) => unsure).flatMap(({ item, built }) => (item === null || built.length === 0 ? [] : [[item.id, built.map(({ name }) => name)] as const])));
-  return { build, checklist, records: conditionRecords(build), matches: [...matchesOf(checklist, build), ...boxFieldsOf(checklist, build)], missing, doubtful };
+  return { build, checklist, records: conditionRecords(build), matches: [...matchesOf(checklist, build), ...boxFieldsOf(checklist, build)], missing, invented, doubtful };
 }
 
 // The row of the question. A question in other words has a row when only one row can be it.
@@ -90,13 +101,14 @@ function rowOf(name: string, { checklist, matches, doubtful }: Facts): Checklist
   return ids.length === 1 ? checklist.sections.flatMap((section) => section.items).find(({ id }) => id === ids[0]) : undefined;
 }
 
-type Dependent = { target: string; forYes: boolean; isUnsure: boolean };
+// certainty is "missing" for a question of the specification that the build does not have.
+type Dependent = { target: string; forYes: boolean; certainty: "certain" | "missing" | "unsure" };
 
 // What depends on the question, by name: from the conditions that the replies asked for, also when they are not built, from
 // the triggers of the set, and from the conditions of the checklist. "" is a question that the build does not have. In the
 // first reply the condition is often not built, so the checklist can be the only source.
 function dependentsOf(name: string, item: ChecklistItem | undefined, { build, checklist, records, matches, missing, doubtful }: Facts): Dependent[] {
-  const certain = { isUnsure: false };
+  const certain = { certainty: "certain" } as const;
   const asked = new Set(records.map(({ target }) => target));
   const fromRecords = records.filter(({ question }) => isSame(question, name)).map(({ target, answers }): Dependent => ({ target, forYes: answers.length > 0 && answers.every(isYes), ...certain }));
   const triggers = [...build.set.questionPages.flatMap((page) => page.questionTriggers).map(({ targetQuestion, rules }) => ({ target: targetQuestion ?? "", rules })), ...build.set.pageTriggers.map(({ rules }) => ({ target: "", rules }))];
@@ -109,8 +121,8 @@ function dependentsOf(name: string, item: ChecklistItem | undefined, { build, ch
     const target = nameOf.get(one.id);
     if (target !== undefined) return [{ target, forYes: found.answers.every(isYes), ...certain }];
     // A question that a later call can add can need the cover on its page.
-    if (missing.has(one.id)) return [{ target: "", forYes: false, ...certain }];
-    return (doubtful.get(one.id) ?? []).map((other) => ({ target: other, forYes: false, isUnsure: true }));
+    if (missing.has(one.id)) return [{ target: "", forYes: false, certainty: "missing" }];
+    return (doubtful.get(one.id) ?? []).map((other) => ({ target: other, forYes: false, certainty: "unsure" }));
   });
   return [...fromRecords, ...fromSet, ...fromList];
 }
@@ -124,50 +136,70 @@ function hasOwnCondition({ formName }: Question, pageId: string, item: Checklist
 type Place = { cover: Cover; question: Question & { formName: string }; table: Question; before: number; isClear: boolean };
 type Found = { place: Place } | { doubt: PlaceDoubt } | null;
 
-// The place in a MultiPage for the question, a doubt, or null when it stays on its page.
+// True when the section put another cover in the table of another section.
+function hasCoverIn(table: Question, sectionId: string, { pages }: SpecBuild): boolean {
+  const items = pages.flatMap((page) => page.sections).flatMap((state) => (state.state === "built" && state.sectionId === sectionId ? state.items : []));
+  const columns = new Set(items.flatMap((item) => (item.kind === "column" && item.formName === table.formName ? [item.column] : [])));
+  return !items.some((item) => item.kind === "table" && item.formName === table.formName) && table.columns.some((column) => columns.has(column.formName ?? "") && isYesNo(column));
+}
+
+// The place in a MultiPage for the question, a doubt, or null when it stays on its page in silence.
 function placeOf(name: string, sectionId: string, facts: Facts): Found {
-  const { build, checklist, matches } = facts;
+  const { build, checklist, invented } = facts;
   const page = build.set.questionPages.find(({ questions }) => questions.some(({ formName }) => formName === name));
   const question = page?.questions.find(({ formName }) => formName === name);
-  if (page === undefined || question === undefined || RESERVED_PAGE_IDS.includes(page.questionPageId ?? "") || !isYesNo(question)) return null;
+  if (page === undefined || question === undefined || RESERVED_PAGE_IDS.includes(page.questionPageId ?? "")) return null;
+  // The specification does not have the question. A move would hide this fault.
+  if (invented.has(name)) return null;
   const item = rowOf(name, facts);
   const text = question.text ?? "";
+  const words: CoverWords = { text, sectionId, rows: item === undefined ? [] : [item] };
   const title = checklist.sections.find((section) => section.sectionId === sectionId)?.title ?? "";
-  const isCoverOf = (amount: string | null) => isCover([text, ...(item === undefined ? [] : [item.text])], title, amount);
-  const hasCondition = hasOwnCondition(question, page.questionPageId ?? "", item, facts);
+  const isCoverOf = (amount: string | null) => isYesNo(question) && isCover([text, ...(item === undefined ? [] : [item.text])], title, amount);
   const dependents = dependentsOf(name, item, facts);
-  const own = item === undefined ? [] : [item];
 
-  const multiPages = allQuestions(build.set).filter(({ controlType }) => parseControlType(controlType) === "MultiPage");
   const namesOf = (table: Question) => table.columns.map((column) => columnName(table, column));
-  const amountsOf = (table: Question) => table.columns.filter((column) => isAmount(column) && dependents.some(({ target, forYes, isUnsure }) => forYes && !isUnsure && target === columnName(table, column)));
-  const outsideOf = (table: Question) => dependents.filter(({ target }) => !namesOf(table).includes(target));
+  // A question that shows the whole table, such as "Do you have any boats?", cannot be in that table.
+  const tables = allQuestions(build.set).filter(({ controlType, formName }) => isMultiRow(controlType) && !dependents.some(({ target }) => target === formName));
+  const multiPages = tables.filter(isMultiPage);
+  const doubt = (table: Question | null, because: string | null, why: PlaceDoubt["why"]): Found => ({ doubt: { sectionId, text, because, tableText: table === null ? null : (table.text ?? ""), name, why } });
+  // The move to the table, or the doubt that says why it is not possible.
   const placeIn = (table: Question, because: string | null, isClear: boolean): Found => {
+    if (!isMultiPage(table)) return doubt(table, because, "grid");
+    const outside = dependents.filter(({ target }) => !namesOf(table).includes(target)).map(({ certainty }) => certainty);
+    if (hasOwnCondition(question, page.questionPageId ?? "", item, facts) || outside.includes("certain")) return doubt(table, because, "used-elsewhere");
+    if (outside.length > 0) return doubt(table, because, outside.includes("missing") ? "missing-dependent" : "unsure-dependent");
     const first = namesOf(table).findIndex((one) => dependents.some(({ target }) => target === one));
     return { place: { cover: { sectionId, text, because }, question: { ...question, formName: name }, table, before: first === -1 ? table.columns.length : first, isClear } };
   };
-  const doubt = (table: Question | null, because: string | null, why: PlaceDoubt["why"]): Found => ({ doubt: { sectionId, text, because, tableText: table === null ? null : (table.text ?? ""), name, why } });
+
+  // An amount of a table depends on the question. An amount for the answer No is only a reason for a doubt.
+  const amountOf = (table: Question, forYes: boolean) => table.columns.find((column) => isAmount(column) && dependents.some((one) => one.certainty === "certain" && (one.forYes || !forYes) && one.target === columnName(table, column)))?.text;
+  const withAmount = multiPages.find((table) => amountOf(table, true) != null) ?? tables.find((table) => amountOf(table, false) != null);
+  if (withAmount !== undefined) {
+    const because = amountOf(withAmount, false)!;
+    const { each, policy } = placeWords(checklist, words, withAmount.text ?? "");
+    const isForItems = each || mentionsItems(words, withAmount.text ?? "");
+    if (policy !== null) return policy === "here" && !isForItems ? null : doubt(withAmount, because, "words-differ");
+    const amount = amountOf(withAmount, true);
+    return amount != null && isCoverOf(amount) ? placeIn(withAmount, amount, each) : doubt(withAmount, because, "not-clear");
+  }
 
   // The specification asks the cover for each item.
-  const items = isCoverOf(null) ? askedItems(checklist, { text, sectionId, rows: own }) : [];
+  if (!isYesNo(question)) return null;
+  const items = askedItems(checklist, words);
+  const mentioned = tables.filter((table) => mentionsItems(words, table.text ?? "") || items.some((noun) => isItemOf(noun, table.text ?? "")));
+  const onlyMentioned = mentioned.length === 1 ? mentioned[0]! : null;
+  if (items.length === 0 || !isCoverOf(null)) return mentioned.length === 0 ? null : doubt(onlyMentioned, null, "not-clear");
   const asked = multiPages.filter((table) => items.some((noun) => isItemOf(noun, table.text ?? "")));
-  // An amount of a table depends on the cover.
-  const withAmount = multiPages.filter((table) => amountsOf(table).length > 0);
-  const [table] = withAmount;
-  if (table !== undefined) {
-    const because = amountsOf(table)[0]!.text ?? "";
-    if (hasCondition || outsideOf(table).some(({ isUnsure }) => !isUnsure) || !isCoverOf(because)) return null;
-    const amountRows = matches.filter(({ built }) => amountsOf(table).some((column) => columnName(table, column) === built.name)).map((match) => match.item);
-    const words = placeWords(checklist, { text, sectionId, rows: [...own, ...amountRows] }, table.text ?? "");
-    if (words === "policy") return null;
-    return outsideOf(table).length > 0 ? doubt(table, because, "unsure-dependent") : placeIn(table, because, words === "each");
-  }
+  const [single] = multiPages;
+  // The specification can have another word for the items than the table, such as "property" for the table "Locations".
+  const table = asked.length === 1 ? asked[0]! : asked.length === 0 && multiPages.length === 1 && hasCoverIn(single!, sectionId, build) ? single! : null;
+  if (placeWords(checklist, words, table?.text ?? "").policy !== null) return doubt(table ?? onlyMentioned, null, "words-differ");
+  if (table !== null) return placeIn(table, null, true);
+  if (asked.length === 0 && onlyMentioned !== null) return placeIn(onlyMentioned, null, true);
   // With no MultiPage there is no list of items, so the page is the only place.
-  if (items.length === 0 || multiPages.length === 0) return null;
-  const [only] = asked;
-  if (only === undefined || asked.length > 1) return doubt(null, null, "which-table");
-  if (hasCondition || outsideOf(only).some(({ isUnsure }) => !isUnsure)) return doubt(only, null, "used-elsewhere");
-  return outsideOf(only).length > 0 ? doubt(only, null, "unsure-dependent") : placeIn(only, null, true);
+  return multiPages.length === 0 ? null : doubt(null, null, "which-table");
 }
 
 // The set with the question as a column. The slice 2 apply makes and checks the column, as for each other column of a build.
@@ -217,10 +249,21 @@ function whyRefused(problems: readonly ApplyProblem[]): PlaceDoubt["why"] {
   return problems.some(({ kind }) => kind === "name-refused" || kind === "name-case-only") ? "name-in-use" : "checks";
 }
 
-// Move each cover that is for each item to its MultiPage. It never changes the input, and it returns
-// the same build when nothing moves. The required setting stays, so the caller runs setRequired after it. With no checklist
-// code cannot know the words of the specification, so nothing moves.
+// Move each cover that is for each item to its MultiPage. It never changes the input, and it returns the same build when
+// nothing moves. The required setting stays, so the caller runs setRequired after it. With no checklist code cannot know the
+// words of the specification, so nothing moves. A move can show where another cover of its section goes, so the last pass is
+// the first one that moves nothing, and the doubts are from it.
 export function moveCovers(from: SpecBuild, checklist: Checklist): { build: SpecBuild; moves: PlaceMove[]; doubts: PlaceDoubt[] } {
+  const moves: PlaceMove[] = [];
+  let pass = movePass(from, checklist);
+  while (pass.moves.length > 0) {
+    moves.push(...pass.moves);
+    pass = movePass(pass.build, checklist);
+  }
+  return { build: pass.build, moves, doubts: pass.doubts };
+}
+
+function movePass(from: SpecBuild, checklist: Checklist): { build: SpecBuild; moves: PlaceMove[]; doubts: PlaceDoubt[] } {
   let build = from;
   const moves: PlaceMove[] = [];
   const doubts: PlaceDoubt[] = [];

@@ -183,6 +183,8 @@ function boxesOf(item: ChecklistItem, built: readonly BuiltField[]): Boxes | nul
 type SectionPairs = { section: ChecklistSection; state: SectionState | undefined; built: BuiltField[]; paired: Paired & { doubts: Match[] }; several: Boxes[] };
 
 type Context = {
+  // The questions that code moved to a table that can be empty.
+  movedToEmpty: { sectionId: string; built: BuiltField }[];
   build: SpecBuild;
   sections: SectionPairs[];
   records: ConditionRecord[];
@@ -212,6 +214,7 @@ function contextOf(checklist: Checklist, build: SpecBuild): Context {
     const state = states.get(sectionId);
     return state?.state === "built" && state.items.some((item) => item.kind === "table" && item.formName === table.formName);
   });
+  const movedToEmpty: Context["movedToEmpty"] = [];
   const sections = checklist.sections.map((section): SectionPairs => {
     const state = states.get(section.sectionId);
     const built = state === undefined ? [] : builtFields(build.set, state);
@@ -225,10 +228,11 @@ function contextOf(checklist: Checklist, build: SpecBuild): Context {
       paired.built = paired.built.filter((one) => !found.boxes.includes(one));
     }
     const isOpen = ({ table, isMoved }: BuiltField) => table !== null && [...(isMoved ? [] : [section]), ...homeOf(table)].some((one) => canBeEmpty(table, one, items));
+    movedToEmpty.push(...built.filter((one) => one.isMoved && isOpen(one)).map((one) => ({ sectionId: section.sectionId, built: one })));
     const matches = paired.matches.map((match) => (isOpen(match.built) ? { ...match, tableCanBeEmpty: true } : match));
     return { section, state, built, paired: { ...paired, matches }, several };
   });
-  return { build, sections, records: conditionRecords(build), items, fieldOf: new Map(sections.flatMap(({ paired }) => paired.matches).map(({ item, built }) => [item.id, built])) };
+  return { build, movedToEmpty, sections, records: conditionRecords(build), items, fieldOf: new Map(sections.flatMap(({ paired }) => paired.matches).map(({ item, built }) => [item.id, built])) };
 }
 
 // Controls that show a text and take no answer.
@@ -535,6 +539,10 @@ export function compareBuild(checklist: Checklist, build: SpecBuild): SectionCom
 export function boxFieldsOf(checklist: Checklist, build: SpecBuild): Match[] {
   return contextOf(checklist, build).sections.flatMap(({ several }) => several.flatMap(({ item, boxes }) => (item.options!.length > 1 ? boxes.map((built) => ({ item, built })) : [])));
 }
+
+// The questions that code moved to a table that can be empty, also those with no certain match. SchemeServe always checks the
+// first row of such a table, so they must be optional (table-can-be-empty in KeptReason).
+export const movedToEmptyTable = (checklist: Checklist, build: SpecBuild) => contextOf(checklist, build).movedToEmpty;
 
 // The certain matches of all sections, in the order of the specification.
 export function matchesOf(checklist: Checklist, build: SpecBuild): Match[] {

@@ -41,8 +41,8 @@ export const CORRECTION_TEXT = {
   unsure: "Questions for you to compare",
   unsureLead: "Assist cannot say if these questions are the same.",
   notChecked: "the parts that Assist cannot check",
-  notMoved: "Covers that Assist did not move",
-  notMovedLead: "Each of these covers can belong to each item, but it is asked one time for the policy. You can change this in the chat.",
+  notMoved: "Questions that can belong to each item",
+  notMovedLead: "Assist did not move these questions. Each one is asked one time for the policy. You can ask for it in the table in the chat.",
   notUsed: "Corrections that Assist did not use",
 } as const;
 
@@ -92,11 +92,19 @@ const NOT_MOVED_WORDS: Readonly<Record<PlaceDoubt["why"], string>> = {
   "asked-there": "a question there has the same text",
   "which-table": "it is not clear which table has these items",
   "used-elsewhere": "it has a condition, or a question outside the table needs it",
+  "missing-dependent": "another question of the specification needs it, and the build does not have that question",
+  "not-clear": "it is not clear that each item needs its own answer",
+  "words-differ": "the specification also has words that give it to the whole policy",
+  grid: "Assist moves a question only to a table with a page for each item",
   "unsure-dependent": "a question outside the table can need it, and Assist cannot match that question with the specification for certain",
   "less-certain": "Assist then cannot match each question with the specification for certain",
   checks: "the question set then has more faults",
 };
-const notMovedText = ({ text, tableText, because, why }: PlaceDoubt) => `"${text}" is asked one time for the policy, but ${because === null ? `the specification asks it for each item${tableText === null ? "" : ` of "${tableText}"`}` : `"${because}" is asked for each item of "${tableText}"`}. Assist did not move it, because ${NOT_MOVED_WORDS[why]}.`;
+function notMovedText({ text, tableText, because, why }: PlaceDoubt): string {
+  const items = `each item${tableText === null ? "" : ` of "${tableText}"`}`;
+  const sign = because !== null ? `it shows "${because}" for ${items}` : why === "not-clear" ? `its row in the specification has words about ${items}` : `the specification asks it for ${items}`;
+  return `"${text}" is asked one time for the policy, but ${sign}. Assist did not move it, because ${NOT_MOVED_WORDS[why]}.`;
+}
 
 const quoted = (texts: readonly string[]) => texts.map((text) => `"${text}"`).join(", ");
 

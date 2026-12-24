@@ -55,7 +55,7 @@ export type CorrectionState = {
   required: RequiredChange[];
   // The questions that a rule of SchemeServe keeps optional.
   kept: RequiredKept[];
-  // The covers that code moved to a MultiPage, and those that it did not move but that belong there.
+  // The covers that code moved to a MultiPage, and the questions that can belong in a table but that it did not move.
   moves: PlaceMove[];
   notMoved: PlaceDoubt[];
   changes: (CorrectionChange & { sectionId: string; round: number })[];

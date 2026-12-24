@@ -166,7 +166,7 @@ export type E4Correction = {
   durationMs: number;
   promptTokens: number;
   completionTokens: number;
-  // The covers that code moved to a MultiPage, and those that it did not move but that belong there.
+  // The covers that code moved to a MultiPage, and the questions that can belong in a table but that it did not move.
   moves: string[];
   notMoved: string[];
   requiredChanges: string[];
