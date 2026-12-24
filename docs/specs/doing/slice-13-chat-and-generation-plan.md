@@ -436,14 +436,14 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** The chat opens a view, filters the rules, lists cases, compares two versions, and tests the rules on a case. Each tool calls the same function as the control in the view. The validation check of Core stays with the person, and the chat shows its button.
 
 **Acceptance criteria:**
-- [ ] Each view action of slice 3 and each list action of slice 4 has a tool. The spec names each one that is left out.
-- [ ] The view opens beside the reply, and each control stays editable after it.
-- [ ] A tool does not run while a `Confirm` runs. The model gets the reason.
-- [ ] While an import writes, the page tells the model once that writes are in progress. It tells the model to read again when they end.
-- [ ] The check `missing-reference` gives no false warning when SchemeServe hides the endorsements of another master account. The rules view has this fault today.
+- [x] Each view action of slice 3 and each list action of slice 4 has a tool. The spec names each one that is left out.
+- [x] The view opens beside the reply, and each control stays editable after it.
+- [x] A tool does not run while a `Confirm` runs. The model gets the reason.
+- [x] While an import writes, the page tells the model once that writes are in progress. It tells the model to read again when they end.
+- [x] The check `missing-reference` gives no false warning when SchemeServe hides the endorsements of another master account. The rules view has this fault today.
 
 **Verification:**
-- [ ] The tool tests and the workspace tests pass.
+- [x] The tool tests and the workspace tests pass.
 - [ ] Manual check: Nic asks for a filter and for a rule test.
 - [ ] `pnpm test` and `pnpm build` pass.
 
@@ -492,6 +492,8 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] With "Hide personal data", the chat does not start the mapping. It says why, and the button says that the text goes as it is.
 - [ ] The composer has one sender on every view. A typed "yes" still writes nothing on any view.
 - [ ] A search for a case by the client name obeys the data choice. The page says that the name goes into the address of a SchemeServe request.
+
+**Open question for Nic:** After Task 15, the chat gets only the counts of a list of cases. Can the chat also read the id, status, type, and dates of the rows? The rows would then need a switch of their own in the "Can see" panel.
 
 **Verification:**
 - [ ] The tests of the case request and the ingestion pass.

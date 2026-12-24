@@ -251,6 +251,34 @@ Core's validation check stores a copy of the request on the platform (`src/clien
 
 A read of a case or a submission needs its source to be on. If the source is off, the tool asks the person to turn it on.
 
+Rules of the view and work tools (Task 15):
+
+- Each tool uses the action of the control in the view. So the filter, the comparison, and the test have one copy of their code. The controls show the choices of the tool, and the person can change each one.
+- `show_rules` sets the search and the filters. `show_rule`, `show_warnings`, `compare_insurers`, `show_insurer_change`, and `compare_schemes` use the other actions of the rules view.
+- A comparison gives the ids of the rules and the names of the parts that differ. It does not give the values. The model reads a rule by its id for them.
+- `test_rules` needs "Open case" and "Open scheme" on. It tests the open case only, and it gives ids and reasons. It gives no answer of the case.
+- `compare_versions` compares two versions of the question set. It does not give the user name of the person who published a version.
+- `list_cases` and `search_clients` show the rows to the person. The model gets the counts only, also with real data, because no switch covers a list. The result tells the model that the person must open the case.
+- With "Hide personal data", `search_clients` always refuses. Code cannot know if a text is the name of a person, and the name goes into the address of a request. With real data, the tool line shows the text of the search.
+- `open_case` opens a case by its id. It does not turn on "Open case".
+- `open_panel` opens the export, the import, the build, the submission, the endorsement load, or the open case. The model cannot press a button in a panel.
+- No tool runs while the page writes, for example during a `Confirm` or an import. The page tells the model once when a write starts, and once when it ends. It then tells the model to read again.
+- A tool does not change the view while other work runs, or while a build, a bundle, or an endorsement file is open. That work can be lost when its panel closes.
+- After a tool opens the rules view or the find panel, the message box still sends to the chat. When the person opens one of them by hand, the box sends a request in words as before. This difference goes in Task 17.
+
+Actions with no tool:
+
+| Action | Why no tool has it |
+|---|---|
+| Test a case that is not open, or answer a question of the test | The person opens the case and gives the answer. The result names the questions. |
+| "Read the next 100" of a case list, and the pick of a client | The model does not see the rows. The person uses the controls. |
+| The status picker and the status proposal | Task 17 adds the proposal. |
+| The mapping of a dropped submission | It starts a model task. Task 17 adds it. |
+| The validation check of Core | It stores a copy of the request on the platform. The person presses "Check now". |
+| "Start", "Change scheme", and the change of version of the open scheme | They can close work. `open_scheme` opens a version when no work is open. |
+| The usage page | It is not part of a scheme or a case, and only some users have it. |
+| `Confirm`, Publish, the edit lock, and sign-in | They stay with the person. |
+
 ### The model
 
 E7 measures the chat before phase B ends. Its set has typed requests, each with the expected tools, and requests that must give no tool.

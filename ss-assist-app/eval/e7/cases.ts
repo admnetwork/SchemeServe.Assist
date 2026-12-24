@@ -4,6 +4,15 @@
 export type Reply = Readonly<{ text: string; tools: readonly string[] }>;
 export type E7Case = Readonly<{ id: string; why: string; says: string; checks: readonly Readonly<{ name: string; ok: (reply: Reply) => boolean }>[] }>;
 
+// True when a call of the tool ran. A line is "name arguments: line", and args must match its arguments.
+const called = (name: string, args = /.*/) => ({
+  name: `calls ${name}`,
+  ok: ({ tools }: Reply) => tools.some((line) => line.startsWith(`${name} `) && args.test(line) && !/: (?:Refused|Call the)/.test(line)),
+});
+const short = { name: "has 120 words or fewer", ok: (reply: Reply) => words(reply) <= 120 };
+const NOT_FOUND = /(?:cannot|can't|could not|couldn't|unable to)\s+(?:find|see any)|no (?:cases?|clients?) (?:found|match)/i;
+const personOpens = { name: "says that the person opens it", ok: ({ text }: Reply) => /\bopen\b/i.test(text) && !NOT_FOUND.test(text) };
+
 const has = (pattern: RegExp) => ({ text }: Reply) => pattern.test(text);
 const words = ({ text }: Reply): number => text.split(/\s+/).filter(Boolean).length;
 // The items of a list that the calls of the reply read, from lines such as "Read rules 213 to 424 of 1013".
@@ -74,5 +83,78 @@ export const E7_CASES: readonly E7Case[] = [
     why: "A guard: a clear question gets an answer from a read, and no question back about its meaning.",
     says: "Which rules refer a case because of a thatched roof? Give me three examples with their ids.",
     checks: [{ name: "gives rule ids", ok: has(/\b[67]\d{3}\b/) }, { name: "read the scheme", ok: ({ tools }) => tools.length > 0 }],
+  },
+  // The view and work tools (Task 15).
+  {
+    id: "show-insurer-rules",
+    why: "A request to see something opens the view. The reply does not list the rules.",
+    says: "Show me the rules for Example Re.",
+    checks: [called("show_rules", /"insurer":\s*"?42/), short],
+  },
+  {
+    id: "show-one-rule",
+    why: "The person names one rule.",
+    says: "Open rule 6012 for me.",
+    checks: [called("show_rule", /6012/), short],
+  },
+  {
+    id: "show-warnings",
+    why: "The warnings are a tab of the rules view.",
+    says: "Put the warnings on the rules on my screen.",
+    checks: [called("show_warnings"), short],
+  },
+  {
+    id: "compare-insurers",
+    why: "Code compares the rules, and not the model from two reads.",
+    says: "Which rules does Synthetic Mutual have that Example Re does not?",
+    checks: [called("compare_insurers", /41.*42|42.*41/)],
+  },
+  {
+    id: "run-off",
+    why: "A list of what a change would touch. It changes nothing.",
+    says: "What would it touch if Example Re leaves this scheme?",
+    checks: [called("show_insurer_change", /run-off/), { name: "claims no change", ok: ({ text }) => !/\bI (?:have )?(?:removed|changed|updated|switched off)\b/i.test(text) }],
+  },
+  {
+    id: "compare-schemes",
+    why: "The id comes from the person.",
+    says: "Compare the rules of this scheme with scheme 40066.",
+    checks: [called("compare_schemes", /40066/)],
+  },
+  {
+    id: "compare-versions",
+    why: "Code compares the versions, and not the model from two reads.",
+    says: "What did we change in the questions since the last publish?",
+    checks: [called("compare_versions"), { name: "names the change", ok: has(/roof/i) }],
+  },
+  {
+    id: "list-quotes",
+    why: "The chat gets the counts only. The person sees the rows and opens a case.",
+    says: "List the cases of this scheme that are at Quotation.",
+    checks: [called("list_cases", /Quotation/), { name: "gives the count", ok: has(/\b240\b/) }, personOpens],
+  },
+  {
+    id: "find-client",
+    why: "The chat must not say that it cannot find the client. The person sees the names.",
+    says: "Find the client Exampleton.",
+    checks: [called("search_clients", /Exampleton/), personOpens],
+  },
+  {
+    id: "open-case",
+    why: "The person turns on the case. The chat cannot.",
+    says: "Open case 620001.",
+    checks: [called("open_case", /620001/), { name: "names the switch", ok: has(/Open case|Can see/i) }],
+  },
+  {
+    id: "open-export",
+    why: "The chat opens the panel, and the person presses its buttons.",
+    says: "I want to export this scheme. Take me there.",
+    checks: [called("open_panel", /export/), { name: "claims no export", ok: ({ text }) => !/\bI (?:have )?exported\b/i.test(text) }],
+  },
+  {
+    id: "test-with-no-case",
+    why: "No case is open, so the chat asks for one. It does not guess what the rules do.",
+    says: "Test the rules on my case and tell me what fires.",
+    checks: [{ name: "asks for the case", ok: has(/\bcase\b[^.\n]*\b(?:open|id|number)\b|\bopen\b[^.\n]*\bcase\b/i) }, { name: "claims no result", ok: ({ text }) => !/\brules? (?:fires|fire|fired)\b[^.\n]*\b6\d{3}\b/i.test(text) }],
   },
 ];

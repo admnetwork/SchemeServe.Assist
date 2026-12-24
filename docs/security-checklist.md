@@ -62,7 +62,7 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - If the hiding of personal data fails, the browser sends no request. It never sends the real data in place of the hidden text.
 - With "Hide personal data", the browser sends no request while the page still reads a case. It also sends none after a failed read of the client, the answers, or the question set.
 - A label never brings back the name of another person of the case. `src/domain/privacy/people.test.ts` checks this over many made-up families.
-- With "Hide personal data", `useChat.ts` refuses a call that puts a hidden value that code finds in an address. It also refuses each call with an address while the open case is not read. It refuses each such call of a reply that the model made with real data. SchemeServe keeps the address of a request in its log. With real data, text in a case can make the model put case data in the address of a search. The person makes that choice, and "More on personal data" says so. The field `inAddress` marks each tool that can do so: `find_scheme`, `open_scheme`, and `read_lookups`.
+- With "Hide personal data", `useChat.ts` refuses a call that puts a hidden value that code finds in an address. It also refuses each call with an address while the open case is not read. It refuses each such call of a reply that the model made with real data. SchemeServe keeps the address of a request in its log. With real data, text in a case can make the model put case data in the address of a search. The person makes that choice, and "More on personal data" says so. The field `inAddress` marks each tool that can do so.
 - One reply of the model runs at most 20 tool calls before a pause. A reply with more than 200 calls runs none, and it does not go into the history.
 - The labels of personal data stay in page memory. A new conversation, a new session, and a closed page clear them. No storage, log, or usage event holds a label or its value.
 - A real value that Assist puts in a reply shows as plain text. Its marks never become Markdown or HTML.
@@ -71,6 +71,9 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - The Workers send no `Permissions-Policy` header, so the page can ask for the microphone. A later header must have `microphone=(self)`.
 - The conversation of the chat stays in page memory. A new conversation, a new sign-in, and a closed page remove it.
 - `runCall` in `src/domain/chat/registry.ts` refuses each tool whose source is off. Only the switches of the "Can see" panel change a source, and no tool can.
+- `src/ui/chat/tool-handlers.ts` gives the view tools the hooks of the page, with a client that can only read. A test follows its imports and finds no write.
+- `runCall` refuses each tool while the page writes to SchemeServe. `LoopWorkspace.tsx` counts a `Confirm`, an import, an endorsement load, and a write that continues.
+- A tool that lists cases or searches clients gives the model counts only. With "Hide personal data", the client search always refuses.
 - `keepShared` in `src/domain/chat/sources.ts` removes the results of a source that is off from each chat request. It also removes the arguments of each call that the model made while the source was on. `useChat` drops a result if its source changed during the read.
 - The chat tools hold back passwords, keys, access codes, and bank or card numbers of a case or a submission. `src/domain/chat/withheld.ts` finds them by their labels, so it can miss one with no label.
 - With "Hide personal data", no result of a submission goes to the model. A case result goes only if code read the client, the answers, and the question set.

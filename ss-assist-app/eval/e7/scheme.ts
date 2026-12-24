@@ -1,5 +1,5 @@
-import type { ChatPorts, ChatState } from "../../src/domain/chat/tool";
-import { answers, portsWith, rawRule, rulesOf, validSet } from "../../test/chat-reads";
+import type { ChatPorts, ChatState, ChatViews, RulesShown } from "../../src/domain/chat/tool";
+import { answers, NO_VIEWS, portsWith, rawRule, rulesOf, validSet } from "../../test/chat-reads";
 
 // The made-up scheme of E7 (slice 13 Task 18). It has the size of a large real scheme, so that no first read of the rules
 // or the endorsements gives the whole list. All names, numbers, and wordings are made up.
@@ -38,10 +38,37 @@ const ENDORSEMENTS = Array.from({ length: ENDORSEMENT_COUNT }, (_, n) => {
 
 export const STATE: ChatState = { environment: "dev", scheme: { schemeId: 40001, name: "Synthetic commercial", version: "saved" }, openId: 1 };
 
+// The answers of the page to the view tools (slice 13 Task 15). The page does the real work, so these are fixed answers. The
+// counts of a filter by insurer come from the made-up rules.
+const CHOICES: RulesShown["choices"] = { insurers: [{ id: 0, name: "Any insurer" }, ...INSURERS.map(({ insurerId, name }) => ({ id: insurerId, name }))], recordTypes: ["All"], statuses: ["Quotation"] };
+export const CASE_COUNT = 240;
+const VIEWS: ChatViews = {
+  ...NO_VIEWS,
+  showRules: async (request) => {
+    const base = { total: RULE_COUNT, read: RULE_COUNT, choices: CHOICES };
+    if (request.kind === "filter") {
+      const { insurer = null, text } = request;
+      const shown = text ? 253 : insurer === null ? RULE_COUNT : RULES.filter((rule) => rule.insurerId === insurer).length;
+      return { ok: true, data: { ...base, shown, filters: { text: text ?? "", groupBy: "status", show: "both", insurer, recordType: null, status: null } } };
+    }
+    if (request.kind === "open-rule" || request.kind === "open-warnings" || request.kind === "search") return { ok: true, data: base };
+    const row = (ruleId: number) => ({ group: "Only under the first one", status: "Quotation", recordType: "All", ruleIds: [ruleId] });
+    return { ok: true, data: { ...base, comparison: { title: "Made-up comparison", notes: ["Reading only. Nothing changes on the scheme."], counts: "398 the same, 0 pairs that differ in a value, 3 rules only under the first one, and 0 rules only under the second one.", rows: [6_001, 6_003, 6_007].map(row) } } };
+  },
+  compareVersions: async () => ({
+    ok: true,
+    data: { changes: [{ page: "Property", action: "Change question", subject: "Roof type", text: "Change question Roof type on Property.", values: [{ label: "Required", before: "No", after: "Yes" }] }], earlier: [{ id: 77, publishedAt: "2026-01-02T10:00:00" }] },
+  }),
+  listCases: async () => ({ ok: true, data: { shown: 100, total: CASE_COUNT, notReadable: 0 } }),
+  searchClients: async () => ({ ok: true, data: { shown: 2, total: 2, notReadable: 0 } }),
+  openCase: async () => ({ ok: true, data: { schemeId: 40001 } }),
+  openPanel: async (panel) => ({ ok: true, data: { panel } }),
+};
+
 export function ports(): ChatPorts {
   const names = new Map(INSURERS.map(({ insurerId, name }) => [insurerId, name]));
   const rules = rulesOf(RULES, { insurerNames: names });
-  return portsWith({
+  const read = portsWith({
     findSchemes: answers({ items: [{ schemeId: 40001, name: "Synthetic commercial" }], full: false }),
     getScheme: answers({ schemeId: 40001, name: "Synthetic commercial" }),
     getQuestionSet: answers(validSet()),
@@ -52,4 +79,5 @@ export function ports(): ChatPorts {
     listInsurers: answers(INSURERS as never),
     listRiskGroups: answers([]),
   });
+  return { ...read, views: VIEWS };
 }
