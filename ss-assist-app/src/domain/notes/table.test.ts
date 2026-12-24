@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fitsVarChar } from "../varchar";
 import { itemKey, NOTE_LIMIT, type Note } from "./note";
 import { NOTES_COLUMNS, noteFit, noteIssueText, notesLookupName, notesTable, readNotes, sameNotes, type NotesTable } from "./table";
 
@@ -28,7 +29,7 @@ function throughCore(table: NotesTable): NotesTable {
         if (/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/.test(text) && text.length >= 19 && text.length <= 40 && !Number.isNaN(Date.parse(text))) text = "24/12/2026 10:15:30";
         if (/^\/Date\(-?\d+([+-]\d{4})?\)\/$/.test(text)) text = "14/11/2023 22:13:20";
         if (index === 0) {
-          text = text.replace(/[^\u0000-\u00ff]/g, "?");
+          text = [...text].map((letter) => (fitsVarChar(letter) ? letter : "?")).join("");
           const key = text.toLowerCase().trimEnd();
           if (text.length > 900 || keys.has(key)) throw new Error("400");
           keys.add(key);
@@ -102,6 +103,11 @@ describe("the round trip through Core", () => {
     expect(textBack(text)).toBe(text);
   });
 
+  it.each(["Pr\u20ac", "R\u2019s"])("keeps the note of the question %s", (id) => {
+    const note = makeNote({ item: { kind: "question", id } });
+    expect(roundTrip([note])).toEqual([note]);
+  });
+
   it("protects the name and the author too", () => {
     const note = makeNote({ name: "=1+1", author: "@test" });
     expect(tableOf([note]).rows[0].items[2]).toBe("'=1+1");
@@ -153,7 +159,14 @@ describe("a text that the table cannot hold", () => {
 
   it("refuses two keys that differ only in case, because Core sees one key", () => {
     const notes = ["RoofAge", "roofage"].map((id) => makeNote({ item: { kind: "question", id } }));
-    expect(notesTable(notes)).toEqual({ ok: false, issues: [{ kind: "duplicate", key: "question:roofage" }] });
+    expect(notesTable(notes)).toEqual({ ok: false, issues: [{ kind: "same-key", key: "question:roofage", other: "question:RoofAge" }] });
+  });
+
+  it("names the letter of a key and the column of a broken character", () => {
+    expect(notesTable([makeNote({ item: { kind: "question", id: "Caf\u0113" } })])).toEqual({ ok: false, issues: [{ kind: "bad-letter", key: "question:Caf\u0113", letter: "\u0113" }] });
+    for (const [field, column] of [["text", "Note"], ["name", "Name"], ["author", "Author"]] as const) {
+      expect(notesTable([makeNote({ [field]: "a\udfe0" })])).toEqual({ ok: false, issues: [{ kind: "broken-character", key: "rule:1234", column }] });
+    }
   });
 
   it("refuses an id or a time that a read would refuse", () => {
@@ -175,14 +188,26 @@ describe("a strict read", () => {
     return read.ok ? [] : read.issues;
   };
 
+  const changed = (position: number, change: object) => NOTES_COLUMNS.map((column) => (column.position === position ? { ...column, ...change } : column));
   it.each([
-    ["a column less", NOTES_COLUMNS.slice(0, 8)],
-    ["a column more", [...NOTES_COLUMNS, { position: 10, name: "Version", dataType: "NVarChar" }]],
-    ["another name", NOTES_COLUMNS.map((column) => (column.position === 4 ? { ...column, name: "Text" } : column))],
-    ["another type", NOTES_COLUMNS.map((column) => (column.position === 4 ? { ...column, dataType: "VarChar" } : column))],
-    ["another order", [...NOTES_COLUMNS].reverse()],
-    ["no columns", null],
-  ])("refuses %s", (_, columns) => expect(issuesOf({ columns, rows: good().rows })).toEqual([{ kind: "columns" }]));
+    ["a column less", NOTES_COLUMNS.slice(0, 8), 'Column 9 is missing. It must be "Date".'],
+    ["a column more", [...NOTES_COLUMNS, { position: 10, name: "Version", dataType: "NVarChar" }], 'Column 10, "Version", is not a column of the notes table.'],
+    ["another name", changed(4, { name: "Text" }), 'Column 4 has the name "Text". It must be "Note".'],
+    ["another type", changed(4, { dataType: "VarChar" }), 'Column 4, "Note", has the type "VarChar". It must be "NVarChar".'],
+    ["a type that is not text", changed(4, { dataType: null }), 'Column 4, "Note", has the type "". It must be "NVarChar".'],
+    ["another order", [...NOTES_COLUMNS].reverse(), 'The column "Item" has the position 9. It must have the position 1.'],
+    ["another position", changed(4, { position: 12 }), 'The column "Note" has the position 12. It must have the position 4.'],
+    ["no columns", null, 'Column 1 is missing. It must be "Item".'],
+  ])("refuses %s and names the first column that differs", (_, columns, text) => {
+    const [issue, ...others] = issuesOf({ columns, rows: good().rows });
+    expect(others).toEqual([]);
+    expect(noteIssueText(issue)).toBe(`${text} Correct the columns of the lookup in SchemeServe, then load the notes again.`);
+  });
+
+  it("takes a type name in any case, as Core does", () => {
+    const columns = NOTES_COLUMNS.map((column) => ({ ...column, dataType: column.dataType.toLowerCase() }));
+    expect(readNotes({ columns, rows: good().rows }).ok).toBe(true);
+  });
 
   it.each([
     ["an unknown kind in the key", 0, "option:3", { kind: "bad-key", row: 2, key: "option:3" }],
@@ -190,9 +215,10 @@ describe("a strict read", () => {
     ["a kind that is not the kind of the key", 1, "Question", { kind: "bad-kind", row: 2, key: "rule:1235" }],
     ["a duplicate key", 0, "rule:1234", { kind: "duplicate", row: 2, key: "rule:1234" }],
     ["a date that Core changed", 8, "24/12/2026 10:15:30", { kind: "bad-date", row: 2, key: "rule:1235" }],
+    ["a key that is not text", 0, 12, { kind: "not-text", row: 2, column: "Item" }],
     ["a missing first part of a note", 3, null, undefined],
-    ["a later part with no earlier part", 5, "part 3", { kind: "gap", row: 2, key: "rule:1235" }],
-    ["a cell that is not text", 3, 12, { kind: "bad-row", row: 2 }],
+    ["a later part with no earlier part", 5, "part 3", { kind: "gap", row: 2, key: "rule:1235", column: "Note 2" }],
+    ["a cell that is not text", 3, 12, { kind: "not-text", row: 2, key: "rule:1235", column: "Note" }],
     ["no key", 0, null, { kind: "bad-key", row: 2, key: "" }],
   ])("checks %s", (_, index, value, issue) => {
     if (issue === undefined) expect(readNotes(withCell(index as number, value)).ok).toBe(true);
@@ -206,8 +232,9 @@ describe("a strict read", () => {
   });
 
   it("refuses a row with too few items, and rows that are not a list", () => {
-    expect(issuesOf({ columns: NOTES_COLUMNS, rows: [{ rowNumber: 1, items: ["rule:1"] }] })).toEqual([{ kind: "bad-row", row: 1 }]);
-    expect(issuesOf({ columns: NOTES_COLUMNS, rows: null })).toEqual([{ kind: "bad-row", row: 1 }]);
+    expect(issuesOf({ columns: NOTES_COLUMNS, rows: [{ rowNumber: 1, items: ["rule:1"] }] })).toEqual([{ kind: "cell-count", row: 1, key: "rule:1", cells: 1 }]);
+    expect(issuesOf({ columns: NOTES_COLUMNS, rows: ["x"] })).toEqual([{ kind: "cell-count", row: 1, cells: 0 }]);
+    expect(issuesOf({ columns: NOTES_COLUMNS, rows: null })).toEqual([{ kind: "no-rows" }]);
   });
 
   it("names every bad row", () => {
@@ -223,9 +250,23 @@ describe("a strict read", () => {
     expect(empty.ok && empty.notes[1].text).toBe(makeNote().text);
   });
 
-  it("gives a text for each issue, with the row and at most 80 characters of the key", () => {
-    expect(noteIssueText({ kind: "duplicate", row: 2, key: "rule:1234" })).toBe('Row 2, "rule:1234": Another row has the same item.');
-    expect(noteIssueText({ kind: "too-long", key: "rule:9", length: 16001 })).toBe('"rule:9": The note has 16,001 characters. The limit is 16,000.');
+  const next = "Correct the row in the lookup in SchemeServe, then load the notes again.";
+  it.each([
+    [{ kind: "duplicate", row: 2, key: "rule:1234" }, `Row 2, "rule:1234": Another row has the same item. ${next}`],
+    [{ kind: "gap", row: 2, key: "rule:1", column: "Note 2" }, `Row 2, "rule:1": The column "Note 2" is empty, but a later part of the note has text. ${next}`],
+    [{ kind: "cell-count", row: 3, key: "rule:1", cells: 8 }, `Row 3, "rule:1": The row has 8 cells. It must have 9. ${next}`],
+    [{ kind: "not-text", row: 3, column: "Item" }, `Row 3: The cell in the column "Item" is not text. ${next}`],
+    [{ kind: "bad-key", row: 1, key: "option:3" }, `Row 1, "option:3": The item does not have a known kind and a valid id. ${next}`],
+    [{ kind: "bad-kind", row: 1, key: "rule:1" }, `Row 1, "rule:1": The Kind column does not agree with the item. ${next}`],
+    [{ kind: "bad-date", row: 1, key: "rule:1" }, `Row 1, "rule:1": The date does not have the form "2026-12-24T10:15Z". ${next}`],
+    [{ kind: "no-rows" }, "SchemeServe sent no list of rows. Load the notes again."],
+    [{ kind: "too-long", key: "rule:9", length: 16001 }, '"rule:9": The note has 16,001 characters. The limit is 16,000. Make the note shorter.'],
+    [{ kind: "bad-letter", key: "question:Caf\u0113", letter: "\u0113" }, '"question:Caf\u0113": A lookup of SchemeServe cannot hold the character "\u0113" (U+0113) in the key of a note. Change the system id or the page id.'],
+    [{ kind: "same-key", key: "question:a", other: "question:A" }, '"question:a": This key and "question:A" differ only in case. SchemeServe sees them as one key, so only one of them can have a note. Change one of the two ids.'],
+    [{ kind: "broken-character", key: "rule:1", column: "Author" }, '"rule:1": The Author text has a broken character. Remove the character.'],
+  ] as const)("gives a text for %j", (issue, text) => expect(noteIssueText(issue)).toBe(text));
+
+  it("shows at most 80 characters of a value from the lookup", () => {
     expect(noteIssueText({ kind: "bad-key", row: 1, key: "x".repeat(200) })).toContain(`"${"x".repeat(80)}..."`);
   });
 });

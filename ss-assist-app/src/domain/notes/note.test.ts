@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { itemKey, parseItemKey, savedAtText, validSavedAt } from "./note";
+import { itemKey, keyProblem, parseItemKey, savedAtText, validSavedAt } from "./note";
 
 describe("the key of an item", () => {
   it.each([
@@ -18,6 +18,17 @@ describe("the key of an item", () => {
     "refuses %j",
     (key) => expect(parseItemKey(key)).toBeUndefined(),
   );
+
+  it.each(["Pr\u20ac", "R\u2019s", "Caf\u00e9", "\u0160koda"])("takes %s, because VARCHAR holds each letter of Windows-1252", (id) => {
+    expect(parseItemKey(`question:${id}`)).toEqual({ kind: "question", id });
+  });
+
+  it("names the letter that VARCHAR cannot hold", () => {
+    expect(keyProblem("question:Caf\u0113")).toEqual({ kind: "bad-letter", letter: "\u0113" });
+    expect(keyProblem("question:a\tb")).toEqual({ kind: "bad-letter", letter: "\t" });
+    expect(keyProblem("option:3")).toEqual({ kind: "bad-key" });
+    expect(keyProblem("question:RoofAge")).toBeUndefined();
+  });
 
   it("takes a key of 900 characters", () => {
     expect(parseItemKey(`question:${"a".repeat(891)}`)).toEqual({ kind: "question", id: "a".repeat(891) });
