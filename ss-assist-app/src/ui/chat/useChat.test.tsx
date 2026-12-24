@@ -546,6 +546,7 @@ describe("a reply that fails", () => {
   it.each<[string, Handler, string]>([
     ["a refusal of the server", () => json(413, { error: "too_large", message: "The conversation is too large to send." }), "The conversation is too large. Start a new conversation."],
     ["a rate limit", () => json(429, { error: "rate-limited", message: "Synthetic." }), "The model is busy. Wait a minute, then send a message to try again."],
+    ["the limit of the person", () => json(429, { error: "too-many-requests", message: "Synthetic." }), "Your chat made too many model calls in one minute. Wait a minute, then send a message to go on."],
     ["a lost connection", () => reply(say("A part")), "The connection ended before the end of the reply. Send a message to try again."],
     ["no connection", () => Promise.reject(new TypeError("Private text")), "Assist could not reach the Assist server. Send a message to try again."],
     ["a cut reply", () => reply(say("A part"), { type: "end", end: "cut" }), "The reply stopped before its end. Send a message to go on."],

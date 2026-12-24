@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { toolDefinitions } from "./registry";
-import { readChatRequest } from "./request";
+import { MAX_CALLS_PER_MESSAGE, readChatRequest } from "./request";
 
 // Synthetic values only.
 const user = { role: "user", content: "What does it ask about the roof?" };
@@ -26,6 +26,17 @@ describe("readChatRequest", () => {
   // The registry refused this call, and its refusal is in the history.
   it("accepts a history call with a name that is not in the registry", () => {
     expect(readChatRequest(body({ messages: [user, asks(call("a", { name: "no_such_tool" })), result("a")] })).ok).toBe(true);
+  });
+
+  // The page pauses a reply above about 20 calls, but the reply stays in the history. So the limit is far above that.
+  it("takes many calls in one message with the results in reverse order, and refuses a message over the limit", () => {
+    const messagesOf = (count: number) => {
+      const calls = Array.from({ length: count }, (_, index) => call(`c${index}`));
+      return [user, asks(...calls), ...calls.map(({ id }) => result(id)).reverse()];
+    };
+    expect(MAX_CALLS_PER_MESSAGE).toBe(200);
+    expect(readChatRequest(body({ messages: messagesOf(200) })).ok).toBe(true);
+    expect(refused(body({ messages: messagesOf(201) }))).toBe("Message 2 can have at most 200 calls.");
   });
 
   it.each<[string, unknown]>([

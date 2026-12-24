@@ -72,7 +72,8 @@ function clarityVars(name: (typeof ENVIRONMENTS)[number]): Table {
   return id === undefined ? {} : { CLARITY_PROJECT_ID: id };
 }
 
-// Slice 13 Task 10: only dev has the chat, until Checkpoint B3. Task 20 removes the flag.
+// Slice 13 Task 10: only dev has the chat, until Checkpoint B3. Task 20 removes the flag. The two Workers have the same flag:
+// the UI Worker shows the chat, and the API Worker serves its two routes.
 function chatVars(name: (typeof ENVIRONMENTS)[number]): Table {
   return name === "dev" ? { CHAT_ENABLED: "true" } : {};
 }
@@ -240,19 +241,23 @@ describe("wrangler.api.toml API Worker settings", () => {
       });
 
       // Slice 14 Task 8: the Arden delivery is on in each environment. "true" is the off-switch.
-      it("sets AI_MODEL, ARDEN_LOG_DISABLED, and DEPLOYMENT_ENV only", () => {
+      it("sets AI_MODEL, ARDEN_LOG_DISABLED, DEPLOYMENT_ENV, and the chat flag only", () => {
         expect(table(settings, "vars")).toEqual({
           AI_MODEL: "@cf/zai-org/glm-5.3",
           ARDEN_LOG_DISABLED: "false",
           DEPLOYMENT_ENV: environment,
+          ...chatVars(environment),
         });
       });
 
-      // Slice 14 Task 12: at most 30 job summaries of one user in 60 s. A namespace is one set of counters in the
-      // Cloudflare account, so each environment has its own.
-      it("binds the rate limit of the job summaries", () => {
+      // The limits of one user in 60 s: 30 job summaries (slice 14 Task 12), 40 chat calls, and 20 recordings (slice 13).
+      // A namespace is one set of counters in the Cloudflare account, so each limit of each environment has its own.
+      it("binds the rate limits of the job summaries, the chat, and the recordings", () => {
+        const place = ENVIRONMENTS.indexOf(environment) + 1;
         expect(settings.ratelimits).toEqual([
-          { name: "USAGE_RATE_LIMIT", namespace_id: `9288000${ENVIRONMENTS.indexOf(environment) + 1}`, simple: { limit: 30, period: 60 } },
+          { name: "USAGE_RATE_LIMIT", namespace_id: `9288000${place}`, simple: { limit: 30, period: 60 } },
+          { name: "CHAT_RATE_LIMIT", namespace_id: `9288001${place}`, simple: { limit: 40, period: 60 } },
+          { name: "TRANSCRIBE_RATE_LIMIT", namespace_id: `9288002${place}`, simple: { limit: 20, period: 60 } },
         ]);
       });
 

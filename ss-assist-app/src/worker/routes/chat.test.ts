@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { callPart, choicesReply, FakeAi, fakeStream, firstPart, platformError, reasoningPart, sse, SSE_DONE, textPart, totalParts, type FakeAiStep } from "../../../test/fake-ai";
+import { fakeLimiter } from "../../../test/fake-limiter";
 import { fakeUsageSink, type FakeUsageSink } from "../../../test/fake-usage-sink";
 import { AUDIENCE, ISSUER, bundle, makeKeyPair, secret, signToken, validClaims, type TestKeyPair } from "../../../test/jwt";
 import { toolDefinitions } from "../../domain/chat/registry";
@@ -28,6 +29,7 @@ let pair: TestKeyPair;
 let token: string;
 let events: FakeUsageSink["events"];
 let consoles: MockInstance[];
+let limiter: ReturnType<typeof fakeLimiter>;
 
 beforeAll(async () => {
   pair = await makeKeyPair("a".repeat(40));
@@ -37,6 +39,7 @@ beforeEach(() => {
   const fake = fakeUsageSink();
   sink = fake;
   events = fake.events;
+  limiter = fakeLimiter();
   consoles = (["log", "info", "warn", "error", "debug"] as const).map((name) => vi.spyOn(console, name).mockImplementation(() => {}));
 });
 afterEach(() => {
@@ -48,7 +51,7 @@ const logged = () => consoles.flatMap((spy) => spy.mock.calls.map((call) => call
 
 const chatBody = (over: Record<string, unknown> = {}) => ({ messages: [{ role: "user", content: PRIVATE }], mode: "fast", tools: ["find_scheme"], ...over });
 
-type Options = { site?: string; body?: unknown; raw?: string; cookie?: string | null; origin?: string | null; type?: string; method?: string; signal?: AbortSignal; length?: string };
+type Options = { site?: string; body?: unknown; raw?: string; cookie?: string | null; origin?: string | null; type?: string; method?: string; signal?: AbortSignal; length?: string; env?: Partial<Env> };
 
 // Send one request. settled resolves when each task of waitUntil ends, also a task that a task added.
 async function send(ai: AiBinding | undefined, options: Options = {}) {
@@ -67,6 +70,9 @@ async function send(ai: AiBinding | undefined, options: Options = {}) {
     JWT_SIGNING_KEY_B_STORE: secret("null"),
     JWT_ISSUER_STORE: secret(ISSUER),
     JWT_AUDIENCE_STORE: secret(AUDIENCE),
+    CHAT_ENABLED: "true",
+    CHAT_RATE_LIMIT: limiter,
+    ...options.env,
   };
   const method = options.method ?? "POST";
   const request = new Request(`${site}/apps/assist/api/chat`, {
@@ -80,7 +86,7 @@ async function send(ai: AiBinding | undefined, options: Options = {}) {
   const settled = async () => {
     for (let index = 0; index < tasks.length; index++) await tasks[index];
   };
-  return { response, settled };
+  return { response, settled, request };
 }
 
 async function read(response: Response): Promise<ChatEvent[]> {
@@ -391,5 +397,60 @@ describe("when the browser leaves", () => {
     const { settled } = await send(new FakeAi([streamStep(firstPart(), ...parts, textPart(".", "stop"), ...totalParts(600, 201))]));
     await settled();
     expect(events).toMatchObject([{ outcome: "ok", completionTokens: 201 }]);
+  });
+});
+
+describe("the flag of the chat route", () => {
+  it.each<[string, string | undefined]>([["absent", undefined], ["false", "false"], ["TRUE", "TRUE"], ["1", "1"]])("gives 404 with the flag %s, and does not read the body", async (_, flag) => {
+    const ai = new FakeAi([]);
+    const { response, request } = await send(ai, { env: { CHAT_ENABLED: flag } });
+    expect([response.status, await response.json()]).toEqual([404, { error: "not_found" }]);
+    expect(request.bodyUsed).toBe(false);
+    expect(ai.calls).toEqual([]);
+    expect(limiter.counts.size).toBe(0);
+    expect(events).toEqual([]);
+  });
+
+  it("gives 404 in local dev mode too", async () => {
+    expect((await send(new FakeAi([]), { site: LOCAL, cookie: null, env: { CHAT_ENABLED: undefined } })).response.status).toBe(404);
+  });
+
+  it("checks the session first, and does not read the body without one", async () => {
+    const { response, request } = await send(new FakeAi([]), { cookie: null, env: { CHAT_ENABLED: undefined } });
+    expect([response.status, request.bodyUsed]).toEqual([401, false]);
+  });
+});
+
+describe("the rate limit of the chat route", () => {
+  it("refuses a user over the limit before it reads the body, and keeps another user free", async () => {
+    limiter = fakeLimiter(2);
+    const ai = new FakeAi([good(), good(), good()]);
+    for (let index = 0; index < 2; index += 1) expect((await send(ai)).response.status).toBe(200);
+    const { response, request } = await send(ai);
+    // The code is not the one of a busy model.
+    expect([response.status, await response.json()]).toEqual([429, { error: "too-many-requests", message: expect.any(String) }]);
+    expect(request.bodyUsed).toBe(false);
+    expect(ai.calls).toHaveLength(2);
+    const other = await signToken(pair, validClaims({ MasterAccountId: "7", UserId: "43", sub: "43" }));
+    expect((await send(ai, { cookie: other })).response.status).toBe(200);
+    expect([...limiter.counts]).toEqual([["42", 3], ["43", 1]]);
+    expect(logged()).toEqual([]);
+  });
+
+  // A lost binding must never remove the limit.
+  it.each<[string, Partial<Env>]>([
+    ["absent", { CHAT_RATE_LIMIT: undefined }],
+    ["broken", { CHAT_RATE_LIMIT: { limit: () => Promise.reject(new Error("Private text 42")) } }],
+  ])("gives 503 and calls no model when the binding is %s", async (_, env) => {
+    const ai = new FakeAi([]);
+    const { response } = await send(ai, { env });
+    expect([response.status, await response.json()]).toEqual([503, { error: "limit_unavailable", message: expect.any(String) }]);
+    expect(ai.calls).toEqual([]);
+    expect(logged()).toEqual([]);
+  });
+
+  it("uses no limit in local dev mode, because it has no verified user", async () => {
+    const { response } = await send(new FakeAi([good()]), { site: LOCAL, cookie: null, env: { CHAT_RATE_LIMIT: undefined } });
+    expect(response.status).toBe(200);
   });
 });

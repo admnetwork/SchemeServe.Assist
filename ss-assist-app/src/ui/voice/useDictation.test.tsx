@@ -254,6 +254,15 @@ describe("a part with no text or a failure", () => {
     expect(status()).toBe("");
   });
 
+  it("says that the person sent too many recordings, and keeps the part for a second try", async () => {
+    start({ replies: [() => json(429, { error: "too-many-requests" }), () => heard("First.")] });
+    await talk(5_000);
+    expect(alerts()).toContain("You sent too many recordings in one minute. Wait a minute, then try again.");
+    await press("Try again, part 1");
+    await pass(100);
+    expect(box().value).toBe("First.");
+  });
+
   it("keeps a failed part, and puts its text before the later part after Try again", async () => {
     const { bodies } = start({ replies: [() => json(429, { error: "rate-limited" }), () => heard("Second."), () => heard("First.")] });
     await talk(70_000);

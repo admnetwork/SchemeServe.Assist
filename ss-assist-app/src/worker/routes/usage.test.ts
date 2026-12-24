@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { fakeLimiter } from "../../../test/fake-limiter";
 import { fakeUsageSink, type FakeUsageSink } from "../../../test/fake-usage-sink";
 import { AUDIENCE, ISSUER, bundle, makeKeyPair, secret, signToken, validClaims, type TestKeyPair } from "../../../test/jwt";
 import { checkUsageEvent } from "../../domain/usage/event";
@@ -33,18 +34,6 @@ const GOOD = {
   browserInputChars: 18200,
   browserInputFiles: 1,
 };
-
-// Counts each key, as the platform does, and refuses a key over the limit of the configuration.
-function fakeLimiter(limit = 30) {
-  const counts = new Map<string, number>();
-  return {
-    counts,
-    limit: async ({ key }: { key: string }) => {
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-      return { success: counts.get(key)! <= limit };
-    },
-  };
-}
 
 let pair: TestKeyPair;
 let token: string;
