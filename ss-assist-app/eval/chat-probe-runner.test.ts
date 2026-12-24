@@ -118,10 +118,38 @@ describe("runProbe", () => {
     });
   });
 
-  it("keeps the raw parts of the first run only, when the later calls are ok", async () => {
-    const { deps, files } = fake();
+  it("keeps the raw parts of every call of every run", async () => {
+    const { deps, files, records } = fake();
     await runProbe(parseProbeArgs(["--runs", "2"]), OUT, deps);
-    expect([...files.keys()].filter((path) => path.includes("run-2"))).toEqual([]);
+    expect(records().some((record) => record.run === 2)).toBe(true);
+    for (const record of records()) expect(files.has(`${OUT}/raw/${record.id}.jsonl`), record.id).toBe(true);
+  });
+
+  it("changes the order of the efforts in each run", async () => {
+    const { deps, bodies } = fake();
+    await runProbe(parseProbeArgs(["--smoke", "--runs", "4"]), OUT, deps);
+    expect(bodies.map((body) => body.effort)).toEqual(["max", "high", "low", "high", "low", "max", "low", "max", "high", "max", "high", "low"]);
+  });
+
+  it("marks a call with content in a shape that the reader does not know, in the record, the progress line, and the summary", async () => {
+    const list = part(100, { choices: [{ delta: { content: [{ type: "text", text: "Hi" }] }, finish_reason: "stop" }] });
+    const { deps, records, progress } = fake((body, call) => (call === 1 ? [list, usagePart(300)] : replyOf(body)));
+    const summary = await runProbe(parseProbeArgs(["--smoke"]), OUT, deps);
+    expect(records()[0]).toMatchObject({ status: "ok", marks: ["unknown-shape"], unknown: ["delta.content:[{type:string,text:string}]"] });
+    expect(records()[1]!.marks).toEqual([]);
+    expect(progress[0]).toContain("unknown-shape");
+    expect(summary.marks).toEqual({ "unknown-shape": 1 });
+    expect(summary.unknownShapes).toEqual({ "delta.content:[{type:string,text:string}]": 1 });
+    expect(summaryText(summary)).toContain("delta.content:[{type:string,text:string}]");
+  });
+
+  it("records a stream with [DONE] and no finish reason as ok, with a mark", async () => {
+    const done: ProbeLine = { type: "part", atMs: 200, text: "data: [DONE]\n\n" };
+    const { deps, records } = fake((body, call) => (call === 1 ? [textPart(100, "Whole"), done] : replyOf(body)));
+    const summary = await runProbe(parseProbeArgs(["--smoke"]), OUT, deps);
+    expect(records()[0]).toMatchObject({ status: "ok", marks: ["no-finish-reason"] });
+    expect(records()[0]!.error).toBeUndefined();
+    expect(summary.marks).toEqual({ "no-finish-reason": 1 });
   });
 
   it("records a failed call, does not send it again, and goes on with the next conversation", async () => {
@@ -155,7 +183,7 @@ describe("runProbe", () => {
     expect(records().map((record) => record.status)).toEqual(["timed-out", "ok", "ok"]);
   });
 
-  it("marks a stream that ends with no finish reason as cut", async () => {
+  it("records a stream that ends with no finish reason and no [DONE] as cut", async () => {
     const { deps, records } = fake((body, call) => (call === 1 ? [textPart(100, "Half")] : replyOf(body)));
     await runProbe(parseProbeArgs(["--smoke"]), OUT, deps);
     expect(records()[0]).toMatchObject({ status: "failed", error: "cut", text: "Half" });
@@ -191,6 +219,38 @@ describe("summarise", () => {
     expect(await answer(longRecord(235_100, { status: "failed", error: "unavailable" }))).toBe("no");
     expect(await answer(longRecord(300_000, { status: "failed", error: "unavailable" }))).toBe("yes");
     expect(await answer(longRecord(60_000, { status: "failed", error: "unavailable" }))).toBe("not proven");
+    // A stop at the length limit of the model is not the time limit of the platform.
+    expect(await answer(longRecord(232_000, { status: "failed", error: "length", finishReason: "length" }))).toBe("not proven");
+    expect(await answer(longRecord(237_000, { status: "failed", error: "length", finishReason: "length" }))).toBe("yes");
+  });
+
+  it("does not say that stream works with tools when the parts arrive together, and gives the time between the first and the last part", async () => {
+    const ask = async (first: number, last: number) => {
+      const { deps } = fake((body) => (body.scenario === "smoke" ? [callsPart(first, [["read_page", { name: "Premises" }]]), usagePart(last)] : replyOf(body)));
+      return (await runProbe(parseProbeArgs(["--smoke"]), OUT, deps)).questions.streamWithTools;
+    };
+    const together = await ask(9_000, 9_003);
+    expect(together.answer).toBe("no");
+    expect(together.evidence).toContain("0.003 s");
+    const apart = await ask(1_000, 3_500);
+    expect(apart.answer).toBe("yes");
+    expect(apart.evidence).toContain("2.500 s");
+  });
+
+  it.each(["HX-417", "HX\u2011417", "HX\u2013417"])("finds the approval code written as %s", async (code) => {
+    const { deps } = fake((body) => {
+      const lines = replyOf(body);
+      return lines === ROUNDS[3] ? [textPart(100, `The code is ${code}.`, "stop"), usagePart(300)] : lines;
+    });
+    expect((await runProbe(parseProbeArgs(["--runs", "1"]), OUT, deps)).questions.toolMessages.answer).toBe("yes");
+  });
+
+  it("shows the first part, the first reasoning, and the order of the efforts with the prompt cache", async () => {
+    const reasoning = part(70, { choices: [{ delta: { reasoning_content: "Hm" } }] });
+    const { deps } = fake((body) => [reasoning, ...replyOf(body)]);
+    const text = summaryText(await runProbe(parseProbeArgs(["--smoke"]), OUT, deps));
+    expect(text).toMatch(/\| First part, Worker \| First reasoning, Worker \|/);
+    expect(text).toMatch(/order of the efforts.*prompt cache/i);
   });
 
   it("gives the median, the least, and the most of each time for each effort and scenario, from the ok calls only", async () => {

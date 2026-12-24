@@ -115,6 +115,11 @@ describe("POST /chat-probe", () => {
 });
 
 describe("the scenarios", () => {
+  it("ask for two reads that do not depend on each other in the smoke call", () => {
+    expect(CHAT_SCENARIOS.smoke.question).toContain("Premises");
+    expect(CHAT_SCENARIOS.smoke.question).toContain("thatched");
+  });
+
   it("need three rounds of reads: only the last read gives the approval code", () => {
     const search = toolResult("search_rules", '{"text":"thatched roof"}');
     const rule = toolResult("read_rule", '{"id":"R-12"}');

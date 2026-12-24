@@ -108,6 +108,47 @@ describe("ChatRead", () => {
     expect(result).toMatchObject({ unparsed: 1, errorParts: 1, text: "ok", finishReason: "stop" });
   });
 
+  const whole = (id: string | undefined, name: string, args: unknown, index?: number) =>
+    chunk({ tool_calls: [{ ...(index === undefined ? {} : { index }), ...(id === undefined ? {} : { id }), type: "function", function: { name, arguments: JSON.stringify(args) } }] });
+
+  it.each([
+    ["no index", undefined],
+    ["the index 0 on both", 0],
+  ])("keeps two whole tool calls in separate parts apart, with %s", (_name, index) => {
+    const result = readAll([whole("a", "search_rules", { text: "roof" }, index), whole("b", "read_page", { name: "Premises" }, index)]);
+    expect(result.toolCalls).toMatchObject([
+      { id: "a", name: "search_rules", arguments: '{"text":"roof"}', valid: true },
+      { id: "b", name: "read_page", arguments: '{"name":"Premises"}', valid: true },
+    ]);
+  });
+
+  it("keeps two whole tool calls with no id and no index apart", () => {
+    const result = readAll([whole(undefined, "read_rule", { id: "R-12" }), whole(undefined, "read_page", { name: "Premises" })]);
+    expect(result.toolCalls.map((call) => [call.name, call.valid])).toEqual([["read_rule", true], ["read_page", true]]);
+  });
+
+  it("joins the pieces of one call when each piece repeats its id, and after a second call with the same index", () => {
+    const piece = (id: string | undefined, args: string) => chunk({ tool_calls: [{ index: 0, ...(id === undefined ? {} : { id }), function: { name: "read_rule", arguments: args } }] });
+    const result = readAll([piece("a", '{"id":'), piece("a", '"R-12"}'), piece("b", '{"id":'), piece(undefined, '"R-13"}')]);
+    expect(result.toolCalls.map((call) => [call.id, call.arguments])).toEqual([["a", '{"id":"R-12"}'], ["b", '{"id":"R-13"}']]);
+  });
+
+  it.each([
+    ["delta.content:[{type:string,text:string}]", chunk({ content: [{ type: "text", text: "Hi" }] })],
+    ["delta.thinking:string", chunk({ thinking: "Hm" })],
+    ["delta.reasoning:{text:string}", chunk({ reasoning: { text: "Hm" } })],
+    ["delta.tool_calls:{name:string}", chunk({ tool_calls: { name: "x" } })],
+    ["part:{type:string,text:string}", 'data: {"type":"text","text":"Hi"}\n\n'],
+    ["line outside an event", '{"response":"Hi"}\n'],
+  ])("lists content in a shape that it does not know: %s", (name, text) => {
+    expect(readAll([text]).unknown).toEqual([name]);
+  });
+
+  it("lists no unknown content for a part with empty fields, a role, or token counts only", () => {
+    const usage = `data: ${JSON.stringify({ choices: [], usage: USAGE })}\n\n`;
+    expect(readAll([chunk({ role: "assistant", content: null, refusal: null, tool_calls: [], reasoning_content: "" }), chunk({}, "stop"), usage, ": ping\n\n", "event: x\nid: 1\n\n"]).unknown).toEqual([]);
+  });
+
   it("lists each different shape once, with its count and its first part", () => {
     const { shapes } = readAll([chunk({ content: "a" }), chunk({ content: "b" }), chunk({}, "stop")]);
     expect(shapes).toEqual([
