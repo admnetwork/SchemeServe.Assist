@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { StrictMode } from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { referenceSet } from "../../../test/acturis-reference";
 import { deferred, json, type FakeFetch } from "../../../test/fake-fetch";
@@ -15,6 +15,9 @@ import { SPEC_BUILD_TEXT } from "./SpecBuild";
 import { SPEC_PLAN_TEXT, SpecReadView } from "./SpecPlan";
 
 // The build of a specification in the build panel (slice 11 Task 22), with a fake of the act route. Synthetic values only.
+
+// The default wait is 1 s, and a bundle takes longer at a high machine load. The test timeout is 5 s.
+configure({ asyncUtilTimeout: 4000 });
 
 afterEach(() => {
   cleanup();

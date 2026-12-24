@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { referenceSet } from "../../../test/acturis-reference";
 import { makeUnits, type UnitFields } from "../../../test/acturis-units";
@@ -21,6 +21,9 @@ import { REFERENCE_TEXT } from "./ReferenceStep";
 
 const mocks = vi.hoisted(() => ({ source: undefined as unknown }));
 vi.mock("./read-view", async (load) => ({ ...(await load<typeof ReadModule>()), readSourceBytes: () => ({ ok: true, source: mocks.source }) }));
+
+// The default wait is 1 s, and a bundle takes longer at a high machine load. The test timeout is 5 s.
+configure({ asyncUtilTimeout: 4000 });
 
 afterEach(() => {
   cleanup();

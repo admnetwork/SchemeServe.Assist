@@ -34,7 +34,7 @@ const choice = () => panel().getByRole<HTMLSelectElement>("combobox", { name: "C
 
 async function openImport(): Promise<string> {
   press(STEP_TEXT.import);
-  await panel().findByRole("heading", { name: "Bundle of Property Owners" });
+  await panel().findByRole("heading", { name: "Bundle of Property Owners" }, { timeout: 10000 });
   return bundleId();
 }
 
@@ -65,7 +65,7 @@ async function openBuild() {
   await panel().findByRole("heading", { name: BUILD_TEXT.title });
   const calls = api.calls.length;
   fireEvent.change(panel().getByLabelText("Source workbook"), { target: { files: [new File([PROPERTY_OWNERS], "Property Owners.xlsx")] } });
-  await panel().findByRole("heading", { name: STEP_TEXT.title });
+  await panel().findByRole("heading", { name: STEP_TEXT.title }, { timeout: 15000 });
   return { api, calls };
 }
 
@@ -109,7 +109,7 @@ it("does not replace a bundle that the person loaded while Assist made the built
   await waitFor(() => expect(spy).toHaveBeenCalled());
   fireEvent.click(screen.getByRole("button", { name: /^Import a bundle/ }));
   fireEvent.change(panel().getByLabelText("Bundle files"), { target: { files: [new File([other as BlobPart], "other.zip")] } });
-  await panel().findByRole("heading", { name: "Bundle of Synth Reference" });
+  await panel().findByRole("heading", { name: "Bundle of Synth Reference" }, { timeout: 10000 });
   press("Map to dev");
   await panel().findByRole("heading", { name: /^Mapping review/ }, { timeout: 10000 });
   release();

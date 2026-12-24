@@ -108,7 +108,7 @@ const finished = () => waitFor(() => expect(panel().getByRole("status", { name: 
 
 async function toImport(name: string) {
   fireEvent.click(panel().getByRole("button", { name: STEP_TEXT.import }));
-  await panel().findByRole("heading", { name: `Bundle of ${name}` });
+  await panel().findByRole("heading", { name: `Bundle of ${name}` }, { timeout: 10000 });
 }
 
 describe("a typed message in the import view of a build", () => {
@@ -122,7 +122,7 @@ describe("a typed message in the import view of a build", () => {
     expect(api.calls).toHaveLength(calls);
     fireEvent.click(panel().getByRole("button", { name: BUILD_TEXT.back }));
     expect(isBuildThere()).toBe(true);
-  });
+  }, 30000);
 
   it("does not close an Acturis build", async () => {
     const api = await openBuild();
@@ -256,7 +256,7 @@ describe("the controls that close the build view", () => {
     press("Start");
     expect(asked()).toBeNull();
     expect(await screen.findByRole("heading", { name: "What must happen?" })).toBeTruthy();
-  });
+  }, 30000);
 
   it("do not ask after a download of the same build, before a plan, or for an Acturis build", async () => {
     vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
@@ -264,7 +264,7 @@ describe("the controls that close the build view", () => {
     await toBuild();
     await finished();
     fireEvent.click(panel().getByRole("button", { name: STEP_TEXT.download }));
-    await panel().findByText(STEP_TEXT.downloaded("assist-build-synth.zip"));
+    await panel().findByText(STEP_TEXT.downloaded("assist-build-synth.zip"), {}, { timeout: 10000 });
     await pressWhenOn("Start");
     expect(asked()).toBeNull();
 

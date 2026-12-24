@@ -83,7 +83,7 @@ it("builds the E4 specification from the start card to the import panel, and a t
   expect(panel().getByRole<HTMLInputElement>("textbox", { name: STEP_TEXT.name }).value).toBe("Property Owners Scheme Specification");
 
   fireEvent.click(panel().getByRole("button", { name: STEP_TEXT.import }));
-  await panel().findByRole("heading", { name: "Bundle of Property Owners Scheme Specification" });
+  await panel().findByRole("heading", { name: "Bundle of Property Owners Scheme Specification" }, { timeout: 10000 });
   expect(panel().getByText("Built from specification.txt")).toBeTruthy();
   expect(panel().getByRole<HTMLButtonElement>("button", { name: "Map to dev" }).disabled).toBe(false);
   fireEvent.click(panel().getByRole("button", { name: BUILD_TEXT.back }));

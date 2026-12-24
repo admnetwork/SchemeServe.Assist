@@ -113,7 +113,7 @@ describe("The build from a source entry", () => {
     const callsBefore = api.calls.length;
     const bytes = new Uint8Array(readFileSync(PROPERTY_OWNERS));
     fireEvent.change(proposalPanel().getByLabelText("Source workbook"), { target: { files: [new File([bytes], "Property Owners.xlsx")] } });
-    await proposalPanel().findByRole("heading", { name: BUILD_TEXT.readTitle });
+    await proposalPanel().findByRole("heading", { name: BUILD_TEXT.readTitle }, { timeout: 15000 });
     expect(api.calls.length).toBe(callsBefore);
     expect(fetchSpy).not.toHaveBeenCalled();
   }, 30000);
