@@ -171,10 +171,10 @@ Before a deployment to labs, beta, or live, check that the Core of that environm
 
 Check also that the Core has commit `bf9bbe50a` (2026-12-14). Since that commit, Core leaves out a column of a table or a multi-page when the quote type does not show the column. Assist leaves it out too. An older Core still checks such a column in each row, and these things go wrong:
 
-- The older Core refuses the quote when the column is required, is a data lookup, or has a validator that fails. Assist does not ask for the column, so the person cannot correct the answer in Assist.
+- The older Core refuses the quote when the column is required, is a data lookup, or has a validator that fails. The manual form has no row for the column, so the person cannot answer it there. The review of a submission shows a plain text box, with no options.
 - A trigger rule on the column reads the rows in the older Core, but it reads no row in Assist. Assist can then leave out an answer that the older Core uses, with no message. Assist can also ask a question that the older Core does not ask.
 
-The sign of an older Core: the `:initialise` reply has the default of a column that the quote type does not show.
+The sign of an older Core: the `:initialise` reply has the default of a column that the quote type does not show. Use a set that has such a default. Without one, the reply does not show the age of the Core.
 
 Run the script from this folder with Node 22:
 
