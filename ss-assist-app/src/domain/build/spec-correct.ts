@@ -6,7 +6,7 @@ import type { ParseIssue } from "../question-set/parse";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { answerType } from "./spec-answer-types";
 import type { Checklist, ChecklistItem } from "./spec-checklist";
-import { compareBuild, isTextOf, rewordingOf, type Fault, type SectionComparison } from "./spec-compare";
+import { compareBuild, isTextOf, type Fault, type SectionComparison } from "./spec-compare";
 import { askedConditions, conditionsSchema, readConditions, withConditions, recordsOf, type AskedCondition, type ConditionRecord, type SpecCondition } from "./spec-conditions";
 import {
   applyAll,
@@ -33,7 +33,7 @@ import {
 } from "./spec-build";
 import { conditionWords } from "./spec-fault-words";
 import { setRequired, type RequiredChange } from "./spec-required";
-import { optionKey, plainWords } from "./spec-texts";
+import { canBeSame, hasAllWords, optionKey, plainWords } from "./spec-texts";
 
 // The correction of one section of a built specification (slice 11 Task 33). The model gets only the faults that code found
 // and the questions that have them (spec-correct-input.ts). It gives new versions of these questions, the questions that
@@ -318,7 +318,7 @@ const asItem = (isIt: (item: ChecklistItem, words: string) => boolean): Way => (
 };
 const asAnswer: Way = ({ answers }, words, controlType) => (isBoxType(controlType) ? (answers.find(({ option }) => plainWords(option) === plainWords(words)) ?? answers.find(({ option }) => hasAnswer(words, option))) : undefined);
 const SAME_TEXT = [asItem((item, words) => plainWords(item.text) === plainWords(words)), asItem((item, words) => isTextOf(item, words))];
-const WAYS = [...SAME_TEXT, asAnswer, asItem((item, words) => rewordingOf(item, words) === "near"), asItem((item, words) => rewordingOf(item, words) !== null)];
+const WAYS = [...SAME_TEXT, asAnswer, asItem((item, words) => hasAllWords(item.text, words) && canBeSame(item.text, words)), asItem((item, words) => hasAllWords(item.text, words))];
 
 function take(missing: Missing, ways: readonly Way[], words: string, controlType = ""): { item: ChecklistItem; option: string | null } | undefined {
   const found = ways.map((way) => way(missing, words, controlType)).find((one) => one !== undefined);
@@ -577,8 +577,9 @@ function stateAfter(state: SectionState, items: BuiltItem[], conditions: AskedCo
   return { sectionId, state: "built", items, ...given, notBuilt, checks };
 }
 
-// The questions with no condition fault that lost an answer of a changed question and got no new one for it.
-function lostAnswers(build: SpecBuild, next: SpecBuild, { changed, removed }: Draft, { byName }: Permits): string[] {
+// The questions with no condition fault that lost an answer of a changed question, when the reply gives neither a new answer
+// nor the condition again. given holds the conditions of the reply that code permits.
+function lostAnswers(build: SpecBuild, next: SpecBuild, { changed, removed }: Draft, { byName }: Permits, given: readonly AskedCondition[]): string[] {
   const answersOf = (one: SpecBuild) => {
     const all = new Map<string, Set<string>>();
     for (const { state, target, question, test, answers } of conditionRecords(one)) {
@@ -590,9 +591,16 @@ function lostAnswers(build: SpecBuild, next: SpecBuild, { changed, removed }: Dr
     return all;
   };
   const after = answersOf(next);
+  // A new answer of the question can be a new word for the old one, so the condition must then have it.
+  const hasNewAnswer = (name: string) => viewOf(next.set, name).options.some((option) => !viewOf(build.set, name).options.some((old) => optionKey(old) === optionKey(option)));
+  const isGiven = (target: string) =>
+    given.some((one) => {
+      const name = one.target === target ? findName(next.set, one.question).name : null;
+      return name !== null && changed.has(name) && !hasNewAnswer(name);
+    });
   return [...answersOf(build)].flatMap(([target, old]) => {
     const now = after.get(target);
-    return now === undefined || ([...old].some((answer) => !now.has(answer)) && [...now].every((answer) => old.has(answer))) ? [target] : [];
+    return now === undefined || (!isGiven(target) && [...old].some((answer) => !now.has(answer)) && [...now].every((answer) => old.has(answer))) ? [target] : [];
   });
 }
 
@@ -672,7 +680,7 @@ export function applyCorrection(job: CorrectionJob): CorrectionResult {
   const set = withConditions(all.set, conditionsOf({ pages: after }));
   const { build: next, changes: required } = setRequired({ set, pages: after }, checklist);
 
-  const lost = lostAnswers(build, next, draft, permits);
+  const lost = lostAnswers(build, next, draft, permits, asked);
   if (lost.length > 0) return result({ notKept: { kind: "condition-lost", names: lost } });
   const notKept = whyNotKept(job, next, new Set([...permits.byName.keys(), ...own, ...newTargets]), draft.removed);
   if (notKept !== null) return result({ notKept });

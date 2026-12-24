@@ -9,6 +9,9 @@ import { FindPersonal, pressGuard } from "./FindPersonal";
 
 // The panel that finds the personal data of a document (slice 13 Task 42). Each value is made up. No call goes to a model.
 
+// The clock of the guard. It moves only when a test moves it, so a slow computer does not end the guard.
+let clock = 0;
+
 type Answer = (text: string) => Response | Promise<Response>;
 const TEXT = "Jane Testley runs Made Up Bakers. Call 07700 900123.";
 const list = (...items: [string, string][]) => json(200, { items: items.map(([kind, quote]) => ({ kind, quote })), model: "glm", durationMs: 1, issues: [] });
@@ -40,12 +43,13 @@ function paste(text: string) {
   press("Use this text");
 }
 const file = (name: string, text: string) => new File([text], name);
-const values = () => within(panel().getByRole("table", { name: "Personal data that Assist found" })).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent));
+const values = () => within(panel().getByRole("table", { name: "Personal data that Assist found" })).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell").slice(0, 4).map((cell) => cell.textContent));
 
 beforeEach(() => {
   localStorage.clear();
   // The tests press faster than a person. The tests of the guard set the time of the product.
   pressGuard.ms = 0;
+  pressGuard.now = () => clock;
 });
 afterEach(() => {
   cleanup();
@@ -59,7 +63,7 @@ describe("before the press", () => {
     expect(acts(api)).toHaveLength(0);
     paste(TEXT);
     expect(panel().getByText(/The original text goes to the model, with each name and each number in it\./)).toBeTruthy();
-    expect(panel().getByText(/On dev, use a made-up document only\./)).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Proposal" }).textContent).not.toMatch(/made-up document/);
     await new Promise((done) => setTimeout(done, 30));
     expect(acts(api)).toHaveLength(0);
     press("Send the original text and find");
@@ -88,7 +92,7 @@ describe("the result", () => {
     expect(values()).toEqual([["Person", "Jane Testley", "1", "Model"], ["Company", "Made Up Bakers", "1", "Model"], ["Phone", "07700 900123", "1", "Code"]]);
     const text = screen.getByRole("region", { name: "Proposal" }).textContent!;
     expect(text).toMatch(/can miss a value\. Read the document yourself/);
-    expect(text).not.toMatch(/\bclean\b|anonym|all personal data|complete/i);
+    expect(text).not.toMatch(/anonym|all personal data|complete/i);
   });
 
   it("says so when the model listed nothing, also when the text told it to", async () => {
@@ -103,7 +107,7 @@ describe("the result", () => {
     await open(server(() => list(["Person", "Janet Testley"])));
     paste(TEXT);
     press("Send the original text and find");
-    expect((await panel().findByRole("alert")).textContent).toMatch(/not whole/);
+    expect((await panel().findByRole("alert")).textContent).toMatch(/not whole\. Look at the quotes below\./);
     expect(within(panel().getByRole("list", { name: "Quotes that are not in the text" })).getByText(/Janet Testley/)).toBeTruthy();
   });
 
@@ -161,7 +165,10 @@ describe("the result", () => {
 describe("a second press", () => {
   const SEND = "Send the original text and find";
   const AGAIN = "Send the parts that were not checked again";
-  const pass = () => new Promise((done) => setTimeout(done, 150));
+  const pass = async () => {
+    clock += 1000;
+    await act(async () => new Promise((done) => setTimeout(done, 30)));
+  };
 
   it("on Send does not stop the search", async () => {
     const held = deferred<Response>();
@@ -191,7 +198,7 @@ describe("a second press", () => {
   });
 
   it("on Stop works at once after Send, and no more parts go out", async () => {
-    pressGuard.ms = 100;
+    pressGuard.ms = 600;
     const api = server(() => new Promise<Response>(() => undefined));
     await open(api);
     paste("Made up words of the document.\n".repeat(1500));
@@ -209,7 +216,7 @@ describe("a second press", () => {
   });
 
   it("directly after a change does nothing, on each button except Stop", async () => {
-    pressGuard.ms = 100;
+    pressGuard.ms = 600;
     const api = server(() => new Promise<Response>(() => undefined));
     await open(api);
     paste(TEXT);
@@ -255,7 +262,7 @@ describe("images and short lists", () => {
     await open(server(() => list(["Person", "Jane Testley"])));
     paste("![]()\nJane Testley");
     press("Send the original text and find");
-    expect((await panel().findByRole("alert")).textContent).toMatch(/not whole/);
+    expect((await panel().findByRole("alert")).textContent).toMatch(/not whole\. Look at the note about the images below\./);
     expect(panel().getByText(/The text has the mark of 1 image/)).toBeTruthy();
   });
 

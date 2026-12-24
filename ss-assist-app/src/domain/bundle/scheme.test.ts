@@ -924,6 +924,23 @@ describe("reason codes", () => {
     expect(reasonCodeOf(REFERENCE_REASON.otherInsurer)).toBe("endorsement:other-insurer");
     expect(reasonCodeOf("Some other text.")).toBeUndefined();
   });
+
+  // The import blocks a reference by the first five codes (BROKEN_CODES in mapping.ts). A swap with a code that does not block
+  // would let a broken reference pass.
+  it.each([
+    [REFERENCE_REASON.otherInsurer, "endorsement:other-insurer"],
+    [REFERENCE_REASON.noEndorsement, "endorsement:no-endorsement"],
+    [REFERENCE_REASON.noTemplate, "template:no-template"],
+    [LOOKUP_UNMOVED_TEXT.forbidden, "lookup:forbidden"],
+    [LOOKUP_UNMOVED_TEXT.notFound, "lookup:not-found"],
+    [REFERENCE_REASON.outsideCut, "endorsement:outside-cut"],
+    [REFERENCE_REASON.templatesUnread, "template:templates-unread"],
+    [REFERENCE_REASON.noTemplateId, "template:no-template-id"],
+    [RULE_UNMOVED_TEXT.notFound, "rule:not-found"],
+    [RULE_UNMOVED_TEXT.unreadable, "rule:unreadable"],
+  ])("gives the code of the reason %j", (text, code) => {
+    expect(reasonCodeOf(text)).toBe(code);
+  });
 });
 
 // Slice 10 Task 17: the lookups that a rating names, or that the person picked. No unit of the bundle names them.

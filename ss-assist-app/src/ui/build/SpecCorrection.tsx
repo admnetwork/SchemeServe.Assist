@@ -3,6 +3,7 @@ import { compareBuild, type SectionComparison, type Unsure } from "../../domain/
 import type { CorrectionChange, FieldView, NotKept, Refused } from "../../domain/build/spec-correct";
 import { MAX_ROUNDS, openFaults, type CorrectionState, type OpenCause } from "../../domain/build/spec-correct-loop";
 import { withoutNames } from "../../domain/build/spec-fault-words";
+import type { PlaceDoubt, PlaceMove } from "../../domain/build/spec-place";
 import type { RequiredChange } from "../../domain/build/spec-required";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import type { ApplyProblem } from "../../domain/change/apply";
@@ -40,6 +41,8 @@ export const CORRECTION_TEXT = {
   unsure: "Questions for you to compare",
   unsureLead: "Assist cannot say if these questions are the same.",
   notChecked: "the parts that Assist cannot check",
+  notMoved: "Questions that can belong to each item",
+  notMovedLead: "Assist did not move these questions. Each one is asked one time for the policy. You can ask for it in the table in the chat.",
   notUsed: "Corrections that Assist did not use",
 } as const;
 
@@ -80,6 +83,28 @@ function changeText(change: CorrectionChange): string {
 }
 
 const requiredText = ({ text, required, note }: RequiredChange) => `"${text}" is now ${required ? "required" : "optional"}.${note === undefined ? "" : ` ${note}`}`;
+
+const placeText = ({ text, tableText, because, isClear }: PlaceMove) => `"${text}" is now asked for each item of "${tableText}", because ${because === null ? "the specification asks it for each item" : `"${because}" is there`}.${isClear ? "" : " The specification does not say clearly if this cover is for each item or for the whole policy."}`;
+
+const NOT_MOVED_WORDS: Readonly<Record<PlaceDoubt["why"], string>> = {
+  "name-in-use": "another question there has the same system name",
+  "name-reserved": "SchemeServe keeps the system name that it would get",
+  "asked-there": "a question there has the same text",
+  "which-table": "it is not clear which table has these items",
+  "used-elsewhere": "it has a condition, or a question outside the table needs it",
+  "missing-dependent": "another question of the specification needs it, and the build does not have that question",
+  "not-clear": "it is not clear that each item needs its own answer",
+  "words-differ": "the specification also has words that give it to the whole policy",
+  grid: "Assist moves a question only to a table with a page for each item",
+  "unsure-dependent": "a question outside the table can need it, and Assist cannot match that question with the specification for certain",
+  "less-certain": "Assist then cannot match each question with the specification for certain",
+  checks: "the question set then has more faults",
+};
+function notMovedText({ text, tableText, because, why }: PlaceDoubt): string {
+  const items = `each item${tableText === null ? "" : ` of "${tableText}"`}`;
+  const sign = because !== null ? `it shows "${because}" for ${items}` : why === "not-clear" ? `its row in the specification has words about ${items}` : `the specification asks it for ${items}`;
+  return `"${text}" is asked one time for the policy, but ${sign}. Assist did not move it, because ${NOT_MOVED_WORDS[why]}.`;
+}
 
 const quoted = (texts: readonly string[]) => texts.map((text) => `"${text}"`).join(", ");
 
@@ -167,7 +192,7 @@ type Props = { corrections: CorrectionState; sections: readonly SpecSection[]; o
 
 export function SpecCorrection({ corrections, sections, off, canCorrectAgain, onCorrectAgain }: Props) {
   const id = useId();
-  const { required, changes, problems, build, checklist } = corrections;
+  const { required, moves, notMoved, changes, problems, build, checklist } = corrections;
   const open = useMemo(() => openFaults(corrections), [corrections]);
   const compared = useMemo(() => compareBuild(checklist, build), [checklist, build]);
   const texts = useMemo(
@@ -178,7 +203,7 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
   const from = (sectionId: string) => ` Section "${titleOf(sectionId)}".`;
   const unsure = compared.flatMap(({ sectionId, unsure: list }) => list.map((item) => unsureText(item) + from(sectionId)));
   const notChecked = compared.flatMap(({ sectionId, notChecked: list }) => list.map(({ name, text }) => `"${texts.get(name) ?? ""}": ${text === "" ? "the specification gives no clear words" : text}${from(sectionId)}`));
-  const changed = [...required.map((change) => requiredText(change) + from(change.sectionId)), ...changes.map((change) => changeText(change) + from(change.sectionId))];
+  const changed = [...moves.map((move) => placeText(move) + from(move.sectionId)), ...required.map((change) => requiredText(change) + from(change.sectionId)), ...changes.map((change) => changeText(change) + from(change.sectionId))];
   const notUsed = problems.map(({ sectionId, notKept, refused }) => `Section "${titleOf(sectionId)}": ${notUsedTexts(notKept, refused, texts).join(" ")}`);
   const states = new Map(compared.map(({ sectionId, state }) => [sectionId, state]));
   const unchecked = sections.flatMap(({ id: sectionId, title }) => uncheckedText(title, states.get(sectionId) ?? "missing") ?? []);
@@ -215,6 +240,7 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
       )}
       <TextList title={CORRECTION_TEXT.unchecked} lead={CORRECTION_TEXT.uncheckedLead} texts={unchecked} />
       <TextList title={CORRECTION_TEXT.unsure} lead={CORRECTION_TEXT.unsureLead} texts={unsure} />
+      <TextList title={CORRECTION_TEXT.notMoved} lead={CORRECTION_TEXT.notMovedLead} texts={notMoved.map((doubt) => notMovedText(doubt) + from(doubt.sectionId))} />
       <TextList title={CORRECTION_TEXT.notUsed} texts={notUsed} />
       {notChecked.length > 0 && (
         <Disclosure label={CORRECTION_TEXT.notChecked} of={CORRECTION_TEXT.title}>

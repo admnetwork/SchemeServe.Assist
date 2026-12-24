@@ -72,7 +72,8 @@ export type BuiltItem =
   // A MultiPage or a TableControl. Each setting says if the specification gave it, or if it is a suggestion of code.
   | ({ sectionId: string; kind: "table"; pageId: string; formName: string } & TableSettingRecords)
   // formName is the form name of the table, and column the form name of the column.
-  | { sectionId: string; kind: "column"; formName: string; column: string };
+  // isMoved is true for a question that code moved from its page to the table (spec-place.ts).
+  | { sectionId: string; kind: "column"; formName: string; column: string; isMoved?: true };
 
 // Why a section failed.
 // - call-failed: the browser records a failure of the call itself, such as a time-out, with the error code of the act

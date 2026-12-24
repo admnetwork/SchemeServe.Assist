@@ -26,6 +26,15 @@ describe("downloadFile", () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:assist/1");
   });
 
+  it("gives a function that revokes the object URL at once, one time", () => {
+    const release = downloadFile("bundle.zip", new Uint8Array([1]));
+    release();
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1);
+    release();
+    vi.runAllTimers();
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves no link in the page", () => {
     downloadFile("bundle.zip", new Uint8Array([1]));
     expect(document.querySelectorAll("a[download]")).toHaveLength(0);

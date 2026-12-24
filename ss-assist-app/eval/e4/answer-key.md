@@ -28,7 +28,7 @@ A question counts as built only when it has the text of the specification, or a 
 | Q7 | Contact telephone | Client Phone, or Client Mobile Phone |  | Yes | Always shows | Policy |
 | Q8 | Broker name | Text |  | Yes | Always shows | Policy |
 | Q9 | Broker reference | Text, or Text Capitalized |  | No | Always shows | Policy |
-| Q10 | Required policy start date | Inception Date |  | Yes | Always shows | Policy |
+| Q10 | Required policy start date<br>Also: Policy start date | Inception Date |  | Yes | Always shows | Policy |
 | Q11 | Policy term | Dropdown, or Radio, or Term Choice | 12 months. Also permitted: Other | Yes | Always shows | Policy |
 | Q12 | Has cover previously been declined, cancelled, voided, or had special terms imposed? | Yes or No |  | Yes | Always shows | Policy |
 | Q13 | Has the proposer, director, partner, or trustee had any criminal convictions, insolvency, bankruptcy, CCJ, or IVA? | Yes or No |  | Yes | Always shows | Policy |
@@ -73,9 +73,9 @@ A question counts as built only when it has the text of the specification, or a 
 | C7 | Legal expenses cover required? | Yes or No |  | Yes | Always shows | Policy |
 | C8 | Accidental damage cover required? | Yes or No |  | Yes | Always shows | Each property |
 | CL1 | Has the proposer had any property, liability, or tenant-related claims in the last 5 years? | Yes or No |  | Yes | Always shows | Policy |
-| CL2 | Claims table | Table | Columns: date, type, amount paid, amount outstanding, status, description, remedial action | Either is right | Shows when CL1 is Yes | Policy, or A policy table with a property column |
-| CL3 | Total incurred claims in last 5 years | Money |  | Either is right | Always shows, or shows when CL1 is Yes | Policy |
-| CL4 | Number of claims in last 5 years | Number |  | Either is right | Always shows, or shows when CL1 is Yes | Policy |
+| CL2 | Claims table<br>Also: Claims | Table | Columns: date, type, amount paid, amount outstanding, status, description, remedial action | Either is right | Shows when CL1 is Yes | Policy, or A policy table with a property column |
+| CL3 | Total incurred claims in last 5 years<br>Also: Total incurred claims in the last 5 years | Money |  | Either is right | Always shows, or shows when CL1 is Yes | Policy |
+| CL4 | Number of claims in last 5 years<br>Also: Number of claims in the last 5 years | Number |  | Either is right | Always shows, or shows when CL1 is Yes | Policy |
 | D1 | The proposer has answered all questions honestly and to the best of their knowledge. | Yes or No |  | Yes | Always shows | Policy |
 | D2 | All properties are maintained in a good state of repair. | Yes or No |  | Yes | Always shows | Policy |
 | D3 | All properties comply with statutory obligations, including gas, electrical, fire, and tenancy requirements where applicable. | Yes or No |  | Yes | Always shows | Policy |

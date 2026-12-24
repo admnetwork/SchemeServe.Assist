@@ -193,7 +193,7 @@ One folder holds one build. To measure a second build, or to replace a plan that
 | `stopped` | The reason of a run that stopped before its end, or null. |
 | `keyScore` | The measures of [the answer key](#the-answer-key) for the last build, after the correction. The pass marks use this score. |
 | `firstKeyScore` | The same measures for the build of the first replies. It has no change of code and no correction. |
-| `correction` | The rounds, the calls, the time, and the tokens of the correction. It also has the changes of code, the corrected faults, the faults that stay with their reasons, and the corrections that code did not use. |
+| `correction` | The rounds, the calls, the time, and the tokens of the correction. It also has the covers that code moved to each item and the other changes of code. It gives the corrected faults, the faults that stay with their reasons, and the corrections that code did not use. |
 | `score` | The measures of the compare with the expected set, and the names of the questions that are missing, extra, or of a wrong type. |
 | `plan` | The pages, the section count, and the size of the schema in bytes. For a plan that code refused, the problems. |
 | `sections` | One record for each section, with its state, and the count of each state. |

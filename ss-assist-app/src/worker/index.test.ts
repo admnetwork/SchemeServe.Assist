@@ -229,12 +229,11 @@ describe("worker logging", () => {
 
     const secrets = [token, users, expired, ...token.split("."), ...pair.publicPem.split("\n"), ...pair.privatePem.split("\n")]
       .filter((text) => text.length > 20 && !text.startsWith("-----"));
-    for (const spy of spies) {
-      for (const call of spy.mock.calls) {
-        const text = call.map((arg) => (arg instanceof Error ? `${arg.message} ${arg.stack}` : String(arg))).join(" ");
-        for (const value of secrets) expect(text).not.toContain(value);
-      }
-    }
+    const lines = spies.flatMap((spy) => spy.mock.calls as unknown[][])
+      .map((call) => call.map((arg) => (arg instanceof Error ? `${arg.message} ${arg.stack}` : String(arg))).join(" "));
+    expect(secrets.length).toBeGreaterThan(3);
+    // The count only, so that a failure does not print a secret.
+    expect(lines.filter((line) => secrets.some((value) => line.includes(value))).length).toBe(0);
   });
 });
 

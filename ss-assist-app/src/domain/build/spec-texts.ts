@@ -37,6 +37,18 @@ export function canBeSame(a: string, b: string): boolean {
   return shared > 0 && (shared / long > 0.5 || (shared === short && short / long >= 0.5));
 }
 
+// Words that say what kind of answer a question has. One of them alone does not show that two questions are the same.
+const KIND_WORDS = new Set("number amount date name type detail table list value total".split(" "));
+
+// True when one text has all the words of the other one, such as "Claims" and "Claims table". "Number of cats" and "Number of
+// dogs" are two questions. This is more strict than canBeSame.
+export function hasAllWords(a: string, b: string): boolean {
+  const wordsOf = (text: string) => contentWords(text.replace(/\bhow many\b/gi, "number"));
+  const [x, y] = [wordsOf(a), wordsOf(b)];
+  const [short, long] = x.size <= y.size ? [x, y] : [y, x];
+  return [...short].some((word) => !KIND_WORDS.has(word)) && sharedCount(short, long) === short.size;
+}
+
 // True when a longer text can ask for the question: it has more than half of the words of the question.
 export function canComeFrom(question: string, source: string): boolean {
   const words = contentWords(question);

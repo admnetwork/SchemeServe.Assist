@@ -114,6 +114,18 @@ function numbersOf({ text, upper }: Folded): Candidate[] {
   return found;
 }
 
+// The next number of a row, such as "Company number 01234567, SC123456" and "01632 960789 / 960790". Four digits that can be a
+// year are no phone.
+const NEXT_COMPANY = /(?: ?(?:,|;|\/|&|and))+ ?(\d{8}|[a-z]{2}\d{6})(?![a-z0-9])/y;
+const NEXT_PHONE = / ?\/ ?((?!(?:19|20)\d{2}(?!\d))\d{3,6})(?![a-z0-9]| \d)/y;
+
+function nextOf(text: string, form: RegExp, kind: FormKind, from: number): Candidate[] {
+  const found: Candidate[] = [];
+  form.lastIndex = from;
+  for (let match = form.exec(text); match !== null; match = form.exec(text)) found.push({ kind, from: form.lastIndex - match[1]!.length, to: form.lastIndex });
+  return found;
+}
+
 // Each place of a form in the text, in the order of the text. No two places overlap.
 export function findDocumentForms(text: string): FormPlace[] {
   const folded = fold(text);
@@ -131,8 +143,12 @@ export function findDocumentForms(text: string): FormPlace[] {
 
   const common = findForms(folded);
   for (const place of common) if (place.kind === "Email") take(place);
-  takeAll(numbersOf(folded));
+  const numbers = numbersOf(folded);
+  takeAll(numbers);
+  for (const { kind, to } of numbers) if (kind === "Company number") takeAll(nextOf(folded.text, NEXT_COMPANY, kind, to));
   for (const place of common) take(place);
+  const ends = new Set(common.filter(({ kind }) => kind === "Phone").map(({ end }) => end));
+  if (ends.size > 0) for (let at = 1; at <= folded.text.length; at += 1) if (ends.has(folded.to[at - 1]!)) takeAll(nextOf(folded.text, NEXT_PHONE, "Phone", at));
   takeAll(
     [...folded.text.matchAll(WEBSITE)].map(({ 0: whole, index }) => {
       const value = whole.replace(/[.,;:!?*_\\-]+$/, "");

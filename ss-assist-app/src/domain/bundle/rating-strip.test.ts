@@ -205,6 +205,8 @@ describe("stripForPost", () => {
     const a = stripForPost(body, NAMES);
     const b = stripForPost(body, NAMES.map((name) => name.toLowerCase()));
     expect(stripKey(a)).toBe(stripKey(b));
+    // The literal key: the tables with their names, the index tables, the unknown tables, and the changed cover cells.
+    expect(stripKey(a)).toBe('[[[2,["SYNTHOLDQUESTION","SYNTHOLDTOTAL"]]],[],[],[[1,2,1]]]');
     expect(stripKey(stripForPost(body, [...NAMES, "SynthOldQuestion", "SynthOldTotal"]))).not.toBe(stripKey(a));
     expect(stripKey(undefined)).toBe(stripKey(stripForPost(bodyOf([keepRow]), NAMES)));
   });

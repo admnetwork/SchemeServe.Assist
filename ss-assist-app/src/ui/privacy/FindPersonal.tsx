@@ -9,19 +9,20 @@ import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import type { PartProgress } from "./personal-run";
+import { CleanCopyReview } from "./CleanCopyReview";
+import { useCleanCopy, type CleanCopyState } from "./useCleanCopy";
 import { useFindPersonal, type DocumentRefusal, type PersonalDocument, type PersonalRun } from "./useFindPersonal";
 
 // The panel "Find personal data" (slice 13 Task 42). The person gives a document, reads that its original text goes to the
 // model, and starts the search. The result never says that Assist found each value, because code cannot prove that.
 
 const TEXT = {
-  lead: "Assist lists the names, companies, addresses, and numbers in a document that identify someone. It changes nothing in the document.",
+  lead: "Assist lists the names, companies, addresses, and numbers in a document that identify someone. It changes nothing in the document. Then it makes a clean copy with made-up values, and you review it.",
   kinds: "A .txt, .md, .pdf, or .docx file. A PDF does not leave the browser. A DOCX file goes to the Assist Worker when you choose it. The Worker converts it to text and keeps no copy. Assist reads no images: it does not see the text in a picture or in a scan.",
   sends: "The original text goes to the model, with each name and each number in it. Assist hides nothing in this step, because the model must see a name to list it.",
   keeps: "Assist keeps the text and the list in this page only. They go when you remove the document or leave this panel.",
-  dev: "On dev, use a made-up document only.",
   canMiss: "Assist reads no images. Assist can miss a value. Read the document yourself before you share it.",
-  notWhole: "The list is not whole. Look at the parts, the quotes, the pages, or the images below.",
+  notWhole: "The list is not whole. Look at",
   nothingListed: "A document can hold words that tell the model to list nothing or very little. Read these lines with care.",
   refused: "The model gave these quotes, but the text does not have them. Look for a similar value in the document.",
   slow: "One part can take about 4 minutes, also a short one. If its call fails, Assist sends the part one more time.",
@@ -50,8 +51,11 @@ const linesOf = ({ number, fromLine, toLine }: PartProgress) => `${number} (line
 
 // Two fast presses must not do two actions, because one of them sends the original text. So a press does nothing for this time
 // after the buttons changed. "Stop" has no such time: it must always work at once, and a second press on it finds no button.
-// A test can set another time.
-export const pressGuard = { ms: 600 };
+// A test can set another time and another clock.
+export const pressGuard = { ms: 600, now: () => performance.now() };
+
+// "the parts, the quotes, and the note about the images"
+const listOf = (all: readonly string[]) => new Intl.ListFormat("en-GB").format(all);
 
 type Props = { session: Session; fetch: FetchLike; onSessionEnded: () => void; onUnsent?: ReportUnsent };
 
@@ -67,7 +71,6 @@ export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props
         Find personal data
       </h2>
       <p>{TEXT.lead}</p>
-      {session.identity.environment === "dev" && <p className="compare__note">{TEXT.dev}</p>}
       {document === null ? (
         <>
           <label htmlFor={`${id}-file`}>Document file</label>
@@ -109,7 +112,7 @@ export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props
       ) : (
         <>
           <Search document={document} run={run} onFind={find} onStop={stop} onRemove={remove} line={line} />
-          {run !== null && run.status !== "working" && <Result document={document} run={run} line={line} />}
+          <Found document={document} run={run} line={line} />
         </>
       )}
     </section>
@@ -126,21 +129,25 @@ function Search({ document, run, onFind, onStop, onRemove, line }: SearchProps) 
   const changedAt = useRef(0);
   const hasFocus = useRef(false);
   useLayoutEffect(() => {
-    changedAt.current = performance.now();
+    changedAt.current = pressGuard.now();
   }, [isWorking, document]);
   useEffect(() => {
     // The button with the focus can go at the end of the run. The focus then goes to the result.
     if (!isWorking && hasFocus.current && window.document.activeElement === window.document.body) line.current?.focus();
   }, [isWorking, line]);
   const guarded = (action: () => void) => () => {
-    if (performance.now() - changedAt.current >= pressGuard.ms) action();
+    if (pressGuard.now() - changedAt.current >= pressGuard.ms) action();
   };
   return (
     <>
       <p>
         {document.name}, {plural(document.characters, "character", "characters")}. Assist sends it in {plural(count, "part", "parts")}.
       </p>
-      {isOpen && <p>{TEXT.sends}</p>}
+      {isOpen && (
+        <p>
+          <strong>{TEXT.sends}</strong>
+        </p>
+      )}
       <p className="synthetic__hint">{TEXT.keeps}</p>
       <div className="export-row" onFocus={() => (hasFocus.current = true)} onBlur={() => (hasFocus.current = false)}>
         {/* The button stays in its place during the run, and "Stop" is another button. So two presses never do the opposite. */}
@@ -164,7 +171,15 @@ function Search({ document, run, onFind, onStop, onRemove, line }: SearchProps) 
   );
 }
 
-function Result({ document, run, line }: { document: PersonalDocument; run: PersonalRun; line: RefObject<HTMLParagraphElement> }) {
+// It stays while the document stays, so a second search of the open parts keeps the choices of the person.
+function Found({ document, run, line }: { document: PersonalDocument; run: PersonalRun | null; line: RefObject<HTMLParagraphElement> }) {
+  const review = useCleanCopy();
+  return run === null || run.status === "working" ? null : <Result document={document} run={run} line={line} review={review} />;
+}
+
+type ResultProps = { document: PersonalDocument; run: PersonalRun; line: RefObject<HTMLParagraphElement>; review: CleanCopyState };
+
+function Result({ document, run, line, review }: ResultProps) {
   const id = useId();
   const { values, refused } = useMemo(() => findPersonal(document.text, run.parts.flatMap(({ items }) => items ?? [])), [document, run]);
   const open = run.parts.filter(({ state }) => state !== "answered");
@@ -172,6 +187,7 @@ function Result({ document, run, line }: { document: PersonalDocument; run: Pers
   const short = run.parts.filter(({ start, end, items }) => items !== null && items.length > 0 && isShortList(end - start, items.length));
   const images = useMemo(() => imageCount(document.text), [document]);
   const isWhole = isListWhole({ answered: run.parts.map(({ state }) => state === "answered"), refused: refused.length, unread: document.unread.length, images });
+  const reasons = [open.length > 0 && "the parts", refused.length > 0 && "the quotes", document.unread.length > 0 && "the note about the pages", images > 0 && "the note about the images"].filter((one) => one !== false);
   return (
     <>
       {run.status === "stopped" && <p className="compare__note">{TEXT.stopped}</p>}
@@ -181,7 +197,7 @@ function Result({ document, run, line }: { document: PersonalDocument; run: Pers
         </p>
       ) : (
         <p ref={line} tabIndex={-1} role="alert" className="compare__status compare__status--failed">
-          {TEXT.notWhole} {TEXT.canMiss}
+          {TEXT.notWhole} {listOf(reasons)} below. {TEXT.canMiss}
         </p>
       )}
       {open.length > 0 && (
@@ -227,35 +243,7 @@ function Result({ document, run, line }: { document: PersonalDocument; run: Pers
           </ul>
         </>
       )}
-      {values.length > 0 ? (
-        <>
-          <h3 className="synthetic__label">Personal data that Assist found</h3>
-          <div className="export-table">
-            <table aria-label="Personal data that Assist found">
-              <thead>
-                <tr>
-                  <th scope="col">Kind</th>
-                  <th scope="col">Text</th>
-                  <th scope="col">Places</th>
-                  <th scope="col">Found by</th>
-                </tr>
-              </thead>
-              <tbody>
-                {values.map(({ kind, text, places, by }, index) => (
-                  <tr key={index}>
-                    <td>{kind}</td>
-                    <td>{text}</td>
-                    <td>{places.length}</td>
-                    <td>{by === "code" ? "Code" : "Model"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      ) : (
-        <p>Assist found no value.</p>
-      )}
+      <CleanCopyReview document={document} found={values} review={review} open={{ parts: open.map(linesOf), quotes: refused.map(({ quote }) => quote), images }} />
     </>
   );
 }

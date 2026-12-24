@@ -48,6 +48,15 @@ One full suite at a time can run on this machine. When each task ran the full su
 - `pnpm gate` runs the build, all unit tests, and e2e. It records the commit that passed. If other sessions wait for the same commit, they get that result and do not run it again.
 - `main` can have a failure that the selected tests did not find. If the gate fails, fix `main` before other merges. Compare with the last commit in `.git/assist-gate-passed`.
 
+## Tests that check nothing
+
+Two rules in `vitest.config.ts` apply to each unit test:
+
+- **An empty table fails.** vitest makes no test for `it.each([])` and reports a pass. `test/no-empty-tables.ts` makes the test file fail instead. If a table can be empty for a good reason, put `mayBeEmpty` around it and give the reason in a comment.
+- **A test with no assertion fails** (`expect.requireAssertions`). A lookup such as `screen.getByText(...)` does not count. Write `expect(screen.getByText(...)).toBeTruthy()`.
+
+A loop of assertions over an empty list also runs no assertion. Collect the bad items and compare them with an empty list: `expect(items.filter(isBad)).toEqual([])`. When the list must have items, assert its length too.
+
 ## Faster UI tests
 
 - `test/fast-computed-style.ts` is a setup file. `getByRole` asks jsdom for the whole style of each element, and reads only `display` and `visibility`. The file answers those two from a cache, and sends each other question to jsdom.

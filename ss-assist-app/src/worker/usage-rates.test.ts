@@ -30,7 +30,7 @@ describe("the rate table covers every model of the Worker", () => {
   });
 
   it.each(Object.entries(configs))("has each AI_MODEL of %s", (_path, source) => {
-    for (const model of configuredModels(source)) expect(Object.keys(RATES.models)).toContain(model);
+    expect(configuredModels(source).filter((model) => !Object.hasOwn(RATES.models, model))).toEqual([]);
   });
 
   it.each([CLEF, CLEF_FLASH, VISION_MODEL, WHISPER])("has the fixed model %s", (model) => {

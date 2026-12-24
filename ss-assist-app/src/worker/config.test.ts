@@ -231,9 +231,8 @@ describe("wrangler.api.toml API Worker settings", () => {
       });
 
       it("keeps workers.dev and preview URLs off", () => {
-        for (const key of ["workers_dev", "preview_urls"]) {
-          if (key in settings) expect(settings[key], key).toBe(false);
-        }
+        // An environment without the key takes the value of the top level, which is false.
+        for (const key of ["workers_dev", "preview_urls"]) expect([undefined, false], key).toContain(settings[key]);
       });
 
       it("binds Workers AI as AI", () => {

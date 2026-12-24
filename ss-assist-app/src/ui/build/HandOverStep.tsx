@@ -7,7 +7,7 @@ import { SCHEME_NAME_MAX } from "../../domain/bundle/scheme-name";
 import { bundleDownloads } from "../../domain/bundle/shape";
 import { bundleSummary } from "../../domain/bundle/summary";
 import type { BuiltFileKind } from "../../domain/bundle/types";
-import { downloadFile } from "../bundle/download";
+import { downloadFile, type Download } from "../bundle/download";
 import { plural } from "../text";
 import { Disclosure } from "./choice-parts";
 
@@ -62,7 +62,7 @@ export type HandOverActions = {
   // The scheme that an import of the bundle made on the environment.
   schemeOf: (bundleId: string) => { id: number; name: string } | undefined;
   onImport: (bundle: BuiltBundle) => void;
-  download?: typeof downloadFile;
+  download?: Download;
 };
 
 type Props = {
