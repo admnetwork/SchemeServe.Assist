@@ -360,6 +360,7 @@ describe("safeLines", () => {
     ["Account 01-02-26", 'Account "withheld"'],
     ["Bank account from 01-02-26", 'Bank account from "withheld"'],
     ["Account 12345678, 01-02-26", 'Account "withheld", "withheld"'],
+    ["Account 123456, 12-34-56", 'Account "withheld", "withheld"'],
     ["Account manager 01-02-26 12345678", 'Account manager "withheld"'],
     ["Account manager 12345678, 01-02-26", 'Account manager "withheld", "withheld"'],
     ["Account period 01-02-26, 12345678", 'Account period "withheld", "withheld"'],

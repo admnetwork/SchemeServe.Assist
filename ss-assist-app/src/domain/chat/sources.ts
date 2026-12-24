@@ -68,10 +68,14 @@ const REMOVED = {
   hide: "Assist removed this result, because it cannot hide all the personal data in it. Do not use an earlier text about it as a fact.",
 } as const;
 
-// True when the arguments can hold a value that must not go out now. Code finds a personal value of a case by the parts of
-// the case that it knows, so arguments from a time with the real data of a case or a submission go too.
-function mustGo({ shares: then, hidden }: CallStamp, now: Shares, hide: boolean): boolean {
-  return SOURCE_NAMES.some((name) => then[name] !== 0 && then[name] !== now[name]) || (hide && !hidden && (then.case !== 0 || then.submission !== 0));
+// True when the model made the calls with the real data of a case or a submission. Code finds a personal value of a case by
+// the parts of the case that it knows, so it cannot check the arguments of these calls.
+export const sawRealData = ({ shares, hidden }: CallStamp): boolean => !hidden && (shares.case !== 0 || shares.submission !== 0);
+
+// True when the arguments can hold a value that must not go out now.
+function mustGo(stamp: CallStamp, now: Shares, hide: boolean): boolean {
+  const then = stamp.shares;
+  return SOURCE_NAMES.some((name) => then[name] !== 0 && then[name] !== now[name]) || (hide && sawRealData(stamp));
 }
 
 // The history with only the results that the person shares now, and only the arguments of calls that can hold no value of a

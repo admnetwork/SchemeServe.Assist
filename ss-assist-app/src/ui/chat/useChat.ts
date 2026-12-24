@@ -7,7 +7,7 @@ import { writeCount } from "../../client/write-count";
 import { UNKNOWN_LABEL, type ChatPrivacy } from "../../domain/chat/hide-request";
 import { CHAT_TOOLS, runCall, type ToolOutcome } from "../../domain/chat/registry";
 import { MAX_CALLS_PER_MESSAGE, type ChatMode, type ChatTurnMessage } from "../../domain/chat/request";
-import { keepShared, START_SHARES, type CallStamp, type Shares, type Stamp } from "../../domain/chat/sources";
+import { keepShared, sawRealData, START_SHARES, type CallStamp, type Shares, type Stamp } from "../../domain/chat/sources";
 import type { ChatPorts, ChatState, OpenScheme, Personal, ToolCall } from "../../domain/chat/tool";
 import { openScheme as openSchemeTool, openSchemeKey, openSchemeMessages } from "../../domain/chat/tools/scheme";
 import { afterReply, continueTurn, MAX_CALLS_AT_ONCE, MAX_MODEL_CALLS, NEW_TURN, pauseBeforeRest, type CallContext, type PauseReason, type PauseStep, type RunStep, type TurnState } from "../../domain/chat/turn";
@@ -101,6 +101,10 @@ const NO_DATA = {
     text: "The call was refused. The arguments hold a hidden personal value, and they go into the address of a request, which SchemeServe keeps in its log. Use a text or an id with no label, or ask the person to open the scheme.",
     line: "Not sent: a hidden personal value cannot go into the address of a request.",
   },
+  notChecked: {
+    text: "The call was refused. Its arguments go into the address of a request, which SchemeServe keeps in its log, and Assist cannot check them for personal data. If you still need it, make a new call with a text or an id that is not personal data.",
+    line: "Not sent: Assist could not check the address of a request for personal data.",
+  },
   notHidden: {
     text: "The call was refused. Assist cannot hide all the personal data of this source now, because it could not read a part of it. Tell the person.",
     line: "Not sent: Assist could not find all the personal data to hide.",
@@ -117,6 +121,8 @@ type Turn = {
   hide: boolean;
   // The calls of the last model reply with a label that code did not give.
   unknown: ReadonlySet<string>;
+  // What the request of the last model reply with calls could hold.
+  asked?: CallStamp;
   // The count of the model calls and the earlier tool calls.
   state: TurnState;
   // The text of the model call that runs now.
@@ -287,7 +293,12 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       const refuse = (result: (typeof NO_DATA)[keyof typeof NO_DATA]) => ({ outcome: { callId: call.id, state: "refused", ...result } as const });
       const tool = CHAT_TOOLS.find(({ name }) => name === call.name);
       // The arguments have the real values here, so a value that code would hide is a label of the model, or its own text.
-      if (tool?.inAddress && hides() && labels.hideData(call.arguments) !== call.arguments) return refuse(NO_DATA.inAddress);
+      if (tool?.inAddress && hides()) {
+        // whyNot also learns the values of a case that opened during a pause, so it comes first.
+        const isChecked = whyNot() === undefined && !(turn.asked && sawRealData(turn.asked));
+        if (labels.hideData(call.arguments) !== call.arguments) return refuse(NO_DATA.inAddress);
+        if (!isChecked) return refuse(NO_DATA.notChecked);
+      }
       const source = tool?.source;
       const shareNow = () => (source === undefined ? 0 : (latest.current.state().shares ?? START_SHARES)[source]);
       const share = shareNow();
@@ -300,7 +311,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       if (personal && !personal.complete && hides()) return refuse(NO_DATA.notHidden);
       return source === undefined || share === 0 ? { outcome } : { outcome, stamp: { source, share, canHide: personal?.complete ?? true } };
     },
-    [dataNow, labels],
+    [dataNow, labels, whyNot],
   );
 
   // Run the calls of one reply, in order. False when the turn ended.
@@ -411,6 +422,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
           const message: ChatTurnMessage = { role: "assistant", content: turn.text, calls: asked };
           history.current.push(message);
           stamps.current.calls.set(message, sent);
+          turn.asked = sent;
           turn.text = "";
           turn.parts = new Map(asked.map((call) => [call.id, reply.addTool(call.name, call.arguments)]));
           for (const part of turn.parts.values()) reply.setTool(part, { hidden: turn.hide });
