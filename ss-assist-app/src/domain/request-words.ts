@@ -15,14 +15,32 @@ const POLITE_START = "\\W*(?:(?:and|so|but|ok|okay|hi|hello|please|sorry)\\b\\W*
 const WITH_MARK = new RegExp(`^${POLITE_START}(?:what|which|who|when|where|why|how|do (?:we|i)|did|does|should|shall|is|are|was|were|has|have|had)\\b[^]*\\?$`, "iu");
 const WITHOUT_MARK = new RegExp(`^${POLITE_START}(?:do (?:we|i)|(?:did|does|should|shall|is|are|was|were|has|have|had) (?:we|i|it|this|that|the|they|he|she|you))\\b`, "iu");
 
+// A condition, such as "if I decline it". The words after its comma can be a request.
+const IN_CONDITION = new RegExp(`^${POLITE_START}if\\b(?![^]*(?:,|\\bthen\\b))`, "iu");
+
 export const oneLine = (text: string): string => text.replace(/\s+/g, " ");
 
+// The words of the person only, on one line. Words in quotation marks, a line that starts with ">", and the text after a colon can be
+// from another person, such as a pasted mail. A quotation mark with no end hides the rest.
+export function ownWords(text: string): string {
+  const own = text
+    .replace(/^[ \t]*>.*$/gm, " ")
+    .replace(/(?<![\p{L}\p{N}])"[^"]*(?:"|$)|\u201c[^\u201d]*(?:\u201d|$)/gu, " ")
+    .replace(/(?<![\p{L}\p{N}])'[^]*?'(?![\p{L}\p{N}])|\u2018[^]*?\u2019(?![\p{L}\p{N}])/gu, " ")
+    .replace(/:(?:\s[^]*)?$/, " ");
+  return oneLine(own);
+}
+
 const isQuestion = (sentence: string): boolean => WITH_MARK.test(sentence.trim()) || WITHOUT_MARK.test(sentence);
+
+// The place where the sentence that holds this index starts.
+export const sentenceStart = (flat: string, index: number): number => (index === 0 ? 0 : Math.max(...[".", "!", "?"].map((mark) => flat.lastIndexOf(mark, index - 1))) + 1);
 
 // True when the words of flat at this place ask for the thing that they name. flat comes from oneLine.
 export function asksAt(flat: string, index: number): boolean {
   if (NEGATIVE_BEFORE.test(flat.slice(Math.max(0, index - BEFORE), index))) return false;
-  const start = Math.max(...[".", "!", "?"].map((mark) => flat.lastIndexOf(mark, index - 1))) + 1;
+  const start = sentenceStart(flat, index);
+  if (IN_CONDITION.test(flat.slice(start, index))) return false;
   const rest = flat.slice(index).search(/[.!?]/);
-  return !isQuestion(flat.slice(index === 0 ? 0 : start, rest === -1 ? undefined : index + rest + 1));
+  return !isQuestion(flat.slice(start, rest === -1 ? undefined : index + rest + 1));
 }

@@ -67,6 +67,11 @@ function answeredStatus(question: string, answer: string): TargetStatus | undefi
   return inItem.length === 1 ? inItem[0] : undefined;
 }
 
+// The words of a last message that only gives a number, after the chat asked for the case: "916230", "It is 916230."
+const ASKS_CASE = /\b(?:which|what) case\b|\bcase (?:id|number)\b(?! ?#?\d)/i;
+const ONLY_NUMBER = /^\W*(?:(?:it is|it['\u2019]s|i mean|sorry|yes|no),? )*#?(\d{5,10})(?:,? please)?\W*$/i;
+const caseAnswer = (text: string, replied = ""): string => (ASKS_CASE.test(replied) ? text.replace(ONLY_NUMBER, "case $1") : text);
+
 const NAMES = TARGET_STATUSES.join(", ");
 const REFUSED = {
   notNamed: (status: TargetStatus) => ({
@@ -133,7 +138,7 @@ export function statusOfPerson({ said, from = 0, replied, status, caseId, openCa
   }
   // The number of an answer such as "2" is the place of an item, and not a case.
   const isPlace = answered !== undefined && placeOf(said[last]) !== undefined;
-  const numbersFrom = (first: number) => joinNumbers([...said.slice(first, isPlace ? last : undefined).map(caseNumbers), { clear: caseNumbers(answered ?? "").clear, unclear: new Set<number>() }]);
+  const numbersFrom = (first: number) => joinNumbers([...said.slice(first, isPlace ? last : undefined).map((text, at) => caseNumbers(first + at === last ? caseAnswer(text, replied) : text)), { clear: caseNumbers(answered ?? "").clear, unclear: new Set<number>() }]);
   let numbers = numbersFrom(start);
   // With no open case, the person can name the case before the request. With one, "it" is the open case.
   if (caseId !== undefined && openCaseId === undefined) {

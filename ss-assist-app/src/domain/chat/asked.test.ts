@@ -77,6 +77,12 @@ describe("asksForMapping", () => {
     for (const question of ["Do you want to see the map of the roof?", "Shall I open the submission?", "Shall I map it?"]) expect(asksForMapping(["What now?", "yes"], question), question).toBe(false);
   });
 
+  it("stays fast on a long text", () => {
+    const started = performance.now();
+    for (const part of [" 'a", ' "a', " \u2018a", ": ", ":a", "map it ", "i read the document ", "if a, ", "> \n"]) asksForMapping([`the document ${part.repeat(8_000)}`]);
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
   it("takes the last message only", () => {
     expect(asksForMapping(["Map the submission", "What is the name of the scheme?"])).toBe(false);
     expect(asksForMapping([])).toBe(false);
