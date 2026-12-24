@@ -81,6 +81,8 @@ describe("the registry", () => {
       ["report_problem", "generate"],
       ["give_feedback", "view"],
       ["propose_status_change", "propose"],
+      ["map_submission", "view"],
+      ["propose_quote", "propose"],
     ]);
   });
 

@@ -136,6 +136,8 @@ const views: ChatViews = {
   openReport: async () => ({ ok: true, data: { kept: false } }),
   openFeedback: async () => ({ ok: true, data: {} }),
   proposeStatus: async () => ({ ok: true, data: { proposal: 3, warnings: 0, blocked: false } }),
+  mapSubmission: async () => ({ ok: true, data: {} }),
+  proposeQuote: async () => ({ ok: true, data: { opened: true, form: true, stage: "loading", openDecisions: 0, openFacts: 0, issues: 0, check: "not-checked", waits: false, confirmed: false } }),
 };
 
 // One valid call of each tool. A new tool needs a line here.
@@ -171,6 +173,8 @@ const CALLS: Record<string, unknown> = {
   report_problem: { wanted: "Export", happened: "Nothing", expected: "A file" },
   give_feedback: {},
   propose_status_change: { status: "Declined" },
+  map_submission: {},
+  propose_quote: {},
 };
 // The page has the open scheme and the submission in memory, so these tools read nothing.
 const NO_READ: ReadonlySet<string> = new Set(["read_open_scheme", "read_submission", "read_submission_facts", "report_problem"]);

@@ -1,0 +1,191 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { callOf, done, reply, say, storedChoice, turnChatOn } from "../../../test/chat-page";
+import { fakeAccessToken, fakeFetch, json, type FakeFetch } from "../../../test/fake-fetch";
+import { question, setWithPages } from "../../../test/question-set-builder";
+import type { ChatTurnMessage } from "../../domain/chat/request";
+import type { ChatEvent } from "../../domain/chat/stream";
+import { App } from "../App";
+
+// The mapping of a submission and the quote form from the chat in the whole app (slice 13 Task 17). All texts are made up.
+vi.setConfig({ testTimeout: 20_000 });
+
+const CHAT_URL = "/apps/assist/api/chat";
+const ACT_URL = "/apps/assist/api/act";
+const REQUEST_ID = "0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01";
+const TEXT = "Roof: thatch\nProposer: Quillet Exampleton";
+const MAP_BUTTON = "Map it with the model: the text goes as it is";
+const SCHEME = { schemeId: 40055, name: "Synthetic cargo", description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, insurers: [] };
+const page = (items: unknown[]) => ({ skip: 0, size: 100, sortBy: null, sortDirection: 0, totalItemCount: items.length, items });
+const SET = { ...setWithPages([{ ...question("RoofType"), required: true, text: "What is the roof made of?" }]), schemeId: 40055, questionSetId: 9 };
+
+function server(replies: ChatEvent[][], act?: (task: string) => Response | Promise<Response>) {
+  let n = 0;
+  return fakeFetch((url, init) => {
+    const path = new URL(url, "https://assist.invalid").pathname;
+    if (path === "/apps/assist/api/session") return json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 });
+    if (path === "/users/self") return json(200, { firstname: "Test", surname: "Person" });
+    if (path === "/schemes/") return json(200, page([SCHEME]));
+    if (path === "/schemes/40055") return json(200, SCHEME);
+    if (path === "/datalookups/" || path === "/clients/") return json(200, page([]));
+    if (/^\/questionsets\/(?:9|scheme\/40055\/(?:saved|published))$/.test(path)) return json(200, SET);
+    if (path === "/quote/schemes/40055:initialise")
+      return json(200, { requestId: REQUEST_ID, schemeId: 40055, questionSetId: 9, answers: [{ questionName: "RoofType", value: "" }], quoteType: "First Premium", quoteStage: "Quote" });
+    if (path.endsWith(":validate-all")) {
+      const { answers } = JSON.parse(String(init.body)) as { answers: { value: string }[] };
+      const isValid = answers.some(({ value }) => value !== "");
+      return json(200, { requestId: REQUEST_ID, schemeId: 40055, questionSetId: 9, status: isValid ? "Valid" : "Invalid", pages: {}, questions: { RoofType: { isVisible: true, isValid, ...(isValid ? {} : { validationError: "Required" }) } } });
+    }
+    if (path === ACT_URL) return act?.((JSON.parse(String(init.body)) as { task: string }).task) ?? json(502, { error: "unavailable", message: "x" });
+    if (path === CHAT_URL) {
+      const next = replies[n];
+      n += 1;
+      return next === undefined ? reply(say(`Made-up reply ${n}.`), done()) : reply(...next);
+    }
+    return json(404, { error: "not_found" });
+  });
+}
+
+const mapping = (task: string) =>
+  task === "extract-facts"
+    ? json(200, { facts: [{ id: "fact-1", topic: "roof", label: "Roof", value: "thatch", source: "submission", quote: "Roof: thatch" }], dropped: [], model: "synthetic", durationMs: 5, issues: [] })
+    : json(200, { dispositions: [{ factId: "fact-1", state: "mapped", destination: { kind: "question", name: "RoofType" }, value: "thatch" }], dropped: [], pageIds: ["Page1"], model: "synthetic", durationMs: 5, issues: [] });
+
+const panel = () => within(screen.getByRole("region", { name: "Proposal" }));
+const button = (name: string | RegExp) => screen.queryByRole("button", { name }) as HTMLButtonElement | null;
+const composer = () => screen.getByLabelText("Message to Assist") as HTMLTextAreaElement;
+const ask = (id: string, name: string, args: unknown = {}): ChatEvent[] => [done(callOf(id, name, args))];
+const callsTo = (api: FakeFetch, part: string) => api.calls.filter(({ url }) => url.includes(part));
+const messages = (api: FakeFetch) => (JSON.parse(String(callsTo(api, CHAT_URL).at(-1)?.init.body)) as { messages: ChatTurnMessage[] }).messages;
+const resultOf = (api: FakeFetch, id: string) => messages(api).find((message) => message.role === "tool" && message.callId === id)?.content ?? "";
+const settle = (ms = 400) => act(async () => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
+async function send(text: string) {
+  fireEvent.change(composer(), { target: { value: text } });
+  fireEvent.keyDown(composer(), { key: "Enter" });
+  await waitFor(() => expect(button("Stop")).not.toBeNull());
+  await waitFor(() => expect(button("Stop")).toBeNull(), { timeout: 8_000 });
+}
+
+async function start(api: FakeFetch) {
+  render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} />);
+  await screen.findByText("Test Person");
+  fireEvent.click(button("Open or find")!);
+  fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(button("Find")!);
+  fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 40055" }));
+  await panel().findByRole("heading", { name: /Open Synthetic cargo/ });
+}
+
+async function addByHand() {
+  fireEvent.click(button("Add a submission")!);
+  fireEvent.click(await panel().findByLabelText("Answer the required questions by hand"));
+  fireEvent.change(panel().getByLabelText("Submission file"), { target: { files: [new File([TEXT], "made-up.md", { type: "text/markdown" })] } });
+  await panel().findByRole("group", { name: "D1 RoofType" });
+  await waitFor(() => expect(screen.getByRole("status", { name: "Validation check" }).textContent).toContain("Invalid"));
+}
+
+let off = () => {};
+beforeEach(() => {
+  localStorage.clear();
+  localStorage.setItem("ss-assist.chat-data", storedChoice("real"));
+  off = turnChatOn();
+});
+afterEach(() => {
+  cleanup();
+  off();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+describe("the mapping from the chat", () => {
+  it("starts the mapping of the page, gives the counts only, and waits for Check now", async () => {
+    const api = server([ask("c1", "map_submission"), [say("It runs."), done()], ask("c2", "map_submission"), [say("One fact."), done()]], mapping);
+    await start(api);
+    await addByHand();
+    const checks = callsTo(api, ":validate-all").length;
+    await send("Map this submission with the model");
+    await panel().findByRole("group", { name: "Summary" }, { timeout: 5_000 });
+    await settle();
+    expect(callsTo(api, ACT_URL).length).toBeGreaterThanOrEqual(2);
+    expect(callsTo(api, ":validate-all")).toHaveLength(checks);
+    expect(panel().getByText("The chat started this, so the check waits for you. Press the button to run it.")).toBeTruthy();
+    await send("How did it go?");
+    expect(resultOf(api, "c2")).toContain('"mapped":1');
+    expect(messages(api).map(({ content }) => content).join("\n")).not.toMatch(/thatch|Exampleton/);
+    fireEvent.click(panel().getByRole("button", { name: /^Check now/ }));
+    await waitFor(() => expect(callsTo(api, ":validate-all")).toHaveLength(checks + 1));
+    // No text of the submission goes to storage, the session log, or a usage event.
+    expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toMatch(/thatch|Exampleton|made-up\.md/);
+    expect(callsTo(api, "/usage").map(({ init }) => String(init.body)).join("\n")).not.toMatch(/thatch|Exampleton|made-up\.md/);
+  });
+
+  it("does not start with Hide personal data, and the button of the page says that the text goes as it is", async () => {
+    localStorage.setItem("ss-assist.chat-data", storedChoice("hide"));
+    const api = server([ask("c1", "map_submission")], mapping);
+    await start(api);
+    await addByHand();
+    await send("Map this submission with the model");
+    expect(resultOf(api, "c1")).toContain(MAP_BUTTON);
+    expect(callsTo(api, ACT_URL)).toEqual([]);
+    fireEvent.click(panel().getByRole("button", { name: MAP_BUTTON }));
+    await panel().findByRole("group", { name: "Summary" }, { timeout: 5_000 });
+    expect(String(callsTo(api, ACT_URL)[0]?.init.body)).toContain("Quillet Exampleton");
+  });
+
+  it("does not start over the answers of the person, and the button says why", async () => {
+    const api = server([ask("c1", "map_submission")], mapping);
+    await start(api);
+    await addByHand();
+    fireEvent.change(within(panel().getByRole("group", { name: "D1 RoofType" })).getByRole("textbox"), { target: { value: "Slate" } });
+    await send("Map this submission with the model");
+    expect(resultOf(api, "c1")).toContain("The person gave answers by hand. A mapping would remove them.");
+    expect(callsTo(api, ACT_URL)).toEqual([]);
+    expect((panel().getByRole("button", { name: MAP_BUTTON }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("says at the drop that the text goes to the model as it is, and not for answers by hand", async () => {
+    await start(server([]));
+    fireEvent.click(button("Add a submission")!);
+    const note = "The model gets the text as it is. Assist hides no personal data in it, also when the chat hides it.";
+    expect(await panel().findByText(note)).toBeTruthy();
+    fireEvent.click(panel().getByLabelText("Answer the required questions by hand"));
+    expect(panel().queryByText(note)).toBeNull();
+  });
+});
+
+describe("the quote form from the chat", () => {
+  it("opens the form with no check, and a typed yes writes nothing", async () => {
+    const api = server([ask("c1", "propose_quote"), [say("Answer the questions."), done()], ask("c2", "propose_quote"), [say("The proposal is open."), done()], [say("Press Confirm."), done()]]);
+    await start(api);
+    await send("I want a new quote");
+    const decision = within(await panel().findByRole("group", { name: "D1 RoofType" }));
+    await settle();
+    expect(callsTo(api, ":validate-all")).toEqual([]);
+    fireEvent.change(decision.getByRole("textbox"), { target: { value: "Slate" } });
+    await settle(1200);
+    expect(callsTo(api, ":validate-all")).toEqual([]);
+    fireEvent.click(panel().getByRole("button", { name: /^Check now/ }));
+    await panel().findByRole("button", { name: /^Confirm/ });
+    await send("Is it ready?");
+    expect(resultOf(api, "c2")).toContain('"proposal":true');
+    expect(resultOf(api, "c2")).not.toContain("Slate");
+    const turns = callsTo(api, CHAT_URL).length;
+    await send("yes");
+    // One request: the page has a proposal, so the reply of the model needs no correction.
+    expect(callsTo(api, CHAT_URL)).toHaveLength(turns + 1);
+    expect(api.calls.filter(({ url, init }) => init.method === "POST" && new URL(url, "https://assist.invalid").pathname === "/quote/")).toEqual([]);
+  });
+
+  it("keeps the submission that is open, and says what is open in it", async () => {
+    const api = server([ask("c1", "propose_quote")]);
+    await start(api);
+    await addByHand();
+    await send("Make the quote");
+    expect(resultOf(api, "c1")).toContain('"openDecisions":1');
+    expect(callsTo(api, ":initialise")).toHaveLength(1);
+    expect(panel().getByRole("button", { name: "Remove the submission" })).toBeTruthy();
+  });
+});
