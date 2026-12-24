@@ -160,6 +160,16 @@ describe("a yes or no of the model that the fact does not say", () => {
       ["yes.", "No"],
       ["N/A", "No"],
       ["Not applicable", "No"],
+      ["Not applicable", "Yes"],
+      ["Not yet", "Yes"],
+      ["Not all", "Yes"],
+      ["TBC", "No"],
+      ["TBA.", "Yes"],
+      ["To be confirmed", "No"],
+      ["Unknown", "No"],
+      ["Not known", "No"],
+      ["Yes. Except the roof", "Yes"],
+      ...["save for the shed", "with the exception of the roof", "not the annexe", "without a contract", "partially", "mainly", "during term", "when let", "awaiting a report", "to be fitted", "being installed", "on order", "expired in May", "not working"].map((limit) => [`Yes, ${limit}`, "Yes"] as const),
     ] as const) {
       const { sent, decisions } = read(text, value, name);
       expect([text, sent]).toEqual([text, []]);
@@ -188,6 +198,8 @@ describe("a yes or no of the model that the fact does not say", () => {
       ["Yes - see the notes", "Yes"],
       ["No claims to report", "No"],
       ["No known issues", "No"],
+      ["No longer", "No"],
+      ["Not yet", "No"],
       ["Yes, a barn for party hire in Ifield, and somewhere to park", "Yes"],
       ["y", "Yes"],
       ["Not ticked", "No"],
@@ -208,6 +220,18 @@ describe("a yes or no of the model that the fact does not say", () => {
     const { checked, decide } = run([opposite, noAnswer], [to2(opposite, "Yes"), to2(noAnswer, "No")]);
     expect(checked.answers).toEqual([]);
     expect(decide()).toEqual([expect.objectContaining({ kind: "conflict", name, closed: null })]);
+  });
+
+  // An opposite answer is a contradiction of the facts, so the clear fact does not settle it.
+  it.each(["Tick", "Kind"])("asks on %s when the facts contradict each other and the model gives one answer", (name) => {
+    const [yes, no] = [fact("a", "Yes"), fact("b", "No")];
+    for (const value of ["Yes", "No"]) {
+      for (const facts of [[yes, no], [no, yes]]) {
+        const { checked, decide } = run(facts, facts.map((own) => to(own, { kind: "question", name }, value, own.value === value ? undefined : "Synthetic reason")));
+        expect(checked.answers).toEqual([]);
+        expect(decide()).toEqual([expect.objectContaining({ kind: "conflict", name, closed: null })]);
+      }
+    }
   });
 
   // A limit in one of the facts is enough, because the other fact can be a short form of it.
