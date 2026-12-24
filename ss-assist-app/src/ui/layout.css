@@ -447,12 +447,27 @@
   color: var(--danger-text);
 }
 
+/* The usual note and the words of the microphone have the same place, and the larger one gives the height. */
 .microphone {
+  display: grid;
+  align-items: start;
+  min-width: 0;
+}
+
+.microphone > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.microphone__usual--off {
+  visibility: hidden;
+}
+
+.microphone__words {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 2px 10px;
-  min-width: 0;
 }
 
 .microphone__sign {
