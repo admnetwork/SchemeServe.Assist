@@ -1044,6 +1044,11 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 - [ ] Nic reads two documents of one scheme.
 - [ ] `pnpm test` and `pnpm build` pass.
 
+**Open point:** The spec says that instructions, such as "a listed building with a past claim", shape the scenario. No task does that now, so the generator panel does not show the instructions box.
+
+- A model call would turn the instructions into pinned answers. The person would check these answers before Make.
+- The instructions must not go to the call that writes the text. The text could then go against the answers, for example with a past claim when the answers say that there is none.
+
 **Dependencies:** Task 37, Task 31
 
 **Files likely touched:**
