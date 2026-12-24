@@ -38,10 +38,14 @@ function idsOf({ kind }: NoteItem, items: SchemeItems): readonly (string | numbe
 function ownerOf({ item }: Note, items: SchemeItems): { id: string } | "gone" | "not-checked" {
   const ids = idsOf(item, items);
   if (ids === null) return "not-checked";
-  const known = new Set(ids.flatMap((id) => (id === null ? [] : [String(id)])));
-  if (known.has(item.id)) return { id: item.id };
-  const alike = [...known].filter((id) => foldKey(id) === foldKey(item.id));
-  return alike.length === 1 ? { id: alike[0] } : "gone";
+  const id = ownerId(item.id, ids.flatMap((known) => (known === null ? [] : [String(known)])));
+  return id === undefined ? "gone" : { id };
+}
+
+function ownerId(noteId: string, ids: readonly string[]): string | undefined {
+  if (ids.includes(noteId)) return noteId;
+  const alike = [...new Set(ids)].filter((id) => foldKey(id) === foldKey(noteId));
+  return alike.length === 1 ? alike[0] : undefined;
 }
 
 export function noteState(note: Note, items: SchemeItems): NoteState {
@@ -49,25 +53,40 @@ export function noteState(note: Note, items: SchemeItems): NoteState {
   return typeof owner === "string" ? owner : "found";
 }
 
+// The note of an item: the one that putNote replaces. So the editor and the conflict check show the text that a save
+// would replace. A note with the exact key wins. Else it is the note that belongs to the item (ownerOf).
+export function noteOf(notes: readonly Note[], item: NoteItem, items: SchemeItems): Note | undefined {
+  const key = itemKey(item);
+  const exact = notes.find((note) => itemKey(note.item) === key);
+  if (exact !== undefined) return exact;
+  return notes.find((note) => {
+    const owner = ownerOf(note, items);
+    return note.item.kind === item.kind && typeof owner !== "string" && owner.id === item.id;
+  });
+}
+
 // The notes with this note in place of the note of the same item, or at the end. The item takes over a note whose key
 // differs only in case, when no item has the old case. When two real items differ only in case, both notes stay, and
 // notesTable refuses them with "same-key". So a save never replaces the note of another item.
 export function putNote(notes: readonly Note[], note: Note, items: SchemeItems): Note[] {
-  const key = itemKey(note.item);
-  const isOwn = (old: Note) => {
-    if (itemKey(old.item) === key) return true;
-    const owner = ownerOf(old, items);
-    return old.item.kind === note.item.kind && typeof owner !== "string" && owner.id === note.item.id;
-  };
-  const at = notes.findIndex(isOwn);
-  return at < 0 ? [...notes, note] : notes.map((old, index) => (index === at ? note : old));
+  const old = noteOf(notes, note.item, items);
+  return old === undefined ? [...notes, note] : notes.map((other) => (other === old ? note : other));
 }
 
-// Why a note did not move. from and to are the keys.
+// A question before and after the changes, by its system ids.
+export type RenamedQuestion = { before: string; after: string };
+
+// Why a change of system ids needs a decision of the person. note, from, to, and other are keys. One note can have two
+// entries: one for its move, and one for the question that would show it.
 // - taken: other is the key of a note that has the new key, or that also moves to it.
 // - bad-key, bad-letter: the lookup cannot hold the new key.
 // - linked: the move is part of a swap or a chain, and another move of it cannot apply.
-export type NoteMoveProblem = { from: string; to: string } & ({ kind: "taken"; other: string } | KeyProblem | { kind: "linked" });
+// - other-item: after the changes, the note would show on another question than before. was is the question that it
+//   belonged to, or null when that question is gone. now is the question that would show it, or null when two system ids
+//   then differ only in case, so the note belongs to neither.
+export type NoteMoveProblem =
+  | ({ from: string; to: string } & ({ kind: "taken"; other: string } | KeyProblem | { kind: "linked" }))
+  | { kind: "other-item"; note: string; was: RenamedQuestion | null; now: RenamedQuestion | null };
 
 type Move = { index: number; from: string; to: string; id: string };
 
@@ -76,17 +95,31 @@ function linked(a: Move, b: Move): boolean {
   return aTo === bFrom || bTo === aFrom || aTo === bTo;
 }
 
-// The notes after the changes of system ids of one proposal. items is the scheme before the changes, because each change
-// names a system id of that set. Only the key changes: the text, the author, and the date stay. A column has no note.
+// The notes after the changes of system ids of one proposal. set is the question set before the changes, because each
+// change names a system id of that set. Only the key of a note changes. The text, the author, and the date stay. A column
+// has no note.
 // The moves apply together. A move that cannot apply stays out, with each move that is linked to it, and the other notes
-// move. So a swap or a chain moves as a whole or not at all, and no note is lost. The spec does not give a merge.
-export function renameNotes(notes: readonly Note[], changes: readonly ChangeSystemId[], items: SchemeItems): { notes: Note[]; moved: number; problems: NoteMoveProblem[] } {
+// move. So a swap or a chain moves as a whole or not at all. The spec does not give a merge.
+// The changes can also give the key of a note that stays to another question. So the function compares the question of
+// each note before and after the changes. problems names each note that does not keep its question.
+// When problems is not empty, the caller must hold the save of the question set and of the notes until the person
+// decides. The save of the question set alone is enough to show a note on the wrong question.
+export function renameNotes(notes: readonly Note[], changes: readonly ChangeSystemId[], set: QuestionSet): { notes: Note[]; moved: number; problems: NoteMoveProblem[] } {
   const newNames = new Map(changes.filter(({ column }) => column === undefined).map(({ formName, newName }) => [formName, newName]));
+  const questions = set.questionPages.flatMap((page) =>
+    page.questions.flatMap(({ formName }): RenamedQuestion[] => (formName === null ? [] : [{ before: formName, after: newNames.get(formName) ?? formName }])),
+  );
+  // The question of a note, by the system ids before or after the changes.
+  const questionOf = ({ item }: Note, when: "before" | "after"): RenamedQuestion | null => {
+    if (item.kind !== "question") return null;
+    const id = ownerId(item.id, questions.map((question) => question[when]));
+    return questions.find((question) => question[when] === id) ?? null;
+  };
   const moves = notes.flatMap((note, index): Move[] => {
-    if (note.item.kind !== "question") return [];
-    const owner = ownerOf(note, items);
-    const id = newNames.get(typeof owner === "string" ? note.item.id : owner.id);
-    return id === undefined ? [] : [{ index, from: itemKey(note.item), to: itemKey({ kind: "question", id }), id }];
+    const question = questionOf(note, "before");
+    // A change of case can give a question the exact key that its note has already. That note stays.
+    if (question === null || question.before === question.after || note.item.id === question.after) return [];
+    return [{ index, from: itemKey(note.item), to: itemKey({ kind: "question", id: question.after }), id: question.after }];
   });
 
   const moving = new Set(moves.map(({ index }) => index));
@@ -105,17 +138,26 @@ export function renameNotes(notes: readonly Note[], changes: readonly ChangeSyst
   }
 
   const ids = new Map(moves.filter((move) => !problems.has(move)).map(({ index, id }) => [index, id]));
+  const renamed = notes.map((note, index) => {
+    const id = ids.get(index);
+    return id === undefined ? note : { ...note, item: { ...note.item, id } };
+  });
+  const moveProblems = new Map([...problems].map(([{ index }, problem]) => [index, problem]));
   return {
-    notes: notes.map((note, index) => {
-      const id = ids.get(index);
-      return id === undefined ? note : { ...note, item: { ...note.item, id } };
-    }),
+    notes: renamed,
     moved: ids.size,
-    problems: moves.flatMap((move) => problems.get(move) ?? []),
+    problems: notes.flatMap((note, index): NoteMoveProblem[] => {
+      const move = moveProblems.get(index);
+      const [was, now] = [questionOf(note, "before"), questionOf(renamed[index], "after")];
+      const list = move === undefined ? [] : [move];
+      // A note that did not move and that no question shows has its entry already.
+      if (was === now || (now === null && move !== undefined)) return list;
+      return [...list, { kind: "other-item", note: itemKey(note.item), was, now }];
+    }),
   };
 }
 
-function moveReason(problem: NoteMoveProblem): string {
+function moveReason(problem: Exclude<NoteMoveProblem, { kind: "other-item" }>): string {
   switch (problem.kind) {
     case "taken":
       return `The note ${shown(problem.other)} stops the move. Decide which text to keep.`;
@@ -128,8 +170,18 @@ function moveReason(problem: NoteMoveProblem): string {
   }
 }
 
-// One note that did not move, in words, for the person. Render it as plain text.
+function otherItemText({ note, was, now }: Extract<NoteMoveProblem, { kind: "other-item" }>): string {
+  const becomes = was === null || was.before === was.after ? "" : `, which becomes ${shown(was.after)}`;
+  const old = was === null ? "a question that is gone" : `the question ${shown(was.before)}${becomes}`;
+  const start = `The note ${shown(note)} belonged to ${old}. After the change, it would show on`;
+  if (now === null) return `${start} no question, because two system ids differ only in case. Use another system id.`;
+  const came = now.before === now.after ? "" : `, which was ${shown(now.before)}`;
+  return `${start} the question ${shown(now.after)}${came}. Decide which text to keep before you save the change.`;
+}
+
+// One problem in words, for the person. Render it as plain text.
 export function noteMoveText(problem: NoteMoveProblem): string {
+  if (problem.kind === "other-item") return otherItemText(problem);
   return `The note of ${shown(problem.from)} did not move to ${shown(problem.to)}. ${moveReason(problem)}`;
 }
 

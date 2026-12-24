@@ -149,22 +149,25 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 const textOf = (value: unknown) => (typeof value === "string" ? value : "");
 
+// The position that the column gives, or its place in the list when it gives none.
+const placeOf = (column: Record<string, unknown>, index: number) => (typeof column.position === "number" ? column.position : index + 1);
+
 function columnsIssue(columns: unknown): ColumnsIssue | undefined {
   const list = (Array.isArray(columns) ? columns : []).map((column: unknown) => (isObject(column) ? column : {}));
   for (const [index, { position, name, dataType }] of NOTES_COLUMNS.entries()) {
     const column = list[index];
     const at = list.findIndex((other) => other.name === name);
-    if (at >= 0 && at !== index) return { kind: "columns", wrong: "position", position, name, found: at + 1 };
+    const place = at < 0 ? position : placeOf(list[at], at);
+    if (at >= 0 && (at !== index || place !== position)) return { kind: "columns", wrong: "position", position, name, found: place === position ? at + 1 : place };
     if (column === undefined) return { kind: "columns", wrong: "missing", position, wanted: name };
     if (column.name !== name) return { kind: "columns", wrong: "name", position, name, wanted: name, found: textOf(column.name) };
     // Core reads a type name in any case and writes the member name of SqlDbType
     // (SchemeServe.Libs/SchemeServe.Core.Common/Extensions/Enum.cs, TryParse and ToPrettyString).
     const type = textOf(column.dataType);
     if (type.toLowerCase() !== dataType.toLowerCase()) return { kind: "columns", wrong: "type", position, name, wanted: dataType, found: type };
-    if (column.position !== position) return { kind: "columns", wrong: "position", position, name, found: Number(column.position) };
   }
   const extra = list[NOTES_COLUMNS.length];
-  return extra === undefined ? undefined : { kind: "columns", wrong: "extra", position: NOTES_COLUMNS.length + 1, found: textOf(extra.name) };
+  return extra === undefined ? undefined : { kind: "columns", wrong: "extra", position: placeOf(extra, NOTES_COLUMNS.length), found: textOf(extra.name) };
 }
 
 // The cells of a row as text, with null as "".
@@ -233,6 +236,12 @@ function columnsText(issue: ColumnsIssue): string {
   }
 }
 
+// How two keys differ that foldKey sees as one key.
+function keyDifference(key: string, other: string): string {
+  if (key.length === other.length) return "case";
+  return key.trimEnd() === other.trimEnd() ? "spaces at the end" : "case and in spaces at the end";
+}
+
 const isRead = (issue: NoteReadIssue | NoteWriteIssue) => "row" in issue;
 
 // What is wrong, and for a write what to do next. A read has one next step for each row: NEXT_ROW.
@@ -255,7 +264,7 @@ function reason(issue: Exclude<NoteReadIssue | NoteWriteIssue, ColumnsIssue>): s
     case "same-key":
       return issue.key === issue.other
         ? "Two notes have the same item. Load the notes again."
-        : `This key and ${shown(issue.other)} differ only in case. SchemeServe sees them as one key, so only one of them can have a note. Change one of the two ids.`;
+        : `This key and ${shown(issue.other)} differ only in ${keyDifference(issue.key, issue.other)}. SchemeServe sees them as one key, so only one of them can have a note. Load the scheme again. If it has both ids, change one of them.`;
     case "gap":
       return `The column "${issue.column}" is empty, but a later part of the note has text.`;
     case "bad-date":

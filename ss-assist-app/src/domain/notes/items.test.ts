@@ -203,7 +203,7 @@ describe("renameNotes", () => {
     };
     let reported = 0;
     let moved = 0;
-    for (let run = 0; run < 5000; run += 1) {
+    for (let run = 0; run < 20000; run += 1) {
       const before = some(50);
       const after = before.map((name) => (next(2) === 0 ? names[next(names.length)] : name));
       if (new Set(after).size < after.length) continue;
