@@ -24,7 +24,7 @@ describe("propose_status_change", () => {
     expect(noteOf(outcome.text)).toContain("Only the person's Confirm writes");
     expect(noteOf(outcome.text)).toContain("2 warnings");
     expect(noteOf(outcome.text)).toMatch(/Tell the person to read the warnings and the consequences/);
-    expect(dataOf(outcome.text)).toEqual({ environment: "dev", proposal: 4, status: "Lapsed", warnings: 2 });
+    expect(dataOf(outcome.text)).toEqual({ proposal: 4, status: "Lapsed", warnings: 2 });
   });
 
   it("gives the model no value of the record, and no case id that it did not have", async () => {

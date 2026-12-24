@@ -91,6 +91,15 @@ describe("statusOfPerson", () => {
     });
   });
 
+  it("lets the answer count, and not an older message", () => {
+    expect(ask(["Lapse it.", "yes"], { replied: "Shall I set it to NTU?" })).toMatchObject({ ok: false });
+    expect(ask(["Lapse it.", "no"], { replied: "Shall I set it to Lapsed?" })).toMatchObject({ ok: false });
+    expect(ask(["Lapse it.", "yes"], { replied: "Lapsed or NTU?" })).toMatchObject({ ok: false });
+    // An answer about something else leaves the older message.
+    expect(ask(["Lapse it.", "916230"], { replied: "Which case? This one has the status Quotation.", caseId: 916230 })).toEqual({ ok: true, start: 0 });
+    expect(ask(["Lapse it.", "The client did not renew."], { replied: "It is now On Cover. Why?" })).toEqual({ ok: true, start: 0 });
+  });
+
   describe("the case", () => {
     it("takes an id that the person wrote", () => {
       expect(ask(["Lapse 916230, please."], { caseId: 916230 })).toEqual({ ok: true, start: 0 });

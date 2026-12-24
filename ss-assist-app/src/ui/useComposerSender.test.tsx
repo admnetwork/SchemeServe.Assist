@@ -47,10 +47,7 @@ async function choose(viewKind: Kind, { chat = false, ...input }: Partial<Omit<C
       rulesRead: false,
       statusProposal: false,
       buildOpen: false,
-      caseOpen: false,
-      changeCase: false,
       senders: {
-        echo: sender("echo"),
         schemeEdit: sender("schemeEdit"),
         rules: sender("rules"),
         cases: sender("cases"),
@@ -65,30 +62,12 @@ async function choose(viewKind: Kind, { chat = false, ...input }: Partial<Omit<C
   return { log, note: result.current.note };
 }
 
-const receiverOf = (viewKind: Kind, input: Partial<ComposerSenderInput> = {}) =>
-  renderHook(() =>
-    useComposerSender({
-      viewKind,
-      scheme: SAVED,
-      rulesRead: true,
-      statusProposal: false,
-      buildOpen: false,
-      caseOpen: false,
-      changeCase: false,
-      senders: { echo: NO_SEND, schemeEdit: NO_SEND, rules: NO_SEND, cases: NO_SEND, chat: NO_SEND },
-      setDraft: () => {},
-      say: () => {},
-      ...input,
-    }),
-  ).result.current.to;
-const NO_SEND = async () => {};
-
 // The views that do not change the choice of the open scheme.
 const PLAIN_VIEWS: Kind[] = ["empty", "running", "failed", "proposal", "compare", "ingest", "export", "import", "endorsement-load", "usage"];
 
 describe("useComposerSender, by the open scheme", () => {
-  it.each(PLAIN_VIEWS)("sends to the echo loop with no scheme open, on the view %s", async (view) => {
-    expect(await choose(view)).toEqual({ log: ["echo: Add a page"], note: undefined });
+  it.each(PLAIN_VIEWS)("sends nothing with no scheme open, and says why, on the view %s", async (view) => {
+    expect(await choose(view)).toEqual({ log: [], note: "Open a scheme or a case first." });
   });
 
   it.each(PLAIN_VIEWS)("sends a scheme edit with the Saved version open, on the view %s", async (view) => {
@@ -178,91 +157,23 @@ describe("useComposerSender, with a build", () => {
   });
 
   it("does not hold the message on another view", async () => {
-    expect((await choose("empty", { buildOpen: true })).log).toEqual(["echo: Add a page"]);
+    expect((await choose("empty", { buildOpen: true, scheme: SAVED })).log).toEqual(["schemeEdit: Add a page"]);
   });
 });
 
-// Slice 13 Task 10. The chat gets the message on each view that has no loop of its own.
+// Slice 13 Task 17. With the chat, the composer has one sender.
 describe("useComposerSender, with the chat", () => {
-  const SCHEMES: [string, ComposerSenderInput["scheme"]][] = [
-    ["no scheme", NO_SCHEME],
-    ["the Saved version", SAVED],
-    ["the Published version", PUBLISHED],
-    ["a retired base", RETIRED],
-    ["an open in progress", OPENING],
-    ["a set that is not readable", NOT_READ],
-  ];
+  const SCHEMES = { "no scheme": NO_SCHEME, "the Saved version": SAVED, "the Published version": PUBLISHED, "a retired base": RETIRED, "an open in progress": OPENING, "a set that is not readable": NOT_READ };
+  const VIEWS: Kind[] = [...PLAIN_VIEWS, "rules", "find", "case", "build", "synthetic"];
 
-  it.each(SCHEMES)("sends to the chat with %s, and gives no note", async (_name, scheme) => {
-    for (const view of PLAIN_VIEWS) {
-      expect(await choose(view, { chat: true, scheme })).toEqual({ log: ["chat: Add a page"], note: undefined });
-    }
+  it.each(VIEWS)("sends each message to the chat, on the view %s", async (view) => {
+    for (const [name, scheme] of Object.entries(SCHEMES))
+      for (const state of [{}, { rulesRead: true }, { statusProposal: true }, { buildOpen: true }])
+        for (const text of ["Add a page", "yes", "go ahead"]) expect(await choose(view, { chat: true, scheme, ...state }, text), `${name} ${JSON.stringify(state)}`).toEqual({ log: [`chat: ${text}`], note: undefined });
   });
 
-  // Slice 13 Task 14. The chat can read the open case when the person shares it.
-  it("sends to the chat also while a case is open", async () => {
-    for (const [, scheme] of SCHEMES)
-      for (const view of PLAIN_VIEWS) expect(await choose(view, { chat: true, caseOpen: true, scheme })).toEqual({ log: ["chat: Add a page"], note: undefined });
-  });
-
-  // Temporary until Task 17.
-  it("sends to the chat on the case view, and a case request when the person chose it", async () => {
-    const open = { chat: true, caseOpen: true, chatNote: "Synthetic reason." };
-    expect(await choose("case", open)).toEqual({ log: ["chat: Add a page"], note: "Synthetic reason." });
-    expect(await choose("case", { ...open, changeCase: true })).toEqual({ log: ["cases: Add a page"], note: undefined });
-    // With no open case, there is nothing to ask about.
-    expect((await choose("case", { ...open, caseOpen: false })).log).toEqual(["cases: Add a page"]);
-    expect((await choose("case", { caseOpen: true })).log).toEqual(["cases: Add a page"]);
-  });
-
-  it("keeps the senders of the cases and the build", async () => {
-    expect((await choose("find", { chat: true })).log).toEqual(["cases: Add a page"]);
-    expect((await choose("proposal", { chat: true, statusProposal: true })).log).toEqual(["cases: Add a page"]);
-    expect((await choose("build", { chat: true, buildOpen: true })).log[2]).toBe(`assist: ${BUILD_TYPED}`);
-  });
-
-  // Slice 13 Task 16. The chat starts a scheme edit with its tool, so no message goes to it directly.
-  it("sends to the chat from the rules view, and never to the scheme edit or the rules request", async () => {
-    for (const [, scheme] of SCHEMES) {
-      for (const byChat of [false, true]) expect((await choose("rules", { chat: true, scheme, rulesRead: true, byChat })).log).toEqual(["chat: Add a page"]);
-    }
-  });
-
-  it("gives the fixed reply to a typed yes on the submission view", async () => {
-    expect((await choose("ingest", { chat: true, scheme: SAVED }, "yes")).log[2]).toBe(`assist: ${INGEST_TYPED_YES}`);
-  });
-
-  // Slice 13 Task 11. The data choice stops the chat only.
-  it("gives the note of the chat only when the chat gets the message", async () => {
-    const wait = { chat: true, chatNote: "Synthetic reason." };
-    for (const view of PLAIN_VIEWS) expect((await choose(view, { ...wait, scheme: SAVED })).note).toBe("Synthetic reason.");
-    expect((await choose("rules", { ...wait, scheme: SAVED, rulesRead: true })).note).toBe("Synthetic reason.");
-    expect((await choose("find", wait)).note).toBeUndefined();
-    expect((await choose("build", { ...wait, buildOpen: true })).note).toBeUndefined();
-    expect((await choose("empty", { chatNote: "Synthetic reason." })).note).toBeUndefined();
-  });
-});
-
-// Slice 13 Task 15. A tool of the chat opened the view, so the conversation goes on there.
-describe("a view that the chat opened", () => {
-  it("sends to the chat in the find panel, and to the request on cases when the person opened it", async () => {
-    const input = { scheme: SAVED, rulesRead: true };
-    expect((await choose("find", { ...input, chat: true, byChat: true })).log).toEqual(["chat: Add a page"]);
-    expect((await choose("find", { ...input, chat: true })).log).toEqual(["cases: Add a page"]);
-    expect((await choose("find", { ...input, byChat: true })).log).toEqual(["cases: Add a page"]);
-    expect((await choose("rules", { ...input, byChat: true })).log).toEqual(["rules: Add a page"]);
-  });
-});
-
-describe("the name of the receiver", () => {
-  it("says who gets the message when it is not the chat, or when the chat opened the view", () => {
-    expect(receiverOf("rules")).toBe("chat");
-    expect(receiverOf("find", { byChat: true })).toBe("chat");
-    expect(receiverOf("find")).toBe("case request");
-    expect(receiverOf("case", { caseOpen: true, changeCase: true })).toBe("case request");
-    expect(receiverOf("compare", { byChat: true })).toBe("chat");
-    expect(receiverOf("build")).toBe("no one");
-    for (const view of PLAIN_VIEWS) expect(receiverOf(view)).toBeUndefined();
-    expect(receiverOf("rules", { senders: { echo: NO_SEND, schemeEdit: NO_SEND, rules: NO_SEND, cases: NO_SEND } })).toBeUndefined();
+  it("gives the note of the chat on each view", async () => {
+    for (const view of VIEWS) expect((await choose(view, { chat: true, scheme: SAVED, rulesRead: true, buildOpen: true, chatNote: "Synthetic reason." })).note, view).toBe("Synthetic reason.");
+    expect((await choose("empty", { scheme: SAVED, chatNote: "Synthetic reason." })).note).toBeUndefined();
   });
 });

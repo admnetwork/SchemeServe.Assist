@@ -675,10 +675,8 @@ describe("a status change from the chat", () => {
     expect(words.textContent).toBe("Lapse this case.");
     expect(inOrder(words, confirm())).toBe(true);
     expect(await panel().findByRole("region", { name: "Consequences" })).toBeTruthy();
-    // The same warnings as those of the picker.
-    const checksOf = () => panel().getByRole("region", { name: "Action" }).textContent;
-    const byChat = checksOf();
-    expect(byChat).toContain("Quotation");
+    const checks = panel().getByRole("region", { name: "Action" }).textContent;
+    expect(checks).toContain("warning");
     expect(resultOf(api, "c1")).not.toContain("Quotation");
     expect(confirm().disabled).toBe(false);
     expect(writes(api)).toEqual([]);

@@ -87,12 +87,11 @@ describe("a call that cannot go on", () => {
 describe("the rules view for a tool", () => {
   const DATA = { scheme: { openId: "open-1", schemeId: 1 }, rules: [], total: 0, insurerNames: new Map(), questionTexts: new Map() } as unknown as RulesData;
   const STATE = { text: "Zelda Quibbleton", groupBy: "status", show: "both", insurer: 41, recordType: null, status: null, showRaw: false };
-  const pageOn = (view: string, tookView: (kind: string) => void) =>
+  const pageOn = (view: string) =>
     ({
       environment: "dev",
       blocked: () => undefined,
       view,
-      tookView,
       scheme: { openId: "open-1", schemeId: 1 },
       rules: { data: DATA, open: async () => true },
       requests: { apply: async () => ({ kind: "applied", reply: "", view: { state: STATE, count: 1 } }), showTest: () => {} },
@@ -100,18 +99,12 @@ describe("the rules view for a tool", () => {
   const viewsOn = (page: ChatPage) => chatViews(() => page, CLIENT, new AbortController().signal, () => true, () => []);
 
   it("gives the search text only when the call set it", async () => {
-    const views = viewsOn(pageOn("rules", () => {}));
+    const views = viewsOn(pageOn("rules"));
     const other = await views.showRules({ kind: "filter", show: "both" });
     expect(other).toMatchObject({ ok: true, data: { ownText: true } });
     expect(JSON.stringify(other)).not.toContain("Quibbleton");
     const own = await views.showRules({ kind: "filter", text: "Zelda Quibbleton" });
     expect(own).toMatchObject({ ok: true, data: { filters: { text: "Zelda Quibbleton" } } });
     expect(own.ok && own.data).not.toHaveProperty("ownText");
-  });
-
-  it("does not take the view from the person who opened it", async () => {
-    const tookView = vi.fn();
-    await viewsOn(pageOn("rules", tookView)).showRules({ kind: "filter" });
-    expect(tookView).not.toHaveBeenCalled();
   });
 });
