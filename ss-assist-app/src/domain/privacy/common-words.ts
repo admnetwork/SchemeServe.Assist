@@ -1,7 +1,9 @@
+import { isTradeWord } from "./trade-words";
+
 // Names that are also words of a scheme or of plain English (slice 13 Task 12). Code hides such a name only where the text
 // writes it as a name. So "you may add a baker" stays for a client Rose May or Tom Baker, and "Mr May" does not.
 // A name that is missing here is hidden in each letter case, which is the safe side.
-const WORDS =
+const NAMES =
   // Months and their short forms.
   "january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec " +
   // First names.
@@ -18,6 +20,9 @@ const WORDS =
   "reading redman rice ridge ring rivers road roof roper row sale sales salt sand saddler savage sawyer school sea self sellers shade sharp shepherd ship shoe short shop silver singer skinner slate slater small " +
   "smart smith snow south spark sparks speed spring stable steel sterling stock stocks storm street strong swan swift tanner taylor teller temple thatcher thorn tiler townsend trade tree turner underwood " +
   "vale vine wade walker wall waller wallis walls warden warner water waters weaver webb weeks wells west wheel wheeler white wild winter wise wolf wood woods wright yard york young " +
+  "best bright carrier champion crane cruise dance dame farmer ferry gross lady lord master minor prime prior professor purchase render reverend rider rule sir storey tutor";
+
+const WORDS =
   // Words of an address or a company.
   "an and the of at by in on to for or do so no any all avenue bay bath block britain british building buildings business care centre city civil class club company construction cottage county cover crescent direct " +
   "drive engineering estate estates european express farm first flat floor gardens general global group high hotel independent industrial inn insurance international land limited london lower main market motor " +
@@ -27,9 +32,15 @@ const WORDS =
   "bakery cafe catering claim claims cleaning consulting contents cover design electrical excess fire foods hair health home joinery landlord liability media motors plumbing premium print public rate rating " +
   "repairs restaurant roofing safety security solutions systems tenant test theft tools vehicle vehicles";
 
+const NAME_WORDS = new Set(NAMES.split(" "));
 const COMMON = new Set(WORDS.split(" "));
 
 // word is in small letters with no accents.
 export function isCommonWord(word: string): boolean {
-  return word.length <= 2 || COMMON.has(word);
+  return word.length <= 2 || NAME_WORDS.has(word) || COMMON.has(word) || isTradeWord(word);
+}
+
+// A common word that is also the first name or the last name of many people, such as "Rose" or "Flood".
+export function isNameWord(word: string): boolean {
+  return NAME_WORDS.has(word);
 }

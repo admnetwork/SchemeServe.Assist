@@ -96,6 +96,8 @@ const isFullName = ({ kind, id }: Entry) => /^(?:Client|Contact) name$/.test(kin
 const BREAK = /[\r\n\t;:|\\!?/]|(?<=[\p{L}\d]{2})\./u;
 // "Flat 2.5% load" and "Flat 2,500 excess" are not the address "Flat 2".
 const RATE_AFTER = /^(?:\.\d|,\d{3}(?!\d)| ?(?:%|per ?cent))/;
+// The marks at the start and the end of a text.
+const marksOf = (text: string): [string, string] => [/^[^\p{L}\p{M}\d]*/u.exec(text)?.[0] ?? "", /[^\p{L}\p{M}\d]*$/u.exec(text)?.[0] ?? ""];
 const oneSpace = (text: string) => text.replace(/\s+/g, " ").trim();
 
 function idOf(kind: LabelKind, text: string, key: string): string {
@@ -240,7 +242,11 @@ export function createLabels(): Labels {
       const entry = entryOf(value, written);
       if (classes[end - 1] === DIGIT && /address$/i.test(entry.kind) && RATE_AFTER.test(text.slice(end, end + 10))) return;
       const form = value.own.size === 0 ? "short" : isFullName(entry) ? "name" : undefined;
-      found.push({ start: from[start], end: to[end - 1], weight: form === "short" ? value.weight - 0.5 : value.weight, entry, form });
+      // The marks at the start and the end of the value belong to it, such as the last bracket of "Quillcakes (UK)".
+      const [before, after] = marksOf(entry.text);
+      const first = before !== "" && source.endsWith(before, from[start]) ? from[start] - before.length : from[start];
+      const last = after !== "" && source.startsWith(after, to[end - 1]) ? to[end - 1] + after.length : to[end - 1];
+      found.push({ start: first, end: last, weight: form === "short" ? value.weight - 0.5 : value.weight, entry, form });
     };
     // Read the value from one place, over the marks between its words.
     const walk = (start: number, place: number, begin: Node, isWide: boolean) => {
@@ -355,7 +361,10 @@ export function createLabels(): Labels {
     const start = /[\p{L}\d]$/u.test(before) ? before : "";
     const end = /^s/i.test(after) ? after : /^[\p{L}\d]/u.test(after) ? after[0] : "";
     const whole = start + text + end;
-    return select(whole, fold(whole)).some((span) => span.start === start.length && span.end === start.length + text.length && (span.entry?.id ?? span.id) === id);
+    // A form of the value can leave out its marks.
+    const [first, last] = marksOf(text).map(({ length }) => length);
+    const [from, to] = [start.length, start.length + text.length];
+    return select(whole, fold(whole)).some((span) => span.start >= from && span.start <= from + first && span.end <= to && span.end >= to - last && (span.entry?.id ?? span.id) === id);
   }
 
   function hideData(text: string): string {

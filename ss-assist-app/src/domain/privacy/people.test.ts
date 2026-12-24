@@ -211,7 +211,7 @@ describe("many made-up families and firms", () => {
       () => ({ client: { firstname: one.first, surname: `${one.last}.` }, wholes: [], used: [] }),
     ];
     const { client, wholes, used } = forms[pick(forms.length)]();
-    const isFirmOnly = used.includes(one);
+    const isFirmOnly = client?.name === firm || client?.name === `${one.last} & Sons Ltd.`;
     const small = !client?.name?.toString().includes(" Services") && !isFirmOnly;
     const rows = [...(used.includes(two) ? [] : [two]), ...others];
     const answers = rows.flatMap((person, n) => row(n, person.first, person.last));

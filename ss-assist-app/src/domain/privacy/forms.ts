@@ -99,7 +99,7 @@ function findPhones(folded: Folded, found: Found[]) {
       if (!plus && first.length === 10 && CODE_BEFORE.test(text.slice(Math.max(0, before - 30), before))) best = undefined;
       let next = end;
       while (next < text.length && next - end < 4 && classes[next] === OTHER) next += 1;
-      if (digits.length >= MAX_PHONE_DIGITS || classes[next] !== DIGIT || !PHONE_GAP.test(text.slice(end, next)) ) break;
+      if (digits.length >= MAX_PHONE_DIGITS || classes[next] !== DIGIT || !PHONE_GAP.test(text.slice(end, next))) break;
       const group = endOfDigits(next);
       if (!plus && RANGE.test(text.slice(end, next)) && group - next === digits.length) break;
       digits += text.slice(next, group);

@@ -23,7 +23,7 @@ const TEXT = {
   more: [
     "Code finds the name of the client of the case. In the answers, it finds the names, addresses, emails, phone numbers, and dates of birth that have their own kind of question.",
     "In each text, it finds an email, a UK postcode, and a phone number by the usual form.",
-    "It can miss a short form, a wrong spelling, and a name that is a common word in small letters.",
+    "It can miss a short form, a wrong spelling, and a name that is a common word in small letters. It can miss a part of a firm name in small letters.",
     "A change to this choice covers the whole conversation from the next message.",
     "A request with \"Change the scheme\", and each other model task, sends its text as it is.",
   ],

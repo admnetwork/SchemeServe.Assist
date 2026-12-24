@@ -24,9 +24,12 @@ const SCHEME_WORDS = (
   "Motorhome Caravan Boat Yacht Cargo Vehicle Trailer Driver Mileage Pets Horses Travel Events Festival Bouncy Weddings Heating Height Depth Hazardous Chemicals Waste Recycling Skip Security Cleaning Catering"
 ).split(" ");
 
+// "Jane Testley Flood" with no other word of a firm is a person with this last name.
+const ALSO_LAST_NAMES = new Set("Dance Stock Flood Storm Money Glass Plant Slate Roof Walls Driver Skip".split(" "));
+
 describe("the words of a firm name", () => {
   it.each(SCHEME_WORDS)("leaves the scheme word %s for a firm with this trade", (word) => {
-    for (const labels of [labelsOf({ name: `Zebworth ${word} Ltd` }), labelsOf({ name: `Jane Testley ${word}` }), labelsOf({ name: `Quillton ${word} Services` })])
+    for (const labels of [labelsOf({ name: `Zebworth ${word} Ltd` }), labelsOf({ name: `Jane Testley ${word}${ALSO_LAST_NAMES.has(word) ? " Ltd" : ""}` }), labelsOf({ name: `Quillton ${word} Services` })])
       for (const text of [`Is ${word} an option?`, `the ${word.toLowerCase()} question`]) expect(labels.hide(text)).toBe(text);
   });
 
@@ -61,18 +64,27 @@ describe("the words of a firm name", () => {
 describe("a person inside a firm name", () => {
   it.each(["Jane Testley Services", "Jane Testley Roofing Ltd", "Jane Testley & Co", "Mrs Jane Testley Trading", "Jane Testley Marine", "Jane Testley & Daughter", "Jane Testley's Bakery"])("hides the person of %j", (name) => {
     for (const labels of [labelsOf({ name }), labelsOf({}, [{ questionName: "ClientName", value: name }])]) {
-      const text = "Jane Testley, Mrs Testley, J Testley, Testley, Jane";
+      const text = "Jane Testley, Mrs Testley, J Testley, Testley and Jane";
       const hidden = labels.hide(text);
       expect(hidden).not.toMatch(/testley|jane/i);
       expect(labels.restore(hidden)).toBe(text);
     }
   });
 
-  it.each(["J Testley & Sons", "Testley & Daughter", "Testley Bros", "Testley Brothers Ltd", "Testley and Son Roofing"])("hides the last name of %j", (name) => {
+  it.each(["J Testley & Sons", "Testley & Daughter", "Testley Bros", "Testley Brothers Ltd", "Testley and Son Roofing", "Mrs Testley's Nursery"])("hides the last name of %j", (name) => {
     const labels = labelsOf({ name });
     const hidden = labels.hide(`Mrs Testley, J Testley, TESTLEY, and ${name}`);
     expect(hidden).not.toMatch(/testley/i);
     expect(labels.restore(hidden)).toMatch(/^Mrs Testley, J Testley, Testley, and /i);
+  });
+
+  it("hides the full name when the last name is also a word of a trade", () => {
+    const labels = labelsOf({ name: "Jane Flood Services" });
+    expect(labels.hide("Jane Flood and J Flood have the Flood cover")).toBe("[Client name 1] and [Client name 2] have the Flood cover");
+  });
+
+  it("hides the last name of a person with a title", () => {
+    expect(labelsOf({ name: "Mr Zeb Trust" }).hide("Mr Trust")).toBe("Mr [Client last name 1]");
   });
 
   it("hides two people of a firm", () => {
