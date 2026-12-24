@@ -3,12 +3,12 @@ type: Standard
 title: Security Checklist
 description: Security review checklist for this project — rendering, auth, untrusted data at boundaries, secrets, and dependencies.
 tags: [standards, security, review]
-timestamp: 2026-11-25
+timestamp: 2026-12-24
 ---
 
 # Security Checklist
 
-Used by the Security axis of `.agent/skills/code-review-and-quality/SKILL.md` and `/review`. Every item is a **Must** unless marked otherwise. This file ships empty — fill in each section with this project's actual checks as they're established; `update-docs` is the skill for adding to it.
+Used by the Security axis of `.agent/skills/code-review-and-quality/SKILL.md` and `/review`. Every item is a **Must** unless marked otherwise. Some sections are still empty. Add the checks of this project as they become clear, with the `update-docs` skill.
 
 - [Rendering and XSS](#rendering-and-xss)
 - [Auth and access control](#auth-and-access-control)
@@ -24,13 +24,32 @@ Used by the Security axis of `.agent/skills/code-review-and-quality/SKILL.md` an
 
 <!-- e.g. how role/permission checks are enforced, and where (client vs. server) -->
 
+Usage logging ([Usage Logging](usage-logging.md)):
+
+- The Worker has one outbound call to SchemeServe, `POST /logs/sink`, in `src/worker/usage/arden-sink.ts`. `one-fetch.test.ts` stays and still finds one `fetch`.
+- The call goes to the API base of the Worker's own environment only. It never tries another host after a failure.
+- The System JWT has the sink permission only and a life of 120 seconds. No code caches, stores, or logs it.
+- Only the sink loads a private key. The key is not extractable. Only the API Worker binds the key slots.
+- The site and the user of a usage event come from the verified token, never from a header or a body.
+- The usage page checks for an `AdmSuperUser`. Core checks it again.
+- `READ_POST_ROUTES` in `src/client/allowlist.ts` holds only POST routes that read.
+
 ## Untrusted data at boundaries
 
 <!-- e.g. how external data (API responses, query strings, storage, webhooks) is validated before use -->
 
+- `X-Assist-Job` has one strict grammar. A bad header gives an event with no job, and never refuses the request.
+- `POST /apps/assist/api/usage` has the access and origin checks of the act route. It also has strict keys, closed lists, a limit of 4 KiB, and a rate limit for each user.
+- The usage page checks each Arden row with the event schema. It counts a row that fails and leaves it out.
+- A text cell of a CSV file cannot start a formula.
+
 ## Secrets and sensitive data
 
 <!-- e.g. where credentials come from, what must never be logged or committed, incident response for a leaked credential -->
+
+- A usage event, a job header, and a job summary hold ids, counts, sizes, times, and names from closed lists only. They hold no text of a submission, a prompt, a reply, or a file name.
+- A failure line of the sink holds four keys: the service, the code, and two ids. It holds no payload, token, or error text.
+- The usage page keeps no body, header, or query string of a Core record.
 
 ## Dependencies
 
