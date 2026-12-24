@@ -1,0 +1,110 @@
+/* The usage page (slice 14 Task 16). Colours come from the tokens only. A wide table scrolls in its own area, so the
+   page does not scroll sideways. */
+
+.usage {
+  min-width: 0;
+}
+
+.usage .proposal-part {
+  min-width: 0;
+}
+
+.usage .compare__note,
+.usage .compare__lead,
+.usage .compare__status {
+  margin: 0;
+}
+
+.usage .compare__choices {
+  margin-bottom: 8px;
+}
+
+.usage__line {
+  margin: 0;
+}
+
+.usage__list {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.usage__reason {
+  margin: 8px 0 0;
+  color: var(--danger-text);
+}
+
+.usage__status {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.usage__progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+
+.usage__progress progress {
+  flex: 1;
+  max-width: 320px;
+  accent-color: var(--accent);
+}
+
+.usage-table {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.usage-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.usage-table th,
+.usage-table td {
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.usage-table thead th {
+  min-width: 96px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 700;
+  white-space: normal;
+}
+
+.usage-table tbody th {
+  font-weight: 400;
+}
+
+.usage-table tbody tr + tr > * {
+  border-top: 1px solid var(--border-soft);
+}
+
+.usage-table .usage-table__number {
+  text-align: right;
+}
+
+.usage-table__mark {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.usage-table thead .usage-table__mark,
+.usage-table tbody th .usage-table__mark {
+  display: block;
+}
+
+.usage-table__absent {
+  color: var(--muted);
+  font-style: italic;
+}

@@ -80,6 +80,7 @@ import { WriteResume } from "./WriteResume";
 import { WRITE_RESUME_TEXT } from "./write-resume";
 import { writeFinished } from "../domain/change/write-plan-store";
 import { NOT_SCHEME_EDIT_TEXT, notSchemeEditRoute } from "./not-scheme-edit";
+import { UsagePage } from "./usage/UsagePage";
 import { Workspace, type PanelStorage } from "./Workspace";
 
 export type SessionHistory = {
@@ -90,7 +91,7 @@ export type SessionHistory = {
 };
 
 // A control that closes the build view.
-type Leave = { to: "start" | "find" | "case" } | { to: "proposal"; id: string };
+type Leave = { to: "start" | "find" | "case" | "usage" } | { to: "proposal"; id: string };
 
 export type LoopWorkspaceProps = {
   session: Session;
@@ -119,6 +120,7 @@ const TEXT = {
   notExported: "No export yet.",
   notImported: "No bundle loaded yet.",
   noEndorsementFile: "No endorsement file loaded yet.",
+  usage: "The usage page reads log records only. It reads no scheme and no case.",
 } as const;
 
 type FindReads = { sources: Source[]; notRead: string[] };
@@ -344,10 +346,16 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       case "case":
         if (!showCaseOff) loop.showCase();
         return;
+      case "usage":
+        if (!usageOff && loop.showUsage()) setFinding(false);
+        return;
       case "proposal":
         select(leave.id);
     }
   }
+  // Slice 14 Task 16: the usage page opens for an AdmSuperUser only. It is off while a run is in progress.
+  const usageOff = importOff || buildHeld;
+  const onUsage = isAdmSuperUser(session.identity.accessGroup) ? () => leaveBuild({ to: "usage" }) : undefined;
   // Any run that starts closes the question. The person uses the control again after the run.
   const anyRun = importOff || buildHeld;
   useEffect(() => {
@@ -942,6 +950,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         }
       />
     );
+  } else if (view.kind === "usage") {
+    // The usage page has no proposal. Its rows stay in the page, and go when the person leaves the view.
+    context = <ContextPart context={{ sources: [], notRead: [TEXT.usage] }} />;
+    proposal = <UsagePage session={session} fetch={fetch} onSessionEnded={onSessionEnded} />;
   } else if (view.kind === "import" && canImport) {
     // The import panel has no proposal yet. Context lists the loaded bundle by its id and counts, and the reads of the
     // target after "Map to".
@@ -1245,6 +1257,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         onStart={onStart}
         startOff={startOff}
         findOff={buildHeld}
+        onUsage={onUsage}
+        usageOff={usageOff}
         onSessionEnded={onSessionEnded}
         finding={finding}
         onFinding={onFinding}
