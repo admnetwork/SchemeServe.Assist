@@ -36,6 +36,8 @@ export const QUOTE_PROPOSAL_VIEW_TEXT = {
   newCase: "A new case of the scheme",
   noCase: "No case yet.",
   fromDraft: (count: number) => `From the submission and your decisions: ${plural(count, "answer", "answers")}`,
+  // A form with no submission (slice 13 Task 47).
+  fromAnswers: (count: number) => `From your answers: ${plural(count, "answer", "answers")}`,
   atDefault: (count: number) => `Left at the scheme default: ${plural(count, "answer", "answers")}`,
   showAnswers: (count: number) => `Show the ${plural(count, "answer", "answers")} of the draft, each with its default and its value`,
   answersTable: "Answers of the draft",
@@ -156,7 +158,7 @@ function sizeText(bytes: number): string {
   return bytes < 1024 ? `${plural(bytes, "byte", "bytes")}` : `${Math.ceil(bytes / 1024)} KB`;
 }
 
-function QuoteStepRow({ step, state }: { step: Step; state: StateLabel }) {
+function QuoteStepRow({ step, state, noSubmission }: { step: Step; state: StateLabel; noSubmission: boolean }) {
   const { before, after, answerCount, inceptionDate, expiryDate } = valuesOf(step);
   const names = Object.keys(after);
   return (
@@ -176,7 +178,7 @@ function QuoteStepRow({ step, state }: { step: Step; state: StateLabel }) {
       </div>
       <p className="proposal-part__text">{QUOTE_PROPOSAL_VIEW_TEXT.noCase}</p>
       <ul className="quote-step__counts">
-        <li>{QUOTE_PROPOSAL_VIEW_TEXT.fromDraft(names.length)}</li>
+        <li>{noSubmission ? QUOTE_PROPOSAL_VIEW_TEXT.fromAnswers(names.length) : QUOTE_PROPOSAL_VIEW_TEXT.fromDraft(names.length)}</li>
         <li>{QUOTE_PROPOSAL_VIEW_TEXT.atDefault(Math.max(0, answerCount - names.length))}</li>
       </ul>
       {(inceptionDate !== undefined || expiryDate !== undefined) && (
@@ -534,7 +536,7 @@ export function QuoteChange({ write, postmanNote = false }: { write: QuoteWrite;
             {step.operation === "quote.adjust" || step.operation === "quote.renew" ? (
               <CaseStepRow step={step} state={stateOf(results.find((result) => result.n === step.n), true)} write={write} />
             ) : (
-              <QuoteStepRow step={step} state={stateOf(results.find((result) => result.n === step.n), true)} />
+              <QuoteStepRow step={step} state={stateOf(results.find((result) => result.n === step.n), true)} noSubmission={write.noSubmission} />
             )}
             {attach !== undefined && <AttachStepRow step={attach} state={stateOf(results.find((result) => result.n === attach.n), write.attachIncluded)} write={write} />}
           </ol>

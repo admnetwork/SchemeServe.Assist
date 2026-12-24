@@ -121,7 +121,7 @@ describe("the job id of useQuoteWrite", () => {
     act(() => result.current.confirm());
     const idOf = (part: string) => fake.calls.filter((call) => call.url.includes(part)).map((call) => header(call.init, "x-ss-correlationid"));
     await waitFor(() => expect(idOf("/quote/")).toEqual([FIRST]));
-    rerender({ quote: { ...QUOTE, submission: { ...QUOTE.submission }, jobId: SECOND } });
+    rerender({ quote: { ...QUOTE, submission: { ...QUOTE.submission! }, jobId: SECOND } });
     await waitFor(() => expect(idOf("/schemes/55")).toContain(SECOND));
     const caseRecord = {
       siteId: 1, agentId: 7, clientId: 700001, schemeId: 55, caseId: 910001, caseRecordId: RECORD_ID, recordType: "First Premium", recordStatus: "Quotation",

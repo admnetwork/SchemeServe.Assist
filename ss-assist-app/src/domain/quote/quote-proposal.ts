@@ -55,6 +55,8 @@ export type NewBusinessInput = {
   openRequestIssues?: number;
   // The attach step. Without it the proposal has step 1 only.
   attach?: AttachChoice;
+  // True for a form with no submission (slice 13 Task 47). It changes the title only.
+  noSubmission?: true;
 };
 
 // readOnly is true for the own login on live (session.ts, openSession). A proposal then has no step.
@@ -68,6 +70,7 @@ export type AfterAnswer = { value: string; source: AnswerSource };
 
 export const QUOTE_PROPOSAL_TEXT = {
   title: "New business from a submission",
+  titleNoSubmission: "New business from your answers",
   openTitle: "Close each open decision before Confirm",
   openReason: (count: number) =>
     `${count} ${count === 1 ? "decision is" : "decisions are"} open. The answers of an open decision are not in the body.`,
@@ -205,7 +208,7 @@ export function buildQuoteProposal(input: NewBusinessInput, session: QuoteSessio
   const key = JSON.stringify([input.body, input.cover, input.clientId ?? null, input.agentId ?? null, input.checkedAt, input.attach ?? null]);
   return {
     id: `quote-new:${input.schemeId}:${hash(key)}`,
-    title: QUOTE_PROPOSAL_TEXT.title,
+    title: input.noSubmission ? QUOTE_PROPOSAL_TEXT.titleNoSubmission : QUOTE_PROPOSAL_TEXT.title,
     environment,
     accountId,
     context: { sources: [], notRead: [] },

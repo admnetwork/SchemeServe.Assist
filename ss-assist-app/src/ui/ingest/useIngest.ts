@@ -73,6 +73,8 @@ import { CLEF_REFUSED_TEXT, clefBody, MAPPING_TEXT, retryUnit, runClef, runMappi
 // page goes to the vision model.
 // The submission, the defaults, and the answers stay in React state only. A Source holds names, ids, and counts only.
 // Nothing here writes to browser storage or to a log.
+// Slice 13 Task 47: "Get quote" starts the manual form with no submission. The submission is then null. The form has no
+// text, no file, and no source row of a submission.
 
 export const INGEST_TEXT = {
   initialiseFailed: "Assist could not read the scheme defaults for new business.",
@@ -164,7 +166,8 @@ export type AdjustmentQuote = {
 // The input of the new business proposal. key identifies the body, as the check result does. adjustment is set for an
 // adjustment only.
 export type QuoteInput = {
-  submission: Submission;
+  // Null for a form with no submission.
+  submission: Submission | null;
   schemeId: number;
   initialise: readonly QuoteAnswer[];
   body: readonly QuoteAnswer[];
@@ -195,14 +198,15 @@ export type StartMode = "model" | "manual" | "request" | ReviewSource;
 // One decision of the review with its row view.
 export type ReviewRow = { decision: Decision; view: DecisionView };
 
+// submission is null for a form with no submission (Get quote).
 export type IngestState =
   | { kind: "empty" }
-  | { kind: "loading"; submission: Submission }
+  | { kind: "loading"; submission: Submission | null }
   // The model job runs. The review opens when it ends.
   | { kind: "mapping"; submission: Submission; progress: MappingProgress }
   // byHand is true when the model step failed, so the person can open the manual form on the same submission.
-  | { kind: "failed"; submission: Submission; text: string; byHand?: boolean }
-  | { kind: "ready"; submission: Submission; loaded: Loaded; review: ReviewSource | null };
+  | { kind: "failed"; submission: Submission | null; text: string; byHand?: boolean }
+  | { kind: "ready"; submission: Submission | null; loaded: Loaded; review: ReviewSource | null };
 
 // The time from the last change to the check by itself: after a choice, a tick, or a date, and after typed text or a
 // number. Typing sends one check after a pause, not one per key. On live each check saves a copy.
@@ -551,7 +555,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   }, [jobs]);
   const clear = useCallback(() => reset(false), [reset]);
   // The id of the submission in the page now, also before the next render. The manual form of the same submission keeps it.
-  const submissionId = useCallback(() => job.current?.jobId, []);
+  // A form with no submission gives none.
+  const withSubmission = useRef(false);
+  const submissionId = useCallback(() => (withSubmission.current ? job.current?.jobId : undefined), []);
 
   // A change of the open scheme clears the form.
   const lastScheme = useRef(schemeId);
@@ -566,13 +572,13 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // The body of the check: the defaults with the person's answers over them.
   const loaded = state.kind === "ready" ? state.loaded : undefined;
   const reviewSource = state.kind === "ready" ? state.review : null;
-  const submissionText = state.kind === "ready" ? state.submission.text : "";
-  const visionPages = state.kind === "ready" ? state.submission.visionPages : undefined;
+  const submissionText = state.kind === "ready" ? (state.submission?.text ?? "") : "";
+  const visionPages = state.kind === "ready" ? state.submission?.visionPages : undefined;
   const today = localDate(new Date());
 
   const quoteType: QuoteType = loaded?.quoteType ?? "FirstPremium";
   // The issues of a quote request (slice 5 Task 22). They need the published set, so they wait for the load.
-  const request = state.kind === "ready" ? state.submission.request : undefined;
+  const request = state.kind === "ready" ? state.submission?.request : undefined;
   const issuesOfRequest: RequestIssue[] = useMemo(
     () => (loaded && request ? requestIssues(request, loaded.set, loaded.adjust?.purpose ?? "new-business", today) : []),
     [loaded, request, today],
@@ -750,10 +756,10 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
 
   // What the new business proposal needs (slice 5 Task 14): the body of the check, the draft, the defaults as Core sent
   // them, and the cover dates that no question asks. Null until the load is done. It stays in memory only.
-  const submission = state.kind === "ready" ? state.submission : null;
+  const submission = state.kind === "ready" ? state.submission : undefined;
   const cover = unmarked?.cover;
   const quote: QuoteInput | null = useMemo(() => {
-    if (!loaded || submission === null) return null;
+    if (!loaded || submission === undefined) return null;
     // A quote request gives its readable cover dates from the body. A date that Assist cannot read is never sent.
     const fromRequest: QuoteInput["cover"] = request ? requestCover(request) : {};
     const dates: QuoteInput["cover"] = { ...fromRequest };
@@ -972,11 +978,13 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // or with quoteType=Renewal for a renewal (slice 5 Task 17),
   // and the answers of the case's latest record, which the open of the case read. The check lays them over the defaults.
   // ownJob is the job of the drop. A start with none, such as the sample, opens one.
+  // With no submission, the start is always that of the manual form.
   const start = useCallback(
-    async (submission: Submission, mode: StartMode = "model", adjust: AdjustTarget | null = null, ownJob?: JobContext) => {
+    async (submission: Submission | null, mode: StartMode = "model", adjust: AdjustTarget | null = null, ownJob?: JobContext) => {
       if (schemeId === undefined) return;
       reset(ownJob !== undefined && ownJob.jobId === job.current?.jobId);
-      job.current = ownJob ?? jobs.open({ browserInputKind: submission.kind, browserInputChars: submission.characters });
+      job.current = ownJob ?? jobs.open(submission === null ? {} : { browserInputKind: submission.kind, browserInputChars: submission.characters });
+      withSubmission.current = submission !== null;
       jobs.update(job.current);
       const { jobId } = job.current;
       const api = clientOf(jobId);
@@ -985,11 +993,11 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       const controller = new AbortController();
       abort.current = controller;
       const readAt = new Date().toISOString();
-      setSources(submissionSources(submission, environment, readAt));
+      setSources(submission === null ? [] : submissionSources(submission, environment, readAt));
       setState({ kind: "loading", submission });
       // The vision calls start now, beside the load, with no click (Nic's decision 4).
       const vision =
-        mode === "model" && wantsVision(submission)
+        mode === "model" && submission !== null && wantsVision(submission)
           ? readUnreadPages({
               send: jobs.send(job.current),
               submission,
@@ -1011,7 +1019,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       };
       try {
         // A quote request starts only for its own kind and case. The drop checks this. Assist never switches the case.
-        const request = submission.request;
+        const request = submission?.request;
         if (request !== undefined && !requestFitsStart(request, adjust === null ? { purpose: "new-business" } : { purpose: adjust.purpose, caseId: adjust.caseId })) {
           return fail(INGEST_TEXT.requestOtherCase);
         }
@@ -1076,7 +1084,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         if (!isCurrent(own)) return;
         if (conventionRows !== null) setConventionRead({ read: conventionRows, readAt: new Date().toISOString() });
         const target: Loaded = { initialise: defaults.data, set: parsed.set, ratingFigures: ratingFigureNames(parsed.set), quoteType, adjust, jobId };
-        if (mode === "model") {
+        if (mode === "model" && submission !== null) {
           let mapped = submission;
           if (vision !== null) {
             const result = await vision;
@@ -1099,11 +1107,11 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
           // The answers of the body go into the draft as they are. A name that the set does not have goes out too, and its
           // issue blocks Confirm until the person leaves it out (Task 22).
           const seeded = new Map<string, DraftAnswer>();
-          for (const item of submission.request?.answers ?? []) withAnswer(seeded, item.questionName, { value: item.value, source: "request" });
+          for (const item of submission?.request?.answers ?? []) withAnswer(seeded, item.questionName, { value: item.value, source: "request" });
           setDraft(seeded);
         }
         // The effect of the check by itself sends the first check.
-        setState({ kind: "ready", submission, loaded: target, review: mode === "manual" || mode === "request" ? null : mode });
+        setState({ kind: "ready", submission, loaded: target, review: typeof mode === "string" || submission === null ? null : mode });
       } catch (error) {
         if (error instanceof StaleSessionError || !isCurrent(own)) return;
         fail(INGEST_TEXT.unexpected);
@@ -1304,6 +1312,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
 
   const startSample = useCallback(() => void start(sampleSubmission(), { mapping: SAMPLE_MAPPING, clef: SAMPLE_CLEF }), [start]);
 
+  // "Get quote" after a Publish (slice 13 Task 47): the manual form for new business, with no submission.
+  const startForm = useCallback(() => void start(null, "manual"), [start]);
+
   // The manual form on the submission of a failed model step, with no model call. The submission keeps its job.
   const startByHand = useCallback(() => {
     if (state.kind === "failed") void start(state.submission, "manual", lastAdjust.current, job.current ?? undefined);
@@ -1315,7 +1326,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // check by itself runs with the new requestId. A failed read shows Try again. A new question set stops the submission,
   // because the rows came from the old set. It writes nothing.
   const readDefaultsAgain = useCallback(
-    async (submission: Submission, target: Loaded, own: number) => {
+    async (submission: Submission | null, target: Loaded, own: number) => {
       if (schemeId === undefined) return;
       // A reply of an open check is not used.
       checkNumber.current += 1;
@@ -1355,7 +1366,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // SchemeServe made the record. Run again is a way to go on after a failure, so the job then stays open.
   const beginWrite = useCallback((): ((made: boolean) => void) => {
     const own = job.current;
-    const canGoOn = state.kind === "ready" && state.submission.kind === "quote-request" && state.loaded.adjust === null;
+    const canGoOn = state.kind === "ready" && state.submission?.kind === "quote-request" && state.loaded.adjust === null;
     return (made) => {
       if (made) jobs.end(own, "confirmed");
       else if (!canGoOn) jobs.end(own, "failed");
@@ -1365,7 +1376,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
 
   // True when the read starts. The caller frees the result only then.
   const runAgain = useCallback((): boolean => {
-    if (state.kind !== "ready" || state.submission.kind !== "quote-request" || state.loaded.adjust !== null || defaultsRead !== null) return false;
+    if (state.kind !== "ready" || state.submission?.kind !== "quote-request" || state.loaded.adjust !== null || defaultsRead !== null) return false;
     writeFailed.current = false;
     void readDefaultsAgain(state.submission, state.loaded, token.current);
     return true;
@@ -1505,6 +1516,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     declinePick,
     undoPick: undoPickOf,
     startSample,
+    startForm,
     startByHand,
     convert,
     jobs,

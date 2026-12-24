@@ -66,7 +66,7 @@ import { ContextPart } from "./ContextPart";
 import { RulesControlProvider, SourceReaderProvider, type RulesControl } from "./parts/source-reader";
 import { Conversation } from "./Conversation";
 import { chatGreetingText, greetingText, NothingRead } from "./EmptyPanels";
-import { LoopFailure, LoopProgress, ProposalView, type SessionItem } from "./Proposal";
+import { GET_QUOTE_TEXT, LoopFailure, LoopProgress, ProposalView, type GetQuote, type SessionItem } from "./Proposal";
 import { readBackFieldLabel } from "./plain-read-back";
 import { QuestionSetTree } from "./QuestionSetTree";
 import type { QuestionSet } from "../domain/question-set/types";
@@ -144,6 +144,7 @@ const CHAT_OPEN_TEXT = {
   build: "A build is open. The chat does not open a scheme, because the build can then be lost.",
   bundle: "A bundle is loaded. The chat does not open a scheme, because the import then closes.",
   submission: "A submission is open. The chat does not open another scheme, because the submission then closes. Use Open or find.",
+  form: "A quote form is open. The chat does not open another scheme, because the form then closes. Use Open or find.",
   endorsements: "An endorsement file is loaded. The chat does not open another scheme, because the file then closes. Use Open or find.",
   openCase: "A case is open. The chat does not open another scheme, because the case then closes. Use Open or find.",
   proposal: (number: number) =>
@@ -692,7 +693,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     if (buildOpen) return CHAT_OPEN_TEXT.build;
     if (importer.state.status !== "empty") return CHAT_OPEN_TEXT.bundle;
     if (cases.openCase) return CHAT_OPEN_TEXT.openCase;
-    if (ingest.state.kind !== "empty") return CHAT_OPEN_TEXT.submission;
+    if (ingest.state.kind !== "empty") return ingest.state.submission === null ? CHAT_OPEN_TEXT.form : CHAT_OPEN_TEXT.submission;
     if (subjectSchemeId !== undefined && endorsementLoader.stateFor(subjectSchemeId).status !== "idle") return CHAT_OPEN_TEXT.endorsements;
     // A draft of the open base, also in a read-only session, where it has no Confirm. Or the proposal that shows, such as one
     // that Assist cannot apply. The proposal of an open and a proposal with a run are finished.
@@ -716,7 +717,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   });
   const submissionNow = (): SubmissionData | undefined => {
     const now = ingest.state;
-    if (now.kind === "empty" || ingest.submissionId() === undefined) return undefined;
+    if (now.kind === "empty" || now.submission === null || ingest.submissionId() === undefined) return undefined;
     const mapping = now.kind === "ready" ? now.review?.mapping : undefined;
     return { submission: now.submission, stage: now.kind, mapping, review: (mapping && ingest.review) ?? undefined, decisions: ingest.reviewRows.map(({ decision }) => decision) };
   };
@@ -1029,13 +1030,13 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     // The submission drop and the manual form, artboard S01. Phase 1 has no proposal. Context lists the submission by
     // its name and size, and the reads of the form by their counts.
     context =
-      ingest.sources.length === 0 && ingest.notRead.length === 0 ? (
+      ingest.state.kind === "empty" ? (
         <ContextPart context={{ sources: [], notRead: [TEXT.noSubmission] }} />
       ) : (
         <>
           <ContextPart context={{ sources: ingest.sources, notRead: ingest.notRead }} />
           {/* The facts review keeps the submission open in Context, with the selected quote marked (slice 5 Task 10). */}
-          {ingest.review !== null && ingest.state.kind === "ready" && <SubmissionSource text={ingest.state.submission.text} marks={ingest.marks} />}
+          {ingest.review !== null && ingest.state.kind === "ready" && ingest.state.submission !== null && <SubmissionSource text={ingest.state.submission.text} marks={ingest.marks} />}
         </>
       );
     proposal = (
@@ -1343,6 +1344,21 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         : undefined;
     // After a publish with an unknown outcome, the person can read the Published set. It is a read, and writes nothing.
     const onReadPublished = shownScheme ? () => void scheme.open({ ...shownScheme, version: "published" }) : undefined;
+    // "Get quote" after a good Publish (slice 13 Task 47). The form uses the open scheme, so the button shows only for it.
+    // The page holds one submission or form, so an open one turns the button off.
+    const formOpen = ingest.state.kind !== "empty";
+    const getQuote: GetQuote | undefined =
+      shownScheme && shownScheme.schemeId === scheme.subject?.schemeId
+        ? {
+            off: compareOff || formOpen,
+            offReason: formOpen ? GET_QUOTE_TEXT.formOpen : undefined,
+            open: () => {
+              if (compareOff || formOpen) return;
+              setFinding(false);
+              if (loop.showIngest()) ingest.startForm();
+            },
+          }
+        : undefined;
     proposal = (
       <ProposalView
         proposal={shownProposal}
@@ -1350,6 +1366,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         session={items}
         onSelect={select}
         readOnly={readOnly}
+        getQuote={getQuote}
         leftOut={leftOut}
         onInclude={(n, included) => loop.setIncluded(proposalId, n, included)}
         onConfirm={onConfirm}

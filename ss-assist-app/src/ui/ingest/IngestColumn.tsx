@@ -24,6 +24,9 @@ import { COVER_KEYS, ID_KEYS, requestNote, type RequestIssue } from "../../domai
 
 export const INGEST_COLUMN_TEXT = {
   title: "Quote from a submission: no proposal open",
+  // A form with no submission, from "Get quote" (slice 13 Task 47).
+  formTitle: "New quote: answer the required questions",
+  removeForm: "Remove the form",
   reading: "Reading the scheme defaults and the question set.",
   extracting: "Reading the facts of the submission with the model.",
   byHand: "Answer the required questions by hand",
@@ -304,6 +307,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
       : rows.map((row: ManualRow, index) => ({ number: index + 1, name: row.name, parts: row.parts }));
   // The write knows whether the session can write (useQuoteWrite). A read-only session is the own login on live.
   const readOnly = quote !== undefined && !quote.writable;
+  const noSubmission = "submission" in state && state.submission === null;
   // The sample is made-up data, and each check on live saves a copy. So no session on live gets the sample.
   const sample = environment !== "live";
   const sources = ingest.sources.length;
@@ -335,7 +339,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
     <article className="proposal manual-form">
       <header className="proposal__header">
         <h1 className="proposal__title" tabIndex={-1}>
-          {INGEST_COLUMN_TEXT.title}
+          {noSubmission ? INGEST_COLUMN_TEXT.formTitle : INGEST_COLUMN_TEXT.title}
         </h1>
         <LoopStrip stages={stages} />
       </header>
@@ -355,7 +359,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
       ) : (
         <>
           <Part n={2} title="Action" subtitle={review !== null ? "facts, decisions and the validation check" : "required questions and the validation check"}>
-            {"submission" in state && <UnreadPagesNote pages={state.submission.unreadPages} reads={ingest.pageReads} />}
+            {"submission" in state && <UnreadPagesNote pages={state.submission?.unreadPages} reads={ingest.pageReads} />}
             {(state.kind === "loading" || state.kind === "mapping") && (
               // One line for both states, so the time counts from the drop to the end of the mapping.
               <WorkingLine text={state.kind === "loading" ? INGEST_COLUMN_TEXT.reading : progressText(state.progress)} />
@@ -382,7 +386,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
             )}
             {state.kind === "ready" && review === null && (
               <>
-                {state.submission.request !== undefined && <p className="proposal-part__text">{requestNote(state.submission.request)}</p>}
+                {state.submission?.request !== undefined && <p className="proposal-part__text">{requestNote(state.submission.request)}</p>}
                 <RequestIssues ingest={ingest} />
                 <h3 className="manual-form__heading">{INGEST_COLUMN_TEXT.decisions}</h3>
                 {rows.length === 0 ? (
@@ -421,14 +425,14 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
             )}
             {/* The quote run reads this submission's answers, so Remove waits until the run ends. */}
             <button type="button" className="small-button" disabled={quote?.progress?.kind === "running"} onClick={ingest.clear}>
-              {INGEST_COLUMN_TEXT.remove}
+              {noSubmission ? INGEST_COLUMN_TEXT.removeForm : INGEST_COLUMN_TEXT.remove}
             </button>
           </Part>
           <Part n={3} title="Change" subtitle={quote?.confirmed ? "what was signed off" : "the exact thing to sign off"}>
             {quote === undefined || readOnly ? (
               <p className="proposal-part__text">{INGEST_COLUMN_TEXT.noWrite}</p>
             ) : state.kind === "ready" ? (
-              <QuoteChange write={quote} postmanNote={state.submission.kind === "quote-request"} />
+              <QuoteChange write={quote} postmanNote={state.submission?.kind === "quote-request"} />
             ) : (
               <p className="proposal-part__text">{INGEST_COLUMN_TEXT.waiting}</p>
             )}

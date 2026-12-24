@@ -193,7 +193,8 @@ async function answerForm() {
 
 function backToPublish() {
   fireEvent.click(screen.getByRole("button", { name: /History/ }));
-  fireEvent.click(screen.getByRole("button", { name: new RegExp(REQUEST) }));
+  const list = within(screen.getByRole("list", { name: "Proposals of this session" }));
+  fireEvent.click(list.getByRole("button", { name: new RegExp(REQUEST) }));
 }
 
 beforeEach(() => {
@@ -296,6 +297,14 @@ describe("Get quote after a Publish", { timeout: TIME_LIMIT }, () => {
     expect(panel().getByText("From the submission and your decisions: 1 answer")).toBeTruthy();
     expect(panel().getByRole("button", { name: "Confirm 2 changes on dev" })).toBeTruthy();
     expect(panel().getByRole("button", { name: "Remove the submission" })).toBeTruthy();
+  });
+
+  it("says why the form did not open, and offers to remove it", async () => {
+    await publish(server({ [`${DEV}/quote/schemes/${SCHEME_ID}:initialise`]: () => json(500, {}) }));
+    fireEvent.click(getQuote()!);
+    expect((await panel().findByRole("alert")).textContent).toContain("Assist could not read the scheme defaults for new business.");
+    expect(panel().queryByRole("button", { name: "Answer the required questions by hand" })).toBeNull();
+    expect(panel().getByRole("button", { name: "Remove the form" })).toBeTruthy();
   });
 
   it("is off with a reason while a form is open, and the answers of that form stay", async () => {

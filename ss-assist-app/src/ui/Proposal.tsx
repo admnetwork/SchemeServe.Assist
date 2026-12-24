@@ -33,6 +33,8 @@ import { WorkingLine } from "./parts/WorkingLine";
 // One earlier or current proposal in the "This session" strip.
 export type SessionItem = { id: string; number: number; title: string };
 
+export type GetQuote = { open: () => void; off: boolean; offReason?: string };
+
 type ProposalViewProps = {
   proposal: Proposal;
   number: number;
@@ -53,6 +55,9 @@ type ProposalViewProps = {
   // Opens the Published version of the scheme. Part 4 offers it when a publish step is "failed" or its outcome is unknown,
   // because the Published set may not be what the person expects. It only reads.
   onReadPublished?: () => void;
+  // "Get quote" of part 4 (slice 13 Task 47). It shows only when the read-back of a publish step passed, in a session that
+  // can write. It opens a form and writes nothing. off is true while it cannot open one. offReason says why.
+  getQuote?: GetQuote;
   // A reason that blocks Confirm for now, such as another run that is going. It applies after the issue checks.
   waitReason?: string;
   // The plain words of a scheme edit. With them and Debug off, the view shows the change in plain words, as design
@@ -382,6 +387,7 @@ export function ProposalView({
   progress,
   onLoadAgain,
   onReadPublished,
+  getQuote,
   waitReason,
   plain,
   coverage,
@@ -472,6 +478,9 @@ export function ProposalView({
     progress.run.result.steps.some(
       (item) => (item.state === "outcome unknown" || item.state === "failed") && stepByN.get(item.n)?.operation === "question-set.publish",
     );
+  const publishPassed =
+    progress?.kind === "finished" &&
+    progress.run.result.steps.some((item) => item.state === "done" && item.check === "matches" && stepByN.get(item.n)?.operation === "question-set.publish");
   const dependsOnLeftOut = (step: Step) =>
     (step.dependsOn ?? []).some((n) => {
       const other = stepByN.get(n);
@@ -615,6 +624,7 @@ export function ProposalView({
                 {READ_PUBLISHED}
               </button>
             )}
+            {publishPassed && !readOnly && getQuote && <GetQuoteButton {...getQuote} />}
           </>
         )}
       </Part>
@@ -661,6 +671,27 @@ function CoverageSection({ coverage }: { coverage: PlainCoverage }) {
 
 const APPLYING = "Assist is applying the change.";
 export const READ_PUBLISHED = "Read the published set";
+
+export const GET_QUOTE_TEXT = {
+  button: "Get quote",
+  formOpen: "A submission or a form is open. Remove it before you start a new quote.",
+} as const;
+
+function GetQuoteButton({ open, off, offReason }: GetQuote) {
+  const reasonId = useId();
+  return (
+    <>
+      <button type="button" className="small-button" disabled={off} aria-describedby={offReason === undefined ? undefined : reasonId} onClick={open}>
+        {GET_QUOTE_TEXT.button}
+      </button>
+      {offReason !== undefined && (
+        <p id={reasonId} className="proposal-part__text">
+          {offReason}
+        </p>
+      )}
+    </>
+  );
+}
 
 // The plain words of a read-back result.
 const CHECK_LABEL: Readonly<Record<NonNullable<StepResult["check"]>, string>> = {

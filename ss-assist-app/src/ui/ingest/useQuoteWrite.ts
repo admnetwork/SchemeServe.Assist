@@ -57,6 +57,7 @@ import type { Ingest } from "./useIngest";
 // reads above do not run again, and the picks stay. It frees the proposal, and useIngest reads :initialise again and
 // runs the check. The new proposal needs a new Confirm. One line keeps the previous run, in React state only. A new
 // submission clears it.
+// Slice 13 Task 47: a form with no submission has step 1 only. There is no file, so there is no attach step.
 
 export const QUOTE_WRITE_TEXT = {
   agentsFailed: "Assist could not read the agents.",
@@ -218,11 +219,13 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
   const submission = quote?.submission ?? null;
   const schemeId = quote?.schemeId;
 
-  // A new submission, or none, starts again: no pick and no confirmed proposal.
-  const lastSubmission = useRef(submission);
+  // A new submission, a new form with no submission, or none, starts again: no pick and no confirmed proposal. The job
+  // identifies a form with no submission.
+  const subject = submission ?? (quote === null ? null : (quote.jobId ?? "form"));
+  const lastSubject = useRef(subject);
   useEffect(() => {
-    if (lastSubmission.current === submission) return;
-    lastSubmission.current = submission;
+    if (lastSubject.current === subject) return;
+    lastSubject.current = subject;
     agentRequest.current += 1;
     clientPrefillRequest.current += 1;
     agentPrefillRequest.current += 1;
@@ -238,7 +241,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     setDateSet(null);
     setPreviousRun(null);
     autoSearched.current = null;
-  }, [submission]);
+  }, [subject, submission]);
 
   // The reads of the ClientId and the AgentId of a new business quote request. This effect comes after the reset above,
   // so the reset of the same submission does not clear the picks. Each read runs once for each submission.
@@ -420,6 +423,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     else if (proposed !== null) value.newClient = proposed;
     if (agent !== null) value.agentId = agent.agentId;
     if (attach !== undefined) value.attach = attach;
+    if (quote.submission === null) value.noSubmission = true;
     return { kind: "quote", input: value };
   }, [quote, check, client, agent, file, visible, effectiveDate, proposed, prefillReading]);
 
@@ -535,6 +539,8 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     input: confirmed?.input ?? input,
     // What the proposal makes. For an adjustment or a renewal of the open case, the picks do not show.
     purpose,
+    // True for a form with no submission.
+    noSubmission: quote !== null && quote.submission === null,
     // An adjustment of the open case. Then the effective date control shows.
     adjustment: purpose === "adjustment",
     effectiveDate: confirmed?.input.kind === "adjustment" ? confirmed.input.input.effectiveDate : effectiveDate,

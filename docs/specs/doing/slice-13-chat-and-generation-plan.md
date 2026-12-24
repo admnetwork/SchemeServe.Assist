@@ -1207,6 +1207,11 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] The proposal has no attach step and no empty file. `Confirm` creates the case.
 - [ ] A form that starts from a submission works as before.
 
+**Decisions:**
+- The page holds one submission or form at a time. While one is open, the button is off and a line gives the reason.
+- The button shows only while the scheme of the proposal is the open scheme.
+- Known limit: the button shows only in the result of a scheme edit. "Continue" of a stopped write and the import of a bundle can also publish, and they do not show it.
+
 **Verification:**
 - [ ] The ingest, quote, and result tests pass.
 - [ ] Manual check: Nic publishes a scheme on dev and creates a quote.
