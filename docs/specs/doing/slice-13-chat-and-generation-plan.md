@@ -682,13 +682,13 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** Spec [Where the notes live](slice-13-chat-and-generation.md#where-the-notes-live). Add `src/domain/notes/`: the note, its item key, and the conversion to the lookup and back.
 
 **Acceptance criteria:**
-- [ ] A round trip gives the same notes, with 16,000 characters, line ends, quotes, and letters outside ASCII.
-- [ ] A lookup with other columns, a duplicate key, or an unknown kind gives a clear refusal and no partial notes.
-- [ ] A note whose item is gone stays in the table. A rename of a system id gives the new key.
+- [x] A round trip gives the same notes, with 16,000 characters, line ends, quotes, and letters outside ASCII.
+- [x] A lookup with other columns, a duplicate key, or an unknown kind gives a clear refusal and no partial notes.
+- [x] A note whose item is gone stays in the table. A rename of a system id gives the new key.
 
 **Verification:**
-- [ ] `src/domain/notes/*.test.ts` passes.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `src/domain/notes/*.test.ts` passes.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** None
 
@@ -706,6 +706,10 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] The save reads first, stops when the row changed, writes the whole table, and reads it back.
 - [ ] An unknown outcome gives a read before any second write. A failed save offers the full table as a file.
 - [ ] The first save creates the lookup. Two lookups with the name give the lowest id and a warning.
+- [ ] A lookup with the right name and wrong columns gives a refusal. Assist does not make a second lookup.
+- [ ] The conflict check uses `noteOf`. A save on a question or a page needs a question set that was read.
+- [ ] The CSV file that Assist offers has quotes around each cell.
+- [ ] The probe on dev has a cell with 4,000 characters, an emoji, `\r\n`, and spaces at the end. It has a cell with an ISO time, one with `/Date(1)/`, and one that starts with `'=`. It also shows the type name that Core sends back.
 
 **Verification:**
 - [ ] The client tests pass with a fake Core.
@@ -727,6 +731,8 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] The person dictates and edits a note on a rule, then presses `Confirm`. The rule shows it after the read-back.
 - [ ] A conflict shows both texts. The person picks what to keep, then presses `Confirm` again.
 - [ ] The editor warns that a note must hold no client data.
+- [ ] The editor finds the note with `noteOf`, so it shows the text that a save replaces.
+- [ ] A new or a duplicated question with the system id of an old note shows a warning before the save.
 
 **Verification:**
 - [ ] The editor tests pass.
@@ -748,6 +754,8 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] "Why does this scheme refer X?" gives the rule as a fact. The note shows as the words of its author, with the name and the date.
 - [ ] A draft opens the note editor. The chat cannot save it.
 - [ ] With no note, the chat says that no reason is recorded. It marks any reason of its own as a reading by the model.
+- [ ] When `renameNotes` gives problems, Assist waits for the decision of the person. Until then, it saves no question set and no notes.
+- [ ] After an unknown outcome of a rename, Assist reads the notes before it tries again. A second run of a swap changes the names back.
 
 **Verification:**
 - [ ] The tool tests pass.
