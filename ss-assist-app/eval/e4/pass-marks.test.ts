@@ -51,6 +51,18 @@ describe("judgePassMarks", () => {
     expect(statesAfter((set) => void (set.questionPages[1]!.questions = set.questionPages[1]!.questions.filter(({ formName }) => formName !== "FQ12")))).toEqual({ missing: "fail", required: "fail" });
   });
 
+  it("asks a person to judge the reason of a missing question, and counts the question in no other mark", () => {
+    const without = (set: QuestionSet) => void (set.questionPages[1]!.questions = set.questionPages[1]!.questions.filter(({ formName }) => formName !== "FQ12"));
+    const set = perfectBuild();
+    without(set);
+    const score = scoreKey(set, PERFECT_REASONS);
+    const statement = "The section does not say who the question is about.";
+    const [missing] = score.missingWithoutReason;
+    const explained = { ...score, missingWithoutReason: [], missingWithReason: [{ ...missing!, statement }] };
+    const open = judgePassMarks(explained, RUN).filter(({ state }) => state !== "pass");
+    expect(open).toMatchObject([{ id: "reasons", state: "to-check", found: 1, about: ["Q12"] }]);
+  });
+
   it("separates a condition that is not there from one that hides a question", () => {
     const drop = (set: QuestionSet) => {
       for (const page of set.questionPages) page.questionTriggers = page.questionTriggers.filter(({ targetQuestion }) => targetQuestion !== "FP30");
