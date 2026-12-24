@@ -223,6 +223,15 @@ describe("open_scheme", () => {
     expect(used).toEqual([]);
   });
 
+  it("reads and opens nothing for the scheme and the version that are open, also with a proposal that waits", async () => {
+    const { ports: given, used } = ports();
+    const scheme = { schemeId: 12, name: "Synthetic motor", version: "saved" } as const;
+    const state = { ...STATE, scheme, openBlocked: "Proposal 2 is not confirmed." };
+    expect(await runCall(call("open_scheme", { schemeId: 12 }), state, given)).toMatchObject({ state: "done", line: "Opened scheme 12" });
+    expect(used).toEqual([]);
+    expect(await runCall(call("open_scheme", { schemeId: 12, version: "published" }), state, given)).toMatchObject({ state: "refused" });
+  });
+
   it("opens the Published version when the call asks for it", async () => {
     const { ports: given, used } = ports();
     await runCall(call("open_scheme", { schemeId: 12, version: "published" }), STATE, given);

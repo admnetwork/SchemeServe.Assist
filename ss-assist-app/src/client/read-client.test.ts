@@ -109,7 +109,8 @@ const CALLS: Record<string, unknown> = {
   read_question_set: {},
 };
 // Scheme 12 is open, for the tools that read the open scheme.
-const STATE: ChatState = { environment: "dev", scheme: { schemeId: 12, name: "Synthetic motor", version: "saved" } };
+// Another scheme than the one of open_scheme, because a call for the scheme that is open sends nothing.
+const STATE: ChatState = { environment: "dev", scheme: { schemeId: 13, name: "Synthetic marine", version: "saved" } };
 
 describe("the read client", () => {
   it("has get only", () => {
