@@ -226,13 +226,13 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** Add `Model.chat` to the adapter. It sends the messages, the tool list, and the effort, and gives the text parts, the tool calls, and the end. It sends no output cap. It reports one usage record when the stream ends, fails, or stops.
 
 **Acceptance criteria:**
-- [ ] Text, one call, several calls, and a cut stream each give the right typed result. A broken tool call gives `bad-reply`.
-- [ ] An abort by the browser stops the read of the stream, and the report still goes out.
-- [ ] The existing `run` method and its tests do not change.
+- [x] Text, one call, several calls, and a cut stream each give the right typed result. A broken tool call gives `bad-reply`.
+- [x] An abort by the browser stops the read of the stream, and the report still goes out.
+- [x] The existing `run` method and its tests do not change.
 
 **Verification:**
-- [ ] `model.test.ts` covers each case with a fake stream, by the shape that Task 5 recorded.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `model.test.ts` covers each case with a fake stream, by the shape that Task 5 recorded.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 5
 
@@ -250,6 +250,8 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] The reply streams through the UI Worker. The usage event has the tokens and the duration of the whole stream.
 - [ ] A rate limit, a time limit, and a failure during the stream each give a clear error kind to the browser.
 - [ ] The Worker logs no text of the conversation.
+- [ ] When the browser leaves, the model call stops, and the usage event still goes out.
+- [ ] The browser can tell a time limit and a cut reply apart from the other errors, so that it can offer Fast.
 
 **Verification:**
 - [ ] `chat.test.ts` and the usage tests pass.
