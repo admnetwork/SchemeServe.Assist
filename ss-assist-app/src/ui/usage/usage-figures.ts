@@ -17,7 +17,10 @@ export const FIGURE_LABELS: Readonly<Record<FigureName, string>> = {
   modelCallsWithNoNeurons: "Model calls with no neurons",
   conversionsWithNoNeurons: "Conversions with no neurons",
   jobsWithNoModelCall: "Ingestion jobs with no model call",
+  model: "Model",
   workflow: "Workflow",
+  jobsWithBrowserSize: "Jobs with a size from the browser",
+  jobsWithUnpricedCalls: "Jobs with a model call of unknown cost",
   outcome: "Outcome",
   callRows: "Call records",
   browserEvents: "Calls that the browser counted",
@@ -51,14 +54,17 @@ export function markText(name: FigureName, rateDate: string): string {
   return parts.join(", ");
 }
 
+// The digits of a small value. A value that is not zero then never shows as zero.
+const SMALL: Intl.NumberFormatOptions = { maximumSignificantDigits: 3 };
+
 // A null figure is not known. It is never zero.
 export function countText(value: number | null): string {
-  return value === null ? NOT_KNOWN : value.toLocaleString("en-GB", { maximumFractionDigits: 1 });
+  return value === null ? NOT_KNOWN : value.toLocaleString("en-GB", value > 0 && value < 0.1 ? SMALL : { maximumFractionDigits: 1 });
 }
 
-// A cost below one cent keeps 3 significant digits, so that a small cost never shows as zero.
+// A cost below one cent keeps 3 significant digits, by the rule of SMALL.
 export function usdText(value: number | null): string {
   if (value === null) return NOT_KNOWN;
-  const digits: Intl.NumberFormatOptions = value !== 0 && value < 0.01 ? { maximumSignificantDigits: 3 } : { minimumFractionDigits: 2, maximumFractionDigits: 4 };
+  const digits: Intl.NumberFormatOptions = value > 0 && value < 0.01 ? SMALL : { minimumFractionDigits: 2, maximumFractionDigits: 4 };
   return `$${value.toLocaleString("en-US", digits)}`;
 }

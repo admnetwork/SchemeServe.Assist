@@ -1,7 +1,7 @@
 import { USAGE_PATH_PREFIX } from "./arden-record";
 import type { CoreRecord } from "./core-record";
 import { WORKFLOWS, type BrowserInputKind, type ConversionEvent, type JobOutcome, type JobSummaryEvent, type ModelCallEvent, type UsageEvent, type Workflow } from "./event";
-import { RATES, USD_PER_1000_NEURONS } from "./rates";
+import { RATES, USD_PER_1000_NEURONS, type RatedModel } from "./rates";
 
 // The tables of the usage page (docs/specs/doing/slice-14-usage-cost-logging.md, The usage page, steps 6 and 8).
 // Pure code: the caller reads the rows and checks them. The rows come from the Arden of one environment.
@@ -28,8 +28,12 @@ export const FIGURE_MARKS = {
   modelCallsWithNoNeurons: { class: "cloudflare-ai", source: "measured" },
   conversionsWithNoNeurons: { class: "cloudflare-ai", source: "measured" },
   jobsWithNoModelCall: { class: null, source: "browser" },
+  model: { class: null, source: "measured" },
   // The source is workflowSource of the job. The workflow of a site row is measured for its calls.
   workflow: { class: null, source: "in-result" },
+  // The counts of jobs beside a distribution.
+  jobsWithBrowserSize: { class: null, source: "browser" },
+  jobsWithUnpricedCalls: { class: null, source: "browser" },
   outcome: { class: null, source: "browser" },
   callRows: { class: null, source: "measured" },
   browserEvents: { class: null, source: "browser" },
@@ -69,6 +73,10 @@ export type CallFigures = {
   modelCallsWithNoNeurons: number;
   conversionsWithNoNeurons: number;
 };
+
+// The figures of a group of model calls, by the rules of CallFigures. No conversion is in them.
+export type ModelFigures = Omit<CallFigures, "conversions" | "conversionsWithNoNeurons">;
+export type ModelRow = { model: RatedModel } & ModelFigures;
 
 // jobs includes the jobs that are not complete. A job counts once, under its own workflow. A call counts under the
 // workflow of the call, also when it has no job or when its job is not complete.
@@ -138,6 +146,15 @@ export type Distribution = {
 };
 
 export type UsageReport = {
+  // The cost of each model that has a call, in the order of the rate table. A person compares these neurons with the
+  // Workers AI dashboard (spec, Success criteria, item 10).
+  models: {
+    rows: ModelRow[];
+    // The figures of all the model calls, over every site of the report.
+    total: ModelFigures;
+    // The conversions of the report. They are not in the rows or in the total, because their cost is not known.
+    conversions: number;
+  };
   siteWorkflows: SiteWorkflowRow[];
   // The complete jobs only.
   jobs: JobRow[];
@@ -197,6 +214,7 @@ export function usageReport({ events, core }: UsageReportInput): UsageReport {
   const withModelCall = ingestionJobs.filter((job) => job.modelCalls > 0);
   const eventRateDates = [...new Set(calls.map((call) => call.rates))].sort();
   return {
+    models: modelTable(calls),
     siteWorkflows: siteWorkflowRows(calls, complete, notComplete),
     jobs: complete,
     jobsNotComplete: notComplete,
@@ -316,6 +334,21 @@ function figuresOf(calls: readonly CallEvent[]): CallFigures {
     modelCallsWithNoNeurons: modelCalls.filter((call) => call.neurons === undefined).length,
     conversionsWithNoNeurons: conversions.filter((call) => call.neurons === undefined).length,
   };
+}
+
+function modelFiguresOf(calls: readonly ModelCallEvent[]): ModelFigures {
+  const { modelCalls, tokensIn, tokensOut, neurons, usdEstimate, modelCallsWithNoNeurons } = figuresOf(calls);
+  return { modelCalls, tokensIn, tokensOut, neurons, usdEstimate, modelCallsWithNoNeurons };
+}
+
+function modelTable(calls: readonly CallEvent[]): UsageReport["models"] {
+  const modelCalls = calls.filter((call) => call.kind === "model-call");
+  // The event check accepts only a model of the rate table, so each call is in a row.
+  const rows = (Object.keys(RATES.models) as RatedModel[]).flatMap((model) => {
+    const ofModel = modelCalls.filter((call) => call.model === model);
+    return ofModel.length === 0 ? [] : [{ model, ...modelFiguresOf(ofModel) }];
+  });
+  return { rows, total: modelFiguresOf(modelCalls), conversions: calls.length - modelCalls.length };
 }
 
 function sum(values: readonly number[]): number {

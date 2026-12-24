@@ -20,7 +20,7 @@ const SIGN_IN = "SchemeServe did not accept your sign-in. Sign in again, then do
 
 const FAILURE_TEXT: Readonly<Record<FailureKind, string>> = {
   network: "Assist could not connect to SchemeServe.",
-  timeout: `SchemeServe did not answer in ${WRITE_TIMEOUT_MS / 1000} seconds. Try again later, or choose one site.`,
+  timeout: `SchemeServe did not answer in ${WRITE_TIMEOUT_MS / 1000} seconds. Try again later.`,
   "bad-json": "SchemeServe sent an answer that Assist cannot read.",
   http: "SchemeServe refused the search.",
   "bad-query": "The period, the site, or a job id is not valid, so Assist sent no search.",
@@ -33,9 +33,12 @@ const FAILURE_TEXT: Readonly<Record<FailureKind, string>> = {
   "bad-path": NOT_SENT,
   "auth-route": NOT_SENT,
   "read-only": NOT_SENT,
-  stopped: "The search stopped.",
+  stopped: "The search stopped, because the session ended or changed.",
   unexpected: "Assist stopped because of an unexpected error.",
 };
+
+// A search of one site gives fewer rows. The Core search has no site.
+const ONE_SITE = " You can also choose one site.";
 
 type Failure = LogFailure | { ok: false; kind: "unexpected" };
 
@@ -147,9 +150,8 @@ export function useUsageReport({ session, fetch, onSessionEnded }: UsageReportOp
         const read = await safeRead(() => searchUsage(api, { ...query, from: day, to: day }, isCurrent));
         if (!isLast()) return;
         if (!read.ok) {
-          if (read.kind === "stopped") return;
           if (read.kind === "session-ended" || read.kind === "signed-out") return ended.current();
-          return change({ status: "failed", reason: `The read stopped at ${day}. ${failureText(read)}` });
+          return change({ status: "failed", reason: `The read stopped at ${day}. ${failureText(read)}${read.kind === "timeout" && query.siteId === undefined ? ONE_SITE : ""}` });
         }
         for (const event of read.rows) events.push(event);
         gaps.push(...read.gaps);
@@ -161,7 +163,8 @@ export function useUsageReport({ session, fetch, onSessionEnded }: UsageReportOp
     [api, now, begin, change],
   );
 
-  // Reads the Core records of each listed job that is not counted yet. A failure keeps the groups that are complete.
+  // Reads the Core records of each listed job that is not counted yet. During the count only the progress changes, so the
+  // report stays the same. The figures show when the count ends, fails, or stops. Each complete group then counts.
   const countCore = useCallback(async () => {
     const ready = now();
     if (ready.status !== "ready" || ready.core.run.status === "reading") return;
@@ -169,20 +172,19 @@ export function useUsageReport({ session, fetch, onSessionEnded }: UsageReportOp
     const left = ready.jobIds.filter((id) => !counted.has(id));
     if (left.length === 0) return;
     const { isLast, isCurrent } = begin();
-    // The search also covers the day after the period, so that a job that crosses midnight is whole.
-    const period = { from: ready.query.from, to: shiftDay(ready.query.to, 1) };
+    // The search also covers the day before and the day after the period, so that a job that crosses midnight is whole.
+    const period = { from: shiftDay(ready.query.from, -1), to: shiftDay(ready.query.to, 1) };
     let core: CoreCount = { ...ready.core, gaps: [] };
-    const set = (next: CoreCount["run"]) => change({ ...ready, core: { ...core, run: next } });
+    const end = (run: CoreCount["run"]) => change({ ...ready, core: { ...core, run } });
 
     for (let start = 0; start < left.length; start += JOB_GROUP_SIZE) {
-      set({ status: "reading", done: start, total: left.length });
+      change({ ...ready, core: { ...ready.core, gaps: [], run: { status: "reading", done: start, total: left.length } } });
       const jobIds = left.slice(start, start + JOB_GROUP_SIZE);
       const read = await safeRead(() => searchCoreRecords(api, { ...period, jobIds }, isCurrent));
       if (!isLast()) return;
       if (!read.ok) {
-        if (read.kind === "stopped") return;
         if (read.kind === "session-ended" || read.kind === "signed-out") return ended.current();
-        return set({ status: "failed", reason: failureText(read) });
+        return end({ status: "failed", reason: failureText(read) });
       }
       core =
         read.gaps.length > 0
@@ -194,7 +196,7 @@ export function useUsageReport({ session, fetch, onSessionEnded }: UsageReportOp
               unmatched: core.unmatched + read.unmatched,
             };
     }
-    set({ status: "done" });
+    end({ status: "done" });
   }, [api, now, begin, change]);
 
   const events = state.status === "ready" ? state.events : undefined;

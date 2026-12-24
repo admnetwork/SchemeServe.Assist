@@ -1,9 +1,9 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { memo, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { FetchLike } from "../../client/auth";
 import { isAdmSuperUser } from "../../client/claims";
 import type { LogGap } from "../../client/logs";
 import type { Session } from "../../client/session";
-import type { CallFigures, CoreFigures, Distribution, FigureName, FigureSource, IngestionJobRow, JobNotCompleteRow, JobRow, SiteWorkflowRow, SourcedNumber, UsageReport } from "../../domain/usage/report";
+import type { CallFigures, CoreFigures, Distribution, FigureName, FigureSource, IngestionJobRow, JobNotCompleteRow, JobRow, ModelFigures, ModelRow, SiteWorkflowRow, SourcedNumber, UsageReport } from "../../domain/usage/report";
 import { EnvTag } from "../EnvTag";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
@@ -21,13 +21,18 @@ export const USAGE_TEXT = {
   lead: "This page shows the cost of the model calls of Assist, and the load of each job on Core. It writes nothing.",
   period: `Each day is a UTC day. The page reads one day at a time, and at most ${MAX_PERIOD_DAYS} days.`,
   empty: "There are no usage records in this period.",
+  noneRead: "The page could read no usage record of this period, so the cost is not known.",
+  statusNotWhole: "The read is not whole. The page gives the reason.",
   notWhole: "The read is not whole. The true cost can be higher than the figures.",
   notComplete: "More than 1 job in 100 is not complete. Do not use this period to set a price before you know the cause.",
   marks:
     "The head of each column gives the class and the source of its figure. The site, the user, and the times are measured. The browser makes each job id.",
   noNeurons: "A call with no neurons has no known cost, so the cost leaves it out. A conversion never has neurons.",
+  models: "Cost for each model",
+  modelsNote: "The total is over each site of the report.",
+  noModels: "No model call is in this period.",
   siteWorkflows: "Cost for each site and workflow",
-  siteWorkflowsNote: "A call with no job is in this table only. The workflow of a call is measured. The browser reports the workflow of a job with no call.",
+  siteWorkflowsNote: "A call with no job is not in the tables of jobs. The workflow of a call is measured. The browser reports the workflow of a job with no call.",
   jobs: "Complete jobs",
   noJobs: "No job of this period is complete.",
   distributions: "Ingestion cost distributions",
@@ -39,7 +44,7 @@ export const USAGE_TEXT = {
     "The count of mapping units is approximate. It is the count of mapping calls that passed. It leaves out a unit that failed, and it can count a unit twice after a new try.",
   notCompleteJobs: "Jobs that are not complete",
   notCompleteNote:
-    "The complete jobs and the ingestion figures leave these jobs out. The cost for each site and workflow includes their calls. A job that still runs, or that crosses the start or the end of the period, can also show here.",
+    "The complete jobs and the ingestion figures leave these jobs out. The cost for each model, and for each site and workflow, includes their calls. A job that still runs, or that crosses the start or the end of the period, can also show here.",
   core: "Load on Core",
   count: "Count Core calls",
   coreNote:
@@ -90,7 +95,7 @@ function UsageReads(props: UsagePageProps) {
 function PeriodForm({ onSearch }: { onSearch: (query: UsageReady["query"]) => void }) {
   const id = useId();
   const [fields, setFields] = useState(() => ({ ...defaultPeriod(new Date()), site: "" }));
-  const check = checkPeriod(fields);
+  const check = checkPeriod(fields, new Date());
   const reasonId = `${id}-reason`;
   const input = (name: keyof typeof fields, label: string, field: "period" | "site") => {
     const wrong = !check.ok && check.field === field;
@@ -140,6 +145,10 @@ function PeriodForm({ onSearch }: { onSearch: (query: UsageReady["query"]) => vo
   );
 }
 
+function isWhole({ gaps, unmatched }: UsageReady): boolean {
+  return gaps.length === 0 && unmatched === 0;
+}
+
 function readText(state: UsageState): string {
   switch (state.status) {
     case "idle":
@@ -148,8 +157,10 @@ function readText(state: UsageState): string {
       return `Assist is reading the usage records of ${plural(state.total, "day", "days")}.`;
     case "failed":
       return state.reason;
-    case "ready":
-      return `Assist read ${plural(state.events.length, "usage record", "usage records")} of ${plural(state.days, "day", "days")}.`;
+    case "ready": {
+      const text = `Assist read ${plural(state.events.length, "usage record", "usage records")} of ${plural(state.days, "day", "days")}.`;
+      return isWhole(state) ? text : `${text} ${USAGE_TEXT.statusNotWhole}`;
+    }
   }
 }
 
@@ -172,7 +183,7 @@ function gapText({ from, reason, received, total }: LogGap): string {
 
 function ReportView({ ready, report, onCount }: { ready: UsageReady; report: UsageReport; onCount: () => void }) {
   const { query, unmatched, gaps } = ready;
-  const { rates, ingestion } = report;
+  const { rates } = report;
   const jobs = report.jobs.length + report.jobsNotComplete.length;
   const site = query.siteId === undefined ? "every site" : `site ${query.siteId}`;
   return (
@@ -204,7 +215,7 @@ function ReportView({ ready, report, onCount }: { ready: UsageReady; report: Usa
           </p>
         )}
         {ready.events.length === 0 ? (
-          <p className="proposal-part__text">{USAGE_TEXT.empty}</p>
+          <p className="proposal-part__text">{isWhole(ready) ? USAGE_TEXT.empty : USAGE_TEXT.noneRead}</p>
         ) : (
           <>
             <p className="compare__note">{USAGE_TEXT.marks}</p>
@@ -216,39 +227,76 @@ function ReportView({ ready, report, onCount }: { ready: UsageReady; report: Usa
       </section>
       {ready.events.length > 0 && (
         <>
-          <TablePart title={USAGE_TEXT.siteWorkflows} note={USAGE_TEXT.siteWorkflowsNote} columns={siteColumns(rates.priceDate)} rows={report.siteWorkflows} keyOf={(row) => `${row.siteId}|${row.workflow}`} />
+          <CostTables report={report} />
           {ready.jobIds.length > 0 && <CorePart core={ready.core} jobs={ready.jobIds.length} onCount={onCount} />}
-          <TablePart title={USAGE_TEXT.jobs} columns={jobColumns(rates.priceDate)} rows={report.jobs} keyOf={jobKey} empty={USAGE_TEXT.noJobs} />
-          <TablePart
-            title={USAGE_TEXT.notCompleteJobs}
-            note={USAGE_TEXT.notCompleteNote}
-            columns={notCompleteColumns(rates.priceDate)}
-            rows={report.jobsNotComplete}
-            keyOf={jobKey}
-            empty="Each job of this period is complete."
-          />
-          <TablePart
-            title={USAGE_TEXT.distributions}
-            note={USAGE_TEXT.distributionsNote}
-            columns={distributionColumns(rates.priceDate)}
-            rows={ingestion.jobs.length === 0 ? [] : distributionRows(ingestion)}
-            keyOf={(row) => row.figure}
-            empty={USAGE_TEXT.noIngestion}
-          >
-            {ingestion.jobsWithNoModelCall > 0 && (
-              <p className="compare__note">
-                {plural(ingestion.jobsWithNoModelCall, "ingestion job", "ingestion jobs")} made no model call. The distributions leave out such a job.
-              </p>
-            )}
-          </TablePart>
-          {ingestion.jobs.length > 0 && (
-            <TablePart title={USAGE_TEXT.ingestionJobs} note={USAGE_TEXT.mappingUnits} columns={ingestionColumns(rates.priceDate)} rows={ingestion.jobs} keyOf={jobKey} />
-          )}
+          <JobTables report={report} />
         </>
       )}
     </>
   );
 }
+
+// The tables take only the report, so the progress of the Core count does not render them again.
+const CostTables = memo(function CostTables({ report }: { report: UsageReport }) {
+  const { models, siteWorkflows } = report;
+  const date = report.rates.priceDate;
+  const total: ModelTableRow = { model: null, ...models.total };
+  return (
+    <>
+      <TablePart
+        title={USAGE_TEXT.models}
+        note={USAGE_TEXT.modelsNote}
+        columns={modelColumns(date)}
+        rows={models.rows.length === 0 ? [] : [...models.rows, total]}
+        keyOf={(row) => row.model ?? "total"}
+        empty={USAGE_TEXT.noModels}
+      >
+        {models.conversions > 0 && (
+          <p className="compare__note">
+            {plural(models.conversions, "conversion is", "conversions are")} not in this table. The cost is not known, because a conversion has no neurons.
+          </p>
+        )}
+      </TablePart>
+      <TablePart title={USAGE_TEXT.siteWorkflows} note={USAGE_TEXT.siteWorkflowsNote} columns={siteColumns(date)} rows={siteWorkflows} keyOf={(row) => `${row.siteId}|${row.workflow}`} />
+    </>
+  );
+});
+
+const JobTables = memo(function JobTables({ report }: { report: UsageReport }) {
+  const { ingestion } = report;
+  const date = report.rates.priceDate;
+  return (
+    <>
+      <TablePart title={USAGE_TEXT.jobs} columns={jobColumns(date)} rows={report.jobs} keyOf={jobKey} empty={USAGE_TEXT.noJobs} />
+      <TablePart
+        title={USAGE_TEXT.notCompleteJobs}
+        note={USAGE_TEXT.notCompleteNote}
+        columns={notCompleteColumns(date)}
+        rows={report.jobsNotComplete}
+        keyOf={jobKey}
+        empty="Each job of this period is complete."
+      />
+      <TablePart
+        title={USAGE_TEXT.distributions}
+        note={USAGE_TEXT.distributionsNote}
+        columns={distributionColumns(date)}
+        rows={ingestion.jobs.length === 0 ? [] : distributionRows(ingestion)}
+        keyOf={(row) => row.figure}
+        empty={USAGE_TEXT.noIngestion}
+      >
+        {ingestion.jobsWithNoModelCall > 0 && (
+          <p className="compare__note">
+            {plural(ingestion.jobsWithNoModelCall, "ingestion job", "ingestion jobs")} made no model call ({markText("jobsWithNoModelCall", date)}). The distributions leave out such a
+            job.
+          </p>
+        )}
+      </TablePart>
+      {ingestion.jobs.length > 0 && (
+        <TablePart title={USAGE_TEXT.ingestionJobs} note={USAGE_TEXT.mappingUnits} columns={ingestionColumns(date)} rows={ingestion.jobs} keyOf={jobKey} />
+      )}
+    </>
+  );
+});
 
 function coreText({ run, countedJobIds }: CoreCount, jobs: number): string {
   const counted = `The page has the Core calls of ${countedJobIds.length} of ${plural(jobs, "job", "jobs")}.`;
@@ -277,7 +325,15 @@ function CorePart({ core, jobs, onCount }: { core: CoreCount; jobs: number; onCo
       </h2>
       <p className="compare__note">{USAGE_TEXT.coreNote}</p>
       <div>
-        <button type="button" className="small-button" disabled={off} aria-disabled={off} onClick={onCount}>
+        {/* No disabled attribute: the button keeps the focus of a keyboard user while the count runs. */}
+        <button
+          type="button"
+          className="small-button"
+          aria-disabled={off}
+          onClick={() => {
+            if (!off) onCount();
+          }}
+        >
           {USAGE_TEXT.count}
         </button>
       </div>
@@ -413,16 +469,44 @@ const JOB_ID_COLUMNS: readonly Column<JobId>[] = [
 ];
 
 // The cost comes first, with the counts of the calls that it leaves out, near the start of a wide table.
-function callColumns(date: string): Column<CallFigures>[] {
+function costColumns(date: string): Column<ModelFigures>[] {
   return [
     figure("usdEstimate", date, (row) => usd(row.usdEstimate)),
     figure("modelCallsWithNoNeurons", date, (row) => count(row.modelCallsWithNoNeurons)),
-    figure("conversionsWithNoNeurons", date, (row) => count(row.conversionsWithNoNeurons)),
-    figure("neurons", date, (row) => count(row.neurons)),
+  ];
+}
+
+function countColumns(date: string): Column<ModelFigures>[] {
+  return [
     figure("modelCalls", date, (row) => count(row.modelCalls)),
-    figure("conversions", date, (row) => count(row.conversions)),
     figure("tokensIn", date, (row) => count(row.tokensIn)),
     figure("tokensOut", date, (row) => count(row.tokensOut)),
+  ];
+}
+
+function neuronsColumn(date: string): Column<ModelFigures> {
+  return figure("neurons", date, (row) => count(row.neurons));
+}
+
+function callColumns(date: string): Column<CallFigures>[] {
+  return [
+    ...costColumns(date),
+    figure("conversionsWithNoNeurons", date, (row) => count(row.conversionsWithNoNeurons)),
+    neuronsColumn(date),
+    ...countColumns(date),
+    figure("conversions", date, (row) => count(row.conversions)),
+  ];
+}
+
+// A null model marks the total row.
+type ModelTableRow = Omit<ModelRow, "model"> & { model: ModelRow["model"] | null };
+
+function modelColumns(date: string): Column<ModelTableRow>[] {
+  return [
+    figure("model", date, (row) => (row.model === null ? <strong>Total</strong> : <span className="mono">{row.model}</span>), false),
+    neuronsColumn(date),
+    ...costColumns(date),
+    ...countColumns(date),
   ];
 }
 
@@ -518,8 +602,8 @@ function distributionColumns(date: string): Column<DistributionRow>[] {
     { label: "Median", number: true, cell: (row) => usd(row.median) },
     { label: "95th percentile", number: true, cell: (row) => usd(row.p95) },
     figure("jobs", date, (row) => count(row.jobs)),
-    { label: "Jobs with a size from the browser", number: true, cell: (row) => count(row.jobsWithBrowserSize) },
-    { label: "Jobs with a model call of unknown cost", number: true, cell: (row) => count(row.jobsWithUnpricedCalls) },
+    figure("jobsWithBrowserSize", date, (row) => count(row.jobsWithBrowserSize)),
+    figure("jobsWithUnpricedCalls", date, (row) => count(row.jobsWithUnpricedCalls)),
   ];
 }
 

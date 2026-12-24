@@ -19,6 +19,12 @@
   margin-bottom: 8px;
 }
 
+/* The Count button stays in the focus order while it is off, so it has no disabled attribute. */
+.usage .small-button[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+}
+
 .usage__line {
   margin: 0;
 }

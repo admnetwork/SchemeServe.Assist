@@ -11,6 +11,7 @@ const DAY_MS = 86_400_000;
 const REASONS = {
   dates: "Give a From date and a To date.",
   order: "The From date is after the To date. Change one of the dates.",
+  future: "The To date is after today in UTC. Choose today or an earlier day.",
   long: `The period is longer than ${MAX_PERIOD_DAYS} days. Choose a shorter period.`,
   site: `The site id must be a whole number from 1 to ${MAX_ID}. Leave it empty to read every site.`,
 } as const;
@@ -41,16 +42,21 @@ export function defaultPeriod(now: Date): LogPeriod {
 
 // Each day of a period that checkPeriod accepted.
 export function daysOfPeriod({ from, to }: LogPeriod): string[] {
+  const first = dayTime(from);
+  const last = dayTime(to);
+  if (first === undefined || last === undefined) return [];
   const days: string[] = [];
-  for (let day = from; day <= to; day = shiftDay(day, 1)) days.push(day);
+  // The loop is on the time. The text of a day after 9999-12-31 has another form, so a compare of the text can fail.
+  for (let time = first; time <= last; time += DAY_MS) days.push(dayText(time));
   return days;
 }
 
-export function checkPeriod({ from, to, site }: PeriodFields): PeriodCheck {
+export function checkPeriod({ from, to, site }: PeriodFields, now: Date): PeriodCheck {
   const first = dayTime(from);
   const last = dayTime(to);
   if (first === undefined || last === undefined) return { ok: false, field: "period", reason: REASONS.dates };
   if (first > last) return { ok: false, field: "period", reason: REASONS.order };
+  if (last > now.getTime()) return { ok: false, field: "period", reason: REASONS.future };
   if ((last - first) / DAY_MS + 1 > MAX_PERIOD_DAYS) return { ok: false, field: "period", reason: REASONS.long };
   const text = site.trim();
   if (text === "") return { ok: true, query: { from, to } };
