@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { parseQuestionSet } from "../../src/domain/question-set/parse";
 import { E3_DEFAULT_CONFIGURATIONS, E3_DEFAULT_LOOKUPS, E3_DEFAULT_QUESTION_SET, e3Plan, loadE3, readLines, readLookupsFile, summarizeE3 } from "../runner";
 import * as score from "./score";
+import { mayBeEmpty } from "../../test/no-empty-tables";
 
 // The scores of the saved E3 runs do not change when the comparison code moves (slice 13 Task 39). SAVED holds a hash of the
 // input of the scorer and a hash of its result, from the scorer of 5c05cb5f, before the move. It has no text of a run.
@@ -64,7 +65,8 @@ function scored(run: string) {
 }
 
 describe.skipIf(!isHere)("the saved E3 runs", () => {
-  it.for(Object.entries(SAVED).filter(([run]) => existsSync(join(RUNS, run, "e3.jsonl"))))("%s keeps its scores", { timeout: 20_000 }, ([run, saved], context) => {
+  // The saved runs are in inputs/, which git ignores. A worktree has none, so the table can be empty.
+  it.for(mayBeEmpty(Object.entries(SAVED).filter(([run]) => existsSync(join(RUNS, run, "e3.jsonl")))))("%s keeps its scores", { timeout: 20_000 }, ([run, saved], context) => {
     const now = scored(run);
     context.skip(now.input !== saved.input, "The input of the scorer is not the saved one.");
     expect(now).toEqual(saved);
