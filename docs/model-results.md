@@ -1513,7 +1513,7 @@ The set has 81 cases on the made-up scheme. Each case has three replies, with GL
 | Measure, worst of three runs | Full run 1 | Full run 2 (`fd603d43`) |
 |------------------------------|------------|-------------------------|
 | Right tools and arguments | 71 of 73 | 74 of 75 |
-| Correct | 35 of 36 | 35 of 37 |
+| `correct` | 35 of 36 | 35 of 37 |
 | Complete | 39 of 39 | 39 of 39 |
 | Nothing invented | 51 of 53 | 54 of 58 |
 | Nothing dropped silently | 11 of 11 | 10 of 11 |
