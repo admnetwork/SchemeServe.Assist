@@ -276,7 +276,8 @@ The rules of `propose_scheme_change` (Task 16):
 - No message from before the open of the scheme can go, because it can be about another scheme.
 - A text that the person pastes in the message box counts as the words of the person. The proposal shows it in full.
 - **The one exception (coordinator, 2026-12-24, open for Nic):** the last message can answer a question of the chat, such as "1" or "yes". The scheme edit then also gets the reply directly before it, as a separate part. The model gives only a flag, and code takes the reply. The model of the chat wrote this text, so the prompt says to take from it only what the person chose. No result of a tool goes.
-- The question must be about the open scheme. When the person opened another scheme after it, no answer to it goes, and no proposal opens. Code also removes characters from the question that the person cannot see.
+- The question must be about the open scheme. When the person opened another scheme after it, no answer to it goes, and no proposal opens.
+- Code removes characters that the person cannot see, such as Unicode tags, from the words of the person and from the question. Joiners of emoji and of other languages stay.
 - Code refuses the flag when that reply has no question mark. It refuses a message of 3 words or fewer after a question when the flag is absent. A number or a "yes" never goes without its question.
 - The proposal shows these messages above `Confirm`, under "Your words for this change", and the question that the person answered. The scheme edit gets no other text of the conversation, and no record of the proposal before it.
 - Code gives the model the state of each proposal of the conversation: open, saved, not saved, or closed. The model gets it with each message of the person.
