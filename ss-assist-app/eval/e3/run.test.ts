@@ -675,6 +675,23 @@ describe("runCommand, the eval:e3 command offline", () => {
     expect(second.ai.calls).toEqual([]);
   });
 
+  // Slice 13 Task 44: the mapping of a clean copy, with the same answer key.
+  it("sends the clean copy of each submission with --clean, and counts the answers that stay open", async () => {
+    const GLM_ONLY = [...ARGS, "--methods", "response_format:strict-on"];
+    const fact = (copy: string) => ({ facts: [{ topic: "submission", label: "Contact name", value: copy, quote: copy }] });
+    const { ai, io, files } = harness((caseId) => (caseId.endsWith("~extract") ? { reply: choicesReply(JSON.stringify(fact("Not in the text"))) } : undefined));
+    await runCommand(parseRunArgs([...GLM_ONLY, "--clean", "yes"]), "/out", io);
+    expect(ai.calls).toHaveLength(plan.extract.length);
+    const sent = JSON.stringify(ai.calls);
+    expect(sent).not.toContain("Brackenbury");
+    expect(sent).toContain("Property Letting");
+    const summary = JSON.parse(files.get("/out/e3-summary.json") ?? "{}") as E3Summary;
+    expect(Object.keys(summary.notRestored ?? {})).toHaveLength(cases.cases.length);
+    expect(() => parseRunArgs([...ARGS, "--clean", "yes"])).toThrow(/--methods/);
+    expect(() => parseRunArgs([...GLM_ONLY, "--clean", "no"])).toThrow(/--clean/);
+    expect(() => parseRunArgs(["--clean", "yes"])).toThrow(/e3/);
+  });
+
   it("stops before any call when the question set file does not exist", async () => {
     const { ai, io } = harness(() => undefined, new Map());
     await expect(runCommand(parseRunArgs(ARGS), "/out", io)).rejects.toThrow(/question set/);

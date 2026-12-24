@@ -32,6 +32,9 @@
 //                        low. Clef calls never get it. With no --effort, the calls send none and the model default max
 //                        applies. The effort is part of the input hash, so a run at another effort needs a new --out.
 //                        Each line records the effort, or null when the call sent none.
+//   --clean yes          E3 only (slice 13 Task 44). The model gets a clean copy of each submission. Code puts the real values
+//                        back, and the scorer uses the same answer key. It needs --methods response_format:strict-on and a new
+//                        --out. e3-summary.json then has notRestored: the answers of each case that stay open.
 //   E4 does not start while vitest, Playwright, or another evaluation runs. It reads the process list with ps.
 //   E3 runs up to 4 calls in flight at one time. --interval-ms still spaces their starts.
 //

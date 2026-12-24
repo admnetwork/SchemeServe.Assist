@@ -56,7 +56,8 @@ import {
   type StatusScore,
 } from "./e6/score";
 import type { E1CallResult, EvalMethod } from "./worker";
-import type { Fact } from "../src/domain/ingest/facts";
+import type { Fact, Mapping } from "../src/domain/ingest/facts";
+import { cleanRun } from "./e3/clean";
 import { curatedContext, namedLookupIds, type MappingContext } from "../src/domain/ingest/mapping-context";
 import { longListsOf, matchLongLists } from "../src/domain/ingest/long-lists";
 import { lookupOptions, setBehaviour, type QuestionBehaviour, type QuoteType, type SetBehaviour } from "../src/domain/ingest/set-behaviour";
@@ -604,6 +605,8 @@ export type RunArgs = {
   lookups?: string;
   // E3 only: the reasoning effort of the GLM calls. Absent means no reasoning_effort, so the model default max applies.
   effort?: ReasoningEffort;
+  // E3 only: the model gets a clean copy of each submission, and the scorer gets the real values (slice 13 Task 44).
+  clean?: boolean;
   // E1: "chat" gives each request to the chat first, and its words to the E1 call (eval/e1/chat.ts). E6: the chat gives the reply of
   // each case, with no call of the case request task (eval/e6/chat.ts).
   path?: "chat";
@@ -696,17 +699,23 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
       case "--lookups":
         args.lookups = value;
         break;
+      case "--clean":
+        if (value !== "yes") throw new Error("--clean takes yes.");
+        args.clean = true;
+        break;
       case "--effort":
         if (!isReasoningEffort(value)) throw new Error(`--effort takes ${REASONING_EFFORTS.join(", ")}.`);
         args.effort = value;
         break;
       default:
-        throw new Error("Use --set, --path, --cases, --base, --methods, --interval-ms, --max-setup-errors, --out, --question-set, --lookups, or --effort.");
+        throw new Error("Use --set, --path, --cases, --base, --methods, --interval-ms, --max-setup-errors, --out, --question-set, --lookups, --effort, or --clean.");
     }
   }
   if (methods?.includes(CLEF_CONFIGURATION) && args.set !== "e6" && args.set !== "e3") throw new Error("--methods clef needs --set e6 or --set e3.");
   if (methods?.includes(CLEF_FLASH_CONFIGURATION) && args.set !== "e3") throw new Error("--methods clef-flash needs --set e3.");
   if ((args.questionSet !== undefined || args.lookups !== undefined) && args.set !== "e3") throw new Error("--question-set and --lookups need --set e3.");
+  if (args.clean && args.set !== "e3") throw new Error("--clean needs --set e3.");
+  if (args.clean && args.configurations.some(isClef)) throw new Error("--clean needs --methods response_format:strict-on, because the Clef items hold the original values.");
   if (args.effort !== undefined && args.set !== "e3") throw new Error("--effort needs --set e3.");
   if (args.set === "e4" && methods?.some((config) => !E4_CONFIGURATIONS.includes(config))) throw new Error("--set e4 takes response_format:strict-on only.");
   if (args.path !== undefined && args.set !== "e1" && args.set !== "e6") throw new Error("--path chat needs --set e1 or --set e6.");
@@ -810,7 +819,8 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
   let summary: E1Summary | E3Summary | E4Summary | E5Summary | E6Summary | ChatCaseSummary;
   if (args.set === "e3") {
     const input = loadE3();
-    const plan = e3Plan(input, readQuestionSetFile(io, args.questionSet), readLookups(io, args.lookups));
+    const clean = args.clean ? cleanRun(input.cases, input.submissions) : undefined;
+    const plan = { ...e3Plan(clean === undefined ? input : { ...input, submissions: clean.texts }, readQuestionSetFile(io, args.questionSet), readLookups(io, args.lookups)), restore: clean?.restore };
     // The ids of the lookups not read, so that a person can save the replies of GET /datalookups/{id}.
     if (plan.lookupsNotRead.length > 0) {
       io.progress(`e3: ${plan.lookupsNotRead.length} lookups not read: ${plan.lookupsNotRead.join(", ")}. ${plan.clefNotRun.length} Clef items not run.`);
@@ -842,6 +852,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     }
     if (clef.length > 0) lines = await run(plan.clef, hash, clef, lines, (id) => clefBodies.get(id) ?? {}, workerHash, UNIT_PARALLEL_LIMIT);
     summary = summarizeE3(lines, args.configurations, input, plan);
+    if (clean !== undefined) summary = { ...summary, notRestored: Object.fromEntries(clean.open) };
   } else if (args.set === "e4") {
     const input = loadE4();
     const hash = await e4InputHash(input);
@@ -998,6 +1009,8 @@ export type E3ClefNotRunReason = "no-question" | "no-options" | "lookup-not-read
 // the values of the model against them before the scorer reads a reply, as checkMapping does in the browser.
 // neverShown holds the pages and questions that code left out of the context of each quote type (never-show.ts).
 export type E3Plan = {
+  // Puts the real values back in the mapping of a clean copy, before the scorer reads it (eval/e3/clean.ts).
+  restore?: (caseId: string, mapping: Mapping) => Mapping;
   extract: E3ExtractItem[];
   glm: E3GlmItem[];
   neverShown: Map<QuoteType, NeverShown>;
@@ -1177,7 +1190,7 @@ function caseReplies(plan: E3Plan, replies: ReadonlyMap<string, E1Reply>, quoteT
     const failedIds = new Set(failedUnits.map((unit) => unit.unitId));
     const notCovered = units.filter((unit) => failedIds.has(unit.unitId)).flatMap((unit) => unit.context.pages.flatMap((page) => page.questions.map((question) => upper(question.name))));
     const lists = plan.longLists.get(quoteType) ?? new Map<string, string[]>();
-    result.set(item.caseId, { value: matchLongLists(joined.mapping, lists), notCovered, failedUnits, quoteDrops: caseFacts.quoteDrops, joinReports });
+    result.set(item.caseId, { value: matchLongLists(plan.restore?.(item.caseId, joined.mapping) ?? joined.mapping, lists), notCovered, failedUnits, quoteDrops: caseFacts.quoteDrops, joinReports });
   }
   return result;
 }
@@ -1194,6 +1207,8 @@ export type E3Summary = {
   neverShown: Partial<Record<QuoteType, NeverShown>>;
   clefItems: number;
   clefNotRun: E3Plan["clefNotRun"];
+  // With --clean: the answers of each case that code could not put back.
+  notRestored?: Record<string, number>;
   lookupsNotRead: string[];
   configurations: (ConfigurationSummary<E3Totals, E3CaseScore> | ConfigurationSummary<E3ClefTotals, ClefScore>)[];
 };
