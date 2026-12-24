@@ -171,7 +171,7 @@ describe("values that can be real", () => {
     expect(run(one(q("Q", "Number", { required: true, text }))).unfilled).toEqual([expect.objectContaining({ reason: "register-number" })]);
   });
 
-  it.each(["Company No", "Company No.", "Company Reg No", "Company Reg. No.", "Companies House No", "VAT No", "VAT", "VAT Reg", "Company registration", "Charity no:"])("gives no 8 digits for the text %s", (text) => {
+  it.each(["Company No", "Company No.", "Company Reg No", "Company Reg. No.", "Companies House No", "Charity Commission No", "Company nos", "VAT No", "VAT", "VAT Reg", "Company registration", "Charity no:"])("gives no 8 digits for the text %s", (text) => {
     const set = one(q("Q", "Text", { required: true, text }), [rule("Q", "REGEX", "String", "^[0-9]{8}$")]);
     expect(run(set)).toMatchObject({ answers: [], unfilled: [{ name: "Q", reason: "register-number" }] });
   });
@@ -346,6 +346,100 @@ describe("the verdict", () => {
     expect(run(one(q("Q", "Text"), [rule("Q", "EQUAL", "Field", "Other")]))).toMatchObject({ verdict: "unknown", failures: [], unfilled: [{ name: "Q", reason: "rule-not-read" }] });
     const gate = setOf([page("Page1", [q("A", "Text"), q("B", "Text", { required: true })], [show("B", rule("A", "EQUAL", "Field", "Other"))])]);
     expect(run(gate)).toMatchObject({ verdict: "unknown", unfilled: [{ name: "B", reason: "in-play-unknown" }] });
+  });
+});
+
+// Each expected verdict below is what Core does with the answers. IVS, VD, and RES are the files that values.ts names.
+describe("the verdict on the answers that Core reads", () => {
+  const seeds = Array.from({ length: 30 }, (_, index) => `v${index}`);
+  const oneTable = (type: string, column: ReturnType<typeof col>) => setOf([page("Page1", [q("T", type, { columns: [column] })])]);
+
+  // VD:345-373, and RES:256-300 for a lookup.
+  it.each(["MultiPage", "TableControl"])("does not send a default of a %s column that is not an option", (type) => {
+    for (const seed of seeds) {
+      for (const value of ["Please Select", "None"]) {
+        const list = run(oneTable(type, col("P", "DropDown", { required: true, options: yesNo(), defaultValue: value })), { seed, rows: { T: 3 } });
+        expect(list.answers.map((answer) => answer.value)).not.toContain(value);
+        expect(list.verdict).toBe("valid");
+      }
+      const lookup = run(oneTable(type, col("P", "FileLookup", { fileLookup: "9001", defaultValue: "Garage" })), { seed, rows: { T: 3 } });
+      expect(lookup.answers.map((answer) => answer.value)).not.toContain("Garage");
+    }
+  });
+
+  it("names a default that is not valid when the person cannot change the question", () => {
+    const result = run(one(q("Q", "DropDown", { readOnly: true, options: yesNo(), defaultValue: "None" })));
+    expect(result).toMatchObject({ answers: [], verdict: "invalid", unfilled: [{ name: "Q", reason: "bad-default" }] });
+  });
+
+  // IVS:96-129: a row exists for Core only when an answer names it.
+  it("does not count the rows of a hidden table", () => {
+    const set = setOf([
+      page("Page1", [q("G", "Radio", { options: options("No") }), q("T", "MultiPage", { columns: [col("K", "Text", { required: true })] }), q("T_X", "TableControl", { columns: [col("L", "Text", { required: true })] })], [
+        show("T_X", rule("G", "EQUAL", "String", "Yes")),
+      ]),
+    ]);
+    for (const seed of seeds) expect(run(set, { seed, rows: { T: 1 } })).toMatchObject({ verdict: "valid", unfilled: [] });
+  });
+
+  it("sends one empty cell for a row with no other answer, so that Core reads the row", () => {
+    const set = setOf([page("Page1", [q("T", "TableControl", { columns: [col("Q", "CheckBox")] }), q("A", "Text", { required: true })], [show("A", rule("T_Q", "NOT_EQUAL", "String", "checked"))])]);
+    const fixed = { "T_Q_Row#0": "checked", "T_Q_Row#1": "checked", "T_Q_Row#2": "" };
+    const result = run(set, { rows: { T: 3 }, fixed });
+    expect(record(result)).toMatchObject(fixed);
+    expect([Object.keys(record(result)).includes("A"), result.verdict]).toEqual([true, "valid"]);
+  });
+
+  it("is invalid when a page hides itself with its own answers", () => {
+    const set = {
+      ...setOf([page("Page1", [q("A", "Text", { required: true }), q("G", "Radio", { options: options("Yes") })])]),
+      pageTriggers: [{ pageName: "Page1", action: "Hide" as const, rules: [rule("G", "EQUAL", "String", "Yes")] }],
+    };
+    expect(run(set).verdict).toBe("invalid");
+  });
+
+  // VD:560-585 and RES:193-216: Core reads an empty date as the year 1.
+  it("is invalid for an empty date with a minimum limit", () => {
+    const set = one(q("Q", "DatePicker", { minDays: 5 }));
+    expect(run(set).verdict).toBe("valid");
+    expect(run(set, { fixed: { Q: "" } })).toMatchObject({ verdict: "invalid", fixedIssues: [{ name: "Q", problem: "not-valid" }] });
+    expect(run(one(q("Q", "DatePicker", { maxDays: 5 })), { fixed: { Q: "" } }).verdict).toBe("valid");
+    const short = setOf([page("Page1", [q("T", "TableControl", { minDays: 5, columns: [col("D", "DatePicker")] })])]);
+    expect(run(short, { rows: { T: 0 } })).toMatchObject({ verdict: "invalid", unfilled: [{ name: "T", reason: "too-few-rows", detail: "0 of 2: T_D" }] });
+  });
+
+  // IVS:84-94: Core always reads row 0 of a multi-page, with its defaults.
+  it("counts the defaults of a multi-page with no rows", () => {
+    const gate = (type: string) =>
+      setOf([page("Page1", [q("A", "Text", { required: true }), q("T", type, { columns: [col("P", "Radio", { options: yesNo(), defaultValue: "Yes" })] })], [show("A", rule("T_P", "EQUAL", "String", "Yes"))])]);
+    expect(Object.keys(record(run(gate("MultiPage"), { rows: { T: 0 } })))).toEqual(["A"]);
+    expect(run(gate("TableControl"), { rows: { T: 0 } })).toMatchObject({ answers: [], verdict: "valid" });
+    expect(run(oneTable("MultiPage", col("P", "DropDown", { options: yesNo(), defaultValue: "None" })), { rows: { T: 0 } }).verdict).toBe("invalid");
+  });
+
+  // A page rule carries no page name (VD:793-853), so a hidden page does not stop it.
+  it("is invalid for a rule on a column of a hidden page, and on a table with no answers", () => {
+    const hidden = {
+      ...setOf([page("Page1", [q("G", "Radio", { options: options("No") })]), page("Page2", [q("T", "MultiPage", { columns: [col("K", "Text")] })], [], { validators: [validator(rule("T_K", "NOT_EQUAL", "String", ""))] })]),
+      pageTriggers: [{ pageName: "Page2", action: "Show" as const, rules: [rule("G", "EQUAL", "String", "Yes")] }],
+    };
+    expect(run(hidden)).toMatchObject({ verdict: "invalid", failures: [{ name: "T_K_Row#0", problem: "fails" }] });
+    const files = setOf([page("Page1", [q("T", "TableControl", { columns: [col("F", "FileUpload")] })], [], { validators: [validator(rule("T_F", "NOT_EQUAL", "String", ""))] })]);
+    expect(run(files, { rows: { T: 3 } }).verdict).toBe("invalid");
+  });
+
+  it("gives a name in changing only when no other list has it", () => {
+    const set = setOf([
+      page("Page1", [q("A", "Radio", { options: options("Yes") }), q("B", "Radio", { options: options("Yes") }), q("T", "TableControl", { columns: [col("K", "Text", { required: true })] })], [
+        hide("A", rule("B", "EQUAL", "String", "Yes")),
+        show("B", rule("A", "EQUAL", "String", "Yes")),
+        show("T", rule("A", "EQUAL", "String", "Yes")),
+      ]),
+    ]);
+    const result = run(set, { rows: { T: 1 }, fixed: { A: "Maybe" } });
+    const others = [...result.unfilled, ...result.fixedIssues, ...result.failures].map((item) => item.name);
+    expect(result.changing.filter((name) => others.includes(name))).toEqual([]);
+    expect(result.verdict).toBe("invalid");
   });
 });
 
