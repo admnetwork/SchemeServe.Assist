@@ -82,7 +82,7 @@ Each row is one temporary change of a source file, a run of the named test files
 Two results need a note.
 
 - K2: the test at `run-checks.test.ts:191` still passed. `validateProposal` makes the block itself from the check results, so the rule has two layers.
-- U1: `confirm-save.test.tsx` still passed. The page gives no Confirm button in a read-only session, and the client refuses the write. So the rule has three layers.
+- U1: `confirm-save.test.tsx` still passed. The page gives no `Confirm` button in a read-only session, and the client refuses the write. So the rule has three layers.
 
 ## Findings
 
@@ -107,7 +107,7 @@ The suite has 170 jsdom files and 513 node files. So about a quarter of the file
 
 The jsdom start costs 1.2 s to 1.9 s for each file. No node file was in the sample before the stop.
 
-Action: do not delete tests to save time. Run the node files (`src/domain`, `src/client`, `src/worker`) for each change, because they are cheap. Run the jsdom files of the changed folder only. Run all jsdom files at the gate.
+Action: do not remove tests to save time. Run the node files (`src/domain`, `src/client`, `src/worker`) for each change, because they are cheap. Run the jsdom files of the changed folder only. Run all jsdom files at the gate.
 
 ### 2. Some tests read every source file as text, and one took 36 s
 
@@ -117,7 +117,7 @@ These files use the same kind of pattern. They were not timed.
 - `src/node-free.test.ts:9`, `src/client/read-client.test.ts:17`, `src/ui/scheme-doc/read-facts.test.ts:101`, and `src/ui/synthetic/BulkResult.test.tsx:173` read all of `src`, tests included.
 - `src/live-checks.test.ts:27`, `src/ui/chat/send-chat.test.ts:97`, `src/domain/imports.test.ts:5`, `src/worker/one-fetch.test.ts:9`, and `eval/contracts.test.ts:23` read a large part of `src`.
 
-These tests are valuable. They prove rules of the architecture: no write from a chat tool, one global `fetch` in the Worker, no Node in the browser, live named in the allowed files only.
+These tests are valuable. They prove rules of the architecture. A chat tool makes no write, and the Worker has one global `fetch`. The browser code uses no Node, and only the allowed files name live.
 Action: keep the tests. Leave the test files out of each pattern that does not need them. Put the walks in one test file, or read the files with `node:fs` in one shared helper, so that the transform runs one time.
 
 ### 3. Some tests fail when the machine is slow
@@ -157,7 +157,7 @@ Judged by reading. `src/worker/prompts/*.test.ts` has 155 test definitions. Roug
 - `src/worker/prompts/extract-facts.test.ts:25-78`: 6 of 8 tests.
 - `src/worker/prompts/chat.test.ts:5-19`: all 12 cases.
 
-Such a test fails only when a person deletes or changes the sentence. It cannot show that the model obeys. E1, E3, and E7 measure that.
+Such a test fails only when a person removes or changes the sentence. It cannot show that the model obeys. E1, E3, and E7 measure that.
 The tests record a decision and its date, and they cost almost no time. The other tests of these files are behaviour: the schema, the message order, no cap, and the cache prefix.
 Action: merge the sentence pins of each prompt into one table. Add no more of them.
 
@@ -165,17 +165,17 @@ Action: merge the sentence pins of each prompt into one table. Add no more of th
 
 Judged by reading. Eight test files read a `.css` file as text and match it with regular expressions. A match cannot show what a browser draws.
 
-- `src/ui/layout.test.tsx:17-58`: four of five tests. Verdict: delete, and move the handle test at line 46.
-- `src/ui/rules/narrow-row.test.tsx:73-117`: all four tests. Verdict: delete.
+- `src/ui/layout.test.tsx:17-58`: four of five tests. Verdict: remove, and move the handle test at line 46.
+- `src/ui/rules/narrow-row.test.tsx:73-117`: all four tests. Verdict: remove.
 - Single tests: `QuestionSetTree.test.tsx:86`, `question-search-tree.test.tsx:247,256`, `scheme-edit-plain.test.tsx:398`, `rules/rules-search.test.tsx:392`, `rules/comparison-group.test.tsx:171`, `usage/usage-entry.test.tsx:79`.
 
-Each one records a real fault, such as empty space in Safari. Action: when a Playwright check covers the fault, delete the text match.
+Each one records a real fault, such as empty space in Safari. Action: when a Playwright check covers the fault, remove the text match.
 
 ### 8. Tests that compare a constant with its own text
 
 Judged by reading. These cannot find a fault in behaviour.
 
-- `src/client/cookie-session.test.ts:148`: a message constant equals its literal. Delete.
+- `src/client/cookie-session.test.ts:148`: a message constant equals its literal. Remove.
 - `src/domain/rules/readings.test.ts:41-229`: 14 of 16 tests pin the words and the source text of a table of assumptions. Lines 38 to 100 were read. Keep the test of unique ids at line 46. Verdict: merge.
 - `src/worker/prompts/one-change.test.ts:16`, `build-page.test.ts:48`, `build-plan.test.ts:40`, `case-request.test.ts:36`, `rules-request.test.ts:75`: an output name equals its literal.
 - About 12 tests named "cites Core's ..." in `src/domain/checks/fail/*.test.ts` and `checks/warn/*.test.ts` compare the citation text of a check.
@@ -222,8 +222,8 @@ The reviewer did not finish the search for missing tests. This table lists where
 
 | Rule | Test | State |
 |---|---|---|
-| Only Confirm causes a write | `src/ui/useConfirm.test.tsx:179,218`, `src/ui/parts/parts.test.tsx:196`, `src/ui/bundle/import-proposal.test.tsx:139`, `src/ui/bundle/rating-post-step.test.ts:431` | Proven for the runner (U1, U2). The others are judged from titles. |
-| A typed yes never confirms | `src/domain/typed-confirm.test.ts:5-13`, `src/ui/loop.test.tsx:240`, and 13 more files | Judged from titles. |
+| Only `Confirm` causes a write | `src/ui/useConfirm.test.tsx:179,218`, `src/ui/parts/parts.test.tsx:196`, `src/ui/bundle/import-proposal.test.tsx:139`, `src/ui/bundle/rating-post-step.test.ts:431` | Proven for the runner (U1, U2). The others are judged from titles. |
+| A typed yes is never a `Confirm` | `src/domain/typed-confirm.test.ts:5-13`, `src/ui/loop.test.tsx:240`, and 13 more files | Judged from titles. |
 | No call to an unknown base, no fallback | `src/client/api.test.ts:83-93`, `src/client/allowlist.test.ts:19-34`, `src/domain/environments.test.ts` | Read in full. `canSend` also stops the call, so one mutation of `api.ts` alone was not tried. |
 | No source id reaches another environment | `src/domain/bundle/remap.test.ts:157,169`, `src/domain/bundle/write-check.test.ts` | Proven (B1). |
 | Local dev never writes to live | `src/client/session.test.ts:20`, `src/client/auth.test.ts:57`, `src/client/api.test.ts:224` | Proven (M1, M2). |
@@ -240,15 +240,15 @@ No rule was found with no test. This is not proof that none is missing.
 
 | Action | Test definitions | Effect on the run time |
 |---|---|---|
-| Delete: two CSS files, the constant pins, the citation pins | About 35 | Less than 10 s |
+| Remove: two CSS files, the constant pins, the citation pins | About 35 | Less than 10 s |
 | Merge into tables: prompt pins, `readings`, `change-problems`, `working-line-places`, the route rows | About 110 definitions and 150 cases | Less than 5 s |
 
-That is about 1% of the test definitions. The loss of protection is none for the deletes and none for the merges.
-The larger gain needs no delete: findings 1 to 5 change how the tests run and load. The reviewer did not measure the full suite, so this page gives no total in minutes.
+That is about 1% of the test definitions. The loss of protection is none for the removals and none for the merges.
+The larger gain needs no remove: findings 1 to 5 change how the tests run and load. The reviewer did not measure the full suite, so this page gives no total in minutes.
 
 ## Not checked
 
-- The bodies of the 641 scanned test files. A wrong expected value, an expected value that the code under test computes, and a mock that is the only thing tested cannot be seen in a list of titles and matchers.
+- The bodies of the 641 scanned test files. A list of titles and matchers cannot show a wrong expected value or an expected value that the code under test computes. It also cannot show a mock that is the only thing tested.
 - The source files beside the scanned tests.
 - Missing tests (question 4 of the task), apart from the table above. These client files have no test file of the same name, and the reviewer did not check which test covers them: `email-templates.ts`, `text-patch.ts`, `write-count.ts`, `write-issues.ts`.
 - The time of each node file, and the time of the full suite.
@@ -276,9 +276,4 @@ Conventions that save time:
 - Run one file with `fish -c 'nvm use 22 >/dev/null; and pnpm vitest run --maxWorkers=1 <file>'` from `ss-assist-app/`. `pnpm install --frozen-lockfile` takes 4 s in a new worktree.
 - `vitest list --json` gives the test definitions fast, and it does not expand `each`.
 
-Tools of this review are in `/tmp/claude-1000/s/865678824264/scratchpad/tools/`. A reboot can remove them.
-
-- `analyze.mjs` parses each test file with the TypeScript compiler and writes `analysis.json`: each test, its line, its matchers, and its `each` count.
-- `digest.py <path prefix>` prints the list of titles and matchers. `digest.py <prefix> --flags` prints only the tests with a flag.
-- `mut.py <source> <old> <new> <test files>` makes one change, runs the tests, and restores the file with `git checkout`.
-- `ledger.json` and `genledger.py` make the ledger. `timing.json` has the 27 timed files. `notes.md` has the working notes.
+The tools of this review are in `tools/test-review/` of the repo. The stub [Targeted unit test review](../specs/idea/targeted-test-review.md) says how to use them and what comes next.
