@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # The full gate: build, all unit tests, and e2e. Usage: pnpm gate
+# scripts/gate.sh --passed runs nothing. It exits 0 if the gate passed before for the content of HEAD, and 1 if not.
 # It joins the queue of the machine by itself. When a commit passes, the gate records it in the git folder that all
 # worktrees share. So of several sessions that wait for the same commit, only the first one runs the gate.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-if [[ -z "${HARNESS_HEAVY_HELD:-}" ]]; then
+if [[ "${1:-}" != "--passed" && -z "${HARNESS_HEAVY_HELD:-}" ]]; then
   exec "$(git rev-parse --show-toplevel)/.agent/tools/run-heavy.sh" --max-wait 3600 -- "$PWD/scripts/gate.sh"
 fi
 
@@ -20,6 +21,10 @@ tree="$({ git rev-parse HEAD:./; git ls-tree -r HEAD :/docs | grep -vE 'docs/(sp
 if [[ -f "$record" ]] && grep -q "^$tree " "$record"; then
   echo "gate: this content passed before: $(grep "^$tree " "$record" | tail -n 1)"
   exit 0
+fi
+if [[ "${1:-}" == "--passed" ]]; then
+  echo "gate: no pass is recorded for commit ${commit:0:8}."
+  exit 1
 fi
 
 pnpm build

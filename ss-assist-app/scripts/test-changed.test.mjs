@@ -39,6 +39,11 @@ describe("selectFiles", () => {
     expect(selectFiles(["vite.config.ts", "src/a.ts"], withConfig)).toEqual(selectFiles(["src/a.ts"], sources));
   });
 
+  it("does not select a file that only names a guide in a comment", () => {
+    const named = new Map([["src/a.ts", "// See README.md."], ["src/readme.test.ts", 'readFileSync("README.md");']]);
+    expect(selectFiles(["README.md"], named).files).toEqual(["src/readme.test.ts"]);
+  });
+
   it("leaves out a deleted code file, which vitest cannot load", () => {
     expect(selectFiles(["src/gone.ts"], sources).files).toEqual(["src/guard.test.ts"]);
   });
