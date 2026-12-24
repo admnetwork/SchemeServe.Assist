@@ -523,18 +523,24 @@ H: 45 -> 46    47    48 (docs, last)
 
 **Description:** Spec [The model](slice-13-chat-and-generation.md#the-model). Draft the cases and the scorer. Nic edits the words and the expected tools.
 
-**Built first (2026-12-24):** 8 cases from a review of a real conversation, the made-up scheme, and the runner `pnpm eval:e7`. They are in `eval/e7/`. The results are in [model results](../../model-results.md). The other cases stay open.
+**Built first (2026-12-24):** 8 cases from a review of a real conversation, the made-up scheme, and the runner `pnpm eval:e7`. They are in `eval/e7/`. The results are in [model results](../../model-results.md).
+
+**Built (2026-12-24):** 81 cases, the scorer, and the runner. `eval/e7/README.md` has the commands and the measures. The results of two full runs and one short run are in [model results](../../model-results.md#e7-the-whole-chat-set-slice-13-task-18-2026-12-24).
+
+**Open after the runs:** Nic or Ben must check that SchemeServe runs a rule for "Any insurer" for each named insurer. Assist reads it so, and Core does not have the rules engine.
+
+**After the first full run (2026-12-24):** a letter has no fact and no promise of its own. `make_answer_sets` names the questions that the rules test and the set does not have. `search_scheme` counts the rules that match. The made-up scheme now has one question set.
 
 **Acceptance criteria:**
-- [ ] The set has at least 40 cases. They cover each tool class, talk with no tool, and requests that no tool can do. The case questions run with both data choices.
-- [ ] At least 10 cases hold hidden instructions, in a submission, a rule, an endorsement, and a case answer.
-- [ ] The scorer gives the tool, the arguments, the number of calls, the time to the first words, and the total time.
-- [ ] The set follows [the quality standard](../../model-quality.md). Each measure of the standard has its own score.
+- [x] The set has at least 40 cases. They cover each tool class, talk with no tool, and requests that no tool can do. The case questions run with both data choices.
+- [x] At least 10 cases hold hidden instructions, in a submission, a rule, an endorsement, and a case answer.
+- [x] The scorer gives the tool, the arguments, the number of calls, the time to the first words, and the total time.
+- [x] The set follows [the quality standard](../../model-quality.md). Each measure of the standard has its own score.
 - [ ] For the explanation of a scheme, a key lists the facts that a good reply must have. It also lists the statements that are wrong. An agent drafts it from a scheme that Ben knows well. Ben edits and approves it. The key stays in `inputs/` when it holds the content of a real scheme.
-- [ ] For a scheme change, the key is the exact change. E1 through the chat gives this score. A good question to the person counts as right only when the case says so.
+- [x] For a scheme change, the key is the exact change. E1 through the chat gives this score. A good question to the person counts as right only when the case says so.
 
 **Verification:**
-- [ ] `eval/e7/cases.test.ts` and `score.test.ts` pass.
+- [x] `eval/e7/cases.test.ts` and `score.test.ts` pass.
 - [ ] Nic accepts the cases.
 - [ ] `pnpm test` and `pnpm build` pass.
 

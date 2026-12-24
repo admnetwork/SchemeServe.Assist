@@ -345,3 +345,21 @@ describe("eval worker, the tasks of the act route", () => {
     expect(ai.calls).toHaveLength(1);
   });
 });
+
+describe("eval worker, POST /chat", () => {
+  const body = { messages: [{ role: "user", content: "Hello" }], mode: "fast", tools: [] };
+  const postChat = (path: string) => new Request(`${BASE}${path}`, { method: "POST", headers: { "Content-Type": "application/json", Origin: BASE }, body: JSON.stringify(body) });
+  const effortOf = async (path: string) => {
+    const { env, ai } = makeEnv([{ reply: choicesReply("Hello.") }]);
+    await (await worker.fetch(postChat(path), env)).text();
+    return ai.calls[0]?.inputs.reasoning_effort;
+  };
+
+  it("uses the effort of the mode, or the effort of an E7 run", async () => {
+    expect(await effortOf("/chat")).toBe("high");
+    expect(await effortOf("/chat?effort=low")).toBe("low");
+    const { env, ai } = makeEnv([]);
+    expect((await worker.fetch(postChat("/chat?effort=none"), env)).status).toBe(400);
+    expect(ai.calls).toHaveLength(0);
+  });
+});

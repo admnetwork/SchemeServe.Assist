@@ -45,6 +45,9 @@ export type E1Case = {
   before?: string;
   // Only in parts.json: the reply of the chat between the two messages, when the second message answers a question in it.
   answered?: string;
+  // Through the chat only: a reply with no change is right too. question: the chat asks for what is missing. exists: it says that the
+  // scheme has it already. Without this field, a question counts as a wrong case.
+  goodReply?: { kind: "question" | "exists"; reason: string };
   // Only in parts.json: the proposal of the first message is still open.
   open?: true;
 };

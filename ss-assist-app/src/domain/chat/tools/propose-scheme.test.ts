@@ -116,6 +116,8 @@ describe("propose_scheme_change", () => {
     expect(noteOf(outcome.text)).toContain("with fromMessage 1.");
     expect(noteOf((await propose({})).outcome.text)).toContain("with fromMessage 2.");
     expect(outcome.text).not.toContain("roof age question");
+    // Run 2 of E7: the chat called the tool again for the same message, with the number of this text.
+    expect(noteOf(outcome.text)).toMatch(/When a later message of the person asks for more .* with fromMessage 1\. It is the number of a message, not of the proposal\. Do not call the tool again for this message\./);
   });
 
   it("names each change of the open proposal that the new one does not have, to the model and the person", async () => {

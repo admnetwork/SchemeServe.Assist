@@ -202,6 +202,8 @@ function onePerson(who: Who, name: string): KnownValue[] {
 }
 
 const withoutTitle = (name: string) => name.replace(TITLE, "").trim();
+// True for a text with usual titles only, such as "Mrs" or "Prof. Dr", and for an empty text.
+export const isOnlyTitle = (text: string): boolean => withoutTitle(text.trim()) === "";
 
 // The marks between two people.
 const JOIN = / ?(?:&|\+|\/|;|\band\b) ?/i;
