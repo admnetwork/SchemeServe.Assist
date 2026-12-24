@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
-import type { Presentation } from "../../domain/synthetic/document";
+import { proveInSteps, type Presentation } from "../../domain/synthetic/document";
 import type { MadeSet } from "../../domain/synthetic/make-sets";
 import type { WritingStyle } from "../../domain/synthetic/presentation";
 import { submissionPlan } from "../../domain/synthetic/submission-items";
@@ -18,6 +18,8 @@ export type PresentationRun = {
   status: "working" | "stopped" | "done" | "failed";
   document: Omit<Presentation, "sections"> & { sections: readonly SectionProgress[] };
   startedAt: number;
+  // The proof of the finished document is made. Before that, the page does not show the result.
+  isProven: boolean;
 };
 
 type Options = {
@@ -28,7 +30,7 @@ type Options = {
   schemeId: number | undefined;
 };
 
-type Work = { set: MadeSet; control: AbortController; job: JobContext };
+type Work = { set: MadeSet; control: AbortController; job: JobContext; document: PresentationRun["document"] };
 
 export function usePresentation({ session, fetch, onSessionEnded, generator, schemeId }: Options) {
   const [runs, setRuns] = useState<ReadonlyMap<MadeSet, PresentationRun>>(() => new Map());
@@ -41,6 +43,15 @@ export function usePresentation({ session, fetch, onSessionEnded, generator, sch
   const change = useCallback((set: MadeSet, next: (run: PresentationRun) => PresentationRun) => {
     setRuns((old) => (old.has(set) ? new Map(old).set(set, next(old.get(set)!)) : old));
   }, []);
+
+  // Show the end of a run, and prove its document in steps, so that a long one does not stop the page.
+  const settle = useCallback(
+    (set: MadeSet, status: PresentationRun["status"], document: PresentationRun["document"]) => {
+      change(set, (run) => ({ ...run, status, document, isProven: false }));
+      void proveInSteps(document, pageWork.pause).then(() => change(set, (run) => (run.document === document ? { ...run, isProven: true } : run)));
+    },
+    [change],
+  );
 
   const finish = useCallback(
     (own: Work, outcome: "confirmed" | "not-confirmed" | "failed" | "abandoned") => {
@@ -71,34 +82,37 @@ export function usePresentation({ session, fetch, onSessionEnded, generator, sch
     (set: MadeSet, style: WritingStyle) => {
       if (work.current !== null || data === undefined || request === undefined || schemeId === undefined) return;
       const plan = submissionPlan(data, set, request);
-      const own: Work = { set, control: new AbortController(), job: jobs.open() };
-      work.current = own;
       const document = { schemeId, setNumber: set.number, style, created: pageWork.date(), sections: plan.sections.map(waitingSection), typed: plan.typed, withheld: plan.withheld.length };
-      setRuns((old) => new Map(old).set(set, { status: "working", document, startedAt: Date.now() }));
+      const own: Work = { set, control: new AbortController(), job: jobs.open(), document };
+      work.current = own;
+      setRuns((old) => new Map(old).set(set, { status: "working", document, startedAt: Date.now(), isProven: false }));
       const isCurrent = () => work.current === own && session.current() === session.identity;
-      const show = (sections: readonly SectionProgress[], status: PresentationRun["status"]) => change(set, (run) => ({ ...run, status, document: { ...run.document, sections } }));
+      const show = (sections: readonly SectionProgress[]) => {
+        own.document = { ...own.document, sections };
+        change(set, (run) => ({ ...run, document: own.document }));
+      };
       writePresentation({
         send: jobs.send(own.job),
         signal: own.control.signal,
         current: isCurrent,
         plan,
         style,
-        onProgress: (sections) => show(sections, "working"),
+        onProgress: show,
         onSessionEnded: () => ended.current(),
       })
         .then((sections) => {
           if (!isCurrent()) return;
           const hasText = plan.sections.length === 0 || sections.some(({ blocks }) => blocks !== null);
-          show(sections, hasText ? "done" : "failed");
+          settle(set, hasText ? "done" : "failed", { ...own.document, sections });
           finish(own, hasText ? "confirmed" : "failed");
         })
         .catch(() => {
           if (!isCurrent()) return;
-          change(set, (run) => ({ ...run, status: "failed", document: { ...run.document, sections: stoppedSections(run.document.sections) } }));
+          settle(set, "failed", { ...own.document, sections: stoppedSections(own.document.sections) });
           finish(own, "failed");
         });
     },
-    [data, request, schemeId, session, jobs, change, finish],
+    [data, request, schemeId, session, jobs, change, settle, finish],
   );
 
   // Stop the calls. The sections that are done stay.
@@ -106,8 +120,8 @@ export function usePresentation({ session, fetch, onSessionEnded, generator, sch
     const own = work.current;
     if (own === null) return;
     finish(own, "not-confirmed");
-    change(own.set, (run) => ({ ...run, status: "stopped", document: { ...run.document, sections: stoppedSections(run.document.sections) } }));
-  }, [change, finish]);
+    settle(own.set, "stopped", { ...own.document, sections: stoppedSections(own.document.sections) });
+  }, [settle, finish]);
 
   return { runs, isWorking: [...runs.values()].some(({ status }) => status === "working"), write, stop };
 }

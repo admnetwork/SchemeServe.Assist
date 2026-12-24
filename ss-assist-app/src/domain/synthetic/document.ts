@@ -10,6 +10,11 @@ import type { SubmissionItem } from "./submission-items";
 
 export const SYNTHETIC_MARK = "Synthetic: made-up test data. Not a real risk, person, or company.";
 
+// The mark of a document, or a section, that has an answer of the person. Such an answer can be a real value.
+export const TYPED_MARK = "Synthetic: made-up test data, with answers that a person typed. A typed answer can be real.";
+
+export const markOf = ({ typed }: Pick<Presentation, "typed">): string => (typed.length > 0 ? TYPED_MARK : SYNTHETIC_MARK);
+
 export const FAILED_TEXT = "This document failed the check of Assist.";
 
 // blocks is null when the section has no text: the call failed, or the person stopped the work.
@@ -28,8 +33,10 @@ export type Presentation = {
   withheld: number;
 };
 
+const TYPED_TITLE = "Answers that a person typed";
+
 const typedSection = (typed: readonly SubmissionItem[]): WrittenSection => ({
-  title: "More details",
+  title: TYPED_TITLE,
   items: typed,
   blocks: [...new Set(typed.map(({ row }) => (row === null ? "" : `${row.table} ${row.number}`)))].map((title) => ({
     kind: "list",
@@ -40,14 +47,37 @@ const typedSection = (typed: readonly SubmissionItem[]): WrittenSection => ({
 
 const sectionsOf = ({ sections, typed }: Pick<Presentation, "sections" | "typed">) => (typed.length > 0 ? [...sections, typedSection(typed)] : [...sections]);
 
-// The proof of the whole document, one for each section, and one more for the answers that the person typed. A text of one
-// section can go against an answer of another section.
-export function provePresentation(document: Pick<Presentation, "sections" | "typed">): SectionProof[] {
+type Proven = Pick<Presentation, "sections" | "typed">;
+
+// The proof of a document. It is made one time, and it goes with the document. A document never changes.
+const proven = new WeakMap<Proven, SectionProof[]>();
+
+function keep(document: Proven, proofs: readonly SectionProof[]): SectionProof[] {
+  const against = new Set(proofs.flatMap(({ extras }) => extras.map(({ id }) => id)));
+  const made = proofs.map(({ answers, extras }): SectionProof => ({ extras, answers: answers.map(({ id, state }) => ({ id, state: state === "held" && against.has(id) ? "against" : state })) }));
+  proven.set(document, made);
+  return made;
+}
+
+function* sectionProofs(document: Proven): Generator<SectionProof> {
   const sections = sectionsOf(document);
   const all = sections.flatMap(({ items }) => items);
-  const proofs = sections.map(({ blocks, items }) => proveSection(blocks ?? [], items, all));
-  const against = new Set(proofs.flatMap(({ extras }) => extras.map(({ id }) => id)));
-  return proofs.map(({ answers, extras }) => ({ extras, answers: answers.map(({ id, state }) => ({ id, state: state === "held" && against.has(id) ? "against" : state })) }));
+  for (const { blocks, items } of sections) yield proveSection(blocks ?? [], items, all);
+}
+
+// The proof of the whole document, one for each section, and one more for the answers that the person typed. A text of one
+// section can go against an answer of another section.
+export const provePresentation = (document: Proven): SectionProof[] => proven.get(document) ?? keep(document, [...sectionProofs(document)]);
+
+// The same proof with a pause after each section, so that a page can paint and take a click. A later provePresentation of the
+// document gives this result.
+export async function proveInSteps(document: Proven, pause: () => Promise<void>): Promise<SectionProof[]> {
+  const proofs: SectionProof[] = [];
+  for (const proof of sectionProofs(document)) {
+    proofs.push(proof);
+    await pause();
+  }
+  return keep(document, proofs);
 }
 
 export const isWhole = (document: Pick<Presentation, "sections" | "typed">): boolean => provePresentation(document).every(isProven);
@@ -79,7 +109,7 @@ export function documentBlocks(document: Presentation): DocxBlock[] {
   const extras = proofs.reduce((sum, proof) => sum + proof.extras.length, 0);
   return [
     { kind: "heading", level: 1, text: "Broker presentation" },
-    { kind: "paragraph", text: SYNTHETIC_MARK },
+    { kind: "paragraph", text: markOf(document) },
     { kind: "paragraph", text: `Created: ${LONG_DATE.format(document.created)}` },
     ...(failed.length === 0 && extras === 0
       ? []
@@ -88,7 +118,7 @@ export function documentBlocks(document: Presentation): DocxBlock[] {
     ...(document.withheld === 0 ? [] : ([{ kind: "paragraph", text: `Assist left out ${document.withheld} ${document.withheld === 1 ? "answer" : "answers"} that can hold a password or a key.` }] satisfies DocxBlock[])),
     ...sections.flatMap(({ title, blocks }): DocxBlock[] => [
       { kind: "heading", level: 2, text: title },
-      { kind: "paragraph", text: SYNTHETIC_MARK },
+      { kind: "paragraph", text: title === TYPED_TITLE ? TYPED_MARK : SYNTHETIC_MARK },
       ...(blocks === null ? ([{ kind: "paragraph", text: "This section has no text." }] satisfies DocxBlock[]) : blocks.flatMap(blocksOf)),
     ]),
   ];
@@ -119,7 +149,7 @@ export function documentMarkdown(document: Presentation): string {
 }
 
 export function documentDocx(document: Presentation): Uint8Array<ArrayBuffer> {
-  return writeDocx({ title: "Synthetic broker presentation", date: document.created, header: SYNTHETIC_MARK, blocks: documentBlocks(document) });
+  return writeDocx({ title: "Synthetic broker presentation", date: document.created, header: markOf(document), blocks: documentBlocks(document) });
 }
 
 export function documentFileName(document: Presentation, extension: "md" | "docx"): string {

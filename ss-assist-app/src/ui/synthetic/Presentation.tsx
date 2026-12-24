@@ -1,6 +1,6 @@
 import { Fragment, useId, useMemo, useState } from "react";
 import { DOCX_MIME, type DocxBlock } from "../../domain/office/docx";
-import { documentBlocks, documentDocx, documentFileName, documentMarkdown, FAILED_TEXT, plainOf, provePresentation, SYNTHETIC_MARK, type Presentation as PresentationDocument } from "../../domain/synthetic/document";
+import { documentBlocks, documentDocx, documentFileName, documentMarkdown, FAILED_TEXT, markOf, plainOf, provePresentation, type Presentation as PresentationDocument } from "../../domain/synthetic/document";
 import type { MadeSet } from "../../domain/synthetic/make-sets";
 import type { WritingStyle } from "../../domain/synthetic/presentation";
 import { isProven, type ProofState } from "../../domain/synthetic/proof";
@@ -20,6 +20,7 @@ const TEXT = {
   failedMore: "You can still download it. The document and its file name say that it failed.",
   noText: "The model gave no text.",
   stopped: "You stopped the work. The sections that were done stay.",
+  checking: "Assist is checking the text",
   busy: "Assist writes one presentation at a time.",
 } as const;
 
@@ -93,7 +94,7 @@ export function Presentation({ set, presentations }: { set: MadeSet; presentatio
 }
 
 function Run({ run }: { run: PresentationRun }) {
-  const { status, document, startedAt } = run;
+  const { status, document, startedAt, isProven: isChecked } = run;
   const done = document.sections.filter(({ state }) => state === "held" || state === "failed").length;
   return (
     <>
@@ -107,7 +108,8 @@ function Run({ run }: { run: PresentationRun }) {
         ))}
       </ul>
       {status === "stopped" && <p className="compare__note">{TEXT.stopped}</p>}
-      {status !== "working" && (document.typed.length > 0 || document.sections.some(({ blocks }) => blocks !== null) ? <Result document={document} /> : status !== "stopped" && <p role="alert" className="compare__status compare__status--failed">{TEXT.noText}</p>)}
+      {status !== "working" && !isChecked && <WorkingLine text={TEXT.checking} />}
+      {status !== "working" && isChecked && (document.typed.length > 0 || document.sections.some(({ blocks }) => blocks !== null) ? <Result document={document} /> : status !== "stopped" && <p role="alert" className="compare__status compare__status--failed">{TEXT.noText}</p>)}
     </>
   );
 }
@@ -169,7 +171,7 @@ function Result({ document }: { document: PresentationDocument }) {
         </button>
       </div>
       {isShown && (
-        <div className="synthetic__document" role="group" aria-label={SYNTHETIC_MARK}>
+        <div className="synthetic__document" role="group" aria-label={markOf(document)}>
           {documentBlocks(document).map((block, index) => (
             <Fragment key={index}>
               <Block block={block} />

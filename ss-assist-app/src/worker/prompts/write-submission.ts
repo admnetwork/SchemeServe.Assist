@@ -46,8 +46,9 @@ const RULES = [
   '8. For the kind "date", write the day, the month, and the year. The value has the form year-month-day. You can write 1 February 2026 or 01/02/2026, with the day first.',
   '9. For the kind "number", keep the exact number. You can write £240,000 or 240,000 for 240000. Use a pound sign only when the question is about money, and a percent sign only when it is about a percentage.',
   '10. For the kind "text", copy the value exactly. When an answer has more than one value, such as the parts of a name or an address, write all of them in one statement, in the given order.',
-  '11. The answers with one "row" are one item of a table, such as one claim. Prefer a table with one row for each item and the labels in the head. A table has at most 12 columns. When the labels need more columns, write one list for each item. Its title has the name of the table and the number of the row, such as "Previous claims 2". Never put two items in one row, one statement, or one list.',
-  "12. Reply with the JSON object only. Do not add text before or after it.",
+  '11. The answers with one "row" are one item of a table, such as one claim. Prefer a table with one row for each item. The first column has the head "Row" and the number of each row. The other heads are the labels. A table has at most 12 columns. When the labels need more columns, write one list for each item. Its title has the name of the table and the number of the row, such as "Previous claims 2". Never put two items in one row, one statement, or one list.',
+  '12. Write each value alone. Do not put a word beside it that changes it, such as over, about, up to, except, but, or "a month".',
+  "13. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");
 
 const STYLES = [

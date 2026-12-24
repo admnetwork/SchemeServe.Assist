@@ -89,6 +89,7 @@ describe("a value that is absent or wrong", () => {
     [ROOF, "The roof is in place.", "missing"],
     [ROOF, "Roof: slated", "missing"],
     [NAME, "The proposer is Mrs Testerby Ada.", "missing"],
+    [NAME, "The proposer is Mrs Ada Testerby-Smith.", "missing"],
     [TURNOVER, "£240,000", "unclear"],
     [CLAIMS, "No", "unclear"],
   ])("refuses $label in: %s", (one, sentence, found) => {
@@ -277,6 +278,9 @@ describe("a word beside the value that changes it", () => {
     [TURNOVER, "Annual turnover: £240,000 a month"],
     [ROOF, "Roof: Slate was replaced by iron"],
     [CLAIMS, "Any claims in the last 5 years? No, except a fire"],
+    [CLAIMS, "Any claims in the last 5 years? No idea"],
+    [CLAIMS, "Any claims in the last 5 years? None, several pending"],
+    [START, "Cover start date: before 1 February 2026"],
   ])("does not prove $label in: %s", (one, sentence) => {
     expect(state(one, sentence)).toBe("unclear");
   });
@@ -309,6 +313,6 @@ it("proves 600 answers in a short time", () => {
     const own = items.slice(from, from + 20);
     prove(own, [text(...own.map(({ id, label, values }) => say(`${label}: ${values[0]}`, id)))], items);
   }
-  // Below 0.5 s on this machine. The limit leaves room for a slower one. The first form of the proof took more than 7 s.
-  expect(performance.now() - started).toBeLessThan(2_400);
+  // About 0.15 s on this machine. The limit leaves room for a slower one. The first form of the proof took more than 7 s.
+  expect(performance.now() - started).toBeLessThan(1_500);
 });

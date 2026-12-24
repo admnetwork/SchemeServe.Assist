@@ -31,7 +31,11 @@ const DATE_FORMS: readonly [RegExp, (match: RegExpMatchArray) => string[]][] = [
   [new RegExp(`${EDGE}(\\d{1,2})([/.-])(\\d{1,2})\\2(\\d{4}|\\d{2})${END}`, "giu"), (m) => isoDates(m[4]!, Number(m[3]), m[1]!)],
 ];
 
-const NUMBER = /(?:(£|\bgbp)\s?)?((?:(?<=^|[\s(£:])-)?(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?)(?:([\p{L}%]+\d?)|\s(per\s?cent|%|million|thousand|pounds|gbp)(?!\p{L}))?/giu;
+// The groups: a minus, a currency, a minus or a bracket after the currency, the digits, a part with no space, and a word. A
+// dash with a space after it is a dash of the text and no minus.
+const NUMBER = /(minus\s?|(?<=^|[\s(:])-)?(?:([£$€¥]|(?<![\p{L}\p{N}])(?:gbp|usd|eur)(?!\p{L}))\s?)?((?:minus\s|[-(])(?=\d)(?<=[£$€¥][-(]|[£$€¥]minus\s|(?:^|[\s(:])-))?((?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?)(?:([\p{L}%]+\d?)|\s(per\s?cent|%|million|thousand|pounds|gbp)(?!\p{L}))?/giu;
+// A currency that is not the pound, or a scale that code does not read, after a number.
+const STRANGE_AFTER = /^\s?(?:[$€¥]|(?:usd|eur|euros?|dollars?|yen|cents?|pence|hundred|thousand|million|billion|trillion|bn|dozen|score|gross|lakh|crore)(?![\p{L}\p{N}]))/iu;
 const SCALE: Readonly<Record<string, number>> = { k: 1e3, thousand: 1e3, million: 1e6 };
 const PLAIN_UNITS: ReadonlySet<string> = new Set(["mm", "cm", "km", "ft", "sqm", "sqft", "m2", "yr", "yrs", "kg"]);
 
@@ -48,14 +52,17 @@ const LETTER = /(?:(?:^|[:?=-]\s*)([YN])(?=[\s.,;)]|$)|(?<=\s)([YN])(?=[.,;)]|$)
 const blank = (text: string, from: number, to: number) => text.slice(0, from) + "\u0001".repeat(to - from) + text.slice(to);
 
 function numberOf(match: RegExpMatchArray, text: string): Pick<Extract<Said, { kind: "number" }>, "numbers" | "unit"> {
-  const value = Number(match[2]!.replace(/,/g, ""));
+  const [, sign, currency, inner, digits] = match;
   const start = match.index!;
   const end = start + match[0].length;
-  const unit: "money" | null = match[1] ? "money" : null;
-  const suffix = (match[3] ?? match[4] ?? "").toLowerCase().replace(/\s/g, "");
+  const unit: "money" | null = currency ? "money" : null;
+  const value = Number(digits!.replace(/,/g, "")) * (sign || inner ? -1 : 1);
+  const suffix = (match[5] ?? match[6] ?? "").toLowerCase().replace(/\s/g, "");
   const unread = { numbers: [] as number[], unit };
+  // An amount in brackets, two minus signs, another currency, or another scale: code does not read them.
+  if (inner === "(" || (sign && inner) || (currency && !/^(?:£|gbp)$/i.test(currency)) || STRANGE_AFTER.test(text.slice(end))) return unread;
   // A part of a code, a fraction, a range, or a time is not a number of its own.
-  if (/[\p{L}\p{N}]$/u.test(text.slice(0, start)) || /\d[/:.,-]$/.test(text.slice(0, start)) || /^[/:-]\d/.test(text.slice(end))) return unread;
+  if (/[\p{L}\p{N}]$/u.test(text.slice(0, start)) || /\d[/:.,-]$/.test(text.slice(0, start)) || /^[/\u2044:-]\d/.test(text.slice(end))) return unread;
   if (suffix === "" || PLAIN_UNITS.has(suffix)) return { numbers: [value], unit };
   if (suffix === "%" || suffix === "percent") return { numbers: unit === null ? [value] : [], unit: "percent" };
   if (suffix === "pounds" || suffix === "gbp") return { numbers: [value], unit: "money" };
@@ -77,7 +84,7 @@ export function saidValues(text: string): Said[] {
   }
   for (const match of rest.matchAll(NUMBER_SIGN)) rest = blank(rest, match.index, match.index + match[0].length);
   for (const match of rest.matchAll(NUMBER)) found.push({ kind: "number", from: match.index, to: match.index + match[0].length, ...numberOf(match, rest) });
-  for (const match of rest.matchAll(NUMBER_WORD)) found.push({ kind: "number", from: match.index, to: match.index + match[0].length, numbers: [WORDS.indexOf(match[1]!.toLowerCase()) + 2], unit: null });
+  for (const match of rest.matchAll(NUMBER_WORD)) found.push({ kind: "number", from: match.index, to: match.index + match[0].length, numbers: STRANGE_AFTER.test(rest.slice(match.index + match[0].length)) ? [] : [WORDS.indexOf(match[1]!.toLowerCase()) + 2], unit: null });
   for (const match of rest.matchAll(ANSWER)) found.push({ kind: "yes-no", from: match.index, to: match.index + match[0].length, yes: match[1] !== undefined });
   for (const match of rest.matchAll(LETTER)) found.push({ kind: "yes-no", from: match.index + match[0].length - 1, to: match.index + match[0].length, yes: (match[1] ?? match[2]) === "Y" });
   return found.sort((a, b) => a.from - b.from);
