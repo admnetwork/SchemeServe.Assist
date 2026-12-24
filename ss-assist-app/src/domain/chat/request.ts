@@ -55,19 +55,21 @@ function isCall(value: unknown): value is ToolCall {
 function readMessages(value: unknown): ChatTurnMessage[] | string {
   if (!Array.isArray(value) || value.length === 0) return "messages must be a list that is not empty.";
   const messages: ChatTurnMessage[] = [];
-  // The ids of the calls that have no result yet.
-  let open = new Set<string>();
+  // The ids of the calls of the last assistant message that has calls, and the ids that have a result.
+  let asked = new Set<string>();
+  let answered = new Set<string>();
   for (const [index, item] of value.entries()) {
     const at = `Message ${index + 1}`;
     const role: unknown = (item as Fields | null)?.role;
     if (role === "tool") {
       if (!hasOnly(item, ["role", "callId", "content"]) || typeof item.content !== "string") return `${at} must hold only role, callId, and content.`;
       const { callId, content } = item;
-      if (typeof callId !== "string" || !open.delete(callId)) return `${at} must answer one call of the assistant message before it.`;
+      if (typeof callId !== "string" || !asked.has(callId) || answered.has(callId)) return `${at} must answer one call of the assistant message before it.`;
+      answered.add(callId);
       messages.push({ role, callId, content });
       continue;
     }
-    if (open.size > 0) return `${at} comes before the result of each call.`;
+    if (answered.size < asked.size) return `${at} comes before the result of each call.`;
     if (role === "user") {
       if (!hasOnly(item, ["role", "content"]) || !isFilled(item.content)) return `${at} must hold only role and content, with text that is not empty.`;
       messages.push({ role, content: item.content });
@@ -81,14 +83,15 @@ function readMessages(value: unknown): ChatTurnMessage[] | string {
       }
       if (Array.isArray(calls) && calls.length > MAX_CALLS_PER_MESSAGE) return `${at} can have at most ${MAX_CALLS_PER_MESSAGE} calls.`;
       if (!Array.isArray(calls) || calls.length === 0 || !calls.every(isCall)) return `${at} has a call that is not in the expected form.`;
-      open = new Set(calls.map((call) => call.id));
-      if (open.size !== calls.length) return `${at} has two calls with the same id.`;
+      asked = new Set(calls.map((call) => call.id));
+      answered = new Set();
+      if (asked.size !== calls.length) return `${at} has two calls with the same id.`;
       messages.push({ role, content, calls });
     } else {
       return `${at} must have the role user, assistant, or tool.`;
     }
   }
-  if (open.size > 0) return "The last assistant message has a call with no result.";
+  if (answered.size < asked.size) return "The last assistant message has a call with no result.";
   if (messages.at(-1)?.role === "assistant") return "The last message must have the role user or tool.";
   return messages;
 }
