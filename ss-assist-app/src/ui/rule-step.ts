@@ -39,7 +39,8 @@ export const RULE_STEP_TEXT = {
   changed: (ruleId: number) => `Rule ${ruleId}: a test value changed after the proposal, so Assist did not write the rule.`,
   unsafeOnLive: (ruleId: number) =>
     `Rule ${ruleId}: Assist did not write this rule. Its actions have parameters, or Assist cannot tell if they have. ` +
-    "On live, an update of such a rule can change an unrelated rule.",
+    "On live, an update of such a rule can change an unrelated rule. " +
+    `Rule ${ruleId} still has the old system id. You must correct Rule ${ruleId} in SchemeServe.`,
   notSent: (ruleId: number) => `Rule ${ruleId}: Assist did not send the change, because this session cannot write now.`,
   refused: (ruleId: number) => `Rule ${ruleId}: SchemeServe refused the change. Assist did not write this rule.`,
   unknown: (ruleId: number) => `Rule ${ruleId}: Assist did not get a clear answer from SchemeServe. SchemeServe may have changed the rule.`,

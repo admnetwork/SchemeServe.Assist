@@ -999,7 +999,7 @@ describe("buildSchemeEditProposal: the rule test values of a system id change", 
     return buildWithOutside(change, outside, identity);
   }
 
-  // Slice 13 Task 2: the Core error of R2, item 5. A patch of a rule whose actions have parameters can change an
+  // Slice 13 Task 2: the error of UpdateParameters in Core (RulesData.cs). A patch of a rule whose actions have parameters can change an
   // unrelated rule, so Assist does not make this change on live.
   describe("the rules whose actions have parameters", () => {
     const LIVE_USER: Identity = { environment: "live", accountId: 7, readOnly: false };

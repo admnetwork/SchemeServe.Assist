@@ -194,7 +194,7 @@ describe("ruleStep", () => {
     expect(rules.get(12)?.conditions[0].testValue).toBe("Shop");
   });
 
-  // Slice 13 Task 2: the Core error of R2, item 5. This check also stops a stored plan that the person continues.
+  // Slice 13 Task 2: the error of UpdateParameters in Core (RulesData.cs). This check also stops a stored plan that the person continues.
   describe("a rule whose actions have parameters", () => {
     const LOADED = [{ actionId: 5, actionTypeId: 2, actionTypeName: "Refer", parameters: [{ parameterValueId: 8, name: "Reason", value: "Check" }] }];
     const PLAIN = [{ ...LOADED[0], parameters: [] }];
