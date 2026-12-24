@@ -349,7 +349,7 @@ describe("withoutCoverAnswers", () => {
 describe("checkMapping: an answer that a clean copy must not offer", () => {
   const staff = fact("e", "12 employees", "Staff: 12 employees");
   const open = { kind: "unproven-conversion", factId: "e", blocking: true, value: "", conversion: "", notRestored: true };
-  const marked = (name: string, value: string): Disposition => ({ ...mapped(staff, question(name), value, "Two more next year."), notOffered: true }) as Disposition;
+  const marked = (name: string, value: string): Disposition => ({ ...mapped(staff, question(name), value, "Two more next year."), notOffered: /\d/.test(value) ? "number" : "text" }) as Disposition;
 
   it("opens with no value when code cannot prove it", () => {
     const result = check([staff], [marked("Employees", "14")]);
@@ -365,6 +365,31 @@ describe("checkMapping: an answer that a clean copy must not offer", () => {
     const result = check([staff], [marked("Band", "14-20")], {}, set);
     expect(result.answers).toEqual([]);
     expect(result.issues).toEqual([expect.objectContaining({ ...open, name: "Band" })]);
+  });
+
+  it("opens with no value for words too, but keeps an option in words", () => {
+    const result = check([staff], [marked("Trading_Name", "forty-four")]);
+    expect(result.issues).toEqual([expect.objectContaining({ ...open, name: "Trading_Name" })]);
+    const decision = decisionOf(resolveDecisions(result, testSet(), "FirstPremium", { draft: new Map() }), "Trading_Name");
+    expect([decision.derived, decision.closed]).toEqual([null, null]);
+    expect(JSON.stringify(decision)).not.toContain("forty");
+    expect(check([staff], [marked("Walls", "Brick")]).answers).toEqual([{ factId: "e", name: "Walls", value: "Brick" }]);
+  });
+
+  it("opens the reading of a tick box with no value", () => {
+    const text = "Listed   [x]";
+    const box = fact("b", "Yes", text);
+    const set = setOf([page("Page1", [q("Flat_Roof", "YesNo", { options: yesNo() })])]);
+    const run = (extra: object) => checkMapping({ facts: [box], dispositions: [{ ...mapped(box, question("Flat_Roof"), "Yes"), ...extra } as Disposition] }, text, set, "FirstPremium", { now: NOW });
+    expect(run({}).issues).toEqual([expect.objectContaining({ kind: "misfit", reading: true, value: "Yes" })]);
+    expect(run({ notOffered: "text" }).issues).toEqual([expect.objectContaining({ kind: "unproven-conversion", value: "", notRestored: true })]);
+  });
+
+  it("needs no decision for a text that gives no answer when another fact gives the same answer", () => {
+    const none = fact("n", "Staff again: 14 employees", "Contents again: £27,000 approx");
+    const roof = fact("r", "none", "Flat roof: none");
+    const run = (extra: object) => check([none, roof], [{ ...mapped(none, question("Flat_Roof"), "No", "Nothing says so."), ...extra } as Disposition, mapped(roof, question("Flat_Roof"), "No", "None means No.")]);
+    expect(run({ notOffered: "text" }).issues.map(({ kind }) => kind)).toEqual(run({}).issues.map(({ kind }) => kind));
   });
 
   it("is a choice with no value beside another answer of the fact", () => {

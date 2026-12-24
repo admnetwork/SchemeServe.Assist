@@ -245,10 +245,21 @@ describe("an answer that its quote does not hold", () => {
 
   it("offers no number that the quote does not hold, and opens for a reason with a made-up number", () => {
     // The check of the mapping decides if this answer opens, because code can prove a calculation from another line.
-    expect(one(back, "Occupation: baker", "baker", mapped("44", "The age")).answer).toMatchObject({ value: "44", notOffered: true });
+    expect(one(back, "Occupation: baker", "baker", mapped("44", "The working life")).answer).toMatchObject({ value: "44", notOffered: "number" });
     expect(isOpen(one(back, "Occupation: baker", "baker", mapped("44", "Born 1981, so 44")))).toBe(true);
     expect(isOpen(one(back, "Occupation: baker", "baker", mapped("Senior", "Born 1981")))).toBe(true);
     expect(one(back, "Construction: timber frame", "timber frame", mapped("Yes", "The frame is timber")).answer.value).toBe("Yes");
+  });
+
+  it("offers no words that the quote does not hold", () => {
+    expect(one(back, "Occupation: baker", "baker", mapped("forty-four", "The working life")).answer).toMatchObject({ value: "forty-four", notOffered: "text" });
+    expect(one(back, "Occupation: baker", "baker", mapped("baker", "The same")).answer.notOffered).toBeUndefined();
+  });
+
+  it("opens for a word of a replacement that is also a word of the original", () => {
+    expect(isOpen(one(back, "Construction: timber frame", "timber frame", mapped("Standard", "The usual construction")))).toBe(true);
+    expect(isOpen(one(back, "Construction: timber frame", "timber frame", mapped("Non-standard", "Not the usual construction")))).toBe(true);
+    expect(one(back, "Terms: Standard terms", "Standard terms", mapped("Standard", "The terms")).answer).toMatchObject({ value: "Standard" });
   });
 
   it("keeps a reason with a number of the question, which is no made-up number", () => {
