@@ -160,12 +160,13 @@ describe("runCommand, the eval:e4 command offline", () => {
     expect(keyScore.built).toEqual({ of: 62, passed: 3 });
     // The plan leaves out each other section with a reason, but the two sections that it builds give none.
     expect(keyScore.missingWithReason).toHaveLength(48);
+    expect(keyScore.type).toMatchObject({ of: 62, passed: 2 });
     expect(keyScore.missingWithoutReason.map(({ ref }) => ref)).toEqual(["Q2", "Q3", "Q4", "Q5", "Q7", "Q9", "Q11", "Q12", "Q13", "Q14", "Q15"]);
 
     const saved = await scoreSavedRun(files.get("/out/e4.jsonl")!);
     expect(ai.calls).toHaveLength(4);
     expect(JSON.parse(JSON.stringify(saved))).toEqual({ sameInputs: true, complete: true, failedSections: [], keyScore });
-    expect(savedScoreText(saved)).toContain("Built: 3 of 62\nMissing with a reason: 48\n");
+    expect(savedScoreText(saved)).toContain("Built: 3 of 62\nTo check: 0\nMissing, and the build says why: 48\n");
     await expect(scoreSavedRun("")).rejects.toThrow("The file has no line of a run.");
   });
 

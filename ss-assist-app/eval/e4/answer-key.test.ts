@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ANSWER_KEY, OPEN_QUESTIONS } from "./answer-key";
+import { ANSWER_KEY, NOT_CHECKED, NOTES, OPEN_QUESTIONS } from "./answer-key";
 import { answerKeySheet } from "./answer-key-sheet";
 
 // The answer key against the specification itself. No test calls a model.
@@ -52,6 +52,26 @@ describe("ANSWER_KEY", () => {
   });
 });
 
+describe("NOTES", () => {
+  it("has the note of each row, and no other text", () => {
+    expect(NOTES).toEqual(Object.fromEntries(ROWS.filter(({ notes }) => notes !== "").map(({ ref, notes }) => [ref, notes])));
+  });
+});
+
+describe("OPEN_QUESTIONS", () => {
+  // The user has the list of 1 to 16, so a number always means the same question.
+  it("keeps the numbers of the first 16 questions", () => {
+    const refs = Object.fromEntries(OPEN_QUESTIONS.map((question) => [question.no, question.refs]));
+    expect(refs).toMatchObject({ 1: "C8", 2: "P30", 5: "C1, C2", 6: "Q8", 9: "Q11", 10: "P11", 13: "P25", 14: "CL3, CL4", 17: "C4", 18: "P1, P2", 19: "P30, CL2", 20: "Q10", 21: "P15", 22: "P30" });
+    expect(Object.keys(refs)).toEqual(Array.from({ length: 22 }, (_, index) => String(index + 1)));
+  });
+
+  it("starts with the questions that change the most results", () => {
+    const results = OPEN_QUESTIONS.map((question) => question.results);
+    expect(results).toEqual([...results].sort((a, b) => b - a));
+  });
+});
+
 describe("answer-key.md", () => {
   // To write the page again after a change of the key: npx vitest run eval/e4/answer-key.test.ts -u
   it("agrees with the key", async () => {
@@ -62,5 +82,6 @@ describe("answer-key.md", () => {
     const sheet = answerKeySheet();
     for (const { ref, text } of ROWS) expect(sheet).toContain(`\n| ${ref} | ${text} |`);
     for (const { question, suggested } of OPEN_QUESTIONS) expect(sheet).toContain(`| ${question} | ${suggested} |`);
+    for (const text of NOT_CHECKED) expect(sheet).toContain(`\n- ${text}`);
   });
 });

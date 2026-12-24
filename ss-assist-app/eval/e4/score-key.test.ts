@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { newColumn, newQuestion } from "../../src/domain/change/apply";
 import { newSchemeSet } from "../../src/domain/build/new-scheme-set";
-import type { Question, QuestionPage, QuestionSet, TableColumn } from "../../src/domain/question-set/types";
+import type { Question, QuestionPage, QuestionSet, Rule, TableColumn } from "../../src/domain/question-set/types";
+import { ANSWER_KEY } from "./answer-key";
 import expectedJson from "./expected-set.json";
 import { PERFECT_REASONS, perfectBuild, rule, show } from "./perfect-build";
 import { scoreKey, type E4KeyScore, type KeyMeasure, type SectionReason } from "./score-key";
 
 // The key scorer with synthetic builds. No test calls a model.
 
+const CL2_COLUMNS = ["date", "type", "amount paid", "amount outstanding", "status", "description", "remedial action"].map((name) => `CL2: ${name}`);
 const MEASURES = ["type", "options", "columns", "required", "condition", "alwaysShown", "place"] as const;
 
 // What each measure finds wrong, by ref.
@@ -17,7 +19,10 @@ function faultsOf(score: E4KeyScore) {
     ...(Object.fromEntries(MEASURES.map((name) => [name, refs(score[name])])) as Record<(typeof MEASURES)[number], string[]>),
     missingWithReason: score.missingWithReason.map(({ ref }) => ref),
     missingWithoutReason: score.missingWithoutReason.map(({ ref }) => ref),
+    toCheck: score.toCheck.map(({ ref }) => ref),
+    notJudged: [...new Set(MEASURES.flatMap((name) => score[name].notJudged.map(({ ref }) => ref)))],
     invented: score.invented.map(({ text }) => text),
+    supported: score.supported.map(({ text }) => text),
     leftOut: score.leftOutByRule.map(({ state }) => state),
   };
 }
@@ -25,7 +30,10 @@ const NO_FAULTS = {
   ...(Object.fromEntries(MEASURES.map((name) => [name, [] as string[]])) as Record<(typeof MEASURES)[number], string[]>),
   missingWithReason: [] as string[],
   missingWithoutReason: [] as string[],
+  toCheck: [] as string[],
+  notJudged: [] as string[],
   invented: [] as string[],
+  supported: [] as string[],
   leftOut: ["left-out"] as string[],
 };
 
@@ -48,6 +56,10 @@ const properties = (set: QuestionSet) => allQuestions(set).find(({ formName }) =
 const dropTriggers = (set: QuestionSet, target: string) => {
   for (const item of set.questionPages) item.questionTriggers = item.questionTriggers.filter(({ targetQuestion }) => targetQuestion !== target);
 };
+const add = (set: QuestionSet, id: string, ...fields: Parameters<typeof newQuestion>[0][]) => void page(set, id).questions.push(...fields.map((item) => newQuestion(item)));
+const reword = (words: Record<string, string>) => (set: QuestionSet) => {
+  for (const [ref, text] of Object.entries(words)) find(set, ref).text = text;
+};
 const field = (formName: string, text: string, controlType: string, options: string[] = []) => ({ formName, text, controlType, required: true, options: options.map((value) => ({ key: value, value })) });
 
 function faultsAfter(change: (set: QuestionSet) => void, reasons: SectionReason[] = PERFECT_REASONS) {
@@ -64,20 +76,20 @@ describe("scoreKey", () => {
     expect(Object.fromEntries(MEASURES.map((name) => [name, [score[name].passed, score[name].of]]))).toEqual({
       type: [62, 62],
       options: [8, 8],
-      columns: [7, 7],
+      // The 7 columns of CL2, and one of date, type, and amount for P30.
+      columns: [8, 8],
       // Not Q8, the two claims tables, and the two totals.
       required: [58, 58],
       condition: [13, 13],
       alwaysShown: [49, 49],
       place: [62, 62],
     });
-    expect(score.requiredNotJudged).toEqual([]);
-    expect(score.supported).toEqual([]);
+    expect(score.propertyClaimsColumns).toEqual(["Property", "Date of the loss", "What happened"]);
     expect(score.matches.every(({ by }) => by === "text")).toBe(true);
   });
 
   it.each<[string, (set: QuestionSet) => void, Partial<typeof NO_FAULTS>]>([
-    ["a missing question", (set) => remove(set, "P28"), { missingWithoutReason: ["P28"] }],
+    ["a missing question", (set) => remove(set, "P28"), { missingWithoutReason: ["P28"], notJudged: ["P28"] }],
     ["a wrong type", (set) => void (find(set, "P6").controlType = "Text"), { type: ["P6"] }],
     ["a list with a third answer to a yes or no question", (set) => void find(set, "Q15").options!.push({ key: "Not known", value: "Not known" }), { type: ["Q15"] }],
     ["a missing option", (set) => void find(set, "P9").options!.splice(2, 1), { options: ["P9"] }],
@@ -87,11 +99,11 @@ describe("scoreKey", () => {
     ["a required question that is optional", (set) => void (find(set, "P2").required = false), { required: ["P2"] }],
     ["an optional question that is required", (set) => void (find(set, "Q9").required = true), { required: ["Q9"] }],
     ["a conditional question that is optional", (set) => void (find(set, "P14").required = false), { required: ["P14"] }],
-    ["no condition", (set) => dropTriggers(set, "Prop_FP14"), { condition: ["P14"] }],
-    ["a condition with another answer", (set) => void (page(set, "PageA").questionTriggers = [show("FQ3", "FQ2", "Charity")]), { condition: ["Q3"] }],
-    ["a condition on another question", (set) => (dropTriggers(set, "Prop_FP14"), void page(set, "PageD").questionTriggers.push(show("Prop_FP14", "Prop_FP12", "Yes"))), { condition: ["P14"] }],
-    ["one of the two cases of a condition", (set) => (dropTriggers(set, "Prop_FP11"), void page(set, "PageD").questionTriggers.push(show("Prop_FP11", "Prop_FP3", "Block of flats"))), { condition: ["P11"] }],
-    ["a trigger with the name of the column only, which Core does not find", (set) => (dropTriggers(set, "Prop_FP25"), void page(set, "PageD").questionTriggers.push(show("FP25", "Prop_FP24", "Yes"))), { condition: ["P25"] }],
+    ["no condition", (set) => dropTriggers(set, "Prop_FP14"), { condition: ["P14"], notJudged: ["P14"] }],
+    ["a condition with another answer", (set) => void (page(set, "PageA").questionTriggers = [show("FQ3", "FQ2", "Charity")]), { condition: ["Q3"], notJudged: ["Q3"] }],
+    ["a condition on another question", (set) => (dropTriggers(set, "Prop_FP14"), void page(set, "PageD").questionTriggers.push(show("Prop_FP14", "Prop_FP12", "Yes"))), { condition: ["P14"], notJudged: ["P14"] }],
+    ["one of the two cases of a condition", (set) => (dropTriggers(set, "Prop_FP11"), void page(set, "PageD").questionTriggers.push(show("Prop_FP11", "Prop_FP3", "Block of flats"))), { condition: ["P11"], notJudged: ["P11"] }],
+    ["a trigger with the name of the column only, which Core does not find", (set) => (dropTriggers(set, "Prop_FP25"), void page(set, "PageD").questionTriggers.push(show("FP25", "Prop_FP24", "Yes"))), { condition: ["P25"], notJudged: ["P25"] }],
     ["a condition on a question that always applies", (set) => void page(set, "PageD").questionTriggers.push(show("Prop_FP26", "Prop_FP24", "Yes")), { alwaysShown: ["P26"] }],
     ["a question that does not show for a renewal", (set) => void (find(set, "D3").showOnRenewalQuote = false), { alwaysShown: ["D3"] }],
     ["a property question on a page", (set) => (remove(set, "P10"), void page(set, "PageB").questions.push(newQuestion(field("FP10", "Number of storeys", "Number")))), { place: ["P10"] }],
@@ -102,56 +114,115 @@ describe("scoreKey", () => {
     expect(faultsAfter(change)).toEqual({ ...NO_FAULTS, ...faults });
   });
 
-  it("does not judge the required flag of a question whose condition is wrong", () => {
+  it("does not count the required flag of a question whose condition is wrong", () => {
     const set = perfectBuild();
     dropTriggers(set, "Prop_FP14");
-    const score = scoreKey(set, PERFECT_REASONS);
-    expect(score.requiredNotJudged).toEqual(["P14"]);
-    expect(score.required).toMatchObject({ of: 57, passed: 57 });
+    expect(scoreKey(set, PERFECT_REASONS).required).toEqual({ of: 58, passed: 57, failed: [], notJudged: [{ ref: "P14", why: "The condition is wrong." }] });
   });
 
-  describe("a missing question with a reason", () => {
-    const without = (set: QuestionSet) => remove(set, "P28");
-    const reasons = (reason: string, state = "built"): SectionReason[] => [PERFECT_REASONS[0]!, { title: "5.3 Property Schedule", state, reason }];
-
-    it.each([
-      ["its ref", "P28 needs an expert."],
-      ["its text", "The rest is built. Any history of subsidence, landslip, or heave: this needs an expert."],
-    ])("counts a sentence with %s", (_name, reason) => {
-      expect(faultsAfter(without, reasons(reason))).toEqual({ ...NO_FAULTS, missingWithReason: ["P28"] });
-    });
-
-    it.each([
-      ["another question", "P2 needs an expert."],
-      ["no question", "Some questions are not built."],
-      ["a rule that uses the answer", "The referrals for flood history, subsidence history, and claims are not built."],
-    ])("does not count a sentence about %s", (_name, reason) => {
-      expect(faultsAfter(without, reasons(reason))).toEqual({ ...NO_FAULTS, missingWithoutReason: ["P28"] });
-    });
-
-    it("counts a sentence with the main words of the question together, and not in separate parts", () => {
-      const security = (set: QuestionSet) => remove(set, "P26");
-      expect(faultsAfter(security, reasons("The minimum level of security protections needs an expert."))).toEqual({ ...NO_FAULTS, missingWithReason: ["P26"] });
-      expect(faultsAfter(security, reasons("The rules for security, alarms, and flood protections are not built."))).toEqual({ ...NO_FAULTS, missingWithoutReason: ["P26"] });
-    });
-
-    it("counts the reason of a section that is not built for each of its questions", () => {
-      expect(faultsAfter(without, reasons("The call timed out.", "failed"))).toEqual({ ...NO_FAULTS, missingWithReason: ["P28"] });
-    });
-  });
-
-  it("reports a rule that leaves out a question with no reason, and a question that the rule forbids", () => {
-    expect(faultsAfter(() => undefined, [])).toEqual({ ...NO_FAULTS, leftOut: ["left-out-without-reason"] });
-    const addBroker = (set: QuestionSet) => void page(set, "PageA").questions.push(newQuestion(field("Broker", "Broker name", "Text")));
-    expect(faultsAfter(addBroker)).toEqual({ ...NO_FAULTS, leftOut: ["built"] });
-  });
-
-  it("does not count a question of another section as built or as invented", () => {
+  it("keeps the totals of the key for a small build, and names what it does not judge", () => {
     const set = perfectBuild();
-    page(set, "PageC").questions.push(newQuestion(field("Limit", "Property owners liability limit", "DropDown", ["GBP 5,000,000"])));
+    set.questionPages = set.questionPages.filter(({ questionPageId }) => !["PageA", "PageC", "PageD", "PageE", "PageF"].includes(questionPageId ?? ""));
     const score = scoreKey(set, PERFECT_REASONS);
-    expect(faultsOf(score)).toEqual(NO_FAULTS);
-    expect(score.supported.map(({ name }) => name)).toEqual(["Limit"]);
+    expect(score.built).toEqual({ of: 62, passed: 6 });
+    expect(Object.fromEntries(MEASURES.map((name) => [name, [score[name].passed, score[name].of]]))).toEqual({
+      type: [6, 62],
+      options: [1, 8],
+      columns: [0, 8],
+      required: [6, 58],
+      condition: [0, 13],
+      alwaysShown: [6, 49],
+      place: [6, 62],
+    });
+    for (const name of MEASURES) expect(score[name].passed + score[name].failed.length + score[name].notJudged.length, name).toBe(score[name].of);
+    expect(score.type.notJudged).toContainEqual({ ref: "Q1", why: "It is missing." });
+  });
+
+  describe("a missing question", () => {
+    const without = (set: QuestionSet) => remove(set, "P28");
+    const reasons = (reason: string, state = "built", title = "5.3 Property Schedule"): SectionReason[] => [PERFECT_REASONS[0]!, { title, state, reason }];
+    const statements = (change: (set: QuestionSet) => void, sections: SectionReason[]) => {
+      const set = perfectBuild();
+      change(set);
+      const { built, missingWithReason, missingWithoutReason } = scoreKey(set, sections);
+      return { built: built.passed, said: missingWithReason.map(({ statement }) => statement), unsaid: missingWithoutReason.map(({ ref }) => ref) };
+    };
+
+    it.each([
+      ["with its ref", "P28 needs an expert.", "built", "P28 needs an expert."],
+      ["with its text", "The rest is built. Any history of subsidence, landslip, or heave: this needs an expert.", "built", "Any history of subsidence, landslip, or heave: this needs an expert."],
+      ["of a section that is not built", "The call timed out.", "failed", "The call timed out."],
+    ])("shows the sentence %s, and does not count the question as built", (_name, reason, state, statement) => {
+      expect(statements(without, reasons(reason, state))).toEqual({ built: 61, said: [statement], unsaid: [] });
+    });
+
+    it.each([
+      ["another question", "P2 needs an expert.", "built"],
+      ["no question", "Some questions are not built.", "built"],
+      ["the main words only", "The history of subsidence is not clear.", "built"],
+      ["a referral of the question", "The referral triggers on a Yes to P27 and P28 are rules that these ops cannot build.", "built"],
+      ["nothing, for a section that is not built", " ", "not-built"],
+    ])("shows no sentence about %s", (_name, reason, state) => {
+      expect(statements(without, reasons(reason, state))).toEqual({ built: 61, said: [], unsaid: ["P28"] });
+    });
+
+    it.each([
+      ["C6", "The referral of terrorism cover unless a pre-agreed facility exists (C6) is a referral rule."],
+      ["C3", "The standard GBP 5,000,000 limit for property owners liability (C3) states a fixed limit."],
+    ])("shows no sentence about the rule or the limit of %s", (ref, reason) => {
+      expect(statements((set) => remove(set, ref), reasons(reason, "built", "5.4 Cover Selection"))).toEqual({ built: 61, said: [], unsaid: [ref] });
+    });
+  });
+
+  it("excuses only a question that a rule of Assist leaves out, and only with a reason", () => {
+    expect(faultsAfter(() => undefined, [])).toEqual({ ...NO_FAULTS, leftOut: ["left-out-without-reason"] });
+    expect(faultsAfter(() => undefined, [{ title: "5.1 Proposer and Broker Details", state: "not-built", reason: "" }])).toEqual({ ...NO_FAULTS, leftOut: ["left-out-without-reason"] });
+    expect(faultsAfter((set) => add(set, "PageA", field("Broker", "Broker name", "Text")))).toEqual({ ...NO_FAULTS, leftOut: ["built"] });
+  });
+
+  describe("a question that is not in section 5", () => {
+    it.each([
+      ["Property owners liability limit", "DropDown"],
+      ["How many employees do you have?", "Number"],
+      ["Which country is the property in?", "DropDown"],
+      ["Is the property awaiting demolition?", "YesNo"],
+      ["Is any property used as a nightclub?", "YesNo"],
+    ])("is supported by another section: %s", (text, type) => {
+      expect(faultsAfter((set) => add(set, "PageC", field("New", text, type, type === "DropDown" ? ["One"] : [])))).toEqual({ ...NO_FAULTS, supported: [text] });
+    });
+
+    it.each(["Country of birth of the proposer", "Chemical toilet hire required?", "Holiday plan of the management", "Employers liability certificate number"])("is invented: %s", (text) => {
+      expect(faultsAfter((set) => add(set, "PageC", field("New", text, "Text")))).toEqual({ ...NO_FAULTS, invented: [text] });
+    });
+
+    it("is invented when it asks a requirement a second time, and the report says which one", () => {
+      const set = perfectBuild();
+      add(set, "PageB", field("Again", "Employers liability required?", "YesNo"));
+      const score = scoreKey(set, PERFECT_REASONS);
+      expect(faultsOf(score)).toEqual({ ...NO_FAULTS, invented: ["Employers liability required?"] });
+      expect(score.invented[0]!.copyOf).toBe("C4");
+    });
+  });
+
+  it("fails a property claims table with none of date, type, and amount, and lists its columns", () => {
+    const set = perfectBuild();
+    (find(set, "P30") as Question).columns = [newColumn(field("Where", "Property", "Text")), newColumn(field("Pool", "Is there a swimming pool?", "YesNo"))];
+    const score = scoreKey(set, PERFECT_REASONS);
+    expect(faultsOf(score)).toEqual({ ...NO_FAULTS, columns: ["P30: date, type, or amount"] });
+    expect(score.propertyClaimsColumns).toEqual(["Property", "Is there a swimming pool?"]);
+  });
+
+  describe("the options that SchemeServe gets as the answer", () => {
+    const optionsOf = (ref: string, change: (options: { key: string; value: string }[]) => void) => (set: QuestionSet) => change(find(set, ref).options as { key: string; value: string }[]);
+
+    it("fails a list whose answers are not the options", () => {
+      expect(faultsAfter(optionsOf("P9", (options) => void (options[1]!.value = "2")))).toEqual({ ...NO_FAULTS, options: ["P9"] });
+    });
+
+    it("fails labels that show another option than the answer", () => {
+      expect(faultsAfter(optionsOf("Q15", ([yes, no]) => ([yes!.key, no!.key] = ["No", "Yes"])))).toEqual({ ...NO_FAULTS, type: ["Q15"] });
+      expect(faultsAfter(optionsOf("P9", (options) => ([options[1]!.key, options[3]!.key] = ["Grade I", "Grade II"])))).toEqual({ ...NO_FAULTS, options: ["P9"] });
+    });
   });
 });
 
@@ -168,32 +239,68 @@ describe("the match of the key scorer", () => {
     expect(faultsOf(scoreKey(set, PERFECT_REASONS))).toEqual(NO_FAULTS);
   });
 
-  it("accepts a note in brackets and other words with the same meaning", () => {
-    const words: Record<string, string> = {
-      Q1: "Proposer name (legal name of the insured)",
-      Q10: "Policy inception date",
-      P8: "What % of the roof is flat?",
-      P13: "Are any building works planned or in progress?",
-      P17: "How many days in a row will the property be unoccupied?",
-      C7: "Is legal expenses cover required?",
-      CL1: "Any claims by the proposer in the last five years?",
-      CL2: "Claims history",
-      D5: "Do you confirm that the sums insured are adequate?",
-    };
-    const change = (set: QuestionSet) => {
-      for (const [ref, text] of Object.entries(words)) find(set, ref).text = text;
-    };
-    expect(faultsAfter(change)).toEqual(NO_FAULTS);
+  it("counts the text of the specification with other case, punctuation, and the note of its row in brackets", () => {
+    const words = { Q1: "proposer name (Legal name of the insured)", P8: "% of flat roof", P27: "Any history of flood at the premises, or within 250 metres" };
+    expect(faultsAfter(reword(words))).toEqual({ ...NO_FAULTS, toCheck: ["P8"] });
   });
 
-  it("does not need the word table in the text of a table", () => {
-    expect(faultsAfter((set) => void (find(set, "CL2").text = "Claims"))).toEqual(NO_FAULTS);
+  // The words can hide another meaning, so a person reads each of them.
+  it.each<[string, string, string]>([
+    ["the opposite", "P12", "Is the property not in a good state of repair?"],
+    ["the opposite", "D2", "The properties are not in a good state of repair."],
+    ["the opposite", "D5", "The sums insured are not adequate."],
+    ["the opposite", "P26", "Are minimum security protections missing?"],
+    ["the opposite", "C1", "Buildings cover not required?"],
+    ["the opposite in brackets", "P12", "Is the property in a good state of repair? (answer No if it is)"],
+    ["another cover in brackets", "C6", "Terrorism cover required? (Legal expenses cover, not terrorism)"],
+    ["another alarm", "P24", "Is there a fire alarm?"],
+    ["another period", "P29", "Any claims or losses at this property in the last 3 years?"],
+    ["another period", "CL1", "Has the proposer had any claims in the last 1 year?"],
+    ["another period", "P18", "Is the property inspected at least every 30 days while unoccupied?"],
+    ["a part of the question", "Q13", "Has the proposer had a CCJ?"],
+    ["ordinary words", "Q3", "Companies House number"],
+    ["ordinary words", "C2", "Do you require contents insurance?"],
+    ["ordinary words", "C3", "Do you need property owners liability?"],
+    ["ordinary words", "C6", "Do you want terrorism insurance?"],
+    ["ordinary words", "C7", "Do you want legal expenses insurance?"],
+    ["ordinary words", "Q10", "Policy inception date"],
+    ["ordinary words", "D5", "Do you confirm that the sums insured are adequate?"],
+  ])("gives %s to a person to check, and does not count it as built: %s %s", (_name, ref, text) => {
+    const set = perfectBuild();
+    reword({ [ref]: text })(set);
+    const score = scoreKey(set, PERFECT_REASONS);
+    // One unclear wording does not fail another measure, or the condition of another question.
+    expect(faultsOf(score)).toEqual({ ...NO_FAULTS, toCheck: [ref] });
+    expect(score.built).toEqual({ of: 62, passed: 61 });
+    expect(score.toCheck[0]).toMatchObject({ ref, expected: ANSWER_KEY.find((item) => item.ref === ref)!.text, built: expect.stringContaining(`F${ref}`), text });
+  });
+
+  it("counts a wording that the expert accepts", () => {
+    const item = ANSWER_KEY.find(({ ref }) => ref === "C6")!;
+    item.accepted = ["Do you want terrorism insurance?"];
+    try {
+      expect(faultsAfter(reword({ C6: "Do you want terrorism insurance?" }))).toEqual(NO_FAULTS);
+    } finally {
+      delete item.accepted;
+    }
+  });
+
+  it("uses a question with an unclear wording as the control of a condition", () => {
+    expect(faultsAfter(reword({ P13: "Are any building works planned or in progress?" }))).toEqual({ ...NO_FAULTS, toCheck: ["P13"] });
+  });
+
+  it("finds a table that has no word table in its text", () => {
+    expect(faultsAfter(reword({ CL2: "Claims" }))).toEqual({ ...NO_FAULTS, toCheck: ["CL2"] });
     // A question of another type with that text is not a claims table.
     const heading = (set: QuestionSet) => {
       remove(set, "CL2");
-      page(set, "PageE").questions.push(newQuestion(field("Heading", "Claims", "TextArea")));
+      add(set, "PageE", field("Heading", "Claims", "TextArea"));
     };
-    expect(faultsAfter(heading)).toEqual({ ...NO_FAULTS, missingWithoutReason: ["CL2"], invented: ["Claims"] });
+    expect(faultsAfter(heading)).toEqual({ ...NO_FAULTS, missingWithoutReason: ["CL2"], notJudged: ["CL2", ...CL2_COLUMNS], invented: ["Claims"] });
+  });
+
+  it("gives each claims table to its requirement when a different pair has more words in common", () => {
+    expect(faultsAfter(reword({ P30: "Property claims", CL2: "Proposer claims" }))).toEqual({ ...NO_FAULTS, toCheck: ["P30", "CL2"] });
   });
 
   it("never gives the policy claims table to the claims of a property, or the other way", () => {
@@ -202,7 +309,7 @@ describe("the match of the key scorer", () => {
       remove(set, "P30");
       find(set, "CL2").text = "Claims details";
     };
-    expect(faultsAfter(policyOnly)).toEqual({ ...NO_FAULTS, missingWithoutReason: ["P30"] });
+    expect(faultsAfter(policyOnly)).toEqual({ ...NO_FAULTS, missingWithoutReason: ["P30"], toCheck: ["CL2"], notJudged: ["P30", "P30: date, type, or amount"] });
     // The policy table is gone. A text box in the property has its words.
     const propertyOnly = (set: QuestionSet) => {
       remove(set, "CL2");
@@ -211,7 +318,7 @@ describe("the match of the key scorer", () => {
       properties(set).columns.push(newColumn(field("FP30", "Claims table", "TextArea")));
       page(set, "PageD").questionTriggers.push(show("Prop_FP30", "Prop_FP29", "Yes"));
     };
-    expect(faultsAfter(propertyOnly)).toEqual({ ...NO_FAULTS, missingWithoutReason: ["CL2"], type: ["P30"] });
+    expect(faultsAfter(propertyOnly)).toEqual({ ...NO_FAULTS, missingWithoutReason: ["CL2"], toCheck: ["P30"], type: ["P30"], notJudged: ["CL2", "P30: date, type, or amount", ...CL2_COLUMNS] });
   });
 
   it("gives the base set and the finished scheme no error, and the base set no invented question", () => {
@@ -220,37 +327,64 @@ describe("the match of the key scorer", () => {
   });
 });
 
+// The policy claims table on a page of its own, with one page trigger for each rule.
+function claimsPage(set: QuestionSet, ...rules: Rule[]): void {
+  const claims = page(set, "PageE").questions.pop()!;
+  page(set, "PageE").questionTriggers = [];
+  set.questionPages.push({ ...structuredClone(page(set, "PageF")), questionPageId: "PageG", questions: [claims], questionTriggers: [] });
+  for (const item of rules) set.pageTriggers.push({ action: "Show", pageName: "PageG", rules: [item] });
+}
+
 describe("the condition of the key scorer", () => {
   // Other triggers that mean the same.
   it.each<[string, (set: QuestionSet) => void]>([
     ["a Hide trigger", (set) => (dropTriggers(set, "FQ3"), void page(set, "PageA").questionTriggers.push({ action: "Hide", targetQuestion: "FQ3", rules: [rule("FQ2", "limited company", "NOT_EQUAL")] }))],
-    ["a Hide trigger for each other answer", (set) => (dropTriggers(set, "Prop_FP14"), void page(set, "PageD").questionTriggers.push({ action: "Hide", targetQuestion: "Prop_FP14", rules: [rule("Prop_FP13", "No")] }))],
-    ["a list of answers", (set) => (dropTriggers(set, "FQ3"), void page(set, "PageA").questionTriggers.push({ action: "Show", targetQuestion: "FQ3", rules: [rule("FQ2", "Limited company", "MULTI_CONTAINS")] }))],
-    ["a trigger of the page", (set) => {
-      const { questions } = page(set, "PageE");
-      const claims = questions.pop()!;
-      page(set, "PageE").questionTriggers = [];
-      set.questionPages.push({ ...structuredClone(page(set, "PageF")), questionPageId: "PageG", questions: [claims], questionTriggers: [] });
-      set.pageTriggers.push({ action: "Show", pageName: "PageG", rules: [rule("FCL1", "Yes")] });
-    }],
+    ["two triggers of the page that are true together", (set) => claimsPage(set, rule("FCL1", "Yes"), rule("FCL1", "No", "NOT_EQUAL"), rule("FCL1", "", "NOT_EQUAL"))],
+    ["a second test with the same effect", (set) => (page(set, "PageA").questionTriggers[0]!.rules.push(rule("FQ2", "limited", "CONTAINS")), undefined)],
+    ["a trigger of the page", (set) => claimsPage(set, rule("FCL1", "Yes"))],
     ["a condition on the totals of the claims, which the key permits", (set) => void page(set, "PageE").questionTriggers.push(show("FCL3", "FCL1", "Yes"), show("FCL4", "FCL1", "Yes"))],
   ])("accepts %s", (_name, change) => {
     expect(faultsAfter(change)).toEqual(NO_FAULTS);
   });
 
-  it.each<[string, (set: QuestionSet) => void, string]>([
-    ["two tests that must both match", (set) => void page(set, "PageA").questionTriggers[0]!.rules.push(rule("FQ9", "x")), "It does not show when FQ2 is Limited company and FQ9 is (another answer)."],
-    ["a question that is not in the set", (set) => void (page(set, "PageA").questionTriggers = [show("FQ3", "Gone", "Yes")]), "Its trigger tests Gone, which the set does not have."],
-    ["a test that the scorer cannot read", (set) => void (page(set, "PageA").questionTriggers[0]!.rules[0]!.testType = "REGEX"), "The scorer cannot read a test of its trigger."],
-    ["no trigger", (set) => dropTriggers(set, "FQ3"), "It has no condition."],
-  ])("gives the reason for %s", (_name, change, why) => {
+  const trigger = (set: QuestionSet, id: string, targetQuestion: string, action: "Show" | "Hide", test: Rule) => {
+    dropTriggers(set, targetQuestion);
+    page(set, id).questionTriggers.push({ action, targetQuestion, rules: [test] });
+  };
+
+  it.each<[string, string, (set: QuestionSet) => void, string]>([
+    ["two tests that must both match", "Q3", (set) => void page(set, "PageA").questionTriggers[0]!.rules.push(rule("FQ9", "x")), "It does not show when FQ2 is Limited company and FQ9 has no answer."],
+    ["a question that is not in the set", "Q3", (set) => void (page(set, "PageA").questionTriggers = [show("FQ3", "Gone", "Yes")]), "A trigger tests Gone, which the set does not have."],
+    ["no trigger", "Q3", (set) => dropTriggers(set, "FQ3"), "It has no condition."],
+    ["a Hide trigger that shows it before an answer", "P14", (set) => trigger(set, "PageD", "Prop_FP14", "Hide", rule("Prop_FP13", "No")), "It shows when Prop_FP13_Row#0 has no answer."],
+    ["a list of answers, which Core matches with no answer", "Q3", (set) => trigger(set, "PageA", "FQ3", "Show", rule("FQ2", "Limited company", "MULTI_CONTAINS")), "It shows when FQ2 has no answer."],
+    ["two page triggers that are never true together", "CL2", (set) => claimsPage(set, rule("FCL1", "No"), rule("FCL1", "Yes")), "It does not show when FCL1 is Yes."],
+    ["a Hide trigger that one of two properties sets", "P30", (set) => trigger(set, "PageD", "FP30", "Hide", rule("Prop_FP29", "Yes", "NOT_EQUAL")), "It does not show when Prop_FP29_Row#0 is Yes and Prop_FP29_Row#1 has no answer."],
+    ["an own trigger that is true on a page that does not show", "CL2", (set) => (claimsPage(set, rule("FCL1", "No")), void page(set, "PageG").questionTriggers.push(show("FCL2", "FCL1", "Yes"))), "It does not show when FCL1 is Yes."],
+    ["a page that shows after the quote", "CL2", (set) => (claimsPage(set, rule("FCL1", "Yes")), void (page(set, "PageG").isPostQuote = true)), "It is on a page that shows after the quote."],
+  ])("fails %s", (_name, ref, change, why) => {
     const set = perfectBuild();
     change(set);
-    expect(scoreKey(set, PERFECT_REASONS).condition.failed).toEqual([{ ref: "Q3", question: "Company registration number", built: "FQ3", why }]);
+    expect(scoreKey(set, PERFECT_REASONS).condition.failed.map((failure) => [failure.ref, failure.why])).toEqual([[ref, why]]);
   });
 
-  it("fails a condition when the question that controls it is not built", () => {
-    const score = faultsAfter((set) => remove(set, "C5"));
-    expect(score).toEqual({ ...NO_FAULTS, missingWithoutReason: ["C5"], condition: ["P22"] });
+  it("finds a column before a question of the policy with the same name, as Core does", () => {
+    const set = JSON.parse(JSON.stringify(perfectBuild()).replaceAll("Prop_FP29", "Prop_FCL1").replaceAll('"FP29"', '"FCL1"')) as QuestionSet;
+    expect(scoreKey(set, PERFECT_REASONS).condition.failed.map(({ ref }) => ref)).toEqual(["CL2"]);
+  });
+
+  it("does not judge a test whose answers it cannot try", () => {
+    const set = perfectBuild();
+    page(set, "PageA").questionTriggers[0]!.rules.push(rule("FQ9", "^x", "REGEX"));
+    const { condition } = scoreKey(set, PERFECT_REASONS);
+    expect(condition).toMatchObject({ of: 13, passed: 12, failed: [], notJudged: [{ ref: "Q3", why: "The scorer cannot try each answer to FQ9." }] });
+  });
+
+  it("does not judge a condition when the question that controls it is not built", () => {
+    expect(faultsAfter((set) => remove(set, "C5"))).toEqual({ ...NO_FAULTS, missingWithoutReason: ["C5"], notJudged: ["C5", "P22"] });
+  });
+
+  it("does not let a page that shows after the quote count as always shown", () => {
+    expect(faultsAfter((set) => void (page(set, "PageF").isPostQuote = true)).alwaysShown).toEqual(["D1", "D2", "D3", "D4", "D5", "D6"]);
   });
 });
