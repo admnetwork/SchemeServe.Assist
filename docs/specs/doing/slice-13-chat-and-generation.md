@@ -454,6 +454,11 @@ One generator serves every use. Code picks the answers, and the model only write
 4. **Prose.** GLM 5.3 writes a broker presentation from the answers, one unit at a time, as slice 5 slices its mapping.
 5. **Proof.** Code checks that the text holds each answer. A missing answer gives one more call for that unit, then a failed mark.
    - The proof also finds a wrong value, a second value that goes against the first, and a value that no answer gives.
+   - A word beside the value that changes it, such as "over", "except", or "was replaced", also fails the proof.
+   - The proof does not understand a sentence. These wrong texts can pass:
+     - A second material that no answer and no option has, such as "Slate and asbestos".
+     - A change that does not stand directly beside the value, such as "Slate, which corrugated iron replaced last year".
+     - A value for a question that has no answer in the set. For example, a wrong end date can prove a start date with the same value.
    - The person can download a document with a failed mark. The document and its file name say that it failed.
    - An answer that the person typed never goes to the model. Code writes it into the document, and the same proof reads it.
 
