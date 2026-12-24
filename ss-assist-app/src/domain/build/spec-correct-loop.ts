@@ -25,7 +25,7 @@ import type { SpecSection } from "./spec-sections";
 export const MAX_ROUNDS = 2;
 
 // A run of calls stops after this count of calls in a row that failed, in the browser and in E4. The cause is then probably
-// not the section, and one call can take almost 4 minutes.
+// not the section, and one call can take more than 5 minutes.
 export const MAX_FAILED_CALLS = 3;
 
 export type CorrectionFailure = "call-failed" | "unreadable";

@@ -39,6 +39,12 @@ secret-tool store --label='Cloudflare API token (SchemeServe sandpit)' service c
 
 Any other key, at any level, gets 400. A prompt that is too large for the model window gets 413.
 
+Every call of a chat model streams, and the Worker collects the reply. A call with no stream stopped after about 235 s. A stream that breaks gives 502, and never a part of the reply.
+
+A long call keeps its connection open. A request with `Accept: application/x-ndjson` gets one JSON object on each line. The first line is `{"type":"working"}`, and it comes again every 15 s. The last line is `{"type":"result", status, body, usageEvent}`. The HTTP status is then 200, and `status` holds the status of the call. A refusal before the model call is a normal reply. A connection that ends with no result line is an error. A request without this `Accept` gets one JSON reply. `src/domain/act-stream.ts` has the form and its reader.
+
+When the browser leaves, the Worker cancels the stream of the model. The usage event then has the status 499, the outcome `stopped`, and the tokens that came before the stop. Nobody measured if Cloudflare stops the model at once, or if it bills tokens after the cancel.
+
 ## The chat route
 
 `POST /apps/assist/api/chat` makes one model call and streams the reply. The body is `{messages, mode, tools, today, caseOpen, caseShared}` (`src/domain/chat/request.ts`). `today` is the date of the person as YYYY-MM-DD, and the Worker writes it after the fixed part of the system message. `caseOpen` and `caseShared` are booleans: a case is open in the page, and the chat can read it. The Worker writes one line from them. `mode` is `fast` or `deep`, and `tools` holds the names of registry tools. The Worker sets the system message, the tool definitions, and the effort.

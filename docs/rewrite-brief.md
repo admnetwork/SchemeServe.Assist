@@ -173,12 +173,11 @@ Remove these self-imposed limits. The experiment's values are in `src/model.ts`,
 Keep these, because the platform sets them:
 
 - Each model's context window.
-- The provider's time limit of about 230 seconds for one call.
 - SchemeServe rate limits: the pacing between writes and the retry on 429. Check the real limit in Core.
 
 Two cautions:
 
-1. Some limits were reactions to real failures. Thinking used the whole output cap. A rating call for 13 groups timed out. Removing a cap does not remove the time limit. Slicing must stay where one call cannot finish in time.
+1. Some limits were reactions to real failures. Thinking used the whole output cap. A rating call for 13 groups timed out. A call that did not stream stopped at about 235 seconds, so every model call streams. Slicing stays where it helps the quality, the check of each unit, or parallel work.
 2. Every model that the experiment measured was retired on 2026-11-20. The current defaults are not measured. The first model task is an evaluation set, not a prompt.
 
 Measure by coverage, not by difference count. The best measured build kept 42 of 76 questions, with a simulated Confirm.

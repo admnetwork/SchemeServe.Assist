@@ -332,13 +332,13 @@ More fields of a `model-call` and of a `conversion`:
 | `status` | The HTTP status of the reply of the route | - |
 | `model` | A model id of the rate table, or `toMarkdown` | - |
 | `effort` | `max`, `high`, `low`, or absent | The effort that the request set. |
-| `outcome` | `ok`, or a kind of `ModelError`: `rate-limited`, `unavailable`, `no-binding`, `bad-reply`, `bad-request`, `too-large`, `failed`. For a chat stream (slice 13), also `cut` or `stopped` | For a conversion: `ok`, `not-convertible`, `too-long`, `failed`. |
+| `outcome` | `ok`, or a kind of `ModelError`: `rate-limited`, `unavailable`, `no-binding`, `bad-reply`, `bad-request`, `too-large`, `failed`. For a chat stream (slice 13), also `cut` or `stopped`. For an act call (slice 11 Task 36), also `stopped` | For a conversion: `ok`, `not-convertible`, `too-long`, `failed`. |
 | `platformStatus`, `platformCode` | Numbers or absent | As the adapter keeps them today (`model.ts:326-335`). No platform text. |
 | `durationMs` | Whole number | The duration of the platform call. |
 | `wallMs` | Whole number | From the start of the route to its reply. The platform call is I/O, so the clock moves. |
 | `requestBytes`, `responseBytes` | Whole numbers | The bytes that the route read and wrote. |
 | `promptBytes` | Whole number | The UTF-8 bytes of the JSON of the messages. For Clef, of the JSON of `{ state, questions }`. For `read-page`, the count includes the data URL of the image. It exists for a failed call too. |
-| `promptTokens`, `cachedPromptTokens`, `completionTokens`, `reasoningTokens` | Whole numbers or absent | From `usage` of the reply. Absent when the platform gave none. For a conversion, `completionTokens` is the `tokens` count of the converted text. |
+| `promptTokens`, `cachedPromptTokens`, `completionTokens`, `reasoningTokens` | Whole numbers or absent | From `usage` of the reply. Absent when the platform gave none. A call that stopped before its end has the tokens that came before the stop. Its cached tokens are absent, and its neurons use the full input rate. For a conversion, `completionTokens` is the `tokens` count of the converted text. |
 | `neurons` | Number or absent | Code works it out from the tokens and the rate table. The model of a call is always in the table, and a test checks each model that the Worker can call. Absent for a conversion, and when the platform gave no token count. |
 | `rates` | The date of the rate table, such as `2026-12-04` | So that a report can work out the neurons again. |
 | `submissionChars` | Whole number or absent | For `extract-facts` and `map-submission`. The Worker counts it. |
@@ -1038,4 +1038,4 @@ These points have no source that this spec could read. Each one is a step of a p
 12. Whether a preflight with `x-ss-correlationid` passes from the Assist origins on each environment. This spec did not read a gateway in front of the API. Phase B, step 6.
 13. How a Core record of a browser call differs from a record of a call between services. Phase B, step 13.
 14. The charge for a call through a service binding. Phase 0 adds one such call for each page and each API request.
-15. Whether a model call of up to about 235 s passes through the service binding with no new limit. Phase 0 checks one ingestion on dev.
+15. Whether a model call of more than 5 minutes passes through the service binding with no new limit. Every call streams. Phase 0 checks one ingestion on dev.

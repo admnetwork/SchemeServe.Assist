@@ -26,7 +26,7 @@ const TEXT = {
   notWhole: "The list is not whole. Look at",
   nothingListed: "A document can hold words that tell the model to list nothing or very little. Read these lines with care.",
   refused: "The model gave these quotes, but the text does not have them. Look for a similar value in the document.",
-  slow: "One part can take about 4 minutes, also a short one. If its call fails, Assist sends the part one more time.",
+  slow: "One part can take several minutes, also a short one. If its call fails, Assist sends the part one more time.",
   stopped: "You stopped the search. The answers that came are in the list.",
 } as const;
 

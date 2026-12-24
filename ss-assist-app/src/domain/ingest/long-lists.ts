@@ -2,7 +2,7 @@ import { foldWhiteSpace, type Destination, type Disposition, type Mapping } from
 import { upper } from "./rule-match";
 import type { QuestionBehaviour, SetBehaviour } from "./set-behaviour";
 
-// Long lists (slice 5 Task 9b). Nic decided on 2026-11-27, after the first real E3 run timed out: a FileLookup or a
+// Long lists (slice 5 Task 9b). Nic decided on 2026-11-27, after the first real E3 run: a FileLookup or a
 // choice list with more than MAX_LISTED_OPTIONS options goes into the curated context with no option list. The
 // context marks it as a long list, and the prompt tells the model to give the value as the submission writes it.
 // Code then matches the value against the full list, with no regard to case or white space. A match maps to that

@@ -242,7 +242,7 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `e485bc82` before
 
 #### Task 10: Model time
 
-Status: done. Merged to `main` on 2026-12-04, last code commit `6ce29fdb` before the rebase. The working line counts from the send. The time-limit check uses the time of the act request only, because the platform limit applies to the one model call. Later item: the other model tasks, such as `map-submission` and `extract-facts`, still show their old text at the time limit.
+Status: done. Merged to `main` on 2026-12-04, last code commit `6ce29fdb` before the rebase. Slice 11 Task 36 removed the time-limit message on 2026-12-24, because every model call streams. The text below is the record of the first design. The working line counts from the send. The time-limit check uses the time of the act request only, because the platform limit applies to the one model call. Later item: the other model tasks, such as `map-submission` and `extract-facts`, still show their old text at the time limit.
 
 **Description:** The timer counts from the send and survives a remount. A stop near the platform limit (about 235 s) gets its own error kind and message. The message says that the request took too long, and that a narrower request can help, for example one page.
 
@@ -512,4 +512,4 @@ Later items from the reviews:
 
 1. Task 6: a test that a read-back that differs leaves the row as the current change. Also, the insurer name on a current or saved add-insurer row.
 2. Task 7: clear the last saved lines in memory when a queue retires. Also, a test that a request with one change gets no saved line.
-3. Task 10: the other model tasks, such as `map-submission` and `extract-facts`, still show their old text at the time limit.
+3. Task 10: slice 11 Task 36 closes this item. Every model call streams, so no task needs a text for the time limit.

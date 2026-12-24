@@ -28,7 +28,7 @@ export const SPEC_PLAN_TEXT = {
   notUsedLead: "Assist does not build these sections. When a section must be built, make the plan again.",
   allUsed: "Each section is on a page.",
   confirm: "Confirm the plan and build",
-  calls: (count: number) => `Assist makes ${plural(count, "model call", "model calls")}, one for each section, one at a time. Most calls take 40 seconds to 2 minutes, and one can take almost 4 minutes.`,
+  calls: (count: number) => `Assist makes ${plural(count, "model call", "model calls")}, one for each section, one at a time. Most calls take 40 seconds to 2 minutes, and one can take more than 5 minutes.`,
   confirmNote: "A typed reply never confirms. This button starts model calls only. It writes nothing to SchemeServe.",
 } as const;
 

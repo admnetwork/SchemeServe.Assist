@@ -19,7 +19,7 @@ import type { CallCounts } from "../../recorder/server";
 const plan = livePlanOf(process.env);
 const recorder = recorderClient();
 
-// One model call can take up to the ~235 s limit of Workers AI, and a run makes several calls in sequence.
+// One model call can take more than 5 minutes, and a run makes several calls in sequence.
 const RUN_TIMEOUT_MS = 30 * 60_000;
 const SETTLE_TIMEOUT_MS = 25 * 60_000;
 

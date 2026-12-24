@@ -68,7 +68,7 @@ Keep these. James named them.
 | 2.4 | James wants to see all 16 changes in one list, grouped by page, with each change open on request, then confirm once. He agrees to keep the step-through for now (01:09:04 to 01:10:41). | Keep the step-through. Add a read-only list of all planned changes, grouped by page, above the current change. Decide later on one Confirm for all. |
 | 2.5 | The conversation history says "SchemeServe saved change 15 of 16 (proposal 17)", which does not say what changed (01:12:21 to 01:13:21). | Put the question name and the page in each history line. Show the latest line and fold the older ones. |
 | 2.6 | After the saves, the context pane still showed 12 pages and 152 questions. The saved set had 14 pages and 161 questions (01:14:01, frame at 01:25:21). | Read the context again after each save that passes its read-back. |
-| 2.7 | One request took 215 s. The next request failed with "The model service did not answer" (01:19:35, 01:25:21). The limit is about 235 s. | Check what the context sends for a whole-set request. Send less where code can do the work, for example a list of the Yes/No questions found by code. Show the time used while the model works. See [The 235 s limit](#the-235-s-limit). |
+| 2.7 | One request took 215 s. The next request failed with "The model service did not answer" (01:19:35, 01:25:21). A call that did not stream stopped at about 235 s. | Check what the context sends for a whole-set request. Send less where code can do the work, for example a list of the Yes/No questions found by code. Show the time used while the model works. See [The stop at 235 s](#the-stop-at-235-s). |
 
 ## Rules view, follow-up of slice 3
 
@@ -109,7 +109,9 @@ Keep these. James named them.
 | L.1 | Nic wants Microsoft Clarity at the labs release, for heat maps and use data (01:58:47). | Decided: copy the Frontend.Mono implementation (Nic, 2026-12-03). The local Mono checkout has no Clarity code in its files or its git history, so Nic must name where it is. Session recording captures the screen, so copy its masking settings too. |
 | L.2 | A shorter, planned demo for the wider team before the labs release (01:58:02 to 01:58:47). | No change to the code. |
 
-## The 235 s limit
+## The stop at 235 s
+
+**Update of 2026-12-24:** the stop applies only to a call that does not stream. Every model call now streams (slice 11 Task 36). See [Model Results](../../model-results.md#streaming-removes-the-time-limit-2026-12-24). The text below is the analysis of 2026-12-03.
 
 Assist sets no time limit on a model call. `src/worker/model.ts:355` and `:384` call `ai.run` with no abort signal. The UI sets no time limit on the act request.
 `ai.run` throws after 235.0 to 235.3 s with an "unavailable" error. `errorKind` (`src/worker/model.ts:301-312`) maps that error to `unavailable`, and the UI shows "The model service did not answer".

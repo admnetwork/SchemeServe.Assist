@@ -45,8 +45,11 @@ timestamp: 2026-12-24T00:00:00Z
 - [E6 through the chat (slice 13 Task 17): 2026-12-24](#e6-through-the-chat-slice-13-task-17-2026-12-24)
 - [E7, the whole chat set (slice 13 Task 18): 2026-12-24](#e7-the-whole-chat-set-slice-13-task-18-2026-12-24)
 - [E3 with a clean copy (slice 13 Task 44): 2026-12-24](#e3-with-a-clean-copy-slice-13-task-44-2026-12-24)
+- [Streaming removes the time limit: 2026-12-24](#streaming-removes-the-time-limit-2026-12-24)
 
 ## How to read this page
+
+**The time limit in the older records.** Many records name a Workers AI time limit of about 235 s. That stop applied only to calls that did not stream. Every model call now streams. See [Streaming removes the time limit](#streaming-removes-the-time-limit-2026-12-24).
 
 Each run records the model, the output method, the prompt hash, the measures, the duration of each call, and the tokens.
 [Model Analysis](specs/doing/model-analysis.md#evaluation-sets) defines the sets. `ss-assist-app/eval/e1/README.md` defines the E1 scoring rules.
@@ -1572,3 +1575,35 @@ With "Hide personal data", the model maps a clean copy with made-up personal dat
 - Some calls ended with "unavailable". The runner asked for them again.
 
 The replies are from `85d0c86a`, and `e3-s3` of the clean runs is from `491fa6dd`. The scores are from `491fa6dd` with main. The folders start with `2026-12-24-e3b-`.
+
+## Streaming removes the time limit: 2026-12-24
+
+**Result:** the stop at about 235 s is not a limit of the model or of the platform for every call. It applied only to calls that did not stream. So every model call of Assist streams (slice 11 Task 36).
+
+**The method.** A probe sent two requests of the specification build to GLM 5.3 with `stream: true`. Both used `response_format` with `strict: true`. The first request is the one of slice 11 Task 34. With no stream, that same request failed at 235 s.
+
+| Measure | Suggestions (Task 34) | A property section |
+|---|---|---|
+| With no stream | Failed at 235 s | No record |
+| Time of the stream | 321.3 s | 292.4 s |
+| First text of the reply | 318.6 s | 291.3 s |
+| Longest silence between two parts | 0.27 s | 0.24 s |
+| Prompt tokens | 11,419 | 7,363 |
+| Cached prompt tokens | 11,328 | 6,272 |
+| Completion tokens | 42,659 | 35,406 |
+| Neurons | 17,342.9 | 14,449.5 |
+| End | `stop`, then `[DONE]`, valid JSON | `stop`, then `[DONE]`, valid JSON |
+
+**What this shows:**
+
+1. The model reasons for almost all of the time. A call with no stream sends no byte in that time.
+2. The usage at the end of the stream is complete. The rates of Assist give the same neurons as the platform.
+3. The longest measured stream is the 933.3 s of [the chat probe](#the-long-reply).
+4. The Cloudflare docs say that JSON Mode does not support a stream. That is not true for GLM 5.3 with `response_format`.
+
+**What nobody measured:**
+
+- A real streamed call of the vision model of `read-page`. The reader accepts the older stream form of Workers AI for it.
+- The charge after a cancel. Assist cancels the stream, but the platform can bill more tokens than Assist saw.
+- A streamed act reply of more than 5 minutes through the two deployed Workers.
+- A new E3 or E4 run with streams. The prompt, the schema, and the effort of each request stay the same.

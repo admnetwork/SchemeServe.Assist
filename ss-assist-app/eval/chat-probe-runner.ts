@@ -17,7 +17,8 @@ export const PROBE_LINES_FILE = "chat-probe.jsonl";
 export const PROBE_SUMMARY_FILE = "chat-probe-summary.json";
 export const PROBE_TEXT_FILE = "chat-probe-summary.md";
 
-// The time at which a Workers AI call stopped in the earlier runs (docs/model-results.md, "The 7 time-outs").
+// The time at which a call with no stream stopped in the earlier runs (docs/model-results.md, "The 7 time-outs"). A call that
+// streams has no such stop, and this probe proved it.
 export const PLATFORM_LIMIT_MS = 235_000;
 // The earlier stops came between 235.0 and 235.3 s. A stream that still gives parts after 240 s passed the limit.
 const PAST_LIMIT_MS = 240_000;

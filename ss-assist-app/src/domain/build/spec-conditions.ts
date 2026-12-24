@@ -83,7 +83,7 @@ export const CONDITION_REASON = {
 } as const;
 
 // The schema of the field "conditions" of a section reply. It is one list beside the operations, so that a question with
-// no condition adds nothing to the schema or to the reply. The longest section call is near the time limit.
+// no condition adds nothing to the schema or to the reply. The longest section calls take minutes, and each output token adds time and cost.
 export function conditionsSchema(): Record<string, unknown> {
   const names = { type: "array", items: { type: "string", minLength: 1 } };
   const properties = {

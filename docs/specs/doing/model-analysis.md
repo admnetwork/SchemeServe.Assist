@@ -61,7 +61,7 @@ Read from developers.cloudflare.com on 2026-11-25.
 Limits that apply to all three:
 
 - 20 requests per minute for each paid model on the account. 50 with prepaid AI Gateway credits. All Workers on the account share it.
-- About 230 seconds for one call. Cloudflare does not document this. The experiment saw a provider error after 235 seconds (`ss-intent-assistant/docs/specs/doing/property-owners-build-plan.md:492`).
+- No time limit is known for a call that streams. A call that did not stream stopped at about 235 seconds, so every GLM call streams. See [Model Results](../../model-results.md#streaming-removes-the-time-limit-2026-12-24).
 - Clef cuts a `state` that is too long to fit its window, and it does not report the cut.
 
 ## Where each role is used

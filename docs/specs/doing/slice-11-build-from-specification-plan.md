@@ -639,7 +639,7 @@ Assist added this task on 2026-12-23, after the first E4 run of Task 23. That ru
 
 Status: done. Merged to `main` on 2026-12-23. The third E4 run built all 6 sections and found 37 of 76, 7 by form name. The reply has no `after` now, and code gives each position. The operation `add-columns` adds columns to a table that an earlier section made. A section that only adds its page counts as not built, and it can run again.
 
-Assist added this task on 2026-12-23, after the second E4 run. One wrong position made a page of four sections fail, and its call took 234 s. The Workers AI limit is about 235 s. Task 23 permits a split of a page by its sections.
+Assist added this task on 2026-12-23, after the second E4 run. One wrong position made a page of four sections fail, and its call took 234 s. A call that did not stream stopped at about 235 s. Since Task 36, every call streams. Task 23 permits a split of a page by its sections.
 
 **Description:** The build makes one page call for each section of a plan page, in plan order. A later section of the page sees the questions of the earlier ones. A failure then loses one section, and "Run again" repeats one section. Code gives a question its position. If `after` names no question of the page, the question goes to the end of the page, after the questions of the earlier operations. The name index gives the form names for each page. A failed call reports all its problems, not only the first.
 
@@ -712,7 +712,7 @@ Status: done. Merged to `main` on 2026-12-24. [The SchemeServe rules](../../sche
 
 **The E4 answers are in the files.** The files use the Property Owners product of E4 as their example. The experiment sent some of their sections with each page call. Those sections hold 31 form names that E4 expects. Neither the specification nor the default set gives those names. So the 42 of 76 of the experiment is not a fair target. If Assist sends those sections, E4 measures a copy of the answers. A second test product that the files do not use gives a better measure. Do not use the Newsagents files of the experiment for this: Nic says that they are stale.
 
-**Note from E4 run 5:** the Property Schedule call took 224 s, and the limit is about 235 s. If a section fails for this reason, split it by its rows. Do not lower the effort without the approval of Nic.
+**Note from E4 run 5:** the Property Schedule call took 224 s. A call that did not stream stopped at about 235 s. Since Task 36, every call streams, so a long section needs no split for time. Do not lower the effort without the approval of Nic.
 
 **Dependencies:** Task 22.
 **Files likely touched:** `src/domain/build/`, `src/worker/prompts/build-plan.ts`, `src/worker/prompts/build-page.ts`, `eval/e4/`, `docs/`, their tests.
@@ -830,7 +830,7 @@ Nic asked for this on 2026-12-24. It does not hold the gate runs of Task 23.
 
 #### Task 23: The E4 run and the gate
 
-**Description:** The agent runs `pnpm eval:e4` alone, with no other test run, against the eval Worker. It records the results in [Model Results](../../model-results.md). Nic sets the gate number. If a page call passes the time limit, split the page by its sections and run again. Do not lower the effort without Nic's approval.
+**Description:** The agent runs `pnpm eval:e4` alone, with no other test run, against the eval Worker. It records the results in [Model Results](../../model-results.md). Nic sets the gate number. Do not lower the effort without Nic's approval.
 
 **Acceptance criteria:**
 - [x] The worst of three GLM 5.3 runs passes each pass mark of the approved answer key (Task 30), with no failed section.
@@ -879,7 +879,7 @@ Nic approved two more marks on the same day. All 13 conditions work. A build tak
 
 Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on the clear specification come first. Assist must take an unstructured PDF, build what it can, and say why it cannot build the rest.
 
-**State today:** the build accepts a PDF, and a model reads the text with the SchemeServe rules. Three parts are weak. Nobody measured a specification with no tables. The checklist of Task 33 reads tables only, so nothing checks such a build. Code finds sections by numbered or marked headings, so a text with none becomes one long section, and its call can pass the time limit.
+**State today:** the build accepts a PDF, and a model reads the text with the SchemeServe rules. Three parts are weak. Nobody measured a specification with no tables. The checklist of Task 33 reads tables only, so nothing checks such a build. Code finds sections by numbered or marked headings, so a text with none becomes one long section, and its call can take many minutes.
 
 **Description:** A model makes the checklist from the text that code cannot read. Each item quotes the words that it comes from, and code checks that the quote is in the text. The same call reads conditions in plain words, such as "Required for blocks and HMOs", and names the question and the answers. Code checks that both exist. A long text with no headings gets sections of a safe size, and no part is lost. For each part that Assist does not build, the view gives the reason, and says what the underwriter can add to the specification.
 
