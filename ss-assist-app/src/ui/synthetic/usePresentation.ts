@@ -18,8 +18,8 @@ export type PresentationRun = {
   status: "working" | "stopped" | "done" | "failed";
   document: Omit<Presentation, "sections"> & { sections: readonly SectionProgress[] };
   startedAt: number;
-  // The proof of the finished document is made. Before that, the page does not show the result.
-  isProven: boolean;
+  // The proof of the finished document. The page shows the result, and gives the downloads, after "done" only.
+  proof: "working" | "done" | "failed";
 };
 
 type Options = {
@@ -47,8 +47,12 @@ export function usePresentation({ session, fetch, onSessionEnded, generator, sch
   // Show the end of a run, and prove its document in steps, so that a long one does not stop the page.
   const settle = useCallback(
     (set: MadeSet, status: PresentationRun["status"], document: PresentationRun["document"]) => {
-      change(set, (run) => ({ ...run, status, document, isProven: false }));
-      void proveInSteps(document, pageWork.pause).then(() => change(set, (run) => (run.document === document ? { ...run, isProven: true } : run)));
+      change(set, (run) => ({ ...run, status, document, proof: "working" }));
+      const end = (proof: PresentationRun["proof"]) => change(set, (run) => (run.document === document ? { ...run, proof } : run));
+      void proveInSteps(document, pageWork.pause).then(
+        () => end("done"),
+        () => end("failed"),
+      );
     },
     [change],
   );
@@ -85,7 +89,7 @@ export function usePresentation({ session, fetch, onSessionEnded, generator, sch
       const document = { schemeId, setNumber: set.number, style, created: pageWork.date(), sections: plan.sections.map(waitingSection), typed: plan.typed, withheld: plan.withheld.length };
       const own: Work = { set, control: new AbortController(), job: jobs.open(), document };
       work.current = own;
-      setRuns((old) => new Map(old).set(set, { status: "working", document, startedAt: Date.now(), isProven: false }));
+      setRuns((old) => new Map(old).set(set, { status: "working", document, startedAt: Date.now(), proof: "working" }));
       const isCurrent = () => work.current === own && session.current() === session.identity;
       const show = (sections: readonly SectionProgress[]) => {
         own.document = { ...own.document, sections };

@@ -254,6 +254,7 @@ describe("a second answer with the same value", () => {
     expect(states("Buildings sum insured £50,000, contents sum insured to follow", buildings, contents)[1]).toBe("unclear");
     expect(states("Buildings sum insured £50,000, contents sum insured in the schedule", buildings, contents)).toEqual(["held", "unclear"]);
     expect(states("No intruder alarm or sprinklers.", alarm, sprinklers)).toEqual(["held", "held"]);
+    expect(states("The premises have no intruder alarm and do not have sprinklers.", alarm, sprinklers)).toEqual(["held", "held"]);
     expect(states("No intruder alarm, no sprinklers.", alarm, sprinklers)).toEqual(["held", "held"]);
     expect(states("£50,000 buildings sum insured, £50,000 contents sum insured", buildings, contents)).toEqual(["held", "held"]);
   });

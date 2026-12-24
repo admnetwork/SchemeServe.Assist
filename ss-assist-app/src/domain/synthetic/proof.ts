@@ -19,6 +19,11 @@ import type { ItemKind, SubmissionItem } from "./submission-items";
 //   or a name. It does not find a value that is also a word of a question, such as "Flat", because such a word is normal.
 // - It finds a word that changes the value only from the two lists, and only directly beside the value. So it does not find
 //   "Slate, which corrugated iron replaced last year", or "Slate and asbestos".
+// - When two answers with the same value share it, the question of each one must stand in the same part of the text as the
+//   value. A comma does not end that part. So "No intruder alarm, sprinklers fitted throughout" can prove two answers of No.
+// - It accepts a date with the month first when only one reading is possible, such as "February 1, 2026".
+// - It refuses some correct texts: a yes with no Yes ("The property has flooded"), "No intruder alarm" when a second question
+//   is about an alarm, a dash directly before an amount ("excess -£500"), and a number with another unit ("200 miles").
 // - It does not know the questions that have no answer in the set. With a start date only, "Cover end date: 1 February 2026"
 //   can prove the start date, because the two have the words "cover" and "date".
 
@@ -238,10 +243,10 @@ function indexOf(answers: readonly SubmissionItem[]): Index {
 }
 
 // The words that change the value directly after them or before them. A word of the question itself does not count.
-const CHANGES_BEFORE = /(?<!\p{L})(before|after|until|over|under|above|below|about|around|approx(?:imately)?\.?|circa|nearly|almost|hardly(?: any)?|(?:more|less|fewer|other) than|up to|at least|at most|far from|instead of|formerly|previously)[\s:]*$/iu;
-const CHANGES_AFTER = /^[\s,;(-]*(idea|comment|answer|information|except|excluding|apart from|other than|but|(?:more|less|fewer) than|or (?:more|less|over|under|so)|and a (?:half|quarter)|removed|replaced|per (?:month|week|day|quarter)|an? (?:month|week|day|quarter)|monthly|weekly|daily|p\/?cm)(?!\p{L})/iu;
+const CHANGES_BEFORE = /(?<!\p{L})([~<>≤≥≈+]|from|roughly|before|after|until|over|under|above|below|about|around|approx(?:imately)?\.?|circa|nearly|almost|hardly(?: any)?|(?:more|less|fewer|other) than|up to|at least|at most|far from|instead of|formerly|previously)[\s:]*$/iu;
+const CHANGES_AFTER = /^[\s,;(-]*(\+|idea|comment|answer|information|except|excluding|apart from|other than|but|(?:more|less|fewer) than|or (?:more|less|over|under|so)|and a (?:half|quarter)|removed|replaced|per (?:month|week|day|quarter)|an? (?:month|week|day|quarter)|monthly|weekly|daily|p\/?cm)(?!\p{L})/iu;
 // A statement with one of these words does not give its answers as sure.
-const IS_UNSURE = /(?<!\p{L})(?:unknown|unsure|not (?:known|sure|declared)|pending|tb[ca]|to be (?:confirmed|advised))(?!\p{L})/iu;
+const IS_UNSURE = /(?<!\p{L})(?:unknown|unsure|not (?:known|sure|declared)|pending|tb[ca]|to be (?:confirmed|advised)|to follow|see (?:the|attached|below|above)|as per|refer to)(?!\p{L})/giu;
 // "£500 was paid" is normal, so these words count after a text and after yes or no only.
 const PAST_AFTER = /^\s*(was|were)(?!\p{L})/iu;
 
@@ -413,11 +418,25 @@ function readStatement({ text: raw, ids }: Statement, context: string, index: In
 
   // A word directly beside the value that changes it.
   const isChanged = ({ words, item }: Known, { from, to }: Span): boolean => {
-    const found = [CHANGES_BEFORE.exec(text.slice(0, from))?.[1], CHANGES_AFTER.exec(text.slice(to))?.[1], item.kind === "text" || item.kind === "yes-no" ? PAST_AFTER.exec(text.slice(to))?.[1] : undefined];
+    const before = CHANGES_BEFORE.exec(text.slice(0, from))?.[1];
+    // "Cover from 1 February 2026" and "trading from 1985" give a point in time.
+    const isTime = item.kind === "date" || /^(?:1[89]|20)\d\d$/.test(text.slice(from, to));
+    const found = [before?.toLowerCase() === "from" && isTime ? undefined : before, CHANGES_AFTER.exec(text.slice(to))?.[1], item.kind === "text" || item.kind === "yes-no" ? PAST_AFTER.exec(text.slice(to))?.[1] : undefined];
     return found.some((change) => change !== undefined && !wordsOf(change).some((word) => words.some((own) => sameWord(own, word))) && !isInLabel(from, change));
   };
   // The word belongs to a label that stands directly before the value.
   const isInLabel = (from: number, change: string) => claims.some((claim) => claim.is === "label" && claim.to <= from && from - claim.to <= 3 && text.slice(claim.from, claim.to).toLowerCase().includes(change.toLowerCase()));
+
+  // An unsure word that is not a word of the question.
+  const isUnsure = ({ words }: Known) => [...rest.matchAll(IS_UNSURE)].some((match) => !wordsOf(match[0]).some((word) => words.some((own) => sameWord(own, word))));
+
+  // The part of the text that speaks about a value that two answers share: the words before it, or the words after it to the
+  // end of the clause when no clear question stands before the first value.
+  const sharedParts = (one: Known, own: readonly Span[], sharing: readonly Known[], spans: readonly Span[]): string[] => {
+    const first = cueText.slice(0, Math.min(...spans.map((span) => span.from)));
+    if ([one, ...sharing].some((other) => isClear(other, first))) return own.map((place) => cueText.slice(Math.max(0, ...spans.filter((span) => span.to <= place.from).map((span) => span.to)), place.to));
+    return own.map((place) => cueText.slice(place.to, Math.min(cueText.length, ...spans.filter((span) => span.from >= place.to).map((span) => span.from))).split(/[.;](?=\s|$)/u)[0]!);
+  };
 
   const states = new Map<string, ProofState>();
   for (const one of declared) {
@@ -435,9 +454,12 @@ function readStatement({ text: raw, ids }: Statement, context: string, index: In
     const spans = sameKind.flatMap(spansOf);
     const isMixed = sameKind.some((other) => other.valueKey !== one.valueKey && places.get(other)!.length > 0);
     const segments = own.map((place) => cueText.slice(Math.max(0, ...spans.filter((span) => span.to <= place.from).map((span) => span.to)), place.to));
-    const isNamed = kindsBefore.has(item.kind) || (!isMixed && isClear(one, cueText)) || ((!kindsOpen.has(item.kind) || (item.kind === "text" && item.options.length === 0)) && segments.some((part) => isClear(one, part)));
+    const sharing = isMixed ? [] : sameKind.filter((other) => other !== one);
+    const isNamed =
+      kindsBefore.has(item.kind) ||
+      (!isMixed && (sharing.length === 0 ? [cueText] : sharedParts(one, own, sharing, spans)).some((part) => isClear(one, part))) || ((!kindsOpen.has(item.kind) || (item.kind === "text" && item.options.length === 0)) && segments.some((part) => isClear(one, part)));
     if (hasOther || isNegated) states.set(item.id, isNamed ? "against" : "unclear");
-    else states.set(item.id, isNamed && !IS_UNSURE.test(rest) && !own.some((place) => isChanged(one, place)) ? "held" : "unclear");
+    else states.set(item.id, isNamed && !isUnsure(one) && !own.some((place) => isChanged(one, place)) ? "held" : "unclear");
   }
 
   // The values that no named answer explains, and the question that each one speaks about.

@@ -21,6 +21,7 @@ const TEXT = {
   noText: "The model gave no text.",
   stopped: "You stopped the work. The sections that were done stay.",
   checking: "Assist is checking the text",
+  notChecked: "Assist could not check the text because of an unexpected error, so there is no download. Write the presentation again.",
   busy: "Assist writes one presentation at a time.",
 } as const;
 
@@ -94,7 +95,7 @@ export function Presentation({ set, presentations }: { set: MadeSet; presentatio
 }
 
 function Run({ run }: { run: PresentationRun }) {
-  const { status, document, startedAt, isProven: isChecked } = run;
+  const { status, document, startedAt, proof } = run;
   const done = document.sections.filter(({ state }) => state === "held" || state === "failed").length;
   return (
     <>
@@ -108,8 +109,13 @@ function Run({ run }: { run: PresentationRun }) {
         ))}
       </ul>
       {status === "stopped" && <p className="compare__note">{TEXT.stopped}</p>}
-      {status !== "working" && !isChecked && <WorkingLine text={TEXT.checking} />}
-      {status !== "working" && isChecked && (document.typed.length > 0 || document.sections.some(({ blocks }) => blocks !== null) ? <Result document={document} /> : status !== "stopped" && <p role="alert" className="compare__status compare__status--failed">{TEXT.noText}</p>)}
+      {status !== "working" && proof === "working" && <WorkingLine text={TEXT.checking} />}
+      {status !== "working" && proof === "failed" && (
+        <p role="alert" className="compare__status compare__status--failed">
+          {TEXT.notChecked}
+        </p>
+      )}
+      {status !== "working" && proof === "done" && (document.typed.length > 0 || document.sections.some(({ blocks }) => blocks !== null) ? <Result document={document} /> : status !== "stopped" && <p role="alert" className="compare__status compare__status--failed">{TEXT.noText}</p>)}
     </>
   );
 }
