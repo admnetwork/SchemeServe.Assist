@@ -137,7 +137,8 @@ export type ChatListener = {
 // How a chat stream ended.
 // - complete: the whole reply came. calls has each tool call, with arguments that are a JSON object. The registry
 //   still checks the name and the arguments of each call.
-// - cut: the stream ended before the reply was complete. It can have lost a part of the text or a tool call.
+// - cut: the reply is not complete. The stream ended with no finish reason, or with the reason length. A part of the
+//   text or a tool call can be missing.
 // - stopped: the caller aborted.
 export type ChatEnd = ChatStreamEnd | { end: "stopped" };
 
@@ -198,12 +199,15 @@ const ERROR_TEXT: Readonly<Record<ModelErrorKind, string>> = {
 
 // The numbers of a platform error that the adapter keeps (Task 9o, Nic, 2026-11-29). status is the HTTP status. code is
 // the Workers AI error code, such as 3040 or 5007. Each is a number only. The adapter never keeps the platform text.
-export type PlatformDetail = { status?: number; code?: number };
+// timedOut is true when a chat call reached a time limit of the platform. Only chat sets it.
+export type PlatformDetail = { status?: number; code?: number; timedOut?: true };
 
 export class ModelError extends Error {
   readonly kind: ModelErrorKind;
   readonly status?: number;
   readonly code?: number;
+  // declare, so that an error with no time limit has no such key.
+  declare readonly timedOut?: true;
 
   constructor(kind: ModelErrorKind, detail: PlatformDetail = {}) {
     super(ERROR_TEXT[kind]);
@@ -211,6 +215,7 @@ export class ModelError extends Error {
     this.kind = kind;
     if (detail.status !== undefined) this.status = detail.status;
     if (detail.code !== undefined) this.code = detail.code;
+    if (detail.timedOut) this.timedOut = true;
   }
 }
 
@@ -469,6 +474,36 @@ export function platformError(error: unknown): ModelError {
   return new ModelError(errorKind(error), platformDetail(error));
 }
 
+// The code field of an error can hold a Workers AI code or an HTTP status. This is the kind of each one for a chat call.
+// The Workers AI codes are 3036 (account limited, 429), 3040 (out of capacity, 429), and 3007 (timeout, 408).
+// Source, read on 2026-12-24: https://developers.cloudflare.com/workers-ai/platform/errors/
+const CHAT_CODE_KINDS: Readonly<Record<number, ModelErrorKind>> = {
+  3036: "rate-limited",
+  3040: "rate-limited",
+  429: "rate-limited",
+  3007: "unavailable",
+  408: "unavailable",
+  502: "unavailable",
+  503: "unavailable",
+  504: "unavailable",
+};
+
+const TIME_LIMIT_CODES: readonly (number | undefined)[] = [3007, 408, 504];
+
+// Map a failure of a chat call: a thrown error, or the error value of a stream part. It reads the code field too, and it
+// marks a time limit. platformError stays as it is for run and decide.
+function chatError(thrown: unknown): ModelError {
+  const error = isObject(thrown) || thrown instanceof Error ? (thrown as Record<string, unknown>) : { message: thrown };
+  const base = platformError(error);
+  const { code } = base;
+  const inCode = Number(error.code);
+  const status = base.status ?? (Number.isInteger(inCode) && inCode >= 100 && inCode <= 599 ? inCode : undefined);
+  const kind = base.kind === "failed" ? (CHAT_CODE_KINDS[code ?? 0] ?? CHAT_CODE_KINDS[status ?? 0] ?? "failed") : base.kind;
+  const says = error.name === "TimeoutError" || (typeof error.message === "string" && /\b504\b|timed? ?out/i.test(error.message));
+  const timedOut = kind === "unavailable" && (says || TIME_LIMIT_CODES.includes(code) || TIME_LIMIT_CODES.includes(status));
+  return new ModelError(kind, { status, code, ...(timedOut ? { timedOut } : {}) });
+}
+
 // The OpenAI-compatible form of a chat message. An assistant message with calls and no text has the content null, as in
 // the probe of slice 13 Task 5.
 function platformMessage(message: ConversationMessage): Record<string, unknown> {
@@ -484,8 +519,8 @@ function platformMessage(message: ConversationMessage): Record<string, unknown> 
 
 const STOPPED = Symbol("stopped");
 
-function rethrowAsPlatformError(error: unknown): never {
-  throw platformError(error);
+function rethrowAsChatError(error: unknown): never {
+  throw chatError(error);
 }
 
 // Close a stream that nobody reads more. A failure to close changes nothing.
@@ -498,7 +533,7 @@ function discard(stream: { cancel(): Promise<void> }): void {
 async function receive(call: Promise<unknown>, reader: ChatStreamReader, { onOpen, onText, signal }: ChatListener): Promise<ChatEnd> {
   const stopped = new Promise<typeof STOPPED>((resolve) => signal?.addEventListener("abort", () => resolve(STOPPED), { once: true }));
 
-  const reply = await Promise.race([stopped, call.catch(rethrowAsPlatformError)]);
+  const reply = await Promise.race([stopped, call.catch(rethrowAsChatError)]);
   if (reply === STOPPED) {
     call.then((late) => late instanceof ReadableStream && discard(late), () => undefined);
     return { end: "stopped" };
@@ -509,11 +544,11 @@ async function receive(call: Promise<unknown>, reader: ChatStreamReader, { onOpe
   try {
     onOpen?.();
     while (!reader.done) {
-      const chunk = await Promise.race([stopped, source.read().catch(rethrowAsPlatformError)]);
+      const chunk = await Promise.race([stopped, source.read().catch(rethrowAsChatError)]);
       if (chunk === STOPPED) return { end: "stopped" };
       if (chunk.done) break;
       const step = reader.push(chunk.value);
-      if (!step.ok) throw step.error === undefined ? new ModelError("bad-reply") : platformError(isObject(step.error) ? step.error : { message: step.error });
+      if (!step.ok) throw step.error === undefined ? new ModelError("bad-reply") : chatError(step.error);
       if (step.text !== "" && (await Promise.race([stopped, onText(step.text)])) === STOPPED) return { end: "stopped" };
     }
   } finally {

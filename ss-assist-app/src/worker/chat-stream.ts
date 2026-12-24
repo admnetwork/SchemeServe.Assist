@@ -82,10 +82,11 @@ export class ChatStreamReader {
   }
 
   // The result after the last chunk. null when the reply is complete and Assist cannot use it.
-  // A finish reason other than stop and tool_calls means that the platform cut or filtered the reply, as in Model.run.
+  // With no finish reason, a part of the reply can be missing, also after [DONE]. length means that the platform stopped
+  // the reply at its limit. Both give cut, because the person already saw the text. Each other reason is not usable.
   end(): ChatStreamEnd | null {
-    if (this.finish === undefined && !this.done) return { end: "cut" };
-    if (this.finish !== undefined && this.finish !== "stop" && this.finish !== "tool_calls") return null;
+    if (this.finish === undefined || this.finish === "length") return { end: "cut" };
+    if (this.finish !== "stop" && this.finish !== "tool_calls") return null;
     if (!this.calls.every((call) => isObject(parseJson(call.arguments)))) return null;
     if (this.calls.length === 0 && (this.finish === "tool_calls" || this.text.trim() === "")) return null;
     return { end: "complete", calls: this.calls };
