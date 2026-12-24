@@ -238,13 +238,16 @@ type RowIndexes = { read: Map<string, string[]>; tableRowZero: Set<string> };
 
 // The multi-row question that owns a cell name with no row suffix, or undefined. The name is a column name, or a part of
 // a composite column. The longest column name wins, because the name of one question can start with the name of another.
-function cellOwner(scope: QuoteScope, cell: string): Question | undefined {
-  let owner: { name: string; parent: Question } | undefined;
-  for (const [name, parent] of scope.columnParents) {
-    if (fold(cell) !== fold(name) && !fold(cell).startsWith(fold(`${name}_`))) continue;
-    if (owner === undefined || name.length > owner.name.length) owner = { name, parent };
+// parents holds each folded column name, so that a set with hundreds of columns needs no search for each cell.
+function cellOwner(parents: ReadonlyMap<string, Question>, cell: string): Question | undefined {
+  let name = fold(cell);
+  for (;;) {
+    const parent = parents.get(name);
+    if (parent !== undefined) return parent;
+    const at = name.lastIndexOf("_");
+    if (at === -1) return undefined;
+    name = name.slice(0, at);
   }
-  return owner?.parent;
 }
 
 // IVS:71-129. Each multi-page has "_Row#0". Each answer name with a row suffix adds its suffix to its multi-row question.
@@ -252,6 +255,10 @@ function cellOwner(scope: QuoteScope, cell: string): Question | undefined {
 function multiRowIndexes(scope: QuoteScope, answerNames: readonly string[]): RowIndexes {
   const read = new Map<string, string[]>();
   const tableRowZero = new Set<string>();
+  const parents = new Map<string, Question>();
+  for (const [name, parent] of scope.columnParents) {
+    if (!parents.has(fold(name))) parents.set(fold(name), parent);
+  }
   for (const [name, type] of scope.multiRow) {
     if (type === "MultiPage") read.set(name, [ROW_ZERO]);
   }
@@ -260,7 +267,7 @@ function multiRowIndexes(scope: QuoteScope, answerNames: readonly string[]): Row
     if (at === -1) continue;
     const suffix = answerName.slice(at);
     if (answerName.includes(ROW_ZERO)) {
-      const owner = suffix === ROW_ZERO ? cellOwner(scope, answerName.slice(0, at)) : undefined;
+      const owner = suffix === ROW_ZERO ? cellOwner(parents, answerName.slice(0, at)) : undefined;
       if (owner !== undefined && owner.controlType !== "MultiPage") tableRowZero.add(owner.formName ?? "");
       continue;
     }
