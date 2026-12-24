@@ -14,6 +14,9 @@ import { sendAudio, type SendProblem } from "./send-audio";
 // The audio is in page memory only, and nothing writes it to browser storage. A part goes away when its text comes, or when
 // the person throws it away. A new session, a closed page, an unmount, and a change of item stop the microphone and remove all.
 
+const listOf = (parts: readonly number[]) => (parts.length < 3 ? parts.join(" and ") : `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`);
+const partsOf = (parts: readonly number[]) => `${parts.length === 1 ? "part" : "parts"} ${listOf(parts)}`;
+
 export const VOICE_TEXT = {
   asSpoken: 'The microphone sends the audio to the model as spoken. "Hide personal data" does not change it. It applies only to the text of a chat message.',
   status: {
@@ -39,14 +42,13 @@ export const VOICE_TEXT = {
   lost: "The microphone went away, so the recording stopped. Assist keeps the speech until that time.",
   broken: "The browser stopped the recording. Assist keeps the speech until that time. Press the microphone to go on.",
   otherItem: "The recording stopped, because you opened another item. Assist removed the audio that had no text yet.",
-  // Part of a longer dictation: the person can stop to think.
-  silent: (part: number) => `Part ${part} had no speech.`,
-  unread: (part: number) => `Part ${part} had sound, but the model found no words in it. Say it again.`,
-  // The whole dictation gave no text.
+  // The voice filter cannot tell a pause from quiet speech, so the line asks the person.
+  noText: (parts: readonly number[]) => `${parts.length === 1 ? "Part" : "Parts"} ${listOf(parts)} gave no text. If you spoke then, say it again.`,
+  // The whole dictation had no speech.
   empty: "The model found no speech. Speak louder or nearer to the microphone, and say it again.",
-  little: (part: number, speech: number, audio: number) => `The model used only ${speech} of the ${audio} seconds of part ${part}. It can miss quiet speech. Compare the text with what you said.`,
-  twice: (part: number, seconds: number) => `Part ${part} starts with about ${seconds} seconds of speech that part ${part - 1} has too. Some words can be there two times. Read the text.`,
-  gap: (part: number, ms: number) => `The browser stops for a moment between two parts, and a word can be missing there. The last time was before part ${part}, for ${ms} ms.`,
+  little: (parts: readonly number[]) => `The model used only a small share of the sound of ${partsOf(parts)}. It can miss quiet speech. Compare the text with what you said.`,
+  twice: (parts: readonly number[]) => `The start of ${partsOf(parts)} has more speech of the part before it than usual. Some words can be there two times. Read the text.`,
+  gap: (parts: readonly number[]) => `The browser stops for a moment between two parts. A word can be missing before ${partsOf(parts)}.`,
   failed: {
     "rate-limited": "The model is busy. Wait a minute, then try again.",
     "too-many-requests": "You sent too many recordings in one minute. Wait a minute, then try again.",
@@ -72,8 +74,9 @@ const FINAL: readonly SendProblem[] = ["unreadable-audio", "unsupported_type", "
 
 type Part = RecordedPart & { number: number; state: "sending" | "failed" | "ready"; text: string; unsure: boolean; overlapWords: number | null };
 
-// Each kind of note has one line. A new note takes the place of the last one of its kind.
-type NoteKind = "silent" | "unread" | "little" | "gap" | "twice" | "empty";
+// Each kind of note has one line, with all its parts.
+const NOTE_KINDS = ["noText", "little", "gap", "twice"] as const;
+type NoteKind = (typeof NOTE_KINDS)[number];
 
 // The first words of a text, to find it in the box.
 const FIRST_WORDS = 4;
@@ -90,10 +93,12 @@ type View = {
   // True while a text or the last part is still to come.
   writing: boolean;
   failed: readonly FailedPart[];
-  // Problems that need no action.
-  notes: Readonly<Partial<Record<NoteKind, string>>>;
+  // The parts of each kind of note. They stay until the message goes out, also in a second recording of the same text.
+  notes: Readonly<Partial<Record<NoteKind, readonly number[]>>>;
   // The first words of each text that the model is not sure of.
   doubts: readonly string[];
+  // True when no part had speech.
+  empty: boolean;
   error?: string;
   // True when this recording gave a text and still goes on.
   came: boolean;
@@ -101,7 +106,10 @@ type View = {
   end?: "done" | "nothing";
 };
 
-const OFF: View = { phase: "off", startedAt: 0, writing: false, failed: [], notes: {}, doubts: [], came: false };
+const OFF: View = { phase: "off", startedAt: 0, writing: false, failed: [], notes: {}, doubts: [], empty: false, came: false };
+
+// The lines on the text that is still in the box.
+const linesOf = ({ notes, doubts }: View, text: string) => (text === "" ? {} : { notes, doubts });
 
 type DictationOptions = {
   session: Session;
@@ -120,7 +128,7 @@ type DictationOptions = {
   browser?: RecordingBrowser | null;
 };
 
-export type Dictation = Omit<View, "end" | "notes" | "doubts"> & {
+export type Dictation = Omit<View, "end" | "notes" | "doubts" | "empty"> & {
   // The lines on the text, one of each kind.
   notes: readonly string[];
   supported: boolean;
@@ -139,8 +147,6 @@ export type Dictation = Omit<View, "end" | "notes" | "doubts"> & {
   attach: (element: HTMLTextAreaElement | null) => () => void;
 };
 
-const seconds = (ms: number) => Math.round(ms / 1000);
-
 export function useDictation({ session, fetch, value, onValue, item, names, blocked, browser: given }: DictationOptions): Dictation {
   const jobs = useJobs("voice", session, fetch);
   const lineId = useId();
@@ -154,7 +160,9 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
   const controller = useRef(new AbortController());
   // The parts with no text in the box yet, in order.
   const parts = useRef<Part[]>([]);
+  // The parts since the box was empty, and how many of them had no speech.
   const count = useRef(0);
+  const quiet = useRef(0);
   const wrote = useRef(false);
   // The last part that went into the box, for the words of the overlap. Only the part with the next number has that overlap.
   const before = useRef({ number: 0, text: "" });
@@ -172,7 +180,10 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
       place.current = movePlace(text.current, value, place.current);
       text.current = value;
       // The message went out, or the person cleared the box. The lines of the last recording then say nothing.
-      if (value === "") setView((now) => ({ ...now, notes: {}, doubts: [], error: undefined, end: undefined }));
+      if (value === "") {
+        setView((now) => ({ ...now, notes: {}, doubts: [], empty: false, error: undefined, end: undefined }));
+        if (!talk.current && parts.current.length === 0) count.current = quiet.current = 0;
+      }
     }
     // React moved the caret to the end when it set the new text.
     if (caret.current) element.current?.setSelectionRange(...caret.current);
@@ -187,7 +198,10 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
       ...change,
     }));
   }, []);
-  const note = useCallback((kind: NoteKind, line: string | undefined) => setView((now) => ({ ...now, notes: { ...now.notes, [kind]: line } })), []);
+  const note = useCallback(
+    (kind: NoteKind, part: number) => setView((now) => ({ ...now, notes: { ...now.notes, [kind]: [...(now.notes[kind] ?? []), part].sort((one, other) => one - other) } })),
+    [],
+  );
 
   const write = useCallback((spoken: string, broken: string) => {
     if (spoken === "") return;
@@ -213,7 +227,6 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
       const isNext = part.overlaps && part.number === number + 1;
       const { text: spoken, broken } = isNext ? afterOverlap(earlier, part.text, part.overlapWords) : { text: part.text, broken: "" };
       write(spoken, broken);
-      if (spoken !== "") note("silent", undefined);
       if (spoken !== "" && part.unsure) setView((now) => ({ ...now, doubts: [...now.doubts, startOf(spoken)] }));
       before.current = { number: part.number, text: part.text };
     }
@@ -222,12 +235,8 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
       jobs.endIfCalled(job.current, "not-confirmed");
       job.current = undefined;
     }
-    if (isDone && !wrote.current && count.current > 0) {
-      note("silent", undefined);
-      note("empty", VOICE_TEXT.empty);
-    }
-    show(isDone ? { end: wrote.current ? "done" : "nothing" } : {});
-  }, [jobs, show, note, write]);
+    show(isDone ? { end: wrote.current ? "done" : "nothing", empty: count.current > 0 && quiet.current === count.current } : {});
+  }, [jobs, show, write]);
 
   const send = useCallback(
     async (part: Part): Promise<void> => {
@@ -253,9 +262,9 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
       part.blob = new Blob();
       part.state = "ready";
       if (answer.text === "") {
-        const kind = answer.speechMs ? "unread" : "silent";
-        note(kind, VOICE_TEXT[kind](part.number));
-      } else if (isLittleSpeech(answer.audioMs, answer.speechMs)) note("little", VOICE_TEXT.little(part.number, seconds(answer.speechMs ?? 0), seconds(answer.audioMs ?? 0)));
+        if (!answer.speechMs) quiet.current += 1;
+        note("noText", part.number);
+      } else if (isLittleSpeech(answer.audioMs, answer.speechMs)) note("little", part.number);
       settle();
     },
     [jobs, session, show, note, settle],
@@ -266,11 +275,12 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
       count.current += 1;
       const part: Part = { ...recorded, number: count.current, state: "sending", text: "", unsure: false, overlapWords: null };
       parts.current.push(part);
-      if (recorded.gapMs !== undefined) note("gap", VOICE_TEXT.gap(part.number, recorded.gapMs));
-      if (recorded.overlapMs !== undefined && recorded.overlapMs > LONG_OVERLAP_MS) note("twice", VOICE_TEXT.twice(part.number, seconds(recorded.overlapMs)));
+      if (recorded.gapMs !== undefined) note("gap", part.number);
+      if (recorded.overlapMs !== undefined && recorded.overlapMs > LONG_OVERLAP_MS) note("twice", part.number);
       if (recorded.blob.size > 0) return void send(part);
       part.state = "ready";
-      note("silent", VOICE_TEXT.silent(part.number));
+      quiet.current += 1;
+      note("noText", part.number);
       settle();
     },
     [send, note, settle],
@@ -287,7 +297,7 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
       messages.current.clear();
       if (job.current) jobs.endIfCalled(job.current, "abandoned");
       job.current = undefined;
-      if (wasOpen) setView({ ...OFF, error, end: error === undefined ? "nothing" : undefined });
+      if (wasOpen) setView((now) => ({ ...OFF, ...linesOf(now, text.current), error, end: error === undefined ? "nothing" : undefined }));
     },
     [jobs],
   );
@@ -295,15 +305,15 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
   const start = useCallback(() => {
     if (!browser || talk.current || parts.current.length > 0) return;
     const why = latest.current.blocked?.();
-    if (why !== undefined) return setView({ ...OFF, error: why });
+    if (why !== undefined) return setView((now) => ({ ...OFF, ...linesOf(now, text.current), error: why }));
     const box = element.current;
     place.current = box && isUsed.current ? box.selectionEnd : text.current.length;
     controller.current = new AbortController();
-    count.current = 0;
+    if (text.current === "") count.current = quiet.current = 0;
     before.current = { number: 0, text: "" };
     wrote.current = false;
     job.current = jobs.open();
-    setView({ ...OFF, phase: "asking" });
+    setView((now) => ({ ...OFF, ...linesOf(now, text.current), phase: "asking" }));
     const over = (error?: string) => {
       talk.current = undefined;
       setView((now) => ({ ...now, phase: "off", error }));
@@ -354,6 +364,8 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
     if (itemNow.current === item) return;
     itemNow.current = item;
     drop(VOICE_TEXT.otherItem);
+    count.current = quiet.current = 0;
+    setView((now) => ({ ...now, notes: {}, doubts: [], empty: false }));
   }, [item, drop]);
 
   useEffect(() => {
@@ -378,11 +390,16 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
     };
   }, []);
 
-  const { end, notes, doubts, ...shown } = view;
+  const { end, notes, doubts, empty, ...shown } = view;
+  const isEmpty = empty && view.error === undefined;
   const isWriting = !isOn && view.writing;
   return {
     ...shown,
-    notes: [...Object.values(notes).filter((line) => line !== undefined), ...(doubts.length > 0 ? [VOICE_TEXT.unsure(doubts)] : [])],
+    notes: [
+      ...(isEmpty ? [VOICE_TEXT.empty] : []),
+      ...NOTE_KINDS.flatMap((kind) => (notes[kind] && !(kind === "noText" && isEmpty) ? [VOICE_TEXT[kind](notes[kind])] : [])),
+      ...(doubts.length > 0 ? [VOICE_TEXT.unsure(doubts)] : []),
+    ],
     supported: browser !== null,
     busy: isOn || view.writing || view.failed.length > 0,
     status: isOn ? VOICE_TEXT.status[view.phase === "asking" ? "asking" : view.came ? "more" : "on"] : isWriting ? VOICE_TEXT.status.writing : view.failed.length === 0 && end ? VOICE_TEXT.status[end] : "",

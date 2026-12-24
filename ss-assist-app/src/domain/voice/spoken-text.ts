@@ -7,43 +7,24 @@ export const OVERLAP_MS = 2000;
 // person says about 5 words. The limit stops a match of words that the overlap cannot hold.
 const MAX_SHARED_WORDS = 10;
 
-// The model can read the words at a cut in two ways. So a match can leave out this many words after the shared words in the
-// text before, and before them in the next text. Each such word needs one more shared word, because a match by chance would
-// remove a word that the person said.
-const MAX_OTHER_WORDS = 3;
-const SHARED_WITH_OTHERS = 4;
-
 // Below this share of speech, the page warns. It is an estimate of ours, and no test with a quiet voice set it.
 const LITTLE_SPEECH = 0.25;
 
-// The mark in 1.5 stays, because 1.5 and 15 are different figures.
-const bare = (word: string) => word.toLowerCase().replace(/(\d)[.](?=\d)/g, "$1_").replace(/[^\p{L}\p{N}_]/gu, "");
+// The form of a word to compare. Two words are the same only when they are equal without the letter case and without the marks
+// at the ends. The other marks stay, because 1/12 and 11/2, 1.5 and 15, or 50% and 50 are different. Only the comma between
+// thousands goes away. A mark alone gives "", but a sign such as % does not.
+function formOf(raw: string): string {
+  const word = raw.toLowerCase();
+  if (!/[\p{L}\p{N}]/u.test(word)) return word.replace(/[^%&\p{S}]/gu, "");
+  return word
+    .replace(/^(?:(?![\p{Sc}+\-.]*\d)[^\p{L}\p{N}])+/u, "")
+    .replace(/(?!(?<=\d)[%\p{Sc}+])[^\p{L}\p{N}]+$/u, "")
+    .replace(/(?<=\d),(?=\d{3}(?:\D|$))/g, "");
+}
 const wordsOf = (text: string) => text.split(/\s+/).filter((word) => word !== "");
 
-const NUMBER = /\d|^(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(thir|four|fif|six|seven|eigh|nine)teen|(twen|thir|for|fif|six|seven|eigh|nine)ty|hundred|thousand|million|billion|half)$/;
-const NEGATION = /^(no|not|none|nor|nil|never|neither|nobody|nothing|nowhere|without|cannot)$|n['\u2019]t$/;
-// A change of such a word changes the meaning, and the person cannot see it.
-function kindOf(raw: string | undefined): "number" | "negation" | undefined {
-  const word = raw?.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "") ?? "";
-  return NUMBER.test(word) ? "number" : NEGATION.test(word) ? "negation" : undefined;
-}
-
-// A run of the same words in the two texts. from is the place of its first word in each text. tail counts the words after it
-// in the text before, and head counts the words before it in the next text.
-type Shared = { size: number; from: [number, number]; tail: number; head: number };
-
-function sharedRuns(a: readonly string[], b: readonly string[]): Shared[] {
-  const runs: Shared[] = [];
-  for (let tail = 0; tail <= MAX_OTHER_WORDS; tail += 1) {
-    for (let head = 0; head <= MAX_OTHER_WORDS; head += 1) {
-      const end = a.length - tail;
-      for (let size = Math.min(MAX_SHARED_WORDS, end, b.length - head); size > 1; size -= 1) {
-        if (a.slice(end - size, end).every((word, at) => word === b[head + at])) runs.push({ size, from: [end - size, head], tail, head });
-      }
-    }
-  }
-  return runs.sort((one, other) => other.size - one.size || one.tail + one.head - other.tail - other.head);
-}
+// The model writes these in one of the two texts only.
+const FILLERS = ["", "erm", "um", "uh"];
 
 // The count of the words of a reply that start in the overlap, from the times that the model gives. The times are those of the
 // recording, also when the voice filter removed a pause (docs/model-results.md). null when the times do not fit the text.
@@ -67,58 +48,51 @@ export function wordsInOverlap(segments: unknown): number | null {
 // The text of a part without the words that the part before it also has, and broken: the end of the text before that the
 // text replaces. broken is empty when nothing goes away. One shared word stays, because the person can say a word again after
 // a pause. A word that is there two times is a smaller fault than a word that goes away with no sign, so in doubt both stay.
-// - The text before ends with the shared words, and the next text starts with them. The cut can also break the first word
-//   after, or the last word before, as "1" for "100,000".
-// - Or the model read some words at the cut in another way. The next text has the sound after the cut too, so its words stay.
-//   When a number or a negation differs, both texts stay.
+//
+// The text before ends with a run of words, and the next text starts with the same words. The one exception is a word that the
+// cut broke. The last word before can go when it is the start of the full word in the next text, as "1" for "100,000". The
+// first word after can go when it is the end of the full word in the text before.
+//
 // inOverlap is wordsInOverlap of the text. At most one more word goes away, because the time of a word is not exact. After a
-// pause at the cut, the overlap has no words, so nothing goes away. With null, only the first rule applies.
+// pause at the cut, the overlap has no words, so nothing goes away. With null, the time sets no limit.
 export function afterOverlap(before: string, text: string, inOverlap: number | null = null): { text: string; broken: string } {
   const rawA = wordsOf(before);
   const rawB = wordsOf(text);
-  // The places of the words. A mark alone, such as "...", is no word, and a filler can be in one of the two texts only.
-  const placesOf = (raw: readonly string[]) => raw.flatMap((word, at) => (["", "erm", "um", "uh"].includes(bare(word)) ? [] : [at]));
-  const atA = placesOf(rawA).slice(-MAX_SHARED_WORDS - MAX_OTHER_WORDS);
-  const atB = placesOf(rawB).slice(0, MAX_SHARED_WORDS + 2 * MAX_OTHER_WORDS);
-  const a = atA.map((at) => bare(rawA[at]));
-  const b = atB.map((at) => bare(rawB[at]));
-  const kindA = atA.map((at) => kindOf(rawA[at]));
-  const kindB = atB.map((at) => kindOf(rawB[at]));
+  const compared = (raw: readonly string[]) => raw.map((word, at) => ({ at, form: formOf(word) })).filter(({ form }) => !FILLERS.includes(form));
+  const a = compared(rawA).slice(-MAX_SHARED_WORDS - 1);
+  const b = compared(rawB).slice(0, MAX_SHARED_WORDS + 2);
 
-  const fits = ({ size, from: [, inB], tail }: Shared) => inOverlap === null || atB[inB + size - 1] + tail <= inOverlap + (tail > 0 ? 1 : 0);
-  const isCut = ({ size, from: [inA], tail, head }: Shared) => {
-    const sameKind = (part: string | undefined, whole: string | undefined) => part === undefined || part === whole;
-    if (tail === 0 && head === 0) return true;
-    if (tail === 1 && head === 0) return b[size]?.startsWith(a[a.length - 1]) === true && sameKind(kindA[a.length - 1], kindB[size]);
-    return tail === 0 && head === 1 && inA > 0 && a[inA - 1].endsWith(b[0]) && sameKind(kindB[0], kindA[inA - 1]);
+  // tail is 1 when the last word before is broken, and head is 1 when the first word after is broken.
+  const lastShared = (size: number, tail: number, head: number) => {
+    const from = a.length - tail - size;
+    if (from < head || head + size + tail > b.length) return undefined;
+    for (let at = 0; at < size; at += 1) if (a[from + at].form !== b[head + at].form) return undefined;
+    if (tail === 1 && !isPart(b[head + size].form, a[a.length - 1].form, "start")) return undefined;
+    if (head === 1 && !isPart(a[from - 1].form, b[0].form, "end")) return undefined;
+    const [inA, inB] = [a[from + size - 1].at, b[head + size - 1].at];
+    return inOverlap === null || inB <= inOverlap ? { inA, inB, tail } : undefined;
   };
-  const hasOtherReading = ({ size, from: [inA, inB], tail, head }: Shared) => {
-    if (inOverlap === null || size < SHARED_WITH_OTHERS + tail + head) return false;
-    // The words that differ, side by side.
-    const sides = [
-      [Math.max(0, inA - head), inA, 0, head],
-      [inA + size, a.length, inB + size, inB + size + tail],
-    ];
-    return sides.every(([fromA, toA, fromB, toB]) => {
-      const inOne = a.slice(fromA, toA);
-      const inOther = b.slice(fromB, toB);
-      return inOne.every((word, at) => kindA[fromA + at] === undefined || inOther.includes(word)) && inOther.every((word, at) => kindB[fromB + at] === undefined || inOne.includes(word));
-    });
+  const longest = () => {
+    for (let size = MAX_SHARED_WORDS; size > 1; size -= 1) {
+      for (const [tail, head] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
+        const found = lastShared(size, tail, head);
+        if (found) return found;
+      }
+    }
+    return undefined;
   };
-  const runs = sharedRuns(a, b).filter(fits);
-  const run = runs.find(isCut) ?? runs.find(hasOtherReading);
-  if (run === undefined) return { text, broken: "" };
+  const shared = longest();
+  if (shared === undefined) return { text, broken: "" };
 
-  // The first word that goes away in each text. The next text gives the last shared word when the cut put an end mark on it, or
-  // when a sign of its figure differs, as "50" and "50%".
-  const inA = atA[run.from[0] + run.size - 1];
-  const inB = atB[run.from[1] + run.size - 1];
-  const [last, same] = [rawA[inA], rawB[inB]];
-  const hasFalseEnd = /[.!?\u2026-]$/.test(last) && !/[.!?\u2026-]$/.test(same) && inB < rawB.length - 1;
-  const hasOtherSign = /\d/.test(last) && last.replace(/[.,;:!?\u2026-]+$/, "") !== same.replace(/[.,;:!?\u2026-]+$/, "");
-  const again = run.tail === 0 && (hasFalseEnd || hasOtherSign) ? 0 : 1;
+  // The next text gives the last shared word when the cut put an end mark on it.
+  const { inA, inB, tail } = shared;
+  const hasFalseEnd = /[.!?\u2026-]$/.test(rawA[inA]) && !/[.!?\u2026-]$/.test(rawB[inB]) && inB < rawB.length - 1;
+  const again = tail === 0 && hasFalseEnd ? 0 : 1;
   return { text: rawB.slice(inB + again).join(" "), broken: rawA.slice(inA + again).join(" ") };
 }
+
+// True when part is the start or the end of a longer word.
+const isPart = (whole: string, part: string, side: "start" | "end") => part.length < whole.length && (side === "start" ? whole.startsWith(part) : whole.endsWith(part));
 
 // Put the text in the box at a place, with a space where two words would touch. The text takes the place of the broken words
 // when the box still has them there. start and end are the places around the text.
