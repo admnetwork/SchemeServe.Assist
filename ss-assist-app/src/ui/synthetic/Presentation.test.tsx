@@ -103,6 +103,31 @@ describe("the presentation of an answer set", () => {
     expect(calls).toBe(before);
   });
 
+  it("does not do the opposite action after a second press, and keeps the focus in the panel", { timeout: 20_000 }, async () => {
+    const calls: (AbortSignal | null | undefined)[] = [];
+    const api = await makeSet(() => new Promise<Response>(() => undefined));
+    const sent = () => {
+      calls.splice(0, calls.length, ...api.calls.filter(({ url }) => url.endsWith("/api/act")).map(({ init }) => init.signal));
+      return calls.length;
+    };
+    const writeButton = screen.getByRole("button", { name: "Write the presentation of answer set 1" });
+    fireEvent.click(writeButton);
+    fireEvent.click(writeButton);
+    await waitFor(() => expect(sent()).toBeGreaterThan(0));
+    expect(panel().queryByText(/^You stopped the work/)).toBeNull();
+    expect(calls.some((signal) => signal?.aborted)).toBe(false);
+    const before = calls.length;
+    const stop = screen.getByRole("button", { name: "Stop the presentation of answer set 1" });
+    stop.focus();
+    fireEvent.click(stop);
+    fireEvent.click(stop);
+    expect(await panel().findByText(/^You stopped the work/)).toBeTruthy();
+    await new Promise((done) => setTimeout(done, 100));
+    expect(sent()).toBe(before);
+    expect(panel().getByText(/^You stopped the work/)).toBeTruthy();
+    expect(document.activeElement).toBe(panel().getByRole("heading", { name: "Presentation of answer set 1" }));
+  });
+
   it("shows an error and no download when the check itself fails", { timeout: 20_000 }, async () => {
     await makeSet(good);
     const pause = vi.spyOn(pageWork, "pause").mockRejectedValue(new Error("broken"));

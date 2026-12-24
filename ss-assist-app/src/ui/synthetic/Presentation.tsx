@@ -1,4 +1,4 @@
-import { Fragment, useId, useMemo, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { DOCX_MIME, type DocxBlock } from "../../domain/office/docx";
 import { documentBlocks, documentDocx, documentFileName, documentMarkdown, FAILED_TEXT, markOf, plainOf, provePresentation, type Presentation as PresentationDocument } from "../../domain/synthetic/document";
 import type { MadeSet } from "../../domain/synthetic/make-sets";
@@ -65,9 +65,17 @@ export function Presentation({ set, presentations, test }: { set: MadeSet; prese
   const run = presentations.runs.get(set);
   const isWorking = run?.status === "working";
   const isBusy = presentations.isWorking && !isWorking;
+  const title = useRef<HTMLHeadingElement>(null);
+  const wasWorking = useRef(isWorking);
+  // The stop button goes at the end of the work. When it had the focus, the focus goes to the title. It does not go to the
+  // write button, because a second press of a key then starts a new run.
+  useEffect(() => {
+    if (wasWorking.current && !isWorking && document.activeElement === document.body) title.current?.focus({ preventScroll: true });
+    wasWorking.current = isWorking;
+  }, [isWorking]);
   return (
     <section className="synthetic__presentation" aria-labelledby={`${id}-title`}>
-      <h4 id={`${id}-title`} className="synthetic__title">
+      <h4 ref={title} tabIndex={-1} id={`${id}-title`} className="synthetic__title">
         Presentation of answer set {set.number}
       </h4>
       <p className="synthetic__hint">{TEXT.lead}</p>
@@ -80,13 +88,13 @@ export function Presentation({ set, presentations, test }: { set: MadeSet; prese
             </option>
           ))}
         </select>
-        {isWorking ? (
+        {/* The write button stays in its place during the work, and "Stop" is another button. So two presses never do the opposite. */}
+        <button type="button" className="small-button" disabled={isBusy} aria-disabled={isWorking || isBusy} onClick={() => !isWorking && presentations.write(set, style)}>
+          Write the presentation of answer set {set.number}
+        </button>
+        {isWorking && (
           <button type="button" className="small-button" onClick={presentations.stop}>
             Stop the presentation of answer set {set.number}
-          </button>
-        ) : (
-          <button type="button" className="small-button" disabled={isBusy} onClick={() => presentations.write(set, style)}>
-            Write the presentation of answer set {set.number}
           </button>
         )}
       </div>
