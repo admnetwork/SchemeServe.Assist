@@ -8,7 +8,7 @@ import { cleanCopy, readSource, reviewValues, type Choice } from "./replace";
 
 function check(text: string, items: ModelItem[], choice: Choice = {}) {
   const source = readSource(text, false);
-  const values = reviewValues(findPersonal(text, items).values);
+  const values = reviewValues(findPersonal(text, items).values, text);
   const choices = new Map(values.map(({ key }) => [key, choice]));
   const copy = cleanCopy(source, values, choices, 7);
   return findLeftovers(source, copy, cleanDocument(copy.text), values, choices).map(({ text: found, line, isWord, inNew }) => [found, line, isWord ? "word" : "value", ...(inNew ? ["new"] : [])]);
@@ -65,7 +65,7 @@ describe("findLeftovers", () => {
   it("says why a place is a question", () => {
     const text = "Rose Baker, account number 12345678, dob 03/05/1980\nthe baker\nending 5678\nRB\non 3 May";
     const source = readSource(text, false);
-    const values = reviewValues(findPersonal(text, [{ kind: "Person", quote: "Rose Baker" }]).values);
+    const values = reviewValues(findPersonal(text, [{ kind: "Person", quote: "Rose Baker" }]).values, text);
     const copy = cleanCopy(source, values, new Map(), 7);
     expect(findLeftovers(source, copy, cleanDocument(copy.text), values, new Map()).map(({ why }) => why)).toEqual(["word", "number", "initials", "date"]);
   });
@@ -94,7 +94,7 @@ describe("findLeftovers", () => {
     const text = "Rose Baker\nthe baker\nmrs baker rang\nask Jane baker\nthe baker";
     const items: ModelItem[] = [{ kind: "Person", quote: "Rose Baker" }, { kind: "Person", quote: "Jane" }];
     const source = readSource(text, false);
-    const values = reviewValues(findPersonal(text, items).values);
+    const values = reviewValues(findPersonal(text, items).values, text);
     const copy = cleanCopy(source, values, new Map(), 7);
     expect(findLeftovers(source, copy, cleanDocument(copy.text), values, new Map()).map(({ line, isName }) => [line, isName])).toEqual([[2, false], [3, true], [4, true], [5, false]]);
   });

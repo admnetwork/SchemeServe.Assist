@@ -28,7 +28,7 @@ export function useCleanCopy() {
     if (one === undefined) return refused.length > 0 ? "missing" : "known";
     const places = JSON.stringify(one.places);
     if (values.some((value) => JSON.stringify(value.places) === places)) return "known";
-    setAdded((old) => [...old, ...reviewValues([one]).map((value) => ({ ...value, key: `person:${value.key}`, by: "person" as const }))]);
+    setAdded((old) => [...old, ...reviewValues([one], source.text, values).map((value) => ({ ...value, key: `person:${value.key}`, by: "person" as const }))]);
     return null;
   }, []);
 

@@ -9,7 +9,7 @@ import { cleanCopy, readSource, reviewValues, type Choice, type ReviewValue } fr
 const SEED = 7;
 function make(text: string, items: ModelItem[] = [], choose: (values: ReviewValue[]) => [ReviewValue, Choice][] = () => [], isConverted = false) {
   const source = readSource(text, isConverted);
-  const values = reviewValues(findPersonal(text, items).values);
+  const values = reviewValues(findPersonal(text, items).values, text);
   const choices = new Map(choose(values).map(([{ key }, choice]) => [key, choice]));
   return { source, values, choices, copy: cleanCopy(source, values, choices, SEED) };
 }
@@ -239,7 +239,7 @@ it("makes the copy of a long document in a short time", () => {
   const text = Array.from({ length: 2500 }, (_, index) => `${names[index % 200]} lives at ${index} Mill Road and has a policy of cover for the shop.`).join("\n");
   const found = findPersonal(text, names.map(person)).values;
   const started = performance.now();
-  const copy = cleanCopy(readSource(text, false), reviewValues(found), new Map(), SEED);
+  const copy = cleanCopy(readSource(text, false), reviewValues(found, text), new Map(), SEED);
   expect(performance.now() - started).toBeLessThan(2000);
   expect(copy.text).not.toContain("Penworth");
 }, 20_000);

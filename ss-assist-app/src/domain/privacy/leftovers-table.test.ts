@@ -14,7 +14,7 @@ function search(second: string) {
   const text = `${FIRST}\n${second}`;
   const items = NAMES.map((quote): ModelItem => ({ kind: "Person", quote }));
   const source = readSource(text, false);
-  const values = reviewValues(findPersonal(text, items).values);
+  const values = reviewValues(findPersonal(text, items).values, text);
   const copy = cleanCopy(source, values, new Map(), 7);
   return findLeftovers(source, copy, cleanDocument(copy.text), values, new Map()).filter(({ line }) => line === 2);
 }

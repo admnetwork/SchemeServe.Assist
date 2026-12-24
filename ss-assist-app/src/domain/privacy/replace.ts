@@ -15,7 +15,10 @@ import { isTradeWord } from "./trade-words";
 // - The copy is the original text with edits. No edit holds a line end, and no edit takes the "|" of a table. So line n of
 //   the copy is line n of the original, and each part of the original that no edit covers stays as it is.
 
-export type ReviewValue = { key: string; kind: PersonalKind; by: "code" | "model" | "person"; text: string; places: readonly { start: number; end: number }[] };
+// lead is the place that text comes from: the first one that is in no longer value. With no lead, it is the first place.
+// inLonger counts the places in a longer value, such as "Jane" in "Mrs Jane Penworth".
+export type ReviewValue = { key: string; kind: PersonalKind; by: "code" | "model" | "person"; text: string; places: readonly Place[]; lead?: Place; inLonger?: number };
+type Place = { start: number; end: number };
 
 // What the person decided for one value. With no action, a date stays, because the rating needs it, and each other value goes.
 // kept has the start of each place that stays.
@@ -38,6 +41,8 @@ export type CleanCopy = {
   parts: readonly NamePart[];
   // The first letters of each full name that the copy replaces, such as "jp". value is the first value that has them.
   initials: readonly NamePart[];
+  // Each last name joined to initials, such as "jpenworth" and "penworthj".
+  joined: readonly NamePart[];
   // Each group of values that got the same new text.
   same: readonly (readonly string[])[];
   removed: { images: number; comments: number; properties: boolean };
@@ -50,7 +55,21 @@ export const isReplaced = ({ kind }: ReviewValue, choice: Choice | undefined): b
 export const activePlaces = (value: ReviewValue, choice: Choice | undefined) => (isReplaced(value, choice) ? value.places.filter(({ start }) => !choice?.kept?.has(start)) : []);
 
 // The key does not change when a second search finds more values, so a choice of the person stays.
-export const reviewValues = (values: readonly PersonalValue[]): ReviewValue[] => values.map(({ kind, by, text, places }) => ({ key: `${kind}:${places[0]!.start}:${text}`, kind, by, text, places }));
+// others has the values that the list already holds.
+export function reviewValues(values: readonly PersonalValue[], source: string, others: readonly ReviewValue[] = []): ReviewValue[] {
+  const all = [...values, ...others].flatMap(({ places }) => places).sort((a, b) => a.start - b.start || b.end - a.end);
+  const inner = new Set<string>();
+  const idOf = ({ start, end }: Place) => `${start}:${end}`;
+  let widest: Place = { start: -1, end: -1 };
+  for (const place of all) {
+    if (place.end > widest.end) widest = place;
+    else if (idOf(place) !== idOf(widest)) inner.add(idOf(place));
+  }
+  return values.map(({ kind, by, text, places }) => {
+    const lead = places.find((place) => !inner.has(idOf(place))) ?? places[0]!;
+    return { key: `${kind}:${places[0]!.start}:${text}`, kind, by, text: source.slice(lead.start, lead.end), places, lead, inLonger: places.filter((place) => inner.has(idOf(place))).length };
+  });
+}
 
 export const plainOf = (text: string) => fold(text).text.replace(/[^\p{L}\d]/gu, "");
 
@@ -148,7 +167,13 @@ const BY_WORD: ReadonlySet<PersonalKind> = new Set(["Person", "Company", "Addres
 const HAS_FORM: ReadonlySet<PersonalKind> = new Set(FORM_KINDS);
 
 type Role = "keep" | "map" | "initial" | "number" | "reference";
-type Unit = { start: number; end: number; key: string; raw: string; role: Role };
+// pieces has more than one part when marks stand inside the word, such as "J**ane". main is the piece that gets the new text.
+type Unit = { start: number; end: number; key: string; raw: string; role: Role; pieces: readonly Place[]; main: number };
+
+const MARKS = /^(?:[*_`~\\[]|<\/?[a-z][^<>]{0,300}>)+$/i;
+// "J**ane" is one word. "Jane**Penworth" is two.
+const isBroken = (text: string, one: Token, two: Token) =>
+  MARKS.test(text.slice(one.end, two.start)) && text.slice(one.end, two.start) !== "_" && !(/\p{Ll}$/u.test(text.slice(one.start, one.end)) && /^\p{Lu}/u.test(text.slice(two.start, two.end)));
 
 function firstTokenAt(tokens: readonly Token[], start: number): number {
   let low = 0;
@@ -178,7 +203,17 @@ function unitsOf(source: SourceText, place: { start: number; end: number }, kind
         at += 1;
       }
     }
-    units.push({ start: one.start, end, key, raw: text.slice(one.start, end), role: "map" });
+    const pieces: Place[] = [{ start: one.start, end }];
+    for (let next = tokens[at + 1]; next !== undefined && next.end <= place.end && isBroken(text, tokens[at]!, next); next = tokens[at + 1]) {
+      pieces.push({ start: next.start, end: next.end });
+      key += next.key;
+      end = next.end;
+      at += 1;
+    }
+    // The new text goes to the piece with a mark on each side, so that each mark keeps its pair.
+    const isMark = (char: string | undefined) => char !== undefined && "*_`~>[".includes(char);
+    const inMarks = pieces.length === 1 ? 0 : pieces.findIndex((piece) => isMark(text[piece.start - 1]) && /[*_`~<\]]/.test(text[piece.end] ?? ""));
+    units.push({ start: one.start, end, key, raw: pieces.map((piece) => text.slice(piece.start, piece.end)).join(""), role: "map", pieces, main: inMarks === -1 ? pieces.length - 1 : inMarks });
   }
   let isForced = false;
   if (kind === "Person") {
@@ -227,7 +262,7 @@ export function cleanCopy(source: SourceText, values: readonly ReviewValue[], ch
     const choice = choices.get(value.key);
     // The words of a "Person" can also come from another kind, such as a user name.
     const kind: PersonalKind = value.kind === "Other" && !/[\s\d]/.test(value.text) ? "Person" : value.kind;
-    return { value, kind, places: activePlaces(value, choice), typed: cleanTyped(choice?.typed), first: unitsOf(source, value.places[0]!, kind) };
+    return { value, kind, places: activePlaces(value, choice), typed: cleanTyped(choice?.typed), first: unitsOf(source, value.lead ?? value.places[0]!, kind) };
   });
   type Work = (typeof work)[number];
 
@@ -268,6 +303,23 @@ export function cleanCopy(source: SourceText, values: readonly ReviewValue[], ch
       }
   }
 
+  // The last names and the words of firms, so that "Penworths" is the plural of "Penworth". A last name of a full name, such
+  // as "Tom Roberts", is no plural.
+  const families = new Set<string>();
+  const fullNames = new Set<string>();
+  for (const { kind, first } of work) {
+    const mapped = first.units.filter(({ role }) => role === "map" || role === "initial");
+    const last = mapped.at(-1)?.key;
+    if (last === undefined) continue;
+    if (kind === "Company") mapped.forEach(({ key }) => families.add(key));
+    else if (kind === "Person" && (mapped.length > 1 || first.units.some(({ key }) => TITLES.has(key)))) {
+      families.add(last);
+      fullNames.add(last);
+    }
+  }
+  const singleOf = (key: string) => (fullNames.has(key) ? undefined : [/es$/, /s$/].map((end) => key.replace(end, "")).find((one) => one !== key && one.length > 1 && families.has(one)));
+  const pluralOf = (name: string) => `${name}${/(?:[sxz]|ch|sh)$/i.test(name) ? "es" : "s"}`;
+
   // The new words that Assist makes: full names first, because they show which word is the first name. A value that the
   // person added comes last, so that it does not change the names that the person saw.
   const names: { first: string; last: string; made: string }[] = [];
@@ -275,7 +327,7 @@ export function cleanCopy(source: SourceText, values: readonly ReviewValue[], ch
     const units = one.first.units.filter(({ role }) => role === "map" || role === "initial");
     const hasTitle = one.first.units.some(({ key }) => TITLES.has(key));
     for (const [index, { key, role }] of units.entries()) {
-      if (role !== "map" || words.has(key)) continue;
+      if (role !== "map" || words.has(key) || singleOf(key) !== undefined) continue;
       const isFirst = one.kind === "Person" && (index < units.length - 1 || (units.length === 1 && !hasTitle));
       words.set(key, isFirst ? makeUp.firstName(key[0]!) : makeUp.surname());
     }
@@ -285,8 +337,10 @@ export function cleanCopy(source: SourceText, values: readonly ReviewValue[], ch
   const isFull = ({ kind, first }: Work) => kind === "Person" && first.units.filter(({ role }) => role === "map").length > 1;
   const found = byWord.filter(({ value }) => value.by !== "person");
   for (const group of [found.filter(isFull), found.filter((one) => !isFull(one)), byWord.filter(({ value }) => value.by === "person")]) group.forEach(assign);
-  const newWord = (key: string) => {
-    if (!words.has(key)) words.set(key, makeUp.surname());
+  const newWord = (key: string): string => {
+    const single = singleOf(key);
+    if (!words.has(key)) words.set(key, single === undefined ? makeUp.surname() : pluralOf(newWord(single)));
+    if (single !== undefined && typedWords.has(single)) typedWords.add(key);
     return words.get(key)!;
   };
   const forced = new Map<string, string>();
@@ -379,7 +433,7 @@ export function cleanCopy(source: SourceText, values: readonly ReviewValue[], ch
       continue;
     }
     const last = units.filter(({ role }) => role === "map").at(-1)?.key ?? "";
-    for (const { start, end, key, raw, role } of units) {
+    for (const { start, end, key, raw, role, pieces, main } of units) {
       if (owned.subarray(start, end).includes(1)) continue;
       let out: string;
       if (role === "map") out = inCaseOf(raw, isForced ? forcedWord(key) : newWord(key));
@@ -389,15 +443,19 @@ export function cleanCopy(source: SourceText, values: readonly ReviewValue[], ch
       // The last name of a person can also be a normal word of a firm or an address.
       else if (kind !== "Person" && parts.has(key) && !SMALL.has(key) && !LEGAL.has(key)) out = inCaseOf(raw, newWord(key));
       else continue;
-      put(start, end, out, value.key, typedWords.has(key));
+      for (const [index, piece] of pieces.entries()) put(piece.start, piece.end, index === main ? out : "", value.key, typedWords.has(key));
     }
   }
   edits.sort((a, b) => a.start - b.start);
   const letters = new Map<string, string>();
+  const joined = new Map<string, string>();
   for (const { value, kind, places, first } of work) {
     const full = first.units.filter(({ role }) => role === "map" || role === "initial").map(({ key }) => key[0]!);
     if (kind !== "Person" || places.length === 0 || full.length < 2) continue;
     for (const text of [full.join(""), full[0]! + full.at(-1)!]) if (!letters.has(text)) letters.set(text, value.key);
+    const last = first.units.filter(({ role }) => role === "map").at(-1)?.key;
+    if (last === undefined || last.length < 2) continue;
+    for (const before of [full[0]!, full.slice(0, -1).join("")]) for (const text of [before + last, last + before]) if (!joined.has(text)) joined.set(text, value.key);
   }
   // An empty edit at the start of a line, or after a space, also takes the space after it.
   for (const [index, edit] of edits.entries()) {
@@ -406,9 +464,13 @@ export function cleanCopy(source: SourceText, values: readonly ReviewValue[], ch
   }
 
   const newText = new Map<string, string>();
-  for (const { value, places } of work) if (places.length > 0) newText.set(value.key, applyEdits(text, edits, places[0]!.start, places[0]!.end).replace(/[\s|]+/g, " ").trim());
+  for (const { value, places } of work) {
+    if (places.length === 0) continue;
+    const { start, end } = places.find((place) => place === value.lead) ?? places[0]!;
+    newText.set(value.key, applyEdits(text, edits, start, end).replace(/[\s|]+/g, " ").trim());
+  }
   return { text: applyEdits(text, edits, 0, text.length), edits, newText, parts: [...parts].map(([word, value]) => ({ word, value })),
-    initials: [...letters].map(([word, value]) => ({ word, value })), same: sameNewText(work, newText, choices), removed: source.counts };
+    initials: [...letters].map(([word, value]) => ({ word, value })), joined: [...joined].map(([word, value]) => ({ word, value })), same: sameNewText(work, newText, choices), removed: source.counts };
 }
 
 // Two values can get the same new text only when the person typed one of them.

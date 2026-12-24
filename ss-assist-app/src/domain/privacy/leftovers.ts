@@ -3,6 +3,7 @@ import { isCommonWord } from "./common-words";
 import type { PersonalKind } from "./find";
 import { DIGIT, fold, LETTER, OTHER } from "./fold";
 import { dateOf } from "./made-up-values";
+import { isTradeWord } from "./trade-words";
 import { activePlaces, isWordOfText, plainOf, TITLES, type Choices, type CleanCopy, type Edit, type ReviewValue, type SourceText } from "./replace";
 
 // The search of a clean copy for each original value and its parts (slice 13 Task 43). Spec:
@@ -10,22 +11,25 @@ import { activePlaces, isWordOfText, plainOf, TITLES, type Choices, type CleanCo
 // It has no regard to case, accents, spaces, line ends, hyphens, or punctuation. A match blocks the download.
 // It reads three texts: the Markdown, the text of the DOCX blocks, and the text with no mark and no tag. So "J**ane**" is
 // "Jane", as a reader sees it.
-// It does not find a nickname, a wrong spelling, a year of birth alone, or a text in an image. The page says so.
+// CleanCopyReview.tsx tells the person what it does not find.
 
 // start and end are places in the original. inNew: the new text of the person holds the match, so only another text helps.
 // isWord: the match can also be a normal word or number, such as "May" or the last four digits of an account. The person can
 // keep it at that place. canGroup: the person can keep it together with the same text at other places. A place after a title
 // or beside a name is probably the person, so it is never in a group.
-export type Leftover = { id: string; start: number; end: number; line: number; text: string; value: string; kind: PersonalKind; isWord: boolean; isName: boolean; canGroup: boolean; inNew: boolean };
+export type Leftover = { id: string; start: number; end: number; line: number; text: string; value: string; kind: PersonalKind; isWord: boolean; isName: boolean; canGroup: boolean; inNew: boolean; why: Why };
+// What else the text can be, when isWord is true.
+export type Why = "word" | "number" | "initials" | "date";
 
-type Needle = { plain: string; value: ReviewValue; kind: PersonalKind; isWord: boolean; isAnywhere: boolean };
+type Needle = { plain: string; value: ReviewValue; kind: PersonalKind; isWord: boolean; isAnywhere: boolean; isJoined?: boolean };
 // A match in the characters of one text, from the first to after the last.
-type Match = { id: string; from: number; to: number; value: ReviewValue; kind: PersonalKind; isWord: boolean; isInitials?: boolean };
+type Match = { id: string; from: number; to: number; value: ReviewValue; kind: PersonalKind; isWord: boolean; why?: Why };
 
 // Parts of an email or a web address that name no person and no firm.
 const NET_WORDS = new Set(
   "info sales admin office hello enquiries enquiry accounts account contact mail email support post reception team help www http https com org net co uk ltd gov ac gmail googlemail hotmail outlook yahoo icloud btinternet aol sky live msn virginmedia talktalk example".split(" "),
 );
+const UMLAUTS: Readonly<Record<string, string>> = { ä: "ae", ö: "oe", ü: "ue", å: "aa", ø: "oe" };
 const TITLE = /^(?:(?:mr|mrs|miss|ms|mx|dr|sir|dame|lord|lady|prof|professor|rev|reverend|captain|capt)\b\.?\s*(?:(?:and|&)\s*)?)+/i;
 
 // A name or a word stays a question for the person. A number of six digits or fewer can also be a sum.
@@ -47,6 +51,14 @@ function needlesOf(values: readonly ReviewValue[], choices: Choices, source: Sou
       const bare = value.kind === "Person" ? text.replace(TITLE, "") : text;
       const plain = plainOf(bare);
       add(plain, value, value.kind, !/[^\p{L}\p{M}\d]/u.test(bare.trim()) && isNormal(plain));
+      // "Mueller" for "Müller", and "Müller" for "Mueller".
+      if (value.kind === "Person" || value.kind === "Company" || value.kind === "Address") {
+        for (const word of bare.toLowerCase().normalize("NFC").match(/[\p{L}\p{M}]+/gu) ?? []) {
+          for (const other of [word.replace(/[äöüåø]/g, (one) => UMLAUTS[one]!), word.replace(/([aou])e/g, "$1")]) {
+            if (other !== word && other.length > 4 && !isTradeWord(word) && !isTradeWord(other)) add(plainOf(other), value, value.kind, isNormal(plainOf(other)));
+          }
+        }
+      }
       // "O'Mockley" also gives "Mockley".
       if (value.kind === "Person") for (const [, tail] of fold(bare).text.matchAll(/'(\p{L}{3,})/gu)) add(tail!, value, value.kind, isNormal(tail!));
       const national = plain.replace(/^(?:00)?44/, "").replace(/^0+/, "");
@@ -61,6 +73,12 @@ function needlesOf(values: readonly ReviewValue[], choices: Choices, source: Sou
       // The first part of a postcode shows the town. It can also be the name of a unit.
       if (value.kind === "Postcode" && plain.length > 5) add(plain.slice(0, -3), value, "Other", true);
     }
+  }
+  // "apatel" and "patelj" for Asha Patel and Jane Patel.
+  for (const { word, value } of copy.joined) {
+    if (needles.has(word)) continue;
+    const isWord = copy.parts.some((part) => part.value === value && word.includes(part.word) && isNormal(part.word)) || isCommonWord(word);
+    needles.set(word, { plain: word, value: byKey.get(value)!, kind: "Person", isWord, isAnywhere: false, isJoined: true });
   }
   return [...needles.values()];
 }
@@ -79,7 +97,7 @@ function* wordMatches({ text, classes, upper }: Read, needles: readonly Needle[]
   }
   const plain = chars.join("");
   const isOther = (at: number) => at < 0 || at >= text.length || classes[at] === OTHER;
-  for (const { plain: needle, value, kind, isWord, isAnywhere } of needles) {
+  for (const { plain: needle, value, kind, isWord, isAnywhere, isJoined: isOneWord = false } of needles) {
     const isLong = needle.length > 5;
     const isNumber = /^\d+$/.test(needle);
     const isLetters = /^\p{L}+$/u.test(needle);
@@ -93,7 +111,9 @@ function* wordMatches({ text, classes, upper }: Read, needles: readonly Needle[]
         // Two words next to each other are not a short name, such as "to may" for "Tomay".
         if (gap !== "" && (gap.length > 6 || (!isLong && !/^(?:[.'_-]|- +)$/.test(gap)))) isNear = false;
       }
-      if (!isNear) continue;
+      // "P a t e l"
+      if (!isNear && needle.length > 3 && text.slice(from, to) === [...needle].join(" ")) isNear = true;
+      if (!isNear || (isOneWord && !isWhole)) continue;
       const isJoined = isWhole;
       isWhole = isOther(from - 1) && isOther(to);
       const match = { id: needle, from, to, value, kind, isWord };
@@ -111,7 +131,10 @@ function* wordMatches({ text, classes, upper }: Read, needles: readonly Needle[]
         const isCapital = upper[from] === 1 && (upper[from + 1] === 0 || needle.length === 1);
         const startsHere = before === "" || TITLES.has(before) || /^\d+$/.test(before) || (isCapital && classes[from - 1] === LETTER && upper[from - 1] === 0);
         const endsHere = after === "" || /^(?:s|es)?\d*$/.test(after) || (classes[to] === LETTER && upper[to] === 1 && upper[to - 1] === 0);
-        if (startsHere && endsHere) yield { ...match, isWord: isWord || isCommonWord(text.slice(start, end)) };
+        const isCommon = isCommonWord(text.slice(start, end));
+        if (startsHere && endsHere) yield { ...match, isWord: isWord || isCommon };
+        // "PATELJ", when the list has no first name with a J. In small letters it can be too many normal words.
+        else if (!isWord && !isCommon && before.length + after.length === 1 && upper.subarray(start, end).every((one) => one === 1)) yield { ...match, isWord: true };
       }
     }
   }
@@ -158,7 +181,7 @@ function* partMatches({ text, classes, upper }: Read, { initials, ends, births }
     const take = (from: number, to: number): Match[] => {
       const letters = text.slice(from, to).replace(/[^\p{L}]/gu, "");
       const value = initials.get(letters);
-      return value === undefined ? [] : [{ id: `initials ${letters}`, from, to, value, kind: "Person", isWord: true, isInitials: true }];
+      return value === undefined ? [] : [{ id: `initials ${letters}`, from, to, value, kind: "Person", isWord: true, why: "initials" }];
     };
     // "JP" as one word, or a row of single capitals: "J.P.", "J. P.", and "J P".
     let row: { from: number; to: number } | null = null;
@@ -184,7 +207,7 @@ function* partMatches({ text, classes, upper }: Read, { initials, ends, births }
   if (births.size > 0) {
     const take = (match: RegExpMatchArray, day: number, month: number, year: string | undefined): Match[] => {
       const birth = births.get(`${day}-${month}`)?.find((one) => year === undefined || one.year.endsWith(year));
-      return birth === undefined ? [] : [{ id: "birth", from: match.index!, to: match.index! + match[0].length, value: birth.value, kind: "Other", isWord: true }];
+      return birth === undefined ? [] : [{ id: "birth", from: match.index!, to: match.index! + match[0].length, value: birth.value, kind: "Other", isWord: true, why: "date" }];
     };
     for (const match of text.matchAll(DAY_MONTH)) yield* take(match, dayOf(match[1]!), monthOf(match[2]!), match[3]);
     for (const match of text.matchAll(MONTH_DAY)) yield* take(match, dayOf(match[2]!), monthOf(match[1]!), match[3]);
@@ -192,7 +215,7 @@ function* partMatches({ text, classes, upper }: Read, { initials, ends, births }
   }
 }
 
-const MARKS_AND_TAGS = /<\/?[a-z][^<>]{0,300}>|[*_`~\\]/gi;
+const MARKS_AND_TAGS = /<\/?[a-z][^<>]{0,300}>|\]\([^()\n]*\)|[*_`~\\[]/gi;
 
 export function findLeftovers(source: SourceText, copy: CleanCopy, document: CleanDocument, values: readonly ReviewValue[], choices: Choices): Leftover[] {
   // The edits with their places in the copy.
@@ -235,7 +258,7 @@ export function findLeftovers(source: SourceText, copy: CleanCopy, document: Cle
   for (const { text, at } of [whole, textOfDocx(document), ...(bare === whole ? [] : [bare])]) {
     const folded = fold(text);
     for (const matches of [wordMatches(folded, needles), partMatches(folded, parts)]) {
-      for (const { id, from, to, value, kind, isWord, isInitials = false } of matches) {
+      for (const { id, from, to, value, kind, isWord, why = /\d/.test(id) ? "number" : "word" } of matches) {
         const copyStart = at[folded.from[from]!]!;
         const copyEnd = at[folded.to[to - 1]! - 1]! + 1;
         if (seen.has(`${copyStart}:${copyEnd}`)) continue;
@@ -249,7 +272,7 @@ export function findLeftovers(source: SourceText, copy: CleanCopy, document: Cle
         const end = last?.start ?? copyEnd - (editAt(copyEnd - 1)?.after ?? 0);
         if (typed === undefined && left.some((place) => place.start <= start && end <= place.end)) continue;
         const shown = copy.text.slice(copyStart, copyEnd);
-        const isName = !isInitials && isWord && isByName(folded, from, to, (place) => {
+        const isName = why !== "initials" && isWord && isByName(folded, from, to, (place) => {
           const near = editWith(at[folded.from[place]!]!);
           return near !== undefined && near.key !== null && kindOf.get(near.key) === "Person";
         });
@@ -262,8 +285,9 @@ export function findLeftovers(source: SourceText, copy: CleanCopy, document: Cle
           kind,
           isWord: isWord && typed === undefined,
           isName,
-          canGroup: isWord && typed === undefined && !isName && (isInitials || (shown === shown.toLowerCase() && /\p{L}/u.test(shown))),
+          canGroup: isWord && typed === undefined && !isName && (why === "initials" || (shown === shown.toLowerCase() && /\p{L}/u.test(shown))),
           inNew: typed !== undefined,
+          why,
           copyStart,
           copyEnd,
         });

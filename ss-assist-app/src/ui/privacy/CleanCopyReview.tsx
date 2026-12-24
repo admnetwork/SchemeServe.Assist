@@ -1,7 +1,7 @@
 import { memo, useId, useMemo, useState } from "react";
 import { cleanDocument, cleanDocx, cleanFileName } from "../../domain/privacy/clean-file";
 import { MODEL_KINDS, type ModelKind, type PersonalValue } from "../../domain/privacy/find";
-import { findLeftovers, type Leftover } from "../../domain/privacy/leftovers";
+import { findLeftovers, type Leftover, type Why } from "../../domain/privacy/leftovers";
 import { cleanCopy, isReplaced, piecesOf, readSource, reviewValues, type Choice, type CleanCopy, type ReviewValue, type SourceText } from "../../domain/privacy/replace";
 import { DOCX_MIME } from "../../domain/office/docx";
 import { downloadFile } from "../bundle/download";
@@ -19,12 +19,19 @@ const TEXT = {
   output: "The files hold the text of the copy only. They hold no image, comment, or property of the original.",
   birth: "Assist moved each date of birth by 30 to 150 days, so the age can change by one year. Each other date stays, because the rating needs it.",
   blocked: "The copy still has original text at these places, so there is no download yet.",
-  word: "This is also a normal word. You decide for each place.",
   notSearched:
-    "The check looks for each value, each word of a name, initials, the last digits of a number, and the day of a birth. The check does not look for a nickname, a wrong spelling, a year of birth alone, a job or an event that shows who a person is, or a text in an image.",
+    "The check looks for each value, each word of a name, a last name with an initial, initials in capital letters, the last 4 to 6 digits of a number, and the day and month of a birth. " +
+    "The check does not look for a nickname, a wrong spelling, a year of birth alone, a day of birth such as 3.5 or 3-5, initials in small letters, a short name in one word with another word, a name that two table cells divide, a job or an event that shows who a person is, or a text in an image.",
   rare: "A new number can, in a rare case, belong to a real company or person. Do not call it, pay it, or look it up.",
   inNew: "The new text in the list holds an original value. Give it another text.",
 } as const;
+
+const WHY_TEXT: Readonly<Record<Why, string>> = {
+  word: "This is also a normal word.",
+  number: "This can also be another number.",
+  initials: "These letters can also mean something else.",
+  date: "This can also be another date.",
+};
 
 const ADD_TEXT: Readonly<Record<AddRefusal, string>> = {
   missing: "The document does not have this text as whole words.",
@@ -48,10 +55,10 @@ export function CleanCopyReview({ document, found, review, open }: Props) {
   const { browserInputKind } = document.input;
   const source = useMemo(() => readSource(document.text, browserInputKind === "pdf" || browserInputKind === "docx"), [document, browserInputKind]);
   const values = useMemo(() => {
-    const ofSearch = reviewValues(found);
+    const ofSearch = reviewValues(found, source.text);
     const known = new Set(ofSearch.map(({ places }) => JSON.stringify(places)));
     return [...ofSearch, ...added.filter(({ places }) => !known.has(JSON.stringify(places)))];
-  }, [found, added]);
+  }, [source, found, added]);
   const copy = useMemo(() => cleanCopy(source, values, choices, seed), [source, values, choices, seed]);
   // The search reads the same blocks that the writer of the DOCX gets.
   const file = useMemo(() => cleanDocument(copy.text), [copy]);
@@ -107,7 +114,7 @@ type ValuesProps = { source: SourceText; values: readonly ReviewValue[]; copy: C
 
 function Values({ source, values, copy, review }: ValuesProps) {
   return (
-    <div className="export-table">
+    <div className="export-table clean-copy__table">
       <table aria-label="Personal data that Assist found">
         <thead>
           <tr>
@@ -137,56 +144,70 @@ function ValueRow({ source, value, made, choice, review }: RowProps) {
   const text = oneLine(value.text);
   const isOn = isReplaced(value, choice);
   const { choose } = review;
+  const { inLonger = 0 } = value;
   return (
-    <tr>
-      <td>{kind}</td>
-      <td>{value.text}</td>
-      <td>{places.length}</td>
-      <td>{BY_TEXT[by]}</td>
-      <td>{isOn && made !== undefined ? <NewText key={made} label={`New text of ${text}`} text={made} onText={(typed) => choose(key, (old) => ({ ...old, typed }))} /> : "Stays as it is"}</td>
-      <td>
-        <div className="export-row">
-          <button type="button" className="small-button" onClick={() => choose(key, (old) => ({ ...old, action: isOn ? "keep" : "replace" }))}>
-            {isOn ? `Keep the original of ${text}` : `Replace ${text}`}
-          </button>
-          {by === "person" && (
-            <button type="button" className="small-button" onClick={() => review.removeAdded(key)}>
-              Remove {text} from the list
+    <>
+      <tr>
+        <td>{kind}</td>
+        <td>{value.text}</td>
+        <td>{countText(places.length - inLonger, inLonger)}</td>
+        <td>{BY_TEXT[by]}</td>
+        <td>{isOn && made !== undefined ? <NewText key={made} label={`New text of ${text}`} text={made} onText={(typed) => choose(key, (old) => ({ ...old, typed }))} /> : "Stays as it is"}</td>
+        <td>
+          <div className="clean-copy__buttons">
+            <button type="button" className="small-button" aria-label={isOn ? `Keep the original of ${text}` : `Replace ${text}`} onClick={() => choose(key, (old) => ({ ...old, action: isOn ? "keep" : "replace" }))}>
+              {isOn ? "Keep the original" : "Replace"}
             </button>
-          )}
-          {isOn && (
-            <button type="button" className="small-button" aria-expanded={isShown} onClick={() => setIsShown(!isShown)}>
-              {isShown ? "Hide" : "Show"} the places of {text}
-            </button>
-          )}
-        </div>
-        {isOn && isShown && (
-          <ul className="clean-copy__places">
-            {places.map(({ start, end }) => (
-              <li key={start}>
-                <label>
-                  <input
-                    type="checkbox"
-                    aria-label={`Replace ${text} in line ${lineOf(source.text, start)}`}
-                    checked={!choice?.kept?.has(start)}
-                    onChange={({ target }) =>
-                      choose(key, (old) => {
-                        const kept = new Set(old.kept);
-                        if (target.checked) kept.delete(start);
-                        else kept.add(start);
-                        return { ...old, kept };
-                      })
-                    }
-                  />{" "}
-                  Line {lineOf(source.text, start)}: {around(source.text, start, end)}
-                </label>
-              </li>
-            ))}
-          </ul>
-        )}
-      </td>
-    </tr>
+            {by === "person" && (
+              <button type="button" className="small-button" aria-label={`Remove ${text} from the list`} onClick={() => review.removeAdded(key)}>
+                Remove
+              </button>
+            )}
+            {isOn && (
+              <button type="button" className="small-button" aria-label={`${isShown ? "Hide" : "Show"} the places of ${text}`} aria-expanded={isShown} onClick={() => setIsShown(!isShown)}>
+                {isShown ? "Hide" : "Show"} the places
+              </button>
+            )}
+          </div>
+        </td>
+      </tr>
+      {isOn && isShown && (
+        <tr>
+          <td colSpan={6}>
+            <ul className="clean-copy__places">
+              {places.map(({ start, end }) => (
+                <li key={start}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      aria-label={`Replace ${text} in line ${lineOf(source.text, start)}`}
+                      checked={!choice?.kept?.has(start)}
+                      onChange={({ target }) =>
+                        choose(key, (old) => {
+                          const kept = new Set(old.kept);
+                          if (target.checked) kept.delete(start);
+                          else kept.add(start);
+                          return { ...old, kept };
+                        })
+                      }
+                    />{" "}
+                    Line {lineOf(source.text, start)}: {around(source.text, start, end)}
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </td>
+        </tr>
+      )}
+    </>
   );
+}
+
+// The places in no longer value, and then the others.
+function countText(alone: number, inLonger: number): string {
+  if (inLonger === 0) return String(alone);
+  const others = `${inLonger} in ${inLonger === 1 ? "a longer value" : "longer values"}`;
+  return alone === 0 ? others : `${alone}, and ${others}`;
 }
 
 function lineOf(text: string, place: number): number {
@@ -202,7 +223,22 @@ function NewText({ label, text, onText }: { label: string; text: string; onText:
   const end = () => {
     if (typed.trim() !== text) onText(typed.trim() === "" ? undefined : typed.trim());
   };
-  return <input className="clean-copy__field" aria-label={label} value={typed} autoComplete="off" onChange={({ target }) => setTyped(target.value)} onBlur={end} onKeyDown={(event) => event.key === "Enter" && end()} />;
+  return (
+    <textarea
+      className="clean-copy__field"
+      aria-label={label}
+      rows={Math.ceil(typed.length / 18) || 1}
+      value={typed}
+      autoComplete="off"
+      onChange={({ target }) => setTyped(target.value)}
+      onBlur={end}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        end();
+      }}
+    />
+  );
 }
 
 function AddValue({ source, values, review }: Pick<ValuesProps, "source" | "values" | "review">) {
@@ -303,7 +339,7 @@ function Leftovers({ source, values, leftovers, review }: { source: SourceText; 
                 Line {one.line}: {one.inNew ? text : around(source.text, one.start, one.end)}
               </span>{" "}
               <span>
-                &ldquo;{text}&rdquo; is in {value === undefined ? "a value" : oneLine(value.text)}. {one.inNew ? TEXT.inNew : one.isWord ? TEXT.word : ""}
+                &ldquo;{text}&rdquo; is in {value === undefined ? "a value" : oneLine(value.text)}. {one.inNew ? TEXT.inNew : one.isWord ? `${WHY_TEXT[one.why]} You decide for each place.` : ""}
               </span>{" "}
               {!one.inNew && (
                 <button type="button" className="small-button" onClick={() => review.replaceAt(source, one)}>
@@ -329,9 +365,9 @@ function KeptWords({ source, kept, review }: { source: SourceText; kept: readonl
   return (
     <>
       <h4 id={`${id}-title`} className="synthetic__label">
-        Normal words that you kept
+        Places that you kept
       </h4>
-      <p className="compare__note">You kept {plural(kept.length, "place", "places")} with a normal word that is also a part of a value.</p>
+      <p className="compare__note">You kept the text at {plural(kept.length, "place", "places")}. Each text is also a part of a value.</p>
       <ul aria-labelledby={`${id}-title`} className="synthetic__list clean-copy__scroll">
         {kept.map((one) => (
           <li key={one.id}>

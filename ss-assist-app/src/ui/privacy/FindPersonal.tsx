@@ -21,9 +21,8 @@ const TEXT = {
   kinds: "A .txt, .md, .pdf, or .docx file. A PDF does not leave the browser. A DOCX file goes to the Assist Worker when you choose it. The Worker converts it to text and keeps no copy. Assist reads no images: it does not see the text in a picture or in a scan.",
   sends: "The original text goes to the model, with each name and each number in it. Assist hides nothing in this step, because the model must see a name to list it.",
   keeps: "Assist keeps the text and the list in this page only. They go when you remove the document or leave this panel.",
-  dev: "On dev, use a made-up document only.",
   canMiss: "Assist reads no images. Assist can miss a value. Read the document yourself before you share it.",
-  notWhole: "The list is not whole. Look at the parts, the quotes, the pages, or the images below.",
+  notWhole: "The list is not whole. Look at",
   nothingListed: "A document can hold words that tell the model to list nothing or very little. Read these lines with care.",
   refused: "The model gave these quotes, but the text does not have them. Look for a similar value in the document.",
   slow: "One part can take about 4 minutes, also a short one. If its call fails, Assist sends the part one more time.",
@@ -55,6 +54,9 @@ const linesOf = ({ number, fromLine, toLine }: PartProgress) => `${number} (line
 // A test can set another time.
 export const pressGuard = { ms: 600 };
 
+// "the parts, the quotes, and the note about the images"
+const listOf = (all: readonly string[]) => new Intl.ListFormat("en-GB").format(all);
+
 type Props = { session: Session; fetch: FetchLike; onSessionEnded: () => void; onUnsent?: ReportUnsent };
 
 export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props) {
@@ -69,7 +71,6 @@ export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props
         Find personal data
       </h2>
       <p>{TEXT.lead}</p>
-      {session.identity.environment === "dev" && <p className="compare__note">{TEXT.dev}</p>}
       {document === null ? (
         <>
           <label htmlFor={`${id}-file`}>Document file</label>
@@ -142,7 +143,11 @@ function Search({ document, run, onFind, onStop, onRemove, line }: SearchProps) 
       <p>
         {document.name}, {plural(document.characters, "character", "characters")}. Assist sends it in {plural(count, "part", "parts")}.
       </p>
-      {isOpen && <p>{TEXT.sends}</p>}
+      {isOpen && (
+        <p>
+          <strong>{TEXT.sends}</strong>
+        </p>
+      )}
       <p className="synthetic__hint">{TEXT.keeps}</p>
       <div className="export-row" onFocus={() => (hasFocus.current = true)} onBlur={() => (hasFocus.current = false)}>
         {/* The button stays in its place during the run, and "Stop" is another button. So two presses never do the opposite. */}
@@ -182,6 +187,7 @@ function Result({ document, run, line, review }: ResultProps) {
   const short = run.parts.filter(({ start, end, items }) => items !== null && items.length > 0 && isShortList(end - start, items.length));
   const images = useMemo(() => imageCount(document.text), [document]);
   const isWhole = isListWhole({ answered: run.parts.map(({ state }) => state === "answered"), refused: refused.length, unread: document.unread.length, images });
+  const reasons = [open.length > 0 && "the parts", refused.length > 0 && "the quotes", document.unread.length > 0 && "the note about the pages", images > 0 && "the note about the images"].filter((one) => one !== false);
   return (
     <>
       {run.status === "stopped" && <p className="compare__note">{TEXT.stopped}</p>}
@@ -191,7 +197,7 @@ function Result({ document, run, line, review }: ResultProps) {
         </p>
       ) : (
         <p ref={line} tabIndex={-1} role="alert" className="compare__status compare__status--failed">
-          {TEXT.notWhole} {TEXT.canMiss}
+          {TEXT.notWhole} {listOf(reasons)} below. {TEXT.canMiss}
         </p>
       )}
       {open.length > 0 && (
