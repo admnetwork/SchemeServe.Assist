@@ -601,8 +601,8 @@
   /* The room for the focus ring of a field. */
   margin: 0 -4px;
   padding: 4px;
-  /* The rest of the panel needs about 600px. */
-  max-height: max(110px, 100vh - 600px);
+  /* The rest of the panel needs about 660px. */
+  max-height: max(110px, 100vh - 660px);
   overflow-y: auto;
 }
 
