@@ -1,7 +1,7 @@
 import { counted } from "../index-text";
 import { sourceText } from "../source-text";
 import { readArgs, type ChatState, type ChatTool, type QuoteShown, type SubmissionData } from "../tool";
-import { needsScheme, refused } from "./common";
+import { needsScheme, onOpenScheme, refused } from "./common";
 import { shownResult, viewBlocked } from "./views";
 
 // The tools that start the mapping of the submission and the quote form (slice 13 Task 17). Each one starts the normal flow of the
@@ -35,7 +35,7 @@ export const mapSubmission: ChatTool<Record<string, never>> = {
   schema: NO_ARGS,
   parse: noArgs,
   blocked: (state) => needsScheme(state) || (state.submission ? "" : NO_SUBMISSION) || (needsStart(state.submission) ? viewBlocked(state) : ""),
-  async run(_args, { environment, scheme, submission, hide }, { views }) {
+  run: onOpenScheme("The mapping did not start.", async (_args, { environment, scheme, submission, hide }, { views }) => {
     if (!submission) return refused(NO_SUBMISSION, NO_SUBMISSION);
     if (submission.submission.request) return refused("The submission is a quote request. Code reads it, and no model maps it. Use propose_quote for its state.", "Code reads a quote request, and no model maps it.");
     if (submission.mapping && submission.review) {
@@ -68,7 +68,7 @@ export const mapSubmission: ChatTool<Record<string, never>> = {
       }),
       line: "The model maps the submission",
     }));
-  },
+  }),
 };
 
 // POST validate-all stores a copy of the request on the platform, so no tool starts it.
@@ -100,7 +100,7 @@ export const proposeQuote: ChatTool<Record<string, never>> = {
   schema: NO_ARGS,
   parse: noArgs,
   blocked: (state: ChatState) => needsScheme(state) || viewBlocked(state),
-  async run(_args, { environment, scheme }, { views }) {
+  run: onOpenScheme("The quote did not open.", async (_args, { environment, scheme }, { views }) => {
     return shownResult(await views.proposeQuote(), (quote) => {
       const { stage, openDecisions, openFacts, issues, check, waits, confirmed } = quote;
       const line = quoteLine(quote);
@@ -121,5 +121,5 @@ export const proposeQuote: ChatTool<Record<string, never>> = {
         line,
       };
     });
-  },
+  }),
 };
