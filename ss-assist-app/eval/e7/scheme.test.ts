@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import { callFor, dataOf } from "../../test/chat-reads";
+import { runCall } from "../../src/domain/chat/registry";
+import { parseQuestionSet } from "../../src/domain/question-set/parse";
+import { insurerFacts, ruleFacts } from "./facts";
+import { ports, STATE, type World } from "./scheme";
+
+// The made-up scheme agrees with itself: one question set for each read, each comparison, and the rules (slice 13 Task 18).
+
+const run = (name: string, args: unknown = {}, world: World = {}) => runCall(callFor(name, args), STATE, ports(undefined, world));
+async function questionsOf(version: "saved" | "published", world: World = {}) {
+  const read = await ports(undefined, world).reads.getQuestionSet(40001, version);
+  if (!read.ok) throw new Error("The set did not read.");
+  const parsed = parseQuestionSet(read.data);
+  if (!parsed.ok) throw new Error("The set does not parse.");
+  return parsed.set.questionPages.flatMap(({ pageTitle, questions }) => questions.map(({ formName, required }) => ({ page: pageTitle, name: formName, required })));
+}
+
+describe("the made-up scheme", () => {
+  it("has the question that its rules test, and compare_versions gives the one difference", async () => {
+    const [saved, published] = [await questionsOf("saved"), await questionsOf("published")];
+    expect(saved.filter((item, at) => JSON.stringify(item) !== JSON.stringify(published[at]))).toEqual([{ page: "Shop details", name: "RoofType", required: true }]);
+    const { changes } = dataOf<{ changes: { page: string; values: unknown[] }[] }>((await run("compare_versions")).text);
+    expect(changes).toMatchObject([{ page: "Shop details", values: [{ label: "Required", before: "No", after: "Yes" }] }]);
+    expect((await run("search_scheme", { text: "RoofType", source: "questions" })).line).toBe("Found 1 match in 1 source");
+  });
+
+  it("gives an answer set that refers", async () => {
+    const outcome = await run("make_answer_sets", { outcome: "refer", insurerId: 41 });
+    expect(outcome.line).toMatch(/1 reached the outcome/);
+    expect(dataOf(outcome.text)).not.toHaveProperty("questionsNotInSet");
+  });
+
+  it("can have the fault that the set does not have the question of the rules", async () => {
+    const world = { noRoof: true } as const;
+    expect([...(await questionsOf("saved", world)), ...(await questionsOf("published", world))].filter(({ name }) => name === "RoofType")).toEqual([]);
+    expect(dataOf((await run("make_answer_sets", { outcome: "refer" }, world)).text)).toMatchObject({ questionsNotInSet: [{ name: "RoofType", rules: 920 }] });
+    expect(dataOf((await run("compare_versions", {}, world)).text)).toMatchObject({ changes: [] });
+  });
+
+  it("gives counts in the comparisons that agree with the rules", async () => {
+    const { counts } = dataOf<{ counts: string }>((await run("show_insurer_change", { mode: "run-off", insurer: 42 })).text);
+    const [same, only] = [/(\d+) the same/.exec(counts)![1], /(\d+) rules only under the first/.exec(counts)![1]].map(Number);
+    expect(same! + only!).toBe(368);
+    expect((await run("show_rules", { text: "thatch" })).line).toContain("254 of 1013");
+  });
+
+  it("gives a reader the right facts", () => {
+    expect(ruleFacts()).toContain("1,013 rules: 920 on and 93 off");
+    expect(ruleFacts("Thatched")).toMatch(/254 rules.*Placeholder Legal: no rule/);
+    expect(insurerFacts("Example Re")).toMatch(/405 rules: 368 on and 37 off.*431 endorsements/);
+  });
+});
+
+describe("the number of a proposal", () => {
+  const lapse = { status: "Lapsed", caseId: 620_001 };
+  const said = ["Lapse case 620001"];
+  it("goes on from the last proposal of the conversation, as in the page", async () => {
+    const page = ports(undefined, {}, false, 3);
+    const lines = [];
+    for (let at = 0; at < 2; at += 1) lines.push((await runCall(callFor("propose_status_change", lapse), { ...STATE, said }, page)).line);
+    expect(lines.map((line) => /Proposal (\d+)/.exec(line)?.[1])).toEqual(["4", "5"]);
+    expect((await runCall(callFor("propose_status_change", lapse), { ...STATE, said }, ports())).line).toContain("Proposal 1 ");
+  });
+});

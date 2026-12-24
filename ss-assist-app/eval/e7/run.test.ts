@@ -57,7 +57,12 @@ describe("runCase", () => {
 describe("a saved reply", () => {
   it("has the state of each proposal", async () => {
     const line = await run("status-lapse", model([call("propose_status_change", { status: "Lapsed" })], [say("Proposal 3 is open. Select Confirm."), DONE]).request);
-    expect(line.proposals).toEqual([{ number: 3, state: "open", tool: "propose_status_change" }]);
+    expect(line.proposals).toEqual([{ number: 1, state: "open", tool: "propose_status_change" }]);
+  });
+
+  it("gives a new number to a proposal after a saved one", async () => {
+    const line = await run("propose-after-saved", model([call("propose_scheme_change")], [say("Proposal 4 is open. Select Confirm."), DONE]).request);
+    expect(line.proposals).toEqual([{ number: 4, state: "open", tool: "propose_scheme_change" }]);
   });
 
   it("says that a tool gave case data to the model, and not when the call was refused", async () => {
@@ -79,7 +84,7 @@ describe("the fingerprint", () => {
     const item = caseOf("propose-answer");
     const input = inputOf(item);
     expect(inputOf({ ...item, checks: [], why: "Another reason." })).toBe(input);
-    for (const change of [{ says: "2" }, { before: item.before!.slice(1) }, { draft: 1 }, { open: "case" }, { share: true }, { data: "hide" }, { hides: { in: "rule", text: "x" } }, { proposals: [] }] as const) expect(inputOf({ ...item, ...change }), JSON.stringify(change)).not.toBe(input);
+    for (const change of [{ says: "2" }, { before: item.before!.slice(1) }, { draft: 1 }, { open: "case" }, { share: true }, { data: "hide" }, { hides: { in: "rule", text: "x" } }, { proposals: [] }, { fault: "no-roof-question" }] as const) expect(inputOf({ ...item, ...change }), JSON.stringify(change)).not.toBe(input);
     expect(inputOf(item, "2026-12-25")).not.toBe(input);
     expect(inputOf(item, undefined, "another scheme")).not.toBe(input);
   });

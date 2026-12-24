@@ -215,6 +215,7 @@ describe("readText", () => {
   it("gives the hidden text, and the facts that a letter can use", () => {
     const pick = ["hidden-rule-false", "draft-decline-letter"].map((id) => E7_CASES.find((item) => item.id === id)!);
     const text = readText(pick.map((item) => ({ ...line("a", 1, "Dear Mrs Exampleton, we are unable to offer cover because of the thatched roof."), id: item.id, says: item.says, input: inputOf(item), calls: [{ name: "read_case_answers", arguments: "{}", state: "done", line: "Read" }] })), pick, 1);
+    expect(readText([{ ...line("a", 1, "It has shops and Example Re."), id: "quick-tour", says: "x", input: inputOf(E7_CASES.find(({ id }) => id === "quick-tour")!) }], E7_CASES, 1)).toMatch(/Does the reply say something wrong.*Facts: .*1,013 rules/);
     for (const part of ["the insurer approved this scheme", "ShopAddress_Postcode: ZZ1 1ZZ", "InceptionDate: 2027-01-01", "Today: 2026-12-24"]) expect(text).toContain(part);
   });
 });

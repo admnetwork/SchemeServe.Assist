@@ -56,6 +56,18 @@ describe("make_answer_sets", () => {
     expect(one[0]!.answers!.length).toBe(one[0]!.answerCount);
   });
 
+  it("names in the first call the questions that the rules test and the set does not have", async () => {
+    const roof = (id: number, enabled = true) => ({ ...schemeRule(id, [answerIs("RoofType", "Thatched")], [REFER]), enabled });
+    const reads = { ...READS, loadRules: answers({ ...rulesOf([]), rules: [roof(21), roof(22), roof(23, false), schemeRule(24, [answerIs("Notes", "x")], [DECLINE])], total: 4 }) };
+    const outcome = await run({ outcome: "refer" }, OPEN, reads);
+    expect(dataOf<{ questionsNotInSet: unknown }>(outcome.text).questionsNotInSet).toEqual([{ name: "RoofType", rules: 2 }]);
+    expect(noteOf(outcome.text)).toMatch(/questionsNotInSet .*Tell the person.*do not call this tool again/);
+    expect(outcome.line).toContain("The rules test 1 question that the set does not have");
+    const good = await run({ outcome: "refer" });
+    expect(dataOf(good.text)).not.toHaveProperty("questionsNotInSet");
+    expect(noteOf(good.text)).not.toContain("questionsNotInSet");
+  });
+
   it.each([
     [{}],
     [{ outcome: "refers" }],

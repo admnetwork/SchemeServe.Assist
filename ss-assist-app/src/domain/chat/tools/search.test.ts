@@ -58,6 +58,18 @@ describe("search_scheme", () => {
     ]);
   });
 
+  it("counts the rules that match, on and off, for each insurer, also on a later page", async () => {
+    const roof = (id: number, over: Record<string, unknown>) => ({ ...THATCH, ruleId: id, ...over });
+    const data = rulesOf([roof(5010, { insurerId: 41 }), roof(5011, { insurerId: 41, enabled: false }), roof(5012, {}), rawRule(5013, [{ type: "Always Run" }], [{ type: "Decline" }], { insurerId: 42 })], { insurerNames: new Map([[41, "Synthetic Mutual"], [42, "Example Re"]]) });
+    const outcome = await search({ text: "thatch", source: "rules" }, { loadRules: answers({ ...data, checkSources: { ...data.checkSources, insurerIds: [41, 42] } }) });
+    const { matchedRules, hits } = dataOf<{ matchedRules: unknown; hits: Hit[] }>(outcome.text);
+    expect(matchedRules).toMatchObject({ all: { rules: 3, on: 2, off: 1, rulesWithAction: { Refer: 3 } } });
+    expect((matchedRules as { insurers: Record<string, unknown>[] }).insurers.map(({ insurer, rules, on, off }) => [insurer, rules, on, off]).sort()).toEqual([["Any insurer", 1, 1, 0], ["Example Re", 0, undefined, undefined], ["Synthetic Mutual", 2, 1, 1]]);
+    expect(hits.map(({ id, off }) => [id, off])).toEqual([[5010, undefined], [5011, true], [5012, undefined]]);
+    expect(noteOf(outcome.text)).toMatch(/matchedRules .*Use these counts/);
+    expect(dataOf(await search({ text: "asbestos" }).then(({ text }) => text))).not.toHaveProperty("matchedRules");
+  });
+
   it("says which sources it searched, with the counts, and what no search covers", async () => {
     const note = noteOf((await search({ text: "thatch" })).text);
     for (const text of ["questions: searched 6.", "rules: searched 2.", "endorsements: searched 2.", "lookups: searched 1.", "ratings: searched 2.", "checks: searched"]) expect(note).toContain(text);
