@@ -209,7 +209,7 @@ function QuoteStepRow({ step, state, noSubmission }: { step: Step; state: StateL
                       <code className="step-diff__path">{name}</code>
                     </td>
                     <td>{beforeText(before[name])}</td>
-                    <td>{after[name]?.value}</td>
+                    <td>{plainCell(after[name]?.value)}</td>
                     <td>{after[name] ? SOURCE_LABEL[after[name].source] : ""}</td>
                   </tr>
                 ))}
@@ -289,7 +289,7 @@ function CaseStepRow({ step, state, write }: { step: Step; state: StateLabel; wr
                     <code className="step-diff__path">{name}</code>
                   </td>
                   <td>{before[name]?.value ?? ADJUSTMENT_VIEW_TEXT.noAnswer}</td>
-                  <td>{after[name]?.value}</td>
+                  <td>{plainCell(after[name]?.value)}</td>
                   <td>{after[name] ? SOURCE_LABEL[after[name].source] : ""}</td>
                 </tr>
               ))}

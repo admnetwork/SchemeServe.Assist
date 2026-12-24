@@ -205,6 +205,8 @@ export function compareAnswers(sent: readonly QuoteAnswer[], stored: readonly Ca
   for (const answer of sent) {
     const key = nameKey(answer.questionName);
     if (!byName.has(key)) {
+      // A record with no answer for a box that is not ticked holds the same state.
+      if (answer.value === "") continue;
       differences.push({ questionName: answer.questionName, sent: answer.value, stored: null });
       continue;
     }

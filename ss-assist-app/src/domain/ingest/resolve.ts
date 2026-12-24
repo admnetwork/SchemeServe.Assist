@@ -2,13 +2,14 @@ import { parseControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import type { DryRun } from "../quote/dry-run";
 import type { QuoteDraft } from "../quote/quote-answers";
-import { FORM_OFFER_MESSAGE, isNumberControl, isTickMarks, TICK_READING_NOTE, type AnswerPick, type CheckedMapping, type FormFailed, type OfWhichBlock } from "./check-mapping";
+import { FORM_OFFER_MESSAGE, isNumberControl, isTickMarks, TICK_READING_NOTE, UNCLEAR_TICK_NOTE, type AnswerPick, type CheckedMapping, type FormFailed, type OfWhichBlock } from "./check-mapping";
 import { COVER_FIELD_LABELS, type CoverField } from "./facts";
 import { conventionFor, type Convention, type ConventionView } from "./conventions";
 import { asksYearCount, derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, previousAddressYears, todayIso, type DeriveRefusal, type Derivation, type ReferenceDate, type YearFact } from "./derived";
 import { isLongList } from "./long-lists";
 import { controlOf, rowParts, type RowControl, type RowPart } from "./manual-rows";
 import { upper } from "./rule-match";
+import { NOT_TICKED, TICKED } from "./tick-box";
 import { isPlaceholder, optionLabels, setBehaviour, type QuestionBehaviour, type QuoteType } from "./set-behaviour";
 import type { ShownBecause } from "./shown-because";
 
@@ -168,9 +169,6 @@ export type CloseRefusal = "no-clef" | "no-derived" | "no-convention" | "closed-
 
 export type CloseResult = { ok: true; draft: QuoteDraft } | { ok: false; reason: CloseRefusal };
 
-// Core sends "checked" for a ticked box (manual-rows.ts).
-const CHECKED = "checked";
-
 const ROW_SUFFIX = /_Row#?\d+$/i;
 
 function fold(name: string): string {
@@ -189,6 +187,7 @@ function messageOf(detail: DecisionDetail, control: DecisionControl): string {
   switch (detail.kind) {
     case "misfit":
       if (detail.reading === true) return TICK_READING_NOTE;
+      if (control.kind === "tick") return UNCLEAR_TICK_NOTE;
       return control.kind === "no-options" ? "The question has no options, so no value can fit it." : "The value fits no option of the question. Pick the option that fits.";
     case "derive":
       return "The question takes a number that code works out from the fact. Check the number.";
@@ -261,12 +260,14 @@ function draftAnswer(draft: QuoteDraft, name: string) {
 // Closed when each required part has an answer of the person, of Clef, or derived by code. A decision with no required
 // part closes on any such answer. answers holds each part with such an answer. The source is the person when one
 // answer is the person's, else derived when one answer is derived, else Clef.
+// An empty answer closes only a tick box that is not required: it says that the box is not ticked (tick-box.ts). Core
+// refuses a required tick box with no tick, so its decision stays open.
 export function closedOf(draft: QuoteDraft, parts: readonly RowPart[]): Closed | null {
   const answers: Closed["answers"] = [];
   let source: ClosedBy = "clef";
   const given = (part: RowPart) => {
     const answer = draftAnswer(draft, part.name);
-    return answer !== undefined && (answer.source === "person" || answer.source === "clef" || answer.source === "derived" || answer.source === "convention") && answer.value.trim() !== ""
+    return answer !== undefined && (answer.source === "person" || answer.source === "clef" || answer.source === "derived" || answer.source === "convention") && (answer.value.trim() !== "" || (part.control.kind === "tick" && !part.required))
       ? answer
       : undefined;
   };
@@ -360,6 +361,12 @@ export function resolveDecisions(
         const values = blocking.flatMap((other) => (other.kind === "misfit" && fold(other.name) === fold(issue.name) ? [other.value] : []));
         const otherNo = checked.answers.some((answer) => fold(answer.name) === fold(issue.name) && fold(answer.value.trim()) === "NO");
         const offered = misfitOptions(values, issue.options, otherNo);
+        // A tick box with an unclear text keeps its own control, with no Clef call.
+        const natural = shapeOf(issue.name, behaviours, false);
+        if (natural.control.kind === "tick") {
+          add({ key: `misfit:${fold(issue.name)}`, name: issue.name, shape: natural, factIds, detail: { kind: "misfit", value: issue.value }, clefAllowed: false });
+          break;
+        }
         const shape = shapeOf(issue.name, behaviours, false, { kind: "options", options: offered });
         const control: DecisionControl = offered.length === 0 ? { kind: "no-options" } : { kind: "options", options: offered };
         add({
@@ -731,7 +738,12 @@ function pickDone(pick: DecisionPick, draft: QuoteDraft, declined: ReadonlySet<s
   let accepted: Closed | null = null;
   if (pick.state === "choose") accepted = closedOf(draft, pick.parts);
   else if (pick.answers.length > 0) {
-    const parts: RowPart[] = pick.answers.map((answer) => ({ name: answer.name, part: null, label: null, required: true, control: { kind: "text", multiline: false } }));
+    // An empty answer of an offer is a tick box that is not ticked.
+    const parts: RowPart[] = pick.answers.map((answer) =>
+      answer.value === NOT_TICKED
+        ? { name: answer.name, part: null, label: null, required: false, control: { kind: "tick" } }
+        : { name: answer.name, part: null, label: null, required: true, control: { kind: "text", multiline: false } },
+    );
     accepted = closedOf(draft, parts);
   }
   if (accepted !== null) return { ...pick, done: "accepted", given: accepted.answers };
@@ -829,16 +841,16 @@ export function answerDecision(draft: QuoteDraft, decision: Decision, value: str
   const target = part === undefined ? (decision.parts.length === 1 ? decision.parts[0] : undefined) : decision.parts.find((item) => fold(item.name) === fold(part));
   if (target === undefined) return { ok: false, reason: "unknown-part" };
   if (decision.control.kind === "no-options") return { ok: false, reason: "no-options" };
-  if (value.trim() === "") return { ok: false, reason: "empty" };
   // Each part has its own control. Only a Title part of a contact name, or a plain choice, has options.
   const { control } = target;
+  if (value.trim() === "" && control.kind !== "tick") return { ok: false, reason: "empty" };
   let sent = value;
   if (control.kind === "options") {
     const option = control.options.find((item) => fold(item) === fold(value));
     if (option === undefined) return { ok: false, reason: "not-an-option" };
     sent = option;
   }
-  if (control.kind === "tick" && value !== CHECKED) return { ok: false, reason: "not-an-option" };
+  if (control.kind === "tick" && value !== TICKED && value !== NOT_TICKED) return { ok: false, reason: "not-an-option" };
   // A copy, such as the email confirmation, gets the same value. The person does not type it.
   let next = setAnswer(draft, target.name, sent, "person");
   for (const copy of target.copies ?? []) next = setAnswer(next, copy, sent, "person");

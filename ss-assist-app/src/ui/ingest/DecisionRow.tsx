@@ -6,7 +6,8 @@ import { UNPROVEN_NOTE } from "../../domain/ingest/check-mapping";
 import { formatTime } from "../parts/SourceRow";
 import { plainText } from "../plain-text";
 import type { VisionMark } from "../../domain/ingest/page-vision";
-import { lineText } from "../../domain/ingest/review";
+import { lineText, NOT_TICKED_TEXT, tickText } from "../../domain/ingest/review";
+import { NOT_TICKED, TICKED } from "../../domain/ingest/tick-box";
 import { QuotePlaces } from "./QuotePlaces";
 import { VisionMarks } from "./VisionMarks";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -141,6 +142,7 @@ export const DECISION_TEXT = {
   requiredPart: "Required part",
   optionalPart: "Optional",
   tick: "Tick for yes",
+  ticked: "Ticked",
   misfit: "Misfit",
   gate: "Gate",
   conflict: "Conflict",
@@ -393,11 +395,8 @@ function partProposal(row: DecisionView, part: RowPart): Proposal | null {
 
 // True when the control of the part shows a proposal itself: an option list, or the read options of a data lookup.
 function showsProposal(part: RowPart, lookup: LookupState | undefined): boolean {
-  return part.control.kind === "options" || (part.control.kind === "lookup" && part.control.lookupId !== null && lookup?.kind === "read");
+  return part.control.kind === "options" || (part.control.kind === "tick" && !part.required) || (part.control.kind === "lookup" && part.control.lookupId !== null && lookup?.kind === "read");
 }
-
-// The value that Core stores for a ticked CheckBox (set-behaviour.ts, defaultOf).
-const TICKED = "checked";
 
 // More options than this show as a drop-down, not as buttons.
 const MAX_BUTTONS = 6;
@@ -516,9 +515,33 @@ function TickControl({ label, name, value, onAnswer }: { label: string; name: st
   return (
     <label className="decision-row__tick">
       {/* The title shows the question text. The box has it as its accessible name only. */}
-      <input type="checkbox" aria-label={label} checked={value === TICKED} onChange={(event) => onAnswer(name, event.target.checked ? TICKED : "")} />
+      <input type="checkbox" aria-label={label} checked={value === TICKED} onChange={(event) => onAnswer(name, event.target.checked ? TICKED : NOT_TICKED)} />
       <span aria-hidden="true">{DECISION_TEXT.tick}</span>
     </label>
+  );
+}
+
+// A tick box of the facts review: one button for each state. An open decision has no state yet, so an empty box cannot
+// show that the person chose no tick. value is null while the person has not answered.
+function TickChoice({ label, name, value, onAnswer, proposal }: { label: string; name: string; value: string | null; onAnswer: (name: string, value: string) => void; proposal: Proposal | null }) {
+  const shown = (state: string) => (state === TICKED ? DECISION_TEXT.ticked : NOT_TICKED_TEXT);
+  return (
+    <div role="group" aria-label={label} className="decision-row__options">
+      {[TICKED, NOT_TICKED].map((state) => {
+        const proposed = proposal !== null && proposal.option === state;
+        let className = "decision-option";
+        if (state === value) className += " decision-option--chosen";
+        else if (proposed && proposal.preselected && value === null) className += " decision-option--clef";
+        return (
+          <span key={state} className="decision-option__item">
+            <button type="button" className={className} aria-pressed={state === value} onClick={() => onAnswer(name, state)}>
+              {shown(state)}
+            </button>
+            {proposed && <span className="clef-mark">{proposal.mark}</span>}
+          </span>
+        );
+      })}
+    </div>
   );
 }
 
@@ -537,11 +560,15 @@ type PartProps = {
   derivedInBox?: boolean;
   // True when the value in the box is the model's value that code cannot prove (Task 9l). It shows in a box of any kind.
   anyBox?: boolean;
+  // Present in the facts review: true when the person or a proposal answered the row. A tick box that is not required
+  // then shows its two states. The platform refuses a required box with no tick, so that box shows the tick only.
+  answered?: boolean;
 };
 
-function PartControl({ part, label, value, lookup, onAnswer, clef = null, labels, choices, onAcceptClef, derivedInBox = false, anyBox = false }: PartProps) {
+function PartControl({ part, label, value, lookup, onAnswer, clef = null, labels, choices, onAcceptClef, derivedInBox = false, anyBox = false, answered }: PartProps) {
   const { control } = part;
   if (choices !== undefined) return <OptionControl label={label} name={part.name} value={value} options={choices} onAnswer={onAnswer} />;
+  if (control.kind === "tick" && answered !== undefined && !part.required) return <TickChoice label={label} name={part.name} value={answered ? value : null} onAnswer={onAnswer} proposal={clef} />;
   if (control.kind === "tick") return <TickControl label={label} name={part.name} value={value} onAnswer={onAnswer} />;
   if (control.kind === "options") {
     return <OptionControl label={label} name={part.name} value={value} options={control.options} onAnswer={onAnswer} clef={clef} labels={labels} onAcceptClef={onAcceptClef} />;
@@ -612,7 +639,7 @@ function PickList({ picks, values, actions, onAnswer }: { picks: readonly PickRo
               {pick.state === "choose" && pick.done === null && (
                 <div className="decision-row__controls">
                   {pick.parts.map((part) => (
-                    <PartControl key={part.name} part={part} label={part.label === null ? label : `${label}, ${part.label}`} value={values[part.name] ?? ""} onAnswer={onAnswer} />
+                    <PartControl key={part.name} part={part} label={part.label === null ? label : `${label}, ${part.label}`} value={values[part.name] ?? ""} onAnswer={onAnswer} answered={false} />
                   ))}
                 </div>
               )}
@@ -718,6 +745,7 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
                 onAcceptClef={onePart ? onAcceptClef : undefined}
                 derivedInBox={row.status === "derived-chose" && row.derived?.preselected === true && (onePart || row.derived.parts !== undefined)}
                 anyBox={row.kind === "conversion"}
+                answered={review ? !open : undefined}
                 onAnswer={(name, value) => {
                   onAnswer(name, value);
                   for (const copy of part.copies ?? []) onAnswer(copy, value);
@@ -762,7 +790,7 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
         </div>
       )}
       {row.status === "changed" && row.derived && row.derived.value !== chosen && (
-        <p className="decision-row__note">{DECISION_TEXT.derivedHad(row.labels?.get(row.derived.value) ?? row.derived.value)}</p>
+        <p className="decision-row__note">{DECISION_TEXT.derivedHad(row.labels?.get(row.derived.value) ?? tickText(row.derived.value))}</p>
       )}
       {row.status === "changed" && !row.derived && row.clef !== null && row.clef.option !== chosen && (
         <p className="decision-row__note">

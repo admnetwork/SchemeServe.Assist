@@ -2,6 +2,7 @@ import { compositeSuffixes, DATE_QUESTION_TYPES, DATE_TYPES, parseControlType, t
 import type { QuestionSet } from "../question-set/types";
 import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, provenConversion, provenSplit, areTokensInOrder, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, type ProofKind, type SubLimit } from "./conversions";
 import type { Derivation } from "./derived";
+import { isPlainTick, tickAnswer } from "./tick-box";
 import { isTickMarks, needsTickProof, proveTickReading } from "./tick-column";
 import { COVER_FIELDS, foldWhiteSpace, quoteLocator, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue, type PieceSpan } from "./facts";
 import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "./in-play";
@@ -157,6 +158,9 @@ export function isNumberControl(controlType: string | null): boolean {
 
 // The note of a tick reading that code cannot prove (Task 9v).
 export const TICK_READING_NOTE = "Code cannot prove which column the marked box stands for.";
+
+// The note of a text for a tick box that is not a clear yes or no.
+export const UNCLEAR_TICK_NOTE = "The value does not say clearly whether the box is ticked. Choose Ticked or Not ticked.";
 
 // The state of a value that code cannot prove (Task 9l). The decision row and an answer of an "answers" decision show it.
 export const UNPROVEN_NOTE = "Not proven by code. Not accepted yet.";
@@ -371,6 +375,13 @@ type Choice = { value: string } | { issue: Draft };
 // Code found each of them in the submission. A misfit never shows the model's value (rule 7 of the Clef calls).
 function matchChoice(fact: Fact, target: Target, name: string, value: string, context: Context, part: string | null = null): Choice {
   const type = parseControlType(target.scoped.controlType);
+  // The one place that gives a tick box its stored form. The check and the write both send this answer. The disposition
+  // keeps the value of the model for the review. A text that is not a clear yes or no waits for the person.
+  if (target.part === null && isPlainTick(context.behaviour.get(fold(target.scoped.name)))) {
+    const ticked = tickAnswer(value);
+    if (ticked !== null) return { value: ticked };
+    return { issue: { kind: "misfit", factId: fact.id, blocking: true, name, value: part ?? fact.value, options: [] } };
+  }
   if (target.part !== null || type === null || !CHOICE_TYPES.includes(type)) return { value };
   const options = context.behaviour.get(fold(target.scoped.name))?.options ?? { kind: "none" };
   let values: readonly string[];
@@ -647,7 +658,8 @@ function hasAnswer(names: ReadonlyMap<string, string>, name: string): boolean {
 
 // The gate of a target that is not in play: the test question of an EQUAL rule of a Show trigger, when the question
 // is in play or possibly in play and has no answer from the submission or the person. A default does not count,
-// because the submission did not answer the gate. A gate that is itself not in play cannot take an answer that Core
+// because the submission did not answer the gate. A tick box with an empty answer is answered: it is not ticked
+// (tick-box.ts). A gate that is itself not in play cannot take an answer that Core
 // reads, so it is not a gate. The test value is often Yes, but an EQUAL rule on a DropDown can test any option.
 function findGate(
   set: QuestionSet,
@@ -656,6 +668,7 @@ function findGate(
   shown: ReadonlySet<string>,
   maybe: ReadonlySet<string>,
   columnParents: QuoteScope["columnParents"],
+  behaviour: ReadonlyMap<string, QuestionBehaviour>,
 ): { gate: string; gateValue: string } | null {
   for (const page of set.questionPages) {
     for (const trigger of page.questionTriggers) {
@@ -663,12 +676,14 @@ function findGate(
       if (trigger.action !== "Show" || trigger.targetQuestion !== target.scoped.name) continue;
       for (const rule of trigger.rules) {
         if (rule.testType !== "EQUAL" || rule.testQuestionName === null || rule.testValue === null) continue;
+        const isTick = isPlainTick(behaviour.get(fold(rule.testQuestionName)));
+        const isAnswer = (value: string | undefined) => value !== undefined && (isTick || value.trim() !== "");
         // A test question in the same multi-row question acts on the same row (spec, "Triggers inside a multi-page").
         const sameTable = target.scoped.parent !== null && fold(rule.testQuestionName).startsWith(fold(`${target.scoped.parent}_`));
         if (sameTable) {
           const gate = rule.testQuestionName + (target.row ?? "");
           const inPlay = shown.has(fold(gate)) || maybe.has(fold(gate));
-          if (inPlay && !hasAnswer(given, gate)) return { gate, gateValue: rule.testValue };
+          if (inPlay && !isAnswer(given.get(fold(gate)))) return { gate, gateValue: rule.testValue };
           continue;
         }
         const test = rule.testQuestionName;
@@ -680,7 +695,7 @@ function findGate(
         const rows = (names: ReadonlySet<string>) => [...names].filter(isRead);
         const inPlay = [...rows(shown), ...rows(maybe)];
         if (inPlay.length === 0) continue;
-        const answered = [...given].some(([name, value]) => isRead(name) && value.trim() !== "");
+        const answered = [...given].some(([name, value]) => isRead(name) && isAnswer(value));
         if (answered) continue;
         const exact = inPlay.find((name) => name === fold(test));
         return { gate: exact === undefined ? test + rowOf(inPlay[0]) : test, gateValue: rule.testValue };
@@ -1235,6 +1250,8 @@ function pickOf(fact: Fact, disposition: Extract<Disposition, { state: "mapped" 
   }
   // A value that code cannot prove is the model's value for the person's accept (Task 9l).
   if (issue.kind === "unproven-conversion") return { pick: { ...own, answers: issue.parts ?? [{ name: issue.name, value: issue.value }], state: "offer", issue: UNPROVEN_NOTE }, target };
+  // An unclear text for a tick box gets the control of the box, which has no option list.
+  if (issue.kind === "misfit" && isPlainTick(context.behaviour.get(fold(target.scoped.name)))) return { pick: { ...own, name: issue.name, state: "choose", issue: UNCLEAR_TICK_NOTE }, target };
   if (issue.kind === "misfit") return { pick: { ...own, name: issue.name, state: "choose", issue: messageOf(issue), options: issue.options }, target };
   return { pick: { ...own, state: "choose", issue: messageOf(issue) }, target };
 }
@@ -1608,7 +1625,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     for (const { target, answers: produced } of targets) {
       const owner = fold(target.owner);
       if (pass.shown.has(owner) || pass.maybe.has(owner)) next = without(next, produced);
-      else if (findGate(set, target, pass.given, pass.shown, pass.maybe, columnParents) === null) for (const answer of produced) next.add(answer);
+      else if (findGate(set, target, pass.given, pass.shown, pass.maybe, columnParents, behaviour) === null) for (const answer of produced) next.add(answer);
     }
     const key = hiddenKey(next);
     if (key === hiddenKey(hidden) || seen.has(key)) break;
@@ -1628,7 +1645,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
       hidden = without(hidden, produced);
       continue;
     }
-    const gate = isHidden ? null : findGate(set, target, pass.given, pass.shown, pass.maybe, columnParents);
+    const gate = isHidden ? null : findGate(set, target, pass.given, pass.shown, pass.maybe, columnParents, behaviour);
     if (gate !== null) {
       placed.push({ kind: "gate", factId, blocking: true, name: target.owner, ...gate });
     } else {

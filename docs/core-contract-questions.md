@@ -133,6 +133,7 @@ Needed by slices 4, 5, and 6.
     - One client: `GET /clients/{id}`. The controller is a `CrudController` with the route prefix `""` and `AgentUserAccess("Clients")` (`ClientsController.cs:16-18`). The base `GetSingle` returns 404 when the client is not found, and checks read access before it reads the client (`SchemeServe.BaseApi/Controllers/CrudController.cs:48-73`). Assist reads the client once when a case opens, to show the name in the summary card. The name stays in React state only.
 17. What is the stored form of a CheckBox answer?
     - **Partial answer from dev, 2026-11-27.** An unticked CheckBox is stored as an empty value. The form of a ticked one is still unknown.
+    - **From the source, 2026-12-24.** Core sets a ticked default as "checked" (`SchemeServe.QuoteApi/DAL/ValidationData.cs:263` and `:275`). It stores the sent text with no change, and it does not check the text of a CheckBox (`ValidationData.cs:320-359`, `BLL/CaseRecordCreationService.cs:505-516`). So Assist sends "checked" for a ticked box and an empty value for a box that is not ticked. No record from dev has proved the ticked form yet.
 18. Can `GET /emails` filter by case record?
 19. Is the email redirect honoured? A status step in the experiment could email the scheme's own recipients.
     - **Answer: no**, for `:setstatus`. See question 10 and [R11](/docs/core-issues/r11-setstatus-ignores-email-redirect.md).

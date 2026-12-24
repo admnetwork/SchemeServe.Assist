@@ -25,7 +25,7 @@ function tickSet(required = false) {
         q("Listed", "CheckBox", { options: options("Yes", "No") }),
         q("ContactBy", "CheckBox", { options: options("Email", "Post") }),
         q("Kind", "DropDown", { options: options("Yes", "No") }),
-        q("T", "TableControl", { columns: [col("Tick", "CheckBox"), col("Name", "Text")] }),
+        q("Loc", "TableControl", { columns: [col("Agreed", "CheckBox"), col("Name", "Text")] }),
       ],
       [show("Detail", rule("Tick", "EQUAL", "String", "checked"))],
     ),
@@ -81,10 +81,10 @@ describe("checkMapping: the stored form of a tick box", () => {
 
   it("does the same in a column of a table", () => {
     const [yes, no] = [fact("a", "Yes"), fact("b", "No")];
-    const cell = (row: number): Destination => ({ kind: "cell", table: "T", column: "Tick", row });
+    const cell = (row: number): Destination => ({ kind: "cell", table: "Loc", column: "Agreed", row });
     expect(run([yes, no], [to(yes, cell(1)), to(no, cell(2))]).checked.answers.map(({ name, value }) => [name, value])).toEqual([
-      ["T_Tick_Row#1", "checked"],
-      ["T_Tick_Row#2", ""],
+      ["Loc_Agreed_Row#1", "checked"],
+      ["Loc_Agreed_Row#2", ""],
     ]);
   });
 

@@ -243,7 +243,7 @@ describe.each(PURPOSES)("a tick box of a submission, %s", (purpose) => {
     };
     expect(Object.fromEntries(valuesOf(api, CHECK_URL))).toMatchObject(expected);
     // The step names a change to no tick. It never shows an empty cell.
-    expect(within(panel().getAllByRole("row", { name: /Paperless/ })[0]!).getByText("Empty")).toBeTruthy();
+    expect(within(panel().getAllByRole("row", { name: /Paperless/ })[0]!).getByText("empty")).toBeTruthy();
     const result = await confirm(purpose);
     await result.findByText("Done");
     expect(Object.fromEntries(valuesOf(api, `${DEV}${WRITE_PATH[purpose]}`))).toMatchObject(expected);

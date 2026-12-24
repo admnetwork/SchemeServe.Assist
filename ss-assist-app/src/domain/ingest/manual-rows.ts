@@ -17,7 +17,8 @@ export type RowControl =
   // A FileLookup question. Its options are the first column of its data lookup. lookupId is null when the question
   // names no id that Assist can read.
   | { kind: "lookup"; lookupId: number | null }
-  // A CheckBox. A tick sends "checked", the form that Core stores for a ticked box (VD:244-267). No tick sends nothing.
+  // A CheckBox. A tick sends "checked", the form that Core stores for a ticked box (VD:244-267). A box that the person did
+  // not touch sends nothing. A tick that the person takes off sends an empty value (tick-box.ts).
   | { kind: "tick" }
   | { kind: "date" }
   | { kind: "number" }

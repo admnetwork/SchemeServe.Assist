@@ -1,5 +1,5 @@
 import type { ClosedBy, Decision } from "../../domain/ingest/resolve";
-import { closedValue, issueText, lineText, NO_AMOUNT_NOTE, type DecidedFact, type FactView, type IssueFact, type QuoteSpan, type ReviewModel, type UnusedFact } from "../../domain/ingest/review";
+import { closedValue, issueText, lineText, NO_AMOUNT_NOTE, tickText, type DecidedFact, type FactView, type IssueFact, type QuoteSpan, type ReviewModel, type UnusedFact } from "../../domain/ingest/review";
 import { NOT_READ_TEXT, type BundleFile } from "../../domain/ingest/file-bundle";
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
 import type { VisionPage } from "../../domain/ingest/page-vision";
@@ -56,12 +56,12 @@ function openValue(view: DecisionView): { value: string; source: ReviewDataValue
 // The value of a decision: the answers that close it, else the value that code worked out or Clef's option.
 function decisionValue(decision: Decision, view: DecisionView): string | null {
   if (decision.closed !== null) {
-    const value = decision.closed.answers.map((answer) => (decision.closed!.answers.length > 1 ? `${answer.name} = ${answer.value}` : answer.value)).join(", ");
+    const value = decision.closed.answers.map((answer) => (decision.closed!.answers.length > 1 ? `${answer.name} = ${tickText(answer.value)}` : tickText(answer.value))).join(", ");
     return decision.closed.source === "convention" ? `${value} (convention)` : value;
   }
   const open = openValue(view);
   if (open === null) return null;
-  const value = fold(open.value);
+  const value = tickText(fold(open.value));
   switch (open.source) {
     // A value with a conversion that code cannot prove is the model's value (Task 9l). A tick reading that code cannot
     // prove is the model's value too (Task 9v).
