@@ -12,6 +12,7 @@ import type { JobContext } from "../../domain/usage/job-context";
 import type { Loop } from "../useLoop";
 import { useJobs } from "../usage/useJobs";
 import { createReply, type ChatReply } from "./chat-reply";
+import type { DataChoice } from "./chat-settings";
 import { sendChat, type SendErrorKind } from "./send-chat";
 
 // The conversation with Assist (slice 13 Task 10). Spec: docs/specs/doing/slice-13-chat-and-generation.md, "One turn".
@@ -72,6 +73,8 @@ type Turn = {
   job: JobContext;
   reply: ChatReply;
   controller: AbortController;
+  // The mode of its message. A change of the switch does not reach it. The offer of Fast sets it for this turn only.
+  mode: ChatMode;
   // The count of the model calls and the earlier tool calls.
   state: TurnState;
   // The text of the model call that runs now.
@@ -91,8 +94,10 @@ type ChatOptions = {
   fetch: FetchLike;
   onSessionEnded: () => void;
   loop: Pick<Loop, "addChat" | "dropChat" | "setDraft">;
-  // The mode of the next message. Task 11 gives the choice to the person.
+  // The mode of the next message.
   mode: ChatMode;
+  // The data choice of the person. Without it, no message goes out.
+  data: DataChoice | undefined;
   // The state of the page at the moment of a tool call.
   state: () => ChatState;
   // Open the scheme in the workspace. True when it is open. client reads only. The abort of signal cancels the open.
@@ -101,7 +106,7 @@ type ChatOptions = {
   onStart?: () => void;
 };
 
-export function useChat({ session, fetch, onSessionEnded, loop, mode, state, openScheme, onStart }: ChatOptions) {
+export function useChat({ session, fetch, onSessionEnded, loop, mode, data, state, openScheme, onStart }: ChatOptions) {
   const jobs = useJobs("chat", session, fetch);
   const [busy, setBusy] = useState(false);
   const [waiting, setWaiting] = useState<Waiting | undefined>(undefined);
@@ -182,7 +187,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, state, ope
 
   // The turn from here to its end or its next pause. calls are the tool calls that run first.
   const run = useCallback(
-    async (turn: Turn, runMode: ChatMode, calls: readonly ToolCall[] = []): Promise<void> => {
+    async (turn: Turn, calls: readonly ToolCall[] = []): Promise<void> => {
       current.current = turn;
       latest.current.onStart?.();
       setBusy(true);
@@ -202,7 +207,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, state, ope
           if (!(await runCalls(turn, next))) return;
           turn.text = "";
           reply.set({ thinkingSince: Date.now() });
-          const body = { messages: history.current, mode: runMode, tools: CHAT_TOOLS.map((tool) => tool.name) };
+          const body = { messages: history.current, mode: turn.mode, tools: CHAT_TOOLS.map((tool) => tool.name) };
           let asked: readonly ToolCall[] | undefined;
           for await (const event of sendChat(send, body, turn.controller.signal)) {
             if (!isCurrent(turn)) return;
@@ -215,7 +220,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, state, ope
               asked = event.calls;
             } else {
               const cut = event.type === "end";
-              if (runMode === "deep" && (cut || event.error === "time-limit")) {
+              if (turn.mode === "deep" && (cut || event.error === "time-limit")) {
                 const partial = keepText(turn);
                 rest(turn, cut ? CHAT_TEXT.deepCut : CHAT_TEXT.deepTime, CHAT_TEXT.status.failed);
                 wait({ kind: "fast", turn, partial, outcome: "failed" });
@@ -296,7 +301,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, state, ope
 
   const send = useCallback(
     async (text: string) => {
-      if (current.current || text.trim() === "") return;
+      if (data === undefined || current.current || text.trim() === "") return;
       const waits = waitingRef.current;
       if (waits) {
         closeCalls(waits.turn, NO_RESULT.newMessage);
@@ -308,9 +313,9 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, state, ope
       const reply = createReply();
       addChat(text);
       addChat(reply);
-      await run({ job: jobs.open(), reply, controller: new AbortController(), state: NEW_TURN, text: "", parts: new Map() }, mode);
+      await run({ job: jobs.open(), reply, controller: new AbortController(), mode, state: NEW_TURN, text: "", parts: new Map() });
     },
-    [addChat, setDraft, closeCalls, jobs, run, mode],
+    [addChat, setDraft, closeCalls, jobs, run, mode, data],
   );
 
   const take = useCallback(() => {
@@ -319,7 +324,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, state, ope
     if (waits.kind === "pause") {
       const { calls, turn } = continueTurn(waits.step);
       waits.turn.state = turn;
-      void run(waits.turn, mode, calls);
+      void run(waits.turn, calls);
       return;
     }
     // The model answers the same history again, so the cut text goes out of it.
@@ -327,8 +332,9 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, state, ope
       history.current.pop();
       waits.turn.reply.dropText();
     }
-    void run(waits.turn, "fast");
-  }, [run, mode]);
+    waits.turn.mode = "fast";
+    void run(waits.turn);
+  }, [run]);
 
   const reset = useCallback(() => {
     leave();

@@ -1,5 +1,6 @@
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 import { ChangeChoice, CHAT_NOTE, ChatControls, type ChatControl } from "./chat/ChatControls";
+import { ChatSettings } from "./chat/ChatSettings";
 
 export const COMPOSER_NOTE = "Replies point to a proposal. Only its Confirm button writes.";
 
@@ -20,6 +21,7 @@ type ComposerProps = {
 export function Composer({ draft, busy, onDraft, onSend, note, chat }: ComposerProps) {
   const input = useRef<HTMLTextAreaElement>(null);
   const sendButton = useRef<HTMLButtonElement>(null);
+  const noteId = useId();
   const canSend = !busy && note === undefined && draft.trim() !== "";
 
   // A click on Send starts the turn and turns Send off. The focus goes back to the message box, and not to nowhere.
@@ -53,6 +55,7 @@ export function Composer({ draft, busy, onDraft, onSend, note, chat }: ComposerP
           ref={input}
           className="composer__input"
           aria-label="Message to Assist"
+          aria-describedby={chat && note !== undefined ? noteId : undefined}
           rows={2}
           placeholder="What must happen?"
           value={draft}
@@ -67,9 +70,10 @@ export function Composer({ draft, busy, onDraft, onSend, note, chat }: ComposerP
         </div>
       </div>
       {/* The status element stays in the page, so a screen reader announces each new note. */}
-      <p className="composer__note composer__note--strong" role="status">
+      <p id={noteId} className="composer__note composer__note--strong" role="status">
         {note ?? ""}
       </p>
+      {chat?.settings && <ChatSettings settings={chat.settings} busy={chat.busy} />}
       <p className="composer__note">{chat && !chat.change?.on ? CHAT_NOTE : COMPOSER_NOTE}</p>
     </form>
   );

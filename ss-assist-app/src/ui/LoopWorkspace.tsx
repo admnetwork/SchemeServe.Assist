@@ -48,6 +48,8 @@ import { SubmissionSource } from "./ingest/SubmissionSource";
 import { useIngest } from "./ingest/useIngest";
 import { useQuoteWrite } from "./ingest/useQuoteWrite";
 import { dockLine } from "./chat/chat-reply";
+import { useChatSettings } from "./chat/chat-settings";
+import { DATA_CHOICE_NOTE } from "./chat/ChatSettings";
 import { useChat } from "./chat/useChat";
 import { Composer } from "./Composer";
 import { CompareVersions } from "./CompareVersions";
@@ -690,13 +692,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // The turn asks at the moment of a call, so it reads the last render.
   const chatBlockNow = useRef(chatBlock);
   chatBlockNow.current = chatBlock;
+  const chatSettings = useChatSettings(mapStorage);
   const chat = useChat({
     session,
     fetch,
     onSessionEnded,
     loop,
-    // The mode at the first use. Task 11 adds the choice.
-    mode: "fast",
+    mode: chatSettings.mode,
+    data: chatSettings.data,
     onStart: () => {
       chatOpened.current = scheme.openCount();
     },
@@ -731,6 +734,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     buildOpen,
     caseOpen: cases.openCase !== undefined,
     changeScheme: changeChosen,
+    chatNote: chatSettings.data === undefined ? DATA_CHOICE_NOTE : undefined,
     senders: { echo: loop.send, schemeEdit: edit.send, rules: requests.send, cases: caseRequest.send, ...(chatOn ? { chat: chat.send } : {}) },
     setDraft: loop.setDraft,
     say: loop.say,
@@ -1337,7 +1341,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         conversation={
           <Conversation environment={environment} messages={loop.messages} chat={chatOn} />
         }
-        composer={<Composer draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, change: canChange ? { on: changeChosen, set: (on) => setChangeFor(on ? subjectSchemeId : undefined) } : undefined } : undefined} />}
+        composer={<Composer draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, settings: composer.toChat ? chatSettings : undefined, change: canChange ? { on: changeChosen, set: (on) => setChangeFor(on ? subjectSchemeId : undefined) } : undefined } : undefined} />}
         lastReply={lastReply}
         messageCount={1 + loop.messages.length}
         context={

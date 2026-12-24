@@ -222,8 +222,10 @@
   outline-offset: -2px;
 }
 
-/* Conversation dock, below 1100 */
+/* Conversation dock, below 1100. It scrolls when the composer is taller than the dock, such as with the open data choice. */
 .dock {
+  position: relative;
+  overflow-y: auto;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -387,6 +389,59 @@
   font-size: 12px;
   font-weight: 700;
   color: var(--text-strong);
+}
+
+/* The settings of the chat (slice 13 Task 11) */
+.chat-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-settings__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 14px;
+}
+
+.chat-settings__data {
+  position: relative;
+  min-width: 0;
+  margin: 0;
+  padding: 6px 10px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-size: 12px;
+}
+
+.chat-settings__data legend {
+  padding: 0 4px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.chat-settings__data label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.chat-settings__data .chat-settings__off {
+  color: var(--muted);
+  cursor: default;
+}
+
+.chat-settings__data p {
+  margin: 0 0 6px 20px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.chat-settings__data .chat-settings__place {
+  margin: 0;
 }
 
 .primary-button--small {
