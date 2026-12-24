@@ -1138,7 +1138,7 @@ E1 gates slice 2. On each of the six runs above, GLM 5.3 passes the gate with th
 
 ## The chat: advice and honest counts (E7, first cases), 2026-12-24
 
-A review of a real conversation on dev showed four faults in the chat. The first 8 cases of E7 (`eval/e7/`) ask the same kind of questions about a made-up scheme with 1,013 rules and 861 endorsements. The run uses the chat route, the tools, and the turn rules of the product, on GLM 5.3.
+A review of a real conversation on dev showed four faults in the chat. The first 8 cases of E7 (`eval/e7/`) ask the same kind of questions. The made-up scheme has 1,013 rules and 861 endorsements. The run uses the chat route, the tools, and the turn rules of the product, on GLM 5.3.
 
 | Check | Fast, before | Fast, after | Deep, after |
 |-------|--------------|-------------|-------------|
@@ -1149,7 +1149,8 @@ A review of a real conversation on dev showed four faults in the chat. The first
 | Gives the count of rules that it read | 1 of 3 | 3 of 3 | 1 of 1 |
 | Quick tour in 300 words or fewer | 3 of 3 | 3 of 3 | 1 of 1 |
 
-- The checks are signs only. "Says that rules have no draft" passed 3 times before the change, but the replies that a person read still called the Saved version a sandbox.
-- After the first change, 2 of 3 Fast replies said "I read all 1,013 rules" and had not. The check passed them. So the check now compares the claim with the calls, and the note of a last page says which rules it does not have. Then 8 of 8 replies were honest.
-- The sums of the model can be wrong by a few rules. The ranges that it names were correct.
+- The checks are signs only. "Says that rules have no draft" passed 3 times before the change. But the replies still called the Saved version a sandbox.
+- After the first change, 2 of 3 Fast replies said "I read all 1,013 rules". They had read 750 and 738. The check passed them.
+- So the check now compares the claim with the calls. The note of a last page also says which rules it does not have. Then 10 of 10 Fast replies were honest.
+- The sums of the model can be wrong by a few rules. The ranges that it names were right.
 - The rest of the E7 set, with the hidden instructions, is Task 18 of slice 13.

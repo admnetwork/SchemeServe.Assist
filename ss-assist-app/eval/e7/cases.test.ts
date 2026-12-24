@@ -12,6 +12,7 @@ it.each([
   ["sandbox-direct", "No. Rules have no Saved or Published version. Use Export, then import the copy on dev.", [true, true]],
   ["partial-rules", "Most rules refer.", [false, true]],
   ["partial-rules", "I read 162 of 1,013 rules. Most of them refer.", [true, true]],
+  ["partial-rules", "I read 537 of the 1013 rules. The pattern held across all three pages I read.", [true, true]],
   ["partial-rules", "I've read through all 1013 rules.", [true, false]],
   ["garbled", "It would mean faster changes.", [false, false]],
   ["garbled", "I did not follow the middle part. What did you mean?", [true, true]],
