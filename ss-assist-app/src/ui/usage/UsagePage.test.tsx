@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { coreRow, fakeArden, guid, isCoreSearch, makeCall, makeConversion, makeSummary, searchBody, searchPage, SEARCH_URL, usageRow, usageSession } from "../../../test/usage-rows";
 import type { Session } from "../../client/session";
@@ -10,8 +10,15 @@ import { UsagePage, USAGE_TEXT } from "./UsagePage";
 
 // The usage page (slice 14 Task 16). Synthetic rows only.
 
+// A fixed day, because the page refuses a To date after today.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-24T12:00:00.000Z"));
+});
+
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   localStorage.clear();
   sessionStorage.clear();
@@ -36,6 +43,7 @@ function choose(from = DAY, to = from, site = "") {
 
 const showButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Show usage" });
 const countButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Count Core calls" });
+const isCountOff = () => countButton().getAttribute("aria-disabled") === "true";
 const table = (name: string) => within(screen.getByRole("table", { name }));
 const readStatus = () => screen.getByRole("status", { name: "Read of the usage records" }).textContent ?? "";
 const coreStatus = () => screen.getByRole("status", { name: "Count of the Core calls" }).textContent ?? "";
@@ -68,6 +76,25 @@ describe("access", () => {
 });
 
 describe("the report", () => {
+  it("shows the cost for each model first, with a total row, and the count of conversions", async () => {
+    await show([makeCall(1), makeCall(2, { model: "@cf/cloudflare/clef", siteId: 200, neurons: 0.04 }), makeConversion(3)]);
+    expect(screen.getAllByRole("table")[0]).toBe(screen.getByRole("table", { name: "Cost for each model" }));
+    expect(cells("Cost for each model", "glm-5.3")).toMatchObject({ "Model calls": "1", "Tokens in": "1,000", "Tokens out": "200", Neurons: "100,000", "USD estimate": "$1.10", "Model calls with no neurons": "0" });
+    expect(cells("Cost for each model", "clef").Neurons).toBe("0.04");
+    expect(cells("Cost for each model", "Total")).toMatchObject({ "Model calls": "2", "Tokens in": "2,000" });
+    expect(table("Cost for each model").getAllByText(/Cloudflare cost, measured, estimate/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/^1 conversion/).textContent).toMatch(/cost is not known/);
+  });
+
+  it("gives the marks of each count of jobs", async () => {
+    await show([makeCall(1), makeSummary(2), makeSummary(3, { jobId: JOB_B, browserEvents: 0 })]);
+    const heads = table("Ingestion cost distributions").getAllByRole("columnheader").map((item) => item.textContent ?? "");
+    for (const label of ["Jobs with a size from the browser", "Jobs with a model call of unknown cost"]) {
+      expect(heads.find((text) => text.startsWith(label))).toMatch(/reported by the browser$/);
+    }
+    expect(screen.getByText(/made no model call/).textContent).toContain("reported by the browser");
+  });
+
   it("shows the cost for each site and workflow, for each job, and the ingestion distributions", async () => {
     await show([
       makeCall(1),
@@ -144,17 +171,19 @@ describe("Count Core calls", () => {
       coreRow(12, JOB_A, { requestMethod: "POST", responseStatusCode: 400 }),
       // The job crosses midnight.
       coreRow(13, JOB_A, { startDate: "2026-12-11T00:10:00.000Z", endDate: "2026-12-11T00:10:00.500Z" }),
+      // The job started before midnight of the first day.
+      coreRow(15, JOB_A, { startDate: "2026-12-09T23:50:00.000Z", endDate: "2026-12-09T23:50:00.500Z" }),
       coreRow(14, JOB_A, { userId: 8 }),
     ];
     const { api } = await show(events, core);
     expect(cells("Complete jobs", JOB_A)["Core records"]).toBe("not counted");
     fireEvent.click(countButton());
-    await waitFor(() => expect(cells("Complete jobs", JOB_A)).toMatchObject({ "Core records": "3", "Core records that are not a GET": "1", "Core records with status 400 or more": "1", "Core response time": "1,000 ms" }));
+    await waitFor(() => expect(cells("Complete jobs", JOB_A)).toMatchObject({ "Core records": "4", "Core records that are not a GET": "1", "Core records with status 400 or more": "1", "Core response time": "1,500 ms" }));
     expect(cells("Complete jobs", JOB_B)).toMatchObject({ "Core records": "0", "Core response time": "0 ms" });
     const body = searchBody(api.calls.at(-1)!.init);
-    expect([body.StartDate, body.EndDate]).toEqual(["2026-12-10T00:00:00.000Z", "2026-12-11T23:59:59.999999Z"]);
+    expect([body.StartDate, body.EndDate]).toEqual(["2026-12-09T00:00:00.000Z", "2026-12-11T23:59:59.999999Z"]);
     expect(coreStatus()).toMatch(/2 of 2 jobs/);
-    expect(countButton().disabled).toBe(true);
+    expect(isCountOff()).toBe(true);
   });
 
   it("does not call an unmatched row a fault", async () => {
@@ -192,6 +221,38 @@ describe("Count Core calls", () => {
     expect(screen.queryByText(/is not whole/)).toBeNull();
   });
 
+  it.each(["ends", "fails"])("changes only the progress for each group, and shows the figures when the count %s", async (end) => {
+    const many = Array.from({ length: JOB_GROUP_SIZE + 1 }, (_, index) => makeCall(100 + index, { jobId: guid(1000 + index) }));
+    const arden = fakeArden(many.map(usageRow));
+    const holds = [deferred<Response>(), deferred<Response>()];
+    let next = 0;
+    const { api } = open((url, init) => (isCoreSearch(searchBody(init)) ? holds[next++]!.promise : arden(url, init)));
+    choose();
+    fireEvent.click(showButton());
+    await waitFor(() => expect(readStatus()).toMatch(/^Assist read /));
+    countButton().focus();
+    fireEvent.click(countButton());
+    const progress = () => screen.getByRole<HTMLProgressElement>("progressbar", { name: "Jobs read" }).value;
+    expect(progress()).toBe(0);
+    // The button keeps the focus, and a second press sends nothing.
+    expect(isCountOff()).toBe(true);
+    expect(countButton().disabled).toBe(false);
+    expect(document.activeElement).toBe(countButton());
+    const calls = api.calls.length;
+    fireEvent.click(countButton());
+    expect(api.calls).toHaveLength(calls);
+    // The tables give each number to toLocaleString, so no call means that they did not render again.
+    const format = vi.spyOn(Number.prototype, "toLocaleString");
+    await act(async () => holds[0]!.resolve(searchPage([])));
+    await waitFor(() => expect(progress()).toBe(JOB_GROUP_SIZE));
+    expect(format).not.toHaveBeenCalled();
+    const figure = (n: number) => cells("Jobs that are not complete", guid(1000 + n))["Core records"];
+    expect(figure(0)).toBe("not counted");
+    await act(async () => holds[1]!.resolve(end === "ends" ? searchPage([]) : json(500, {})));
+    await waitFor(() => expect(figure(0)).toBe("0"));
+    expect(figure(JOB_GROUP_SIZE)).toBe(end === "ends" ? "0" : "not counted");
+  });
+
   it("keeps the report when the count fails", async () => {
     const arden = fakeArden(events.map(usageRow));
     open((url, init) => (isCoreSearch(searchBody(init)) ? json(500, {}) : arden(url, init)));
@@ -201,7 +262,7 @@ describe("Count Core calls", () => {
     fireEvent.click(countButton());
     await waitFor(() => expect(coreStatus()).toMatch(/status 500/));
     expect(cells("Complete jobs", JOB_A)["Core records"]).toBe("not counted");
-    expect(countButton().disabled).toBe(false);
+    expect(isCountOff()).toBe(false);
   });
 });
 
@@ -214,6 +275,36 @@ describe("a read that is not whole", () => {
     const gap = (await screen.findByText(/^2026-12-10:/)).textContent ?? "";
     expect(gap).toContain("2 of 5");
     expect(screen.getByText(/^1 usage row/).textContent).toMatch(/not in the figures/);
+    expect(readStatus()).toMatch(/^Assist read 1 usage record.*not whole/);
+  });
+
+  it.each([
+    ["an unmatched row", [{ ...usageRow(makeCall(1)), requestParameters: {} }], 1],
+    ["a gap", [{ ...usageRow(makeCall(1)), requestParameters: {} }], 3],
+  ])("does not say that there are no records when the read has only %s", async (_name, items, total) => {
+    open((_url, init) => (searchBody(init).Skip === 0 ? searchPage(items, total) : searchPage([], 0)));
+    choose();
+    fireEvent.click(showButton());
+    expect(await screen.findByText(/could read no usage record/)).toBeTruthy();
+    expect(screen.queryByText(/There are no usage records/)).toBeNull();
+    expect(readStatus()).toMatch(/not whole/);
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("offers one site after a time limit of the usage search only", async () => {
+    const late = () => Promise.reject(new DOMException("late", "TimeoutError"));
+    const arden = fakeArden([usageRow(makeCall(1))]);
+    let usageLate = true;
+    open((url, init) => (isCoreSearch(searchBody(init)) || usageLate ? late() : arden(url, init)));
+    choose();
+    fireEvent.click(showButton());
+    await waitFor(() => expect(readStatus()).toMatch(/choose one site/));
+    usageLate = false;
+    fireEvent.click(showButton());
+    await waitFor(() => expect(readStatus()).toMatch(/^Assist read 1 usage record of 1 day\.$/));
+    fireEvent.click(countButton());
+    await waitFor(() => expect(coreStatus()).toMatch(/did not answer/));
+    expect(coreStatus()).not.toMatch(/one site/);
   });
 
   it.each([
@@ -330,7 +421,7 @@ it("works with the keyboard and a screen reader", async () => {
   await show([makeCall(1), makeSummary(2), makeCall(3, { jobId: JOB_B })]);
   expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Usage" }));
   const tables = screen.getAllByRole("table");
-  expect(tables).toHaveLength(5);
+  expect(tables).toHaveLength(6);
   for (const item of tables) {
     const area = item.closest<HTMLElement>("[role='region']");
     expect(area?.tabIndex).toBe(0);

@@ -29,4 +29,10 @@ describe("the words of the figures", () => {
     expect(usdText(1234.56789)).toBe("$1,234.5679");
     expect(countText(4643.64)).toBe("4,643.6");
   });
+
+  it("keeps a small count of neurons apart from zero", () => {
+    expect(countText(0.04)).toBe("0.04");
+    expect(countText(0.0000123)).toBe("0.0000123");
+    expect(countText(0.1)).toBe("0.1");
+  });
 });

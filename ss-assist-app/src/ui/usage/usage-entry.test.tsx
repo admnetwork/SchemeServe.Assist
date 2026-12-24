@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { fakeArden, makeCall, usageRow } from "../../../test/usage-rows";
 import { App } from "../App";
@@ -9,8 +9,15 @@ import usageCss from "./usage.css?raw";
 
 // The Usage entry of the subject bar (slice 14 Task 16). Synthetic values only.
 
+// A fixed day, because the page refuses a To date after today.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-24T12:00:00.000Z"));
+});
+
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   localStorage.clear();
   sessionStorage.clear();

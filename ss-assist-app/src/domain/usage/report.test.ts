@@ -501,6 +501,45 @@ describe("usageReport: the rate dates", () => {
   });
 });
 
+describe("usageReport: the cost for each model", () => {
+  const CLEF = "@cf/cloudflare/clef" as const;
+  const GLM = "@cf/zai-org/glm-5.3" as const;
+
+  it("gives the figures of each model in the order of the rate table, and one total over all sites", () => {
+    const { models } = usageReport({
+      events: [
+        makeCall(1, { model: CLEF, siteId: 200, jobId: undefined, promptTokens: 10, completionTokens: undefined, neurons: 5 }),
+        makeCall(2),
+        makeCall(3, { neurons: undefined }),
+        makeConversion(4),
+      ],
+    });
+    expect(models.rows).toEqual([
+      { model: GLM, modelCalls: 2, tokensIn: 2000, tokensOut: 400, neurons: 1000, usdEstimate: 0.011, modelCallsWithNoNeurons: 1 },
+      { model: CLEF, modelCalls: 1, tokensIn: 10, tokensOut: null, neurons: 5, usdEstimate: (5 / 1000) * 0.011, modelCallsWithNoNeurons: 0 },
+    ]);
+    expect(models.total).toEqual({ modelCalls: 3, tokensIn: 2010, tokensOut: 400, neurons: 1005, usdEstimate: (1005 / 1000) * 0.011, modelCallsWithNoNeurons: 1 });
+    expect(models.conversions).toBe(1);
+  });
+
+  it("gives an unknown cost for a model when none of its calls has neurons", () => {
+    const { models } = usageReport({ events: [makeCall(1, { neurons: undefined })] });
+    expect(models.rows).toMatchObject([{ neurons: null, usdEstimate: null, modelCallsWithNoNeurons: 1 }]);
+    expect(models.total).toMatchObject({ neurons: null, usdEstimate: null });
+  });
+
+  it("gives no model row for conversions only", () => {
+    const { models } = usageReport({ events: [makeConversion(1), makeConversion(2)] });
+    expect(models.rows).toEqual([]);
+    expect(models.total).toMatchObject({ modelCalls: 0, neurons: 0 });
+    expect(models.conversions).toBe(2);
+  });
+
+  it("counts a repeated event id once", () => {
+    expect(usageReport({ events: [makeCall(1), makeCall(1)] }).models.total.modelCalls).toBe(1);
+  });
+});
+
 describe("FIGURE_MARKS", () => {
   it("gives the class and the source of a figure", () => {
     expect(FIGURE_MARKS.neurons).toEqual({ class: "cloudflare-ai", source: "measured", value: "computed" });
