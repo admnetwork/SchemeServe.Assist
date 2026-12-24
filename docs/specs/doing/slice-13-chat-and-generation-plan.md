@@ -510,7 +510,7 @@ H: 45 -> 46    47    48 (docs, last)
 **Point for Nic:** the chat does not know the date of today. A request such as "cases from last week" can thus get wrong dates, or a question. The filters of the list show the dates.
 
 **Verification:**
-- [ ] The tests of the case request and the ingestion pass.
+- [x] The tests of the case request and the ingestion pass.
 - [ ] The agent runs E6 through the chat path and records the score.
 - [ ] `pnpm test` and `pnpm build` pass.
 
