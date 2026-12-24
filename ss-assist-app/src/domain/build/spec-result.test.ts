@@ -143,12 +143,20 @@ describe("the hand-over of a specification build", () => {
     expect(state(built(), undefined, true)).toMatchObject({ canGo: false, reasons: [HAND_OVER_TEXT.running] });
   });
 
-  it("says that no rule, endorsement, document, or rating comes from the reference, and names only the charges that need a rating file", async () => {
+  it("says that no rule, endorsement, document, or rating comes from the reference, and names only the charges that start with a cover of 0", async () => {
     expect(HAND_OVER_TEXT.notCopied).toMatch(/rule.*endorsement.*document.*rating/);
+    expect(HAND_OVER_TEXT.chargeCover(["A"])).toMatch(/starts this charge with a cover of 0: A\..*needs its own rating/);
     const set = referenceSet();
     const own = { ...set, questionPages: set.questionPages.map((page) => ({ ...page, questions: page.questions.map((question) => ({ ...question, charges: question.charges.map((charge) => ({ ...charge, coverSourceColumnName: "RowRequestedSum" })) })) })) };
     const reference = await load({ set: own });
     expect(state(built(reference.set), reference).notes).toEqual([HAND_OVER_TEXT.referenceBase("Synth Reference"), HAND_OVER_TEXT.notCopied, HAND_OVER_TEXT.questionsOnly]);
+    // Core finds the column with no regard to case. A name that no column has gives 0 too.
+    const named = (coverSourceColumnName: string | null) => {
+      const pages = own.questionPages.map((page) => ({ ...page, questions: page.questions.map((question) => ({ ...question, charges: question.charges.map((charge) => ({ ...charge, coverSourceColumnName })) })) }));
+      const { notes } = state(built(reference.set), { ...reference, set: { ...own, questionPages: pages } });
+      return notes.includes(HAND_OVER_TEXT.chargeCover(["Row charge"]));
+    };
+    expect([named("ROWREQUESTEDSUM"), named("Gone"), named(null)]).toEqual([false, true, true]);
   });
 
   it("names each page of the reference scheme that its bundle does not hold", async () => {

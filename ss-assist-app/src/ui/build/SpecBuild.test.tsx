@@ -409,7 +409,7 @@ describe("the review", () => {
     const fails = screen.getAllByRole("alert").find((item) => item.textContent?.includes(SPEC_BUILD_TEXT.baseFails));
     expect(fails?.textContent).toMatch(/named Main/);
     expect(within(screen.getByRole("list", { name: SPEC_BUILD_TEXT.notInBase })).getByRole("listitem").textContent).toBe("Page 3 of the reference scheme: The page has no page id.");
-    expect(screen.getByText(SPEC_BUILD_TEXT.referenceLead).textContent).toMatch(/copies no rule, endorsement, document, or rating.*rating file/);
+    expect(screen.getByText(SPEC_BUILD_TEXT.referenceLead).textContent).toMatch(/copies no rule, endorsement, document, or rating.*cover of 0.*needs its own rating/);
   });
 
   it("keeps the specification and the build in memory only", async () => {

@@ -5,10 +5,11 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { PLAN, REPLIES, SPEC, planReply, sectionReply, type ActBody } from "../../../test/spec-build";
-import { addEntry, emptyImportMap, saveImportMap } from "../../domain/bundle/import-map";
+import { addDoneBatch, addEntry, emptyImportMap, saveImportMap, withTotal, type ImportMap } from "../../domain/bundle/import-map";
 import { mappingKey } from "../../domain/bundle/mapping";
 import type { Source } from "../../domain/proposal";
 import { App } from "../App";
+import { MAP_FILE_TEXT } from "../bundle/useImportRun";
 import { BUILD_TEXT } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
 import { LEAVE_TEXT } from "./LeaveBuild";
@@ -22,16 +23,21 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  importHold.wait = undefined;
   localStorage.clear();
   sessionStorage.clear();
 });
 
 const PROPERTY_OWNERS = new Uint8Array(readFileSync(resolve("test/fixtures/acturis/Property Owners.xlsx")));
 const panel = () => within(screen.getByRole("region", { name: "Proposal" }));
+const CONTROL_NAMES = ["Start", "Open or find", "History, 1 proposal"];
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
 const press = (name: string | RegExp) => fireEvent.click(button(name));
 const asked = () => screen.queryByRole("group", { name: LEAVE_TEXT.ask });
 const isBuildThere = () => panel().queryByRole("listitem", { name: "1. Proposer" }) !== null;
+
+// Holds each request of an import run while it has a value.
+const importHold: { wait?: Promise<Response> } = {};
 
 type Hold = { plan?: Promise<Response>; section?: Promise<Response> };
 
@@ -57,6 +63,9 @@ function echo({ message, sources }: { message: string; sources: Omit<Source, "id
 
 async function openBuild({ hold = {}, first }: { hold?: Hold; first?: string } = {}) {
   const api = fakeFetch((url, init) => {
+    if (importHold.wait !== undefined) return importHold.wait;
+    const { pathname } = new URL(url, "https://assist.test");
+    if (pathname === "/insurers/" || pathname === "/datalookups/") return json(200, { skip: 0, size: 100, totalItemCount: 0, items: [] });
     if (url.endsWith("/api/session")) return json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 });
     if (url.endsWith("/users/self")) return json(200, { firstname: "Test", surname: "Person" });
     if (!url.endsWith("/api/act")) return json(404, { error: "not_found" });
@@ -129,15 +138,40 @@ describe("the controls that close the build view", () => {
     const wait = deferred<Response>();
     const options = { hold: { [step]: wait.promise }, first: "Hello" };
     await (step === "plan" ? toPlan(options) : toBuild(options));
-    await waitFor(() => expect(button("Start").disabled).toBe(true));
-    expect(button("Open or find").disabled).toBe(true);
+    await waitFor(() => expect(CONTROL_NAMES.map((name) => button(name).disabled)).toEqual([true, true, true]));
     expect(button("Open or find").title).toMatch(/busy/);
-    expect(button("History, 1 proposal").disabled).toBe(true);
     await act(async () => wait.resolve(step === "plan" ? planReply(PLAN) : sectionReply({ operations: [], notBuilt: "None." })));
-    await waitFor(() => expect(button("Start").disabled).toBe(false));
-    expect(button("Open or find").disabled).toBe(false);
-    expect(button("History, 1 proposal").disabled).toBe(false);
+    // The top bar gets its state in an effect, so each control can come back in its own render.
+    await waitFor(() => expect(CONTROL_NAMES.map((name) => button(name).disabled)).toEqual([false, false, false]));
   });
+
+  // The review: the question must not close the import panel while the import writes.
+  it.each(["Start", "Open or find"])("%s: a run of the import closes the question, and the control stays off until the run ends", async (name) => {
+    await toBuild();
+    await finished();
+    await toImport("synth");
+    fireEvent.click(panel().getByRole("button", { name: "Map to dev" }));
+    await panel().findByRole("heading", { name: /^Mapping review/ }, { timeout: 10000 });
+    fireEvent.change(panel().getByLabelText("Category id on dev"), { target: { value: "4" } });
+    fireEvent.click(panel().getByRole("button", { name: "Build the proposal" }));
+    press(name);
+    expect(asked()).toBeTruthy();
+    const wait = deferred<Response>();
+    importHold.wait = wait.promise;
+    const [confirm] = panel().getAllByRole<HTMLButtonElement>("button", { name: /^Confirm/ });
+    expect(confirm!.disabled).toBe(false);
+    fireEvent.click(confirm!);
+    await waitFor(() => expect(asked()).toBeNull());
+    expect(button(name).disabled).toBe(true);
+    fireEvent.click(button(name));
+    expect(asked()).toBeNull();
+    expect(panel().getByRole("heading", { name: "Bundle of synth" })).toBeTruthy();
+    // The scheme create gets a failure. The import did not finish, so the control asks again.
+    await act(async () => wait.resolve(json(500, { error: "failed" })));
+    await waitFor(() => expect(button(name).disabled).toBe(false), { timeout: 10000 });
+    press(name);
+    expect(asked()).toBeTruthy();
+  }, 30000);
 
   const CONTROLS: [string, () => void, () => Promise<unknown>][] = [
     ["Start", () => press("Start"), () => screen.findByRole("heading", { name: "What must happen?" })],
@@ -155,6 +189,7 @@ describe("the controls that close the build view", () => {
   it.each(CONTROLS)("%s asks before it drops a build with results", async (_name, use, shown) => {
     await toBuild({ first: "Hello" });
     await finished();
+    await waitFor(() => expect(CONTROL_NAMES.map((name) => button(name).disabled)).toEqual([false, false, false]));
     use();
     const group = within(asked()!);
     expect(isBuildThere()).toBe(true);
@@ -170,20 +205,30 @@ describe("the controls that close the build view", () => {
     expect(isBuildThere()).toBe(false);
   });
 
-  it("ask in the import view too, until the import made the whole scheme", async () => {
+  it.each(["in browser storage", "in memory only, because browser storage refuses it"])("ask in the import view too, until its import map %s has each batch done", async (place) => {
     await toBuild();
     await finished();
     await toImport("synth");
-    press("Start");
-    expect(asked()).toBeTruthy();
-    press(LEAVE_TEXT.cancel);
+    if (place !== "in browser storage") vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("full"); });
     const id = panel().getByText("Bundle id").nextElementSibling?.textContent ?? "";
     const entry = { key: mappingKey("scheme", id), idKind: "scheme", sourceId: id, name: "synth", targetId: 77, how: "created" } as const;
-    saveImportMap(localStorage, { ...addEntry(emptyImportMap(id, "dev"), entry), total: 2 });
-    press("Start");
-    expect(asked()).toBeTruthy();
-    press(LEAVE_TEXT.cancel);
-    saveImportMap(localStorage, addEntry(emptyImportMap(id, "dev"), entry));
+    const load = async (map: ImportMap) => {
+      if (place === "in browser storage") return void saveImportMap(localStorage, map);
+      fireEvent.change(panel().getByLabelText("Import map file"), { target: { files: [new File([JSON.stringify(map)], "import-map.json")] } });
+      await waitFor(() => expect(panel().getByText(MAP_FILE_TEXT.notSaved)).toBeTruthy());
+      // The note is the same for each load, so wait for the end of this one.
+      await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))));
+    };
+    const started = addEntry(emptyImportMap(id, "dev"), entry);
+    const one = addDoneBatch(withTotal(started, 2), { file: "a.json", sha256: "a".repeat(64) });
+    for (const map of [started, withTotal(started, 2), one]) {
+      await load(map);
+      await waitFor(() => expect(button("Start").disabled).toBe(false));
+      press("Start");
+      expect(asked()).toBeTruthy();
+      press(LEAVE_TEXT.cancel);
+    }
+    await load(addDoneBatch(one, { file: "b.json", sha256: "b".repeat(64) }));
     press("Start");
     expect(asked()).toBeNull();
     expect(await screen.findByRole("heading", { name: "What must happen?" })).toBeTruthy();
@@ -210,4 +255,11 @@ describe("the controls that close the build view", () => {
     expect(asked()).toBeNull();
     expect(await screen.findByRole("heading", { name: "What must happen?" })).toBeTruthy();
   }, 30000);
+});
+
+it("asks with a text that is true before an import, after a part of one, and for a build that Assist cannot download yet", () => {
+  expect(LEAVE_TEXT.lead).toMatch(/only whole copy/);
+  expect(LEAVE_TEXT.lead).toMatch(/finish its import, or download its bundle/);
+  expect(LEAVE_TEXT.lead).toMatch(/only when no problem blocks/);
+  expect(LEAVE_TEXT.lead).not.toMatch(/did not/);
 });
