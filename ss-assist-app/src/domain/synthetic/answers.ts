@@ -100,7 +100,7 @@ class Generator {
   private readonly fixedRefused = new Map<string, string | null>();
   // The values that checkMapping refused, by folded answer name.
   private readonly refused = new Map<string, Set<string>>();
-  private readonly made = new Map<string, Part[]>();
+  private readonly made = new Map<string, Part[] | undefined>();
 
   constructor(
     private readonly set: QuestionSet,
@@ -319,7 +319,7 @@ class Generator {
     else this.refused.set(key, (this.refused.get(key) ?? new Set()).add(value));
     // The end date of the cover reads the start date. Each other question stands alone.
     if (parseControlType(question.controlType) === "InceptionDate") this.made.clear();
-    else this.made.delete(question.name);
+    else this.made.set(question.name, undefined);
   }
 
   // The fixed answers that did not go into the answers.

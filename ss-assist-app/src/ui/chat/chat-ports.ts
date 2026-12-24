@@ -10,6 +10,7 @@ import { writeCount } from "../../client/write-count";
 import type { ChatPorts, ChatReads, ChatState, ChatViews, ReadResult, SchemeRules } from "../../domain/chat/tool";
 import { plainText } from "../plain-text";
 import { loadRules } from "../rules/useRules";
+import { pageWork } from "../synthetic/page-work";
 import { isOtherAccount, schemeInsurerIds } from "../useOpenScheme";
 
 // The reads of the chat tools (slice 13 Task 13): the reads of read-client.ts, and the reads that use code of the views.
@@ -71,6 +72,7 @@ export function chatPorts(options: Options): ChatPorts {
   return {
     views,
     plainText,
+    work: { ...pageWork, stopped: () => !isCurrent() },
     reads: {
       findSchemes: reads.findSchemes,
       getScheme,

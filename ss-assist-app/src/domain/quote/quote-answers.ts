@@ -1,3 +1,4 @@
+import { lastOfEach } from "../last-of-each";
 import { parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 
@@ -223,12 +224,11 @@ export function sourcedAnswers(defaults: readonly QuoteAnswer[], draft: QuoteDra
     if (value === null) continue;
     byName.set(name.toLowerCase(), { questionName: name, value, source: "default" });
   }
-  for (const [questionName, answer] of draft) {
+  const drafted = [...draft].map(([questionName, { value, source }]): [string, SourcedAnswer] => {
     const name = rowName(questionName);
-    byName.delete(name.toLowerCase());
-    byName.set(name.toLowerCase(), { questionName: name, value: answer.value, source: answer.source });
-  }
-  return [...byName.values()];
+    return [name.toLowerCase(), { questionName: name, value, source }];
+  });
+  return lastOfEach([...byName, ...drafted]);
 }
 
 // The answers as the request sends them: the name and the value only.

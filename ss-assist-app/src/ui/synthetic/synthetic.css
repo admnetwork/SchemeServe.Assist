@@ -1,0 +1,76 @@
+/* The generator panel (slice 13 Task 37). It uses the cards of the export panel. Colours come from the tokens only.
+   A label always has its words, so colour is never the only sign of a verdict. */
+
+.synthetic__hint {
+  max-width: 46ch;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.synthetic__text {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+.synthetic__set {
+  min-width: 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--border);
+}
+
+.synthetic__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.synthetic__title,
+.synthetic__label {
+  margin: 0;
+  color: var(--text-strong);
+}
+
+.synthetic__label {
+  font-size: 12px;
+}
+
+.synthetic__made-up,
+.synthetic__verdict,
+.synthetic__state {
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.synthetic__made-up {
+  border-style: dashed;
+}
+
+.synthetic__verdict--invalid {
+  background: var(--danger-surface);
+  color: var(--danger-text);
+}
+
+/* Unknown looks like a warning, never like valid. */
+.synthetic__verdict--unknown,
+.synthetic__state--other {
+  border-style: dashed;
+  color: var(--warning-text);
+}
+
+.synthetic__list,
+.synthetic__notes {
+  margin: 4px 0 12px;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}

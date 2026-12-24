@@ -9,6 +9,7 @@ import { insurerLabel } from "./insurer-label";
 import { ReadingLabel } from "./ReadingLabel";
 import { RuleTrace } from "./RuleTrace";
 import { coverageLine, evaluatedCount } from "./test-text";
+import type { Rule } from "../../domain/rules/types";
 import type { RulesData } from "./useRules";
 import { recordLine, RULE_TEST_TEXT, type CaseView, type TestChoices } from "./useRuleTest";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -66,7 +67,7 @@ function insurerHint(matrixInsurers: readonly number[] | null, chosen: number | 
 
 // The statuses of the rules and the status of the case, in the display order of the rules view. On Save Questions is
 // offered (reading ON_SAVE_QUESTIONS_TESTED). Referral is not offered (reading REFERRAL_NOT_TESTED).
-export function statusOptions(data: RulesData, caseStatus: string | null): string[] {
+export function statusOptions(data: { rules: readonly Rule[] }, caseStatus: string | null): string[] {
   const statuses = new Set<string>();
   for (const rule of data.rules) if (rule.caseRecordStatus !== null && !isReferralRuleStatus(rule.caseRecordStatus)) statuses.add(rule.caseRecordStatus);
   if (caseStatus !== null) statuses.add(caseStatus);

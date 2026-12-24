@@ -24,7 +24,8 @@ function server({ set = smallSet(), rules = [SUM, MATRIX] as unknown[], over }: 
     const { pathname, search } = new URL(url, "http://localhost");
     const own = over?.(pathname);
     if (own) return own;
-    if (pathname === "/apps/assist/api/session") return json(200, { ok: true });
+    if (pathname === "/apps/assist/api/session") return json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 });
+    if (pathname === "/users/self") return json(200, { firstname: "Test", surname: "Person" });
     if (pathname.startsWith("/questionsets/scheme/")) return json(200, { ...set, schemeId: SCHEME_ID });
     if (pathname.startsWith("/rules")) return json(200, rules);
     if (pathname === "/schemes/" && search !== "") return json(200, { skip: 0, size: SEARCH_SIZE, sortBy: null, sortDirection: "ASC", totalItemCount: 1, items: [SCHEME] });
@@ -38,11 +39,16 @@ const panel = () => within(screen.getByRole("region", { name: "Proposal" }));
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const choose = (label: string, value: string) => fireEvent.change(panel().getByLabelText(label), { target: { value } });
 
-async function openPanel(api = server()) {
-  render(<App {...PAGE} fetch={api.fetch} />);
+async function openScheme() {
   fireEvent.click(await screen.findByRole("button", { name: "Open or find" }));
-  fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "Synthetic" } });
-  fireEvent.click(await screen.findByRole("button", { name: new RegExp(NAME) }));
+  fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  fireEvent.click(await screen.findByRole("button", { name: `Open ${NAME}, id ${SCHEME_ID}` }));
+}
+
+async function openPanel(api = server()) {
+  render(<App page={PAGE} fetch={api.fetch} />);
+  await openScheme();
   await waitFor(() => expect(screen.getByRole("button", { name: "Make answer sets" })).toHaveProperty("disabled", false));
   press("Make answer sets");
   await panel().findByLabelText("Outcome");
@@ -159,10 +165,8 @@ describe("the generator panel", () => {
     let fails = false;
     const api = server({ over: (path) => (fails && path.startsWith("/rules") ? json(500, {}) : undefined) });
     fails = true;
-    render(<App {...PAGE} fetch={api.fetch} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Open or find" }));
-    fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "Synthetic" } });
-    fireEvent.click(await screen.findByRole("button", { name: new RegExp(NAME) }));
+    render(<App page={PAGE} fetch={api.fetch} />);
+    await openScheme();
     await waitFor(() => expect(screen.getByRole("button", { name: "Make answer sets" })).toHaveProperty("disabled", false));
     press("Make answer sets");
     expect((await panel().findByRole("alert")).textContent).toContain("Assist could not read the rules");

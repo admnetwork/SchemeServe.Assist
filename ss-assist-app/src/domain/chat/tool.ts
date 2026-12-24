@@ -20,6 +20,7 @@ import type { RulesViewState } from "../rules/filter";
 import type { Rule } from "../rules/types";
 import type { TestRequest, ViewRequest } from "../rules/view-request";
 import type { QuestionTexts } from "../rules/words";
+import type { OutcomeControl } from "../synthetic/outcome";
 import type { Shares, SourceName } from "./sources";
 
 // The parts of a chat tool. Spec: docs/specs/doing/slice-13-chat-and-generation.md, "Tools" and "The injection boundary".
@@ -153,7 +154,9 @@ export type ChatViews = Readonly<{
 }>;
 
 // plainText gives the text of an HTML text. The browser gives it, because this folder has no DOM.
-export type ChatPorts = Readonly<{ reads: ChatReads; views: ChatViews; plainText: (html: string) => string }>;
+// work is for a tool that takes some time: a clock, a pause that gives the control back to the page, and stopped, which is
+// true when nobody needs the result. today is the local date as yyyy-MM-dd.
+export type ChatPorts = Readonly<{ reads: ChatReads; views: ChatViews; plainText: (html: string) => string; work: Readonly<OutcomeControl & { today(): string }> }>;
 
 // The open case, as the page has it in memory (useOpenCase). A part that Assist did not read is null, and notRead says why.
 // unnamed is the count of the answers that SchemeServe sent with no question name. Assist did not read them.

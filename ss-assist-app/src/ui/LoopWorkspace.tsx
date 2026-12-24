@@ -98,6 +98,8 @@ import { writeFinished } from "../domain/change/write-plan-store";
 import { NOT_SCHEME_EDIT_TEXT, notSchemeEditRoute } from "./not-scheme-edit";
 import { useJobs } from "./usage/useJobs";
 import { UsagePage } from "./usage/UsagePage";
+import { GeneratorPanel } from "./synthetic/GeneratorPanel";
+import { useGenerator } from "./synthetic/useGenerator";
 import { Workspace, type PanelStorage } from "./Workspace";
 
 export type SessionHistory = {
@@ -133,6 +135,7 @@ const TEXT = {
   notExported: "No export yet.",
   notImported: "No bundle loaded yet.",
   noEndorsementFile: "No endorsement file loaded yet.",
+  synthetic: "The answer sets are made up. They are not a source.",
   usage: "The usage page reads log records only. It reads no scheme and no case.",
 } as const;
 
@@ -146,6 +149,7 @@ const CHAT_OPEN_TEXT = {
   submission: "A submission is open. The chat does not open another scheme, because the submission then closes. Use Open or find.",
   form: "A quote form is open. The chat does not open another scheme, because the form then closes. Use Open or find.",
   endorsements: "An endorsement file is loaded. The chat does not open another scheme, because the file then closes. Use Open or find.",
+  answerSets: "The page holds answer sets that you made. The chat does not open another scheme, because the sets then go. Use Open or find.",
   openCase: "A case is open. The chat does not open another scheme or case, because the open case then closes. Use Open or find.",
   proposal: (number: number) =>
     `Proposal ${number} is not finished. The chat does not open another scheme, because the proposal then stops. To leave the proposal, select Start, or use Open or find.`,
@@ -316,6 +320,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   const quoteWrite = useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer: { ...confirmer, running: confirmer.running || resume.continuing }, ingest });
   // The export of the open scheme. It only reads. The bundle stays in memory until the download starts.
   const exporter = useExport({ session, fetch, onSessionEnded });
+  // The answer sets of the open scheme (slice 13 Task 37). They stay in its React state only. It writes nothing.
+  const generator = useGenerator({ session, fetch, onSessionEnded, scheme: scheme.openChoice(), openId: scheme.openCount() });
   // The import of a bundle (slice 7 Task 6). The files stay in its React state only. It is offered only in a
   // session that can write, with no scheme open.
   const importer = useImport();
@@ -727,6 +733,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     if (importer.state.status !== "empty") return CHAT_OPEN_TEXT.bundle;
     const held = unsentText();
     if (held) return held;
+    if (generator.state.status === "ready" && generator.state.run !== null) return CHAT_OPEN_TEXT.answerSets;
     if (cases.openCase) return CHAT_OPEN_TEXT.openCase;
     if (ingest.state.kind !== "empty") return ingest.state.submission === null ? CHAT_OPEN_TEXT.form : CHAT_OPEN_TEXT.submission;
     if (subjectSchemeId !== undefined && endorsementLoader.stateFor(subjectSchemeId).status !== "idle") return CHAT_OPEN_TEXT.endorsements;
@@ -1022,6 +1029,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
           loop.showExport();
         }
       : undefined;
+  const onSynthetic =
+    compareSchemeId !== undefined
+      ? () => {
+          if (compareOff) return;
+          setFinding(false);
+          loop.showSynthetic();
+        }
+      : undefined;
   // What a tool of the chat can use at the moment of its call: the hooks and the controls of the last render.
   chatPage.current = {
     environment,
@@ -1246,6 +1261,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         }
       />
     );
+  } else if (view.kind === "synthetic" && scheme.subject) {
+    context = <ContextPart context={{ sources: [], notRead: [TEXT.synthetic] }} />;
+    const { schemeId, name, version } = scheme.subject;
+    proposal = <GeneratorPanel key={schemeId} name={name || `scheme ${schemeId}`} version={version} environment={environment} generator={generator} />;
   } else if (view.kind === "usage") {
     // The usage page has no proposal. Its rows stay in the page, and go when the person leaves the view.
     context = <ContextPart context={{ sources: [], notRead: [TEXT.usage] }} />;
@@ -1561,6 +1580,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         compareOff={compareOff}
         onSubmission={onSubmission}
         onExport={onExport}
+        onSynthetic={onSynthetic}
         onLoadEndorsements={onLoadEndorsements}
         loadEndorsementsOff={endorsementEntry === "off"}
         onImport={onImport}

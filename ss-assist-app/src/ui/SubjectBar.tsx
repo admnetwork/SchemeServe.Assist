@@ -34,6 +34,8 @@ export type SubjectBarProps = {
   onSubmission?: () => void;
   // Opens the export panel of the open scheme. Absent when no scheme is open. compareOff turns it off too.
   onExport?: () => void;
+  // Opens the generator of answer sets of the open scheme (slice 13 Task 37). compareOff turns it off too.
+  onSynthetic?: () => void;
   // Opens the endorsement load of the open scheme (slice 11 Task 3). Give it only in a session that can write.
   onLoadEndorsements?: () => void;
   // True while another run is in progress. Load endorsements is then off.
@@ -63,7 +65,7 @@ export type SubjectBarProps = {
 };
 
 export function SubjectBar(props: SubjectBarProps) {
-  const { session, fetch, subject, subjectFailed, openCase, onShowCase, showCaseOff = false, onOpen, onVersion, onCompare, compareOff = false, onSubmission, onExport, onLoadEndorsements, loadEndorsementsOff = false, onImport, importOff = false, onStart, startOff = false, findOff = false, onUsage, usageOff = false, onSessionEnded } =
+  const { session, fetch, subject, subjectFailed, openCase, onShowCase, showCaseOff = false, onOpen, onVersion, onCompare, compareOff = false, onSubmission, onExport, onSynthetic, onLoadEndorsements, loadEndorsementsOff = false, onImport, importOff = false, onStart, startOff = false, findOff = false, onUsage, usageOff = false, onSessionEnded } =
     props;
   const [ownFinding, setOwnFinding] = useState(false);
   const controlled = props.finding !== undefined && props.onFinding !== undefined;
@@ -111,6 +113,11 @@ export function SubjectBar(props: SubjectBarProps) {
         {subject && onExport && (
           <button type="button" className="small-button" disabled={compareOff} aria-disabled={compareOff} onClick={onExport}>
             Export
+          </button>
+        )}
+        {subject && onSynthetic && (
+          <button type="button" className="small-button" disabled={compareOff} aria-disabled={compareOff} onClick={onSynthetic}>
+            Make answer sets
           </button>
         )}
         {subject && onLoadEndorsements && (

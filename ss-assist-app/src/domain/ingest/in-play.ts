@@ -1,4 +1,5 @@
 import type { DisplayTriggerAction, Question, QuestionSet, Rule } from "../question-set/types";
+import { lastOfEach } from "../last-of-each";
 import { matchAnswer, upper as fold } from "./rule-match";
 import { pageInScope, quoteScope, type QuoteScope, type QuoteType, type ScopedQuestion } from "./set-behaviour";
 
@@ -510,17 +511,11 @@ type AnswerSource = Readonly<Record<string, string>> | readonly (readonly [strin
 // with no regard to case (QuoteApi/Models/Answers.cs:43-68), so a later name that differs only in case replaces the
 // earlier name, and the record keeps the later spelling. Then a trigger reads the later value.
 export function foldedAnswers(...sources: AnswerSource[]): Record<string, string> {
-  const byKey = new Map<string, [string, string]>();
-  for (const source of sources) {
-    if (source === undefined) continue;
-    const entries = Array.isArray(source) ? (source as readonly (readonly [string, string])[]) : Object.entries(source);
-    for (const [name, value] of entries) {
-      const key = fold(name);
-      byKey.delete(key);
-      byKey.set(key, [name, value]);
-    }
-  }
-  return Object.fromEntries(byKey.values());
+  const entries = sources.flatMap((source) => {
+    if (source === undefined) return [];
+    return Array.isArray(source) ? (source as readonly (readonly [string, string])[]) : Object.entries(source);
+  });
+  return Object.fromEntries(lastOfEach(entries.map((entry) => [fold(entry[0]), entry] as const)));
 }
 
 type Evaluated = {

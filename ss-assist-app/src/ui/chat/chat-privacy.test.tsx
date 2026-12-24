@@ -254,7 +254,7 @@ describe("the scheme tools", () => {
     // Each scheme read of this server holds the name of the client.
     const name = "Exampleton marine for Priya";
     const calls = CHAT_TOOLS.map((tool, n) => {
-      const values: Record<string, unknown> = { text: "Exampleton", schemeId: 66, version: "saved" };
+      const values: Record<string, unknown> = { text: "Exampleton", schemeId: 66, version: "saved", outcome: "clean" };
       return callOf(`c${n}`, tool.name, Object.fromEntries(((tool.schema.required ?? []) as string[]).map((field) => [field, values[field]])));
     });
     const base = server();

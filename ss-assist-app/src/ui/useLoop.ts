@@ -112,7 +112,9 @@ export type LoopView =
   // The endorsement load of the open scheme, slice 11 Task 3. Only in a session that can write. useEndorsementLoad holds it.
   | { kind: "endorsement-load" }
   // The usage page, slice 14 Task 16. For an AdmSuperUser, with or without a scheme. useUsageReport holds its rows.
-  | { kind: "usage" };
+  | { kind: "usage" }
+  // The generator of answer sets of the open scheme (slice 13 Task 37). It has no proposal. useGenerator holds the sets.
+  | { kind: "synthetic" };
 
 type Outcome =
   | { kind: "proposal"; proposal: Proposal; sources: Source[]; ready: boolean }
@@ -519,6 +521,14 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     return true;
   }, []);
 
+  // The generator panel takes the proposal column, as for showExport. It returns false when it does nothing.
+  const showSynthetic = useCallback((): boolean => {
+    if (!mounted.current || running.current || viewRef.current.kind === "running") return false;
+    viewToken.current += 1;
+    setView({ kind: "synthetic" });
+    return true;
+  }, []);
+
   // "Start" in the subject bar: the start cards take the proposal column again. While any loop runs, the panel stays,
   // as for showImport. It returns false when it does nothing. The proposals of the session stay.
   const showStart = useCallback((): boolean => {
@@ -556,6 +566,7 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     showBuild,
     showEndorsementLoad,
     showUsage,
+    showSynthetic,
     showStart,
   };
 }

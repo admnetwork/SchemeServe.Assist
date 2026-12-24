@@ -163,6 +163,7 @@ const CALLS: Record<string, unknown> = {
   open_panel: { panel: "export" },
   test_rules: {},
   compare_versions: {},
+  make_answer_sets: { outcome: "clean" },
 };
 // The page has the open scheme and the submission in memory, so these tools read nothing.
 const NO_READ: ReadonlySet<string> = new Set(["read_open_scheme", "read_submission", "read_submission_facts"]);

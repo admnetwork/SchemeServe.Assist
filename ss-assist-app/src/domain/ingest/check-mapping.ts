@@ -1243,6 +1243,11 @@ function withMessage(issue: Draft): MappingIssue {
   return { ...issue, message: messageOf(issue) };
 }
 
+// The set with no item of the list. The same set comes back when it holds none of them.
+function without<T>(items: Set<T>, out: readonly T[]): Set<T> {
+  return out.some((item) => items.has(item)) ? new Set([...items].filter((item) => !out.includes(item))) : items;
+}
+
 // Run every check of the evidence contract on a mapping. The submission is the text that each quote must be in.
 export function checkMapping(mapping: Mapping, submission: string, set: QuestionSet, quoteType: QuoteType, options: CheckOptions = {}): CheckedMapping {
   const issues: Draft[] = [];
@@ -1599,10 +1604,10 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   let pass = evaluate(hidden);
   const seen = new Set<string>([hiddenKey(hidden)]);
   for (;;) {
-    const next = new Set(hidden);
+    let next = new Set(hidden);
     for (const { target, answers: produced } of targets) {
       const owner = fold(target.owner);
-      if (pass.shown.has(owner) || pass.maybe.has(owner)) for (const answer of produced) next.delete(answer);
+      if (pass.shown.has(owner) || pass.maybe.has(owner)) next = without(next, produced);
       else if (findGate(set, target, pass.given, pass.shown, pass.maybe, columnParents) === null) for (const answer of produced) next.add(answer);
     }
     const key = hiddenKey(next);
@@ -1620,7 +1625,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     const isHidden = produced.some((answer) => hidden.has(answer));
     if (pass.shown.has(owner) || pass.maybe.has(owner)) {
       if (isHidden || pass.maybe.has(owner)) placed.push({ kind: "in-play-unknown", factId, blocking: false, name: target.owner });
-      for (const answer of produced) hidden.delete(answer);
+      hidden = without(hidden, produced);
       continue;
     }
     const gate = isHidden ? null : findGate(set, target, pass.given, pass.shown, pass.maybe, columnParents);

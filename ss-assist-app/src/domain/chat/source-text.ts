@@ -9,7 +9,7 @@ const CLOSE = "</source-data>";
 
 // from is where the data comes from. source and note are fixed texts and counts from code. data holds the values of the record. scheme is the scheme of the
 // data. Its name is source text, so it goes between the marks too.
-export type SourceText = Readonly<{ source: string; environment: EnvironmentName; note: string; scheme?: OpenScheme; from?: "SchemeServe" | "the submission"; data: Readonly<Record<string, unknown>> }>;
+export type SourceText = Readonly<{ source: string; environment: EnvironmentName; note: string; scheme?: OpenScheme; from?: "SchemeServe" | "the submission" | "the answer generator of Assist, with names from the scheme"; data: Readonly<Record<string, unknown>> }>;
 
 export const schemeData = ({ schemeId, name, version }: OpenScheme): OpenScheme => ({ schemeId, name, version });
 

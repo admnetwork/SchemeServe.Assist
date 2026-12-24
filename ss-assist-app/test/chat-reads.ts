@@ -31,7 +31,7 @@ export const NO_VIEWS: ChatViews = { openScheme: async () => true, showRules: no
 
 export function portsWith(reads: Partial<ChatReads>): ChatPorts {
   // A tag strip that is enough for the made-up texts. The page uses plainText of src/ui.
-  return { reads: { ...NO_READS, ...reads }, views: NO_VIEWS, plainText: (html) => html.replace(/<[^>]*>/g, "").trim() };
+  return { reads: { ...NO_READS, ...reads }, views: NO_VIEWS, plainText: (html) => html.replace(/<[^>]*>/g, "").trim(), work: { now: () => 0, pause: async () => undefined, stopped: () => false, today: () => "2026-12-24" } };
 }
 
 export const answers = <T>(data: T) => async () => ({ ok: true, data }) as const;

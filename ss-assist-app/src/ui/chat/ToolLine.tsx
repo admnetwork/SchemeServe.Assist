@@ -32,6 +32,7 @@ const LABELS: Readonly<Record<string, string>> = {
   open_panel: "Open a panel",
   test_rules: "Test the rules on the case",
   compare_versions: "Compare two versions",
+  make_answer_sets: "Make answer sets",
 };
 
 // With "Hide personal data", the line shows the real values, and the model has labels.

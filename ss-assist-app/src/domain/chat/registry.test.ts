@@ -2,7 +2,7 @@ import { QUESTION_SET_FIELDS } from "../question-set/parse";
 import { FIELD_USE, LEFT_OUT } from "./tools/question-set";
 import { describe, expect, it } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
-import { NO_READS, NO_VIEWS } from "../../../test/chat-reads";
+import { NO_READS, NO_VIEWS, portsWith } from "../../../test/chat-reads";
 import { CHAT_TOOLS, runCall, toolDefinitions } from "./registry";
 import type { AnyChatTool, ChatReads, ChatState, ChatViews, FoundSchemes, OpenScheme, ReadResult, ToolCall } from "./tool";
 
@@ -37,7 +37,7 @@ function ports(options: { found?: ReadResult<FoundSchemes>; scheme?: ReadResult<
       return options.opens ?? true;
     },
   };
-  return { ports: { reads, views, plainText: (html: string) => html }, used };
+  return { ports: { reads, views, plainText: (html: string) => html, work: portsWith({}).work }, used };
 }
 
 // The JSON between the marks of a source text.
@@ -76,6 +76,7 @@ describe("the registry", () => {
       ["open_panel", "view"],
       ["test_rules", "work"],
       ["compare_versions", "work"],
+      ["make_answer_sets", "generate"],
     ]);
   });
 
@@ -214,7 +215,7 @@ it("marks each tool with an argument in an address", () => {
 describe("the source of the open scheme", () => {
   const scheme = { schemeId: 12, name: "Synthetic motor", version: "saved" } as const;
   const off: ChatState = { environment: "dev", scheme, shares: { scheme: 0, case: 1, submission: 2 } };
-  const args: Record<string, unknown> = { find_scheme: { text: "motor" }, open_scheme: { schemeId: 12 }, search_scheme: { text: "roof" }, show_rule: { ruleId: 5010 }, compare_insurers: { left: 41, right: 42 }, show_insurer_change: { mode: "run-off", insurer: 41 }, compare_schemes: { schemeId: 66 }, search_clients: { text: "made-up" }, open_case: { caseId: 620001 }, open_panel: { panel: "export" } };
+  const args: Record<string, unknown> = { find_scheme: { text: "motor" }, open_scheme: { schemeId: 12 }, search_scheme: { text: "roof" }, show_rule: { ruleId: 5010 }, compare_insurers: { left: 41, right: 42 }, show_insurer_change: { mode: "run-off", insurer: 41 }, compare_schemes: { schemeId: 66 }, search_clients: { text: "made-up" }, open_case: { caseId: 620001 }, open_panel: { panel: "export" }, make_answer_sets: { outcome: "clean" } };
 
   it.each(CHAT_TOOLS.filter((tool) => tool.source === "scheme").map(({ name }) => name))("stops %s when it is off, with no name, id, or version", async (name) => {
     const { ports: given, used } = ports();

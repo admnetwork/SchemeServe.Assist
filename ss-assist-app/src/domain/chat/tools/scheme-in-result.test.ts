@@ -22,16 +22,19 @@ const READS: Partial<ChatReads> = {
 const EMPTY: Partial<ChatReads> = { ...READS, loadRules: answers(rulesOf([])), listEndorsements: answers({ items: [], reported: 0 }), listRatings: answers([]) };
 const BROKEN = Object.fromEntries(Object.keys(READS).map((name) => [name, fails("http", 500)])) as Partial<ChatReads>;
 const ITEM: Record<string, unknown> = { read_rules: { ruleId: 5010 }, read_endorsements: { endorsementId: 1 }, read_lookups: { lookupId: 71 }, read_ratings: { ratingId: 901 }, read_checks: { checkId: "missing-reference" } };
-const OF_SCHEME = CHAT_TOOLS.filter((tool) => tool.source === "scheme" && tool.class === "read" && tool.blocked({ environment: "dev" }) !== "").map(({ name }) => name);
+// The arguments that a tool needs.
+const ARGS: Record<string, object> = { search_scheme: { text: "roof" }, make_answer_sets: { outcome: "clean" } };
+const OF_SCHEME = CHAT_TOOLS.filter((tool) => tool.source === "scheme" && (tool.class === "read" || tool.class === "generate") && tool.blocked({ environment: "dev" }) !== "").map(({ name }) => name);
 
 describe("the scheme in a result", () => {
   it("is a rule for each tool that needs an open scheme", () => {
-    expect(OF_SCHEME).toEqual(["read_question_set", "search_scheme", "read_rules", "read_endorsements", "read_lookups", "read_ratings", "read_checks"]);
+    expect(OF_SCHEME).toEqual(["read_question_set", "search_scheme", "read_rules", "read_endorsements", "read_lookups", "read_ratings", "read_checks", "make_answer_sets"]);
   });
 
   const cases = OF_SCHEME.flatMap((name) => {
-    const args = name === "search_scheme" ? { text: "roof" } : {};
-    const paged = name === "read_question_set" ? [] : ([["a page after the end", name === "read_checks" ? { checkId: "missing-reference", from: 99 } : { ...args, from: 99 }, READS, "refused"]] as const);
+    const args = ARGS[name] ?? {};
+    const last = name === "read_checks" ? { checkId: "missing-reference" } : name === "make_answer_sets" ? { ...args, set: 1 } : args;
+    const paged = name === "read_question_set" ? [] : ([["a page after the end", { ...last, from: 99 }, READS, "refused"]] as const);
     const one = ITEM[name] === undefined ? [] : ([["one item", ITEM[name], READS, "done"]] as const);
     return [["the first result", args, READS, "done"], ...one, ...paged, ["an empty source", args, EMPTY, "done"], ["a failed read", args, BROKEN, "failed"]].map((item) => [name, ...item]);
   }) as [string, string, unknown, Partial<ChatReads>, string][];
@@ -78,7 +81,7 @@ describe("a scheme that opens now", () => {
   });
 
   it.each(OF_SCHEME)("%s says that the scheme is not open yet", async (name) => {
-    const outcome = await runCall(callFor(name, name === "search_scheme" ? { text: "roof" } : {}), OPENING, portsWith(READS));
+    const outcome = await runCall(callFor(name, ARGS[name] ?? {}), OPENING, portsWith(READS));
     expect(outcome).toMatchObject({ state: "refused", line: "A scheme opens now. Wait until it is open." });
   });
 });

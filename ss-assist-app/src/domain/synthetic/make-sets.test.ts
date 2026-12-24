@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { answers, fails, portsWith, rulesOf } from "../../../test/chat-reads";
 import { answerIs, formulaIs, REFER, schemeRule, smallSet } from "../../../test/outcome-scheme";
 import { MAX_SETS, makeSets, readGenerator, requestProblem, type SetRequest } from "./make-sets";
+import type { GeneratedAnswers } from "./answers";
 import { blockerText, reasonsOf } from "./outcome-words";
 
 // All names, values, and ids are made up.
@@ -84,7 +85,7 @@ describe("requestProblem", () => {
 });
 
 describe("the words", () => {
-  const base = { verdict: "invalid", answers: [], blank: [], unfilled: [], fixedIssues: [], fixedNotes: [], failures: [], stable: true, stop: null, passes: 1, changing: [] } as const;
+  const base: GeneratedAnswers = { verdict: "invalid", answers: [], blank: [], unfilled: [], fixedIssues: [], fixedNotes: [], failures: [], stable: true, stop: null, passes: 1, changing: [] };
 
   it("gives each reason of a verdict one time", () => {
     const reasons = reasonsOf({

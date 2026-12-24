@@ -186,10 +186,10 @@ export class Steer {
 
   // The answers with the changes, as the case of the rule test reads them.
   private facts(answers: readonly QuoteAnswer[], steering: Steering) {
-    const changed = new Map(answers.map((answer) => [upper(answer.questionName), answer]));
+    let changed = new Map(answers.map((answer) => [upper(answer.questionName), answer]));
     for (const [table, count] of steering.rows) {
       const prefix = upper(`${table}_`);
-      for (const name of [...changed.keys()]) if (name.startsWith(prefix) && Number(/_ROW#(\d+)$/.exec(name)?.[1] ?? -1) >= count) changed.delete(name);
+      changed = new Map([...changed].filter(([name]) => !name.startsWith(prefix) || Number(/_ROW#(\d+)$/.exec(name)?.[1] ?? -1) < count));
       // One empty cell makes the last row, so that the case has the count.
       const last = `${table}_Steer_Row#${count - 1}`;
       changed.set(upper(last), { questionName: last, value: "" });
