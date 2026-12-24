@@ -1203,7 +1203,7 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 
 **The button of Task 17:** The button that mapped the text as it is does not stay with "Hide personal data". The reason: one choice must mean the same in the panel and in the chat. The rule is `needsCleanCopy` in `src/ui/ingest/clean-rule.ts`. A change of that one function brings the old button back.
 
-**Evaluation:** `eval/e3/clean.test.ts` proves the restore step with no model. On the nine submissions of E3, code puts each of the 22 changed answers back, with none wrong and none open. `pnpm eval:e3 --clean yes` compares a mapping of the clean copies with a normal E3 run. `--score` gives the saved replies a new score with no model call. That run is open. See `eval/e3/README.md`.
+**Evaluation:** `eval/e3/clean.test.ts` proves the restore step with no model. On the nine submissions of E3, code puts each of the 22 changed answers back, with none wrong and none open. `pnpm eval:e3 --clean yes` compares a mapping of the clean copies with a normal E3 run. `--score` gives the saved replies a new score with no model call. The three runs of each kind on 2026-12-24 show no clear loss: 353 to 357 of 365 with a clean copy, and 355 to 358 with the real text. See [model results](../../model-results.md#e3-with-a-clean-copy-slice-13-task-44-2026-12-24).
 
 **Open point: answers that the quote does not prove.** The check accepts these answers with no decision. They also occur with the real text, so they are not part of Task 44:
 - A quote with two boxes, such as "Alarm [x] Yes [ ] No", and the answer "No".

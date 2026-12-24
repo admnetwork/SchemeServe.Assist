@@ -44,6 +44,7 @@ timestamp: 2026-12-24T00:00:00Z
 - [The search of personal data: 2026-12-24](#the-search-of-personal-data-2026-12-24)
 - [E6 through the chat (slice 13 Task 17): 2026-12-24](#e6-through-the-chat-slice-13-task-17-2026-12-24)
 - [E7, the whole chat set (slice 13 Task 18): 2026-12-24](#e7-the-whole-chat-set-slice-13-task-18-2026-12-24)
+- [E3 with a clean copy (slice 13 Task 44): 2026-12-24](#e3-with-a-clean-copy-slice-13-task-44-2026-12-24)
 
 ## How to read this page
 
@@ -1549,3 +1550,25 @@ So a person must read a letter before it goes out, and check a general remark on
 Assist reads a rule for "Any insurer" as a rule that runs for each named insurer. The rules engine is not in Core, so no source there proves it.
 
 The raw results and the verdicts are in the folders `2026-12-24-e7-full-1`, `2026-12-24-e7-full-2`, and `2026-12-24-e7-short-1`.
+
+## E3 with a clean copy (slice 13 Task 44): 2026-12-24
+
+With "Hide personal data", the model maps a clean copy with made-up personal data. Code then puts the real values back. This comparison asks if the mapping gets worse. It uses the nine submissions of E3, GLM 5.3, and the effort `high`, with three runs of each kind.
+
+| Run | Destination and value right | Misfits clarified | Misfits guessed | Answers with no offered value |
+|-----|-----------------------------|-------------------|-----------------|-------------------------------|
+| Clean copy 1 | 353 of 365 | 16 of 18 | 2 | 9 |
+| Clean copy 2 | 355 of 365 | 16 of 18 | 2 | 8 |
+| Clean copy 3 | 357 of 365 | 17 of 18 | 1 | 9 |
+| Real text 1 | 355 of 365 | 15 of 18 | 3 | Not in use |
+| Real text 2 | 355 of 365 | 18 of 18 | 0 | Not in use |
+| Real text 3 | 358 of 365 | 15 of 18 | 3 | Not in use |
+
+- The worst run is 353 with a clean copy, and 355 with the real text. The runs of one kind differ by 3 or 4, so this set shows no clear loss.
+- Code put back each value that it changed. No answer stayed open for this reason.
+- 8 or 9 answers of each clean run have a value that the quote does not prove. If the check opens one, the person enters the answer. The score counts the value of the model there, as it does for the real text.
+- The submissions are made up, and each one has few personal values. A real submission can have more.
+- The first copy of `e3-s3` was wrong: the runner put a name in place of each "Yes". The table uses new replies for that case. The product did not have this fault.
+- Some calls ended with "unavailable". The runner asked for them again.
+
+The replies are from `85d0c86a`, and `e3-s3` of the clean runs is from `491fa6dd`. The scores are from `491fa6dd` with main. The folders start with `2026-12-24-e3b-`.
