@@ -12,18 +12,23 @@ import type { InternalReason } from "./types";
 // review R1). A type or a name that has no decision here is "unknown", and the fact is then internal.
 
 // What a question holds.
-// - figure: a premium, a rate, a fee, commission, or tax, or the question has a charge.
+// - figure: a premium, a rate, a fee, commission, or tax, or the amount of a charge.
+// - priced: the answer changes the price, because the question has a charge, or its name has the word load or discount. A rule that
+//   sets it sets the price. A rule that only tests it, such as "refer when there are more than 3 rows", shows no figure.
 // - amount: an amount of money or a percentage that a person gives, such as a sum insured.
 // - plain: each other answer.
-type Holds = "figure" | "amount" | "plain";
+type Holds = "figure" | "priced" | "amount" | "plain";
 type Reason = Extract<InternalReason, "commercial" | "unknown">;
 
-const RANK: Readonly<Record<Holds, number>> = { plain: 0, amount: 1, figure: 2 };
+const RANK: Readonly<Record<Holds, number>> = { plain: 0, amount: 1, priced: 2, figure: 3 };
 
 // The words of a name, such as Minimum and Premium in MinimumPremium. A set can keep a figure in a Text question, so the type
 // alone does not find it. A name with such a word that is not a figure makes the item internal, and that is the safe side.
-const FIGURE_WORDS: ReadonlySet<string> = new Set(["premium", "premiums", "rate", "rates", "fee", "fees", "commission", "commissions", "tax", "ipt", "load", "loads", "loading", "loadings", "discount", "discounts"]);
-const namesFigure = (name: string): boolean => name.split(/[^A-Za-z]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/).some((word) => FIGURE_WORDS.has(word.toLowerCase()));
+// Only a whole word counts, so Corporate and RateableValue have no such word.
+const FIGURE_WORDS: ReadonlySet<string> = new Set(["premium", "premiums", "rate", "rates", "fee", "fees", "commission", "commissions", "tax", "taxes", "ipt"]);
+// These are also normal words of a risk, such as LoadBearingWalls and LoadingBay.
+const PRICED_WORDS: ReadonlySet<string> = new Set(["load", "loads", "loading", "loadings", "discount", "discounts"]);
+const hasWord = (name: string, words: ReadonlySet<string>): boolean => name.split(/[^A-Za-z]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/).some((word) => words.has(word.toLowerCase()));
 
 const AMOUNT_TYPES: ReadonlySet<string> = new Set(["Money", "Percentage", "PercentageOfCover"]);
 // A type that is not in the list of Core (question-set/control-types.ts), so ratingFigureNames does not have it.
@@ -33,7 +38,9 @@ const FIGURE_TYPES: ReadonlySet<string> = new Set(["TableLoad", "TableDiscount"]
 const keyOf = (name: string): string => name.trim().replace(/_Row#?\d+(?=_|$)/i, "").toLowerCase();
 
 export type FigureIndex = Readonly<{
-  // What the question or the column with the name holds. Undefined when the name is not in a set, or a set was not read.
+  // False when Assist did not read a set. A question can then be a figure in that set.
+  isWhole: boolean;
+  // What the question or the column with the name holds. Undefined when the name is not in a set.
   of: (name: string) => Holds | undefined;
   // The same for a question with all its columns.
   ofTable: (name: string) => Holds | undefined;
@@ -55,7 +62,8 @@ export function figureIndex(sets: readonly (QuestionSet | null)[]): FigureIndex 
     if (set === null) continue;
     const ratingFigures = ratingFigureNames(set);
     const holdsOf = ({ controlType, group }: Pick<TableColumn, "controlType" | "group">, name: string, own: string | null): Holds => {
-      if (group === "Calculation" || FIGURE_TYPES.has(controlType ?? "") || ratingFigures.has(name.toLowerCase()) || namesFigure(own ?? "")) return "figure";
+      if (group === "Calculation" || FIGURE_TYPES.has(controlType ?? "") || ratingFigures.has(name.toLowerCase()) || hasWord(own ?? "", FIGURE_WORDS)) return "figure";
+      if (hasWord(own ?? "", PRICED_WORDS)) return "priced";
       return AMOUNT_TYPES.has(controlType ?? "") ? "amount" : "plain";
     };
     for (const { name, kind, owner, pageIndex, questionIndex, columnIndex } of buildNameIndex(set).entries) {
@@ -64,7 +72,8 @@ export function figureIndex(sets: readonly (QuestionSet | null)[]): FigureIndex 
       const column = columnIndex === null ? null : question.columns[columnIndex];
       const hasCharge = question.charges.length + question.modifiers.length > 0;
       const control = column ?? question;
-      const holds = page.isCalculationPage || hasCharge ? "figure" : holdsOf(control, kind === "composite" ? (owner ?? name) : name, control.formName);
+      const alone = page.isCalculationPage ? "figure" : holdsOf(control, kind === "composite" ? (owner ?? name) : name, control.formName);
+      const holds = hasCharge && RANK[alone] < RANK.priced ? "priced" : alone;
       add(names, name, holds);
       add(tables, question.formName ?? name, holds);
       if (kind === "column" && column?.formName) add(cells, column.formName, holds);
@@ -74,32 +83,28 @@ export function figureIndex(sets: readonly (QuestionSet | null)[]): FigureIndex 
     }
     for (const { formName } of set.riskGroups.flatMap(({ modifiers }) => modifiers)) if (formName) add(names, formName, "figure");
   }
-  const isWhole = !sets.includes(null);
-  const worst = (name: string, ...maps: ReadonlyMap<string, Holds>[]): Holds | undefined => {
-    const [found] = maps.flatMap((map) => map.get(keyOf(name)) ?? []).sort((a, b) => RANK[b] - RANK[a]);
-    return found === "figure" || isWhole ? found : undefined;
-  };
-  return { of: (name) => worst(name, names), ofTable: (name) => worst(name, names, tables), ofCell: (name) => worst(name, names, cells) };
+  const worst = (name: string, ...maps: ReadonlyMap<string, Holds>[]): Holds | undefined => maps.flatMap((map) => map.get(keyOf(name)) ?? []).sort((a, b) => RANK[b] - RANK[a])[0];
+  return { isWhole: !sets.includes(null), of: (name) => worst(name, names), ofTable: (name) => worst(name, names, tables), ofCell: (name) => worst(name, names, cells) };
 }
 
 // unknown is the stronger reason: Task 34 can show a commercial fact to its own insurer, and never an unknown one.
 export const strongest = (reasons: readonly (Reason | undefined)[]): Reason | undefined => (reasons.includes("unknown") ? "unknown" : reasons.find((reason) => reason !== undefined));
 
-// The reason for a test of a question. The amount that a person gives stays, because a rule such as "refer when the sum insured is
+// The reason for a test of a question that holds this. The amount that a person gives stays, because a rule such as "refer when the sum insured is
 // over 50,000" is not a price.
-const forTest = (holds: Holds | undefined): Reason | undefined => (holds === undefined ? "unknown" : holds === "figure" ? "commercial" : undefined);
+const forTest = (holds: Holds | undefined, { isWhole }: FigureIndex): Reason | undefined => (holds === "figure" ? "commercial" : holds === undefined || !isWhole ? "unknown" : undefined);
 
 function forReference(reference: Reference, figures: FigureIndex): Reason | undefined {
   switch (reference.kind) {
     case "answer":
     case "bare":
-      return forTest(figures.of(reference.name));
+      return forTest(figures.of(reference.name), figures);
     case "row":
-      return forTest(figures.of(`${reference.name}_${reference.column}`));
+      return forTest(figures.of(`${reference.name}_${reference.column}`), figures);
     case "matrix":
-      return reference.value === "Cover" ? forTest(figures.of(reference.name)) : "commercial";
+      return reference.value === "Cover" ? forTest(figures.of(reference.name), figures) : "commercial";
     case "record":
-      return namesFigure(reference.field) ? "commercial" : undefined;
+      return hasWord(reference.field, FIGURE_WORDS) ? "commercial" : undefined;
     default:
       return undefined;
   }
@@ -125,11 +130,11 @@ const parameterOf = ({ parameters }: RuleAction | RuleCondition, name: string): 
 // The types of condition that have a decision. Each other type is unknown.
 const CONDITIONS: ReadonlyMap<string, (condition: RuleCondition, figures: FigureIndex) => Reason | undefined> = new Map([
   ["Always Run", () => undefined],
-  ["Get Answer", (item, figures) => forTest(figures.of(parameterOf(item, "QuestionName")))],
-  ["Table Row Count", (item, figures) => forTest(figures.of(parameterOf(item, "QuestionName")))],
-  ...["Get Multipage Child (by name)", "Get Table Column (by name)"].map((type) => [type, (item: RuleCondition, figures: FigureIndex) => forTest(figures.of(`${parameterOf(item, "QuestionName")}_${parameterOf(item, "ColumnName")}`))] as const),
+  ["Get Answer", (item, figures) => forTest(figures.of(parameterOf(item, "QuestionName")), figures)],
+  ["Table Row Count", (item, figures) => forTest(figures.of(parameterOf(item, "QuestionName")), figures)],
+  ...["Get Multipage Child (by name)", "Get Table Column (by name)"].map((type) => [type, (item: RuleCondition, figures: FigureIndex) => forTest(figures.of(`${parameterOf(item, "QuestionName")}_${parameterOf(item, "ColumnName")}`), figures)] as const),
   // The base of the column index is not known, so each column of the table counts.
-  ...["Get Table Column", "Get Multipage"].map((type) => [type, (item: RuleCondition, figures: FigureIndex) => forTest(figures.ofTable(parameterOf(item, "QuestionName")))] as const),
+  ...["Get Table Column", "Get Multipage"].map((type) => [type, (item: RuleCondition, figures: FigureIndex) => forTest(figures.ofTable(parameterOf(item, "QuestionName")), figures)] as const),
   ["Formula", (item, figures) => forReferences(parameterOf(item, "FormulaOne"), figures)],
 ]);
 
@@ -145,7 +150,8 @@ const isFormula = (value: string): boolean => /\[[^\]]*\]|^\s*=|[*+]|\b(?:IF|MIN
 function forSet(question: string, value: string, figures: FigureIndex): Reason | undefined {
   if (isFormula(value)) return "commercial";
   const holds = figures.of(question);
-  if (holds === undefined || holds === "figure") return forTest(holds);
+  if (holds === "figure" || holds === "priced") return "commercial";
+  if (holds === undefined || !figures.isWhole) return "unknown";
   // An amount in another question: code cannot tell a price from a limit. 0 is no amount.
   const isAmount = holds === "amount" && /\d/.test(value) && Number(value) !== 0;
   return isAmount || hasMoneyAmount(value) ? "unknown" : undefined;
@@ -180,7 +186,7 @@ export function triggerReason(rules: readonly TriggerRule[], figures: FigureInde
     rules.map(({ testQuestionName, testParameterColumnIndex, testValue, testValueType }) => {
       if (testValue === HIDDEN_TRIGGER_VALUE) return undefined;
       const tested = testQuestionName === null ? undefined : testParameterColumnIndex ? figures.ofTable(testQuestionName) : figures.ofCell(testQuestionName);
-      return strongest([forTest(tested), testValueType === "Field" && testValue ? forTest(figures.ofCell(testValue)) : undefined]);
+      return strongest([forTest(tested, figures), testValueType === "Field" && testValue ? forTest(figures.ofCell(testValue), figures) : undefined]);
     }),
   );
 }
