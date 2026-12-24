@@ -265,13 +265,13 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** Spec [Tools](slice-13-chat-and-generation.md#tools) and [The injection boundary](slice-13-chat-and-generation.md#the-injection-boundary), points 1 to 5. Add `src/domain/chat/`: the `ChatTool` type, the registry, the argument checks, the pause rules, and the `ReadClient` type. The registry starts with two tools: find a scheme and open a scheme.
 
 **Acceptance criteria:**
-- [ ] The model gets a refusal that it can read for an unknown tool, an extra argument, or a wrong type. The same applies to an id outside the environment.
-- [ ] The loop pauses after 12 calls, and when the same call with the same arguments comes twice in a turn.
-- [ ] A test walks the imports of each tool and fails when one reaches a write function or a write route.
+- [x] The model gets a refusal that it can read for an unknown tool, an extra argument, or a wrong type. The same applies to an id outside the environment.
+- [x] The loop pauses after 12 calls, and when the same call with the same arguments comes twice in a turn.
+- [x] A test walks the imports of each tool and fails when one reaches a write function or a write route.
 
 **Verification:**
-- [ ] `src/domain/chat/*.test.ts` passes, and `node-free.test.ts` still passes.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `src/domain/chat/*.test.ts` passes, and `node-free.test.ts` still passes.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** None
 
@@ -309,6 +309,7 @@ H: 45 -> 46    47    48 (docs, last)
 - [ ] The Markdown shows paragraphs, lists, bold text, code, and tables only. An image, raw HTML, and a link show as plain text.
 - [ ] A typed "yes" beside an open proposal writes nothing.
 - [ ] A test proves that the chat opens a scheme with GET calls only. It takes no edit lock.
+- [ ] After Stop, or a new message during a pause, each tool call in the history has a result.
 
 **Verification:**
 - [ ] `useChat.test.tsx` and `Markdown.test.tsx` pass.
