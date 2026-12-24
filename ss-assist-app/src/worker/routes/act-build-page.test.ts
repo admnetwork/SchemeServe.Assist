@@ -64,8 +64,9 @@ const ADD_QUESTION = {
 
 const REPLY = { operations: [ADD_PAGE, ADD_QUESTION], notBuilt: "The section also holds a rule." };
 
-function reply(value: unknown): FakeAiStep {
-  return { reply: choicesReply(JSON.stringify(value)) };
+// The strict schema makes the model give "conditions" each time. The body of the route leaves out an empty list.
+function reply(value: object): FakeAiStep {
+  return { reply: choicesReply(JSON.stringify({ conditions: [], ...value })) };
 }
 
 async function build(env: Env, raw = body()): Promise<{ status: number; result: BuildPageReply }> {
@@ -135,6 +136,12 @@ describe("POST /apps/assist/api/act, task build-page", () => {
     expect(result.issues).toEqual([{ id: "act:build-page-empty", title: expect.any(String), reason: expect.any(String), blocking: true }]);
   });
 
+  it("returns a reply that gives only a condition, so that the browser builds or records it", async () => {
+    const value = { operations: [], conditions: [{ show: ["YearBuilt"], question: "ListedYN", test: "is", answers: ["Yes"] }], notBuilt: null };
+    const { env } = makeEnv([reply(value)]);
+    expect((await build(env)).result).toMatchObject({ reply: value, issues: [] });
+  });
+
   it("returns a reply that only adds the page with its reason, so that the browser records the reason", async () => {
     const value = { operations: [ADD_PAGE], notBuilt: "The section holds rules." };
     const { env } = makeEnv([reply(value)]);
@@ -143,6 +150,7 @@ describe("POST /apps/assist/api/act, task build-page", () => {
 
   it.each([
     ["no operations", { notBuilt: null }],
+    ["no conditions field", { ...REPLY, conditions: undefined }],
     ["an extra field", { ...REPLY, note: "x" }],
     ["an operation that is not a slice 2 change", { operations: [{ op: "add-trigger" }], notBuilt: null }],
     ["a slice 2 op that a build does not use", { operations: [{ op: "remove-question", formName: "ProposerName" }], notBuilt: null }],

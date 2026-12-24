@@ -62,7 +62,7 @@ describe("a condition on a question of a page", () => {
     expect(inPlay(moored, { MooredYN: "Yes" }).required).toContain("MooringName");
   });
 
-  it("clears the answer of a question that hides, and changes no question without a condition", () => {
+  it("sets Reset if hidden on the question, and changes no question without a condition", () => {
     expect(questionOf(moored, "MooringName")).toMatchObject({ required: true, resetIfHidden: true });
     expect(questionOf(moored, "MooredYN")).toMatchObject({ required: false, resetIfHidden: false });
   });
@@ -97,6 +97,45 @@ describe("a condition on a question of a page", () => {
     const least = number("at-least", "£2,500.50");
     expect(testsOf(least)).toEqual(["EngineNote: EnginePower GREATER_THAN 2500.50 Decimal", "EngineNote: EnginePower EQUAL 2500.50 Decimal"]);
     for (const [answer, shows] of [["", false], ["2500", false], ["2500.5", true], ["9000", true]] as const) expect(inPlay(least, { EnginePower: answer }).shown.includes("EngineNote"), answer).toBe(shows);
+  });
+
+  // Core reads no answer as 0, so each question must wait for the count.
+  it("shows numbered questions behind a count, one more for each number", () => {
+    const names = ["CrewNameA", "CrewNameB", "CrewNameC"];
+    const count = build(
+      [addQuestion("Page1", "CrewCount", { controlType: "Number" }), ...names.map((name) => addQuestion("Page1", name, { required: true }))],
+      ...names.map((name, index) => when("CrewCount", [String(index + 1)], [name], "at-least")),
+    );
+    for (const [answer, shown] of [["", 0], ["0", 0], ["1", 1], ["2", 2], ["3", 3], ["9", 3]] as const) {
+      const found = inPlay(count, { CrewCount: answer });
+      expect(found.shown.filter((name) => names.includes(name)), answer).toEqual(names.slice(0, shown));
+      expect(found.required.filter((name) => names.includes(name)), answer).toEqual(names.slice(0, shown));
+    }
+  });
+
+  it.each([
+    ["1,500", "1500"],
+    ["£1,234,567.50", "1234567.50"],
+    ["25%", "25"],
+  ])("reads the number %s", (answer, value) => {
+    expect(testsOf(build([addQuestion("Page1", "EnginePower", { controlType: "Money" }), addQuestion("Page1", "EngineNote")], when("EnginePower", [answer], ["EngineNote"])))).toEqual([`EngineNote: EnginePower EQUAL ${value} Decimal`]);
+  });
+
+  it("finds an option by its key when no value matches, and tests its value", () => {
+    const options = [{ key: "Steel hull", value: "steel" }, { key: "Wood hull", value: "wood" }];
+    const byKey = build([addQuestion("Page1", "HullKind", { controlType: "DropDown", options }), addQuestion("Page1", "HullNote")], when("HullKind", ["steel  hull"], ["HullNote"]));
+    expect(testsOf(byKey)).toEqual(["HullNote: HullKind EQUAL steel String"]);
+    // A value comes before a key.
+    const swapped = build([addQuestion("Page1", "HullKind", DROP("Wood")), addQuestion("Page1", "Other", { controlType: "DropDown", options: [{ key: "Wood", value: "Steel" }, { key: "Steel", value: "Wood" }] }), addQuestion("Page1", "HullNote")], when("Other", ["Wood"], ["HullNote"]));
+    expect(testsOf(swapped)).toEqual(["HullNote: Other EQUAL Wood String"]);
+  });
+
+  it("shows a question of an earlier section", () => {
+    const first = build(HULL);
+    const later = record(first, B, { operations: [addQuestion("Page1", "HullNote")], conditions: [when("MooredYN", ["Yes"], ["mooringname"])], notBuilt: null });
+    expect(conditionRecords(later)).toMatchObject([{ sectionId: B, target: "MooringName", state: "built" }]);
+    expect(inPlay(later, { MooredYN: "No" }).required).not.toContain("MooringName");
+    expect(inPlay(later, { MooredYN: "Yes" }).required).toContain("MooringName");
   });
 
   it("tests a question of an earlier section on another page, and finds a name in another case", () => {
@@ -140,6 +179,22 @@ describe("a condition on a table and its columns", () => {
     expect(inPlay(table(type), {}).required).toEqual([]);
   });
 
+  // Core never adds the row "_Row#0" of a TableControl (IVS:89-94), so it works out no condition for that row and does not
+  // check it. questionsInPlay gives that row, so it is no proof there. Row 1 is the first row that both read.
+  it("tests a column of a TableControl for a row after row 0", () => {
+    const { shown } = inPlay(table("TableControl"), { "Trailers_LockYN_Row#1": "Yes", "Trailers_LockYN_Row#2": "No" });
+    expect(shown).toContain("Trailers_LockType_Row#1");
+    expect(shown).not.toContain("Trailers_LockType_Row#2");
+  });
+
+  // With no row, Core tests the condition one time with no row number. A question outside the table can then be true.
+  it("makes a column of a TableControl optional when a question outside the table controls it", () => {
+    const outside = table("TableControl", "TowingYN");
+    expect(columnOf(outside, "Trailers", "LockType")).toMatchObject({ required: false, resetIfHidden: true });
+    expect(inPlay(outside, { TowingYN: "Yes" }).required).toEqual([]);
+    expect(columnOf(table("MultiPage", "TowingYN"), "Trailers", "LockType").required).toBe(true);
+  });
+
   it("takes the bare name of a column in the same table, for both ends of the condition", () => {
     const bare = build([addTable("Page1", "Trailers", [], { columns: [item("Make"), item("LockYN", { controlType: "YesNoDropDown" }), item("LockType")] })], when("LockYN", ["Yes"], ["LockType"]));
     expect(testsOf(bare)).toEqual(["Trailers_LockType: Trailers_LockYN EQUAL Yes String"]);
@@ -177,6 +232,7 @@ describe("a condition that Assist cannot build", () => {
     ...HULL,
     addQuestion("Page1", "HullKind", DROP("Steel", "Wood")),
     addQuestion("Page1", "HullNote"),
+    addQuestion("Page1", "Berths", { controlType: "DropDown", options: [{ key: "None", value: "" }, { key: "1", value: "1" }, { key: "3+", value: "3+" }] }),
     addQuestion("Page1", "EnginePower", { controlType: "Number" }),
     addQuestion("Page1", "RacingUse", { controlType: "CheckBox" }),
     addQuestion("Page1", "RenewalYN", { ...YES_NO, showOnFirstPremiumQuote: false }),
@@ -196,12 +252,17 @@ describe("a condition that Assist cannot build", () => {
     ["compares a choice as a number", when("HullKind", ["1"], SHOW, "more-than"), CONDITION_REASON.notNumber("HullKind")],
     ["compares a number with a word", when("EnginePower", ["many"], SHOW), CONDITION_REASON.number],
     ["compares a number with 0, which Core also reads for no answer", when("EnginePower", ["0"], SHOW), CONDITION_REASON.zero],
+    ["joins two numbers with a comma", when("EnginePower", ["1,2"], SHOW), CONDITION_REASON.number],
+    ["joins two numbers with a space", when("EnginePower", ["1 2"], SHOW), CONDITION_REASON.number],
+    ["compares the lowest number of a choice", when("Berths", ["3"], SHOW, "at-least"), CONDITION_REASON.notNumber("Berths")],
+    ["names an option that is empty", when("Berths", ["None"], SHOW), CONDITION_REASON.option("None", "Berths", ["1", "3+"])],
+    ["shows no question", when("MooredYN", ["Yes"], []), CONDITION_REASON.noTarget],
     ["compares a number with two limits", when("EnginePower", ["1", "2"], SHOW, "more-than"), CONDITION_REASON.number],
     ["tests a tick box that has no tick", when("RacingUse", ["No"], SHOW), CONDITION_REASON.tick],
     ["tests a question that is off for a quote type", when("RenewalYN", ["Yes"], SHOW), CONDITION_REASON.quoteTypes("RenewalYN")],
     ["tests a column of a TableControl from outside it", when("Trailers_LockYN", ["Yes"], SHOW), CONDITION_REASON.tableRow("Trailers_LockYN")],
     ["tests a column of another table", when("Crew_PaidYN", ["Yes"], ["Trailers_LockType"]), CONDITION_REASON.otherTable("Crew_PaidYN")],
-    ["shows a question that the section did not build", when("MooredYN", ["Yes"], ["Berth"]), CONDITION_REASON.target("Berth")],
+    ["shows a question that no section built", when("MooredYN", ["Yes"], ["Berth"]), CONDITION_REASON.target("Berth")],
   ])("builds the question and gives the reason when the condition %s", (_name, condition, reason) => {
     const made = build(BASE, condition);
     expect(reasonsOf(made)).toEqual([reason]);
@@ -210,6 +271,14 @@ describe("a condition that Assist cannot build", () => {
     const { shown, required } = inPlay(made, {});
     expect(shown).toContain("MooringName");
     if (condition.show === SHOW) expect(required).not.toContain("MooringName");
+  });
+
+  it("does not guess when two options of the base set have the key", () => {
+    const base = build([addQuestion("Page1", "Berths", DROP("1", "2"))]).set;
+    const page = base.questionPages.find(({ questionPageId }) => questionPageId === "Page1")!;
+    page.questions = page.questions.map((question) => (question.formName === "Berths" ? { ...question, options: question.options!.map((option) => ({ ...option, key: "Few" })) } : question));
+    const made = record(start(base), A, { operations: HULL, conditions: [when("Berths", ["Few"], SHOW)], notBuilt: null });
+    expect(reasonsOf(made)).toEqual([CONDITION_REASON.option("Few", "Berths", ["1", "2"])]);
   });
 
   it("builds each other condition of the section", () => {
@@ -231,6 +300,77 @@ describe("a condition that Assist cannot build", () => {
     expect(inPlay(made, {}).shown).toEqual(expect.arrayContaining(["OneYN", "TwoYN", "ThreeYN"]));
   });
 
+  // Core looks only at the record of the cell, not at its table (RES:114-121). So an old row answer of a hidden table still
+  // shows the question.
+  describe("on a column of a table that has its own condition", () => {
+    const TABLE = [addQuestion("Page1", "TowingYN", YES_NO), addTable("Page1", "Trailers", [], { columns: [item("Make"), item("LockYN", YES_NO), item("LockType")] }), addQuestion("Page1", "LockNote", { required: true })];
+    const WHOLE = when("TowingYN", ["Yes"], ["Trailers"]);
+    const NOTE = when("Trailers_LockYN", ["Yes"], ["LockNote"]);
+    const STALE = { TowingYN: "No", "Trailers_LockYN_Row#0": "Yes" };
+
+    it("does not build the condition, so the old answer of a hidden row stops no quote", () => {
+      const made = build(TABLE, WHOLE, NOTE, when("Trailers_LockYN", ["Yes"], ["Trailers_LockType"]));
+      expect(reasonsOf(made)).toEqual(["built", CONDITION_REASON.hiddenTable("Trailers"), "built"]);
+      expect(inPlay(made, STALE).required).toEqual([]);
+      expect(inPlay(made, STALE).shown).toContain("LockNote");
+    });
+
+    it("removes the condition when a later section gives the table its condition", () => {
+      const first = build(TABLE, NOTE);
+      expect(reasonsOf(first)).toEqual(["built"]);
+      const second = record(first, B, { operations: [addQuestion("Page1", "HullNote")], conditions: [WHOLE], notBuilt: null });
+      expect(reasonsOf(second)).toEqual([CONDITION_REASON.hiddenTable("Trailers"), "built"]);
+      expect(testsOf(second)).toEqual(["Trailers: TowingYN EQUAL Yes String"]);
+      expect(inPlay(second, STALE).required).toEqual([]);
+    });
+
+    it("does not build it on a table of the base set that has a trigger", () => {
+      const base = build(TABLE, WHOLE).set;
+      const made = record(start(base), A, { operations: [addQuestion("Page1", "HullNote")], conditions: [when("Trailers_LockYN", ["Yes"], ["HullNote"])], notBuilt: null });
+      expect(reasonsOf(made)).toEqual([CONDITION_REASON.hiddenTable("Trailers")]);
+    });
+
+    it("builds it when the condition of the table is not built, because the table then always shows", () => {
+      expect(reasonsOf(build(TABLE, when("Berth", ["Yes"], ["Trailers"]), NOTE))).toEqual([CONDITION_REASON.missing("Berth"), "built"]);
+    });
+  });
+
+  it("says if Assist knows the question of a condition that it did not build", () => {
+    const made = build(HULL, when("MooredYN", ["Yes"], ["MooringNme"]), when("Berth", ["Yes"], ["MooringName"]), when("MooredYN", ["Yes"], []));
+    expect(conditionRecords(made)).toMatchObject([{ target: "MooringNme", hasTarget: false }, { target: "MooringName", hasTarget: true }, { target: "", hasTarget: false }]);
+  });
+
+  it("does not guess when two earlier questions fit the name", () => {
+    const tables = ["Boats", "Cars"].map((name) => addTable("Page1", name, [], { columns: [item("Make"), item("LockType")] }));
+    const later = record(build([...HULL, ...tables]), B, { operations: [addQuestion("Page1", "HullNote")], conditions: [when("MooredYN", ["Yes"], ["LockType"])], notBuilt: null });
+    expect(reasonsOf(later)).toEqual([CONDITION_REASON.target("LockType")]);
+  });
+
+  it("does not take a question that a later section builds as the target", () => {
+    const first = build(HULL, when("MooredYN", ["Yes"], ["HullNote"]));
+    const second = record(first, B, { operations: [addQuestion("Page1", "HullNote", { required: true })], notBuilt: null });
+    expect(reasonsOf(second)).toEqual([CONDITION_REASON.target("HullNote")]);
+    expect(questionOf(second, "HullNote").required).toBe(true);
+  });
+
+  describe("in a reply with no change", () => {
+    const only = (condition: ConditionJson, notBuilt: string | null) => record(build(HULL), B, { operations: [], conditions: [condition], notBuilt });
+
+    it("builds the condition of an earlier question", () => {
+      const made = only(when("MooredYN", ["Yes"], ["MooringName"]), null);
+      expect(made.pages[0]!.sections[1]).toMatchObject({ state: "built", items: [], notBuilt: null });
+      expect(testsOf(made)).toEqual(["MooringName: MooredYN EQUAL Yes String"]);
+    });
+
+    it.each([["The section holds rules.", "The section holds rules."], [null, CONDITION_REASON.section]])("records the condition when no question has the name, with the reason %s", (notBuilt, reason) => {
+      const made = only(when("MooredYN", ["Yes"], ["Berth"]), notBuilt);
+      expect(made.pages[0]!.sections[1]).toMatchObject({ state: "not-built", reason });
+      expect(reasonsOf(made)).toEqual([CONDITION_REASON.target("Berth")]);
+      // The section can run again, and the record of the earlier run then goes.
+      expect(conditionRecords(record(made, B, { operations: [addQuestion("Page1", "HullNote")], notBuilt: null }))).toEqual([]);
+    });
+  });
+
   it("finds a loop through a table and its column", () => {
     const made = build([addQuestion("Page1", "CrewYN", YES_NO), addTable("Page1", "Crew", [], { columns: [item("Surname"), item("PaidYN", YES_NO)] })], when("CrewYN", ["Yes"], ["Crew"]), when("Crew_PaidYN", ["Yes"], ["CrewYN"]));
     expect(reasonsOf(made)).toEqual([CONDITION_REASON.loop, CONDITION_REASON.loop]);
@@ -243,6 +383,16 @@ describe("a condition that Assist cannot build", () => {
     expect(reasonsOf(second)).toEqual([CONDITION_REASON.sameName("MooredYN")]);
     expect(triggersOf(second)).toEqual([]);
     expect(questionOf(second, "MooringName")).toMatchObject({ required: false, resetIfHidden: false });
+  });
+
+  it("also looks for the name of the question on the pages of Core", () => {
+    const base = newSchemeSet();
+    const boats = build([addTable("Page1", "Boats", [], { columns: [item("Make"), item("MooredYN", YES_NO)] })]);
+    const page = base.questionPages.find(({ questionPageId }) => questionPageId === "PageCalculation") ?? { ...base.questionPages[0]!, questionPageId: "PageCalculation", questions: [], questionTriggers: [] };
+    const others = base.questionPages.filter(({ questionPageId }) => questionPageId !== "PageCalculation");
+    const set = { ...base, questionPages: [...others, { ...page, questions: [...page.questions, questionOf(boats, "Boats")] }] };
+    const made = record(start(set), A, { operations: HULL, conditions: [when("MooredYN", ["Yes"], ["MooringName"])], notBuilt: null });
+    expect(reasonsOf(made)).toEqual([CONDITION_REASON.sameName("MooredYN")]);
   });
 
   it("builds the condition when a later section adds its question", () => {
@@ -288,6 +438,11 @@ describe("the conditions of a reply", () => {
       const parsed = parseSectionReply(value);
       expect(parsed.ok && !("conditions" in parsed.reply)).toBe(true);
     }
+  });
+
+  it("refuses a reply of the model with no conditions field, because the conditions would be lost with no record", () => {
+    expect(parseSectionReply({ operations: HULL, notBuilt: null }, { needsConditions: true })).toMatchObject({ ok: false, issues: [{ path: "$.conditions" }] });
+    expect(parseSectionReply(reply([]), { needsConditions: true }).ok).toBe(true);
   });
 
   it.each([

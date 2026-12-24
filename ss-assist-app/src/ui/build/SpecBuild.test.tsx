@@ -404,6 +404,8 @@ describe("the review", () => {
       { show: ["MooringName"], question: "MooredYN", test: "is", answers: ["Yes"] },
       { show: ["EngineNote"], question: "EnginePower", test: "at-least", answers: ["50"] },
       { show: ["BerthNote"], question: "Berth", test: "is", answers: ["Yes"] },
+      { show: ["MooringNme"], question: "MooredYN", test: "is", answers: ["Yes"] },
+      { show: [], question: "MooredYN", test: "is", answers: ["No"] },
     ];
     const api = specAct({ section: ({ section: { title } }) => sectionReply(title === "1. Proposer" ? { operations, conditions, notBuilt: null } : REPLIES[title]) });
     const { imported } = await toBuild(api);
@@ -411,6 +413,9 @@ describe("the review", () => {
     const texts = (name: string) => within(screen.getByRole("list", { name })).getAllByRole("listitem").map((item) => item.textContent);
     expect(texts(SPEC_BUILD_TEXT.conditions)).toEqual([expect.stringMatching(/^MooringName shows when MooredYN is Yes\..*1\. Proposer/), expect.stringMatching(/^EngineNote shows when EnginePower is 50 or more\./)]);
     expect(texts(SPEC_BUILD_TEXT.openConditions)).toEqual([expect.stringMatching(/^BerthNote shows when Berth is Yes\..*no question "Berth".*1\. Proposer/)]);
+    // Assist cannot say that a question with an unknown name is optional.
+    expect(texts(SPEC_BUILD_TEXT.lostConditions)).toEqual([expect.stringMatching(/^MooringNme shows when MooredYN is Yes\..*1\. Proposer/), expect.stringMatching(/^A question shows when MooredYN is No\..*1\. Proposer/)]);
+    expect(SPEC_BUILD_TEXT.lostConditionsLead).toMatch(/required and must not be/);
     // The section itself says it too, beside its other open parts.
     expect(section("1. Proposer").getByText(/no question "Berth"/)).toBeTruthy();
     // A condition that is not built does not block the import.
