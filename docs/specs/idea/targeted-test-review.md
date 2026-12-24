@@ -46,6 +46,16 @@ Four of the five files in `jsdom-not-needed` parse HTML, so they do need jsdom. 
 
 The finder cannot see a mock that is the only thing tested, or an important behaviour with no test. Steps 3 and 4 cover those.
 
+## Results so far
+
+| Date | List | Places read | Gaps in the tests | Faults in the product |
+|---|---|---|---|---|
+| 2026-12-24 | `computed-expected`, batch 1 | 42 | 9 | 0 |
+
+A gap is a place where a break of the product function passed each related test. Batch 1 covered the writes, ids, ratings, usage figures, and refusal messages. Its gaps were the key of a rating strip, the codes of the import reasons, and the check of an answer against another section. The other six were refusal messages of a quote request. Each one now has a literal expected value, and each break now fails a test.
+
+The other 33 places were safe, and 26 of them have a break of the source as proof. The places of this list that nobody read are mostly in the evaluation tools and the prompt tests, where this pattern is normal. So the next list is `computed-table`.
+
 ## What to do next
 
 1. **Make the tests faster**. Part of this is complete (2026-12-24). See [Faster UI tests](../../testing-patterns.md#faster-ui-tests). What remains is to profile the 20 slowest UI files again.
