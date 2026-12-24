@@ -158,6 +158,87 @@ describe("the made-up people in the answers", () => {
   });
 });
 
+describe("values that can be real", () => {
+  const TEXTS = ["Company registration number", "VAT number", "Charity number", "National Insurance number", "FCA reference number", "Bank account number"];
+
+  it.each(TEXTS)("gives no digits alone for %s", (text) => {
+    const free = one(q("Q", "Text", { required: true, text }));
+    const digits = one(q("Q", "Text", { required: true, text }), [rule("Q", "REGEX", "String", "^[0-9]{8,10}$")]);
+    for (let seed = 0; seed < 20; seed += 1) {
+      expect(valueOf(run(free, { seed: String(seed) }))).toMatch(/^(Synthetic text|Test) \d+$/);
+      expect(run(digits, { seed: String(seed) })).toMatchObject({ answers: [], unfilled: [{ name: "Q", required: true, reason: "register-number" }] });
+    }
+    expect(run(one(q("Q", "Number", { required: true, text }))).unfilled).toEqual([expect.objectContaining({ reason: "register-number" })]);
+  });
+
+  it.each([
+    ["EQUAL", "desk@broker.test"],
+    ["MULTI_CONTAINS", "desk@broker.test|quotes@broker.test"],
+    ["CONTAINS", "0161 555 0199"],
+  ] as const)("reports a validator that demands a contact that can be real: %s", (type, value) => {
+    const result = run(one(q("Q", "Text", { required: true, text: "Reply to" }), [rule("Q", type, "String", value)]));
+    expect(result.answers).toEqual([]);
+    expect(result.unfilled).toEqual([expect.objectContaining({ name: "Q", reason: "real-contact" })]);
+  });
+
+  it.each(["Call 0161 555 0199", "Call +44 (0)161 555 0199", "Write to desk@broker.test"])("does not send the default text %s", (defaultValue) => {
+    const set = one(q("Q", "TextArea", { text: "Remarks", defaultValue }));
+    for (let seed = 0; seed < 20; seed += 1) expect(valueOf(run(set, { seed: String(seed) }))).toMatch(/^Synthetic text \d+$/);
+    expect(run(one(q("Q", "Hidden", { text: "Remarks", defaultValue }))).unfilled).toEqual([expect.objectContaining({ name: "Q", reason: "real-contact" })]);
+  });
+
+  it("refuses a fixed text with an email that can be real", () => {
+    const result = run(one(q("Q", "Text", { text: "Remarks" })), { fixed: { Q: "Write to desk@broker.test" } });
+    expect(result.fixedIssues).toEqual([expect.objectContaining({ name: "Q", problem: "not-valid" })]);
+  });
+});
+
+describe("text questions that ask for a known kind", () => {
+  it.each<[string, RegExp]>([
+    ["Date of birth", /^(19[5-9]\d|200[01])-\d{2}-\d{2}$/],
+    ["Contact number", /^01632 960\d{3}$/],
+    ["Sort code", /^00-00-00$/],
+  ])("gives %s", (text, form) => {
+    for (let seed = 0; seed < 20; seed += 1) expect(valueOf(run(one(q("Q", "Text", { text })), { seed: String(seed) }))).toMatch(form);
+  });
+});
+
+// The expected names below come from Core's code by hand, not from questionsInPlay:
+// - A rule of a column trigger reads the cell of the same row (RuleEvaluationService.cs:57-68).
+// - A rule on a column from outside the table matches when any row matches (:36-55).
+// - A question with no state of its own takes the state of its page and its table (ValidateSingleQuestion).
+describe("triggers on a row, with the result worked out by hand", () => {
+  const COLUMNS = [
+    col("Kind", "Radio", { required: true, options: options("House", "Shop") }),
+    col("Rooms", "Number", { required: true }),
+    col("Trade", "Text", { required: true }),
+    col("Note", "Text"),
+  ];
+  const set = (type: string) =>
+    setOf([
+      page("Page1", [q("T", type, { columns: COLUMNS }), q("Survey", "Text", { required: true })], [
+        show("T_Rooms", rule("T_Kind", "EQUAL", "String", "House")),
+        show("T_Trade", rule("T_Kind", "EQUAL", "String", "Shop")),
+        hide("T_Note", rule("T_Kind", "EQUAL", "String", "Shop")),
+        show("Survey", rule("T_Kind", "EQUAL", "String", "Shop")),
+      ]),
+    ]);
+  const names = (type: string, ...kinds: string[]) =>
+    run(set(type), { rows: { T: kinds.length }, fixed: Object.fromEntries(kinds.map((kind, row) => [`T_Kind_Row#${row}`, kind])) }).answers.map((answer) => answer.questionName);
+
+  it.each(["MultiPage", "TableControl"])("fills the columns of each row of a %s by the kind of that row", (type) => {
+    expect(names(type, "House", "Shop")).toEqual(["T_Kind_Row#0", "T_Kind_Row#1", "T_Rooms_Row#0", "T_Trade_Row#1", "T_Note_Row#0", "Survey"]);
+    expect(names(type, "House", "House")).toEqual(["T_Kind_Row#0", "T_Kind_Row#1", "T_Rooms_Row#0", "T_Rooms_Row#1", "T_Note_Row#0", "T_Note_Row#1"]);
+    expect(names(type, "Shop", "Shop", "House")).toEqual(["T_Kind_Row#0", "T_Kind_Row#1", "T_Kind_Row#2", "T_Rooms_Row#2", "T_Trade_Row#0", "T_Trade_Row#1", "T_Note_Row#2", "Survey"]);
+  });
+
+  it("names only the required column that Core asks for when a table has one row", () => {
+    // Core then checks the bare names. T_Kind has no answer, so the rules of T_Rooms and T_Trade are false.
+    const result = run(set("TableControl"), { rows: { T: 1 }, fixed: { "T_Kind_Row#0": "House" } });
+    expect(result.unfilled).toEqual([{ name: "T", required: true, reason: "too-few-rows", detail: "1 of 2: T_Kind" }]);
+  });
+});
+
 describe("the validators of a page", () => {
   it.each<[string, string, Rule[], (value: string) => boolean]>([
     ["a number range", "Number", [rule("Q", "GREATER_THAN", "Decimal", "5000"), rule("Q", "LESS_THAN", "Decimal", "5002")], (value) => value === "5001"],
@@ -196,6 +277,45 @@ describe("the validators of a page", () => {
   it("applies a validator that names a column without its table, as Core does", () => {
     const set = setOf([page("Page1", [q("T", "MultiPage", { columns: [col("Age", "Number", { required: true })] })], [], { validators: [validator(rule("Age", "GREATER_THAN", "Decimal", "900"))] })]);
     expect(Number(record(run(set, { rows: { T: 1 } }))["T_Age_Row#0"])).toBeGreaterThan(900);
+  });
+});
+
+describe("the page validators on the final answers", () => {
+  const fails = (name: string, ruleText: string) => ({ name, problem: "fails", rule: ruleText, detail: null });
+
+  it("fills the second address line when a validator needs it", () => {
+    const result = run(one(q("Q", "Address"), [rule("Q_AddressLine2", "NOT_EQUAL", "String", "")]));
+    expect(record(result).Q_AddressLine2).toMatch(/^Unit \d+$/);
+    expect(result.failures).toEqual([]);
+  });
+
+  it("reports a validator on the copy of the email", () => {
+    const result = run(one(q("Q", "Client.Email"), [rule("Q_ConfirmEmail", "NOT_CONTAINS", "String", "example")]));
+    expect(result.failures).toEqual([fails("Q_ConfirmEmail", "NOT_CONTAINS example")]);
+  });
+
+  it("reports a validator on a part that the generator does not fill", () => {
+    const result = run(one(q("Q", "DvlaLookup"), [rule("Q_Make", "NOT_EQUAL", "String", "")]));
+    expect(result.failures).toEqual([fails("Q_Make", "NOT_EQUAL")]);
+  });
+
+  it("reports each row of a column, and a rule that code cannot evaluate", () => {
+    const rules = [rule("T_C_Make", "NOT_EQUAL", "String", ""), rule("T_N", "EQUAL", "Field", "Other")];
+    const set = setOf([page("Page1", [q("T", "MultiPage", { columns: [col("C", "DvlaLookup"), col("N", "Text")] })], [], { validators: [validator(...rules)] })]);
+    const { failures } = run(set, { rows: { T: 2 }, fixed: { "T_N_Row#0": "a", "T_N_Row#1": "b" } });
+    expect(failures.map(({ name, problem }) => [name, problem])).toEqual([
+      ["T_C_Make_Row#0", "fails"],
+      ["T_C_Make_Row#1", "fails"],
+      ["T_N_Row#0", "not-read"],
+      ["T_N_Row#1", "not-read"],
+    ]);
+  });
+
+  it("does not report a question that its own trigger hides", () => {
+    const set = setOf([
+      page("Page1", [q("Gate", "Radio", { options: options("No") }), q("Q", "Text")], [show("Q", rule("Gate", "EQUAL", "String", "Yes"))], { validators: [validator(rule("Q", "NOT_EQUAL", "String", ""))] }),
+    ]);
+    expect(run(set).failures).toEqual([]);
   });
 });
 
@@ -317,9 +437,38 @@ describe("rows", () => {
     }
   });
 
-  it("takes the count of rows from the scenario, and adds the row of a fixed answer", () => {
+  it("takes the count of rows from the scenario", () => {
     expect(run(table("MultiPage"), { rows: { t: 3 } }).answers).toHaveLength(3);
-    expect(record(run(table("MultiPage"), { rows: { T: 1 }, fixed: { "T_Item_Row#1": "Lathe" } }))["T_Item_Row#1"]).toBe("Lathe");
+  });
+
+  it("adds the row of a fixed answer only when the scenario gives no count", () => {
+    const fixed = { "T_Item_Row#4": "Lathe" };
+    expect(run(table("MultiPage"), { fixed }).answers).toHaveLength(5);
+    const result = run(table("MultiPage"), { rows: { T: 1 }, fixed });
+    expect(result.answers).toHaveLength(1);
+    expect(result.fixedIssues).toEqual([{ name: "T_Item_Row#4", problem: "not-in-play", detail: "The scenario gives 1 for the count of rows of T." }]);
+  });
+
+  // Core checks the bare column name of a table with no row after row 0, and row 0 of each multi-page
+  // (InternalValidationServiceDataProcessor.cs, GetMultiRowIndexes and EvaluateValidation).
+  it.each([
+    ["TableControl", 0, 2],
+    ["TableControl", 1, 2],
+    ["MultiPage", 0, 1],
+  ])("reports a %s with %i rows and a required column", (type, count, needed) => {
+    const result = run(table(type), { rows: { T: count } });
+    expect(result.answers).toHaveLength(count);
+    expect(result.unfilled).toEqual([{ name: "T", required: true, reason: "too-few-rows", detail: `${count} of ${needed}: T_Item` }]);
+  });
+
+  it("reports a lookup column of a short table, also when it is optional, and no other optional column", () => {
+    const short = (type: string) => run(setOf([page("Page1", [q("T", "TableControl", { columns: [col("Item", type, { fileLookup: "9001" })] })])]), { rows: { T: 0 } }).unfilled;
+    expect(short("FileLookup")).toEqual([expect.objectContaining({ name: "T", reason: "too-few-rows" })]);
+    expect(short("Text")).toEqual([]);
+  });
+
+  it("reports a count for a table that the set does not have", () => {
+    expect(run(table("MultiPage"), { rows: { Other: 2 } }).fixedIssues).toEqual([{ name: "Other", problem: "unknown-question", detail: "The count of rows names no table." }]);
   });
 
   it("obeys the page limit of a multi-page", () => {

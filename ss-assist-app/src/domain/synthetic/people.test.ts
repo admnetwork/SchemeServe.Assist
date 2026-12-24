@@ -27,13 +27,13 @@ describe("the made-up people", () => {
     for (const email of ["a@example.com.test", "a@notexample.com", "a b@example.com", "@example.com", ""]) expect(isMadeUpEmail(email)).toBe(false);
   });
 
-  // The letters Q, V, and X are not used in the first position of a real postcode (NHS Data Dictionary, POSTCODE).
+  // No live area starts with Q or V. XX is a live area, and XM4 5HQ is the address of Santa, so X is not used.
   it("gives a postcode that has the form of Core and no real postcode area", () => {
     const core = /^(([a-z]{1,2}[0-9][0-9a-z]{0,1} {0,1}[0-9][a-z]{2})|(bfpo [0-9]{1,3}|eire|ire|ireland))$/i;
     for (const seed of SEEDS) {
       const { postcode } = madeUpPlace(seededRandom(seed));
       expect(postcode).toMatch(core);
-      expect(postcode).toMatch(/^[QVX][A-Z]\d \d[ABD-HJLNP-UW-Z]{2}$/);
+      expect(postcode).toMatch(/^[QV][A-Z]\d \d[ABD-HJLNP-UW-Z]{2}$/);
     }
   });
 });

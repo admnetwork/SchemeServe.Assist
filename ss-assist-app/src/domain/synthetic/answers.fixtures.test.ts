@@ -10,10 +10,12 @@ import { NO_CHOICES } from "../build/choices";
 import { lookupAnswers } from "../build/lookups";
 import { manualRows } from "../ingest/manual-rows";
 import { questionsInPlay } from "../ingest/in-play";
-import type { QuoteType } from "../ingest/set-behaviour";
+import { checkMapping } from "../ingest/check-mapping";
+import type { Destination, Disposition, Fact } from "../ingest/facts";
+import { quoteScope, type QuoteType } from "../ingest/set-behaviour";
 import type { QuestionSet } from "../question-set/types";
 import { parseQuoteRequest, requestIssues } from "../quote/quote-request";
-import { generateAnswers } from "./answers";
+import { generateAnswers, type GeneratedAnswers } from "./answers";
 
 // The property test of the generator: many seeds on each question set fixture.
 
@@ -39,6 +41,27 @@ const FIXTURES: Fixture[] = [
   acturis(ACTURIS_FIXTURES.commercialCombined),
 ];
 
+// The answers that checkMapping refuses, on the whole question set with its triggers.
+function refusedByIngestion(set: QuestionSet, { answers }: GeneratedAnswers, quoteType: QuoteType, lookups: Map<string, string[]>, now: Date) {
+  const scoped = quoteScope(set, quoteType).questions;
+  const sent = answers.filter((answer) => answer.value.trim() !== "");
+  const dispositions = sent.map(({ questionName, value }, index): Disposition => {
+    const [, base, row] = /^(.*?)(?:_Row#(\d+))?$/.exec(questionName)!;
+    const question = scoped.find((item) => item.name === base) ?? scoped.filter((item) => base!.startsWith(`${item.name}_`)).sort((a, b) => b.name.length - a.name.length)[0]!;
+    const part = base === question.name ? undefined : base!.slice(question.name.length + 1);
+    const destination: Destination =
+      row !== undefined
+        ? { kind: "cell", table: question.parent!, column: question.name.slice(question.parent!.length + 1), row: Number(row), ...(part === undefined ? {} : { part }) }
+        : part === undefined
+          ? { kind: "question", name: question.name }
+          : { kind: "part", name: question.name, part };
+    return { factId: `f${index}`, state: "mapped", destination, value };
+  });
+  const facts = sent.map(({ value }, index): Fact => ({ id: `f${index}`, topic: "", label: "", value, source: "submission", quote: value }));
+  const { issues } = checkMapping({ facts, dispositions }, sent.map((answer) => answer.value).join("\n"), set, quoteType, { lookups, now });
+  return issues.filter((issue) => issue.factId !== null && issue.blocking);
+}
+
 const QUOTE_TYPES: QuoteType[] = ["FirstPremium", "Adjustment", "Renewal"];
 
 describe.each(FIXTURES)("the answers for $name", ({ set, lookups, seeds }) => {
@@ -50,6 +73,7 @@ describe.each(FIXTURES)("the answers for $name", ({ set, lookups, seeds }) => {
       expect(generateAnswers(set, scenario, { lookups })).toEqual(result);
       expect(JSON.parse(JSON.stringify(result))).toEqual(result);
       expect(result.stable).toBe(true);
+      expect(result.failures).toEqual([]);
 
       const names = result.answers.map((answer) => answer.questionName);
       expect(new Set(names.map((name) => name.toLowerCase())).size).toBe(names.length);
@@ -59,6 +83,9 @@ describe.each(FIXTURES)("the answers for $name", ({ set, lookups, seeds }) => {
       const missing = manualRows(set, result.answers, new Map(), quoteType, { now }).map((row) => row.name);
       const named = new Set(result.unfilled.map((item) => item.name));
       expect(missing.filter((name) => !named.has(name))).toEqual([]);
+
+      // The check of the ingestion on the whole set accepts each answer.
+      if (seed < 2) expect(refusedByIngestion(set, result, quoteType, lookups, now)).toEqual([]);
 
       // Each answer belongs to a question in play.
       const record = Object.fromEntries(result.answers.map((answer) => [answer.questionName, answer.value]));
