@@ -122,6 +122,20 @@ describe("checkMapping: the stored form of a tick box", () => {
   });
 });
 
+describe("a table row whose only cells wait for the person", () => {
+  // Core shows the cells of a row only when an answer names the row. So the row must count before the person answers, or the
+  // value leaves the request with no question.
+  it.each([
+    ["an unclear text", "In part", "In part", "misfit"],
+    ["a yes with more words", "Yes, bar one", "Yes", "conversion"],
+  ])("asks about %s", (_, text, value, kind) => {
+    const own = fact("a", text);
+    const { checked, decide } = run([own], [to(own, { kind: "cell", table: "Loc", column: "Agreed", row: 1 }, value, value === text ? undefined : "Synthetic reason")]);
+    expect(checked.answers).toEqual([]);
+    expect(decide()).toEqual([expect.objectContaining({ kind, name: "Loc_Agreed_Row#1", control: { kind: "tick" } })]);
+  });
+});
+
 describe("a yes or no of the model that the fact does not say", () => {
   const read = (text: string, value: string, name = "Tick") => {
     const own = fact("a", text);
