@@ -228,6 +228,7 @@ describe("safeAnswer", () => {
     ["AcNumber", "A/C number", "12345678"],
     ["Bacs", "Bank details", "12-34-56 12345678"],
     ["PaymentAccount", "Account to pay", "12345678"],
+    ["Commission", "Commission account", "12345678"],
     ["CreditCard", "Credit card", "4000 0000 0000 0000"],
     ["LongNumber", "The number on the front", "4111 1111 1111 1111"],
     ["Q19", "CVV", "123"],
@@ -260,6 +261,10 @@ describe("safeAnswer", () => {
     ["Discount", "Discount number of items", "1200"],
     ["Discard", "Discard number of items", "1200"],
     ["Long", "Company registration numbers", "4000 0000 0000 0001"],
+    ["PaidOnAccount", "Paid on account", "125000"],
+    ["Paid_On_Account", null, "125000"],
+    ["AccountManager", "Account manager phone", "020 7946 0000"],
+    ["BankAccountOpened", "Bank account opened on", "2019-01-20"],
   ])("keeps %s (%s)", (name, text, value) => expect(safeAnswer(name, text, value, false)).toBe(value));
 
   it("keeps an answer of a fixed list", () => expect(safeAnswer("PasswordPolicy", null, "Yes, for each user", true)).toBe("Yes, for each user"));
@@ -272,6 +277,23 @@ describe("safeLines", () => {
     const { lines } = safeLines([`${row} 4111 1111 1111 1111 ${row}`]);
     expect(performance.now() - start).toBeLessThan(1000);
     expect(lines[0]).not.toContain("4111 1111 1111 1111");
+  });
+
+  // A line of one part many times, and then text. Each expression must read it in a time that grows with its length.
+  it.each(["-", " ", "|", "|-", "| ", ": ", "- ", ":", "\t", "a", "1", "1 ", "12-34-56 ", "2019-01-20, ", "account ", "account: ", "sort code ", "sort code 12-34-56 / ", "password ", "password: ", "alarm code is ", "bearer ", "AB12 "])("reads a line of 20,000 marks of %j and then text in a short time", (part) => {
+    const line = part.repeat(Math.ceil(20_000 / part.length));
+    const start = performance.now();
+    for (const text of [`${line}x`, `password:${line}x`, `| Password | b |\n${line}x\n| a | b |`, `Bank details\n${line}x`]) {
+      safeLines(text.split("\n"));
+      safeAnswer("Notes", null, text, false);
+      safeAnswer("BankDetails", "Bank details of the password", text, false);
+    }
+    expect(performance.now() - start).toBeLessThan(1500);
+  }, 60_000);
+
+  it("knows the line under the heads of a table with each usual form", () => {
+    for (const line of ["|---|---|", "| :-- | --: |", "---|---", "  | ---- | ---- |  "]) expect(safeLines(["| Site | Password |", line, "| Shop | hunter-two |"]).lines[2]).toBe('| Shop | "withheld" |');
+    for (const line of ["| - | - |", "| a | -- |"]) expect(safeLines(["| Site | Password |", line]).lines).toEqual(["| Site | Password |", line]);
   });
 
   it.each([
@@ -294,6 +316,15 @@ describe("safeLines", () => {
     ["Memorable word: bluebird", 'Memorable word: "withheld"'],
     ["The password is hunter22 for the portal", 'The password is "withheld" for the portal'],
     ["Password hunter22", 'Password "withheld"'],
+    ["Bank details: 12-34-56 / 12345678", 'Bank details: "withheld" / "withheld"'],
+    ["Sort code 12-34-56, 12345678", 'Sort code "withheld", "withheld"'],
+    ["SC: 12-34-56 AC: 12345678", 'SC: "withheld" AC: "withheld"'],
+    ["Sort 123456, a/c no. 1234567890", 'Sort "withheld", a/c no. "withheld"'],
+    ["Account 12345678 / 12-34-56", 'Account "withheld" / "withheld"'],
+    ["Commission account 12345678", 'Commission account "withheld"'],
+    ["The alarm code is 4821", 'The alarm code is "withheld"'],
+    ["Alarm code 4821", 'Alarm code "withheld"'],
+    ["The PIN is 482199.", 'The PIN is "withheld".'],
   ])("holds back the value of %s", (line, safe) => expect(safeLines([line])).toEqual({ lines: [safe], held: 1 }));
 
   it("holds back a value on the line after its label", () => {
@@ -305,6 +336,6 @@ describe("safeLines", () => {
     expect(safeLines(["Sort code:", "12-34-56", "Password:", "hunter-two", "Roof: thatch"])).toEqual({ lines: ["Sort code:", '"withheld"', "Password:", '"withheld"', "Roof: thatch"], held: 2 });
   });
 
-  it.each(["Password policy: Yes", "Do you keep a token? No", "Roof built 1987, 12-34 High Street", "The accounts show 2,000,000", "Bearer of the certificate", "Password policy: changed every 90 days", "Private key holders: the manager and the owner", "Tokens: 500 vouchers", "Number of accounts: 1200000", "Account no longer 20 years old", "Do you have a bank account? Yes, since 2001", "Turnover on account 2023: 1,250,000", "The password is changed each month"])("keeps %s", (line) =>
+  it.each(["Password policy: Yes", "Do you keep a token? No", "Roof built 1987, 12-34 High Street", "The accounts show 2,000,000", "Bearer of the certificate", "Password policy: changed every 90 days", "Private key holders: the manager and the owner", "Tokens: 500 vouchers", "Number of accounts: 1200000", "Account no longer 20 years old", "Do you have a bank account? Yes, since 2001", "Turnover on account 2023: 1,250,000", "The password is changed each month", "Paid on account 125000 of the premium", "The account ends 2019-01-20", "Account number valid from 20-01-2019", "Account manager phone: 020 7946 0000", "The access code changes on 2026-01-20", "Alarm code 2026-01-20 change", "AC: 12345678 units"])("keeps %s", (line) =>
     expect(safeLines([line])).toEqual({ lines: [line], held: 0 }));
 });

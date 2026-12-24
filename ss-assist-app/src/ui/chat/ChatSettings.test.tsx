@@ -132,6 +132,7 @@ describe("the first use", () => {
       "It usually misses other people, such as a director or a broker, and it does not find registration or passport numbers.",
       "In each text, it finds an email, a UK postcode, a phone number, and a National Insurance number by the usual form.",
       "It does not do so in the text that you type.",
+      "In a case, the chat does not get an answer whose question is not in the Published question set, apart from a yes, a no, or a short number.",
       "Code can miss a name in free text.",
       "An answer can be less exact.",
       "Assist cannot take back what the model already got.",
