@@ -39,7 +39,7 @@ The first 30 cases are the slice 1 cases. The slice 2 cases use looser words. Th
 
 ## The parts set
 
-`parts.json` holds 9 cases. They are requests with a part that Assist cannot build, answers to a question of the chat, and requests beside an open proposal (slice 13 Task 16). It is not part of the 83 cases, so the E1 score stays comparable. Run it with `pnpm eval:e1 --cases parts`, or with `--path chat` too. The files start with `e1-parts`.
+`parts.json` holds 9 cases. They come from slice 13 Task 16. They are requests with a part that Assist cannot build, answers to a question of the chat, and requests beside an open proposal. It is not part of the 83 cases, so the E1 score stays comparable. Run it with `pnpm eval:e1 --cases parts`, or with `--path chat` too. The files start with `e1-parts`.
 
 | Id | Request | Expected |
 |---|---|---|
