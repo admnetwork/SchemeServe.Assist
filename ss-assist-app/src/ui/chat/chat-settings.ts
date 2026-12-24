@@ -7,9 +7,9 @@ import { CHAT_MODES, type ChatMode } from "../../domain/chat/request";
 export const CHAT_MODE_KEY = "ss-assist.chat-mode";
 export const CHAT_DATA_KEY = "ss-assist.chat-data";
 
-// The data choices that this version has. Task 12 adds "hide". A stored value that is not in this list is no choice, so the
-// chat asks again. A stored "hide" thus never turns into real data, for example after a return to this version.
-const DATA_CHOICES = ["real"] as const;
+// The data choices that this version has. A stored value that is not in this list is no choice, so the chat asks again. Such a
+// value thus never turns into real data.
+const DATA_CHOICES = ["real", "hide"] as const;
 
 export type DataChoice = (typeof DATA_CHOICES)[number];
 

@@ -42,6 +42,19 @@ describe("sendChat with Hide personal data", () => {
     expect(last.unknown.size).toBe(0);
   });
 
+  // The chat has no tool that proposes or writes yet. This test does what such a tool will do with its arguments.
+  it("gives no label to a proposal, a write body, or a search", async () => {
+    const values = { firstname: "[Client first name 1]", surname: "client last name 1", note: "\u005bClient name 1\u005d, [CLIENT NAME 1]" };
+    const { last } = await send([done(callOf("c1", "propose_client", values))], hiding(), { ...BODY, messages: [{ role: "user", content: "Is Priya Exampleton insured? Priya, of the Exampleton family." }] });
+    if (last?.type !== "end" || last.end !== "complete") throw new Error("no end");
+    const proposal = JSON.parse(last.calls[0].arguments) as typeof values;
+    const body = JSON.stringify({ client: proposal });
+    const search = `/clients/?${new URLSearchParams({ search: proposal.surname })}`;
+    expect(proposal).toEqual({ firstname: "Priya", surname: "Exampleton", note: "Priya Exampleton, Priya Exampleton" });
+    for (const text of [body, search]) expect(text).not.toMatch(/client (first |last )?name/i);
+    expect(last.unknown.size).toBe(0);
+  });
+
   it("names each call that holds a label with no value", async () => {
     const { last } = await send([done(callOf("c1", "find_scheme", { text: "[Client name 8]" }), callOf("c2", "find_scheme", { text: "x" }))], hiding());
     expect(last?.type === "end" && last.end === "complete" && [...last.unknown]).toEqual(["c1"]);
@@ -93,7 +106,8 @@ describe("the path to the chat route", () => {
     expect(using(/\bsendChat\(/).sort()).toEqual(["send-chat.ts", "useChat.ts"]);
     // One fetch, and its body comes from outgoingText.
     const [text] = Object.entries(sources).filter(([path]) => path.endsWith("/send-chat.ts")).map(([, source]) => code(source));
-    expect(text.match(/\bbody: /g)).toHaveLength(1);
+    expect(text.match(/\bsend\(/g)).toHaveLength(1);
+    expect(text).toMatch(/let body: OutgoingText;/);
     expect(text.match(/JSON\.stringify/g)).toBeNull();
   });
 });

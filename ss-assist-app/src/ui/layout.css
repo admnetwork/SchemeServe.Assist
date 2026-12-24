@@ -430,11 +430,6 @@
   cursor: pointer;
 }
 
-.chat-settings__data .chat-settings__off {
-  color: var(--muted);
-  cursor: default;
-}
-
 .chat-settings__data p {
   margin: 0 0 6px 20px;
   font-size: 11px;

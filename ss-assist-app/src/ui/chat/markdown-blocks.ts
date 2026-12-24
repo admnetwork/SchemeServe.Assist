@@ -20,6 +20,18 @@ const HEADING = /^ {0,3}#{1,6}\s+(\S.*)$/;
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s(.*)$/;
 const DASHES = /^:?-+:?$/;
 
+// A real value in place of a label (slice 13 Task 12). Each mark of it goes to a private character, so that this reader never
+// takes it for Markdown. A line end becomes a space. plainText gives the marks back, for the text of an element.
+const PRIVATE = 0xe000;
+
+export function literalText(value: string): string {
+  return value.replace(/\s+/g, " ").replace(/[!-/:-@[-`{-~]/g, (mark) => String.fromCharCode(PRIVATE + mark.charCodeAt(0)));
+}
+
+export function plainText(text: string): string {
+  return text.replace(/[\ue021-\ue07e]/g, (mark) => String.fromCharCode(mark.charCodeAt(0) - PRIVATE));
+}
+
 const isBlank = (line: string): boolean => line.trim() === "";
 
 // The width of the space before the text. A tab counts as four.

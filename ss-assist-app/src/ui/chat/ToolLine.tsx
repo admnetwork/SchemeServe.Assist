@@ -18,6 +18,12 @@ const LABELS: Readonly<Record<string, string>> = {
   read_checks: "Read the checks",
 };
 
+// With "Hide personal data", the line shows the real values, and the model has labels.
+const HIDDEN_TEXT = {
+  sent: "The request of the model, with the real values:",
+  given: "Given to the model, with a label for each value that code found:",
+} as const;
+
 const STATE_WORDS = { waiting: "not started", running: "in progress" } as const;
 
 function lineOf({ name, state, line }: ToolPart): string {
@@ -44,13 +50,13 @@ export function ToolLine({ part }: { part: ToolPart }) {
       </button>
       {open && (
         <div id={detailsId} className="chat-tool__details">
-          <p>Sent by the model:</p>
+          <p>{part.hidden ? HIDDEN_TEXT.sent : "Sent by the model:"}</p>
           <pre>
             {part.name} {argumentsText(part.args)}
           </pre>
           {part.result !== "" && (
             <>
-              <p>Given to the model:</p>
+              <p>{part.hidden ? HIDDEN_TEXT.given : "Given to the model:"}</p>
               <pre>{part.result}</pre>
             </>
           )}

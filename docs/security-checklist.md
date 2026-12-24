@@ -36,7 +36,7 @@ Usage logging ([Usage Logging](usage-logging.md)):
 
 ## Untrusted data at boundaries
 
-<!-- e.g. how external data (API responses, query strings, storage, webhooks) is validated before use -->
+<!-- e.g. how external data (API responses, query strings, storage, webhooks) is checked before use -->
 
 - `X-Assist-Job` has one strict grammar. A bad header gives an event with no job, and never refuses the request.
 - `POST /apps/assist/api/usage` has the access and origin checks of the act route. It also has strict keys, closed lists, a limit of 4 KiB, and a rate limit for each user.
@@ -52,6 +52,10 @@ Usage logging ([Usage Logging](usage-logging.md)):
 
 - A usage event, a job header, and a job summary hold ids, counts, sizes, times, and names from closed lists only. They hold no text of a submission, a prompt, a reply, or a file name.
 - The chat route logs the kind and the numbers of a failure only. An error to the browser holds a fixed text, and no text of the platform or of the model's reasoning.
+- With "Hide personal data", `src/domain/chat/hide-request.ts` makes the text of each chat request. It has a rule for each field, so a new field without a rule does not compile. `src/ui/chat/send-chat.ts` is the only code that reaches the chat route, and a test checks this.
+- If the hiding of personal data fails, the browser sends no request. It never sends the real data in place of the hidden text.
+- The labels of personal data stay in page memory. A new conversation, a new session, and a closed page clear them. No storage, log, or usage event holds a label or its value.
+- A real value that Assist puts in a reply shows as plain text. Its marks never become Markdown or HTML.
 - The conversation of the chat stays in page memory. A new conversation, a new sign-in, and a closed page remove it.
 - A failure line of the sink holds four keys: the service, the code, and two ids. It holds no payload, token, or error text.
 - The usage page keeps no body, header, or query string of a Core record.

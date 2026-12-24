@@ -17,6 +17,7 @@ const HIDE_NOT_DONE = "Assist could not hide the personal data, so it sent nothi
 
 const page = (items: unknown[]) => ({ skip: 0, size: 100, sortBy: null, sortDirection: 0, totalItemCount: items.length, items });
 const SCHEME = { schemeId: 55, name: "Synthetic cargo", description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7 };
+const MARINE = { ...SCHEME, schemeId: 66, name: "Synthetic marine" };
 const CASE_ROW = { caseRecordId: 790001, caseId: 620001, schemeId: 55, clientId: 5, status: "Quotation", type: "First Premium", masterAccountId: 7 };
 const RECORD = { ...CASE_ROW, lcid: 2057, questionSetId: 9, caseRecordRiskGroups: [], tags: [], agentId: 6, schemeSiteId: 1, referred: false, totalPremium: 120, inceptionDate: "2026-01-01T00:00:00", expiryDate: "2026-12-31T00:00:00" };
 const SET = setWithPages([question("Born", "Client.DOB"), question("Site", "Address"), question("Rows", "TableControl", [column("Code", "Postcode")])]);
@@ -35,10 +36,11 @@ function server(replies: Next[] = []) {
     const path = url.startsWith("/") ? parsed.pathname : parsed.origin + parsed.pathname;
     if (path === "/apps/assist/api/session") return json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 });
     if (path === `${DEV}/users/self`) return json(200, { firstname: "Test", surname: "Person" });
-    if (path === `${DEV}/schemes/`) return json(200, page([SCHEME]));
+    if (path === `${DEV}/schemes/`) return json(200, page([MARINE]));
     if (path === `${DEV}/schemes/55`) return json(200, SCHEME);
+    if (path === `${DEV}/schemes/66`) return json(200, MARINE);
     if (path === `${DEV}/datalookups/`) return json(200, page([]));
-    if (path.startsWith(`${DEV}/questionsets/scheme/55/`)) return json(200, SET);
+    if (path.startsWith(`${DEV}/questionsets/scheme/`)) return json(200, SET);
     if (path === `${DEV}/cases/caserecords/`) return json(200, page([CASE_ROW]));
     if (path === `${DEV}/cases/caserecords/790001`) return json(200, RECORD);
     if (path === `${DEV}/cases/caserecords/790001/answers`) return json(200, ANSWERS);
@@ -89,6 +91,19 @@ async function openCase() {
   await panel().findByRole("heading", { name: "Case 620001: no proposal open" });
 }
 
+// Until Task 14, the composer does not send to the chat while a case is open. So the person opens a case, and then a scheme
+// of another case. The case closes, and the conversation still hides its values.
+async function visitCase() {
+  await openCase();
+  press("Open or find");
+  fireEvent.click(await screen.findByRole("button", { name: "Change scheme" }));
+  fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic marine, id 66" }));
+  await screen.findByRole("heading", { name: /Open Synthetic marine/ });
+  await waitFor(() => expect(button("Personal data: hidden") ?? button("Personal data: real data")).toBeTruthy());
+}
+
 let off = () => {};
 beforeEach(() => {
   localStorage.clear();
@@ -104,13 +119,13 @@ afterEach(() => {
 });
 
 describe("a conversation with Hide personal data", () => {
-  it("hides the values of the open case, and shows the real values to the person", async () => {
+  it("hides the values of a case that the person opened, and shows the real values to the person", async () => {
     const api = server([
       [say("**[Client na"), say("me 1]** was born on [Client date of birth 1]."), done()],
       [say("Next."), done()],
     ]);
     await start(api);
-    await openCase();
+    await visitCase();
     send("When was PRIYA EXAMPLETON of 9 Sample Close born? 01/02/1980?");
     const name = await log().findByText("Priya Exampleton");
     expect(name.tagName).toBe("STRONG");
@@ -133,7 +148,7 @@ describe("a conversation with Hide personal data", () => {
   it("searches SchemeServe with the real value, and gives the result with labels to the model", async () => {
     const api = server([same("c1", "[Client last name 1]")]);
     await start(api);
-    await openCase();
+    await visitCase();
     send("Find the scheme of Exampleton");
     await log().findByText("Made-up reply 2.");
     expect(searches(api).at(-1)).toContain("Exampleton");
@@ -142,7 +157,7 @@ describe("a conversation with Hide personal data", () => {
     fireEvent.click(line);
     const details = document.getElementById(line.getAttribute("aria-controls") ?? "");
     expect(details?.textContent).toContain("Exampleton");
-    expect(details?.textContent).toContain("The model wrote labels. Assist put the real values here:");
+    expect(details?.textContent).toContain("The request of the model, with the real values:");
     expect(details?.textContent).toContain("Given to the model, with a label for each value that code found:");
   });
 
@@ -159,23 +174,22 @@ describe("a conversation with Hide personal data", () => {
   it("does not turn a label that the person wrote into a real value", async () => {
     const api = server([[say("[Client name 1] and [Quoted text 1]"), done()]]);
     await start(api);
-    await openCase();
+    await visitCase();
     send("What does [Client name 1] mean, Priya Exampleton?");
     expect(await log().findByText("Priya Exampleton and [Client name 1]")).toBeTruthy();
     expect(messages(api, 0)[0].content).toBe("What does [Quoted text 1] mean, [Client name 1]?");
   });
 
-  it("forgets the labels at New conversation, and hides the open case again", async () => {
+  it("forgets the labels at New conversation", async () => {
     const api = server();
     await start(api);
-    await openCase();
     send("a@example.com");
     await log().findByText("Made-up reply 1.");
     await idle();
     press("New conversation");
-    send("b@example.com of Priya");
+    send("b@example.com");
     await log().findByText("Made-up reply 2.");
-    expect(messages(api, 1)).toEqual([{ role: "user", content: "[Email 1] of [Client first name 1]" }]);
+    expect(messages(api, 1)).toEqual([{ role: "user", content: "[Email 1]" }]);
   });
 
   it("writes no value and no label to the storage, the console, or a usage event", async () => {
@@ -183,7 +197,7 @@ describe("a conversation with Hide personal data", () => {
     const spies = (["log", "info", "warn", "error", "debug"] as const).map((name) => vi.spyOn(console, name));
     const api = server();
     await start(api);
-    await openCase();
+    await visitCase();
     setItem.mockClear();
     send("Ask Priya Exampleton");
     await log().findByText("Made-up reply 1.");
@@ -200,7 +214,7 @@ describe("a change of the choice", () => {
     localStorage.setItem(DATA, "real");
     const api = server([[say("Priya Exampleton has a roof."), done()]]);
     await start(api);
-    await openCase();
+    await visitCase();
     send("Tell me about Priya Exampleton");
     await log().findByText("Priya Exampleton has a roof.");
     await idle();
@@ -227,6 +241,18 @@ describe("a change of the choice", () => {
     await log().findByText("Made-up reply 2.");
     expect(texts(api)[0]).toContain("a@example.com");
     expect(texts(api)[1]).not.toContain("a@example.com");
+  });
+
+  it("hides the values of a case that opens while the turn runs", async () => {
+    const { replies, handler } = held();
+    const api = server([handler]);
+    await start(api);
+    send("Ask Priya Exampleton");
+    await waitFor(() => expect(replies).toHaveLength(1));
+    await openCase();
+    act(() => replies[0].send(...same("c1")));
+    await log().findByText("Made-up reply 2.");
+    expect(messages(api, 1)[0].content).toBe("Ask [Client name 1]");
   });
 
   it("does not show real data to the model in the middle of a turn, also after Continue", async () => {
@@ -257,8 +283,9 @@ describe("a hiding that fails", () => {
       throw new Error("made-up failure");
     });
     send("Ask Client Priya Exampleton");
-    broken.mockRestore();
     expect(await log().findByText(HIDE_NOT_DONE)).toBeTruthy();
+    expect(broken).toHaveBeenCalled();
+    broken.mockRestore();
     expect(texts(api)).toEqual([]);
   });
 });

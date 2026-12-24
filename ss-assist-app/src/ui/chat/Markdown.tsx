@@ -1,5 +1,5 @@
 import { memo, useRef } from "react";
-import { cellsOf, growBlocks, readInline, type Block, type Blocks, type Inline, type ListBlock } from "./markdown-blocks";
+import { cellsOf, growBlocks, plainText, readInline, type Block, type Blocks, type Inline, type ListBlock } from "./markdown-blocks";
 
 // The Markdown of a chat reply (slice 13 Task 10). The text is from a model. It becomes React text and a fixed list of
 // elements, and never HTML, an address, or an attribute. So a link, an image, and raw HTML show as plain text (spec, "The
@@ -9,8 +9,8 @@ import { cellsOf, growBlocks, readInline, type Block, type Blocks, type Inline, 
 
 function inlineNodes(parts: readonly Inline[]): React.ReactNode[] {
   return parts.map((part, index) => {
-    if (typeof part === "string") return part;
-    if ("code" in part) return <code key={index}>{part.code}</code>;
+    if (typeof part === "string") return plainText(part);
+    if ("code" in part) return <code key={index}>{plainText(part.code)}</code>;
     return <strong key={index}>{inlineNodes(part.bold)}</strong>;
   });
 }
@@ -57,7 +57,7 @@ const BlockView = memo(function BlockView({ block }: { block: Block }) {
     case "code":
       return (
         <pre>
-          <code>{block.text}</code>
+          <code>{plainText(block.text)}</code>
         </pre>
       );
     case "table":

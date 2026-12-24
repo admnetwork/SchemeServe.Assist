@@ -12,13 +12,20 @@ export const DATA_CHOICE_NOTE = "Send is off. First choose how the chat uses per
 const TEXT = {
   deep: "Deep is for hard questions. It can think for minutes and usually costs more. A change applies from the next message.",
   real: "The model gets the text and the answers as they are.",
-  hide: "Not available yet. This version hides nothing. In a later version, code finds the known values and the common forms, such as an email. It can miss a name in free text.",
+  hide: [
+    "The model gets a label, such as [Client name 1], in place of each value that code finds. Assist puts the real values back in the reply.",
+    "Code finds the name of the client of the open case. In the answers of the case, it finds the names, addresses, emails, phone numbers, and dates of birth that have their own kind of question.",
+    "In each text, it finds an email, a UK postcode, and a phone number by the usual form.",
+    "It can miss a name in free text. It can also miss a short form, a wrong spelling, and a name that is a common word in small letters.",
+    "A change to this choice covers the whole conversation from the next message. Assist cannot take back what the model already got.",
+    "This choice is for the chat only. A request with \"Change the scheme\", and each other model task, sends its text as it is.",
+  ].join(" "),
   place:
     "Assist stores no case data and no client data on its server. The model runs on Cloudflare. Cloudflare states that it does not train on the content. It states that it keeps the content only as long as it needs it to give the reply, with limited exceptions, for example for legal duties. It can keep computed data of a prompt in a cache, and it does not state for how long.",
 } as const;
 
 const MODE_NAMES: Readonly<Record<ChatMode, string>> = { fast: "Fast", deep: "Deep" };
-const DATA_NAMES: Readonly<Record<DataChoice, string>> = { real: "real data" };
+const DATA_NAMES: Readonly<Record<DataChoice, string>> = { real: "real data", hide: "hidden" };
 
 type ChatSettingsProps = {
   settings: ChatSettingsState;
@@ -71,8 +78,8 @@ export function ChatSettings({ settings: { mode, setMode, data, setData }, busy 
             <input type="radio" name={`${id}-data`} checked={data === "real"} onChange={() => setData("real")} aria-describedby={`${id}-real`} /> Use real data
           </label>
           <p id={`${id}-real`}>{TEXT.real}</p>
-          <label className="chat-settings__off">
-            <input type="radio" name={`${id}-data`} checked={false} disabled aria-describedby={`${id}-hide`} /> Hide personal data
+          <label>
+            <input type="radio" name={`${id}-data`} checked={data === "hide"} onChange={() => setData("hide")} aria-describedby={`${id}-hide`} /> Hide personal data
           </label>
           <p id={`${id}-hide`}>{TEXT.hide}</p>
           <p id={`${id}-place`} className="chat-settings__place">

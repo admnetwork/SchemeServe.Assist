@@ -1,0 +1,81 @@
+import type { Labels } from "../privacy/labels";
+import type { ChatRequestBody, ChatTurnMessage } from "./request";
+import type { ToolCall } from "./tool";
+
+// The text of a chat request, with the data choice of the person (slice 13 Task 12). It is the one place that makes the text,
+// and each text of the body goes through it. A failure throws, and then nothing goes out.
+
+// labels is absent when Assist could not read the known values. Then no text can go out.
+export type ChatPrivacy = { data: "real" } | { data: "hide"; labels: Labels | undefined };
+
+declare const outgoing: unique symbol;
+
+// Only outgoingText makes this type, and only this type goes to the chat route.
+export type OutgoingText = string & { readonly [outgoing]: true };
+
+// A rule for each field, so that a new field of the body does not compile until somebody decides what it holds.
+type Hide<Value> = (value: Value, labels: Labels, body: ChatRequestBody) => Value;
+type Rules<Item> = { [Field in keyof Required<Item>]: Hide<NonNullable<Item[Field]>> };
+type MessageOf<Role extends ChatTurnMessage["role"]> = Extract<ChatTurnMessage, { role: Role }>;
+
+// A value from a closed list, or an id of a model call. It holds no text of a person or of a record.
+const fixed = <Value>(value: Value): Value => value;
+const text: Hide<string> = (value, labels) => labels.hideData(value);
+
+const CALL: Rules<ToolCall> = {
+  id: fixed,
+  // The name can be one that the model made up.
+  name: (value, labels, body) => (body.tools.includes(value) ? value : labels.hide(value)),
+  arguments: text,
+};
+
+const MESSAGE: { [Role in ChatTurnMessage["role"]]: Rules<MessageOf<Role>> } = {
+  user: { role: fixed, content: text },
+  assistant: { role: fixed, content: text, calls: (calls, labels, body) => calls.map((call) => hideFields(CALL, call, labels, body)) },
+  tool: { role: fixed, callId: fixed, content: text },
+};
+
+const BODY: Rules<ChatRequestBody> = {
+  mode: fixed,
+  tools: fixed,
+  messages: (messages, labels, body) => messages.map((message) => hideMessage(message, labels, body)),
+};
+
+function hideFields<Item extends object>(rules: Rules<Item>, item: Item, labels: Labels, body: ChatRequestBody): Item {
+  const result: Partial<Item> = {};
+  for (const field of Object.keys(item) as (keyof Item)[]) {
+    if (!Object.hasOwn(rules, field)) throw new Error("A field of the chat request has no rule for personal data.");
+    const value = item[field];
+    if (value !== undefined && value !== null) result[field] = rules[field](value, labels, body);
+  }
+  return result as Item;
+}
+
+// The hidden form of each message. A long conversation goes out again with each model call, and a message never changes.
+const kept = new WeakMap<Labels, WeakMap<ChatTurnMessage, { revision: number; hidden: ChatTurnMessage }>>();
+
+function hideMessage(message: ChatTurnMessage, labels: Labels, body: ChatRequestBody): ChatTurnMessage {
+  let messages = kept.get(labels);
+  if (!messages) kept.set(labels, (messages = new WeakMap()));
+  const { revision } = labels;
+  const earlier = messages.get(message);
+  if (earlier?.revision === revision) return earlier.hidden;
+  if (!Object.hasOwn(MESSAGE, message.role)) throw new Error("A message of the chat request has no rule for personal data.");
+  // The table has the rules of the same role.
+  const rules = MESSAGE[message.role] as Rules<ChatTurnMessage>;
+  const hidden = hideFields(rules, message, labels, body);
+  messages.set(message, { revision, hidden });
+  return hidden;
+}
+
+export function outgoingText(body: ChatRequestBody, privacy: ChatPrivacy): OutgoingText {
+  if (privacy.data === "real") return JSON.stringify(body) as OutgoingText;
+  if (privacy.data !== "hide" || privacy.labels === undefined) throw new Error("Assist cannot hide the personal data.");
+  return JSON.stringify(hideFields(BODY, body, privacy.labels, body)) as OutgoingText;
+}
+
+// The result for a call whose arguments hold a label that code did not give. The tool does not run.
+export const UNKNOWN_LABEL = {
+  line: "Refused a label that Assist does not know",
+  text: "The call was refused. The arguments hold a label that Assist does not know. Copy each label exactly as the conversation gives it, or ask the person for the value.",
+} as const;

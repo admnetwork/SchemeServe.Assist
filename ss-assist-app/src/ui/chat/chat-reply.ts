@@ -1,3 +1,5 @@
+import { plainText } from "./markdown-blocks";
+
 // One turn of Assist in the conversation: its text, its tool calls, and its state (slice 13 Task 10).
 // It is a small store outside React state. The text of a reply comes in many parts, and only the element of the reply
 // renders for a part. It lives in page memory only.
@@ -12,6 +14,8 @@ export type ToolPart = {
   // The line that the person sees, and the text that went to the model.
   line: string;
   result: string;
+  // True when the model got labels in place of personal data. args and result have the real values, for the person.
+  hidden?: boolean;
 };
 
 export type ReplyPart = { kind: "text"; id: number; text: string } | ToolPart;
@@ -35,7 +39,7 @@ export type ChatReply = {
   dropText(): void;
   // Give the id of the new part.
   addTool(name: string, args: string): number;
-  setTool(id: number, change: Partial<Pick<ToolPart, "state" | "line" | "result">>): void;
+  setTool(id: number, change: Partial<Pick<ToolPart, "state" | "line" | "result" | "hidden">>): void;
 };
 
 // The shortest time between two renders for new text.
@@ -100,6 +104,6 @@ export function dockLine(reply: ChatReply): string | undefined {
   const { parts, note, open } = reply.get();
   if (open) return undefined;
   if (note !== undefined) return note;
-  const last = parts.filter((part) => part.kind === "text").at(-1)?.text.trim() ?? "";
+  const last = plainText(parts.filter((part) => part.kind === "text").at(-1)?.text.trim() ?? "");
   return last.length > DOCK_CHARS ? `${last.slice(0, DOCK_CHARS)}…` : last;
 }

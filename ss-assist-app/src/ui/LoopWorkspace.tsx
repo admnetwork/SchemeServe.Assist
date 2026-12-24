@@ -47,6 +47,7 @@ import { renewalOffer } from "./ingest/renewal-offer";
 import { SubmissionSource } from "./ingest/SubmissionSource";
 import { useIngest } from "./ingest/useIngest";
 import { useQuoteWrite } from "./ingest/useQuoteWrite";
+import { knownValues, type KnownValue } from "../domain/privacy/known-values";
 import { dockLine } from "./chat/chat-reply";
 import { useChatSettings } from "./chat/chat-settings";
 import { DATA_CHOICE_NOTE } from "./chat/ChatSettings";
@@ -695,6 +696,15 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   const chatBlockNow = useRef(chatBlock);
   chatBlockNow.current = chatBlock;
   const chatSettings = useChatSettings(mapStorage);
+  // The personal data of the open case, for "Hide personal data". The chat cannot read the case, but the person can write a
+  // name of it. Task 14 can give more parts of PersonalData here, such as the whole client record.
+  const caseNow = cases.openCase;
+  const setOfCase = scheme.openedSet?.schemeId === caseNow?.record.schemeId ? (scheme.openedSet?.set ?? undefined) : undefined;
+  const knownNow = useCallback((): readonly KnownValue[] => {
+    if (!caseNow) return [];
+    const client = caseNow.client.kind === "read" ? { name: caseNow.client.name } : undefined;
+    return knownValues({ client, answers: caseNow.answers.ok ? caseNow.answers.answers : [], set: setOfCase });
+  }, [caseNow, setOfCase]);
   const chat = useChat({
     session,
     fetch,
@@ -702,6 +712,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     loop,
     mode: chatSettings.mode,
     dataNow: chatSettings.dataNow,
+    known: knownNow,
     onStart: () => {
       chatOpened.current = scheme.openCount();
     },

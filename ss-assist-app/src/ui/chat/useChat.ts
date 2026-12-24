@@ -4,11 +4,14 @@ import type { FetchLike } from "../../client/auth";
 import { readOnlyApi } from "../../client/read-client";
 import { StaleSessionError, type Session } from "../../client/session";
 import { writeCount } from "../../client/write-count";
+import { UNKNOWN_LABEL, type ChatPrivacy } from "../../domain/chat/hide-request";
 import { CHAT_TOOLS, runCall, type ToolOutcome } from "../../domain/chat/registry";
 import type { ChatMode, ChatTurnMessage } from "../../domain/chat/request";
 import type { ChatState, OpenScheme, ToolCall } from "../../domain/chat/tool";
 import { openScheme as openSchemeTool, openSchemeKey, openSchemeMessages } from "../../domain/chat/tools/scheme";
 import { afterReply, continueTurn, MAX_MODEL_CALLS, NEW_TURN, type CallContext, type PauseReason, type PauseStep, type TurnState } from "../../domain/chat/turn";
+import type { KnownValue } from "../../domain/privacy/known-values";
+import { createLabels } from "../../domain/privacy/labels";
 import type { JobOutcome } from "../../domain/usage/event";
 import type { JobContext } from "../../domain/usage/job-context";
 import type { Loop } from "../useLoop";
@@ -24,6 +27,9 @@ import { sendChat, type SendErrorKind } from "./send-chat";
 //
 // Only the current turn can change anything. Stop, a new conversation, a new session, and an unmount end the turn at once.
 // After each wait, a turn that ended does nothing more.
+//
+// The history has the real values. With "Hide personal data", sendChat puts labels in each request, and this hook keeps the
+// labels in page memory (slice 13 Task 12). A new conversation, a new session, and an unmount clear them.
 
 const AGAIN = "Send a message to try again.";
 
@@ -52,6 +58,7 @@ export const CHAT_TEXT = {
     failed: `The model call failed. ${AGAIN}`,
     lost: `The connection ended before the end of the reply. ${AGAIN}`,
     unreachable: `Assist could not reach the Assist server. ${AGAIN}`,
+    "not-hidden": "Assist could not hide the personal data, so it sent nothing to the model. Start a new conversation.",
     refused: "The Assist server refused the message. Reload the page if it happens again.",
   } satisfies Record<SendErrorKind, string>,
   // The status line for a screen reader.
@@ -79,6 +86,10 @@ type Turn = {
   controller: AbortController;
   // The mode of its message. A change of the switch does not reach it. The offer of Fast sets it for this turn only.
   mode: ChatMode;
+  // True when the model gets labels. It can turn on during the turn, and never off.
+  hide: boolean;
+  // The calls of the last model reply with a label that code did not give.
+  unknown: ReadonlySet<string>;
   // The count of the model calls and the earlier tool calls.
   state: TurnState;
   // The text of the model call that runs now.
@@ -104,6 +115,8 @@ type ChatOptions = {
   mode: ChatMode;
   // The data choice of the person at this moment. Without it, no turn starts or goes on after a wait.
   dataNow: () => DataChoice | undefined;
+  // The personal data that code knows of the open case and its client. A new function means that the values can be new.
+  known?: () => readonly KnownValue[];
   // The state of the page at the moment of a tool call.
   state: () => ChatState;
   // Open the scheme in the workspace. True when it is open. client reads only. The abort of signal cancels the open.
@@ -112,7 +125,9 @@ type ChatOptions = {
   onStart?: () => void;
 };
 
-export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, state, openScheme, onStart }: ChatOptions) {
+const NO_VALUES = (): readonly KnownValue[] => [];
+
+export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, known = NO_VALUES, state, openScheme, onStart }: ChatOptions) {
   const jobs = useJobs("chat", session, fetch);
   const [busy, setBusy] = useState(false);
   const [waiting, setWaiting] = useState<Waiting | undefined>(undefined);
@@ -128,6 +143,21 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, s
   const latest = useRef({ onSessionEnded, state, openScheme, onStart });
   latest.current = { onSessionEnded, state, openScheme, onStart };
   const { addChat, dropChat, setDraft } = loop;
+  // The labels of this conversation. isKnown is false when a read of the known values threw. Then no hidden text goes out.
+  const [labels] = useState(createLabels);
+  const isKnown = useRef(true);
+
+  // Keep the known values for the whole conversation, also after the case closes.
+  const learn = useCallback(() => {
+    try {
+      labels.know(known());
+    } catch {
+      isKnown.current = false;
+    }
+  }, [labels, known]);
+  const learnNow = useRef(learn);
+  learnNow.current = learn;
+  useEffect(learn, [learn]);
 
   const wait = useCallback((next: Waiting | undefined) => {
     waitingRef.current = next;
@@ -197,7 +227,9 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, s
       for (const call of calls) {
         const part = turn.parts.get(call.id);
         if (part !== undefined) turn.reply.setTool(part, { state: "running" });
-        const outcome: ToolOutcome = await runCall(call, latest.current.state(), ports);
+        const outcome: ToolOutcome = turn.unknown.has(call.id)
+          ? { callId: call.id, state: "refused", ...UNKNOWN_LABEL }
+          : await runCall(call, latest.current.state(), ports);
         if (outcome.state === "failed" && (outcome.failure.kind === "session-ended" || outcome.failure.kind === "signed-out")) {
           // Also after Stop: the session of the page is over, and not only the turn.
           if (mounted.current) latest.current.onSessionEnded();
@@ -240,15 +272,21 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, s
           reply.set({ thinkingSince: Date.now() });
           const body = { messages: history.current, mode: turn.mode, tools: CHAT_TOOLS.map((tool) => tool.name) };
           let asked: readonly ToolCall[] | undefined;
-          for await (const event of sendChat(send, body, turn.controller.signal)) {
+          // A change to "Hide personal data" covers this call too. A change to real data waits for the next message.
+          if (dataNow() !== "real") turn.hide = true;
+          if (turn.hide) learnNow.current();
+          const privacy: ChatPrivacy = turn.hide ? { data: "hide", labels: isKnown.current ? labels : undefined } : { data: "real" };
+          for (const part of turn.parts.values()) reply.setTool(part, { hidden: turn.hide });
+          for await (const event of sendChat(send, body, turn.controller.signal, privacy)) {
             if (!isCurrent(turn)) return;
             if (event.type === "thinking") {
               if (reply.get().thinkingSince === undefined) reply.set({ thinkingSince: Date.now() });
             } else if (event.type === "text") {
               turn.text += event.text;
-              reply.addText(event.text);
+              reply.addText(event.show);
             } else if (event.type === "end" && event.end === "complete") {
               asked = event.calls;
+              turn.unknown = event.unknown;
             } else {
               const cut = event.type === "end";
               if (turn.mode === "deep" && (cut || event.error === "time-limit" || event.error === "lost")) {
@@ -271,6 +309,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, s
           history.current.push({ role: "assistant", content: turn.text, calls: asked });
           turn.text = "";
           turn.parts = new Map(asked.map((call) => [call.id, reply.addTool(call.name, call.arguments)]));
+          for (const part of turn.parts.values()) reply.setTool(part, { hidden: turn.hide });
           const step = afterReply(turn.state, asked, contextNow());
           if (step.kind === "pause") {
             rest(turn, CHAT_TEXT.paused[step.reason], CHAT_TEXT.status.paused);
@@ -294,7 +333,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, s
         }
       }
     },
-    [jobs, isCurrent, runCalls, tellScheme, contextNow, keepText, closeCalls, rest, wait],
+    [jobs, isCurrent, runCalls, tellScheme, contextNow, keepText, closeCalls, rest, wait, dataNow, labels],
   );
 
   // End the turn that runs, and the turn that waits. Nothing of them comes later. A stop keeps the text so far.
@@ -318,8 +357,9 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, s
     return () => {
       mounted.current = false;
       leave("abandoned");
+      labels.clear();
     };
-  }, [leave]);
+  }, [leave, labels]);
 
   const stop = useCallback(() => {
     const turn = current.current;
@@ -345,7 +385,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, s
       const reply = createReply();
       addChat(text);
       addChat(reply);
-      await run({ job: jobs.open(), reply, controller: new AbortController(), mode, state: NEW_TURN, text: "", parts: new Map(), store: newReadStore() });
+      await run({ job: jobs.open(), reply, controller: new AbortController(), mode, state: NEW_TURN, text: "", parts: new Map(), store: newReadStore(), hide: false, unknown: new Set() });
     },
     [addChat, setDraft, closeCalls, tellScheme, jobs, run, mode, dataNow],
   );
@@ -372,12 +412,14 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, s
     leave();
     history.current = [];
     told.current = {};
+    labels.clear();
+    isKnown.current = true;
     wait(undefined);
     setBusy(false);
     setStatus("");
     setStarted(false);
     dropChat();
-  }, [leave, wait, dropChat]);
+  }, [leave, wait, dropChat, labels]);
 
   const offer = useMemo<ChatOffer | undefined>(() => waiting && { label: waiting.kind === "pause" ? CHAT_TEXT.continue : CHAT_TEXT.fast, take }, [waiting, take]);
 
