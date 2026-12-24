@@ -127,6 +127,7 @@ const CALLS: Record<string, unknown> = {
   find_scheme: { text: "Synthetic" },
   open_scheme: { schemeId: 12 },
   read_question_set: {},
+  search_scheme: { text: "Synthetic" },
   read_rules: {},
   read_endorsements: {},
   read_lookups: {},

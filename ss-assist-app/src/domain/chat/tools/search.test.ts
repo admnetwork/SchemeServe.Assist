@@ -1,0 +1,174 @@
+import { describe, expect, it } from "vitest";
+import { answers, callFor, dataOf, fails, noteOf, OPEN, portsWith, rawRule, rulesOf, THATCH, validSet } from "../../../../test/chat-reads";
+import { runCall } from "../registry";
+import type { ChatReads, ReadResult } from "../tool";
+import { LOOKUP_BLOCK } from "./library";
+import { READS_AT_ONCE, READS_FOR_SOURCE, SEARCH_SOURCES } from "./search";
+
+// One search across the sources of the open scheme. All names and values are made up.
+
+type Hit = { source: string; id: number | string; places: string[]; morePlaces?: number } & Record<string, unknown>;
+
+function roofSet(lookups: number[] = [71]) {
+  const set = validSet() as { questionPages: { pageTitle: string; questions: Record<string, unknown>[] }[] };
+  const [first] = set.questionPages[0].questions;
+  set.questionPages[0].questions.push({ ...first, formName: "RoofType", text: "<b>What is the roof made of?</b>", options: [{ key: "T", value: "Thatched" }] });
+  lookups.forEach((id, index) => (set.questionPages[0].questions[index] = { ...set.questionPages[0].questions[index], fileLookup: String(id) }));
+  return set;
+}
+const ratingOf = (ratingId: number, value: string) => ({
+  ratingId, schemeId: 40001, insurerId: 0, riskGroupId: 0, recordType: "FirstPremium", isMainRiskGroup: true,
+  tables: [{ runIndex: 0, rows: [{ conditions: [{ name: "Answer", parameter: "RoofType", value, columnIndex: 0 }], actions: [{ name: "SetRate", parameter: "Roof", value: "2.75", columnIndex: 1 }, { name: "GetApiResponse", parameter: "x|secret-thatch", value: "secret-thatch", columnIndex: 2 }] }] }],
+});
+const entry = (ratingId: number) => ({ ratingId, insurerId: 0, riskGroupId: null, recordType: "firstPremium" });
+const lookup = (id: number, rows: (string | null)[][], rowCount = rows.length) => ({ dataLookupId: id, displayName: `Lookup ${id}`, columns: ["Roof", "Band"], rows, rowCount });
+
+const ALL: Partial<ChatReads> = {
+  getQuestionSet: answers(roofSet()),
+  loadRules: answers(rulesOf([THATCH, rawRule(5011, [{ type: "Always Run" }], [{ type: "Refer", values: { Reason: "Other" } }])])),
+  listEndorsements: answers({ items: [{ endorsementLibId: 1, insurerId: 0, title: "Roof", body: "<p>That<b>ch</b> clause</p>", identifier: "SYN1", type: "Conditions" }, { endorsementLibId: 2, insurerId: 0, title: "Other", body: "None", identifier: "SYN2", type: "Conditions" }], reported: 2 }),
+  listLookups: answers([{ dataLookupId: 71, displayName: "Lookup 71" }]),
+  getLookupRows: answers(lookup(71, [["Slate", "A"], ["thatch", "B"]])),
+  listRatings: answers([entry(901), entry(902)]),
+  getRating: async (id) => ({ ok: true, data: ratingOf(id, id === 901 ? "Thatched" : "Slate") }),
+  listInsurers: answers([]),
+};
+const search = (args: unknown, reads: Partial<ChatReads> = {}) => runCall(callFor("search_scheme", args), OPEN, portsWith({ ...ALL, ...reads }));
+const hitsOf = (text: string) => dataOf<{ hits: Hit[] }>(text).hits;
+
+describe("search_scheme", () => {
+  it("finds the text in each source, with the id and the place of each hit", async () => {
+    const outcome = await search({ text: " THATCH " });
+    expect(outcome).toMatchObject({ state: "done", line: "Found 5 matches in 6 sources" });
+    expect(hitsOf(outcome.text)).toEqual([
+      { source: "questions", id: "RoofType", name: "What is the roof made of?", page: "Shop details", places: ["options"] },
+      { source: "rules", id: 5010, name: "Refers when the answer to “What is the roof made of?” is Thatched", places: ["summary", "condition C1, test value", "condition C1, words"] },
+      { source: "endorsements", id: 1, name: "Roof", code: "SYN1", places: ["body"] },
+      { source: "lookups", id: 71, name: "Lookup 71", places: ["row 2, column Roof"] },
+      { source: "ratings", id: 901, name: "firstPremium, Main, Any insurer", places: ["table 1, row 1, condition Answer"] },
+    ]);
+  });
+
+  it("says which sources it searched, with the counts, and what no search covers", async () => {
+    const note = noteOf((await search({ text: "thatch" })).text);
+    for (const text of ["questions: searched 6.", "rules: searched 2.", "endorsements: searched 2.", "lookups: searched 1.", "ratings: searched 2.", "checks: searched"]) expect(note).toContain(text);
+    expect(note).toContain("The search does not cover the document templates");
+    expect(note).toContain("validators");
+  });
+
+  it("gives no value of a rating, and does not search an item that can hold a password", async () => {
+    const outcome = await search({ text: "secret-thatch" });
+    expect(hitsOf(outcome.text)).toEqual([]);
+    expect(noteOf(outcome.text)).toContain("2 items that can hold a password were not searched");
+    expect((await search({ text: "2.75" })).text).not.toContain("2.75");
+  });
+
+  it("searches one source when the call names it", async () => {
+    const outcome = await search({ text: "thatch", source: "rules" }, { getQuestionSet: fails("http", 500), listRatings: fails("http", 500) });
+    expect(outcome.line).toBe("Found 1 match in 1 source");
+    expect(noteOf(outcome.text)).toContain("The search did not look in the other sources.");
+  });
+
+  it("with no hit in a source that failed, does not let the model say that nothing exists", async () => {
+    const outcome = await search({ text: "asbestos" }, { loadRules: fails("http", 403) });
+    expect(outcome).toMatchObject({ state: "done", line: "Found no match in 6 sources, and 2 were not searched in full" });
+    const note = noteOf(outcome.text);
+    expect(note).toContain("rules: not searched, because the read failed (http, status 403).");
+    expect(note).toContain("The search is not complete. Do not say that the scheme does not have the text. Say which sources were not searched in full: rules, checks.");
+  });
+
+  it("with no hit in a full search, says what the search compares", async () => {
+    const outcome = await search({ text: "asbestos" });
+    expect(outcome.line).toBe("Found no match in 6 sources");
+    expect(noteOf(outcome.text)).toContain("The search compares the text only.");
+    expect(noteOf(outcome.text)).not.toContain("The search is not complete.");
+  });
+
+  it("fails when each source failed, and when the session ended in one", async () => {
+    const broken = fails("http", 500);
+    expect(await search({ text: "a" }, { getQuestionSet: broken, loadRules: broken, listEndorsements: broken, listRatings: broken })).toMatchObject({ state: "failed", failure: { kind: "http", status: 500 } });
+    expect(await search({ text: "a" }, { getRating: fails("session-ended", 401) })).toMatchObject({ state: "failed", failure: { kind: "session-ended" } });
+    expect((await search({ text: "a", source: "ratings" }, { listRatings: broken })).state).toBe("failed");
+  });
+
+  it("says when it did not search all of a source", async () => {
+    const many = Array.from({ length: READS_FOR_SOURCE + 3 }, (_, n) => entry(1000 + n));
+    const outcome = await search(
+      { text: "asbestos" },
+      {
+        listRatings: answers(many),
+        getRating: async (id) => (id === 1001 ? { ok: false, kind: "http", status: 500 } : { ok: true, data: ratingOf(id, "Slate") }),
+        listEndorsements: answers({ items: [], reported: 4 }),
+        getLookupRows: answers(lookup(71, Array.from({ length: LOOKUP_BLOCK }, () => ["Slate", null]), LOOKUP_BLOCK + 9)),
+        loadRules: answers({ ...rulesOf([THATCH]), notRead: ["1 rule not read: made-up."] }),
+      },
+    );
+    const note = noteOf(outcome.text);
+    expect(note).toContain(`ratings: searched in part, ${READS_FOR_SOURCE - 1} of ${READS_FOR_SOURCE + 3}. 1 could not be read (http, status 500). 3 were not read, because one search reads ${READS_FOR_SOURCE} at most.`);
+    expect(note).toContain("endorsements: searched in part, 0 of 4.");
+    expect(note).toContain(`lookups: searched in part, 1 of 1. In 1 lookup, it searched the first ${LOOKUP_BLOCK} rows only.`);
+    expect(note).toContain("rules: searched in part, 1 of 1. Assist did not read these parts: 1 rule not read: made-up.");
+    expect(outcome.line).toContain("were not searched in full");
+  });
+
+  it("reads a few items at one time, and stops after SchemeServe says that there are too many calls", async () => {
+    let open = 0;
+    let most = 0;
+    let asked = 0;
+    const getRating = async (id: number): Promise<ReadResult<unknown>> => {
+      asked += 1;
+      open += 1;
+      most = Math.max(most, open);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      open -= 1;
+      return asked > 6 ? { ok: false, kind: "http", status: 429 } : { ok: true, data: ratingOf(id, "Slate") };
+    };
+    const outcome = await search({ text: "asbestos", source: "ratings" }, { listRatings: answers(Array.from({ length: 30 }, (_, n) => entry(1000 + n))), getRating });
+    expect(most).toBe(READS_AT_ONCE);
+    expect(asked).toBeLessThan(6 + 2 * READS_AT_ONCE);
+    expect(noteOf(outcome.text)).toContain("were not read, because SchemeServe refused more calls for now.");
+  });
+
+  it("gives a few places of an item, with the number of the others, and the hits in pages", async () => {
+    const rows = Array.from({ length: 50 }, () => ["Thatch", null]);
+    const [hit] = hitsOf((await search({ text: "thatch", source: "lookups" }, { getLookupRows: answers(lookup(71, rows)) })).text);
+    expect(hit.places.length + (hit.morePlaces ?? 0)).toBe(50);
+    expect(hit.places.length).toBeLessThan(50);
+    const many = rulesOf(Array.from({ length: 900 }, (_, n) => ({ ...THATCH, ruleId: n + 1 })));
+    const first = await search({ text: "thatch", source: "rules" }, { loadRules: answers(many) });
+    const { length } = hitsOf(first.text);
+    expect(noteOf(first.text)).toContain(`It has hits 1 to ${length} of 900.`);
+    expect(first.line).toBe("Found 900 matches in 1 source");
+    expect(hitsOf((await search({ text: "thatch", source: "rules", from: String(length + 1) }, { loadRules: answers(many) })).text)[0].id).toBe(length + 1);
+    expect((await search({ text: "thatch", from: 99 })).state).toBe("refused");
+  });
+
+  it("finds a column by its full name, and a page by its title", async () => {
+    expect(hitsOf((await search({ text: "stockitems_value", source: "questions" })).text)).toMatchObject([{ id: "StockItems", places: ["columns Value, full name"] }]);
+    expect(hitsOf((await search({ text: "shop details", source: "questions" })).text)).toMatchObject([{ source: "questions", name: "Shop details", places: ["page title"] }]);
+  });
+
+  it("finds a warning of a check", async () => {
+    const raw = [rawRule(1, [{ type: "Always Run" }], [{ type: "Include Endorsement", values: { EndorsementValue: "SYN99" } }])];
+    const hits = hitsOf((await search({ text: "syn99", source: "checks" }, { loadRules: answers(rulesOf(raw)) })).text);
+    expect(hits).toContainEqual({ source: "checks", id: "missing-reference", name: "A rule names something that is not on the scheme", places: ["finding 1"] });
+  });
+
+  it.each([
+    [{}, /\$\.text: expected/],
+    [{ text: " " }, /\$\.text: expected/],
+    [{ text: 7 }, /\$\.text: expected/],
+    [{ text: "a", source: "cases" }, new RegExp(`\\$\\.source: expected one of ${SEARCH_SOURCES.join(", ")}`)],
+    [{ text: "a", source: '["rules"]' }, /\$\.source: expected/],
+    [{ text: "a", from: 0 }, /\$\.from: expected/],
+    [{ text: "a", scheme: 1 }, /expected only text, source, from/],
+  ])("refuses %j", async (args, reason) => {
+    const outcome = await search(args);
+    expect(outcome.state).toBe("refused");
+    expect(outcome.text).toMatch(reason);
+  });
+
+  it("needs an open scheme", async () => {
+    expect(await runCall(callFor("search_scheme", { text: "a" }), { environment: "dev" }, portsWith(ALL))).toMatchObject({ state: "refused", line: "No scheme is open. Open a scheme first." });
+  });
+});

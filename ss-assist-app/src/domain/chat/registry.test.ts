@@ -52,6 +52,7 @@ describe("the registry", () => {
       ["find_scheme", "read"],
       ["open_scheme", "read"],
       ["read_question_set", "read"],
+      ["search_scheme", "read"],
       ["read_rules", "read"],
       ["read_endorsements", "read"],
       ["read_lookups", "read"],

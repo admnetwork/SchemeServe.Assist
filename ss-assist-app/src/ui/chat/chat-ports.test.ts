@@ -21,7 +21,7 @@ function publishedSet() {
   return set;
 }
 
-function setup(extra: Record<string, FetchHandler> = {}) {
+function setup(extra: Record<string, FetchHandler> = {}, isCurrent = () => true) {
   const table: Record<string, FetchHandler> = {
     "/schemes/40001": () => json(200, { schemeId: 40001, name: "Synthetic homes", insurers: [41] }),
     "/insurers/41": () => json(200, { insurerId: 41, name: "Synthetic Mutual" }),
@@ -39,7 +39,7 @@ function setup(extra: Record<string, FetchHandler> = {}) {
   const client = createApiClient(session, { fetch: fake.fetch });
   const state: { openId: number } = { openId: 1 };
   const chatState = (): ChatState => ({ environment: "dev", scheme: { schemeId: 40001, name: "Synthetic homes", version: "saved" }, openId: state.openId });
-  const ports = chatPorts({ client, session, store: newReadStore(), state: chatState, views, isCurrent: () => true });
+  const ports = chatPorts({ client, session, store: newReadStore(), state: chatState, views, isCurrent });
   const run = (name: string, args: unknown = {}) => runCall(callFor(name, args), chatState(), ports);
   const ruleReads = () => fake.calls.filter(({ url }) => /\/rules\/?\?/.test(url)).length;
   return { fake, client, state, run, ruleReads };
@@ -57,6 +57,26 @@ describe("the reads of the chat tools", () => {
       expect(init.method).toBe("GET");
       expect(new URL(url).origin).toBe(DEV);
     }
+  });
+
+  it("finds the rule from the words of the person, and uses the reads of the search for the rule", async () => {
+    const { run, fake, ruleReads } = setup({ "/ratings/": () => json(200, page([])) });
+    const found = await run("search_scheme", { text: "thatch" });
+    expect(found.line).toBe("Found 1 match in 6 sources");
+    const [hit] = dataOf<{ hits: { source: string; id: number }[] }>(found.text).hits;
+    expect(hit).toMatchObject({ source: "rules", id: 5010 });
+    const before = fake.calls.length;
+    const rule = await run("read_rules", { ruleId: hit.id });
+    expect(rule.text).toContain("The answer to “What is the roof made of?” is Thatched");
+    expect(rule.text).toContain("Made-up reason: roof construction");
+    expect(fake.calls).toHaveLength(before);
+    expect(ruleReads()).toBe(1);
+  });
+
+  it("sends nothing after the turn ended", async () => {
+    const { run, fake } = setup({}, () => false);
+    expect(await run("read_rules")).toMatchObject({ state: "failed", failure: { kind: "stopped" } });
+    expect(fake.calls).toEqual([]);
   });
 
   it("gives the kind and the status of a rules read that failed", async () => {
