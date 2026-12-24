@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callOf, done, reply, say, storedChoice, turnChatOn } from "../../../test/chat-page";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { App } from "../App";
 
 // "Report a problem" in the app (slice 13 Task 23). All names, ids, and texts are made up.
@@ -32,6 +33,8 @@ async function start(...replies: Reply[]) {
       const next = replies.shift() ?? reply(say("Made-up last reply."), done());
       return typeof next === "function" ? next(String(init.body)) : next;
     }
+    if (url === `${DEV}/questionsets/scheme/55/saved`) return new Response(validRaw, { status: 200 });
+    if (url === `${DEV}/schemes/55`) return json(200, { schemeId: 55, name: "Synthetic cargo" });
     return json(404, { error: "not_found" });
   });
   render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} />);
@@ -144,6 +147,17 @@ describe("the button", () => {
   });
 });
 
+it("takes the message about the file away after a change", async () => {
+  await start();
+  press("Report a problem");
+  for (const change of [() => fireEvent.change(box("What I wanted"), { target: { value: "New" } }), () => fireEvent.click(conversation())]) {
+    press("Download");
+    expect(report().getByText(/The file is in your downloads/)).toBeTruthy();
+    change();
+    expect(report().queryByText(/The file is in your downloads/)).toBeNull();
+  }
+});
+
 describe("without the model", () => {
   it.each<[string, () => Response, string]>([
     ["the model is not available", () => json(503, { error: "unavailable", message: "Synthetic." }), "| 503 |"],
@@ -219,6 +233,54 @@ describe("the tools", () => {
     await start(drafts({ ...DRAFT, happened: "No email to [Email 7]." }));
     await send("Report it.");
     expect(screen.queryByRole("group", { name: "Report a problem" })).toBeNull();
+  });
+
+  const HIDDEN = { ...DRAFT, happened: "No email to [Email 1]." };
+  const hiddenDraft = async () => {
+    localStorage.setItem("ss-assist.chat-data", storedChoice("hide"));
+    await start(drafts(HIDDEN), reply(say("Made-up last reply."), done()), drafts({ schemeId: 55 }, "open_scheme"), reply(say("Opened it."), done()));
+    await send("No email went to a.person@example.com. Report it.");
+  };
+  const openScheme = async () => {
+    await send("Open scheme 55.", "Opened it.");
+    expect(await saved()).toContain("- Scheme: 55, Saved");
+  };
+  const events: [string, () => Promise<void> | void][] = [["a new conversation", () => press("New conversation")], ["another scheme", openScheme]];
+
+  it("says that the draft has the real values, with Hide personal data only", async () => {
+    await hiddenDraft();
+    expect(report().getByText(/the draft has the real values/)).toBeTruthy();
+    cleanup();
+    localStorage.setItem("ss-assist.chat-data", storedChoice("real"));
+    await start(drafts());
+    await send("Report it.");
+    expect(report().queryByText(/the draft has the real values/)).toBeNull();
+  });
+
+  it.each(events)("drops a draft that the person did not change at %s", async (_label, event) => {
+    await hiddenDraft();
+    await event();
+    expect(boxes()).toEqual(["", "", ""]);
+    expect(report().queryByText(/The chat wrote this draft|from before/)).toBeNull();
+    expect(await saved()).not.toContain("a.person@example.com");
+  });
+
+  it.each(events)("keeps a draft that the person changed at %s, and says that it is from before", async (_label, event) => {
+    await hiddenDraft();
+    fireEvent.change(box("What I wanted"), { target: { value: "My words" } });
+    expect(report().queryByText(/from before/)).toBeNull();
+    await event();
+    expect(boxes()).toEqual(["My words", "No email to a.person@example.com.", "A file."]);
+    expect(report().getByText(/These words are from before.*can hold real client details/)).toBeTruthy();
+    for (const name of ["What I wanted", "What happened", "What I expected"]) fireEvent.change(box(name), { target: { value: "" } });
+    expect(report().queryByText(/from before/)).toBeNull();
+  });
+
+  it("keeps a draft that comes after the open of a scheme in the same reply", async () => {
+    await start(reply(done(callOf("c1", "open_scheme", { schemeId: 55 }), callOf("c2", "report_problem", DRAFT))));
+    await send("Open scheme 55, and report it.");
+    expect(boxes()).toEqual([DRAFT.wanted, DRAFT.happened, DRAFT.expected]);
+    expect(await saved()).toContain("- Scheme: 55, Saved");
   });
 
   it("opens the panel for feedback, and writes no file", async () => {

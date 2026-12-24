@@ -36,6 +36,18 @@ describe("the dock", () => {
   });
 });
 
+// Slice 13 Task 23. An open form must not push the conversation out of view, and its scroll area must not cut a focus ring.
+describe("an open form in the conversation panel", () => {
+  it("keeps a height for the conversation, and lets the form scroll", () => {
+    expect(rule(layoutCss, ".panel--conversation .panel__body")).toMatch(/min-height:\s*1\d\dpx/);
+    for (const box of [".panel--conversation .panel__footer", ".feedback__fields"]) expect(rule(layoutCss, box)).toMatch(/overflow-y:\s*auto/);
+  });
+
+  it("has room for the focus ring of a field", () => {
+    expect(rule(layoutCss, ".feedback__fields")).toMatch(/padding:\s*[4-9]px/);
+  });
+});
+
 // Neither James nor Nic remembered that the panes can change size (slice 2a, S.4).
 describe("divider handle", () => {
   function renderDivider() {
