@@ -161,6 +161,12 @@ function withStuck({ judged, test }: Try, stuck: readonly Stuck[]): Blocker[] {
   return found.size === 0 ? judged.blockers : [...judged.blockers.filter(({ kind }) => kind === "fired"), ...found.values()];
 }
 
+// The line of two rules that oppose says why each one still fires.
+function withoutOpposed(blockers: readonly Blocker[]): Blocker[] {
+  const named = new Set(blockers.flatMap((item) => (item.kind === "opposes" ? [item.ruleId, item.otherId] : [])));
+  return blockers.filter((item) => item.kind !== "fired" || !named.has(item.ruleId));
+}
+
 const VERDICT_RANK = { valid: 2, unknown: 1, invalid: 0 } as const;
 const STATE_RANK = { reached: 3, "not sure": 2, "not reached": 1, question: 0, refused: 0 } as const;
 
@@ -215,10 +221,10 @@ export async function reachOutcome(setup: OutcomeSetup, control: OutcomeControl,
     state: best.judged.state === "reached" && unread.length > 0 ? "not sure" : best.judged.state,
     stop,
     tries,
-    blockers: [
+    blockers: withoutOpposed([
       ...(best.judged.state === "not reached" ? [...[...opposed.values()].flatMap(({ blocker, isSuited }) => (isSuited ? [] : [blocker])).slice(0, MAX_BLOCKED_RULES), ...withStuck(best, [...stuck.values()].sort((a, b) => b.count - a.count).map(({ at }) => at))] : best.judged.blockers),
       ...unread.map(({ ruleId, index }): Blocker => ({ kind: "not read", ruleId, index })),
-    ],
+    ]),
     steered: [...best.steering.fixed.keys(), ...best.steering.rows.keys()],
   });
   // A set that Core refuses does not end the search when the question set also gives better answers.

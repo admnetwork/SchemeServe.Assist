@@ -59,6 +59,15 @@ export function reasonsOf({ unfilled, fixedIssues, failures, changing, stable, s
   });
 }
 
+// The reasons for the model: the name of the question and a text of Assist only. The detail and the check of a reason can
+// hold a value of the scheme, such as the pattern of a password, so they stay with the person.
+export function reasonsForChat(answers: Parameters<typeof reasonsOf>[0]): { name: string | null; text: string }[] {
+  const bare = <T extends { detail: string | null }>(items: readonly T[]) => items.map((item) => ({ ...item, detail: null }));
+  const known = reasonsOf({ ...answers, unfilled: bare(answers.unfilled), fixedIssues: bare(answers.fixedIssues), failures: [] });
+  const failures = answers.failures.map(({ name, problem }) => ({ name, text: problem === "fails" ? "The answer fails a check of the question set." : "Assist cannot tell if the answer passes a check of the question set." }));
+  return [...known, ...failures.filter((item, index) => failures.findIndex(({ name, text }) => name === item.name && text === item.text) === index)];
+}
+
 // The words of a rule, or its number alone when code has no words.
 export function ruleText(rule: Rule, texts: QuestionTexts): string {
   const summary = ruleSummary(rule, texts);
@@ -68,7 +77,7 @@ export function ruleText(rule: Rule, texts: QuestionTexts): string {
 // A rule that Assist could not read, by its id, or else by its place in the list.
 export const unreadName = ({ ruleId, index }: Unread): string => (ruleId !== null ? `rule ${ruleId}` : index === null ? "the list of rules" : `the rule at place ${index + 1} of the list`);
 
-// isHeld is true for a condition that the chat must not show.
+// isHeld is true for a condition that the chat must not show. Its reason can quote the condition, so the reason goes too.
 export function blockerText(blocker: Blocker, rules: readonly Rule[], texts: QuestionTexts, isHeld: (condition: RuleCondition) => boolean = () => false): string {
   if (blocker.kind === "no rule") return "No rule of this test has an action that gives the outcome.";
   if (blocker.kind === "not read") return `Assist could not read ${unreadName(blocker)}, so it can still change the outcome.`;
@@ -80,7 +89,7 @@ export function blockerText(blocker: Blocker, rules: readonly Rule[], texts: Que
   const condition = rules.find(({ ruleId }) => ruleId === blocker.ruleId)?.conditions.find(({ conditionId }) => conditionId === blocker.conditionId);
   const words = condition === undefined || isHeld(condition) ? null : conditionWords(condition, texts);
   const name = condition === undefined || isHeld(condition) ? "a condition" : words === null ? conditionRaw(condition) : wordsText(words);
-  if (blocker.state === "not evaluated") return `${of}: "${name}" is not evaluated. ${blocker.reason}`;
+  if (blocker.state === "not evaluated") return `${of}: "${name}" is not evaluated.${condition !== undefined && isHeld(condition) ? "" : ` ${blocker.reason}`}`;
   return blocker.state === "false" ? `${of}: "${name}" is false.` : `${of}: "${name}" does not hold together with the other conditions of the rule.`;
 }
 
@@ -92,6 +101,11 @@ export function countText(sets: readonly OutcomeResult[]): string {
   const of = (state: OutcomeState) => sets.filter((item) => item.state === state).length;
   const parts = [`${of("reached")} reached the outcome`, ...(["not sure", "not reached", "question", "refused"] as const).flatMap((state) => (of(state) > 0 ? [`${of(state)} ${COUNT_WORDS[state]}`] : []))];
   return parts.join(", ");
+}
+
+export function verdictCounts(sets: readonly Pick<OutcomeResult, "answers">[]): string {
+  const of = (verdict: Verdict) => sets.filter(({ answers }) => answers.verdict === verdict).length;
+  return `${of("valid")} valid, ${of("invalid")} not valid, ${of("unknown")} unknown`;
 }
 
 const COUNT_WORDS = { "not sure": "not sure", "not reached": "did not reach it", question: "need a value of the agent", refused: "had no rule test" } as const;

@@ -3,13 +3,13 @@ import type { ParseIssue } from "../../question-set/parse";
 import { upper } from "../../ingest/rule-match";
 import type { RuleCondition } from "../../rules/types";
 import { heldParts, heldValues } from "../../synthetic/held-values";
-import { makeSets, MAX_SETS, readGenerator, requestProblem, type MadeSet, type SetRequest } from "../../synthetic/make-sets";
-import { blockerText, countText, firedRules, FIXED_NOTE_TEXT, NOT_SURE_TEXT, openRules, READING_TEXT, reasonsOf, STOP_TEXT, VERDICT_TEXT } from "../../synthetic/outcome-words";
+import { makeSets, MAX_SETS, readGenerator, requestProblem, type GeneratorData, type MadeSet, type SetRequest } from "../../synthetic/make-sets";
+import { blockerText, countText, firedRules, FIXED_NOTE_TEXT, NOT_SURE_TEXT, openRules, READING_TEXT, reasonsForChat, STOP_TEXT, VERDICT_TEXT, verdictCounts } from "../../synthetic/outcome-words";
 import type { ScenarioOutcome } from "../../synthetic/scenario";
 import { counted, pageFrom, PAGE_CHARS } from "../index-text";
 import { sourceText } from "../source-text";
 import { readArgs, type ChatTool, type SchemeRules } from "../tool";
-import { safeAnswer, safeRule } from "../withheld";
+import { safeAnswer, safeRule, safeTestValue } from "../withheld";
 import { failed, FROM_SCHEMA, idSchema, MAX_ID, needsScheme, onOpenScheme, optionalNumber, pastEnd, refused } from "./common";
 import { ruleLine } from "./rules";
 
@@ -29,6 +29,8 @@ const NOTE = [
   READING_TEXT,
   'verdict says if the answers pass the checks of the question set. "Unknown" is not "Valid".',
   `"not sure" means: ${NOT_SURE_TEXT}`,
+  "reasons give no test value of the question set. The person sees it in the panel \"Make answer sets\".",
+  "withheld is in the place of a value or a reason that can hold a password or a key.",
   "stop says why the search ended, and stoppedBy names each condition that stopped it.",
   "The same outcome, seed, and numbers give the same sets again on the same day.",
 ].join(" ");
@@ -56,12 +58,17 @@ function cut<K extends string, T>(key: K, list: readonly T[], limit: number) {
 // A list of rules always says how many it shows.
 const cutRules = <K extends string, T>(key: K, list: readonly T[], limit: number) => ({ ...cut(key, list, limit), [`${key}Shown`]: `${Math.min(limit, list.length)} of ${list.length}` });
 
-// The words of the sets for the model. A value of a rule condition that code held back never shows, in any text or answer.
-function setsOf(data: SchemeRules) {
-  const values = [...heldValues(data.rules, data.choiceQuestions)].map(upper);
+// The words of the sets for the model. Each text is one of these:
+// - a fixed text of Assist, with names, ids, and numbers;
+// - the words of a rule or a condition, and the reason of the rule test, only when safeRule holds nothing of it back;
+// - an answer that safeTestValue and safeAnswer let through.
+// said is a second check: a text or an answer that has a held value of the scheme does not show.
+function setsOf({ rules: data, set }: GeneratorData) {
+  const values = [...heldValues(data.rules, set, data.choiceQuestions)].map(upper);
   const isHeldText = (value: string) => values.some((held) => upper(value).includes(held));
   const said = (value: string) => (isHeldText(value) ? HELD : value);
   const heldIds = new Map<number, ReadonlySet<RuleCondition>>();
+  const hasHeldPart = (rule: SchemeRules["rules"][number]) => safeRule(rule, data.choiceQuestions).withheld.size > 0;
   const isHeld = (ruleId: number) => {
     if (!heldIds.has(ruleId)) heldIds.set(ruleId, new Set(data.rules.filter((rule) => rule.ruleId === ruleId).flatMap((rule) => heldParts(rule, data.choiceQuestions).conditions)));
     return (condition: RuleCondition) => heldIds.get(ruleId)!.has(condition);
@@ -71,7 +78,10 @@ function setsOf(data: SchemeRules) {
     return { id: rule.ruleId, summary: summary === undefined ? undefined : said(summary) };
   };
   const answerOf = (questionName: string, value: string) => {
-    const shown = isHeldText(value) ? null : safeAnswer(questionName, data.questionTexts.get(questionName) ?? null, value, data.choiceQuestions?.has(questionName) ?? false);
+    const name = questionName.replace(/_Row#\d+$/, "");
+    const isChoice = data.choiceQuestions?.has(name) ?? false;
+    const isOut = isHeldText(value) || safeTestValue(name, value, isChoice) !== value;
+    const shown = isOut ? null : safeAnswer(questionName, data.questionTexts.get(name) ?? null, value, isChoice);
     return shown === null ? { name: questionName, withheld: true } : { name: questionName, value: shown };
   };
 
@@ -87,13 +97,13 @@ function setsOf(data: SchemeRules) {
       insurerId: made.insurerId ?? undefined,
       verdict: answers.verdict,
       verdictMeans: VERDICT_TEXT[answers.verdict].text,
-      ...cut("reasons", reasonsOf(answers).map(({ name, text: why }) => ({ name, text: said(why) })), limit),
+      ...cut("reasons", reasonsForChat(answers), limit),
       notes: answers.fixedNotes.map(({ name, note }) => ({ name, text: FIXED_NOTE_TEXT[note] })),
       ...cut("stoppedBy", blockers.map((blocker) => said(blockerText(blocker, data.rules, data.questionTexts, "ruleId" in blocker && blocker.ruleId !== null ? isHeld(blocker.ruleId) : undefined))), Math.max(limit, 5)),
       refused: made.test.refused ?? undefined,
       agentValuesNeeded: questions.length > 0 ? questions : undefined,
       ...cutRules("rulesThatFire", firedRules(made).map(line), limit),
-      ...cutRules("rulesNotEvaluated", openRules(made).map(({ rule, reason }) => ({ id: rule.ruleId, reason: said(reason) })), limit),
+      ...cutRules("rulesNotEvaluated", openRules(made).map(({ rule, reason }) => ({ id: rule.ruleId, reason: hasHeldPart(rule) ? HELD : said(reason) })), limit),
       ...cut("setBySearch", steered, Math.max(limit, 5)),
       answerCount: answers.answers.length,
       answers: isWhole ? answers.answers.map(({ questionName, value }) => answerOf(questionName, value)) : undefined,
@@ -165,12 +175,12 @@ export const makeAnswerSets: ChatTool<Args> = {
       ({
         state: "done",
         text: sourceText({ source: "made-up answer sets for the open scheme", environment, scheme, from: "the answer generator of Assist, with names from the scheme", note: `${note} ${NOTE} ${data.notRead.join(" ")}`.trim(), data: { sets: list } }),
-        line: `Made ${counted(sets.length, "made-up answer set")}: ${countText(sets)}`,
+        line: `Made ${counted(sets.length, "made-up answer set")}: ${countText(sets)}. ${verdictCounts(sets)}`,
         // The generator makes each value, and reads no case and no client.
         personal: { complete: true },
       }) as const;
 
-    const words = setsOf(data.rules);
+    const words = setsOf(data);
     const sizeOf = (list: unknown) => JSON.stringify(list).length;
     const whole = sets.map((made) => words(made, true, LIST_LIMITS[0]));
     const isCut = (limit: number) => sets.some((made) => firedRules(made).length > limit || openRules(made).length > limit);

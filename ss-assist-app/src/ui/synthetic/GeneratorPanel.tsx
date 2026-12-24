@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { NO_INSURER_REASON } from "../../domain/rule-test/run";
 import { RECORD_TYPE } from "../../domain/synthetic/case";
 import { MAX_SETS, outcomeName, type GeneratorData, type MadeSet, type SetRequest } from "../../domain/synthetic/make-sets";
-import { blockerText, countText, firedRules, FIXED_NOTE_TEXT, MADE_UP, NOT_SURE_TEXT, openRules, READING_TEXT, reasonsOf, ruleText, STATE_TEXT, STOP_TEXT, VERDICT_TEXT } from "../../domain/synthetic/outcome-words";
+import { blockerText, countText, firedRules, FIXED_NOTE_TEXT, MADE_UP, NOT_SURE_TEXT, openRules, READING_TEXT, reasonsOf, ruleText, STATE_TEXT, STOP_TEXT, VERDICT_TEXT, verdictCounts } from "../../domain/synthetic/outcome-words";
 import type { ScenarioOutcome } from "../../domain/synthetic/scenario";
 import type { QuoteType } from "../../domain/ingest/set-behaviour";
 import type { EnvironmentName } from "../../domain/environments";
@@ -313,11 +313,6 @@ function RequestForm({ data, start, isWorking, asked, agent, onAgent, problem, o
   );
 }
 
-function verdictText(sets: readonly MadeSet[]): string {
-  const of = (verdict: MadeSet["answers"]["verdict"]) => sets.filter(({ answers }) => answers.verdict === verdict).length;
-  return `${of("valid")} valid, ${of("invalid")} not valid, ${of("unknown")} unknown`;
-}
-
 function Results({ run, data }: { run: GeneratorRun; data: GeneratorData }) {
   const { sets, working, request, startedAt, stopped, failed } = run;
   return (
@@ -328,7 +323,7 @@ function Results({ run, data }: { run: GeneratorRun; data: GeneratorData }) {
       </h2>
       {working !== null && <WorkingLine text={`Assist is making answer set ${working} of ${request.count}`} startedAt={startedAt} />}
       <p role="status" className="compare__status">
-        {working === null && sets.length > 0 ? `${plural(sets.length, "answer set", "answer sets")}: ${countText(sets)}. ${verdictText(sets)}. Each set is made up.` : ""}
+        {working === null && sets.length > 0 ? `${plural(sets.length, "answer set", "answer sets")}: ${countText(sets)}. ${verdictCounts(sets)}. Each set is made up.` : ""}
       </p>
       {stopped && <p className="compare__note">{TEXT.stopped}</p>}
       {failed !== null && (
