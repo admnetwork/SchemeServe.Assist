@@ -419,6 +419,16 @@ function pageWith(set: QuestionSet, formName: string): QuestionPage | undefined 
   return set.questionPages.find((page) => page.questions.some((question) => question.formName === formName));
 }
 
+// The result with no page that the section added and that has no question, such as the page of covers that all went in the
+// table of an earlier section. The next section that builds adds the page.
+function withoutEmptyPages<T extends { set: QuestionSet; items: BuiltItem[] }>(applied: T): T {
+  const empty = new Set(applied.set.questionPages.flatMap(({ questionPageId, questions }) => (questions.length === 0 ? [questionPageId] : [])));
+  const added = new Set(applied.items.flatMap((item) => (item.kind === "page" && empty.has(item.pageId) ? [item.pageId] : [])));
+  if (added.size === 0) return applied;
+  const questionPages = applied.set.questionPages.filter(({ questionPageId }) => questionPageId === null || !added.has(questionPageId));
+  return { ...applied, set: { ...applied.set, questionPages }, items: applied.items.filter((item) => item.kind !== "page" || !added.has(item.pageId)) };
+}
+
 type Prepared = { change: AddPage | AddQuestion | AddOption | BuildOnlyChange; items: BuiltItem[] };
 
 // The slice 2 change of an operation, with its position in the set, and the items that it builds.
@@ -590,7 +600,7 @@ export function recordSection(build: SpecBuild, sectionId: string, outcome: Sect
   const { operations, conditions = [], notBuilt } = outcome.reply;
   if (isEmptyReply(outcome.reply)) return fail({ kind: "empty-reply" });
   // A page with no question is not kept. The next section that builds adds the page.
-  const applied = applyAll(build.set, buildsNothing(operations) ? [] : operations, sectionId, itemsAfter(build, sectionId));
+  const applied = withoutEmptyPages(applyAll(build.set, buildsNothing(operations) ? [] : operations, sectionId, itemsAfter(build, sectionId)));
   if (applied.failed.length > 0) return fail({ kind: "not-applied", operations: applied.failed });
   const asked = askedConditions(conditions, namesOf(applied.items), namesOf(build.pages.flatMap((page) => page.sections).flatMap(itemsOf)), applied.set);
   // A section with no change can still give the condition of an earlier question. It then changes the set, so it is built.

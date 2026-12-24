@@ -82,6 +82,7 @@ Tests compare the records with this page and with the headings of the files. `ev
 | `neutral-text` | section | Prompt | | 02, Allowed and Prohibited Content |
 | `no-broker-identity` | section | Prompt | | 01, Broker Information |
 | `cover-details-follow` | section | Prompt | | 02, Typical Question-Page Flow |
+| `cover-per-item` | section | Prompt | | 02, SinglePage vs MultiPage |
 | `required-by-default` | section | Prompt | | 02, Requiredness and Conditional Follow-Ups |
 | `conditional-question` | section | Numbered | The build makes the trigger | 02, Trigger Design |
 | `reset-if-hidden` | section | | The build sets it | 02, Default When the Specification Is Silent |
@@ -95,7 +96,13 @@ The numbered rules of a prompt win over the list. So a numbered rule names the e
 These rules add to the words of the files, or differ from them:
 
 - `required-by-default`: the files make a follow-up question required when its trigger shows it. The build does the same since Task 31. Core does not check a hidden question (QA `BLL/InternalValidationServiceDataProcessor.cs:395-421`), so a hidden required question does not stop a quote. When Assist cannot build a condition, the question always shows. Code then makes it optional.
-- `required-by-default`, for columns: Core checks a required column of a `TableControl` also when the table has no rows, and it then refuses the quote. Core always checks the first row of a MultiPage (QA `BLL/InternalValidationServiceDataProcessor.cs:50-95`, `DAL/ValidationData.cs:152-155`, `:738-771`). So the rule keeps these columns optional, unless the MultiPage always has an item. A column that depends on another column of its table can be required. With no answer in the row, the condition is not true, so Core does not check the column.
+- `required-by-default`, the ruling of Nic (2026-12-24): required or optional follows the specification with no exception. This also applies to a column of a MultiPage. Core always checks the first row of a MultiPage. So a quote needs one item when the MultiPage has a required column.
+- `required-by-default`, for a `TableControl`: Core checks a required column also when the table has no rows. It then refuses the quote (QA `BLL/InternalValidationServiceDataProcessor.cs:50-95`, `DAL/ValidationData.cs:152-155`, `:738-771`). So these columns stay optional. A column that depends on another column of its table can be required. With no answer in the row, the condition is not true, so Core does not check the column.
+- `cover-per-item`: this is a ruling of Nic (2026-12-24). The files give only the difference between a question of the policy and a question of each item. The rule applies to each trade.
+  - `add-columns` can add the question when the plan put its section on another page. The table must be in the set at that time. If it is not, the question goes on the page, and the model names the table.
+  - If each question of a section goes in the table, code keeps no empty page. The next section of the page adds the page.
+  - `separate-pages` has no conflict with this rule. The plan sees only the titles. The page of the optional covers holds the covers of the policy.
+- `no-broker-identity`: Nic changed this rule on 2026-12-24. The files say that SchemeServe knows the broker from the sign-in. But a case can come through a broker or be direct. So the build has each broker question that the specification asks for, and no other one.
 - `reset-if-hidden`: Core clears an answer to the default value only (QA `BLL/InternalValidationServiceDataProcessor.cs:270-276`). A built question has no default value, so only the quote form can clear the answer. The code of that form is not in the repositories that we read. Test it on dev.
 - `yes-no-suffix`: this is the default of Assist. The files ask for `YN` only "where the product follows that convention". A system ID in the specification wins.
 - `client-person-or-company`: the files say not to guess, and to ask the product owner. The build cannot stop to ask. So it uses `Client.CompanyName`, and the model names the doubt in `notBuilt`. The reason is in Core:

@@ -203,7 +203,7 @@ export const SCHEMESERVE_RULES = [
   },
   {
     id: "no-broker-identity",
-    text: 'SchemeServe knows the broker from the sign-in. Do not add a question for the name, the address, or the contact details of the broker, unless the specification says that the person must type it. Name each one that you leave out in "notBuilt".',
+    text: "A case can come through a broker or be direct. Do not add a question about the broker that the specification does not ask for. When it asks for one, such as the name of the broker, add it.",
     source: { file: "core", section: "Broker Information" },
     calls: ["section"],
     prompt: "list",
@@ -215,9 +215,17 @@ export const SCHEMESERVE_RULES = [
     calls: ["section"],
     prompt: "list",
   },
+  // Nic, 2026-12-24. The files give the difference between a question of the policy and a question of each item.
+  {
+    id: "cover-per-item",
+    text: 'When the specification says that a cover applies to each item of a MultiPage, or when that MultiPage has the sum insured or the value of that cover, add the question there as a column with "add-columns". Each other cover is one question on the page to build.',
+    source: { file: "build", section: "SinglePage vs MultiPage" },
+    calls: ["section"],
+    prompt: "list",
+  },
   {
     id: "required-by-default",
-    text: 'Set "required" to true for each question that the specification asks in every case, unless it says that the answer is optional. For a question that you give a condition in "conditions", set it to true when a person must answer it when it shows, because SchemeServe asks for no answer of a hidden question. When you cannot give its condition, set it to false and name the condition in "notBuilt". Set it to false for a CheckBox that is one of more answers to a question, and for a table. Set it to false for each column of a TableControl, because SchemeServe checks a required column also when the table has no rows, and refuses the quote. Set it to false for each column of a MultiPage that a person can leave empty, because SchemeServe always checks the first row. When the specification says that such a column must have an answer, name that in "notBuilt". The condition of a column on another column of its table permits true, because an empty row hides it. For a MultiPage that always has an item, use the rule for a question.',
+    text: 'Set "required" to true for each question and column that the specification requires, and to false for each one that it makes optional. This also applies to a column of a MultiPage. When the specification does not say it, set it to true for a question that it asks in every case. For a question that you give a condition in "conditions", set it to true when a person must answer it when it shows, because SchemeServe asks for no answer of a hidden question. When you cannot give its condition, set it to false and name the condition in "notBuilt". Set it to false for a CheckBox that is one of more answers to a question. Set it to false for each column of a TableControl, because SchemeServe refuses the quote when the table has no rows. Only a condition on another column of its table permits true for such a column.',
     source: { file: "build", section: "Requiredness and Conditional Follow-Ups" },
     core: "SchemeServe.QuoteApi/DAL/ValidationData.cs:110-113, :152-155, :673-737, BLL/InternalValidationServiceDataProcessor.cs:50-95, :395-421",
     calls: ["section"],
