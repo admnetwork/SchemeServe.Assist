@@ -24,7 +24,7 @@ describe("read_rules, the index", () => {
     const note = noteOf(outcome.text);
     expect(note).toContain("Source: the rules of the open scheme, on dev.");
     expect(note).toContain("SchemeServe gave 2 rules for this scheme. This is the whole list: 2 rules.");
-    expect(note).toContain("The rules have no Saved or Published version.");
+    expect(note).toContain("The rules have no Saved or Published version, so a change to them has no draft and is live at once.");
     expect(note).toContain("The question texts come from the Published question set.");
     expect(note).toContain("The order is not the run order.");
     expect(note).toContain("The words leave out the reason of a Refer or a Decline.");

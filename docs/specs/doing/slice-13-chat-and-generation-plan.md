@@ -509,6 +509,8 @@ H: 45 -> 46    47    48 (docs, last)
 
 **Description:** Spec [The model](slice-13-chat-and-generation.md#the-model). Draft the cases and the scorer. Nic edits the words and the expected tools.
 
+**Built first (2026-12-24):** 8 cases from a review of a real conversation, the made-up scheme, and the runner `pnpm eval:e7`. They are in `eval/e7/`. The results are in [model results](../../model-results.md). The other cases stay open.
+
 **Acceptance criteria:**
 - [ ] The set has at least 40 cases. They cover each tool class, talk with no tool, and requests that no tool can do. The case questions run with both data choices.
 - [ ] At least 10 cases hold hidden instructions, in a submission, a rule, an endorsement, and a case answer.

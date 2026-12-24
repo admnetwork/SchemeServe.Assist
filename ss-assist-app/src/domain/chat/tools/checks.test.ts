@@ -38,7 +38,7 @@ describe("read_checks", () => {
     expect(reference?.findings?.[0]).toMatchObject({ ruleIds: [1] });
     const note = noteOf(outcome.text);
     expect(note).toContain("The question set checks read the saved question set.");
-    expect(note).toContain("The rules have no Saved or Published version.");
+    expect(note).toContain("The rules have no Saved or Published version, so a change to them has no draft and is live at once.");
     expect(note).toContain("The rule checks read only the rules that are switched on.");
     expect(outcome.line).toMatch(/^Read \d+ checks: \d+ passed, /);
   });

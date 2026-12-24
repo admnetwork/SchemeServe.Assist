@@ -10,8 +10,9 @@ export const MAX_ID = 2_147_483_647;
 
 export const needsScheme = ({ scheme, opening }: ChatState): string => (scheme ? "" : opening ? "A scheme opens now. Wait until it is open." : "No scheme is open. Open a scheme first.");
 
-// The rules, endorsements, and ratings of a scheme are records of their own. No version is on them.
-export const NO_VERSION = (many: string): string => `The ${many} have no Saved or Published version. They can differ from the version of the question set that is open.`;
+// The rules, endorsements, and ratings of a scheme are records of their own. No version is on them, for example in
+// SchemeServe.RulesApi/Models/Rule.cs (RuleBase and DboRule). So a write changes what live cases use.
+export const NO_VERSION = (many: string): string => `The ${many} have no Saved or Published version, so a change to them has no draft and is live at once. They can differ from the version of the question set that is open.`;
 
 export const idSchema = (description: string) => ({ type: "integer", minimum: 1, maximum: MAX_ID, description });
 export const FROM_SCHEMA = idSchema("The number of the first item to give, from 1. Use the number that an earlier result gave.");

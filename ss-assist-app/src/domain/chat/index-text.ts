@@ -37,7 +37,12 @@ export function cutPage<T>(items: readonly T[], from: number, total: number, one
   const to = from + count - 1;
   const page = { items: items.slice(0, count), from, to, total };
   if (from === 1 && to === total) return { ...page, complete: true, note: `This is the whole list: ${counted(total, one, many)}.` };
-  const rest = to === total ? ", which is the end of the list." : `. For more, call the tool again with from ${to + 1}.`;
+  // The model said "I read all 1,013 rules" after it jumped over some of them (E7, 2026-12-24). So the note of a last page
+  // names what comes before it.
+  const rest =
+    to === total
+      ? `, which is the end of the list. This page does not have ${many} 1 to ${from - 1}. Say that you read all ${total} only if your other pages have each of them, with no gap.`
+      : `. For more, call the tool again with from ${to + 1}. If you jump over ${many}, say how many you did not read.`;
   return { ...page, complete: false, note: `This list is not complete. It has ${many} ${from} to ${to} of ${total}${rest}` };
 }
 

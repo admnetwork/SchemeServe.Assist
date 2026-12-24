@@ -98,6 +98,7 @@ import { clefItems, type E3Cases } from "./e3/score";
 import type { Fact } from "../src/domain/ingest/facts";
 import { buildPageRequest, readBuildPageInput } from "../src/worker/prompts/build-page";
 import { buildPlanRequest, readBuildPlanInput } from "../src/worker/prompts/build-plan";
+import { chat } from "../src/worker/routes/chat";
 import { chatProbeResponse } from "./chat-probe";
 import { transcribeProbeResponse } from "./transcribe-probe";
 import { READ_PAGE_SCHEMA, readPageInput, readPageRequest, VISION_MODEL } from "../src/worker/prompts/read-page";
@@ -486,6 +487,11 @@ export default {
         return json({ error: "bad_request", message: "The body must be JSON." }, 400);
       }
       return callReadPage(env, pageBody);
+    }
+    // E7: the chat route of the product, with no access check. The request must have the origin of this local Worker.
+    if (url.pathname === "/chat") {
+      const reply = await chat(request, { ...env, DEPLOYMENT_ENV: "dev" }, "local", workersAiModel(env));
+      return "stream" in reply ? new Response(reply.stream, { headers: { "content-type": "text/event-stream" } }) : json(reply.body, reply.status);
     }
     if (url.pathname === "/chat-probe") {
       if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);

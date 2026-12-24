@@ -16,7 +16,7 @@ describe("pageFrom", () => {
     if (!first) throw new Error("no page");
     expect(JSON.stringify(first.items).length).toBeLessThanOrEqual(PAGE_CHARS);
     expect(first.complete).toBe(false);
-    expect(first.note).toBe(`This list is not complete. It has rules 1 to ${first.to} of 100. For more, call the tool again with from ${first.to + 1}.`);
+    expect(first.note).toBe(`This list is not complete. It has rules 1 to ${first.to} of 100. For more, call the tool again with from ${first.to + 1}. If you jump over rules, say how many you did not read.`);
     // The pages join to the whole list, with no item lost or cut.
     const seen = [...first.items];
     for (let from = first.to + 1; from <= 100; ) {
@@ -30,7 +30,7 @@ describe("pageFrom", () => {
   });
 
   it("says on the last page that the earlier items are not in it", () => {
-    expect(pageFrom(items(4, 5), 3, "rule")?.note).toBe("This list is not complete. It has rules 3 to 4 of 4, which is the end of the list.");
+    expect(pageFrom(items(4, 5), 3, "rule")?.note).toBe("This list is not complete. It has rules 3 to 4 of 4, which is the end of the list. This page does not have rules 1 to 2. Say that you read all 4 only if your other pages have each of them, with no gap.");
   });
 
   it("gives one item that is larger than the page as a whole", () => {

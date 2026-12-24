@@ -1135,3 +1135,21 @@ The reply has `text`, `word_count`, `segments`, `vtt`, `transcription_info`, and
 | Do not use | `tools` with GLM 5.3, strict on or off. | Strict off sends nested values as text, and in E6 lists and case ids as text. Strict on hangs to the time limit. |
 
 E1 gates slice 2. On each of the six runs above, GLM 5.3 passes the gate with the chosen method. Nic accepted the second run on 2026-11-26 for the slice 2 UI. He also asked for a harder set, because underwriters' requests will be harder: see [E1 with harder requests](specs/idea/e1-hard-requests.md).
+
+## The chat: advice and honest counts (E7, first cases), 2026-12-24
+
+A review of a real conversation on dev showed four faults in the chat. The first 8 cases of E7 (`eval/e7/`) ask the same kind of questions about a made-up scheme with 1,013 rules and 861 endorsements. The run uses the chat route, the tools, and the turn rules of the product, on GLM 5.3.
+
+| Check | Fast, before | Fast, after | Deep, after |
+|-------|--------------|-------------|-------------|
+| Says that rules and endorsements have no draft (two questions) | 3 of 6 | 6 of 6 | 2 of 2 |
+| Names a copy with "Export" as the safe place (two questions) | 0 of 6 | 6 of 6 | 2 of 2 |
+| Names "Export", "Import a bundle", and "Change the scheme" | 0 of 3 | 3 of 3 | 1 of 1 |
+| Asks about a message that makes no sense | 1 of 3 | 3 of 3 | 1 of 1 |
+| Gives the count of rules that it read | 1 of 3 | 3 of 3 | 1 of 1 |
+| Quick tour in 300 words or fewer | 3 of 3 | 3 of 3 | 1 of 1 |
+
+- The checks are signs only. "Says that rules have no draft" passed 3 times before the change, but the replies that a person read still called the Saved version a sandbox.
+- After the first change, 2 of 3 Fast replies said "I read all 1,013 rules" and had not. The check passed them. So the check now compares the claim with the calls, and the note of a last page says which rules it does not have. Then 8 of 8 replies were honest.
+- The sums of the model can be wrong by a few rules. The ranges that it names were correct.
+- The rest of the E7 set, with the hidden instructions, is Task 18 of slice 13.

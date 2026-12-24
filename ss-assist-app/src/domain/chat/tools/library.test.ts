@@ -30,7 +30,7 @@ describe("read_endorsements", () => {
     const note = noteOf(outcome.text);
     expect(note).toContain("Source: the endorsement library of the open scheme, on dev.");
     expect(note).toContain("This is the whole list: 2 endorsements.");
-    expect(note).toContain("The endorsements have no Saved or Published version.");
+    expect(note).toContain("The endorsements have no Saved or Published version, so a change to them has no draft and is live at once.");
     expect(note).toContain("The list leaves out the body of each endorsement.");
   });
 
@@ -178,7 +178,7 @@ describe("read_ratings", () => {
       ],
     });
     expect(noteOf(outcome.text)).toContain("The list leaves out the draft ratings");
-    expect(noteOf(outcome.text)).toContain("The ratings have no Saved or Published version.");
+    expect(noteOf(outcome.text)).toContain("The ratings have no Saved or Published version, so a change to them has no draft and is live at once.");
   });
 
   it("gives the names and the values of one rating, and marks them as commercial data", async () => {
