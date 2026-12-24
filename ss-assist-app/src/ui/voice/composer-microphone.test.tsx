@@ -6,7 +6,7 @@ import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { fakeMicrophone, type FakeMicrophone } from "../../../test/fake-recorder";
 import { question, setWithPages } from "../../../test/question-set-builder";
 import { App } from "../App";
-import { VOICE_TEXT } from "./useDictation";
+import { MICROPHONE_OFF, VOICE_TEXT } from "./useDictation";
 
 // The microphone in the composer of the whole app (slice 13 Task 25). Everything is made up.
 
@@ -47,7 +47,7 @@ async function start(text = "The roof is flat.") {
   return { api, routes: () => api.calls.map((call) => call.url).filter((url) => url.startsWith("/apps/assist/api/") && !url.endsWith("/session") && !url.endsWith("/usage")) };
 }
 
-const microphone = () => screen.queryByRole("button", { name: "Microphone" }) as HTMLButtonElement | null;
+const microphone = () => screen.queryByRole("button", { name: /^(Start|Stop) the microphone$/ }) as HTMLButtonElement | null;
 const box = () => screen.getByLabelText("Message to Assist") as HTMLTextAreaElement;
 const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 
@@ -67,11 +67,32 @@ describe("the microphone of the composer", () => {
     expect(microphone()).toBeNull();
   });
 
-  it("is off until the person makes the data choice", async () => {
+  it("stands left of Send, and its line stands left in the line below the box", async () => {
     giveMicrophone();
+    localStorage.setItem(DATA, "real");
     await start();
+    expect(screen.getByRole("button", { name: "Send" }).previousElementSibling).toBe(microphone());
+    const foot = screen.getByRole("button", { name: "Personal data: real data" }).parentElement as HTMLElement;
+    const usual = foot.textContent;
+    fireEvent.click(microphone() as HTMLButtonElement);
+    await wait(100);
+    expect(foot.firstElementChild?.contains(screen.getByRole("timer"))).toBe(true);
+    // The line then says that no text came.
+    fireEvent.click(screen.getByRole("button", { name: "Throw away the recording" }));
+    expect(foot.textContent).not.toBe(usual);
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("is off until the person makes the data choice, and sends no audio", async () => {
+    const mic = giveMicrophone();
+    const { routes } = await start();
     expect(microphone()?.disabled).toBe(true);
-    fireEvent.click(screen.getByRole("radio", { name: "Use real data" }));
+    expect(document.getElementById(microphone()?.getAttribute("aria-describedby") ?? "")?.textContent).toBe(MICROPHONE_OFF);
+    fireEvent.click(microphone() as HTMLButtonElement);
+    await wait(100);
+    expect(mic.tracks).toHaveLength(0);
+    expect(routes()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Use real data" }));
     expect(microphone()?.disabled).toBe(false);
     expect(screen.queryByText(VOICE_TEXT.asSpoken)).toBeNull();
   });
@@ -80,14 +101,13 @@ describe("the microphone of the composer", () => {
     giveMicrophone();
     localStorage.setItem(DATA, "hide");
     await start();
-    if (microphone()?.disabled) fireEvent.click(screen.getByRole("radio", { name: "Hide personal data" }));
     expect(screen.getByText(VOICE_TEXT.asSpoken)).toBeTruthy();
   });
 
   it("puts a spoken yes in the box, and sends nothing. Send and Enter wait for the text", async () => {
     const mic = giveMicrophone();
     const { routes } = await start("Yes, confirm it.");
-    fireEvent.click(screen.getByRole("radio", { name: "Use real data" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use real data" }));
     fireEvent.change(box(), { target: { value: "Draft." } });
     fireEvent.click(microphone() as HTMLButtonElement);
     await wait(150);
@@ -109,14 +129,14 @@ describe("the microphone of the composer", () => {
   it("goes on when a scheme opens, and uses the names of that scheme", async () => {
     const mic = giveMicrophone();
     const { api } = await start();
-    fireEvent.click(screen.getByRole("radio", { name: "Use real data" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use real data" }));
     fireEvent.click(microphone() as HTMLButtonElement);
     await wait(100);
     await find();
     fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 55" }));
     await screen.findByRole("heading", { name: /Open Synthetic cargo/ });
     expect(mic.isOn()).toBe(true);
-    expect(screen.getByText(/^Recording$/)).toBeTruthy();
+    expect(screen.getByText("Recording")).toBeTruthy();
     fireEvent.click(microphone() as HTMLButtonElement);
     await waitFor(() => expect(box().value).toBe("The roof is flat."));
     const sent = api.calls.filter((call) => call.url.endsWith("/transcribe")).map((call) => JSON.parse(String(call.init.body)) as { names: string[] });
@@ -126,7 +146,7 @@ describe("the microphone of the composer", () => {
   it("stops when the session ends, and sends no audio", async () => {
     const mic = giveMicrophone();
     const { routes } = await start();
-    fireEvent.click(screen.getByRole("radio", { name: "Use real data" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use real data" }));
     fireEvent.click(microphone() as HTMLButtonElement);
     await wait(100);
     expect(mic.isOn()).toBe(true);

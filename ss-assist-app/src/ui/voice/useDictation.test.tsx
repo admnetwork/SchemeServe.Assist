@@ -7,11 +7,12 @@ import { fakeMicrophone, recordedIn, type FakeMicrophone } from "../../../test/f
 import { openCookieSession } from "../../client/cookie-session";
 import { JOB_HEADER } from "../../domain/usage/job-context";
 import { MAX_AUDIO_BYTES, readTranscribeRequest, type TranscribeRequestBody } from "../../domain/voice/transcribe";
-import { Microphone } from "./Microphone";
+import { MicrophoneButton, MicrophoneLine } from "./Microphone";
 import { useDictation, VOICE_TEXT } from "./useDictation";
 
 // The microphone with a fake recorder (slice 13 Task 25). The clock is a fake clock. Every text is made up.
 
+const NOTE = "The usual note of the box.";
 const ROUTE = "/apps/assist/api/transcribe";
 const heard = (text: string, audioMs: number | null = 60_000, speechMs: number | null = audioMs) => json(200, { text, audioMs, speechMs });
 
@@ -40,7 +41,8 @@ function start({ replies = [], mic = fakeMicrophone(), draft = "", ...rest }: Se
     return (
       <form onSubmit={sent}>
         <textarea ref={input} aria-label="Box" value={value} onChange={(event) => setValue(event.target.value)} />
-        <Microphone dictation={dictation} input={input} off={rest.off} asSpoken={rest.asSpoken} />
+        <MicrophoneButton dictation={dictation} input={input} off={rest.off} asSpoken={rest.asSpoken} />
+        <MicrophoneLine dictation={dictation} input={input} asSpoken={rest.asSpoken} note={NOTE} />
         <i>{dictation.busy ? "busy" : "free"}</i>
       </form>
     );
@@ -50,15 +52,17 @@ function start({ replies = [], mic = fakeMicrophone(), draft = "", ...rest }: Se
 }
 
 const box = () => screen.getByLabelText("Box") as HTMLTextAreaElement;
-const microphone = () => screen.getByRole("button", { name: "Microphone" });
+const microphone = () => screen.getByRole("button", { name: /^(Start|Stop) the microphone$/ });
+const isStop = () => microphone().getAttribute("aria-label") === "Stop the microphone";
 const press = (name: string) => act(() => void fireEvent.click(screen.getByRole("button", { name })));
+const pressMicrophone = () => act(() => void fireEvent.click(microphone()));
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 const status = () => screen.getByRole("status").textContent;
 const alerts = () => screen.queryAllByRole("alert").map((item) => item.textContent).join(" ");
 async function talk(ms: number) {
-  await press("Microphone");
+  await pressMicrophone();
   await pass(ms);
-  await press("Microphone");
+  await pressMicrophone();
   await pass(100);
 }
 
@@ -75,14 +79,14 @@ afterEach(() => {
 describe("a recording", () => {
   it("puts the text in the box, sends no message, and turns the microphone off", async () => {
     const { mic, bodies, sent, api } = start({ replies: [() => heard("The roof is flat.")], names: ["EML"] });
-    expect(microphone().getAttribute("aria-pressed")).toBe("false");
-    await press("Microphone");
+    expect(isStop()).toBe(false);
+    await pressMicrophone();
     await pass(3000);
-    expect(microphone().getAttribute("aria-pressed")).toBe("true");
+    expect(isStop()).toBe(true);
     expect(status()).toBe(VOICE_TEXT.status.on);
     expect(screen.getByRole("timer").textContent).toBe("0:03");
     expect(screen.getByText("busy")).toBeTruthy();
-    await press("Microphone");
+    await pressMicrophone();
     expect(mic.isOn()).toBe(false);
     expect(status()).toBe(VOICE_TEXT.status.writing);
     await pass(100);
@@ -121,17 +125,17 @@ describe("a recording", () => {
       box().focus();
       box().setSelectionRange(3, 3);
     });
-    await press("Microphone");
+    await pressMicrophone();
     await pass(1000);
     fireEvent.change(box(), { target: { value: "Number One two" } });
-    await press("Microphone");
+    await pressMicrophone();
     await pass(100);
     expect(box().value).toBe("Number One spoken two");
   });
 
   it("stops with Escape and keeps the text", async () => {
     const { mic } = start({ replies: [() => heard("The roof.")] });
-    await press("Microphone");
+    await pressMicrophone();
     await pass(2000);
     act(() => void fireEvent.keyDown(document.body, { key: "Escape" }));
     expect(mic.isOn()).toBe(false);
@@ -296,7 +300,7 @@ describe("the microphone goes off", () => {
     ["Throw away", () => void fireEvent.click(screen.getByRole("button", { name: "Throw away the recording" }))],
   ])("with %s, and no audio stays", async (_, end) => {
     const page = start({ replies: [() => new Promise(() => {})] });
-    await press("Microphone");
+    await pressMicrophone();
     await pass(70_000);
     expect(page.bodies).toHaveLength(1);
     act(() => end(page));
@@ -309,7 +313,7 @@ describe("the microphone goes off", () => {
 
   it("says why after another item, and the next recording works", async () => {
     const { open, mic } = start({ replies: [() => heard("New.")] });
-    await press("Microphone");
+    await pressMicrophone();
     await pass(1000);
     open(66);
     expect(alerts()).toContain(VOICE_TEXT.otherItem);
@@ -331,7 +335,7 @@ describe("the microphone goes off", () => {
   it("does not turn on when the permission comes after Escape", async () => {
     let allow: () => void = () => {};
     const { mic } = start({ mic: fakeMicrophone({ wait: new Promise<void>((resolve) => (allow = resolve)) }) });
-    await press("Microphone");
+    await pressMicrophone();
     expect(status()).toBe(VOICE_TEXT.status.asking);
     act(() => void fireEvent.keyDown(document.body, { key: "Escape" }));
     await act(async () => allow());
@@ -344,13 +348,13 @@ describe("the microphone goes off", () => {
 
   it("keeps the text until the microphone was lost, and says so", async () => {
     const { mic } = start({ replies: [() => heard("The roof.")] });
-    await press("Microphone");
+    await pressMicrophone();
     await pass(2000);
     act(() => mic.tracks[0].lose());
     await pass(100);
     expect(alerts()).toContain(VOICE_TEXT.lost);
     expect(box().value).toBe("The roof.");
-    expect(microphone().getAttribute("aria-pressed")).toBe("false");
+    expect(isStop()).toBe(false);
   });
 });
 
@@ -362,23 +366,23 @@ describe("the permission and the rules of the chat", () => {
     ["AbortError", VOICE_TEXT.access.failed],
   ])("gives a clear text for %s", async (refuse, text) => {
     const { bodies } = start({ mic: fakeMicrophone({ refuse }) });
-    await press("Microphone");
+    await pressMicrophone();
     await pass(100);
     expect(alerts()).toBe(text);
-    expect(microphone().getAttribute("aria-pressed")).toBe("false");
+    expect(isStop()).toBe(false);
     expect(bodies).toHaveLength(0);
   });
 
   it("says when the page itself has no permission", async () => {
     start({ mic: fakeMicrophone({ refuse: "NotAllowedError", policy: false }) });
-    await press("Microphone");
+    await pressMicrophone();
     await pass(100);
     expect(alerts()).toBe(VOICE_TEXT.access.policy);
   });
 
   it("does not turn on while the chat sends nothing", async () => {
     const { mic } = start({ blocked: () => "Not now." });
-    await press("Microphone");
+    await pressMicrophone();
     await pass(100);
     expect(mic.tracks).toHaveLength(0);
     expect(alerts()).toBe("Not now.");
@@ -387,10 +391,10 @@ describe("the permission and the rules of the chat", () => {
   it("keeps a part when the chat stops during the recording, and sends it later", async () => {
     let why: string | undefined;
     const { bodies } = start({ blocked: () => why });
-    await press("Microphone");
+    await pressMicrophone();
     await pass(2000);
     why = "Not now.";
-    await press("Microphone");
+    await pressMicrophone();
     await pass(100);
     expect(bodies).toHaveLength(0);
     expect(alerts()).toContain("Not now.");
@@ -410,5 +414,57 @@ describe("the permission and the rules of the chat", () => {
     start({ off: "Choose first." });
     expect((microphone() as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText("Choose first.")).toBeTruthy();
+  });
+});
+
+describe("the line below the box", () => {
+  const usual = () => screen.queryByText(NOTE);
+
+  it("has the usual note until there is something to say, and again after the message went out", async () => {
+    start({ replies: [() => heard("The roof is flat.")] });
+    expect(usual()).toBeTruthy();
+    const live = screen.getByRole("status");
+    await pressMicrophone();
+    await pass(2000);
+    expect(usual()).toBeNull();
+    // The sign with the time is in view, so the longer text is for a screen reader only.
+    expect(screen.getByText("Recording").contains(screen.getByRole("timer"))).toBe(true);
+    expect(live.className).toBe("visually-hidden");
+    await pressMicrophone();
+    expect(live.className).toBe("composer__note");
+    await pass(100);
+    expect(usual()).toBeNull();
+    fireEvent.change(box(), { target: { value: "" } });
+    expect(usual()).toBeTruthy();
+    // One element, so a screen reader announces each change.
+    expect(screen.getByRole("status")).toBe(live);
+  });
+
+  it("changes the mark of the button, and not only its colour", async () => {
+    start();
+    const mark = () => microphone().querySelector("path")?.getAttribute("d");
+    const before = mark();
+    await pressMicrophone();
+    await pass(100);
+    expect(mark()).not.toBe(before);
+  });
+
+  it("keeps an error in view while the person types, and removes it when the message goes out", async () => {
+    start({ mic: fakeMicrophone({ refuse: "NotFoundError" }) });
+    await pressMicrophone();
+    await pass(60_000);
+    fireEvent.change(box(), { target: { value: "Typed" } });
+    expect(alerts()).toBe(VOICE_TEXT.access.none);
+    expect(usual()).toBeNull();
+    fireEvent.change(box(), { target: { value: "" } });
+    expect(alerts()).toBe("");
+    expect(usual()).toBeTruthy();
+  });
+
+  it("has only the usual note in a browser that cannot record", () => {
+    start({ mic: { ...fakeMicrophone(), browser: null } as unknown as FakeMicrophone, asSpoken: true });
+    expect(usual()).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByText(VOICE_TEXT.asSpoken)).toBeNull();
   });
 });
