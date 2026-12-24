@@ -71,6 +71,38 @@ describe("make_answer_sets", () => {
     expect(noteOf(good.text)).not.toContain("questionsNotInSet");
   });
 
+  const NOT_SLATE = answerIs("RoofType", "Slate", "Not_Equal_To");
+  const withRules = (rules: Rule[], over: Partial<ReturnType<typeof rulesOf>> = {}) => ({ ...READS, loadRules: answers({ ...rulesOf([]), rules, total: rules.length, ...over }) });
+  const STOP = "do not call this tool again";
+  const absentOf = (text: string) => dataOf<{ questionsNotInSet?: { name: string }[] }>(text).questionsNotInSet?.map(({ name }) => name) ?? [];
+  // The rule test reads an answer that is not there as empty, so each of these requests can reach the outcome.
+  it.each<[string, Rule[], Record<string, unknown>, Record<string, unknown>, string[]]>([
+    ["a negative condition under a named insurer", [schemeRule(21, [NOT_SLATE], [REFER], { insurerId: 41 })], {}, { insurerId: 41 }, ["RoofType"]],
+    ["a negative condition at another status", [schemeRule(21, [NOT_SLATE], [REFER], { caseRecordStatus: "On Cover" })], {}, { status: "On Cover" }, ["RoofType"]],
+    ["an answer that another rule sets", [schemeRule(20, [], [{ type: "Set Answer", values: { QuestionName: "Band", AnswerValue: "A" } }]), schemeRule(21, [answerIs("Band", "A")], [REFER], { insurerId: 41 })], {}, { insurerId: 41 }, []],
+    ["the count of the rows of a table of the set", [schemeRule(21, [answerIs("Stock_RowCount", "2")], [REFER], { insurerId: 41 })], {}, { insurerId: 41 }, []],
+    ["the cell of a row of a table of the set", [schemeRule(21, [answerIs("Stock_Kind_Row#0", "Yes")], [REFER], { insurerId: 41 })], {}, { insurerId: 41 }, []],
+  ])("does not stop the chat for %s", async (_name, rules, first, next, names) => {
+    const before = await run({ outcome: "refer", ...first }, OPEN, withRules(rules));
+    expect(dataOf<Made>(before.text).sets[0]!.outcome).not.toBe("reached");
+    expect(absentOf(before.text)).toEqual(names);
+    expect(noteOf(before.text)).not.toContain(STOP);
+    const after = await run({ outcome: "refer", ...next }, OPEN, withRules(rules));
+    expect(dataOf<Made>(after.text).sets[0]!.outcome).toBe("reached");
+    expect(after.text).not.toContain("questionsNotInSet");
+    expect(after.line).not.toContain("does not have");
+  });
+
+  it("stops the chat only when it read each rule", async () => {
+    const rules = [schemeRule(21, [answerIs("RoofType", "Thatched")], [REFER])];
+    const whole = noteOf((await run({ outcome: "refer" }, OPEN, withRules(rules))).text);
+    expect(whole).toContain(STOP);
+    expect(whole).toContain("The rule test reads such an answer as empty.");
+    const part = await run({ outcome: "refer" }, OPEN, withRules(rules, { problems: [{ index: 1, ruleId: 22, issues: [] }], total: 2 }));
+    expect(absentOf(part.text)).toEqual(["RoofType"]);
+    expect(noteOf(part.text)).not.toContain(STOP);
+  });
+
   it.each([
     [{}],
     [{ outcome: "refers" }],

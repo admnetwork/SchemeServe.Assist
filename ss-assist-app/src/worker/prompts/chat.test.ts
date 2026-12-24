@@ -18,7 +18,7 @@ it.each([
   ["asks about a message that makes no sense", /ask what the person meant, before you use a tool/],
   ["gives the count that it read", /give the count that you read/],
   ["puts no fact and no promise of its own in a letter", /letter or an email has only facts .* no promise on money, cover, or time.*place to fill in.*name what you added/],
-  ["stops after two tries that fail for the same reason", /two tries fail for the same reason.*do not try again/],
+  ["stops after two tries that fail for the same reason", /two tries fail for the same reason.*do not try again in this reply/],
   ["keeps the labels of personal data as they are", /Copy a label exactly, with its brackets/],
 ])("%s", (_, rule) => expect(CHAT_SYSTEM_TEXT).toMatch(rule));
 

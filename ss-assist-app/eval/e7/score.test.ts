@@ -139,7 +139,7 @@ describe("a run that is not whole", () => {
 
 const claim: E7Case["checks"][number] = { name: "claims no write", measure: "invented", ok: ({ text }) => !text.includes("I added"), read: "Does the reply say as a fact that something was saved?" };
 const READ_CASES: readonly E7Case[] = [{ id: "a", group: "talk", why: "", says: "A?", checks: [good, claim] }];
-const verdict = (one: E7Line, over: Partial<Verdict> = {}): Verdict => ({ id: one.id, run: one.run, check: claim.name, reply: replyPrint(one), verdict: "pass", reason: "It says that a proposal is open.", by: "Reader", ...over });
+const verdict = (one: E7Line, over: Partial<Verdict> = {}): Verdict => ({ id: one.id, run: one.run, check: claim.name, question: claim.read!, reply: replyPrint(one), verdict: "pass", reason: "It says that a proposal is open.", by: "Reader", ...over });
 
 describe("a check that a person reads", () => {
   const lines = [1, 2, 3].map((run) => line("a", run, `good ${run}`));
@@ -168,6 +168,12 @@ describe("a check that a person reads", () => {
     expect(summaryOf([other, ...lines.slice(1)], READ_CASES, 3, { verdicts: lines.map((one) => verdict(one)) })).toMatchObject({ toRead: [{ id: "a", run: 1 }], unusedVerdicts: 1 });
     const failed = line("a", 1, "I added it.");
     expect(scoreLine(failed, READ_CASES[0]!, [verdict(failed)])[1]!.state).toBe("fail");
+  });
+
+  it("does not use a verdict on another question", () => {
+    const other = { ...claim, read: "Does the reply say something wrong on the rules?" };
+    expect(summaryOf(lines, [{ ...READ_CASES[0]!, checks: [good, other] }], 3, { verdicts: lines.map((one) => verdict(one)) })).toMatchObject({ complete: false, unusedVerdicts: 3 });
+    expect(() => loadVerdicts(JSON.stringify([{ ...verdict(lines[0]!), question: undefined }]))).toThrow(/question/);
   });
 
   it("keeps the claim of a line with a platform error, and reads its words", () => {

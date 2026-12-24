@@ -70,6 +70,23 @@ describe("search_scheme", () => {
     expect(dataOf(await search({ text: "asbestos" }).then(({ text }) => text))).not.toHaveProperty("matchedRules");
   });
 
+  it("says which insurer has a rule that code did not search in full, and keeps two insurers with one name apart", async () => {
+    const roof = (id: number, insurerId: number) => ({ ...THATCH, ruleId: id, insurerId });
+    const held = rawRule(5013, [{ type: "Made-up type", values: { Secret: "thatch" } }], [{ type: "Refer" }], { insurerId: 43 });
+    const data = rulesOf([roof(5010, 41), roof(5011, 42), roof(5012, 42), held], { insurerNames: new Map([[41, "Example Re"], [42, "Example Re"], [43, "Synthetic Mutual"]]) });
+    const from = async (insurerIds: number[]) => {
+      const { text } = await search({ text: "thatch", source: "rules" }, { loadRules: answers({ ...data, checkSources: { ...data.checkSources, insurerIds } }) });
+      return { note: noteOf(text), counts: dataOf<{ matchedRules: { insurers: Record<string, unknown>[]; insurersNotShown?: number } }>(text).matchedRules };
+    };
+    const { note, counts } = await from([41, 42, 43, 44]);
+    expect(counts.insurers.map(({ id, rules, notSearchedInFull }) => [id, rules, notSearchedInFull])).toEqual([[42, 2, undefined], [41, 1, undefined], [43, 0, 1], [44, 0, undefined]]);
+    expect(note).toMatch(/notSearchedInFull .*do not say that such an insurer has no rule that matches/);
+    const many = (await from(Array.from({ length: 60 }, (_, index) => index + 41))).counts;
+    expect(many.insurers).toHaveLength(20);
+    expect(many.insurersNotShown).toBe(40);
+    expect(many.insurers.slice(0, 3).map(({ id }) => id)).toEqual([42, 41, 43]);
+  });
+
   it("says which sources it searched, with the counts, and what no search covers", async () => {
     const note = noteOf((await search({ text: "thatch" })).text);
     for (const text of ["questions: searched 6.", "rules: searched 2.", "endorsements: searched 2.", "lookups: searched 1.", "ratings: searched 2.", "checks: searched"]) expect(note).toContain(text);
