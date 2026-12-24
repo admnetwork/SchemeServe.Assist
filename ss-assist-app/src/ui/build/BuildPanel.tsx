@@ -4,6 +4,7 @@ import { downloadFile } from "../bundle/download";
 import { handOver, suggestedSchemeName, suggestedSpecName } from "../../domain/build/hand-over";
 import { readReferenceBundle } from "../../domain/build/reference-bundle";
 import { rowAccount, type ActurisSource, type FailedUnit, type QuestionUnit, type SheetAccount } from "../../domain/build/units";
+import type { QuestionSet } from "../../domain/question-set/types";
 import { SUBMISSION_MAX_CHARACTERS } from "../../domain/ingest/submission";
 import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
@@ -22,7 +23,7 @@ import { readSpecification, specKind, type SpecReadRefusal } from "./spec-read";
 import type { Jobs } from "../usage/job";
 import { useActurisBuild } from "./useActurisBuild";
 import { useBuildJob } from "./useBuildJob";
-import { useSpecBuild, type SpecBuildState, type SpecSource } from "./useSpecBuild";
+import { isBuilding, useSpecBuild, type SpecBuildState, type SpecSource } from "./useSpecBuild";
 
 // The read view of "Build from a source" (slice 11 Task 7). The person drops an Acturis workbook. The browser reads it
 // with the Task 6 read and shows the product, the parts as a tree with their repeat limits, the questions and the
@@ -42,7 +43,7 @@ export const BUILD_TEXT = {
   title: "Build from a source: no proposal open",
   dropTitle: "Drop an Acturis workbook or a written specification here",
   dropLead:
-    "Assist reads a workbook in this browser and sends nothing. For a specification, the model gets the section titles and then the text of each section, only after you start each step. A DOCX goes to the Assist Worker, which gives its text. Nothing is stored, and nothing is written to SchemeServe.",
+    "Assist reads a workbook in this browser and sends nothing. For a specification, the model gets the section titles, then the text of each section, and then the whole text with the questions of the build. It gets them only after you start each step. A DOCX goes to the Assist Worker, which gives its text. Nothing is stored, and nothing is written to SchemeServe.",
   choose: "Choose a workbook",
   chooseSpec: "Choose a specification",
   kinds: "An Acturis data-capture workbook (.xlsx), or a written specification (.txt, .md, .docx, or .pdf).",
@@ -350,12 +351,18 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
 // The activity of a specification build, and the hand-over actions that record what the person did with it. The last build
 // that the person downloaded or imported is known by its identity: each new result of a section makes a new build. A
 // reason not to build a section is not a new build, and the person can give it again.
-function useSpecActivity({ build, work }: SpecBuildState, actions: BuildHandOver, onHandOver: () => void): { now: BuildActivity; actions: BuildHandOver } {
-  const [downloaded, setDownloaded] = useState<SpecBuild>();
-  const [sent, setSent] = useState<{ build: SpecBuild; bundleId: string }>();
-  const running = work !== undefined;
-  const hasResults = build !== undefined && build !== downloaded && build.pages.some((page) => page.sections.some(({ state }) => state === "built" || state === "not-built"));
-  const bundleId = sent !== undefined && sent.build === build ? sent.bundleId : undefined;
+// The built set of the result tells an accepted suggestion apart, because the build does not have it.
+type Shown = { build: SpecBuild | undefined; set: QuestionSet | undefined };
+const isSame = (a: Shown | undefined, b: Shown) => a !== undefined && a.build === b.build && a.set === b.set;
+
+function useSpecActivity({ build, result, work }: SpecBuildState, actions: BuildHandOver, onHandOver: () => void): { now: BuildActivity; actions: BuildHandOver } {
+  const [downloaded, setDownloaded] = useState<Shown>();
+  const [sent, setSent] = useState<{ shown: Shown; bundleId: string }>();
+  const shown: Shown = { build, set: result?.build.set };
+  // The call that suggests questions does not change the build, so it holds back no other work.
+  const running = isBuilding(work);
+  const hasResults = build !== undefined && !isSame(downloaded, shown) && build.pages.some((page) => page.sections.some(({ state }) => state === "built" || state === "not-built"));
+  const bundleId = isSame(sent?.shown, shown) ? sent?.bundleId : undefined;
   const now = useMemo<BuildActivity>(() => ({ running, ...(hasResults ? { results: { bundleId } } : {}) }), [running, hasResults, bundleId]);
   return {
     now,
@@ -363,11 +370,11 @@ function useSpecActivity({ build, work }: SpecBuildState, actions: BuildHandOver
       ...actions,
       download: (...given) => {
         (actions.download ?? downloadFile)(...given);
-        setDownloaded(build);
+        setDownloaded(shown);
         onHandOver();
       },
       onImport: (bundle) => {
-        if (build !== undefined) setSent({ build, bundleId: bundle.manifest.bundleId });
+        if (build !== undefined) setSent({ shown, bundleId: bundle.manifest.bundleId });
         onHandOver();
         actions.onImport(bundle);
       },

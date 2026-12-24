@@ -31,6 +31,8 @@ It has the pages Client Details, General Questions, Cover Details, Additional No
 6. Code sets the required settings, and it compares the build with the checklist of the specification (`src/domain/build/spec-checklist.ts`).
 7. Each section with a fault gets one correction call, one at a time. The call has only the faults of the section, the questions that have them, and the questions that a condition can need. There are at most 2 rounds. A round that corrects nothing is the last one. After 3 failed correction calls in a row the run stops, as the build of the product does. A second run continues with the next call.
 
+8. One call gets the whole specification and the questions of the finished build. It suggests the questions that the rules need and that no question asks for. Code checks each suggestion as the product does (`src/domain/build/spec-suggest.ts`). See [The suggestions](#the-suggestions).
+
 The model gets the checklist and never the answer key. Code makes the checklist from `specification.txt` only. The correction starts when each section has a result.
 
 Each call uses `response_format` with `strict: true`, the model's default effort, and no token cap, as the act route does. E4 makes no second `build-page` call for a section that has a model result.
@@ -89,7 +91,7 @@ Nic approved each mark on 2026-12-24. The worst of three runs must pass each one
 - A requirement that is missing with no reason, or not judged, counts as a fault of each measure that it is in.
 - To ask the underwriter for clarification is a good result (Nic, 2026-12-24). So a missing question with a reason gives "TO CHECK", and it counts in no other mark. A person reads each reason. It is wrong when the specification is clear and the build could make the question.
 - A changed wording is a question to check, or one with an accepted wording. The scorer cannot judge the meaning. So the mark gives "TO CHECK" until a person accepts each wording. More than 3 fail.
-- The time is the sum of all the calls, with each attempt. The calls run one after the other.
+- The time is the sum of all the calls, with each attempt, and with the suggestion call when the run has one. The calls run one after the other.
 - The labels of the options (`otherLabels`) have no mark of their own.
 
 ### The rules of the key scorer
@@ -122,6 +124,26 @@ pnpm eval:e4:score ../inputs/eval-runs/<folder>
 Add `--json` for the whole score. The command applies the saved replies again with the code of today. When the prompts or the inputs changed after the run, the output says so.
 
 Each measure shows the final score, and the score of the first replies in brackets. A run from before the correction has no correction call. Its final score has the changes of code only, and the output says so. When the code changed after a run, a saved correction reply can be for another section. The replay then stops, and the output gives the number of replies that apply.
+
+## The suggestions
+
+`SUPPORTED_QUESTIONS` in `answer-key.ts` has seven cases. In each one, a rule of the specification needs an answer that section 5 does not ask for. The report counts how many of the seven the suggestions find. It has no pass mark.
+
+- `suggest.ts` makes the call and the score. `suggested-reply.ts` is a made-up reply for the tests.
+- The call starts only when the build is complete. Its line goes in `e4-suggest.jsonl`, apart from `e4.jsonl`.
+- The line has a hash of its own: the prompt of this call and the questions of the finished build. `e4PromptHash` does not change. So a run from before this call has the same score as before.
+- A suggestion is not in the build. So it changes no measure of the answer key, and it is never an invented question.
+- A call that fails does not change the report of the build, and `complete` stays true. A second run with the same folder makes only that call again.
+- To add the suggestions to an old run, start `pnpm eval:e4 --out <folder>` with the folder of that run. This works while the prompts and the inputs of the build are the same. When the hash of `e4-suggest.jsonl` is for another build, the report says so. Then remove that file, and start the run again.
+
+The report gives these lists:
+
+- The found cases. A match needs only the main words of the case in the question or in the text of its table. So read each found question too.
+- The missed cases, and the cases that the build asks already.
+- The other suggestions, for a person to judge. Code cannot say if one is useful.
+- The suggestions that code dropped, each with its reason, and the notes about questions of the build.
+
+The time of the call is apart in the report. The saved score adds it to the time of the build for the 15-minute mark, because the person waits for it. The person can use the build before this call ends.
 
 ## The compare with the expected set
 
@@ -175,6 +197,7 @@ The options are `--base`, `--out`, `--interval-ms`, and `--max-setup-errors`, as
 The results go to `inputs/eval-runs/<YYYY-MM-DD>/` in the repo root. Git ignores `inputs/`. Never commit a results file.
 
 - `e4.jsonl` holds one line for each call, in the line format of E1. The case id is `plan`, or the page and the section, such as `page-1~section-7`. The page number is the place of the page in the plan.
+- `e4-suggest.jsonl` holds the line of the suggestion call. A folder from before Task 34 does not have it.
 - `e4-summary.json` holds the report.
 
 The case id of a correction call is its number, its round, and its section, such as `fix-3~round-1~section-9`. A second run continues with the next number.
@@ -194,6 +217,7 @@ One folder holds one build. To measure a second build, or to replace a plan that
 | `keyScore` | The measures of [the answer key](#the-answer-key) for the last build, after the correction. The pass marks use this score. |
 | `firstKeyScore` | The same measures for the build of the first replies. It has no change of code and no correction. |
 | `correction` | The rounds, the calls, the time, and the tokens of the correction. It also has the covers that code moved to each item and the other changes of code. It gives the corrected faults, the faults that stay with their reasons, and the corrections that code did not use. |
+| `suggestions` | The state, the time, the tokens, and the score of [the suggestions](#the-suggestions). |
 | `score` | The measures of the compare with the expected set, and the names of the questions that are missing, extra, or of a wrong type. |
 | `plan` | The pages, the section count, and the size of the schema in bytes. For a plan that code refused, the problems. |
 | `sections` | One record for each section, with its state, and the count of each state. |

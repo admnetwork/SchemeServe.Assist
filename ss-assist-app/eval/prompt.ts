@@ -37,6 +37,8 @@ import type { Fact } from "../src/domain/ingest/facts";
 import { unitSchema } from "../src/domain/ingest/mapping-schema";
 import type { SpecSection } from "../src/domain/build/spec-sections";
 import { buildCorrectRequest } from "../src/worker/prompts/build-correct";
+import { buildSuggestRequest } from "../src/worker/prompts/build-suggest";
+import type { SuggestInput } from "../src/domain/build/spec-suggest";
 import { buildPageRequest } from "../src/worker/prompts/build-page";
 import { buildPlanRequest } from "../src/worker/prompts/build-plan";
 import { GATE_INSTRUCTIONS, MISFIT_INSTRUCTIONS, chooseOptionDecision, type ChooseOptionInput } from "../src/worker/prompts/choose-option";
@@ -221,6 +223,18 @@ export async function e4PromptHash(): Promise<string> {
   const question = { name: "Name", text: "Text", type: "DropDown", options: ["Yes"] };
   const fix = { faults: [{ id: "fault", question: "Name", text: "Text" }], questions: [{ ...question, conditions: [], controls: [] }], controls: [question] };
   return sha256Hex(JSON.stringify([plan, buildPageRequest({ ...input, pageId: "Page1" }), buildPageRequest({ ...input, pageId: null }), ...["Page1", null].map((pageId) => buildCorrectRequest({ ...input, ...fix, pageId }))]));
+}
+
+// The SHA-256, as hex, of the request that suggests questions (slice 11 Task 34). It is apart from e4PromptHash, so the
+// saved runs of the build stay comparable after a change of this prompt.
+export async function e4SuggestPromptHash(): Promise<string> {
+  const field = { name: "Name", text: "Text", type: "DropDown", options: ["Yes"], moreOptions: 1 };
+  return sha256Hex(JSON.stringify(buildSuggestRequest({ sections: [{ title: "Title", text: "Text" }], pages: [{ id: "Page1", title: "Page", questions: [{ ...field, columns: [field] }] }] })));
+}
+
+// The hash of the suggestion call of one build. The call reads the finished build, so a line is only for that build.
+export async function e4SuggestInputHash(input: SuggestInput): Promise<string> {
+  return sha256Hex(`${await e4SuggestPromptHash()}\n${JSON.stringify(input)}`);
 }
 
 // The SHA-256, as hex, of the prompt hash, the sections of the specification, and the base set. Each line of a run holds

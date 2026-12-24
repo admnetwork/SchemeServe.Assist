@@ -84,6 +84,7 @@ import {
 import { refuseOtherRuns } from "./active-runs";
 import { MAX_FAILED_CALLS } from "../src/domain/build/spec-correct-loop";
 import { E4_PLAN_ID, e4Calls, isFailedFix, loadE4, nextCorrection, planBody, planOf, sectionBody, summarizeE4, type E4Summary } from "./e4/build";
+import { E4_SUGGEST_ID, runSuggestions, suggestFileOf, type SuggestRun } from "./e4/suggest";
 
 export { e1PromptHash, e3PromptHash, e5PromptHash, e6PromptHash };
 
@@ -785,6 +786,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     workerHash?: string,
     concurrency?: number,
     recordRefusals?: boolean,
+    resultsFile = files.resultsFile,
   ) => {
     io.progress(`${args.set}: ${configurations.length} configurations, ${cases.length} cases, results in ${outDir}`);
     const options: RunOptions = {
@@ -795,7 +797,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       fetch: io.fetch,
       now: io.now,
       sleep: io.sleep,
-      append: (text) => io.append(files.resultsFile, text),
+      append: (text) => io.append(resultsFile, text),
       progress: io.progress,
       promptHash,
       intervalMs: args.intervalMs,
@@ -874,7 +876,9 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       }
       throw error;
     }
-    summary = summarizeE4(lines, input, isDone, null);
+    const built = summarizeE4(lines, input, isDone, null);
+    const suggest: SuggestRun = (body, suggestHash, promptHash, old) => run([{ id: E4_SUGGEST_ID }], suggestHash, args.configurations, old, () => body, promptHash, 1, true, suggestFileOf(files.resultsFile));
+    summary = { ...built, suggestions: await runSuggestions(built.complete, lines, input, io.read(suggestFileOf(files.resultsFile)), suggest) };
   } else if (args.set === "e6" && args.path === "chat") {
     const { cases } = loadE6();
     const lines = await chatPath<E6Case, ChatCaseLine>(args, files.resultsFile, io, cases, (c, hash) => chatCaseLine(c, args.baseUrl, hash, io.fetch), ({ value }) => value.kind);

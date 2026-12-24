@@ -18,6 +18,7 @@ import type { E1Line } from "../runner";
 import expectedJson from "./expected-set.json";
 import { scoreSet, type E4Score } from "./score";
 import { scoreKey, type E4KeyScore } from "./score-key";
+import type { E4Suggestions } from "./suggest";
 import specification from "./specification.txt?raw";
 
 export type E4Input = { sections: SpecSection[]; base: QuestionSet; expected: Record<string, unknown> };
@@ -102,7 +103,7 @@ function correctionOf(line: E1Line): CorrectionOutcome {
 // True for a correction call that failed. The run stops after MAX_FAILED_CALLS of them in a row, as the build of the product.
 export const isFailedFix = (line: E1Line): boolean => "failure" in correctionOf(line) && (line.refusal !== undefined || line.error !== undefined);
 
-const timeOf = ({ attemptDurationsMs, durationMs }: E1Line) => (attemptDurationsMs.length > 0 ? attemptDurationsMs.reduce((sum, value) => sum + value, 0) : (durationMs ?? 0));
+export const timeOf = ({ attemptDurationsMs, durationMs }: E1Line) => (attemptDurationsMs.length > 0 ? attemptDurationsMs.reduce((sum, value) => sum + value, 0) : (durationMs ?? 0));
 
 // The correction so far, with the functions of the product. It starts after the lines of the sections, and code sets
 // required there, so a run with no correction call also gets the changes of code. The model gets the checklist of the
@@ -190,6 +191,8 @@ export type E4Summary = {
   correction: E4Correction;
   // The build against one finished scheme. It is information only.
   score: E4Score;
+  // The call that suggests questions after the build. The runner adds it. No suggestion is in the build of the scores.
+  suggestions?: E4Suggestions;
   plan: { state: "ok" | "failed"; error?: string; problems: PlanProblem[]; sections: number; schemaBytes: number; pages: PlanPage[] };
   sections: { count: number; byState: Record<E4SectionState, number>; items: E4SectionRecord[] };
   // page is the title of the page in the plan.

@@ -137,7 +137,7 @@ E3 measures the mapping of a broker submission (slice 5 Task 9). GLM 5.3 gives t
 
 ## Run E4
 
-E4 measures the build of a question set from a written specification (slice 11 Task 18). GLM 5.3 plans the pages, then builds one section of a page in each call, with the messages of the `build-plan` and `build-page` act tasks. Then the `build-correct` act task gets the faults that code finds.
+E4 measures the build of a question set from a written specification (slice 11 Task 18). GLM 5.3 plans the pages, then builds one section of a page in each call, with the messages of the `build-plan` and `build-page` act tasks. Then the `build-correct` act task gets the faults that code finds. At the end, the `build-suggest` act task suggests the questions that the rules need and that no question asks for.
 
 The fixture, the scoring rules, and the run steps are in `eval/e4/README.md`. An agent session runs it at Task 23 of the slice 11 plan.
 

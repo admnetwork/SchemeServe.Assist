@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { buildJobs } from "../../../test/build-hand-over";
 import { json } from "../../../test/fake-fetch";
 import { PLAN, REPLIES, modelFailure, planReply, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
-import { buildIds } from "../../domain/build/built-bundle";
+import { buildIds, type BuiltBundle } from "../../domain/build/built-bundle";
 import { specSections } from "../../domain/build/spec-sections";
 import { BuildPanel } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
@@ -45,6 +45,7 @@ const accept = (text: string) => button(`${SUGGEST_TEXT.accept}: ${text}`);
 const undo = (text: string) => button(`${SUGGEST_TEXT.undo}: ${text}`);
 const row = (text: string) => within(within(screen.getByRole("list", { name: SUGGEST_TEXT.title })).getByRole("listitem", { name: text }));
 const pages = () => screen.getByRole("list", { name: "Built pages" }).textContent ?? "";
+const textOf = ({ files }: BuiltBundle) => [...files.values()].map((bytes) => new TextDecoder().decode(bytes)).join("\n");
 const never = () => new Promise<Response>(() => undefined);
 
 it("makes one call after the build, with the whole specification and the questions of the set", async () => {
@@ -58,6 +59,15 @@ it("makes one call after the build, with the whole specification and the questio
   expect((JSON.parse(String(api.calls.at(-1)!.init.body)) as ActBody).task).toBe("build-suggest");
 });
 
+it("says before the Confirm that the model gets the whole specification", async () => {
+  const api = specAct();
+  render(<BuildPanel handOver={{ environment: "dev", ids: buildIds(), off: false, schemeOf: () => undefined, onImport: vi.fn(), download: vi.fn() }} jobs={buildJobs(api.fetch)} onSessionEnded={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText("Source specification"), { target: { files: [new File([TEXT], "synth.txt")] } });
+  fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.make }));
+  await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
+  expect(screen.getByText(SPEC_PLAN_TEXT.lastCall)).toBeTruthy();
+});
+
 it("shows each suggestion with its rule, its section, and its reason, and puts nothing in the set", async () => {
   await build(() => sectionReply(SUGGESTED));
   await finished();
@@ -66,7 +76,7 @@ it("shows each suggestion with its rule, its section, and its reason, and puts n
   expect(within(row(AGE.question).getByRole("group", { name: "Assist says" })).getByText(AGE.reason)).toBeTruthy();
   expect(row(AGE.question).getByText(/Text of Premises.*optional/i)).toBeTruthy();
   expect(pages()).toContain("1 question");
-  expect(screen.queryByText(SPEC_BUILD_TEXT.accepted(CRIME.question))).toBeNull();
+  expect(screen.queryByText(SPEC_BUILD_TEXT.acceptedFor(CRIME.question, "4. Notes for the team"))).toBeNull();
   // Text from the reply is never HTML.
   expect(document.querySelector("b, i")).toBeNull();
 });
@@ -88,17 +98,17 @@ it("adds a suggestion after Accept, says so in the coverage, and removes it afte
   fireEvent.click(accept(CRIME.question));
   expect(document.activeElement).toBe(undo(CRIME.question));
   expect(row(CRIME.question).getByText(SUGGEST_TEXT.accepted)).toBeTruthy();
-  expect(screen.getByText(SPEC_BUILD_TEXT.accepted(CRIME.question))).toBeTruthy();
+  expect(screen.getByText(SPEC_BUILD_TEXT.acceptedFor(CRIME.question, "4. Notes for the team"))).toBeTruthy();
   expect(pages()).toContain("You accepted 1 suggested question for this page.");
   fireEvent.click(button(STEP_TEXT.import));
   await waitFor(() => expect(onImport).toHaveBeenCalledTimes(1));
-  expect(JSON.stringify(onImport.mock.calls[0]![0])).toContain(CRIME.question.replaceAll('"', '\\"'));
+  expect(textOf(onImport.mock.calls[0]![0])).toContain("criminal");
   fireEvent.click(undo(CRIME.question));
   expect(document.activeElement).toBe(accept(CRIME.question));
-  expect(screen.queryByText(SPEC_BUILD_TEXT.accepted(CRIME.question))).toBeNull();
+  expect(screen.queryByText(SPEC_BUILD_TEXT.acceptedFor(CRIME.question, "4. Notes for the team"))).toBeNull();
   fireEvent.click(button(STEP_TEXT.import));
   await waitFor(() => expect(onImport).toHaveBeenCalledTimes(2));
-  expect(JSON.stringify(onImport.mock.calls[1]![0])).not.toContain("criminal");
+  expect(textOf(onImport.mock.calls[1]![0])).not.toContain("criminal");
 });
 
 it("lets the person import the build while the call runs, and keeps the build after a stop", async () => {

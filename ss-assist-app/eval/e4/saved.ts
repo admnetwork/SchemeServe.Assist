@@ -5,6 +5,7 @@ import { isDone, readLines } from "../runner";
 import { loadE4, summarizeE4, type E4Correction } from "./build";
 import { judgePassMarks, type PassMarkResult } from "./pass-marks";
 import type { E4KeyScore, KeyMeasure } from "./score-key";
+import { savedSuggestions, suggestionsText, type E4Suggestions } from "./suggest";
 
 export type SavedScore = {
   // False when the prompts, the specification, or the base set changed after the run. The replies apply to the set of today.
@@ -18,9 +19,12 @@ export type SavedScore = {
   firstKeyScore: E4KeyScore;
   correction: E4Correction;
   passMarks: PassMarkResult[];
+  // Absent for a folder with no file of the suggestions, such as each run before Task 34.
+  suggestions?: E4Suggestions;
 };
 
-export async function scoreSavedRun(text: string): Promise<SavedScore> {
+// suggestText is the text of e4-suggest.jsonl. Its time is in durationMs, because the person waits for the suggestions too.
+export async function scoreSavedRun(text: string, suggestText?: string): Promise<SavedScore> {
   const input = loadE4();
   const lines = readLines(text);
   if (lines.length === 0) throw new Error("The file has no line of a run.");
@@ -28,9 +32,11 @@ export async function scoreSavedRun(text: string): Promise<SavedScore> {
   const { complete, failedSections, keyScore, firstKeyScore, correction } = summarizeE4(lines, input, isDone, null);
   // The calls run one after the other, so the time of the build is the sum. A call that another one replaced counts too.
   const times = lines.map(({ attemptDurationsMs, durationMs }) => (attemptDurationsMs.length > 0 ? attemptDurationsMs.reduce((sum, value) => sum + value, 0) : durationMs));
-  const durationMs = times.reduce<number | null>((sum, value) => (sum === null || value === null ? null : sum + value), 0);
+  const buildMs = times.reduce<number | null>((sum, value) => (sum === null || value === null ? null : sum + value), 0);
+  const suggestions = suggestText === undefined ? undefined : await savedSuggestions(complete, lines, input, suggestText);
+  const durationMs = buildMs === null ? null : buildMs + (suggestions?.durationMs ?? 0);
   const run = { complete, failedSections: failedSections.map(({ id }) => id), durationMs };
-  return { sameInputs: lines.every(({ promptHash }) => promptHash === hash), ...run, keyScore, firstKeyScore, correction, passMarks: judgePassMarks(keyScore, run) };
+  return { sameInputs: lines.every(({ promptHash }) => promptHash === hash), ...run, keyScore, firstKeyScore, correction, passMarks: judgePassMarks(keyScore, run), ...(suggestions === undefined ? {} : { suggestions }) };
 }
 
 const STATES = { pass: "PASS", fail: "FAIL", "to-check": "TO CHECK" } as const;
@@ -62,7 +68,7 @@ function correctionText({ state, rounds, calls, replayed, durationMs, promptToke
 }
 
 // The score as text: one line for each measure, and under it one line for each item that fails it.
-export function savedScoreText({ sameInputs, complete, failedSections, keyScore: score, firstKeyScore: first, correction, passMarks }: SavedScore): string {
+export function savedScoreText({ sameInputs, complete, failedSections, keyScore: score, firstKeyScore: first, correction, passMarks, suggestions }: SavedScore): string {
   const section = (title: string, items: readonly string[]) => [title, ...items.map((item) => `  - ${item}`)];
   const ofMeasure = (name: string, { of, passed, failed, notJudged }: KeyMeasure, before: KeyMeasure) =>
     section(`${name}: ${passed} of ${of} (first replies: ${before.passed})`, [...failed.map(({ ref, built, why }) => `${ref} (${built}): ${why}`), ...notJudged.map(({ ref, why }) => `${ref}, not judged: ${why}`)]);
@@ -84,5 +90,6 @@ export function savedScoreText({ sameInputs, complete, failedSections, keyScore:
     ...section(`Lists with a label that is not the answer: ${score.otherLabels.length}`, score.otherLabels.map(({ ref, built, labels }) => `${ref} (${built}): ${labels.join(", ")}`)),
     ...section(`Invented questions: ${score.invented.length}`, score.invented.map(named)),
     ...section(`Questions from other sections: ${score.supported.length}`, score.supported.map(named)),
+    ...(suggestions === undefined ? [] : suggestionsText(suggestions)),
   ].join("\n");
 }

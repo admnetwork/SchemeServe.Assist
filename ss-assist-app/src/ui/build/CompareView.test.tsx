@@ -448,7 +448,8 @@ describe("in the build panel", () => {
     load(COMPARE_TEXT.finishedInput, await filesOf({ set: FINISHED }));
     await compared();
     await waitFor(() => expect(screen.getByText(/^Current build: /).textContent).toMatch(/2 failed/));
-    expect(api.calls).toHaveLength(4);
+    // The plan, three sections, and the suggestions.
+    expect(api.calls).toHaveLength(5);
     expect(button(STEP_TEXT.import).disabled).toBe(true);
   });
 });

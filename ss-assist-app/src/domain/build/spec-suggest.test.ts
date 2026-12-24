@@ -90,7 +90,7 @@ describe("parseSuggestReply", () => {
 
 describe("checkSuggestions", () => {
   it("keeps a good suggestion, with the words and the section of the specification", () => {
-    const { suggestions, dropped } = check({ ...BITE, quote: "decline a dog  that has bitten a person" }, COUNT);
+    const { suggestions, dropped } = check({ ...BITE, quote: "Decline a dog  that has\nbitten a person" }, COUNT);
     expect(dropped).toEqual([]);
     expect(suggestions).toMatchObject([
       { quote: "Decline a dog that has bitten a person", sectionId: "section-2", text: BITE.question, type: "YesNo", table: "Dogs", reason: BITE.reason, like: null },

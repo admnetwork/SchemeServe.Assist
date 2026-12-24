@@ -20,9 +20,10 @@ import { BuiltSetView } from "./BuiltSetView";
 import { Disclosure, ReasonForm } from "./choice-parts";
 import { HandOverStep, type HandOverActions } from "./HandOverStep";
 import { callFailureText } from "./spec-calls";
-import { CORRECTION_TEXT, SpecCorrection } from "./SpecCorrection";
+import { CORRECTION_TEXT, SpecCorrection, TextList } from "./SpecCorrection";
+import { SpecSuggestions, SUGGEST_TEXT } from "./SpecSuggestions";
 import { NotUsed, PlanStep, SectionText, SPEC_PLAN_TEXT, SpecReadView } from "./SpecPlan";
-import { type SpecBuildState, type SpecSource, type SpecWork } from "./useSpecBuild";
+import { isBuilding, type SpecBuildState, type SpecSource, type SpecWork } from "./useSpecBuild";
 
 // The build of a specification (slice 11 Task 22): the sections, the plan and its Confirm, the state of each section, the
 // review, and the hand-over of Task 15. The words of the model have the label "Assist says". A build that the domain code
@@ -76,6 +77,9 @@ export const SPEC_BUILD_TEXT = {
   nothingToCheck: "The build has no new table, no column or option on an earlier question, no item on another page, no page without a question, no condition, and no point about the SchemeServe rules.",
   setLead: "These are all the pages of the new question set: the pages that the build started from, and the pages that Assist built.",
   onPage: (count: number) => (count === 0 ? "The specification gave no question to this page." : `The specification gave ${plural(count, "question", "questions")} to this page.`),
+  acceptedOnPage: (count: number) => (count === 0 ? "" : ` You accepted ${plural(count, "suggested question", "suggested questions")} for this page.`),
+  accepted: "Questions that you accepted",
+  acceptedFor: (text: string, title: string) => `"${text}" is in the build because you accepted it. The section "${title}" needs the answer.`,
   baseFails: "The reference scheme does not pass these checks. They block the import of the build. Correct the scheme and export it again, or remove the reference.",
   referenceLead:
     "Load the bundle of a scheme that Assist exported. The build then starts from its whole question set, with each page, question, trigger, and risk group of the bundle. It copies no rule, endorsement, document, or rating. SchemeServe starts a charge with no source column with a cover of 0, so the new scheme needs its own rating. The build also uses its category, insurers, and settings. The model gets the page titles and the form names. A change of the reference removes the plan and each built section, so load it first.",
@@ -107,8 +111,8 @@ function countsOf(spec: SpecBuildState): Counts {
 export function specStages(source: SpecSource, spec: SpecBuildState): Stage[] {
   const { plan, build, work } = spec;
   const counts = countsOf(spec);
-  const isDone = build !== undefined && work === undefined && !spec.canGoOn && counts.failed + counts.notRun === 0;
-  const act = work?.step === "plan" ? "planning" : work?.step === "correct" ? `correcting, round ${work.round} of at most ${MAX_ROUNDS}` : work !== undefined ? `building ${work.n} of ${work.of}` : isDone ? "built" : build !== undefined ? "not complete" : plan !== undefined ? "plan ready" : "not started";
+  const isDone = build !== undefined && !isBuilding(work) && !spec.canGoOn && counts.failed + counts.notRun === 0;
+  const act = work?.step === "plan" ? "planning" : work?.step === "correct" ? `correcting, round ${work.round} of at most ${MAX_ROUNDS}` : work?.step === "section" ? `building ${work.n} of ${work.of}` : isDone ? "built" : build !== undefined ? "not complete" : plan !== undefined ? "plan ready" : "not started";
   return [
     { name: "Load", status: `${plural(source.read.sections.length, "section", "sections")} read`, done: true, current: false },
     { name: "Act", status: act, done: isDone, current: true },
@@ -132,7 +136,8 @@ type Props = {
 export function SpecBuild({ source, spec, reference, reading, name, suggested, onName, actions, importButton }: Props) {
   const { plan, planProblems, build, work, result, base } = spec;
   const { sections } = source.read;
-  const running = work !== undefined;
+  // The person can use the build while the last call only suggests questions.
+  const building = isBuilding(work);
   const status = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
   // The long plan goes away at its Confirm, so the view moves to the start of the build. The status is sticky, so the
@@ -147,14 +152,16 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
     status.current?.focus();
   };
   const state = useMemo(
-    () => (result === undefined ? undefined : handOver({ result, stopped: false, running, reading, schemeName: name, reference, fileKind: "specification" })),
-    [result, running, reading, name, reference],
+    () => (result === undefined ? undefined : handOver({ result, stopped: false, running: building, reading, schemeName: name, reference, fileKind: "specification" })),
+    [result, building, reading, name, reference],
   );
   const baseFails = useMemo(() => (reference === undefined ? [] : failReasons(base).reasons), [reference, base]);
   const missing = useMemo(() => (reference === undefined ? [] : notInBase(reference)), [reference]);
-  const review = useMemo(() => (build === undefined ? undefined : specReview(build, base)), [build, base]);
+  // The set with the accepted suggestions.
+  const set = result?.build.set;
+  const review = useMemo(() => (build === undefined ? undefined : specReview(set === undefined ? build : { ...build, set }, base)), [build, set, base]);
   const notes = useMemo(() => (build === undefined ? [] : specRuleNotes(build)), [build]);
-  const off = running || reading;
+  const off = work !== undefined || reading;
   return (
     <div ref={top} className="build-steps">
       <Status spec={spec} sections={sections} reasons={state?.reasons.length} focus={status} off={off} onStop={then(spec.stop)} onGoOn={then(spec.goOn)} />
@@ -205,8 +212,21 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
         <>
           <SectionList spec={spec} conditions={review.conditions} sections={sections} off={off} onRunAgain={(id) => then(() => spec.runAgain(id))()} />
           {spec.corrections !== undefined && <SpecCorrection corrections={spec.corrections} sections={sections} off={off} canCorrectAgain={spec.canCorrectAgain} onCorrectAgain={then(spec.correctAgain)} />}
+          {spec.suggest !== undefined && (
+            <SpecSuggestions
+              suggest={spec.suggest}
+              suggested={result.suggested}
+              set={result.build.set}
+              sections={sections}
+              off={off}
+              canTryAgain={spec.canSuggestAgain && !reading}
+              onAccept={spec.accept}
+              onUndo={spec.undo}
+              onTryAgain={then(spec.suggestAgain)}
+            />
+          )}
           <Review review={review} notes={notes} sections={sections} />
-          <BuiltSetView build={result.build} lead={SPEC_BUILD_TEXT.setLead} noteOf={(pageId) => SPEC_BUILD_TEXT.onPage(countOnPage(spec, pageId))} />
+          <BuiltSetView build={result.build} lead={SPEC_BUILD_TEXT.setLead} noteOf={(pageId) => SPEC_BUILD_TEXT.onPage(countOnPage(spec, pageId)) + SPEC_BUILD_TEXT.acceptedOnPage(result.suggested.added.filter(({ table, page }) => table === null && page === pageId).length)} />
           <HandOverStep build={result.build} reference={reference} file={source.file} fileKind="specification" name={name} suggested={suggested} onName={onName} state={state} actions={actions} importButton={importButton} />
         </>
       )}
@@ -260,6 +280,7 @@ function Status({ spec, sections, reasons, focus, off, onStop, onGoOn }: StatusP
 
 function workText(work: SpecWork, sections: readonly SpecSection[]): string {
   if (work.step === "plan") return SPEC_BUILD_TEXT.planning;
+  if (work.step === "suggest") return SUGGEST_TEXT.working;
   const title = sections.find(({ id }) => id === work.sectionId)?.title ?? "";
   return work.step === "correct" ? CORRECTION_TEXT.working(work.round, work.n, work.of, title) : SPEC_BUILD_TEXT.building(work.n, work.of, title);
 }
@@ -274,14 +295,14 @@ function statusText(spec: SpecBuildState, counts: Counts, reasons = 0): string {
 export function progressText(spec: SpecBuildState, counts: Counts = countsOf(spec)): string {
   const { work, stopped } = spec;
   const lead =
-    work !== undefined ? SPEC_BUILD_TEXT.inProgress : stopped === "person" ? SPEC_BUILD_TEXT.stoppedByPerson : stopped === "failures" ? SPEC_BUILD_TEXT.stoppedByFailures : counts.notRun > 0 || spec.canGoOn ? SPEC_BUILD_TEXT.notComplete : SPEC_BUILD_TEXT.done;
-  const left = work === undefined && spec.corrections !== undefined ? openFaults(spec.corrections).length : 0;
+    isBuilding(work) ? SPEC_BUILD_TEXT.inProgress : stopped === "person" ? SPEC_BUILD_TEXT.stoppedByPerson : stopped === "failures" ? SPEC_BUILD_TEXT.stoppedByFailures : counts.notRun > 0 || spec.canGoOn ? SPEC_BUILD_TEXT.notComplete : SPEC_BUILD_TEXT.done;
+  const left = !isBuilding(work) && spec.corrections !== undefined ? openFaults(spec.corrections).length : 0;
   return `${lead} ${SPEC_BUILD_TEXT.counts(counts)}${left === 0 ? "" : ` ${CORRECTION_TEXT.left(left)}`}`;
 }
 
 function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: SpecBuildState; conditions: readonly ConditionRecord[]; sections: readonly SpecSection[]; off: boolean; onRunAgain: (sectionId: string) => void }) {
   const id = useId();
-  const { build, plan, leftOut, leaveOut, work } = spec;
+  const { build, plan, leftOut, leaveOut, work, result } = spec;
   if (build === undefined || plan === undefined) return null;
   const byId = new Map(sections.map((section) => [section.id, section]));
   const running = work?.step === "section" ? work.sectionId : undefined;
@@ -324,6 +345,7 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
         })}
       </ul>
       <NotUsed plan={plan} sections={sections} closed />
+      <TextList title={SPEC_BUILD_TEXT.accepted} texts={(result?.suggested.added ?? []).map(({ text, sectionId }) => SPEC_BUILD_TEXT.acceptedFor(text, byId.get(sectionId)?.title ?? ""))} />
     </section>
   );
 }

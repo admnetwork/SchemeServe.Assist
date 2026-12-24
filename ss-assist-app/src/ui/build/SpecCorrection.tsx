@@ -51,6 +51,9 @@ const TYPE_WORDS: Readonly<Record<string, string>> = {
   TextArea: "a box of text",
   Number: "a number",
   Money: "an amount",
+  Percentage: "a percentage",
+  DatePicker: "a date",
+  Postcode: "a postcode",
   YesNo: "Yes or No",
   YesNoDropDown: "Yes or No",
   DropDown: "a list",
@@ -59,7 +62,7 @@ const TYPE_WORDS: Readonly<Record<string, string>> = {
   MultiPage: "a page for each item",
   TableControl: "a table",
 };
-const typeWords = (type: string) => TYPE_WORDS[type] ?? `the type ${type}`;
+export const typeWords = (type: string) => TYPE_WORDS[type] ?? `the type ${type}`;
 const answersOf = ({ options }: FieldView) => (options.length === 0 ? "no answers to choose" : `the answers ${options.join(", ")}`);
 
 function changeText(change: CorrectionChange): string {
@@ -257,7 +260,7 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
   );
 }
 
-function TextList({ title, lead, texts }: { title: string; lead?: string; texts: readonly string[] }) {
+export function TextList({ title, lead, texts }: { title: string; lead?: string; texts: readonly string[] }) {
   if (texts.length === 0) return null;
   return (
     <>
