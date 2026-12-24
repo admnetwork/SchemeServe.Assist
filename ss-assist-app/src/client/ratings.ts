@@ -1,7 +1,7 @@
 import type { ApiClient, ApiResult } from "./api";
 import { MAX_PAGE_SIZE, readAllPages, type PagedListResult } from "./paged-list";
 import { isId } from "./schemes";
-import { ratingIdsOf } from "../domain/bundle/rating-lookups";
+import { ratingEntriesOf, type RatingEntry } from "../domain/bundle/rating-lookups";
 import type { RatingBody } from "../domain/change/rating-names";
 import { postCreate, type CreateResult } from "./write-issues";
 
@@ -14,14 +14,14 @@ export function ratingsPath(schemeId: number): string {
   return `/ratings?schemes=${schemeId}`;
 }
 
-// One RatingScheme item, with the rating ids of its scheme. The id of the item is its scheme id.
-type RatingSchemeItem = { schemeId: number; ratingIds: number[] };
+// One RatingScheme item, with the places of the ratings of its scheme. The id of the item is its scheme id.
+type RatingSchemeItem = { schemeId: number; ratings: RatingEntry[] };
 
 function toRatingScheme(value: unknown): RatingSchemeItem | undefined {
   const schemeId = typeof value === "object" && value !== null ? (value as Record<string, unknown>).schemeId : undefined;
   if (typeof schemeId !== "number") return undefined;
-  const ratingIds = ratingIdsOf([value], schemeId);
-  return ratingIds === undefined ? undefined : { schemeId, ratingIds };
+  const ratings = ratingEntriesOf([value], schemeId);
+  return ratings === undefined ? undefined : { schemeId, ratings };
 }
 
 // GET /ratings?schemes={id}: PagedList<RatingScheme> (SchemeServe.RatingsApi/Controllers/RatingsController.cs:76-120).
@@ -30,8 +30,8 @@ function toRatingScheme(value: unknown): RatingSchemeItem | undefined {
 // (BLL/RatingTranslationService.cs:86-125). With one scheme in the filter, the list has at most one item. Core lists
 // only schemes of the user's master account (RatingsDb.cs:92), so the list of a scheme of another account is empty.
 // The list holds no deleted rating (RatingsDb.cs:90) and no draft. "/ratings" is the root route of the service, so the
-// collection option adds the slash. Gives each rating id of the scheme once.
-export async function listRatingIds(api: ApiClient, schemeId: number, isCurrent?: () => boolean): Promise<PagedListResult<number>> {
+// collection option adds the slash. Gives each place of a rating in the list, so a rating can come more than once.
+export async function listRatings(api: ApiClient, schemeId: number, isCurrent?: () => boolean): Promise<PagedListResult<RatingEntry>> {
   if (!isId(schemeId)) return { ok: false, kind: "bad-path" };
   const result = await readAllPages(api, {
     path: (skip) => `/ratings?schemes=${schemeId}&size=${MAX_PAGE_SIZE}&skip=${skip}&sortDirection=ASC`,
@@ -40,8 +40,13 @@ export async function listRatingIds(api: ApiClient, schemeId: number, isCurrent?
     isCurrent,
   });
   if (!result.ok) return result;
-  const ids = new Set(result.data.filter((item) => item.schemeId === schemeId).flatMap((item) => item.ratingIds));
-  return { ok: true, status: result.status, data: [...ids] };
+  return { ok: true, status: result.status, data: result.data.filter((item) => item.schemeId === schemeId).flatMap((item) => item.ratings) };
+}
+
+// Each rating id of the scheme once.
+export async function listRatingIds(api: ApiClient, schemeId: number, isCurrent?: () => boolean): Promise<PagedListResult<number>> {
+  const result = await listRatings(api, schemeId, isCurrent);
+  return result.ok ? { ...result, data: [...new Set(result.data.map(({ ratingId }) => ratingId))] } : result;
 }
 
 // GET /ratings/{id}: one Rating with its tables (SchemeServe.BaseApi/Controllers/CrudController.cs:48-49 on

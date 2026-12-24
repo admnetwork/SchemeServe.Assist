@@ -1,4 +1,7 @@
 import type { EnvironmentName } from "../environments";
+import type { RatingEntry } from "../bundle/rating-lookups";
+import type { RiskGroupRecord, SchemeInsurer } from "../change/insurers";
+import type { DataLookup } from "../change/lookups";
 import type { RuleCheckInput } from "../checks/rules/types";
 import type { ParseIssue } from "../question-set/parse";
 import type { InsurerNames } from "../rules/insurer-label";
@@ -37,6 +40,12 @@ export type SchemeRules = Readonly<{
   notRead: readonly string[];
 }>;
 
+// The records of a list, and the count that SchemeServe reported. The two can differ.
+export type CountedRecords = Readonly<{ items: readonly Readonly<Record<string, unknown>>[]; reported: number }>;
+
+// Some rows of a lookup, in the order of the read. rowCount is the count of all its rows.
+export type LookupRows = Readonly<{ dataLookupId: number; displayName: string; columns: readonly string[]; rows: readonly (readonly (string | null)[])[]; rowCount: number }>;
+
 // The reads that a tool can use. src/client/read-client.ts and src/ui/chat/chat-ports.ts make them from a client that has
 // get only.
 export type ChatReads = Readonly<{
@@ -45,6 +54,15 @@ export type ChatReads = Readonly<{
   // The question set as Core sent it. The tool parses it.
   getQuestionSet(schemeId: number, version: OpenScheme["version"]): Promise<ReadResult<unknown>>;
   loadRules(schemeId: number): Promise<ReadResult<SchemeRules>>;
+  listEndorsements(schemeId: number): Promise<ReadResult<CountedRecords>>;
+  // Every lookup of the account.
+  listLookups(): Promise<ReadResult<readonly DataLookup[]>>;
+  getLookupRows(lookupId: number, skip: number, size: number): Promise<ReadResult<LookupRows>>;
+  listRatings(schemeId: number): Promise<ReadResult<readonly RatingEntry[]>>;
+  // The rating as Core sent it. The tool parses it.
+  getRating(ratingId: number): Promise<ReadResult<unknown>>;
+  listInsurers(schemeId: number): Promise<ReadResult<readonly SchemeInsurer[]>>;
+  listRiskGroups(schemeId: number): Promise<ReadResult<readonly RiskGroupRecord[]>>;
 }>;
 
 // The view actions that a tool can use. The UI gives them. They write nothing.

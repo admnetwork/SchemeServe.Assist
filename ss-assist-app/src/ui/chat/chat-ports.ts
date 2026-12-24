@@ -1,5 +1,10 @@
 import type { ApiClient } from "../../client/api";
+import { listDataLookups, readLookupPage } from "../../client/data-lookups";
+import { listSchemeInsurers } from "../../client/insurers";
+import { getEndorsementRecords } from "../../client/library";
+import { getRating, listRatings } from "../../client/ratings";
 import { chatReads, readClientOf, readOnlyApi } from "../../client/read-client";
+import { listSchemeRiskGroups } from "../../client/risk-groups";
 import type { Session } from "../../client/session";
 import { writeCount } from "../../client/write-count";
 import type { ChatPorts, ChatReads, ChatState, ChatViews, ReadResult, SchemeRules } from "../../domain/chat/tool";
@@ -58,7 +63,7 @@ function reuse<Args extends unknown[], T>(name: string, read: (...args: Args) =>
 }
 
 export function chatPorts(options: Options): ChatPorts {
-  const { client, views } = options;
+  const { client, views, isCurrent } = options;
   const api = readOnlyApi(client);
   const reads = chatReads(readClientOf(client));
   const getScheme = reuse("getScheme", reads.getScheme, options);
@@ -70,6 +75,13 @@ export function chatPorts(options: Options): ChatPorts {
       getScheme,
       getQuestionSet: reuse("getQuestionSet", reads.getQuestionSet, options),
       loadRules: reuse("loadRules", (schemeId: number) => rulesOf(api, { getScheme }, options, schemeId), options),
+      listEndorsements: reuse("listEndorsements", (schemeId: number) => getEndorsementRecords(api, schemeId, isCurrent), options),
+      listLookups: reuse("listLookups", () => listDataLookups(api, isCurrent), options),
+      getLookupRows: reuse("getLookupRows", (id: number, skip: number, size: number) => readLookupPage(api, id, skip, size), options),
+      listRatings: reuse("listRatings", (schemeId: number) => listRatings(api, schemeId, isCurrent), options),
+      getRating: reuse("getRating", (id: number) => getRating(api, id), options),
+      listInsurers: reuse("listInsurers", (schemeId: number) => listSchemeInsurers(api, schemeId, isCurrent), options),
+      listRiskGroups: reuse("listRiskGroups", (schemeId: number) => listSchemeRiskGroups(api, schemeId), options),
     },
   };
 }

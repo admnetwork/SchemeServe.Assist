@@ -206,29 +206,51 @@ export function ratingCsvItems(csv: string): RatingItem[] {
   return items;
 }
 
-// Each rating id of the scheme, once each, from the items of GET /ratings?schemes={id}. Each item is a RatingScheme:
+// One place of a rating in the list of its scheme. riskGroupId is null for the main list. A date is absent when Core gives
+// none. insurerId is null when the item has none that Assist can read.
+export type RatingEntry = {
+  ratingId: number;
+  insurerId: number | null;
+  riskGroupId: number | null;
+  recordType: string;
+  effectiveFromDate?: string;
+  effectiveToDate?: string;
+};
+
+// Each place of a rating of the scheme, from the items of GET /ratings?schemes={id}. Each item is a RatingScheme:
 // SchemeId and RecordTypes, a map of record type to RatingInsurer. A RatingInsurer has Main, a list, and RiskGroups, a
-// map of risk-group id to a list. Each list item is a RatingsRiskGroup with RatingId
-// (SchemeServe.RatingsApi/Models/RatingScheme.cs:20-49, RatingId at :49). The map keys do not matter here, so their case does not
-// either. Undefined for an item in another form.
-export function ratingIdsOf(items: readonly unknown[], schemeId: number): number[] | undefined {
-  const ids = new Set<number>();
+// map of risk-group id to a list. Each list item is a RatingsRiskGroup with RatingId, InsurerId, and the effective dates
+// (SchemeServe.RatingsApi/Models/RatingScheme.cs:20-56, RatingId at :49). recordType is the map key as Core sends it.
+// Undefined for an item in another form.
+export function ratingEntriesOf(items: readonly unknown[], schemeId: number): RatingEntry[] | undefined {
+  const entries: RatingEntry[] = [];
   for (const value of items) {
     if (!isObject(value) || !isPositiveInteger(value.schemeId) || !isObject(value.recordTypes)) return undefined;
-    const lists: unknown[] = [];
-    for (const insurer of Object.values(value.recordTypes)) {
+    for (const [recordType, insurer] of Object.entries(value.recordTypes)) {
       if (!isObject(insurer) || !Array.isArray(insurer.main) || !isObject(insurer.riskGroups)) return undefined;
-      lists.push(insurer.main, ...Object.values(insurer.riskGroups));
-    }
-    for (const list of lists) {
-      if (!Array.isArray(list)) return undefined;
-      for (const rating of list) {
-        if (!isObject(rating) || !isPositiveInteger(rating.ratingId)) return undefined;
-        if (value.schemeId === schemeId) ids.add(rating.ratingId);
+      const lists: [number | null, unknown][] = [[null, insurer.main], ...Object.entries(insurer.riskGroups).map(([id, list]): [number, unknown] => [Number(id), list])];
+      for (const [riskGroupId, list] of lists) {
+        if (!Array.isArray(list)) return undefined;
+        for (const rating of list) {
+          if (!isObject(rating) || !isPositiveInteger(rating.ratingId)) return undefined;
+          if (value.schemeId !== schemeId) continue;
+          const entry: RatingEntry = { ratingId: rating.ratingId, insurerId: isPositiveInteger(rating.insurerId) ? rating.insurerId : null, riskGroupId, recordType };
+          for (const key of ["effectiveFromDate", "effectiveToDate"] as const) {
+            const date = rating[key];
+            if (typeof date === "string") entry[key] = date;
+          }
+          entries.push(entry);
+        }
       }
     }
   }
-  return [...ids];
+  return entries;
+}
+
+// Each rating id of the scheme, once each. Undefined for an item in another form.
+export function ratingIdsOf(items: readonly unknown[], schemeId: number): number[] | undefined {
+  const entries = ratingEntriesOf(items, schemeId);
+  return entries && [...new Set(entries.map(({ ratingId }) => ratingId))];
 }
 
 // A lookup of the account list: its id and its name.

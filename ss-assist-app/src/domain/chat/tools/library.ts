@@ -1,0 +1,378 @@
+import type { RatingEntry } from "../../bundle/rating-lookups";
+import { lookupIdsOfSet } from "../../bundle/scheme";
+import { parseRatingRead, type RatingBody, type RatingItemBody, type RatingRead } from "../../change/rating-names";
+import { insurerLabel, type InsurerNames } from "../../rules/insurer-label";
+import { counted, cutPage, PAGE_CHARS, pageFrom } from "../index-text";
+import { sourceText } from "../source-text";
+import type { ChatReads, ChatTool, CountedRecords, LookupRows, ReadResult, ToolFailure } from "../tool";
+import { callsService, WITHHELD_NOTE } from "../withheld";
+import { endsSession, failureText, FROM_SCHEMA, idSchema, needsScheme, NO_VERSION, numberArgs, pastEnd, readLine, refused } from "./common";
+import { failed } from "./scheme";
+
+// The tools for the endorsements, the lookups, and the ratings of the open scheme (slice 13 Task 13). Each one gives an index
+// first, and one item with a second call. Each *_USE map says what the tool does with each field, so a field that is new in a
+// type does not compile here. Each *_LEFT_OUT map gives the words of the note.
+
+// The names of a part, such as the insurers. A read that fails gives the ids and a note.
+type Names = { ok: true; names: ReadonlyMap<number, string>; notes: string[] } | { ok: false; failure: ToolFailure };
+
+async function namesOf<T>(needed: boolean, what: string, read: () => Promise<ReadResult<readonly T[]>>, entry: (item: T) => [number, string]): Promise<Names> {
+  if (!needed) return { ok: true, names: new Map(), notes: [] };
+  const result = await read();
+  if (result.ok) return { ok: true, names: new Map(result.data.map(entry).filter(([, name]) => name !== "")), notes: [] };
+  if (endsSession(result)) return { ok: false, failure: result };
+  return { ok: true, names: new Map(), notes: [`Assist could not read the names of the ${what} (${failureText(result)}). The list gives the ids.`] };
+}
+
+export const insurerNamesFor = (ids: readonly unknown[], schemeId: number, reads: ChatReads): Promise<Names> =>
+  namesOf(ids.some((id) => typeof id === "number" && id !== 0), "insurers", () => reads.listInsurers(schemeId), ({ insurerId, name }) => [insurerId, name]);
+
+const joined = (...texts: (string | readonly string[])[]): string => texts.flat().filter((text) => text !== "").join(" ");
+
+// A field that Core sends and that no map names.
+function unknownFields(records: readonly Readonly<Record<string, unknown>>[], known: Readonly<Record<string, unknown>>): string {
+  const names = new Set(Object.keys(known).map((name) => name.toLowerCase()));
+  const unknown = new Set(records.flatMap((record) => Object.keys(record)).filter((name) => !names.has(name.toLowerCase())));
+  if (unknown.size === 0) return "";
+  return `${counted(unknown.size, "field")} that this tool does not know ${unknown.size === 1 ? "is" : "are"} not in the result.`;
+}
+
+// Endorsements
+
+export const ENDORSEMENT_LEFT_OUT = { ids: "the internal ids", order: "the order number", audit: "who made or changed the endorsement, and when" } as const;
+
+// The fields of an item of GET /endorsements: EndorsementLibsInput and EndorsementLibsListItem
+// (EndorsementsApi/Models/EndorsementLibs.cs:39-58, :124-150). Core sends no type of its own, so unknownFields counts a field
+// that this map does not name.
+export const ENDORSEMENT_USE = {
+  endorsement: {
+    ...{ endorsementLibId: "shown", identifier: "shown", title: "shown", type: "shown", insurerId: "shown", body: "shown" },
+    ...{ schemeId: "ids", masterAccountId: "ids", importBatchId: "ids", importRef: "ids", orderByField: "order" },
+    ...{ createdByIp: "audit", createdById: "audit", createdDate: "audit", createdByUsername: "audit", modifiedLastByIp: "audit", modifiedLastById: "audit" },
+    ...{ modifiedLastDate: "audit", modifiedLastByUsername: "audit", deletedByIp: "audit", deletedById: "audit", deletedDate: "audit", deletedByUsername: "audit" },
+  } satisfies Record<string, "shown" | keyof typeof ENDORSEMENT_LEFT_OUT>,
+} as const;
+
+type Raw = Readonly<Record<string, unknown>>;
+
+const textOrNothing = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
+
+export function endorsementItem(raw: Raw, names: InsurerNames) {
+  return {
+    id: raw.endorsementLibId as number,
+    code: textOrNothing(raw.identifier),
+    title: textOrNothing(raw.title),
+    type: textOrNothing(raw.type),
+    insurer: typeof raw.insurerId === "number" ? insurerLabel(raw.insurerId, names) : undefined,
+  };
+}
+
+export const missingEndorsements = ({ items, reported }: CountedRecords): string =>
+  items.length === reported ? "" : `SchemeServe reported ${counted(reported, "endorsement")}, and Assist read ${items.length}. So the list is not complete.`;
+
+export const readEndorsements: ChatTool<{ endorsementId?: number; from?: number }> = {
+  name: "read_endorsements",
+  class: "read",
+  description:
+    "Read the endorsement library of the open scheme. With no argument, it gives the id, the code, the title, the type, and the insurer of each endorsement. With endorsementId, it gives one endorsement with its body as plain text.",
+  help: "Reads the endorsements of the open scheme, or one endorsement with its text.",
+  schema: {
+    type: "object",
+    properties: { endorsementId: idSchema("The id of one endorsement. It is not the code."), from: FROM_SCHEMA },
+    required: [],
+    additionalProperties: false,
+  },
+  parse: (value) => numberArgs(value, ["endorsementId", "from"]),
+  blocked: needsScheme,
+  async run({ endorsementId, from = 1 }, { environment, scheme }, { reads, plainText }) {
+    const what = "Assist could not read the endorsements.";
+    // blocked refuses a call with no scheme before this point.
+    if (!scheme) return failed(what, { kind: "not-opened" });
+    const read = await reads.listEndorsements(scheme.schemeId);
+    if (!read.ok) return failed(what, read);
+    const { items, reported } = read.data;
+    const insurers = await insurerNamesFor(items.map((raw) => raw.insurerId), scheme.schemeId, reads);
+    if (!insurers.ok) return failed(what, insurers.failure);
+    const source = "the endorsement library of the open scheme";
+    const leftOut = `The result leaves out ${Object.values(ENDORSEMENT_LEFT_OUT).join("; ")}.`;
+    const notes = joined(missingEndorsements(read.data), insurers.notes, unknownFields(items, ENDORSEMENT_USE.endorsement), NO_VERSION("endorsements"), leftOut);
+
+    if (endorsementId !== undefined) {
+      const raw = items.find((item) => item.endorsementLibId === endorsementId);
+      if (!raw) {
+        const partly = items.length === reported ? "" : ` Assist read ${items.length} of ${reported}, so the endorsement can still exist.`;
+        return refused(`The library of the open scheme has no endorsement with this id.${partly} Use read_endorsements with no argument to find the id.`, `Found no endorsement ${endorsementId} in the open scheme`);
+      }
+      const body = plainText(textOrNothing(raw.body) ?? "");
+      const parts = Array.from({ length: Math.max(1, Math.ceil(body.length / PAGE_CHARS)) }, (_, index) => body.slice(index * PAGE_CHARS, (index + 1) * PAGE_CHARS));
+      const page = pageFrom(parts, from, "part");
+      if (!page) return pastEnd(parts.length);
+      const item = endorsementItem(raw, insurers.names);
+      return {
+        state: "done",
+        text: sourceText({
+          source,
+          environment,
+          note: joined("One endorsement.", page.complete ? "The body is complete." : `The body is long, so it comes in parts. ${page.note}`, "The body has no formatting, images, or links.", notes),
+          data: { endorsement: { ...item, body: page.items.join("") } },
+        }),
+        line: `Read endorsement ${item.code || item.id}${page.complete ? "" : `, part ${page.from} of ${page.total}`}`,
+      };
+    }
+
+    const page = pageFrom(items.map((raw) => endorsementItem(raw, insurers.names)), from, "endorsement");
+    if (!page) return pastEnd(items.length);
+    return {
+      state: "done",
+      text: sourceText({ source, environment, note: joined(page.note, notes, "The list leaves out the body of each endorsement. Read one endorsement by its id for it."), data: { endorsements: page.items } }),
+      line: `${readLine(page, "endorsement")}${items.length === reported ? "" : `, but SchemeServe reported ${reported}`}`,
+    };
+  },
+};
+
+// Lookups
+
+// The rows of one read of a large lookup. The most rows of one read is 250,000 (LOOKUP_ROWS_PAGE_SIZE), but a page of a result
+// holds a few hundred rows. A block always starts at a multiple of this number, so two pages of a block use one read.
+export const LOOKUP_BLOCK = 1000;
+
+export const LOOKUP_LEFT_OUT = { folder: "the folder of the lookup" } as const;
+
+export const LOOKUP_USE = {
+  lookup: { dataLookupId: "shown", displayName: "shown", columns: "shown", rows: "shown", rowCount: "shown", organiseDirectory: "folder" } satisfies Record<
+    keyof LookupRows | "organiseDirectory",
+    "shown" | keyof typeof LOOKUP_LEFT_OUT
+  >,
+} as const;
+
+const LOOKUP_NOTE = "A lookup belongs to the account and has no version. Another scheme can use it too.";
+
+// The block that holds the row at skip. A block with another number of rows than SchemeServe reported is a failure.
+export async function lookupBlock(lookupId: number, skip: number, reads: ChatReads): Promise<ReadResult<LookupRows>> {
+  const read = await reads.getLookupRows(lookupId, skip, LOOKUP_BLOCK);
+  if (!read.ok) return read;
+  const { rows, rowCount } = read.data;
+  return rows.length === Math.min(LOOKUP_BLOCK, Math.max(0, rowCount - skip)) ? read : { ok: false, kind: "incomplete" };
+}
+
+// The lookups that the question set names, with the name of each one.
+export type NamedLookups = { ok: true; lookups: { id: number; name?: string; nameNotRead?: true }[]; notes: string[] } | { ok: false; failure: ToolFailure };
+
+export async function lookupsOfScheme(scheme: { schemeId: number; version: "saved" | "published" }, reads: ChatReads): Promise<NamedLookups> {
+  const set = await reads.getQuestionSet(scheme.schemeId, scheme.version);
+  if (!set.ok) return { ok: false, failure: set };
+  const ids = lookupIdsOfSet(set.data);
+  const names = await namesOf(ids.length > 0, "lookups", () => reads.listLookups(), ({ dataLookupId, displayName }) => [dataLookupId, displayName]);
+  if (!names.ok) return names;
+  return {
+    ok: true,
+    lookups: ids.map((id) => {
+      const name = names.names.get(id);
+      return name === undefined ? { id, nameNotRead: true } : { id, name };
+    }),
+    notes: names.notes,
+  };
+}
+
+export const readLookups: ChatTool<{ lookupId?: number; from?: number }> = {
+  name: "read_lookups",
+  class: "read",
+  description:
+    "Read the lookup tables of the open scheme. With no argument, it gives the id and the name of each lookup that the question set names. With lookupId, it gives the columns and the rows of one lookup.",
+  help: "Reads the lookups that the open scheme uses, or the rows of one lookup.",
+  schema: {
+    type: "object",
+    properties: { lookupId: idSchema("The id of one lookup."), from: FROM_SCHEMA },
+    required: [],
+    additionalProperties: false,
+  },
+  parse: (value) => numberArgs(value, ["lookupId", "from"]),
+  blocked: needsScheme,
+  async run({ lookupId, from = 1 }, { environment, scheme }, { reads }) {
+    const what = "Assist could not read the lookups.";
+    // blocked refuses a call with no scheme before this point.
+    if (!scheme) return failed(what, { kind: "not-opened" });
+
+    if (lookupId !== undefined) {
+      const skip = Math.floor((from - 1) / LOOKUP_BLOCK) * LOOKUP_BLOCK;
+      const read = await lookupBlock(lookupId, skip, reads);
+      if (!read.ok && read.kind === "http" && (read.status === 404 || read.status === 403)) {
+        return refused("SchemeServe gives no lookup with this id to this person. Use read_lookups with no argument to find the id.", `Found no lookup ${lookupId}`);
+      }
+      if (!read.ok) return failed("Assist could not read the lookup.", read);
+      const { displayName, columns, rows, rowCount } = read.data;
+      if (from > Math.max(rowCount, 1)) return pastEnd(rowCount);
+      const page = cutPage(rows.slice(from - 1 - skip), from, rowCount, "row");
+      const order =
+        rowCount > LOOKUP_BLOCK
+          ? "SchemeServe does not give the rows of a large lookup in a fixed order, so a row can be in two pages or in none. Do not say that a value is not in the lookup."
+          : "";
+      return {
+        state: "done",
+        text: sourceText({
+          source: "one data lookup",
+          environment,
+          note: joined(page.note, order, "The values of a row are in the order of the columns. A column with no name has the name Column and its place.", LOOKUP_NOTE, `The result leaves out ${LOOKUP_LEFT_OUT.folder}.`),
+          data: { lookup: { id: lookupId, name: displayName, columns }, rows: page.items },
+        }),
+        line: `${readLine(page, "row")} of lookup ${displayName || lookupId}`,
+      };
+    }
+
+    const named = await lookupsOfScheme(scheme, reads);
+    if (!named.ok) return failed(what, named.failure);
+    const page = pageFrom(named.lookups, from, "lookup");
+    if (!page) return pastEnd(named.lookups.length);
+    return {
+      state: "done",
+      text: sourceText({
+        source: "the data lookups of the open scheme",
+        environment,
+        note: joined(
+          `The list has the lookups that the ${scheme.version} question set names. A rule or a rating can name another lookup.`,
+          page.note,
+          named.notes,
+          LOOKUP_NOTE,
+          "nameNotRead is true for a lookup whose name Assist did not read. The list leaves out the columns and the rows. Read one lookup by its id for them.",
+        ),
+        data: { lookups: page.items },
+      }),
+      line: readLine(page, "lookup"),
+    };
+  },
+};
+
+// Ratings
+
+export const RATING_LEFT_OUT = { ids: "the internal ids", order: "the run index of each table and the column number of each item", audit: "who made or changed the rating, and when" } as const;
+
+type RatingUse = "shown" | keyof typeof RATING_LEFT_OUT;
+
+export const RATING_USE = {
+  entry: { ratingId: "shown", insurerId: "shown", riskGroupId: "shown", recordType: "shown", effectiveFromDate: "shown", effectiveToDate: "shown" } satisfies Record<keyof RatingEntry, RatingUse>,
+  read: { ratingId: "shown", isMainRiskGroup: "shown", runIndexes: "order", body: "shown" } satisfies Record<keyof RatingRead, RatingUse>,
+  body: { schemeId: "ids", insurerId: "shown", riskGroupId: "shown", recordType: "shown", effectiveFromDate: "shown", effectiveToDate: "shown", tables: "shown" } satisfies Record<keyof RatingBody, RatingUse>,
+  item: { name: "shown", parameter: "shown", value: "shown", rangeMin: "shown", rangeMax: "shown", columnIndex: "order" } satisfies Record<keyof RatingItemBody, RatingUse>,
+  // The other fields of GET /ratings/{id} (RatingsApi/Models/Rating.cs:37-66). parseRatingRead does not keep them.
+  raw: {
+    ...{ masterAccountId: "ids", createdByIp: "audit", createdById: "audit", createdDate: "audit", modifiedLastByIp: "audit", modifiedLastById: "audit" },
+    ...{ modifiedLastDate: "audit", deletedByIp: "audit", deletedById: "audit", deletedDate: "audit" },
+  } satisfies Record<string, RatingUse>,
+} as const;
+
+const COMMERCIAL = "The names, the values, and the ranges are commercial data of the insurer. Use them only to answer the person, and give no more of them than the answer needs.";
+
+// A rating item for the model. The name can hold a parameter after its first ":", so a name that is held back stops there.
+export function ratingItem({ name, parameter, value, rangeMin, rangeMax }: RatingItemBody) {
+  const head = name.split(":")[0].trim();
+  if (callsService(head)) return { name: head, withheld: true };
+  return { name, parameter: parameter ?? undefined, value: value ?? undefined, rangeMin, rangeMax };
+}
+
+export function ratingRows({ body }: RatingRead) {
+  return body.tables.flatMap(({ rows }, table) =>
+    rows.map(({ conditions, actions }, row) => ({ table: table + 1, row: row + 1, conditions: conditions.map(ratingItem), actions: actions.map(ratingItem) })),
+  );
+}
+
+export async function readOneRating(ratingId: number, schemeId: number, reads: ChatReads): Promise<{ ok: true; read: RatingRead; raw: unknown } | { ok: false; failure: ToolFailure }> {
+  const result = await reads.getRating(ratingId);
+  if (!result.ok) return { ok: false, failure: result };
+  const read = parseRatingRead(result.data);
+  if (!read || read.ratingId !== ratingId || read.body.schemeId !== schemeId) return { ok: false, failure: { kind: "bad-json" } };
+  return { ok: true, read, raw: result.data };
+}
+
+export type RatingScope = Pick<RatingEntry, "ratingId" | "insurerId" | "riskGroupId" | "recordType" | "effectiveFromDate" | "effectiveToDate">;
+
+export function ratingScope(entry: RatingScope, insurers: InsurerNames, groups: ReadonlyMap<number, string>) {
+  const { ratingId, insurerId, riskGroupId, recordType, effectiveFromDate, effectiveToDate } = entry;
+  return {
+    id: ratingId,
+    insurer: insurerId === null ? undefined : insurerLabel(insurerId, insurers),
+    riskGroup: riskGroupId === null ? "Main" : (groups.get(riskGroupId) ?? `Risk group ${riskGroupId}`),
+    recordType,
+    from: effectiveFromDate,
+    to: effectiveToDate,
+  };
+}
+
+const RATING_NOTE = joined(
+  NO_VERSION("ratings"),
+  "The list leaves out the draft ratings, and the charges in the question set.",
+  "from and to are the effective dates. If one is absent, SchemeServe gave no such date.",
+);
+
+export const readRatings: ChatTool<{ ratingId?: number; from?: number }> = {
+  name: "read_ratings",
+  class: "read",
+  description:
+    "Read the ratings of the open scheme. With no argument, it gives the id, the insurer, the risk group, the record type, and the dates of each rating. With ratingId, it gives the rows of one rating with their names and values. The values are commercial data.",
+  help: "Reads the ratings of the open scheme, or the rows of one rating.",
+  schema: {
+    type: "object",
+    properties: { ratingId: idSchema("The id of one rating."), from: FROM_SCHEMA },
+    required: [],
+    additionalProperties: false,
+  },
+  parse: (value) => numberArgs(value, ["ratingId", "from"]),
+  blocked: needsScheme,
+  async run({ ratingId, from = 1 }, { environment, scheme }, { reads }) {
+    const what = "Assist could not read the ratings.";
+    // blocked refuses a call with no scheme before this point.
+    if (!scheme) return failed(what, { kind: "not-opened" });
+    const list = await reads.listRatings(scheme.schemeId);
+    if (!list.ok) return failed(what, list);
+    if (ratingId !== undefined && !list.data.some((entry) => entry.ratingId === ratingId)) {
+      return refused("The open scheme has no rating with this id. A draft rating is not in the list. Use read_ratings with no argument to find the id.", `Found no rating ${ratingId} in the open scheme`);
+    }
+    const insurers = await insurerNamesFor(list.data.map((entry) => entry.insurerId), scheme.schemeId, reads);
+    if (!insurers.ok) return failed(what, insurers.failure);
+    const groups = await namesOf(list.data.some((entry) => entry.riskGroupId !== null), "risk groups", () => reads.listRiskGroups(scheme.schemeId), ({ riskGroupId, name }) => [riskGroupId, name]);
+    if (!groups.ok) return failed(what, groups.failure);
+    const source = "the ratings of the open scheme";
+    const notes = joined(insurers.notes, groups.notes, RATING_NOTE);
+
+    if (ratingId !== undefined) {
+      const one = await readOneRating(ratingId, scheme.schemeId, reads);
+      if (!one.ok) return failed("Assist could not read the rating.", one.failure);
+      const { body, isMainRiskGroup } = one.read;
+      const rows = ratingRows(one.read);
+      const page = pageFrom(rows, from, "row");
+      if (!page) return pastEnd(rows.length);
+      const known = { ...RATING_USE.raw, ...RATING_USE.body, ...RATING_USE.read };
+      return {
+        state: "done",
+        text: sourceText({
+          source,
+          environment,
+          note: joined(
+            "One rating.",
+            COMMERCIAL,
+            page.note,
+            `The rating has ${counted(body.tables.length, "table")}. The tables are in run order.`,
+            "If a range is absent, it is 0 or not set. SchemeServe does not say which one.",
+            WITHHELD_NOTE,
+            unknownFields([one.raw as Raw], known),
+            notes,
+            `The result leaves out ${Object.values(RATING_LEFT_OUT).join("; ")}.`,
+          ),
+          data: {
+            commercialData: true,
+            rating: ratingScope({ ...body, ratingId, riskGroupId: isMainRiskGroup || body.riskGroupId === 0 ? null : body.riskGroupId }, insurers.names, groups.names),
+            rows: page.items,
+          },
+        }),
+        line: `${readLine(page, "row")} of rating ${ratingId} (commercial data)`,
+      };
+    }
+
+    const page = pageFrom(list.data.map((entry) => ratingScope(entry, insurers.names, groups.names)), from, "rating");
+    if (!page) return pastEnd(list.data.length);
+    return {
+      state: "done",
+      text: sourceText({ source, environment, note: joined(page.note, notes, "A rating can be in the list for more than one record type. Read one rating by its id for its rows."), data: { ratings: page.items } }),
+      line: readLine(page, "rating"),
+    };
+  },
+};
