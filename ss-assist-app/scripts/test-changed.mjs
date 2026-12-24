@@ -1,0 +1,71 @@
+// Runs the unit tests that the changes of this branch can reach: `pnpm test:changed`. It needs no queue, because it uses
+// few workers. The full suite runs once for main, in `pnpm gate`.
+//
+//   pnpm test:changed [--base <ref>] [--list]
+//
+// vitest finds the tests that import a changed file. It cannot see two kinds of link, so this script adds them:
+// 1. A file that is not code, such as a fixture or a CSS file. The script adds each file that names it.
+// 2. A test that reads the source tree with fs or import.meta.glob. These guards run each time.
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { freemem } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const CODE = /\.(ts|tsx|mjs|js)$/;
+const TEST = /\.test\.(ts|tsx|mjs)$/;
+const READS_TREE = /readFileSync|readdirSync|readFile\(|import\.meta\.glob/;
+// A change to one of these can change each test.
+const REACHES_ALL = new Set(["package.json", "pnpm-lock.yaml", "tsconfig.json", "vitest.config.ts", "test/no-native-canvas.ts"]);
+const MIN_FREE_MB = 3000;
+
+/** Selects the files to give to `vitest related`. `sources` maps each code file of the package to its text. */
+export function selectFiles(changed, sources) {
+  const all = changed.filter((file) => REACHES_ALL.has(file));
+  const files = new Set([...sources].filter(([file, text]) => TEST.test(file) && READS_TREE.test(text)).map(([file]) => file));
+  for (const file of changed) {
+    if (CODE.test(file)) {
+      if (sources.has(file)) files.add(file);
+      continue;
+    }
+    const name = path.basename(file);
+    for (const [source, text] of sources) if (text.includes(name)) files.add(source);
+  }
+  return { all, files: [...files].sort() };
+}
+
+function main(args) {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const git = (...rest) => execFileSync("git", rest, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 });
+  const lines = (text) => text.split("\0").filter(Boolean);
+  const at = args.indexOf("--base");
+  const base = git("merge-base", at === -1 ? "main" : args[at + 1], "HEAD").trim();
+  const untracked = lines(git("ls-files", "-z", "--others", "--exclude-standard"));
+  const changed = [...lines(git("diff", "-z", "--name-only", "--no-renames", "--relative", base)), ...untracked];
+  if (changed.length === 0) {
+    console.log("test:changed: this branch changes no file of the package.");
+    return 0;
+  }
+  const code = [...lines(git("ls-files", "-z")), ...untracked].filter((file) => CODE.test(file) && existsSync(path.join(root, file)));
+  const { all, files } = selectFiles(changed, new Map(code.map((file) => [file, readFileSync(path.join(root, file), "utf8")])));
+  if (all.length > 0) {
+    console.error(`test:changed: ${all.join(", ")} can change each test. No test ran. Run the full suite in the queue: pnpm test.`);
+    return 3;
+  }
+  if (args.includes("--list")) {
+    console.log(files.join("\n"));
+    return 0;
+  }
+  const free = Math.floor(freemem() / 1024 / 1024);
+  if (free < MIN_FREE_MB) {
+    console.error(`test:changed: only ${free} MB of memory is free. No test ran. Try again later, or use run-heavy.sh.`);
+    return 75;
+  }
+  console.log(`test:changed: ${changed.length} changed files since ${base.slice(0, 8)}.`);
+  const workers = process.env.VITEST_MAX_WORKERS ?? "3";
+  const vitest = path.join(root, "node_modules/vitest/vitest.mjs");
+  const run = spawnSync(process.execPath, [vitest, "related", "--run", `--maxWorkers=${workers}`, ...files], { cwd: root, stdio: "inherit" });
+  return run.status ?? 1;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)));

@@ -1,0 +1,33 @@
+import { describe, expect, it } from "vitest";
+import { selectFiles } from "./test-changed.mjs";
+
+const sources = new Map([
+  ["src/a.ts", "export const a = 1;"],
+  ["src/a.test.ts", 'import { a } from "./a";'],
+  ["src/style.test.tsx", 'import css from "./parts.css?raw";'],
+  ["test/bundle.ts", 'import set from "./fixtures/set.json?raw";'],
+  ["src/guard.test.ts", 'const files = import.meta.glob("./**/*.ts");'],
+  ["scripts/reader.mjs", 'readFileSync("x");'],
+]);
+
+describe("selectFiles", () => {
+  it("gives a changed code file to vitest, and always adds the tests that read the tree", () => {
+    expect(selectFiles(["src/a.ts"], sources)).toEqual({ all: [], files: ["src/a.ts", "src/guard.test.ts"] });
+  });
+
+  it("adds each file that names a changed fixture or CSS file", () => {
+    expect(selectFiles(["test/fixtures/set.json", "src/parts.css"], sources).files).toEqual([
+      "src/guard.test.ts",
+      "src/style.test.tsx",
+      "test/bundle.ts",
+    ]);
+  });
+
+  it("leaves out a deleted code file, which vitest cannot load", () => {
+    expect(selectFiles(["src/gone.ts"], sources).files).toEqual(["src/guard.test.ts"]);
+  });
+
+  it("names a changed file that can change each test", () => {
+    expect(selectFiles(["vitest.config.ts", "src/a.ts"], sources).all).toEqual(["vitest.config.ts"]);
+  });
+});
