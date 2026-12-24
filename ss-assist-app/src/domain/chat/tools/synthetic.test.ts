@@ -98,6 +98,7 @@ describe("make_answer_sets", () => {
     const whole = noteOf((await run({ outcome: "refer" }, OPEN, withRules(rules))).text);
     expect(whole).toContain(STOP);
     expect(whole).toContain("The rule test reads such an answer as empty.");
+    expect(whole).toContain("This is about this version of the question set only. The other version can have the question.");
     const part = await run({ outcome: "refer" }, OPEN, withRules(rules, { problems: [{ index: 1, ruleId: 22, issues: [] }], total: 2 }));
     expect(absentOf(part.text)).toEqual(["RoofType"]);
     expect(noteOf(part.text)).not.toContain(STOP);

@@ -199,8 +199,29 @@ describe("read_case_answers", () => {
       expect(await rowsOf({ text: "testerby" })).toEqual([["Directors_Name_Title_Row#1", "Miss", true], ["Directors_Name_Surname_Row#1", "Testerby", undefined]]);
       expect(await rowsOf({ text: "Shop_Name" })).toEqual([["Shop_Name", "Exampleton Books", undefined]]);
     });
+    it("come only from a name question of the Published set", async () => {
+      const list = [given("Job_Title", "Carer of Wilma Nobodyson"), given("Job_Surname", "Workwell"), given("Proposer_Title", "Mrs"), given("Proposer_Surname", "Exampleton")];
+      const set = answers(setWithPages([question("Job_Title"), question("Job_Surname"), question("Proposer", "Standard.ContactName")]));
+      const namesOf = async (text: string, hide: boolean, published: ChatReads["getQuestionSet"] = set) => {
+        const outcome = await read({ text }, { ...withCase({ answers: { ok: true, answers: list } }), hide }, { getQuestionSet: published });
+        expect(outcome.text).not.toContain("Wilma");
+        return dataOf<Answers>(outcome.text).answers.map(({ name }) => name);
+      };
+      for (const hide of [true, false]) {
+        expect(await namesOf("workwell", hide)).toEqual(["Job_Surname"]);
+        expect(await namesOf("exampleton", hide)).toEqual(["Proposer_Title", "Proposer_Surname"]);
+      }
+      expect(await namesOf("exampleton", false, fails("http", 404))).toEqual(["Proposer_Surname"]);
+    });
+    it("have a title that is not a usual one held back, with Hide personal data", async () => {
+      const list = [given("Proposer_Title", "Mrs"), given("Partner_Title", "Carer of Wilma Nobodyson"), given("Directors_Name_Title_Row#0", "Prof. Dr"), given("Directors_Name_Title_Row#1", "Widow of Wilma")];
+      const hidden = await find({}, list, { hide: true });
+      expect(dataOf<{ answers: { value?: string; withheld?: boolean }[] }>(hidden.text).answers.map(({ value, withheld }) => [value, withheld])).toEqual([["Mrs", undefined], [undefined, true], ["Prof. Dr", undefined], [undefined, true]]);
+      expect(hidden.text).not.toContain("Wilma");
+      expect((await find({}, list)).text).toContain("Carer of Wilma Nobodyson");
+    });
     it("keep the pages, and the personal data", async () => {
-      const long = Array.from({ length: 400 }, (_, n) => [given(`P${n}_Title`, "Mrs"), given(`P${n}_Surname`, "x".repeat(150))]).flat();
+      const long = Array.from({ length: 400 }, (_, n) => [given(`Directors_Name_Title_Row#${n}`, "Mrs"), given(`Directors_Name_Surname_Row#${n}`, "x".repeat(150))]).flat();
       const first = await find({ text: "surname" }, long);
       expect(JSON.stringify(dataOf<Answers>(first.text).answers).length).toBeLessThanOrEqual(PAGE_CHARS + 2);
       expect(noteOf(first.text)).toContain("of 800");
