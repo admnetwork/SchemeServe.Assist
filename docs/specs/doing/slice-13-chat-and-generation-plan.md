@@ -1034,15 +1034,15 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** Add the act task that writes the broker presentation from the answers. Code checks that the text holds each answer. The document has a "Synthetic" mark.
 
 **Acceptance criteria:**
-- [ ] A missing answer gives one more call for that unit, then a failed mark.
-- [ ] The tidy and the untidy style each pass the same check.
-- [ ] The download gives Markdown and DOCX.
-- [ ] The document has the date of its creation.
+- [x] A missing answer gives one more call for that unit, then a failed mark.
+- [x] The tidy and the untidy style each pass the same check.
+- [x] The download gives Markdown and DOCX.
+- [x] The document has the date of its creation.
 
 **Verification:**
-- [ ] The prompt, proof, and file tests pass with the fake AI.
+- [x] The prompt, proof, and file tests pass with the fake AI.
 - [ ] Nic reads two documents of one scheme.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Open point:** The spec says that instructions, such as "a listed building with a past claim", shape the scenario. No task does that now, so the generator panel does not show the instructions box.
 
