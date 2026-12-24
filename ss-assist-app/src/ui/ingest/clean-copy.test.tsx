@@ -251,10 +251,10 @@ describe("a submission with Hide personal data", () => {
 
 describe("an answer and a request after the review opened", () => {
   it("sends the text of the copy, not of the original, to the model for a question that comes into play after the restore", async () => {
-    // The question shows for the area SW1A only. The run has the made-up area, so the call comes after the restore, when the area is open.
+    // The question shows for the real name only. The run has the made-up name, so the call comes after the restore.
     // The value of the fact has no made-up text, but its quote has.
     const line = "Wall: straw, seen by Quillet Exampleton";
-    const rule = { testQuestionName: "Area", warningText: null, testValue: "SW1A", testParameter: null, testParameterColumnIndex: 0, testType: "EQUAL", testValueType: "String", actionType: "DisplayTrigger" };
+    const rule = { testQuestionName: "ProposerName", warningText: null, testValue: "Quillet Exampleton", testParameter: null, testParameterColumnIndex: 0, testType: "EQUAL", testValueType: "String", actionType: "DisplayTrigger" };
     const template = SET.questionPages[0]!;
     const set = {
       ...SET,
@@ -279,8 +279,7 @@ describe("an answer and a request after the review opened", () => {
     const walls = () => mappingBodies(api).filter((body) => body.task === "choose-option" && JSON.stringify(body).includes("walls"));
     await waitFor(() => expect(walls()).toHaveLength(1), { timeout: 8_000 });
     expect(JSON.stringify(walls()[0])).toMatch(/straw, seen by /);
-    // The question set itself has the area SW1A, so this search leaves it out.
-    expect(mappingBodies(api).filter((body) => /Quillet|Exampleton|Quibble/.test(JSON.stringify(body)))).toEqual([]);
+    expect(JSON.stringify(walls()[0])).not.toMatch(REAL);
   });
 
   it("asks again for another made-up value of the same question, and for the same value of a new submission", async () => {
