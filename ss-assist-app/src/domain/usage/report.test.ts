@@ -192,7 +192,9 @@ describe("usageReport: the fixed tables", () => {
         usdPerPage: expect.closeTo(0.00825, 10),
         usdPer1000Chars: expect.closeTo(0.00825, 10),
         usdPerMappingUnit: expect.closeTo(0.0165, 10),
+        modelCalls: 3,
         modelCallsWithNoNeurons: 0,
+        conversionsWithNoNeurons: 1,
       },
     ]);
   });
@@ -242,6 +244,30 @@ describe("usageReport: order and repeated rows", () => {
   });
 });
 
+describe("usageReport: the sort of the rows", () => {
+  it("puts the start before the id", () => {
+    // The first call has the larger id.
+    const first = makeCall(9, { browserInputPages: 3, workflow: "case", task: "case-request" });
+    const second = makeCall(1, { browserInputPages: 8, startedAt: "2026-12-10T10:02:00.000Z" });
+    const { jobs } = usageReport({ events: [second, first, makeSummary(10, { browserEvents: 2, workflow: "export" })] });
+    // The first call gives the start and the workflow. The last call gives the size.
+    expect(jobs).toMatchObject([{ startedAt: "2026-12-10T10:00:00.000Z", workflow: "case", input: { pages: 8 } }]);
+  });
+
+  it("keeps the same row for each order when two different rows have one id and one start", () => {
+    const a = makeCall(1, { neurons: 1000 });
+    const b = makeCall(1, { neurons: 2000 });
+    expect(usageReport({ events: [a, b] })).toEqual(usageReport({ events: [b, a] }));
+  });
+
+  it("joins the rows of a job when the case of its id differs", () => {
+    const jobId = "abcdef00-0000-4000-8000-000000000009";
+    const { jobs, jobsNotComplete } = usageReport({ events: [makeCall(1, { jobId: jobId.toUpperCase() }), makeSummary(2, { jobId })] });
+    expect(jobs).toMatchObject([{ jobId, modelCalls: 1 }]);
+    expect(jobsNotComplete).toEqual([]);
+  });
+});
+
 describe("usageReport: jobs that are not complete", () => {
   it("leaves the job out of the cost for each job, and keeps its calls in the totals", () => {
     const report = usageReport({ events: [makeCall(1), makeSummary(2, { browserEvents: 2 })] });
@@ -264,6 +290,13 @@ describe("usageReport: jobs that are not complete", () => {
     const { jobs, jobsNotComplete } = usageReport({ events: [makeCall(1), makeSummary(2), makeCall(3, { userId: 8 }), makeCall(4, { siteId: 101 })] });
     expect(jobs).toMatchObject([{ siteId: 100, userId: 7, modelCalls: 1 }]);
     expect(jobsNotComplete.map(({ siteId, userId }) => [siteId, userId])).toEqual([[100, 8], [101, 7]]);
+  });
+
+  it("compares the call rows with the largest browserEvents when a job has two summaries", () => {
+    const events = [makeCall(1), makeSummary(2, { browserEvents: 2 }), makeSummary(3, { browserEvents: 1, outcome: "abandoned", endedAt: "2026-12-10T10:06:00.000Z" })];
+    const { jobs, jobsNotComplete } = usageReport({ events });
+    expect(jobs).toEqual([]);
+    expect(jobsNotComplete).toMatchObject([{ reason: "missing-calls", outcome: "abandoned", callRows: 1, browserEvents: 2 }]);
   });
 
   it("uses the last summary when a job has two", () => {
@@ -297,6 +330,23 @@ describe("usageReport: calls with no neurons", () => {
     expect(jobs).toMatchObject([{ modelCalls: 2, conversions: 1, tokensIn: 1000, tokensOut: 200, neurons: 1000, modelCallsWithNoNeurons: 1, conversionsWithNoNeurons: 1 }]);
   });
 
+  it("gives no cost for a job and a site with only conversions", () => {
+    const { jobs, siteWorkflows, ingestion } = usageReport({ events: [makeConversion(1), makeSummary(2)] });
+    const unknown = { modelCalls: 0, conversions: 1, neurons: null, usdEstimate: null, conversionsWithNoNeurons: 1 };
+    expect(jobs).toMatchObject([unknown]);
+    expect(siteWorkflows).toMatchObject([unknown]);
+    expect(ingestion.jobs).toMatchObject([{ usdEstimate: null, modelCalls: 0, conversionsWithNoNeurons: 1 }]);
+  });
+
+  it("gives no token count when no model call has one, and keeps a measured zero", () => {
+    const noTokens = (n: number) => withoutField(withoutField(makeCall(n), "promptTokens"), "completionTokens");
+    expect(usageReport({ events: [noTokens(1), makeSummary(2)] }).jobs).toMatchObject([{ tokensIn: null, tokensOut: null }]);
+    expect(usageReport({ events: [noTokens(1), makeSummary(2)] }).siteWorkflows).toMatchObject([{ tokensIn: null, tokensOut: null }]);
+    expect(usageReport({ events: [withoutField(makeCall(1), "completionTokens"), makeSummary(2)] }).jobs).toMatchObject([{ tokensIn: 1000, tokensOut: null }]);
+    expect(usageReport({ events: [noTokens(1), makeCall(3, { completionTokens: 0 }), makeSummary(2)] }).jobs).toMatchObject([{ tokensIn: 1000, tokensOut: 0 }]);
+    expect(usageReport({ events: [makeSummary(2, { browserEvents: 0 })] }).jobs).toMatchObject([{ tokensIn: 0, tokensOut: 0, neurons: 0 }]);
+  });
+
   it("leaves a job out of the median when none of its model calls has neurons", () => {
     const { ingestion } = usageReport({
       events: [withoutField(makeCall(1), "neurons"), makeSummary(2), makeCall(3, { jobId: JOB_B }), withoutField(makeCall(4, { jobId: JOB_B }), "neurons"), makeSummary(5, { jobId: JOB_B })],
@@ -322,6 +372,11 @@ describe("usageReport: the input size", () => {
     expect(ingestion.usdPerPage.jobs).toBe(0);
   });
 
+  it("uses the largest measured count of characters", () => {
+    const events = [makeCall(1, { submissionChars: 10 }), makeCall(2, { submissionChars: 30 }), makeCall(3, { submissionChars: 20 }), makeSummary(4)];
+    expect(usageReport({ events }).jobs[0].input.chars).toEqual({ value: 30, source: "measured" });
+  });
+
   it("uses the size of the job header when the summary has none", () => {
     const events = [makeCall(1, { browserInputKind: "pdf", browserInputPages: 8 }), makeSummary(2)];
     expect(usageReport({ events }).jobs[0].input).toMatchObject({ kind: "pdf", pages: 8, chars: null });
@@ -332,6 +387,34 @@ describe("usageReport: the ingestion figures", () => {
   it("counts a mapping unit for each map-submission call that succeeded", () => {
     const events = [makeCall(1, { outcome: "unavailable" }), makeCall(2), makeCall(3), makeSummary(4, { browserEvents: 3 })];
     expect(usageReport({ events }).ingestion.jobs).toMatchObject([{ mappingUnits: 2, mappingCalls: 3 }]);
+  });
+
+  it("divides the cost by each size apart", () => {
+    const events = [makeCall(1, { submissionChars: 5000 }), makeCall(2), makeSummary(3, { browserEvents: 2, browserInputPages: 11 })];
+    const { ingestion } = usageReport({ events });
+    const expected = { usdPerPage: expect.closeTo(0.002, 10), usdPer1000Chars: expect.closeTo(0.0044, 10), usdPerMappingUnit: expect.closeTo(0.011, 10) };
+    expect(ingestion.jobs).toMatchObject([expected]);
+    expect(ingestion.usdPerPage.median).toEqual(expected.usdPerPage);
+    expect(ingestion.usdPer1000Chars.median).toEqual(expected.usdPer1000Chars);
+    expect(ingestion.usdPerMappingUnit.median).toEqual(expected.usdPerMappingUnit);
+  });
+
+  it("leaves a job with no model call out of the cost figures, counts it, and keeps it in the tables", () => {
+    const sizes = { browserInputPages: 2, browserInputChars: 1000 };
+    const events = [
+      makeCall(1),
+      makeSummary(2, sizes),
+      makeSummary(3, { ...sizes, jobId: JOB_B, browserEvents: 0 }),
+      makeConversion(4, { jobId: guid(903), neurons: 5 }),
+      makeSummary(5, { ...sizes, jobId: guid(903) }),
+    ];
+    const { jobs, ingestion } = usageReport({ events });
+    expect(jobs).toHaveLength(3);
+    expect(ingestion.jobs).toHaveLength(3);
+    expect(ingestion.jobsWithNoModelCall).toBe(2);
+    expect(ingestion.usdPerJob).toMatchObject({ jobs: 1, median: expect.closeTo(0.011, 10) });
+    expect(ingestion.usdPerPage).toMatchObject({ jobs: 1, median: expect.closeTo(0.0055, 10) });
+    expect(ingestion.usdPer1000Chars).toMatchObject({ jobs: 1 });
   });
 
   it("gives the median and the 95th percentile over the complete ingestion jobs", () => {
