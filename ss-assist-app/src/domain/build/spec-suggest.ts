@@ -6,7 +6,8 @@ import { applyAll, checksOf, newFailures, object, text, type BuildChange } from 
 import { specQuoteFinder } from "./spec-quote";
 import { ruleAround } from "./spec-rule-text";
 import { isPromptOption } from "./spec-rule-notes";
-import type { SpecSection } from "./spec-sections";
+import { sectionPaths } from "./spec-section-paths";
+import { headingText, type SpecSection } from "./spec-sections";
 import { specParts, type SuggestPart } from "./spec-suggest-parts";
 import { canBeSameWords, contentWords, countWords, hasAllOf, optionKey, plainWords } from "./spec-texts";
 
@@ -26,7 +27,7 @@ import { canBeSameWords, contentWords, countWords, hasAllOf, optionKey, plainWor
 // in the list. The name of a column is "<table>_<column>".
 export type SetField = { name: string; text: string; type: string; options?: string[]; moreOptions?: number };
 export type SetPage = { id: string; title: string; questions: (SetField & { columns?: SetField[] })[] };
-export type SuggestInput = { sections: { title: string; text: string }[]; otherSections: string[]; pages: SetPage[] };
+export type SuggestInput = { sections: { title: string; above: string[]; text: string }[]; otherSections: string[]; pages: SetPage[] };
 
 // A list of a reference scheme can have thousands of answers, and the model needs only their kind.
 export const MAX_SHOWN_OPTIONS = 40;
@@ -55,7 +56,7 @@ function pagesOf(set: QuestionSet): SetPage[] {
 export function suggestInput(set: QuestionSet, sections: readonly SpecSection[], { pieces }: SuggestPart): SuggestInput {
   const own = new Set(pieces.map(({ key }) => key.replace(/\..*$/, "")));
   return {
-    sections: pieces.map(({ title, text: words, lead }) => ({ title, text: `${lead}${words}` })),
+    sections: pieces.map(({ title, above, text: words, lead }) => ({ title, above, text: `${lead}${words}` })),
     otherSections: sections.filter(({ id }) => !own.has(id)).map(({ title }) => title),
     pages: pagesOf(set),
   };
@@ -211,6 +212,7 @@ type Place = { start: number; end: number };
 function quoteReader(sections: readonly SpecSection[]): (quote: string, part?: Place) => FoundQuote | null {
   // The sections hold each character of the specification in order.
   const all = sections.map((section) => section.text).join("");
+  const paths = sectionPaths(sections);
   const finders = new Map<string, ReturnType<typeof specQuoteFinder>>();
   const findIn = (from: number, to: number, quote: string) => {
     const key = `${from}:${to}`;
@@ -234,7 +236,12 @@ function quoteReader(sections: readonly SpecSection[]): (quote: string, part?: P
     const from = isInTitle ? 0 : first.from;
     const titles = isInTitle ? [] : own.map(({ section }) => section.title);
     const rule = ruleAround(all.slice(from, own.at(-1)!.to), titles, { start: start - from, end: end - from });
-    return { quote: rule.text, mark: rule.mark, sectionId: first.section.id, at: start, words: all.slice(start, end) };
+    // The titles and the lines above the section, and then its own title. The rule can have some of them already.
+    const above = paths[sections.indexOf(first.section)]!;
+    const shown = new Set(rule.text.split("\n").map(headingText));
+    const path = above.length === 0 ? [] : [...above, first.section.title].filter((line) => !shown.has(headingText(line)));
+    const lead = path.map((line) => `${line}\n`).join("");
+    return { quote: `${lead}${rule.text}`, mark: { start: rule.mark.start + lead.length, end: rule.mark.end + lead.length }, sectionId: first.section.id, at: start, words: all.slice(start, end) };
   };
 }
 
@@ -258,8 +265,10 @@ function factWords({ text: words, options }: Pick<Suggestion, "text" | "options"
 
 // Puts the suggestions in the order of the specification. The ones that can ask for the same fact go beside the first of them.
 function inOrder(suggestions: readonly Suggestion[]): Suggestion[] {
-  const all = [...suggestions].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)).map((one) => ({ one, ...factWords(one) }));
-  const isNear = (a: (typeof all)[number], b: (typeof all)[number]) => a !== b && (canBeSameWords(a.content, b.content) || hasAllOf(a.count, b.count));
+  const all = [...suggestions].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)).map((one) => ({ one, ...factWords(one), start: one.at, end: one.at + one.mark.end - one.mark.start, rule: plainWords(one.quote.slice(one.mark.start, one.mark.end)) }));
+  // Two questions about the same words of the specification can ask for the same fact in other words.
+  const isSameRule = (a: (typeof all)[number], b: (typeof all)[number]) => a.rule === b.rule || (a.start < b.end && b.start < a.end);
+  const isNear = (a: (typeof all)[number], b: (typeof all)[number]) => a !== b && (isSameRule(a, b) || canBeSameWords(a.content, b.content) || hasAllOf(a.count, b.count));
   const placed = new Set<(typeof all)[number]>();
   for (const item of all) {
     if (placed.has(item)) continue;
@@ -398,8 +407,9 @@ export function withAccepted(set: QuestionSet, accepted: readonly Suggestion[]):
   );
 }
 
-// Why a part has no reply. message is the fixed text of the act route. too-large: the part and the questions do not fit in one call, so a new call fails again.
-export type SuggestFailure = { kind: "call-failed"; message?: string } | { kind: "too-large" } | { kind: "unreadable" } | { kind: "stopped" };
+// Why a part has no reply. message is the fixed text of the act route. too-large: the part and the questions do not fit in one call, so a new call
+// fails again. failures: the run stopped before this call, because too many calls in a row failed.
+export type SuggestFailure = { kind: "call-failed"; message?: string } | { kind: "too-large" } | { kind: "unreadable" } | { kind: "stopped" } | { kind: "failures" };
 export type SuggestOutcome = { reply: SuggestReply } | { failure: SuggestFailure };
 
 // A part with no reply. failure is null while its call runs or waits.

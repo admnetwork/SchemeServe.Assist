@@ -146,9 +146,10 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
         edit((state) => recordSuggested(state, set, sections, part.id, outcome));
         if (ended && !hasEnded) callers.current.onSessionEnded();
         hasEnded ||= ended;
-        return ended ? "stop" : "next";
+        return ended ? "stop" : "failure" in outcome && outcome.failure.kind === "call-failed" ? "failed" : "next";
       });
-      if (hasEnded) edit((state) => stopSuggestions(state, { kind: "call-failed", message: CALL_TEXT.ended }));
+      // A part is still open here only when the run stopped before its call.
+      edit((state) => stopSuggestions(state, hasEnded ? { kind: "call-failed", message: CALL_TEXT.ended } : { kind: "failures" }));
     },
     [source],
   );

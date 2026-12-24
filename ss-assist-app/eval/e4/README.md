@@ -132,7 +132,7 @@ Each measure shows the final score, and the score of the first replies in bracke
 
 - `suggest.ts` makes the calls and the score. `suggested-reply.ts` is a made-up reply for the tests.
 - There is one call for each part of the specification. A part has whole sections, in order, up to about 6,000 characters. The parts run at the same time, so the person waits less, and a failed call loses only its own part.
-- The parts and the 3 calls in flight are the code of the product (`src/domain/build/spec-suggest-parts.ts`). There is no automatic new try, as for the other calls of the build.
+- The parts and the 3 calls in flight are the code of the product (`src/domain/build/spec-suggest-parts.ts`). There is no automatic new try, as for the other calls of the build. After 3 failed calls in a row, no other call starts.
 - The calls start only when the build is complete. Each call has one line in `e4-suggest.jsonl`, apart from `e4.jsonl`. `runAt`, `startMs`, and `endMs` in the line give the time that the person waits.
 - Each line has a hash of its own: the prompt of these calls, the specification, and the questions of the finished build. `e4PromptHash` does not change. So a run from before this call has the same score as before.
 - A suggestion is not in the build. So it changes no measure of the answer key, and it is never an invented question.
@@ -143,7 +143,7 @@ The report gives these lists:
 
 - The found cases. A match needs only the main words of the case in the question or in the text of its table. So read each found question too.
 - The missed cases, and the cases that the build asks already.
-- The whole rule of each found case and of each other suggestion. It has the sentence, the row, or the item, and the line that introduces it. The sign […] shows where the report leaves out text between these parts.
+- The whole rule of each found case and of each other suggestion. It has the sentence, the row, or the item, and the line that introduces it. Above it are the titles of the sections that it is in, and the lines that introduce its section. The next sentence is also there when it can limit the rule. The sign […] shows where the report leaves out text between these parts.
 - The other suggestions, for a person to judge. Code cannot say if one is useful.
 - The suggestions that code dropped, each with its reason. The list also gives the words of the model that are not in the specification, or the question that has the same words.
 - The notes about questions of the build.

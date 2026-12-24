@@ -123,9 +123,8 @@ async function finished(lines: readonly E1Line[], input: E4Input): Promise<{ set
   const read = planOf(lines, input);
   if (!read.ok) return null;
   const { set } = correctionsOf(read.plan, lines, input).build;
-  const [part] = specParts(input.sections);
-  const pages = part === undefined ? [] : suggestInput(set, input.sections, part).pages;
-  return { set, hash: await e4SuggestInputHash({ sections: input.sections.map(({ title, text }) => ({ title, text })), pages }) };
+  const inputs = specParts(input.sections).map((part) => suggestInput(set, input.sections, part));
+  return { set, hash: await e4SuggestInputHash({ sections: inputs.flatMap(({ sections }) => sections), pages: inputs[0]?.pages ?? [] }) };
 }
 
 // Makes one call, writes its line, and gives it. hash is for the line, and promptHash is the one that the eval Worker gives.
@@ -146,8 +145,9 @@ export async function runSuggestions(isComplete: boolean, lines: readonly E1Line
     const runAt = now();
     await runParts(specParts(input.sections).filter((part) => goodLine(all, part) === undefined), async (part) => {
       try {
-        all.push(await call(suggestIdOf(part), suggestInput(set, input.sections, part), hash, promptHash, runAt));
-        return "next";
+        const line = await call(suggestIdOf(part), suggestInput(set, input.sections, part), hash, promptHash, runAt);
+        all.push(line);
+        return line.error !== undefined || line.refusal !== undefined ? "failed" : "next";
       } catch (error) {
         // The eval Worker does not answer, or it has another prompt. No other call can help.
         stop ??= error instanceof Error ? error.message : "The call failed.";

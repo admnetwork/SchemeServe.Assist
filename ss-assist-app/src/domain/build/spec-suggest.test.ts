@@ -176,6 +176,7 @@ describe("checkSuggestions", () => {
     ["# Do not refer\n## 1. Boats\nBoats that are raced.\n", "Boats that are raced", "Do not refer\n1. Boats\nBoats that are raced."],
     ["1. Cats\nRefer a cat.\n\n**Do not refer**\n\n2. Boats\nBoats that are raced.\n", "Boats that are raced", "**Do not refer**\n2. Boats\nBoats that are raced."],
     ["Do not refer any of these:\n1. Boats\nBoats that are raced.\n", "Boats that are raced", "Do not refer any of these:\n1. Boats\nBoats that are raced."],
+    ["**1. Exceptions**\n\nDo not refer:\n\n**1.1 Boats**\n\n- Old boats\n- Raced boats\n", "Raced boats", "1. Exceptions\nDo not refer:\n1.1 Boats\n- Raced boats"],
     ["Do not refer\n\nCars that are old\n\nVans that are old\n", "Vans that are old", "Do not refer\nCars that are old\nVans that are old"],
   ])("shows the titles and the lines above the section in %j", (text, words, rule) => {
     const [one] = checkSuggestions(reply([{ ...COUNT, quote: words }]), SET, specSections(text)).suggestions;

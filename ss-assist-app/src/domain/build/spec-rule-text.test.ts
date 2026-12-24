@@ -86,6 +86,15 @@ describe("ruleAround", () => {
     expect(shown(`1. Rules\n${text}\n`, words)).toBe(rule);
   });
 
+  it("shows the sentence that an exception is about", () => {
+    expect(shown("Ask the name. Vans are not in this list. Except vans with a new engine.\n", "Except vans with a new engine")).toBe("Vans are not in this list. Except vans with a new engine.");
+  });
+
+  it("shows the first and the nearest lines of a long text with no headings and no end signs", () => {
+    const rule = shown(`Do not refer\n\n${Array.from({ length: 500 }, (_, index) => `Van ${index}`).join("\n\n")}\n`, "Van 499");
+    expect(rule.split("\n").slice(0, 3)).toEqual(["Do not refer", "[…]", "Van 480"]);
+  });
+
   it("joins the two parts of a sentence with an empty line between them", () => {
     expect(shown("Ask the name.\n\nDo not refer\n\na van that is old. Ask the age.\n", "a van that is old")).toBe("Do not refer\n\na van that is old.");
     expect(shown("- Do not refer\n\na van that is old\n", "a van that is old")).toBe("- Do not refer\n\na van that is old");

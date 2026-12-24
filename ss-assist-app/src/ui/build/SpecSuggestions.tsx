@@ -1,3 +1,4 @@
+import { MAX_FAILED_CALLS } from "../../domain/build/spec-correct-loop";
 import { useId, useMemo } from "react";
 import { MAX_OPTION_CHARS, NO_CALL, isCurrent, isLastRun, likeFinder, type DroppedSuggestion, type Suggestion, type SuggestFailure, type SuggestState, type WhyNot, type WithAccepted } from "../../domain/build/spec-suggest";
 import type { SpecSection } from "../../domain/build/spec-sections";
@@ -26,6 +27,7 @@ export const SUGGEST_TEXT = {
   notAvailable: "The suggestions are not available. The build did not change.",
   missing: "Sections that Assist did not read for missing questions",
   pieceOf: (title: string) => `a part of "${title}"`,
+  failures: `Assist did not make this call, because ${MAX_FAILED_CALLS} calls in a row failed.`,
   notStarted: "The call did not end before the stop.",
   stopped: "You stopped the search for missing questions. The build did not change.",
   unreadable: "The model gave a reply that Assist cannot read.",
@@ -60,7 +62,7 @@ export const SUGGEST_TEXT = {
 
 function problemText(problem: SuggestFailure): string {
   if (problem.kind === "call-failed") return problem.message ?? "";
-  return { "too-large": SUGGEST_TEXT.tooLarge, unreadable: SUGGEST_TEXT.unreadable, stopped: SUGGEST_TEXT.notStarted }[problem.kind];
+  return { "too-large": SUGGEST_TEXT.tooLarge, failures: SUGGEST_TEXT.failures, unreadable: SUGGEST_TEXT.unreadable, stopped: SUGGEST_TEXT.notStarted }[problem.kind];
 }
 
 // The parts of the last run that ended with no reply.

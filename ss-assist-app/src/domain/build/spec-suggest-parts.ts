@@ -1,4 +1,6 @@
 import { cutsIn, leadAt } from "./spec-rule-text";
+import { MAX_FAILED_CALLS } from "./spec-correct-loop";
+import { sectionPaths } from "./spec-section-paths";
 import type { SpecSection } from "./spec-sections";
 
 // The parts of a specification for the calls that suggest questions (slice 11 Task 34), and the order of these calls. The
@@ -19,13 +21,14 @@ export const LONG_SECTION_CHARS = 1.5 * MAX_PART_CHARS;
 export const PARTS_IN_FLIGHT = 3;
 
 // A section, or a piece of a long one. text is the text of the specification. lead is a repeat of the header of the table, or of
-// the line that introduces the list, when the piece starts in the middle of it.
-export type PartPiece = { key: string; title: string; text: string; lead: string };
+// the line that introduces the list, when the piece starts in the middle of it. above has the titles
+// and the lines above the section (spec-section-paths.ts).
+export type PartPiece = { key: string; title: string; above: string[]; text: string; lead: string };
 // start and end are the place of the part in the text of all the sections. id names the first and the last piece.
 export type SuggestPart = { id: string; start: number; end: number; pieces: PartPiece[] };
 
-function piecesOf({ id, title, text }: SpecSection): PartPiece[] {
-  if (text.length <= LONG_SECTION_CHARS) return [{ key: id, title, text, lead: "" }];
+function piecesOf({ id, title, text }: SpecSection, above: string[]): PartPiece[] {
+  if (text.length <= LONG_SECTION_CHARS) return [{ key: id, title, above, text, lead: "" }];
   const cuts = cutsIn(text, title, MAX_PART_CHARS);
   const starts = [0];
   for (let from = 0; text.length - from > MAX_PART_CHARS; from = starts.at(-1)!) {
@@ -34,7 +37,7 @@ function piecesOf({ id, title, text }: SpecSection): PartPiece[] {
     if (cut === undefined) break;
     starts.push(cut);
   }
-  return starts.map((start, index) => ({ key: `${id}.${index + 1}`, title, text: text.slice(start, starts[index + 1]), lead: index === 0 ? "" : leadAt(text, title, start) }));
+  return starts.map((start, index) => ({ key: `${id}.${index + 1}`, title, above, text: text.slice(start, starts[index + 1]), lead: index === 0 ? "" : leadAt(text, title, start) }));
 }
 
 const sizeOf = (pieces: readonly PartPiece[]) => pieces.reduce((sum, { text }) => sum + text.length, 0);
@@ -42,7 +45,8 @@ const partOf = (pieces: PartPiece[], start: number): SuggestPart => ({ id: `${pi
 
 export function specParts(sections: readonly SpecSection[]): SuggestPart[] {
   const groups: PartPiece[][] = [];
-  for (const piece of sections.flatMap(piecesOf)) {
+  const paths = sectionPaths(sections);
+  for (const piece of sections.flatMap((section, index) => piecesOf(section, paths[index]!))) {
     const last = groups.at(-1);
     if (last !== undefined && sizeOf(last) + piece.text.length <= MAX_PART_CHARS) last.push(piece);
     else groups.push([piece]);
@@ -56,12 +60,17 @@ export function specParts(sections: readonly SpecSection[]): SuggestPart[] {
 }
 
 // Makes the call of each part in order, at most PARTS_IN_FLIGHT at one time. "stop" starts no other call, for example after a stop
-// of the person or at the end of the session. There is no automatic new try, as for the other calls of the build. The function
-// ends when no call is in flight.
-export async function runParts(parts: readonly SuggestPart[], call: (part: SuggestPart) => Promise<"next" | "stop">): Promise<void> {
+// of the person or at the end of the session. After MAX_FAILED_CALLS failed calls in a row it also
+// starts no other call, and there is no automatic new try, as for the other calls of the build. The function when no call is in flight.
+export async function runParts(parts: readonly SuggestPart[], call: (part: SuggestPart) => Promise<"next" | "failed" | "stop">): Promise<void> {
   const queue = [...parts];
+  let failed = 0;
   const work = async () => {
-    for (let part = queue.shift(); part !== undefined; part = queue.shift()) if ((await call(part)) === "stop") queue.length = 0;
+    for (let part = queue.shift(); part !== undefined; part = queue.shift()) {
+      const end = await call(part);
+      failed = end === "failed" ? failed + 1 : 0;
+      if (end === "stop" || failed >= MAX_FAILED_CALLS) queue.length = 0;
+    }
   };
   await Promise.all(Array.from({ length: PARTS_IN_FLIGHT }, work));
 }
