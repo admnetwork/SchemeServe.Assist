@@ -28,7 +28,7 @@ import {
 } from "./useOpenCase";
 import { WorkingLine } from "../parts/WorkingLine";
 
-// The open case in the Context panel and in the proposal column, from artboard C03, and C09 on live.
+// The open case in the Context panel and in the proposal column, from artboard C03, and C09 in a read-only session.
 // The case values and the client name show in the browser only. They come from React state, never from a Source record.
 // The dates show as dd/mm/yyyy and the amounts as 1,234.56, as in the find panel (find-format.ts).
 
@@ -284,8 +284,8 @@ function ClientName({ openCase }: { openCase: OpenCase }) {
 export type CaseColumnProps = {
   state: OpenCaseState;
   questions: CaseQuestions;
-  // True on live. Apply is then not available, and the place of the status control says why (artboard C09).
-  live: boolean;
+  // True in a read-only session, which is the own login on live. Apply is then not available, and the place of the status control says why (artboard C09).
+  readOnly: boolean;
   // Opens the rules view on its Test tab with this case. Absent when the scheme of the case is not open yet.
   onTestRules?: () => void;
   onFindAnother: () => void;
@@ -294,7 +294,7 @@ export type CaseColumnProps = {
 };
 
 // The proposal column for the open case when no proposal is open, as in C03.
-export function CaseColumn({ state, questions, live, onTestRules, onFindAnother, statusControl }: CaseColumnProps) {
+export function CaseColumn({ state, questions, readOnly, onTestRules, onFindAnother, statusControl }: CaseColumnProps) {
   if (state.kind === "none") return <p className="panel__empty">No case is open.</p>;
   if (state.kind === "reading") {
     return (
@@ -322,13 +322,13 @@ export function CaseColumn({ state, questions, live, onTestRules, onFindAnother,
       </article>
     );
   }
-  return <OpenCaseColumn openCase={state.openCase} questions={questions} live={live} onTestRules={onTestRules} onFindAnother={onFindAnother} statusControl={statusControl} />;
+  return <OpenCaseColumn openCase={state.openCase} questions={questions} readOnly={readOnly} onTestRules={onTestRules} onFindAnother={onFindAnother} statusControl={statusControl} />;
 }
 
 function OpenCaseColumn({
   openCase,
   questions,
-  live,
+  readOnly,
   onTestRules,
   onFindAnother,
   statusControl,
@@ -339,7 +339,7 @@ function OpenCaseColumn({
   const stages: Stage[] = [
     { name: "Load", status: `${plural(sources, "source", "sources")} read`, done: sources > 0, current: false },
     { name: "Act", status: "no change asked for", done: false, current: false },
-    { name: "Apply", status: live ? "not available on live" : "nothing to apply", done: false, current: false },
+    { name: "Apply", status: readOnly ? "not available on live" : "nothing to apply", done: false, current: false },
   ];
   return (
     <article className="proposal case-view">
@@ -366,7 +366,7 @@ function OpenCaseColumn({
             </span>
           </div>
           <div className="case-view__controls">
-            {live ? (
+            {readOnly ? (
               <>
                 <Banner kind="read-only" message={CASE_TEXT.liveBanner} />
                 <p className="case-view__note">{CASE_TEXT.liveNote}</p>

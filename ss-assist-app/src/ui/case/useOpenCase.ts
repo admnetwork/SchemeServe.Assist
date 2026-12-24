@@ -141,13 +141,13 @@ function joinWords(words: string[]): string {
 }
 
 // The conversation line after an open, in the words of C03 and C09. Counts only, never a case value or a client name.
-// On live the last sentence says that there is no status control.
-export function openCaseReply(openCase: OpenCase, live: boolean): string {
+// In a read-only session, which is the own login on live, the last sentence says that there is no status control.
+export function openCaseReply(openCase: OpenCase, readOnly: boolean): string {
   const words = ["the latest record"];
   if (openCase.history?.page) words.push(`${plural(openCase.history.page.items.length, "record", "records")} of history`);
   if (openCase.answers.ok) words.push(plural(openCase.answers.answers.length, "answer", "answers"));
   if (openCase.referrals) words.push(plural(openCase.referrals.parsed.live.length, "referral reason", "referral reasons"));
-  const next = live ? "Live is read only, so there is no status control here." : "Pick a status to build a proposal.";
+  const next = readOnly ? "Live is read only, so there is no status control here." : "Pick a status to build a proposal.";
   return `Case ${openCase.caseId} is open. I read ${joinWords(words)}. ${next}`;
 }
 

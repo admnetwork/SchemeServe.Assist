@@ -8,6 +8,7 @@ import { EnvTag } from "../EnvTag";
 import { Chevron, FindTabIcon } from "../icons";
 import { formatTime, NotReadRow, SourceRow } from "../parts/SourceRow";
 import { LoopStrip, type Stage } from "../Proposal";
+import { useReadOnly } from "../read-only";
 import { plural } from "../text";
 import { ClientSearch } from "./ClientSearch";
 import { countText, findDateText, numberText } from "./find-format";
@@ -532,6 +533,7 @@ export function findContextCounts({ scheme, list, caseOpen }: Omit<FindContextPr
 
 // Part 1 for the find panel, as in C01: the scheme (name and id only), the page of case records, and what was not read.
 export function FindContext({ scheme, environment, list, caseOpen }: FindContextProps) {
+  const readOnly = useReadOnly();
   if (!scheme && list.sources.length === 0 && list.notRead.length === 0) return <NothingRead />;
   return (
     <ul className="source-list" aria-label="Sources">
@@ -539,7 +541,7 @@ export function FindContext({ scheme, environment, list, caseOpen }: FindContext
         <li className="source-row">
           <div className="source-row__head">
             <span className="source-row__name">{scheme.name || `Scheme ${scheme.schemeId}`}</span>
-            {environment === "live" && <span className="source-row__read-only">Read only</span>}
+            {readOnly && <span className="source-row__read-only">Read only</span>}
           </div>
           <div className="source-row__meta">
             <EnvTag environment={environment} />

@@ -467,7 +467,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     // A later open of another case replaced this one while its scheme opened. That open says what it read.
     if (!cases.isOpen(result.openCase.openId)) return undefined;
     if (options.quiet) return result.openCase;
-    loop.showCase(openCaseReply(result.openCase, readOnly || environment === "live"), options.method);
+    loop.showCase(openCaseReply(result.openCase, readOnly), options.method);
     return result.openCase;
   }
   // A case belongs to its scheme. When the person opens another scheme, the case closes.
@@ -820,7 +820,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       <CaseColumn
         state={cases.state}
         questions={caseQuestions}
-        live={readOnly || environment === "live"}
+        readOnly={readOnly}
         statusControl={
           <StatusPicker
             current={openStatus}

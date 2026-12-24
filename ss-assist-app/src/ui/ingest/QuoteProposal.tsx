@@ -444,7 +444,7 @@ function AttachResultView({ write }: { write: QuoteWrite }) {
 // The Confirm box state, as ProposalView works it out: validate first, then the run, then the wait.
 function confirmState(proposal: Proposal, write: QuoteWrite): ConfirmState {
   if (write.progress !== undefined) return { kind: "confirmed" };
-  const issues = validateProposal(proposal);
+  const issues = validateProposal(proposal, { readOnly: !write.writable });
   const blocking = issues.find((issue) => issue.blocking);
   if (blocking) return { kind: "blocked", reason: blocking.title };
   if (issues.length > 0 || proposal.change.steps.length === 0) return { kind: "blocked", reason: NO_APPLY };
@@ -490,7 +490,7 @@ export function QuoteChange({ write, postmanNote = false }: { write: QuoteWrite;
   const step = proposal?.change.steps[0];
   const attach = proposal?.change.steps.find((entry) => entry.operation === "case.attach-file");
   const results = write.progress?.kind === "finished" ? write.progress.run.result.steps : [];
-  const issues = proposal ? validateProposal(proposal) : [];
+  const issues = proposal ? validateProposal(proposal, { readOnly: !write.writable }) : [];
   const attachRuns = attach !== undefined && write.attachIncluded;
   return (
     <>

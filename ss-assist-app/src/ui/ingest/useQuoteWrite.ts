@@ -529,6 +529,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
   }, [canRunAgain, finishedStep, detail, runAgainIngest]);
 
   return {
+    // False in a read-only session (session.ts, openSession).
     writable,
     proposal,
     input: confirmed?.input ?? input,

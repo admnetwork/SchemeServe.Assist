@@ -5,6 +5,7 @@ import { useDebug } from "../debug";
 import { EnvTag } from "../EnvTag";
 import { CaseSourceIcon } from "../icons";
 import { SourceShow } from "../parts/SourceRow";
+import { useReadOnly } from "../read-only";
 
 // Slice 7 Task 21 (Nic, 2026-12-02): the card "Documents on the case" in the case Context. The open of a case does not
 // read the documents, so the card shows no read time and no count. Show reads the list of the documents with the viewer
@@ -22,6 +23,7 @@ export function caseDocumentsSource(caseId: number, environment: EnvironmentName
 
 export function CaseDocumentsRow({ caseId, environment }: { caseId: number; environment: EnvironmentName }) {
   const { debug } = useDebug();
+  const readOnly = useReadOnly();
   const source = caseDocumentsSource(caseId, environment);
   return (
     <li className="source-row source-row--scheme case-source" aria-label={CASE_DOCUMENTS_TITLE}>
@@ -30,7 +32,7 @@ export function CaseDocumentsRow({ caseId, environment }: { caseId: number; envi
         <span className="scheme-source__summary">
           <span className="source-row__head">
             <span className="source-row__name">{CASE_DOCUMENTS_TITLE}</span>
-            {environment === "live" && (
+            {readOnly && (
               <span className="source-row__read-only case-source__read-only">
                 <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" className="icon">
                   <rect x="5" y="11" width="14" height="9" rx="2" />

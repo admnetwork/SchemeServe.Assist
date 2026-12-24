@@ -109,7 +109,7 @@ describe("the working line in each in-progress state", () => {
   });
 
   it("CaseColumn: while the case is read, with the heading kept", () => {
-    render(<CaseColumn state={{ kind: "reading", caseId: 4242 }} questions={{ kind: "reading" }} live={false} onFindAnother={NONE} />);
+    render(<CaseColumn state={{ kind: "reading", caseId: 4242 }} questions={{ kind: "reading" }} readOnly={false} onFindAnother={NONE} />);
     expect(screen.getByRole("heading", { name: "Opening case 4242" })).toBeTruthy();
     expect(lineOf("Reading case 4242")).not.toBeNull();
   });
