@@ -1113,8 +1113,8 @@ The reply has `text`, `word_count`, `segments`, `vtt`, `transcription_info`, and
 
 ### What it means for the product
 
-- The route always sends `vad_filter`. An empty text means that the recording has no speech.
-- The prompt has a short list of terms first, and at most 300 characters of names last.
+- The route always sends `vad_filter`. An empty text means that the model found no speech. It does not prove that nobody spoke.
+- The prompt has a short list of terms first, and at most 130 UTF-8 bytes of names last. The terms have 43 tokens in the [tokenizer of Whisper](https://github.com/openai/whisper/blob/main/whisper/assets/multilingual.tiktoken). A token has at least one byte, so the names of any script leave the terms in the prompt.
 - The usage event takes the length from the reply of the model, never from the page.
 
 ### Limits of the test

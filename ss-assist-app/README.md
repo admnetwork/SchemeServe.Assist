@@ -50,7 +50,7 @@ A 200 reply has one JSON object on each line. `src/domain/chat/stream.ts` define
 
 ## The transcribe route
 
-`POST /apps/assist/api/transcribe` gives the text of one recording. The body is `{audio, type, language, names?}`, with the audio in base64. `src/domain/voice/transcribe.ts` holds the limits and the answer `{text, audioMs, speechMs}`. An empty `text` means that the recording has no speech. `src/worker/routes/transcribe.ts` lists the statuses.
+`POST /apps/assist/api/transcribe` gives the text of one recording. The body is `{audio, type, language, names?}`, with the audio in base64. `src/domain/voice/transcribe.ts` holds the limits and the answer `{text, audioMs, speechMs}`. An empty `text` means that the model found no speech. `src/worker/routes/transcribe.ts` lists the statuses.
 
 Send only names of questions, pages, and options from the question set. Never send an answer, a client name, or text of a submission as a name.
 

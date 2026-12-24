@@ -20,13 +20,16 @@ const FIRST_BYTES: Readonly<Record<"webm" | "mp4" | "ogg", { at: number; text: s
 
 // Our limit, not one of the model: the probe sent 23 MB and 5 minutes, and Whisper accepted both. A part of 60 seconds at
 // 128 kbit/s has 1 to 1.6 MB, so 4 MiB leaves room for a higher bit rate.
+// The 60 seconds are a rule of the page. The Worker limits only the size, so a file with a low bit rate can be much
+// longer. At about 6 kbit/s, 4 MiB holds about 90 minutes.
 export const MAX_AUDIO_BYTES = 4 * 1024 * 1024;
 
 // Whisper keeps only the last 223 tokens of a prompt, and it repeated a prompt of 120 names in place of the speech. So the
-// names stay few and short.
+// names stay few and short. The limit in all is in UTF-8 bytes, because a token has at least one byte. So the names cannot
+// push the insurance terms out of the prompt, in any script (src/worker/prompts/transcribe.test.ts has the count).
 export const MAX_NAMES = 20;
 export const MAX_NAME_CHARACTERS = 60;
-export const MAX_NAMES_CHARACTERS = 300;
+export const MAX_NAMES_BYTES = 130;
 
 // The tests of the probe are in English only.
 export const TRANSCRIBE_LANGUAGES = ["en"] as const;
@@ -35,7 +38,7 @@ export type TranscribeLanguage = (typeof TRANSCRIBE_LANGUAGES)[number];
 
 export type TranscribeRequestBody = { audio: string; type: string; language: TranscribeLanguage; names?: readonly string[] };
 
-// text is empty when the recording has no speech. audioMs is the length of the recording, and speechMs is the length that
+// text is empty when the model found no speech. The voice filter can also remove quiet speech. audioMs is the length of the recording, and speechMs is the length that
 // the voice filter kept. Each one is null when the model did not give it.
 export type TranscribeAnswer = { text: string; audioMs: number | null; speechMs: number | null };
 
@@ -59,7 +62,7 @@ function readNames(value: unknown): string[] | string {
     if (name === "" || name.length > MAX_NAME_CHARACTERS || CONTROL.test(name)) return `Each name must be one line of 1 to ${MAX_NAME_CHARACTERS} characters.`;
     names.push(name);
   }
-  if (names.join("").length > MAX_NAMES_CHARACTERS) return `The names can have at most ${MAX_NAMES_CHARACTERS} characters in all.`;
+  if (new TextEncoder().encode(names.join("")).length > MAX_NAMES_BYTES) return `The names can have at most ${MAX_NAMES_BYTES} bytes in all, in UTF-8.`;
   return names;
 }
 
