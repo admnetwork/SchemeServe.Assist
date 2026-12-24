@@ -109,3 +109,19 @@ it("proves a finished document one time, and gives the page its control back bet
   expect(provePresentation(document)).toBe(proofs);
   expect(proofs).toEqual(provePresentation(make()));
 });
+
+it("holds an answer as against when the text of another section says another value for it", () => {
+  const turnover: SubmissionItem = { ...item("a1", "Turnover", "500"), kind: "number", unit: "money" };
+  const walls = item("a2", "Walls", "Brick");
+  const text = "Walls: Brick. Turnover £900,000.";
+  const document = make({
+    sections: [
+      { title: "Money", items: [turnover], blocks: [{ kind: "text", title: null, statements: [{ text: "Turnover: £500.", ids: ["a1"] }] }] },
+      { title: "Construction", items: [walls], blocks: [{ kind: "text", title: null, statements: [{ text, ids: ["a2"] }] }] },
+    ],
+  });
+  expect(provePresentation(document)).toEqual([
+    { extras: [], answers: [{ id: "a1", state: "against" }] },
+    { extras: [{ text, id: "a1" }], answers: [{ id: "a2", state: "held" }] },
+  ]);
+});
