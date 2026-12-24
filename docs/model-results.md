@@ -1006,6 +1006,38 @@ Run 6 is a trial run with the prompt of Task 31, which builds conditions. It is 
 - **Time.** The calls of run 6 took 55, 80, 127, 191, 43, 86, and 49 seconds. The longest one is the property section.
 - Do not compare these results with an earlier score of run 5. The key and the scorer changed.
 
+### Runs 8 to 11: the gate of Task 23
+
+The runs were on 2026-12-24, with GLM 5.3 and the prompts of Task 33.
+The input hash of each run starts with `de969ee0`. After the first replies, code compares the build with the specification, and it sends only the faults back to the model. An agent scored all four runs with the code of `c304301d` and the approved key.
+
+**The gate passed.** Runs 9, 10, and 11 are the gate runs, and each one passes all 13 pass marks. Run 8 does not count. It failed with the code of that time, because three covers were on the policy page. Code now checks the place of a cover, and with that code the saved replies of run 8 pass too.
+
+| Measure | Run 8 | Run 9 | Run 10 | Run 11 |
+|---|---|---|---|---|
+| Built | 63 / 63 | 63 / 63 | 63 / 63 | 63 / 63 |
+| Conditions, first replies | 10 / 13 | 10 / 13 | 10 / 13 | 10 / 13 |
+| Conditions, final | 13 / 13 | 13 / 13 | 13 / 13 | 13 / 13 |
+| Required, first replies | 56 / 59 | 56 / 59 | 56 / 59 | 55 / 59 |
+| Required, final | 59 / 59 | 59 / 59 | 59 / 59 | 59 / 59 |
+| Place, first replies | 60 / 63 | 63 / 63 | 63 / 63 | 63 / 63 |
+| Place, final | 63 / 63 | 63 / 63 | 63 / 63 | 63 / 63 |
+| Type | 63 / 63 | 63 / 63 | 63 / 63 | 63 / 63 |
+| Changed wordings, at most 3 | 0 | 3 | 2 | 2 |
+| Correction calls | 1 | 1 | 1 | 1 |
+| Longest call, seconds | 207 | 139 | 172 | 192 |
+| Minutes, at most 15 | 11.2 | 9.2 | 13.1 | 11.6 |
+
+- **Wordings.** Nic accepted four wordings on 2026-12-24, and they are in the key. They are "Claims", "Policy start date", and "in the last 5 years" in CL3 and CL4. An accepted wording still counts in the limit of 3.
+- **Replay.** The code of the place check changed during the runs. The prompts did not change, and the input of each correction call is the same with the final code. So the saved replies are valid for it.
+- **Time.** The longest call is always the property section. The limit of one call is about 235 s, so a longer section can fail.
+
+What the gate does not prove:
+
+- The move of a cover had nothing to do in runs 9 to 11, because the model put the covers in the right place.
+- This is one made-up specification. A second scheme needs its own key.
+- Nobody imported a build with conditions on dev.
+
 ### The calls of run 5
 
 - The Property Schedule call took 224 s. The limit is about 235 s. In runs 3 and 4 it took 117 s and 96 s. A longer section can fail, and the person must then press "Run again".
