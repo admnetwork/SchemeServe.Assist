@@ -783,7 +783,7 @@ Status: done. Merged to `main` on 2026-12-24. The review of Task 31 found the ga
 
 #### Task 33: Check a build against its specification, and send only the faults again
 
-Status: in work. The checklist, the compare, the correction call, and the view are on `main` since 2026-12-24. Two reviews found defects, and none of the serious ones is left. The first gate run (run 8) passed each mark but one: three covers were on the policy page and not in each property. Code must check the place of such a cover, because the model does not always obey the rule `cover-per-item`. After that, three new gate runs start.
+Status: in work. The checklist, the compare, the correction call, and the view are on `main` since 2026-12-24. Two reviews found defects, and none of the serious ones is left. The first gate run (run 8) passed each mark but one: three covers were on the policy page and not in each property. The model does not always obey the rule `cover-per-item`. So code now checks the place of such a cover (`src/domain/build/spec-place.ts`), and it moves the question only with clear evidence. In each other case that points to a table, the person gets a doubt. The three new gate runs are Task 23.
 
 Nic asked for this on 2026-12-24. A gate on the first reply of a model does not measure what the underwriter receives. So Assist checks the build with code, changes what it can, and sends only the faults again.
 
@@ -803,7 +803,7 @@ Nic asked for this on 2026-12-24. A gate on the first reply of a model does not 
 - [x] A condition on a question of a later section works after the loop. P20 to P22 of E4 are the case.
 - [x] The view shows the progress of each section and round, and names each fault that stays.
 - [x] E4 records the score of the first replies, the final score, the number of calls, the tokens, and the time.
-- [ ] Code finds a cover in the wrong place, and moves it. The view names the change.
+- [x] Code finds a cover in the wrong place, and moves it. The view names the change.
 
 **Verification:**
 - [ ] Offline tests with the fake AI, and one real run.
@@ -927,6 +927,10 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
 ## Follow-ups after this slice
 
 - **A table inside each item of a MultiPage.** SchemeServe cannot hold one. Assist can show the rows of a normal table below the item that they belong to, and fill the column that names the item. The person sees a table in each property, and SchemeServe keeps one table. It needs no change in Core. Nic sees it as a selling point (2026-12-24). It belongs with the entry of a case, and submission ingestion can use the same link. Claims at a property are the first case.
+- **Small limits of the correction step (Task 33).** The reviews on 2026-12-24 found them, and each one is visible to the person:
+  - Some questions that are not covers can move into a table, such as "Is the boat on finance?" with the column "Boat value". The view says that the move is not clear.
+  - Code refuses two good replies about a condition when the list of answers changes (`condition-lost`).
+  - Code refuses some good rewordings of a missing question, such as "Phone number" for "Telephone number". Task 35 can compare the meaning with a model.
 
 ## Risks and mitigations
 

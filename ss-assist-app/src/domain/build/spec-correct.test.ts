@@ -448,6 +448,22 @@ describe("two conditions on the question that changes", () => {
   });
 });
 
+describe("an answer that the specification does not have", () => {
+  const checklist = checklistOf(rows("K1 | Alarm type | Dropdown | Yes | None, Bell", "K2 | Monitoring firm | Text | Yes | "));
+  const build = () => kennel({ operations: [q("AlarmType", "Alarm type", "DropDown", list("None", "Bell", "Linked")), q("Firm", "Monitoring firm")], conditions: [when("AlarmType", ["Bell", "Linked"], "Firm")] });
+  const questions = [version("AlarmType", "Alarm type", "DropDown", "None", "Bell")];
+
+  it("goes when the reply gives the condition again without it", () => {
+    const result = correct(checklist, build(), { questions, conditions: [when("AlarmType", ["Bell"], "Firm")] });
+    expect(result.notKept).toBeNull();
+    expect(triggersOf(result.build, "Firm")).toEqual([[["AlarmType", "Bell"]]]);
+  });
+
+  it("stays when the reply does not give the condition again", () => {
+    expect(correct(checklist, build(), { questions }).notKept).toEqual({ kind: "condition-lost", names: ["Firm"] });
+  });
+});
+
 describe("an added question in other words", () => {
   const add = (item: string, ...operations: object[]) => {
     const checklist = checklistOf(rows("K1 | Kennel name | Text | Yes | ", item));
@@ -466,6 +482,11 @@ describe("an added question in other words", () => {
     const [section] = compareBuild(result.checklist, result.build);
     expect(section!.faults).toEqual([]);
     expect(section!.unsure).toMatchObject([{ why: "reworded", item: { text: asked }, built: expect.arrayContaining([expect.objectContaining({ text })]) }]);
+  });
+
+  it.each(["Fax number", "Do your dogs bite?", "Number of cats", "Number", "Number of cats at the kennel"])("is refused for another question: %s", (text) => {
+    expect(add("K2 | Number of dogs | Number | Yes | ", q("Other", text, "Number")).refused).toMatchObject([{ name: "Other", why: "no-missing" }]);
+    if (text.endsWith("kennel")) expect(add("K2 | Number of dogs at the kennel | Number | Yes | ", q("Other", text, "Number")).refused).toHaveLength(1);
   });
 
   it("does not take the place of the question with the exact text", () => {

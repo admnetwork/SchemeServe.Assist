@@ -2,14 +2,15 @@ import { parseControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import { conditionRecords, conditionsOf, type SpecBuild } from "./spec-build";
 import type { Checklist } from "./spec-checklist";
-import { TICK_TEXT, boxFieldsOf, expectedRequired, matchesOf, type KeptReason } from "./spec-compare";
+import { KEPT_TEXT, TICK_TEXT, boxFieldsOf, expectedRequired, matchesOf, movedToEmptyTable, type KeptReason } from "./spec-compare";
 import { withConditions } from "./spec-conditions";
 
 // The change of a build that code makes from the checklist with no model call (slice 11 Task 33). Required or optional
 // follows the specification with no exception (Nic, 2026-12-24). The rules of Core give the exceptions (KeptReason in
 // spec-compare.ts).
 
-type Place = { sectionId: string; itemId: string; name: string; text: string };
+// itemId is null for a question with no certain match.
+type Place = { sectionId: string; itemId: string | null; name: string; text: string };
 // required is the new setting. note says what SchemeServe does with it, when a person can not expect that.
 export type RequiredChange = Place & { required: boolean; note?: string };
 // A question that the specification marks as required or conditional, and that stays optional.
@@ -54,6 +55,15 @@ export function setRequired(build: SpecBuild, checklist: Checklist): { build: Sp
     wishes.set(built.name, false);
     flags.set(built.name, false);
     if (built.field.required) changes.push({ sectionId: item.sectionId, itemId: item.id, name: built.name, text: built.text, required: false });
+  }
+  // Code put these questions in the table, so they must not refuse a quote with no item, whatever their match is.
+  for (const { sectionId, built } of movedToEmptyTable(checklist, build)) {
+    if (flags.has(built.name)) continue;
+    wishes.set(built.name, false);
+    flags.set(built.name, false);
+    const place = { sectionId, itemId: null, name: built.name, text: built.text };
+    if (built.field.required) changes.push({ ...place, required: false, note: KEPT_TEXT["table-can-be-empty"] });
+    kept.push({ ...place, reason: "table-can-be-empty" });
   }
   const pages = build.pages.map((page) => ({
     ...page,
