@@ -14,7 +14,7 @@ import { useDictation, VOICE_TEXT } from "./useDictation";
 
 const NOTE = "The usual note of the box.";
 const ROUTE = "/apps/assist/api/transcribe";
-const heard = (text: string, audioMs: number | null = 60_000, speechMs: number | null = audioMs, unsure = false) => json(200, { text, audioMs, speechMs, unsure });
+const heard = (text: string, audioMs: number | null = 60_000, speechMs: number | null = audioMs, unsure = false, overlapWords: number | null = null) => json(200, { text, audioMs, speechMs, unsure, overlapWords });
 
 type Reply = Response | Promise<Response>;
 type Setup = { replies?: ((body: TranscribeRequestBody) => Reply)[]; mic?: FakeMicrophone; draft?: string; blocked?: () => string | undefined; off?: string; asSpoken?: boolean; names?: readonly string[] };
@@ -202,6 +202,13 @@ describe("a long talk", () => {
     expect(alerts()).toBe("");
   });
 
+  it("has one line for the gaps between many parts", async () => {
+    start({ mic: fakeMicrophone({ together: false }) });
+    await talk(100_000);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(alerts()).toContain("before part 4");
+  });
+
   it("says how long the gap is when the browser cannot record two parts together", async () => {
     const { bodies } = start({ mic: fakeMicrophone({ together: false }) });
     await talk(33_000);
@@ -237,6 +244,27 @@ describe("a slow timer in a hidden tab", () => {
 });
 
 describe("a part with no text or a failure", () => {
+  it("has one short line for the parts of a long pause, and no line after the next text", async () => {
+    start({ replies: [() => heard("First."), () => heard("", 28_000, 0), () => heard("", 28_000, 0), () => heard("Then this.")] });
+    await pressMicrophone();
+    await pass(56_000);
+    expect(alerts()).toBe(VOICE_TEXT.silent(2));
+    await pass(26_500);
+    expect(alerts()).toBe(VOICE_TEXT.silent(3));
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(alerts()).not.toContain("louder");
+    await pressMicrophone();
+    await pass(100);
+    expect(box().value).toBe("First. Then this.");
+    expect(alerts()).toBe("");
+  });
+
+  it("removes no words of the next part after a pause at the cut", async () => {
+    start({ replies: [() => heard("The contents cover is fifty thousand pounds."), () => heard("Cover is fifty thousand pounds for the stock.", 28_000, 28_000, false, 0)] });
+    await talk(33_000);
+    expect(box().value).toBe("The contents cover is fifty thousand pounds. Cover is fifty thousand pounds for the stock.");
+  });
+
   it("says that a part gave nothing", async () => {
     start({ replies: [() => heard("", 5000, 0)] });
     await talk(5000);
@@ -244,11 +272,17 @@ describe("a part with no text or a failure", () => {
     expect(status()).toBe(VOICE_TEXT.status.nothing);
   });
 
-  it("says one time that the model is not sure of a text, and keeps the text", async () => {
-    start({ replies: [() => heard("To give a better plan.", 28_000, 28_000, true), () => heard("And to reflect.", 28_000, 28_000, true)] });
-    await talk(33_000);
-    expect(box().value).toBe("To give a better plan. And to reflect.");
-    expect(screen.getAllByText(VOICE_TEXT.unsure)).toHaveLength(1);
+  it("says in one line which texts the model is not sure of, with their first words in the box", async () => {
+    start({ replies: [() => heard("The limit is", 28_000, 28_000, true), () => heard("limit is five million for each claim.", 28_000, 28_000, true, 2), () => heard("Good.")] });
+    await pressMicrophone();
+    await pass(29_000);
+    expect(alerts()).toBe('Assist is not sure of the text from "The limit is". Read it before you send it.');
+    await pass(31_000);
+    await pressMicrophone();
+    await pass(100);
+    expect(box().value).toBe("The limit is five million for each claim. Good.");
+    expect(alerts()).toBe('Assist is not sure of the text from "The limit is" and from "five million for each…". Read it before you send it.');
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
     fireEvent.change(box(), { target: { value: "" } });
     expect(alerts()).toBe("");
   });

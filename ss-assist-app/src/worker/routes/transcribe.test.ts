@@ -94,19 +94,19 @@ describe("POST /apps/assist/api/transcribe", () => {
     const { response, text } = await send(ai);
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("private, no-store");
-    expect(JSON.parse(text)).toEqual({ text: SPOKEN, audioMs: 60000, speechMs: 41500, unsure: false });
+    expect(JSON.parse(text)).toEqual({ text: SPOKEN, audioMs: 60000, speechMs: 41500, unsure: false, overlapWords: null });
     expect(ai.calls).toEqual([{ model: WHISPER, inputs: { audio: AUDIO, language: "en", initial_prompt: transcribePrompt([NAME]), vad_filter: true, condition_on_previous_text: false } }]);
     expectNothingPrivate();
   });
 
   it("gives an empty text for a recording with no speech", async () => {
     const { response, text } = await send(new FakeAi([{ reply: whisperReply("", 5, 0) }]));
-    expect([response.status, JSON.parse(text)]).toEqual([200, { text: "", audioMs: 5000, speechMs: 0, unsure: false }]);
+    expect([response.status, JSON.parse(text)]).toEqual([200, { text: "", audioMs: 5000, speechMs: 0, unsure: false, overlapWords: null }]);
   });
 
   it("gives null for a length that the model did not give", async () => {
     const { text } = await send(new FakeAi([{ reply: { text: SPOKEN } }]));
-    expect(JSON.parse(text)).toEqual({ text: SPOKEN, audioMs: null, speechMs: null, unsure: false });
+    expect(JSON.parse(text)).toEqual({ text: SPOKEN, audioMs: null, speechMs: null, unsure: false, overlapWords: null });
   });
 
   it("works in local dev mode, with no usage event", async () => {

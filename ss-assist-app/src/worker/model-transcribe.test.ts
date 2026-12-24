@@ -20,7 +20,7 @@ describe("workersAiTranscriber", () => {
   it("sends the audio, the language, the prompt, and the voice filter, and gives the text and the lengths", async () => {
     const ai = new FakeAi([{ reply: whisperReply(" The excess goes up. ", 60.159375, 41.2) }]);
     const { reply, reports } = run(ai);
-    expect(await reply).toEqual({ end: "complete", text: "The excess goes up.", audioMs: 60159, speechMs: 41200, model: WHISPER, durationMs: 2000, unsure: false });
+    expect(await reply).toEqual({ end: "complete", text: "The excess goes up.", audioMs: 60159, speechMs: 41200, model: WHISPER, durationMs: 2000, unsure: false, overlapWords: null });
     expect(ai.calls).toEqual([{ model: WHISPER, inputs: { audio: REQUEST.audio, language: "en", initial_prompt: REQUEST.prompt, vad_filter: true, condition_on_previous_text: false } }]);
     // The platform gives zero tokens. A report with zero tokens would give a cost of zero.
     expect(reports).toEqual([{ model: WHISPER, task: "transcribe", outcome: "ok", durationMs: 2000, promptBytes: 24, audioMs: 60159 }]);
@@ -33,11 +33,18 @@ describe("workersAiTranscriber", () => {
     ["one doubtful segment", [{ avg_logprob: -0.1 }, { avg_logprob: -0.56 }], true],
     ["a doubtful segment with no word", [{ avg_logprob: -1.9, text: " ..." }], false],
     ["few words in a long segment", [{ start: 26, end: 55, text: words(22) }], true],
+    ["a pause in a good segment", [{ start: 0, end: 15, text: words(12) }], false],
+    ["a long pause in a good segment", [{ start: 0, end: 25, text: words(22) }], false],
     ["a short segment with one word", [{ start: 0, end: 5, text: "Yes." }], false],
     ["marks of another shape", [{ avg_logprob: "low", text: 5, start: null }], false],
   ])("gives unsure for %s", async (_, segments, unsure) => {
     const { reply } = run(new FakeAi([{ reply: whisperReply(words(80), 28, 28, segments) }]));
     expect(await reply).toMatchObject({ end: "complete", unsure });
+  });
+
+  it("gives the count of the words that start in the overlap", async () => {
+    const segments = [{ text: " The roof is flat.", words: [" The", " roof", " is", " flat."].map((word, at) => ({ word, start: at * 0.8, end: 0 })) }];
+    expect(await run(new FakeAi([{ reply: whisperReply("The roof is flat.", 28, 28, segments) }])).reply).toMatchObject({ overlapWords: 3 });
   });
 
   it("gives an empty text when the text has only marks", async () => {

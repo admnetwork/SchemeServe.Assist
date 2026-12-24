@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterOverlap, insertSpoken, isLittleSpeech, movePlace } from "./spoken-text";
+import { afterOverlap, insertSpoken, isLittleSpeech, movePlace, wordsInOverlap } from "./spoken-text";
 
 describe("afterOverlap", () => {
   it.each([
@@ -24,18 +24,45 @@ describe("afterOverlap", () => {
   });
 
   // Each pair has the form of a join in the dictation probe: a word that the cut broke or that the model read in another way.
+  // The number is the count of the words of the part that start in the overlap.
   it.each([
-    ["an end mark at the cut", "I want the message to be a little...", "I want the message to be a little more friendly.", "little more friendly.", "little..."],
-    ["other words at the start", "and that is where most of our losses...", "And this is where most of our losses are from.", "losses are from.", "losses..."],
-    ["a sentence that the model made of the end", "wants a plan for the water, and a named person.", "There is no plan for the water, and a named person who signs it.", "person who signs it.", "person."],
-    ["another last word", "when the turnover goes up, and the wages take...", "Then the turnover goes up, and the wages stay the same.", "stay the same.", "take..."],
-    ["one other word before the last word", "the water must be off, or the escape of water.", "Water must be off, or the escape on water cover stops.", "water cover stops.", "water."],
-    ["two other last words", "I think that we would also like the system.", "Think that we would also like a message for it.", "a message for it.", "the system."],
-    ["another word between the shared words", "so we ask once for the whole site, and...", "We ask once for the pole site, and then about the shed.", "and then about the shed.", "and..."],
-    ["a filler at the start", "and somebody checks the store,", "Erm, somebody checks the store at night", "at night", ""],
-    ["a broken word with a mark", "When there is no plan we decline, and I would like the word-", "When we decline, and I would like the wording of it", "wording of it", "word-"],
-  ])("joins at the shared words with %s", (_, before, text, rest, broken) => {
-    expect(afterOverlap(before, text)).toEqual({ text: rest, broken });
+    ["an end mark at the cut", "I want the message to be a little...", "I want the message to be a little more friendly.", 8, "little more friendly.", "little..."],
+    ["other words at the start", "and that is where most of our losses...", "And this is where most of our losses are from.", 9, "losses are from.", "losses..."],
+    ["another last word", "when the turnover goes up, and the wages take...", "Then the turnover goes up, and the wages stay the same.", 9, "stay the same.", "take..."],
+    ["two other last words", "the water must be off, or the escape of water.", "Water must be off, or the escape on water cover stops.", 8, "on water cover stops.", "of water."],
+    ["a filler at the start", "and somebody checks the store,", "Erm, somebody checks the store at night", 5, "at night", ""],
+    ["a broken word with a mark", "When there is no plan we decline, and I would like the word-", "When we decline, and I would like the wording of it", 8, "wording of it", "word-"],
+    ["a sign after the figure", "the excess is 50", "excess is 50% of the loss", 3, "50% of the loss", "50"],
+  ])("joins at the shared words with %s", (_, before, text, count, rest, broken) => {
+    expect(afterOverlap(before, text, count)).toEqual({ text: rest, broken });
+  });
+
+  // A word that is there two times is a smaller fault than a word or a figure that goes away with no sign.
+  it.each([
+    ["a pause at the cut, and a sentence of the same form", "The contents cover is fifty thousand pounds.", "The stock cover is fifty thousand pounds, and the tools are extra.", 0],
+    ["one word in the overlap", "the contents cover is fifty thousand pounds", "pounds. The stock cover is fifty thousand pounds and", 1],
+    ["a pause in a list", "the first excess is 250 pounds, the second excess is 500 pounds", "The third excess is 500 pounds, and the last one is nil", 0],
+    ["the same words again after a pause", "Do not bind the case.", "Do not bind the case. I mean it.", 0],
+    ["another figure in digits", "so the sum insured is 15,000 pounds for stock", "The sum insured is 50,000 pounds for stock and", 8],
+    ["another figure in words", "so the sum insured is fifteen thousand pounds now", "The sum insured is fifty thousand pounds now and", 8],
+    ["not and now", "the flat roof is not covered by this policy", "The flat roof is now covered by this policy because", 9],
+    ["not and now at the start", "is not covered by this policy at any time", "Now covered by this policy at any time unless", 8],
+    ["can and can't", "the client can cancel the policy at any time", "The client can't cancel the policy at any time unless", 9],
+    ["a last word that can be a figure", "we agreed that the limit for this is fifteen", "we agreed that the limit for this is fifty thousand", 9],
+    ["not in one text", "we say that the flat roof of the shop is covered", "say that the flat roof of the shop is not covered", 9],
+    ["a no that only the next text has", "wants a plan for the water, and a named person.", "There is no plan for the water, and a named person who signs it.", 11],
+    ["another word between the shared words", "so we ask once for the whole site, and...", "We ask once for the pole site, and then about the shed.", 8],
+    ["a figure with other digits", "the limit is 1.5", "limit is 15 million", 3],
+    ["another sentence on the same case", "please do not bind the case today", "Please do not close the case today either", 7],
+  ])("keeps both texts with %s", (_, before, text, count) => {
+    expect(afterOverlap(before, text, count)).toEqual({ text, broken: "" });
+  });
+
+  it("removes only the exact words of the two ends when the model gave no word times", () => {
+    expect(afterOverlap("The roof is flat and the limit is", "the limit is five million.", null)).toEqual({ text: "five million.", broken: "" });
+    const before = "when the turnover goes up, and the wages take...";
+    const text = "Then the turnover goes up, and the wages stay the same.";
+    expect(afterOverlap(before, text, null)).toEqual({ text, broken: "" });
   });
 
   it.each([
@@ -51,6 +78,93 @@ describe("afterOverlap", () => {
     ["no text before", "", "The walls."],
   ])("removes nothing with %s", (_, before, text) => {
     expect(afterOverlap(before, text)).toEqual({ text, broken: "" });
+  });
+});
+
+// Two readings of made-up lists of figures, with a cut at each place. A fixed start gives the same cases in each run.
+describe("the join of many made-up lists", () => {
+  let seed = 0;
+  const upTo = (n: number) => {
+    seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0;
+    return Math.floor((seed / 4_294_967_296) * n);
+  };
+  const pick = <T,>(items: readonly T[]): T => items[upTo(items.length)]!;
+  const AMOUNTS = ["fifty thousand", "fifty five thousand", "fifteen thousand", "250", "500", "1,000", "1.5 million", "15 million", "15,000", "50,000"];
+  const THINGS = ["contents", "stock", "tools", "buildings", "glass", "money"];
+  const MISREAD = ["the", "plan", "not", "now", "15,000", "fifty", "a", "no", "can", "can't"];
+  const CAREFUL = /^(no|not|never|nil|\S*n't|fif\w+|five|thousand|million|[\d.,]+)$/;
+  const plain = (word: string) => word.toLowerCase().replace(/[.,!?-]+$/, "");
+
+  function list(): string[] {
+    const form = upTo(4);
+    const lines = Array.from({ length: 6 + upTo(4) }, (_, at) => {
+      const [amount, thing] = [pick(AMOUNTS), pick(THINGS)];
+      if (form === 0) return `the ${["first", "second", "third", "fourth", "last"][at % 5]} excess is ${amount} pounds,`;
+      if (form === 1) return `the ${thing} cover is ${amount} pounds.`;
+      return form === 2 ? `we do ${upTo(2) === 0 ? "not " : ""}cover the ${thing} in the open yard.` : `${thing} ${amount},`;
+    });
+    return lines.join(" ").split(" ");
+  }
+
+  it.each([
+    ["no overlap, as after a pause", 0, 0],
+    ["one or two words in the overlap", 2, 0],
+    ["many words in the overlap", 8, 0],
+    ["words that the model read in another way", 8, 3],
+  ])("removes no word after the overlap, and no figure and no negation with no copy left: %s", (_, most, misread) => {
+    seed = 7;
+    for (let n = 0; n < 3000; n += 1) {
+      const words = list();
+      const count = most === 0 ? 0 : 1 + upTo(most);
+      const cut = Math.max(count, 6 + upTo(words.length - 8));
+      const before = words.slice(0, cut);
+      const next = words.slice(cut - count);
+      for (let k = 0; k < misread; k += 1) {
+        before[cut - 1 - upTo(4)] = pick(MISREAD);
+        next[upTo(Math.min(4, count))] = pick(MISREAD);
+      }
+      if (upTo(2) === 0) before[cut - 1] = `${plain(before[cut - 1]!)}${pick(["...", ".", "-"])}`;
+      const [a, b] = [before.join(" "), next.join(" ")];
+      const { text, broken } = afterOverlap(a, b, count);
+      expect(a.endsWith(broken)).toBe(true);
+      const kept = a.slice(0, a.length - broken.length).split(" ").filter(Boolean);
+      const rest = text.split(" ").filter(Boolean);
+      const said = `${a} | ${b} | ${text}`;
+
+      // One more word can go, because the time of a word is not exact. The text before then ends with that word.
+      const gone = next.length - rest.length;
+      expect(gone, said).toBeLessThanOrEqual(count + 1);
+      expect(next.slice(gone), said).toEqual(rest);
+      if (gone > count) expect(plain(kept[kept.length - 1]!), said).toBe(plain(next[count]!));
+      const left = new Set([...kept, ...rest].map(plain));
+      const lost = [...before, ...next].map(plain).filter((word) => CAREFUL.test(word) && !left.has(word));
+      // A figure that the cut broke, such as "15" of "15,000", gives its place to the whole figure.
+      expect(lost.filter((word) => !rest[0]?.startsWith(word)), said).toEqual([]);
+    }
+  }, 20_000);
+});
+
+describe("wordsInOverlap", () => {
+  const segment = (text: string, starts: readonly unknown[]) => ({ text, words: text.trim().split(" ").map((word, at) => ({ word: ` ${word}`, start: starts[at], end: 0 })) });
+
+  it("counts the words that start in the first 2 seconds of the recording", () => {
+    expect(wordsInOverlap([segment(" The roof is flat.", [0, 0.9, 1.99, 2]), segment(" Yes.", [2.4])])).toBe(3);
+    expect(wordsInOverlap([segment(" Late.", [2.9])])).toBe(0);
+    expect(wordsInOverlap([])).toBe(0);
+  });
+
+  it("joins the pieces of one word", () => {
+    expect(wordsInOverlap([{ text: " 100,000 pounds", words: [{ word: " 100", start: 0 }, { word: ",000", start: 0.3 }, { word: " pounds", start: 0.8 }] }])).toBe(2);
+  });
+
+  it.each([
+    ["no list", undefined],
+    ["a segment with no word times", [{ text: " The roof." }]],
+    ["an empty list of words", [{ text: " The roof.", words: [] }]],
+    ["a word with no start", [segment(" The roof.", [0, null])]],
+    ["words that are not the text", [{ text: " The roof is flat.", words: [{ word: " The", start: 0 }] }]],
+  ])("gives null with %s", (_, segments) => {
+    expect(wordsInOverlap(segments)).toBeNull();
   });
 });
 
