@@ -39,7 +39,7 @@ const LABELLED: readonly { kind: FormKind; form: RegExp; isUpper?: boolean }[] =
   { kind: "VAT number", form: labelled("vat", "(?:gb ?)?\\d{3} ?\\d{4} ?\\d{2}(?: ?\\d{3})?") },
   { kind: "FCA number", form: labelled("fca|frn|firm reference|financial conduct authority", "\\d{6,7}") },
   { kind: "Charity number", form: labelled("charity|charity commission", "\\d{6,7}(?:-\\d{1,2})?|sco?\\d{5,6}") },
-  { kind: "Company number", form: labelled("company|companies house|registered in (?:england(?: (?:and|&) wales)?|wales|scotland|northern ireland)|registration|registered|crn", "\\d{6,8}|[a-z]{2}\\d{6}") },
+  { kind: "Company number", form: labelled("company|co\\.? (?:no|number|reg)|companies house|registered in (?:england(?: (?:and|&) wales)?|wales|scotland|northern ireland)|registration|registered|crn", "\\d{6,8}|[a-z]{2}\\d{6}") },
   { kind: "Passport number", form: labelled("passport", "\\d{9}|[a-z]{1,2}\\d{7}") },
   { kind: "Tax reference", form: labelled("utr|unique taxpayer(?: reference)?", "\\d{5} ?\\d{5}") },
   { kind: "Vehicle registration", form: labelled(VEHICLE_WORDS, CURRENT_PLATE) },

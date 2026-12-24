@@ -98,6 +98,10 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - The texts of a question set are data in JSON in the prompt. An instruction in such a text can change the reply of the model at most. The reply has a strict form, the page shows it as text, and the proof refuses a value that no answer gives.
 - Each section, each DOCX page, and the file name of a presentation has the word "Synthetic". A document that failed the check says so in its text and in its file name. When a person typed an answer, the mark says that such an answer can be real, and a section of its own holds these answers.
 - The test of the ingestion sends a made-up document to the model as a normal submission. The text leaves out each answer that a person typed. The known answers stay in page memory, and no call has them. The test is not on live.
+- The `find-personal` task of the act route gives the model the original text of one part of a document. The text can hold real personal data. The panel "Find personal data" says so, and only the button of the person starts it. No tool of the chat reaches it.
+- The body of `find-personal` holds the task and the text only. The route refuses a body with another key, such as a file name. No storage, log, session log, or usage event holds the text, the list, or a value. Tests put a marker in the text and find none.
+- The text of a document is data. An instruction in it can make the model list nothing. The page then names each part with an empty list. A quote that is not in the text shows as refused. The page never says that the list has each value.
+- The document and its list stay in the state of the panel. They go when the person removes the document, or leaves the panel. A DOCX goes to the convert route of the Worker first, which keeps no copy.
 - The browser keeps the data choice with the environment, the account id, and the user id. It keeps no name and no email. Another user must choose again.
 - A failure line of the sink holds four keys: the service, the code, and two ids. It holds no payload, token, or error text.
 - The usage page keeps no body, header, or query string of a Core record.

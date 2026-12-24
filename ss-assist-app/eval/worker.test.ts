@@ -332,3 +332,16 @@ describe("eval worker, POST /e6", () => {
     expect(ai.calls).toHaveLength(0);
   });
 });
+
+describe("eval worker, the tasks of the act route", () => {
+  const postAct = (body: unknown, path: string) => new Request(`${BASE}${path}`, { method: "POST", headers: { "Content-Type": "application/json", Origin: BASE }, body: JSON.stringify(body) });
+
+  it("runs find-personal on /personal, and refuses another task on each path", async () => {
+    const items = [{ kind: "Person", quote: "Jane Testley" }];
+    const { env, ai } = makeEnv([{ reply: choicesReply(JSON.stringify({ items })) }]);
+    expect(await call(env, postAct({ task: "find-personal", text: "Jane Testley" }, "/personal"))).toMatchObject({ status: 200, body: { items } });
+    expect((await call(env, postAct({ task: "write-submission" }, "/personal"))).status).toBe(400);
+    expect((await call(env, postAct({ task: "find-personal", text: "Jane Testley" }, "/submission"))).status).toBe(400);
+    expect(ai.calls).toHaveLength(1);
+  });
+});

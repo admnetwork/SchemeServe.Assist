@@ -5,7 +5,8 @@ import { runParts, waitingPart, type PartProgress } from "./personal-run";
 
 // The calls that list the personal data of a document (slice 13 Task 42). Each value is made up. No call goes to a model.
 
-const TEXT = "Jane Testley runs the shop.\n".repeat(1500);
+// Each line is different, so no two parts have the same text.
+const TEXT = Array.from({ length: 1500 }, (_, line) => `${line}: Jane Testley runs the shop.\n`).join("");
 const ok = (items: unknown = []) => json(200, { items, model: "glm", durationMs: 1, issues: [] });
 const WAITS = { firstDelayMs: 1, stepMs: 0 };
 

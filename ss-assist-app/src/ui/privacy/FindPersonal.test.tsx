@@ -2,7 +2,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { openSession } from "../../client/session";
+import { sessionLog } from "../../client/session-log";
 import { App } from "../App";
+import { FindPersonal } from "./FindPersonal";
 
 // The panel that finds the personal data of a document (slice 13 Task 42). Each value is made up. No call goes to a model.
 
@@ -130,7 +133,7 @@ describe("the result", () => {
 });
 
 describe("the data", () => {
-  it("goes when the person removes the document, and never goes to storage or to the session log", async () => {
+  it("goes when the person removes the document, and never goes to storage, to the console, or to another request", async () => {
     const stored: string[] = [];
     const real = Storage.prototype.setItem;
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key: string, value: string) {
@@ -147,6 +150,19 @@ describe("the data", () => {
     for (const seen of [stored, others, logs.map((log) => log.mock.calls)]) expect(JSON.stringify(seen)).not.toMatch(/Testley|900123|Made Up Bakers/);
     press("Remove the document");
     expect(screen.getByRole("region", { name: "Proposal" }).textContent).not.toMatch(/Testley|900123/);
+  });
+
+  it("is not in the session log, which has the route and the status only", async () => {
+    const state = openSession({ mode: "cookie", environment: "dev", accountId: 7, userId: 42 });
+    const session = { ...state, signOut: () => state.end() };
+    render(<FindPersonal session={session} fetch={server(() => list(["Person", "Jane Testley"])).fetch} onSessionEnded={() => undefined} />);
+    fireEvent.change(screen.getByLabelText("Text of the document"), { target: { value: TEXT } });
+    fireEvent.click(screen.getByRole("button", { name: "Use this text" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send the original text and find" }));
+    await screen.findByRole("table", { name: "Personal data that Assist found" });
+    const { lines } = sessionLog(session);
+    expect(lines.length).toBeGreaterThan(0);
+    expect(JSON.stringify(lines)).not.toMatch(/Testley|900123|Bakers/);
   });
 
   it("goes when the person leaves the panel", async () => {

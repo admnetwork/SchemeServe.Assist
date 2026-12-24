@@ -1142,12 +1142,12 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** Spec [Removal of personal data](slice-13-chat-and-generation.md#removal-of-personal-data), points 1 and 2. Extend `src/domain/privacy/` with bank details, registration numbers, and dates. Add the act task that lists names, companies, and addresses with a quote.
 
 **Acceptance criteria:**
-- [ ] Code refuses a quote that is not in the text. A long document goes in units, with a coverage check.
-- [ ] The person sees that the original text goes to the model, and starts the step.
+- [x] Code refuses a quote that is not in the text. A long document goes in units, with a coverage check.
+- [x] The person sees that the original text goes to the model, and starts the step.
 - [ ] A set of made-up submissions gives the found and the missed values. The result is in `docs/model-results.md`.
 
 **Verification:**
-- [ ] The form, prompt, and parser tests pass.
+- [x] The form, prompt, and parser tests pass.
 - [ ] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 12, Task 38

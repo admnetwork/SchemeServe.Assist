@@ -1,0 +1,227 @@
+import { useId, useMemo, useState } from "react";
+import type { FetchLike } from "../../client/auth";
+import type { Session } from "../../client/session";
+import { CONVERT_MIME } from "../../domain/ingest/submission";
+import { documentParts, findPersonal, isListWhole } from "../../domain/privacy/find";
+import type { UnitFailureKind } from "../ingest/mapping-run";
+import { CONVERT_REFUSAL } from "../ingest/SubmissionDrop";
+import { WorkingLine } from "../parts/WorkingLine";
+import { plural } from "../text";
+import { useUnsent, type ReportUnsent } from "../useUnsent";
+import type { PartProgress } from "./personal-run";
+import { useFindPersonal, type DocumentRefusal, type PersonalDocument, type PersonalRun } from "./useFindPersonal";
+
+// The panel "Find personal data" (slice 13 Task 42). The person gives a document, reads that its original text goes to the
+// model, and starts the search. The result never says that Assist found each value, because code cannot prove that.
+
+const TEXT = {
+  lead: "Assist lists the names, companies, addresses, and numbers in a document that identify someone. It changes nothing in the document.",
+  kinds: "A .txt, .md, .pdf, or .docx file. A PDF does not leave the browser. A DOCX file goes to the Assist Worker when you choose it. The Worker converts it to text and keeps no copy.",
+  sends: "The original text goes to the model, with each name and each number in it. Assist hides nothing in this step, because the model must see a name to list it.",
+  keeps: "Assist keeps the text and the list in this page only. They go when you remove the document or leave this panel.",
+  dev: "On dev, use a made-up document only.",
+  canMiss: "Assist can miss a value. Read the document yourself before you share it.",
+  notWhole: "The list is not whole. Look at the parts, the quotes, or the pages below.",
+  nothingListed: "A document can hold words that tell the model to list nothing. Read these lines with care.",
+  refused: "The model gave these quotes, but the text does not have them. Look for a similar value in the document.",
+  stopped: "You stopped the search. The answers that came are in the list.",
+} as const;
+
+const REFUSAL_TEXT = {
+  kind: "Assist cannot read this kind of file here. Use a .txt, .md, .pdf, or .docx file, or paste the text.",
+  empty: "The document has no text.",
+  "too-long": "The document has more than 200,000 characters.",
+  unreadable: "Assist could not read the file.",
+} as const;
+const refusalText = (refusal: DocumentRefusal) => (typeof refusal === "string" ? REFUSAL_TEXT[refusal] : CONVERT_REFUSAL[refusal.convert]);
+
+const FAILURE_TEXT: Readonly<Record<UnitFailureKind, string>> = {
+  unavailable: "The model was not available.",
+  "rate-limited": "The model had too many calls.",
+  "bad-reply": "Assist could not read the reply of the model.",
+  "too-large": "The part is too large for one call.",
+  "session-ended": "Your session ended.",
+  forbidden: "You are not allowed to use the model in Assist.",
+  failed: "The call failed.",
+};
+
+const linesOf = ({ number, fromLine, toLine }: PartProgress) => `${number} (lines ${fromLine} to ${toLine})`;
+
+type Props = { session: Session; fetch: FetchLike; onSessionEnded: () => void; onUnsent?: ReportUnsent };
+
+export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props) {
+  const { document, run, isReading, refusal, usePasted, useFile, find, stop, remove } = useFindPersonal({ session, fetch, onSessionEnded });
+  const [pasted, setPasted] = useState("");
+  useUnsent(document !== null || isReading || pasted.trim() !== "", onUnsent);
+  const id = useId();
+  return (
+    <section className="export-card" aria-labelledby={`${id}-title`} data-clarity-mask="true">
+      <h2 id={`${id}-title`} className="export-card__title">
+        Find personal data
+      </h2>
+      <p>{TEXT.lead}</p>
+      {session.identity.environment === "dev" && <p className="compare__note">{TEXT.dev}</p>}
+      {document === null ? (
+        <>
+          <label htmlFor={`${id}-file`}>Document file</label>
+          <input
+            id={`${id}-file`}
+            type="file"
+            accept={`.txt,.md,.pdf,.docx,text/plain,text/markdown,${CONVERT_MIME.pdf},${CONVERT_MIME.docx}`}
+            disabled={isReading}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void useFile(file);
+              event.target.value = "";
+            }}
+          />
+          <p className="synthetic__hint">{TEXT.kinds}</p>
+          <label htmlFor={`${id}-text`}>Text of the document</label>
+          <textarea id={`${id}-text`} className="synthetic__text" rows={8} value={pasted} disabled={isReading} onChange={(event) => setPasted(event.target.value)} />
+          <div className="export-row">
+            <button
+              type="button"
+              className="small-button"
+              disabled={isReading || pasted.trim() === ""}
+              onClick={() => {
+                usePasted(pasted);
+                setPasted("");
+              }}
+            >
+              Use this text
+            </button>
+          </div>
+          {isReading && <WorkingLine text="Assist is reading the file" />}
+          {refusal !== null && (
+            <p role="alert" className="error">
+              {refusalText(refusal)}
+            </p>
+          )}
+        </>
+      ) : (
+        <>
+          <Search document={document} run={run} onFind={find} onStop={stop} onRemove={remove} />
+          {run !== null && run.status !== "working" && <Result document={document} run={run} />}
+        </>
+      )}
+    </section>
+  );
+}
+
+function Search({ document, run, onFind, onStop, onRemove }: { document: PersonalDocument; run: PersonalRun | null; onFind: () => void; onStop: () => void; onRemove: () => void }) {
+  const isWorking = run?.status === "working";
+  const count = useMemo(() => run?.parts.length ?? documentParts(document.text).length, [run, document]);
+  const answered = run?.parts.filter(({ state }) => state === "answered").length ?? 0;
+  const isOpen = run === null || answered < count;
+  return (
+    <>
+      <p>
+        {document.name}, {plural(document.characters, "character", "characters")}. Assist sends it in {plural(count, "part", "parts")}.
+      </p>
+      {isOpen && <p>{TEXT.sends}</p>}
+      <p className="synthetic__hint">{TEXT.keeps}</p>
+      <div className="export-row">
+        {isWorking ? (
+          <button type="button" className="small-button" onClick={onStop}>
+            Stop
+          </button>
+        ) : (
+          isOpen && (
+            <button type="button" className="small-button" onClick={onFind}>
+              {run === null ? "Send the original text and find" : "Send the parts that were not checked again"}
+            </button>
+          )
+        )}
+        <button type="button" className="small-button" onClick={onRemove}>
+          Remove the document
+        </button>
+      </div>
+      {isWorking && <WorkingLine text={`Assist has the answer for ${answered} of ${plural(count, "part", "parts")}`} startedAt={run.startedAt} />}
+    </>
+  );
+}
+
+function Result({ document, run }: { document: PersonalDocument; run: PersonalRun }) {
+  const id = useId();
+  const { values, refused } = useMemo(() => findPersonal(document.text, run.parts.flatMap(({ items }) => items ?? [])), [document, run]);
+  const open = run.parts.filter(({ state }) => state !== "answered");
+  const empty = run.parts.filter(({ items }) => items?.length === 0);
+  const isWhole = isListWhole({ answered: run.parts.map(({ state }) => state === "answered"), refused: refused.length, unread: document.unread.length });
+  return (
+    <>
+      {run.status === "stopped" && <p className="compare__note">{TEXT.stopped}</p>}
+      {isWhole ? (
+        <p role="status" className="compare__status">
+          The model answered for {run.parts.length === 1 ? "the one part" : `each of the ${run.parts.length} parts`}. {TEXT.canMiss}
+        </p>
+      ) : (
+        <p role="alert" className="compare__status compare__status--failed">
+          {TEXT.notWhole} {TEXT.canMiss}
+        </p>
+      )}
+      {open.length > 0 && (
+        <>
+          <h3 id={`${id}-open`} className="synthetic__label">Parts not checked</h3>
+          <ul aria-labelledby={`${id}-open`} className="synthetic__list">
+            {open.map((part) => (
+              <li key={part.number}>
+                Part {linesOf(part)}. {part.failure === null ? "The search stopped before the answer." : FAILURE_TEXT[part.failure]}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {document.unread.length > 0 && <p className="compare__note">Assist could not read {plural(document.unread.length, "page", "pages")}: {document.unread.map(({ page }) => page).join(", ")}. The list has nothing from there.</p>}
+      {empty.length > 0 && (
+        <p className="compare__note">
+          <span>
+            The model listed nothing in {empty.length === 1 ? "this part" : "these parts"}: {empty.map(linesOf).join(", ")}.
+          </span>{" "}
+          <span>{TEXT.nothingListed}</span>
+        </p>
+      )}
+      {refused.length > 0 && (
+        <>
+          <h3 id={`${id}-refused`} className="synthetic__label">Quotes that are not in the text</h3>
+          <p className="synthetic__hint">{TEXT.refused}</p>
+          <ul aria-labelledby={`${id}-refused`} className="synthetic__list">
+            {refused.map(({ kind, quote }) => (
+              <li key={quote}>
+                {kind}: {quote}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {values.length > 0 ? (
+        <>
+          <h3 className="synthetic__label">Personal data that Assist found</h3>
+          <div className="export-table">
+            <table aria-label="Personal data that Assist found">
+              <thead>
+                <tr>
+                  <th scope="col">Kind</th>
+                  <th scope="col">Text</th>
+                  <th scope="col">Places</th>
+                  <th scope="col">Found by</th>
+                </tr>
+              </thead>
+              <tbody>
+                {values.map(({ kind, text, places, by }) => (
+                  <tr key={`${places[0]!.start}-${places[0]!.end}`}>
+                    <td>{kind}</td>
+                    <td>{text}</td>
+                    <td>{places.length}</td>
+                    <td>{by === "code" ? "Code" : "Model"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : (
+        <p>Assist found no value.</p>
+      )}
+    </>
+  );
+}

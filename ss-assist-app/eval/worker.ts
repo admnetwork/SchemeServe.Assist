@@ -31,6 +31,8 @@
 // (readPageRequest). The value is the parsed reply. The vision runner (eval/vision-runner.ts) checks the lines.
 // POST /submission is the write-submission task of the act route, with no access check (slice 13 Task 38). It takes no other
 // task. The runner (eval/submission/run.ts) makes the answers up and proves the text.
+// POST /personal is the find-personal task of the act route, in the same way (slice 13 Task 42). The runner
+// (eval/personal/run.ts) sends made-up documents, and scores the list against the key.
 // POST /chat-probe streams one chat call with made-up scheme text (slice 13 Task 5). See eval/chat-probe.ts.
 // POST /transcribe-probe sends one made-up recording to Whisper (slice 13 Task 24). See eval/transcribe-probe.ts.
 // The runner sends the E3 context and submission, because the question set of E3 is in inputs/, which git ignores.
@@ -110,6 +112,9 @@ import { transcribeProbeResponse } from "./transcribe-probe";
 import { READ_PAGE_SCHEMA, readPageInput, readPageRequest, VISION_MODEL } from "../src/worker/prompts/read-page";
 
 export type EvalEnv = ModelEnv;
+
+// The paths that take one task of the act route.
+const ACT_PATHS: Readonly<Record<string, string>> = { "/submission": "write-submission", "/personal": "find-personal" };
 
 export type E1Method = ModelOutput["method"];
 
@@ -519,9 +524,10 @@ export default {
       const reply = await chat(request, { ...env, DEPLOYMENT_ENV: "dev" }, "local", workersAiModel(env));
       return "stream" in reply ? new Response(reply.stream, { headers: { "content-type": "text/event-stream" } }) : json(reply.body, reply.status);
     }
-    if (url.pathname === "/submission") {
+    const actTask = Object.hasOwn(ACT_PATHS, url.pathname) ? ACT_PATHS[url.pathname] : undefined;
+    if (actTask !== undefined) {
       const body: unknown = await request.clone().json().catch(() => null);
-      if ((body as { task?: unknown } | null)?.task !== "write-submission") return json({ error: "bad_request", message: "The task must be write-submission." }, 400);
+      if ((body as { task?: unknown } | null)?.task !== actTask) return json({ error: "bad_request", message: `The task must be ${actTask}.` }, 400);
       const reply = await act(request, { ...env, DEPLOYMENT_ENV: "dev" }, "local", workersAiModel(env), workersAiDecider(env));
       return json(reply.body, reply.status);
     }

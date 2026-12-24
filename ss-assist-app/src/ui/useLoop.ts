@@ -121,7 +121,9 @@ export type LoopView =
   // The usage page, slice 14 Task 16. For an AdmSuperUser, with or without a scheme. useUsageReport holds its rows.
   | { kind: "usage" }
   // The generator of answer sets of the open scheme (slice 13 Task 37). It has no proposal. useGenerator holds the sets.
-  | { kind: "synthetic" };
+  | { kind: "synthetic" }
+  // The panel that finds the personal data of a document (slice 13 Task 42), with or without a scheme. The panel holds the text.
+  | { kind: "personal" };
 
 type Outcome =
   | { kind: "proposal"; proposal: Proposal; sources: Source[]; ready: boolean }
@@ -537,6 +539,14 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     return true;
   }, []);
 
+  // The panel for personal data takes the proposal column, as for showExport. It returns false when it does nothing.
+  const showPersonal = useCallback((): boolean => {
+    if (!mounted.current || running.current || viewRef.current.kind === "running") return false;
+    viewToken.current += 1;
+    setView({ kind: "personal" });
+    return true;
+  }, []);
+
   // "Start" in the subject bar: the start cards take the proposal column again. While any loop runs, the panel stays,
   // as for showImport. It returns false when it does nothing. The proposals of the session stay.
   const showStart = useCallback((): boolean => {
@@ -575,6 +585,7 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     showEndorsementLoad,
     showUsage,
     showSynthetic,
+    showPersonal,
     showStart,
   };
 }

@@ -183,8 +183,8 @@ All four environments use one Cloudflare account (`docs/rewrite-brief.md`, Deplo
 | The adapter reads `usage.prompt_tokens` and `usage.completion_tokens`. No route uses them. | `src/worker/model.ts:289-297`, `:363` |
 | The types of the binding allow `prompt_tokens_details.cached_tokens` and `completion_tokens_details.reasoning_tokens`. The adapter does not read them. | `CompletionUsage` in `@cloudflare/workers-types` 5.20261110.1 |
 | The Clef reply has `usage.input_tokens` and `usage.output_tokens`. The reader keeps `inputTokens`. | `src/worker/decision.ts:107-108`, `:135` |
-| One route makes the model calls: `POST /apps/assist/api/act`. It has 11 tasks, and each task makes one call. | `src/worker/routes/act.ts:389-397`, `:418` |
-| GLM 5.3 tasks: `echo`, `scheme-edit`, `rules-request`, `case-request`, `extract-facts`, `map-submission`, `build-plan`, `build-page`, `write-submission`. Clef tasks: `case-status`, `choose-option`. Vision task: `read-page`. | `src/worker/routes/act.ts`, `src/worker/prompts/` |
+| One route makes the model calls: `POST /apps/assist/api/act`. It has 12 tasks, and each task makes one call. | `src/worker/routes/act.ts:389-397`, `:418` |
+| GLM 5.3 tasks: `echo`, `scheme-edit`, `rules-request`, `case-request`, `extract-facts`, `map-submission`, `build-plan`, `build-page`, `write-submission`, `find-personal`. Clef tasks: `case-status`, `choose-option`. Vision task: `read-page`. | `src/worker/routes/act.ts`, `src/worker/prompts/` |
 | One route converts a file: `POST /apps/assist/api/convert` calls `env.AI.toMarkdown()` for a DOCX of at most 10 MiB. | `src/worker/routes/convert.ts:121-135`, `src/domain/ingest/submission.ts:32` |
 | The browser reads a PDF with pdf.js. The PDF never goes to the Worker. A page that code cannot read goes to `read-page` as an image of at most 6 MiB of data URI. | `src/ui/ingest/convert-file.ts`, `src/domain/ingest/page-vision.ts:34` |
 | The submission text goes to the Worker in each `extract-facts` and `map-submission` body, at most 200,000 characters. | `src/worker/routes/act.ts`, `src/domain/ingest/submission.ts:69` |
@@ -328,7 +328,7 @@ More fields of a `model-call` and of a `conversion`:
 | Field | Type | Note |
 |---|---|---|
 | `route` | `act` or `convert` | - |
-| `task` | One of the 11 act tasks, `echo`, or `convert` | The body names it. It decides the code path, so the Worker knows it. The echo task has no task in its body, and the adapter names it `echo`. |
+| `task` | One of the 12 act tasks, `echo`, or `convert` | The body names it. It decides the code path, so the Worker knows it. The echo task has no task in its body, and the adapter names it `echo`. |
 | `status` | The HTTP status of the reply of the route | - |
 | `model` | A model id of the rate table, or `toMarkdown` | - |
 | `effort` | `max`, `high`, `low`, or absent | The effort that the request set. |
