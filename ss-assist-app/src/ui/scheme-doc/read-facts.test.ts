@@ -140,7 +140,9 @@ describe("the read of the scheme facts", () => {
     const run = setup({ "/endorsements/": () => json(500, {}), "/insurers/": paged([{ insurerId: "x" }]) });
     const facts = await loaded(run);
     expect(facts.counts).toMatchObject({ endorsements: null, insurers: null, rules: 130 });
-    expect(facts.gaps.map(({ part }) => part)).toEqual(["insurers", "endorsements"]);
+    expect(facts.gaps.map(({ part }) => part)).toEqual(["insurers", "insurers", "insurers", "endorsements"]);
+    // Without the list, Assist asks for each insurer that an item names. This SchemeServe does not have them.
+    expect(facts.gaps.map(({ source }) => source?.id)).toEqual([undefined, "5", "41", undefined]);
   });
 
   it("sends no more calls after a 429, and gives a gap for each part that is missing", async () => {
@@ -202,7 +204,7 @@ describe("the end of the read", () => {
 });
 
 describe("the progress", () => {
-  it("goes up to the total, and names what Assist reads", async () => {
+  it("goes up to the total, and names each part", async () => {
     const seen: FactsProgress[] = [];
     await loaded(setup(), { onProgress: (progress) => seen.push(progress) });
     const done = seen.map((progress) => progress.done);
@@ -210,6 +212,6 @@ describe("the progress", () => {
     expect(seen.at(-1)).toMatchObject({ done: seen.at(-1)?.total });
     // Each rating counts, because a scheme can have many of them.
     expect(seen.at(-1)?.total).toBeGreaterThan(12);
-    expect(new Set(seen.map(({ reading }) => reading))).toEqual(new Set(["the question set", "the rules", "the insurers", "the endorsements", "the documents", "the ratings", "the notes", "the names"]));
+    expect(new Set(seen.map(({ part }) => part))).toEqual(new Set(["the question set", "the rules", "the insurers", "the endorsements", "the documents", "the ratings", "the notes"]));
   });
 });

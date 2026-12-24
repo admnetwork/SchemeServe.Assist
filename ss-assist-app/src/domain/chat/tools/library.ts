@@ -284,11 +284,17 @@ export function ratingRows({ body }: RatingRead) {
   );
 }
 
+// The rating that Core sent, or undefined when it is another rating or has another form.
+export function ratingOf(raw: unknown, ratingId: number, schemeId: number): RatingRead | undefined {
+  const read = parseRatingRead(raw);
+  return read && read.ratingId === ratingId && read.body.schemeId === schemeId ? read : undefined;
+}
+
 export async function readOneRating(ratingId: number, schemeId: number, reads: ChatReads): Promise<{ ok: true; read: RatingRead; raw: unknown } | { ok: false; failure: ToolFailure }> {
   const result = await reads.getRating(ratingId);
   if (!result.ok) return { ok: false, failure: result };
-  const read = parseRatingRead(result.data);
-  if (!read || read.ratingId !== ratingId || read.body.schemeId !== schemeId) return { ok: false, failure: { kind: "bad-json" } };
+  const read = ratingOf(result.data, ratingId, schemeId);
+  if (!read) return { ok: false, failure: { kind: "bad-json" } };
   return { ok: true, read, raw: result.data };
 }
 

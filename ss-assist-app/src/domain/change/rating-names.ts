@@ -338,6 +338,14 @@ function valuePlaces(name: string, value: string, condition: boolean): Place[] {
   return [{ slot: null, text: value, kind: "formula" }];
 }
 
+// The names of the questions that one item reads or sets, once each: the question places and the placeholders of the
+// formulas. No other text of the item is in the result, so it holds no figure (slice 13 Task 30).
+export function questionNamesOf({ name, parameter, value }: RatingItemBody, condition: boolean): string[] {
+  const places = [...namePlaces(name), ...parameterPlaces(name, parameter ?? ""), ...valuePlaces(name, value ?? "", condition)];
+  const names = places.flatMap(({ kind, text }) => (kind === "question" ? [text] : kind === "formula" ? [...text.matchAll(TOKEN)].map(([, token]) => token) : []));
+  return [...new Set(names.map((found) => found.trim()).filter((found) => found !== ""))];
+}
+
 // The key of a changed name in the values of a step and in the read-back rows.
 export function ratingChangeKey(ratingId: number, change: RatingChange): string {
   const { slot } = change;

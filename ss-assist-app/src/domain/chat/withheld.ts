@@ -99,6 +99,13 @@ function safeValue(value: string, isFormula = false): string | null {
   return isFormula || LOOKS_LIKE_A_FORMULA.test(value) || parseFormula(value).ok ? safeFormula(value) : value;
 }
 
+// The test value or the parameter of a trigger, beside the name of the question that it tests. Null when it is held back, by the
+// rules that a condition of a rule has. isChoice is true for a question with a fixed list of answers.
+export function safeTestValue(question: string | null, value: string | null, isChoice = false): string | null {
+  if (value === null || value.trim() === "") return value;
+  return !isChoice && SECRET_QUESTION.test(question ?? "") ? null : safeValue(value);
+}
+
 const isFilled = (value: string | null): boolean => value !== null && value.trim() !== "";
 const hasSecretName = ({ name }: RuleParameter): boolean => name !== null && isSecretName(name);
 // The parameters that name a question or a column: QuestionName, QuestionName1, QuestionName2, ColumnName, and ColumnIndex.

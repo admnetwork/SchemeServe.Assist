@@ -3,6 +3,7 @@ import { referenceSet } from "../../../test/acturis-reference";
 import { rawRule, validSet } from "../../../test/chat-reads";
 import schemeRules from "../../../test/fixtures/rules/scheme-rules.json";
 import { endorsement, http, noteFor, notesLookup, ofKind, ok, ratingEntry, rawRating, readsWith, refer, template } from "../../../test/scheme-facts";
+import type { ReadResult } from "../chat/tool";
 import { parseQuestionSet } from "../question-set/parse";
 import { summarizeQuestionSet } from "../question-set/summary";
 import { HIDDEN_TRIGGER_VALUE } from "../question-set/row-facts";
@@ -149,7 +150,7 @@ describe("a part that was not read", () => {
   });
 
   it("keeps the scope of a rating that it did not read, with a gap for its factors", () => {
-    const result = factsOf({ ratings: ok([ratingEntry(901), ratingEntry(902)]), ratingRecords: new Map([[901, http(500)], [902, ok(rawRating(902, [], [], { schemeId: 7 }))]]) });
+    const result = factsOf({ ratings: ok([ratingEntry(901), ratingEntry(902)]), ratingRecords: new Map<number, ReadResult<unknown>>([[901, http(500)], [902, ok(rawRating(902, [], [], { schemeId: 7 }))]]) });
     expect(ofKind(result, "rating").map(({ data }) => data.factors)).toEqual([null, null]);
     expect(ofKind(result, "rating-values")).toEqual([]);
     expect(gapsOf(result, "ratings").map(({ source }) => source?.id)).toEqual(["901", "902"]);
@@ -175,7 +176,7 @@ describe("the names of the insurers", () => {
   });
 
   it("give a gap for a name that was not read, and the item keeps its id", () => {
-    const result = factsOf({ rules: ok([refer(1, 60), refer(2, 61)]), otherInsurers: new Map([[60, ok("Synthetic Marine")], [61, http(404)]]) });
+    const result = factsOf({ rules: ok([refer(1, 60), refer(2, 61)]), otherInsurers: new Map<number, ReadResult<string>>([[60, ok("Synthetic Marine")], [61, http(404)]]) });
     expect(ofKind(result, "rule").map(({ data }) => data.insurer)).toEqual(["Synthetic Marine", "Insurer 61"]);
     expect(ofKind(result, "insurer").filter(({ data }) => !data.onScheme)).toMatchObject([{ data: { insurerId: 60, name: "Synthetic Marine" } }, { data: { insurerId: 61, name: null } }]);
     expect(gapsOf(result, "insurers")).toEqual([expect.objectContaining({ source: { kind: "insurer", id: "61" } })]);
@@ -209,7 +210,7 @@ describe("the marks", () => {
 
   it("give no figure of a formula in the factors", () => {
     const record = rawRating(901, [{ name: "Formula", parameter: "[StockValue] * 0.0425 > 9000", value: "True" }, { name: "AnswerLookup:ShopType|Synthetic rates[Load 15]", value: "1" }], [{ name: "SetFee:BasicPremiumTotal", value: "[StockValue] * 1.75" }]);
-    const [rating] = ofKind(factsOf({ ratingRecords: new Map([[901, ok(record)]]) }), "rating");
+    const [rating] = ofKind(factsOf({ ratingRecords: new Map<number, ReadResult<unknown>>([[901, ok(record)]]) }), "rating");
     expect(rating.data.factors?.map(({ name, questions }) => [name, questions])).toEqual([["Formula", ["StockValue"]], ["AnswerLookup", []], ["SetFee", ["BasicPremiumTotal", "StockValue"]]]);
     expect(JSON.stringify(rating.data.factors)).not.toMatch(/\d/);
   });
@@ -229,7 +230,7 @@ describe("the marks", () => {
     const result = factsOf({
       endorsements: ok({ items: [endorsement(1, "41"), endorsement(2, -3)], reported: 2 }),
       ratings: ok([ratingEntry(901, null), ratingEntry(902, 5)]),
-      ratingRecords: new Map([[901, http(500)], [902, ok(rawRating(902, [], []))]]),
+      ratingRecords: new Map<number, ReadResult<unknown>>([[901, http(500)], [902, ok(rawRating(902, [], []))]]),
       questionSet: ok(set((made) => void (made.questionPages[0].questions[0].fileLookup = "71"))),
       lookups: ok([{ dataLookupId: 71, displayName: "Synthetic areas" }]),
     });
@@ -268,7 +269,7 @@ describe("the credentials", () => {
       page.questionTriggers[0].rules[0].testValue = SECRET;
       made.pageTriggers[0].rules[0].testParameter = `Bearer ${SECRET}`;
     });
-    const result = factsOf({ rules: ok([rule]), ratingRecords: new Map([[901, ok(record)]]), questionSet: ok(questionSet) });
+    const result = factsOf({ rules: ok([rule]), ratingRecords: new Map<number, ReadResult<unknown>>([[901, ok(record)]]), questionSet: ok(questionSet) });
     expect(JSON.stringify(result)).not.toContain(SECRET);
     expect(ofKind(result, "trigger")[0].data.conditions[0]).toMatchObject({ question: "ApiPassword", value: null, withheld: true });
     expect(ofKind(result, "rating")[0].data.factors).toContainEqual({ kind: "action", name: "GetApiResponse", questions: [], withheld: true });

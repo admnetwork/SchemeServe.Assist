@@ -1,8 +1,9 @@
 import schemeRules from "./fixtures/rules/scheme-rules.json";
 import { rawRule, validSet } from "./chat-reads";
+import type { ReadResult } from "../src/domain/chat/tool";
 import { notesTable } from "../src/domain/notes/table";
 import type { Note } from "../src/domain/notes/note";
-import type { Fact, FactKind, FactOf, FactReads, SchemeFacts } from "../src/domain/scheme-doc/types";
+import type { FactKind, FactOf, FactReads, SchemeFacts } from "../src/domain/scheme-doc/types";
 
 // The reads for the scheme facts (slice 13 Task 30). Every name and value is made up.
 
@@ -68,11 +69,11 @@ export function readsWith(over: Partial<FactReads> = {}): FactReads {
     documents: ok({ items: [template(7), template(8, 5)], reported: 2 }),
     lookups: ok([]),
     ratings: ok([ratingEntry(901)]),
-    ratingRecords: new Map([[901, ok(rawRating(901, [{ name: "Answer", parameter: "ShopType", value: "Retail" }], [{ name: "SetRate", parameter: "BasicPremiumTotal", value: "0.0375" }]))]]),
+    ratingRecords: new Map<number, ReadResult<unknown>>([[901, ok(rawRating(901, [{ name: "Answer", parameter: "ShopType", value: "Retail" }], [{ name: "SetRate", parameter: "BasicPremiumTotal", value: "0.0375" }]))]]),
     riskGroups: ok([]),
     notes: ok({ lookup: null }),
     ...over,
   };
 }
 
-export const ofKind = <Kind extends FactKind>(result: SchemeFacts, kind: Kind): FactOf<Kind>[] => result.facts.filter((fact: Fact): fact is FactOf<Kind> => fact.kind === kind);
+export const ofKind = <Kind extends FactKind>(result: SchemeFacts, kind: Kind): FactOf<Kind>[] => result.facts.filter((fact) => fact.kind === kind) as FactOf<Kind>[];

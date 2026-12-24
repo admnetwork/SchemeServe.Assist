@@ -35,12 +35,12 @@ export const RULE_USE = {
 
 const textOf = (words: Words | null): string | undefined => (words === null ? undefined : wordsText(words));
 
-function scopeOf(rule: Rule, { insurerNames }: SchemeRules) {
+export function scopeOf(rule: Rule, { insurerNames }: Pick<SchemeRules, "insurerNames">) {
   return { insurer: insurerLabel(rule.insurerId, insurerNames), recordType: rule.caseRecordType, status: rule.caseRecordStatus, priority: rule.priority, on: rule.enabled };
 }
 
 // The one line of a rule. The words of a rule with a part that code held back would not be the whole rule.
-export function ruleLine({ rule, withheld }: SafeRule, { questionTexts }: SchemeRules): string | undefined {
+export function ruleLine({ rule, withheld }: SafeRule, { questionTexts }: Pick<SchemeRules, "questionTexts">): string | undefined {
   return withheld.size > 0 ? undefined : textOf(ruleSummary(rule, questionTexts));
 }
 
@@ -65,6 +65,19 @@ function partOf(item: RuleCondition | RuleAction, type: string, words: Words | n
   };
 }
 
+// Each condition and action of a rule. The scheme facts use it too (slice 13 Task 30).
+export function rulePartsOf(safe: SafeRule, { questionTexts }: Pick<SchemeRules, "questionTexts">) {
+  const { rule } = safe;
+  return {
+    conditions: rule.conditions.map((item) => ({
+      ...partOf(item, item.conditionTypeName ?? `Type ${item.conditionTypeId}`, conditionWords(item, questionTexts), safe),
+      operator: item.operator.known ? item.operator.name : item.operator.text,
+      testValue: item.testValue ?? undefined,
+    })),
+    actions: rule.actions.map((item) => partOf(item, item.actionTypeName ?? `Type ${item.actionTypeId}`, actionWords(item, questionTexts), safe)),
+  };
+}
+
 function runOf(rule: Rule, { rules, insurerNames }: SchemeRules) {
   if (!rule.enabled || rule.caseRecordStatus === null) return undefined;
   const order = rulesInRunOrder(rules, rule.caseRecordStatus, { runs: (other) => other.enabled });
@@ -84,15 +97,10 @@ function warningOf({ title, finding }: RuleWarning) {
 
 function oneRule(safe: SafeRule, data: SchemeRules) {
   const { rule } = safe;
-  const { checkSources, insurerNames, questionTexts, rules } = data;
+  const { checkSources, insurerNames, rules } = data;
   return {
     ...indexItem(safe, data),
-    conditions: rule.conditions.map((item) => ({
-      ...partOf(item, item.conditionTypeName ?? `Type ${item.conditionTypeId}`, conditionWords(item, questionTexts), safe),
-      operator: item.operator.known ? item.operator.name : item.operator.text,
-      testValue: item.testValue ?? undefined,
-    })),
-    actions: rule.actions.map((item) => partOf(item, item.actionTypeName ?? `Type ${item.actionTypeId}`, actionWords(item, questionTexts), safe)),
+    ...rulePartsOf(safe, data),
     run: runOf(rule, data),
     warnings: (warningsOnRules(runRuleChecks({ ...checkSources, insurerNames, rules })).get(rule.ruleId) ?? []).map(warningOf),
   };
