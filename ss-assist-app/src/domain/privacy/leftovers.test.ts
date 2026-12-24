@@ -86,6 +86,21 @@ describe("findLeftovers", () => {
     expect(check("Jane Penworth\nask Penworth", [jane], { action: "keep" })).toEqual([]);
   });
 
+  it.each<[string, (keys: Record<string, string>) => [string, Choice][]]>([
+    ["the longer value", (keys) => [[keys["Jane Penworth"]!, { action: "keep" }]]],
+    ["the longer value at one place", (keys) => [[keys["Jane Penworth"]!, { kept: new Set([0]) }]]],
+    ["the shorter value", (keys) => [[keys["Jane"]!, { action: "keep" }]]],
+  ])("does not report a text that the person kept: %s", (_, choose) => {
+    const text = "Jane Penworth called.\n\n| Jane | J**ane** Penworth |\n| --- | --- |\n| Jane | Jane Penworth |";
+    const source = readSource(text, false);
+    const values = reviewValues(findPersonal(text, [jane, { kind: "Person", quote: "Jane" }]).values, text);
+    const choices = new Map(choose(Object.fromEntries(values.map((value) => [value.text, value.key]))));
+    const copy = cleanCopy(source, values, choices, 7);
+    const file = cleanDocument(copy.text);
+    expect(findLeftovers(source, copy, file, values, choices)).toEqual([]);
+    expect(file.shown.some((one) => one.text.includes("Jane"))).toBe(true);
+  });
+
   it("finds an original value in the new text of the person", () => {
     expect(check("Jane Penworth", [jane], { typed: "Mary Penworth" })).toEqual([["Penworth", 1, "value", "new"]]);
   });

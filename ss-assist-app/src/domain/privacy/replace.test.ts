@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { hasRealContact } from "../synthetic/people";
 import { findPersonal, type ModelItem } from "./find";
 import { readDate } from "./forms";
-import { cleanCopy, readSource, reviewValues, type Choice, type ReviewValue } from "./replace";
+import { cleanCopy, decide, readSource, reviewValues, type Choice, type ReviewValue } from "./replace";
 
 // The clean copy of a document (slice 13 Task 43). Each value is made up.
 
@@ -201,6 +201,44 @@ describe("the choices of the person", () => {
     const items = [person("Jane"), person("Tom")];
     expect(make(text, items, (values) => [[valueOf(values, "Tom"), { action: "keep" }]]).copy.text).toMatch(/^(?!Jane)(\S+) met Tom\. \1 left\.$/);
     expect(make(text, items, (values) => [[valueOf(values, "Jane"), { kept: new Set([14]) }]]).copy.text).toMatch(/^(?!Jane)\S+ met (?!Tom)\S+ Jane left\.$/);
+  });
+
+  describe("a value inside a longer value", () => {
+    const text = "Jane Penworth called. Jane left. Mrs Penworth and Jane Penworth met.";
+    const items = [person("Jane Penworth"), person("Jane"), person("Penworth")];
+
+    it("keeps the whole text of a longer value that the person keeps, and replaces the shorter value at its other places", () => {
+      const { copy, values } = make(text, items, (all) => [[valueOf(all, "Jane Penworth"), { action: "keep" }]]);
+      expect(copy.text).toMatch(/^Jane Penworth called\. (?!Jane)\S+ left\. Mrs (?!Penworth)\S+ and Jane Penworth met\.$/);
+      expect(copy.newText.get(valueOf(values, "Jane").key)).toMatch(/^(?!Jane)\S+$/);
+    });
+
+    it("keeps the longer value at one place only", () => {
+      const { copy } = make(text, items, (all) => [[valueOf(all, "Jane Penworth"), { kept: new Set([0]) }]]);
+      expect(copy.text).toMatch(/^Jane Penworth called\. (?!Jane)(\S+) left\. Mrs (?!Penworth)(\S+) and \1 \2 met\.$/);
+    });
+
+    it("replaces the longer value also when the person keeps the shorter one", () => {
+      const { copy, values, choices } = make(text, items, (all) => [[valueOf(all, "Jane"), { action: "keep" }]]);
+      expect(copy.text).toMatch(/^(?!Jane)(\S+) (?!Penworth)(\S+) called\. Jane left\. Mrs \2 and \1 \2 met\.$/);
+      // Only one place of "Jane" stays as it is.
+      expect(decide(values, choices).stays.get(valueOf(values, "Jane").key)!.map(({ start }) => start)).toEqual([22]);
+    });
+
+    it("keeps the postcode of an address that the person keeps", () => {
+      const { copy } = make("At 3 Quill Lane, Marlby, ZE3 9ZZ. Post to ZE3 9ZZ.", [address("3 Quill Lane, Marlby, ZE3 9ZZ")], (all) => [[all.find(({ kind }) => kind === "Address")!, { action: "keep" }]]);
+      expect(copy.text).toMatch(/^At 3 Quill Lane, Marlby, ZE3 9ZZ\. Post to (?!ZE3)\S+ \S+\.$/);
+    });
+
+    it("keeps the text that a kept value shares with another value", () => {
+      const { copy } = make("Kofi Brandreth & Daughters", [person("Kofi Brandreth"), company("Brandreth & Daughters")], (all) => [[valueOf(all, "Kofi Brandreth"), { action: "keep" }]]);
+      expect(copy.text).toBe("Kofi Brandreth & Daughters");
+    });
+
+    it("replaces a date of birth inside a longer value, and does not read a date with no decision as a kept text", () => {
+      const { copy } = make("Jane, inception 01/02/2027, left", [other("Jane, inception 01/02/2027")]);
+      expect(copy.text).not.toMatch(/Jane|2027/);
+    });
   });
 
   it("uses the new name of the person in each part", () => {

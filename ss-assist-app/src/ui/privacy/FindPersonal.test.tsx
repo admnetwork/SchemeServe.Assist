@@ -9,6 +9,9 @@ import { FindPersonal, pressGuard } from "./FindPersonal";
 
 // The panel that finds the personal data of a document (slice 13 Task 42). Each value is made up. No call goes to a model.
 
+// The clock of the guard. It moves only when a test moves it, so a slow computer does not end the guard.
+let clock = 0;
+
 type Answer = (text: string) => Response | Promise<Response>;
 const TEXT = "Jane Testley runs Made Up Bakers. Call 07700 900123.";
 const list = (...items: [string, string][]) => json(200, { items: items.map(([kind, quote]) => ({ kind, quote })), model: "glm", durationMs: 1, issues: [] });
@@ -46,6 +49,7 @@ beforeEach(() => {
   localStorage.clear();
   // The tests press faster than a person. The tests of the guard set the time of the product.
   pressGuard.ms = 0;
+  pressGuard.now = () => clock;
 });
 afterEach(() => {
   cleanup();
@@ -161,7 +165,10 @@ describe("the result", () => {
 describe("a second press", () => {
   const SEND = "Send the original text and find";
   const AGAIN = "Send the parts that were not checked again";
-  const pass = () => new Promise((done) => setTimeout(done, 150));
+  const pass = async () => {
+    clock += 1000;
+    await act(async () => new Promise((done) => setTimeout(done, 30)));
+  };
 
   it("on Send does not stop the search", async () => {
     const held = deferred<Response>();
@@ -191,7 +198,7 @@ describe("a second press", () => {
   });
 
   it("on Stop works at once after Send, and no more parts go out", async () => {
-    pressGuard.ms = 100;
+    pressGuard.ms = 600;
     const api = server(() => new Promise<Response>(() => undefined));
     await open(api);
     paste("Made up words of the document.\n".repeat(1500));
@@ -209,7 +216,7 @@ describe("a second press", () => {
   });
 
   it("directly after a change does nothing, on each button except Stop", async () => {
-    pressGuard.ms = 100;
+    pressGuard.ms = 600;
     const api = server(() => new Promise<Response>(() => undefined));
     await open(api);
     paste(TEXT);

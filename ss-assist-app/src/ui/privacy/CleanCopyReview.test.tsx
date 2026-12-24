@@ -93,6 +93,31 @@ describe("the review of a clean copy", { timeout: 20_000 }, () => {
     expect(row.getAllByRole("cell")[2]!.textContent).toBe("1, and 1 in a longer value");
   });
 
+  it("keeps the text of a longer value, says so at the shorter value, and gives it in both files", async () => {
+    await search("Jane Penworth called.\nJane left.", [["Person", "Jane Penworth"], ["Person", "Jane"]]);
+    press("Keep the original of Jane Penworth");
+    expect(copyText()).toMatch(/^Jane Penworth called\.\n(?!Jane)\S+ left\.$/);
+    const row = within(button("Keep the original of Jane").closest("tr")!);
+    expect(row.getAllByRole("cell")[2]!.textContent).toBe("1, and 1 in a longer value");
+    press("Show the places of Jane");
+    const inside = panel().getByRole("checkbox", { name: "Replace Jane in line 1" }) as HTMLInputElement;
+    expect([inside.checked, inside.disabled]).toEqual([false, true]);
+    expect(inside.closest("li")!.textContent).toMatch(/It stays, because you kept a longer value\./);
+    expect((panel().getByRole("checkbox", { name: "Replace Jane in line 2" }) as HTMLInputElement).checked).toBe(true);
+    expect(panel().queryByRole("list", { name: "Original text in the copy" })).toBeNull();
+    fireEvent.click(signOff());
+    press("Download Markdown");
+    press("Download DOCX");
+    for (const [, text] of saved()) expect(text).toContain("Jane Penworth called.");
+  });
+
+  it("does not list a kept value at a place where a longer value goes", async () => {
+    await search("Jane Penworth called.\nJane left.", [["Person", "Jane Penworth"], ["Person", "Jane"]]);
+    press("Keep the original of Jane");
+    expect(copyText()).toMatch(/^(?!Jane)\S+ (?!Penworth)\S+ called\.\nJane left\.$/);
+    expect(within(panel().getByRole("list", { name: "Look at this before you download" })).getByText("Jane: line 2")).toBeTruthy();
+  });
+
   it("removes an added value again", async () => {
     await search("Jane met Zed.", [["Person", "Jane"]]);
     fireEvent.change(panel().getByLabelText("Text to add"), { target: { value: "Zed" } });
