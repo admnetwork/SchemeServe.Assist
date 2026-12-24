@@ -33,7 +33,8 @@ async function start(...replies: Reply[]) {
       const next = replies.shift() ?? reply(say("Made-up last reply."), done());
       return typeof next === "function" ? next(String(init.body)) : next;
     }
-    if (url === `${DEV}/questionsets/scheme/55/saved`) return new Response(validRaw, { status: 200 });
+    if (url === `${DEV}/schemes/66`) return json(200, { schemeId: 66, name: "Synthetic marine" });
+    if (/\/questionsets\/scheme\/(?:55|66)\/saved$/.test(url)) return new Response(validRaw, { status: 200 });
     if (url === `${DEV}/schemes/55`) return json(200, { schemeId: 55, name: "Synthetic cargo" });
     return json(404, { error: "not_found" });
   });
@@ -236,9 +237,12 @@ describe("the tools", () => {
   });
 
   const HIDDEN = { ...DRAFT, happened: "No email to [Email 1]." };
-  const hiddenDraft = async () => {
+  const opens = (schemeId: number, text: string) => [drafts({ schemeId }, "open_scheme"), reply(say(text), done())];
+  // Scheme 66 is open before the draft, unless first is empty.
+  const hiddenDraft = async (first = opens(66, "Opened the first.")) => {
     localStorage.setItem("ss-assist.chat-data", storedChoice("hide"));
-    await start(drafts(HIDDEN), reply(say("Made-up last reply."), done()), drafts({ schemeId: 55 }, "open_scheme"), reply(say("Opened it."), done()));
+    await start(...first, drafts(HIDDEN), reply(say("Made-up last reply."), done()), ...opens(55, "Opened it."));
+    if (first.length > 0) await send("Open scheme 66.", "Opened the first.");
     await send("No email went to a.person@example.com. Report it.");
   };
   const openScheme = async () => {
@@ -263,6 +267,13 @@ describe("the tools", () => {
     expect(boxes()).toEqual(["", "", ""]);
     expect(report().queryByText(/The chat wrote this draft|from before/)).toBeNull();
     expect(await saved()).not.toContain("a.person@example.com");
+  });
+
+  it("keeps a draft when the first scheme opens, because it can be about that open", async () => {
+    await hiddenDraft([]);
+    await openScheme();
+    expect(boxes()).toEqual([DRAFT.wanted, "No email to a.person@example.com.", DRAFT.expected]);
+    expect(report().queryByText(/from before/)).toBeNull();
   });
 
   it.each(events)("keeps a draft that the person changed at %s, and says that it is from before", async (_label, event) => {
