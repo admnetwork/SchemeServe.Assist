@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { documentBlocks, documentFileName, documentDocx, documentMarkdown, proveInSteps, provePresentation, SYNTHETIC_MARK, type Presentation } from "./document";
+import { documentBlocks, documentFileName, documentDocx, documentMarkdown, proveInSteps, provePresentation, submissionText, SYNTHETIC_MARK, TYPED_MARK, type Presentation } from "./document";
 import type { SubmissionItem } from "./submission-items";
 
 // The file of a made-up presentation (slice 13 Task 38). All names and values are made up.
 
-const item = (id: string, label: string, value: string): SubmissionItem => ({ id, label, kind: "text", unit: "plain", values: [value], options: [], row: null });
+const item = (id: string, label: string, value: string): SubmissionItem => ({ id, label, kind: "text", unit: "plain", values: [value], options: [], row: null, target: { destination: { kind: "question", name: id }, value } });
 const ROOF = item("a1", "Roof", "Slate");
 const WALLS = item("a2", "Walls | outside", "Brick <solid>");
 const CREATED = new Date(2026, 11, 24, 15, 30);
@@ -49,6 +49,14 @@ describe("the document", () => {
     expect(markdown).toContain("| Walls \\| outside | Brick \\<solid\\> |");
     const tricky = documentMarkdown(make({ sections: [{ title: "T", items: [ROOF], blocks: [{ kind: "text", title: null, statements: [{ text: "- slate roof", ids: ["a1"] }] }] }] }));
     expect(tricky).toContain("\\- slate roof");
+  });
+
+  it("gives the ingestion the text with the mark, no escape signs, and no answer that the person typed", () => {
+    const text = submissionText(make({ typed: [item("a3", "Broker note", "Made-up note")] }));
+    expect(text).toContain(SYNTHETIC_MARK);
+    expect(text).toContain("| Walls | outside | Brick <solid> |");
+    expect(text).not.toMatch(/Broker note|Made-up note|\\/);
+    expect(text).not.toContain(TYPED_MARK);
   });
 
   it("has the word synthetic and the date in the file name", () => {

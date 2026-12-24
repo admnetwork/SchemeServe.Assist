@@ -38,6 +38,16 @@ describe("submissionPlan", () => {
     expect(items.flatMap(({ values }) => values)).toHaveLength(given.length);
   });
 
+  it("keeps where each answer belongs, so that an ingestion can be compared with it", () => {
+    const { plan: made, answers } = plan();
+    const targets = made.sections.flatMap((section) => section.items).map(({ target }) => target);
+    const valueOf = (name: string) => answers.answers.find(({ questionName }) => questionName === name)!.value;
+    expect(targets[0]).toEqual({ destination: { kind: "question", name: "Start_Date" }, value: valueOf("Start_Date") });
+    expect(targets[1]).toMatchObject({ destination: { kind: "question", name: "Proposer" }, value: { Surname: valueOf("Proposer_Surname") } });
+    expect(targets[4]!.value).toBe("checked");
+    expect(targets.find(({ destination }) => destination.kind === "cell")).toEqual({ destination: { kind: "cell", table: "Claims", column: "Amount", row: 0 }, value: valueOf("Claims_Amount_Row#0") });
+  });
+
   it("keeps the rows of a table in one section, with the number of each row", () => {
     const rows = plan().plan.sections.at(-1)!.items.map(({ row }) => row);
     expect(new Set(rows.map((row) => row!.table))).toEqual(new Set(["Previous claims"]));
