@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
 import type { JobContext } from "../../domain/usage/job-context";
@@ -102,7 +102,9 @@ export type Dictation = Omit<View, "end"> & {
   drop: () => void;
   retry: (part: number) => void;
   discard: (part: number) => void;
-  // The element of the box. Microphone gives it, also after a new mount.
+  // The id of the line that says how the audio goes. The button points to it.
+  lineId: string;
+  // The element of the box. MicrophoneButton gives it, also after a new mount.
   attach: (element: HTMLTextAreaElement | null) => () => void;
 };
 
@@ -110,6 +112,7 @@ const seconds = (ms: number) => Math.round(ms / 1000);
 
 export function useDictation({ session, fetch, value, onValue, item, names, blocked, browser: given }: DictationOptions): Dictation {
   const jobs = useJobs("voice", session, fetch);
+  const lineId = useId();
   const [browser] = useState(() => (given === undefined ? recordingBrowser() : given));
   const [view, setView] = useState<View>(OFF);
   const latest = useRef({ onValue, names, blocked });
@@ -137,8 +140,8 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
     if (value !== text.current) {
       place.current = movePlace(text.current, value, place.current);
       text.current = value;
-      // The message went out, or the person cleared the box. The lines on its text then say nothing.
-      if (value === "") setView((now) => ({ ...now, notes: [], end: undefined }));
+      // The message went out, or the person cleared the box. The lines of the last recording then say nothing.
+      if (value === "") setView((now) => ({ ...now, notes: [], error: undefined, end: undefined }));
     }
     // React moved the caret to the end when it set the new text.
     if (caret.current) element.current?.setSelectionRange(...caret.current);
@@ -339,6 +342,7 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
       parts.current = parts.current.filter((other) => other !== part);
       settle();
     },
+    lineId,
     attach,
   };
 }

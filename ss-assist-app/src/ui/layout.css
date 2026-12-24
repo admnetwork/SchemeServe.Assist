@@ -427,24 +427,13 @@
   color: var(--text-strong);
 }
 
-/* The microphone of a box (slice 13 Task 25). While it is on, its row stays in view in a dock that scrolls. */
-.microphone {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.microphone--on {
-  position: sticky;
-  bottom: 0;
-  background: var(--surface-input);
-}
-
-.microphone__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+/* The microphone of a box (slice 13 Task 25): the button beside Send, and its words in the line below the box. */
+.microphone__button {
+  box-sizing: border-box;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
 }
 
 .microphone__button[aria-disabled="true"] {
@@ -452,31 +441,45 @@
   cursor: default;
 }
 
-.microphone__button[aria-pressed="true"] {
+.microphone__button--on {
   border-color: var(--danger);
   background: var(--danger-surface);
   color: var(--danger-text);
 }
 
+.microphone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
 .microphone__sign {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--danger-text);
 }
 
 .microphone__dot {
-  width: 9px;
-  height: 9px;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
   border-radius: 50%;
   background: var(--danger);
 }
 
+/* Below the line, also when the line has a button at its right. */
+.microphone__spoken {
+  order: 1;
+  flex-basis: 100%;
+}
+
 .microphone__problem {
   display: flex;
+  flex-basis: 100%;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 6px;
@@ -491,6 +494,13 @@
 .microphone__problem p {
   flex-basis: 100%;
   margin: 0;
+}
+
+/* While the microphone is on, its sign stays in view in a dock that scrolls. */
+.composer__foot:has(.microphone__sign) {
+  position: sticky;
+  bottom: 0;
+  background: var(--surface);
 }
 
 /* The line below the message box: a note, and the settings that stay in view. */

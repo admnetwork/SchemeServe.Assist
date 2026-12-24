@@ -2,17 +2,13 @@ import { useEffect, useId, useLayoutEffect, useState, type RefObject } from "rea
 import { MicrophoneIcon } from "../icons";
 import { VOICE_TEXT, type Dictation } from "./useDictation";
 
-// The microphone button of a box, and the lines below it (slice 13 Task 25). The composer and the note editor use it.
-// useDictation holds the state above the box, so a recording goes on when the page mounts the box again.
+// The microphone of a box (slice 13 Task 25): the button for the row of Send, and the line below the box. The composer and the
+// note editor use them. useDictation holds the state above the box, so a recording goes on when the page mounts the box again.
 
-const LABEL = "Microphone";
-
-type MicrophoneProps = {
+type PartProps = {
   dictation: Dictation;
   input: RefObject<HTMLTextAreaElement>;
-  // Why the microphone cannot start. The button is then off, and the line shows.
-  off?: string;
-  // True with "Hide personal data": the line says that the audio goes as spoken.
+  // True with "Hide personal data": the page says that the audio goes as spoken.
   asSpoken?: boolean;
 };
 
@@ -32,80 +28,102 @@ function Elapsed({ since }: { since: number }) {
   );
 }
 
-export function Microphone({ dictation, input, off, asSpoken = false }: MicrophoneProps) {
-  const { supported, phase, startedAt, writing, busy, failed, notes, error, status, toggle, drop, retry, discard, attach } = dictation;
+// The name says what a press does, and the mark changes with it. off says why the microphone cannot start. The page shows
+// what the person must do, so that reason is for a screen reader only.
+export function MicrophoneButton({ dictation, input, off, asSpoken = false }: PartProps & { off?: string }) {
+  const { supported, phase, busy, toggle, attach, lineId } = dictation;
   const id = useId();
   useLayoutEffect(() => attach(input.current), [attach, input]);
   if (!supported) return null;
 
   const isOn = phase !== "off";
+  const label = isOn ? "Stop the microphone" : "Start the microphone";
+  return (
+    <>
+      {off !== undefined && (
+        <span id={id} className="visually-hidden">
+          {off}
+        </span>
+      )}
+      <button
+        type="button"
+        className={isOn ? "small-button microphone__button microphone__button--on" : "small-button microphone__button"}
+        aria-label={label}
+        title={label}
+        aria-describedby={off !== undefined ? id : asSpoken ? lineId : undefined}
+        // A new recording waits until each part has its text or is thrown away. disabled would take the focus away then.
+        aria-disabled={!isOn && busy}
+        disabled={!isOn && off !== undefined}
+        onClick={toggle}
+      >
+        <MicrophoneIcon name={isOn ? "stop" : "start"} />
+      </button>
+    </>
+  );
+}
+
+// The left part of the line below the box. The usual note of the box shows while there is nothing to say on the microphone.
+export function MicrophoneLine({ dictation, input, asSpoken = false, note }: PartProps & { note: string }) {
+  const { supported, phase, startedAt, writing, failed, notes, error, status, drop, retry, discard, lineId } = dictation;
+  const usual = <p className="composer__note">{note}</p>;
+  if (!supported) return usual;
+
   // The buttons below go away after a press, so the focus goes to the box.
   const then = (run: () => void) => () => {
     run();
     input.current?.focus();
   };
-  const line = off ?? (asSpoken ? VOICE_TEXT.asSpoken : undefined);
+  const isQuiet = status === "" && error === undefined && notes.length === 0 && failed.length === 0;
   return (
-    <div className={phase === "on" ? "microphone microphone--on" : "microphone"}>
-      <div className="microphone__row">
-        <button
-          type="button"
-          className="small-button microphone__button"
-          aria-pressed={isOn}
-          aria-describedby={line === undefined ? undefined : `${id}-line`}
-          // A new recording waits until each part has its text or is thrown away. disabled would take the focus away then.
-          aria-disabled={!isOn && busy}
-          disabled={!isOn && off !== undefined}
-          onClick={toggle}
-        >
-          <MicrophoneIcon />
-          {LABEL}
-        </button>
+    <>
+      <div className="microphone">
+        {isQuiet && usual}
         {phase === "on" && (
           <span className="microphone__sign">
             <span className="microphone__dot" aria-hidden="true" />
             Recording <Elapsed since={startedAt} />
           </span>
         )}
-        {(isOn || writing) && (
-          <button type="button" className="small-button" aria-label="Throw away the recording" onClick={then(drop)}>
+        {/* The status element stays in the page, so a screen reader announces each change. */}
+        <p className={phase === "on" || status === "" ? "visually-hidden" : "composer__note"} role="status">
+          {status}
+        </p>
+        {(phase !== "off" || writing) && (
+          <button type="button" className="composer__foot-button" aria-label="Throw away the recording" onClick={then(drop)}>
             Throw away
           </button>
         )}
-      </div>
-      <p className="composer__note" role="status">
-        {status}
-      </p>
-      {line !== undefined && (
-        <p id={`${id}-line`} className="composer__note">
-          {line}
-        </p>
-      )}
-      {error !== undefined && (
-        <p className="microphone__problem" role="alert">
-          {error}
-        </p>
-      )}
-      {notes.map((text) => (
-        <p key={text} className="microphone__problem" role="alert">
-          {text}
-        </p>
-      ))}
-      {failed.map(({ number, message, canRetry }) => (
-        <div key={number} className="microphone__problem">
-          <p role="alert">
-            Part {number} has no text yet. {message}
+        {error !== undefined && (
+          <p className="microphone__problem" role="alert">
+            {error}
           </p>
-          {canRetry && (
-            <button type="button" className="small-button" aria-label={`Try again, part ${number}`} onClick={then(() => retry(number))}>
-              Try again
+        )}
+        {notes.map((text) => (
+          <p key={text} className="microphone__problem" role="alert">
+            {text}
+          </p>
+        ))}
+        {failed.map(({ number, message, canRetry }) => (
+          <div key={number} className="microphone__problem">
+            <p role="alert">
+              Part {number} has no text yet. {message}
+            </p>
+            {canRetry && (
+              <button type="button" className="small-button" aria-label={`Try again, part ${number}`} onClick={then(() => retry(number))}>
+                Try again
+              </button>
+            )}
+            <button type="button" className="small-button" aria-label={`Throw away part ${number}`} onClick={then(() => discard(number))}>
+              Throw away
             </button>
-          )}
-          <button type="button" className="small-button" aria-label={`Throw away part ${number}`} onClick={then(() => discard(number))}>
-            Throw away
-          </button>
-        </div>
-      ))}
-    </div>
+          </div>
+        ))}
+      </div>
+      {asSpoken && (
+        <p id={lineId} className="composer__note microphone__spoken">
+          {VOICE_TEXT.asSpoken}
+        </p>
+      )}
+    </>
   );
 }

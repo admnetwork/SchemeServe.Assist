@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type RefObject } from "react";
+import { useEffect, useId, useState, type ReactNode, type RefObject } from "react";
 import type { ChatMode } from "../../domain/chat/request";
 import { SegmentedChoice } from "../SegmentedChoice";
 import type { ChatSettingsState, DataChoice } from "./chat-settings";
@@ -52,14 +52,14 @@ type ChatSettingsProps = {
   settings: ChatSettingsState;
   // True while a chat turn runs.
   busy: boolean;
-  // The line below the message box.
-  note: string;
+  // The left part of the line below the message box. A given text goes in place of the usual note.
+  line: (note?: string) => ReactNode;
   input: RefObject<HTMLTextAreaElement>;
 };
 
 // The question shows until the person picks. The pick closes it, and the focus goes to the message box. The line below
 // always names the choice, and opens the question again.
-export function ChatSettings({ settings: { mode, data, setData }, busy, note, input }: ChatSettingsProps) {
+export function ChatSettings({ settings: { mode, data, setData }, busy, line, input }: ChatSettingsProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const shown = open || data === undefined;
@@ -102,15 +102,15 @@ export function ChatSettings({ settings: { mode, data, setData }, busy, note, in
           <details className="data-choice__more">
             <summary>{TEXT.moreTitle}</summary>
             <ul>
-              {TEXT.more.map((line) => (
-                <li key={line}>{line}</li>
+              {TEXT.more.map((text) => (
+                <li key={text}>{text}</li>
               ))}
             </ul>
           </details>
         </div>
       )}
       <div className="composer__foot">
-        <p className="composer__note">{mode === "deep" ? TEXT.deepNote : note}</p>
+        {line(mode === "deep" ? TEXT.deepNote : undefined)}
         {data !== undefined && (
           <button type="button" className="composer__foot-button" aria-expanded={shown} aria-controls={shown ? `${id}-data` : undefined} onClick={() => setOpen(!shown)}>
             Personal data: {DATA_NAMES[data]}
