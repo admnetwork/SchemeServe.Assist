@@ -171,6 +171,15 @@ describe("values that can be real", () => {
     expect(run(one(q("Q", "Number", { required: true, text }))).unfilled).toEqual([expect.objectContaining({ reason: "register-number" })]);
   });
 
+  it.each(["Company No", "Company No.", "Company Reg No", "Company Reg. No.", "Companies House No", "VAT No", "VAT", "VAT Reg", "Company registration", "Charity no:"])("gives no 8 digits for the text %s", (text) => {
+    const set = one(q("Q", "Text", { required: true, text }), [rule("Q", "REGEX", "String", "^[0-9]{8}$")]);
+    expect(run(set)).toMatchObject({ answers: [], unfilled: [{ name: "Q", reason: "register-number" }] });
+  });
+
+  it.each(["Number of company vehicles", "Turnover without VAT", "Years that the company has no claims", "Company number of employees"])("still fills the number question %s", (text) => {
+    expect(run(one(q("Q", "Number", { required: true, text }))).unfilled).toEqual([]);
+  });
+
   it.each([
     ["EQUAL", "desk@broker.test"],
     ["MULTI_CONTAINS", "desk@broker.test|quotes@broker.test"],
@@ -252,6 +261,75 @@ describe("triggers on a row, with the result worked out by hand", () => {
     // Core then checks the bare names. T_Kind has no answer, so the rules of T_Rooms and T_Trade are false.
     const result = run(set("TableControl"), { rows: { T: 1 }, fixed: { "T_Kind_Row#0": "House" } });
     expect(result.unfilled).toEqual([{ name: "T", required: true, reason: "too-few-rows", detail: "1 of 2: T_Kind" }]);
+  });
+});
+
+// Core cuts an answer name at its first "_Row" (GetMultiRowIndexes, IVS:96-129). An answer of such a question adds a row
+// with a wrong name to the table, and each pass then makes longer names. The limit of passes keeps this test short.
+describe("a question name that Core reads as a row", () => {
+  const few = { maxPasses: 8 };
+
+  it.each(["MultiPage", "TableControl"])("reports a column RowQ of a %s, fills the other columns, and ends", (type) => {
+    const set = setOf([page("Page1", [q("M", type, { columns: [col("RowQ", "Text", { required: true }), col("K", "Text", { required: true })] })])]);
+    const result = run(set, { rows: { M: 3 } }, few);
+    expect(result).toMatchObject({ stable: true, verdict: "invalid" });
+    expect(result.answers.map((answer) => answer.questionName)).toEqual(["M_K_Row#0", "M_K_Row#1", "M_K_Row#2"]);
+    expect(result.unfilled).toEqual([{ name: "M_RowQ", required: true, reason: "row-name", detail: null }]);
+  });
+
+  it("reports a gate with the name RowType, and one fixed answer for it only once", () => {
+    const set = setOf([
+      page("Page1", [q("M", "MultiPage", { columns: [col("RowType", "Radio", { options: yesNo() }), col("E", "Text", { required: true })] })], [show("M_E", rule("M_RowType", "EQUAL", "String", "Yes"))]),
+    ]);
+    const result = run(set, { rows: { M: 1 }, fixed: { "M_RowType_Row#0": "Yes" } }, few);
+    expect(result).toMatchObject({ answers: [], fixedIssues: [], unfilled: [{ name: "M_RowType", required: false, reason: "row-name" }] });
+  });
+
+  it("reports each column of a table whose own name has _Row in it", () => {
+    for (const type of ["MultiPage", "TableControl"]) {
+      const result = run(setOf([page("Page1", [q("Old_Rows", type, { columns: [col("K", "Text", { required: true })] })])]), {}, few);
+      expect(result).toMatchObject({ answers: [], stable: true, unfilled: [{ name: "Old_Rows_K", reason: "row-name" }] });
+    }
+  });
+
+  it("reports a question outside the table whose name starts with the table and a row", () => {
+    const set = setOf([page("Page1", [q("M", "MultiPage", { columns: [col("K", "Text")] }), q("M_RowTotal", "Text"), q("X_RowTotal", "Text")])]);
+    const result = run(set, { rows: { M: 1 } }, few);
+    expect(result.answers.map((answer) => answer.questionName)).toEqual(["M_K_Row#0", "X_RowTotal"]);
+    expect(result.unfilled).toEqual([{ name: "M_RowTotal", required: false, reason: "row-name", detail: null }]);
+  });
+});
+
+describe("the verdict", () => {
+  const verdict = (set: QuestionSet, fields: Parameters<typeof run>[1] = {}, extra: AnswerOptions = {}) => run(set, fields, extra).verdict;
+
+  it("is valid when Core has nothing to refuse", () => {
+    expect(verdict(one(q("Q", "Text", { required: true })))).toBe("valid");
+    expect(verdict(one(q("Q", "FileUpload")))).toBe("valid");
+  });
+
+  it("is invalid for a required question with no answer, and for an empty lookup question", () => {
+    expect(verdict(one(q("Q", "FileUpload", { required: true })))).toBe("invalid");
+    expect(verdict(one(q("Q", "FileLookup", { fileLookup: "77" })))).toBe("invalid");
+  });
+
+  it("is invalid for a short table, a fixed issue, and answers that do not settle", () => {
+    const table = setOf([page("Page1", [q("T", "TableControl", { columns: [col("Item", "Text", { required: true })] })])]);
+    expect(verdict(table, { rows: { T: 1 } })).toBe("invalid");
+    expect(verdict(one(q("Q", "Text")), { fixed: { Other: "1" } })).toBe("invalid");
+    const loop = setOf([page("Page1", [q("A", "Radio", { options: options("Yes") }), q("B", "Radio", { options: options("Yes") })], [hide("A", rule("B", "EQUAL", "String", "Yes")), show("B", rule("A", "EQUAL", "String", "Yes"))])]);
+    expect(run(loop)).toMatchObject({ stable: false, verdict: "invalid" });
+  });
+
+  it("is invalid for a validator that fails, and names the fault one time", () => {
+    const result = run(one(q("Q", "Text"), [rule("Q", "REGEX", "String", "^ZX-[0-9]{3}-Q$")]));
+    expect(result).toMatchObject({ verdict: "invalid", unfilled: [{ name: "Q", reason: "pattern" }], failures: [] });
+  });
+
+  it("is unknown when only a rule or a state that code cannot evaluate is left", () => {
+    expect(run(one(q("Q", "Text"), [rule("Q", "EQUAL", "Field", "Other")]))).toMatchObject({ verdict: "unknown", failures: [], unfilled: [{ name: "Q", reason: "rule-not-read" }] });
+    const gate = setOf([page("Page1", [q("A", "Text"), q("B", "Text", { required: true })], [show("B", rule("A", "EQUAL", "Field", "Other"))])]);
+    expect(run(gate)).toMatchObject({ verdict: "unknown", unfilled: [{ name: "B", reason: "in-play-unknown" }] });
   });
 });
 
@@ -546,7 +624,9 @@ describe("the fixed answers of the caller", () => {
     ]);
     expect(record(result)).not.toHaveProperty("Detail");
     expect(record(result)).not.toHaveProperty("Contact_Title");
-    expect(result.unfilled.map((item) => [item.name, item.reason])).toEqual([["Contact", "fixed-answer"], ["Mail", "fixed-answer"]]);
+    // One fault stands in one list only.
+    expect(result.unfilled).toEqual([]);
+    expect(result.verdict).toBe("invalid");
   });
 
   it("refuses a fixed email that can be real, also in a text question", () => {
@@ -555,10 +635,18 @@ describe("the fixed answers of the caller", () => {
     expect(valueOf(run(text, { fixed: { Q: "ada.testerby@example.com" } }))).toBe("ada.testerby@example.com");
   });
 
+  it.each(["0161 555 0199", "Call +44 (0)161 555 0199"])("sends the fixed phone number %s of the person, and names it", (value) => {
+    const result = run(one(q("Q", "Text", { text: "Remarks" })), { fixed: { Q: value } });
+    expect(valueOf(result)).toBe(value);
+    expect(result.fixedNotes).toEqual([{ name: "Q", note: "real-phone" }]);
+    expect([result.fixedIssues, result.verdict]).toEqual([[], "valid"]);
+    expect(run(one(q("Q", "Client.Phone")), { fixed: { Q: "01632 960123" } }).fixedNotes).toEqual([]);
+  });
+
   it("refuses a fixed number that the present validation refuses", () => {
     const result = run(set, { fixed: { Gate: "Yes", Detail: "about ten" } });
     expect(result.fixedIssues).toEqual([expect.objectContaining({ name: "Detail", problem: "not-valid" })]);
-    expect(result.unfilled).toEqual([expect.objectContaining({ name: "Detail", reason: "fixed-answer" })]);
+    expect(result.unfilled).toEqual([]);
   });
 
   it("takes an empty fixed answer as no answer, for an optional question only", () => {
