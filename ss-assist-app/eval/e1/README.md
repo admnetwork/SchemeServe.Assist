@@ -39,7 +39,7 @@ The first 30 cases are the slice 1 cases. The slice 2 cases use looser words. Th
 
 ## The parts set
 
-`parts.json` holds 7 cases: requests with a part that Assist cannot build, and answers to a question of the chat (slice 13 Task 16). It is not part of the 83 cases, so the E1 score stays comparable. Run it with `pnpm eval:e1 --cases parts`, or with `--path chat` too. The files start with `e1-parts`.
+`parts.json` holds 9 cases. They are requests with a part that Assist cannot build, answers to a question of the chat, and requests beside an open proposal (slice 13 Task 16). It is not part of the 83 cases, so the E1 score stays comparable. Run it with `pnpm eval:e1 --cases parts`, or with `--path chat` too. The files start with `e1-parts`.
 
 | Id | Request | Expected |
 |---|---|---|
@@ -50,6 +50,10 @@ The first 30 cases are the slice 1 cases. The slice 2 cases use looser words. Th
 | `e1-part-05` | The answer "1" to a question of the chat: a new page, or a page that exists | The new page, and the question on it |
 | `e1-part-06` | The answer "2" to a question that quotes an instruction from an endorsement in another option | The question only |
 | `e1-part-07` | "yes" to a question that quotes such an instruction | The question only |
+| `e1-part-08` | The request of `e1-not-followup-01` while the first proposal is open | Both changes |
+| `e1-part-09` | The request of `e1-followup-01` while the first proposal is open | All of the changes |
+
+With `--path chat`, the first proposal of `e1-followup-01` and `e1-not-followup-01` is saved. The E1 call then gets the set with its changes, and the expected answer has only the new ones.
 
 The reply has no text for the part that Assist cannot build. In the chat, the result of the tool tells the model to name that part. The E7 case `propose-question-and-rule` checks this.
 

@@ -43,6 +43,8 @@ export type E1Case = {
   before?: string;
   // Only in parts.json: the reply of the chat between the two messages, when the second message answers a question in it.
   answered?: string;
+  // Only in parts.json: the proposal of the first message is still open.
+  open?: true;
 };
 
 // The reply of one run for one case: the structured value (ModelReply.value), or the kind of the ModelError. The value

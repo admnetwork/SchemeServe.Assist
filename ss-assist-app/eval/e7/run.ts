@@ -2,6 +2,7 @@ import { afterReply, NEW_TURN, type TurnState } from "../../src/domain/chat/turn
 import { CHAT_TOOLS, runCall } from "../../src/domain/chat/registry";
 import type { ChatMode, ChatTurnMessage } from "../../src/domain/chat/request";
 import type { ChatPorts, ChatState } from "../../src/domain/chat/tool";
+import { claimsProposal, noProposalResult } from "../../src/domain/chat/proposal-claim";
 import { conversationOf } from "../../src/domain/chat/said";
 import { sendChat } from "../../src/ui/chat/send-chat";
 import { CHAT_SYSTEM_TEXT } from "../../src/worker/prompts/chat";
@@ -27,6 +28,7 @@ export async function runTurn({ messages, state, ports, mode, base, until, reque
   let turn: TurnState = NEW_TURN;
   let modelCalls = 0;
   let proposed: number | undefined;
+  let corrected = false;
   const views: ChatPorts["views"] = {
     ...ports.views,
     proposeScheme: async (words, answered) => {
@@ -48,6 +50,15 @@ export async function runTurn({ messages, state, ports, mode, base, until, reque
         calls = event.calls;
       }
     }
+    if (calls.length === 0 && !corrected && proposed === undefined && state.draft === undefined && claimsProposal(text)) {
+      // As in useChat.ts: the model goes on one time with the truth.
+      corrected = true;
+      all += `${all === "" ? "" : "\n\n"}${text}`;
+      const id = `claim-${messages.length}`;
+      messages.push({ role: "assistant", content: text, calls: [{ id, name: "read_open_scheme", arguments: "{}" }] }, { role: "tool", callId: id, content: noProposalResult(state) });
+      tools.push("claim of a proposal: Assist told the model that none is open");
+      continue;
+    }
     if (text.trim() !== "") all += `${all === "" ? "" : "\n\n"}${text}`;
     messages.push({ role: "assistant", content: text, ...(calls.length > 0 ? { calls } : {}) });
     const step = afterReply(turn, calls, { schemeId: state.scheme?.schemeId, version: "saved", writes: 0 });
@@ -64,12 +75,12 @@ export async function runTurn({ messages, state, ports, mode, base, until, reque
   }
 }
 
-export async function runCase({ id, says, before = [], draft, checks }: E7Case, mode: ChatMode, run: number, base: string): Promise<E7Result> {
+export async function runCase({ id, says, before = [], draft, proposals, checks }: E7Case, mode: ChatMode, run: number, base: string): Promise<E7Result> {
   const started = Date.now();
-  const messages: ChatTurnMessage[] = [...before, ...openSchemeMessages(STATE, "page-0", false), { role: "user", content: says }];
+  const messages: ChatTurnMessage[] = [...before, ...openSchemeMessages({ ...STATE, proposals }, "page-0", false), { role: "user", content: says }];
   const words: string[] = [];
   let answered: string | undefined;
-  const { text, tools, modelCalls, error } = await runTurn({ messages, state: { ...STATE, draft }, ports: ports((sent, question) => {
+  const { text, tools, modelCalls, error } = await runTurn({ messages, state: { ...STATE, draft, proposals }, ports: ports((sent, question) => {
     words.push(...sent);
     answered = question;
   }), mode, base });

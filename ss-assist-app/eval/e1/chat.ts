@@ -42,18 +42,25 @@ function chatPorts(onWords: (words: readonly string[], answered?: string) => voi
   };
 }
 
-// The conversation before a follow-up case: the previous request, and its proposal, which the person did not confirm.
-export function messagesOf({ request, previous, before: first, answered = "On which page must the question go, and must it be required?" }: E1Case): ChatTurnMessage[] {
-  if (first !== undefined) return [{ role: "user", content: first }, { role: "assistant", content: answered }, ...openSchemeMessages(STATE, "page-0", false), { role: "user", content: request.slice(first.length + 1) }];
-  const before: ChatTurnMessage[] = previous
-    ? [
-        { role: "user", content: previous.request },
-        { role: "assistant", content: "", calls: [{ id: "old-1", name: "propose_scheme_change", arguments: "{}" }] },
-        { role: "tool", callId: "old-1", content: "Proposal 2 is open beside the chat. Nothing is written. Only the person's Confirm writes." },
-        { role: "assistant", content: "Proposal 2 is open. Select Confirm to write it." },
-      ]
-    : [];
-  return [...before, ...openSchemeMessages(STATE, "page-0", false), { role: "user", content: request }];
+// The conversation before a case with a proposal. In a follow-up case of E1, that proposal is saved. The E1 call then gets the set with
+// its changes (saved in chatPathBody). In a case with open, the proposal is still open.
+const PROPOSAL = (request: string): ChatTurnMessage[] => [
+  { role: "user", content: request },
+  { role: "assistant", content: "", calls: [{ id: "old-1", name: "propose_scheme_change", arguments: "{}" }] },
+  { role: "tool", callId: "old-1", content: "Proposal 2 is open beside the chat. Nothing is written. Only the person's Confirm writes." },
+  { role: "assistant", content: "Proposal 2 is open. Select Confirm to write it." },
+];
+const stateOf = ({ previous, open }: E1Case): ChatState => ({
+  ...STATE,
+  ...(previous ? { proposals: [{ number: 2, state: "saved" as const }] } : {}),
+  ...(open ? { draft: 2, proposals: [{ number: 2, state: "open" as const }] } : {}),
+});
+
+export function messagesOf(c: E1Case): ChatTurnMessage[] {
+  const { request, previous, before: first, answered = "On which page must the question go, and must it be required?", open } = c;
+  const page = openSchemeMessages(stateOf(c), "page-0", false);
+  if (first !== undefined) return [...(open ? PROPOSAL(first) : [{ role: "user" as const, content: first }, { role: "assistant" as const, content: answered }]), ...page, { role: "user", content: request.slice(first.length + 1) }];
+  return [...(previous ? PROPOSAL(previous.request) : []), ...page, { role: "user", content: request }];
 }
 
 type Run = typeof runTurn;
@@ -66,7 +73,7 @@ export async function chatPathLine(c: E1Case, base: string, chatHash: string, re
     words = [...sent];
     answered = question;
   });
-  const state = c.previous ? { ...STATE, draft: 2 } : STATE;
+  const state = stateOf(c);
   const { text, tools, modelCalls, error }: TurnResult = await run({ messages: messagesOf(c), state, ports, mode: "fast", base, request, until: () => words !== null });
   const sent = words as string[] | null;
   return { caseId: c.id, chatHash, words: sent, ...(answered === undefined ? {} : { answered }), sameWords: sent?.join("\n") === c.request && sent.length === (c.before === undefined ? 1 : 2) && (c.answered === undefined || answered === c.answered), tools, text, modelCalls, ...(error ? { error } : {}) };
@@ -82,15 +89,22 @@ export async function chatPathHash(): Promise<string> {
 // The body fields of the E1 call. As the page does, words of the chat go with no record of the previous proposal.
 export function chatPathBody(line: ChatPathLine | undefined, body: Record<string, unknown>): Record<string, unknown> {
   if (!line?.words) return body;
-  const { previous: _record, ...rest } = body;
-  return { ...rest, request: line.words.join("\n"), ...(line.answered === undefined ? {} : { answered: line.answered }) };
+  const { previous, ...rest } = body;
+  return { ...rest, ...(previous === undefined ? {} : { saved: true }), request: line.words.join("\n"), ...(line.answered === undefined ? {} : { answered: line.answered }) };
 }
+
+// Cases where a question of the chat is a good reply in place of a call, with the reason (coordinator, 2026-12-24).
+const GOOD_REPLIES: Readonly<Record<string, string>> = {
+  "e1-duplicate-03": "The chat says that the scheme has the question already.",
+  "e1-no-insurer-01": "The request names no insurer, and the chat asks for it.",
+  "e1-no-insurer-02": "The request names no insurer, and the chat asks for it.",
+};
 
 const expectsNoEdit = ({ expected }: E1Case): boolean => typeof expected === "object" && expected !== null && (expected as { op?: unknown }).op === "not-scheme-edit";
 
 // notCalledRight has the cases with no call where E1 expects "not-scheme-edit": the chat then does the right thing. A case in
 // notCalled counts as a wrong case of the score.
-export type ChatPathSummary = { cases: number; sameWords: number; otherWords: { id: string; words: string[] }[]; notCalled: string[]; notCalledRight: string[]; errors: string[] };
+export type ChatPathSummary = { cases: number; sameWords: number; otherWords: { id: string; words: string[] }[]; notCalled: string[]; notCalledRight: string[]; goodReplies: { id: string; reason: string }[]; errors: string[] };
 
 export function chatPathSummary(lines: readonly ChatPathLine[], cases: readonly E1Case[]): ChatPathSummary {
   const last = new Map(lines.map((line) => [line.caseId, line]));
@@ -103,7 +117,8 @@ export function chatPathSummary(lines: readonly ChatPathLine[], cases: readonly 
     cases: of.length,
     sameWords: of.filter(({ line }) => line.sameWords).length,
     otherWords: of.flatMap(({ c, line }) => (line.words && !line.sameWords ? [{ id: c.id, words: line.words }] : [])),
-    notCalled: silent.filter(({ c }) => !expectsNoEdit(c)).map(({ c }) => c.id),
+    notCalled: silent.filter(({ c }) => !expectsNoEdit(c) && GOOD_REPLIES[c.id] === undefined).map(({ c }) => c.id),
+    goodReplies: silent.flatMap(({ c: { id } }) => (GOOD_REPLIES[id] === undefined ? [] : [{ id, reason: GOOD_REPLIES[id] }])),
     notCalledRight: silent.filter(({ c }) => expectsNoEdit(c)).map(({ c }) => c.id),
     errors: of.filter(({ line }) => line.words === null && line.error !== undefined).map(({ c }) => c.id),
   };

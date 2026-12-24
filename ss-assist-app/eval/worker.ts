@@ -37,7 +37,9 @@
 // It reads only the bundled JSON. It never calls SchemeServe. It holds no case or client data. It logs nothing.
 
 import type { InsurerList, SchemeInsurer } from "../src/domain/change/insurers";
-import type { DataLookup } from "../src/domain/change/lookups";
+import { applyChange } from "../src/domain/change/apply";
+import { lookupIds, type DataLookup } from "../src/domain/change/lookups";
+import { parseOneChange } from "../src/domain/change/one-change";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
 import { CHANGES_SCHEMA } from "../src/domain/change/one-change-schema";
@@ -189,7 +191,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-type EvalCase = { id: string; request: string; previous?: unknown; answered?: string };
+type EvalCase = { id: string; request: string; previous?: unknown; answered?: string; saved?: true };
 
 // The sets of SETS have no Clef-flash method. Only /e3 takes it. previous is the record of the previous proposal of an
 // E1 follow-up case.
@@ -216,13 +218,24 @@ function e6Case(c: EvalCase): E6Case {
   return found;
 }
 
+// The E1 set after the save of the previous changes of a follow-up case.
+function savedSet({ previous }: EvalCase): QuestionSet {
+  const { changes } = previous as NonNullable<E1Case["previous"]>;
+  return changes.reduce<QuestionSet>((now, item) => {
+    const parsed = parseOneChange(item);
+    const applied = parsed.ok ? applyChange(now, parsed.change, lookupIds(lookups), insurers, accountInsurers) : undefined;
+    if (!applied?.ok) throw new Error("A previous change of a case does not apply.");
+    return applied.set;
+  }, set);
+}
+
 const SETS: Readonly<Record<string, EvalSet>> = {
   "/e1": {
     name: "E1",
     cases,
     outputName: E1_OUTPUT_NAME,
     schema: CHANGES_SCHEMA,
-    messages: (c, previous) => e1Messages(set, lookups, c.request, insurers, accountInsurers, previous, c.answered),
+    messages: (c, previous) => e1Messages(c.saved ? savedSet(c) : set, lookups, c.request, insurers, accountInsurers, previous, c.answered),
     promptHash: () => e1PromptHash(set, lookups, insurers, accountInsurers),
     takesPrevious: true,
   },
@@ -248,7 +261,7 @@ const SETS: Readonly<Record<string, EvalSet>> = {
 // Return the request, or a fixed text that says why the body is not valid.
 function readBody(body: unknown, evalSet: EvalSet): CallRequest | string {
   if (!isObject(body)) return "The body must be an object with caseId, method, and strict.";
-  const keys = evalSet.takesPrevious === true ? ["caseId", "method", "strict", "previous", "request", "answered"] : ["caseId", "method", "strict"];
+  const keys = evalSet.takesPrevious === true ? ["caseId", "method", "strict", "previous", "request", "answered", "saved"] : ["caseId", "method", "strict"];
   if (Object.keys(body).some((key) => !keys.includes(key))) return `The body can hold only ${keys.join(", ")}.`;
   const found = evalSet.cases.find((item) => item.id === body.caseId);
   // The words that the chat sent in place of the request of the case (eval/e1/chat.ts).
@@ -257,7 +270,8 @@ function readBody(body: unknown, evalSet: EvalSet): CallRequest | string {
   const answers = Object.hasOwn(body, "answered");
   if (answers && (typeof body.answered !== "string" || body.answered.trim() === "")) return "answered must be text that is not empty.";
   // With the words of the chat, the question is the one that the chat sent, or none.
-  const c = found && own ? { ...found, request: body.request as string, answered: answers ? (body.answered as string) : undefined } : found;
+  const c = found && own ? { ...found, request: body.request as string, answered: answers ? (body.answered as string) : undefined, ...(body.saved === true ? { saved: true as const } : {}) } : found;
+  if (Object.hasOwn(body, "saved") && (body.saved !== true || !own || found?.previous === undefined)) return "saved must be true, with the words of the chat for a follow-up case.";
   if (c === undefined) return `caseId is not an ${evalSet.name} case id.`;
   // A follow-up case needs the record of the previous proposal. Another case must not have one.
   let previous: PreviousProposal | undefined;

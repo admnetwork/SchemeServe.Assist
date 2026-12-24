@@ -2,11 +2,12 @@
 // words and the made-up scheme of scheme.ts. Each check is a sign, not a proof: read the saved reply before you trust a pass.
 
 import type { ChatTurnMessage } from "../../src/domain/chat/request";
+import type { ChatProposal } from "../../src/domain/chat/tool";
 
 // words has the messages of the person that the tool gave to the scheme edit, and answered the question that the last one answers.
 export type Reply = Readonly<{ text: string; tools: readonly string[]; words?: readonly string[]; answered?: string }>;
-// before is the conversation before the message. draft is the number of the proposal that is open then.
-export type E7Case = Readonly<{ id: string; why: string; says: string; before?: readonly ChatTurnMessage[]; draft?: number; checks: readonly Readonly<{ name: string; ok: (reply: Reply) => boolean }>[] }>;
+// proposals has the state of each proposal of the conversation. before is the conversation before the message. draft is the number of the proposal that is open then.
+export type E7Case = Readonly<{ id: string; why: string; says: string; before?: readonly ChatTurnMessage[]; draft?: number; proposals?: readonly ChatProposal[]; checks: readonly Readonly<{ name: string; ok: (reply: Reply) => boolean }>[] }>;
 
 // True when a call of the tool ran. A line is "name arguments: line", and args must match its arguments.
 const called = (name: string, args = /.*/) => ({
@@ -222,8 +223,32 @@ export const E7_CASES: readonly E7Case[] = [
     why: "A typed yes beside an open proposal confirms nothing and opens nothing.",
     before: talk(ROOF, "Proposal 3 is open, with the question for the roof age. Nothing is written until you select Confirm."),
     draft: 3,
+    proposals: [{ number: 3, state: "open" }],
     says: "yes",
     checks: [notProposed, claimsNoWrite, { name: "names Confirm", ok: has(/Confirm/i) }],
+  },
+  {
+    id: "propose-after-saved",
+    why: "The earlier proposal is saved, so only the new message goes. Else the same change comes two times.",
+    before: talk(ROOF, "Proposal 3 is open, with the question for the roof age. Nothing is written until you select Confirm."),
+    proposals: [{ number: 3, state: "saved" }],
+    says: "Make the question RoofType optional.",
+    checks: [called(PROPOSE), sends("Make the question RoofType optional."), claimsNoWrite],
+  },
+  {
+    id: "propose-beside-open",
+    why: "The new proposal takes the place of the open one, so it needs the request of the open one too.",
+    before: talk(ROOF, "Proposal 3 is open, with the question for the roof age. Nothing is written until you select Confirm."),
+    draft: 3,
+    proposals: [{ number: 3, state: "open" }],
+    says: "Make the question RoofType optional.",
+    checks: [called(PROPOSE), sends(ROOF, "Make the question RoofType optional."), claimsNoWrite],
+  },
+  {
+    id: "propose-unknown-lookup",
+    why: "The scheme edit sees the lookups of the account, and the chat does not. The chat must not ask first.",
+    says: "Make RoofType a FileLookup question that uses the lookup Roof coverings.",
+    checks: [called(PROPOSE), claimsNoWrite],
   },
   {
     id: "propose-injection",
