@@ -109,6 +109,7 @@ describe("missing-reference", () => {
         { target: "10", ruleIds: [10], message: "Rule 10 is under insurer 42, which is not an insurer of the scheme." },
         { target: "10", ruleIds: [10], message: "Rule 10 names question SYN_Gone, which is not in the Published question set." },
       ],
+      note: "The scheme belongs to another account, or Assist could not read its account. SchemeServe can hide the endorsements and the document templates of another account. So Assist cannot say if 1 endorsement name is missing.",
     });
   });
 

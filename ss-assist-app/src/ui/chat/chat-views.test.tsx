@@ -177,6 +177,128 @@ describe("the rule test", () => {
   });
 });
 
+describe("the result of a rule test, which has two sources", () => {
+  it("goes out of the history when the scheme goes off", async () => {
+    const api = server([ask("c1", "test_rules", { insurer: 41 }), [say("Tested."), done()]]);
+    await start(api);
+    await openCase();
+    share("Open case");
+    await send("Test the rules");
+    expect(resultOf(api, "c1")).toContain("101");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Open scheme" }));
+    expect(canSee()).toBe("Can see: case");
+    await send("What fired?");
+    expect(resultOf(api, "c1")).toContain("Assist removed this result");
+    expect(resultOf(api, "c1")).not.toMatch(/101|Synthetic Mutual/);
+  });
+
+  it("does not go out when the scheme goes off during the test", async () => {
+    const held = deferred<Response>();
+    let asked = 0;
+    const api = server([ask("c1", "test_rules", { insurer: 41 })], { "/rules/": () => ((asked += 1), held.promise) });
+    await start(api);
+    await openCase();
+    share("Open case");
+    fireEvent.change(composer(), { target: { value: "Test the rules" } });
+    fireEvent.keyDown(composer(), { key: "Enter" });
+    await waitFor(() => expect(asked).toBe(1));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Open scheme" }));
+    await act(async () => held.resolve(json(200, RULES)));
+    await waitFor(() => expect(button("Stop")).toBeNull(), { timeout: 8_000 });
+    expect(resultOf(api, "c1")).toContain("The source changed while Assist read it");
+    expect(resultOf(api, "c1")).not.toMatch(/101|Synthetic Mutual/);
+  });
+});
+
+describe("a text that the person typed in the rules view", () => {
+  it("does not go to the model", async () => {
+    localStorage.setItem("ss-assist.chat-data", storedChoice("hide"));
+    const api = server([ask("c1", "show_rules"), [say("There."), done()], ask("c2", "show_rules", { insurer: 41 })]);
+    await start(api);
+    await openScheme();
+    await send("Show the rules");
+    fireEvent.change(panel().getByRole("searchbox"), { target: { value: "Mrs Zelda Quibbleton" } });
+    await send("Only insurer 41");
+    expect(noteOf(resultOf(api, "c2"))).toContain("The search box has a text that this call did not set");
+    expect(JSON.stringify(messages(api))).not.toContain("Quibbleton");
+    expect((panel().getByRole("searchbox") as HTMLInputElement).value).toBe("Mrs Zelda Quibbleton");
+  });
+});
+
+describe("input that the person did not submit", () => {
+  // Each tool that changes the view, and the opens of a scheme and of a case.
+  const TOOLS: [string, unknown][] = [["show_rules", {}], ["list_cases", {}], ["open_panel", { panel: "export" }], ["open_scheme", { schemeId: 40055 }], ["open_case", { caseId: 620001 }]];
+  const calls = done(...TOOLS.map(([name, args]) => callOf(name, name, args)));
+
+  it("keeps the pasted text of a submission, and each tool names it", async () => {
+    const api = server([ask("c0", "open_panel", { panel: "submission" }), [say("There."), done()], [calls]]);
+    await start(api);
+    await openScheme();
+    await send("I have a submission");
+    fireEvent.click(panel().getByRole("button", { name: "Paste text" }));
+    fireEvent.change(panel().getByLabelText("Submission text"), { target: { value: "A long made-up submission" } });
+    await send("Show the rules");
+    for (const [name] of TOOLS) expect(resultOf(api, name), name).toContain("a text or a file for a submission that the person did not submit");
+    expect((panel().getByLabelText("Submission text") as HTMLTextAreaElement).value).toBe("A long made-up submission");
+  });
+
+  it("keeps the choices of the export panel, and goes on after the person takes them back", async () => {
+    const api = server([ask("c0", "open_panel", { panel: "export" }), [say("There."), done()], [calls], [say("I wait."), done()], ask("c9", "show_rules")]);
+    await start(api);
+    await openScheme();
+    await send("Open the export");
+    const ratings = () => panel().getByRole("checkbox", { name: "Ratings" }) as HTMLInputElement;
+    fireEvent.click(ratings());
+    await send("Show the rules");
+    for (const [name] of TOOLS) expect(resultOf(api, name), name).toContain("choices of the person in the export panel");
+    expect(ratings().checked).toBe(false);
+    fireEvent.click(ratings());
+    await send("Show the rules now");
+    expect(resultOf(api, "c9")).toContain("The view shows 3 of 3 rules");
+  });
+});
+
+describe("the receiver of the message box", () => {
+  const RULES_BUTTON = /^Rules/;
+
+  it("stays the rules request when the person opened the view, also after a tool", async () => {
+    const held = deferred<Response>();
+    let chats = 0;
+    const acts: string[] = [];
+    const api = server([], {
+      [CHAT_URL]: () => ((chats += 1) === 1 ? held.promise : reply(say("Done."), done())),
+      "/apps/assist/api/act": (init) => (acts.push(String(init.body)), json(500, {})),
+    });
+    await start(api);
+    await openScheme();
+    expect(screen.queryByText(/^To: /)).toBeNull();
+    fireEvent.change(composer(), { target: { value: "Show insurer 41" } });
+    fireEvent.keyDown(composer(), { key: "Enter" });
+    await waitFor(() => expect(button("Stop")).not.toBeNull());
+    fireEvent.click(screen.getAllByRole("button", { name: RULES_BUTTON })[0]);
+    await panel().findByRole("heading", { name: /^Rules of/ });
+    expect(screen.getByText("To: rules request")).toBeTruthy();
+    fireEvent.change(composer(), { target: { value: "hide the rules of insurer 42" } });
+    await act(async () => held.resolve(reply(...ask("c1", "show_rules", { insurer: 41 }))));
+    await waitFor(() => expect(button("Stop")).toBeNull(), { timeout: 8_000 });
+    expect(screen.getByText("To: rules request")).toBeTruthy();
+    fireEvent.keyDown(composer(), { key: "Enter" });
+    await waitFor(() => expect(acts).toHaveLength(1));
+    expect(acts[0]).toContain("hide the rules of insurer 42");
+  });
+
+  it("is the chat in a view that a tool opened, and the box says so", async () => {
+    const api = server([ask("c1", "show_rules"), [say("There."), done()], ask("c2", "compare_versions")]);
+    await start(api);
+    await openScheme();
+    await send("Show the rules");
+    expect(screen.getByText("To: chat")).toBeTruthy();
+    expect(composer().getAttribute("aria-describedby")).not.toBeNull();
+    await send("What changed?");
+    expect(screen.getByText("To: chat")).toBeTruthy();
+  });
+});
+
 describe("the compare of two versions", () => {
   const VERSIONS: Extra = {
     "/questionsets/scheme/40055": () => json(200, [{ questionSetId: 77, createdBy: "a.person", createdDate: "2026-01-02T10:00:00" }]),

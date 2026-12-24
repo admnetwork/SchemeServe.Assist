@@ -49,6 +49,14 @@ describe("read_checks", () => {
     expect(checks.find(({ id }) => id === "missing-reference")?.reason).toBeTruthy();
   });
 
+  it("gives the note of a check that found something and could not decide the rest", async () => {
+    const raw = [rawRule(1, [{ type: "Get Answer", values: { QuestionName: "MadeUpGone" } }], [{ type: "Include Endorsement", values: { EndorsementValue: "SYN1" } }])];
+    const rules = rulesOf(raw, { checkSources: { ...rulesOf(raw).checkSources, library: LIBRARY, otherAccount: true } });
+    const { checks } = dataOf<Data & { checks: { note?: string }[] }>((await read({ checkId: "missing-reference" }, { loadRules: answers(rules) })).text);
+    expect(checks[0]).toMatchObject({ state: "Note", findingCount: 1 });
+    expect(checks[0].note).toContain("cannot say if 1 endorsement name is missing");
+  });
+
   it("leaves out the findings of a large result, says so, and gives them for one check in pages", async () => {
     const reads = { loadRules: answers(rulesWith(900)) };
     const index = await read({}, reads);

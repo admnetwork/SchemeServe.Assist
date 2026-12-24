@@ -66,6 +66,25 @@ async function choose(viewKind: Kind, { chat = false, ...input }: Partial<Omit<C
   return { log, note: result.current.note };
 }
 
+const receiverOf = (viewKind: Kind, input: Partial<ComposerSenderInput> = {}) =>
+  renderHook(() =>
+    useComposerSender({
+      viewKind,
+      scheme: SAVED,
+      rulesRead: true,
+      statusProposal: false,
+      buildOpen: false,
+      caseOpen: false,
+      changeScheme: false,
+      changeCase: false,
+      senders: { echo: NO_SEND, schemeEdit: NO_SEND, rules: NO_SEND, cases: NO_SEND, chat: NO_SEND },
+      setDraft: () => {},
+      say: () => {},
+      ...input,
+    }),
+  ).result.current.to;
+const NO_SEND = async () => {};
+
 // The views that do not change the choice of the open scheme.
 const PLAIN_VIEWS: Kind[] = ["empty", "running", "failed", "proposal", "compare", "ingest", "export", "import", "endorsement-load", "usage"];
 
@@ -245,5 +264,19 @@ describe("a view that the chat opened", () => {
     expect((await choose(kind, { ...input, chat: true, byChat: true })).log).toEqual(["chat: Add a page"]);
     expect((await choose(kind, { ...input, chat: true })).log).toEqual([`${sender}: Add a page`]);
     expect((await choose(kind, { ...input, byChat: true })).log).toEqual([`${sender}: Add a page`]);
+  });
+});
+
+describe("the name of the receiver", () => {
+  it("says who gets the message when it is not the chat, or when the chat opened the view", () => {
+    expect(receiverOf("rules")).toBe("rules request");
+    expect(receiverOf("rules", { byChat: true })).toBe("chat");
+    expect(receiverOf("find")).toBe("case request");
+    expect(receiverOf("proposal", { changeScheme: true })).toBe("scheme change");
+    expect(receiverOf("case", { caseOpen: true, changeCase: true })).toBe("case request");
+    expect(receiverOf("compare", { byChat: true })).toBe("chat");
+    expect(receiverOf("build")).toBe("no one");
+    for (const view of PLAIN_VIEWS) expect(receiverOf(view)).toBeUndefined();
+    expect(receiverOf("rules", { senders: { echo: NO_SEND, schemeEdit: NO_SEND, rules: NO_SEND, cases: NO_SEND } })).toBeUndefined();
   });
 });

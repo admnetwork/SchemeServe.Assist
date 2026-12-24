@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { callFor, dataOf, NO_VIEWS, noteOf, OPEN, portsWith } from "../../../../test/chat-reads";
+import { PAGE_CHARS } from "../index-text";
 import { runCall } from "../registry";
 import type { CaseData, ChatState, ChatViews, RuleTestShown, VersionsShown } from "../tool";
 
@@ -33,6 +34,25 @@ describe("test_rules", () => {
     expect(noteOf(outcome.text)).toContain("not a run of SchemeServe");
   });
 
+  it("cuts a long list of rules at the limit of a page, and says how many it has", async () => {
+    const fired = Array.from({ length: 1_500 }, (_, n) => ({ ruleId: n + 1, actions: ["Refer"] }));
+    const notEvaluated = Array.from({ length: 900 }, (_, n) => ({ ruleId: n + 2_001, reason: `Made-up reason ${"x".repeat(80)}` }));
+    const outcome = await run("test_rules", {}, { testRules: ok({ ...TESTED, fired, notEvaluated }) });
+    const data = dataOf<RuleTestShown>(outcome.text);
+    for (const [list, all] of [[data.fired, fired], [data.notEvaluated, notEvaluated]] as const) {
+      expect(JSON.stringify(list).length).toBeLessThanOrEqual(PAGE_CHARS);
+      expect(list).toEqual(all.slice(0, list.length));
+    }
+    const note = noteOf(outcome.text);
+    expect(note).toContain(`fired has ${data.fired.length} of 1500 rules.`);
+    expect(note).toContain(`notEvaluated has ${data.notEvaluated.length} of 900 rules.`);
+    expect(outcome.line).toContain("1500 rules fire");
+  });
+
+  it("gives no count of a part when it has each rule", async () => {
+    expect(noteOf((await run("test_rules", {}, { testRules: ok(TESTED) })).text)).not.toMatch(/has \d+ of/);
+  });
+
   it("says that the person must answer a question before the test goes on", async () => {
     const outcome = await run("test_rules", {}, { testRules: ok({ ...TESTED, questions: ["Made-up field"] }) });
     expect(noteOf(outcome.text)).toContain("The test stopped at a question.");
@@ -47,7 +67,7 @@ describe("test_rules", () => {
   it.each<[string, ChatState, RegExp]>([
     ["no open case", OPEN, /No case is open/],
     ["the case off", { ...WITH_CASE, shares: { scheme: 1, case: 0, submission: 0 } }, /does not share the open case/],
-    ["the scheme off", { ...WITH_CASE, shares: { scheme: 0, case: 2, submission: 0 } }, /"Open scheme"/],
+    ["the scheme off", { ...WITH_CASE, shares: { scheme: 0, case: 2, submission: 0 } }, /does not share the open scheme/],
     ["a view that must stay", { ...WITH_CASE, viewBlocked: "A made-up build is open." }, /A made-up build is open/],
     ["a case of another scheme", { ...WITH_CASE, scheme: { schemeId: 40066, name: "Synthetic marine", version: "saved" } }, /another scheme/],
   ])("does not run with %s", async (_label, state, reason) => {

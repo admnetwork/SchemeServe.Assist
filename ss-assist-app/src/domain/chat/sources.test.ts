@@ -73,7 +73,7 @@ describe("the history after a source goes off", () => {
   const ON = { scheme: 1, case: 5, submission: 0 };
   // The results and the calls have stamps. With no result stamp, code dropped the result or the turn stopped.
   const stamps = ({ canHide = true, dropped = false, asked = ON, hidden = false } = {}) => ({
-    results: new WeakMap<ChatTurnMessage, Stamp>(dropped ? [] : [[answer, { source: "case", share: 5, canHide }], [rules, { source: "scheme", share: 1, canHide: true }]]),
+    results: new WeakMap<ChatTurnMessage, Stamp>(dropped ? [] : [[answer, { shares: { case: 5 }, canHide }], [rules, { shares: { scheme: 1 }, canHide: true }]]),
     calls: new WeakMap<ChatTurnMessage, CallStamp>([[ask, { shares: asked, hidden }]]),
   });
 
@@ -91,6 +91,12 @@ describe("the history after a source goes off", () => {
     expect(kept[3]).toBe(rules);
     expect(history[1]).toBe(ask);
     expect(history[2]).toBe(answer);
+  });
+
+  it.each([["scheme", { ...ON, scheme: 0 }], ["case", { ...ON, case: 0 }]])("has no result of two sources after the %s goes off", (_label, shares) => {
+    const results = new WeakMap<ChatTurnMessage, Stamp>([[answer, { shares: { scheme: 1, case: 5 }, canHide: true }]]);
+    expect(keepShared([answer], { ...stamps(), results }, ON, false)).toEqual([answer]);
+    expect(JSON.stringify(keepShared([answer], { ...stamps(), results }, shares, false))).not.toContain("Private answer");
   });
 
   it("has no argument of a call whose result code dropped", () => {

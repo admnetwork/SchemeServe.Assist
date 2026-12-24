@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { callFor, dataOf, NO_VIEWS, noteOf, OPEN, portsWith, answers, fails } from "../../../../test/chat-reads";
 import { runCall } from "../registry";
-import type { ChatState, ChatViews, RulesShown } from "../tool";
+import type { CaseData, ChatState, ChatViews, RulesShown } from "../tool";
 
 // The tools that open a view or show a list (slice 13 Task 15). All names and values are made up.
 
@@ -18,6 +18,11 @@ const ok = <T,>(data: T) => vi.fn(async () => ({ ok: true, data }) as const);
 const run = (name: string, args: unknown, views: Partial<ChatViews>, state: ChatState = OPEN, reads = {}) =>
   runCall(callFor(name, args), state, { ...portsWith(reads), views: { ...NO_VIEWS, ...views } });
 
+const CASE: CaseData = {
+  openId: "case-1", caseId: 620001, records: 1, record: { caseRecordId: 620002, schemeId: 40001, riskGroupIds: [], values: { CaseId: 620001 } },
+  history: null, referrals: null, answers: { ok: true, answers: [] }, client: { kind: "not-read", clientId: null }, notRead: [],
+};
+
 describe("show_rules", () => {
   it("sets the filters of the rules view, and gives the counts and the choices", async () => {
     const showRules = ok(SHOWN);
@@ -27,6 +32,13 @@ describe("show_rules", () => {
     expect(dataOf(outcome.text)).toEqual({ scheme: OPEN.scheme, shown: 12, total: 240, filters: FILTERS, choices: CHOICES });
     expect(noteOf(outcome.text)).toContain("The view shows 12 of 240 rules.");
     expect(noteOf(outcome.text)).toContain("Assist could not read 1 rule");
+  });
+
+  it("says that a search text of the person is on, without the text", async () => {
+    const { text: _text, ...filters } = FILTERS;
+    const outcome = await run("show_rules", { insurer: 41 }, { showRules: ok({ ...SHOWN, filters, ownText: true }) });
+    expect(dataOf(outcome.text)).toEqual({ scheme: OPEN.scheme, shown: 12, total: 240, filters, choices: CHOICES });
+    expect(noteOf(outcome.text)).toContain("The search box has a text that this call did not set");
   });
 
   it("opens the view with no argument, and clears a filter with null", async () => {
@@ -168,6 +180,18 @@ describe("open_case", () => {
     expect(outcome).toMatchObject({ state: "done", line: "Opened case 620001" });
     expect(outcome.text).toContain('turn on "Open case"');
     expect(outcome.text).not.toContain("40001");
+  });
+
+  // An answer of "done" for one id only would say which case is open.
+  it("says the same for each id while a case is open and off, and only that the person can turn it on", async () => {
+    const openCase = ok({ schemeId: 40001 });
+    const state = { ...OPEN, openCase: CASE, openBlocked: "A case is open.", shares: { scheme: 1, case: 0, submission: 0 } };
+    const [same, other] = [await run("open_case", { caseId: CASE.caseId }, { openCase }, state), await run("open_case", { caseId: 620777 }, { openCase }, state)];
+    expect(same).toMatchObject({ state: "refused" });
+    expect(same).toEqual(other);
+    expect(same.text).toContain('The person can turn on "Open case"');
+    expect(await run("open_case", { caseId: CASE.caseId }, { openCase }, { ...state, shares: { scheme: 1, case: 2, submission: 0 } })).toMatchObject({ state: "done" });
+    expect(openCase).not.toHaveBeenCalled();
   });
 
   it("does not open a case over work that the open drops", async () => {

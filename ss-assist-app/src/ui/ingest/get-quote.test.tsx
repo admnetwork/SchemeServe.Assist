@@ -573,7 +573,7 @@ describe("the chat with a form open", { timeout: TIME_LIMIT }, () => {
     const api = server({
       "/apps/assist/api/chat": (_url, init) => {
         bodies.push(String(init.body));
-        if (bodies.length === 1) return reply(done(callOf("c1", "open_scheme", { schemeId: OTHER_ID })));
+        if (bodies.length === 1) return reply(done(callOf("c1", "open_scheme", { schemeId: OTHER_ID }), callOf("c2", "show_rules")));
         return reply(say("Made-up end."), done());
       },
     });
@@ -597,6 +597,8 @@ describe("the chat with a form open", { timeout: TIME_LIMIT }, () => {
     send("Open the other scheme.");
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect(bodies[1]).toContain("A quote form is open. The chat does not open another scheme, because the form then closes. Use Open or find.");
+    // Slice 13 Task 15: a tool that changes the view stops too.
+    expect(bodies[1]).toContain("A quote form is open. The chat does not change the view, because the answers can then be lost.");
     expect(panel().getByRole("heading", { name: FORM_TITLE })).toBeTruthy();
     expect(within(panel().getByRole("status", { name: "Validation check" })).getByText("Valid")).toBeTruthy();
   });
