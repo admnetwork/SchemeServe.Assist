@@ -498,7 +498,7 @@ H: 45 -> 46    47    48 (docs, last)
 
 **Acceptance criteria:**
 - [x] A status request gives the normal proposal, with its consequences and its warnings.
-- [x] With "Hide personal data", the chat does not start the mapping. It says why, and the button says that the text goes as it is.
+- [x] With "Hide personal data", the chat does not start the mapping. It says why, and the button says that the text goes as it is. Task 44 replaces this rule. The choice now means the same in the panel and in the chat. So the button makes a clean copy first.
 - [x] The composer has one sender on every view where the chat is on. A typed "yes" still writes nothing on any view.
 - [x] The status that a person can set follows the access group of the session. See the spec, [Tools](slice-13-chat-and-generation.md#tools).
 - [x] A search for a case by the client name obeys the data choice. The page says that the name goes into the address of a SchemeServe request.
@@ -1191,19 +1191,23 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** With "Hide personal data", the chat can start the mapping of a submission from its clean copy. The quote proposal still uses the real values of the original.
 
 **Acceptance criteria:**
-- [ ] The mapping request holds the clean text only.
-- [ ] Code puts the real value back in each mapped answer. An answer that it cannot put back is an open decision for the person.
-- [ ] The attached file is the original, and the proposal says so.
+- [x] The mapping request holds the clean text only.
+- [x] Code puts the real value back in each mapped answer. An answer that it cannot put back is an open decision for the person.
+- [x] The attached file is the original, and the proposal says so.
+
+**The button of Task 17:** The button that mapped the text as it is does not stay with "Hide personal data". The reason: one choice must mean the same in the panel and in the chat. The rule is `needsCleanCopy` in `src/ui/ingest/clean-rule.ts`. A change of that one function brings the old button back.
+
+**Evaluation:** `eval/e3/clean.test.ts` proves the restore step with no model. On the nine submissions of E3, code puts each of the 33 changed answers back, with none wrong and none open. `pnpm eval:e3 --clean yes` compares a mapping of the clean copies with a normal E3 run. That run is open. See `eval/e3/README.md`.
 
 **Verification:**
-- [ ] The ingestion tests pass.
+- [x] The ingestion tests pass.
 - [ ] Manual check: Nic maps one submission on labs with the choice on.
 - [ ] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 43, Task 17
 
 **Files likely touched:**
-- `src/ui/ingest/mapping-run.ts`, `src/ui/ingest/useIngest.ts`, `src/domain/privacy/restore.ts`, `src/domain/chat/tools/propose-case.ts`
+- `src/ui/ingest/mapping-run.ts`, `src/ui/ingest/useIngest.ts`, `src/ui/ingest/clean-rule.ts`, `src/domain/privacy/restore.ts`, `src/domain/chat/tools/ingest.ts`
 
 **Estimated scope:** Medium
 

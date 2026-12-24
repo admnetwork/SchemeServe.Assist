@@ -117,6 +117,8 @@ Then run these steps with Node 22:
 1. Start the eval Worker in one terminal: `pnpm eval:worker`.
 2. Start the run in a second terminal: `pnpm eval:e3`.
 
+**The clean copy (slice 13 Task 44).** `pnpm eval:e3 --methods response_format:strict-on --clean yes --out <new folder>` gives the model a clean copy of each submission. Code puts the real values back, and the scorer uses the same answer key. To compare, do the run 3 times with `--clean yes` and 3 times without it, at the same effort. The worst run counts. The mapping of a clean copy is as good when its fact scores are not below those of the normal runs. `notRestored` in `e3-summary.json` gives the open answers of each case, which are the extra work of the person. `clean.test.ts` checks the restore step with no model. The list of names comes from the answer key, so this run does not measure the search for personal data.
+
 What the run does:
 
 - The runner reads the question set and builds the curated context of each case, as the browser does: `setBehaviour` for the quote type, and the options of each lookup that was read. Code leaves out each question and page whose Show triggers can never hold, and the summary lists them in `neverShown`. The eval Worker bundles no question set.

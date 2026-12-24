@@ -715,7 +715,6 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
   if (methods?.includes(CLEF_FLASH_CONFIGURATION) && args.set !== "e3") throw new Error("--methods clef-flash needs --set e3.");
   if ((args.questionSet !== undefined || args.lookups !== undefined) && args.set !== "e3") throw new Error("--question-set and --lookups need --set e3.");
   if (args.clean && args.set !== "e3") throw new Error("--clean needs --set e3.");
-  if (args.clean && args.configurations.some(isClef)) throw new Error("--clean needs --methods response_format:strict-on, because the Clef items hold the original values.");
   if (args.effort !== undefined && args.set !== "e3") throw new Error("--effort needs --set e3.");
   if (args.set === "e4" && methods?.some((config) => !E4_CONFIGURATIONS.includes(config))) throw new Error("--set e4 takes response_format:strict-on only.");
   if (args.path !== undefined && args.set !== "e1" && args.set !== "e6") throw new Error("--path chat needs --set e1 or --set e6.");
@@ -723,6 +722,7 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
   if (args.cases !== undefined && args.set !== "e1") throw new Error("--cases parts needs --set e1.");
   // The chat path uses the method of the act route.
   args.configurations = methods ?? (args.path === "chat" ? E4_CONFIGURATIONS : defaultConfigurations(args.set));
+  if (args.clean && args.configurations.some(isClef)) throw new Error("--clean needs --methods response_format:strict-on, because the Clef items hold the original values.");
   return args;
 }
 
