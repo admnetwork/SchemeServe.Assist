@@ -247,6 +247,17 @@ describe("a second answer with the same value", () => {
     expect(states("Intruder alarm: No. Sprinklers: No.", alarm, sprinklers)).toEqual(["held", "held"]);
   });
 
+  it("needs its own question beside the value, not only in the statement", () => {
+    expect(states("Intruder alarm: No. Sprinklers: see the survey.", alarm, sprinklers)[1]).toBe("unclear");
+    expect(states("Intruder alarm: No. Sprinklers: fitted throughout.", alarm, sprinklers)).toEqual(["held", "unclear"]);
+    expect(states("No intruder alarm; sprinklers fitted throughout.", alarm, sprinklers)).toEqual(["held", "unclear"]);
+    expect(states("Buildings sum insured £50,000, contents sum insured to follow", buildings, contents)[1]).toBe("unclear");
+    expect(states("Buildings sum insured £50,000, contents sum insured in the schedule", buildings, contents)).toEqual(["held", "unclear"]);
+    expect(states("No intruder alarm or sprinklers.", alarm, sprinklers)).toEqual(["held", "held"]);
+    expect(states("No intruder alarm, no sprinklers.", alarm, sprinklers)).toEqual(["held", "held"]);
+    expect(states("£50,000 buildings sum insured, £50,000 contents sum insured", buildings, contents)).toEqual(["held", "held"]);
+  });
+
   it("tells two questions apart that differ in a number only", () => {
     const [one, two] = [item("a1", "Director 1 age", "number", "40"), item("a2", "Director 2 age", "number", "40")];
     expect(prove([one, two], [text(say("Director 1 age: 40", "a1"), say("Director 2 age: 40", "a2"))], [one, two]).answers.map((answer) => answer.state)).toEqual(["held", "held"]);
@@ -283,6 +294,22 @@ describe("a word beside the value that changes it", () => {
     [START, "Cover start date: before 1 February 2026"],
   ])("does not prove $label in: %s", (one, sentence) => {
     expect(state(one, sentence)).toBe("unclear");
+  });
+
+  it.each(["roughly £240,000", "from £240,000", "~£240,000", "~ £240,000", "<£240,000", "> £240,000", "£240,000+", "£240,000 +"])("does not prove a turnover of: %s", (value) => {
+    expect(state(TURNOVER, `Annual turnover: ${value}`)).toBe("unclear");
+  });
+
+  it("takes from before a date or a year as a normal word", () => {
+    expect(state(START, "Cover start: from 1 February 2026")).toBe("held");
+    const traded = item("a1", "Year of trading", "number", "1985");
+    expect(prove([traded], [text(say("Trading from 1985", "a1"))], [traded]).answers[0]!.state).toBe("held");
+  });
+
+  it.each(["No criminal prosecutions are pending.", "Prosecutions pending: no"])("does not count an unsure word of the question: %s", (sentence) => {
+    const pending = item("a1", "Are any criminal prosecutions pending?", "yes-no", "No");
+    expect(prove([pending], [text(say(sentence, "a1"))], [pending]).answers[0]!.state).toBe("held");
+    expect(prove([pending], [text(say(`${sentence} To be confirmed.`, "a1"))], [pending]).answers[0]!.state).toBe("unclear");
   });
 
   it("does not count a word of the question", () => {

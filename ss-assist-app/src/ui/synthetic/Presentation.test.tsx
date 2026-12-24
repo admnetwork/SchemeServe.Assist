@@ -103,6 +103,16 @@ describe("the presentation of an answer set", () => {
     expect(calls).toBe(before);
   });
 
+  it("shows an error and no download when the check itself fails", { timeout: 20_000 }, async () => {
+    await makeSet(good);
+    const pause = vi.spyOn(pageWork, "pause").mockRejectedValue(new Error("broken"));
+    write();
+    expect(await panel().findByText(/^Assist could not check the text/)).toBeTruthy();
+    expect(panel().queryByText(/Assist is checking the text/)).toBeNull();
+    expect(panel().queryByRole("button", { name: /^Download/ })).toBeNull();
+    pause.mockRestore();
+  });
+
   it("offers the tidy and the untidy style", { timeout: 20_000 }, async () => {
     const styles: string[] = [];
     await makeSet((body) => {
