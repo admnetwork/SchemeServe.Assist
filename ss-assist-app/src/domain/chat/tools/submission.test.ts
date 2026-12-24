@@ -100,11 +100,13 @@ describe("read_submission", () => {
   });
 
   it("gives the answers of a quote request, and not its raw text", async () => {
-    const request = { kind: "new-business", schemeId: 55, answers: [{ questionName: "RoofType", value: "Thatched" }, { questionName: "ApiPassword", value: "hunter-two" }], nullNames: [], cover: {} } as unknown as Submission["request"];
+    const request = { kind: "new-business", schemeId: 55, answers: [{ questionName: "RoofType", value: "Thatched" }, { questionName: "ApiPassword", value: "hunter-two" }], nullNames: ["RoofAge"], cover: {} } as unknown as Submission["request"];
     const outcome = await read("read_submission", stateOf({ ...DATA, submission: submissionOf('{"Answers":"hunter-two"}', { kind: "quote-request", request }) }));
     expect(outcome.line).toBe("Read 2 answers of the quote request");
     expect(dataOf(outcome.text)).toMatchObject({ answers: [{ name: "RoofType", value: "Thatched" }, { name: "ApiPassword", withheld: true }] });
     expect(outcome.text).not.toContain("hunter-two");
+    expect(dataOf(outcome.text)).toMatchObject({ noValue: ["RoofAge"] });
+    expect(noteOf(outcome.text)).toContain("noValue has the names of the answers with no value in the request.");
   });
 });
 

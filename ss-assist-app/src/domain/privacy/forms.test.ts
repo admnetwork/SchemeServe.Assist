@@ -32,11 +32,15 @@ describe("findForms", () => {
     ["at ZE1 9ZZ now", "Postcode", "ZE1 9ZZ"],
     ["at ze19zz now", "Postcode", "ze19zz"],
     ["W1A 0ZZ", "Postcode", "W1A 0ZZ"],
+    ["NI QQ123456C.", "National Insurance number", "QQ123456C"],
+    ["qq 12 34 56 c", "National Insurance number", "qq 12 34 56 c"],
+    ["QQ-12-34-56-C", "National Insurance number", "QQ-12-34-56-C"],
   ])("finds the form in %j", (text, kind, value) => {
     expect(found(text)).toEqual([[kind, value]]);
   });
 
   it.each([
+    "Ref ABQQ123456C, QQ123456CD, QQ123456Z, and QQ_123456C",
     "The rate is 0.0123456789 and the load is +12.5%",
     "Sum insured 1,000,000 and 0800",
     "Scheme 0012345678 of site 620001",

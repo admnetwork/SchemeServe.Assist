@@ -223,6 +223,23 @@ describe("safeAnswer", () => {
     ["Q18", "Sort code", "123456"],
     ["CardNumber", null, "4000 0000 0000 0000"],
     ["Iban", null, "GB00MADE00000000000000"],
+    ["AccNo", "Account no.", "12345678"],
+    ["BankAccNo", "Bank acc no", "12345678"],
+    ["AcNumber", "A/C number", "12345678"],
+    ["Bacs", "Bank details", "12-34-56 12345678"],
+    ["PaymentAccount", "Account to pay", "12345678"],
+    ["CreditCard", "Credit card", "4000 0000 0000 0000"],
+    ["LongNumber", "The number on the front", "4111 1111 1111 1111"],
+    ["Q19", "CVV", "123"],
+    ["CardSecurityCode", null, "123"],
+    ["MemorableWord", null, "bluebird"],
+    ["Q20", "What is the answer to your security question?", "bluebird"],
+    ["AlarmCode", null, "482"],
+    ["Q21", "Alarm PIN", "4821"],
+    ["DoorCode", null, "C482"],
+    ["Keypad", "Keypad code", "4821"],
+    ["Password", null, "123"],
+    ["PasswordPolicy", "Describe your password policy", "hunter-two"],
   ])("holds back %s (%s)", (name, text, value) => expect(safeAnswer(name, text, value, false)).toBeNull());
 
   it.each([
@@ -231,6 +248,16 @@ describe("safeAnswer", () => {
     ["DiscountNo", null, "1234"],
     ["Tokens", null, ""],
     ["HasPassword", null, "Yes"],
+    ["PasswordPolicy", "Describe your password policy", "Each person changes it after 90 days, and two people check the list"],
+    ["PasswordPolicy", "Describe your password policy", "Changed each 90 days"],
+    ["BankAccount", "Do you have a bank account?", "Yes"],
+    ["BankAccount", "Do you have a bank account?", "Business account"],
+    ["Keys", "Private key holders", "The manager and the owner"],
+    ["Tokens", "Value of tokens and vouchers", "5000"],
+    ["CreditCard", "Credit card turnover", "250000"],
+    ["AlarmCode", "Is there an alarm code?", "Yes"],
+    ["Discount", "Discount number of items", "1200"],
+    ["Long", "Company registration numbers", "4000 0000 0000 0001"],
   ])("keeps %s (%s)", (name, text, value) => expect(safeAnswer(name, text, value, false)).toBe(value));
 
   it("keeps an answer of a fixed list", () => expect(safeAnswer("PasswordPolicy", null, "Yes, for each user", true)).toBe("Yes, for each user"));
@@ -244,12 +271,28 @@ describe("safeLines", () => {
     ["User name = made-up", 'User name = "withheld"'],
     ["Authorization: Bearer abcdef123456", 'Authorization: "withheld"'],
     ["Send Bearer abcdef123456 now", 'Send Bearer "withheld" now'],
+    ["Pay to sort code 12-34-56 account 12345678", 'Pay to sort code "withheld" account "withheld"'],
+    ["A/C number 12345678", 'A/C number "withheld"'],
+    ["Bank acc no: 12345678", 'Bank acc no: "withheld"'],
+    ["Bank details: 12-34-56 12345678", 'Bank details: "withheld"'],
+    ["Card 4111 1111 1111 1111 exp 12/29", 'Card "withheld" exp 12/29'],
+    ["4111-1111-1111-1111 12/29", '"withheld" 12/29'],
+    ["CVV: 123", 'CVV: "withheld"'],
+    ["Alarm code: 4821", 'Alarm code: "withheld"'],
+    ["Memorable word: bluebird", 'Memorable word: "withheld"'],
+    ["The password is hunter22 for the portal", 'The password is "withheld" for the portal'],
+    ["Password hunter22", 'Password "withheld"'],
   ])("holds back the value of %s", (line, safe) => expect(safeLines([line])).toEqual({ lines: [safe], held: 1 }));
 
   it("holds back a value on the line after its label", () => {
+    expect(safeLines(["Sort code   Account number", "12-34-56   12345678", "87-65-43   87654321", "Roof: thatch 1987"])).toEqual({ lines: ["Sort code   Account number", '"withheld"   "withheld"', '"withheld"   "withheld"', "Roof: thatch 1987"], held: 2 });
+    expect(safeLines(["Name on card, card number, CVV", "A Fake, 4111 1111 1111 1111, 123"]).lines[1]).toBe('A Fake, "withheld", "withheld"');
+    expect(safeLines(["| Site | User name | Password |", "|---|---|---|", "| Shop | fakeuser | hunter-two |"]).lines[2]).toBe('| Shop | "withheld" | "withheld" |');
+    expect(safeLines(["Site   User name   Password", "Shop   fakeuser   hunter-two"]).lines[1]).not.toMatch(/hunter|fakeuser/);
+    expect(safeLines(["Bank details:", "12-34-56", "12345678"]).lines).toEqual(["Bank details:", '"withheld"', '"withheld"']);
     expect(safeLines(["Sort code:", "12-34-56", "Password:", "hunter-two", "Roof: thatch"])).toEqual({ lines: ["Sort code:", '"withheld"', "Password:", '"withheld"', "Roof: thatch"], held: 2 });
   });
 
-  it.each(["Password policy: Yes", "Do you keep a token? No", "Roof built 1987, 12-34 High Street", "The accounts show 2,000,000", "Bearer of the certificate"])("keeps %s", (line) =>
+  it.each(["Password policy: Yes", "Do you keep a token? No", "Roof built 1987, 12-34 High Street", "The accounts show 2,000,000", "Bearer of the certificate", "Password policy: changed every 90 days", "Private key holders: the manager and the owner", "Tokens: 500 vouchers", "Number of accounts: 1200000", "Account no longer 20 years old", "Do you have a bank account? Yes, since 2001", "Turnover on account 2023: 1,250,000", "The password is changed each month"])("keeps %s", (line) =>
     expect(safeLines([line])).toEqual({ lines: [line], held: 0 }));
 });

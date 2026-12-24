@@ -26,12 +26,12 @@ const ANSWERS = [
   { questionName: "Born", value: "1 February 1980" },
   { questionName: "Site_AddressLine1", value: "9 Sample Close" },
   { questionName: "RoofType", value: TRAP },
-  { questionName: "Notes", value: "Priya Exampleton called from 07700 900456" },
+  { questionName: "Notes", value: "Priya Exampleton called from 07700 900456, NI QQ 12 34 56 C" },
 ];
 const REFERRAL = { referralId: 1, caseRecordId: 620002, reason: "Priya Exampleton of Quillet Lane has a thatched roof", referralAuthLevel: 2, deletedById: 0, deletedDate: null };
 const PRIYA = { clientId: 5, name: "Mrs Priya Exampleton", title: "Mrs", firstname: "Priya", surname: "Exampleton", phoneNo: "07700 900456", address1: "4 Quillet Lane", townCity: "Fakeham", postcode: "ZZ1 1ZZ", dateOfBirth: "1980-02-01T00:00:00" };
 // Each known value of the case and of its client.
-const PRIVATE = /priya|exampleton|1980|sample close|quillet|900456|fakeham|zz1 ?1zz/i;
+const PRIVATE = /priya|exampleton|1980|sample close|quillet|900456|fakeham|zz1 ?1zz|qq ?12/i;
 // What only the case holds.
 const OF_CASE = /thatched|sample close|quotation|62000\d/i;
 
@@ -203,6 +203,24 @@ describe("the sources row", () => {
     expect(document.getElementById(group.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Off removes the source and its earlier results from the next message. Earlier replies stay.");
   });
 
+  it("shows while a reply runs, and while an offer waits, also when the message box is for a case request", async () => {
+    const { replies, handler } = held();
+    const api = server([handler, ask("c2", "read_case")]);
+    await start(api);
+    await openCase();
+    turn("Open case");
+    send("Read it");
+    await waitFor(() => expect(replies).toHaveLength(1));
+    fireEvent.click(screen.getByRole("radio", { name: "Change the case" }));
+    expect(row()).toEqual([true, true, undefined]);
+    replies[0].send(done(callOf("c1", "read_case")));
+    replies[0].end();
+    await waitFor(() => expect(button("Continue")).toBeTruthy());
+    expect(row()).toEqual([true, true, undefined]);
+    fireEvent.click(button("New conversation") as HTMLButtonElement);
+    expect(row()).toEqual([undefined, undefined, undefined]);
+  });
+
   it("keeps the focus in the message box after Share everything open", async () => {
     await start(server());
     await openCase();
@@ -365,10 +383,122 @@ describe("a change while a read runs", () => {
   });
 });
 
+// The review of Task 14. The model copies a value of the case into the arguments of a call.
+describe("the arguments of a call after the case goes off", () => {
+  const COPY = { text: "Priya Exampleton" };
+  const SET_PATH = "/questionsets/scheme/40055/published";
+
+  async function duringRead(name: string, args: object, path = SET_PATH) {
+    const wait = deferred<Response>();
+    let hold = false;
+    const api = server([ask("c1", "read_case_answers"), [say("A person called."), done()], ask("c2", name, args)], { [path]: () => (hold ? wait.promise : json(200, SET)) });
+    await start(api);
+    await openCase();
+    turn("Open case");
+    send("Who called?");
+    await log().findByText("A person called.");
+    await idle();
+    hold = true;
+    const before = api.calls.length;
+    send("More on it");
+    await waitFor(() => expect(api.calls.slice(before).some((call) => call.url.endsWith(path))).toBe(true));
+    return { api, release: () => act(async () => wait.resolve(json(200, SET))) };
+  }
+  const noValue = (api: FakeFetch, at: number) => {
+    expect(texts(api)[at]).not.toMatch(PRIVATE);
+    expect(readChatRequest(JSON.parse(texts(api)[at]))).toMatchObject({ ok: true });
+  };
+
+  it.each<[string, () => unknown]>([["off", () => turn("Open case")], ["off and on again", () => (turn("Open case"), turn("Open case"))]])("are not in the request when it goes %s during the read", async (_name, change) => {
+    const { api, release } = await duringRead("read_case_answers", COPY);
+    change();
+    await release();
+    await waitFor(() => expect(texts(api)).toHaveLength(4));
+    noValue(api, 3);
+  });
+
+  it("are not in the request after Stop, off, and a new message", async () => {
+    const { api } = await duringRead("read_case_answers", COPY);
+    press("Stop");
+    turn("Open case");
+    send("Now the scheme");
+    await waitFor(() => expect(texts(api)).toHaveLength(4));
+    noValue(api, 3);
+  });
+
+  it("are not in the request when a new message comes in place of Continue", async () => {
+    // The same call again gives a pause.
+    const api = server([ask("c1", "read_case_answers", COPY), ask("c2", "read_case_answers", COPY)]);
+    await start(api);
+    await openCase();
+    turn("Open case");
+    send("Who called?");
+    await waitFor(() => expect(button("Continue")).toBeTruthy());
+    turn("Open case");
+    send("Now the scheme");
+    await waitFor(() => expect(texts(api)).toHaveLength(3));
+    noValue(api, 2);
+  });
+
+  it("are not in the request for a call of a scheme tool", async () => {
+    const api = server([ask("c1", "read_case_answers"), ask("c2", "search_scheme", COPY), [say("Nothing."), done()]]);
+    await start(api);
+    await openCase();
+    turn("Open case");
+    send("Is the caller in the scheme?");
+    await log().findByText("Nothing.");
+    await idle();
+    expect(texts(api)[2]).toMatch(/Exampleton/);
+    turn("Open case");
+    send("Go on");
+    await waitFor(() => expect(texts(api)).toHaveLength(4));
+    noValue(api, 3);
+  });
+});
+
+describe("an open of a scheme by the chat", () => {
+  async function opening(path: string) {
+    const wait = deferred<Response>();
+    let hold = false;
+    const good = () => json(200, path === "/schemes/40066" ? MARINE : SET);
+    const api = server([ask("c1", "open_scheme", { schemeId: 40066 }), ask("c2", "read_question_set")], { [path]: () => (hold ? wait.promise : good()) });
+    await start(api);
+    await openScheme();
+    hold = true;
+    send("Open the marine one");
+    await waitFor(() => expect(api.calls.some((call) => call.url.endsWith(path))).toBe(true));
+    return { api, wait, good };
+  }
+
+  it("does not go on when the person turns the scheme off, or off and on again, during the read", async () => {
+    for (const times of [1, 2]) {
+      const { api, wait, good } = await opening("/schemes/40066");
+      for (let n = 0; n < times; n += 1) turn("Open scheme");
+      await act(async () => wait.resolve(good()));
+      await log().findByText("Made-up reply 3.");
+      expect(row()).toEqual([times === 2, undefined, undefined]);
+      expect(resultOf(api, 1, "c1")).toContain("The source changed while Assist read it");
+      expect(texts(api).slice(1).join()).not.toMatch(/Synthetic marine/);
+      expect(panel().queryByRole("heading", { name: /Open Synthetic marine/ })).toBeNull();
+      cleanup();
+    }
+  });
+
+  it.each([["opens", () => json(200, SET)], ["does not open", () => json(500, {})]])("keeps the switch off when the scheme %s after it", async (_name, answer) => {
+    const { api, wait } = await opening("/questionsets/scheme/40066/saved");
+    turn("Open scheme");
+    await act(async () => wait.resolve(answer()));
+    await log().findByText("Made-up reply 3.");
+    expect(box("Open scheme")?.checked ?? false).toBe(false);
+    expect(texts(api).slice(1).join()).not.toMatch(/Synthetic marine|RoofType/);
+  });
+});
+
 describe("a case with Hide personal data", () => {
   beforeEach(() => localStorage.setItem(DATA, storedChoice("hide")));
 
   it.each([
+    ["read_case_answers", { text: "Notes" }, /\[National Insurance number 1\]/],
     ["read_case", {}, /\[Client name 1\] of \[Client street|\[Client name 1\] of /],
     ["read_case_answers", {}, /\[Client date of birth 1\]/],
     ["read_case_answers", { text: "[Client last name 1]" }, /\[Client name 1\] called from \[Client phone 1\]/],

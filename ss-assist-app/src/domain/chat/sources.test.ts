@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatTurnMessage } from "./request";
-import { forSubjects, keepShared, setSource, shareAll, START, type SourceState, type Stamp } from "./sources";
+import { forSubjects, keepShared, setSource, shareAll, START, type CallStamp, type SourceState, type Stamp } from "./sources";
 
 // The sources of the chat (slice 13 Task 14). All ids and texts are made up.
 
@@ -53,38 +53,64 @@ describe("the choices", () => {
   });
 });
 
+describe("a change of the scheme by a tool", () => {
+  it("never turns the scheme on", () => {
+    const off = setSource(opened, "scheme", false);
+    const byTool = forSubjects(off, { schemeId: 66 }, true);
+    expect(on(byTool).scheme).toBe(false);
+    expect(on(forSubjects(byTool, {}, true)).scheme).toBe(false);
+    expect(on(forSubjects(shareAll(opened), { schemeId: 66 }, true))).toEqual({ scheme: true, case: false, submission: false });
+    // The person opens another scheme by hand.
+    expect(on(forSubjects(byTool, { schemeId: 77 })).scheme).toBe(true);
+  });
+});
+
 describe("the history after a source goes off", () => {
-  const ask: ChatTurnMessage = { role: "assistant", content: "I read it.", calls: [{ id: "c1", name: "read_case_answers", arguments: '{"text":"Priya"}' }, { id: "c2", name: "read_rules", arguments: "{}" }] };
+  const ask: ChatTurnMessage = { role: "assistant", content: "I read it.", calls: [{ id: "c1", name: "read_case_answers", arguments: '{"text":"Priya"}' }, { id: "c2", name: "search_scheme", arguments: '{"text":"Exampleton"}' }] };
   const answer: ChatTurnMessage = { role: "tool", callId: "c1", content: "Private answer" };
   const rules: ChatTurnMessage = { role: "tool", callId: "c2", content: "Rules" };
   const history: ChatTurnMessage[] = [{ role: "user", content: "Read it" }, ask, answer, rules];
-  const stamps = (canHide = true) => new WeakMap<ChatTurnMessage, Stamp>([[answer, { source: "case", share: 5, canHide }], [rules, { source: "scheme", share: 1, canHide: true }]]);
-
-  it("does not change while the shares are the same", () => {
-    expect(keepShared(history, stamps(), { scheme: 1, case: 5, submission: 0 }, false)).toBe(history);
-    expect(keepShared(history, stamps(), { scheme: 1, case: 5, submission: 0 }, true)).toBe(history);
+  const ON = { scheme: 1, case: 5, submission: 0 };
+  // The results and the calls have stamps. With no result stamp, code dropped the result or the turn stopped.
+  const stamps = ({ canHide = true, dropped = false, asked = ON, hidden = false } = {}) => ({
+    results: new WeakMap<ChatTurnMessage, Stamp>(dropped ? [] : [[answer, { source: "case", share: 5, canHide }], [rules, { source: "scheme", share: 1, canHide: true }]]),
+    calls: new WeakMap<ChatTurnMessage, CallStamp>([[ask, { shares: asked, hidden }]]),
   });
 
-  it.each([["off", 0], ["on again", 7]])("has no result and no argument of a source that is %s", (_label, share) => {
-    const kept = keepShared(history, stamps(), { scheme: 1, case: share, submission: 0 }, false);
-    expect(JSON.stringify(kept)).not.toMatch(/Private answer|Priya/);
-    expect(kept[1]).toMatchObject({ content: "I read it.", calls: [{ id: "c1", name: "read_case_answers", arguments: "{}" }, { id: "c2", arguments: "{}" }] });
+  it("does not change while the shares are the same, or when another source goes on", () => {
+    expect(keepShared(history, stamps(), ON, false)).toBe(history);
+    expect(keepShared(history, stamps({ hidden: true }), ON, true)).toBe(history);
+    expect(keepShared(history, stamps(), { ...ON, submission: 9 }, false)).toBe(history);
+  });
+
+  it.each([["off", 0], ["on again", 7]])("has no result of a source that is %s, and no argument of a call at that time", (_label, share) => {
+    const kept = keepShared(history, stamps(), { ...ON, case: share }, false);
+    expect(JSON.stringify(kept)).not.toMatch(/Private answer|Priya|Exampleton/);
+    expect(kept[1]).toMatchObject({ content: "I read it.", calls: [{ id: "c1", name: "read_case_answers", arguments: "{}" }, { id: "c2", name: "search_scheme", arguments: "{}" }] });
     expect(kept[2]).toEqual({ role: "tool", callId: "c1", content: "Assist removed this result, because its source is off now, or another one is open. Do not use an earlier text about it as a fact." });
     expect(kept[3]).toBe(rules);
+    expect(history[1]).toBe(ask);
     expect(history[2]).toBe(answer);
   });
 
-  it("removes a result that code cannot hide, with Hide personal data only", () => {
-    const shares = { scheme: 1, case: 5, submission: 0 };
-    expect(keepShared(history, stamps(false), shares, false)).toBe(history);
-    expect(JSON.stringify(keepShared(history, stamps(false), shares, true))).not.toMatch(/Private answer|Priya/);
+  it("has no argument of a call whose result code dropped", () => {
+    expect(JSON.stringify(keepShared(history, stamps({ dropped: true }), { ...ON, case: 0 }, false))).not.toMatch(/Priya|Exampleton/);
   });
 
-  it("finds the call beside its result, also when an earlier call has the same id", () => {
-    const early: ChatTurnMessage = { role: "assistant", content: "", calls: [{ id: "c1", name: "find_scheme", arguments: '{"text":"motor"}' }] };
-    const kept = keepShared([early, { role: "tool", callId: "c1", content: "Early" }, ...history], stamps(), { scheme: 1, case: 0, submission: 0 }, false);
-    expect(kept[0]).toBe(early);
-    expect(JSON.stringify(kept)).toContain("Early");
-    expect(JSON.stringify(kept)).not.toContain("Priya");
+  it("keeps the arguments of a call from a time with no such source", () => {
+    const kept = keepShared(history, stamps({ dropped: true, asked: { scheme: 1, case: 0, submission: 0 } }), { ...ON, case: 0 }, false);
+    expect(kept).toBe(history);
+  });
+
+  it("has no name of a tool that the model made up", () => {
+    const made = { ...ask, calls: [{ id: "c1", name: "Priya_Exampleton", arguments: "{}" }] };
+    const calls = new WeakMap<ChatTurnMessage, CallStamp>([[made, { shares: ON, hidden: false }]]);
+    const kept = keepShared([made, answer], { ...stamps(), calls }, { ...ON, case: 0 }, false, (name) => name === "read_case");
+    expect(kept[0]).toMatchObject({ calls: [{ name: "unknown_tool" }] });
+  });
+
+  it("with Hide personal data, removes a result that code cannot hide, and the arguments from a time with real data of a case", () => {
+    expect(keepShared(history, stamps({ canHide: false }), ON, false)).toBe(history);
+    expect(JSON.stringify(keepShared(history, stamps({ canHide: false }), ON, true))).not.toMatch(/Private answer|Priya|Exampleton/);
   });
 });

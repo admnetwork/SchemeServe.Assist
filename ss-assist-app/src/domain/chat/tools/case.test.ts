@@ -202,6 +202,12 @@ describe("read_case_answers", () => {
     expect(outcome.text).not.toMatch(/hunter-two|12345678/);
   });
 
+  it("does not call the list whole when SchemeServe sent an answer with no question name", async () => {
+    const outcome = await read({}, withCase({ answers: { ...CASE.answers, unnamed: 2 } as CaseData["answers"] }));
+    expect(noteOf(outcome.text)).toContain("This list is not complete. SchemeServe also sent 2 answers with no question name, and Assist did not read them.");
+    expect(noteOf(outcome.text)).not.toContain("the whole list");
+  });
+
   it("fails when Assist did not read the answers", async () => {
     expect(await read({}, withCase({ answers: { ok: false, text: "Made-up reason." } }))).toMatchObject({ state: "failed", line: "Assist did not read the answers of the case." });
   });
