@@ -25,7 +25,6 @@ const TEXT = {
 const REASON_TEXT: Readonly<Record<Exclude<ApartAnswer["reason"], "proof">, string>> = {
   typed: "You typed this answer, so Assist did not send it to the model.",
   "not-mapped": "The model call for its page failed.",
-  "equal-row": "The table has two equal rows, so Assist cannot tell which one the ingestion gives.",
   "row-place": "Assist cannot tell the place of this row in the document. This row, or a row before it, failed the check.",
   "not-in-set": "The question set of the ingestion does not have this question.",
 };
@@ -82,13 +81,18 @@ const inState = ({ answers }: AnswerComparison, state: ComparedAnswer["state"]) 
 
 function summaryOf(comparison: Score["comparison"]): { text: string; isGood: boolean } {
   if (comparison === null) return { text: TEXT.waiting, isGood: true };
-  if (comparison === "none") return { text: TEXT.none, isGood: true };
-  const { answers, extras } = comparison;
+  if (comparison === "none") return { text: TEXT.none, isGood: false };
+  const { answers, apart, extras } = comparison;
   const [right, wrong, missing] = [inState(comparison, "right"), inState(comparison, "wrong"), inState(comparison, "missing")];
   // A right answer is not in the request when its question is not in play, or when the review asks the person first.
   const unsent = right.filter(({ given }) => given.every(({ isSent }) => !isSent)).length;
   const counts = `${right.length} of ${plural(answers.length, "answer", "answers")} right, ${wrong.length} wrong, ${missing.length} missing. ${plural(extras.length, "extra answer", "extra answers")}.`;
-  return { text: unsent === 0 ? counts : `${counts} ${plural(unsent, "right answer is", "right answers are")} not in the request.`, isGood: extras.length + wrong.length + missing.length + unsent === 0 };
+  const notes = [
+    ...(unsent > 0 ? [`${plural(unsent, "right answer is", "right answers are")} not in the request.`] : []),
+    ...(apart.length > 0 ? [`${plural(apart.length, "answer does", "answers do")} not count.`] : []),
+  ];
+  // A result with no answer that counts proves nothing, so it is not good.
+  return { text: [counts, ...notes].join(" "), isGood: right.length > 0 && extras.length + wrong.length + missing.length + unsent === 0 };
 }
 
 function Comparison({ comparison }: { comparison: AnswerComparison }) {

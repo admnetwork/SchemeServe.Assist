@@ -164,9 +164,9 @@ export type ComparedAnswer = Compared & { state: "right" | "wrong" | "missing"; 
 // - typed: a person typed the answer, so the text for the model does not have it.
 // - not-mapped: the model call for its page failed.
 // - not-in-set: the question set of the ingestion does not have the question.
-// - equal-row: the table has two equal rows, so nobody can tell which one the ingestion gives.
 // - row-place: the place of the row in the document is not certain, because the row, or a row before it, failed the proof.
-export type ApartAnswer = Compared & { reason: "proof" | "typed" | "not-mapped" | "not-in-set" | "equal-row" | "row-place"; proof: ProofState | null };
+//   The place of the only row of a table is always certain.
+export type ApartAnswer = Compared & { reason: "proof" | "typed" | "not-mapped" | "not-in-set" | "row-place"; proof: ProofState | null };
 
 // An answer of the ingestion that no answer of the document gives. isInDocument: its quote has a text of the document that no
 // answer gives, so the document is wrong too.
@@ -215,8 +215,8 @@ function statedTexts(blocks: readonly SectionBlock[]): Map<string, string> {
 type RowPlaces = {
   // The row of the document for each row of the answers, from 0, by rowKeyOf.
   rows: ReadonlyMap<string, { place: number; number: number }>;
-  // The rows whose answers do not count, by rowKeyOf.
-  uncertain: ReadonlyMap<string, "equal-row" | "row-place">;
+  // The rows whose place is not certain, by rowKeyOf.
+  uncertain: ReadonlySet<string>;
 };
 
 const rowKeyOf = ({ target: { destination } }: SubmissionItem) => (destination.kind === "cell" ? `${fold(destination.table)}#${destination.row}` : null);
@@ -238,19 +238,18 @@ function rowPlaces(document: Presentation, states: ReadonlyMap<string, ProofStat
   }
 
   const rows = new Map<string, { place: number; number: number }>();
-  const uncertain = new Map<string, "equal-row" | "row-place">();
+  const uncertain = new Set<string>();
   for (const table of tables.values()) {
     const firstOf = (items: readonly SubmissionItem[]) => Math.min(...items.map(({ id }) => at.get(id) ?? Infinity));
-    const textOf = (items: readonly SubmissionItem[]) => JSON.stringify(items.map(({ target: { destination, value } }) => [destination.kind === "cell" ? fold(destination.column) : "", mapValue(value, fold)]).sort());
     // A row that is not in the text comes last.
-    const placed = [...table].map(([key, items]) => ({ key, items, first: firstOf(items), text: textOf(items) })).sort((a, b) => (a.first === b.first ? 0 : a.first - b.first));
-    // After a place where the text does not show the row, each later place can be another one.
+    const placed = [...table].map(([key, items]) => ({ key, items, first: firstOf(items) })).sort((a, b) => (a.first === b.first ? 0 : a.first - b.first));
+    // After a place where the text does not show the row, each later place can be another one. A table with one row has one
+    // place only. Two equal rows need no rule, because both places expect the same values.
     let isLost = false;
-    placed.forEach(({ key, items, text }, place) => {
+    placed.forEach(({ key, items }, place) => {
       rows.set(key, { place, number: items[0]!.row?.number ?? place + 1 });
       isLost ||= items.some(({ id }) => states.get(id) === "row");
-      if (isLost || items.some(({ id }) => states.get(id) !== "held")) uncertain.set(key, "row-place");
-      else if (placed.filter((other) => other.text === text).length > 1) uncertain.set(key, "equal-row");
+      if (placed.length > 1 && (isLost || items.some(({ id }) => states.get(id) !== "held"))) uncertain.add(key);
     });
   }
   return { rows, uncertain };
@@ -283,7 +282,7 @@ export function compareAnswers(document: Presentation, checked: CheckedMapping, 
     .map((item) => {
       const rowKey = rowKeyOf(item);
       const { destination } = item.target;
-      return { ...item, place: (rowKey !== null && uncertain.get(rowKey)) || null, target: { ...item.target, destination: rowKey !== null && destination.kind === "cell" ? { ...destination, row: rows.get(rowKey)!.place } : destination } };
+      return { ...item, place: rowKey !== null && uncertain.has(rowKey) ? ("row-place" as const) : null, target: { ...item.target, destination: rowKey !== null && destination.kind === "cell" ? { ...destination, row: rows.get(rowKey)!.place } : destination } };
     });
   const keyOf = (item: SubmissionItem) => destinationKey(item.target.destination, aliases);
   const numbers = new Set(items.filter(({ kind }) => kind === "number").map(keyOf));

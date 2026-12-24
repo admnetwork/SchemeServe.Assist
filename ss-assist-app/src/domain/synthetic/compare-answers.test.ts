@@ -184,7 +184,7 @@ describe("compareAnswers", () => {
       const right = compare(documentOfRows(rows), read(rows));
       expect(right.answers.map(({ state }) => state)).toEqual(Array(6).fill("right"));
       expect([right.apart, right.extras]).toEqual([[], []]);
-      const wrong = compare(documentOfRows([STORM, { ...STORM, number: 1 }]), [
+      const wrong = compare(documentOfRows([{ ...STORM, number: 1 }, STORM]), [
         { quote: "Cause: Storm", value: "Theft", to: cause(0) },
         { quote: "Amount: 900", value: "1", to: amount(0) },
         { quote: "Amount: 900", value: "2", to: amount(1) },
