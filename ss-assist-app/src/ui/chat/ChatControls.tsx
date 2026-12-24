@@ -4,7 +4,7 @@ import type { ChatOffer } from "./useChat";
 // The controls of the chat in the composer (slice 13 Task 10): Stop, the offer after a turn that stopped early, and New
 // conversation.
 
-export const CHAT_NOTE = "The chat reads and writes nothing. Only a Confirm button writes.";
+export const CHAT_NOTE = "The chat only reads. Only a Confirm button writes.";
 
 export type ChatControl = {
   busy: boolean;
