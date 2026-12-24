@@ -115,6 +115,34 @@ describe("reachOutcome", () => {
     expect(given.pauses()).toBeGreaterThanOrEqual(result.tries - 1);
   });
 
+  it("gives the control back inside a plan for many rules, and stops there", async () => {
+    // The clock of this test is the work: one unit for each read of the conditions of a rule.
+    let work = 0;
+    const counted = Array.from({ length: 60 }, (_, index) => {
+      const rule = schemeRule(index + 1, [formulaIs(`[BuildingSum_Value] > ${index}`)], [REFER]);
+      const { conditions } = rule;
+      return Object.defineProperty(rule, "conditions", { enumerable: true, get: () => ((work += 1), conditions) });
+    });
+    let last = 0;
+    let longest = 0;
+    let pauses = 0;
+    const paused = async () => {
+      longest = Math.max(longest, work - last);
+      pauses += 1;
+      last = work;
+    };
+    const given = setup(counted, { scenario: makeScenario({ outcome: { kind: "clean" } }) });
+    await reachOutcome(given, { now: () => work, pause: paused, stopped: () => false }, { ms: Infinity, tries: 2 });
+    const whole = pauses;
+    // One try reads the conditions of each rule some times, and a try cannot stop inside.
+    expect(longest).toBeLessThan(60 * 8);
+    // A stop at a pause inside the plan ends the search at the first try.
+    work = last = pauses = 0;
+    const stopped = await reachOutcome(given, { now: () => work, pause: paused, stopped: () => pauses >= 2 }, { ms: Infinity });
+    expect(whole).toBeGreaterThan(2);
+    expect(stopped).toMatchObject({ stop: "stopped", tries: 1 });
+  });
+
   it("does not say that a set is clean when a rule that can refer is not evaluated", async () => {
     const matrix = schemeRule(8, [formulaIs("[BuildingSum_Cover] > 10")], [REFER]);
     const result = await reach([matrix], { kind: "clean" });
