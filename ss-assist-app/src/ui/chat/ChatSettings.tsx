@@ -28,7 +28,7 @@ const TEXT = {
     "In each text, it finds an email, a UK postcode, a phone number, and a National Insurance number by the usual form.",
     "It can miss a short form, a wrong spelling, and a name that is a common word in small letters. It can miss a part of a firm name in small letters.",
     "The chat cannot read a submission with this choice, because code cannot hide the data of a whole document yet.",
-    "In a case, the chat does not get an answer whose question is not in the Published question set.",
+    "In a case, the chat does not get an answer whose question is not in the Published question set, apart from a yes, a no, or a short number.",
     "In a case or a submission, code holds back each password, access code, and bank or card number that it recognizes, with each choice. It does not do so in the text that you type.",
     "An answer can be less exact. A word of the scheme that is the same as a hidden value gets a label too, for example a town.",
     "A change to this choice covers the whole conversation from the next message. Assist cannot take back what the model already got.",

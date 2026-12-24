@@ -60,7 +60,7 @@ export function withheldType(kind: ItemKind, name: string | null, typeId?: numbe
 // After Basic, a header has one encoded word of base64. A normal word stays, because "Basic cover" is a usual answer.
 const isEncoded = (word: string): boolean => /^[\w+/=-]{8,}$/.test(word) && !/^(?:[A-Z]?[a-z-]+|[A-Z-]+)$/.test(word);
 const isAuthorisationValue = (text: string): boolean => {
-  const [, scheme, word] = /^\s*["']?\s*(basic|bearer)\s+([^\s"',;]+)/i.exec(text) ?? [];
+  const [, scheme, word] = /^\s*(?:["']\s*)?(basic|bearer)\s+([^\s"',;]+)/i.exec(text) ?? [];
   return scheme !== undefined && word !== undefined && (scheme.toLowerCase() === "bearer" || isEncoded(word));
 };
 const holdsSecret = (formula: string): boolean =>
@@ -189,13 +189,17 @@ const SECRET = SECRET_QUESTION.source;
 const ACCESS = String.raw`memorable[ _-]?(?:word|information|info|place|name|date)|security[ _-]?(?:answer|question|word|code)|(?:alarm|access|entry|door|gate|safe|key ?pad|key ?safe|unlock|disarm)[ _-]?(?:pin|code|combination)|(?<![a-z])pin(?:[ _-]?(?:code|number|no))?(?![a-z])`;
 const SECRET_LABEL = new RegExp(`${SECRET}|${ACCESS}`, "i");
 const NUMBER_WORD = "[ _-]?(?:number|num|no)(?![a-z])";
-const ACCOUNT = String.raw`(?<![a-z])(?:a\/c|acct?|account)(?![a-z])`;
+// "Paid on account" is a premium fact.
+const ACCOUNT = String.raw`(?<![a-z])(?<!(?<![a-z])on[ _-])(?:a\/c|acct?|account)(?![a-z])`;
 // The number after or under one of these labels is a bank or card number.
 const NUMBER_LABEL = String.raw`sort[ _-]?code|(?:a\/c|acct?|account|(?<!dis)card)${NUMBER_WORD}|card[ _-]?security[ _-]?code|(?<![a-z])iban(?![a-z])|(?<![a-z])cv[vc]2?(?![a-z])`;
 // These need a number with the length of a bank number too. "Bank account: opened in 2019" is no secret.
 const BANK_LABEL = String.raw`bank[ ._-]?(?:account|acct?|details)|${ACCOUNT}`;
 const NUMBER_NAME = new RegExp(NUMBER_LABEL, "i");
 const BANK_NAME = new RegExp(BANK_LABEL, "i");
+// The number of "Account manager phone" is a phone number.
+const OF_PERSON = /phone|manager/i;
+const isBankName = (name: string): boolean => BANK_NAME.test(name) && !OF_PERSON.test(name);
 // "ClientIBAN", "ClientIban", and "BankAcNo": a word starts with a capital letter after a small one.
 const isNumberName = (name: string): boolean => NUMBER_NAME.test(name) || /[a-z]I(?:BAN|ban)(?![a-z])|(?:^|[a-z])Ac(?:c|ct)?(?:No|Num|Number)(?![a-z])/.test(name);
 const CARD_NAME = /(?:credit|debit|bank|payment)[ _-]?card/i;
@@ -203,6 +207,9 @@ const CARD_NAME = /(?:credit|debit|bank|payment)[ _-]?card/i;
 const IBAN = String.raw`[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?(?![A-Z0-9])`;
 const NUMBER = String.raw`\d(?:[ -]*\d)*`;
 const digitsOf = (text: string): number => text.replace(/\D/g, "").length;
+// "2019-01-20" and "20-01-2019". They have the length of a bank number.
+const isDate = (value: string): boolean => /^(?:(?:19|20)\d{2}[ -](?:0?\d|1[0-2])[ -][0-3]?\d|[0-3]?\d[ -](?:0?\d|1[0-2])[ -](?:19|20)\d{2})$/.test(value.trim());
+const isBankNumber = (value: string): boolean => digitsOf(value) >= 6 && !isDate(value);
 // A yes or a no at the start, with no code after it.
 const isYesNo = (value: string): boolean => /^\s*(?:$|(?:yes|no|true|false|none|n\/a|not applicable)(?=$|[\s.,;])[^\d]*$)/i.test(value);
 
@@ -251,21 +258,38 @@ function holdCards(text: string): string {
 const AFTER_NUMBER_LABEL = new RegExp(String.raw`(${NUMBER_LABEL})([^\d\n]{0,20}?)(${IBAN}|${NUMBER})`, "gi");
 const AFTER_BANK_LABEL = new RegExp(String.raw`(${BANK_LABEL})([^\d\n£$€]{0,20}?)(${IBAN}|${NUMBER})`, "gi");
 const AFTER_SECRET_LABEL = new RegExp(String.raw`^(.*?(?:${SECRET}|${ACCESS})[^:=|]{0,40}?[:=|]\s*)(\S.*)$`, "i");
+// "The alarm code is 4821" and "PIN 482199".
+const CODE_IS = new RegExp(String.raw`((?:${ACCESS})["']?\s{1,5}(?:is\s{1,5})?["']?)\d{4,8}(?!\d|[-/]\d{1,2}[-/]\d)`, "gi");
+// A sort code and an account number that belong together: "SC: 12-34-56 AC: 12345678" and "Account 12345678 / 12-34-56".
+const PAIR_NUMBER = String.raw`\d(?:[ -]?\d){5,9}(?!\d)`;
+const PAIR = new RegExp(
+  String.raw`((?:${NUMBER_LABEL}|${BANK_LABEL})[^\d\n£$€]{0,20}?|(?<![a-z])(?:sort|s\/?c)[ :.]{1,3})(${PAIR_NUMBER})(?=[ -]*[^\s\d-])([^\w\n£$€]{1,8}(?:(?:a\/?c|acct?|account|sort[ _-]?code|sort|s\/?c|number|num|no)[^\w\n£$€]{1,6}){0,3})(${PAIR_NUMBER})`,
+  "gi",
+);
+const isSortCode = (value: string): boolean => /^\d{2}[ -]?\d{2}[ -]?\d{2}$/.test(value);
 const SECRET_IS = new RegExp(String.raw`((?:${SECRET}|${ACCESS})\s+(?:is\s+)?["']?)([^\s"',;]{5,})`, "gi");
 // "Sort 12-34-56" and "s/c 12-34-56".
 const SHORT_SORT_CODE = /(?<![a-z])(sort|s\/?c)([ :.]{1,3})\d{2}[ -]\d{2}[ -]\d{2}(?!\d)/gi;
 const HEADER_VALUE = /(authori[sz]ation\s*[:=]\s*)(?:basic|bearer)\s+\S.*$/i;
 const TOKEN_VALUE = /\b(basic|bearer)(\s+)([^\s"',;]+)/gi;
 
-const holdNumber = (all: string, label: string, gap: string, value: string): string => (digitsOf(value) >= 3 ? `${label}${gap}${HELD}` : all);
-const holdBankNumber = (all: string, label: string, gap: string, value: string): string => (digitsOf(value) >= 6 ? `${label}${gap}${HELD}` : all);
+const holdNumber = (all: string, label: string, gap: string, value: string): string => (digitsOf(value) >= 3 && !isDate(value) ? `${label}${gap}${HELD}` : all);
+const holdBankNumber = (all: string, label: string, gap: string, value: string): string => (isBankNumber(value) && !OF_PERSON.test(gap) ? `${label}${gap}${HELD}` : all);
+const holdPair = (all: string, before: string, first: string, between: string, second: string): string =>
+  (isSortCode(first) || isSortCode(second)) && !isDate(first) && !isDate(second) ? `${before}${HELD}${between}${HELD}` : all;
 
 // One line with a mark in the place of each secret that has its label on the same line.
 function safeLine(line: string): string {
-  const next = holdCards(line).replace(HEADER_VALUE, `$1${HELD}`).replace(AFTER_NUMBER_LABEL, holdNumber).replace(AFTER_BANK_LABEL, holdBankNumber).replace(SHORT_SORT_CODE, `$1$2${HELD}`);
+  const next = holdCards(line)
+    .replace(HEADER_VALUE, `$1${HELD}`)
+    .replace(PAIR, holdPair)
+    .replace(AFTER_NUMBER_LABEL, holdNumber)
+    .replace(AFTER_BANK_LABEL, holdBankNumber)
+    .replace(SHORT_SORT_CODE, `$1$2${HELD}`)
+    .replace(CODE_IS, `$1${HELD}`);
   const [, start, value] = AFTER_SECRET_LABEL.exec(next) ?? [];
   // The words between the start of the sentence, or the cell before, and the mark after the label.
-  const label = start?.replace(/\s*[:=|]\s*$/, "").split(/[|;.]\s*/).at(-1) ?? "";
+  const label = start?.trimEnd().replace(/[:=|]$/, "").trimEnd().split(/[|;.]\s*/).at(-1) ?? "";
   const plain = value?.replace(/[|*]/g, "").trim() ?? "";
   const held = value !== undefined && value !== HELD && isSecretValue(label, plain) && !isPlainWord(plain, label) ? `${start}${HELD}` : next;
   return held
@@ -280,16 +304,17 @@ const isPlainWord = (value: string, label: string): boolean => isPlain(value) &&
 type Heads = Readonly<{ secret: boolean; bank: boolean; short: boolean; once: boolean; columns?: readonly number[] }>;
 
 const cellsOf = (line: string): string[] => line.trim().replace(/^\||\|$/g, "").split("|");
-const SEPARATOR = /^\s*\|?[\s:|-]*-{2,}[\s:|-]*$/;
+// Two tests, because one expression for both takes a very long time on a long line of dashes.
+const isSeparator = (line: string): boolean => /^[\s:|-]+$/.test(line) && line.includes("--");
 
 // The labels of a line whose values are on the next lines: a label alone, or the heads of columns. Undefined for each other line.
 function headsOf(line: string, after: string | undefined): Heads | undefined {
   const text = line.trim();
   if (/\d/.test(text.replace(/cv[vc]2/gi, "")) || text.length > 200) return undefined;
-  if (text.includes("|") && after !== undefined && SEPARATOR.test(after)) {
+  if (text.includes("|") && after !== undefined && isSeparator(after)) {
     const cells = cellsOf(text);
     const columns = cells.flatMap((cell, index) => (SECRET_LABEL.test(cell) && !isAbout(cell.trim()) ? [index] : []));
-    const bank = isNumberName(text) || BANK_NAME.test(text);
+    const bank = isNumberName(text) || isBankName(text);
     return columns.length > 0 || bank ? { secret: false, bank, short: isNumberName(text), once: false, columns } : undefined;
   }
   // "Password: hunter-two" has its value on the same line.
@@ -297,7 +322,7 @@ function headsOf(line: string, after: string | undefined): Heads | undefined {
   const words = text.split(/\s+/).length;
   const isHead = /[:=]$/.test(text) || words <= 3 || (words <= 12 && /\t| {2,}|[,/]/.test(text));
   if (!isHead) return undefined;
-  const heads = { secret: SECRET_LABEL.test(text) && !isAbout(text), bank: isNumberName(text) || BANK_NAME.test(text), short: isNumberName(text), once: !/\t| {2,}/.test(text) };
+  const heads = { secret: SECRET_LABEL.test(text) && !isAbout(text), bank: isNumberName(text) || isBankName(text), short: isNumberName(text), once: !/\t| {2,}/.test(text) };
   return heads.secret || heads.bank ? heads : undefined;
 }
 
@@ -322,7 +347,7 @@ export function safeLines(lines: readonly string[]): { lines: string[]; held: nu
   let held = 0;
   let heads: Heads | undefined;
   const safe = lines.map((line, index) => {
-    if (line.trim() === "" || SEPARATOR.test(line)) return line;
+    if (line.trim() === "" || isSeparator(line)) return line;
     const own = headsOf(line, lines[index + 1]);
     if (own) {
       heads = own;
@@ -347,7 +372,7 @@ export function safeAnswer(name: string, text: string | null, value: string, isC
   const names = [name, text ?? ""];
   const has = (test: (part: string) => boolean) => names.some(test);
   if (has(isNumberName) && /\d/.test(value) && !names.some((part) => /^\s*number of\b/i.test(part))) return null;
-  if (has((part) => BANK_NAME.test(part)) && (value.match(new RegExp(`${IBAN}|${NUMBER}`, "gi")) ?? []).some((found) => digitsOf(found) >= 6)) return null;
+  if (has(isBankName) && (value.match(new RegExp(`${IBAN}|${NUMBER}`, "gi")) ?? []).some(isBankNumber)) return null;
   if (has((part) => CARD_NAME.test(part)) && (value.match(new RegExp(NUMBER, "g")) ?? []).some((found) => digitsOf(found) >= 12)) return null;
   // A question that only speaks about a secret does so in its name or in its text.
   if (has((part) => SECRET_LABEL.test(part)) && isSecretValue(names.find(isAbout) ?? name, value)) return null;
