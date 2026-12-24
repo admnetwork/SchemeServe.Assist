@@ -51,6 +51,13 @@ describe("the imports of the chat tools", () => {
     ["a direct call", "export const run = (api: any) => api.post('/schemes/', {});"],
     ["a member by its text", "export const run = (api: any) => api['patch']('/rules/1');"],
     ["a member by its name", "export const run = ({ delete: remove }: any) => remove('/rules/1');"],
+    ["a member by a computed name", 'export const run = (api: any) => { const { ["post"]: send } = api; return send; };'],
+    ["a member in an assignment", "export const run = (api: any) => { let send; ({ post: send } = api); return send; };"],
+    ["a member in an assignment, by a computed name", 'export const run = (api: any) => { let send; ({ ["post"]: send } = api); return send; };'],
+    ["a member in an assignment, by its short form", "export const run = (api: any) => { let patch; ({ patch } = api); return patch; };"],
+    ["a member in an assignment, with a default value", "export const run = (api: any) => { let post; ({ post = null } = api); return post; };"],
+    ["a member in an assignment inside an assignment", "export const run = (x: any) => { let send; ({ api: { post: send } } = x); return send; };"],
+    ["a member in a loop", "export const run = (list: any[]) => { let send; for ({ post: send } of list) send(); };"],
     ["fetch", 'export const run = () => fetch("https://example.invalid");'],
     ["fetch of the global object", 'export const run = () => globalThis.fetch("https://example.invalid");'],
     ["a file that does not exist", 'import { x } from "./absent"; export const run = x;'],
@@ -70,6 +77,8 @@ describe("the imports of the chat tools", () => {
   it.each([
     ["a read in a file that also writes", 'import { getScheme } from "../../../client/schemes"; export const run = getScheme;'],
     ["a type of the full client", 'import type { ApiClient } from "../../../client/api"; export const run = (api: ApiClient) => api.get("/schemes/1");'],
+    ["an object with a member that refuses", "export const run = (refuse: any) => { let api; api = { post: refuse, ['patch']: refuse }; return api; };"],
+    ["a member with a name that is not a literal", "export const run = (record: any, key: string) => record[key];"],
     ["a word in a text", 'export const run = () => "post and fetch";'],
   ])("the walk accepts %s", (_label, source) => {
     expect(reachOf(source)).toEqual([]);
