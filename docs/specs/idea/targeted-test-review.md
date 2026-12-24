@@ -51,15 +51,20 @@ The finder cannot see a mock that is the only thing tested, or an important beha
 | Date | List | Places read | Gaps in the tests | Faults in the product |
 |---|---|---|---|---|
 | 2026-12-24 | `computed-expected`, batch 1 | 42 | 9 | 0 |
+| 2026-12-24 | `computed-table` and part of `loop-no-count`, by two automatic guards | all test files | 18 | 0 |
 
 A gap is a place where a break of the product function passed each related test. Batch 1 covered the writes, ids, ratings, usage figures, and refusal messages. Its gaps were the key of a rating strip, the codes of the import reasons, and the check of an answer against another section. The other six were refusal messages of a quote request. Each one now has a literal expected value, and each break now fails a test.
 
 The other 33 places were safe, and 26 of them have a break of the source as proof. The places of this list that nobody read are mostly in the evaluation tools and the prompt tests, where this pattern is normal. So the next list is `computed-table`.
 
+The second row is not a review of places. Two guards now run in each unit test (`docs/testing-patterns.md`, "Tests that check nothing"). No table was empty by mistake. 18 tests ran no assertion, and each one now has one. Eight of them could check nothing without a sign. They cover the public addresses of the API Worker, secrets in the console, browser storage, and the model rates. The other ten had a lookup that fails when the text is absent, so they were safe.
+
+The guards close the `computed-table` list. They do not close `loop-no-count`: a test with one other assertion passes, also when its loop runs zero times.
+
 ## What to do next
 
 1. **Make the tests faster**. Part of this is complete (2026-12-24). See [Faster UI tests](../../testing-patterns.md#faster-ui-tests). What remains is to profile the 20 slowest UI files again.
-2. **Read the lists that can hide an error**. Start with `computed-expected`, `computed-table`, and `loop-no-count`. Read only the test and the function that it tests.
+2. **Read the lists that can hide an error**. Start with `loop-no-count`. Read only the test and the function that it tests.
 3. **Break the source for each priority rule that has no such proof yet**. Start with tokens, browser storage, and the rule that the Worker never calls SchemeServe. The review has the table of rules.
 4. **Take a small random sample of the files that nobody read**. Read 5 files of each large folder in full, and break the source once for each file. The result shows if the lists miss a kind of fault.
 5. **Tidy the tests of low value**. Merge `prompt-sentence` and `constant-copy` into tables. This has the lowest priority, because it saves almost no time.
