@@ -174,16 +174,16 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** The import entry, the build entry, the rating step, and the endorsement load read `readOnly`. A final search finds each live check that is left. Update `docs/security-checklist.md` if it names the old rule.
 
 **Acceptance criteria:**
-- [ ] With a cookie session on live, the import, the build, and the endorsement load show. With an own session on live, they do not.
-- [ ] A test reads the source files and fails on a new comparison with `"live"` outside a short list of allowed files.
-- [ ] The `Confirm` buttons of the import and of the endorsement load show the live text. They do not use `ConfirmBox`, so they need it separately.
-- [ ] Each caller of `validateProposal` gives the session, and `NO_STEPS_WITHOUT_SESSION` is gone.
-- [ ] The allowed files of the source test include `IngestColumn.tsx`. It hides the sample submission on live, because each check there saves a copy.
+- [x] With a cookie session on live, the import, the build, and the endorsement load show. With an own session on live, they do not.
+- [x] A test reads the source files and fails on a new comparison with `"live"` outside a short list of allowed files.
+- [x] The `Confirm` buttons of the import and of the endorsement load show the live text. They do not use `ConfirmBox`, so they need it separately.
+- [x] Each caller of `validateProposal` gives the session, and `NO_STEPS_WITHOUT_SESSION` is gone.
+- [x] The allowed files of the source test include `IngestColumn.tsx`. It hides the sample submission on live, because each check there saves a copy.
 
 **Verification:**
-- [ ] The tests of each changed file cover both sessions.
-- [ ] `pnpm e2e` passes.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] The tests of each changed file cover both sessions.
+- [x] `pnpm e2e` passes.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 1, Task 2, Task 3
 
