@@ -217,7 +217,7 @@ function platformCode(reply: ActReply | null): number | undefined {
 }
 
 // The failure of an act reply that is not a readable mapping, with the Workers AI code when the route gave one.
-function failureOf(reply: ActReply | null, durationMs: number): UnitFailure {
+export function failureOf(reply: ActReply | null, durationMs: number): UnitFailure {
   const code = platformCode(reply);
   return code === undefined ? { kind: failureKind(reply), durationMs } : { kind: failureKind(reply), durationMs, code };
 }

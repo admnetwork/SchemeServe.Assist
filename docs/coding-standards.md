@@ -14,7 +14,7 @@ These standards apply to all code in this project unless the team has explicitly
 
 ## Why this exists
 
-This document defines a shared baseline so codebases don't diverge over time, making collaboration and movement between projects harder. These standards are not intended to enforce purity at the expense of delivery speed — they exist to promote consistency and predictability while allowing pragmatic decisions when needed.
+This document defines a shared baseline so codebases don't diverge over time, making collaboration and movement between projects harder. These standards are not intended to enforce purity at the expense of delivery speed. They exist to promote consistency and predictability while allowing pragmatic decisions when needed.
 
 ## Rule Levels
 
@@ -99,7 +99,8 @@ The project is TypeScript in `ss-assist-app/`. The rules below come from the sli
   * Exception: a save issue holds Core's validation message for scheme configuration. The UI renders it as plain text only, and no log gets it. See `SaveIssue` in `src/client/question-sets.ts`.
   * Exception: an invalid question of the validation check holds Core's validation text. The UI shows it as plain text only. No log and no storage gets it. See `InvalidQuestion.message` in `src/domain/quote/dry-run.ts` and `Decision.coreMessage` in `src/domain/ingest/resolve.ts`.
   * Exception: the reason of a duplicate change is model text. Part 2 of a scheme-edit proposal shows it under the label "Assist says", so the person knows that the model wrote it. The UI renders it as plain text only, and no log gets it. See `AssistSays` in `src/ui/SchemeEditParts.tsx` and `PlainEdit` in `src/ui/scheme-edit-proposal.ts`.
-  * Exception: the reason of a change problem holds identifiers from the parsed change of the model, such as a form name, a page id, an option key, a risk group name, or an insurer name. It holds no question text, option value, or reason text of the model. It shows at most 80 characters of each identifier, with a mark when it cuts one. The UI renders it as plain text only, and no log gets it. See `problemText` in `src/ui/change-problems.ts`.
+  * Exception: the reason of a change problem holds identifiers from the parsed change of the model. Examples are a form name, a page id, an option key, a risk group name, and an insurer name. It holds no question text, option value, or reason text of the model. It shows at most 80 characters of each identifier, with a mark when it cuts one. The UI renders it as plain text only, and no log gets it. See `problemText` in `src/ui/change-problems.ts`.
+  * Exception: a specification build shows two reasons that are model text. One says why a section is on no page. The other says why the model did not build a part of a section. The UI shows them under the label "Assist says", as plain text only, and no log gets them. See `src/ui/build/SpecPlan.tsx` and `src/ui/build/SpecBuild.tsx`.
 
 **May**
 
@@ -187,7 +188,7 @@ If bending a rule becomes common or broadly useful, it may indicate that the sta
 
 These standards apply primarily to new code and to areas of the codebase that are actively being developed.
 
-Pre-existing code may continue to follow older patterns and conventions where changing them would be risky, time-consuming, or out of proportion to the work being done.
+Pre-existing code may continue to follow older patterns and conventions. This applies where changing them would be risky, time-consuming, or out of proportion to the work being done.
 
 **When working in existing code:**
 
@@ -198,7 +199,7 @@ Pre-existing code may continue to follow older patterns and conventions where ch
 **If time and context allow, pre-existing code should be updated to follow current standards, particularly when:**
 
 - Touching error handling, data boundaries, or domain modeling.
-- Modifying logic that is already being refactored or extended.
+- Changing logic that is already being refactored or extended.
 - Improving test coverage or fixing bugs in areas with known weaknesses.
 
 These updates should be proportional to the task at hand and not block delivery. The intent is gradual convergence over time, not immediate uniformity.

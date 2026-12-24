@@ -1,6 +1,7 @@
 import { useId } from "react";
 import type { ActurisBuild } from "../../domain/build/acturis-build";
 import { checksOf } from "../../domain/build/acturis-result";
+import type { HandOverBuild } from "../../domain/build/hand-over";
 import type { FixedPagesRecord, ReferencePremises } from "../../domain/build/fixed-pages";
 import type { Question, QuestionPage, QuestionSet, TableColumn } from "../../domain/question-set/types";
 import { CheckList, checkSummary } from "../CheckList";
@@ -23,7 +24,8 @@ export const SET_TEXT = {
   premises: ({ multiPage, pageTitle }: ReferencePremises) => `Assist did not copy the product columns and the charges of "${multiPage}" on the page "${pageTitle}". The workbook does not ask them, so add the ones that the product needs in SchemeServe.`,
 } as const;
 
-export function BuiltSetView({ build }: { build: ActurisBuild & { fixedPages?: FixedPagesRecord } }) {
+// noteOf gives a note for a page, by its id.
+export function BuiltSetView({ build, lead = SET_TEXT.lead, noteOf }: { build: HandOverBuild; lead?: string; noteOf?: (pageId: string | null) => string }) {
   const titleId = useId();
   const copied = new Set(build.fixedPages?.pages.map((page) => page.pageId));
   const lookups = lookupNames(build);
@@ -32,12 +34,12 @@ export function BuiltSetView({ build }: { build: ActurisBuild & { fixedPages?: F
       <h2 id={titleId} className="export-card__title">
         {SET_TEXT.title}
       </h2>
-      <p className="compare__note">{SET_TEXT.lead}</p>
+      <p className="compare__note">{lead}</p>
       <ul className="build-list" aria-label="Built pages">
         {build.set.questionPages
           .filter((page) => !copied.has(page.questionPageId ?? ""))
           .map((page) => (
-            <PageItem key={page.questionPageId} page={page} lookups={lookups} />
+            <PageItem key={page.questionPageId} page={page} lookups={lookups} {...(noteOf === undefined ? {} : { note: noteOf(page.questionPageId) })} />
           ))}
       </ul>
       <p className="compare__note">{SET_TEXT.checks}</p>

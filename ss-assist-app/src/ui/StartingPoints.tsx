@@ -55,14 +55,13 @@ const IMPORT_POINT = {
   reads: "Reads the files of an export in the browser",
 } as const;
 
-// The "Build from a source" starting point, slice 11 Task 7. It is the one card for both sources: an Acturis workbook,
-// and later a written specification (Task 22). It shows after "Change a scheme", and only with onBuild, with the rule of
+// The "Build from a source" starting point, slice 11 Task 7. It is the one card for both sources: an Acturis workbook
+// and a written specification (Task 22). It shows after "Change a scheme", and only with onBuild, with the rule of
 // the import point: no scheme open, dev, labs, and beta. It never shows on live.
 const BUILD_POINT = {
   title: "Build from a source",
-  example: "Drop an Acturis workbook. Starts with no scheme open. Dev, labs and beta only.",
-  reads: "Reads the workbook in the browser",
-  later: "Assist only reads an Acturis workbook now. The build of a scheme, and a written specification, come in a later slice.",
+  example: "Drop an Acturis workbook or a written specification. Starts with no scheme open. Dev, labs and beta only.",
+  reads: "Reads the source, and builds a new question set for review",
 } as const;
 
 // onRules makes the "Update rules" card active. onSubmission makes the "Quote a case from a submission" card active.
@@ -77,7 +76,6 @@ export function StartingPoints({ onRules, onSubmission, onImport, onBuild }: Sta
       <span className="starting-point__title">{BUILD_POINT.title}</span>
       <span className="starting-point__example">{BUILD_POINT.example}</span>
       <span className="starting-point__reads">{BUILD_POINT.reads}</span>
-      <span className="starting-point__later">{BUILD_POINT.later}</span>
     </button>
   );
   return (

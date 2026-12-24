@@ -20,6 +20,8 @@ export type LoadedReference = ActurisReference & {
   references: Reference[];
   // Each lookup that a copied page uses and the bundle holds, whole.
   lookups: BundleRecord[];
+  // Each lookup that any page uses and the bundle holds, whole. A specification build starts from the whole set.
+  setLookups: BundleRecord[];
   // The insurers of an export with an insurer cut. The bundle then holds these only.
   insurerCut: string[];
 };
@@ -68,7 +70,8 @@ export async function readReferenceBundle(list: readonly LoadedFile[]): Promise<
       exported: { environment: source.environment, questionSetVersion: source.questionSetVersion, readAt: source.readAt },
       scheme: { ...scheme, fields: newSchemeFields(scheme.fields ?? []) },
       references: manifest.references,
-      lookups: usedLookups(parsed.set, records),
+      lookups: usedLookups(selectFixedPages(parsed.set).base, records),
+      setLookups: usedLookups(parsed.set, records),
       insurerCut: manifest.cut.insurers.map(({ name, sourceId }) => name || String(sourceId)),
     },
   };
@@ -100,7 +103,7 @@ function withCoreIds({ body, sourceIds }: BundleRecord): Record<string, unknown>
 }
 
 function usedLookups(set: QuestionSet, records: readonly BundleRecord[]): BundleRecord[] {
-  const used = new Set<SourceId>(questionSetSlots(selectFixedPages(set).base).flatMap((slot) => (slot.idKind === "lookup" ? [slot.sourceId] : [])));
+  const used = new Set<SourceId>(questionSetSlots(set).flatMap((slot) => (slot.idKind === "lookup" ? [slot.sourceId] : [])));
   return [...used].flatMap((sourceId) => {
     const own = records.filter(({ unit }) => unit.kind === "lookup" && unit.sourceId === sourceId);
     if (own.length <= 1) return own;

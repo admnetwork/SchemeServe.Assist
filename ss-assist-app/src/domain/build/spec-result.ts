@@ -1,0 +1,106 @@
+import type { CheckResult } from "../checks/types";
+import type { QuestionSet } from "../question-set/types";
+import { RESERVED_PAGE_IDS } from "../change/one-change";
+import { failReasons, type ImportReason } from "./acturis-result";
+import { coverageOf, type Coverage, type UnitRecord } from "./coverage";
+import type { HandOverBuild } from "./hand-over";
+import type { BuiltItem, SectionState, SpecBuild } from "./spec-build";
+import type { SpecPlan } from "./spec-plan";
+import type { SpecSection } from "./spec-sections";
+import type { TableSettingRecords } from "./spec-table";
+
+// The result of a specification build for the build view (slice 11 Task 22): the state of each section, and the answer to
+// "can the import go on". handOver() in hand-over.ts adds the reasons outside the build, as for an Acturis build.
+//
+// The section ids come from the specification only, so a plan or a build that leaves out a section cannot hide it.
+
+// The reason of the person for each section that the build leaves out, by section id.
+export type LeftOut = Readonly<Record<string, string>>;
+
+export type SpecInput = { sections: readonly SpecSection[]; plan: SpecPlan; build: SpecBuild; leftOut: LeftOut };
+
+export type SpecResult = {
+  build: HandOverBuild;
+  coverage: Coverage;
+  failedChecks: CheckResult[];
+  importState: { canImport: boolean; reasons: ImportReason[] };
+};
+
+const quoted = (titles: readonly string[]) => titles.map((title) => `"${title}"`).join(", ");
+
+export const SPEC_REASON = {
+  failed: (titles: readonly string[]) => `${titles.length === 1 ? "A section" : `${titles.length} sections`} failed: ${quoted(titles)}. Run ${titles.length === 1 ? "it" : "each one"} again, or give a reason not to build it.`,
+  notRun: (titles: readonly string[]) => `Assist did not build ${titles.length === 1 ? "this section" : `these ${titles.length} sections`} yet: ${quoted(titles)}. Go on with the build, or give a reason not to build ${titles.length === 1 ? "it" : "each one"}.`,
+  nothing: "No section gave a question, so the build has only the questions that it started from.",
+  sectionFailed: "The section failed.",
+  sectionNotRun: "Assist did not build this section yet.",
+  fault: "Assist has a fault: the plan and the sections of the specification do not agree. Load the specification again.",
+} as const;
+
+// True for a section that blocks the hand-over until it is built or the person gives a reason.
+export function isOpenSection({ state }: SectionState): boolean {
+  return state === "failed" || state === "not-run";
+}
+
+function recordOf(section: SectionState, leftOut: LeftOut): UnitRecord {
+  const { sectionId: unitId } = section;
+  if (section.state === "built") return { unitId, state: "built" };
+  if (section.state === "not-built") return { unitId, state: "not-built", reason: section.reason };
+  const reason = leftOut[unitId];
+  if (reason !== undefined && reason.trim() !== "") return { unitId, state: "not-built", reason };
+  return { unitId, state: "failed", reason: section.state === "failed" ? SPEC_REASON.sectionFailed : SPEC_REASON.sectionNotRun };
+}
+
+export function specResult({ sections, plan, build, leftOut }: SpecInput): SpecResult {
+  const states = build.pages.flatMap((page) => page.sections);
+  const records = [...states.map((section) => recordOf(section, leftOut)), ...plan.notUsed.map(({ sectionId, reason }): UnitRecord => ({ unitId: sectionId, state: "not-built", reason }))];
+  const coverage = coverageOf(sections.map(({ id }) => id), records);
+  const titleOf = new Map(sections.map(({ id, title }) => [id, title]));
+  const open = (reason: string) => coverage.units.filter((unit) => unit.state === "failed" && unit.reason === reason).map(({ unitId }) => titleOf.get(unitId) ?? unitId);
+  const failed = open(SPEC_REASON.sectionFailed);
+  const notRun = open(SPEC_REASON.sectionNotRun);
+  const isFault = coverage.errors.length > 0 || coverage.counts.failed > failed.length + notRun.length;
+  const { failedChecks, reasons } = failReasons(build.set);
+  const texts = [
+    ...(failed.length === 0 ? [] : [SPEC_REASON.failed(failed)]),
+    ...(notRun.length === 0 ? [] : [SPEC_REASON.notRun(notRun)]),
+    ...(isFault ? [SPEC_REASON.fault] : []),
+    ...(coverage.blocked || coverage.counts.built > 0 ? [] : [SPEC_REASON.nothing]),
+  ];
+  const all: ImportReason[] = [...texts.map((text) => ({ from: "coverage" as const, text })), ...reasons];
+  return { build: { set: build.set, lookups: [] }, coverage, failedChecks, importState: { canImport: all.length === 0, reasons: all } };
+}
+
+export function itemsOf(section: SectionState): BuiltItem[] {
+  return section.state === "built" ? section.items : [];
+}
+
+// What the person must look at after the build:
+// - tables: each new table, and where each of its settings came from.
+// - addedColumns: the columns that a section added to a table of another section, or of the base set (inBase).
+// - emptyPages: each page with no question, without Core's own pages. A section can add a page and then change only another
+//   page.
+export type SpecReview = {
+  tables: ({ sectionId: string; formName: string } & TableSettingRecords)[];
+  addedColumns: { sectionId: string; table: string; columns: string[]; inBase: boolean }[];
+  emptyPages: { pageId: string; title: string }[];
+};
+
+export function specReview(build: SpecBuild, base: QuestionSet): SpecReview {
+  const sections = build.pages.flatMap((page) => page.sections);
+  const inBase = new Set(base.questionPages.flatMap((page) => page.questions.map(({ formName }) => formName)));
+  const tables = sections.flatMap(itemsOf).flatMap((item) => (item.kind === "table" ? [{ sectionId: item.sectionId, formName: item.formName, keyQuestion: item.keyQuestion, linkText: item.linkText, rowLimit: item.rowLimit }] : []));
+  const addedColumns = sections.flatMap((section) => {
+    const items = itemsOf(section);
+    const own = new Set(items.flatMap((item) => (item.kind === "table" ? [item.formName] : [])));
+    const byTable = new Map<string, string[]>();
+    for (const item of items) {
+      if (item.kind === "column" && !own.has(item.formName)) byTable.set(item.formName, [...(byTable.get(item.formName) ?? []), item.column]);
+    }
+    return [...byTable].map(([table, columns]) => ({ sectionId: section.sectionId, table, columns, inBase: inBase.has(table) }));
+  });
+  const emptyPages = build.set.questionPages.flatMap(({ questionPageId, pageTitle, questions }) =>
+    questions.length > 0 || RESERVED_PAGE_IDS.includes(questionPageId ?? "") ? [] : [{ pageId: questionPageId ?? "", title: pageTitle ?? "" }],
+  );
+  return { tables, addedColumns, emptyPages };
+}

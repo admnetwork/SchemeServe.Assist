@@ -1,5 +1,8 @@
 import { isDigitsName, schemeNameFault, startsWithBracket } from "../bundle/scheme-name";
-import type { ActurisResult } from "./acturis-result";
+import type { BuiltFileKind } from "../bundle/types";
+import type { QuestionSet } from "../question-set/types";
+import type { ActurisBuild } from "./acturis-build";
+import type { ImportReason } from "./acturis-result";
 import { FIXED_PAGE_TITLES, type FixedPagesRecord } from "./fixed-pages";
 import { lookupAnswers } from "./lookups";
 import type { LoadedReference } from "./reference-bundle";
@@ -30,9 +33,14 @@ import type { ActurisSource } from "./units";
 // - Two pages with the same title. Core permits them.
 // - A build with no reference scheme. Core saves such a set (NO_REFERENCE in acturis-result.ts).
 // - A lookup. The question works, but SchemeServe refuses a quote in some cases.
+//
+// A specification build (Task 22) uses the same answer. It copies no fixed page: it starts from the whole set of the
+// reference scheme, or from the set of a new scheme. So the notes about the fixed pages do not apply, and the notes say
+// where the build started. A build in progress blocks both actions.
 
 export const HAND_OVER_TEXT = {
   stopped: "The last change stopped the build. Set the last change back first.",
+  running: "The build is in progress. Wait for its end, or stop it.",
   reading: "Assist is still reading the reference bundle. Wait for the result.",
   notActuris: `The reference scheme has none of these pages: ${FIXED_PAGE_TITLES.join(", ")}. So it is not an Acturis scheme that Assist knows. Choose another reference bundle, or remove this one.`,
   lostTrigger: (page: string, name: string) => `A trigger shows or hides the copied page "${page}" by the answer to "${name}", and the new scheme does not have that question. The page then shows or hides on a wrong answer. Change the trigger in the reference scheme, and export it again.`,
@@ -48,6 +56,9 @@ export const HAND_OVER_TEXT = {
   insurerCut: (names: readonly string[]) => `The export of the reference scheme holds only these insurers: ${names.join(", ")}. The new scheme gets no other insurer from it.`,
   noFixedPages: `No reference scheme is loaded, so the new scheme does not get these pages: ${FIXED_PAGE_TITLES.join(", ")}. SchemeServe adds "Cover Details" itself.`,
   noSchemeRecord: "Without a reference scheme, the bundle has no category, no insurer, and no scheme setting. The import asks for the category. Add the insurers in the import proposal.",
+  newSchemeBase: 'No reference scheme is loaded, so the build started from the question set that SchemeServe gives a new scheme. The new scheme keeps its pages: "Client Details", "General Questions", "Cover Details", "Additional Notes", and "Endorsements".',
+  referenceBase: (name: string) => `The build started from the whole question set of the reference scheme "${name}". The new scheme gets each of its pages, questions, triggers, and risk groups.`,
+  questionsOnly: "Assist built pages, questions, options, and tables only. It built no rule, rating, trigger, risk group, endorsement, or document from the specification.",
   lookupLead: (count: number) => `This build has ${count === 1 ? "1 lookup" : `${count} lookups`}. SchemeServe refuses a quote in these cases, also when the question is not required:`,
   lookupEmpty: "A visible question or column on a lookup has no answer. Each unused column of a numbered part is an empty answer. A MultiPage with no row fails too.",
   lookupOther: "The answer is not in the lookup.",
@@ -66,12 +77,26 @@ export type HandOver = {
   lookupWarning?: { lead: string; cases: string[] };
 };
 
-export function handOver({ result, stopped, reading = false, schemeName, reference }: { result: ActurisResult; stopped: boolean; reading?: boolean; schemeName: string; reference?: LoadedReference }): HandOver {
+// The parts of a build that the hand-over needs. An Acturis build and a specification build both have them.
+export type HandOverBuild = { set: QuestionSet; lookups: ActurisBuild["lookups"]; fixedPages?: FixedPagesRecord };
+export type HandOverInput = {
+  result: { build: HandOverBuild; importState: { reasons: readonly ImportReason[] } };
+  stopped: boolean;
+  // True while a specification build makes its calls.
+  running?: boolean;
+  reading?: boolean;
+  schemeName: string;
+  reference?: LoadedReference;
+  fileKind?: BuiltFileKind;
+};
+
+export function handOver({ result, stopped, running = false, reading = false, schemeName, reference, fileKind = "acturis" }: HandOverInput): HandOver {
   const { build, importState } = result;
   const { fixedPages } = build;
   const nameProblem = nameProblemOf(schemeName);
   const reasons = unique([
     ...(stopped ? [HAND_OVER_TEXT.stopped] : []),
+    ...(running ? [HAND_OVER_TEXT.running] : []),
     ...(reading ? [HAND_OVER_TEXT.reading] : []),
     ...(fixedPages?.pages.length === 0 ? [HAND_OVER_TEXT.notActuris] : []),
     ...importState.reasons.map(({ text }) => text),
@@ -84,7 +109,7 @@ export function handOver({ result, stopped, reading = false, schemeName, referen
     canGo: reasons.length === 0,
     reasons,
     ...(nameProblem === undefined ? {} : { nameProblem }),
-    notes: unique(fixedPages === undefined ? [HAND_OVER_TEXT.noFixedPages, HAND_OVER_TEXT.noSchemeRecord] : fixedPageNotes(fixedPages, reference)),
+    notes: unique(fileKind === "specification" ? specificationNotes(reference) : fixedPages === undefined ? [HAND_OVER_TEXT.noFixedPages, HAND_OVER_TEXT.noSchemeRecord] : fixedPageNotes(fixedPages, reference)),
     ...(lookupWarning === undefined ? {} : { lookupWarning }),
   };
 }
@@ -93,18 +118,27 @@ function nameProblemOf(name: string): string | undefined {
   return schemeNameFault(name) ?? (isDigitsName(name) ? HAND_OVER_TEXT.digits : startsWithBracket(name) ? HAND_OVER_TEXT.bracket : undefined);
 }
 
-function fixedPageNotes({ problems, dangling, sameNameTests, sameTitles }: FixedPagesRecord, reference: LoadedReference | undefined): string[] {
+function specificationNotes(reference: LoadedReference | undefined): string[] {
+  const base = reference === undefined ? [HAND_OVER_TEXT.newSchemeBase, HAND_OVER_TEXT.noSchemeRecord] : [HAND_OVER_TEXT.referenceBase(reference.source.schemeName), ...insurerCutNotes(reference)];
+  return [...base, HAND_OVER_TEXT.questionsOnly];
+}
+
+function insurerCutNotes(reference: LoadedReference | undefined): string[] {
   const cut = reference?.insurerCut ?? [];
+  return cut.length === 0 ? [] : [HAND_OVER_TEXT.insurerCut(cut)];
+}
+
+function fixedPageNotes({ problems, dangling, sameNameTests, sameTitles }: FixedPagesRecord, reference: LoadedReference | undefined): string[] {
   return [
     ...problems.map(({ message }) => message),
     ...dangling.filter((item) => !item.inReference).map((item) => (item.place === "page-trigger-test" ? HAND_OVER_TEXT.lostBefore : HAND_OVER_TEXT.brokenBefore)(item.pageTitle, item.name)),
     ...sameNameTests.map((item) => HAND_OVER_TEXT.sameNameTest(item.pageTitle, item.name)),
     ...sameTitles.map(({ title }) => HAND_OVER_TEXT.sameTitle(title)),
-    ...(cut.length === 0 ? [] : [HAND_OVER_TEXT.insurerCut(cut)]),
+    ...insurerCutNotes(reference),
   ];
 }
 
-type Lookups = ActurisResult["build"]["lookups"];
+type Lookups = HandOverBuild["lookups"];
 
 function sameLookups(lookups: Lookups, reference: LoadedReference | undefined): string[] {
   const key = (name: string) => name.trim().toLowerCase();
@@ -128,4 +162,12 @@ function unique(texts: readonly string[]): string[] {
 export function suggestedSchemeName({ cover, units }: ActurisSource): string {
   const found = [cover.productTarget, cover.policyType, units[0]?.partPath[0]].find((name) => (name ?? "").trim() !== "");
   return (found ?? "").trim();
+}
+
+// The name that a specification gives: its first "#" heading, or the file name with no extension. The convert route starts
+// the text of a DOCX with a heading of its own, so only a text file gives its heading.
+export function suggestedSpecName({ file, kind, text }: { file: string; kind: string; text: string }): string {
+  const first = kind === "text" ? (text.split(/\r?\n/).find((line) => line.trim() !== "") ?? "") : "";
+  const heading = /^#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/.exec(first)?.[1]?.replace(/\s+/g, " ").trim();
+  return heading || file.replace(/\.[^.]+$/, "").trim();
 }

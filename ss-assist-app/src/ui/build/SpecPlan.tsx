@@ -1,0 +1,153 @@
+import { useId } from "react";
+import { pageKey, type SpecPlan } from "../../domain/build/spec-plan";
+import { specNameIndex } from "../../domain/build/spec-build";
+import type { SpecSection } from "../../domain/build/spec-sections";
+import type { QuestionSet } from "../../domain/question-set/types";
+import { AssistSays } from "../SchemeEditParts";
+import { plural } from "../text";
+import { Disclosure } from "./choice-parts";
+import { SPEC_READ_TEXT } from "./spec-read";
+import type { SpecSource } from "./useSpecBuild";
+
+// The first steps of a specification build (slice 11 Task 22): the sections of the specification, and the page plan of the
+// model. The person confirms the plan before the first section call. The Confirm starts model calls only.
+
+export const SPEC_PLAN_TEXT = {
+  readTitle: "What the specification holds",
+  sections: (count: number, characters: number) => `${plural(count, "section", "sections")}, ${characters.toLocaleString("en-GB")} characters. Each section is one unit of the build.`,
+  unread: "Assist could not read these pages of the PDF, so the build does not have their text:",
+  makeNote: "The model gets the titles of the sections and the page titles of the base question set. It does not get the text of a section. The plan can take 2 minutes or more.",
+  make: "Make the page plan",
+  again: "Make the plan again",
+  problems: "Assist cannot use the plan, and it built nothing.",
+  title: "Page plan",
+  lead: "The model planned these pages from the section titles. Check that each section is on the correct page. Assist then builds the sections in this order.",
+  newPage: "New page",
+  oldPage: "A page of the base question set",
+  notUsed: "Sections on no page",
+  notUsedLead: "Assist does not build these sections. When a section must be built, make the plan again.",
+  allUsed: "Each section is on a page.",
+  confirm: "Confirm the plan and build",
+  calls: (count: number) => `Assist makes ${plural(count, "model call", "model calls")}, one for each section, one at a time. Most calls take 40 seconds to 2 minutes, and one can take almost 4 minutes.`,
+  confirmNote: "A typed reply never confirms. This button starts model calls only. It writes nothing to SchemeServe.",
+} as const;
+
+export function SpecReadView({ source: { read } }: { source: SpecSource }) {
+  const id = useId();
+  const { sections, text, startOnly, unread } = read;
+  return (
+    <section className="export-card" aria-labelledby={id}>
+      <h2 id={id} className="export-card__title">
+        {SPEC_PLAN_TEXT.readTitle}
+      </h2>
+      <p className="compare__note">{SPEC_PLAN_TEXT.sections(sections.length, text.length)}</p>
+      {startOnly && <p className="banner banner--unknown-outcome">{SPEC_READ_TEXT.startOnly}</p>}
+      {unread.length > 0 && (
+        <div className="error" role="alert">
+          <p>{SPEC_PLAN_TEXT.unread}</p>
+          <ul className="build-limits">
+            {unread.map(({ page, detail }) => (
+              <li key={page}>{`Page ${page}: ${detail}`}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <Disclosure label="the sections">
+        {() => (
+          <ul className="build-list" aria-label="Sections of the specification">
+            {sections.map((section) => (
+              <li key={section.id} className="build-item">
+                <span className="build-item__name">{section.title}</span>
+                <SectionText section={section} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </Disclosure>
+    </section>
+  );
+}
+
+// The words of the specification, so that the person can compare them with the build.
+export function SectionText({ section }: { section: SpecSection }) {
+  return (
+    <Disclosure label="the text" of={section.title}>
+      {() => <p className="spec-text">{section.text}</p>}
+    </Disclosure>
+  );
+}
+
+export function PlanStep({ plan, sections, base, off, onConfirm }: { plan: SpecPlan; sections: readonly SpecSection[]; base: QuestionSet; off: boolean; onConfirm: () => void }) {
+  const id = useId();
+  const byId = new Map(sections.map((section) => [section.id, section]));
+  // The build adds the sections to the page with the same title (sectionPlace in spec-build.ts).
+  const known = new Set(specNameIndex(base).pages.map(({ title }) => pageKey(title)));
+  const calls = plan.pages.reduce((sum, page) => sum + page.sectionIds.length, 0);
+  return (
+    <section className="export-card" aria-labelledby={id}>
+      <h2 id={id} className="export-card__title">
+        {SPEC_PLAN_TEXT.title}
+      </h2>
+      <p className="compare__note">{SPEC_PLAN_TEXT.lead}</p>
+      <ul className="build-list" aria-label="Pages of the plan">
+        {plan.pages.map((page) => (
+          <li key={page.title} className="build-item" aria-label={page.title}>
+            <span className="build-item__name">{page.title}</span>
+            <span className="mapping-row__source">{known.has(pageKey(page.title)) ? SPEC_PLAN_TEXT.oldPage : SPEC_PLAN_TEXT.newPage}</span>
+            <div className="build-open">
+              <ul className="build-limits" aria-label={`Sections of ${page.title}`}>
+                {page.sectionIds.map((sectionId) => (
+                  <li key={sectionId}>{byId.get(sectionId)?.title}</li>
+                ))}
+              </ul>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <NotUsed plan={plan} sections={sections} />
+      <div className="confirm-box">
+        <div className="confirm-box__row">
+          <div className="confirm-box__step">
+            <p className="confirm-box__step-text">{SPEC_PLAN_TEXT.calls(calls)}</p>
+          </div>
+          <button type="button" className="primary-button" disabled={off} onClick={onConfirm}>
+            {SPEC_PLAN_TEXT.confirm}
+          </button>
+        </div>
+        <p className="confirm-box__note">{SPEC_PLAN_TEXT.confirmNote}</p>
+      </div>
+    </section>
+  );
+}
+
+// The sections that no page reads. The plan shows them open, because the person confirms that the build leaves them out.
+// The build shows their count, with the list closed: a specification can have many, and the built sections must stay near.
+export function NotUsed({ plan, sections, closed = false }: { plan: SpecPlan; sections: readonly SpecSection[]; closed?: boolean }) {
+  const byId = new Map(sections.map((section) => [section.id, section]));
+  if (plan.notUsed.length === 0) return <p className="compare__note">{SPEC_PLAN_TEXT.allUsed}</p>;
+  const list = (
+    <ul className="build-list" aria-label={SPEC_PLAN_TEXT.notUsed}>
+      {plan.notUsed.map(({ sectionId, reason }) => {
+        const section = byId.get(sectionId);
+        return (
+          section && (
+            <li key={sectionId} className="build-item" aria-label={section.title}>
+              <span className="build-item__name">{section.title}</span>
+              <SectionText section={section} />
+              <div className="build-open">
+                <AssistSays text={reason} />
+              </div>
+            </li>
+          )
+        );
+      })}
+    </ul>
+  );
+  return (
+    <>
+      <h3 className="export-card__label">{`${SPEC_PLAN_TEXT.notUsed}: ${plan.notUsed.length}`}</h3>
+      <p className="compare__note">{SPEC_PLAN_TEXT.notUsedLead}</p>
+      {closed ? <Disclosure label="the sections on no page">{() => list}</Disclosure> : list}
+    </>
+  );
+}

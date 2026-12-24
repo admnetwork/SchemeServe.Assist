@@ -23,7 +23,7 @@ export const REFERENCE_TEXT = {
 
 export type ReferenceState = { status: "none" } | { status: "reading" } | { status: "loaded"; reference: LoadedReference } | { status: "failed"; read: Extract<ReferenceRead, { ok: false }> };
 
-export function ReferenceStep({ state, onFiles, onRemove }: { state: ReferenceState; onFiles: (files: File[]) => void; onRemove: () => void }) {
+export function ReferenceStep({ state, lead = REFERENCE_TEXT.lead, onFiles, onRemove }: { state: ReferenceState; lead?: string; onFiles: (files: File[]) => void; onRemove: () => void }) {
   const titleId = useId();
   const inputId = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -33,7 +33,7 @@ export function ReferenceStep({ state, onFiles, onRemove }: { state: ReferenceSt
       <h2 id={titleId} className="export-card__title">
         {REFERENCE_TEXT.title}
       </h2>
-      <p className="compare__note">{REFERENCE_TEXT.lead}</p>
+      <p className="compare__note">{lead}</p>
       {state.status === "reading" && <WorkingLine text={REFERENCE_TEXT.reading} />}
       {state.status === "loaded" && (
         <div role="status">

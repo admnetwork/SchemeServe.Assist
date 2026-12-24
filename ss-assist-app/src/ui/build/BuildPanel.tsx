@@ -1,7 +1,9 @@
 import { memo, useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
-import { handOver, suggestedSchemeName } from "../../domain/build/hand-over";
+import type { FetchLike } from "../../client/auth";
+import { handOver, suggestedSchemeName, suggestedSpecName } from "../../domain/build/hand-over";
 import { readReferenceBundle } from "../../domain/build/reference-bundle";
 import { rowAccount, type ActurisSource, type FailedUnit, type QuestionUnit, type SheetAccount } from "../../domain/build/units";
+import { SUBMISSION_MAX_CHARACTERS } from "../../domain/ingest/submission";
 import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
 import { BuildOutcome, BuildStatus, FailedRows } from "./BuildOutcome";
@@ -12,7 +14,11 @@ import { HandOverStep, type HandOverActions } from "./HandOverStep";
 import { MultiPageStep } from "./MultiPageStep";
 import { partTree, readSourceBytes, repeatText, typeCounts, type PartNode, type SourceRead } from "./read-view";
 import { ReferenceStep, type ReferenceState } from "./ReferenceStep";
+import { CONVERT_REFUSAL } from "../ingest/SubmissionDrop";
+import { SPEC_BUILD_TEXT, SpecBuild, specStages } from "./SpecBuild";
+import { readSpecification, specKind, type SpecReadRefusal } from "./spec-read";
 import { useActurisBuild } from "./useActurisBuild";
+import { useSpecBuild, type SpecSource } from "./useSpecBuild";
 
 // The read view of "Build from a source" (slice 11 Task 7). The person drops an Acturis workbook. The browser reads it
 // with the Task 6 read and shows the product, the parts as a tree with their repeat limits, the questions and the
@@ -23,16 +29,21 @@ import { useActurisBuild } from "./useActurisBuild";
 // - A question shows its answer count, never its answers, so a long list stays one line.
 // - Below the read, the person changes the choices of the build (Task 25), and sees the result of each change at once.
 // - The last steps show the built set, take the scheme name, and give the bundle to the import panel or to a file (Task 15).
+// - A written specification takes the other path (Task 22). useSpecBuild.ts and SpecBuild.tsx hold it. The two paths share
+//   the drop zone, the reference scheme, the scheme name, and the hand-over.
 // - No write. Only the Confirm of the import panel writes.
 // LoopWorkspace offers the panel with the rule of the import panel: no scheme open, dev, labs, and beta only.
 
 export const BUILD_TEXT = {
   title: "Build from a source: no proposal open",
-  dropTitle: "Drop an Acturis workbook here",
-  dropLead: "Assist reads the workbook in this browser and shows what it found. It sends nothing and writes nothing.",
+  dropTitle: "Drop an Acturis workbook or a written specification here",
+  dropLead:
+    "Assist reads a workbook in this browser and sends nothing. For a specification, the model gets the section titles and then the text of each section, only after you start each step. A DOCX goes to the Assist Worker, which gives its text. Nothing is stored, and nothing is written to SchemeServe.",
   choose: "Choose a workbook",
-  kinds: "Assist reads an Acturis data-capture workbook (.xlsx).",
+  chooseSpec: "Choose a specification",
+  kinds: "An Acturis data-capture workbook (.xlsx), or a written specification (.txt, .md, .docx, or .pdf).",
   reading: "Reading the workbook",
+  readingSpec: "Reading the specification",
   readTitle: "What the workbook holds",
   product: "Product",
   rows: "Rows",
@@ -50,18 +61,34 @@ export const BUILD_TEXT = {
   undo: "Set the last change back",
   firstOnly: "Assist read only the first file.",
   unreadable: "The browser could not read the file.",
-  notRead: "Assist reads the workbook in this browser. It reads no environment.",
+  notRead: "Assist reads the source file only. It reads no environment.",
 } as const;
 
-type ReadState = { status: "empty" } | { status: "reading" } | { status: "read"; read: SourceRead; firstOnly: boolean; file: string };
+const SPEC_REFUSAL: Readonly<Record<SpecReadRefusal, string>> = {
+  ...CONVERT_REFUSAL,
+  "not-convertible": "Assist could not get text from the file. A file of scanned pages has no text.",
+  "too-long": `The specification has more than ${SUBMISSION_MAX_CHARACTERS.toLocaleString("en-GB")} characters. Split it into smaller files.`,
+  failed: "The file conversion failed. Try again, or save the specification as a .txt file.",
+  empty: "The file has no text.",
+};
+
+type ReadState =
+  | { status: "empty" }
+  | { status: "reading"; spec: boolean }
+  | { status: "spec"; source: SpecSource; firstOnly: boolean }
+  | { status: "refused"; reason: string }
+  | { status: "read"; read: SourceRead; firstOnly: boolean; file: string };
 
 export type BuildHandOver = HandOverActions;
 
-// shown is false while the import panel takes the place of this panel.
-export function BuildPanel({ handOver: actions, shown = true }: { handOver: BuildHandOver; shown?: boolean }) {
+// send makes the calls to the Worker for a specification. shown is false while the import panel takes the place of this panel.
+type Props = { handOver: BuildHandOver; send: FetchLike; onSessionEnded: () => void; shown?: boolean };
+
+export function BuildPanel({ handOver: actions, send, onSessionEnded, shown = true }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
+  const specInput = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [state, setState] = useState<ReadState>({ status: "empty" });
   // A newer drop replaces the read of an older one that is still in progress.
@@ -89,8 +116,16 @@ export function BuildPanel({ handOver: actions, shown = true }: { handOver: Buil
     // A drop of more than one file reads the first file only, and says so.
     const firstOnly = (files?.length ?? 0) > 1;
     const mine = ++token.current;
-    setState({ status: "reading" });
+    const isSpec = specKind(file.name) !== null;
+    setState({ status: "reading", spec: isSpec });
     setName(undefined);
+    if (isSpec) {
+      const result = await readSpecification(send, file).catch(() => ({ ok: false as const, reason: "failed" as const }));
+      if (mine !== token.current) return;
+      setState(result.ok ? { status: "spec", source: { file: file.name, read: result }, firstOnly } : { status: "refused", reason: SPEC_REFUSAL[result.reason] });
+      if (!result.ok && result.reason === "session-ended") onSessionEnded();
+      return;
+    }
     let read: SourceRead;
     try {
       read = readSourceBytes(await bytesOf(file));
@@ -114,17 +149,19 @@ export function BuildPanel({ handOver: actions, shown = true }: { handOver: Buil
   }
 
   const read = state.status === "read" ? state.read : undefined;
-  const refused = read && !read.ok ? read.reason : undefined;
+  const refused = state.status === "refused" ? state.reason : read && !read.ok ? read.reason : undefined;
   const source = read?.ok ? read.source : undefined;
+  const specSource = state.status === "spec" ? state.source : undefined;
   const loaded = reference.status === "loaded" ? reference.reference : undefined;
   // The build has no reference scheme while Assist reads one, so handOver blocks both actions until the read ends.
   const readingReference = reference.status === "reading";
   const { choices, change, undo, defaults, result, stopped } = useActurisBuild(source, loaded);
-  const schemeName = name ?? (source === undefined ? "" : suggestedSchemeName(source));
+  const spec = useSpecBuild({ send, onSessionEnded, source: specSource, reference: loaded });
+  const schemeName = name ?? (source !== undefined ? suggestedSchemeName(source) : specSource !== undefined ? suggestedSpecName({ file: specSource.file, kind: specSource.read.kind, text: specSource.read.text }) : "");
   const handOverState = useMemo(() => (result === undefined ? undefined : handOver({ result, stopped, reading: readingReference, schemeName, reference: loaded })), [result, stopped, readingReference, schemeName, loaded]);
   const status = useRef<HTMLParagraphElement>(null);
   const changed = countChoices(choices);
-  const stages: Stage[] = [
+  const stages: Stage[] = specSource !== undefined ? specStages(specSource, spec) : [
     {
       name: "Load",
       status: state.status === "reading" ? "reading" : source ? `${plural(source.units.length, "unit", "units")} read` : "not started",
@@ -149,10 +186,23 @@ export function BuildPanel({ handOver: actions, shown = true }: { handOver: Buil
         </h1>
         <LoopStrip stages={stages} />
       </header>
-      {state.status === "reading" && <p className="compare__note">{BUILD_TEXT.reading}</p>}
-      {state.status === "read" && state.firstOnly && <p className="compare__note">{BUILD_TEXT.firstOnly}</p>}
+      {state.status === "reading" && <p className="compare__note">{state.spec ? BUILD_TEXT.readingSpec : BUILD_TEXT.reading}</p>}
+      {(state.status === "read" || state.status === "spec") && state.firstOnly && <p className="compare__note">{BUILD_TEXT.firstOnly}</p>}
       {source && <ActurisReadView source={source} />}
-      {source && <ReferenceStep state={reference} onFiles={(files) => void takeReference(files)} onRemove={() => setReference({ status: "none" })} />}
+      {(source ?? specSource) && <ReferenceStep state={reference} lead={specSource && SPEC_BUILD_TEXT.referenceLead} onFiles={(files) => void takeReference(files)} onRemove={() => setReference({ status: "none" })} />}
+      {specSource && (
+        <SpecBuild
+          source={specSource}
+          spec={spec}
+          reference={loaded}
+          reading={readingReference}
+          name={schemeName}
+          suggested={name === undefined && schemeName !== ""}
+          onName={setName}
+          actions={actions}
+          importButton={importButton}
+        />
+      )}
       {stopped && result === undefined && (
         <p className="error" role="alert">
           {BUILD_TEXT.stoppedDefaults}
@@ -202,7 +252,7 @@ export function BuildPanel({ handOver: actions, shown = true }: { handOver: Buil
       )}
       <div
         role="group"
-        aria-label="Workbook drop"
+        aria-label="Source file drop"
         className={zoneClass}
         onDragEnter={(event) => {
           event.preventDefault();
@@ -218,6 +268,9 @@ export function BuildPanel({ handOver: actions, shown = true }: { handOver: Buil
           <button type="button" className="small-button" disabled={state.status === "reading"} onClick={() => input.current?.click()}>
             {BUILD_TEXT.choose}
           </button>
+          <button type="button" className="small-button" disabled={state.status === "reading"} onClick={() => specInput.current?.click()}>
+            {BUILD_TEXT.chooseSpec}
+          </button>
         </div>
         <label htmlFor={inputId} className="visually-hidden">
           Source workbook
@@ -228,6 +281,21 @@ export function BuildPanel({ handOver: actions, shown = true }: { handOver: Buil
           ref={input}
           type="file"
           accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          hidden
+          onChange={(event) => {
+            void take(event.target.files);
+            event.target.value = "";
+          }}
+        />
+        <label htmlFor={`${inputId}-spec`} className="visually-hidden">
+          Source specification
+        </label>
+        <input
+          id={`${inputId}-spec`}
+          name="source-specification"
+          ref={specInput}
+          type="file"
+          accept=".txt,.md,.docx,.pdf,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
           hidden
           onChange={(event) => {
             void take(event.target.files);

@@ -73,12 +73,12 @@ export type BuiltItem =
 
 // Why a section failed.
 // - call-failed: the browser records a failure of the call itself, such as a time-out, with the error code of the act
-//   route.
+//   route. message is the fixed text of the route, and code is the Workers AI error code, when the route gave them.
 // - unreadable: the reply does not parse.
 // - empty-reply: the reply builds nothing (buildsNothing) and has no reason.
 // - not-applied: each operation that does not apply, by its place in the reply from 0, with all its problems.
 export type SectionFailure =
-  | { kind: "call-failed"; error: string }
+  | { kind: "call-failed"; error: string; message?: string; code?: number }
   | { kind: "unreadable" }
   | { kind: "empty-reply" }
   | { kind: "not-applied"; operations: { index: number; problems: ApplyProblem[] }[] }

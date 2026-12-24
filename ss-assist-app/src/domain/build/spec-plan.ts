@@ -9,6 +9,7 @@
 import { RESERVED_PAGE_IDS } from "../change/one-change";
 import { isBlank } from "../question-set/blank";
 import type { QuestionSet } from "../question-set/types";
+import { isIndexTitle } from "./spec-index";
 
 // A section as the plan call sees it: its id and its title, never its text.
 export type PlanSection = { id: string; title: string };
@@ -128,6 +129,13 @@ export function parsePlan(value: unknown): { ok: true; plan: SpecPlan } | { ok: 
   const notUsed = value.notUsed.map(readNotUsed);
   if (pages.some((page) => page === null) || notUsed.some((item) => item === null)) return { ok: false };
   return { ok: true, plan: { pages: pages as PlanPage[], notUsed: notUsed as NotUsedSection[] } };
+}
+
+// The places, from 0, of the pages whose title the call of each of their sections refuses: a title over
+// MAX_PAGE_TITLE_CHARS characters, or with a line end or another control character. The browser checks a plan with this
+// before the person can confirm it (Task 22).
+export function refusedPageTitles({ pages }: SpecPlan): number[] {
+  return pages.flatMap(({ title }, index) => (isIndexTitle(title) ? [] : [index]));
 }
 
 // The title of a page as the duplicate check and the build compare it: trimmed, each run of white space made one space, lower case.

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseSectionReply, recordSection, startBuild, type SpecBuild } from "../../src/domain/build/spec-build";
 import { isMultiRow } from "../../src/domain/question-set/control-types";
 import { parseQuestionSet } from "../../src/domain/question-set/parse";
-import baseJson from "./base-set.json";
+import baseJson from "../../src/domain/build/new-scheme-set.json";
 import expectedJson from "./expected-set.json";
 import { scoreSet } from "./score";
 

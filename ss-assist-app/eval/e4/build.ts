@@ -5,13 +5,12 @@
 import { parseSectionReply, recordSection, sectionPlace, startBuild, type SectionFailure, type SectionOutcome, type SectionState, type SpecBuild } from "../../src/domain/build/spec-build";
 import { checkPlanCoverage, parsePlan, planPageTitles, planSchema, type PlanPage, type PlanProblem, type SpecPlan } from "../../src/domain/build/spec-plan";
 import { specSections, type SpecSection } from "../../src/domain/build/spec-sections";
-import { parseQuestionSet } from "../../src/domain/question-set/parse";
+import { newSchemeSet } from "../../src/domain/build/new-scheme-set";
 import type { QuestionSet } from "../../src/domain/question-set/types";
 import type { ModelErrorKind } from "../../src/worker/model";
 import type { BuildPageInput } from "../../src/worker/prompts/build-page";
 import type { BuildPlanInput } from "../../src/worker/prompts/build-plan";
 import type { E1Line } from "../runner";
-import baseJson from "./base-set.json";
 import expectedJson from "./expected-set.json";
 import { scoreSet, type E4Score } from "./score";
 import specification from "./specification.txt?raw";
@@ -20,9 +19,7 @@ export type E4Input = { sections: SpecSection[]; base: QuestionSet; expected: Re
 
 // The sections of the specification, the set that the build starts from, and the expected set.
 export function loadE4(): E4Input {
-  const parsed = parseQuestionSet(baseJson);
-  if (!parsed.ok) throw new Error("The E4 base set does not parse.");
-  return { sections: specSections(specification), base: parsed.set, expected: expectedJson };
+  return { sections: specSections(specification), base: newSchemeSet(), expected: expectedJson };
 }
 
 export const E4_PLAN_ID = "plan";

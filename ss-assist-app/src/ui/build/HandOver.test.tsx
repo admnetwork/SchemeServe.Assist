@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { referenceSet } from "../../../test/acturis-reference";
 import { makeUnits, type UnitFields } from "../../../test/acturis-units";
+import { NO_CALLS } from "../../../test/build-hand-over";
 import { loadedFile, referenceBundle, REFERENCE_SCHEME, referenceLookup, setOnLookup, zipOf } from "../../../test/reference-bundle";
 import { buildIds, type BuiltBundle } from "../../domain/build/built-bundle";
 import { HAND_OVER_TEXT } from "../../domain/build/hand-over";
@@ -51,7 +52,7 @@ async function open(overrides: Partial<BuildHandOver> = {}, rows = ROWS) {
     download: (name, bytes) => void saved.push({ name, bytes }),
     ...overrides,
   };
-  render(<BuildPanel handOver={handOver} />);
+  render(<BuildPanel handOver={handOver} {...NO_CALLS} />);
   fireEvent.change(screen.getByLabelText("Source workbook"), { target: { files: [new File(["x"], "Synth.xlsx")] } });
   await screen.findByRole("heading", { name: STEP_TEXT.title });
   return { imported, saved };

@@ -1,12 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
-import type { ActurisResult } from "../../domain/build/acturis-result";
 import { builtBundle, builtContent, contentKey, type BuildIds, type BuiltBundle } from "../../domain/build/built-bundle";
-import { HAND_OVER_TEXT, type HandOver } from "../../domain/build/hand-over";
+import { HAND_OVER_TEXT, type HandOver, type HandOverBuild } from "../../domain/build/hand-over";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
 import { referenceSettings, type OpenEffect, type SettingItem } from "../../domain/build/reference-settings";
 import { SCHEME_NAME_MAX } from "../../domain/bundle/scheme-name";
 import { bundleDownloads } from "../../domain/bundle/shape";
 import { bundleSummary } from "../../domain/bundle/summary";
+import type { BuiltFileKind } from "../../domain/bundle/types";
 import { downloadFile } from "../bundle/download";
 import { plural } from "../text";
 import { Disclosure } from "./choice-parts";
@@ -18,12 +18,12 @@ import { Disclosure } from "./choice-parts";
 export const STEP_TEXT = {
   title: "Import the built scheme",
   name: "Scheme name",
-  suggested: "Assist suggests this name from the workbook. You can change it.",
+  suggested: "Assist suggests this name from the source file. You can change it.",
   length: (count: number) => `${count} of ${SCHEME_NAME_MAX} characters`,
   import: "Import as a new scheme",
   importNote: "The import panel opens with the bundle. There you map it, review it, and press Confirm. Assist writes nothing before that Confirm.",
   download: "Download bundle",
-  downloadNote: "The zip holds the same bundle and summary.md. You can load it in the import panel later. It holds the questions and the long lists of the workbook.",
+  downloadNote: "The zip holds the same bundle and summary.md. You can load it in the import panel later. It holds the questions and the lookups of the build.",
   off: (count: number) => `Both actions are off, because ${plural(count, "problem blocks", "problems block")} them:`,
   running: "The import is off while a run is in progress.",
   notes: "What to know before the import:",
@@ -38,7 +38,7 @@ export const STEP_TEXT = {
 
 export const FROM_TEXT = {
   title: (name: string) => `From the reference scheme "${name}"`,
-  lead: (name: string) => `These values come from the reference scheme "${name}", not from the workbook. The import creates the new scheme with them. The import does not share the new scheme. The new scheme does not get the description, the reference, and the live date of that scheme.`,
+  lead: (name: string) => `These values come from the reference scheme "${name}", not from the source file. The import creates the new scheme with them. The import does not share the new scheme. The new scheme does not get the description, the reference, and the live date of that scheme.`,
   insurers: (names: readonly string[]) => (names.length === 0 ? "The reference scheme gives no insurer. Add the insurers in the import proposal." : `Insurers: ${names.join(", ")}.`),
   effects: {
     email: "Settings about emails",
@@ -66,9 +66,10 @@ export type HandOverActions = {
 };
 
 type Props = {
-  build: ActurisResult["build"];
+  build: HandOverBuild;
   reference: LoadedReference | undefined;
   file: string;
+  fileKind?: BuiltFileKind;
   name: string;
   suggested: boolean;
   onName: (name: string) => void;
@@ -77,7 +78,7 @@ type Props = {
   importButton?: Ref<HTMLButtonElement>;
 };
 
-export function HandOverStep({ build, reference, file, name, suggested, onName, state, actions, importButton }: Props) {
+export function HandOverStep({ build, reference, file, fileKind = "acturis", name, suggested, onName, state, actions, importButton }: Props) {
   const id = useId();
   const [work, setWork] = useState<{ status: "idle" | "working" | "changed" | "fault" } | { status: "saved"; name: string }>({ status: "idle" });
   // While Assist makes a bundle, a second click does nothing. The buttons stay on, because a button that goes off loses the
@@ -105,7 +106,7 @@ export function HandOverStep({ build, reference, file, name, suggested, onName, 
     };
     setWork({ status: "working" });
     try {
-      const content = builtContent({ build, reference, file, schemeName: name });
+      const content = builtContent({ build, reference, file, fileKind, schemeName: name });
       const bundle = await builtBundle(content, actions.ids.idFor(await contentKey(content)));
       if (!mounted.current) return;
       const saved = isCurrent() ? await use(bundle, isCurrent) : undefined;

@@ -67,7 +67,7 @@ it("builds the E4 specification from the start card to the import panel, and a t
   fireEvent.click(screen.getByRole("button", { name: /^Build from a source/ }));
   await panel().findByRole("heading", { name: BUILD_TEXT.title });
   fireEvent.change(panel().getByLabelText("Source specification"), { target: { files: [new File([SPECIFICATION], "specification.txt")] } });
-  expect(await panel().findByText(/^41 sections/)).toBeTruthy();
+  expect(await panel().findByText(/^41 sections?,/)).toBeTruthy();
   fireEvent.click(panel().getByRole("button", { name: SPEC_PLAN_TEXT.make }));
   const confirm = await panel().findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
 

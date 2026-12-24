@@ -3,7 +3,7 @@ import { StrictMode } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeUnits, type UnitFields } from "../../../test/acturis-units";
-import { noHandOver } from "../../../test/build-hand-over";
+import { NO_CALLS, noHandOver } from "../../../test/build-hand-over";
 import type * as ResultModule from "../../domain/build/acturis-result";
 import type { BuildChoices } from "../../domain/build/choices";
 import type { ActurisSource, FailedUnit } from "../../domain/build/units";
@@ -66,7 +66,7 @@ const press = (name: string) => fireEvent.click(screen.getByRole("button", { nam
 
 describe("a build that stops because of a fault of Assist", () => {
   it("keeps the last good view, and one action sets the last change back", async () => {
-    render(<StrictMode><BuildPanel handOver={noHandOver()} /></StrictMode>);
+    render(<StrictMode><BuildPanel handOver={noHandOver()} {...NO_CALLS} /></StrictMode>);
     await load(sourceOf(ROWS));
     pick("Choice for Currency outside a MultiPage", "money");
     expect(screen.getByText("built with 1 change")).toBeTruthy();
@@ -82,7 +82,7 @@ describe("a build that stops because of a fault of Assist", () => {
   });
 
   it("does not say that the import can go on while the build is stopped", async () => {
-    render(<BuildPanel handOver={noHandOver()} />);
+    render(<BuildPanel handOver={noHandOver()} {...NO_CALLS} />);
     await load(sourceOf(ROWS));
     expect(screen.getAllByText(/Nothing blocks the import\./)).toHaveLength(2);
     mocks.stopsFor = (choices) => (choices as BuildChoices).groups["short-drop-down"] === "drop-down";
@@ -93,7 +93,7 @@ describe("a build that stops because of a fault of Assist", () => {
   });
 
   it("goes on from the last good build when the person makes another change", async () => {
-    render(<BuildPanel handOver={noHandOver()} />);
+    render(<BuildPanel handOver={noHandOver()} {...NO_CALLS} />);
     await load(sourceOf(ROWS));
     mocks.stopsFor = (choices) => (choices as BuildChoices).groups["short-drop-down"] === "drop-down";
     pick("Choice for Short drop-downs", "drop-down");
@@ -103,7 +103,7 @@ describe("a build that stops because of a fault of Assist", () => {
   });
 
   it("says so when the build with the defaults stops, and gives no action", async () => {
-    render(<BuildPanel handOver={noHandOver()} />);
+    render(<BuildPanel handOver={noHandOver()} {...NO_CALLS} />);
     mocks.stopsFor = () => true;
     await load(sourceOf(ROWS));
     expect(screen.getByRole("alert").textContent).toBe(BUILD_TEXT.stoppedDefaults);
@@ -114,7 +114,7 @@ describe("a build that stops because of a fault of Assist", () => {
 
 describe("a new workbook", () => {
   it("starts with closed lists, with no accepted suggestion, and with no choice, also when it is the first one again", async () => {
-    render(<BuildPanel handOver={noHandOver()} />);
+    render(<BuildPanel handOver={noHandOver()} {...NO_CALLS} />);
     const [first, second] = [sourceOf(ROWS), sourceOf(ROWS)];
     await load(first);
     press("Open the questions of Short drop-downs");
@@ -134,7 +134,7 @@ describe("a new workbook", () => {
 it("keeps a failed row in the list after the person marks it, and shows its triggers only on request", async () => {
   const triggers = Array.from({ length: 1178 }, (_, index) => `Trade = Synth ${index}`);
   const refused: FailedUnit = { id: "risk-capture:50", sheet: "risk-capture", questionRow: 50, answerRows: [], code: "answer-type", reason: "The type is unknown.", part: "Money", question: "Total", partPath: ["Synth Product", "Money"], triggers };
-  render(<BuildPanel handOver={noHandOver()} />);
+  render(<BuildPanel handOver={noHandOver()} {...NO_CALLS} />);
   await load(sourceOf(ROWS, [refused]));
   const list = () => within(screen.getByRole("list", { name: OUTCOME_TEXT.failed }));
   const name = 'Money / Total / row 50 of the sheet "Risk capture"';
@@ -149,12 +149,12 @@ it("keeps a failed row in the list after the person marks it, and shows its trig
 });
 
 it("does not read the parts of the workbook again for a choice or a drag", async () => {
-  render(<BuildPanel handOver={noHandOver()} />);
+  render(<BuildPanel handOver={noHandOver()} {...NO_CALLS} />);
   await load(sourceOf(ROWS));
   await screen.findByRole("heading", { name: "Choices" });
   const before = mocks.trees;
   pick("Choice for Short drop-downs", "drop-down");
-  fireEvent.dragEnter(screen.getByRole("group", { name: "Workbook drop" }));
-  fireEvent.dragLeave(screen.getByRole("group", { name: "Workbook drop" }));
+  fireEvent.dragEnter(screen.getByRole("group", { name: "Source file drop" }));
+  fireEvent.dragLeave(screen.getByRole("group", { name: "Source file drop" }));
   expect(mocks.trees).toBe(before);
 });

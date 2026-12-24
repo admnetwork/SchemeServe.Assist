@@ -4,7 +4,7 @@ E4 measures the build of a question set from a written specification. Spec: `doc
 
 - `specification.txt` is the specification of an invented Property Owners scheme. It gives 41 sections.
 - `expected-set.json` is the expected question set for that specification, in the form of an export.
-- `base-set.json` is the set that the build starts from.
+- `src/domain/build/new-scheme-set.json` is the set that the build starts from. The product uses the same file.
 - `build.ts` makes the input of each call and the report. `score.ts` implements the scoring rules of this file.
 - `score.test.ts` checks the scorer. `run.test.ts` checks the run with the fake AI binding.
 

@@ -78,7 +78,7 @@ describe("the plan", () => {
     const api = specAct();
     await open(api);
     expect(api.calls).toEqual([]);
-    expect(screen.getByText(/^4 sections/)).toBeTruthy();
+    expect(screen.getByText(/^4 sections?,/)).toBeTruthy();
     press(SPEC_PLAN_TEXT.make);
     await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
     expect(api.calls).toHaveLength(1);
@@ -179,6 +179,7 @@ describe("the section calls", () => {
     expect(section("2. Premises").getByText(SPEC_BUILD_TEXT.states.built)).toBeTruthy();
     expect(section("2. Premises").getByText("The referral is a rule.")).toBeTruthy();
     noButton(new RegExp(`^${SPEC_BUILD_TEXT.runAgain}`));
+    fireEvent.click(screen.getByRole("button", { name: "Open the sections on no page" }));
     expect(section("4. Notes for the team").getByText("It asks no question.")).toBeTruthy();
   });
 
@@ -279,7 +280,7 @@ describe("the section calls", () => {
     const api = specAct({ plan: () => planReply(plan), section: () => modelFailure(3040) });
     await open(api);
     drop(long);
-    await screen.findByText(/^5 sections/);
+    await screen.findByText(/^5 sections?,/);
     press(SPEC_PLAN_TEXT.make);
     fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm }));
     await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.stoppedByFailures));
@@ -309,7 +310,7 @@ describe("a late reply", () => {
   it("changes nothing after a new file", async () => {
     const { api, resolve, signal } = await inFlight();
     drop("1. Other\nAsk.\n", "other.txt");
-    await screen.findByText(/^1 section/);
+    await screen.findByText(/^1 sections?,/);
     expect(signal.aborted).toBe(true);
     await resolve();
     expect(button(SPEC_PLAN_TEXT.make)).toBeTruthy();

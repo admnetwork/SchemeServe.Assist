@@ -2,11 +2,11 @@ import { DEFAULT_BATCH_LIMITS, planBatches } from "../bundle/batch";
 import { sha256Hex } from "../bundle/hash";
 import { buildManifest } from "../bundle/manifest";
 import { questionSetRecords, questionSetReferences, riskGroupIdsOf } from "../bundle/question-set";
-import type { BundleRecord, BundleScheme, BuiltOrigin, Manifest, Reference, SourceId } from "../bundle/types";
-import type { ActurisResult } from "./acturis-result";
+import type { BundleRecord, BundleScheme, BuiltFileKind, BuiltOrigin, Manifest, Reference, SourceId } from "../bundle/types";
+import type { HandOverBuild } from "./hand-over";
 import { newSchemeFields, type LoadedReference } from "./reference-bundle";
 
-// The bundle of an Acturis build (slice 11 Task 15). The import panel takes it in memory, and the download gives the same
+// The bundle of a build (slice 11 Tasks 15 and 22). The import panel takes it in memory, and the download gives the same
 // files as a zip. The code makes no request and stores nothing.
 
 // All that a bundle holds, apart from its id and its time.
@@ -25,15 +25,17 @@ export type BuiltBundle = { manifest: Manifest; files: Map<string, Uint8Array> }
 // insurers in the import proposal. The empty texts are there for the reason that newSchemeFields gives.
 const NO_SCHEME_RECORD: BundleScheme = { primaryCategory: { sourceId: 0, name: "" }, insurers: [], fields: [...newSchemeFields([]), { name: "taxName", value: "" }] };
 
-export function builtContent({ build, reference, file, schemeName }: { build: ActurisResult["build"]; reference?: LoadedReference; file: string; schemeName: string }): BuiltContent {
+// An Acturis build copies the fixed pages of the reference, and a specification build starts from its whole set. So each
+// one takes the lookups of the pages that it has.
+export function builtContent({ build, reference, file, fileKind = "acturis", schemeName }: { build: HandOverBuild; reference?: LoadedReference; file: string; fileKind?: BuiltFileKind; schemeName: string }): BuiltContent {
   const { records } = questionSetRecords(build.set);
   const scheme = reference?.scheme ?? NO_SCHEME_RECORD;
-  const lookups = [...build.lookups.map((lookup) => lookup.record), ...(reference?.lookups ?? [])];
+  const lookups = [...build.lookups.map((lookup) => lookup.record), ...((fileKind === "acturis" ? reference?.lookups : reference?.setLookups) ?? [])];
   return {
     origin: {
       kind: "built",
       file,
-      fileKind: "acturis",
+      fileKind,
       schemeName: schemeName.trim(),
       ...(reference === undefined ? {} : { reference: { bundleId: reference.source.bundleId, schemeId: reference.source.schemeId } }),
     },

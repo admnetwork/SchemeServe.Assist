@@ -109,6 +109,8 @@ const TEXT = {
   noSubmission: "No submission yet.",
   // Slice 5 Task 11. A typed yes in the submission view confirms nothing and accepts no choice of Clef.
   ingestTypedYes: "A typed yes does not confirm and does not accept a choice of Clef. Use the controls of each decision.",
+  // Slice 11 Task 22. Another loop would take the place of the build view and lose a build of several minutes.
+  buildTyped: "A typed message does not confirm, and it does not change the build. Use the controls of the build.",
   notExported: "No export yet.",
   notImported: "No bundle loaded yet.",
   noEndorsementFile: "No endorsement file loaded yet.",
@@ -584,6 +586,15 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       loop.say("assist", TEXT.ingestTypedYes);
     };
   }
+  // With the build view open, each message gets a fixed reply. It calls no model, and the build stays.
+  if (view.kind === "build") {
+    onSend = async (text: string) => {
+      loop.setDraft("");
+      loop.say("you", text);
+      loop.say("assist", TEXT.buildTyped);
+    };
+    composerNote = undefined;
+  }
   const composerBusy =
     loop.busy || edit.busy || requests.busy || caseRequest.busy || (subject !== undefined && scheme.status === "opening");
 
@@ -623,7 +634,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
           loop.showImport();
         }
       : undefined;
-  // "Build from a source" (slice 11 Task 7) has the rule of the import entry. Its read view sends nothing and writes nothing.
+  // "Build from a source" (slice 11 Task 7) has the rule of the import entry. The build writes nothing. The build of a
+  // specification makes model calls (Task 22).
   const onBuild =
     canImport && !scheme.subject
       ? () => {
@@ -944,7 +956,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       </>
     );
   } else if (view.kind === "build" && canImport) {
-    // The read view of a source. The workbook stays in the browser, so Context names no read of an environment.
+    // The build view reads no environment, so Context names no read of one.
     context = <ContextPart context={{ sources: [], notRead: [BUILD_TEXT.notRead] }} />;
     // The build panel is outside this chain, so that it stays while the import panel shows.
     proposal = null;
@@ -1193,7 +1205,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
             {resumePanel}
             {buildOpen && canImport && (
               <div hidden={!buildShown}>
-                <BuildPanel handOver={buildActions} shown={buildShown} />
+                <BuildPanel handOver={buildActions} send={fetch} onSessionEnded={onSessionEnded} shown={buildShown} />
               </div>
             )}
             {proposal}

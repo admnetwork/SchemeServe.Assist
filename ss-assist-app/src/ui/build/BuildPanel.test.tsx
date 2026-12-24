@@ -4,7 +4,7 @@ import { strToU8, zipSync } from "fflate";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { noHandOver } from "../../../test/build-hand-over";
+import { NO_CALLS, noHandOver } from "../../../test/build-hand-over";
 import { readActurisWorkbook, type ActurisSource } from "../../domain/build/acturis-read";
 import { readWorkbook } from "../../domain/build/xlsx";
 import { ActurisReadView, BUILD_TEXT, BuildPanel } from "./BuildPanel";
@@ -48,7 +48,7 @@ describe("The read view of an Acturis workbook", () => {
     const bytes = new Uint8Array(readFileSync(PROPERTY_OWNERS));
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     const setItem = vi.spyOn(Storage.prototype, "setItem");
-    render(<BuildPanel handOver={noHandOver()} />);
+    render(<BuildPanel handOver={noHandOver()} {...NO_CALLS} />);
     expect(screen.getByRole("heading", { name: BUILD_TEXT.title })).toBeTruthy();
     drop(bytes, "Property Owners.xlsx");
     await screen.findByRole("heading", { name: BUILD_TEXT.readTitle });
@@ -85,7 +85,7 @@ describe("The read view of an Acturis workbook", () => {
   it("shows the result of the defaults below the read, keeps a change in memory only, and drops it for a new workbook", async () => {
     const setItem = vi.spyOn(Storage.prototype, "setItem");
     const bytes = new Uint8Array(readFileSync(PROPERTY_OWNERS));
-    render(<BuildPanel handOver={noHandOver()} />);
+    render(<BuildPanel handOver={noHandOver()} {...NO_CALLS} />);
     drop(bytes, "Property Owners.xlsx");
     await screen.findByRole("heading", { name: "Choices" });
     expect(screen.getByText("built with the defaults")).toBeTruthy();
@@ -100,7 +100,7 @@ describe("The read view of an Acturis workbook", () => {
   }, 30000);
 
   it("shows the counts of Commercial Combined", async () => {
-    render(<BuildPanel handOver={noHandOver()} />);
+    render(<BuildPanel handOver={noHandOver()} {...NO_CALLS} />);
     drop(new Uint8Array(readFileSync(COMMERCIAL_COMBINED)), "Commercial Combined Package.xlsx");
     await screen.findByRole("heading", { name: BUILD_TEXT.readTitle }, { timeout: 15000 });
     expect(cellsOf("Risk capture")).toEqual(["338", "338", "0", "0"]);
@@ -108,20 +108,20 @@ describe("The read view of an Acturis workbook", () => {
   }, 30000);
 
   it("gives the reason when the file is not a workbook", async () => {
-    render(<BuildPanel handOver={noHandOver()} />);
+    render(<BuildPanel handOver={noHandOver()} {...NO_CALLS} />);
     drop(strToU8("not a workbook"), "notes.xlsx");
     expect((await screen.findByRole("alert")).textContent).toMatch(/zip|workbook/i);
     expect(screen.queryByRole("heading", { name: BUILD_TEXT.readTitle })).toBeNull();
   });
 
   it("gives the reason when the workbook has no answers sheet", async () => {
-    render(<BuildPanel handOver={noHandOver()} />);
+    render(<BuildPanel handOver={noHandOver()} {...NO_CALLS} />);
     drop(onlyRiskCapture(), "partial.xlsx");
     expect((await screen.findByRole("alert")).textContent).toBe('The workbook has no "Risk capture with answers" sheet.');
   });
 
   it("drops the last read when a later file is refused", async () => {
-    render(<BuildPanel handOver={noHandOver()} />);
+    render(<BuildPanel handOver={noHandOver()} {...NO_CALLS} />);
     drop(new Uint8Array(readFileSync(PROPERTY_OWNERS)), "Property Owners.xlsx");
     await screen.findByRole("heading", { name: BUILD_TEXT.readTitle });
     drop(strToU8("x"), "other.xlsx");
@@ -130,17 +130,17 @@ describe("The read view of an Acturis workbook", () => {
   }, 30000);
 
   it("reads only the first file of a drop of more than one, and says so", async () => {
-    render(<BuildPanel handOver={noHandOver()} />);
+    render(<BuildPanel handOver={noHandOver()} {...NO_CALLS} />);
     const first = new File([new Uint8Array(readFileSync(PROPERTY_OWNERS))], "Property Owners.xlsx");
     const second = new File([strToU8("x")], "other.xlsx");
-    fireEvent.drop(screen.getByRole("group", { name: "Workbook drop" }), { dataTransfer: { files: [first, second] } });
+    fireEvent.drop(screen.getByRole("group", { name: "Source file drop" }), { dataTransfer: { files: [first, second] } });
     await screen.findByRole("heading", { name: BUILD_TEXT.readTitle });
     expect(screen.getByText(BUILD_TEXT.firstOnly)).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   }, 30000);
 
   it("gives no note for a drop of one file", async () => {
-    render(<BuildPanel handOver={noHandOver()} />);
+    render(<BuildPanel handOver={noHandOver()} {...NO_CALLS} />);
     drop(new Uint8Array(readFileSync(PROPERTY_OWNERS)), "Property Owners.xlsx");
     await screen.findByRole("heading", { name: BUILD_TEXT.readTitle });
     expect(screen.queryByText(BUILD_TEXT.firstOnly)).toBeNull();

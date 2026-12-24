@@ -38,18 +38,24 @@ export type ActurisResult = {
 const MAIN: RiskGroup = { name: "Main", position: 0, colour: null, defaultInsurer: 0, reportName: null, isAddOn: false, reportName_Active: false, reportName_AsTotal: false, modifiers: [] };
 const NO_REFERENCE: QuestionSet = { schemeId: 0, masterAccountId: 0, questionPages: [], pageTriggers: [], riskGroups: [MAIN] };
 
+// The fail checks that did not pass on a built set, and the reason of each one that blocks the import.
+export function failReasons(set: QuestionSet): { failedChecks: CheckResult[]; reasons: ImportReason[] } {
+  const failedChecks = checksOf(set, FAIL_CHECKS).filter((result) => result.state !== "passed");
+  return { failedChecks, reasons: failedChecks.map((check) => ({ from: "check", text: checkText(check) })) };
+}
+
 const FAIL_CHECKS = ALL_CHECKS.filter((check) => check.level === "fail");
 
 export function acturisResult({ source, choices, reference }: { source: ActurisSource; choices: BuildChoices; reference?: ActurisReference }): ActurisResult {
   const { units } = source;
   const build: ActurisResult["build"] = reference === undefined ? buildFromUnits({ units, base: NO_REFERENCE, choices }) : buildWithFixedPages({ units, reference, choices });
   const coverage = acturisCoverage(source, build, choices);
-  const failedChecks = checksOf(build.set, FAIL_CHECKS).filter((result) => result.state !== "passed");
+  const { failedChecks, reasons: checkReasons } = failReasons(build.set);
   const problems = [...build.problems, ...resolveRefusedRows(source.failed, choices).problems];
   const reasons: ImportReason[] = [
     ...coverage.importBlock.reasons.map((text) => ({ from: "coverage" as const, text })),
     ...problems.filter((problem) => problem.blocks).map(({ message }) => ({ from: "choice" as const, text: message })),
-    ...failedChecks.map((check) => ({ from: "check" as const, text: checkText(check) })),
+    ...checkReasons,
   ];
   return { build, coverage, failedChecks, problems, importState: { canImport: reasons.length === 0, reasons } };
 }

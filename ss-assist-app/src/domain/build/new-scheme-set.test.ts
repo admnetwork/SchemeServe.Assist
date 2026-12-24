@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runChecks } from "../checks/run-checks";
-import { buildNameIndex } from "../question-set/names";
+import { failReasons } from "./acturis-result";
 import { newSchemeSet } from "./new-scheme-set";
 
 // The question set that Core gives a new scheme (slice 11 Task 22). It is the base of a specification build with no
@@ -20,8 +19,6 @@ describe("newSchemeSet", () => {
   });
 
   it("passes each fail check", () => {
-    const set = newSchemeSet();
-    const results = runChecks({ set, nameIndex: buildNameIndex(set), version: "saved", savedNames: new Set(), riskGroupsRead: true });
-    expect(results.filter(({ level, state }) => level === "fail" && state !== "passed")).toEqual([]);
+    expect(failReasons(newSchemeSet()).failedChecks).toEqual([]);
   });
 });

@@ -1,0 +1,104 @@
+import type { FetchLike } from "../../client/auth";
+import { parseSectionReply, sectionPlace, type SectionOutcome, type SpecBuild } from "../../domain/build/spec-build";
+import { MAX_PAGE_TITLE_CHARS } from "../../domain/build/spec-index";
+import { checkPlanCoverage, parsePlan, planPageTitles, refusedPageTitles, type PlanProblem, type SpecPlan } from "../../domain/build/spec-plan";
+import type { SpecSection } from "../../domain/build/spec-sections";
+import type { QuestionSet } from "../../domain/question-set/types";
+import { failureOf, sendAct, type ActReply } from "../ingest/mapping-run";
+
+// The two model calls of a specification build (slice 11 Task 22): the plan call, and the call of one section. Each goes
+// to the act route of the Worker, which stores nothing. The browser reads each reply again with the domain code, and it
+// never trusts a plan or an operation that the domain code did not read.
+
+export const CALL_TEXT = {
+  ended: "Your session ended. Sign in again.",
+  forbidden: "You are not allowed to use the model in Assist.",
+  noAnswer: "The call gave no answer. Check the network connection.",
+  status: (status: number) => `The call failed with the HTTP status ${status}.`,
+  code: (code: number) => `Workers AI error ${code}.`,
+  shorten: "Shorten the headings of the specification, or the page titles of the reference scheme, and load the file again.",
+  unreadablePlan: "The model gave a plan that Assist cannot read.",
+  pageTitle: (places: readonly number[]) =>
+    `The model gave a page title of more than ${MAX_PAGE_TITLE_CHARS} characters, or a title with a line end. The calls of that page would fail. ${places.length === 1 ? "The page" : "The pages"} in the plan: ${places.map((place) => place + 1).join(", ")}.`,
+} as const;
+
+const PROBLEM_TEXT: Readonly<Record<PlanProblem["kind"], string>> = {
+  "no-pages": "The plan has no page.",
+  "duplicate-page": "The plan has two pages with the same title.",
+  unknown: "The plan names a section that is not in the specification.",
+  duplicate: "The plan puts a section in more than one place:",
+  missing: "The plan leaves out a section:",
+};
+
+type CallFailure = { error: string; message?: string; code?: number };
+
+function messageOf(reply: ActReply | null): string | undefined {
+  const body = reply?.body;
+  const message = typeof body === "object" && body !== null ? (body as Record<string, unknown>).message : undefined;
+  return typeof message === "string" && message.trim() !== "" ? message : undefined;
+}
+
+// The failure of a call that gave no usable reply. Each message of the route is fixed text (docs/coding-standards.md, "Error
+// Handling").
+function callFailure(reply: ActReply | null): CallFailure {
+  const { kind, code } = failureOf(reply, 0);
+  const message = kind === "session-ended" ? CALL_TEXT.ended : kind === "forbidden" ? CALL_TEXT.forbidden : (messageOf(reply) ?? (reply === null ? CALL_TEXT.noAnswer : CALL_TEXT.status(reply.status)));
+  return { error: reply?.status === 400 ? "bad_request" : kind, message, ...(code === undefined ? {} : { code }) };
+}
+
+export function callFailureText({ error, message, code }: CallFailure): string {
+  return [message ?? `The call failed: ${error}.`, ...(code === undefined ? [] : [CALL_TEXT.code(code)])].join(" ");
+}
+
+function bodyOf(reply: ActReply): Record<string, unknown> {
+  return typeof reply.body === "object" && reply.body !== null ? (reply.body as Record<string, unknown>) : {};
+}
+
+function issueIds(body: Record<string, unknown>): string[] {
+  return Array.isArray(body.issues) ? body.issues.map((issue: unknown) => String((issue as { id?: unknown } | null)?.id)) : [];
+}
+
+// texts holds each reason that the plan is not usable.
+export type PlanOutcome = { ok: true; plan: SpecPlan } | { ok: false; ended: boolean; texts: string[] };
+
+function problemTexts(problems: readonly PlanProblem[], sections: readonly SpecSection[]): string[] {
+  const titleOf = (id: string) => sections.find((section) => section.id === id)?.title;
+  const texts = problems.map((problem) => {
+    const title = "sectionId" in problem ? titleOf(problem.sectionId) : undefined;
+    return title === undefined ? PROBLEM_TEXT[problem.kind] : `${PROBLEM_TEXT[problem.kind]} "${title}".`;
+  });
+  return [...new Set(texts)];
+}
+
+function isPlanProblem(value: unknown): value is PlanProblem {
+  return typeof value === "object" && value !== null && Object.hasOwn(PROBLEM_TEXT, String((value as { kind?: unknown }).kind));
+}
+
+export async function planCall(send: FetchLike, signal: AbortSignal, sections: readonly SpecSection[], base: QuestionSet): Promise<PlanOutcome> {
+  const reply = await sendAct(send, { task: "build-plan", sections: sections.map(({ id, title }) => ({ id, title })), pageTitles: planPageTitles(base) }, signal);
+  const refused = (...texts: string[]): PlanOutcome => ({ ok: false, ended: false, texts });
+  if (reply === null || reply.status !== 200) {
+    const failure = callFailure(reply);
+    return { ok: false, ended: reply?.status === 401, texts: [callFailureText(failure), ...(reply?.status === 400 ? [CALL_TEXT.shorten] : [])] };
+  }
+  const body = bodyOf(reply);
+  // The route found a problem of the coverage.
+  const known = Array.isArray(body.problems) ? body.problems.filter(isPlanProblem) : [];
+  if (known.length > 0) return refused(...problemTexts(known, sections));
+  const parsed = parsePlan(body.plan);
+  if (!parsed.ok) return refused(CALL_TEXT.unreadablePlan);
+  const problems = checkPlanCoverage(parsed.plan, sections.map(({ id }) => id));
+  if (problems.length > 0) return refused(...problemTexts(problems, sections));
+  const places = refusedPageTitles(parsed.plan);
+  return places.length > 0 ? refused(CALL_TEXT.pageTitle(places)) : { ok: true, plan: parsed.plan };
+}
+
+// ended is true when the session ended. The caller then makes no more calls.
+export async function sectionCall(send: FetchLike, signal: AbortSignal, section: SpecSection, build: SpecBuild): Promise<{ outcome: SectionOutcome; ended: boolean }> {
+  const reply = await sendAct(send, { task: "build-page", ...sectionPlace(build, section.id), section: { title: section.title, text: section.text } }, signal);
+  if (reply === null || reply.status !== 200) return { outcome: { failure: { kind: "call-failed", ...callFailure(reply) } }, ended: reply?.status === 401 };
+  const body = bodyOf(reply);
+  if (issueIds(body).includes("act:build-page-empty")) return { outcome: { failure: { kind: "empty-reply" } }, ended: false };
+  const parsed = parseSectionReply(body.reply);
+  return { outcome: parsed.ok ? { reply: parsed.reply } : { failure: { kind: "unreadable" } }, ended: false };
+}
