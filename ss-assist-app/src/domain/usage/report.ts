@@ -27,6 +27,7 @@ export const FIGURE_MARKS = {
   usdEstimate: { class: "cloudflare-ai", source: "measured", value: "estimate" },
   modelCallsWithNoNeurons: { class: "cloudflare-ai", source: "measured" },
   conversionsWithNoNeurons: { class: "cloudflare-ai", source: "measured" },
+  jobsWithNoModelCall: { class: null, source: "browser" },
   // The source is workflowSource of the job. The workflow of a site row is measured for its calls.
   workflow: { class: null, source: "in-result" },
   outcome: { class: null, source: "browser" },
@@ -56,13 +57,14 @@ export type CallFigures = {
   modelCalls: number;
   conversions: number;
   // The tokens of the model calls only. The token count of a conversion is the size of its text, and no model made it.
-  tokensIn: number;
-  tokensOut: number;
-  // The sum over the calls that have neurons. null when there are model calls and no call has neurons: the cost is then
-  // not known, and it is not zero.
+  // null when there are model calls and none has that token count: the count is then not known, and it is not zero.
+  tokensIn: number | null;
+  tokensOut: number | null;
+  // The sum over the calls that have neurons. null when there are calls and none has neurons: the cost is then not
+  // known, and it is not zero. A conversion can use a model that costs neurons, so it follows the same rule.
   neurons: number | null;
   usdEstimate: number | null;
-  // The calls that the sum leaves out. Show them beside the cost. The cost of such a model call is not known.
+  // The calls that the sum leaves out. Show them beside the cost. The cost of such a call is not known.
   // A conversion never has neurons (spec, The usage event).
   modelCallsWithNoNeurons: number;
   conversionsWithNoNeurons: number;
@@ -119,11 +121,13 @@ export type IngestionJobRow = {
   usdPerPage: number | null;
   usdPer1000Chars: number | null;
   usdPerMappingUnit: number | null;
+  modelCalls: number;
   modelCallsWithNoNeurons: number;
+  conversionsWithNoNeurons: number;
 };
 
 export type Distribution = {
-  // The jobs that have the figure. The median and the percentile use only these jobs.
+  // The jobs that have the figure and at least one model call. The median and the percentile use only these jobs.
   jobs: number;
   // The jobs of them whose size the browser reported.
   jobsWithBrowserSize: number;
@@ -141,6 +145,9 @@ export type UsageReport = {
   // The complete ingestion jobs only.
   ingestion: {
     jobs: IngestionJobRow[];
+    // The jobs of the list that the distributions leave out, because they made no model call. An ingestion that stops
+    // before its first model call would pull the median to zero.
+    jobsWithNoModelCall: number;
     usdPerJob: Distribution;
     usdPerPage: Distribution;
     usdPer1000Chars: Distribution;
@@ -164,7 +171,7 @@ export type UsageReportInput = {
 };
 
 type CallEvent = ModelCallEvent | ConversionEvent;
-type Job = { jobId: string; siteId: number; userId: number; calls: CallEvent[]; summary: JobSummaryEvent | null; startedAt: string };
+type Job = { jobId: string; siteId: number; userId: number; calls: CallEvent[]; summary: JobSummaryEvent | null; browserEvents: number; startedAt: string };
 
 export function usageReport({ events, core }: UsageReportInput): UsageReport {
   const rows = uniqueSorted(events, (event) => event.eventId);
@@ -179,14 +186,15 @@ export function usageReport({ events, core }: UsageReportInput): UsageReport {
     const callRows = job.calls.length;
     if (job.summary === null) {
       notComplete.push({ ...row, reason: "no-summary", callRows, browserEvents: null });
-    } else if (callRows < job.summary.browserEvents) {
-      notComplete.push({ ...row, reason: "missing-calls", callRows, browserEvents: job.summary.browserEvents });
+    } else if (callRows < job.browserEvents) {
+      notComplete.push({ ...row, reason: "missing-calls", callRows, browserEvents: job.browserEvents });
     } else {
       complete.push(row);
       if (row.workflow === "ingestion") ingestionJobs.push(ingestionRow(row, job.calls));
     }
   }
 
+  const withModelCall = ingestionJobs.filter((job) => job.modelCalls > 0);
   const eventRateDates = [...new Set(calls.map((call) => call.rates))].sort();
   return {
     siteWorkflows: siteWorkflowRows(calls, complete, notComplete),
@@ -194,10 +202,11 @@ export function usageReport({ events, core }: UsageReportInput): UsageReport {
     jobsNotComplete: notComplete,
     ingestion: {
       jobs: ingestionJobs,
-      usdPerJob: distribution(ingestionJobs, (job) => job.usdEstimate, () => false),
-      usdPerPage: distribution(ingestionJobs, (job) => job.usdPerPage, () => true),
-      usdPer1000Chars: distribution(ingestionJobs, (job) => job.usdPer1000Chars, (job) => job.chars?.source === "browser"),
-      usdPerMappingUnit: distribution(ingestionJobs, (job) => job.usdPerMappingUnit, () => false),
+      jobsWithNoModelCall: ingestionJobs.length - withModelCall.length,
+      usdPerJob: distribution(withModelCall, (job) => job.usdEstimate, () => false),
+      usdPerPage: distribution(withModelCall, (job) => job.usdPerPage, () => true),
+      usdPer1000Chars: distribution(withModelCall, (job) => job.usdPer1000Chars, (job) => job.chars?.source === "browser"),
+      usdPerMappingUnit: distribution(withModelCall, (job) => job.usdPerMappingUnit, () => false),
     },
     rates: { usdPer1000Neurons: USD_PER_1000_NEURONS, priceDate: RATES.date, eventRateDates, mixedRateDates: eventRateDates.length > 1 },
   };
@@ -241,11 +250,15 @@ function jobsOf(rows: readonly UsageEvent[]): Job[] {
     if (event.jobId === undefined) continue;
     const jobId = event.jobId.toLowerCase();
     const key = `${event.siteId}|${event.userId}|${jobId}`;
-    const job = jobs.get(key) ?? { jobId, siteId: event.siteId, userId: event.userId, calls: [], summary: null, startedAt: event.startedAt };
+    const job = jobs.get(key) ?? { jobId, siteId: event.siteId, userId: event.userId, calls: [], summary: null, browserEvents: 0, startedAt: event.startedAt };
     jobs.set(key, job);
-    if (isCall(event)) job.calls.push(event);
-    // The last summary to end wins.
-    else if (job.summary === null || event.endedAt >= job.summary.endedAt) job.summary = event;
+    if (isCall(event)) {
+      job.calls.push(event);
+      continue;
+    }
+    // The last summary to end wins. The largest browserEvents of all the summaries is the check for lost calls.
+    if (job.summary === null || event.endedAt >= job.summary.endedAt) job.summary = event;
+    job.browserEvents = Math.max(job.browserEvents, event.browserEvents);
   }
   return [...jobs.values()].sort(
     (a, b) => compareText(a.startedAt, b.startedAt) || a.siteId - b.siteId || a.userId - b.userId || compareText(a.jobId, b.jobId),
@@ -292,13 +305,12 @@ function inputOf({ calls, summary }: Job): JobInput {
 function figuresOf(calls: readonly CallEvent[]): CallFigures {
   const modelCalls = calls.filter((call) => call.kind === "model-call");
   const conversions = calls.filter((call) => call.kind === "conversion");
-  const priced = calls.flatMap((call) => call.neurons ?? []);
-  const neurons = modelCalls.length > 0 && priced.length === 0 ? null : sum(priced);
+  const neurons = knownSum(calls.map((call) => call.neurons));
   return {
     modelCalls: modelCalls.length,
     conversions: conversions.length,
-    tokensIn: sum(modelCalls.map((call) => call.promptTokens ?? 0)),
-    tokensOut: sum(modelCalls.map((call) => call.completionTokens ?? 0)),
+    tokensIn: knownSum(modelCalls.map((call) => call.promptTokens)),
+    tokensOut: knownSum(modelCalls.map((call) => call.completionTokens)),
     neurons,
     usdEstimate: neurons === null ? null : (neurons / 1000) * USD_PER_1000_NEURONS,
     modelCallsWithNoNeurons: modelCalls.filter((call) => call.neurons === undefined).length,
@@ -308,6 +320,12 @@ function figuresOf(calls: readonly CallEvent[]): CallFigures {
 
 function sum(values: readonly number[]): number {
   return values.reduce((total, value) => total + value, 0);
+}
+
+// The sum of the known values. No calls give 0. Calls with no known value give null.
+function knownSum(values: readonly (number | undefined)[]): number | null {
+  const known = values.flatMap((value) => value ?? []);
+  return values.length > 0 && known.length === 0 ? null : sum(known);
 }
 
 // The rows in the order of the site id, and then of the WORKFLOWS list.
@@ -340,7 +358,9 @@ function ingestionRow(row: JobRow, calls: readonly CallEvent[]): IngestionJobRow
     usdPerPage: ratio(usdEstimate, input.pages),
     usdPer1000Chars: ratio(usdEstimate, input.chars === null ? null : input.chars.value / 1000),
     usdPerMappingUnit: ratio(usdEstimate, mappingUnits),
+    modelCalls: row.modelCalls,
     modelCallsWithNoNeurons: row.modelCallsWithNoNeurons,
+    conversionsWithNoNeurons: row.conversionsWithNoNeurons,
   };
 }
 
@@ -349,12 +369,15 @@ function ratio(cost: number | null, size: number | null): number | null {
 }
 
 function distribution(jobs: readonly IngestionJobRow[], figureOf: (job: IngestionJobRow) => number | null, hasBrowserSize: (job: IngestionJobRow) => boolean): Distribution {
-  const withFigure = jobs.filter((job) => figureOf(job) !== null);
-  const values = withFigure.flatMap((job) => figureOf(job) ?? []);
+  const figures = jobs.flatMap((job) => {
+    const value = figureOf(job);
+    return value === null ? [] : [{ job, value }];
+  });
+  const values = figures.map(({ value }) => value);
   return {
-    jobs: withFigure.length,
-    jobsWithBrowserSize: withFigure.filter(hasBrowserSize).length,
-    jobsWithUnpricedCalls: withFigure.filter((job) => job.modelCallsWithNoNeurons > 0).length,
+    jobs: figures.length,
+    jobsWithBrowserSize: figures.filter(({ job }) => hasBrowserSize(job)).length,
+    jobsWithUnpricedCalls: figures.filter(({ job }) => job.modelCallsWithNoNeurons > 0).length,
     median: percentile(values, 0.5),
     p95: percentile(values, 0.95),
   };
