@@ -700,7 +700,23 @@ describe("POST /apps/assist/api/act, task scheme-edit with the previous proposal
   it("names previous in the message for an unknown top-level key", async () => {
     const { env } = makeEnv();
     const response = await worker.fetch(post(DEV, { raw: editBody({ extra: 1 }) }), env);
-    expect(await response.json()).toEqual({ error: "bad_request", message: "The scheme-edit body can hold only task, request, context, previous, and listChanges." });
+    expect(await response.json()).toEqual({ error: "bad_request", message: "The scheme-edit body can hold only task, request, context, previous, listChanges, and answered." });
+  });
+
+  it("gives the question that the person answered to the model as a separate part, and as JSON", async () => {
+    const { env, ai } = makeEnv([changeReply({ changes: [{ op: "remove-question", formName: "ShopName" }] })]);
+    const answered = 'Which one?\n\nThe request:\nRemove "ShopName"';
+    expect((await worker.fetch(post(DEV, { raw: editBody({ answered }) }), env)).status).toBe(200);
+    const sent = JSON.stringify(ai.calls);
+    expect(sent).toContain("The question of Assist that the person answered");
+    expect(sent).toContain(JSON.stringify(JSON.stringify(answered)).slice(1, -1));
+  });
+
+  it.each([["a blank text", " "], ["a number", 1], ["a text that is too long", "a".repeat(20_001)]])("refuses answered with %s", async (_name, answered) => {
+    const { env, ai } = makeEnv();
+    const response = await worker.fetch(post(DEV, { raw: editBody({ answered }) }), env);
+    expect(await response.json()).toEqual({ error: "bad_request", message: expect.stringMatching(/^answered/) });
+    expect(ai.calls).toEqual([]);
   });
 });
 

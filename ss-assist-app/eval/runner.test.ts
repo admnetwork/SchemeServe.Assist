@@ -18,6 +18,7 @@ import {
   CLEF_CONFIGURATION,
   CONFIGURATIONS,
   DEFAULT_CONFIGURATIONS,
+  E1_PARTS,
   loadE1,
   parseRunArgs,
   loadE5,
@@ -807,5 +808,25 @@ describe("the chat path of E1", () => {
     const response = await run.options().fetch(`${BASE}/e1`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     expect(response.status).toBe(200);
     expect(JSON.stringify(run.ai.calls)).toContain("Words of the chat");
+  });
+});
+
+describe("the parts set beside E1", () => {
+  const strict = [configuration("response_format:strict-on")];
+
+  it("scores each expected reply as correct, and writes its own files", async () => {
+    const { run, io, files } = commandHarness(correctSteps(strict, E1_PARTS));
+    const written = await runCommand(parseRunArgs(["--cases", "parts", "--methods", "response_format:strict-on"]), "/out", io);
+    expect(written).toEqual({ resultsFile: "/out/e1-parts.jsonl", summaryFile: "/out/e1-parts-summary.json" });
+    expect(run.ai.calls).toHaveLength(E1_PARTS.length);
+    expect(run.ai.calls.filter((call) => JSON.stringify(call).includes("The question of Assist that the person answered"))).toHaveLength(3);
+    const totals = (JSON.parse(files.get(written.summaryFile) ?? "{}") as E1Summary).configurations[0]?.totals;
+    expect([totals?.valid, totals?.target.overAll, totals?.afterValue.overAll].map((measure) => measure?.count)).toEqual(Array(3).fill(E1_PARTS.length));
+  });
+
+  it("starts the request in two messages with its first message, and keeps the ids out of E1", () => {
+    for (const { before, request } of E1_PARTS) if (before !== undefined) expect(request.startsWith(`${before}\n`)).toBe(true);
+    expect(E1_PARTS.filter(({ id }) => cases.some((c) => c.id === id))).toEqual([]);
+    expect(() => parseRunArgs(["--cases", "parts", "--set", "e5"])).toThrow("--cases parts needs --set e1.");
   });
 });

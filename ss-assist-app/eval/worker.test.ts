@@ -142,7 +142,9 @@ describe("eval worker, POST /e1", () => {
     ["an unknown method", { caseId: "e1-add-01", method: "xml" }],
     ["strict with json", { caseId: "e1-add-01", method: "json", strict: true }],
     ["strict that is not a boolean", { caseId: "e1-add-01", method: "tools", strict: "yes" }],
-    ["an extra key", { caseId: "e1-add-01", method: "json", request: "free text" }],
+    ["an extra key", { caseId: "e1-add-01", method: "json", context: {} }],
+    ["words of the chat that are blank", { caseId: "e1-add-01", method: "json", request: " " }],
+    ["a question that is not text", { caseId: "e1-add-01", method: "json", request: "Add it", answered: 1 }],
     ["a body that is not an object", ["e1-add-01"]],
   ])("answers 400 for %s and calls no model", async (_name, body) => {
     const { env, ai } = makeEnv([]);

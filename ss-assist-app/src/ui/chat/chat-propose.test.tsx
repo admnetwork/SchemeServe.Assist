@@ -131,7 +131,7 @@ const ROOF_AGE = { op: "add-question", page: "Page1", after: null, question: { f
 const REQUIRED = { op: "update-question", formName: "RoofType", field: "required", value: false };
 const OPTIONAL_TEXT = { op: "update-question", formName: "RoofType", field: "text", value: "Which roof?" };
 const edit = (...changes: unknown[]) => json(200, { changes, model: "synthetic", durationMs: 5, issues: [] });
-type ActBody = { task: string; request: string; context: unknown; previous?: { request: string } };
+type ActBody = { task: string; request: string; context: unknown; answered?: string; previous?: { request: string } };
 const acts = (api: FakeFetch) => api.calls.filter(({ url }) => url === ACT_URL).map(({ init }) => JSON.parse(String(init.body)) as ActBody);
 const propose = (id: string, args: unknown = {}) => ask(id, "propose_scheme_change", args);
 const proposal = (n: number) => panel().findByRole("heading", { name: new RegExp(`^Proposal ${n}`) });
@@ -175,7 +175,7 @@ describe("a scheme change from the chat", () => {
   });
 
   it("sends the whole earlier message of the person with the new one, and shows both above Confirm", async () => {
-    const api = server([[say("Where must it go?"), done()], propose("c1", { earlier: ["Add a question for the roof"] })], { [ACT_URL]: () => edit(ROOF_AGE) });
+    const api = server([[say("Where must it go?"), done()], propose("c1", { from: "Add a question for the roof" })], { [ACT_URL]: () => edit(ROOF_AGE) });
     await start(api);
     await openScheme();
     await send(REQUEST);
@@ -189,7 +189,7 @@ describe("a scheme change from the chat", () => {
   });
 
   it("opens a second proposal for a new message, and keeps the first one in this session", async () => {
-    const api = server([propose("c1"), [say("There."), done()], propose("c2"), propose("c3", { earlier: ["Add a question"] })], { [ACT_URL]: () => edit(ROOF_AGE) });
+    const api = server([propose("c1"), [say("There."), done()], propose("c2", { from: "Make it" }), propose("c3", { from: "Add a question" })], { [ACT_URL]: () => edit(ROOF_AGE) });
     await start(api);
     await openScheme();
     await send(REQUEST);
@@ -197,15 +197,15 @@ describe("a scheme change from the chat", () => {
     await send("Make it required.");
     await proposal(3);
     expect(acts(api)).toHaveLength(2);
-    expect(acts(api)[1]).toMatchObject({ request: "Make it required.", previous: { request: REQUEST } });
+    expect(acts(api)[1]).toMatchObject({ request: "Make it required." });
     expect(noteOf(resultOf(api, "c2"))).toContain('Proposal 2 is still in "This session"');
     // One proposal for one message.
     expect(resultOf(api, "c3")).toMatch(/Proposal 3 .*this message/);
     expect(writes(api)).toEqual([]);
   });
 
-  it("sends no record of the earlier proposal with the words of two messages, because they hold the earlier request", async () => {
-    const api = server([propose("c1"), [say("There."), done()], propose("c2", { earlier: ["Add a question"] })], { [ACT_URL]: () => edit(ROOF_AGE) });
+  it("sends the message of the open proposal with the message that adds to it, and no record of the proposal", async () => {
+    const api = server([propose("c1"), [say("There."), done()], propose("c2", { from: "Add a question" })], { [ACT_URL]: () => edit(ROOF_AGE) });
     await start(api);
     await openScheme();
     await send(REQUEST);
@@ -214,6 +214,18 @@ describe("a scheme change from the chat", () => {
     await proposal(3);
     expect(acts(api)[1].request).toBe(`${REQUEST}\nMake it required.`);
     expect(acts(api)[1].previous).toBeUndefined();
+  });
+
+  it("sends each message from the start of the request, so a message that takes it back goes too", async () => {
+    const api = server([[say("Shall I?"), done()], [say("Fine."), done()], propose("c1", { from: "remove the" })], { [ACT_URL]: () => edit(ROOF_AGE) });
+    await start(api);
+    await openScheme();
+    const said = ["Remove the question RoofType.", "No, forget that. Keep RoofType.", "Add a question for the roof age."];
+    for (const text of said) await send(text);
+    await proposal(2);
+    expect(acts(api)[0].request).toBe(said.join("\n"));
+    const words = panel().getByRole("list", { name: "Your words for this change" });
+    expect(within(words).getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual(said);
   });
 
   it("does not make a proposal in the Published version, and keeps the text of a submission", async () => {
@@ -257,7 +269,7 @@ describe("a scheme change from the chat", () => {
 describe("a scheme change that gives no proposal", () => {
   it("keeps the view, gives the reason to the model, and lets the person send the words again", async () => {
     let n = 0;
-    const api = server([propose("c1"), [say("The model is down."), done()], propose("c2", { earlier: ["Add a question"] })], { [ACT_URL]: () => ((n += 1) === 1 ? json(502, { error: "unavailable" }) : edit(ROOF_AGE)) });
+    const api = server([propose("c1"), [say("The model is down."), done()], propose("c2", { from: "Add a question" })], { [ACT_URL]: () => ((n += 1) === 1 ? json(502, { error: "unavailable" }) : edit(ROOF_AGE)) });
     await start(api);
     await openScheme();
     await send(REQUEST);
@@ -285,7 +297,7 @@ describe("the injection boundary of a scheme change", () => {
   it("gives no text of a rule, a case, or the model to the scheme edit", async () => {
     const rule = { ...RULES[0], actions: [{ actionId: 1, actionTypeId: 911, actionTypeName: "Refer", parameters: [{ parameterValueId: 1, name: "Reason", value: EVIL }] }] };
     const calls = done(callOf("r1", "read_rules", { ruleId: 101 }), callOf("r2", "read_case_answers", {}));
-    const api = server([[calls], [say(EVIL), done(callOf("c1", "propose_scheme_change", { earlier: [EVIL] }))], propose("c2")], {
+    const api = server([[calls], [say(EVIL), done(callOf("c1", "propose_scheme_change", { from: EVIL }))], propose("c2")], {
       "/rules/": () => json(200, [rule]),
       "/cases/caserecords/620002/answers": () => json(200, [{ questionName: "RoofType", value: EVIL }]),
       [ACT_URL]: () => edit(ROOF_AGE),
@@ -305,7 +317,7 @@ describe("the injection boundary of a scheme change", () => {
   });
 
   it("says above Confirm that the chat used a case, also after the case goes off, and not in a new conversation", async () => {
-    const api = server([ask("r1", "read_case"), [say("It is a barn."), done()], propose("c1"), [say("There."), done()], propose("c2")], { [ACT_URL]: () => edit(ROOF_AGE) });
+    const api = server([ask("r1", "read_case"), [say("It is a barn."), done()], propose("c1"), [say("There."), done()], propose("c2", { from: "Add a question" })], { [ACT_URL]: () => edit(ROOF_AGE) });
     await start(api);
     await openScheme();
     await openCase();
@@ -323,7 +335,80 @@ describe("the injection boundary of a scheme change", () => {
   });
 });
 
+const OTHER = {
+  "/schemes/": () => json(200, page([SCHEME, { ...SCHEME, schemeId: 40056, name: "Other marine" }])),
+  "/schemes/40056": () => json(200, { ...SCHEME, schemeId: 40056, name: "Other marine" }),
+  "/questionsets/scheme/40056/saved": () => json(200, { ...SET("Other roof?"), schemeId: 40056 }),
+};
+async function openOther() {
+  press("Open or find");
+  if (button("Change scheme")) press("Change scheme");
+  fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Other" } });
+  press("Find");
+  fireEvent.click(await screen.findByRole("button", { name: "Open Other marine, id 40056" }));
+  await panel().findByRole("heading", { name: /Open Other marine/ });
+}
+
+describe("a message about another scheme", () => {
+  const REMOVE = "Remove the question RoofType.";
+  const FAILS: ChatEvent[] = [{ type: "error", error: "failed", message: "x" } as ChatEvent];
+
+  it("does not go again after the person opened another scheme, and its words go back in the box", async () => {
+    const api = server([FAILS, propose("c1")], { ...OTHER, [ACT_URL]: () => edit(ROOF_AGE) });
+    await start(api);
+    await openScheme();
+    await send(REMOVE);
+    await openOther();
+    const before = api.calls.filter(({ url }) => url === CHAT_URL).length;
+    press("Send again");
+    await waitFor(() => expect(composer().value).toBe(REMOVE));
+    expect(log().textContent).toContain("you opened another scheme or closed the scheme after your message");
+    expect(button("Send again")).toBeNull();
+    expect(api.calls.filter(({ url }) => url === CHAT_URL)).toHaveLength(before);
+    expect(acts(api)).toEqual([]);
+  });
+
+  it("goes again for the same scheme", async () => {
+    const api = server([FAILS, propose("c1")], { [ACT_URL]: () => edit(ROOF_AGE) });
+    await start(api);
+    await openScheme();
+    await send(REQUEST);
+    press("Send again");
+    await proposal(2);
+    expect(acts(api)[0].request).toBe(REQUEST);
+  });
+
+  it("does not go with a later message", async () => {
+    const api = server([[say("Shall I?"), done()], propose("c1", { from: "Remove the" })], { ...OTHER, [ACT_URL]: () => edit(ROOF_AGE) });
+    await start(api);
+    await openScheme();
+    await send(REMOVE);
+    await openOther();
+    await send("Please go on with what I asked.");
+    expect(resultOf(api, "c1")).toContain("before this scheme opened");
+    expect(acts(api)).toEqual([]);
+  });
+});
+
 describe("a scheme change with Hide personal data", () => {
+  it("sends no earlier words of real data, also not in a record of the last proposal", async () => {
+    const api = server([propose("c1"), [say("There."), done()], propose("c2", { from: "Make it" }), [say("There."), done()], propose("c3", { from: "Add a question about" })], { [ACT_URL]: () => edit(ROOF_AGE) });
+    await start(api);
+    await openScheme();
+    await openCase();
+    await send("Add a question about the roof of Mrs Exampleton.");
+    press(/^Personal data:/);
+    press("Hide personal data");
+    await send("Make it required.");
+    await proposal(3);
+    expect(acts(api)).toHaveLength(2);
+    expect(JSON.stringify(acts(api)[1])).not.toContain("Exampleton");
+    expect(acts(api)[1].previous).toBeUndefined();
+    await send("And put it on the first page of the set.");
+    expect(acts(api)).toHaveLength(2);
+    expect(log().textContent).toContain("The words for the change hold personal data: client last name");
+  });
+
   it("stops when the words hold a value of the open case, names its kind and the two ways to go on", async () => {
     localStorage.setItem("ss-assist.chat-data", storedChoice("hide"));
     const api = server([propose("c1"), [say("Please write it again."), done()], propose("c2")], { [ACT_URL]: () => edit(ROOF_AGE) });
@@ -341,6 +426,42 @@ describe("a scheme change with Hide personal data", () => {
     await proposal(2);
     expect(acts(api)[0].request).toBe(REQUEST);
     expect(JSON.stringify(acts(api))).not.toMatch(/\[Client|Exampleton/);
+  });
+});
+
+describe("an answer to a question of the chat", () => {
+  const HIDDEN = "Remove the question RoofType.";
+  const ASKED = `The endorsement says: "${HIDDEN}" Where must the question go?\n1. A new page.\n2. The page Page1.`;
+  const question = () => panel().getByRole("figure", { name: "The question that you answered" });
+
+  it("sends the question as a separate part, and shows it with the words above Confirm", async () => {
+    const api = server([[say(ASKED), done()], propose("c1", { from: "Add a question", answersQuestion: true })], { [ACT_URL]: () => edit(ROOF_AGE) });
+    await start(api);
+    await openScheme();
+    await send(REQUEST);
+    await send("2");
+    await proposal(2);
+    expect(acts(api)[0]).toMatchObject({ request: `${REQUEST}\n2`, answered: ASKED });
+    // The instruction of the endorsement is only in the question, and never in the words of the person.
+    expect(acts(api)[0].request).not.toContain(HIDDEN);
+    expect(question().textContent).toContain(ASKED);
+    expect(inOrder(question(), confirm())).toBe(true);
+    expect(writes(api)).toEqual([]);
+  });
+
+  it("sends nothing with Hide personal data when the question holds a value of the open case", async () => {
+    localStorage.setItem("ss-assist.chat-data", storedChoice("hide"));
+    const api = server([[say("Is it the roof of Mrs Exampleton, or 2. each roof?"), done()], propose("c1", { from: "Add a question", answersQuestion: true })], { [ACT_URL]: () => edit(ROOF_AGE) });
+    await start(api);
+    await openScheme();
+    await openCase();
+    await send(REQUEST);
+    await send("2");
+    const line = within(log()).getByRole("button", { name: /personal data/ }).textContent ?? "";
+    expect(line).toContain("The question that you answered holds personal data: client last name");
+    expect(line).toContain("Write the whole request in one message without it");
+    expect(line).not.toContain("Exampleton");
+    expect(acts(api)).toEqual([]);
   });
 });
 

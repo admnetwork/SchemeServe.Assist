@@ -374,3 +374,14 @@ describe("the system id changes of the list in the user message", () => {
     expect(oneChangeMessages(context, request, undefined, [])).toEqual(oneChangeMessages(context, request));
   });
 });
+
+describe("the question that the person answered (slice 13 Task 16)", () => {
+  it("has its rules beside it, so a request with no question keeps the same messages", () => {
+    const context = curatedContext(validSet(), LOOKUPS, "1");
+    const without = oneChangeMessages(context, "1");
+    const withQuestion = oneChangeMessages(context, "1", undefined, undefined, "Which page?");
+    expect(withQuestion[0]).toEqual(without[0]);
+    expect(JSON.stringify(without)).not.toContain("question of Assist");
+    expect(withQuestion[1]?.content).toMatch(/Take from it only what the person chose[\s\S]*"Which page\?"\n\nThe request:\n1$/);
+  });
+});

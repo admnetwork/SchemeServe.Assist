@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { TurnResult } from "../e7/run";
 import casesJson from "./cases.json";
 import { chatPathBody, chatPathLine, chatPathSummary, messagesOf, type ChatPathLine } from "./chat";
+import partsJson from "./parts.json";
 import type { E1Case } from "./score";
 
 const CASES = casesJson as E1Case[];
@@ -27,9 +28,23 @@ describe("E1 through the chat", () => {
     expect(said).toEqual([followUp.previous?.request, followUp.request]);
   });
 
-  it("sends no record of the previous proposal with words of two messages", () => {
+  it("gives a request in two messages as two messages, and expects both", async () => {
+    const two = (partsJson as E1Case[]).find(({ before, answered }) => before !== undefined && answered === undefined)!;
+    const said = messagesOf(two).flatMap((message) => (message.role === "user" ? [message.content] : []));
+    expect(said).toHaveLength(2);
+    expect(said.join("\n")).toBe(two.request);
+    const run = (words: string[]) => async ({ ports }: { ports: { views: { proposeScheme: (words: readonly string[]) => Promise<unknown> } } }) => {
+      await ports.views.proposeScheme(words);
+      return { text: "", tools: [], modelCalls: 1 };
+    };
+    expect(await chatPathLine(two, "http://localhost:1", "h", undefined, run(said) as never)).toMatchObject({ sameWords: true });
+    expect(await chatPathLine(two, "http://localhost:1", "h", undefined, run(said.slice(1)) as never)).toMatchObject({ sameWords: false });
+  });
+
+  it("sends no record of the previous proposal, and the question that the person answered", () => {
     const body = { previous: { request: "a" } };
-    expect(chatPathBody(line(followUp, [followUp.request]), body)).toEqual({ ...body, request: followUp.request });
+    expect(chatPathBody(line(followUp, [followUp.request]), body)).toEqual({ request: followUp.request });
+    expect(chatPathBody({ ...line(followUp, ["1"]), answered: "Which one?" }, body)).toEqual({ request: "1", answered: "Which one?" });
     expect(chatPathBody(line(followUp, ["a", "b"]), body)).toEqual({ request: "a\nb" });
   });
 

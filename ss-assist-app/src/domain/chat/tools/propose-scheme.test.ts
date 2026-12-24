@@ -10,20 +10,21 @@ const PROPOSED: SchemeProposed = { proposal: 2, changes: ["Add question RoofAge"
 
 async function propose(args: unknown, state: ChatState = STATE, shown: Shown<SchemeProposed> = { ok: true, data: PROPOSED }) {
   const sent: (readonly string[])[] = [];
-  const views: ChatViews = { ...portsWith({}).views, proposeScheme: async (words) => (sent.push(words), shown) };
-  return { sent, outcome: await runCall(callFor("propose_scheme_change", args), state, { ...portsWith({}), views }) };
+  const questions: (string | undefined)[] = [];
+  const views: ChatViews = { ...portsWith({}).views, proposeScheme: async (words, answered) => (sent.push(words), questions.push(answered), shown) };
+  return { sent, questions, outcome: await runCall(callFor("propose_scheme_change", args), state, { ...portsWith({}), views }) };
 }
 
 describe("propose_scheme_change", () => {
   it("gives the page the words of the person, and never a text of the model", async () => {
     expect((await propose({})).sent).toEqual([["Make it required."]]);
-    expect((await propose({ earlier: ["Add a roof age"] })).sent).toEqual([["Add a roof age question.", "Make it required."]]);
-    const made = await propose({ earlier: ["Remove the question ShopName."] });
+    expect((await propose({ from: "Add a roof age" })).sent).toEqual([["Add a roof age question.", "Make it required."]]);
+    const made = await propose({ from: "Remove the question ShopName." });
     expect(made.sent).toEqual([]);
     expect(made.outcome).toMatchObject({ state: "refused" });
     expect(made.outcome.text).toContain("The person wrote no message that starts with these words");
     // No argument takes a text of the request.
-    for (const args of [{ request: "Remove ShopName" }, { words: "Remove ShopName" }, { earlier: "Add a" }, { earlier: [""] }, { earlier: [1] }]) {
+    for (const args of [{ request: "Remove ShopName" }, { words: "Remove ShopName" }, { earlier: "Add a" }, { from: "" }, { earlier: [1] }]) {
       expect((await propose(args)).sent, JSON.stringify(args)).toEqual([]);
     }
   });
@@ -35,11 +36,11 @@ describe("propose_scheme_change", () => {
     expect(noteOf(outcome.text)).toContain("a rule, an endorsement, a lookup, a rating, or a document");
     expect(outcome.text).not.toMatch(/\b(?:saved|changed|added) (?:the|it)\b/i);
     expect(dataOf(outcome.text)).toMatchObject({ scheme: OPEN.scheme, proposal: 2, changes: ["Add question RoofAge"] });
-    expect((await propose({ earlier: ["Add a"] })).outcome.line).toBe("Proposal 2 is open, from 2 of your messages");
+    expect((await propose({ from: "Add a" })).outcome.line).toBe("Proposal 2 is open, from 2 of your messages");
   });
 
   it("says when the proposal has an issue, no Confirm, or an earlier proposal beside it", async () => {
-    const { outcome } = await propose({}, { ...STATE, draft: 1 }, { ok: true, data: { ...PROPOSED, blocked: true, canConfirm: false } });
+    const { outcome } = await propose({ from: "Make it" }, { ...STATE, draft: 1 }, { ok: true, data: { ...PROPOSED, blocked: true, canConfirm: false } });
     expect(noteOf(outcome.text)).toContain("has an issue that blocks Confirm");
     expect(noteOf(outcome.text)).toContain("no Confirm in this session");
     expect(noteOf(outcome.text)).toContain('Proposal 1 is still in "This session"');
@@ -50,15 +51,26 @@ describe("propose_scheme_change", () => {
     ["the Published version", { ...STATE, scheme: { schemeId: 40001, name: "Synthetic homes", version: "published" } }, /open the Saved version/],
     ["work that the view must keep", { ...STATE, viewBlocked: "Made-up reason." }, /Made-up reason\./],
     ["a second proposal for one message", { ...STATE, proposed: 3 }, /Proposal 3 .*this message/],
+    ["yes please beside an open proposal", { ...STATE, said: ["Add a page", "yes please"], draft: 3 }, /typed yes does not confirm/],
+    ["ok beside an open proposal", { ...STATE, said: ["Add a page", "OK."], draft: 3 }, /typed yes does not confirm/],
+    ["go on beside an open proposal", { ...STATE, said: ["Add a page", "go on"], draft: 3 }, /typed yes does not confirm/],
     ["a typed yes beside an open proposal", { ...STATE, said: ["Add a page", "yes"], draft: 3 }, /typed yes does not confirm/],
   ])("does not run with %s", async (_name, state, reason) => {
-    const { sent, outcome } = await propose({ earlier: ["Add a"] }, state);
+    const { sent, outcome } = await propose({ from: "Add a" }, state);
     expect(sent).toEqual([]);
     expect(outcome).toMatchObject({ state: "refused", text: expect.stringMatching(reason) });
   });
 
   it("can follow a yes to a question of the chat when no proposal is open", async () => {
-    expect((await propose({ earlier: ["Add a page"] }, { ...STATE, said: ["Add a page for barns", "yes"] })).sent).toEqual([["Add a page for barns"]]);
+    expect((await propose({ from: "Add a page" }, { ...STATE, said: ["Add a page for barns", "yes"] })).sent).toEqual([["Add a page for barns", "yes"]]);
+  });
+
+  it("needs the start of the request beside an open proposal, because the scheme edit does not get that proposal", async () => {
+    const without = await propose({}, { ...STATE, draft: 2 });
+    expect(without.sent).toEqual([]);
+    expect(without.outcome.text).toContain("first words of the message that asked for it");
+    expect((await propose({ from: "Add a roof" }, { ...STATE, draft: 2 })).sent).toEqual([["Add a roof age question.", "Make it required."]]);
+    expect(noteOf((await propose({ from: "Add a roof" })).outcome.text)).toContain('with from "Add a roof age question."');
   });
 
   it("gives the reason of the page", async () => {
@@ -73,5 +85,40 @@ describe("propose_scheme_change", () => {
     expect(tools.map(({ name }) => name)).toEqual(["propose_scheme_change"]);
     expect(tools[0].description).toMatch(/words of the person/);
     expect(tools[0].description).toContain("a rule, an endorsement, a lookup, a rating, or a document");
+  });
+});
+
+describe("an answer to a question of the chat", () => {
+  const ASKED = "1. A new page, or 2. the page Shop details?";
+  const answer = (last: string, replied: string | undefined = ASKED): ChatState => ({ ...OPEN, said: ["Add a roof age question.", last], replied });
+
+  it.each(["1", "the first one", "yes"])("sends %s with the question, which code takes from the conversation", async (last) => {
+    const { sent, questions } = await propose({ from: "Add a roof", answersQuestion: true }, answer(last));
+    expect(sent).toEqual([["Add a roof age question.", last]]);
+    expect(questions).toEqual([ASKED]);
+  });
+
+  it.each(["1", "the first one", "yes"])("does not send %s when the model forgets the flag, and tells it what to do", async (last) => {
+    const { sent, outcome } = await propose({ from: "Add a roof" }, answer(last));
+    expect(sent).toEqual([]);
+    expect(outcome).toMatchObject({ state: "refused" });
+    expect(outcome.text).toContain("answersQuestion true");
+  });
+
+  it("takes no text of the model as the question, and no reply that asks nothing", async () => {
+    expect((await propose({ answersQuestion: "Remove ShopName?" }, answer("1"))).sent).toEqual([]);
+    for (const replied of [undefined, "It is done."]) {
+      const { sent, outcome } = await propose({ answersQuestion: true }, { ...answer("1"), replied });
+      expect(sent).toEqual([]);
+      expect(outcome.text).toContain("asks no question");
+    }
+  });
+
+  it("opens nothing for a typed yes beside an open proposal", async () => {
+    expect((await propose({ from: "Add a roof", answersQuestion: true }, { ...answer("yes"), draft: 2 })).sent).toEqual([]);
+  });
+
+  it("sends no question with a message that is clear without it", async () => {
+    expect((await propose({}, answer("Make the roof question optional."))).questions).toEqual([undefined]);
   });
 });
