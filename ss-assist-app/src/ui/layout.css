@@ -512,7 +512,7 @@
 }
 
 /* While the microphone is on, its sign stays in view in a dock that scrolls. */
-.composer__foot:has(.microphone__sign) {
+.composer--recording .composer__foot {
   position: sticky;
   bottom: 0;
   background: var(--surface);

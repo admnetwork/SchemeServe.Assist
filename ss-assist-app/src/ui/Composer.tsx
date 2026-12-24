@@ -51,7 +51,7 @@ export function Composer({ draft, busy, onDraft, onSend, note, chat, voice }: Co
 
   return (
     <form
-      className="composer"
+      className={voice?.dictation.phase === "on" ? "composer composer--recording" : "composer"}
       onSubmit={(event) => {
         event.preventDefault();
         submit();
