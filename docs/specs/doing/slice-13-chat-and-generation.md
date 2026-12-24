@@ -458,6 +458,7 @@ One generator serves every use. Code picks the answers, and the model only write
    - The proof does not understand a sentence. These wrong texts can pass:
      - A second material that no answer and no option has, such as "Slate and asbestos".
      - A change that does not stand directly beside the value, such as "Slate, which corrugated iron replaced last year".
+     - Two answers of No in one sentence with a comma, when the text denies one of them. An example is "No intruder alarm, sprinklers fitted throughout".
      - A value for a question that has no answer in the set. For example, a wrong end date can prove a start date with the same value.
    - The person can download a document with a failed mark. The document and its file name say that it failed.
    - An answer that the person typed never goes to the model. Code writes it into the document, and the same proof reads it.
