@@ -560,8 +560,8 @@ H: 45 -> 46    47    48 (docs, last)
 - [x] The page has a clear text when the server has no limit check (503 `limit_unavailable`).
 - [ ] The review tries hidden instructions in scheme text against the real model.
 - [ ] `read_lookups` tells the model when the scheme does not name the lookup.
-- [ ] With "Hide personal data", no call puts a value in an address while the case is not read. This is also so for a reply that the model made with real data.
-- [ ] A date with a year of two digits, a premium, and a policy number stay visible near the word "account".
+- [x] With "Hide personal data", no call puts a value in an address while the case is not read. This is also so for a reply that the model made with real data.
+- [x] A date with a year of two digits, a premium, and a policy number stay visible near the word "account".
 
 **Open point:**
 - With "Hide personal data", the chat does not know the values of an open form or an open submission. A name can be in the form and in a message. That name goes out with no label. The known values must include the answers of an open form and an open submission.
