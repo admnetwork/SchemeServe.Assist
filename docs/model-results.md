@@ -1329,6 +1329,7 @@ The set is `pnpm eval:submission`, on commit 72b683a5. It writes two made-up set
 
 - One section of the untidy shop needed its second call. The second text passed.
 - The slowest call is far below the limit of about 235 s. The largest section here has fewer than 20 answers, so this run does not prove the limit of 20 answers.
+- Note of 2026-12-24: the limit of 20 answers came from the time limit, so Nic reversed it. The set "long" has a page of 48 answers, for a measure of the size.
 - One run of each document does not show how often the proof refuses a good text.
 - Some values are possible but not realistic, such as a voluntary excess near the buildings sum insured. They come from the answer sets, and not from this task.
 
