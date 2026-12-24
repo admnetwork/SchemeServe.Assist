@@ -243,7 +243,9 @@ describe("an answer that its quote does not hold", () => {
     expect(one(back, line, postcode, mapped(postcode, `The postcode ${postcode}`)).answer).toMatchObject({ value: "SW1A 1AA", conversion: "The postcode SW1A 1AA" });
   });
 
-  it("gives no value for a number that the quote does not hold, or for a reason with such a number", () => {
+  it("offers no number that the quote does not hold, and opens for a reason with a made-up number", () => {
+    // The check of the mapping decides if this answer opens, because code can prove a calculation from another line.
+    expect(one(back, "Occupation: baker", "baker", mapped("44", "The age")).answer).toMatchObject({ value: "44", notOffered: true });
     expect(isOpen(one(back, "Occupation: baker", "baker", mapped("44", "Born 1981, so 44")))).toBe(true);
     expect(isOpen(one(back, "Occupation: baker", "baker", mapped("Senior", "Born 1981")))).toBe(true);
     expect(one(back, "Construction: timber frame", "timber frame", mapped("Yes", "The frame is timber")).answer.value).toBe("Yes");
