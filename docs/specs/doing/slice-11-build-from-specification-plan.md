@@ -962,12 +962,14 @@ Nic decided this on 2026-12-24: "we need live progress for this", for the build 
 
 **Acceptance criteria:**
 - [ ] The working line of each long model call tells if the model thinks or writes.
-- [ ] The build, its corrections, its suggestions, the scheme edit, the rules, and the case request show it.
+- [x] The build, its corrections, its suggestions, the scheme edit, the rules, and the case request show it.
 - [ ] Ingestion, page reading, personal data, and made-up submissions show it.
-- [ ] With calls at the same time, the line counts the complete parts and the calls that work. It does not change back and forth.
-- [ ] When the model sends nothing for a time, the line says so and does not say that the model thinks.
-- [ ] A screen reader hears each change of the step, and not each signal.
-- [ ] An old page with a new Worker, and a new page with an old Worker, work as before.
+- [x] With calls at the same time, the line counts the complete parts and the calls that work. It does not change back and forth.
+- [x] When the model sends nothing for a time, the line says so and does not say that the model thinks.
+- [x] A screen reader hears each change of the step, and not each signal.
+- [x] An old page with a new Worker, and a new page with an old Worker, work as before.
+
+**Open:** the line of the page reading does not show the phase yet. `UnreadPagesNote.tsx` must take the progress of the calls. Another session has changes in that file. The two criteria above stay open until then.
 
 **Dependencies:** Tasks 34 and 36.
 **Estimated scope:** M.
