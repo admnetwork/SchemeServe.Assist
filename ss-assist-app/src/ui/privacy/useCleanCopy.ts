@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { findPersonal, type ModelKind } from "../../domain/privacy/find";
 import type { Leftover } from "../../domain/privacy/leftovers";
 import { reviewValues, valueAt, type Choice, type Choices, type ReviewValue, type SourceText } from "../../domain/privacy/replace";
@@ -47,10 +47,21 @@ export function useCleanCopy() {
   }, []);
 
   const allow = useCallback((ids: readonly string[]) => setAllowed((old) => new Set([...old, ...ids])), []);
+  const askAgain = useCallback((ids: readonly string[]) => setAllowed((old) => new Set([...old].filter((id) => !ids.includes(id)))), []);
+
+  // The browser keeps the bytes of a download for some time. They go with the document.
+  const downloads = useRef<(() => void)[]>([]);
+  const keepDownload = useCallback((release: () => void) => void downloads.current.push(release), []);
+  useEffect(
+    () => () => {
+      for (const release of downloads.current.splice(0)) release();
+    },
+    [],
+  );
   const sign = useCallback((text: string | null) => setSigned(text === null ? null : { text, allowed }), [allowed]);
   const isSigned = useCallback((text: string) => signed !== null && signed.text === text && signed.allowed === allowed, [signed, allowed]);
 
-  return useMemo(() => ({ seed, choices, added, allowed, choose, add, replaceAt, removeAdded, allow, sign, isSigned }), [seed, choices, added, allowed, choose, add, replaceAt, removeAdded, allow, sign, isSigned]);
+  return useMemo(() => ({ seed, choices, added, allowed, choose, add, replaceAt, removeAdded, allow, askAgain, keepDownload, sign, isSigned }), [seed, choices, added, allowed, choose, add, replaceAt, removeAdded, allow, askAgain, keepDownload, sign, isSigned]);
 }
 
 export type CleanCopyState = ReturnType<typeof useCleanCopy>;

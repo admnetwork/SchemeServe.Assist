@@ -23,7 +23,8 @@ export type Choice = Readonly<{ action?: "replace" | "keep"; typed?: string; kep
 export type Choices = ReadonlyMap<string, Choice>;
 
 // key is the value of the edit. It is null for an image, a comment, or a property of the file.
-export type Edit = { start: number; end: number; out: string; key: string | null };
+// isTyped: the text comes from the person.
+export type Edit = { start: number; end: number; out: string; key: string | null; isTyped?: boolean };
 
 // A word of a name that the copy replaces. value is the first value that has it.
 export type NamePart = { word: string; value: string };
@@ -35,6 +36,8 @@ export type CleanCopy = {
   // The new text of each value that the copy replaces.
   newText: ReadonlyMap<string, string>;
   parts: readonly NamePart[];
+  // The first letters of each full name that the copy replaces, such as "jp". value is the first value that has them.
+  initials: readonly NamePart[];
   // Each group of values that got the same new text.
   same: readonly (readonly string[])[];
   removed: { images: number; comments: number; properties: boolean };
@@ -126,7 +129,7 @@ function chunksOf(text: string, start: number, end: number): { start: number; en
 }
 
 const wordSet = (words: string) => new Set(words.split(" "));
-const TITLES = wordSet("mr mrs miss ms mx dr sir dame lord lady prof professor rev reverend captain capt");
+export const TITLES: ReadonlySet<string> = wordSet("mr mrs miss ms mx dr sir dame lord lady prof professor rev reverend captain capt");
 const PARTICLES = wordSet("van von der den de del della di da dos du la le al el bin ibn st ter ten");
 const SMALL = wordSet("a an and the of or at in on by to for from with near next between as is");
 const NAME_ENDS = wordSet("jr sr jnr snr junior senior ii iii");
@@ -245,6 +248,7 @@ export function cleanCopy(source: SourceText, values: readonly ReviewValue[], ch
 
   // The new words that the person typed for the same number of words. They go to each other value with these words.
   const words = new Map<string, string>();
+  const typedWords = new Set<string>();
   const whole = new Map<string, string>();
   for (const { value, kind, typed, first } of work) {
     if (typed === undefined) continue;
@@ -258,7 +262,10 @@ export function cleanCopy(source: SourceText, values: readonly ReviewValue[], ch
       typedTokens.length === units.length &&
       pairs.every(({ unit, token }) => (unit.role === "map" ? token!.key.length > 1 && (words.get(unit.key) ?? typed.slice(token!.start, token!.end)) === typed.slice(token!.start, token!.end) : token!.key === unit.key));
     if (!isAligned) whole.set(value.key, typed);
-    else for (const { unit, token } of pairs) if (unit.role === "map") words.set(unit.key, typed.slice(token!.start, token!.end));
+    else for (const { unit, token } of pairs) if (unit.role === "map") {
+        words.set(unit.key, typed.slice(token!.start, token!.end));
+        typedWords.add(unit.key);
+      }
   }
 
   // The new words that Assist makes: full names first, because they show which word is the first name. A value that the
@@ -345,7 +352,7 @@ export function cleanCopy(source: SourceText, values: readonly ReviewValue[], ch
   jobs.sort((a, b) => rank(a) - rank(b) || size(b) - size(a) || a.place.start - b.place.start);
 
   // Put one text at the first free part of a place, and nothing at the other parts.
-  const put = (start: number, end: number, out: string, key: string) => {
+  const put = (start: number, end: number, out: string, key: string, isTyped: boolean) => {
     let rest = out;
     for (let at = start; at < end; at += 1) {
       if (owned[at] === 1) continue;
@@ -353,7 +360,7 @@ export function cleanCopy(source: SourceText, values: readonly ReviewValue[], ch
       while (stop < end && owned[stop] === 0) stop += 1;
       for (const chunk of chunksOf(text, at, stop)) {
         if (!/[\p{L}\d]/u.test(text.slice(chunk.start, chunk.end))) continue;
-        edits.push({ ...chunk, out: rest, key });
+        edits.push({ ...chunk, out: rest, key, isTyped });
         rest = "";
       }
       owned.fill(1, at, stop);
@@ -368,7 +375,7 @@ export function cleanCopy(source: SourceText, values: readonly ReviewValue[], ch
       const typed = whole.get(value.key);
       const name = kind === "Person" && typed !== undefined && !TITLES.has(tokensOf(fold(typed))[0]?.key ?? "") ? units.find(({ role }) => role !== "keep") : undefined;
       const start = name?.start ?? place.start;
-      put(start, place.end, wholeText(one, text.slice(start, place.end).replace(/[\s|]+/g, " ")), value.key);
+      put(start, place.end, wholeText(one, text.slice(start, place.end).replace(/[\s|]+/g, " ")), value.key, typed !== undefined);
       continue;
     }
     const last = units.filter(({ role }) => role === "map").at(-1)?.key ?? "";
@@ -382,10 +389,16 @@ export function cleanCopy(source: SourceText, values: readonly ReviewValue[], ch
       // The last name of a person can also be a normal word of a firm or an address.
       else if (kind !== "Person" && parts.has(key) && !SMALL.has(key) && !LEGAL.has(key)) out = inCaseOf(raw, newWord(key));
       else continue;
-      put(start, end, out, value.key);
+      put(start, end, out, value.key, typedWords.has(key));
     }
   }
   edits.sort((a, b) => a.start - b.start);
+  const letters = new Map<string, string>();
+  for (const { value, kind, places, first } of work) {
+    const full = first.units.filter(({ role }) => role === "map" || role === "initial").map(({ key }) => key[0]!);
+    if (kind !== "Person" || places.length === 0 || full.length < 2) continue;
+    for (const text of [full.join(""), full[0]! + full.at(-1)!]) if (!letters.has(text)) letters.set(text, value.key);
+  }
   // An empty edit at the start of a line, or after a space, also takes the space after it.
   for (const [index, edit] of edits.entries()) {
     if (edit.out !== "" || edit.key === null || text[edit.end] !== " " || (edits[index + 1]?.start ?? Infinity) <= edit.end) continue;
@@ -394,7 +407,8 @@ export function cleanCopy(source: SourceText, values: readonly ReviewValue[], ch
 
   const newText = new Map<string, string>();
   for (const { value, places } of work) if (places.length > 0) newText.set(value.key, applyEdits(text, edits, places[0]!.start, places[0]!.end).replace(/[\s|]+/g, " ").trim());
-  return { text: applyEdits(text, edits, 0, text.length), edits, newText, parts: [...parts].map(([word, value]) => ({ word, value })), same: sameNewText(work, newText, choices), removed: source.counts };
+  return { text: applyEdits(text, edits, 0, text.length), edits, newText, parts: [...parts].map(([word, value]) => ({ word, value })),
+    initials: [...letters].map(([word, value]) => ({ word, value })), same: sameNewText(work, newText, choices), removed: source.counts };
 }
 
 // Two values can get the same new text only when the person typed one of them.

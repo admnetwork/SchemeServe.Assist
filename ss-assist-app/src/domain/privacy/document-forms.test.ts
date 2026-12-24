@@ -12,6 +12,7 @@ describe("findDocumentForms", () => {
   it("finds each company number and each short phone of a row", () => {
     expect(found("Company number 01234567, SC123456 and 07654321")).toEqual([["Company number", "01234567"], ["Company number", "SC123456"], ["Company number", "07654321"]]);
     expect(found("Tel 01632 960789 / 960790/791")).toEqual([["Phone", "01632 960789"], ["Phone", "960790"], ["Phone", "791"]]);
+    expect(found(`Company number 01234567${" ,".repeat(5000)} x`)).toEqual([["Company number", "01234567"]]);
     expect(found("Tel 01632 960789 / 2026")).toEqual([["Phone", "01632 960789"]]);
   });
 

@@ -27,7 +27,7 @@ describe("the texts that the search finds", () => {
     ["Patel's shop", "value"],
     ["the Patels' shop", "value"],
     ["the Smiths", "word"],
-    ["the Joneses", "word"],
+    ["the Joneses", "value"],
     ["Patel2", "value"],
     ["2patel", "value"],
     ["Patel_2", "value"],
@@ -61,7 +61,7 @@ describe("the texts that the search finds", () => {
     ["Call 60789 now", "word"],
     ["Account ending 5678", "word"],
     ["Account ****5678", "word"],
-    ["account 345678", "word"],
+    ["ending 345678", "word"],
     ["card ending 1111", "word"],
     // Initials.
     ["Signed J.P.", "word"],
@@ -115,6 +115,7 @@ describe("the normal texts that the search leaves", () => {
     "Built in 1980 with a flat roof.",
     "Section 3.5 and clause 5.3.1 apply.",
     "The johnny lock is new.",
+    "The work takes 3-5 days, and 3.5 metres.",
   ])("leaves %s", (text) => {
     expect(search(text).map((one) => one.text)).toEqual([]);
   });

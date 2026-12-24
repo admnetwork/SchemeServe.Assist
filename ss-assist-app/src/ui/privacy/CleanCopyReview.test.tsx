@@ -149,7 +149,7 @@ describe("the check before the download", { timeout: 20_000 }, () => {
   });
 
   it("finds a name that marks of bold text break, because the DOCX does not show the marks", async () => {
-    await search("Jane called.\nJ**ane** left.", [["Person", "Jane"]]);
+    await search("Jane Penworth called.\nJ**ane** left.", [["Person", "Jane Penworth"]]);
     fireEvent.click(signOff());
     expect(button("Download DOCX").disabled).toBe(true);
     press(/^Replace J\*\*ane in line 2$/);

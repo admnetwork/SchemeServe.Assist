@@ -3,13 +3,15 @@ import { readDate } from "./forms";
 import type { PersonalKind } from "./find";
 
 // The new values of a clean copy (slice 13 Task 43). The sources of the ranges for emails, phones, postcodes, and sort codes
-// are in domain/synthetic/people.ts. No value here can belong to a real person or firm:
+// are in domain/synthetic/people.ts. The other ranges are not proven: no source here says that nobody ever gets such a number.
+// So a new number can, in a rare case, belong to a real firm or person, and the page says so. The reasons for each range:
 // - A National Insurance number starts with QQ. HMRC never uses the letter Q in the first two letters (NIM39110).
 // - A VAT number ends with 99. Its two check digits are 97 or less.
 // - An IBAN has the check digits 00. Real check digits are 02 to 98 (ISO 13616).
 // - A BIC with 0 as its eighth character is a test BIC (ISO 9362).
 // - A card number starts with 0, which no card network uses. A sort code starts with 00-0.
-// - A company number starts with 99 or ZZ, and an FCA or charity number starts with 9. No register is near these numbers.
+// - A company number starts with 99 or ZZ, and an FCA or charity number starts with 9. The registers
+//   did not come near these numbers in 2026, as far as we know.
 // - A plate and a driving licence have a Z or a month 00, which the DVLA does not use there.
 // - An account number, a passport number, and a tax reference start with zeros. They have no reserved range, so this only
 //   makes a real one very improbable.
@@ -76,9 +78,9 @@ export class MadeUpValues {
   readonly #hasTakenWord = (_: string, value: string) => value.toLowerCase().split("-").some(this.taken.word);
 
   // The next free value of a row. A label takes its place when the row has no more values.
-  #next(row: string, make: (n: number) => string | undefined, isTaken: (plain: string, value: string) => boolean, label: string): string {
+  #next(row: string, make: (n: number) => string | undefined, isTaken: (plain: string, value: string) => boolean, label: string, tries = MAX_TRIES): string {
     const first = this.#counts.get(row) ?? 0;
-    for (let n = first; n < first + MAX_TRIES; n += 1) {
+    for (let n = first; n < first + tries; n += 1) {
       const value = make(n);
       if (value === undefined) break;
       const plain = value.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -114,16 +116,19 @@ export class MadeUpValues {
     return this.#next(row, CODES[row] ?? (() => undefined), this.taken.code, kind);
   }
 
-  // A reference in the form of the original: X for each letter, and a new number.
+  // A reference in the form of the original: X for each letter, and a new number. The two have no group of digits in common.
   reference(original: string): string {
     const digits = original.match(/\d/g)!.length;
     const form = (n: number) => {
-      const number = pad(n + 1, digits);
+      // The zeros, nines, or fives before the number, so that one of them differs from the original.
+      const number = String(n + 1).padStart(digits, "095"[n % 3]);
       let at = 0;
       const text = original.replace(/[\p{L}\d]/gu, (char) => (/\d/.test(char) ? number[at++]! : "X"));
       return number.length > digits ? `${text}-${n + 1}` : text;
     };
-    return this.#next("reference", form, this.taken.code, "Reference");
+    const groups = (text: string) => (text.match(/\d+/g) ?? []).map((group) => group.replace(/^0+(?=.)/, ""));
+    const old = new Set(groups(original));
+    return this.#next("reference", form, (plain, value) => this.taken.code(plain) || groups(value).some((group) => old.has(group)), "Reference", 500);
   }
 
   // The date of birth of the same person with another day, 30 to 150 days away. So the age stays near.
@@ -180,6 +185,8 @@ export function writeCode(kind: PersonalKind, value: string, original: string): 
       return `${scheme}${www}${value}`;
     }
     case "Phone": {
+      // The second phone of a row can have its last digits only.
+      if (digits < 7 && !original.includes("+")) return value.slice(-digits);
       const national = value.slice(1);
       const spaced = `${value.slice(0, 5)} ${value.slice(5)}`;
       const isPlus = original.includes("+");

@@ -1,5 +1,5 @@
 import { memo, useId, useMemo, useState } from "react";
-import { cleanDocx, cleanFileName } from "../../domain/privacy/clean-file";
+import { cleanDocument, cleanDocx, cleanFileName } from "../../domain/privacy/clean-file";
 import { MODEL_KINDS, type ModelKind, type PersonalValue } from "../../domain/privacy/find";
 import { findLeftovers, type Leftover } from "../../domain/privacy/leftovers";
 import { cleanCopy, isReplaced, piecesOf, readSource, reviewValues, type Choice, type CleanCopy, type ReviewValue, type SourceText } from "../../domain/privacy/replace";
@@ -20,6 +20,9 @@ const TEXT = {
   birth: "Assist moved each date of birth by 30 to 150 days, so the age can change by one year. Each other date stays, because the rating needs it.",
   blocked: "The copy still has original text at these places, so there is no download yet.",
   word: "This is also a normal word. You decide for each place.",
+  notSearched:
+    "The check looks for each value, each word of a name, initials, the last digits of a number, and the day of a birth. The check does not look for a nickname, a wrong spelling, a year of birth alone, a job or an event that shows who a person is, or a text in an image.",
+  rare: "A new number can, in a rare case, belong to a real company or person. Do not call it, pay it, or look it up.",
   inNew: "The new text in the list holds an original value. Give it another text.",
 } as const;
 
@@ -34,11 +37,10 @@ const BY_TEXT = { code: "Code", model: "Model", person: "You" } as const;
 // One list shows this many items. The page says how many more there are.
 const MAX_ITEMS = 50;
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
-const few = (texts: readonly string[]) => texts.slice(0, 5).map(oneLine).join("; ") + (texts.length > 5 ? `; and ${texts.length - 5} more` : "");
 
 type Open = { parts: readonly string[]; quotes: readonly string[]; images: number };
 type Props = { document: PersonalDocument; found: readonly PersonalValue[]; review: CleanCopyState; open: Open };
-type OpenProps = Omit<Props, "found"> & { values: readonly ReviewValue[]; copy: CleanCopy };
+type OpenProps = Omit<Props, "found"> & { source: SourceText; values: readonly ReviewValue[]; copy: CleanCopy };
 
 export function CleanCopyReview({ document, found, review, open }: Props) {
   const id = useId();
@@ -51,15 +53,17 @@ export function CleanCopyReview({ document, found, review, open }: Props) {
     return [...ofSearch, ...added.filter(({ places }) => !known.has(JSON.stringify(places)))];
   }, [found, added]);
   const copy = useMemo(() => cleanCopy(source, values, choices, seed), [source, values, choices, seed]);
-  const leftovers = useMemo(() => findLeftovers(source, copy, values, choices), [source, copy, values, choices]);
+  // The search reads the same blocks that the writer of the DOCX gets.
+  const file = useMemo(() => cleanDocument(copy.text), [copy]);
+  const leftovers = useMemo(() => findLeftovers(source, copy, file, values, choices), [source, copy, file, values, choices]);
   const blocked = leftovers.filter((one) => !(one.isWord && allowed.has(one.id)));
-  const keptWords = leftovers.length - blocked.length;
+  const kept = leftovers.filter((one) => one.isWord && allowed.has(one.id));
   const isReady = blocked.length === 0 && copy.same.length === 0;
   const isSigned = review.isSigned(copy.text);
   const save = (extension: "md" | "docx") => {
     const date = new Date();
-    if (extension === "md") downloadFile(cleanFileName(date, extension), new TextEncoder().encode(copy.text), "text/markdown");
-    else downloadFile(cleanFileName(date, extension), cleanDocx(copy.text, date), DOCX_MIME);
+    const name = cleanFileName(date, extension);
+    review.keepDownload(extension === "md" ? downloadFile(name, new TextEncoder().encode(copy.text), "text/markdown") : downloadFile(name, cleanDocx(file, date), DOCX_MIME));
   };
   return (
     <section aria-labelledby={`${id}-title`}>
@@ -74,12 +78,13 @@ export function CleanCopyReview({ document, found, review, open }: Props) {
       <Lines source={source} copy={copy} />
       {copy.same.map((keys) => (
         <p key={keys.join()} role="alert" className="compare__status compare__status--failed">
-          These values have the same new text: {few(keys.map((key) => values.find((value) => value.key === key)!.text)).replaceAll("; ", ", ")}. Give each one its own text.
+          These values have the same new text: {keys.map((key) => oneLine(values.find((value) => value.key === key)!.text)).join(", ")}. Give each one its own text.
         </p>
       ))}
       {blocked.length > 0 && <Leftovers source={source} values={values} leftovers={blocked} review={review} />}
-      {keptWords > 0 && <p className="compare__note">You kept {plural(keptWords, "place", "places")} with a normal word that is also a part of a value.</p>}
-      <OpenPoints document={document} values={values} copy={copy} review={review} open={open} />
+      {kept.length > 0 && <KeptWords source={source} kept={kept} review={review} />}
+      <p className="synthetic__hint">{TEXT.notSearched}</p>
+      <OpenPoints document={document} source={source} values={values} copy={copy} review={review} open={open} />
       <label>
         <input type="checkbox" checked={isSigned} onChange={(event) => review.sign(event.target.checked ? copy.text : null)} /> I read the whole copy, and I saw no personal data in it. A change of the copy removes this mark.
       </label>
@@ -91,7 +96,9 @@ export function CleanCopyReview({ document, found, review, open }: Props) {
           Download DOCX
         </button>
       </div>
-      <p className="synthetic__hint">{TEXT.output}</p>
+      <p className="synthetic__hint">
+        {TEXT.output} {TEXT.rare}
+      </p>
     </section>
   );
 }
@@ -267,7 +274,7 @@ const Lines = memo(function Lines({ source: { text }, copy: { edits } }: { sourc
 function Leftovers({ source, values, leftovers, review }: { source: SourceText; values: readonly ReviewValue[]; leftovers: readonly Leftover[]; review: CleanCopyState }) {
   const id = useId();
   const small = new Map<string, string[]>();
-  for (const { id: place, text, isWord, isSmall } of leftovers) if (isWord && isSmall) small.set(oneLine(text), [...(small.get(oneLine(text)) ?? []), place]);
+  for (const { id: place, text, canGroup } of leftovers) if (canGroup) small.set(oneLine(text), [...(small.get(oneLine(text)) ?? []), place]);
   return (
     <>
       <h4 id={`${id}-title`} className="synthetic__label">
@@ -281,7 +288,7 @@ function Leftovers({ source, values, leftovers, review }: { source: SourceText; 
           ([text, places]) =>
             places.length > 2 && (
               <button key={text} type="button" className="small-button" onClick={() => review.allow(places)}>
-                Keep all {places.length} places of {text} in small letters
+                Keep all {places.length} places of {text}{text === text.toLowerCase() ? " in small letters" : ""}
               </button>
             ),
         )}
@@ -317,23 +324,63 @@ function Leftovers({ source, values, leftovers, review }: { source: SourceText; 
   );
 }
 
-function OpenPoints({ document, values, copy, review: { choices }, open }: OpenProps) {
+function KeptWords({ source, kept, review }: { source: SourceText; kept: readonly Leftover[]; review: CleanCopyState }) {
   const id = useId();
-  const stays = values.filter((value) => !isReplaced(value, choices.get(value.key)));
-  const dates = stays.filter(({ kind }) => kind === "Date").map(({ text }) => text);
-  const others = stays.filter(({ kind }) => kind !== "Date").map(({ text }) => text);
-  const places = values.reduce((sum, value) => sum + (stays.includes(value) ? 0 : (choices.get(value.key)?.kept?.size ?? 0)), 0);
-  const { comments, properties } = copy.removed;
-  const points = [
-    ...open.parts.map((part) => `The model did not check part ${part}. Only the forms that code knows are replaced there.`),
-    ...(document.unread.length > 0 ? [`Assist could not read ${plural(document.unread.length, "page", "pages")}: ${document.unread.map(({ page }) => page).join(", ")}. The copy has no text from there.`] : []),
-    ...(open.quotes.length > 0 ? [`${plural(open.quotes.length, "quote of the model is", "quotes of the model are")} not in the text: ${few(open.quotes)}. Look for a similar value, and add it to the list.`] : []),
-    ...(open.images > 0 ? [`Assist did not read ${plural(open.images, "image", "images")}. The copy leaves ${open.images === 1 ? "it" : "them"} out.`] : []),
-    ...(comments > 0 || properties ? [`The copy leaves out ${[...(comments > 0 ? [plural(comments, "comment", "comments")] : []), ...(properties ? ["the properties of the file"] : [])].join(" and ")}.`] : []),
-    ...(dates.length > 0 ? [`${plural(dates.length, "date stays as it is", "dates stay as they are")}: ${few(dates)}. If one is a date of birth, replace it in the list.`] : []),
-    ...(others.length > 0 ? [`${plural(others.length, "other value stays as it is", "other values stay as they are")}: ${few(others)}.`] : []),
-    ...(places > 0 ? [`You kept the original at ${plural(places, "place", "places")} of a value.`] : []),
-  ];
+  return (
+    <>
+      <h4 id={`${id}-title`} className="synthetic__label">
+        Normal words that you kept
+      </h4>
+      <p className="compare__note">You kept {plural(kept.length, "place", "places")} with a normal word that is also a part of a value.</p>
+      <ul aria-labelledby={`${id}-title`} className="synthetic__list clean-copy__scroll">
+        {kept.map((one) => (
+          <li key={one.id}>
+            Line {one.line}: {around(source.text, one.start, one.end)}{" "}
+            <button type="button" className="small-button" onClick={() => review.askAgain([one.id])}>
+              Ask again about {oneLine(one.text)} in line {one.line}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button type="button" className="small-button" onClick={() => review.askAgain(kept.map((one) => one.id))}>
+        Ask again about each place
+      </button>
+    </>
+  );
+}
+
+// Such as "Tom: line 1", or "Tom: lines 1, 4 (3 places)" when a line has two places.
+function linesOf(source: SourceText, text: string, places: readonly { start: number }[]): string {
+  const lines = [...new Set(places.map(({ start }) => lineOf(source.text, start)))];
+  return `${oneLine(text)}: ${lines.length === 1 ? "line" : "lines"} ${lines.join(", ")}${places.length > lines.length ? ` (${places.length} places)` : ""}`;
+}
+
+type Point = { text: string; items?: readonly string[] };
+
+function OpenPoints({ document, source, values, copy, review: { choices }, open }: OpenProps) {
+  const id = useId();
+  const points = useMemo(() => {
+    const listOf = (all: readonly ReviewValue[]) => all.map(({ text, places }) => linesOf(source, text, places));
+    const stays = values.filter((value) => !isReplaced(value, choices.get(value.key)));
+    const dates = stays.filter(({ kind }) => kind === "Date");
+    const others = stays.filter(({ kind }) => kind !== "Date");
+    const places = values
+      .filter((value) => !stays.includes(value))
+      .map((value) => ({ value, kept: value.places.filter(({ start }) => choices.get(value.key)?.kept?.has(start)) }))
+      .filter(({ kept }) => kept.length > 0);
+    const { comments, properties } = copy.removed;
+    const all: (Point | false)[] = [
+      ...open.parts.map((part) => ({ text: `The model did not check part ${part}. Only the forms that code knows are replaced there.` })),
+      document.unread.length > 0 && { text: `Assist could not read ${plural(document.unread.length, "page", "pages")}: ${document.unread.map(({ page }) => page).join(", ")}. The copy has no text from there.` },
+      open.quotes.length > 0 && { text: `${plural(open.quotes.length, "quote of the model is", "quotes of the model are")} not in the text. Look for a similar value, and add it to the list.`, items: open.quotes.map(oneLine) },
+      open.images > 0 && { text: `Assist did not read ${plural(open.images, "image", "images")}. The copy leaves ${open.images === 1 ? "it" : "them"} out.` },
+      (comments > 0 || properties) && { text: `The copy leaves out ${[...(comments > 0 ? [plural(comments, "comment", "comments")] : []), ...(properties ? ["the properties of the file"] : [])].join(" and ")}.` },
+      others.length > 0 && { text: `${plural(others.length, "value stays as it is", "values stay as they are")}, because you refused the replacement.`, items: listOf(others) },
+      places.length > 0 && { text: "You kept the original at these places.", items: places.map(({ value, kept }) => linesOf(source, value.text, kept)) },
+      dates.length > 0 && { text: `${plural(dates.length, "date stays as it is", "dates stay as they are")}. If one is a date of birth, replace it in the list.`, items: listOf(dates) },
+    ];
+    return all.filter((point): point is Point => point !== false);
+  }, [document, source, values, copy, choices, open]);
   if (points.length === 0) return null;
   return (
     <>
@@ -341,8 +388,17 @@ function OpenPoints({ document, values, copy, review: { choices }, open }: OpenP
         Look at this before you download
       </h4>
       <ul aria-labelledby={`${id}-title`} className="synthetic__list">
-        {points.map((point) => (
-          <li key={point}>{point}</li>
+        {points.map(({ text, items }) => (
+          <li key={text}>
+            <span>{text}</span>
+            {items !== undefined && (
+              <ul className="synthetic__list clean-copy__scroll">
+                {items.map((item, index) => (
+                  <li key={index}>{item}</li>
+                ))}
+              </ul>
+            )}
+          </li>
         ))}
       </ul>
     </>
