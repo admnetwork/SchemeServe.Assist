@@ -142,6 +142,22 @@ describe("options and lookups", () => {
   });
 });
 
+describe("the made-up people in the answers", () => {
+  it("names one person in the client questions and in the text questions", () => {
+    const set = setOf([page("Page1", [q("Contact", "Client.ContactName", { required: true }), q("Mail", "Client.Email"), q("Surname", "Text", { text: "Surname" }), q("EmailAddress", "Text", { text: "Email address" }), q("Tel", "Client.Phone")])]);
+    const answers = record(run(set));
+    expect(answers.Surname).toBe(answers.Contact_Surname);
+    expect(answers.EmailAddress).toBe(answers.Mail_Email);
+    expect(answers.Mail_Email).toBe(`${answers.Contact_Firstname}.${answers.Contact_Surname}@example.com`.toLowerCase());
+    expect(answers.Tel).toMatch(/^01632 960\d{3}$/);
+  });
+
+  it("does not use a default that can hold a real contact", () => {
+    const set = one(q("Q", "Text", { text: "Email address", defaultValue: "desk@broker.test" }));
+    for (let seed = 0; seed < 20; seed += 1) expect(valueOf(run(set, { seed: String(seed) }))).toMatch(/@example\.com$/);
+  });
+});
+
 describe("the validators of a page", () => {
   it.each<[string, string, Rule[], (value: string) => boolean]>([
     ["a number range", "Number", [rule("Q", "GREATER_THAN", "Decimal", "5000"), rule("Q", "LESS_THAN", "Decimal", "5002")], (value) => value === "5001"],
@@ -180,6 +196,20 @@ describe("the validators of a page", () => {
   it("applies a validator that names a column without its table, as Core does", () => {
     const set = setOf([page("Page1", [q("T", "MultiPage", { columns: [col("Age", "Number", { required: true })] })], [], { validators: [validator(rule("Age", "GREATER_THAN", "Decimal", "900"))] })]);
     expect(Number(record(run(set, { rows: { T: 1 } }))["T_Age_Row#0"])).toBeGreaterThan(900);
+  });
+});
+
+describe("the present validation of the ingestion", () => {
+  it("names an address when the postcode setting of the scheme refuses the made-up postcode", () => {
+    const set = one(q("Q", "Address", { required: true }));
+    const result = run(set, {}, { postcodeRegex: "^AB[0-9]{2} [0-9][a-z]{2}$" });
+    expect(result.unfilled).toEqual([{ name: "Q", required: true, reason: "refused", detail: null }]);
+    expect(record(result)).not.toHaveProperty("Q_Postcode");
+  });
+
+  it("does not send a default that is not an option", () => {
+    const set = one(q("Q", "DropDown", { required: true, defaultValue: "Old", options: options("New") }));
+    for (let seed = 0; seed < 20; seed += 1) expect(valueOf(run(set, { seed: String(seed) }))).toBe("New");
   });
 });
 
@@ -333,6 +363,12 @@ describe("the fixed answers of the caller", () => {
     expect(record(result)).not.toHaveProperty("Detail");
     expect(record(result)).not.toHaveProperty("Contact_Title");
     expect(result.unfilled.map((item) => [item.name, item.reason])).toEqual([["Contact", "fixed-answer"], ["Mail", "fixed-answer"]]);
+  });
+
+  it("refuses a fixed email that can be real, also in a text question", () => {
+    const text = one(q("Q", "Text", { text: "Email address" }));
+    expect(run(text, { fixed: { Q: "someone@real.test" } }).fixedIssues).toEqual([expect.objectContaining({ name: "Q", problem: "not-valid" })]);
+    expect(valueOf(run(text, { fixed: { Q: "ada.testerby@example.com" } }))).toBe("ada.testerby@example.com");
   });
 
   it("refuses a fixed number that the present validation refuses", () => {
