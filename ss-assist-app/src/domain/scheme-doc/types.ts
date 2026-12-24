@@ -52,8 +52,8 @@ type FactData = {
   "risk-group": { name: string | null; reportName?: string; isAddOn: boolean };
   "default-insurer": { insurerId: number; insurer: string };
   // A rate, a fee, a load, or a discount of a risk group or a question. insurer and value are there for the value of one
-  // insurer. A charge of a question has its default value.
-  charge: { name: string | null; systemId: string | null; type?: string; basis: string; riskGroup?: string; insurer?: string; value?: number };
+  // insurer. A charge of a question has its default value. coverColumn is the column of the table that gives the cover.
+  charge: { name: string | null; systemId: string | null; type?: string; basis: string; riskGroup?: string; coverColumn?: string; insurer?: string; value?: number };
   // words is null when code has no words for a part, or when code held back a part. position is the place in the run
   // order at the status, or null when the rule does not run.
   rule: { ruleId: number; words: string | null; insurer: string; recordType: string | null; status: string | null; priority: number; on: boolean; position: number | null; withheld?: true } & ReturnType<typeof rulePartsOf>;
@@ -88,8 +88,11 @@ export type PartName =
 export type Gap = Readonly<{ part: PartName; text: string; source?: FactSource; details?: readonly string[] }>;
 
 // Something that the facts leave out on purpose. count is the number of items, or null when Assist did not count them.
-// items has the source of each item that lost a part.
+// items has the source of each item that lost a part, when Assist knows them.
 export type LeftOut = Readonly<{ part: PartName | "scheme"; what: string; count: number | null; reason: string; items?: readonly FactSource[] }>;
+
+// What a reader must know about a part that Assist did read. It is about the whole part, so it has no source of one item.
+export type Caution = Readonly<{ part: PartName | "scheme"; text: string }>;
 
 export type SchemeFacts = Readonly<{
   scheme: OpenScheme;
@@ -98,13 +101,13 @@ export type SchemeFacts = Readonly<{
   readAt: string;
   // In the order of the scheme. A note follows its item. A note with no item that Assist found comes at the end.
   facts: readonly Fact[];
-  // The number of items of each part in the facts. 0 is a list that Assist read and that is empty. null is a list that
-  // Assist did not read. insurers counts those of the scheme. The facts can also have an insurer that only an item names.
+  // The number of items of each part. 0 is a list that Assist read and that is empty. null is a list that Assist did not read,
+  // or did not read in full: the gap then gives the numbers, and the facts keep the items that Assist read. insurers counts
+  // those of the scheme. The facts can also have an insurer that only an item names.
   counts: Readonly<Record<PartName, number | null>>;
   gaps: readonly Gap[];
   leftOut: readonly LeftOut[];
-  // What a reader must know about the parts that Assist did read.
-  cautions: readonly string[];
+  cautions: readonly Caution[];
 }>;
 
 // The notes lookup of a scheme. lookup is null when the scheme has none. columns and rows are as Core sent them, and the

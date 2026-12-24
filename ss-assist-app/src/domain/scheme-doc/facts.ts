@@ -19,10 +19,11 @@ import { insurerLabel } from "../rules/insurer-label";
 import { parseRules, type ParsedRules } from "../rules/parse";
 import { choiceQuestionNames, questionTextIndex } from "../rules/question-text";
 import { NO_DELETED_MARKER } from "../rules/readings";
-import type { Rule } from "../rules/types";
+import type { Rule, RuleAction, RuleCondition, RuleParameter } from "../rules/types";
 import { rulesInViewOrder } from "../rules/view-groups";
 import type { QuestionTexts } from "../rules/words";
-import { sourceKey, type Fact, type FactReads, type FactSource, type Gap, type InternalReason, type LeftOut, type Mark, type PartName, type RatingFactor, type SchemeFacts, type TriggerCondition } from "./types";
+import { figureIndex, ruleReason, triggerReason, type FigureIndex } from "./figures";
+import { sourceKey, type Caution, type Fact, type FactReads, type FactSource, type Gap, type InternalReason, type LeftOut, type Mark, type PartName, type RatingFactor, type SchemeFacts, type TriggerCondition } from "./types";
 
 // One ordered set of facts for a scheme (slice 13 Task 30). Pure functions: src/ui/scheme-doc/read-facts.ts makes the reads.
 // The facts come from code only. They use the same functions as the read tools of the chat, so a fact and an answer of the
@@ -32,7 +33,7 @@ import { sourceKey, type Fact, type FactReads, type FactSource, type Gap, type I
 type PlainText = (html: string) => string;
 
 // The parts that build the result. Each step below adds to them.
-type Made = { gaps: Gap[]; leftOut: LeftOut[]; cautions: string[]; counts: Record<PartName, number | null> };
+type Made = { gaps: Gap[]; leftOut: LeftOut[]; cautions: Caution[]; counts: Record<PartName, number | null> };
 
 const isInsurerId = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value > 0;
 
@@ -47,6 +48,14 @@ const UNKNOWN: Mark = { insurer: "unknown", internal: "unknown" };
 
 const NOT_LIST = "SchemeServe sent a form that Assist does not expect.";
 const notRead = (what: string, failure: ToolFailure): string => `Assist could not read ${what} (${failureText(failure)}).`;
+const IN_SPEC = "The product specification and the scheme tables do not have it.";
+
+// The line for the fields that Assist does not know, or nothing. items has each item with such a field.
+const newFields = (part: PartName, fields: readonly string[], items: readonly FactSource[]): LeftOut[] => {
+  const names = [...new Set(fields)].sort();
+  return names.length === 0 ? [] : [{ part, what: `fields that Assist does not know: ${names.join(", ")}`, count: names.length, reason: "Assist does not know what they mean.", items }];
+};
+
 const present = <T>(value: T | null): value is T => value !== null;
 const byId = (a: number, b: number) => a - b;
 
@@ -97,6 +106,7 @@ function insurerFacts({ insurers, otherInsurers }: FactReads, made: Made): { fac
   if (insurers.ok) {
     for (const { insurerId, name } of insurers.data) add(insurerId, name, true);
     made.counts.insurers = insurers.data.length;
+    if (insurers.data.length === 0) made.cautions.push(emptyList("insurers", "insurer"));
   } else made.gaps.push({ part: "insurers", text: notRead("the insurers of the scheme", insurers) });
   for (const [id, read] of [...otherInsurers].sort(([a], [b]) => a - b)) {
     if (read.ok) {
@@ -130,13 +140,15 @@ function triggerCondition(rule: TriggerRule, choices: ReadonlySet<string>): Trig
 
 type Trigger = { action: string; rules: readonly TriggerRule[] };
 
-function triggerFact(id: string, { action, rules }: Trigger, target: { targetKind: "question" | "page"; target: string | null; page?: string }, choices: ReadonlySet<string>): Fact {
+function triggerFact(id: string, { action, rules }: Trigger, target: { targetKind: "question" | "page"; target: string | null; page?: string }, choices: ReadonlySet<string>, figures: FigureIndex): Fact {
   const hidden = rules.some(({ testValue }) => testValue === HIDDEN_TRIGGER_VALUE);
-  return { kind: "trigger", source: { kind: "trigger", id }, mark: ANY, data: { action, ...target, ...(hidden ? { hidden: true as const } : {}), conditions: rules.map((rule) => triggerCondition(rule, choices)) } };
+  const conditions = rules.map((rule) => triggerCondition(rule, choices));
+  const internal = conditions.some(({ withheld }) => withheld) ? "withheld" : triggerReason(rules, figures);
+  return { kind: "trigger", source: { kind: "trigger", id }, mark: markOf(0, internal), data: { action, ...target, ...(hidden ? { hidden: true as const } : {}), conditions } };
 }
 
 // The id of an item, or its place when SchemeServe gave no id.
-const idOr = (id: string | null, index: number): string => id ?? `#${index + 1}`;
+const idOr = (id: string | null, index: number): string => (id === null || id.trim() === "" ? `#${index + 1}` : id);
 
 const basisOf = (isRate: boolean, isFee: boolean): string => (isRate ? "Rate" : isFee ? "Fee" : "Not known");
 
@@ -152,18 +164,22 @@ function questionCharges(question: QuestionSet["questionPages"][number]["questio
       type: item.type,
       basis: item.rateOrFixedAmount ?? "Not known",
       riskGroup: item.riskGroup ?? undefined,
+      coverColumn: item.coverSourceColumnName || undefined,
       value: item.defaultValue,
     },
   }));
 }
 
-function riskGroupFacts(set: QuestionSet, names: ReadonlyMap<number, string>): Fact[] {
+// onScheme has the insurers of the scheme. A default insurer that is not there can be an error of the scheme, or Assist did not
+// read the list. So the fact is then internal.
+function riskGroupFacts(set: QuestionSet, names: ReadonlyMap<number, string>, onScheme: ReadonlySet<number>, made: Made): Fact[] {
   return set.riskGroups.flatMap((group, index): Fact[] => {
     const source = { kind: "risk-group", id: idOr(group.name, index) } as const;
     const { defaultInsurer, isAddOn, modifiers, name, reportName } = group;
+    if (!name?.trim()) made.gaps.push({ part: "riskGroups", source, text: `SchemeServe gave no name for the risk group at place ${index + 1} of the list.` });
     return [
       { kind: "risk-group", source, mark: ANY, data: { name, reportName: reportName ?? undefined, isAddOn } },
-      ...(defaultInsurer === 0 ? [] : [{ kind: "default-insurer" as const, source, mark: markOf(defaultInsurer), data: { insurerId: defaultInsurer, insurer: insurerLabel(defaultInsurer, names) } }]),
+      ...(defaultInsurer === 0 ? [] : [{ kind: "default-insurer" as const, source, mark: markOf(defaultInsurer, onScheme.has(defaultInsurer) ? undefined : "unknown"), data: { insurerId: defaultInsurer, insurer: insurerLabel(defaultInsurer, names) } }]),
       ...modifiers.flatMap((modifier): Fact[] => {
         const data = { name: modifier.text, systemId: modifier.formName, type: modifier.type, basis: basisOf(modifier.isRate, modifier.isFee), riskGroup: name ?? undefined };
         return [
@@ -175,10 +191,9 @@ function riskGroupFacts(set: QuestionSet, names: ReadonlyMap<number, string>): F
   });
 }
 
-const IN_SPEC = "The product specification and the scheme tables do not have it.";
-
-function setFacts(set: QuestionSet, raw: unknown, names: ReadonlyMap<number, string>, plain: PlainText, made: Made): Fact[] {
+function setFacts(set: QuestionSet, raw: unknown, names: ReadonlyMap<number, string>, onScheme: ReadonlySet<number>, plain: PlainText, made: Made): Fact[] {
   const choices = choiceQuestionNames(set);
+  const figures = figureIndex([set]);
   const text = (value: string | undefined) => (value === undefined ? undefined : plain(value));
   const facts = questionPages(set).flatMap(({ questions, ...page }, pageIndex): Fact[] => {
     const given = set.questionPages[pageIndex];
@@ -198,10 +213,10 @@ function setFacts(set: QuestionSet, raw: unknown, names: ReadonlyMap<number, str
         };
         return [{ kind: "question", source, mark: ANY, data }, ...questionCharges(given.questions[index], source)];
       }),
-      ...given.questionTriggers.map((trigger, index) => triggerFact(`${pageId}/${index + 1}`, trigger, { targetKind: "question", target: trigger.targetQuestion, page: pageId }, choices)),
+      ...given.questionTriggers.map((trigger, index) => triggerFact(`${pageId}/${index + 1}`, trigger, { targetKind: "question", target: trigger.targetQuestion, page: pageId }, choices, figures)),
     ];
   });
-  facts.push(...set.pageTriggers.map((trigger, index) => triggerFact(`pages/${index + 1}`, trigger, { targetKind: "page", target: trigger.pageName }, choices)), ...riskGroupFacts(set, names));
+  facts.push(...set.pageTriggers.map((trigger, index) => triggerFact(`pages/${index + 1}`, trigger, { targetKind: "page", target: trigger.pageName }, choices, figures)), ...riskGroupFacts(set, names, onScheme, made));
 
   const summary = summarizeQuestionSet(set);
   Object.assign(made.counts, { pages: summary.pages, questions: summary.questions, triggers: summary.questionTriggers + summary.pageTriggers });
@@ -209,16 +224,32 @@ function setFacts(set: QuestionSet, raw: unknown, names: ReadonlyMap<number, str
   if (set.riskGroups.length > 0) made.counts.riskGroups = set.riskGroups.length;
   else made.gaps.push({ part: "riskGroups", text: "SchemeServe gave no risk groups. It gives them only to a user of the account that owns the scheme." });
 
-  const controls = set.questionPages.flatMap(({ questions }) => questions).flatMap((question) => [question, ...question.columns]);
-  const defaults = controls.filter(({ defaultValue, defaultChecked, defaultModifier, defaultRate, defaultResult }) => defaultValue || defaultChecked || defaultModifier || defaultRate || defaultResult).length;
-  const templates = controls.filter((item) => item.privacyDocumentTemplateId || item.termsConditionsTemplateId || item.downloadDocumentTemplateId).length;
-  const unknown = findUnknownFields(raw).length;
+  const pageSource = (index: number): FactSource => ({ kind: "page", id: idOr(set.questionPages[index].questionPageId, index) });
+  const questionSource = (page: number, index: number): FactSource => ({ kind: "question", id: idOr(set.questionPages[page].questions[index].formName, index) });
+  const controls = set.questionPages.flatMap(({ questions }, page) => questions.flatMap((question, index) => [question, ...question.columns].map((control) => ({ control, source: questionSource(page, index) }))));
+  const defaults = controls.filter(({ control: { defaultValue, defaultChecked, defaultModifier, defaultRate, defaultResult } }) => defaultValue || defaultChecked || defaultModifier || defaultRate || defaultResult);
+  const templates = controls.filter(({ control }) => control.privacyDocumentTemplateId || control.termsConditionsTemplateId || control.downloadDocumentTemplateId);
+  const once = (sources: readonly FactSource[]): FactSource[] => [...new Map(sources.map((source) => [sourceKey(source), source])).values()];
+  const groups = facts.filter(({ kind }) => kind === "risk-group").map(({ source }) => source);
+  const triggers = [
+    ...set.questionPages.flatMap(({ questionTriggers }, page) => questionTriggers.map(({ rules }, index) => ({ rules, id: `${pageSource(page).id}/${index + 1}` }))),
+    ...set.pageTriggers.map(({ rules }, index) => ({ rules, id: `pages/${index + 1}` })),
+  ];
+  const warned = triggers.map(({ rules, id }) => ({ id, count: rules.filter(({ warningText }) => warningText?.trim()).length })).filter(({ count }) => count > 0);
+  // The path of a field is such as $.questionPages[0].questions[1].name.
+  const unknown = findUnknownFields(raw);
+  const unknownItems = unknown.flatMap((path) => {
+    const [, page, question] = /^\$\.questionPages\[(\d+)\](?:\.questions\[(\d+)\])?/.exec(path) ?? [];
+    return page === undefined ? [] : [question === undefined ? pageSource(Number(page)) : questionSource(Number(page), Number(question))];
+  });
   made.leftOut.push(
-    { part: "questions", what: LEFT_OUT.validators, count: summary.validators, reason: IN_SPEC },
-    { part: "questions", what: LEFT_OUT.defaults, count: defaults, reason: IN_SPEC },
-    { part: "questions", what: "links from a question to a document template", count: templates, reason: IN_SPEC },
+    { part: "questions", what: LEFT_OUT.validators, count: summary.validators, reason: IN_SPEC, items: set.questionPages.flatMap(({ validators }, index) => (validators.length > 0 ? [pageSource(index)] : [])) },
+    { part: "questions", what: LEFT_OUT.defaults, count: defaults.length, reason: IN_SPEC, items: once(defaults.map(({ source }) => source)) },
+    { part: "questions", what: "links from a question to a document template", count: templates.length, reason: IN_SPEC, items: once(templates.map(({ source }) => source)) },
     { part: "questions", what: `${LEFT_OUT.cancellation}; ${LEFT_OUT.display}; the coverage flag; the question that a percentage uses`, count: null, reason: IN_SPEC },
-    ...(unknown > 0 ? [{ part: "questions" as const, what: "fields that Assist does not know", count: unknown, reason: "Assist does not know what they mean." }] : []),
+    { part: "triggers", what: "the warning texts of the conditions", count: warned.reduce((sum, { count }) => sum + count, 0), reason: IN_SPEC, items: warned.map(({ id }) => ({ kind: "trigger", id })) },
+    { part: "riskGroups", what: "the id, the position, the colour, and the report settings of each risk group", count: groups.length, reason: IN_SPEC, items: groups },
+    ...newFields("questions", unknown.map((path) => path.slice(path.lastIndexOf(".") + 1)), once(unknownItems)),
   );
   const held = facts.filter((fact) => fact.kind === "trigger" && fact.data.conditions.some(({ withheld }) => withheld)).map(({ source }) => source);
   holdBack("triggers", held, made);
@@ -232,19 +263,34 @@ function holdBack(part: PartName, items: readonly FactSource[], { leftOut }: Mad
 
 // The rules
 
-// The actions that set a premium or a part of it. Every other action that code has no words for is not known.
-const COMMERCIAL_ACTIONS: ReadonlySet<string> = new Set(["Set Rate", "Set Fee", "Set Risk Group Commission", "Set Risk Group Insurer Commission", "Set Minimum Net Premium", "Set Risk Group Minimum Net Premium"]);
+// The fields of a rule and its parts that Assist knows. A field that is new in the types does not compile here.
+const RULE_FIELDS = {
+  rule: { ruleId: 1, schemeId: 1, insurerId: 1, enabled: 1, priority: 1, caseRecordType: 1, caseRecordStatus: 1, masterAccountId: 1, conditions: 1, actions: 1 } satisfies Record<keyof Rule, 1>,
+  condition: { conditionId: 1, conditionTypeId: 1, conditionTypeName: 1, operator: 1, testValue: 1, parameters: 1 } satisfies Record<keyof RuleCondition, 1>,
+  action: { actionId: 1, actionTypeId: 1, actionTypeName: 1, parameters: 1 } satisfies Record<keyof RuleAction, 1>,
+  parameter: { parameterValueId: 1, name: 1, value: 1 } satisfies Record<keyof RuleParameter, 1>,
+};
 
-function ruleReason({ conditions, actions }: ReturnType<typeof rulePartsOf>, isHeld: boolean): InternalReason | undefined {
-  if (isHeld) return "withheld";
-  const isCommercial = ({ type }: { type: string }) => COMMERCIAL_ACTIONS.has(type);
-  if (conditions.some(({ noWords }) => noWords) || actions.some((action) => action.noWords && !isCommercial(action))) return "unknown";
-  return actions.some(isCommercial) ? "commercial" : undefined;
+const recordsOf = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter((item) => typeof item === "object" && item !== null && !Array.isArray(item)) : []);
+
+// The fields of the rules that Assist does not know. parseRules leaves them out.
+function newRuleFields(raw: unknown): LeftOut[] {
+  const found = recordsOf(raw).map((rule) => {
+    const conditions = recordsOf(rule.conditions);
+    const actions = recordsOf(rule.actions);
+    const parameters = [...conditions, ...actions].flatMap((item) => recordsOf(item.parameters));
+    const fields = ([["rule", [rule]], ["condition", conditions], ["action", actions], ["parameter", parameters]] as const).flatMap(([kind, items]) => items.flatMap(Object.keys).filter((name) => !Object.hasOwn(RULE_FIELDS[kind], name)));
+    return { id: rule.ruleId, fields };
+  });
+  const items = found.filter(({ id, fields }) => typeof id === "number" && fields.length > 0).sort((a, b) => Number(a.id) - Number(b.id));
+  return newFields("rules", found.flatMap(({ fields }) => fields), items.map(({ id }) => ({ kind: "rule", id: String(id) })));
 }
 
-function ruleFacts({ rules, problems }: ParsedRules, published: QuestionSet | null, insurerNames: ReadonlyMap<number, string>, plain: PlainText, made: Made): Fact[] {
+function ruleFacts({ rules, problems }: ParsedRules, raw: unknown, published: QuestionSet | null, set: QuestionSet | null, insurerNames: ReadonlyMap<number, string>, plain: PlainText, made: Made): Fact[] {
   const questionTexts: QuestionTexts = published ? questionTextIndex(published, plain) : new Map();
   const choices = published ? choiceQuestionNames(published) : undefined;
+  // The rules run on the Published set. The document shows the open set, so a figure in one of the two is a figure.
+  const figures = figureIndex([published, set]);
   const held: FactSource[] = [];
   const facts = rulesInViewOrder(rules).map(({ rule, position }): Fact => {
     const safe = safeRule(rule, choices);
@@ -252,29 +298,31 @@ function ruleFacts({ rules, problems }: ParsedRules, published: QuestionSet | nu
     const source = { kind: "rule", id: String(rule.ruleId) } as const;
     const isHeld = safe.withheld.size > 0;
     if (isHeld) held.push(source);
+    const wordless = new Set<RuleCondition | RuleAction>([...safe.rule.conditions.filter((_, index) => parts.conditions[index].noWords), ...safe.rule.actions.filter((_, index) => parts.actions[index].noWords)]);
+    const internal = isHeld ? "withheld" : ruleReason(safe.rule, (item) => !wordless.has(item), figures);
     return {
       kind: "rule",
       source,
-      mark: markOf(rule.insurerId, ruleReason(parts, isHeld)),
+      mark: markOf(rule.insurerId, internal),
       data: { ruleId: rule.ruleId, words: ruleLine(safe, { questionTexts }) ?? null, ...scopeOf(rule, { insurerNames }), position, ...(isHeld ? { withheld: true as const } : {}), ...parts },
     };
   });
-  made.counts.rules = rules.length;
+  made.counts.rules = problems.length === 0 ? rules.length : null;
   for (const { ruleId, index } of problems) {
     const name = ruleId === null ? `The rule at place ${(index ?? 0) + 1} of the list` : `Rule ${ruleId}`;
     made.gaps.push({ part: "rules", text: `${name} has a form that Assist cannot read.`, ...(ruleId === null ? {} : { source: { kind: "rule", id: String(ruleId) } as const }) });
   }
-  if (rules.length + problems.length === 0) made.cautions.push(emptyList("rule"));
-  else made.cautions.push(NO_DELETED_MARKER.reading);
-  made.leftOut.push({ part: "rules", what: "the internal ids of the conditions, actions, parameters, and types", count: null, reason: IN_SPEC });
+  if (rules.length + problems.length === 0) made.cautions.push(emptyList("rules", "rule"));
+  else made.cautions.push({ part: "rules", text: NO_DELETED_MARKER.reading });
+  made.leftOut.push({ part: "rules", what: "the internal ids of the conditions, actions, parameters, and types", count: null, reason: IN_SPEC }, ...newRuleFields(raw));
   holdBack("rules", held, made);
   return facts;
 }
 
 // Core lists only the records of the master account of the person, so an empty list does not prove that the scheme has none:
 // RulesApi/DAL/RulesDb.cs:181, EndorsementsApi/DAL/EndorsementLibsDb.cs:59, DocumentTemplatesApi/DAL/DocumentTemplateDb.cs:93,
-// RatingsApi/DAL/RatingsDb.cs:92.
-const emptyList = (one: string): string => `SchemeServe gave no ${one}. It gives an empty list also for a scheme of another account.`;
+// RatingsApi/DAL/RatingsDb.cs:92, InsurersApi/DAL/InsurersDb.cs:56.
+const emptyList = (part: PartName, one: string): Caution => ({ part, text: `SchemeServe gave no ${one}. It gives an empty list also for a scheme of another account.` });
 
 const notInFull = (one: string, reported: number, read: number): string => `SchemeServe reported ${counted(reported, one)}, and Assist read ${read}. The list is not complete.`;
 
@@ -286,14 +334,15 @@ function endorsementFacts({ endorsements }: FactReads, names: ReadonlyMap<number
     return [];
   }
   const { items, reported } = endorsements.data;
-  made.counts.endorsements = items.length;
+  made.counts.endorsements = items.length === reported ? items.length : null;
   if (items.length !== reported) made.gaps.push({ part: "endorsements", text: notInFull("endorsement", reported, items.length) });
-  else if (reported === 0) made.cautions.push(emptyList("endorsement"));
+  else if (reported === 0) made.cautions.push(emptyList("endorsements", "endorsement"));
   made.leftOut.push({ part: "endorsements", what: Object.values(ENDORSEMENT_LEFT_OUT).join("; "), count: null, reason: IN_SPEC });
   made.leftOut.push({ part: "endorsements", what: "the formatting, images, and links of the wording", count: null, reason: "The facts hold the wording as plain text." });
   const known = new Set(Object.keys(ENDORSEMENT_USE.endorsement).map((name) => name.toLowerCase()));
-  const unknown = new Set(items.flatMap((raw) => Object.keys(raw)).filter((name) => !known.has(name.toLowerCase()))).size;
-  if (unknown > 0) made.leftOut.push({ part: "endorsements", what: "fields that Assist does not know", count: unknown, reason: "Assist does not know what they mean." });
+  const isNew = (name: string) => !known.has(name.toLowerCase());
+  const withNew = items.filter((raw) => Object.keys(raw).some(isNew));
+  made.leftOut.push(...newFields("endorsements", withNew.flatMap((raw) => Object.keys(raw).filter(isNew)), withNew.map(({ endorsementLibId }) => ({ kind: "endorsement", id: String(endorsementLibId) }))));
   return items.map((raw): Fact => {
     const item = endorsementItem(raw, names);
     return { kind: "endorsement", source: { kind: "endorsement", id: String(item.id) }, mark: markOf(raw.insurerId), data: { ...item, body: typeof raw.body === "string" ? plain(raw.body) : "" } };
@@ -306,9 +355,9 @@ function documentFacts({ documents }: FactReads, names: ReadonlyMap<number, stri
     return [];
   }
   const { items, reported } = documents.data;
-  made.counts.documents = items.length;
+  made.counts.documents = items.length === reported ? items.length : null;
   if (items.length !== reported) made.gaps.push({ part: "documents", text: notInFull("document template", reported, items.length) });
-  else if (reported === 0) made.cautions.push(emptyList("document template"));
+  else if (reported === 0) made.cautions.push(emptyList("documents", "document template"));
   made.leftOut.push({ part: "documents", what: "the file and the settings of each document template", count: null, reason: "The facts hold the name and the insurer only." });
   return items.map(({ documentTemplateId: id, name, insurerId }): Fact => ({ kind: "document", source: { kind: "document", id: String(id) }, mark: markOf(insurerId), data: { id, name, insurer: insurerLabel(insurerId, names) } }));
 }
@@ -355,7 +404,7 @@ function ratingFacts(reads: FactReads, names: ReadonlyMap<number, string>, made:
   const entries = new Map<number, RatingEntry[]>();
   for (const entry of ratings.data) entries.set(entry.ratingId, [...(entries.get(entry.ratingId) ?? []), entry]);
   made.counts.ratings = entries.size;
-  if (entries.size === 0) made.cautions.push(emptyList("rating"));
+  if (entries.size === 0) made.cautions.push(emptyList("ratings", "rating"));
   made.leftOut.push({ part: "ratings", what: "the draft ratings", count: null, reason: "The facts have the live ratings only." });
   made.leftOut.push({ part: "ratings", what: "the internal ids, the column numbers, and who changed a rating", count: null, reason: IN_SPEC });
   const groups = new Map((riskGroups.ok ? riskGroups.data : []).map(({ riskGroupId, name }) => [riskGroupId, name]));
@@ -371,11 +420,13 @@ function ratingFacts(reads: FactReads, names: ReadonlyMap<number, string>, made:
     const { id: _id, recordType: _recordType, insurer, ...scope } = ratingScope(places[0], names, groups);
     const recordTypes = [...new Set(places.map(({ recordType }) => recordType))].sort();
     // Core refuses a rating with insurer 0 (RatingsApi/Models/Rating.cs:18), so 0 is not "any insurer" here.
-    const mark = markOf(insurerId === 0 ? null : insurerId);
+    // A type that Assist does not know is also held back (chat/withheld.ts).
+    const rows = rating ? ratingRows(rating) : [];
+    const isHeld = rows.some(({ conditions, actions }) => [...conditions, ...actions].some((item) => "withheld" in item));
+    if (isHeld) held.push(source);
+    const mark = markOf(insurerId === 0 ? null : insurerId, isHeld ? "withheld" : rating ? undefined : "unknown");
     const facts: Fact[] = [{ kind: "rating", source, mark, data: { ratingId, insurer, ...scope, recordTypes, factors: rating ? factorsOf(rating) : null } }];
     if (rating) {
-      const rows = ratingRows(rating);
-      if (rows.some(({ conditions, actions }) => [...conditions, ...actions].some((item) => "withheld" in item))) held.push(source);
       facts.push({ kind: "rating-values", source, mark: { ...mark, internal: mark.internal ?? "commercial" }, data: { ratingId, rows } });
     }
     return facts;
@@ -392,7 +443,7 @@ function withNotes(reads: FactReads, facts: readonly Fact[], items: SchemeItems,
     made.gaps.push({ part: "notes", text: notRead("the notes", read) });
     return [...facts];
   }
-  if (read.data.warning !== undefined) made.cautions.push(read.data.warning);
+  if (read.data.warning !== undefined) made.cautions.push({ part: "notes", text: read.data.warning });
   const table = read.data.lookup === null ? ({ ok: true, notes: [] as Note[] } as const) : readNotes(read.data.lookup);
   if (!table.ok) {
     made.gaps.push({ part: "notes", text: "Assist could not use the notes, because the table of the notes is not correct.", details: table.issues.map(noteIssueText) });
@@ -430,13 +481,14 @@ const NO_SET: readonly PartName[] = ["pages", "questions", "triggers", "riskGrou
 export function schemeFacts(reads: FactReads, plain: PlainText): SchemeFacts {
   const { scheme, environment, readAt, questionSet, publishedSet } = reads;
   const none = { insurers: null, pages: null, questions: null, triggers: null, riskGroups: null, rules: null, endorsements: null, documents: null, lookups: null, ratings: null, notes: null };
-  const made: Made = { gaps: [], leftOut: [], counts: none, cautions: [`${NO_VERSION("rules, endorsements, documents, and ratings")} The question texts in the rules come from the Published question set.`] };
+  const made: Made = { gaps: [], leftOut: [], counts: none, cautions: [{ part: "scheme", text: `${NO_VERSION("rules, endorsements, documents, and ratings")} The question texts in the rules come from the Published question set.` }] };
   made.leftOut.push({ part: "scheme", what: "the settings of the scheme record, such as the default commission", count: null, reason: `Assist did not read them. ${IN_SPEC}` });
 
   const insurers = insurerFacts(reads, made);
   const { names } = insurers;
+  const onScheme = new Set(reads.insurers.ok ? reads.insurers.data.map(({ insurerId }) => insurerId) : []);
   const set = parsedSet(questionSet);
-  const setFactList = set && questionSet.ok ? setFacts(set, questionSet.data, names, plain, made) : [];
+  const setFactList = set && questionSet.ok ? setFacts(set, questionSet.data, names, onScheme, plain, made) : [];
   if (set === null) {
     const why = questionSet.ok ? `Assist could not read the question set. ${NOT_LIST}` : notRead("the question set", questionSet);
     for (const part of NO_SET) made.gaps.push({ part, text: why });
@@ -447,7 +499,7 @@ export function schemeFacts(reads: FactReads, plain: PlainText): SchemeFacts {
   const published = parsedSet(publishedSet);
   if (rules && published === null) {
     const why = publishedSet.ok ? `Assist could not read the Published question set. ${NOT_LIST}` : notRead("the Published question set", publishedSet);
-    made.gaps.push({ part: "rules", text: `${why} The rules show the system ids and not the question texts.` });
+    made.gaps.push({ part: "rules", text: `${why} The rules show the system ids and not the question texts. A rule that tests or sets a question is internal, unless it always sets a price.` });
   }
 
   const { questionSetId } = set ?? {};
@@ -455,7 +507,7 @@ export function schemeFacts(reads: FactReads, plain: PlainText): SchemeFacts {
     { kind: "scheme", source: { kind: "scheme", id: String(scheme.schemeId) }, mark: ANY, data: { schemeId: scheme.schemeId, name: scheme.name, version: scheme.version, ...(questionSetId ? { questionSetId } : {}) } },
     ...insurers.facts,
     ...setFactList,
-    ...(rules ? ruleFacts(rules, published, names, plain, made) : []),
+    ...(rules && reads.rules.ok ? ruleFacts(rules, reads.rules.data, published, set, names, plain, made) : []),
     ...endorsementFacts(reads, names, plain, made),
     ...documentFacts(reads, names, made),
     ...(set ? lookupFacts(reads, made) : []),

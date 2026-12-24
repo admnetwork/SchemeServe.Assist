@@ -622,7 +622,7 @@ describe("the parts of the review", () => {
     const itemsOf = (what: string) => leftOut.find((line) => line.part === "questions" && line.what.startsWith(what))?.items?.map(sourceKey);
     expect(itemsOf("fields that")).toEqual(["question:ShopType"]);
     expect(itemsOf("validators")).toEqual(["page:Page1"]);
-    expect(itemsOf("default values")).toEqual(["question:ShopType", "question:StockItems"]);
+    expect(itemsOf("default values")).toEqual(["question:ShopType", "question:StockItems", "question:BasicPremiumTotal"]);
   });
 
   it("gives a part to each caution", () => {
