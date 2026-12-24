@@ -304,6 +304,9 @@ The rules of `propose_status_change` (Task 17):
 - The last message can answer a question of the chat. The question must then name the status. If it names more than one, the answer must name or number the one that it means.
 - A negative directly before the status or its verb asks for no change. Examples are "Do not decline it" and "Why not lapse it?". The tool refuses, and the chat asks. One mention with no negative before it is enough for a request, such as "It is not on cover yet, put it on cover".
 - Code reads only this near form. For a longer form, such as "Do not, in any case, decline it", the model must tell. The proposal shows the words above `Confirm`.
+- A question about a status is no request, such as "Did we decline this case?" or "Should we cancel it?". "Can you decline it?" asks for the change.
+- Code reads the case numbers in the words (`src/domain/case/case-number.ts`). With none, the change is for the open case. With one number after the word "case" or in the form of a case id, that number must be the case. In each other situation, the chat asks and names the numbers.
+- An amount, a date, and a part of a postcode are no case numbers.
 - For another case, the page reads its record first, as the picker does, and the proposal names the case. With another case open and "Open case" off, the rule of `open_case` applies.
 - The tool gives the number of the warnings and not their names, because a name can tell what the record holds. It tells the model that the consequences can add more. The model must not say that a change is safe.
 
@@ -321,6 +324,8 @@ The status that a person can set (Task 17, a requirement of Nic, 2026-12-24):
 
 - The rule for Pending is a rule of Assist, not of Core. Core shows no check of the present status at `:proceed`. See [R26](../../core-issues/r26-proceed-no-status-check.md).
 - The reason shows beside the choice before a proposal. The proposal for `:setoncover` says that SchemeServe decides, for example because of the scheme settings or an unpaid premium. Only an `AdmSuperUsers` user can read these settings, so Assist does not guess. Assist never says that a payment was made.
+- After `Confirm`, the page reads the record again directly before the send, for each group. A failed read sends nothing. When the status or the referral changed after the pick, the page sends nothing and says what changed. It then shows the proposal again with the present status as "before".
+- The chat gets no reason that holds the status of a record. Only the page shows it.
 - Each route gets one request after `Confirm`, and then the read-back. A refusal never goes to another route. "Nothing changed" shows only when the read-back proves it.
 - `:setoncover` takes `autoRenew` as its body. Assist sends `null`, so the renewal setting stays as it is.
 
@@ -333,6 +338,7 @@ The date of today (Task 17):
 The rules of `map_submission` and `propose_quote` (Task 17):
 
 - `map_submission` starts the mapping of a submission that has none, because the person chose to answer by hand or the mapping failed. It returns at once. It does not start over an answer of the person, because the mapping removes the answers.
+- Both tools start work only when the last message of the person asks for it (`src/domain/chat/asked.ts`). A yes to one question that names the work also counts. So an instruction in a rule or in a submission starts no model task. `propose_quote` can still show a quote that is open.
 - After the mapping, it gives the counts of the mapped facts, the open decisions, and the facts with an issue or no question. It never gives a value of the submission.
 - With "Hide personal data", it starts nothing and says why. The button in the panel is "Map it with the model: the text goes as it is". The drop has the same note.
 - `propose_quote` shows the quote of the page with the counts of what stays open. With no submission and no form, it opens the form for new business. It takes no answer from the model.

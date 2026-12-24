@@ -83,9 +83,10 @@ export type ChatReads = Readonly<{
   listRiskGroups(schemeId: number): Promise<ReadResult<readonly RiskGroupRecord[]>>;
 }>;
 
-// What a view action gave. refused: the page did not do it, and the text is a fixed text of code. what: a read or a view
+// What a view action gave. refused: the page did not do it, and the text is a fixed text of code. The model gets it. line is the text
+// for the person, when the two differ. what: a read or a view
 // failed, as failure says.
-export type Shown<T> = Readonly<{ ok: true; data: T }> | Readonly<{ ok: false; refused: string }> | Readonly<{ ok: false; what: string; failure: ToolFailure }>;
+export type Shown<T> = Readonly<{ ok: true; data: T }> | Readonly<{ ok: false; refused: string; line?: string }> | Readonly<{ ok: false; what: string; failure: ToolFailure }>;
 
 // One rule, or one pair of rules, of a comparison. It has ids and names only. differs names the parts with another value.
 export type ComparedRule = Readonly<{ group: string; status: string | null; recordType: string | null; ruleIds: readonly number[]; differs?: readonly string[]; reason?: string }>;
@@ -173,7 +174,8 @@ export type ChatViews = Readonly<{
   // Start the mapping of the submission in the page with the model. It returns before the end.
   mapSubmission(): Promise<Shown<Readonly<Record<string, never>>>>;
   // Show the quote of the page, or open the form for a new one. It writes nothing to SchemeServe.
-  proposeQuote(): Promise<Shown<QuoteShown>>;
+  // asked is false when the person did not ask for a quote. The page then opens no new form.
+  proposeQuote(asked: boolean): Promise<Shown<QuoteShown>>;
 }>;
 
 // The quote of the page, with counts only. opened: this call opened the form. form: no submission is there. waits: a proposal waits

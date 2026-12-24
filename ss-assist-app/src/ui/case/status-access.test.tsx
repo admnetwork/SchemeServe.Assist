@@ -184,7 +184,7 @@ describe("the proposal and the write below Administrators", () => {
     expect(writes(api)).toEqual([]);
     expect(within(screen.getByRole("log")).getByText(/The case was at Quotation when you picked the status, and it is at On Cover now\./)).toBeTruthy();
     expect(panel().getByText("This case is On Cover. An administrator can change it.")).toBeTruthy();
-    expect(panel().queryByRole("button", { name: /^Confirm/ })).toBeNull();
+    expect(panel().getByRole<HTMLButtonElement>("button", { name: /^Confirm/ }).disabled).toBe(true);
   });
 
   it("shows the status now as before, and an administrator can confirm it then", async () => {

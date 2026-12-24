@@ -20,7 +20,7 @@ const needsSchemeView = (state: ChatState): string => needsScheme(state) || view
 // The result of a view action: the refusal of the page, the failure of a read, or what done makes of the data.
 export function shownResult<T>(shown: Shown<T>, done: (data: T) => ToolResult): ToolResult {
   if (shown.ok) return done(shown.data);
-  return "refused" in shown ? refused(shown.refused, shown.refused) : failed(shown.what, shown.failure);
+  return "refused" in shown ? refused(shown.refused, shown.line ?? shown.refused) : failed(shown.what, shown.failure);
 }
 
 const NOT_OPENED = "The view did not open.";

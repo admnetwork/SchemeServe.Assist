@@ -1,4 +1,7 @@
 import { isShortYes } from "../typed-confirm";
+import { asksAt, oneLine } from "../request-words";
+import { caseNumbers, joinNumbers } from "./case-number";
+import { FORMS } from "./status-forms";
 import { TARGET_STATUSES, type TargetStatus } from "./statuses";
 
 // The status and the case that the words of the person name (slice 13 Task 17). Spec:
@@ -6,24 +9,11 @@ import { TARGET_STATUSES, type TargetStatus } from "./statuses";
 // The model of the chat gives a status and a case id. It can take them from the text of a case or a submission. So code
 // accepts them only when the person named them, or when the person answered a question of the chat that names them.
 
-// The normal forms of each status. A word with another meaning is not here, so code makes no guess.
-const FORMS: Readonly<Record<TargetStatus, string>> = {
-  Quotation: "quotations?|quote[ds]?",
-  Cancelled: "cancel(?:s|l?ed|l?ing|lations?)?",
-  Declined: "declin(?:e[ds]?|ing)",
-  Draft: "drafts?",
-  Lapsed: "laps(?:e[ds]?|ing)",
-  "More Info": "more info(?:rmation)?",
-  NTU: "ntu(?:['\\u2019]?d)?|not[ -]taken[ -]up",
-  "On Cover": "on[ -]cover(?! (?:page|sheet|letter))",
-  Pending: "pending(?: \\(invited\\))?|invit(?:e[ds]?|ing)",
-  "User Saved": "user[ -]saved",
-};
 const PATTERNS = TARGET_STATUSES.map((status) => [status, new RegExp(`(?<![\\p{L}\\p{N}])(?:${FORMS[status]})(?![\\p{L}\\p{N}])`, "giu")] as const);
 
 // Each status that the text names, one time, in the order of the text.
 export function namedStatuses(text: string): TargetStatus[] {
-  const flat = text.replace(/\s+/g, " ");
+  const flat = oneLine(text);
   const found = PATTERNS.flatMap(([status, pattern]) => {
     const at = flat.search(pattern);
     return at === -1 ? [] : [{ status, at }];
@@ -31,20 +21,11 @@ export function namedStatuses(text: string): TargetStatus[] {
   return found.sort((a, b) => a.at - b.at).map(({ status }) => status);
 }
 
-// A negative directly before a status or its verb, such as "do not decline", "don't put it on cover", or "why not lapse". Code reads
-// only this near form. A comma or a full stop ends it, so "do not wait, decline it" asks for the change.
-const NEGATIVE = "(?:not|never|cannot|dont|\\p{L}+n['\\u2019]t)";
-const SMALL_WORDS = "(?: (?:ever|yet|just|please|we|you|i|want|to|be))*";
-const SET_VERB = "(?: (?:put|set|mark|move|change|make)(?: (?:it|this|that|one|the|case|status|\\d+|of|back|to|as|at|in))*)?";
-const NEGATIVE_BEFORE = new RegExp(`(?<![\\p{L}\\p{N}])${NEGATIVE}${SMALL_WORDS}${SET_VERB} $`, "iu");
-// The text before a status that code looks at. It keeps the work small for a long message.
-const BEFORE = 80;
-
-// True when each mention of the status has a negative directly before it.
-function isNegated(text: string, status: TargetStatus): boolean {
-  const flat = text.replace(/\s+/g, " ");
+// True when a mention of the status asks for it. A negative directly before it, or a question about it, does not.
+function asksForStatus(text: string, status: TargetStatus): boolean {
+  const flat = oneLine(text);
   const pattern = PATTERNS.find(([name]) => name === status)![1];
-  return [...flat.matchAll(pattern)].every(({ index }) => NEGATIVE_BEFORE.test(flat.slice(Math.max(0, index - BEFORE), index)));
+  return [...flat.matchAll(pattern)].some(({ index }) => asksAt(flat, index));
 }
 
 const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
@@ -86,10 +67,6 @@ function answeredStatus(question: string, answer: string): TargetStatus | undefi
   return inItem.length === 1 ? inItem[0] : undefined;
 }
 
-const hasNumber = (text: string, id: number): boolean => new RegExp(`(?<!\\d)${id}(?!\\d)`).test(text);
-const CASE_NUMBER = /\bcase(?: id| number| no\.?)?[ #:]{1,3}(\d{1,10})(?!\d)|(?<![\d/.,£$-])(\d{5,10})(?![\d/,-]|\.\d)/gi;
-const caseNumbers = (text: string): Set<number> => new Set([...text.matchAll(CASE_NUMBER)].map((match) => Number(match[1] ?? match[2])));
-
 const NAMES = TARGET_STATUSES.join(", ");
 const REFUSED = {
   notNamed: (status: TargetStatus) => ({
@@ -100,9 +77,13 @@ const REFUSED = {
     reason: `The message of the person names more than one status: ${statuses.join(", ")}. Ask the person which one the case gets, with the exact names.`,
     line: `Not done: your message names more than one status: ${statuses.join(", ")}.`,
   }),
-  negated: (status: TargetStatus) => ({
-    reason: `The person wrote a negative directly before the status ${status}, so the words do not ask for it. Open no proposal. Ask the person what the status of the case must be, with the exact names: ${NAMES}. The case can also stay as it is.`,
+  notAsked: (status: TargetStatus) => ({
+    reason: `The words of the person name the status ${status}, but they do not ask for it: they have a negative before it, or they are a question. Open no proposal. Answer the question if you can. Ask the person if the status of the case must change, with the exact names: ${NAMES}.`,
     line: `Not done: your words do not ask for the status ${status}.`,
+  }),
+  whichCase: (numbers: readonly number[]) => ({
+    reason: `It is not clear which case the person means. The words have these numbers: ${numbers.join(", ")}. Ask the person for one case, in the form "case 1234", and if it is the open case.`,
+    line: `Not done: it is not clear which case you mean: ${numbers.join(", ")}.`,
   }),
   notId: {
     reason: "The person did not write this case id. Ask the person for the case id. Do not take it from another text.",
@@ -139,7 +120,7 @@ export function statusOfPerson({ said, from = 0, replied, status, caseId, openCa
   let start = last;
   while (start > from && named[start].length === 0) start -= 1;
   const own = named[start] ?? [];
-  const isOwn = own.length === 1 && own[0] === status;
+  const isOwn = own.length === 1 && own[0] === status && asksForStatus(said[start], status);
   let answered: string | undefined;
   if (last >= 0 && named[last].length === 0 && replied !== undefined && answersStatus(replied, said[last])) {
     // The answer counts, and not an older message that names another status, or the same one.
@@ -147,19 +128,25 @@ export function statusOfPerson({ said, from = 0, replied, status, caseId, openCa
     answered = replied;
   }
   if (!isOwn) {
-    if (answered === undefined) return { ok: false, ...(own.length > 1 && own.includes(status) ? REFUSED.many(own) : REFUSED.notNamed(status)) };
+    if (answered === undefined) return { ok: false, ...(!own.includes(status) ? REFUSED.notNamed(status) : own.length > 1 ? REFUSED.many(own) : REFUSED.notAsked(status)) };
     start = last;
-  } else if (isNegated(said[start], status)) return { ok: false, ...REFUSED.negated(status) };
-  const inQuestion = answered === undefined ? new Set<number>() : caseNumbers(answered);
-  if (caseId !== undefined && caseId !== openCaseId) {
-    let at = last;
-    while (at >= from && !hasNumber(said[at], caseId)) at -= 1;
-    if (at >= from) start = Math.min(start, at);
-    else if (inQuestion.size !== 1 || !inQuestion.has(caseId)) return { ok: false, ...REFUSED.notId };
-  } else {
-    if (openCaseId === undefined) return { ok: false, ...REFUSED.noCase };
-    const numbers = new Set([...inQuestion, ...said.slice(start).flatMap((text) => [...caseNumbers(text)])]);
-    if (numbers.size > 0 && !numbers.has(openCaseId)) return { ok: false, ...REFUSED.otherId };
   }
+  // The number of an answer such as "2" is the place of an item, and not a case.
+  const isPlace = answered !== undefined && placeOf(said[last]) !== undefined;
+  const numbersFrom = (first: number) => joinNumbers([...said.slice(first, isPlace ? last : undefined).map(caseNumbers), { clear: caseNumbers(answered ?? "").clear, unclear: new Set<number>() }]);
+  let numbers = numbersFrom(start);
+  // With no open case, the person can name the case before the request. With one, "it" is the open case.
+  if (caseId !== undefined && openCaseId === undefined) {
+    let at = start;
+    while (at > from && numbers.clear.size + numbers.unclear.size === 0) numbers = numbersFrom((at -= 1));
+    if (numbers.clear.has(caseId)) start = at;
+  }
+  const all = [...numbers.clear, ...numbers.unclear];
+  if (all.length > 1 || numbers.unclear.size > 0) return { ok: false, ...REFUSED.whichCase(all) };
+  const [only] = all;
+  if (caseId === undefined) {
+    if (only !== undefined && only !== openCaseId) return { ok: false, ...REFUSED.otherId };
+    if (openCaseId === undefined) return { ok: false, ...REFUSED.noCase };
+  } else if (caseId !== (only ?? openCaseId)) return { ok: false, ...(only !== undefined && caseId === openCaseId ? REFUSED.otherId : REFUSED.notId) };
   return { ok: true, start, ...(answered === undefined ? {} : { answered }) };
 }

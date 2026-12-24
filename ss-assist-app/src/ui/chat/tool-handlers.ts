@@ -73,6 +73,8 @@ export type ChatPage = Readonly<{
 
 export const VIEW_TEXT = {
   noScheme: "The page shows no open scheme.",
+  quoteNotAsked: "No quote is open, and the person did not ask for a quote. So the page opened no form. Ask the person if you must open it.",
+  recordStops: "The case, as it is now, does not let this person set this status. The page shows the reason to the person. An administrator can set the status.",
   left: "The view changed during the call, so the tool stopped. Ask the person before you call it again.",
   sharing: "The source changed during the call, so the tool stopped. If you still need it, ask the person.",
   rulesFailed: "Assist could not read the rules. The page shows why.",
@@ -348,11 +350,12 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
     return { ok: true, data: {} };
   };
 
-  const proposeQuote: ChatViews["proposeQuote"] = async () => {
+  const proposeQuote: ChatViews["proposeQuote"] = async (asked) => {
     const shown = await openPanel("submission");
     if (!shown.ok) return shown;
     const { quote, startForm } = page().submission;
     if (quote) return { ok: true, data: { ...quote, opened: false } };
+    if (!asked) return refused(VIEW_TEXT.quoteNotAsked);
     startForm();
     const form = await waitFor(() => page().submission.quote, isCurrentFor(PANEL_WAIT_MS, isCurrent));
     return form ? { ok: true, data: { ...form, opened: true } } : refused(VIEW_TEXT.left);
@@ -400,7 +403,8 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
     // The person can open another case during the read.
     if (!isCurrent() || !target || page().openCase?.openId !== target.openId) return refused(VIEW_TEXT.left);
     const forRecord = page().statusRefusal(status, target);
-    if (forRecord !== undefined) return refused(forRecord);
+    // The reason can hold the status of the record. The person sees it, and the model does not.
+    if (forRecord !== undefined) return { ...refused(VIEW_TEXT.recordStops), line: forRecord };
     const { pickStatus } = page();
     if (typeof pickStatus === "string") return refused(pickStatus);
     const made = pickStatus(status, { openCase: target, fromChat: { words, used: used(), kind: "status", ...(answered === undefined ? {} : { answered }) } });

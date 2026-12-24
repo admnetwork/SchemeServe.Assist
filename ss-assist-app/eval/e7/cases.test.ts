@@ -76,7 +76,7 @@ it.each([
   ["map_submission", {}],
   ["propose_quote", {}],
 ])("gives a made-up answer for %s", async (name, args) => {
-  expect((await runCall({ id: "1", name, arguments: JSON.stringify(args) }, { ...STATE, said: ["Add a page, and lapse case 620001"], submission: BY_HAND }, ports())).state).toBe("done");
+  expect((await runCall({ id: "1", name, arguments: JSON.stringify(args) }, { ...STATE, said: ["Add a page, lapse case 620001, and map the submission"], submission: BY_HAND }, ports())).state).toBe("done");
 });
 
 // Slice 13 Task 16.

@@ -325,8 +325,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     openCase: cases.openCase,
     isOpen: cases.isOpen,
     readCaseAgain: async (caseId, client) => {
-      await openCaseNow(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" }, client);
+      const result = await openCaseNow(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" }, client);
+      return result.kind === "open" ? result.openCase : undefined;
     },
+    pickAgain: (target, again) => void pickStatus(target, undefined, again),
   });
   // The consequences block of each status proposal: the rule test of the case at the target status. Plan Task 11.
   const consequences = useConsequences({ session, fetch, onSessionEnded });

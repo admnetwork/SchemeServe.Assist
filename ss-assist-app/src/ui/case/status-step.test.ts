@@ -65,7 +65,7 @@ function history(ids = [RECORD_ID]) {
 type PostReply = ApiResult<unknown> | "throw";
 
 // A fake ApiClient. It records each call. post gives the reply, or throws. get gives the record and the history.
-// now is the record before the write, and undefined is a read that fails.
+// now is the record before the write, and null is a read that fails.
 function fakeApi(post: PostReply, readRecord: unknown = record(), now: unknown = record(RECORD_ID, "Quotation")) {
   const calls: string[] = [];
   let read = false;
@@ -76,7 +76,7 @@ function fakeApi(post: PostReply, readRecord: unknown = record(), now: unknown =
       if (path === `/cases/caserecords/${RECORD_ID}`) {
         const first = !read;
         read = true;
-        if (first) return now === undefined ? { ok: false, kind: "http", status: 500 } : ok(now);
+        if (first) return now === null ? { ok: false, kind: "http", status: 500 } : ok(now);
         return ok(readRecord);
       }
       if (path.startsWith(`/cases/${CASE_ID}/history`)) return ok(history());
@@ -141,7 +141,7 @@ describe("the read directly before the send", () => {
   });
 
   it.each(["Administrators", "Users"])("sends nothing for %s when the read fails", async (group) => {
-    const { api, calls } = fakeApi({ ok: true, status: 200, data: {} }, record(), undefined);
+    const { api, calls } = fakeApi({ ok: true, status: 200, data: {} }, record(), null);
     const { outcome, onChanged } = await run(api, PENDING, group);
     expect(outcome).toEqual({ state: "failed", message: STATUS_TEXT.notRead });
     expect(posts(calls)).toEqual([]);

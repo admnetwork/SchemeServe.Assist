@@ -360,7 +360,7 @@ describe("the status picker", () => {
 });
 
 describe("Confirm and the read-back", () => {
-  it("sends one POST with the status only, reads the record and the history again, and shows done", async () => {
+  it("reads the record, sends one POST with the status only, reads the record and the history again, and shows done", async () => {
     const api = server();
     await caseOnScheme(api);
     await pick("User Saved");
@@ -370,8 +370,8 @@ describe("Confirm and the read-back", () => {
     expect(row.getByText("done")).toBeTruthy();
     expect(row.getByText("The record read again has the status User Saved.")).toBeTruthy();
     const after = callsAfter(api, count);
-    expect(after[0]).toBe(`POST ${SET_STATUS_PATH}`);
-    expect(after.slice(1, 3).sort()).toEqual([`GET ${CASE_PATH}`, `GET ${HISTORY_PATH}`].sort());
+    expect(after.slice(0, 2)).toEqual([`GET ${CASE_PATH}`, `POST ${SET_STATUS_PATH}`]);
+    expect(after.slice(2, 4).sort()).toEqual([`GET ${CASE_PATH}`, `GET ${HISTORY_PATH}`].sort());
     expect(setStatusCalls(api)).toHaveLength(1);
     expect(JSON.parse(String(setStatusCalls(api)[0].init.body))).toEqual({ status: "User Saved" });
     expect(within(screen.getByRole("log")).getByText("Done. I read the record again and it is at User Saved. I cannot see which documents went out, so check the case screen.")).toBeTruthy();
@@ -598,9 +598,9 @@ describe("the result of a status change", () => {
   });
 
   it("says that Assist could not read the record again after a refusal", async () => {
-    // The case open reads the record once. The read after the change fails.
+    // The case open and the check before the send read the record. The read after the change fails.
     let reads = 0;
-    const record: FetchHandler = () => (++reads <= 1 ? json(200, caseRecord({ status: "Quotation", referred: false, records: [] })) : json(500, {}));
+    const record: FetchHandler = () => (++reads <= 2 ? json(200, caseRecord({ status: "Quotation", referred: false, records: [] })) : json(500, {}));
     const view = await confirmAndRead(server({ onSetStatus: () => json(403, {}), extra: { [`${BASES.dev}${CASE_PATH}`]: record } }));
     expect(view.getByText("Assist could not read the record again.")).toBeTruthy();
     expect(view.queryByRole("group", { name: "Read again" })).toBeNull();

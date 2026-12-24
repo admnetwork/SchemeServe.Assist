@@ -10,7 +10,7 @@ import {
   type StatusReply,
   type StatusResult,
 } from "../../domain/case/status-read-back";
-import { statusAccess, type StatusRoute } from "../../domain/case/status-access";
+import { hasLaterQuote, statusAccess, type AccessRecord, type StatusRoute } from "../../domain/case/status-access";
 import type { EnvironmentName } from "../../domain/environments";
 import { isReferred, recordText } from "../../domain/rule-test/case";
 import { emailWarning } from "../parts/ConfirmBox";
@@ -18,6 +18,7 @@ import type { StepOutcome } from "../useConfirm";
 
 // The step of a status change. Spec: docs/specs/done/slice-4-case-status.md, "The loop", Apply. Plan Task 10.
 // The step runner in useConfirm calls it after the person's Confirm, and only then.
+// 0. Read the record again. When it changed after the pick, or the read fails, send nothing.
 // 1. Send the change once, by the route of statusAccess. A refusal never goes to another route.
 // 2. After every call that was sent, read the record and the history again. A call that was not sent needs no read.
 // 3. compareStatus gives done, held, failed, or unknown. A 200 alone is never done.
@@ -25,6 +26,9 @@ import type { StepOutcome } from "../useConfirm";
 // The values stay in memory. Nothing here writes to browser storage.
 
 export const STATUS_TEXT = {
+  changed: (before: string, now: string) => `Assist did not send the change. The case was at ${before} when you picked the status, and it is at ${now} now.`,
+  referredChanged: (referred: boolean) => `Assist did not send the change. The record is ${referred ? "referred now" : "not referred any more"}, and it was ${referred ? "not referred" : "referred"} when you picked the status.`,
+  notRead: "Assist did not send the change, because it could not read the case again before the write.",
   notAllowed: (reason: string) => `Assist did not send the change. ${reason}`,
   done: (landed: string) => `The record read again has the status ${landed}.`,
   held: (landed: string, target: string) => `SchemeServe accepted the change, but the record read again has the status ${landed}, not ${target}.`,
@@ -83,6 +87,8 @@ export type StatusStepInput = {
   // False when Assist did not read the history before the change. A new record then cannot be told apart.
   historyBefore: boolean;
   onDetail: (detail: StatusRunDetail) => void;
+  // The record changed after the pick, so nothing went out.
+  onChanged: () => void;
 };
 
 const NOT_SENT: ReadonlySet<string> = new Set(NOT_SENT_KINDS);
@@ -149,12 +155,34 @@ function send(api: ApiClient, route: StatusRoute, { caseRecordId, target }: Stat
   return route === "proceed" ? proceed(api, caseRecordId) : setStatus(api, caseRecordId, target);
 }
 
+// The record directly before the send. Only :setoncover looks at the later records. Null when a read fails.
+async function readNow(api: ApiClient, caseId: number, caseRecordId: number, route: StatusRoute): Promise<AccessRecord | null> {
+  try {
+    const [recordRead, historyRead] = await Promise.all([getCaseRecord(api, caseRecordId), route === "setoncover" ? getCaseHistory(api, caseId) : null]);
+    if (!recordRead.ok || (historyRead && (!historyRead.ok || !historyRead.data.page))) return null;
+    const { record } = recordRead.data;
+    const status = recordText(record, "Status");
+    const rows = historyRead?.ok ? (historyRead.data.page?.items ?? []) : [];
+    return status === null ? null : { status, referred: isReferred(record), laterQuote: hasLaterQuote(caseRecordId, rows) };
+  } catch {
+    return null;
+  }
+}
+
 // It never throws. A throw of the write is a reply with no clear answer, so the read decides nothing and the
 // result is unknown.
-export async function statusStep({ api, caseId, change, accessGroup, laterQuote, referredBefore, readAtBefore = null, historyBefore, onDetail }: StatusStepInput): Promise<StepOutcome> {
-  // The proposal has no step for a status that the user cannot set. This check is the last one before the send.
+export async function statusStep({ api, caseId, change, accessGroup, laterQuote, referredBefore, readAtBefore = null, historyBefore, onDetail, onChanged }: StatusStepInput): Promise<StepOutcome> {
+  // The proposal has no step for a status that the user cannot set.
   const access = statusAccess(accessGroup, { status: change.before || null, referred: referredBefore, laterQuote }, change.target);
   if (!access.ok) return { state: "failed", message: STATUS_TEXT.notAllowed(access.reason) };
+  const now = await readNow(api, caseId, change.caseRecordId, access.route);
+  if (now === null) return { state: "failed", message: STATUS_TEXT.notRead };
+  if (now.status !== change.before || now.referred !== referredBefore) {
+    onChanged();
+    return { state: "failed", message: now.status === change.before ? STATUS_TEXT.referredChanged(now.referred) : STATUS_TEXT.changed(change.before, String(now.status)) };
+  }
+  const accessNow = statusAccess(accessGroup, now, change.target);
+  if (!accessNow.ok) return { state: "failed", message: STATUS_TEXT.notAllowed(accessNow.reason) };
   let reply: StatusReply;
   let said: string | null = null;
   try {

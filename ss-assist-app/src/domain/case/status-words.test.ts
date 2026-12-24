@@ -138,7 +138,7 @@ describe("statusOfPerson", () => {
   });
 
   it("takes a yes after a question of the person", () => {
-    const replied = "It is at Quotation. Shall I set it to Lapsed?";
+    const replied = "No. Shall I set it to Lapsed?";
     expect(ask(["Did we lapse it?", "yes"], { replied })).toEqual({ ok: true, start: 1, answered: replied });
   });
 

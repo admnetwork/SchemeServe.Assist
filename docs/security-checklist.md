@@ -52,6 +52,8 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - `propose_status_change` takes a status and a case id only when the person wrote them, or answered a question that names them (`src/domain/case/status-words.ts`).
 - The access group comes from the claim of the session. It decides only which statuses Assist offers (`src/domain/case/status-access.ts`). Core decides each write. An unknown group gets no status.
 - A refused status change never goes to another route. The allow list has `:setstatus`, `:setoncover`, and `:proceed`, and each one goes one time after `Confirm`.
+- The page reads the record again directly before each status write. A changed record or a failed read sends nothing (`src/ui/case/status-step.ts`).
+- `map_submission` and `propose_quote` start work only when the words of the person ask for it (`src/domain/chat/asked.ts`).
 - `map_submission` and `propose_quote` give counts only. They never give a value of a submission. With "Hide personal data", the chat starts no mapping.
 - `make_answer_sets` has a strict schema and makes at most 10 sets in one call. The limits in `src/domain/synthetic/outcome.ts` end each search, and a stop of the chat ends it too.
 - The usage page checks each Arden row with the event schema. It counts a row that fails and leaves it out.

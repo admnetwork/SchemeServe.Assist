@@ -55,8 +55,13 @@ export type RequestPick = {
 // A pick by a tool of the chat (slice 13 Task 17). The person named the status, and the proposal shows the words.
 export type ChatPick = { openCase: OpenCase; fromChat: FromChat };
 
+// The same pick again, after the record changed before the write. It has no job, because the job of the first pick ends.
+export type AgainPick = { openCase: OpenCase; fromChat?: FromChat; method?: Method };
+
 // What a pick knows about the case. Ids and the record's status only, in memory.
 type StatusPick = {
+  fromChat?: FromChat;
+  method?: Method;
   // The usage job of the request in words. A pick by hand has none (slice 14 Task 13).
   job: JobContext | undefined;
   openId: string;
@@ -81,10 +86,13 @@ type StatusChangeOptions = {
   // True while the open with this id is the open case.
   isOpen: (openId: string) => boolean;
   // Reads the open case again after a run, with the client of its job.
-  readCaseAgain: (caseId: number, client: ApiClient | undefined) => Promise<void>;
+  // It gives the case, or undefined when it does not open.
+  readCaseAgain: (caseId: number, client: ApiClient | undefined) => Promise<OpenCase | undefined>;
+  // Pick the same status on the case as it is now.
+  pickAgain: (target: TargetStatus, again: AgainPick) => void;
 };
 
-export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, isOpen, readCaseAgain }: StatusChangeOptions) {
+export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, isOpen, readCaseAgain, pickAgain }: StatusChangeOptions) {
   const picks = useRef(new Map<string, StatusPick>());
   const lastPick = useRef<string | null>(null);
   const nextPick = useRef(1);
@@ -94,12 +102,16 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
   const [details, setDetails] = useState<ReadonlyMap<string, StatusRunDetail>>(() => new Map());
   // The same details for afterRun, which runs before the next render.
   const detailsNow = useRef(new Map<string, StatusRunDetail>());
+  // The proposals whose record changed before the write.
+  const changed = useRef(new Set<string>());
+  const pickNow = useRef(pickAgain);
+  pickNow.current = pickAgain;
   const { environment, readOnly } = session.identity;
 
   // Build the proposal for one target and add it to the session. It sends no call. It gives the proposal id, or
   // undefined when it builds no proposal.
   const pick = useCallback(
-    (target: TargetStatus, via?: RequestPick, chat?: ChatPick & { job: JobContext; shown: (number: number, ready: boolean, warnings: number) => void }): string | undefined => {
+    (target: TargetStatus, via?: RequestPick, chat?: AgainPick & { job?: JobContext; shown?: (number: number, ready: boolean, warnings: number) => void }): string | undefined => {
       const openCase = via?.openCase ?? chat?.openCase ?? openCaseNow;
       if (!openCase || readOnly) return undefined;
       const { record } = openCase;
@@ -112,17 +124,20 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
       );
       // Without the status text, the read-back has nothing to compare with. So the proposal blocks Confirm.
       const noStatus = { id: "case-status:no-status", title: STATUS_CHANGE_TEXT.noStatus, reason: STATUS_CHANGE_TEXT.noStatusReason, blocking: true };
+      const method = via?.method ?? chat?.method;
       const issues = read === null ? [...built.action.issues, noStatus] : built.action.issues;
       const proposal = {
         ...built,
         id: `${built.id}:pick-${session.identity.revision}-${nextPick.current++}`,
-        action: via ? { ...built.action, method: via.method, issues } : { ...built.action, issues },
+        action: { ...built.action, ...(method ? { method } : {}), issues },
       };
       const items = openCase.history?.page?.items;
       // This pick replaces the last pick. A write that goes keeps its job.
       const last = lastPick.current;
       if (last !== null && !writing.current.has(last)) jobs.end(picks.current.get(last)?.job, "not-confirmed");
       picks.current.set(proposal.id, {
+        ...(chat?.fromChat ? { fromChat: chat.fromChat } : {}),
+        ...(method ? { method } : {}),
         job: via?.job ?? chat?.job,
         openId: openCase.openId,
         caseId: openCase.caseId,
@@ -137,9 +152,9 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
       lastPick.current = proposal.id;
       const caseId = openCase.caseId;
       const reply = via ? { text: (ready: boolean) => via.reply({ caseId, referred, ready }), method: via.method } : undefined;
-      const number = loop.add({ proposal, sources: openCase.sources, ...(chat ? { fromChat: chat.fromChat } : {}) }, reply);
+      const number = loop.add({ proposal, sources: openCase.sources, ...(chat?.fromChat ? { fromChat: chat.fromChat } : {}) }, reply);
       const warnings = proposal.action.checks?.filter(({ state }) => state === "failed").length ?? 0;
-      if (number !== undefined) chat?.shown(number, validateProposal(proposal, session.identity).length === 0, warnings);
+      if (number !== undefined) chat?.shown?.(number, validateProposal(proposal, session.identity).length === 0, warnings);
       return proposal.id;
     },
     [openCaseNow, readOnly, session.identity, jobs, loop],
@@ -202,6 +217,7 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
           referredBefore: item.referred,
           readAtBefore: item.readAt,
           historyBefore: item.recordIdsBefore !== null,
+          onChanged: () => void changed.current.add(id),
           onDetail: (detail) => {
             detailsNow.current.set(id, detail);
             setDetails((current) => new Map(current).set(id, detail));
@@ -225,10 +241,16 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
       // The job ends after the read of the case.
       const { job } = item;
       if (changeMade(run.result.steps)) jobs.made(job);
-      void readCaseAgain(item.caseId, job && jobs.clientOf(job)).finally(() => {
-        writing.current.delete(id);
-        jobs.end(job, "failed");
-      });
+      void readCaseAgain(item.caseId, job && jobs.clientOf(job))
+        .then((openCase) => {
+          // A later pick of the person stays, and a case that has the status needs no proposal.
+          if (!changed.current.has(id) || lastPick.current !== id || !openCase || accessRecordOf(openCase).status === item.target) return;
+          pickNow.current(item.target, { openCase, ...(item.fromChat ? { fromChat: item.fromChat } : {}), ...(item.method ? { method: item.method } : {}) });
+        })
+        .finally(() => {
+          writing.current.delete(id);
+          jobs.end(job, "failed");
+        });
     },
     [jobs, loop, readCaseAgain],
   );
