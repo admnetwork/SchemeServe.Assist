@@ -10,6 +10,7 @@ import type { Disposition } from "../../domain/ingest/facts";
 import { SESSION_ENDED_MESSAGE } from "../../client/cookie-session";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
+import { syntheticDocx } from "../../../test/convert-fixtures";
 import { FIXTURE, presentationPdf, smallFormPdf } from "../../../test/pdf-fixture";
 import { INGEST_TEXT } from "./useIngest";
 import { visionHeader } from "../../domain/ingest/page-vision";
@@ -53,6 +54,7 @@ vi.mock("./page-render", async (importOriginal) => {
 
 const SESSION_URL = "/apps/assist/api/session";
 const ACT_URL = "/apps/assist/api/act";
+const CONVERT_URL = "/apps/assist/api/convert";
 const DEV = "https://api.dev.schemeserve.com";
 const PAGE = { cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" };
 const SCHEME_ID = 71616;
@@ -174,6 +176,8 @@ type ActOptions = {
   clef?: (body: ActBody) => Response | Promise<Response> | undefined;
   // The reply of the read-page task for a page (Task 18c).
   readPage?: (page: number) => Response | Promise<Response>;
+  // The reply of the convert route. When absent, it is the text of the synthetic submission.
+  convert?: () => Response;
 };
 
 function extractReply() {
@@ -220,6 +224,7 @@ function routes(options: ActOptions = {}) {
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
     [ACT_URL]: actHandler(options),
+    [CONVERT_URL]: () => options.convert?.() ?? json(200, { text: SUBMISSION_TEXT }),
     [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
     [`${DEV}/schemes/`]: () => json(200, { skip: 0, size: SEARCH_SIZE, sortBy: null, sortDirection: "ASC", totalItemCount: 1, items: [scheme()] }),
     [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
@@ -1153,5 +1158,176 @@ describe("the vision model for the pages not read", () => {
     } finally {
       vision.readThrows = false;
     }
+  });
+});
+
+// Slice 14 Task 10: each act and convert call of one ingestion sends the same job in the header X-Assist-Job, with the
+// kind and the sizes that the browser knows.
+describe("the job of an ingestion", () => {
+  const GUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+  const CHARS = [...SUBMISSION_TEXT].length;
+  const BYTES = new TextEncoder().encode(SUBMISSION_TEXT).length;
+
+  type JobCall = { task: string; id: string; input: string };
+
+  // The job of each act and convert call, in the order of the calls. A call with no job header fails the test.
+  function jobCalls(api: ReturnType<typeof routes>): JobCall[] {
+    return api.calls
+      .filter((call) => call.url === ACT_URL || call.url === CONVERT_URL)
+      .map((call) => {
+        const header = new Headers(call.init.headers).get("X-Assist-Job") ?? "(no header)";
+        const match = new RegExp(`^job=(${GUID})(?:;(.*))?$`).exec(header);
+        expect(match, header).not.toBeNull();
+        return { task: call.url === CONVERT_URL ? "convert" : (JSON.parse(String(call.init.body)) as ActBody).task, id: match![1]!, input: match![2] ?? "" };
+      });
+  }
+  const ids = (calls: JobCall[]) => [...new Set(calls.map((call) => call.id))];
+  const inputs = (calls: JobCall[]) => [...new Set(calls.map((call) => call.input))];
+  const openReviewOf = () => proposalPanel().findByRole("group", { name: "Summary" }, { timeout: 3000 });
+  const choose = async (...files: File[]) => fireEvent.change(await proposalPanel().findByLabelText("Submission file"), { target: { files } });
+  const remove = () => fireEvent.click(proposalPanel().getByRole("button", { name: "Remove the submission" }));
+
+  // Opens the scheme and the drop, with the first text submission removed. Gives the count of the calls so far.
+  async function openDrop(api: ReturnType<typeof routes>): Promise<number> {
+    await openReview(api);
+    remove();
+    await proposalPanel().findByLabelText("Submission file");
+    return jobCalls(api).length;
+  }
+
+  it("extract, each unit, the automatic retry, and Clef send one job id with the kind and the sizes", async () => {
+    let failed = false;
+    const api = routes({
+      unit: (pageId) => {
+        if (pageId !== "Extra" || failed) return undefined;
+        failed = true;
+        return json(502, { error: "unavailable", message: "x" });
+      },
+    });
+    await openReview(api);
+    const calls = jobCalls(api);
+    expect(calls.map((call) => call.task).sort()).toEqual(["choose-option", "choose-option", "choose-option", "extract-facts", "map-submission", "map-submission", "map-submission"]);
+    expect(ids(calls)).toHaveLength(1);
+    expect(inputs(calls)).toEqual([`kind=markdown;bytes=${BYTES};chars=${CHARS};files=1`]);
+  });
+
+  it("a retry by the person keeps the job id", async () => {
+    let failures = 0;
+    const api = await openReview(
+      routes({
+        unit: (pageId) => {
+          if (pageId !== "Extra" || failures === 2) return undefined;
+          failures += 1;
+          return json(502, { error: "unavailable", message: "x" });
+        },
+      }),
+    );
+    const before = jobCalls(api).length;
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Try this unit again" }));
+    await waitFor(() => expect(jobCalls(api)).toHaveLength(before + 1));
+    expect(ids(jobCalls(api))).toHaveLength(1);
+    expect(inputs(jobCalls(api))).toHaveLength(1);
+  });
+
+  it("a Clef call after the review opens keeps the job id", async () => {
+    const shopFact = { id: "fact-16", topic: "submission", label: "Shop trade", value: "synthetic glass blowing", source: "submission", quote: SHOP_LINE };
+    const shop: Disposition = { factId: "fact-16", state: "mapped", destination: { kind: "question", name: "Shop_Trade" }, value: "synthetic glass blowing" };
+    const api = await openReview(
+      routes({
+        late: true,
+        extract: () => json(200, { facts: [...FACTS, shopFact], dropped: [], model: GLM, durationMs: 12000, issues: [] }),
+        unit: (pageId) => (pageId === "Extra" ? unitReply(["Extra"], [...EXTRA_DISPOSITIONS, shop], 30500) : undefined),
+      }),
+    );
+    const before = jobCalls(api).length;
+    fireEvent.click(within(proposalPanel().getByRole("group", { name: /^D\d+ Shop_Gate$/ })).getByRole("button", { name: "Yes" }));
+    await waitFor(() => expect(jobCalls(api)).toHaveLength(before + 1));
+    expect(ids(jobCalls(api))).toHaveLength(1);
+  });
+
+  it("a new submission gets a new job id, also for the same file", async () => {
+    const api = routes();
+    const first = await openDrop(api);
+    await choose(new File([SUBMISSION_TEXT], FILE_NAME));
+    await openReviewOf();
+    const calls = jobCalls(api);
+    expect(ids(calls.slice(0, first))).toHaveLength(1);
+    expect(ids(calls.slice(first))).toHaveLength(1);
+    expect(ids(calls)).toHaveLength(2);
+  });
+
+  it("a DOCX: the conversion and the mapping send one job id, and the characters after the conversion", async () => {
+    const api = routes();
+    const first = await openDrop(api);
+    const file = new File([syntheticDocx()], "synthetic-broker.docx");
+    await choose(file);
+    await openReviewOf();
+    const calls = jobCalls(api).slice(first);
+    expect(calls[0]).toMatchObject({ task: "convert", input: `kind=docx;bytes=${file.size};files=1` });
+    expect(ids(calls)).toHaveLength(1);
+    expect(inputs(calls.slice(1))).toEqual([`kind=docx;bytes=${file.size};chars=${CHARS};files=1`]);
+    expect(JSON.stringify(calls)).not.toContain("synthetic-broker");
+  });
+
+  it("a drop after a refused conversion gets a new job id", async () => {
+    let refused = false;
+    const api = routes({
+      convert: () => {
+        if (refused) return json(200, { text: SUBMISSION_TEXT });
+        refused = true;
+        return json(422, { error: "not_convertible" });
+      },
+    });
+    const first = await openDrop(api);
+    await choose(new File([syntheticDocx()], "one.docx"));
+    await proposalPanel().findByRole("alert");
+    expect(jobCalls(api).slice(first)).toHaveLength(1);
+    await choose(new File([syntheticDocx()], "two.docx"));
+    await openReviewOf();
+    const [lost, ...rest] = jobCalls(api).slice(first);
+    expect(ids(rest)).toHaveLength(1);
+    expect(rest[0]!.task).toBe("convert");
+    expect(rest[0]!.id).not.toBe(lost!.id);
+  });
+
+  it("a bundle: each conversion and the mapping send one job id, with the total bytes and the count of the files", async () => {
+    const api = routes();
+    const first = await openDrop(api);
+    const files = [new File([syntheticDocx()], "one.docx"), new File([syntheticDocx(), "2"], "two.docx"), new File(["Synthetic notes"], "notes.txt")];
+    const bytes = files.reduce((sum, file) => sum + file.size, 0);
+    await choose(...files);
+    await openReviewOf();
+    const calls = jobCalls(api).slice(first);
+    expect(calls.filter((call) => call.task === "convert").map((call) => call.input)).toEqual(Array(2).fill(`kind=bundle;bytes=${bytes};files=3`));
+    expect(ids(calls)).toHaveLength(1);
+    const mapped = calls.filter((call) => call.task !== "convert");
+    expect(inputs(mapped)).toHaveLength(1);
+    expect(mapped[0]!.input).toMatch(new RegExp(`^kind=bundle;bytes=${bytes};chars=[1-9]\\d*;files=3$`));
+  });
+
+  it("a PDF: each vision call and the mapping send one job id, with the count of the pages", async () => {
+    const api = routes({ readPage: () => json(200, { lines: ["Synthetic scanned page"], model: GLM, durationMs: 100, issues: [] }) });
+    const first = await openDrop(api);
+    const file = new File([presentationPdf()], "synthetic-broker.pdf", { type: "application/pdf" });
+    await choose(file);
+    await waitFor(() => expect(actBodies(api, "extract-facts")).toHaveLength(2), { timeout: 3000 });
+    await settle(50);
+    const calls = jobCalls(api).slice(first);
+    expect(calls.filter((call) => call.task === "read-page")).toHaveLength(2);
+    expect(ids(calls)).toHaveLength(1);
+    for (const call of calls) expect(call.input).toMatch(new RegExp(`^kind=pdf;bytes=${file.size};pages=5;chars=[1-9]\\d*;files=1$`));
+  });
+
+  it("pasted text gets a job of its own, with no count of files", async () => {
+    const api = routes();
+    const first = await openDrop(api);
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Paste text" }));
+    fireEvent.change(proposalPanel().getByRole("textbox"), { target: { value: SUBMISSION_TEXT } });
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Use this text" }));
+    await openReviewOf();
+    const calls = jobCalls(api).slice(first);
+    expect(ids(calls)).toHaveLength(1);
+    expect(ids(jobCalls(api))).toHaveLength(2);
+    expect(inputs(calls)).toEqual([`kind=pasted;bytes=${BYTES};chars=${CHARS}`]);
   });
 });

@@ -63,9 +63,10 @@ function envOf(ai: AiBinding | undefined): Env {
   };
 }
 
-async function send(path: "act" | "convert", ai: AiBinding | undefined, body: BodyInit, options: { site?: string; cookie?: string; type?: string } = {}): Promise<Response> {
+async function send(path: "act" | "convert", ai: AiBinding | undefined, body: BodyInit, options: { site?: string; cookie?: string; type?: string; job?: string } = {}): Promise<Response> {
   const site = options.site ?? DEV;
   const headers = new Headers({ "Content-Type": options.type ?? "application/json", Origin: site, Cookie: `ss_access=${options.cookie ?? token}` });
+  if (options.job !== undefined) headers.set("X-Assist-Job", options.job);
   const tasks: Promise<unknown>[] = [];
   const response = await worker.fetch(new Request(`${site}${API}/${path}`, { method: "POST", headers, body }), envOf(ai), {
     waitUntil: (task) => void tasks.push(task),
@@ -282,6 +283,51 @@ describe("the usage event of a conversion", () => {
     expect(response.status).toBe(200);
     expect(events).toMatchObject([{ siteId: 0 }]);
     expect(response.headers.has(HEADER)).toBe(false);
+  });
+});
+
+// Slice 14 Task 10: the browser names the job and the input in one header.
+describe("the job of an event", () => {
+  const JOB = "5d3c2a90-7b1e-4f6a-8c55-0e9a41b7d302";
+  const JOB_FIELDS = ["jobId", "browserInputKind", "browserInputBytes", "browserInputPages", "browserInputChars", "browserInputFiles"];
+  const GOOD = `job=${JOB};kind=pdf;bytes=245000;pages=8;chars=18200;files=1`;
+  const FIELDS = { jobId: JOB, browserInputKind: "pdf", browserInputBytes: 245000, browserInputPages: 8, browserInputChars: 18200, browserInputFiles: 1 };
+  const jobOf = (event: object) => Object.fromEntries(Object.entries(event).filter(([key]) => JOB_FIELDS.includes(key)));
+
+  it("a good header fills the job and the browser fields of a model call", async () => {
+    const response = await send("act", new FakeAi([CASES.echo().step]), rawOf("echo", CASES.echo().body), { job: GOOD });
+    expect(response.status).toBe(200);
+    expect(events).toHaveLength(1);
+    expect(jobOf(events[0]!)).toEqual(FIELDS);
+    expect(checkUsageEvent(events[0]).ok).toBe(true);
+  });
+
+  it("a good header fills the job and the browser fields of a conversion", async () => {
+    const step = { reply: markdownReply(docxData(SYNTHETIC_LINE)) };
+    await send("convert", new FakeMarkdown([step]), syntheticDocx(), { type: CONVERT_MIME.docx, job: `job=${JOB};kind=docx;bytes=9;files=1` });
+    expect(events).toHaveLength(1);
+    expect(jobOf(events[0]!)).toEqual({ jobId: JOB, browserInputKind: "docx", browserInputBytes: 9, browserInputFiles: 1 });
+    expect(checkUsageEvent(events[0]).ok).toBe(true);
+  });
+
+  // job-context.test.ts holds each bad form of the grammar.
+  it.each([
+    ["an empty header", ""],
+    ["a job that is not a GUID", "job=12345;bytes=9"],
+    ["an unknown key", `job=${JOB};siteId=1`],
+    ["a number over the limit", `job=${JOB};bytes=1000000001`],
+    ["a header of 8 KB", `${GOOD};${"x".repeat(8192)}`],
+  ])("%s gives an event with no job and no browser input, and the same reply status", async (_name, job) => {
+    const act = await send("act", new FakeAi([CASES.echo().step]), rawOf("echo", CASES.echo().body), { job });
+    const step = { reply: markdownReply(docxData(SYNTHETIC_LINE)) };
+    const converted = await send("convert", new FakeMarkdown([step]), syntheticDocx(), { type: CONVERT_MIME.docx, job });
+    expect([act.status, converted.status]).toEqual([200, 200]);
+    expect(events).toHaveLength(2);
+    for (const event of events) {
+      expect(jobOf(event)).toEqual({});
+      expect(checkUsageEvent(event).ok).toBe(true);
+    }
+    expect(errors).not.toHaveBeenCalled();
   });
 });
 
