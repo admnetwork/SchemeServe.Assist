@@ -81,7 +81,7 @@ describe("read_open_scheme", () => {
   it("makes a call and its result for the history", () => {
     const [ask, result] = openSchemeMessages(STATE, "page-1", false);
     expect(result.content).not.toContain("out of date");
-    expect(openSchemeMessages(STATE, "page-1", true)[1].content).toContain("The page sent a write to SchemeServe after the earlier results. They can be out of date, so read again before you use them.");
+    expect(openSchemeMessages(STATE, "page-1", true)[1].content).toContain("The page sent a write or a check to SchemeServe after the earlier results. They can be out of date, so read again before you use them.");
     expect(ask).toEqual({ role: "assistant", content: "", calls: [{ id: "page-1", name: "read_open_scheme", arguments: "{}" }] });
     expect(result).toMatchObject({ role: "tool", callId: "page-1" });
     expect(dataOf(result.content)).toEqual({ scheme: STATE.scheme });

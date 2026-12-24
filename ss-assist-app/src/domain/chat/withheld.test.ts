@@ -116,6 +116,63 @@ describe("safeRule", () => {
     expect(safeRule(condition("Get Answer", { QuestionName: name })).withheld.size).toBe(0);
   });
 
+  const formulaOf = (FormulaOne: string, testValue = "true") => safeRule(ruleOf(1, [{ type: "Formula", values: { FormulaOne }, testValue }], [REFER]));
+
+  // The question is about a secret, so each text, long number, and other date in the formula goes. The rest explains the rule.
+  it.each([
+    ['[ApiPassword] = "synthetic-secret"', '[ApiPassword] = "withheld"'],
+    ["IF([PasswordPolicy_Value]='Weak', 1, 0) = 1", 'IF([PasswordPolicy_Value]="withheld", 1, 0) = 1'],
+    ["[ApiPassword] = 12345678", '[ApiPassword] = "withheld"'],
+    ["[ApiPassword] = 1.23456", '[ApiPassword] = "withheld"'],
+    ["[ApiToken] = #synthetic-secret#", '[ApiToken] = "withheld"'],
+    ["[Header_Value] = 'Bearer synthetic-secret'", '[Header_Value] = "withheld"'],
+  ])("holds back the values of the formula %s", (text, shown) => {
+    const { rule, withheld } = formulaOf(text);
+    expect(rule.conditions[0].parameters.map(({ value }) => value)).toEqual([shown]);
+    expect(withheld.size).toBe(1);
+  });
+
+  it.each(["[ApiPassword] = synthetic", "[ApiPassword] = 'synthetic", "[ApiPassword] & 'synthetic'", "[ApiPassword = synthetic] = 1", "MADEUP([ApiPassword])", "[ApiPassword] = 1a2b"])(
+    "holds back the whole formula %s, because code cannot find each value in it",
+    (text) => {
+      const { rule, withheld } = formulaOf(text);
+      expect(rule.conditions[0].parameters).toEqual([]);
+      expect(withheld.size).toBe(1);
+    },
+  );
+
+  it.each(["[PasswordPolicy_Rate] > 1", "[PasswordPolicy_Value] <> ''", "[PasswordPolicy_DateValue] < #2026-01-01#", "[Roof_Value] = 'Thatched' AND [Cover_Cover] > 500000"])("keeps the formula %s", (text) => {
+    expect(formulaOf(text).withheld.size).toBe(0);
+  });
+
+  it("holds back the test value that the result of such a formula must have", () => {
+    const { rule, withheld } = formulaOf("[ApiPassword_Value]", "synthetic-secret");
+    expect(rule.conditions[0]).toMatchObject({ testValue: null, parameters: [{ value: "[ApiPassword_Value]" }] });
+    expect(withheld.size).toBe(1);
+  });
+
+  it("does the same for an expression in another parameter, and keeps a reason that names a question", () => {
+    const actionOf = (type: string, values: Record<string, string>) => safeRule(ruleOf(1, [{ type: "Always Run" }], [{ type, values }])).rule.actions[0].parameters.map(({ value }) => value);
+    expect(actionOf("Set Answer", { QuestionName: "Roof", AnswerValue: "IF([ApiToken]='synthetic-secret', 1, 0)" })).toEqual(["Roof", "IF([ApiToken]=\"withheld\", 1, 0)"]);
+    expect(actionOf("Set Fee", { FormulaTwo: "[ApiToken] = synthetic" })).toEqual([]);
+    expect(actionOf("Refer", { Reason: "The password policy [PasswordPolicy_Value] is weak" })).toEqual(["The password policy [PasswordPolicy_Value] is weak"]);
+  });
+
+  it.each(["Basic c3ludGhldGlj", "bearer synthetic-secret", " BEARER synthetic-secret"])("holds back the value %s, whatever its name", (secret) => {
+    const { rule, withheld } = safeRule(ruleOf(1, [{ type: "Get Answer", values: { QuestionName: "Roof" }, testValue: secret }], [{ type: "Set Answer", values: { QuestionName: "Roof", AnswerValue: secret } }]), new Set(["Roof"]));
+    expect(rule.conditions[0].testValue).toBeNull();
+    expect(rule.conditions[0].parameters).toHaveLength(1);
+    expect(rule.actions[0].parameters.map(({ value }) => value)).toEqual(["Roof"]);
+    expect(withheld.size).toBe(2);
+    expect(safeRatingItem("rating action", { name: "SetValue", parameter: "Roof", value: secret, columnIndex: 0 })).toEqual({ name: "SetValue", parameter: "Roof", withheld: true });
+    expect(safeRatingItem("rating action", { name: "SetValue", parameter: secret, value: "1", columnIndex: 0 })).toEqual({ name: "SetValue", withheld: true });
+    expect(safeRatingItem("rating action", { name: `SetValue:${secret}`, parameter: null, value: "1", columnIndex: 0 })).toEqual({ name: "SetValue", withheld: true });
+  });
+
+  it("keeps the value Basic", () => {
+    expect(safeRule(ruleOf(1, [{ type: "Get Answer", values: { QuestionName: "Level" }, testValue: "Basic" }], [REFER])).withheld.size).toBe(0);
+  });
+
   it("keeps a question about a company secretary, and a type with nothing in it", () => {
     const rule = ruleOf(1, [{ type: "Get Answer", values: { QuestionName: "CompanySecretary" } }], [{ type: "Made-up action", values: { Empty: "" } }]);
     expect(safeRule(rule).withheld.size).toBe(0);
@@ -130,6 +187,19 @@ describe("safeRatingItem", () => {
     [item("37", "x"), "37"],
   ])("holds back %j", (given, name) => {
     expect(safeRatingItem("rating action", given)).toEqual({ name, withheld: true });
+  });
+
+  it.each([
+    [{ name: "Formula", parameter: '[ApiPassword] = "synthetic-secret"', value: "true" }, { name: "Formula", parameter: '[ApiPassword] = "withheld"', value: "true", withheld: true }],
+    [{ name: "formula:[ApiPassword]='synthetic-secret'", parameter: null, value: "true" }, { name: 'formula:[ApiPassword]="withheld"', value: "true", withheld: true }],
+    [{ name: "TableFormula", parameter: "Logins|[ApiPassword]='synthetic-secret'", value: "1" }, { name: "TableFormula", parameter: 'Logins|[ApiPassword]="withheld"', value: "1", withheld: true }],
+    [{ name: "Formula", parameter: "[ApiPassword] = synthetic", value: "true" }, { name: "Formula", value: "true", withheld: true }],
+    [{ name: "Formula:[ApiPassword] = synthetic", parameter: null, value: "true" }, { name: "Formula", value: "true", withheld: true }],
+    [{ name: "Formula", parameter: "[ApiPassword_Value]", value: "synthetic-secret" }, { name: "Formula", parameter: "[ApiPassword_Value]", withheld: true }],
+    [{ name: "Formula", parameter: "[PasswordPolicy_Rate] > 1", value: "true", rangeMin: 1 }, { name: "Formula", parameter: "[PasswordPolicy_Rate] > 1", value: "true", rangeMin: 1 }],
+    [{ name: "HasGroup", parameter: "Agent", value: "IF([ApiToken]='synthetic-secret', 1, 0)" }, { name: "HasGroup", parameter: "Agent", value: 'IF([ApiToken]="withheld", 1, 0)', withheld: true }],
+  ])("holds back the values of the formula of %j", (given, shown) => {
+    expect(safeRatingItem("rating condition", { columnIndex: 0, ...given })).toEqual(shown);
   });
 
   it("holds back a condition on a secret, and keeps each other item", () => {
