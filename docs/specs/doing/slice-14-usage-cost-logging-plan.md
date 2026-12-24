@@ -300,12 +300,12 @@ Status: done. Merged to `main` on 2026-12-23.
 **Description:** Spec phase B, steps 1, 3, and 4, by [The job and the header](slice-14-usage-cost-logging.md#the-job-and-the-header). Add `domain/usage/job-context.ts`. The Worker reads the header into each event. The ingestion makes a job id at the drop or paste of a submission. It sends the header on each act and convert call of the job, with the input kind, bytes, pages, characters, and files.
 
 **Acceptance criteria:**
-- [ ] A good header fills `jobId` and the `browser` fields. Each bad form, and a header of 8 KB, gives an event with no job and never a 4xx.
-- [ ] Each act and convert call of one ingestion sends the same job id. A new submission gets a new id.
+- [x] A good header fills `jobId` and the `browser` fields. Each bad form, and a header of 8 KB, gives an event with no job and never a 4xx.
+- [x] Each act and convert call of one ingestion sends the same job id. A new submission gets a new id.
 
 **Verification:**
-- [ ] `job-context.test.ts`, the route test, and the ingest tests pass.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `job-context.test.ts`, the route test, and the ingest tests pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 9
 
