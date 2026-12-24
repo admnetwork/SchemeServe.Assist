@@ -106,6 +106,8 @@ describe("the path to the chat route", () => {
     const [names] = Object.entries(sources).filter(([path]) => path.endsWith("/domain/session-log/routes.ts")).map(([, source]) => code(source));
     expect(names).not.toMatch(/\b(?:fetch|send)\b|XMLHttpRequest|sendBeacon|export const ROUTES\b/);
     expect(using(/api\/chat|CHAT_ROUTE/).sort()).toEqual(["routes.ts", "send-chat.ts"]);
+    // Only the log reads that list, so no other code can take the route from it.
+    expect(using(/session-log\/routes["']|ROUTE_NAMES|from "\.\/routes"/).sort()).toEqual(["log.ts", "routes.ts"]);
     expect(using(/\bsendChat\(/).sort()).toEqual(["send-chat.ts", "useChat.ts"]);
     // One fetch, and its body comes from outgoingText.
     const [text] = Object.entries(sources).filter(([path]) => path.endsWith("/send-chat.ts")).map(([, source]) => code(source));

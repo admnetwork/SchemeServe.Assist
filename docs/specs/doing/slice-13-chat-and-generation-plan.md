@@ -600,7 +600,7 @@ H: 45 -> 46    47    48 (docs, last)
 
 **Verification:**
 - [x] `src/domain/session-log/*.test.ts` passes.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Built (2026-12-24):**
 - The log belongs to the session object, in `src/client/session-log.ts`. `sessionLog(session)` gives the lines and the count of the older lines that went away. The log keeps the last 500 lines.
@@ -621,6 +621,7 @@ H: 45 -> 46    47    48 (docs, last)
 **For Tasks 22 and 23:**
 - Show `droppedText(dropped)` with the lines, so that the reader knows when older lines went away.
 - Read `sessionLog(session)` at the time of use, and do not store the view. An old view keeps its lines after sign-out.
+- A time with a route or a correlation id lets a person with Arden access find the request, its user, and its case. The warning of the report says this.
 
 **Dependencies:** Task 10
 
