@@ -267,7 +267,20 @@ Rules of the view and work tools (Task 15):
 - A tool does not change the view while other work runs, or while a build, a bundle, or an endorsement file is open. That work can be lost when its panel closes.
 - The same rule applies to input that only a panel holds. That is a pasted text or a file for a submission, and the choices of the export panel. It is also each choice for answer sets that the person did not use. `open_scheme` and `open_case` stop for it too. The reason names the input.
 - An open "Get quote" form does not stop a view tool, because the page holds the form and its answers. It stops `open_scheme`, which closes the form.
-- After a tool opens the rules view or the find panel, the message box still sends to the chat. When the person opens one of them by hand, the box sends a request in words as before. A tool does not change the receiver of a view that the person opened. The line below the box shows the receiver, such as "To: rules request", when it is not the chat. It shows "To: chat" after a tool changed the view. This difference goes in Task 17.
+- After a tool opens the rules view or the find panel, the message box still sends to the chat. The rules view always sends to the chat (Task 16). When the person opens the find panel by hand, the box sends a request on cases as before. A tool does not change the receiver of a view that the person opened. The line below the box shows the receiver, such as "To: case request", when it is not the chat. It shows "To: chat" on the rules view, and after a tool changed the view. This difference goes in Task 17.
+
+The rules of `propose_scheme_change` (Task 16):
+
+- The tool starts the scheme edit of slice 2 and stops at the proposal. It writes nothing, and only `Confirm` writes. A typed "yes" beside an open proposal opens no proposal and writes nothing.
+- The scheme edit gets messages of the person only. With no argument, code sends the last message. The model can point at earlier messages with their first words. Code then sends each whole message, in the order of the conversation. A text that starts no message of the person stops the call. So a text of the model, a rule, or a case cannot go as the words of the person.
+- The proposal shows these messages above `Confirm`, under "Your words for this change".
+- When a case or a submission was in the conversation, the proposal says so above `Confirm`. The note stays when the source goes off. A new conversation removes it.
+- With "Hide personal data", the tool sends no message that holds a hidden value. The reason names the kind of the value and not the value. It gives two ways to go on: write the request again without the value, or choose "Use real data".
+- One message of the person gives at most one proposal. A new message can open a second proposal. The first one stays in "This session".
+- The tool needs the Saved version. It does not run while other work runs, or while a panel holds input that the person did not submit.
+- What Assist can build comes from the list of operations in the code (`src/domain/change/can-build.ts`). The tool, its result, and the prompt use this list. The result tells the model to name each part that the proposal does not have.
+- When no proposal opens, the view from before shows again, and the tool line gives the reason. The words stay in the conversation.
+- With the chat off, the message box sends a scheme edit as in slice 2.
 
 Actions with no tool:
 

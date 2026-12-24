@@ -466,14 +466,20 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** Spec [Tools](slice-13-chat-and-generation.md#tools), class Propose. The chat starts a scheme edit and a system id change through `useSchemeEdit`. The composer stops the direct send of a scheme edit and a rules request.
 
 **Acceptance criteria:**
-- [ ] A request for a roof age question and a referral gives a proposal for the question. The chat says that it cannot build the rule.
-- [ ] The before and after values come from the record. The `Confirm` path does not change.
-- [ ] When a case or a submission was in the context, the proposal says so above `Confirm`.
-- [ ] The scheme edit task gets the words of the person, and not a summary by the model.
-- [ ] The temporary choice "Ask" or "Change the scheme" of Task 10 is gone.
+- [x] A request for a roof age question and a referral gives a proposal for the question. The chat says that it cannot build the rule.
+- [x] The before and after values come from the record. The `Confirm` path does not change.
+- [x] When a case or a submission was in the context, the proposal says so above `Confirm`.
+- [x] The scheme edit task gets the words of the person, and not a summary by the model.
+- [x] The temporary choice "Ask" or "Change the scheme" of Task 10 is gone.
+
+**Open point for Nic:** with the chat on, no control starts a scheme edit by hand. The person must ask the chat. The edit task uses the same model service, so a button does not help much when the service is down. After a failed reply, "Send again" sends the same message. If you want a way by hand, one option is a control "Propose this as a change" on a message of the person. It sends that message to the scheme edit with no chat model.
+
+**Not checked on the model:** the tests use a fixed reply for the first criterion. The E7 cases `propose-*` check it on the model.
+
+**Known limit:** the prompt of the scheme edit has no rule for a request with a question and a referral. The model of the edit can refuse the whole request. The chat then says that the request is no change to the question set.
 
 **Verification:**
-- [ ] The proposal tests pass.
+- [x] The proposal tests pass.
 - [ ] The agent runs E1 through the chat path. The score is the same as the last run.
 - [ ] `pnpm test` and `pnpm build` pass.
 
