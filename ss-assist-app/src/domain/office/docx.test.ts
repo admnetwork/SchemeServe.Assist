@@ -57,8 +57,20 @@ describe("writeDocx: the parts", () => {
       "word/_rels/document.xml.rels",
       "word/document.xml",
       "word/numbering.xml",
+      "word/settings.xml",
       "word/styles.xml",
     ]);
+  });
+
+  // Without this setting, Word opens the file in Compatibility Mode and shows that in the title bar.
+  it("sets the compatibility mode of current Word", () => {
+    const parts = partsOf(FULL);
+    const settings = all(parts["word/settings.xml"], "compatSetting").map((one) => ["name", "uri", "val"].map((name) => one.getAttributeNS(W, name)));
+    expect(settings).toEqual([["compatibilityMode", "http://schemas.microsoft.com/office/word", "15"]]);
+    const relations = [...parts["word/_rels/document.xml.rels"].documentElement.children];
+    expect(relations.map((one) => [one.getAttribute("Type")?.split("/").pop(), one.getAttribute("Target")])).toContainEqual(["settings", "settings.xml"]);
+    const types = [...parts["[Content_Types].xml"].documentElement.children].find((one) => one.getAttribute("PartName") === "/word/settings.xml");
+    expect(types?.getAttribute("ContentType")).toBe("application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml");
   });
 
   it("gives the title, a fixed date, and an author that is not a person", () => {
