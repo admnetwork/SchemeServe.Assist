@@ -80,7 +80,7 @@ export const SPEC_BUILD_TEXT = {
   onPage: (count: number) => (count === 0 ? "The specification gave no question to this page." : `The specification gave ${plural(count, "question", "questions")} to this page.`),
   acceptedOnPage: (count: number) => (count === 0 ? "" : ` You accepted ${plural(count, "suggested question", "suggested questions")} for this page.`),
   accepted: "Questions that you accepted",
-  acceptedFor: (text: string, title: string) => `"${text}" is in the build because you accepted it. The section "${title}" needs the answer.`,
+  acceptedFor: (text: string, title: string, rule: string) => `"${text}" is in the build because you accepted it. The section "${title}" needs the answer. The rule: "${rule}"`,
   baseFails: "The reference scheme does not pass these checks. They block the import of the build. Correct the scheme and export it again, or remove the reference.",
   referenceLead:
     "Load the bundle of a scheme that Assist exported. The build then starts from its whole question set, with each page, question, trigger, and risk group of the bundle. It copies no rule, endorsement, document, or rating. SchemeServe starts a charge with no source column with a cover of 0, so the new scheme needs its own rating. The build also uses its category, insurers, and settings. The model gets the page titles and the form names. A change of the reference removes the plan and each built section, so load it first.",
@@ -349,7 +349,7 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
         })}
       </ul>
       <NotUsed plan={plan} sections={sections} closed />
-      <TextList title={SPEC_BUILD_TEXT.accepted} texts={(result?.suggested.added ?? []).map(({ text, sectionId }) => SPEC_BUILD_TEXT.acceptedFor(text, byId.get(sectionId)?.title ?? ""))} />
+      <TextList title={SPEC_BUILD_TEXT.accepted} texts={(result?.suggested.added ?? []).map(({ text, sectionId, quote }) => SPEC_BUILD_TEXT.acceptedFor(text, byId.get(sectionId)?.title ?? "", quote))} />
     </section>
   );
 }

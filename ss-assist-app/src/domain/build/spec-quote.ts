@@ -82,13 +82,31 @@ function insideOf(text: string): Uint8Array {
   return inside;
 }
 
+const END_SIGNS = "\"' ";
+
+// The quote without quotation marks at its ends and without one full stop. It reads each sign one time. A regular expression
+// for the end is very slow for a quote with many of these signs.
+function withoutEnds(quote: string): string {
+  let start = 0;
+  let end = quote.length;
+  const trimEnd = () => {
+    while (end > 0 && END_SIGNS.includes(quote[end - 1]!)) end -= 1;
+  };
+  while (start < end && END_SIGNS.includes(quote[start]!)) start += 1;
+  trimEnd();
+  if (quote[end - 1] === ".") end -= 1;
+  trimEnd();
+  return quote.slice(start, end);
+}
+
 // The compare of facts.ts for the white space and for the marker of a definition list, and then the compare of the signs.
 function finderFor(text: string, fold: (typeof QUOTE_FOLDS)[number]): (quote: string) => Place | null {
   const first = foldQuoteText(text, fold);
   const all = foldAll(first.folded);
   const inside = insideOf(all.text);
   return (quote) => {
-    const words = foldAll(foldQuoteText(quote, fold).folded).text.replace(/^["' ]+/, "").replace(/["' ]*\.?["' ]*$/, "");
+    const folded = foldAll(foldQuoteText(quote, fold).folded).text;
+    const words = withoutEnds(folded);
     if (!/[\p{L}\p{N}]/u.test(words)) return null;
     for (let at = all.text.indexOf(words); at !== -1; at = all.text.indexOf(words, at + 1)) {
       const end = at + words.length;

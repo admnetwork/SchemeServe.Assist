@@ -1,5 +1,5 @@
 import { useId, useMemo } from "react";
-import { MAX_OPTION_CHARS, NO_CALL, isCurrent, likeOf, type DroppedSuggestion, type Suggestion, type SuggestFailure, type SuggestState, type WhyNot, type WithAccepted } from "../../domain/build/spec-suggest";
+import { MAX_OPTION_CHARS, NO_CALL, isCurrent, likeFinder, type DroppedSuggestion, type Suggestion, type SuggestFailure, type SuggestState, type WhyNot, type WithAccepted } from "../../domain/build/spec-suggest";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { AssistSays } from "../SchemeEditParts";
@@ -86,7 +86,8 @@ export function SpecSuggestions({ suggest = NO_CALL, built, isPart, suggested, s
   const id = useId();
   const { suggestions, accepted, problem, dropped, droppedNotes, notes, seen } = suggest;
   const isNew = useMemo(() => isCurrent(suggest, built), [suggest, built]);
-  const likes = useMemo(() => new Map(suggestions.map((one) => [one.id, likeOf(set, one, suggested.added.find((item) => item.id === one.id)?.name)])), [suggestions, set, suggested]);
+  const like = useMemo(() => likeFinder(set), [set]);
+  const likes = useMemo(() => new Map(suggestions.map((one) => [one.id, like(one, suggested.added.find((item) => item.id === one.id)?.name)])), [suggestions, like, suggested]);
   const hasResults = suggestions.length + dropped.length + notes.length + droppedNotes > 0;
   return (
     <section className="export-card" aria-labelledby={id}>
@@ -158,7 +159,7 @@ function placeText({ table }: Suggestion, set: QuestionSet, page: string | null)
 type RowProps = { suggestion: Suggestion; sectionTitle: string; place: string; isAccepted: boolean; notAdded: WithAccepted["notAdded"][number] | undefined; like: string | null; off: boolean; onChange: () => void };
 
 // Accept and Undo are one button with two labels, so the focus stays on it.
-function SuggestionRow({ suggestion: { text, quote, type, options, reason }, sectionTitle, place, isAccepted, notAdded, like, off, onChange }: RowProps) {
+function SuggestionRow({ suggestion: { text, quote, mark, type, options, reason }, sectionTitle, place, isAccepted, notAdded, like, off, onChange }: RowProps) {
   const action = isAccepted ? SUGGEST_TEXT.undo : SUGGEST_TEXT.accept;
   const isIn = isAccepted && notAdded === undefined;
   return (
@@ -168,7 +169,11 @@ function SuggestionRow({ suggestion: { text, quote, type, options, reason }, sec
         <span className={`mapping-pill mapping-pill--${isIn ? "matched" : "choice"}`}>{isIn ? SUGGEST_TEXT.accepted : SUGGEST_TEXT.open}</span>
       </div>
       <p className="compare__note">{`The rule, from the section "${sectionTitle}":`}</p>
-      <blockquote className="evidence-item__quote">{quote}</blockquote>
+      <blockquote className="evidence-item__quote">
+        {quote.slice(0, mark.start)}
+        <mark>{quote.slice(mark.start, mark.end)}</mark>
+        {quote.slice(mark.end)}
+      </blockquote>
       <AssistSays text={reason} />
       <p className="compare__note">{`Answer: ${typeWords(type)}${options.length === 0 ? "" : ` with ${options.join(", ")}`}. Place: ${place}. The question is optional.`}</p>
       {like !== null && notAdded === undefined && <p className="compare__note">{isAccepted ? SUGGEST_TEXT.likeAccepted(like) : SUGGEST_TEXT.like(like)}</p>}

@@ -150,6 +150,13 @@ describe("checkSuggestions", () => {
     expect(check({ ...BITE, quote: "“decline a dog that has **bitten** a person.”" }).suggestions).toMatchObject([{ quote: "| R2 | Decline a dog that has bitten a person |" }]);
   });
 
+  it("shows the line that introduces a list whose items became sections", () => {
+    const sections = sectionsOf("Ask the name. Decline if:\n1. Cats\n2. Dogs that bite\n");
+    expect(sections).toHaveLength(2);
+    const { suggestions } = checkSuggestions(reply([{ ...COUNT, quote: "dogs that bite" }]), SET, sections);
+    expect(suggestions).toMatchObject([{ quote: "1. Part\nAsk the name. Decline if:\n[…]\n2. Dogs that bite", sectionId: "section-2" }]);
+  });
+
   it("drops a list with an answer that is too long", () => {
     const answers = (length: number) => ({ ...COUNT, controlType: "DropDown", options: ["Yes", "x".repeat(length)] });
     expect(check(answers(MAX_OPTION_CHARS)).dropped).toEqual([]);

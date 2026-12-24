@@ -64,7 +64,7 @@ describe("ruleAround", () => {
   });
 
   it("shows a heading in the section, but not the title of the section", () => {
-    expect(shown("# Rules\n\n### Not covered\n\nCats.\n\n- Dogs that bite\n", "Dogs that bite", "Rules")).toBe("### Not covered\n[…]\nCats.\n- Dogs that bite");
+    expect(shown("# Rules\n\n### Not covered\n\nCats.\n\n- Dogs that bite\n", "Dogs that bite", "Rules")).toBe("### Not covered\nCats.\n- Dogs that bite");
     expect(shown("# Rules\n\nDogs that bite\n", "Dogs that bite", "Rules")).toBe("Dogs that bite");
   });
 

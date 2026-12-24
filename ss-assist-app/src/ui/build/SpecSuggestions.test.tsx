@@ -72,9 +72,9 @@ it("shows each suggestion with its rule, its section, and its reason, and puts n
   await build(() => sectionReply(SUGGESTED));
   await finished();
   expect(row(AGE.question).getByText(AGE.quote)).toBeTruthy();
-  // The whole sentence, with the words of the reply marked.
+  // The whole rule, with the words of the reply marked.
   expect(row(AGE.question).getByText(AGE.quote).tagName).toBe("MARK");
-  expect(row(AGE.question).getByRole("blockquote").textContent).toBe(`${AGE.quote}.`);
+  expect(row(AGE.question).getByRole("blockquote").textContent).toBe(`Ask each property: its address and its use. ${AGE.quote}.`);
   expect(row(AGE.question).getByText(/"2\. Premises"/)).toBeTruthy();
   expect(within(row(AGE.question).getByRole("group", { name: "Assist says" })).getByText(AGE.reason)).toBeTruthy();
   expect(row(AGE.question).getByText(/Text of Premises.*optional/i)).toBeTruthy();

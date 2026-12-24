@@ -140,6 +140,7 @@ The report gives these lists:
 
 - The found cases. A match needs only the main words of the case in the question or in the text of its table. So read each found question too.
 - The missed cases, and the cases that the build asks already.
+- The whole rule of each found case and of each other suggestion. It has the sentence, the row, or the item, and the line that introduces it. The sign […] shows where the report leaves out text between these parts.
 - The other suggestions, for a person to judge. Code cannot say if one is useful.
 - The suggestions that code dropped, each with its reason. The list also gives the words of the model that are not in the specification, or the question that has the same words.
 - The notes about questions of the build.

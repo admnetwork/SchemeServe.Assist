@@ -4,9 +4,10 @@ import type { ParseIssue } from "../question-set/parse";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { applyAll, checksOf, newFailures, object, text, type BuildChange } from "./spec-build";
 import { specQuoteFinder } from "./spec-quote";
+import { ruleAround } from "./spec-rule-text";
 import { isPromptOption } from "./spec-rule-notes";
 import type { SpecSection } from "./spec-sections";
-import { canBeSame, contentWords, hasAllWords, optionKey, plainWords } from "./spec-texts";
+import { canBeSameWords, contentWords, countWords, hasAllOf, optionKey, plainWords } from "./spec-texts";
 
 // The questions that a specification needs but does not ask for (slice 11 Task 34). A rating, referral, or decline rule can
 // need an answer that no question gives. One model call reads the whole specification and the questions of the finished
@@ -132,8 +133,9 @@ export function parseSuggestReply(value: unknown): { ok: true; reply: SuggestRep
   }
 }
 
-// A suggestion that code accepted. quote is the text of the specification, and sectionId the section that has it.
-export type Suggestion = { id: string; quote: string; sectionId: string; text: string; type: string; options: string[]; table: string | null; page: string | null; reason: string };
+// A suggestion that code accepted. quote is the whole rule of the specification (spec-rule-text.ts), mark is the place in it of
+// the words that the model quoted, and sectionId is the section that has them.
+export type Suggestion = { id: string; quote: string; mark: { start: number; end: number }; sectionId: string; text: string; type: string; options: string[]; table: string | null; page: string | null; reason: string };
 
 // Why code does not use a suggestion.
 // - quote: the specification does not have the words. short-quote: one word does not name a rule.
@@ -158,24 +160,45 @@ function askedIn(set: QuestionSet): Asked[] {
   });
 }
 
-const sameWords = (words: string) => plainWords(words).replace(/\b(?:a|an|the)\b ?/g, "").trim();
+// The text in lower case, with one space between its words, and without the signs at its end.
+function sameKey(words: string): string {
+  const plain = words.normalize("NFC").toLowerCase().trim().replace(/\s+/g, " ");
+  let end = plain.length;
+  while (end > 0 && " .,:;?!".includes(plain[end - 1]!)) end -= 1;
+  return plain.slice(0, end);
+}
 
-// True only when two texts have the same words in the same order. Only an article has no effect. "When was the kennel
-// built?" and "Who built the kennel?" are two questions. Each other near match is for the person (likeOf).
-const isSameText = (a: string, b: string) => sameWords(a) === sameWords(b);
+// True only when nothing but capital letters, spaces, and the signs at the end differ. "Over 5?" and "Over -5?" are two
+// questions. Each other near match is for the person (likeFinder).
+const isSameText = (a: string, b: string) => sameKey(a) === sameKey(b);
 
 const askedAs = (set: QuestionSet, { text: words, table }: Pick<Suggestion, "text" | "table">) => askedIn(set).find((one) => one.place === table && isSameText(one.text, words))?.text;
 
-// The text of a question of the set that can be the same as the suggestion, for the person to compare, or null. The set
-// changes when a section runs again, so the caller asks for each set. own is the name of the suggestion in the set.
-export function likeOf(set: QuestionSet, { text: words, table }: Suggestion, own?: string): string | null {
-  const others = askedIn(set).filter(({ name }) => name !== own && name !== table);
-  // "Heating" can be "What type of heating does the property have?". The name of a table only says what its items are.
-  return (others.find((other) => canBeSame(other.text, words)) ?? others.find((other) => !other.isTable && hasAllWords(other.text, words)))?.text ?? null;
+// Finds the text of a question of the set that can be the same as a suggestion, for the person to compare, or null. The set
+// changes when a section runs again, so the caller makes a finder for each set. It reads the words of the set one time. own
+// is the name of the suggestion in the set.
+export function likeFinder(set: QuestionSet): (suggestion: Pick<Suggestion, "text" | "table">, own?: string) => string | null {
+  const asked = askedIn(set).map((one) => ({ ...one, content: contentWords(one.text), count: countWords(one.text) }));
+  // The questions that have a word. A question with no equal word is never a near match.
+  const byWord = new Map<string, number[]>();
+  for (const [index, { content, count }] of asked.entries()) {
+    for (const word of new Set([...content, ...count])) {
+      const list = byWord.get(word);
+      if (list === undefined) byWord.set(word, [index]);
+      else list.push(index);
+    }
+  }
+  return ({ text: words, table }, own) => {
+    const [content, count] = [contentWords(words), countWords(words)];
+    const found = new Set([...content, ...count].flatMap((word) => byWord.get(word) ?? []));
+    const others = [...found].sort((a, b) => a - b).map((index) => asked[index]!).filter(({ name }) => name !== own && name !== table);
+    // "Heating" can be "What type of heating does the property have?". The name of a table only says what its items are.
+    return (others.find((other) => canBeSameWords(other.content, content)) ?? others.find((other) => !other.isTable && hasAllOf(other.count, count)))?.text ?? null;
+  };
 }
 
 // The first place of the quote in the specification, with its section, or null.
-function quoteReader(sections: readonly SpecSection[]): (quote: string) => { quote: string; sectionId: string } | null {
+function quoteReader(sections: readonly SpecSection[]): (quote: string) => (Pick<Suggestion, "quote" | "mark" | "sectionId"> & { words: string }) | null {
   // The sections hold each character of the specification in order.
   const all = sections.map((section) => section.text).join("");
   const find = specQuoteFinder(all);
@@ -183,9 +206,18 @@ function quoteReader(sections: readonly SpecSection[]): (quote: string) => { quo
     const place = find(quote);
     if (place === null) return null;
     const { start, end } = place;
+    // The sections of the quote: one, or more when the quote goes over a heading.
     let after = 0;
-    const section = sections.find(({ text: words }) => start < (after += words.length));
-    return section === undefined ? null : { quote: all.slice(start, end).trim(), sectionId: section.id };
+    const own = sections.map((section) => ({ section, from: after, to: (after += section.text.length) })).filter(({ from, to }) => from < end && start < to);
+    const [first] = own;
+    if (first === undefined) return null;
+    // The title of a section can be an item of a list: "Decline if:" and then "2. Dogs that bite" at the start of a line. The
+    // line that introduces the list is then in an earlier section, so the rule comes from the whole specification.
+    const isInTitle = !first.section.text.slice(0, start - first.from).includes("\n");
+    const from = isInTitle ? 0 : first.from;
+    const titles = isInTitle ? [] : own.map(({ section }) => section.title);
+    const rule = ruleAround(all.slice(from, own.at(-1)!.to), titles, { start: start - from, end: end - from });
+    return { quote: rule.text, mark: rule.mark, sectionId: first.section.id, words: all.slice(start, end) };
   };
 }
 
@@ -206,7 +238,7 @@ export function checkSuggestions({ suggestions: given, notes: givenNotes }: Sugg
   const check = (one: SuggestedQuestion): Suggestion | Omit<DroppedSuggestion, "text"> => {
     const found = read(one.quote);
     if (found === null) return { why: "quote", quote: one.quote };
-    if (plainWords(found.quote).split(" ").length < 2) return { why: "short-quote" };
+    if (plainWords(found.words).split(" ").length < 2) return { why: "short-quote" };
     if (!(SUGGEST_TYPES as readonly string[]).includes(one.controlType)) return { why: "type" };
     // A type with no list has no use for answers.
     const options = one.controlType === "DropDown" ? answersOf(one.options) : [];
@@ -219,7 +251,8 @@ export function checkSuggestions({ suggestions: given, notes: givenNotes }: Sugg
     if (same !== undefined) return { why: "asked", same };
     const earlier = suggestions.find((other) => other.table === table && isSameText(other.text, words));
     if (earlier !== undefined) return { why: "repeated", same: earlier.text };
-    const suggestion = { ...found, id: `${table ?? ""}:${plainWords(words)}`, ...place, type, options, page: table === null ? one.page : null, reason };
+    const { words: _words, ...rule } = found;
+    const suggestion = { ...rule, id: `${table ?? ""}:${sameKey(words)}`, ...place, type, options, page: table === null ? one.page : null, reason };
     return addSuggestion(set, suggestion) === null ? { why: "refused" } : suggestion;
   };
   for (const one of given) {
@@ -290,7 +323,7 @@ function addSuggestion(set: QuestionSet, suggestion: Suggestion): Added | null {
 }
 
 // An accepted suggestion in the set, with its name and its place.
-export type AcceptedQuestion = { id: string; sectionId: string; text: string; name: string; table: string | null; page: string | null };
+export type AcceptedQuestion = { id: string; sectionId: string; quote: string; text: string; name: string; table: string | null; page: string | null };
 export type WithAccepted = { set: QuestionSet; added: AcceptedQuestion[]; notAdded: { id: string; why: WhyNot; same?: string }[] };
 
 // The set of the build with the accepted suggestions. The set can change after the person accepted one, because a section can
@@ -299,14 +332,14 @@ export type WithAccepted = { set: QuestionSet; added: AcceptedQuestion[]; notAdd
 export function withAccepted(set: QuestionSet, accepted: readonly Suggestion[]): WithAccepted {
   return accepted.reduce<WithAccepted>(
     (result, suggestion) => {
-      const { id, sectionId, text: words, table } = suggestion;
+      const { id, sectionId, quote, text: words, table } = suggestion;
       const without = (why: WhyNot, same?: string) => ({ ...result, notAdded: [...result.notAdded, { id, why, ...(same === undefined ? {} : { same }) }] });
       if (table !== null && tableOf(result.set, table) === undefined) return without("table");
       const same = askedAs(result.set, suggestion);
       if (same !== undefined) return without("asked", same);
       const added = addSuggestion(result.set, suggestion);
       if (added === null) return without("refused");
-      return { ...result, set: added.set, added: [...result.added, { id, sectionId, text: words, name: added.name, table, page: added.page }] };
+      return { ...result, set: added.set, added: [...result.added, { id, sectionId, quote, text: words, name: added.name, table, page: added.page }] };
     },
     { set, added: [], notAdded: [] },
   );

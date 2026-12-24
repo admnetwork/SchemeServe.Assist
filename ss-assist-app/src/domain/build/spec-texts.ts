@@ -30,8 +30,10 @@ const sharedCount = (a: ReadonlySet<string>, b: ReadonlySet<string>) => [...a].f
 
 // True when two texts can be the same question in other words. More than half of the words of the longer text are in both,
 // or the longer text has all words of the shorter one and at most as many more. It never proves that they are the same.
-export function canBeSame(a: string, b: string): boolean {
-  const [x, y] = [contentWords(a), contentWords(b)];
+export const canBeSame = (a: string, b: string): boolean => canBeSameWords(contentWords(a), contentWords(b));
+
+// The same for the contentWords of the two texts, for a caller that compares one text many times.
+export function canBeSameWords(x: ReadonlySet<string>, y: ReadonlySet<string>): boolean {
   const [short, long] = [Math.min(x.size, y.size), Math.max(x.size, y.size)];
   const shared = sharedCount(x, y);
   return shared > 0 && (shared / long > 0.5 || (shared === short && short / long >= 0.5));
@@ -42,9 +44,12 @@ const KIND_WORDS = new Set("number amount date name type detail table list value
 
 // True when one text has all the words of the other one, such as "Claims" and "Claims table". "Number of cats" and "Number of
 // dogs" are two questions. This is more strict than canBeSame.
-export function hasAllWords(a: string, b: string): boolean {
-  const wordsOf = (text: string) => contentWords(text.replace(/\bhow many\b/gi, "number"));
-  const [x, y] = [wordsOf(a), wordsOf(b)];
+export const hasAllWords = (a: string, b: string): boolean => hasAllOf(countWords(a), countWords(b));
+
+// The words that hasAllWords compares. "How many" asks for a number.
+export const countWords = (text: string): Set<string> => contentWords(text.replace(/\bhow many\b/gi, "number"));
+
+export function hasAllOf(x: ReadonlySet<string>, y: ReadonlySet<string>): boolean {
   const [short, long] = x.size <= y.size ? [x, y] : [y, x];
   return [...short].some((word) => !KIND_WORDS.has(word)) && sharedCount(short, long) === short.size;
 }
