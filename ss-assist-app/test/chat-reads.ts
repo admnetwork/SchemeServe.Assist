@@ -1,5 +1,5 @@
 import validRaw from "./fixtures/question-sets/valid.json?raw";
-import type { ChatPorts, ChatReads, ChatState, SchemeRules, ToolCall } from "../src/domain/chat/tool";
+import type { ChatPorts, ChatReads, ChatState, ChatViews, SchemeRules, ToolCall } from "../src/domain/chat/tool";
 import { buildNameIndex } from "../src/domain/question-set/names";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import { parseRules } from "../src/domain/rules/parse";
@@ -25,9 +25,13 @@ export const NO_READS: ChatReads = {
   listRiskGroups: absent,
 };
 
+// The page opens each scheme, and refuses each other view action. A test gives the views that its tool needs.
+const noView = async () => ({ ok: false, refused: "Not in this test." }) as const;
+export const NO_VIEWS: ChatViews = { openScheme: async () => true, showRules: noView, testRules: noView, compareVersions: noView, listCases: noView, searchClients: noView, openCase: noView, openPanel: noView };
+
 export function portsWith(reads: Partial<ChatReads>): ChatPorts {
   // A tag strip that is enough for the made-up texts. The page uses plainText of src/ui.
-  return { reads: { ...NO_READS, ...reads }, views: { openScheme: async () => true }, plainText: (html) => html.replace(/<[^>]*>/g, "").trim() };
+  return { reads: { ...NO_READS, ...reads }, views: NO_VIEWS, plainText: (html) => html.replace(/<[^>]*>/g, "").trim() };
 }
 
 export const answers = <T>(data: T) => async () => ({ ok: true, data }) as const;

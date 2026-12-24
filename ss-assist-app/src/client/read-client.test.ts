@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
+import { NO_VIEWS } from "../../test/chat-reads";
 import { writeReach } from "../../test/write-reach";
 import { CHAT_TOOLS, runCall } from "../domain/chat/registry";
 import type { CaseData, ChatState, ChatViews, SubmissionData, ToolCall } from "../domain/chat/tool";
@@ -23,6 +24,8 @@ for (const [key, source] of Object.entries(texts)) {
 const PORT = "client/read-client.ts";
 // The rest of the reads: they use the rules load and the plain text of the views.
 const UI_PORT = "ui/chat/chat-ports.ts";
+// The views of the tools. The page gives it the hooks, so it imports no write itself (slice 13 Task 15).
+const VIEWS_PORT = "ui/chat/tool-handlers.ts";
 const chatFiles = Object.keys(files).filter((file) => file.startsWith("domain/chat/"));
 const TOOL = "domain/chat/tools/made-up.ts";
 
@@ -36,7 +39,7 @@ describe("the imports of the chat tools", () => {
     expect(chatFiles).toEqual(expect.arrayContaining(["domain/chat/registry.ts", "domain/chat/tools/scheme.ts"]));
   });
 
-  it.each([...chatFiles, PORT, UI_PORT])("%s reaches no write", (file) => {
+  it.each([...chatFiles, PORT, UI_PORT, VIEWS_PORT])("%s reaches no write", (file) => {
     expect(writeReach(files, [file])).toEqual([]);
   });
 
@@ -120,7 +123,17 @@ const schemeReply: FetchHandler = (url) => {
   if (pathname === "/schemes/" && search !== "") return json(200, { totalItemCount: 1, items: [SCHEME] });
   return json(200, pathname.startsWith("/schemes/") ? SCHEME : { totalItemCount: 0, items: [] });
 };
-const views: ChatViews = { openScheme: async () => true };
+// The page gives the views, so a view tool sends nothing by itself.
+const views: ChatViews = {
+  ...NO_VIEWS,
+  showRules: async () => ({ ok: true, data: { total: 0, read: 0, shown: 0, choices: { insurers: [], recordTypes: [], statuses: [] }, comparison: { title: "", notes: [], counts: "", rows: [] } } }),
+  testRules: async () => ({ ok: true, data: { caseId: 620001, status: null, insurer: null, coverage: "", refused: null, fired: [], notEvaluated: [], notApplied: [], questions: [], notRead: [] } }),
+  compareVersions: async () => ({ ok: true, data: { changes: [], earlier: [] } }),
+  listCases: async () => ({ ok: true, data: { shown: 0, total: 0, notReadable: 0 } }),
+  searchClients: async () => ({ ok: true, data: { shown: 0, total: 0, notReadable: 0 } }),
+  openCase: async () => ({ ok: true, data: { schemeId: 13 } }),
+  openPanel: async (panel) => ({ ok: true, data: { panel } }),
+};
 
 // One valid call of each tool. A new tool needs a line here.
 const CALLS: Record<string, unknown> = {
@@ -138,7 +151,22 @@ const CALLS: Record<string, unknown> = {
   read_case_answers: {},
   read_submission: {},
   read_submission_facts: {},
+  show_rules: {},
+  show_rule: { ruleId: 1 },
+  show_warnings: {},
+  compare_insurers: { left: 41, right: 42 },
+  show_insurer_change: { mode: "run-off", insurer: 41 },
+  compare_schemes: { schemeId: 12 },
+  list_cases: {},
+  search_clients: { text: "Synthetic" },
+  open_case: { caseId: 620011 },
+  open_panel: { panel: "export" },
+  test_rules: {},
+  compare_versions: {},
 };
+// The page has the open scheme and the submission in memory, so these tools read nothing.
+const NO_READ: ReadonlySet<string> = new Set(["read_open_scheme", "read_submission", "read_submission_facts"]);
+const readsNothing = (name: string) => NO_READ.has(name) || (name !== "compare_schemes" && CHAT_TOOLS.some((tool) => tool.name === name && tool.class !== "read"));
 // The case and the submission of the page (slice 13 Task 14).
 const RECORD = { caseRecordId: 790001, schemeId: 13, riskGroupIds: [], values: { CaseId: 620001 } };
 const CASE: CaseData = { openId: "case-1", caseId: 620001, records: 1, record: RECORD, history: null, referrals: null, answers: { ok: true, answers: [] }, client: { kind: "not-read", clientId: null }, notRead: [] };
@@ -194,8 +222,7 @@ describe("the read client", () => {
     const call: ToolCall = { id: "call-1", name, arguments: JSON.stringify(args) };
     const outcome = await runCall(call, STATE, ports);
     expect(outcome.state).toBe("done");
-    // The page has the open scheme and the submission in memory, so these tools read nothing.
-    expect(fake.calls.length > 0).toBe(!["read_open_scheme", "read_submission", "read_submission_facts"].includes(name));
+    expect(fake.calls.length > 0).toBe(!readsNothing(name));
     for (const sent of fake.calls) {
       expect(sent.init.method).toBe("GET");
       expect(new URL(sent.url).origin).toBe("https://api.dev.schemeserve.com");

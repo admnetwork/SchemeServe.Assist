@@ -2,7 +2,7 @@ import { QUESTION_SET_FIELDS } from "../question-set/parse";
 import { FIELD_USE, LEFT_OUT } from "./tools/question-set";
 import { describe, expect, it } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
-import { NO_READS } from "../../../test/chat-reads";
+import { NO_READS, NO_VIEWS } from "../../../test/chat-reads";
 import { CHAT_TOOLS, runCall, toolDefinitions } from "./registry";
 import type { AnyChatTool, ChatReads, ChatState, ChatViews, FoundSchemes, OpenScheme, ReadResult, ToolCall } from "./tool";
 
@@ -31,6 +31,7 @@ function ports(options: { found?: ReadResult<FoundSchemes>; scheme?: ReadResult<
     },
   };
   const views: ChatViews = {
+    ...NO_VIEWS,
     openScheme: async (scheme: OpenScheme) => {
       used.push(["openScheme", scheme]);
       return options.opens ?? true;
@@ -63,6 +64,18 @@ describe("the registry", () => {
       ["read_case_answers", "read"],
       ["read_submission", "read"],
       ["read_submission_facts", "read"],
+      ["show_rules", "view"],
+      ["show_rule", "view"],
+      ["show_warnings", "view"],
+      ["compare_insurers", "view"],
+      ["show_insurer_change", "view"],
+      ["compare_schemes", "view"],
+      ["list_cases", "view"],
+      ["search_clients", "view"],
+      ["open_case", "view"],
+      ["open_panel", "view"],
+      ["test_rules", "work"],
+      ["compare_versions", "work"],
     ]);
   });
 
@@ -181,11 +194,27 @@ describe("a tool that cannot run now", () => {
   });
 });
 
+// Slice 13 Task 15.
+describe("a call while the page writes", () => {
+  it.each(CHAT_TOOLS.map(({ name }) => name))("%s does not run, and the model gets the reason", async (name) => {
+    const { ports: given, used } = ports();
+    const outcome = await runCall(call(name, {}), { ...STATE, writing: "Made-up reason: a write runs." }, given);
+    expect(outcome).toMatchObject({ state: "refused", line: "Made-up reason: a write runs." });
+    expect(outcome.text).toContain("Made-up reason: a write runs.");
+    expect(used).toEqual([]);
+  });
+});
+
+// The arguments of these tools go into the address of a request, so a hidden value never goes there (useChat.ts).
+it("marks each tool with an argument in an address", () => {
+  expect(CHAT_TOOLS.filter(({ inAddress }) => inAddress).map(({ name }) => name)).toEqual(["find_scheme", "open_scheme", "compare_schemes", "list_cases", "search_clients", "open_case", "compare_versions"]);
+});
+
 // Slice 13 Task 14.
 describe("the source of the open scheme", () => {
   const scheme = { schemeId: 12, name: "Synthetic motor", version: "saved" } as const;
   const off: ChatState = { environment: "dev", scheme, shares: { scheme: 0, case: 1, submission: 2 } };
-  const args: Record<string, unknown> = { find_scheme: { text: "motor" }, open_scheme: { schemeId: 12 }, search_scheme: { text: "roof" } };
+  const args: Record<string, unknown> = { find_scheme: { text: "motor" }, open_scheme: { schemeId: 12 }, search_scheme: { text: "roof" }, show_rule: { ruleId: 5010 }, compare_insurers: { left: 41, right: 42 }, show_insurer_change: { mode: "run-off", insurer: 41 }, compare_schemes: { schemeId: 66 }, search_clients: { text: "made-up" }, open_case: { caseId: 620001 }, open_panel: { panel: "export" } };
 
   it.each(CHAT_TOOLS.filter((tool) => tool.source === "scheme").map(({ name }) => name))("stops %s when it is off, with no name, id, or version", async (name) => {
     const { ports: given, used } = ports();
@@ -202,6 +231,7 @@ describe("the source of the open scheme", () => {
       ["read_case_answers", "case"],
       ["read_submission", "submission"],
       ["read_submission_facts", "submission"],
+      ["test_rules", "case"],
     ]);
   });
 });

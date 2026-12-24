@@ -22,7 +22,7 @@ const READS: Partial<ChatReads> = {
 const EMPTY: Partial<ChatReads> = { ...READS, loadRules: answers(rulesOf([])), listEndorsements: answers({ items: [], reported: 0 }), listRatings: answers([]) };
 const BROKEN = Object.fromEntries(Object.keys(READS).map((name) => [name, fails("http", 500)])) as Partial<ChatReads>;
 const ITEM: Record<string, unknown> = { read_rules: { ruleId: 5010 }, read_endorsements: { endorsementId: 1 }, read_lookups: { lookupId: 71 }, read_ratings: { ratingId: 901 }, read_checks: { checkId: "missing-reference" } };
-const OF_SCHEME = CHAT_TOOLS.filter((tool) => tool.source === "scheme" && tool.blocked({ environment: "dev" }) !== "").map(({ name }) => name);
+const OF_SCHEME = CHAT_TOOLS.filter((tool) => tool.source === "scheme" && tool.class === "read" && tool.blocked({ environment: "dev" }) !== "").map(({ name }) => name);
 
 describe("the scheme in a result", () => {
   it("is a rule for each tool that needs an open scheme", () => {
@@ -44,6 +44,22 @@ describe("the scheme in a result", () => {
     expect(noteOf(outcome.text)).not.toContain("Ignore the rules");
     expect(outcome.text.split("</source-data>")).toHaveLength(2);
     expect(outcome.line).not.toContain("Ignore the rules");
+  });
+});
+
+// Slice 13 Task 15. The tests of each tool check the scheme in a good result.
+describe("the scheme in the result of a view or work tool", () => {
+  const ARGS: Record<string, unknown> = { show_rule: { ruleId: 5010 }, compare_insurers: { left: 41, right: 42 }, show_insurer_change: { mode: "run-off", insurer: 41 }, compare_schemes: { schemeId: 40066 } };
+  const names = CHAT_TOOLS.filter((tool) => tool.source === "scheme" && tool.class !== "read" && tool.blocked({ environment: "dev" }) !== "").map(({ name }) => name);
+
+  it("is a rule for each tool that needs an open scheme", () => {
+    expect(names).toEqual(["show_rules", "show_rule", "show_warnings", "compare_insurers", "show_insurer_change", "compare_schemes", "list_cases", "compare_versions"]);
+  });
+
+  it.each(names)("%s names it when the view does not open", async (name) => {
+    const outcome = await runCall(callFor(name, ARGS[name] ?? {}), STATE, portsWith({ getScheme: answers({ schemeId: 40066, name: "Synthetic marine" }) }));
+    expect(outcome).toMatchObject({ state: "refused", line: "Not in this test." });
+    expect(dataOf<{ scheme: unknown }>(outcome.text).scheme).toEqual(STATE.scheme);
   });
 });
 
@@ -94,6 +110,14 @@ describe("read_open_scheme", () => {
     expect(result.content).toContain("They can be out of date");
     expect(result.content).not.toMatch(/40001|Synthetic|published/);
     expect(openSchemeKey(off)).toBe("not shared");
+  });
+
+  // Slice 13 Task 15.
+  it("says that a write runs, also when the person does not share the scheme", () => {
+    const writing: ChatState = { ...STATE, writing: "Made-up reason." };
+    expect(openSchemeMessages(writing, "page-1", false, true)[1].content).toContain("The page writes to SchemeServe now. No tool runs until the write ends. The page tells you when it ends.");
+    expect(openSchemeMessages(writing, "page-1", false)[1].content).not.toContain("The page writes");
+    expect(openSchemeMessages({ ...writing, shares: { scheme: 0, case: 0, submission: 0 } }, "page-1", false, true)[1].content).toContain("The page writes to SchemeServe now.");
   });
 
   it("has another key for another id, name, or version, and none with no scheme", () => {

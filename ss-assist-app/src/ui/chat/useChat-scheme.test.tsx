@@ -89,3 +89,43 @@ describe("a write between two turns", () => {
     expect(sent[1].at(-1)?.content).toContain(OUT_OF_DATE);
   });
 });
+
+// Slice 13 Task 15. An import makes many writes, and the model hears of them once.
+describe("while the page writes", () => {
+  const NOW = "The page writes to SchemeServe now.";
+  const set = (page: Page, writing?: string) => void (page.state = { ...page.state, writing });
+  const count = (messages: ChatTurnMessage[], text: string) => messages.filter(({ content }) => content.includes(text)).length;
+
+  it("says so once, refuses each tool, and says once that the write ended", async () => {
+    const { result, sent, page } = show([
+      { events: rules("c1"), before: (now) => (set(now, "Made-up reason: a write runs."), now.write()) },
+      { events: [done(callOf("c2", "read_open_scheme"))], before: (now) => now.write() },
+      { events: [say("I wait."), done()] },
+    ]);
+    await act(() => result.current.send("Read the rules"));
+    expect(sent).toHaveLength(3);
+    expect(sent[1].find((message) => message.role === "tool" && message.callId === "c1")?.content).toContain("Made-up reason: a write runs.");
+    expect(count(sent[1], NOW)).toBe(1);
+    expect(count(sent[2], NOW)).toBe(1);
+    page.write();
+    await act(() => result.current.send("Is it ready?"));
+    expect(count(sent[3], NOW)).toBe(1);
+    expect(count(sent[3], OUT_OF_DATE)).toBe(0);
+    set(page);
+    await act(() => result.current.send("And now?"));
+    expect(count(sent[4], OUT_OF_DATE)).toBe(1);
+    await act(() => result.current.send("Go on"));
+    expect(count(sent[5], OUT_OF_DATE)).toBe(1);
+    expect(count(sent[5], NOW)).toBe(1);
+  });
+
+  it("says after the end that the results can be out of date, also when the first message came during the write", async () => {
+    const { result, sent, page } = show([]);
+    set(page, "Made-up reason: a write runs.");
+    await act(() => result.current.send("Hello"));
+    expect(count(sent[0], NOW)).toBe(1);
+    set(page);
+    await act(() => result.current.send("And now?"));
+    expect(count(sent[1], OUT_OF_DATE)).toBe(1);
+  });
+});
