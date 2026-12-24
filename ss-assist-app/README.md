@@ -161,6 +161,8 @@ The package deploys as two Workers (slice 14, Phase 0):
 
 The API Worker must deploy before the UI Worker, because the service binding of the UI Worker needs the API Worker. Today the Workers repo enrolls Assist for dev only. Dev deploys automatically after a merge to `main`. Labs, beta, and live are not enrolled yet. When they are, each one needs an approval in CircleCI.
 
+Before a deployment to labs, beta, or live, check that the Core of that environment has commit `46427ee66` (2026-12-08). With an older Core, Assist can leave out the answer of an optional question that depends on the first row of a table. That Core accepts the quote with no message. The sign of a new Core: the names of the table and multi-page cells in the `:initialise` reply have `_Row#0`, not `_Row0`. That form came with commit `892c59cc9` (2026-11-30), so the sign alone does not prove `46427ee66`.
+
 Run the script from this folder with Node 22:
 
 ```bash
