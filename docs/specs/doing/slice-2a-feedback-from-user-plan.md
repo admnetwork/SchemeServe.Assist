@@ -242,7 +242,7 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `e485bc82` before
 
 #### Task 10: Model time
 
-Status: done. Merged to `main` on 2026-12-04, last code commit `6ce29fdb` before the rebase. Slice 11 Task 36 removed the time-limit message on 2026-12-24, because every model call streams. The text below is the record of the first design. The working line counts from the send. The time-limit check uses the time of the act request only, because the platform limit applies to the one model call. Later item: the other model tasks, such as `map-submission` and `extract-facts`, still show their old text at the time limit.
+Status: done. Merged to `main` on 2026-12-04, last code commit `6ce29fdb` before the rebase. Slice 11 Task 36 took out the time-limit message on 2026-12-24, because every model call streams. The text below is the record of the first design. The working line counts from the send. The time-limit check uses the time of the act request only, because the platform limit applies to the one model call. Later item: the other model tasks, such as `map-submission` and `extract-facts`, still show their old text at the time limit.
 
 **Description:** The timer counts from the send and survives a remount. A stop near the platform limit (about 235 s) gets its own error kind and message. The message says that the request took too long, and that a narrower request can help, for example one page.
 
