@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { smallSet } from "../../../test/outcome-scheme";
+import { q } from "../../../test/property-owners-set";
 import type { Disposition } from "../../domain/ingest/facts";
 import { SYNTHETIC_MARK } from "../../domain/synthetic/document";
 import { App } from "../App";
@@ -12,11 +13,18 @@ import { App } from "../App";
 
 const SCHEME = { schemeId: 40001, name: "Synthetic homes", description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, insurers: [], viaAgent: false };
 const REQUEST_ID = "0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01";
-const set = () => ({ ...smallSet(), schemeId: 40001, questionSetId: 9 });
+const NAMES: Record<string, string> = { "Cover start": "Start_Date", "Any claims?": "ClaimsYN", "Buildings sum": "BuildingSum", "Listed building?": "ListedYN", "Broker notes": "Notes" };
+const TEXTS = new Map(Object.entries(NAMES).map(([text, name]) => [name, text]));
+// The document leaves out the answer of the password, so a value for it is in no answer of the document.
+const set = () => {
+  const own = smallSet();
+  const [first, ...rest] = own.questionPages;
+  const questions = first!.questions.map((question) => ({ ...question, text: TEXTS.get(question.formName ?? "") ?? question.formName }));
+  return { ...own, questionPages: [{ ...first!, questions: [...questions, q("PortalPassword", "Text", { text: "Portal password" })] }, ...rest], schemeId: 40001, questionSetId: 9 };
+};
 type Item = { id: string; label: string; values: string[]; row: { table: string; number: number } | null };
 type Body = { task: string; items: Item[]; submission: string; facts: { id: string; label: string; value: string }[]; context: { pages: { pageId: string }[] } };
 
-const NAMES: Record<string, string> = { "Start Date": "Start_Date", "Claims YN": "ClaimsYN", "Building Sum": "BuildingSum", "Listed YN": "ListedYN" };
 const nameOf = (label: string) => NAMES[label] ?? label;
 
 function act(body: Body, leave: (label: string) => boolean): Response {
@@ -35,10 +43,10 @@ function act(body: Body, leave: (label: string) => boolean): Response {
     return json(200, { facts, dropped: [], model: "glm", durationMs: 5, issues: [] });
   }
   if (body.task === "map-submission") {
-    // The start date is right, the sum is wrong, the listed answer is missing, and the notes are in no answer.
+    // The start date is right, the sum is wrong, the listed answer is missing, and its value goes to the password.
     const dispositions = body.facts.map(({ id, label, value }): Disposition => {
       const name = nameOf(label);
-      if (name === "ListedYN") return { factId: id, state: "mapped", destination: { kind: "question", name: "Notes" }, value };
+      if (name === "ListedYN") return { factId: id, state: "mapped", destination: { kind: "question", name: "PortalPassword" }, value };
       return { factId: id, state: "mapped", destination: { kind: "question", name }, value: name === "BuildingSum" ? "7" : value, conversion: "Made up" };
     });
     return json(200, { dispositions, dropped: [], pageIds: body.context.pages.map(({ pageId }) => pageId), model: "glm", durationMs: 5, issues: [] });
@@ -46,7 +54,7 @@ function act(body: Body, leave: (label: string) => boolean): Response {
   return json(502, { error: "bad-reply", message: "x" });
 }
 
-type Options = { environment?: "dev" | "live"; leave?: (label: string) => boolean; act?: (body: Body) => Response | undefined };
+type Options = { quoteType?: string; environment?: "dev" | "live"; leave?: (label: string) => boolean; act?: (body: Body) => Response | undefined };
 function server({ environment = "dev", leave = () => false, act: own }: Options) {
   return fakeFetch((url, init) => {
     const { pathname, search } = new URL(url, "http://localhost");
@@ -80,6 +88,7 @@ async function writeDocument(options: Options = {}) {
   await waitFor(() => expect(screen.getByRole("button", { name: "Make answer sets" })).toHaveProperty("disabled", false));
   press("Make answer sets");
   await panel().findByLabelText("Outcome");
+  if (options.quoteType) fireEvent.change(panel().getByLabelText("Quote type"), { target: { value: options.quoteType } });
   press("Make");
   fireEvent.click(await panel().findByRole("button", { name: "Write the presentation of answer set 1" }, { timeout: 8_000 }));
   await panel().findByRole("button", { name: "Download Markdown" });
@@ -104,12 +113,12 @@ describe("the test of the ingestion with a made-up document", () => {
     expect(await panel().findByRole("heading", { name: "Test of the ingestion" })).toBeTruthy();
     expect(panel().getByText(SYNTHETIC_MARK)).toBeTruthy();
     await panel().findByRole("list", { name: "Extra answers" }, { timeout: 5_000 });
-    expect(list("Extra answers").getByText(/Notes/)).toBeTruthy();
-    expect(list("Extra answers").getByText(/Listed ?YN: /)).toBeTruthy();
-    expect(list("Wrong answers").getByText(/Building ?Sum/)).toBeTruthy();
-    expect(list("Missing answers").getByText(/^Listed ?YN$/)).toBeTruthy();
+    expect(list("Extra answers").getByText("Portal password")).toBeTruthy();
+    expect(list("Extra answers").getByText("Listed building?: No")).toBeTruthy();
+    expect(list("Wrong answers").getByText("Buildings sum")).toBeTruthy();
+    expect(list("Missing answers").getByText("Listed building?")).toBeTruthy();
     fireEvent.click(panel().getByText(/^Right answers/));
-    expect(list("Right answers").getAllByText(/Start ?Date/).length).toBeGreaterThan(0);
+    expect(list("Right answers").getByText("Cover start")).toBeTruthy();
 
     // One extract call has the document and nothing of the known answers.
     const [extract, ...more] = bodiesOf(api, "extract-facts");
@@ -118,15 +127,15 @@ describe("the test of the ingestion with a made-up document", () => {
     expect(extract!.submission).toContain(SYNTHETIC_MARK);
     // No case comes from the test, and nothing of it goes to browser storage.
     expect(api.calls.every(({ url, init }) => (init.method ?? "GET") === "GET" || url.startsWith("/apps/assist/") || /:validate-all$/.test(url))).toBe(true);
-    expect(JSON.stringify(setItem.mock.calls)).not.toMatch(/Building ?Sum|synthetic-submission/);
+    expect(JSON.stringify(setItem.mock.calls)).not.toMatch(/Buildings sum|BuildingSum|synthetic-submission/);
   });
 
   it("puts an answer that the document does not prove apart from the faults", { timeout: 20_000 }, async () => {
     await writeDocument({ leave: (name) => name === "ListedYN" });
     press(TEST_BUTTON);
     await panel().findByRole("list", { name: "Answers that do not count" }, { timeout: 5_000 });
-    expect(list("Answers that do not count").getByText(/Listed ?YN/)).toBeTruthy();
-    expect(panel().queryByRole("list", { name: "Missing answers" })?.textContent ?? "").not.toMatch(/Listed ?YN/);
+    expect(list("Answers that do not count").getByText("Listed building?")).toBeTruthy();
+    expect(panel().queryByRole("list", { name: "Missing answers" })?.textContent ?? "").not.toContain("Listed building?");
   });
 
   it("removes the comparison with the submission, and lets the person test again", { timeout: 20_000 }, async () => {
@@ -148,6 +157,12 @@ describe("the test of the ingestion with a made-up document", () => {
     press(TEST_BUTTON);
     expect(await panel().findByText(/^There is no comparison/, {}, { timeout: 5_000 })).toBeTruthy();
     expect(panel().queryByRole("list", { name: "Missing answers" })).toBeNull();
+  });
+
+  it("has no test for a renewal, because a renewal needs a real case", { timeout: 20_000 }, async () => {
+    await writeDocument({ quoteType: "Renewal" });
+    expect(panel().queryByRole("button", { name: TEST_BUTTON })).toBeNull();
+    expect(panel().getByText(/for new business only/)).toBeTruthy();
   });
 
   it("has no test on live, because each check there saves a copy", { timeout: 20_000 }, async () => {

@@ -9,6 +9,7 @@ import type { UnitFailureKind } from "../ingest/mapping-run";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import type { SectionState } from "./presentation-run";
+import type { IngestTest } from "./useIngestScore";
 import type { PresentationRun, Presentations } from "./usePresentation";
 
 // The presentation of one answer set in the generator panel (slice 13 Task 38): the style, the progress of each section, the
@@ -22,6 +23,7 @@ const TEXT = {
   stopped: "You stopped the work. The sections that were done stay.",
   checking: "Assist is checking the text",
   notChecked: "Assist could not check the text because of an unexpected error, so there is no download. Write the presentation again.",
+  test: "The test sends this text to the model as a submission, and compares the result with the known answers. It opens the review of the submission. An answer that you typed is not in the text for the model.",
   busy: "Assist writes one presentation at a time.",
 } as const;
 
@@ -39,7 +41,7 @@ const SECTION_TEXT: Readonly<Record<SectionState, string>> = {
   stopped: "Stopped",
 };
 
-const PROOF_TEXT: Readonly<Record<Exclude<ProofState, "held">, string>> = {
+export const PROOF_TEXT: Readonly<Record<Exclude<ProofState, "held">, string>> = {
   missing: "The text does not have it.",
   wrong: "The text gives another value.",
   against: "Another part of the text goes against it.",
@@ -57,7 +59,7 @@ const FAILURE_TEXT: Readonly<Record<UnitFailureKind, string>> = {
   failed: "The call failed.",
 };
 
-export function Presentation({ set, presentations }: { set: MadeSet; presentations: Presentations }) {
+export function Presentation({ set, presentations, test }: { set: MadeSet; presentations: Presentations; test: IngestTest }) {
   const id = useId();
   const [style, setStyle] = useState<WritingStyle>("tidy");
   const run = presentations.runs.get(set);
@@ -89,12 +91,12 @@ export function Presentation({ set, presentations }: { set: MadeSet; presentatio
         )}
       </div>
       {isBusy && <p className="synthetic__hint">{TEXT.busy}</p>}
-      {run !== undefined && <Run run={run} />}
+      {run !== undefined && <Run run={run} test={test} />}
     </section>
   );
 }
 
-function Run({ run }: { run: PresentationRun }) {
+function Run({ run, test }: { run: PresentationRun; test: IngestTest }) {
   const { status, document, startedAt, proof } = run;
   const done = document.sections.filter(({ state }) => state === "held" || state === "failed").length;
   return (
@@ -115,12 +117,12 @@ function Run({ run }: { run: PresentationRun }) {
           {TEXT.notChecked}
         </p>
       )}
-      {status !== "working" && proof === "done" && (document.typed.length > 0 || document.sections.some(({ blocks }) => blocks !== null) ? <Result document={document} /> : status !== "stopped" && <p role="alert" className="compare__status compare__status--failed">{TEXT.noText}</p>)}
+      {status !== "working" && proof === "done" && (document.typed.length > 0 || document.sections.some(({ blocks }) => blocks !== null) ? <Result document={document} test={test} /> : status !== "stopped" && <p role="alert" className="compare__status compare__status--failed">{TEXT.noText}</p>)}
     </>
   );
 }
 
-function Result({ document }: { document: PresentationDocument }) {
+function Result({ document, test }: { document: PresentationDocument; test: IngestTest }) {
   const [isShown, setIsShown] = useState(false);
   const proofs = useMemo(() => provePresentation(document), [document]);
   const items = new Map([...document.sections.flatMap((section) => section.items), ...document.typed].map((item) => [item.id, item]));
@@ -175,7 +177,13 @@ function Result({ document }: { document: PresentationDocument }) {
         <button type="button" className="small-button" aria-expanded={isShown} onClick={() => setIsShown(!isShown)}>
           {isShown ? "Hide the text" : "Show the text"}
         </button>
+        {test.hidden === undefined && (
+          <button type="button" className="small-button" disabled={test.off !== undefined} onClick={() => test.start(document)}>
+            Test the ingestion with this document
+          </button>
+        )}
       </div>
+      <p className="synthetic__hint">{test.hidden ?? test.off ?? TEXT.test}</p>
       {isShown && (
         <div className="synthetic__document" role="group" aria-label={markOf(document)}>
           {documentBlocks(document).map((block, index) => (

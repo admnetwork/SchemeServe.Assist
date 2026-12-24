@@ -18,6 +18,7 @@ const ALLOWED: Readonly<Record<string, string>> = {
   "./domain/environments.ts": "The table of the environments, and the set of the environments with real emails.",
   "./client/session.ts": "isReadOnly, the one rule for writes on live.",
   "./ui/parts/ConfirmBox.tsx": "liveNote, the text that a Confirm shows on live.",
+  "./ui/synthetic/useIngestScore.ts": "It hides the test of the ingestion on live, because each check there saves a copy.",
   "./ui/ingest/IngestColumn.tsx": "It hides the sample submission on live, because each check there saves a copy.",
   "./ui/synthetic/useBulkCheck.ts": "It keeps the check of made-up answer sets off live, because each check there saves a copy.",
   "./domain/change/live-rule-patch.ts": "A safety rule for an error of Core.",

@@ -106,7 +106,9 @@ import { UsagePage } from "./usage/UsagePage";
 import { GeneratorPanel } from "./synthetic/GeneratorPanel";
 import { Presentation } from "./synthetic/Presentation";
 import { BULK_TEXT, checkTarget, useBulkCheck, withBulkCheck } from "./synthetic/useBulkCheck";
+import { IngestScore } from "./synthetic/IngestScore";
 import { useGenerator } from "./synthetic/useGenerator";
+import { useIngestScore } from "./synthetic/useIngestScore";
 import { usePresentation } from "./synthetic/usePresentation";
 import { Workspace, type PanelStorage } from "./Workspace";
 
@@ -658,6 +660,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   const showCompare = loop.showCompare;
   // It is off while any run is in progress: an open, a scheme edit, a Confirm, or the echo loop.
   const compareOff = loop.busy || edit.busy || confirmer.running || scheme.status === "opening" || view.kind === "running";
+  // The test of the ingestion with a made-up document (slice 13 Task 39). Its known answers stay in its React state only.
+  const showScore = () => {
+    if (!loop.showIngest()) return false;
+    setFinding(false);
+    focusHeading.current = true;
+    return true;
+  };
+  const ingestScore = useIngestScore({ ingest, environment, generator: generator.state, isBusy: compareOff || resume.continuing, show: showScore });
   const onCompare =
     compareSchemeId !== undefined
       ? () => {
@@ -1263,6 +1273,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         renewal={renewalOffer(cases.openCase, scheme.subject.schemeId, renewable)}
         caseId={cases.openCase?.caseId}
         onUnsent={reportUnsent.submission}
+        score={ingestScore.score && <IngestScore score={ingestScore.score} />}
       />
     );
   } else if (view.kind === "export" && scheme.subject) {
@@ -1339,7 +1350,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   } else if (view.kind === "synthetic" && scheme.subject) {
     context = <ContextPart context={{ sources: [], notRead: [TEXT.synthetic] }} />;
     const { schemeId, name, version } = scheme.subject;
-    proposal = <GeneratorPanel key={schemeId} name={name || `scheme ${schemeId}`} version={version} environment={environment} generator={generator} check={{ ...bulkCheck, start: startCheck, off: importOff || resume.continuing ? BULK_OFF : undefined }} onUnsent={reportUnsent.synthetic} presentation={(set) => <Presentation set={set} presentations={presentations} />} />;
+    proposal = <GeneratorPanel key={schemeId} name={name || `scheme ${schemeId}`} version={version} environment={environment} generator={generator} check={{ ...bulkCheck, start: startCheck, off: importOff || resume.continuing ? BULK_OFF : undefined }} onUnsent={reportUnsent.synthetic} presentation={(set) => <Presentation set={set} presentations={presentations} test={ingestScore.test} />} />;
   } else if (view.kind === "usage") {
     // The usage page has no proposal. Its rows stay in the page, and go when the person leaves the view.
     context = <ContextPart context={{ sources: [], notRead: [TEXT.usage] }} />;
