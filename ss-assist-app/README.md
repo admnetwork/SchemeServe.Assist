@@ -48,6 +48,12 @@ In the echo body, each source is a summary with only `name` (no more than 80 cha
 
 A 200 reply has one JSON object on each line. `src/domain/chat/stream.ts` defines the events and has the parser of the browser. The other statuses are those of the act route. A time limit before the stream starts gives 504. When the browser leaves before the stream starts, the usage event has the status 499.
 
+## The transcribe route
+
+`POST /apps/assist/api/transcribe` gives the text of one recording. The body is `{audio, type, language, names?}`, with the audio in base64. `src/domain/voice/transcribe.ts` holds the limits and the answer `{text, audioMs, speechMs}`. An empty `text` means that the recording has no speech. `src/worker/routes/transcribe.ts` lists the statuses.
+
+Send only names of questions, pages, and options from the question set. Never send an answer, a client name, or text of a submission as a name.
+
 ## The usage route
 
 `POST /apps/assist/api/usage` takes one job summary as `application/json`: `{jobId, workflow, outcome, browserMs, browserEvents}` and the optional `browserInput` fields. The Worker adds the site, the user, the environment, the host, and the times. The browser ignores each status.
@@ -135,6 +141,14 @@ The chat probe measures GLM 5.3 as a chat (slice 13 Task 5). It measures a strea
 4. Start the smoke run in a second terminal: `pnpm eval:chat-probe --smoke`.
 5. Start the full run: `pnpm eval:chat-probe`.
 6. Start the long run: `pnpm eval:chat-probe --long`.
+
+## Run the speech probe
+
+The speech probe sends made-up recordings to Whisper (slice 13 Task 24). It needs `espeak-ng` and `ffmpeg`. `eval/run-transcribe-probe.mjs` lists the recordings and the output files.
+
+1. Select Node 22: `nvm use 22`.
+2. Start the local eval Worker in one terminal: `pnpm eval:worker`.
+3. Start the probe in a second terminal: `pnpm eval:transcribe-probe`. Add names of recordings to run only those.
 
 ## Deploy by copy
 

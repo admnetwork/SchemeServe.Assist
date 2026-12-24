@@ -41,6 +41,8 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - `X-Assist-Job` has one strict grammar. A bad header gives an event with no job, and never refuses the request.
 - `POST /apps/assist/api/usage` has the access and origin checks of the act route. It also has strict keys, closed lists, a limit of 4 KiB, and a rate limit for each user.
 - `POST /apps/assist/api/chat` has the access, origin, and size checks of the act route. The body holds messages, a mode, and tool names only. A system message, a tool definition, an effort, or another key gives 400.
+- `POST /apps/assist/api/transcribe` has the access and origin checks of the act route, a limit of 4 MiB of audio, and strict keys. The first bytes of a recording must match its type. No log, error, or usage event holds the audio, the text, or a name.
+- The names in a transcribe request must come from the question set. The Worker cannot tell a name from client data.
 - The text of a chat reply is untrusted. `src/ui/chat/Markdown.tsx` makes React elements from a fixed list only. A link, an image, and raw HTML show as plain text.
 - A tool call of the model must match a strict schema. A chat tool gets a client that refuses each write.
 - The usage page checks each Arden row with the event schema. It counts a row that fails and leaves it out.

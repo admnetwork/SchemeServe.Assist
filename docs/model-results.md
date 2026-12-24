@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: Model Results
-description: The measured results of each evaluation set run and of the chat probe. Each record has the model, the method, the measures, the duration, and the choice for each task. No case or client data.
+description: The measured results of each evaluation set run and of the chat and speech probes. Each record has the model, the method, the measures, the duration, and the choice for each task. No case or client data.
 tags: [model, evaluation, glm, results]
 timestamp: 2026-12-24T00:00:00Z
 ---
@@ -36,6 +36,7 @@ timestamp: 2026-12-24T00:00:00Z
 - [E4 run 4, the prompt of main: 2026-12-23](#e4-run-4-the-prompt-of-main-2026-12-23)
 - [E4 run 5, the SchemeServe rules: 2026-12-24](#e4-run-5-the-schemeserve-rules-2026-12-24)
 - [The chat probe of GLM 5.3: 2026-12-24](#the-chat-probe-of-glm-53-2026-12-24)
+- [The speech probe of Whisper: 2026-12-24](#the-speech-probe-of-whisper-2026-12-24)
 - [Choices](#choices)
 
 ## How to read this page
@@ -1038,6 +1039,89 @@ No reply had content in another shape. No tool call had broken arguments or no i
 - A streamed reply can run far past 235 s. The calls that failed near 235 s in the earlier evaluations did not stream. The chat must still handle a stream that stops early.
 - One very large Deep reply can cost more than 1 USD. The person must be able to stop it at any time.
 
+## The speech probe of Whisper: 2026-12-24
+
+The probe asks what Whisper accepts and what it gives back, for the voice of slice 13 (Task 24). It has no score.
+
+| Item | Value |
+|---|---|
+| Model | `@cf/openai/whisper-large-v3-turbo` |
+| Method | `audio` in base64, with `language` `en`. Some calls also had `initial_prompt` or `vad_filter`. The other settings kept their defaults. |
+| Run by | An agent session, through the eval Worker (`pnpm eval:transcribe-probe`). |
+| Calls | 21, one at a time. 19 gave a reply, and 2 bad recordings gave an error. Then 6 requests went through the product route on a local Worker. |
+| Cost | 679 neurons for the 21 calls, about 0.0075 USD. The product route added about 19 neurons. |
+| Raw results | `inputs/eval-runs/2026-12-24-transcribe-probe/` |
+
+`espeak-ng` made the speech from a made-up text, and `ffmpeg` made each container. No recording has the voice of a person.
+
+### What the browsers record
+
+| Type | Browser | Source |
+|---|---|---|
+| `audio/webm` with Opus | Chrome and Edge. Safari from 18.4, when the page asks for it. | [addpipe](https://blog.addpipe.com/recording-audio-in-the-browser-using-pure-html5-and-minimal-javascript.md), [WebKit](https://webkit.org/blog/16574/webkit-features-in-safari-18-4/) |
+| `audio/mp4` with AAC | Safari | A summary of a web search. WebKit names the MP4 container, but not the default audio codec. |
+| `audio/ogg` with Opus | Firefox | [Bug 1501308](https://bugzilla.mozilla.org/show_bug.cgi?id=1501308). It is an old report. |
+
+No real browser made a recording for this probe. Task 25 must read `recorder.mimeType` and test it in real browsers.
+
+### Size, length, and time
+
+| Recording | Size | Length | Time of the call |
+|---|---|---|---|
+| webm, Opus | 1.6 MB | 60 s | 5.3 s, and 2.0 s with `vad_filter` |
+| mp4, AAC | 0.9 MB | 60 s | 3.1 s |
+| ogg, Opus | 1.6 MB | 60 s | 2.3 s |
+| wav | 11.6 MB | 60 s | 2.7 s |
+| wav | 23.1 MB | 120 s | 6.7 s |
+| webm, Opus | 8.0 MB | 301 s | 15.2 s |
+| mp4, Opus | 0.2 MB | 7 s | 1.1 s |
+
+- The model refused none of these sizes, so the probe did not find its limit. The route has its own limit of 4 MiB.
+- Each time is one sample, on a computer that also ran other programs.
+- With the insurance terms in the prompt, the text of each 60 s recording had each word of the source. The model wrote some numbers as digits.
+- With no prompt, the only wrong word was "bordereau". The model wrote "border row" or "border road".
+- The webm files had no length in their header, as in a live recording. The model still gave the length.
+- The second half of a webm file has no header. The model refused it with the code 3030, and also refused bytes that are no recording. So each part must be a complete recording.
+
+### Silence and the prompt
+
+| Recording | Prompt | `vad_filter` | Text |
+|---|---|---|---|
+| 5 s of silence | No | No | "Thank you." |
+| 5 s of silence | Names | No | Two of the names |
+| 5 s of silence | Names | Yes | Empty |
+| 5 s of soft noise | Names | No | The three names |
+| 5 s of soft noise | Names | Yes | Empty |
+| 7 s of speech, then 40 s of silence | Names | No | The speech, then invented sentences |
+| 7 s of speech, then 40 s of silence | Names | Yes | The speech only |
+| 7 s of speech with three made-up names | No | No | Two names in the wrong form, and one lost |
+| 7 s of speech with three made-up names | Names | No | Each name right |
+| The same speech | The names, then 120 other names | No | Only the other names. The speech was lost. |
+| The same speech | 120 other names, then the names | No | Each name right |
+
+- `no_speech_prob` was 0 in every reply, also for silence. The page cannot use it.
+- `duration_after_vad` is the length of the speech. It was 0 for silence and for noise, and the text was then empty.
+- Whisper keeps only the last 223 tokens of a prompt, in the [code of faster-whisper](https://github.com/SYSTRAN/faster-whisper/blob/master/faster_whisper/transcribe.py). Cloudflare does not say that it runs this code. The two long prompts agree with this. A long prompt can also replace the speech.
+
+### The reply and its price
+
+The reply has `text`, `word_count`, `segments`, `vtt`, `transcription_info`, and `usage`.
+
+- `usage` gives zero tokens. It also gives the neurons, and its types do not name them.
+- The platform counts the whole recording, also the silence that `vad_filter` removes. 5 s of silence cost 3.89 neurons.
+- The price page gives 46.63 neurons for a minute. For each reply, this rate and `duration` agree with the neurons of the platform to 0.02%.
+
+### What it means for the product
+
+- The route always sends `vad_filter`. An empty text means that the recording has no speech.
+- The prompt has a short list of terms first, and at most 300 characters of names last.
+- The usage event takes the length from the reply of the model, never from the page.
+
+### Limits of the test
+
+- The voice is synthetic and clear, with one accent. The probe does not measure how well the model reads a real person.
+- `vad_filter` can remove very quiet speech. The probe did not test this, and it did not test a loud room.
+
 ## Choices
 
 | Task | Choice | Evidence |
@@ -1047,6 +1131,7 @@ No reply had content in another shape. No tool call had broken arguments or no i
 | Slice 4, one case request from words | GLM 5.3 with `response_format` and `strict: true`. Clef is not called. | E6: 30/30 on the whole request, checked, and 12/12 on the status. Clef also gives 12/12 on the status, but GLM 5.3 gives the status in the same call. Nic chose this method. |
 | Slice 5, the option for a misfit or an implicit gate | Clef, with the threshold 0.80. | E3 run 2: 23/30 right, 12/12 gates. At 0.80, 17 preselected, 16 right. Clef-flash was worse on accuracy, and preselects fewer items at each threshold from 0.60. Nic chose 0.80 on 2026-11-27. |
 | Slice 5, extract facts and map a unit | GLM 5.3 with `response_format` and `strict: true`, at the effort `high`. | E3 run 2: 7 of 24 units hit the time limit at the effort `max`. E3 high run 3: 301/322 destinations, 100% of the values right, 455/456 quotes, no time-out, p95 114 s. Derived against the cases of 2026-11-27: 305/326 and 8/8 gates. Nic chose `high` on 2026-11-27 (T9d). |
+| Slice 13, speech to text | Whisper large v3 turbo with `vad_filter`. | The speech probe: silence gives an empty text, and the names of the scheme come back right. |
 | Do not use | `tools` with GLM 5.3, strict on or off. | Strict off sends nested values as text, and in E6 lists and case ids as text. Strict on hangs to the time limit. |
 
 E1 gates slice 2. On each of the six runs above, GLM 5.3 passes the gate with the chosen method. Nic accepted the second run on 2026-11-26 for the slice 2 UI. He also asked for a harder set, because underwriters' requests will be harder: see [E1 with harder requests](specs/idea/e1-hard-requests.md).

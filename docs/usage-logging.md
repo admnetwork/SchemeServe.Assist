@@ -22,7 +22,7 @@ The design and its reasons are in [Spec: Slice 14](specs/doing/slice-14-usage-co
 
 ## The path of a record
 
-1. The browser opens a job and sends its id with each act, convert, and chat call, in the header `X-Assist-Job`.
+1. The browser opens a job and sends its id with each act, convert, chat, and transcribe call, in the header `X-Assist-Job`.
 2. The API Worker makes the call and measures it: `src/worker/usage/collector.ts`.
 3. The Worker sends one event to Arden after the reply: `src/worker/usage/arden-sink.ts`. The reply names the event in `X-Assist-Usage-Event`.
    A chat reply streams, so its headers name the event before the call ends. The Worker sends the event at the end of the stream, with the bytes and the duration of the whole stream.
@@ -38,6 +38,8 @@ Local dev mode sends no record, because it has no verified site or user.
 | `model-call` | Call of `env.AI.run`, good or failed | The Worker |
 | `conversion` | Call of `env.AI.toMarkdown()` | The Worker |
 | `job-summary` | Job that ended | The browser reports it |
+
+A model call of the task `transcribe` has the route `transcribe` and the workflow `voice`. Its `audioMs` is the length of the recording, from the reply of the model. It has no token count, because Whisper bills the length.
 
 An event holds ids, counts, sizes, durations, and names from closed lists. It never holds text of a submission, a prompt, a reply, a file name, or a token.
 `checkUsageEvent` in `src/domain/usage/event.ts` refuses each other field. The Arden path of a record is `/apps/assist/usage/<workflow>`.
@@ -75,13 +77,17 @@ The Worker calls SchemeServe in one case only. `CLAUDE.md` has the rule.
 |---|---|
 | Site, user, environment, times | Measured. The Worker takes them from the verified token and its own clock. |
 | Tokens, durations, sizes of a request | Measured by the Worker |
-| Neurons | Computed from the tokens and the rate table, `src/domain/usage/rates.ts` |
+| Length of the audio | Measured by the model. The page cannot set it. |
+| Neurons | Computed from the tokens, or from the length of the audio, and the rate table, `src/domain/usage/rates.ts` |
 | USD | An estimate from the neurons and the list price. No event holds it. |
 | Load on Core | Measured by Core, in its own Arden records |
 | Job id, outcome, and each `browser` field | Reported by the browser. A client can send a false value. It cannot change the cost of a call. |
 
 `FIGURE_MARKS` in `src/domain/usage/report.ts` holds the class and the source of each figure. The page and the CSV both read it.
 When Cloudflare changes a price, change `rates.ts` and its date. The page tells the person when a period has records of more than one rate table.
+
+A transcription with no length has no neurons, for example after a failure or a stop. Its cost is then "not known", and the page counts the call beside the cost. It is never zero.
+Such a call can still cost money, so the true cost can be higher.
 
 ## The usage page and the CSV
 
@@ -122,5 +128,6 @@ Use a period to set a price only when both are true:
 
 1. Call the model through the adapter in `src/worker/model.ts`, with the observer of the route.
 2. Add the task to `ACT_TASKS` in `src/domain/usage/event.ts` and to the map in `src/domain/usage/workflow.ts`. A task of another route goes in `MODEL_TASKS`, and its route goes in `MODEL_ROUTES`.
-3. Add a new model to `RATES`, with the source and the date. A test fails for a model with no rate.
-4. In the browser, send the call through `jobs.send(job)`, so that it has the job header and counts for the summary.
+3. Add a new model to `RATES`, with the source and the date. A model has a rate for tokens or a rate for a minute of audio. Read each other price again before you change the date. A test fails for a model with no rate.
+4. Add a new field of the event to `event.ts`, to `NUMBER_FIELDS` in `arden-record.ts` when it is a number, and to `usage-csv.ts`. The page drops a record with a number field that is not in that list.
+5. In the browser, send the call through `jobs.send(job)`, so that it has the job header and counts for the summary.
