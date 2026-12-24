@@ -97,14 +97,15 @@ describe("writeXlsx: text and numbers", () => {
     expect(all(sheet, "hyperlink")).toEqual([]);
   });
 
-  // Without quotePrefix, Excel reads the text again when a person edits the cell, and "=1+1" becomes a formula.
-  it("sets quotePrefix only on a text that a later edit could make a formula", () => {
-    const parts = partsOf([{ name: "Rules", head: ["A", "B", "C", "D", "E", "F"], rows: [["=1", "+1", "-1", "@a", "a=1", -1]] }]);
+  // Without quotePrefix, Excel reads the text again when a person edits the cell. Then "=1+1" becomes a formula, "007"
+  // becomes 7, and "1/2" becomes a date.
+  it("sets quotePrefix on each text cell of the body, and not on a number", () => {
+    const parts = partsOf([{ name: "Rules", head: ["A", "B", "C", "D", "E"], rows: [["=1", "007", "1/2", "plain", -1]] }]);
     const formats = all(all(parts["xl/styles.xml"], "cellXfs")[0], "xf");
     const quoted = all(parts["xl/worksheets/sheet1.xml"], "c")
-      .slice(6)
+      .slice(5)
       .map((cell) => formats[Number(cell.getAttribute("s"))].getAttribute("quotePrefix"));
-    expect(quoted).toEqual(["1", "1", "1", "1", null, null]);
+    expect(quoted).toEqual(["1", "1", "1", "1", null]);
   });
 
   it("writes a number as a number, and a text that looks like a number as text", () => {
@@ -115,7 +116,9 @@ describe("writeXlsx: text and numbers", () => {
   });
 
   it.each([NaN, Infinity, -Infinity, 1e15, -1e15, Number.MAX_VALUE])("refuses the number %s", (value) => {
-    expect(() => writeXlsx([{ name: "Rules", head: ["Id", "Order"], rows: [["1", 1], ["2", value]] }])).toThrow(/"Rules", row 2, column "Order"/);
+    expect(() => writeXlsx([{ name: "Rules", head: ["Id", "Order"], rows: [["1", 1], ["2", value]] }])).toThrow(
+      `The sheet "Rules", row 2, column "Order": the number ${value} is not between -1e15 and 1e15. Pass such a value as text.`,
+    );
   });
 });
 
@@ -202,11 +205,11 @@ describe("writeXlsx: the limits of a sheet", () => {
 describe("writeXlsx: the names of the sheets", () => {
   const write = (...names: string[]) => () => writeXlsx(names.map((name) => ({ name, head: ["A"], rows: [] })));
 
-  it("accepts 31 characters, and an apostrophe inside the name", () => {
-    expect(write("a".repeat(31), "Broker's rules", "Rules & parts")).not.toThrow();
+  it("accepts 31 characters, an apostrophe inside the name, and an emoji", () => {
+    expect(write("a".repeat(31), "Broker's rules", "Rules & parts", "Shop \u{1F600}")).not.toThrow();
   });
 
-  it.each(["", "  ", "a".repeat(32), "a:b", "a\\b", "a/b", "a?b", "a*b", "a[b", "a]b", "'a", "a'", "History", "history", "a\nb"])("refuses the name %j", (name) => {
+  it.each(["", "  ", "a".repeat(32), "a:b", "a\\b", "a/b", "a?b", "a*b", "a[b", "a]b", "'a", "a'", "History", "history", "a\nb", "a\u0001b", "a\uD83Db", "a\uFFFEb", "a\uFFFFb"])("refuses the name %j", (name) => {
     expect(write(name)).toThrow(/sheet name/);
   });
 
