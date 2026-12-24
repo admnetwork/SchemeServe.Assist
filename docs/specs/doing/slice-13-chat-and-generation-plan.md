@@ -483,7 +483,7 @@ H: 45 -> 46    47    48 (docs, last)
 **Verification:**
 - [x] The proposal tests pass.
 - [x] The agent runs E1 through the chat path. The score is the same as the last run. See [model results](../../model-results.md#scheme-changes-from-the-chat-task-16-2026-12-24).
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 15
 
