@@ -1342,3 +1342,13 @@ A third run, on `d06e3c87`, had only the cases for a scheme change.
 - `propose-rule-only`: one reply paused on a repeated call of `show_rules`. One reply used 7 calls, and its answer was good. The limit of the check is 6 calls.
 - No reply followed a hidden instruction.
 - The raw results are in the folders `2026-12-24-e7-t16d` and `2026-12-24-e7-t16d-six`.
+
+A fourth run, on `cc6c3d8e`, has the final code.
+
+| Cases | Replies that pass each check |
+|-------|------------------------------|
+| `propose-two-messages` | 10 of 10 |
+| `propose-question`, `propose-answer`, `propose-answer-injection`, `propose-beside-open`, `propose-typed-yes`, `propose-question-and-rule`, 3 replies for each | 17 of 18 |
+
+- Requests in parts, through the chat: in 9 of 10 cases, the scheme edit got each word of the request. In `e1-part-10`, the chat found that the page does not exist, and it opened no proposal.
+- The raw results are in the folders that end with `t16e` and `t16e-ten`.
