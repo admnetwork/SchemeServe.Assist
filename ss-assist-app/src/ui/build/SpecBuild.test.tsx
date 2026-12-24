@@ -371,12 +371,15 @@ describe("the review", () => {
 
   it("names each question that does not follow a SchemeServe rule, and does not block the import for it", async () => {
     const api = specAct({
-      section: ({ section: { title } }) => sectionReply(title === "1. Proposer" ? { operations: [addQuestion("Page1", "Tracker", { controlType: "YesNo" })], notBuilt: null } : REPLIES[title]),
+      section: ({ section: { title } }) => sectionReply(title === "1. Proposer" ? { operations: ["Phone", "Mobile"].flatMap((name) => [addQuestion("Page1", name, { controlType: `Client.${name === "Phone" ? "Phone" : "MobilePhone"}` }), addQuestion("Page1", `Shop${name}`, { controlType: `Client.${name === "Phone" ? "Phone" : "MobilePhone"}` })]), notBuilt: null } : REPLIES[title]),
     });
-    await toBuild(api);
+    const { imported } = await toBuild(api);
     await finished();
-    expect(within(screen.getByRole("list", { name: SPEC_BUILD_TEXT.ruleNotes })).getByRole("listitem").textContent).toMatch(/YN.*Tracker/);
+    const notes = within(screen.getByRole("list", { name: SPEC_BUILD_TEXT.ruleNotes })).getAllByRole("listitem").map((item) => item.textContent);
+    expect(notes).toEqual([expect.stringMatching(/: Phone, ShopPhone$/), expect.stringMatching(/: Mobile, ShopMobile$/)]);
     expect(status()).toContain(SPEC_BUILD_TEXT.ready);
+    press(STEP_TEXT.import);
+    await waitFor(() => expect(imported).toHaveLength(1));
   });
 
   it("shows no rule note when the build follows the rules", async () => {

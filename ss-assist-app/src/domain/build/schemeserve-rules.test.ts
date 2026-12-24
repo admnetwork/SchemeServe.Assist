@@ -69,3 +69,49 @@ describe("promptRules", () => {
     expect(section.length).toBeLessThan(5000);
   });
 });
+
+// The meaning of the rules that can change a quote or lose a question. promptRules builds both sides of the tests above,
+// so only a fixed text finds a rule with a reversed meaning.
+describe("the meaning of the rules", () => {
+  const line = (id: string) => RULES.find((rule) => rule.id === id)?.text ?? "";
+  const PINS: [string, string[]][] = [
+    ["page-order", ["the client details, then the questions about the policy and the main risks, then the optional covers, then the claims history, then other information."]],
+    ["no-cover-details-title", ['Do not give a page the title "Cover Details".']],
+    ["specification-system-id", ["use it as the form name if the numbered rules permit it"]],
+    ["yes-no-suffix", ["End the form name that you choose for a yes or no question or column with YN"]],
+    ["client-types", ["use each of these types for one question only", "does not give the control types of the set so far", "use a type with no link to the client"]],
+    ["client-person-or-company", ["asks for one name, use Client.CompanyName", 'name this doubt in "notBuilt"']],
+    ["start-date-type", ["Use InceptionDate for the start date of the policy, for one question only.", "use DatePicker for the new question", "Use ExpiryDate for the date on which something expires", "Use DatePicker for a date that has no type of its own"]],
+    ["several-answers", ["add one CheckBox question or column for each answer", "A TableControl cannot have a CheckBox, so use a YesNoDropDown column"]],
+    ["repeated-items", ["Use a MultiPage for insured items that repeat", "Use a TableControl for records of the policy that repeat"]],
+    ["neutral-text", ["leave that note out of the text", "Keep the words of a declaration that the person must confirm."]],
+    ["no-broker-identity", ["Do not add a question for the name, the address, or the contact details of the broker, unless the specification says that the person must type it."]],
+    ["cover-details-follow", ["When this section asks for a detail of an optional cover", "Do not add a detail that the set so far has."]],
+    [
+      "required-by-default",
+      [
+        'Set "required" to true for each question that the specification asks in every case, unless it says that the answer is optional.',
+        'Set "required" to false for a question that depends on another answer',
+        "Set it to false for each column of a TableControl",
+        "Set it to false for each column of a MultiPage that a person can leave empty",
+      ],
+    ],
+    ["no-prompt-option", ['Do not give a prompt such as "- Select -" as an option, also when the specification lists it.']],
+    ["no-calculated-value", ["that SchemeServe calculates for this quote", "When the person enters the value", "add the question", 'Name each one that you leave out in "notBuilt".']],
+    ["no-total-type", ["Do not use the control type Total."]],
+  ];
+
+  it.each(PINS)("of %s", (id, texts) => {
+    for (const text of texts) expect(line(id)).toContain(text);
+  });
+
+  it("puts the specification before the list, and the numbered rules before both", () => {
+    const lead =
+      "How a SchemeServe person builds a question set. When the specification asks for something else, the specification wins, unless the rule says that it does not. The numbered rules win over these rules, except where a numbered rule names an exception:";
+    for (const call of ["plan", "section"] as const) expect(promptRules(call).split("\n")[0]).toBe(lead);
+  });
+
+  it("has no page for declarations in the order, because only one example product shows it", () => {
+    expect(line("page-order")).not.toMatch(/declaration/i);
+  });
+});

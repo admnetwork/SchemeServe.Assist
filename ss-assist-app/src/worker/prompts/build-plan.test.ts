@@ -53,6 +53,10 @@ describe("buildPlanFixedPart", () => {
     expect(fixed).not.toContain(promptRules("section"));
   });
 
+  it("keeps the title Cover Details out of the numbered rule for a title, because the numbered rules win", () => {
+    expect(fixed.split("\n").find((line) => line.startsWith("4. "))).toContain('but never "Cover Details"');
+  });
+
   it("has no token cap or reasoning setting", () => {
     for (const word of ["max_tokens", "reasoning_effort"]) expect(fixed).not.toContain(word);
   });

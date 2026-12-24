@@ -126,10 +126,14 @@ describe("buildPageFixedPart", () => {
     expect(fixed).not.toContain(promptRules("plan"));
   });
 
-  it("asks for a required question only when nothing hides it, because the build has no trigger", () => {
-    const line = fixed.split("\n").find((item) => item.includes('"required"') && item.startsWith("- "))!;
-    expect(line).toMatch(/every case/);
-    expect(line).toMatch(/depends on another answer/);
+  // The numbered rules win over the SchemeServe rules, so each one that a SchemeServe rule limits names the exception.
+  it.each([
+    ["2. ", "or when a SchemeServe rule above says to leave it out, such as a question about the broker or a value that SchemeServe calculates"],
+    ["7. ", "except that a question with more than one answer can give one column for each answer, as a SchemeServe rule above says"],
+    ["14. ", "but leave out what a SchemeServe rule above says to leave out"],
+    ["15. ", 'except a prompt such as "- Select -"'],
+  ])("names the exception in the numbered rule %s", (start, text) => {
+    expect(fixed.split("\n").find((line) => line.startsWith(start))).toContain(text);
   });
 
   it("has no token cap or reasoning setting", () => {
