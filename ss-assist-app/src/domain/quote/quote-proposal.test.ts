@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
+import { col, hide, page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { ENVIRONMENTS } from "../environments";
 import { validateProposal } from "../validate-proposal";
 import type { DraftAnswer, QuoteAnswer } from "./quote-answers";
@@ -220,6 +220,29 @@ describe("inPlayDraft", () => {
     const draft = draftOf([["RolloverDetail", "Synthetic detail", "person"]]);
     expect([...inPlayDraft(set, { RolloverYN: "Yes" }, draft, "FirstPremium").keys()]).toEqual(["RolloverDetail"]);
     expect([...inPlayDraft(set, { RolloverYN: "No" }, draft, "FirstPremium").keys()]).toEqual([]);
+  });
+
+  const multiRow = (type: "MultiPage" | "TableControl") =>
+    setOf([
+      page("Page1", [q("T", type, { columns: [col("C", "Radio", { options: yesNo() })] }), q("D", "Text", { required: true })], [hide("D", rule("T_C", "NOT_EQUAL", "String", "Yes"))]),
+    ]);
+
+  it("keeps the answer of the person when the one row of a multi-page does not match the Hide trigger", () => {
+    const draft = draftOf([
+      ["T_C_Row#0", "Yes", "person"],
+      ["D", "Synthetic detail", "person"],
+    ]);
+    expect([...inPlayDraft(multiRow("MultiPage"), {}, draft, "FirstPremium").keys()]).toEqual(["T_C_Row#0", "D"]);
+  });
+
+  it("keeps the cells of row 0 of a table, with one row and with two rows", () => {
+    const one = draftOf([["T_C_Row#0", "Yes", "person"]]);
+    expect([...inPlayDraft(multiRow("TableControl"), {}, one, "FirstPremium").keys()]).toEqual(["T_C_Row#0"]);
+    const two = draftOf([
+      ["T_C_Row#0", "Yes", "person"],
+      ["T_C_Row#1", "Yes", "person"],
+    ]);
+    expect([...inPlayDraft(multiRow("TableControl"), {}, two, "FirstPremium").keys()]).toEqual(["T_C_Row#0", "T_C_Row#1"]);
   });
 });
 

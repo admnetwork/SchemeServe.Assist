@@ -954,6 +954,21 @@ describe("checkMapping: a gate in a multi-row question", () => {
     const answered = checkMapping(mapping, SUBMISSION, set, "FirstPremium", { now: NOW, answers: { "MP_Kind_Row#1": "x", "MP_Flag_Row#1": "No" } });
     expect(answered.issues).toEqual([expect.objectContaining({ kind: "not-in-play", factId: f.id })]);
   });
+
+  // Core never reads row 0 of a table for a rule outside the row (in-play.ts), so an answer there opens nothing.
+  it("asks for no gate in row 0 of a table, and asks for the gate in a later row", () => {
+    const set = setOf([
+      page("Page1", [q("SI", "Money")], [show("SI", rule("T_Flag", "EQUAL", "String", "Yes"))]),
+      page("Page2", [q("T", "TableControl", { columns: [col("Kind", "Text"), col("Flag", "Radio", { options: yesNo() })] })]),
+    ]);
+    const f = fact("250000", "Buildings sum insured: 250000");
+    const mapping: Mapping = { facts: [f], dispositions: [mapped(f, question("SI"))] };
+    const one = checkMapping(mapping, SUBMISSION, set, "FirstPremium", { now: NOW, answers: { "T_Kind_Row#0": "x" } });
+    expect(one.issues).toEqual([expect.objectContaining({ kind: "not-in-play", factId: f.id })]);
+
+    const two = checkMapping(mapping, SUBMISSION, set, "FirstPremium", { now: NOW, answers: { "T_Flag_Row#0": "Yes", "T_Kind_Row#1": "x" } });
+    expect(two.issues).toEqual([expect.objectContaining({ kind: "gate", factId: f.id, gate: "T_Flag_Row#1", gateValue: "Yes" })]);
+  });
 });
 
 // Nic, 2026-11-27, T9e: one fact can answer two or more questions, each by its position or by its label. The mapping

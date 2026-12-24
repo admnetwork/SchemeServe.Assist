@@ -132,6 +132,50 @@ describe("questionsInPlay on the property owners shape", () => {
   });
 });
 
+// Core gives each multi-page the row "_Row#0", and never reads "_Row#0" of a table for a rule outside the row
+// (IVS:71-129, TableChild.cs:5). Core changed this from "_Row0" in 892c59cc9, 8ad3bdf92, and 46427ee66.
+describe("questionsInPlay, row 0 of a multi-page and of a table", () => {
+  const rows = (type: "MultiPage" | "TableControl", trigger: ReturnType<typeof show>, columns = [col("C", "Radio", { required: true, options: yesNo() })]) =>
+    setOf([page("Page1", [q("T", type, { columns }), q("D", "Text", { required: true })], [trigger])]);
+  const play = (set: ReturnType<typeof setOf>, answers: Record<string, string>) => questionsInPlay(set, answers, "FirstPremium", { now: NOW });
+
+  it("multi-page: reads no empty row beside the one row, for a Hide trigger on any row", () => {
+    const set = rows("MultiPage", hide("D", rule("T_C", "NOT_EQUAL", "String", "Yes")));
+    expect(names(play(set, { "T_C_Row#0": "Yes" }))).toContain("D");
+    expect(names(play(set, { "T_C_Row#0": "No" }))).not.toContain("D");
+  });
+
+  it("multi-page: reads no empty row beside the one row, for a Show trigger on any row", () => {
+    const set = rows("MultiPage", show("D", rule("T_C", "NOT_EQUAL", "String", "Yes")));
+    expect(names(play(set, { "T_C_Row#0": "Yes" }))).not.toContain("D");
+    expect(names(play(set, { "T_C_Row#0": "No" }))).toContain("D");
+  });
+
+  it("table: a rule outside the table does not read row 0, and reads each later row", () => {
+    const set = rows("TableControl", show("D", rule("T_C", "EQUAL", "String", "Yes")));
+    expect(names(play(set, { "T_C_Row#0": "Yes" }))).not.toContain("D");
+    expect(names(play(set, { "T_C_Row#0": "Yes", "T_C_Row#1": "No" }))).not.toContain("D");
+    expect(names(play(set, { "T_C_Row#0": "No", "T_C_Row#1": "Yes" }))).toContain("D");
+  });
+
+  it("multi-page with no rows: gives the questions of row 0, as Core checks them", () => {
+    const set = rows("MultiPage", show("D", rule("T_C", "EQUAL", "String", "Yes")));
+    expect(required(play(set, {}))).toEqual(["T_C_Row#0"]);
+  });
+
+  it("hidden multi-page with no rows: gives no question of row 0", () => {
+    const set = rows("MultiPage", show("T", rule("D", "EQUAL", "String", "Yes")));
+    expect(names(play(set, {}))).toEqual(["D"]);
+  });
+
+  it("table: keeps the cells of row 0, each with the trigger of its own row", () => {
+    const columns = [col("C", "Radio", { required: true, options: yesNo() }), col("E", "Text", { required: true })];
+    const set = rows("TableControl", show("T_E", rule("T_C", "EQUAL", "String", "Yes")), columns);
+    expect(names(play(set, { "T_C_Row#0": "Yes" }))).toEqual(["T", "T_C_Row#0", "T_E_Row#0", "D"]);
+    expect(names(play(set, { "T_C_Row#0": "No", "T_C_Row#1": "Yes" }))).toEqual(["T", "T_C_Row#0", "T_C_Row#1", "T_E_Row#1", "D"]);
+  });
+});
+
 describe("questionsInPlay, the quote type and the page triggers", () => {
   it("applies the page and question flags of the quote type, VD:70-96", () => {
     const firstPremium = questionsInPlay(propertyOwnersSet(), {}, "FirstPremium", { now: NOW });
