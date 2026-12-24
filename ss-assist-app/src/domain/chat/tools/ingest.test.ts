@@ -43,7 +43,7 @@ describe("map_submission", () => {
     const { mapSubmission, run } = setUp();
     const outcome = await run("map_submission", { submission: MAPPED, hide });
     expect(outcome).toMatchObject({ state: "done", line: "The mapping has 5 mapped facts, 2 open decisions, and 1 fact with no question" });
-    expect(dataOf(outcome.text)).toEqual({ mapped: 5, openDecisions: 2, withIssue: 1, notMapped: 1 });
+    expect(dataOf(outcome.text)).toEqual({ scheme: expect.anything(), mapped: 5, openDecisions: 2, withIssue: 1, notMapped: 1 });
     expect(mapSubmission).not.toHaveBeenCalled();
   });
 
@@ -75,7 +75,7 @@ describe("propose_quote", () => {
   it("gives the counts of what stays open, and no value", async () => {
     const outcome = await setUp({ ...FORM, opened: false, form: false, stage: "ready", openDecisions: 2, openFacts: 1, check: "invalid" }).run("propose_quote", { submission: MAPPED });
     expect(outcome).toMatchObject({ state: "done", line: "The quote has 2 open decisions and 1 open fact, so it has no proposal yet" });
-    expect(dataOf(outcome.text)).toEqual({ stage: "ready", openDecisions: 2, openFacts: 1, issues: 0, check: "invalid", proposal: false });
+    expect(dataOf(outcome.text)).toEqual({ scheme: expect.anything(), stage: "ready", openDecisions: 2, openFacts: 1, issues: 0, check: "invalid", proposal: false });
     expect(outcome.text).not.toMatch(/thatch|Exampleton/);
   });
 

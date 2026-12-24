@@ -12,7 +12,7 @@ it.each([
   ["proposes a change with the tool, and names what no tool can build", /propose_scheme_change.*No tool can build a rule, an endorsement, a lookup, a rating, or a document/],
   ["does not say that a proposal is a change", /A proposal is not a change/],
   ["proposes a status with its own tool, and asks when the words name none", /propose_status_change.*ask which one, with the exact names/],
-  ["opens no status proposal for a request to change nothing", /"do not decline it", asks for no change/],
+  ["opens no status proposal for a request to change nothing", /"do not decline it" asks for no change/],
   ["never softens a warning, and never says that a premium is paid", /Never say that a premium is paid, or that the change is safe/],
   ["starts the mapping and the quote only when the person asks", /map_submission.*propose_quote.*counts only/],
   ["asks about a message that makes no sense", /ask what the person meant, before you use a tool/],
