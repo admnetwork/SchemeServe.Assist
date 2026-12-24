@@ -83,6 +83,37 @@ function send(text: string) {
   fireEvent.keyDown(composer(), { key: "Enter" });
 }
 
+async function openByHand() {
+  fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 55" }));
+  await panel().findByRole("heading", { name: /Open Synthetic cargo/ });
+}
+
+async function addSubmission() {
+  fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));
+  fireEvent.click(await panel().findByRole("button", { name: "Paste text" }));
+  fireEvent.change(panel().getByLabelText("Submission text"), { target: { value: "Made-up submission." } });
+  fireEvent.click(panel().getByRole("radio", { name: "Answer the required questions by hand" }));
+  fireEvent.click(panel().getByRole("button", { name: "Use this text" }));
+  await waitFor(() => expect(panel().queryByLabelText("Submission text")).toBeNull());
+}
+
+const CASE_ROW = { caseRecordId: 790001, caseId: 620001, schemeId: 55, clientId: 5, status: "Quotation", type: "First Premium", masterAccountId: 7 };
+const CASE_ROUTES: Record<string, FetchHandler> = {
+  [`${DEV}/cases/caserecords/`]: () => json(200, page([CASE_ROW])),
+  [`${DEV}/cases/caserecords/790001`]: () => json(200, { ...CASE_ROW, lcid: 2057, questionSetId: 9, caseRecordRiskGroups: [], tags: [], agentId: 6, schemeSiteId: 1, referred: false, totalPremium: 120, inceptionDate: "2026-01-01T00:00:00", expiryDate: "2026-12-31T00:00:00" }),
+};
+
+async function openCase() {
+  if (!panel().queryByRole("button", { name: "Case id" })) fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  fireEvent.click(await panel().findByRole("button", { name: "Case id" }));
+  fireEvent.change(panel().getByLabelText("Case id"), { target: { value: "620001" } });
+  fireEvent.click(panel().getByRole("button", { name: "Open case" }));
+  await panel().findByRole("heading", { name: "Case 620001: no proposal open" });
+}
+
 const idle = () => waitFor(() => expect(button("Stop")).toBeNull());
 const chatCalls = (api: FakeFetch) => api.calls.filter((call) => call.url === CHAT_URL);
 const messagesOf = (call: FetchCall) => (JSON.parse(String(call.init.body)) as { messages: ChatTurnMessage[] }).messages;
@@ -319,6 +350,17 @@ describe("Stop", () => {
     expectGoodRequests(api);
   });
 
+  it("still ends the session when SchemeServe ends it after Stop", async () => {
+    const wait = deferred<Response>();
+    const api = server([[done(FIND)]], { [`${DEV}/schemes/`]: () => wait.promise });
+    await start(api);
+    send(REQUEST);
+    await waitFor(() => expect(api.calls.some((call) => call.url.startsWith(`${DEV}/schemes/?`))).toBe(true));
+    fireEvent.click(button("Stop") as HTMLButtonElement);
+    await act(async () => wait.resolve(json(401, {})));
+    expect(await screen.findByText(/Your SchemeServe session has ended/)).toBeTruthy();
+  });
+
   it("moves the focus to the message box when the turn ends and Stop has the focus", async () => {
     const { replies, handler } = held();
     await start(server([handler]));
@@ -414,14 +456,6 @@ describe("a reply that fails", () => {
 describe("an open scheme and unsaved work", () => {
   const typedChange = { changes: [{ op: "update-question", formName: "ShopName", field: "required", value: false }], model: "synthetic", durationMs: 5, issues: [] };
 
-  async function openByHand() {
-    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
-    fireEvent.click(screen.getByRole("button", { name: "Find" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 55" }));
-    await panel().findByRole("heading", { name: /Open Synthetic cargo/ });
-  }
-
   // The chat has the composer with a scheme open. So the proposal comes from the page with no chat flag.
   it("does not open another scheme while a proposal waits for Confirm, and tells the model", async () => {
     off();
@@ -479,6 +513,76 @@ describe("an open scheme and unsaved work", () => {
     expect(api.calls.some((call) => call.url === `${DEV}/schemes/66`)).toBe(false);
   });
 
+  const callOpen = (replies: OpenReply[], schemeId: number) => replies[0].send(done(callOf("c1", "open_scheme", { schemeId })));
+
+  it("keeps a submission that starts while the open reads the scheme record", async () => {
+    const wait = deferred<Response>();
+    const api = server([[done(callOf("c1", "open_scheme", { schemeId: 66 }))]], { [`${DEV}/schemes/66`]: () => wait.promise });
+    await start(api);
+    await openByHand();
+    send("Open the marine scheme");
+    await waitFor(() => expect(api.calls.some((call) => call.url === `${DEV}/schemes/66`)).toBe(true));
+    await addSubmission();
+    await act(async () => wait.resolve(json(200, scheme(66))));
+    await log().findByText("Made-up last reply.");
+    expect(log().getByRole("button", { name: "The scheme did not open." })).toBeTruthy();
+    expect(api.calls.filter((call) => call.url.includes("/questionsets/scheme/66"))).toEqual([]);
+    expect(screen.getAllByText(/Pasted text/).length).toBeGreaterThan(0);
+    expect(screen.getByRole("group", { name: "Open scheme" }).textContent).toContain("55");
+  });
+
+  it("does not open a scheme over a submission", async () => {
+    const api = server([[done(callOf("c1", "open_scheme", { schemeId: 66 }))]]);
+    await start(api);
+    await openByHand();
+    await addSubmission();
+    send("Open the marine scheme");
+    await log().findByText("Made-up last reply.");
+    expect(log().getByRole("button", { name: /^A submission is open\./ })).toBeTruthy();
+    expect(api.calls.some((call) => call.url === `${DEV}/schemes/66`)).toBe(false);
+  });
+
+  it("does not open a scheme over a loaded bundle", async () => {
+    const { replies, handler } = held();
+    const api = server([handler]);
+    await start(api);
+    send("Open the marine scheme");
+    await waitFor(() => expect(replies).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: /^Import a scheme bundle/ }));
+    const files = [new File(["{}"], "manifest.json", { type: "application/json" })];
+    fireEvent.change(await panel().findByLabelText("Bundle files"), { target: { files } });
+    callOpen(replies, 66);
+    await log().findByText("Made-up last reply.");
+    expect(log().getByRole("button", { name: /^A bundle is loaded\./ })).toBeTruthy();
+    expect(api.calls.some((call) => call.url === `${DEV}/schemes/66`)).toBe(false);
+  });
+
+  it("does not open a scheme over a loaded endorsement file", async () => {
+    const api = server([[done(callOf("c1", "open_scheme", { schemeId: 66 }))]]);
+    await start(api);
+    await openByHand();
+    fireEvent.click(screen.getByRole("button", { name: "Load endorsements" }));
+    fireEvent.change(await panel().findByLabelText("Endorsement file"), { target: { files: [new File(["# Endorsements"], "synthetic.md", { type: "text/markdown" })] } });
+    send("Open the marine scheme");
+    await log().findByText("Made-up last reply.");
+    expect(log().getByRole("button", { name: /^An endorsement file is loaded\./ })).toBeTruthy();
+    expect(api.calls.some((call) => call.url === `${DEV}/schemes/66`)).toBe(false);
+  });
+
+  it("does not open another scheme over an open case", async () => {
+    const { replies, handler } = held();
+    const api = server([handler], CASE_ROUTES);
+    await start(api);
+    await openByHand();
+    send("Open the marine scheme");
+    await waitFor(() => expect(replies).toHaveLength(1));
+    await openCase();
+    callOpen(replies, 66);
+    await log().findByText("Made-up last reply.");
+    expect(log().getByRole("button", { name: /^A case is open\./ })).toBeTruthy();
+    expect(api.calls.some((call) => call.url === `${DEV}/schemes/66`)).toBe(false);
+  });
+
   it("cancels the open of a scheme when the person stops the turn", async () => {
     const wait = deferred<Response>();
     const api = server([[done(OPEN)]], { [`${DEV}/questionsets/scheme/55/saved`]: () => wait.promise });
@@ -528,6 +632,92 @@ describe("an open scheme and unsaved work", () => {
     await log().findByText("Made-up last reply.");
     expect(log().getByRole("button", { name: "Opened scheme 55" })).toBeTruthy();
     expect(reads()).toBe(before);
+  });
+});
+
+// Temporary until Task 16, when the chat can propose a scheme edit.
+describe("the choice between Ask and Change the scheme", () => {
+  const choice = (name: string) => screen.queryByRole("radio", { name }) as HTMLInputElement | null;
+  const typed = { changes: [{ op: "update-question", formName: "ShopName", field: "required", value: false }], model: "synthetic", durationMs: 5, issues: [] };
+  const BOTH = { [ACT_URL]: () => json(200, typed), [`${DEV}/schemes/`]: () => json(200, page([scheme(55), scheme(66)])) };
+
+  async function open(name: string, id: number) {
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    const change = screen.queryByRole("button", { name: "Change scheme" });
+    if (change) fireEvent.click(change);
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    fireEvent.click(await screen.findByRole("button", { name: `Open ${name}, id ${id}` }));
+    await panel().findByRole("heading", { name: new RegExp(`Open ${name}`) });
+  }
+
+  it("shows with an open Saved scheme only, starts on Ask, and says it in the greeting", async () => {
+    await start(server([], BOTH));
+    expect(choice("Ask")).toBeNull();
+    expect(log().queryByText(/select "Change the scheme"/)).toBeNull();
+    await open("Synthetic cargo", 55);
+    expect(choice("Ask")?.checked).toBe(true);
+    expect(choice("Change the scheme")?.checked).toBe(false);
+    expect(log().getByText(/select "Change the scheme"/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Published" }));
+    await panel().findByRole("heading", { name: /^Proposal 2/ });
+    expect(choice("Ask")).toBeNull();
+  });
+
+  it("sends a scheme edit as today, and a typed yes confirms nothing", async () => {
+    const api = server([], BOTH);
+    await start(api);
+    await open("Synthetic cargo", 55);
+    fireEvent.click(choice("Change the scheme") as HTMLInputElement);
+    expect(screen.getByText("Replies point to a proposal. Only its Confirm button writes.")).toBeTruthy();
+    send("Make the shop name optional.");
+    await panel().findByRole("heading", { name: /^Proposal 2/ });
+    send("yes");
+    await waitFor(() => expect(api.calls.filter((call) => call.url === ACT_URL)).toHaveLength(2));
+    await waitFor(() => expect(composer().value).toBe(""));
+    expect(chatCalls(api)).toEqual([]);
+    expect(writes(api)).toEqual([]);
+  });
+
+  it("goes back to Ask when another scheme opens, and stays there for the first one", async () => {
+    await start(server([], BOTH));
+    await open("Synthetic cargo", 55);
+    fireEvent.click(choice("Change the scheme") as HTMLInputElement);
+    await open("Synthetic marine", 66);
+    expect(choice("Ask")?.checked).toBe(true);
+    await open("Synthetic cargo", 55);
+    expect(choice("Ask")?.checked).toBe(true);
+  });
+
+  it("does not show with an open case", async () => {
+    await start(server([], CASE_ROUTES));
+    await openByHand();
+    expect(choice("Ask")).toBeTruthy();
+    await openCase();
+    fireEvent.click(screen.getByRole("button", { name: "Compare versions" }));
+    expect(choice("Ask")).toBeNull();
+  });
+
+  it("does not show in a session that cannot write", async () => {
+    const live = "https://api.schemeserve.com";
+    const api = server([], {
+      [SESSION_URL]: () => json(200, { mode: "local" }),
+      [`${live}/auth/token`]: () => tokenResponse(),
+      [`${live}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
+      [`${live}/schemes/`]: () => json(200, page([scheme(55)])),
+      [`${live}/schemes/55`]: () => json(200, scheme(55)),
+      [`${live}/questionsets/scheme/55/saved`]: () => new Response(validRaw, { status: 200 }),
+    });
+    render(<App fetch={api.fetch} page={{ cookie: "", hostname: "localhost" }} />);
+    fireEvent.click(await screen.findByRole("radio", { name: /live/i }));
+    fireEvent.change(screen.getByLabelText("User name"), { target: { value: "test.person" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "made-up" } });
+    fireEvent.change(screen.getByLabelText("Account id"), { target: { value: "7" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Sign in to live/ }));
+    await screen.findByText("Test Person");
+    await openByHand();
+    expect(choice("Ask")).toBeNull();
+    expect(log().queryByText(/select "Change the scheme"/)).toBeNull();
   });
 });
 

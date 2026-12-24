@@ -102,9 +102,18 @@ describe("ChatStreamReader", () => {
     ["an unknown finish reason", [textPart("Hello", "made_up")]],
     ["arguments that are not JSON", [callPart([{ ...first, arguments: '{"text": ' }], "tool_calls")]],
     ["arguments that are not an object", [callPart([{ ...first, arguments: "[1]" }], "tool_calls")]],
-    ["no arguments", [callPart([{ index: 0, id: "a", name: "find_scheme" }], "tool_calls")]],
   ])("gives no result at the end for %s", (_, parts) => {
     expect(endOf(read(...parts) + SSE_DONE)).toBeNull();
+  });
+
+  // read_question_set has no argument, and nobody has measured what GLM 5.3 sends for such a call.
+  it.each<[string, object]>([
+    ["no arguments", {}],
+    ["empty arguments", { arguments: "" }],
+    ["blank arguments", { arguments: " " }],
+  ])("reads a call with %s as a call with an empty object", (_, args) => {
+    const call = { index: 0, id: "a", name: "read_question_set", ...args };
+    expect(endOf(read(callPart([call], "tool_calls")) + SSE_DONE)).toEqual({ end: "complete", calls: [{ id: "a", name: "read_question_set", arguments: "{}" }] });
   });
 
   const toolPart = (...calls: unknown[]) => deltaPart({ tool_calls: calls });

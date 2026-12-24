@@ -48,6 +48,7 @@ async function choose(viewKind: Kind, { chat = false, ...input }: Partial<Omit<C
       statusProposal: false,
       buildOpen: false,
       caseOpen: false,
+      changeScheme: false,
       senders: {
         echo: sender("echo"),
         schemeEdit: sender("schemeEdit"),
@@ -195,6 +196,20 @@ describe("useComposerSender, with the chat", () => {
     expect((await choose("case", { chat: true, caseOpen: true })).log).toEqual(["cases: Add a page"]);
     expect((await choose("proposal", { chat: true, statusProposal: true })).log).toEqual(["cases: Add a page"]);
     expect((await choose("build", { chat: true, buildOpen: true })).log[2]).toBe(`assist: ${BUILD_TYPED}`);
+  });
+
+  // Temporary until Task 16.
+  it("sends a scheme edit when the person chose it, with the notes of today", async () => {
+    const change = { chat: true, changeScheme: true };
+    for (const view of PLAIN_VIEWS) expect(await choose(view, { ...change, scheme: SAVED })).toEqual({ log: ["schemeEdit: Add a page"], note: undefined });
+    expect(await choose("proposal", { ...change, scheme: RETIRED })).toEqual({ log: ["echo: Add a page"], note: LOAD_AGAIN });
+    expect((await choose("ingest", { ...change, scheme: SAVED }, "yes")).log[2]).toBe(`assist: ${INGEST_TYPED_YES}`);
+  });
+
+  it("stays with the chat when no scheme edit is possible", async () => {
+    for (const scheme of [NO_SCHEME, PUBLISHED, OPENING, NOT_READ]) {
+      expect(await choose("proposal", { chat: true, changeScheme: true, scheme })).toEqual({ log: ["chat: Add a page"], note: undefined });
+    }
   });
 
   it("gives the fixed reply to a typed yes on the submission view", async () => {

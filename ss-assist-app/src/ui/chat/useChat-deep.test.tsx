@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { done, reply, say } from "../../../test/chat-page";
-import { fakeAccessToken, fakeFetch } from "../../../test/fake-fetch";
+import { callOf, done, reply, say } from "../../../test/chat-page";
+import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { openCookieSession } from "../../client/cookie-session";
 import type { ChatEvent } from "../../domain/chat/stream";
 import { useLoop } from "../useLoop";
@@ -19,6 +19,7 @@ function show(first: ChatEvent[]) {
   const { session } = opened;
   const bodies: { mode: string; messages: unknown[] }[] = [];
   const api = fakeFetch((url, init) => {
+    if (url.includes("/schemes/")) return json(401, {});
     if (!url.endsWith("/chat")) return new Response(null, { status: 204 });
     bodies.push(JSON.parse(String(init.body)) as (typeof bodies)[number]);
     return bodies.length === 1 ? reply(...first) : reply(say("Done."), done());
@@ -54,5 +55,15 @@ describe("a Deep reply that stops early", () => {
     await act(() => result.current.send("Go on"));
     expect(bodies[1]).toMatchObject({ mode: "deep", messages: [{ role: "user" }, { role: "assistant", content: "A part" }, { role: "user", content: "Go on" }] });
     expect(result.current.offer).toBeUndefined();
+  });
+});
+
+describe("a session that ended", () => {
+  it("ends the turn, so that the composer does not stay busy", async () => {
+    const { result, bodies } = show([done(callOf("c1", "find_scheme", { text: "Synthetic" }))]);
+    await act(() => result.current.send("Find it"));
+    expect(result.current.busy).toBe(false);
+    expect(result.current.stop).toBeUndefined();
+    expect(bodies).toHaveLength(1);
   });
 });

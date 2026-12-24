@@ -1,3 +1,5 @@
+import { QUESTION_SET_FIELDS } from "../question-set/parse";
+import { FIELD_USE, LEFT_OUT } from "./tools/question-set";
 import { describe, expect, it } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { CHAT_TOOLS, runCall, toolDefinitions } from "./registry";
@@ -268,6 +270,12 @@ describe("open_scheme", () => {
   });
 });
 
+// The first column of the fixture, as JSON.
+function columnRaw(): string {
+  const { questionPages } = JSON.parse(validRaw) as { questionPages: { questions: { columns: unknown[] }[] }[] };
+  return JSON.stringify(questionPages.flatMap((page) => page.questions).flatMap((question) => question.columns)[0]);
+}
+
 describe("read_question_set", () => {
   const OPEN: ChatState = { environment: "dev", scheme: { schemeId: 12, name: "Synthetic motor", version: "published" } };
   const read = (options?: Parameters<typeof ports>[0], state = OPEN) => {
@@ -301,7 +309,58 @@ describe("read_question_set", () => {
   it("gives the counts, and names the parts that it leaves out", async () => {
     const { outcome } = await read();
     expect(outcome.text).toContain("Pages: 3. Questions: 5.");
-    expect(outcome.text).toContain("It leaves out triggers, validators, defaults, and risk groups.");
+    for (const part of Object.values(LEFT_OUT)) expect(outcome.text.split("<source-data>")[0]).toContain(part);
+    expect(outcome.text).toContain("Do not conclude anything about a part that it leaves out.");
+  });
+
+  type Fields = Record<string, unknown>;
+  type RawPage = Fields & { questions: Fields[] };
+  // Read the fixture with a change of its first page, and give that page.
+  const pageWith = async (change: (page: RawPage) => void) => {
+    const set = JSON.parse(validRaw) as { questionPages: RawPage[] };
+    change(set.questionPages[0]);
+    const { outcome } = await read({ set: { ok: true, data: set } });
+    expect(outcome.state).toBe("done");
+    return (dataOf(outcome.text) as { pages: RawPage[] }).pages[0];
+  };
+
+  // The parser knows each field of Core. A field that is new there is in no list of the tool, so this test fails.
+  it.each(["page", "question", "column", "option"] as const)("shows or names each field of a %s", (kind) => {
+    expect(Object.keys(FIELD_USE[kind]).sort()).toEqual([...QUESTION_SET_FIELDS[kind]].sort());
+    const uses = new Set<string>(["shown", ...Object.keys(LEFT_OUT)]);
+    expect(Object.entries(FIELD_USE[kind]).filter(([, use]) => !uses.has(use))).toEqual([]);
+  });
+
+  const LIMITS: Fields = {
+    ...{ minDays: 1, maxDays: 2, minMonths: 3, maxMonths: 4, minYears: 5, maxYears: 6, minDateOffset: 7, maxDateOffset: 8 },
+    ...{ maxWordLength: 9, uploadTypes: "pdf", readOnly: true, includeTime: true, linkText: "Synthetic link" },
+  };
+
+  it("shows the limits of a question and of a column", async () => {
+    const page = await pageWith(({ questions: [first] }) => {
+      Object.assign(first, LIMITS, { terms: ["1-Year"], maxPageLimit: 10, maxQuestionsPerPage: 11 });
+      first.columns = [{ ...JSON.parse(columnRaw()), ...LIMITS, includeHour: true }];
+    });
+    expect(page.questions[0]).toMatchObject({ ...LIMITS, terms: ["1-Year"], maxPageLimit: 10, maxQuestionsPerPage: 11 });
+    expect((page.questions[0].columns as Fields[])[0]).toMatchObject({ ...LIMITS, includeHour: true });
+  });
+
+  it("names the quote types of a page and a question that do not show on each one", async () => {
+    const page = await pageWith((raw) => {
+      Object.assign(raw, { showOnMtaQuote: false, isPostQuote: true });
+      Object.assign(raw.questions[0], { showOnFirstPremiumQuote: false, showOnMtaQuote: true, showOnRenewalQuote: false });
+      Object.assign(raw.questions[1], { showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true });
+    });
+    expect(page).toMatchObject({ quoteTypes: ["new business", "renewal"], isPostQuote: true });
+    expect(page.questions[0]).toMatchObject({ quoteTypes: ["adjustment"] });
+    expect(page.questions[1]).not.toHaveProperty("quoteTypes");
+  });
+
+  it("gives the key of an option when it is not the same as the value", async () => {
+    const page = await pageWith(({ questions: [first] }) => {
+      first.options = [{ key: "T", value: "Tiles" }, { key: "Slate", value: "Slate" }, { key: "Thatch", value: null }];
+    });
+    expect(page.questions[0].options).toEqual([{ key: "T", value: "Tiles" }, "Slate", "Thatch"]);
   });
 
   it("does not run with no open scheme", async () => {
