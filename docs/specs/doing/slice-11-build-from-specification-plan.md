@@ -496,14 +496,16 @@ Status: done. Merged to `main` on 2026-12-16. Each column of a table counts as a
 
 #### Task 17: The compare view
 
+Status: done. Merged to `main` on 2026-12-24. The build panel compares a finished scheme with the current build, or with the export of the new scheme. It reads files only. A note names the questions of `PageCalculation`, because Core adds that page at the save. Another note says when the build copied questions from the same scheme. That note compares the bundle id, so it does not show for a later export of that scheme. The manual check is open.
+
 **Description:** In the build panel, the person loads a reference bundle, or uses the one of Task 8. The view shows each reference question with its measures, the extras of each side, and the counts. It also takes the slice 7 export of the new scheme after import as the built side.
 
 **Acceptance criteria:**
-- [ ] The view shows the totals and a list that the person can filter by measure.
-- [ ] A bundle that fails `checkBundle` shows the problems and no compare.
+- [x] The view shows the totals and a list that the person can filter by measure.
+- [x] A bundle that fails `checkBundle` shows the problems and no compare.
 
 **Verification:**
-- [ ] Component test.
+- [x] Component test.
 - [ ] Manual check: Nic compares the Property Owners build with the reference bundle.
 
 **Note from the Task 16 review:** `exact` does not compare the value of a source id. The view must show `idsNotCompared` for each row that has it. On a renamed page, a question matches by form name only, so it can show as missing. A page with no id, or with a repeated id, is not in the batch. The compare cannot count it.
