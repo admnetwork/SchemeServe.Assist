@@ -350,3 +350,57 @@ describe("the required setting", () => {
     expect(one(body, { operations: [q("Name", "Name")] })).toMatchObject({ faults: [], notChecked: [{ what: "required", text: "Y*" }] });
   });
 });
+
+describe("a condition that another place gives, when the build does not have it", () => {
+  const operations = [q("Pets", "Any pets kept?", YES), q("PetNames", "Names", "Text", { required: false })];
+
+  it.each(["If yes, ask H2", "Yes leads to H2", "H2 opens on Yes"])("is a doubt from the note of the controlling question: %s", (note) => {
+    const body = list(`H1 | Any pets kept? | Yes/No | Yes | ${note}`, "H2 | Names | Text | Yes | ");
+    expect(one(body, { operations })).toMatchObject({ faults: [], notChecked: expect.arrayContaining([expect.objectContaining({ name: "PetNames", what: "condition", text: note })]) });
+    expect(after(body, { operations })).toMatchObject({ flags: { Pets: true, PetNames: false }, changes: [] });
+  });
+
+  it.each([["Pets (only where kept)", ""], ["Pets", "Only ask these questions if the owner has pets."], ["Pets", "This section applies when pets are kept."]])("is a doubt from the section: %s / %s", (title, text) => {
+    const body = `${text}\n\n${list("H2 | Names | Text | Yes | ")}`;
+    const reply = { operations: [operations[1]!] };
+    expect(notes(one(body, reply, title)).map(([what]) => what)).toContain("condition");
+    expect(after(body, reply, title).flags).toMatchObject({ PetNames: false });
+  });
+
+  it("does not come from a sentence about a rule or about another question", () => {
+    const body = `Refer if the owner has ten pets.\n\n${list("H1 | Any pets kept? | Yes/No | Yes | No triggers decline, see H2", "H2 | Names | Text | Yes | ")}`;
+    expect(after(body, { operations }).flags).toMatchObject({ PetNames: true });
+  });
+
+  it("does not leave a column required when the table can have no row", () => {
+    const body = list("H1 | Bills | Table | No | ", "H2 | Paid on | Date | Yes | Ask if paid");
+    expect(after(body, { operations: [rowsOf("Bills", "TableControl", "Bills", col("PaidOn", "Paid on", "DatePicker", { required: true }))] }).flags).toMatchObject({ Bills_PaidOn: false });
+  });
+});
+
+describe("other doubts", () => {
+  it("does not call a question missing when an unknown question shares a word", () => {
+    const found = one(list("H1 | Number of helpers | Number | Yes | ", "H2 | Colour | Text | Yes | "), { operations: [q("A", "How many helpers work there?", "Number"), q("Z", "Moon phase")] });
+    expect(found.unsure).toMatchObject([{ why: "reworded", item: { text: "Number of helpers" }, built: [{ name: "A" }] }]);
+    expect(kinds(found.faults)).toEqual(["missing", "invented"]);
+  });
+
+  it("reads digits with a comma as two answers, and a thousand as one", () => {
+    const body = tableOf("Question | Type | Options", "Size | Dropdown | 1, 2,3, 4,500");
+    expect(one(body, { operations: [q("S", "Size", "DropDown", options("1", "2", "3", "4,500"))] })).toMatchObject({ faults: [], notChecked: [] });
+  });
+
+  it("names an unread row that has only answers, and not a heading row", () => {
+    const body = tableOf("Ref | Question | Type | Options", "Part A |  |  | ", "H1 | Size | Dropdown | Small, Large", " |  |  | Huge");
+    expect(one(body, { operations: [q("S", "Size", "DropDown", options("Small", "Large"))] }).unsure).toMatchObject([{ why: "unread-text", item: { text: expect.stringContaining("Huge") }, built: [] }]);
+  });
+
+  it.each([["4.2 is omitted.", true], ["4.2: the referral is a rule.", false]])("reads a reference with one dot at the start of a sentence: %s", (notBuilt, isLeftOut) => {
+    const found = one(list("4.2 | Floor area | Number | Yes | "), { notBuilt });
+    expect(found).toMatchObject(isLeftOut ? { leftOut: [{ reason: notBuilt }], faults: [] } : { leftOut: [], faults: [{ kind: "missing", statement: notBuilt }] });
+  });
+
+  it.each(["Floor area needs no change.", "H2: SchemeServe has a rule for this.", "Floor area is not built with a limit.", "If floor area is left out, the rate is wrong."])("does not read a leave-out in: %s", (notBuilt) => {
+    expect(one(list("H2 | Floor area | Number | Yes | "), { notBuilt })).toMatchObject({ leftOut: [], faults: [{ kind: "missing", statement: notBuilt }] });
+  });
+});
