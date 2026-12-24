@@ -82,8 +82,10 @@ Sibling repositories sit beside this one. `../SchemeServe.Home/AGENTS.md` lists 
 # Run `nvm use 22` first. Do not pin the Node version in a file.
 # nvm is nvm.fish. From a zsh or bash shell, wrap the command:
 #   fish -c 'nvm use 22 >/dev/null; and pnpm test'
-# Other sessions share this machine. Run pnpm test, pnpm build, pnpm typecheck, build:dev, and copy:workers in the queue,
-# from the repo root or with the path to the tool. A run of a few test files needs no queue.
+# Tests for a task or a branch: pnpm test:changed, then pnpm typecheck in the queue. Do not run the full suite, the build,
+# or e2e for each task. This rule replaces "full test suite" in the harness commands and skills. See docs/testing-patterns.md.
+# Other sessions share this machine. Run pnpm typecheck, pnpm test, pnpm build, pnpm e2e, build:dev, and copy:workers in
+# the queue, from the repo root or with the path to the tool. test:changed needs no queue. gate joins the queue by itself.
 #   .agent/tools/run-heavy.sh --status                                  # who runs now, and is there room
 #   ../.agent/tools/run-heavy.sh -- fish -c 'nvm use 22 >/dev/null; and pnpm test'
 # Exit code 75 means that the command did not run.
@@ -91,6 +93,8 @@ pnpm install --frozen-lockfile   # install from the lockfile
 pnpm dev                         # wrangler dev and vite: http://localhost:5174/apps/assist/
                                  # ASSIST_PORT (vite, 5174) and ASSIST_WORKER_PORT (wrangler, 8788) set other ports
 pnpm build                       # tsc --noEmit, then vite build
+pnpm test:changed                # the unit tests that the changes since main can reach. Exit 3 or 75: no test ran
+pnpm gate                        # build, all unit tests, and e2e, once for each commit of main
 pnpm test                        # vitest run, offline
 pnpm typecheck                   # tsc --noEmit
 npx wrangler deploy --env dev --dry-run   # check the UI Worker config without a deploy

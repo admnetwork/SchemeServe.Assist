@@ -89,7 +89,8 @@ describe("ui worker page gate", () => {
     expect(response.headers.get("Content-Security-Policy")).toBe(CSP_DEV);
     expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(response.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
-    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    // Cloudflare must not add its analytics script to the page, because the policy refuses it.
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store, no-transform");
     expect(response.headers.get("Vary")).toContain("Cookie");
     expect(api).toHaveLength(1);
     expect(api[0].method).toBe("GET");
@@ -167,7 +168,7 @@ describe("ui worker page gate", () => {
     for (const path of ["/apps/assist/", "/apps/assist/index.html", "/apps/assist/cases/1", "/apps/assist/assets/missing.js"]) {
       const response = await worker.fetch(get(`${DEV}${path}`), env);
       expect(response.status).toBe(200);
-      expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+      expect(response.headers.get("Cache-Control")).toBe("private, no-store, no-transform");
       expect(response.headers.get("Vary")).toContain("Cookie");
     }
   });

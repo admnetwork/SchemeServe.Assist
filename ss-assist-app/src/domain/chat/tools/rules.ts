@@ -4,7 +4,7 @@ import { ALL_CONDITIONS, NO_DELETED_MARKER } from "../../rules/readings";
 import { rulesInRunOrder } from "../../rules/run-order";
 import type { Rule, RuleAction, RuleCondition, RuleParameter } from "../../rules/types";
 import { actionWords, conditionWords, ruleSummary, wordsText, type Words } from "../../rules/words";
-import { pageFrom } from "../index-text";
+import { groupsOf, pageFrom, tally, WHOLE_LIST_CHARS } from "../index-text";
 import { sourceText } from "../source-text";
 import type { ChatTool, SchemeRules } from "../tool";
 import { safeRule, WITHHELD_NOTE, type SafeRule } from "../withheld";
@@ -48,6 +48,31 @@ function indexItem(safe: SafeRule, data: SchemeRules) {
   const summary = ruleLine(safe, data);
   const words = safe.withheld.size > 0 ? { withheld: true } : summary === undefined ? { noWords: true } : { summary };
   return { id: safe.rule.ruleId, ...words, ...scopeOf(safe.rule, data) };
+}
+
+function countsOf(group: readonly Rule[]) {
+  const on = group.filter(({ enabled }) => enabled).length;
+  return {
+    rules: group.length,
+    on,
+    off: group.length - on,
+    // A rule counts one time for each type of action that it has.
+    rulesWithAction: tally(group.flatMap(({ actions }) => [...new Set(actions.map((item) => item.actionTypeName ?? `Type ${item.actionTypeId}`))])),
+    status: tally(group.map(({ caseRecordStatus }) => caseRecordStatus ?? "no status")),
+  };
+}
+
+// The counts of the whole list, and of each insurer. A model that counts a long list makes errors, so code counts. An
+// insurer of the scheme with no rule is in the counts too, because the list of rules does not name it.
+export function ruleCounts({ rules, insurerNames, checkSources }: Pick<SchemeRules, "rules" | "insurerNames" | "checkSources">) {
+  const byInsurer = groupsOf(rules, (rule) => insurerLabel(rule.insurerId, insurerNames));
+  const withRules = new Set(rules.map(({ insurerId }) => insurerId));
+  const empty = [...new Set(checkSources.insurerIds ?? [])].filter((id) => id !== 0 && !withRules.has(id));
+  return {
+    all: countsOf(rules),
+    insurers: [...byInsurer.map(([insurer, group]) => ({ insurer, ...countsOf(group) })), ...empty.map((id) => ({ insurer: insurerLabel(id, insurerNames), rules: 0 }))],
+    insurersWithNoRule: checkSources.insurerIds ? empty.length : "not known",
+  };
 }
 
 const isFilled = ({ value }: RuleParameter): boolean => value !== null && value.trim() !== "";
@@ -109,6 +134,7 @@ function oneRule(safe: SafeRule, data: SchemeRules) {
 const NO_WORDS = "noWords is true where code has no words for the rule or the part. Do not guess what it does. Give its type and its parameters.";
 
 const INDEX_NOTE = [
+  "counts is about each rule of the scheme, also the rules that are not on this page. Code counted them. Use these counts, and do not count the list yourself. counts.insurers also has each insurer of the scheme with no rule. Name such an insurer when you describe the insurers.",
   "withheld is true for a rule with a part that code held back. The part can hold a password or a key, or Assist does not know its type. The list has no words for the rule. Read the rule by its id for its other parts.",
   "The order is not the run order.",
   "The words leave out the reason of a Refer or a Decline. The list also leaves out the parameters, the place in the run order, and the warnings. Read one rule by its id for them.",
@@ -179,11 +205,11 @@ export const readRules: ChatTool<{ ruleId?: number; from?: number }> = {
       };
     }
 
-    const page = pageFrom(data.rules.map((rule) => indexItem(safeRule(rule, data.choiceQuestions), data)), from, "rule");
+    const page = pageFrom(data.rules.map((rule) => indexItem(safeRule(rule, data.choiceQuestions), data)), from, "rule", undefined, WHOLE_LIST_CHARS);
     if (!page) return pastEnd(data.rules.length);
     return {
       state: "done",
-      text: sourceText({ source: SOURCE, environment, scheme, note: `${rulesNote(data)} ${page.note} ${RULES_VERSION} ${INDEX_NOTE}`, data: { rules: page.items } }),
+      text: sourceText({ source: SOURCE, environment, scheme, note: `${rulesNote(data)} ${page.note} ${RULES_VERSION} ${INDEX_NOTE}`, data: { counts: ruleCounts(data), rules: page.items } }),
       line: `${readLine(page, "rule")}${parts(data)}`,
     };
   }),

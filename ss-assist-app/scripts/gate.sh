@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# The full gate: build, all unit tests, and e2e. Usage: pnpm gate
+# It joins the queue of the machine by itself. When a commit passes, the gate records it in the git folder that all
+# worktrees share. So of several sessions that wait for the same commit, only the first one runs the gate.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+if [[ -z "${HARNESS_HEAVY_HELD:-}" ]]; then
+  exec "$(git rev-parse --show-toplevel)/.agent/tools/run-heavy.sh" --max-wait 3600 -- "$PWD/scripts/gate.sh"
+fi
+
+if [[ -n "$(git status --porcelain --untracked-files=all -- .)" ]]; then
+  echo "gate: ss-assist-app/ has uncommitted changes. Commit them first. Nothing ran." >&2
+  exit 2
+fi
+record="$(git rev-parse --path-format=absolute --git-common-dir)/assist-gate-passed"
+commit="$(git rev-parse HEAD)"
+# The key covers the package and the docs that tests read, so a commit that changes only a spec needs no new run.
+tree="$({ git rev-parse HEAD:./; git ls-tree -r HEAD :/docs | grep -vE 'docs/(specs/|favro-map)'; } | git hash-object --stdin)"
+if [[ -f "$record" ]] && grep -q "^$tree " "$record"; then
+  echo "gate: this content passed before: $(grep "^$tree " "$record" | tail -n 1)"
+  exit 0
+fi
+
+pnpm build
+pnpm test
+pnpm e2e
+if [[ "$(git rev-parse HEAD)" != "$commit" || -n "$(git status --porcelain --untracked-files=all -- .)" ]]; then
+  echo "gate: the files changed during the run, so the pass is not recorded." >&2
+  exit 2
+fi
+echo "$tree $commit $(date '+%Y-%m-%d %H:%M')" >> "$record"
+echo "gate: passed at ${commit:0:8}."

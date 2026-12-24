@@ -9,6 +9,7 @@ timestamp: 2026-11-25T00:00:00Z
 # Testing Patterns
 
 - [Where tests live and how to run them](#where-tests-live-and-how-to-run-them)
+- [Which tests to run](#which-tests-to-run)
 - [Mocking external dependencies](#mocking-external-dependencies)
 - [Managing test state and fixtures](#managing-test-state-and-fixtures)
 - [Asserting on domain-specific value types](#asserting-on-domain-specific-value-types)
@@ -20,12 +21,31 @@ The stack-specific sections describe the vitest setup of `ss-assist-app/`, as sl
 ## Where tests live and how to run them
 
 - A test sits beside the code that it tests: `src/client/api.ts` has `src/client/api.test.ts`. UI tests use `*.test.tsx`. Script tests use `scripts/*.test.mjs`.
-- `vitest.config.ts` includes `src/**/*.test.{ts,tsx}`, `eval/**/*.test.ts`, and `scripts/**/*.test.mjs`. A test file in another place does not run.
+- `vitest.config.ts` includes `src/**/*.test.{ts,tsx}`, `eval/**/*.test.ts`, `e2e/**/*.test.ts`, and `scripts/**/*.test.mjs`. A test file in another place does not run.
 - Shared test helpers live in `ss-assist-app/test/`. They are not tests.
 - The default environment is `node`. A UI test starts with `// @vitest-environment jsdom` on its first line.
 - Run all tests from `ss-assist-app/` with `pnpm test` (`vitest run`). See CLAUDE.md, Common Commands.
 - Run one file with `pnpm test src/client/api.test.ts`.
+- For which tests to run at each step, see [Which tests to run](#which-tests-to-run).
 - Tests run offline. No test calls SchemeServe, Workers AI, or Cloudflare.
+
+## Which tests to run
+
+One full suite at a time can run on this machine. When each task ran the full suite, up to seven sessions waited in the queue.
+
+| Step | Run | Queue |
+|---|---|---|
+| Red and green loop | The test file, by name | No |
+| End of a task, and before a merge to `main` | `pnpm test:changed`, then `pnpm typecheck` | Only the type check |
+| A change to an e2e test or its helpers | `pnpm e2e` also | Yes |
+| Before Nic tests in the UI, and before `pnpm copy:workers` | `pnpm gate` on `main` | It joins by itself |
+
+- `pnpm test:changed` compares the branch with `main`, and includes files that are not committed. vitest selects the tests that import a changed file.
+- The script adds the tests that read a changed file as text, and the tests that list the source tree. vitest cannot see those links.
+- Exit code 3 means that no test ran, because the change reaches more than 250 test files or each test. Run the command that the message names, in the queue.
+- Exit code 75 means that no test ran, because too little memory was free.
+- `pnpm gate` runs the build, all unit tests, and e2e. It records the commit that passed. If other sessions wait for the same commit, they get that result and do not run it again.
+- `main` can have a failure that the selected tests did not find. If the gate fails, fix `main` before other merges. Compare with the last commit in `.git/assist-gate-passed`.
 
 ## Mocking external dependencies
 
@@ -74,10 +94,10 @@ Use a `makeX({ ...overrides })` builder for each domain type. Each test then sta
 Never fix a bug without a failing test first (see `.agent/skills/test-driven-development/SKILL.md`):
 
 1. Write a test that reproduces the reported bug — it must fail against the current code.
-2. Run it and confirm it fails (RED).
+2. Run it and check it fails (RED).
 3. Commit the failing test on its own — this commit is the reviewable evidence that the test actually reproduces the bug.
 4. Implement the fix.
-5. Confirm the test now passes (GREEN), and that the full suite still passes.
+5. Check that the test now passes (GREEN), and that the full suite still passes.
 
 The failing-test commit, kept separate from the fix, is what makes a bug fix reviewable rather than just trusted.
 

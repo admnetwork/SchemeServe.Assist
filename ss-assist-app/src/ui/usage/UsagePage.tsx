@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { FetchLike } from "../../client/auth";
 import { isAdmSuperUser } from "../../client/claims";
 import type { Session } from "../../client/session";
@@ -182,14 +182,17 @@ function ReportView({ ready, report, onCount, onExport }: ReportViewProps) {
           <p className="proposal-part__text">{isWhole(ready) ? USAGE_TEXT.empty : USAGE_TEXT.noneRead}</p>
         ) : (
           <>
-            <p className="compare__note">{USAGE_TEXT.marks}</p>
-            <p className="compare__note">{priceText(rates)}</p>
-            <div>
+            <Totals report={report} />
+            <div className="usage__actions">
               <button type="button" className="small-button" onClick={onExport}>
                 {USAGE_TEXT.export}
               </button>
+              <About label="About these figures">
+                <p>{priceText(rates)}</p>
+                <p>{USAGE_TEXT.marks}</p>
+                <p>{USAGE_TEXT.exportNote}</p>
+              </About>
             </div>
-            <p className="compare__note">{USAGE_TEXT.exportNote}</p>
           </>
         )}
       </section>
@@ -203,6 +206,36 @@ function ReportView({ ready, report, onCount, onExport }: ReportViewProps) {
     </>
   );
 }
+
+function About({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <details className="usage-about">
+      <summary>{label}</summary>
+      {children}
+    </details>
+  );
+}
+
+// The answer of the page comes first: the cost of the period.
+const Totals = memo(function Totals({ report }: { report: UsageReport }) {
+  const { total } = report.models;
+  const items: [string, ReactNode][] = [
+    [FIGURE_LABELS.usdEstimate, cost(total)],
+    [FIGURE_LABELS.modelCalls, count(total.modelCalls)],
+    [USAGE_TEXT.jobs, count(report.jobs.length)],
+    [USAGE_TEXT.notCompleteJobs, count(report.jobsNotComplete.length)],
+  ];
+  return (
+    <dl className="usage-totals" aria-label="Totals of the period">
+      {items.map(([label, value]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+});
 
 // The tables take only the report, so the progress of the Core count does not render them again.
 const CostTables = memo(function CostTables({ report }: { report: UsageReport }) {
@@ -312,8 +345,12 @@ type Column<Row> = {
   // The class and the source of the figure.
   mark?: string;
   number?: boolean;
+  // The figure shows below the row, after "Details". Then the table fits the panel, and nobody must scroll it sideways.
+  detail?: boolean;
   cell: (row: Row) => ReactNode;
 };
+
+const inDetail = <Row,>(columns: readonly Column<Row>[]): Column<Row>[] => columns.map((column) => ({ ...column, detail: true }));
 
 type TablePartProps<Row> = {
   title: string;
@@ -327,44 +364,93 @@ type TablePartProps<Row> = {
   children?: ReactNode;
 };
 
-// A table with its title and its note. A wide table scrolls in its own area, and the area takes the keyboard focus.
+// A table with its title. "About this table" holds its note, and the class and the source of each figure.
+// The area takes the keyboard focus, because it can still scroll in a very narrow panel.
 function TablePart<Row>({ title, note, columns, rows, keyOf, empty, children }: TablePartProps<Row>) {
   const titleId = useId();
-  const [first, ...others] = columns;
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const [first, ...others] = columns.filter(({ detail }) => !detail);
+  const details = columns.filter(({ detail }) => detail);
+  const marked = columns.filter(({ mark }) => mark !== undefined);
+  const toggle = (key: string) =>
+    setOpen((current) => {
+      const next = new Set(current);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
   return (
     <section className="proposal-part" aria-labelledby={titleId}>
       <h2 id={titleId} className="proposal-part__title">
         {title}
       </h2>
-      {rows.length === 0 && empty !== undefined ? <p className="proposal-part__text">{empty}</p> : note !== undefined && <p className="compare__note">{note}</p>}
+      {rows.length === 0 && empty !== undefined ? <p className="proposal-part__text">{empty}</p> : null}
       {children}
       {rows.length > 0 && first !== undefined && (
         <div className="usage-table" role="region" aria-label={`${title}, table`} tabIndex={0}>
           <table aria-labelledby={titleId}>
             <thead>
               <tr>
-                {columns.map(({ label, mark, number }) => (
+                {[first, ...others].map(({ label, number }) => (
                   <th key={label} scope="col" className={number ? "usage-table__number" : undefined}>
                     <span data-label>{label}</span>
-                    {mark !== undefined && <span className="usage-table__mark"> {mark}</span>}
                   </th>
                 ))}
+                {details.length > 0 && <td />}
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
-                <tr key={keyOf(row)}>
-                  <th scope="row">{first.cell(row)}</th>
-                  {others.map(({ label, number, cell }) => (
-                    <td key={label} className={number ? "usage-table__number" : undefined}>
-                      {cell(row)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
+              {rows.map((row) => {
+                const key = keyOf(row);
+                const isOpen = open.has(key);
+                return (
+                  <Fragment key={key}>
+                    <tr>
+                      <th scope="row">{first.cell(row)}</th>
+                      {others.map(({ label, number, cell }) => (
+                        <td key={label} className={number ? "usage-table__number" : undefined}>
+                          {cell(row)}
+                        </td>
+                      ))}
+                      {details.length > 0 && (
+                        <td className="usage-table__number">
+                          <button type="button" className="usage-table__more" aria-expanded={isOpen} onClick={() => toggle(key)}>
+                            {isOpen ? "Hide" : "Details"}
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                    {isOpen && (
+                      <tr className="usage-table__detail">
+                        <td colSpan={others.length + 2}>
+                          <dl>
+                            {details.map(({ label, cell }) => (
+                              <div key={label}>
+                                <dt>{label}</dt>
+                                <dd>{cell(row)}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>
+      )}
+      {rows.length > 0 && (
+        <About label="About this table">
+          {note !== undefined && <p>{note}</p>}
+          <ul>
+            {marked.map(({ label, mark }) => (
+              <li key={label}>
+                <strong>{label}</strong>: {mark}
+              </li>
+            ))}
+          </ul>
+        </About>
       )}
     </section>
   );
@@ -380,6 +466,17 @@ function count(value: number | null): ReactNode {
 
 function usd(value: number | null): ReactNode {
   return value === null ? <Absent text={NOT_KNOWN} /> : usdText(value);
+}
+
+// The cost, with the number of the calls that it leaves out.
+function cost(figures: Pick<ModelFigures, "usdEstimate" | "modelCallsWithNoNeurons">): ReactNode {
+  const { usdEstimate, modelCallsWithNoNeurons: left } = figures;
+  if (usdEstimate === null || left === 0) return usd(usdEstimate);
+  return (
+    <>
+      {usdText(usdEstimate)} <span className="usage-table__mark">without {plural(left, "call", "calls")}</span>
+    </>
+  );
 }
 
 function withSource(value: ReactNode, source: FigureSource): ReactNode {
@@ -410,40 +507,49 @@ function jobKey({ siteId, userId, jobId }: JobId): string {
   return `${siteId}|${userId}|${jobId}`;
 }
 
-const JOB_ID_COLUMNS: readonly Column<JobId>[] = [
-  { label: "Job id", cell: (row) => <span className="mono">{row.jobId}</span> },
-  { label: "Site id", number: true, cell: (row) => row.siteId },
-  { label: "User id", number: true, cell: (row) => row.userId },
+// The start of the id finds the job. The details have the whole id.
+const JOB_COLUMN: Column<JobId> = {
+  label: "Job",
+  cell: (row) => (
+    <span className="mono" title={row.jobId}>
+      {row.jobId.slice(0, 8)}
+    </span>
+  ),
+};
+const SITE_COLUMN: Column<JobId> = { label: "Site id", number: true, cell: (row) => row.siteId };
+const JOB_DETAILS: readonly Column<JobId>[] = [
+  { label: "Job id", detail: true, cell: (row) => <span className="mono">{row.jobId}</span> },
+  { label: "User id", detail: true, cell: (row) => row.userId },
 ];
 
-// The cost comes first, with the counts of the calls that it leaves out, near the start of a wide table.
-function costColumns(date: string): Column<ModelFigures>[] {
-  return [
-    figure("usdEstimate", date, (row) => usd(row.usdEstimate)),
-    figure("modelCallsWithNoNeurons", date, (row) => count(row.modelCallsWithNoNeurons)),
-  ];
+function costColumn(date: string): Column<ModelFigures> {
+  return figure("usdEstimate", date, cost);
 }
 
-function countColumns(date: string): Column<ModelFigures>[] {
-  return [
-    figure("modelCalls", date, (row) => count(row.modelCalls)),
-    figure("tokensIn", date, (row) => count(row.tokensIn)),
-    figure("tokensOut", date, (row) => count(row.tokensOut)),
-  ];
+function callsColumn(date: string): Column<ModelFigures> {
+  return figure("modelCalls", date, (row) => count(row.modelCalls));
+}
+
+function tokenColumns(date: string): Column<ModelFigures>[] {
+  return [figure("tokensIn", date, (row) => count(row.tokensIn)), figure("tokensOut", date, (row) => count(row.tokensOut))];
 }
 
 function neuronsColumn(date: string): Column<ModelFigures> {
   return figure("neurons", date, (row) => count(row.neurons));
 }
 
-function callColumns(date: string): Column<CallFigures>[] {
-  return [
-    ...costColumns(date),
-    figure("conversionsWithNoNeurons", date, (row) => count(row.conversionsWithNoNeurons)),
-    neuronsColumn(date),
-    ...countColumns(date),
+function unpricedColumn(date: string): Column<ModelFigures> {
+  return figure("modelCallsWithNoNeurons", date, (row) => count(row.modelCallsWithNoNeurons));
+}
+
+// The figures of the calls that the details of a row hold.
+function callDetails(date: string): Column<CallFigures>[] {
+  return inDetail<CallFigures>([
+    ...tokenColumns(date),
+    unpricedColumn(date),
     figure("conversions", date, (row) => count(row.conversions)),
-  ];
+    figure("conversionsWithNoNeurons", date, (row) => count(row.conversionsWithNoNeurons)),
+  ]);
 }
 
 // A null model marks the total row.
@@ -452,9 +558,11 @@ type ModelTableRow = Omit<ModelRow, "model"> & { model: ModelRow["model"] | null
 function modelColumns(date: string): Column<ModelTableRow>[] {
   return [
     figure("model", date, (row) => (row.model === null ? <strong>Total</strong> : <span className="mono">{row.model}</span>), false),
+    costColumn(date),
+    callsColumn(date),
     neuronsColumn(date),
-    ...costColumns(date),
-    ...countColumns(date),
+    ...tokenColumns(date),
+    unpricedColumn(date),
   ];
 }
 
@@ -465,7 +573,10 @@ function siteColumns(date: string): Column<SiteWorkflowRow>[] {
     { label: FIGURE_LABELS.workflow, cell: (row) => nameText(row.workflow) },
     figure("jobs", date, (row) => count(row.jobs)),
     figure("jobsNotComplete", date, (row) => count(row.jobsNotComplete)),
-    ...callColumns(date),
+    costColumn(date),
+    callsColumn(date),
+    neuronsColumn(date),
+    ...callDetails(date),
   ];
 }
 
@@ -474,23 +585,50 @@ function core(read: (figures: CoreFigures) => string): (row: JobRow) => ReactNod
   return (row) => (row.core === null ? <Absent text={USAGE_TEXT.notCounted} /> : read(row.core));
 }
 
-function jobColumns(date: string): Column<JobRow>[] {
+// A period has 31 days at most, so the short time needs no year. The title has the whole time.
+const shortTime = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+const startColumn: Column<JobRow> = {
+  label: "Start (UTC)",
+  cell: (row) => (
+    <span className="usage-table__time" title={row.startedAt}>
+      {shortTime.format(new Date(row.startedAt)).replace(",", "")}
+    </span>
+  ),
+};
+
+// The source shows only for a workflow that the browser reported. The note of the figure says so.
+function workflowColumn(date: string): Column<JobRow> {
+  const column = figure<JobRow>("workflow", date, (row) => (row.workflowSource === "browser" ? withSource(nameText(row.workflow), "browser") : nameText(row.workflow)), false);
+  return { ...column, mark: `${SOURCE_TEXT.measured}, or as the row says` };
+}
+
+function outcomeColumn(date: string): Column<JobRow> {
+  return figure("outcome", date, (row) => (row.outcome === null ? <Absent text={NOT_KNOWN} /> : nameText(row.outcome)), false);
+}
+
+function coreColumn(date: string): Column<JobRow> {
+  return figure("coreRecords", date, core((figures) => countText(figures.records)));
+}
+
+function jobDetails(date: string): Column<JobRow>[] {
   return [
-    ...JOB_ID_COLUMNS,
-    figure("workflow", date, (row) => withSource(nameText(row.workflow), row.workflowSource), false),
-    ...callColumns(date),
-    { label: "Start (UTC)", cell: (row) => row.startedAt.slice(0, 19).replace("T", " ") },
-    figure("outcome", date, (row) => (row.outcome === null ? <Absent text={NOT_KNOWN} /> : nameText(row.outcome)), false),
-    figure("inputKind", date, (row) => row.input.kind ?? <Absent text={NOT_KNOWN} />, false),
-    figure("inputBytes", date, (row) => count(row.input.bytes)),
-    figure("inputPages", date, (row) => count(row.input.pages)),
-    figure("inputFiles", date, (row) => count(row.input.files)),
-    figure("inputChars", date, (row) => sourced(row.input.chars)),
-    figure("coreRecords", date, core((figures) => countText(figures.records))),
-    figure("coreNotGet", date, core((figures) => countText(figures.notGet))),
-    figure("coreStatus400OrMore", date, core((figures) => countText(figures.status400OrMore))),
-    figure("coreResponseMs", date, core((figures) => `${countText(figures.responseMs)} ms`)),
+    ...JOB_DETAILS,
+    ...callDetails(date),
+    ...inDetail<JobRow>([
+      figure("inputKind", date, (row) => row.input.kind ?? <Absent text={NOT_KNOWN} />, false),
+      figure("inputBytes", date, (row) => count(row.input.bytes)),
+      figure("inputPages", date, (row) => count(row.input.pages)),
+      figure("inputFiles", date, (row) => count(row.input.files)),
+      figure("inputChars", date, (row) => sourced(row.input.chars)),
+      figure("coreNotGet", date, core((figures) => countText(figures.notGet))),
+      figure("coreStatus400OrMore", date, core((figures) => countText(figures.status400OrMore))),
+      figure("coreResponseMs", date, core((figures) => `${countText(figures.responseMs)} ms`)),
+    ]),
   ];
+}
+
+function jobColumns(date: string): Column<JobRow>[] {
+  return [JOB_COLUMN, startColumn, SITE_COLUMN, workflowColumn(date), costColumn(date), callsColumn(date), outcomeColumn(date), coreColumn(date), ...inDetail<JobRow>([neuronsColumn(date)]), ...jobDetails(date)];
 }
 
 function reasonText(row: JobNotCompleteRow): string {
@@ -500,29 +638,42 @@ function reasonText(row: JobNotCompleteRow): string {
 }
 
 function notCompleteColumns(date: string): Column<JobNotCompleteRow>[] {
-  const [jobId, ...others] = jobColumns(date);
   return [
-    jobId,
+    JOB_COLUMN,
+    startColumn,
+    SITE_COLUMN,
+    workflowColumn(date),
+    costColumn(date),
+    callsColumn(date),
     { label: "Reason", cell: reasonText },
-    figure("callRows", date, (row) => count(row.callRows)),
-    figure("browserEvents", date, (row) => count(row.browserEvents)),
-    ...others,
+    coreColumn(date),
+    ...inDetail<JobNotCompleteRow>([
+      neuronsColumn(date),
+      outcomeColumn(date),
+      figure("callRows", date, (row) => count(row.callRows)),
+      figure("browserEvents", date, (row) => count(row.browserEvents)),
+    ]),
+    ...jobDetails(date),
   ];
 }
 
 function ingestionColumns(date: string): Column<IngestionJobRow>[] {
   return [
-    ...JOB_ID_COLUMNS,
-    figure("usdEstimate", date, (row) => usd(row.usdEstimate)),
-    figure("modelCallsWithNoNeurons", date, (row) => count(row.modelCallsWithNoNeurons)),
-    figure("conversionsWithNoNeurons", date, (row) => count(row.conversionsWithNoNeurons)),
+    JOB_COLUMN,
+    SITE_COLUMN,
+    figure("usdEstimate", date, cost),
     figure("inputPages", date, (row) => count(row.pages)),
     figure("usdPerPage", date, (row) => usd(row.usdPerPage)),
-    figure("inputChars", date, (row) => sourced(row.chars)),
-    figure("usdPer1000Chars", date, (row) => (row.usdPer1000Chars === null || row.chars === null ? usd(null) : withSource(usdText(row.usdPer1000Chars), row.chars.source))),
     figure("mappingUnits", date, (row) => count(row.mappingUnits)),
-    figure("mappingCalls", date, (row) => count(row.mappingCalls)),
     figure("usdPerMappingUnit", date, (row) => usd(row.usdPerMappingUnit)),
+    ...JOB_DETAILS,
+    ...inDetail<IngestionJobRow>([
+      figure("inputChars", date, (row) => sourced(row.chars)),
+      figure("usdPer1000Chars", date, (row) => (row.usdPer1000Chars === null || row.chars === null ? usd(null) : withSource(usdText(row.usdPer1000Chars), row.chars.source))),
+      figure("mappingCalls", date, (row) => count(row.mappingCalls)),
+      figure("modelCallsWithNoNeurons", date, (row) => count(row.modelCallsWithNoNeurons)),
+      figure("conversionsWithNoNeurons", date, (row) => count(row.conversionsWithNoNeurons)),
+    ]),
   ];
 }
 

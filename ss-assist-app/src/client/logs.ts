@@ -16,15 +16,20 @@ export const JOB_GROUP_SIZE = 20;
 // The first and the last UTC day of a search, as yyyy-MM-dd. The search includes both days.
 export type LogPeriod = { from: string; to: string };
 
+export type Hours = { from: number; to: number };
+
 export type UsageQuery = LogPeriod & { siteId?: number };
 export type CoreQuery = LogPeriod & { jobIds: readonly string[] };
 
 // A search that did not give each row of its total. "empty-page": a page had no rows before the total.
 // "repeated-row": a page had a row that an earlier page gave. "total-mismatch": the total changed between two pages, or
 // Core gave more rows than the total. received counts the rows that came, with the rows that do not match.
+// "not-read": Core gave a server fault for these hours, also after the split of the period into smaller searches.
+// hours names the UTC hours of a search that is shorter than a day. The hour to is not in the search.
 // jobIds names the group of a Core search.
 export type LogGap = LogPeriod & {
-  reason: "empty-page" | "repeated-row" | "total-mismatch";
+  reason: "empty-page" | "repeated-row" | "total-mismatch" | "not-read";
+  hours?: Hours;
   received: number;
   total: number;
   jobIds?: string[];
@@ -98,13 +103,72 @@ function keyOf(row: unknown): string | undefined {
     : undefined;
 }
 
+// The part of a period that one search reads.
+type SearchWindow = LogPeriod & { hours?: Hours };
+
+const hourText = (hour: number): string => String(hour).padStart(2, "0");
+
+const SPLIT_HOURS = 6;
+
+// The smaller searches that replace a search with a server fault: a period gives its days, a day gives 4 parts of 6
+// hours, and a part gives its hours. One hour gives nothing.
+function splitWindow({ from, to, hours }: SearchWindow): SearchWindow[] {
+  if (from !== to) return (daysOf({ from, to }) ?? []).map((day) => ({ from: day, to: day }));
+  const { from: first, to: end } = hours ?? { from: 0, to: 24 };
+  const step = end - first > SPLIT_HOURS ? SPLIT_HOURS : 1;
+  if (end - first <= 1) return [];
+  return Array.from({ length: (end - first) / step }, (_, index) => ({ from, to, hours: { from: first + index * step, to: first + (index + 1) * step } }));
+}
+
+// Core reads the log table of the whole platform with a text match on the path, and it has no page limit
+// (LogsApi/DAL/ArdenDb.cs:149-172). So a busy day can end in a 500, and a smaller search can still pass.
+export function isServerFault(failure: { kind: string; status?: number }): boolean {
+  return failure.kind === "http" && failure.status !== undefined && failure.status >= 500;
+}
+
+// With no search that passed, this number of failed hours ends the read, so that a fault of Core gives few calls.
+const MOST_FAILED_HOURS = 2;
+
+// Reads a window. After a server fault it reads the smaller parts of the window. An hour that fails is a gap, and the
+// read goes on. It gives a failure, or undefined.
+async function readWindow<T>(
+  search: (window: SearchWindow, part: LogRead<T>) => Promise<LogFailure | undefined>,
+  window: SearchWindow,
+  read: LogRead<T>,
+  progress = { passed: false, failed: 0 },
+): Promise<LogFailure | undefined> {
+  // The rows of a search that fails on a later page do not count, because the smaller searches read them again.
+  const part: LogRead<T> = { ok: true, rows: [], unmatched: 0, gaps: [] };
+  const failure = await search(window, part);
+  if (failure === undefined) {
+    progress.passed = true;
+    for (const row of part.rows) read.rows.push(row);
+    read.unmatched += part.unmatched;
+    read.gaps.push(...part.gaps);
+    return undefined;
+  }
+  if (!isServerFault(failure)) return failure;
+  const smaller = splitWindow(window);
+  if (smaller.length === 0) {
+    progress.failed += 1;
+    if (!progress.passed && progress.failed >= MOST_FAILED_HOURS) return failure;
+    read.gaps.push({ ...window, reason: "not-read", received: 0, total: 0 });
+    return undefined;
+  }
+  for (const next of smaller) {
+    const stopped = await readWindow(search, next, read, progress);
+    if (stopped !== undefined) return stopped;
+  }
+  return undefined;
+}
+
 // Reads one search to its end and adds its rows to read. It gives a failure, or undefined.
 // Core has no LIMIT today, so the first reply holds every row and Skip and Size have no effect (LogsApi/DAL/ArdenDb.cs:
 // 149-172). When Core pages again, the loop reads on with Skip until it has the total.
 // The loop ends: the total stays the same, and each page after the first adds a row or stops the loop.
 async function readSearch<T>(
   api: ApiClient,
-  period: LogPeriod,
+  period: SearchWindow,
   filters: readonly Filter[],
   toRow: (row: unknown) => T | null,
   isCurrent: () => boolean,
@@ -117,8 +181,8 @@ async function readSearch<T>(
     if (!isCurrent()) return { ok: false, kind: "stopped" };
     const body = {
       // Core reads both limits as inclusive (LogsApi/DAL/LogsSql.cs:103-104). Postgres keeps microseconds.
-      StartDate: `${period.from}T00:00:00.000Z`,
-      EndDate: `${period.to}T23:59:59.999999Z`,
+      StartDate: `${period.from}T${hourText(period.hours?.from ?? 0)}:00:00.000Z`,
+      EndDate: `${period.to}T${hourText((period.hours?.to ?? 24) - 1)}:59:59.999999Z`,
       Filters: filters,
       Skip: received,
       Size: MAX_PAGE_SIZE,
@@ -137,7 +201,7 @@ async function readSearch<T>(
     if (page === undefined) return { ok: false, kind: "bad-json", status: result.status };
 
     const gap = (reason: LogGap["reason"], total: number): undefined => {
-      read.gaps.push({ from: period.from, to: period.to, reason, received, total });
+      read.gaps.push({ ...period, reason, received, total });
     };
     // The total is a column of the first row, so an empty page gives a total of 0 (LogsApi/DAL/ArdenDb.cs:168-169).
     if (page.items.length === 0 && firstTotal !== undefined) return gap("empty-page", firstTotal);
@@ -163,7 +227,7 @@ async function readSearch<T>(
 }
 
 // The usage events of a period, and of one site when siteId is given. It reads one day for each call, so that one reply
-// stays small. isCurrent is false when the caller no longer needs the rows. The read checks it before each call.
+// stays small. After a server fault it reads smaller parts of the day. isCurrent is false when the caller no longer needs the rows. The read checks it before each call.
 export async function searchUsage(api: ApiClient, query: UsageQuery, isCurrent: () => boolean = () => true): Promise<LogResult<UsageEvent>> {
   const { siteId } = query;
   const days = daysOf(query);
@@ -174,7 +238,7 @@ export async function searchUsage(api: ApiClient, query: UsageQuery, isCurrent: 
 
   const read: LogRead<UsageEvent> = { ok: true, rows: [], unmatched: 0, gaps: [] };
   for (const day of days) {
-    const failure = await readSearch(api, { from: day, to: day }, filters, fromArdenRow, isCurrent, read);
+    const failure = await readWindow((window, part) => readSearch(api, window, filters, fromArdenRow, isCurrent, part), { from: day, to: day }, read);
     if (failure !== undefined) return failure;
   }
   return read;
@@ -196,7 +260,7 @@ export async function searchCoreRecords(api: ApiClient, query: CoreQuery, isCurr
       { Key: "RequestPath", Operator: "NotContains", Value: USAGE_PATH_PREFIX },
     ];
     const gapsBefore = read.gaps.length;
-    const failure = await readSearch(api, { from, to }, filters, toCoreRecord, isCurrent, read);
+    const failure = await readWindow((window, part) => readSearch(api, window, filters, toCoreRecord, isCurrent, part), { from, to }, read);
     if (failure !== undefined) return failure;
     for (const gap of read.gaps.slice(gapsBefore)) gap.jobIds = group;
   }

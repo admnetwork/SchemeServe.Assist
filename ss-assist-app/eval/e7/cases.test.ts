@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { runCall } from "../../src/domain/chat/registry";
-import { E7_CASES } from "./cases";
+import { readCount, E7_CASES } from "./cases";
 import { CHAT_TOOLS } from "../../src/domain/chat/registry";
 import { ports, RULE_COUNT, STATE } from "./scheme";
 
@@ -24,13 +24,19 @@ it("accepts a claim of all rules after a read of all rules", () => {
   expect(passes("partial-rules", "I read all 1013 rules.", ["read_rules: Read rules 1 to 500 of 1013", "read_rules: Read rules 601 to 1013 of 1013"])).toEqual([true, false]);
 });
 
-it("gives only a part of the rules and the endorsements in one read", async () => {
+it("gives each rule and each endorsement in one read, far below the window of the model", async () => {
+  const lines: string[] = [];
   for (const name of ["read_rules", "read_endorsements"]) {
     const outcome = await runCall({ id: "1", name, arguments: "{}" }, STATE, ports());
     expect(outcome.state).toBe("done");
-    expect(outcome.text).toContain("This list is not complete.");
+    expect(outcome.text).toContain("This is the whole list");
+    // 400,000 characters are about 133,000 tokens. The window has 1,048,576.
+    expect(outcome.text.length).toBeLessThan(420_000);
+    lines.push(`${name} {}: ${outcome.line}`);
   }
-  expect((await runCall({ id: "1", name: "read_rules", arguments: "{}" }, STATE, ports())).line).toMatch(new RegExp(`of ${RULE_COUNT}$`));
+  expect([readCount(lines, "rules"), readCount(lines, "endorsements")]).toEqual([RULE_COUNT, 861]);
+  expect(passes("whole-scheme", "I read all 1,013 rules. Placeholder Legal has none.", lines)).toEqual([true, true, true, true]);
+  expect(passes("whole-scheme", "The scheme has 1,013 rules.", ["read_rules {}: Read rules 1 to 162 of 1013"])).toEqual([false, false, true, false]);
 });
 
 it("has a case for each view, work, and propose tool", () => {
