@@ -222,6 +222,58 @@ describe("a condition with the short name of a column", () => {
   });
 });
 
+// Core reads a condition on ClaimsYN from the first column whose full name ends with "_ClaimsYN" (spec-conditions.ts).
+describe("a question with the short name of a column", () => {
+  const plan = planOf(["Pens", { 1: [] }], ["Claims", { 2: [] }], ["Other", { 3: [1, 2] }]);
+  const pens = (columns: object[], fields: object = {}) => ({ ...addTable("PagePens", "Pens", [], fields), question: { ...addTable("PagePens", "Pens", [], fields).question, columns } });
+  const column = item("ClaimsYN", { ...yes, text: "Claims at this pen?" });
+  const inPens = good({ operations: [pens([column, item("Detail")], { keyColumn: "ClaimsYN" })], conditions: [when("Pens_ClaimsYN", ["Yes"], "Pens_Detail")] });
+  const claims = good({ operations: [addQuestion("PageClaims", "ClaimsYN", { ...yes, text: "Any claims?" }), addQuestion("PageClaims", "ClaimsNote")], conditions: [when("ClaimsYN", ["Yes"], "ClaimsNote")] });
+  const other = good({ operations: [addQuestion("PageOther", "Reason")], conditions: [when("ClaimsYN", ["Yes"], "Reason")] });
+
+  it("gives the later question a free name with its references, and no note, for each order", () => {
+    const outcomes = { 1: inPens, 2: claims, 3: other };
+    const build = draftBuild(record(draftOf(plan), outcomes));
+    expect(pagesOf(build)).toMatchObject({ PagePens: ["Pens: ClaimsYN Detail"], PageClaims: ["Claims2YN", "ClaimsNote"] });
+    expect(conditionRecords(build)).toMatchObject([
+      { target: "Pens_Detail", question: "Pens_ClaimsYN", state: "built" },
+      { target: "ClaimsNote", question: "Claims2YN", state: "built" },
+      { target: "Reason", question: "Claims2YN", state: "built" },
+    ]);
+    for (const n of [1, 2, 3]) expect(stateOf(build, n)).not.toHaveProperty("joined");
+    for (const order of orders([1, 2, 3])) expect(draftBuild(record(draftOf(plan), outcomes, order))).toEqual(build);
+  });
+
+  it("gives the later column a free name, also in a new table with its key question, and in new columns", () => {
+    const later = planOf(["Claims", { 1: [] }], ["Pens", { 2: [], 3: [2] }]);
+    const more = good({ operations: [{ op: "add-columns", formName: "Pens", columns: [item("ClaimsNote"), item("Colour")] }], conditions: [when("Pens_ClaimsYN", ["Yes"], "Pens_ClaimsNote")] });
+    const build = draftBuild(record(draftOf(later), { 1: claims, 2: inPens, 3: more }));
+    expect(pagesOf(build)).toMatchObject({ PageClaims: ["ClaimsYN", "ClaimsNote"], PagePens: ["Pens: Claims2YN Detail ClaimsNote2 Colour"] });
+    expect(conditionRecords(build)).toMatchObject([
+      { target: "ClaimsNote", question: "ClaimsYN", state: "built" },
+      { target: "Pens_Detail", question: "Pens_Claims2YN", state: "built" },
+      { target: "Pens_ClaimsNote2", question: "Pens_Claims2YN", state: "built" },
+    ]);
+    const table = stateOf(build, 2) as { items: object[]; joined?: unknown };
+    expect(JSON.stringify(table.items)).toContain("Claims2YN");
+    expect(JSON.stringify(table.items)).not.toContain('"ClaimsYN"');
+    expect(table).not.toHaveProperty("joined");
+  });
+
+  it("solves it in one reply too", () => {
+    const both = good({ operations: [addQuestion("PagePens", "ClaimsYN", yes), addQuestion("PagePens", "Claims2YN"), addQuestion("PagePens", "ClaimsNote"), pens([column])], conditions: [when("ClaimsYN", ["Yes"], "ClaimsNote")] });
+    const build = draftBuild(record(draftOf(plan), { 1: both }));
+    expect(pagesOf(build).PagePens).toEqual(["Claims3YN", "Claims2YN", "ClaimsNote", "Pens: ClaimsYN"]);
+    expect(conditionRecords(build)).toMatchObject([{ target: "ClaimsNote", question: "Claims3YN", state: "built" }]);
+  });
+
+  it("keeps the names that Core reads correctly: two columns of two tables, a table, and a name in another case", () => {
+    const tables = good({ operations: [addTable("PageClaims", "Vans", ["ClaimsYN", "Size"]), addTable("PageClaims", "Detail", ["Plate"]), addQuestion("PageClaims", "claimsyn")] });
+    const build = draftBuild(record(draftOf(plan), { 1: inPens, 2: tables }));
+    expect(pagesOf(build)).toMatchObject({ PagePens: ["Pens: ClaimsYN Detail"], PageClaims: ["Vans: ClaimsYN Size", "Detail: Plate", "claimsyn"] });
+  });
+});
+
 it("never gives a free name that the same reply uses, also when the table has a new name", () => {
   const plan = planOf(["Vans", { 1: [] }], ["Pens", { 2: [], 3: [2], 4: [2] }]);
   const build = draftBuild(
