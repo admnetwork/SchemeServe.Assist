@@ -6,7 +6,7 @@
 //   --runs <n>        Runs of each document. Default 3, because the worst of three runs counts (docs/model-quality.md).
 //   --only <names>    Document names with commas between them: presentation, notes, instruction, fleet.
 //   --part-chars <n>  The most characters of one part, from 2000, or none for the whole document in one part. The default is
-//                     the size of the product. The runs before 2026-12-24 have 8000.
+//                     the size of the product, 8000.
 //   --base <url>      The eval Worker on localhost. Default http://localhost:8790.
 //
 // The folder gets results.jsonl (one line for each document and run) and summary.json (the counts by kind for each run).

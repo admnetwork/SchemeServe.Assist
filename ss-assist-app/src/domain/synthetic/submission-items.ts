@@ -43,9 +43,9 @@ export type SubmissionPlan = {
   withheld: string[];
 };
 
-// The most answers of one section. No number is set: the 20 came from the time limit of a call that does not stream, and Nic
-// reversed each choice from that limit on 2026-12-24. A number here must come from a measure (pnpm eval:submission
-// --section-items). A section for each page has a reason of its own: the sections run at the same time, and code proves each
+// The most answers of one section. No number is set. Measured on 2026-12-25 (docs/model-results.md, pnpm eval:submission
+// --section-items): one section for each page costs about half as much as sections of 20, and it leaves out no answer. A
+// section for each page has a reason of its own: the sections run at the same time, and code proves each
 // section alone. The rows of one table stay together, so a long table gives a larger section than the number.
 export const MAX_SECTION_ITEMS = Number.POSITIVE_INFINITY;
 

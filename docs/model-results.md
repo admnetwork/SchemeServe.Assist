@@ -47,6 +47,7 @@ timestamp: 2026-12-25T00:00:00Z
 - [E3 with a clean copy (slice 13 Task 44): 2026-12-24](#e3-with-a-clean-copy-slice-13-task-44-2026-12-24)
 - [Streaming removes the time limit: 2026-12-24](#streaming-removes-the-time-limit-2026-12-24)
 - [E3, the size of a unit and the effort: 2026-12-25](#e3-the-size-of-a-unit-and-the-effort-2026-12-25)
+- [The other sizes from the time limit: 2026-12-25](#the-other-sizes-from-the-time-limit-2026-12-25)
 
 ## How to read this page
 
@@ -1467,7 +1468,7 @@ The set is `pnpm eval:personal`, on commit 09881b54, with GLM 5.3 at its default
 - The two missed values are "Ms Vane" and "mr t. okonjo". The model gave the name, and only the title was not in the quote. Code now adds a title that stands directly before the name.
 - 39 of the wrong values are labels of rows, such as "Driver 22". The prompt now says that such a label is no reference. The other two are "Financial Conduct Authority" and "214". The prompt still asks for a text in doubt, because a miss is worse than a wrong value.
 - The notes are a short text and had the slowest call. Each part of the fleet is longer and took less time. So this run gives no sign that a shorter part is faster.
-- Note of 2026-12-24: the parts of these runs had at most 8,000 characters. That size came from the time limit, so Nic reversed it. The next measure compares the sizes by the number of missed names.
+- Note of 2026-12-24: the parts of these runs had at most 8,000 characters. That size came from the time limit. [The measure of 2026-12-25](#the-other-sizes-from-the-time-limit-2026-12-25) gives a reason of its own for it.
 - The limit of Workers AI is about 235 s. A call that hits it gets one more call. After that, the page shows the part as not checked, and the person can send it again. The effort is a decision of Nic.
 - This run does not have the two changes. The next runs on the final commit show their effect.
 
@@ -1692,3 +1693,34 @@ No call failed, no call got a 429, and no reply reached the output limit. The th
 - The wait is an estimate. Code works it out from the duration of each call, with the order and the parallel calls of the browser.
 
 The folders in `inputs/eval-runs/` are `2026-12-24-e3-stream-high-1` to `-3`, `2026-12-25-e3-high-120-1` to `-3`, `2026-12-25-e3-high-none-1` to `-3`, and `2026-12-25-e3-max-40-1`. Each one has its score in a folder with `-scored` at the end.
+
+## The other sizes from the time limit: 2026-12-25
+
+These runs measure the other choices that first came from the time limit. Each document is made up. Each call streams, on GLM 5.3 at its default effort. The costs have all input at the full rate.
+
+**The search of personal data, `pnpm eval:personal`.** Only the fleet document is longer than 8,000 characters, so only this document can show a difference. It has 184 personal values.
+
+| Most characters of a part | Runs | Missed | Wrong, in each run | Wait, mean | Wait, longest | Cost, mean |
+|---|---|---|---|---|---|---|
+| 8,000 (three parts) | 6 | 0 | 1, 1, 1, 1, 1, 1 | 54 s | 79 s | $0.121 |
+| No limit (one part) | 6 | 0 | 1, 1, 0, 1, 1, 1 | 112 s | 162 s | $0.111 |
+
+- The parts stay at 8,000 characters. A person waits half as long, for about 9% more cost, and a failed part does not lose the other parts.
+- The wrong value is "fleet manager" each time.
+- The three short documents ran three times with parts of 8,000, which is one part for each. They had 0 missed values, and 0 or 1 wrong value in each run. The longest wait was 106 s.
+
+**The made-up presentation, `pnpm eval:submission`.** The set is `long`, with 48 answers. Each size has three runs of the tidy style and three of the untidy style.
+
+| Most answers in a section | Passed | Answers left out | Wait, mean | Wait, longest | Cost, mean |
+|---|---|---|---|---|---|
+| 20 | 5 of 6 | 0 | 121 s | 243 s | $0.204 |
+| No limit (one section for each page) | 4 of 6 | 0 | 148 s | 253 s | $0.114 |
+
+- A section has no limit. It costs about half as much. The wait is about 20% longer.
+- The three failed documents are in the untidy style. The model put a number before each entry of its list, and the proof refuses a number that no answer gives. This occurs at both sizes, so the size is not the cause. No answer was wrong.
+
+**The read of a scanned page, `pnpm eval:vision`.** The stop after 240 s is gone. One page took 12.1 s, and Assist read it.
+
+**Limits of the test:** six documents for each size is a small number. One case that fails changes the count of passes by a sixth. The runs of the sizes were at different times, so the load of the platform can be a part of the difference in the wait.
+
+The folders in `inputs/eval-runs/` are `2026-12-25-personal-8000`, `2026-12-25-personal-fleet-none-1` and `-2`, `2026-12-25-personal-fleet-8000-2`, `2026-12-25-sections-20`, `2026-12-25-sections-none`, and `2026-12-25-vision`.

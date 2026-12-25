@@ -22,12 +22,10 @@ export type PersonalValue = { kind: PersonalKind; by: "code" | "model"; text: st
 // One part of the document for one call. The lines count from 1.
 export type DocumentPart = { number: number; start: number; end: number; fromLine: number; toLine: number };
 
-// The most characters of one part. No number is set: the 8,000 came from the time limit of a call that does not stream, and
-// Nic reversed each choice from that limit on 2026-12-24. A number here must come from a measure of the missed names, because a
-// missed name goes out in the clean copy (pnpm eval:personal --part-chars). The measure sets the size.
-// With no number, a document has one part, so a failed call leaves the whole document not checked. Smaller parts run at the same
-// time, and a failed part does not lose the other parts. The size must be more than 4 times OVERLAP_CHARS.
-export const PART_CHARS = Number.POSITIVE_INFINITY;
+// The most characters of one part. Measured on 2026-12-25 (docs/model-results.md, pnpm eval:personal --part-chars): parts of
+// 8,000 and the whole document in one part both missed no name, and with parts a person waits half as long, because the parts
+// run at the same time. A failed part also does not lose the other parts. The size must be more than 4 times OVERLAP_CHARS.
+export const PART_CHARS = 8000;
 // Two parts share this many characters or more, so that a name or an address at the edge is whole in one of them.
 export const OVERLAP_CHARS = 400;
 
