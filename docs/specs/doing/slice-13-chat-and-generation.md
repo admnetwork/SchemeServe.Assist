@@ -385,8 +385,8 @@ Before the first message, Assist asks the person to choose. Neither choice is pr
 
 | Choice | What the model gets |
 |---|---|
-| Use real data | The text and the answers as they are |
-| Hide personal data | Labels in place of personal data, such as `[Client name 1]` |
+| Use real data | The text, the answers, and the lookup rows as they are |
+| Hide personal data | Labels in place of personal data, such as `[Client name 1]`. The chat gets no lookup rows |
 
 1. The browser keeps the choice, because it is a setting. The composer always shows it, and the person can change it at any time. The question closes at the pick, and one line below the message box names the choice (Nic, 2026-12-24).
 2. The known values are the names, addresses, emails, phone numbers, and dates of birth of the open case and client. Code finds them by the reserved name and the control type of the answer.
@@ -411,6 +411,24 @@ These statements on Cloudflare are from 2026-12-24. The two pages in [Facts](#fa
 If the calls go through AI Gateway later, its logs and its cache must be off. If they are on, this text is false.
 
 The rule of slice 5 stays: dev takes synthetic submissions only.
+
+### The rows of a lookup
+
+The rows of a lookup follow the same choice (Nic, 2026-12-24, Task 49). No choice counts as "Hide personal data" here.
+
+| Place | Use real data | Hide personal data, or no choice |
+|---|---|---|
+| The chat, `read_lookups` | The columns and the rows | The names and the forms of the columns, the number of rows, and made-up rows. The text says that they are made up |
+| The chat, `search_scheme` | It searches the names, the columns, and the rows | It searches the names and the columns only, and says so. A hit in a row would tell the model that a cell has the text |
+| The mapping, a list of more than 255 options | A value that matches no option goes to the model with the full list | No row goes out. The person finds the option |
+| The mapping, a list of 255 options or fewer | The options go to the model | The options go to the model, because it must choose one of them |
+
+- The last row is open. Nic decides if a short list must also stay out of the mapping with "Hide personal data".
+- The model gives a suggestion with a reason. Code accepts it only when it is an option of the list. It is no answer before the person accepts it.
+- The call has the values, the text of their questions, and the options only. It streams, and it has no effort and no token limit.
+- A list that does not fit in one call goes in parts. If the parts give different options, one last call has only those options. The row says how many parts there were, and how many gave no answer.
+- A made-up cell is never a cell of the lookup. Code reads each row to check this.
+- A page with no chat has no choice, so no row of a long list goes out there.
 
 ## The injection boundary
 

@@ -122,6 +122,11 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - A run of the original text reads the data choice before each request. After a change to "Hide personal data", also in another tab, it sends nothing more.
 - Code puts the real values back in the browser (`src/domain/privacy/restore.ts`). An answer that is not sure has no value and stays open.
 - Code also searches each answer that Assist adds for each made-up value. A match blocks the write. The search does not find a value that is also a word of the original text. It does not find a value with fewer than 3 characters or fewer than 6 digits. Only the restore step can stop a value that the model worked out, such as an age.
+- The rows of a lookup follow the data choice (slice 13 Task 49). With "Hide personal data", and with no choice, `read_lookups` gives the names and the forms of the columns, the number of rows, and made-up rows. Code checks each made-up cell against each cell of the lookup (`src/domain/chat/tools/made-up-rows.ts`). `search_scheme` then does not search the rows, because a hit tells the model that a cell has the text.
+- With "Use real data", the result of `read_lookups` leaves the conversation after a change to "Hide personal data". An earlier reply of the model can still name a row.
+- The `match-options` task of the act route gives the model the full list of a question, and the values that match no option of it. The browser reads the choice before each call, and sends none without "Use real data". The route refuses a body with another key.
+- An option is data. An instruction in a row can at most give a wrong suggestion. Code accepts only an option of the list, and the person must accept it. No storage, log, or usage event holds a row or a value. Tests put a marker in each row and find none (`src/ui/ingest/list-suggestions.test.tsx`, `src/ui/chat/chat-lookups.test.tsx`).
+- Known limit: the mapping sends the options of a list of 255 or fewer with each choice, and "More on personal data" says so.
 - The browser keeps the data choice with the environment, the account id, and the user id. It keeps no name and no email. Another user must choose again.
 - A failure line of the sink holds four keys: the service, the code, and two ids. It holds no payload, token, or error text.
 - The usage page keeps no body, header, or query string of a Core record.

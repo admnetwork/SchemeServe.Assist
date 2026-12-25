@@ -1233,17 +1233,17 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** With "Use real data", a value that matches no option of a long list gets one more model call with the full list. "Chippy" can then find "Fish and chip shop". With "Hide personal data", no lookup row goes to the model, in the mapping and in the chat.
 
 **Acceptance criteria:**
-- [ ] With "Use real data", one streamed call gets the full list and only the values with no match. Code accepts a reply only when it is an option of the list.
-- [ ] The person sees the option as a suggestion with its reason. It is never an answer before the person accepts it.
-- [ ] With "Hide personal data", no request holds a lookup row. The person finds the option, as today. Made-up rows cannot help here, because the answer must be a real option.
-- [ ] With "Hide personal data", `read_lookups` gives the names of the columns, the number of rows, and made-up rows of the same form. The text says that they are made up.
-- [ ] With no choice yet, no row goes to the model.
-- [ ] The text of the data choice names the lookup rows.
-- [ ] A list that does not fit the model window goes in parts, and the view says so. Code never cuts it silently.
-- [ ] An evaluation counts the right suggestions, the wrong suggestions, the waiting time, and the cost.
+- [x] With "Use real data", one streamed call gets the full list and only the values with no match. Code accepts a reply only when it is an option of the list.
+- [x] The person sees the option as a suggestion with its reason. It is never an answer before the person accepts it.
+- [ ] With "Hide personal data", no request holds a lookup row. The person finds the option, as today. Made-up rows cannot help here, because the answer must be a real option. Open: it is true for the chat and for a list of more than 255 options. The mapping still sends the options of a shorter list, because the model must choose one of them. Nic decides.
+- [x] With "Hide personal data", `read_lookups` gives the names of the columns, the number of rows, and made-up rows of the same form. The text says that they are made up.
+- [ ] With no choice yet, no row goes to the model. Open for the same reason, for a list of 255 options or fewer.
+- [x] The text of the data choice names the lookup rows.
+- [x] A list that does not fit the model window goes in parts, and the view says so. Code never cuts it silently.
+- [ ] An evaluation counts the right suggestions, the wrong suggestions, the waiting time, and the cost. `pnpm eval:options` exists, and tests with a fake model prove its counts. No run on the model exists yet.
 
 **Verification:**
-- [ ] Tests with the fake AI for both choices and for no choice.
+- [x] Tests with the fake AI for both choices and for no choice.
 - [ ] Manual check: Nic maps a submission with a trade that is not in the words of the list.
 - [ ] `pnpm test` and `pnpm build` pass.
 
