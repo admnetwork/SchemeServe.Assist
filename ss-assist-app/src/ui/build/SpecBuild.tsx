@@ -63,6 +63,7 @@ export const SPEC_BUILD_TEXT = {
   specification: "from the specification",
   suggestion: "suggestion of Assist",
   givenOptions: "(you gave these options)",
+  refusedOptions: (question: string, options: readonly string[]) => `This section also gives the ${options.length === 1 ? "answer" : "answers"} ${options.join(", ")} for "${question}". You gave the options of that list, so Assist did not add ${options.length === 1 ? "it" : "them"}.`,
   addedOptions: "Options that a section added to a question of an earlier section or of the base question set",
   otherPages: "Items that are not on the page of the plan",
   notInBase: "Pages of the reference scheme that its bundle does not hold, so they are not in the base",
@@ -81,7 +82,7 @@ export const SPEC_BUILD_TEXT = {
   onPage: (count: number) => (count === 0 ? "The specification gave no question to this page." : `The specification gave ${plural(count, "question", "questions")} to this page.`),
   acceptedOnPage: (count: number) => (count === 0 ? "" : ` You accepted ${plural(count, "suggested question", "suggested questions")} for this page.`),
   accepted: "Questions that you accepted",
-  acceptedFor: (text: string, title: string, rule: string) => `"${text}" is in the build because you accepted it. The section "${title}" needs the answer. The rule: "${rule}"`,
+  acceptedFor: (text: string, title: string, rule: string) => `"${text}" is in the build because you accepted it. The section "${title}" needs the answer. From the specification: "${rule}"`,
   baseFails: "The reference scheme does not pass these checks. They block the import of the build. Correct the scheme and export it again, or remove the reference.",
   referenceLead:
     "Load the bundle of a scheme that Assist exported. The build then starts from its whole question set, with each page, question, trigger, and risk group of the bundle. It copies no rule, endorsement, document, or rating. SchemeServe starts a charge with no source column with a cover of 0, so the new scheme needs its own rating. The build also uses its category, insurers, and settings. The model gets the page titles and the form names. A change of the reference removes the plan and each built section, so load it first.",
@@ -403,6 +404,12 @@ function SectionRow({ section, state, set, withOptions, openConditions, running,
           <AssistSays text={state.notBuilt} />
         </>
       )}
+      {!running &&
+        refusedTexts(state).map((text) => (
+          <p key={text} className="compare__note">
+            {text}
+          </p>
+        ))}
       {openConditions.map((record) => (
         <p key={record.id} className="compare__note">
           {recordText(record)}
@@ -438,6 +445,12 @@ function SectionRow({ section, state, set, withOptions, openConditions, running,
       )}
     </li>
   );
+}
+
+// The answers that Assist did not add to a list whose options the person gave, in one text for each question.
+function refusedTexts(state: SectionState): string[] {
+  const refused = "refused" in state ? (state.refused ?? []) : [];
+  return [...new Set(refused.map(({ question }) => question))].map((question) => SPEC_BUILD_TEXT.refusedOptions(question, refused.filter((one) => one.question === question).map(({ option }) => option)));
 }
 
 function failureTexts(failure: SectionFailure): string[] {

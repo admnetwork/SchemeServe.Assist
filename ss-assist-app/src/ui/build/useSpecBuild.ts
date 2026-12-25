@@ -3,6 +3,7 @@ import type { FetchLike } from "../../client/auth";
 import { newSchemeSet } from "../../domain/build/new-scheme-set";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
 import { recordSection, startBuild, type SectionOutcome, type SectionState, type SpecBuild } from "../../domain/build/spec-build";
+import { compareBuild } from "../../domain/build/spec-compare";
 import { specChecklist, type Checklist } from "../../domain/build/spec-checklist";
 import type { NotKept } from "../../domain/build/spec-correct";
 import { MAX_FAILED_CALLS, addOptions, canCorrect, correctionInputOf, recordCorrection, roundPlace, startCorrections, type CorrectionOutcome, type CorrectionState } from "../../domain/build/spec-correct-loop";
@@ -181,7 +182,7 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
           const { outcome, ended } = await sectionCall(send, signal, section, build);
           if (signal.aborted) return;
           onCall?.("failure" in outcome);
-          build = record(build, sectionId, outcome);
+          build = record(build, sectionId, outcome, latest.current.corrections);
           isNew ||= build.pages.some(({ sections }) => sections.some((state) => state.sectionId === sectionId && (state.state === "built" || state.state === "not-built")));
           const next = build;
           change((old) => ({ ...old, build: next }));
@@ -280,7 +281,9 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
   }, []);
 
   const { plan, build, leftOut, suggest: suggested, corrections, work } = state;
-  const result = useMemo(() => (source === undefined || plan === undefined || build === undefined ? undefined : specResult({ sections: source.read.sections, plan, build, leftOut, accepted: acceptedOf(suggested) })), [source, plan, build, leftOut, suggested]);
+  // The form for the options is on the page only for a list that the compare found.
+  const canGiveOptions = useMemo(() => corrections !== undefined && compareBuild(corrections.checklist, corrections.build).some(({ faults }) => faults.some(({ kind }) => kind === "no-options")), [corrections]);
+  const result = useMemo(() => (source === undefined || plan === undefined || build === undefined ? undefined : specResult({ sections: source.read.sections, plan, build, leftOut, accepted: acceptedOf(suggested), canGiveOptions })), [source, plan, build, leftOut, suggested, canGiveOptions]);
   const canSuggestAgain = useMemo(() => build !== undefined && hasBuilt(build) && needsSuggestions(suggested, build.set), [build, suggested]);
   const canCorrectAgain = useMemo(() => corrections !== undefined && canCorrect(corrections), [corrections]);
   return { ...state, base, result, makePlan, confirm, goOn, canGoOn: work === undefined && isOpen(state), correctAgain, canCorrectAgain: work === undefined && canCorrectAgain, addOptions: giveOptions, suggestAgain, canSuggestAgain: work === undefined && canSuggestAgain, accept, undo, runAgain, stop, leaveOut };
@@ -328,9 +331,9 @@ function recordCorrected(state: CorrectionState, outcome: CorrectionOutcome, dur
 }
 
 // A fault of the apply code fails the section. It must not end the run with no word to the person.
-function record(build: SpecBuild, sectionId: string, outcome: SectionOutcome): SpecBuild {
+function record(build: SpecBuild, sectionId: string, outcome: SectionOutcome, corrections: CorrectionState | undefined): SpecBuild {
   try {
-    return recordSection(build, sectionId, outcome);
+    return recordSection(build, sectionId, outcome, { given: new Set(corrections?.given.map(({ name }) => name)) });
   } catch {
     return recordSection(build, sectionId, { failure: { kind: "call-failed", error: "fault", message: "Assist has a fault: it could not apply the reply of the model." } });
   }

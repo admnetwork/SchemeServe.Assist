@@ -1,5 +1,5 @@
 import { useId, useMemo, useRef, useState, type FormEvent } from "react";
-import { compareBuild, type SectionComparison, type Unsure } from "../../domain/build/spec-compare";
+import { compareBuild, matchesOf, unlistedAnswers, type SectionComparison, type Unsure } from "../../domain/build/spec-compare";
 import { faultId, type CorrectionChange, type FieldView, type NotKept, type Refused } from "../../domain/build/spec-correct";
 import { MAX_ROUNDS, openFaults, type CorrectionState, type OpenCause } from "../../domain/build/spec-correct-loop";
 import { withoutNames } from "../../domain/build/spec-fault-words";
@@ -7,7 +7,9 @@ import { readOptions, type OptionProblem } from "../../domain/build/spec-given-o
 import type { PlaceDoubt, PlaceMove } from "../../domain/build/spec-place";
 import type { RequiredChange } from "../../domain/build/spec-required";
 import type { SpecSection } from "../../domain/build/spec-sections";
+import { MAX_OPTION_CHARS } from "../../domain/build/spec-texts";
 import type { ApplyProblem } from "../../domain/change/apply";
+import type { QuestionSet } from "../../domain/question-set/types";
 import { problemText } from "../change-problems";
 import { AssistSays } from "../SchemeEditParts";
 import { plural } from "../text";
@@ -40,9 +42,11 @@ export const CORRECTION_TEXT = {
   } satisfies Record<OpenCause, string>,
   oldReason: "The model gave the next reason before a question of the build changed, so it can be out of date.",
   again: "Try again to correct the faults",
-  optionsLabel: (question: string) => `Options of "${question}", one on each line`,
+  unlisted: "The specification does not list these answers. Check them.",
+  // place is empty when no other list has the same text.
+  optionsLabel: (question: string, place = "") => `Options of "${question}"${place}, one on each line`,
   addOptions: "Add the options",
-  optionProblem: (problem: OptionProblem): string => (problem.kind === "empty" ? "Type one option or more." : problem.kind === "repeated" ? `"${problem.option}" is there two times. Remove one of them.` : `"${problem.option}" is not an answer. Remove it.`),
+  optionProblem: (problem: OptionProblem): string => (problem.kind === "empty" ? "Type one option or more." : problem.kind === "repeated" ? `"${problem.option}" is there two times. Remove one of them.` : problem.kind === "long" ? `An option can have at most ${MAX_OPTION_CHARS} characters. Make this one shorter: "${problem.option}".` : `"${problem.option}" is not an answer. Remove it.`),
   optionsAdded: (question: string, count: number) => `You added ${plural(count, "option", "options")} to "${question}".`,
   given: "Options that you gave",
   givenLead: "These options come from you, not from the specification. Assist does not change them. Assist loses them when you load another file or reference, or reload this page.",
@@ -72,6 +76,12 @@ const TYPE_WORDS: Readonly<Record<string, string>> = {
 };
 export const typeWords = (type: string) => TYPE_WORDS[type] ?? `the type ${type}`;
 const answersOf = ({ options }: FieldView) => (options.length === 0 ? "no answers to choose" : `the answers ${options.join(", ")}`);
+
+// The answers that a correction gave to a question.
+function newAnswers(change: CorrectionChange): string[] {
+  if (change.kind === "added") return change.after.options;
+  return change.kind === "changed" ? change.after.options.filter((option) => !change.before.options.includes(option)) : [];
+}
 
 function changeText(change: CorrectionChange): string {
   switch (change.kind) {
@@ -215,11 +225,14 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
   );
   const titleOf = (sectionId: string) => sections.find((section) => section.id === sectionId)?.title ?? sectionId;
   const from = (sectionId: string) => ` Section "${titleOf(sectionId)}".`;
+  const items = useMemo(() => new Map(matchesOf(checklist, build).map(({ item, built }) => [built.name, item])), [checklist, build]);
+  const hasUnlisted = (change: CorrectionState["changes"][number]) => unlistedAnswers(newAnswers(change), items.get(change.name), sections.find((section) => section.id === change.sectionId)?.text ?? "").length > 0;
   const unsure = compared.flatMap(({ sectionId, unsure: list }) => list.map((item) => unsureText(item) + from(sectionId)));
   const notChecked = compared.flatMap(({ sectionId, notChecked: list }) => list.map(({ name, text }) => `"${texts.get(name) ?? ""}": ${text === "" ? "the specification gives no clear words" : text}${from(sectionId)}`));
-  const changed = [...moves.map((move) => placeText(move) + from(move.sectionId)), ...required.map((change) => requiredText(change) + from(change.sectionId)), ...changes.map((change) => changeText(change) + from(change.sectionId))];
+  const changed = [...moves.map((move) => placeText(move) + from(move.sectionId)), ...required.map((change) => requiredText(change) + from(change.sectionId)), ...changes.map((change) => changeText(change) + (hasUnlisted(change) ? ` ${CORRECTION_TEXT.unlisted}` : "") + from(change.sectionId))];
   const notUsed = problems.map(({ sectionId, notKept, refused }) => `Section "${titleOf(sectionId)}": ${notUsedTexts(notKept, refused, texts).join(" ")}`);
   const emptyLists = new Map(compared.flatMap(({ faults }) => faults.flatMap((fault) => (fault.kind === "no-options" ? [[faultId(fault), fault] as const] : []))));
+  const places = listPlaces([...emptyLists.values()], build.set);
   const states = new Map(compared.map(({ sectionId, state }) => [sectionId, state]));
   const unchecked = sections.flatMap(({ id: sectionId, title }) => uncheckedText(title, states.get(sectionId) ?? "missing") ?? []);
   return (
@@ -242,7 +255,7 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
                 {cause !== null && corrections.next === null && <p className="compare__note">{CORRECTION_TEXT.causes[cause]}</p>}
                 {cause !== null && reason !== null && <p className="compare__note">{CORRECTION_TEXT.oldReason}</p>}
                 {reason !== null && <AssistSays text={withoutNames(reason, texts, true)} />}
-                {emptyLists.has(faultKey) && <OptionsForm fault={emptyLists.get(faultKey)!} off={off} texts={texts} onAdd={onAddOptions} />}
+                {emptyLists.has(faultKey) && <OptionsForm fault={emptyLists.get(faultKey)!} place={places.get(emptyLists.get(faultKey)!.name)} off={off} texts={texts} onAdd={onAddOptions} />}
               </li>
             ))}
           </ul>
@@ -274,8 +287,30 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
   );
 }
 
+// Where each list is, for the lists with the same text: the page or the table, and a number when these are also the same.
+function listPlaces(lists: readonly { name: string; text: string }[], set: QuestionSet): Map<string, string> {
+  const placeOf = (name: string) => {
+    for (const { pageTitle, questions } of set.questionPages) {
+      for (const { formName, text, columns } of questions) {
+        if (formName === name) return ` on the page "${pageTitle ?? ""}"`;
+        if (columns.some((column) => `${formName ?? ""}_${column.formName ?? ""}` === name)) return ` in the table "${text ?? ""}"`;
+      }
+    }
+    return "";
+  };
+  const all = lists.map(({ name, text }) => ({ name, text, place: placeOf(name) }));
+  return new Map(
+    all.flatMap(({ name, text, place }) => {
+      const same = all.filter((one) => one.text === text);
+      if (same.length === 1) return [];
+      const here = same.filter((one) => one.place === place);
+      return [[name, here.length === 1 ? place : `${place} (${here.findIndex((one) => one.name === name) + 1} of ${here.length})`] as const];
+    }),
+  );
+}
+
 // The options of a list that has none. The text stays when it has a problem.
-function OptionsForm({ fault: { name, text }, off, texts, onAdd }: { fault: { name: string; text: string }; off: boolean; texts: ReadonlyMap<string, string>; onAdd: AddOptions }) {
+function OptionsForm({ fault: { name, text }, place = "", off, texts, onAdd }: { fault: { name: string; text: string }; place: string | undefined; off: boolean; texts: ReadonlyMap<string, string>; onAdd: AddOptions }) {
   const id = useId();
   const field = useRef<HTMLTextAreaElement>(null);
   const [value, setValue] = useState("");
@@ -291,7 +326,7 @@ function OptionsForm({ fault: { name, text }, off, texts, onAdd }: { fault: { na
   return (
     <form className="options-form" onSubmit={submit}>
       <label className="field__label" htmlFor={id}>
-        {CORRECTION_TEXT.optionsLabel(text)}
+        {CORRECTION_TEXT.optionsLabel(text, place)}
       </label>
       <textarea
         id={id}
@@ -312,7 +347,7 @@ function OptionsForm({ fault: { name, text }, off, texts, onAdd }: { fault: { na
           {problem}
         </span>
       )}
-      <button type="submit" className="small-button" disabled={off} aria-label={`${CORRECTION_TEXT.addOptions}: ${text}`}>
+      <button type="submit" className="small-button" disabled={off} aria-label={`${CORRECTION_TEXT.addOptions}: ${text}${place}`}>
         {CORRECTION_TEXT.addOptions}
       </button>
     </form>

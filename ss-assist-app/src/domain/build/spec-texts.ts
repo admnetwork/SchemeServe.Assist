@@ -1,5 +1,9 @@
 // The compare of the texts of a specification with the texts of a build (slice 11 Task 33).
 
+// SchemeServe and the checks of a build name no limit for an answer, so Assist has its own. A longer text is a sentence, not an
+// answer.
+export const MAX_OPTION_CHARS = 200;
+
 // The words of a text in lower case, with one space between them. Punctuation has no effect.
 export function plainWords(text: string): string {
   return text

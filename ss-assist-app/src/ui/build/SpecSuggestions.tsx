@@ -1,14 +1,17 @@
 import { MAX_FAILED_CALLS } from "../../domain/build/spec-correct-loop";
 import { useId, useMemo } from "react";
-import { MAX_OPTION_CHARS, NO_CALL, isCurrent, isLastRun, likeFinder, type DroppedSuggestion, type Suggestion, type SuggestFailure, type SuggestState, type WhyNot, type WithAccepted } from "../../domain/build/spec-suggest";
+import { NO_CALL, isCurrent, isLastRun, likeFinder, type DroppedSuggestion, type Suggestion, type SuggestFailure, type SuggestState, type WhyNot, type WithAccepted } from "../../domain/build/spec-suggest";
+import type { Marked } from "../../domain/build/spec-rule-text";
+import { MAX_OPTION_CHARS } from "../../domain/build/spec-texts";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { AssistSays } from "../SchemeEditParts";
 import { plural } from "../text";
+import { Disclosure } from "./choice-parts";
 import { TextList, typeWords } from "./SpecCorrection";
 
-// The questions that the specification needs but does not ask for (slice 11 Task 34). The person reads the rule and accepts
-// each one, or leaves it. The rule is the text of the specification. The question, its answers, and the reason are words of
+// The questions that the specification needs but does not ask for (slice 11 Task 34). The person reads the text of the
+// specification and accepts each one, or leaves it. The question, its answers, and the reason are words of
 // the model. React shows all of them as text.
 
 const LEAD_END = "The build does not have a question before you accept it. An accepted question is optional, because the specification does not say that it is required. You can make it required in SchemeServe after the import. These points do not block the import.";
@@ -35,6 +38,8 @@ export const SUGGEST_TEXT = {
   old: "The results below are from before the last change of the build.",
   now: "Look for missing questions now",
   again: "Try again to find missing questions",
+  from: (section: string) => `From the specification, section "${section}":`,
+  whole: "the whole section",
   accept: "Accept",
   undo: "Undo",
   accepted: "Accepted",
@@ -48,7 +53,7 @@ export const SUGGEST_TEXT = {
   dropped: (count: number) => `Suggestions that Assist did not use: ${count}`,
   droppedNotes: (count: number) => `Assist did not use ${plural(count, "note", "notes")} about a question that the build does not have.`,
   why: {
-    quote: "The specification does not have the words that the model gave as the rule.",
+    quote: "The specification does not have the words that the model quoted.",
     "short-quote": "One word does not show which rule needs the question.",
     type: "Assist does not add a question with this type of answer.",
     options: "A list needs two or more answers.",
@@ -181,10 +186,18 @@ function placeText({ table }: Suggestion, set: QuestionSet, page: string | null)
   return title ? `at the end of the page "${title}"` : "on the page with the nearest questions";
 }
 
+const MarkedText = ({ text, mark }: Marked) => (
+  <>
+    {text.slice(0, mark.start)}
+    <mark>{text.slice(mark.start, mark.end)}</mark>
+    {text.slice(mark.end)}
+  </>
+);
+
 type RowProps = { suggestion: Suggestion; sectionTitle: string; place: string; isAccepted: boolean; notAdded: WithAccepted["notAdded"][number] | undefined; asked: readonly string[]; near: readonly string[]; off: boolean; onChange: () => void };
 
 // Accept and Undo are one button with two labels, so the focus stays on it.
-function SuggestionRow({ suggestion: { text, quote, mark, type, options, reason }, sectionTitle, place, isAccepted, notAdded, asked, near, off, onChange }: RowProps) {
+function SuggestionRow({ suggestion: { text, quote, mark, whole, type, options, reason }, sectionTitle, place, isAccepted, notAdded, asked, near, off, onChange }: RowProps) {
   const action = isAccepted ? SUGGEST_TEXT.undo : SUGGEST_TEXT.accept;
   const isIn = isAccepted && notAdded === undefined;
   return (
@@ -193,12 +206,17 @@ function SuggestionRow({ suggestion: { text, quote, mark, type, options, reason 
         <span className="mapping-row__name">{text}</span>
         <span className={`mapping-pill mapping-pill--${isIn ? "matched" : "choice"}`}>{isIn ? SUGGEST_TEXT.accepted : SUGGEST_TEXT.open}</span>
       </div>
-      <p className="compare__note">{`The rule, from the section "${sectionTitle}":`}</p>
+      <p className="compare__note">{SUGGEST_TEXT.from(sectionTitle)}</p>
       <blockquote className="evidence-item__quote">
-        {quote.slice(0, mark.start)}
-        <mark>{quote.slice(mark.start, mark.end)}</mark>
-        {quote.slice(mark.end)}
+        <MarkedText text={quote} mark={mark} />
       </blockquote>
+      <Disclosure label={SUGGEST_TEXT.whole} of={text} verb="Read">
+        {() => (
+          <p className="spec-text">
+            <MarkedText {...whole} />
+          </p>
+        )}
+      </Disclosure>
       <AssistSays text={reason} />
       <p className="compare__note">{`Answer: ${typeWords(type)}${options.length === 0 ? "" : ` with ${options.join(", ")}`}. Place: ${place}. The question is optional.`}</p>
       {notAdded === undefined &&

@@ -51,7 +51,7 @@ const canTest = ({ field }: Named) => isNumberControl(field.controlType) || TEST
 // Words of a condition that say nothing about its question.
 const GENERAL = new Set("required shown show only selected yes no applie apply applicable answer question true ticked chosen".split(" "));
 
-const NO_ANSWERS = " Use only answers that the section gives. When it gives no answer, give a reason and do not make one up.";
+const NO_ANSWERS = " Use only answers that the section gives. An answer in a note counts, also when it is the only one: the note \"London by default\" gives the answer \"London\". When the section gives no answer, give a reason and do not make one up.";
 
 export function correctionInput(build: SpecBuild, checklist: Checklist, section: SpecSection, faults: readonly Fault[]): CorrectionInput {
   const fields = namedFields(build.set);

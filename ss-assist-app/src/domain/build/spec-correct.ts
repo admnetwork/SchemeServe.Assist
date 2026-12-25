@@ -572,7 +572,7 @@ function withoutTriggers(set: QuestionSet, targets: ReadonlySet<string>): Questi
 function stateAfter(state: SectionState, items: BuiltItem[], conditions: AskedCondition[], checks: CheckResult[]): SectionState {
   const { sectionId } = state;
   const notBuilt = state.state === "built" ? state.notBuilt : state.state === "not-built" ? state.reason : null;
-  const given = conditions.length === 0 ? {} : { conditions };
+  const given = { ...(conditions.length === 0 ? {} : { conditions }), ...("refused" in state ? { refused: state.refused } : {}) };
   if (items.length === 0 && !conditions.some(({ hasTarget }) => hasTarget)) return { sectionId, state: "not-built", reason: notBuilt ?? REMOVED_ALL, ...given };
   return { sectionId, state: "built", items, ...given, notBuilt, checks };
 }

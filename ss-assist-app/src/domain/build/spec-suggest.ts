@@ -4,12 +4,11 @@ import type { ParseIssue } from "../question-set/parse";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { applyAll, checksOf, newFailures, object, text, type BuildChange } from "./spec-build";
 import { specQuoteFinder } from "./spec-quote";
-import { ruleAround } from "./spec-rule-text";
+import { specOutline, type Marked } from "./spec-rule-text";
 import { isPromptOption } from "./spec-rule-notes";
-import { sectionPaths } from "./spec-section-paths";
-import { headingText, type SpecSection } from "./spec-sections";
+import type { SpecSection } from "./spec-sections";
 import { specParts, type SuggestPart } from "./spec-suggest-parts";
-import { canBeSameWords, contentWords, countWords, hasAllOf, optionKey, plainWords } from "./spec-texts";
+import { MAX_OPTION_CHARS, canBeSameWords, contentWords, countWords, hasAllOf, optionKey, plainWords } from "./spec-texts";
 
 // The questions that a specification needs but does not ask for (slice 11 Task 34). A rating, referral, or decline rule can
 // need an answer that no question gives. Each model call reads one part of the specification (spec-suggest-parts.ts) and the
@@ -139,10 +138,11 @@ export function parseSuggestReply(value: unknown): { ok: true; reply: SuggestRep
   }
 }
 
-// A suggestion that code accepted. quote is the whole rule of the specification (spec-rule-text.ts), mark is the place in it of
-// the words that the model quoted, and sectionId is the section that has them. at is the place of these words in the specification. near has the text of each
+// A suggestion that code accepted. quote is the text of the specification around the words that the model quoted
+// (spec-rule-text.ts), and mark is the place of these words in it. whole has all the text of the section and of what it is
+// under, and sectionId is the section. at is the place of these words in the specification. near has the text of each
 // other suggestion that can ask for the same fact.
-export type Suggestion = { id: string; quote: string; mark: { start: number; end: number }; sectionId: string; text: string; type: string; options: string[]; table: string | null; page: string | null; reason: string; at: number; near: string[] };
+export type Suggestion = { id: string; quote: string; mark: { start: number; end: number }; whole: Marked; sectionId: string; text: string; type: string; options: string[]; table: string | null; page: string | null; reason: string; at: number; near: string[] };
 
 // Why code does not use a suggestion.
 // - quote: the specification does not have the words. short-quote: one word does not name a rule.
@@ -204,7 +204,7 @@ export function likeFinder(set: QuestionSet): (suggestion: Pick<Suggestion, "tex
   };
 }
 
-type FoundQuote = Pick<Suggestion, "quote" | "mark" | "sectionId" | "at"> & { words: string };
+type FoundQuote = Pick<Suggestion, "quote" | "mark" | "whole" | "sectionId" | "at"> & { words: string };
 type Place = { start: number; end: number };
 
 // The first place of the quote in the part that the model read, or else in the specification, with its section, or null. The
@@ -212,7 +212,7 @@ type Place = { start: number; end: number };
 function quoteReader(sections: readonly SpecSection[]): (quote: string, part?: Place) => FoundQuote | null {
   // The sections hold each character of the specification in order.
   const all = sections.map((section) => section.text).join("");
-  const paths = sectionPaths(sections);
+  const outline = specOutline(sections);
   const finders = new Map<string, ReturnType<typeof specQuoteFinder>>();
   const findIn = (from: number, to: number, quote: string) => {
     const key = `${from}:${to}`;
@@ -225,29 +225,12 @@ function quoteReader(sections: readonly SpecSection[]): (quote: string, part?: P
     const place = (part === undefined ? null : findIn(part.start, part.end, quote)) ?? findIn(0, all.length, quote);
     if (place === null) return null;
     const { start, end } = place;
-    // The sections of the quote: one, or more when the quote goes over a heading.
     let after = 0;
-    const own = sections.map((section) => ({ section, from: after, to: (after += section.text.length) })).filter(({ from, to }) => from < end && start < to);
-    const [first] = own;
-    if (first === undefined) return null;
-    // The title of a section can be an item of a list: "Decline if:" and then "2. Dogs that bite" at the start of a line. The
-    // line that introduces the list is then in an earlier section, so the rule comes from the whole specification.
-    const isInTitle = !first.section.text.slice(0, start - first.from).includes("\n");
-    const from = isInTitle ? 0 : first.from;
-    const titles = isInTitle ? [] : own.map(({ section }) => section.title);
-    const rule = ruleAround(all.slice(from, own.at(-1)!.to), titles, { start: start - from, end: end - from });
-    // The titles and the lines above the section, and then its own title. The rule can have some of them already.
-    const above = paths[sections.indexOf(first.section)]!;
-    const shown = new Set(rule.text.split("\n").map(headingText));
-    const path = above.length === 0 ? [] : [...above, first.section.title].filter((line) => !shown.has(headingText(line)));
-    const lead = path.map((line) => `${line}\n`).join("");
-    return { quote: `${lead}${rule.text}`, mark: { start: rule.mark.start + lead.length, end: rule.mark.end + lead.length }, sectionId: first.section.id, at: start, words: all.slice(start, end) };
+    const section = sections.find(({ text: words }) => (after += words.length) > start)!;
+    const { text: around, mark } = outline.around(place);
+    return { quote: around, mark, whole: outline.whole(place), sectionId: section.id, at: start, words: all.slice(start, end) };
   };
 }
-
-// SchemeServe and the other checks of a build name no limit for an answer, so this module has its own. A longer text is a
-// sentence, not an answer.
-export const MAX_OPTION_CHARS = 200;
 
 // The answers of a list, without a prompt such as "- Select -" and without a repeat.
 function answersOf(options: readonly string[]): string[] {
