@@ -1826,13 +1826,13 @@ The readers of Task 19 found faults in the answers of the chat. The commits up t
 - A sentence permitted the model to say that Assist hides personal data. The model then said it often, and one reply did not name the client. The model now gets a label as the value itself, and the text on labels goes out only with hidden data.
 - A note said that `Confirm` writes "the current one". The model read this as the whole proposal. The note now gives the number of the change, and says that each change has its own `Confirm`.
 
-**The last code, 65861b54.** One reply on 0473eb94 said that it opened the quote form, with no call of the tool. Code now finds such a claim and asks the model one time for a new end of the reply. In a short run of 16 cases with three replies each, the quote form opened each time, and no true reply got a correction.
+**The last code, 65861b54.** One reply on 0473eb94 said that it opened the quote form, with no call of the tool. Code now finds such a claim and asks the model one time for a new end of the reply. In a short run of 16 cases with three replies each, the quote form opened each time, and no true reply got a correction. Later, b9f6aac0 permits "I opened the rule" after a read, because it can mean "I read the rule".
 
 **Known limits:**
 
 - The model still makes wrong lists of rules at times. A person must check a list before they use it, and read each letter before it goes out.
 - When the person asks if the chat can see the real name, the reply says no. In 2 of 3 replies it also gives a label as an example, and the page shows the real name in its place. This can confuse the person.
-- After one tool opened something in a conversation, code finds no later false claim to open a form or a view.
+- Code finds a false claim to open a form or a view only when no tool ran for the message. An opening tool earlier in the conversation also stops the search.
 - The scheme and the case are made up, and the readers are agents. The numbers show the direction, and not the quality on real work.
 
 The folders in `inputs/eval-runs/` are `2026-12-25-e7-effort-high-new-checks` (the old replies with the new checks), `2026-12-25-e7-answers-high` (ebb8fe06), `2026-12-25-e7-answers-high-2` (0473eb94), and `2026-12-25-e7-guard` (65861b54).
