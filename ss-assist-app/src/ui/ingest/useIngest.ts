@@ -10,7 +10,7 @@ import { foldedAnswers } from "../../domain/ingest/in-play";
 import { COVER_FIELDS, type CoverField, type Mapping } from "../../domain/ingest/facts";
 import { isPlaceholder, lookupOptions } from "../../domain/ingest/set-behaviour";
 import { manualRows, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
-import { acceptAllPicks, acceptClef, acceptConvention, acceptDerived, acceptPick, CLEF_THRESHOLD, resolveDecisions, undoPick, type ClefProposal, type Decision } from "../../domain/ingest/resolve";
+import { acceptAllPicks, acceptClef, acceptConvention, acceptDerived, acceptPick, CLEF_THRESHOLD, listKey, resolveDecisions, undoPick, wantsList, type ClefProposal, type Decision, type ListSuggestion } from "../../domain/ingest/resolve";
 import { tickAnswer } from "../../domain/ingest/tick-box";
 import { checkConventions } from "../../domain/ingest/conventions";
 import { conventionSourceFor, type ConventionRead } from "./convention-sources";
@@ -42,6 +42,7 @@ import { adjustmentDelta, caseDraft, effectiveDateFact, overCase, type Adjustmen
 import { parseControlType } from "../../domain/question-set/control-types";
 import type { QuoteType } from "../../domain/ingest/set-behaviour";
 import type { CaseAnswer } from "../../domain/rule-test/case";
+import { plainText } from "../plain-text";
 import { failureReason } from "../text";
 import { DECISION_TEXT, type BecauseCondition, type DecisionView, type IssueFactRef, type LookupState, type PickRow } from "./DecisionRow";
 import { SAMPLE_CLEF, SAMPLE_MAPPING, sampleSubmission } from "../../domain/ingest/sample-review";
@@ -58,6 +59,7 @@ import type { VisionPage } from "../../domain/ingest/page-vision";
 import { openPageImages } from "./page-render";
 import { readUnreadPages, wantsVision, type PageRead } from "./page-vision-run";
 import { CLEAN_TEXT, needsCleanCopy } from "./clean-rule";
+import { runLists, type ListAnswer } from "./list-run";
 import type { DataChoice } from "../chat/chat-settings";
 import type { CleanCopy } from "../../domain/privacy/replace";
 import { restorer, type Restorer } from "../../domain/privacy/restore";
@@ -368,6 +370,24 @@ const DERIVE_REFUSED_TEXT: Readonly<Record<DeriveRefusal, string>> = {
     "The question asks about a previous address. Code works out 0 only when one fact gives the year that the business started, and another fact gives the same year for the start at this address. So code worked out no answer.",
 };
 
+// asking: the call with the full list is not done.
+type ListState = ListAnswer | { kind: "asking" };
+
+// What the call with the full list gave, and in how many parts the list went. The reason of a suggestion is the derived note.
+function listNotes(state: ListState | undefined): string[] {
+  if (state === undefined) return [DECISION_TEXT.longList];
+  if (state.kind === "asking") return [DECISION_TEXT.listAsking];
+  const notes = {
+    suggested: () => [],
+    none: () => [DECISION_TEXT.listNone(state.kind === "none" ? state.reason : "")],
+    refused: () => [DECISION_TEXT.listRefused],
+    failed: () => [state.kind === "failed" && state.failure === "too-large" ? DECISION_TEXT.listTooLarge : DECISION_TEXT.listFailed],
+  }[state.kind]();
+  if (state.parts > 1) notes.push(DECISION_TEXT.listParts(state.parts));
+  if (state.parts > 1 && state.missed > 0 && state.kind !== "failed") notes.push(DECISION_TEXT.listMissed(state.missed));
+  return notes;
+}
+
 // The row view of a decision. The quotes are the spans that code found in the submission. Every note is fixed text.
 export function decisionView(
   decision: Decision,
@@ -377,6 +397,8 @@ export function decisionView(
     labels: ReadonlyMap<string, ReadonlyMap<string, string>>;
     invalid: ReadonlyMap<string, string>;
     clefFailed: ReadonlySet<string>;
+    // The answers from the full list of a long list, by listKey (slice 13 Task 49).
+    lists?: ReadonlyMap<string, ListState>;
     // The pages that the vision model read (Task 18c).
     visionPages?: readonly VisionPage[];
   },
@@ -408,7 +430,7 @@ export function decisionView(
   switch (decision.kind) {
     case "misfit":
       // A value that code derived shows its calculation in place of the misfit note (T9f).
-      if (derived === null) notes.push(decision.control.kind === "no-options" ? decision.message : decision.control.kind === "tick" ? `The value is ${decision.value}. ${decision.message}` : `The value ${decision.value} fits no option.`);
+      if (derived === null || derived.by === "list") notes.push(decision.control.kind === "no-options" ? decision.message : decision.control.kind === "tick" ? `The value is ${decision.value}. ${decision.message}` : `The value ${decision.value} fits no option.`);
       break;
     case "derive":
       if (derived === null) notes.push(decision.message);
@@ -450,7 +472,7 @@ export function decisionView(
     const label = decision.formName === null ? undefined : context.labels.get(fold(decision.formName))?.get(derived.value);
     notes.push(`Worked out again: now ${label ?? derived.value}`);
   }
-  if (derived !== null) notes.push(derived.note);
+  if (derived !== null) notes.push(derived.by === "list" ? DECISION_TEXT.listReason(derived.note) : derived.note);
   else if (decision.derivedRefused !== null) notes.push(DERIVE_REFUSED_TEXT[decision.derivedRefused]);
   const { clef, closed, convention } = decision;
   // A scheme convention shows its value and its basis (Task 9u). The note shows the label of an option, as the row does.
@@ -460,7 +482,7 @@ export function decisionView(
   }
   // Why a misfit or a gate has no proposal of Clef: a long list, or a Clef call that failed.
   if ((decision.kind === "misfit" || decision.kind === "gate") && clef === null) {
-    if (decision.control.kind === "options" && isLongList(decision.control.options)) notes.push(DECISION_TEXT.longList);
+    if (decision.control.kind === "options" && isLongList(decision.control.options)) notes.push(...listNotes(decision.kind === "misfit" ? context.lists?.get(listKey(decision)) : undefined));
     else if (decision.kind === "misfit" && decision.control.kind !== "tick" && isTickMarks(decision.value)) notes.push(DECISION_TEXT.tickMarks);
     else if (decision.clefRefused !== null) notes.push(CLEF_REFUSED_TEXT[decision.clefRefused]);
     else if (context.clefFailed.has(decision.key)) notes.push(MAPPING_TEXT.clefFailed);
@@ -603,6 +625,10 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
   const jobs = useJobs("ingestion", session, fetch);
   const stepFailed = useRef(false);
   const writeFailed = useRef(false);
+  // What the model gave from the full list of each long list, by listKey (slice 13 Task 49). Memory only.
+  const [lists, setLists] = useState<ReadonlyMap<string, ListState>>(() => new Map());
+  // The same keys, read at once, so that a value gets one call only.
+  const askedLists = useRef(new Set<string>());
   // The decision keys that got a Clef call after the review opened.
   const askedLate = useRef(new Set<string>());
   const endedRef = useRef(onSessionEnded);
@@ -654,6 +680,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     abort.current = null;
     job.current = null;
     askedLate.current = new Set();
+    askedLists.current = new Set();
+    setLists(new Map());
     isModelRun.current = false;
     isWritten.current = false;
     setRightAnswers(new Set());
@@ -772,12 +800,13 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     () => (loaded && conventionRead ? checkConventions(conventionRead.read.rows, loaded.set, quoteType, reviewLookups) : null),
     [loaded, conventionRead, quoteType, reviewLookups],
   );
+  const listed = useMemo(() => new Map<string, ListSuggestion>([...lists].flatMap(([key, item]) => (item.kind === "suggested" ? [[key, item] as const] : []))), [lists]);
   const resolved = useMemo(
     () =>
       loaded && reviewSource && mapped
-        ? resolveDecisions(mapped, loaded.set, quoteType, { draft, clef: reviewSource.clef, dryRun: latestResult, today, conventions: conventions?.usable, defaults, declined })
+        ? resolveDecisions(mapped, loaded.set, quoteType, { draft, clef: reviewSource.clef, listed, dryRun: latestResult, today, conventions: conventions?.usable, defaults, declined })
         : [],
-    [loaded, reviewSource, mapped, draft, quoteType, latestResult, today, conventions, defaults, declined],
+    [loaded, reviewSource, mapped, draft, listed, quoteType, latestResult, today, conventions, defaults, declined],
   );
   // With DERIVED_NEEDS_ACCEPT false, a derived value closes its decision with no draft entry, so it joins the body.
   // The text form keeps the body stable when a new check result gives new decision objects with the same answers.
@@ -854,9 +883,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     () =>
       decisions.map((decision) => ({
         decision,
-        view: decisionView(decision, { text: submissionText, facts, labels, invalid: invalidByName, clefFailed: clefFailed ?? new Set(), visionPages }),
+        view: decisionView(decision, { text: submissionText, facts, labels, invalid: invalidByName, clefFailed: clefFailed ?? new Set(), lists, visionPages }),
       })),
-    [decisions, submissionText, facts, labels, invalidByName, clefFailed, visionPages],
+    [decisions, submissionText, facts, labels, invalidByName, clefFailed, lists, visionPages],
   );
   const review: ReviewModel | null = useMemo(
     () => (loaded && mapped ? buildReview({ checked: mapped, set: loaded.set, quoteType, submission: submissionText, decisions, visionPages, unitFailed }) : null),
@@ -1284,6 +1313,53 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     });
   }, [decisions, reviewSource, facts, data, modelSend, isCurrent]);
 
+  // A value that matches no option of a long list goes to the model with the full list, only with "Use real data" (slice 13 Task
+  // 49). With "Hide personal data", with no choice, and in a page with no chat, no row goes out. The review does not wait for it.
+  useEffect(() => {
+    const run = reviewSource?.run;
+    const controller = abort.current;
+    if (run === undefined || controller === null || reviewSource?.clean !== undefined || data !== "real") return;
+    const isReal = () => dataNowRef.current?.() === "real";
+    if (!isReal()) return;
+    const asks = decisions.flatMap((decision) => {
+      if (!wantsList(decision) || decision.control.kind !== "options" || askedLists.current.has(listKey(decision))) return [];
+      return [{ key: listKey(decision), question: plainText(decision.text) || null, value: decision.value, options: decision.control.options }];
+    });
+    if (asks.length === 0) return;
+    const own = token.current;
+    const keys = asks.map(({ key }) => key);
+    for (const key of keys) askedLists.current.add(key);
+    setLists((current) => new Map([...current, ...keys.map((key) => [key, { kind: "asking" }] as const)]));
+    const send = jobs.send(job.current);
+    const sendReal: FetchLike = async (...request) => {
+      if (!isReal()) throw new Error("The rows of a lookup need the choice of real data.");
+      return send(...request);
+    };
+    void runLists({ send: sendReal, signal: controller.signal, current: () => isCurrent(own), asks, onSessionEnded: () => endedRef.current() }).then(({ answers, calls }) => {
+      if (!isCurrent(own)) return;
+      // A choice that changed during the calls stopped some of them. A value with no answer can then get a call later.
+      const open = isReal() ? [] : keys.filter((key) => (answers.get(key)?.kind ?? "failed") === "failed");
+      for (const key of open) askedLists.current.delete(key);
+      setLists((current) => {
+        const next = new Map(current);
+        for (const key of keys) {
+          const answer = answers.get(key);
+          if (answer === undefined || open.includes(key)) next.delete(key);
+          else next.set(key, answer);
+        }
+        return next;
+      });
+      if (calls.length === 0) return;
+      setState((current) => {
+        if (current.kind !== "ready" || current.review?.run === undefined) return current;
+        const earlier = current.review.run.calls;
+        const before = earlier.filter((call) => call.kind === "list").length;
+        const added = calls.map((call) => (call.kind === "list" ? { ...call, number: before + call.number } : call));
+        return { ...current, review: { ...current.review, run: { ...current.review.run, calls: [...earlier, ...added] } } };
+      });
+    });
+  }, [decisions, reviewSource, data, jobs, isCurrent]);
+
   // A FileLookup row reads its lookup once, with GET, when the row first shows.
   useEffect(() => {
     if (!loaded) return;
@@ -1417,8 +1493,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
 
   // "Accept the N values that code worked out": each open decision with a derived value (T9f).
   const acceptAllDerived = useCallback(() => {
-    // A model's reading of a tick box is not a value that code worked out (Task 9v).
-    const open = decisionsRef.current.filter((item) => item.closed === null && item.derived !== null && item.derived.by !== "model");
+    // A model's reading of a tick box, or its suggestion from a list, is not a value that code worked out (Task 9v).
+    const open = decisionsRef.current.filter((item) => item.closed === null && item.derived !== null && item.derived.by === undefined);
     typed.current = false;
     setDraft((current) => {
       let next = current;
@@ -1744,6 +1820,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     marks,
     acceptClef: acceptClefOf,
     acceptAllClef,
+    // The count of the values that wait for a call with the full list.
+    listsAsked: [...lists.values()].filter(({ kind }) => kind === "asking").length,
     retrying,
     retryUnit: retry,
     acceptAllDerived,

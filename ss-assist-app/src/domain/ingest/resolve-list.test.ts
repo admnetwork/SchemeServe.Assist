@@ -25,7 +25,7 @@ describe("a suggestion from a full list", () => {
   it("is wanted for a misfit of a long list only", () => {
     expect(wantsList(decide())).toBe(true);
     expect(wantsList(decide("tea shop", OPTIONS.slice(1)))).toBe(false);
-    expect(wantsList(decide("x"))).toBe(false);
+    expect(wantsList(decide("[x]"))).toBe(false);
   });
 
   it("shows the option of the list with the reason, and closes nothing", () => {

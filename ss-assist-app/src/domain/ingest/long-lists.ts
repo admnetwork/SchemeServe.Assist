@@ -6,8 +6,10 @@ import type { QuestionBehaviour, SetBehaviour } from "./set-behaviour";
 // choice list with more than MAX_LISTED_OPTIONS options goes into the curated context with no option list. The
 // context marks it as a long list, and the prompt tells the model to give the value as the submission writes it.
 // Code then matches the value against the full list, with no regard to case or white space. A match maps to that
-// option. No match gives a misfit with no Clef call. The rows of a lookup stay in the browser and the E3 runner. They
-// never go to the model. Code never filters a list.
+// option. No match gives a misfit with no Clef call.
+// Since slice 13 Task 49, the rows follow the data choice of the person. Only with "Use real data", such a value goes to the model
+// with the full list (match-options.ts, src/ui/ingest/list-run.ts). Else the rows stay in the browser and the E3 runner. Code
+// never filters a list.
 
 // Clef takes at most 255 options in one call (src/worker/prompts/choose-option.ts). A list with more options cannot
 // get a Clef proposal, and the context sends no option of it. The trade lookup of dev scheme 71616 has 2511 options,
