@@ -1240,7 +1240,7 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 - [ ] With no choice yet, no row goes to the model. Open for the same reason, for a list of 255 options or fewer.
 - [x] The text of the data choice names the lookup rows.
 - [x] A list that does not fit the model window goes in parts, and the view says so. Code never cuts it silently.
-- [ ] An evaluation counts the right suggestions, the wrong suggestions, the waiting time, and the cost. `pnpm eval:options` exists, and tests with a fake model prove its counts. No run on the model exists yet.
+- [x] An evaluation counts the right suggestions, the wrong suggestions, the waiting time, and the cost. [The first runs](../../model-results.md#suggestions-from-a-long-list-slice-13-task-49-2026-12-25).
 
 **Verification:**
 - [x] Tests with the fake AI for both choices and for no choice.

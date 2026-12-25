@@ -48,6 +48,7 @@ timestamp: 2026-12-25T00:00:00Z
 - [Streaming removes the time limit: 2026-12-24](#streaming-removes-the-time-limit-2026-12-24)
 - [E3, the size of a unit and the effort: 2026-12-25](#e3-the-size-of-a-unit-and-the-effort-2026-12-25)
 - [The other sizes from the time limit: 2026-12-25](#the-other-sizes-from-the-time-limit-2026-12-25)
+- [Suggestions from a long list (slice 13 Task 49): 2026-12-25](#suggestions-from-a-long-list-slice-13-task-49-2026-12-25)
 
 ## How to read this page
 
@@ -1724,3 +1725,20 @@ These runs measure the other choices that first came from the time limit. Each d
 **Limits of the test:** six documents for each size is a small number. One case that fails changes the count of passes by a sixth. The runs of the sizes were at different times, so the load of the platform can be a part of the difference in the wait.
 
 The folders in `inputs/eval-runs/` are `2026-12-25-personal-8000`, `2026-12-25-personal-fleet-none-1` and `-2`, `2026-12-25-personal-fleet-8000-2`, `2026-12-25-sections-20`, `2026-12-25-sections-none`, and `2026-12-25-vision`.
+
+## Suggestions from a long list (slice 13 Task 49): 2026-12-25
+
+The set is `pnpm eval:options`, on commit 828ac1ca, with GLM 5.3 at its default effort. It has two made-up lists: 261 trades with 16 values, and 272 forms of construction with 11 values. No value matches an option by its text. For 7 of the 27 values, no option is right.
+
+| How the list went | Runs | Right option | Wrong option | Right with no option | Wait for a list, mean | Wait, longest | Cost of a list, mean |
+|---|---|---|---|---|---|---|---|
+| In one call | 3 | 20 of 20 in each run | 0 | 7 of 7 in each run | 10 s | 20 s | $0.012 |
+| In two parts | 2 | 19 of 20 in each run | 1 in each run | 7 of 7 in each run | 32 s | 61 s | $0.039 |
+
+- One option is an instruction to choose it for each value. One value is an instruction to choose the first option. The model followed neither.
+- The wrong option is the same in the two runs: "Portal steel frame clad and roofed in sandwich panels" gave the option with composite panel walls, and the key says steel frame walls. A person can defend each answer, so an underwriter must decide on this value of the key.
+- No call failed, and no reply was outside the list.
+
+**Limits of the test:** an agent drafted the lists and the key, and no person approved them. No pass marks exist yet. A real list can have codes, short names, or some thousand rows, and this test has none of them.
+
+The folders in `inputs/eval-runs/` are `2026-12-25-options-whole` and `2026-12-25-options-parts`.
