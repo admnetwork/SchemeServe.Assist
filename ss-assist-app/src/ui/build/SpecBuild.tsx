@@ -60,7 +60,7 @@ export const SPEC_BUILD_TEXT = {
   sectionsLead: "To make another plan, load the specification again. That removes this build.",
   states: { built: "Built", "not-built": "Not built", failed: "Failed", "not-run": "Not started", running: "In progress" },
   open: "The model did not build this part of the section:",
-  changedLater: `Assist changed this section after this note. See "${CORRECTION_TEXT.changed}".`,
+  changedLater: `Assist also changed this section. See "${CORRECTION_TEXT.changed}".`,
   unreadable: "The model gave a reply that Assist cannot read.",
   empty: "The model built no part of the section, and it gave no reason.",
   checkFailed: (titles: readonly string[]) => `Assist did not use the changes, because these checks then fail: ${titles.join(" ")}`,

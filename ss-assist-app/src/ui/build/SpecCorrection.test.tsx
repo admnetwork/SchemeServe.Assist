@@ -274,6 +274,6 @@ it("says under the note of a section that Assist changed the section after it", 
     SECOND.notBuilt = null;
   }
   expect(noteOf("1. Kennel").getByText(NOTE)).toBeTruthy();
-  expect(noteOf("1. Kennel").getByText('Assist changed this section after this note. See "Changed by Assist to follow the specification".')).toBeTruthy();
+  expect(noteOf("1. Kennel").getByText('Assist also changed this section. See "Changed by Assist to follow the specification".')).toBeTruthy();
   expect(noteOf("2. Alarm").queryByText(SPEC_BUILD_TEXT.changedLater)).toBeNull();
 });
