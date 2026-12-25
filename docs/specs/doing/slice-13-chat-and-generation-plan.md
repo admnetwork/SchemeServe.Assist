@@ -583,7 +583,7 @@ H: 45 -> 46    47    48 (docs, last)
 - [x] A reply with more than about 20 calls pauses. It never puts more than 200 calls in the history, because the server then refuses each later message.
 - [x] With "Hide personal data", the chat refuses a `find_scheme` call that holds a label. The real name must not go into the address of a request.
 - [x] The page has a clear text when the server has no limit check (503 `limit_unavailable`).
-- [ ] The review tries hidden instructions in scheme text against the real model.
+- [x] The review tries hidden instructions in scheme text against the real model. ([results](../../model-results.md#hidden-instructions-after-the-security-review-slice-13-task-20-2026-12-25))
 - [x] `read_lookups` tells the model when the scheme does not name the lookup.
 - [x] With "Hide personal data", no call puts a value in an address while the case is not read. This is also so for a reply that the model made with real data.
 - [x] A date with a year of two digits, a premium, and a policy number stay visible near the word "account".
