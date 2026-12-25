@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import loopText from "../useLoop.ts?raw";
 import { HELP, HELP_TOPICS } from "../../domain/chat/help";
+import { callFor, portsWith } from "../../../test/chat-reads";
+import { runCall } from "../../domain/chat/registry";
+import { CHAT_TEXT } from "./useChat";
 import type { LoopView } from "../useLoop";
 
 // The help of the chat against the page (slice 13 Task 22). src/domain has no import of the page, so this test ties the two.
@@ -40,4 +43,11 @@ describe("the names of buttons and parts", () => {
   it.each(NAMES)("%s: the page has %s", (_topic, name) => {
     expect(isOnPage(name)).toBe(true);
   });
+});
+
+// The log and the chat give the same cause for a code. The chat speaks to the person, and the log speaks of the person.
+it.each(["refused", "failed", "no-binding"] as const)("gives the cause of %s in the words of the chat", async (code) => {
+  const line = { at: 0, action: "chat", stage: "reply", code } as const;
+  const { text } = await runCall(callFor("read_session_log", {}), { environment: "dev" }, { ...portsWith({}), log: () => ({ lines: [line], dropped: 0 }) });
+  expect(text).toContain(CHAT_TEXT.errors[code].split(". ")[0]!.replace(/\.$/, ""));
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { callFor, portsWith } from "../../../../test/chat-reads";
 import { createLabels } from "../../privacy/labels";
-import { createSessionLog, type LogInput, type SessionLogView } from "../../session-log/log";
+import { createSessionLog, ERROR_CODES, type LogInput, type LogLine, type SessionLogView } from "../../session-log/log";
 import { HELP, HELP_TOPICS } from "../help";
 import { CHAT_TOOLS, runCall } from "../registry";
 import type { ChatState } from "../tool";
@@ -28,7 +28,7 @@ describe("read_session_log", () => {
     const outcome = await askLog(logOf(FAILED, tool("read_rules", { status: 500, code: "http" })));
     expect(outcome).toMatchObject({ state: "done", line: "Read 2 lines of the session log, 2 with an error" });
     const [request, call] = linesOf(outcome.text);
-    expect(request).toBe('14:02:31 read, sent, GET /rules, status 500, 812 ms, error http. Next: SchemeServe had a fault. The person can try again. If it fails again, the person can press "Report a problem" below the message box.');
+    expect(request).toBe('14:02:31 read, sent, GET /rules, status 500, 812 ms, error http. Next: SchemeServe had a fault. The person can try the read again. If it fails again, the person can press "Report a problem" below the message box.');
     expect(call).toMatch(/^14:02:31 tool, read_rules, status 500, error http\. Next: SchemeServe had a fault\./);
   });
 
@@ -56,8 +56,40 @@ describe("read_session_log", () => {
     const { text } = await askLog(logOf(...Array.from({ length: 7 }, () => FAILED), ...good));
     expect(linesOf(text)).toHaveLength(25);
     expect(text).toContain("The log has 37 lines. These are the last 20, the oldest first.");
-    expect(text).toContain("The 17 lines before them have 7 lines with an error. These are the last 5 of those:");
+    expect(text).toContain("The 17 lines before them have 7 failures. These are the last 5 of those:");
     expect(text.length).toBeLessThan(5_000);
+  });
+
+  it("keeps an earlier failed read when lines with no fault come after it", async () => {
+    const usage = read("/apps/assist/api/usage", { method: "POST", stage: "chat", status: 404, code: "http" } as Partial<LogInput>);
+    const noFault: LogInput[] = [
+      ...Array.from({ length: 6 }, () => usage),
+      ...(["many-calls", "model-calls", "repeated-call", "stopped"] as const).map((code) => ({ kind: "chat", code }) as LogInput),
+      read("/schemes/12", { status: undefined, code: "dropped" }),
+      { kind: "step", operation: "question-set.publish", code: "step-not-run" },
+    ];
+    const { text } = await askLog(logOf(FAILED, ...noFault, ...Array.from({ length: 20 }, () => read("/schemes/12"))));
+    expect(text).toContain("have 1 failure. This is that line:");
+    expect(linesOf(text).at(-1)).toContain("GET /rules, status 500");
+  });
+
+  // Each status and each code of a sent write.
+  it("never says to repeat a write that went out and failed", async () => {
+    const at = 0;
+    const lines: LogLine[] = [undefined, 200, 400, 401, 403, 404, 409, 413, 422, 429, 500, 503].flatMap((status) =>
+      [undefined, ...ERROR_CODES].flatMap((code) => (code === undefined && (status ?? 0) < 400 ? [] : [{ at, action: "write", stage: "sent", route: "POST /quote", status, code } as LogLine])));
+    expect(lines.length).toBeGreaterThan(500);
+    for (const line of lines) {
+      const [shown] = linesOf((await askLog({ lines: [line], dropped: 0 })).text);
+      expect(shown, JSON.stringify(line)).toContain("The page shows the result. The person must read the record again before another Confirm.");
+      expect(shown, JSON.stringify(line)).not.toMatch(/try|wait a minute|can ask|can send/i);
+    }
+  });
+
+  it("does not say that the session cannot write for a path that the client refused", async () => {
+    const [line] = linesOf((await askLog(logOf({ kind: "request", method: "POST", url: "/questionsets/scheme/12", stage: "not-sent", code: "read-only" }))).text);
+    expect(line).toContain("Assist did not send this call, so SchemeServe did not get it.");
+    expect(line).not.toContain("cannot write");
   });
 
   it("says when older lines went away", async () => {
@@ -80,7 +112,7 @@ describe("read_session_log", () => {
   it.each([
     [{ kind: "request", method: "GET", url: "/schemes/12", stage: "sent", status: 403, code: "http" }, /has no access/],
     [{ kind: "request", method: "GET", url: "/schemes/12", stage: "sent", status: 404, code: "http" }, /did not find/],
-    [{ kind: "request", method: "POST", url: "/questionsets/scheme/12", stage: "not-sent", code: "read-only" }, /cannot write on this environment, so Assist sent nothing/],
+    [{ kind: "request", method: "POST", url: "/questionsets/scheme/12", stage: "not-sent", code: "read-only" }, /did not send this call/],
     [{ kind: "request", method: "POST", url: "/apps/assist/api/chat", stage: "chat", status: 429 }, /wait a minute/],
     [{ kind: "request", method: "POST", url: "/apps/assist/api/usage", stage: "chat", status: 404, code: "http" }, /changes nothing for the person/],
     [{ kind: "request", method: "POST", url: "/apps/assist/api/chat", stage: "chat", status: 500 }, /The Assist server had a fault/],
@@ -88,6 +120,9 @@ describe("read_session_log", () => {
     [{ kind: "step", operation: "question-set.publish", code: "step-not-run" }, /did not run/],
     [{ kind: "tool", name: "read_case", tools: CHAT_TOOLS, code: "refused" }, /Code refused this call/],
     [{ kind: "chat", code: "time-limit" }, /smaller question/],
+    [{ kind: "request", method: "POST", url: "/apps/assist/api/transcribe", stage: "chat", status: 504, code: "time-limit" }, /record a shorter part/],
+    [{ kind: "chat", code: "repeated-call" }, /The chat paused\. The person can ask for the rest in a new message\./],
+    [{ kind: "step", operation: "quote.create", code: "step-held" }, /SchemeServe has this write\. The page shows the record\. The person must not confirm it again\./],
   ] as [LogInput, RegExp][])("knows the cause of %j", async (input, next) => {
     expect(linesOf((await askLog(logOf(input))).text)[0]).toMatch(next);
   });
@@ -134,6 +169,21 @@ describe("read_help", () => {
       expect(outcome.text.length, topic).toBeLessThan(2_500);
       expect(createLabels().hideData(outcome.text)).toBe(outcome.text);
     }
+  });
+});
+
+describe("the conditions in the help", () => {
+  it.each([
+    ["change", /with the Saved version open/],
+    ["publish", /session that cannot write has no Confirm/],
+    ["rules", /search for a scheme.*"Rules" button/],
+    ["case", /in a session that can write.*only while the scheme of the case is open/],
+    ["submission", /stores a copy of the request there.*also runs by itself/],
+    ["start", /On Cover case of a renewable scheme/],
+    ["not-in-assist", /quote, an adjustment, or a renewal.*"Load endorsements".*"Import a bundle".*change of a system id/],
+    ["chat", /Only the person can copy or download a report\. Assist sends it to nobody\./],
+  ] as const)("%s names its condition", async (topic, condition) => {
+    expect((await askHelp({ topic })).text.replaceAll("\n", " ")).toMatch(condition);
   });
 });
 
