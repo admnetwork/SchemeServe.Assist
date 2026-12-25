@@ -33,6 +33,8 @@
 // task. The runner (eval/submission/run.ts) makes the answers up and proves the text.
 // POST /personal is the find-personal task of the act route, in the same way (slice 13 Task 42). The runner
 // (eval/personal/run.ts) sends made-up documents, and scores the list against the key.
+// POST /options is the match-options task of the act route, in the same way (slice 13 Task 49). The runner (eval/options/run.ts)
+// sends made-up lists and values, and scores the matches against the key.
 // POST /chat-probe streams one chat call with made-up scheme text (slice 13 Task 5). See eval/chat-probe.ts.
 // POST /transcribe-probe sends one made-up recording to Whisper (slice 13 Task 24). See eval/transcribe-probe.ts.
 // The runner sends the E3 context and submission, because the question set of E3 is in inputs/, which git ignores.
@@ -123,7 +125,7 @@ import { READ_PAGE_SCHEMA, readPageInput, readPageRequest, VISION_MODEL } from "
 export type EvalEnv = ModelEnv;
 
 // The paths that take one task of the act route.
-const ACT_PATHS: Readonly<Record<string, string>> = { "/submission": "write-submission", "/personal": "find-personal" };
+const ACT_PATHS: Readonly<Record<string, string>> = { "/submission": "write-submission", "/personal": "find-personal", "/options": "match-options" };
 
 export type E1Method = ModelOutput["method"];
 

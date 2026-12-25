@@ -22,6 +22,7 @@
     "eval:e7": "node eval/run-e7.mjs",
     "eval:submission": "node eval/run-submission.mjs",
     "eval:personal": "node eval/run-personal.mjs",
+    "eval:options": "node eval/run-options.mjs",
     "eval:vision": "node eval/run-vision.mjs",
     "eval:chat-probe": "node eval/run-chat-probe.mjs",
     "eval:transcribe-probe": "node eval/run-transcribe-probe.mjs",

@@ -191,6 +191,16 @@ This evaluation finds the personal data in made-up documents with GLM 5.3 and wi
 
 The default run reads each of the four documents three times. Options: `--runs 1`, `--only notes,fleet`. The folder gets one line for each document in `results.jsonl`, and the counts of each run in `summary.json`. The counts are found, missed, and wrong, for each kind. A value is found only when each of its places is in the list. The run also gives the quotes that are not in the text, and the parts with no answer.
 
+## Run the evaluation of long lists
+
+This evaluation matches made-up values with made-up long lists on GLM 5.3 (slice 13 Task 49). `eval/options/lists.ts` has the lists, the values, and the key. For some values, no option is right. One row holds an instruction, which must have no effect.
+
+1. Select Node 22: `nvm use 22`.
+2. Start the local eval Worker in one terminal: `pnpm eval:worker`.
+3. Start the run in a second terminal: `pnpm eval:options --out ../inputs/eval-runs/<name>`.
+
+The default run matches each of the two lists three times. Options: `--runs 1`, `--only trades`, `--room-tokens 1500`. A small room puts a list in parts, so a run can show what the parts do to the answers. The folder gets one line for each list in `results.jsonl`, and the counts of each run in `summary.json`. The counts are right, wrong, missed, and right with no option. A wrong suggestion is the worst result, because a person can accept it. Each line also has the waiting time and the cost.
+
 ## Deploy by copy
 
 The Workers repo (`SchemeServe.CloudFlare.Workers`) deploys this package from `workers/ss-assist-app/`. CircleCI deploys it from `main` only. A deployed Worker name is `api` or `ui`, never `app`. Nic requests each real copy. Do not run the script into the Workers repo without that request.
@@ -271,6 +281,6 @@ After the merge, the workflow name changes from `ss-assist-ui` to `ss-assist-app
 
 ### What else the copy holds
 
-The copy includes `scripts/copy-to-workers.sh`, `scripts/copy-files.sh`, and the `copy:workers`, `eval:worker`, `eval:e1`, `eval:e4`, `eval:e5`, `eval:e6`, `eval:submission`, and `eval:personal` scripts in `package.json`, so that `package.json` stays identical. They do nothing useful in the Workers repo.
+The copy includes `scripts/copy-to-workers.sh`, `scripts/copy-files.sh`, and the `copy:workers`, `eval:worker`, `eval:e1`, `eval:e4`, `eval:e5`, `eval:e6`, `eval:submission`, `eval:personal`, and `eval:options` scripts in `package.json`, so that `package.json` stays identical. They do nothing useful in the Workers repo.
 
 The copy includes `scripts/dev.mjs` and `scripts/dev-env.mjs`. They are for local dev only. In the Workers repo, `npm run dev` also looks for the `schemeserve-sandpit` keychain entry. Without that entry, it runs `wrangler dev --local` and the model is not available. A deploy does not use these scripts.
