@@ -13,6 +13,7 @@
 // The folder gets results.jsonl (one line for each document), and the Markdown and the DOCX of each document. One document at a
 // time, with at most 4 calls at one time.
 
+import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,6 +30,8 @@ const server = await createServer({
   server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] },
 });
 try {
+  const { refuseOtherRuns } = await server.ssrLoadModule("/eval/active-runs.ts");
+  refuseOtherRuns(execFileSync("ps", ["-eo", "pid=,args="], { encoding: "utf8" }), process.pid);
   const { costText, readSectionItems, runDocument, sendTo, SET_NAMES } = await server.ssrLoadModule("/eval/submission/run.ts");
   const names = values.only?.split(",") ?? SET_NAMES;
   if (!names.every((name) => SET_NAMES.includes(name))) throw new Error(`The sets are: ${SET_NAMES.join(", ")}.`);

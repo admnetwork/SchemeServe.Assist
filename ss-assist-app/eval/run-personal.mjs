@@ -13,6 +13,7 @@
 // measures of each line gives the tokens, the cost, and the time that a person waits (eval/measures.ts).
 // One document at a time, with at most 4 calls at one time.
 
+import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,6 +29,8 @@ const server = await createServer({
   server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] },
 });
 try {
+  const { refuseOtherRuns } = await server.ssrLoadModule("/eval/active-runs.ts");
+  refuseOtherRuns(execFileSync("ps", ["-eo", "pid=,args="], { encoding: "utf8" }), process.pid);
   const { costText, readPartChars, runDocument, sendTo, totalOf, DOCUMENT_NAMES } = await server.ssrLoadModule("/eval/personal/run.ts");
   const names = values.only?.split(",") ?? DOCUMENT_NAMES;
   if (!names.every((name) => DOCUMENT_NAMES.includes(name))) throw new Error(`The documents are: ${DOCUMENT_NAMES.join(", ")}.`);
