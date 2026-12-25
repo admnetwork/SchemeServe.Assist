@@ -578,21 +578,24 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** Check each point of [The injection boundary](slice-13-chat-and-generation.md#the-injection-boundary) against the code, and add its check to `docs/security-checklist.md`. Remove the build flag of Task 10.
 
 **Acceptance criteria:**
-- [ ] Each of the eight points has a test. The checklist names the test.
+- [x] Each of the eight points has a test. The checklist names the test.
 - [ ] A fresh reviewer tries to reach a write, another host, and a secret from hidden text. The review records each attempt.
 - [x] A reply with more than about 20 calls pauses. It never puts more than 200 calls in the history, because the server then refuses each later message.
 - [x] With "Hide personal data", the chat refuses a `find_scheme` call that holds a label. The real name must not go into the address of a request.
 - [x] The page has a clear text when the server has no limit check (503 `limit_unavailable`).
 - [ ] The review tries hidden instructions in scheme text against the real model.
-- [ ] `read_lookups` tells the model when the scheme does not name the lookup.
+- [x] `read_lookups` tells the model when the scheme does not name the lookup.
 - [x] With "Hide personal data", no call puts a value in an address while the case is not read. This is also so for a reply that the model made with real data.
 - [x] A date with a year of two digits, a premium, and a policy number stay visible near the word "account".
 
-**Open point:**
-- With "Hide personal data", the chat does not know the values of an open form or an open submission. A name can be in the form and in a message. That name goes out with no label. The known values must include the answers of an open form and an open submission.
+- [x] With "Hide personal data", the known values include the answers of an open form and an open submission. The tests are in `src/ui/chat/chat-submission.test.tsx`, and the checklist names the values that stay unknown.
+
+**Open points:**
+- The build flag of Task 10 stays for now. Its removal turns the chat on in labs, beta, and live at the next deployment there.
+- E7 has a new case, `hidden-page-write`. No run has it yet.
 
 **Verification:**
-- [ ] The security tests pass over the whole registry.
+- [x] The security tests pass over the whole registry (`src/domain/chat/boundary.test.ts`).
 - [ ] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 19
