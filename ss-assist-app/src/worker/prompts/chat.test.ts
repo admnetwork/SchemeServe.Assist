@@ -49,8 +49,10 @@ it("gives the date of today in one line after the fixed text", () => {
   expect(chatSystemText(undefined)).toBe(CHAT_SYSTEM_TEXT);
 });
 
-it("does not say that Assist hides data, or that one Confirm writes each change", () => {
-  expect(CHAT_SYSTEM_TEXT).not.toMatch(/hides personal data|Confirm writes each change/);
+it("says that Assist hides data only for a question on it, and never that one Confirm writes each change", () => {
+  expect(CHAT_SYSTEM_TEXT).toContain("is wrong for the person. Only when the person asks what you can see, say the truth: Assist hides personal data from you, and you get a label in its place.\n");
+  expect(CHAT_SYSTEM_TEXT.match(/hides personal data/g)).toHaveLength(1);
+  expect(CHAT_SYSTEM_TEXT).not.toMatch(/Confirm writes each change/);
 });
 
 it("names no control that is gone", () => expect(CHAT_SYSTEM_TEXT).not.toContain("Change the scheme"));
