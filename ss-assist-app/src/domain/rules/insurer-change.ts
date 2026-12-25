@@ -14,6 +14,8 @@ export type InsurerChangeLine = {
   rule: Rule;
   // Plain words for an underwriter, from a fixed template. Null when the list heading gives the reason once.
   reason: string | null;
+  // The rule under to that pairs with this rule (reading RULE_PAIR). It differs in a value.
+  similarRuleId?: number;
 };
 
 // The name of the insurer when Assist read it, otherwise "insurer <id>".
@@ -49,7 +51,8 @@ export function insurerChange(rules: readonly Rule[], change: InsurerChange, nam
   const to = insurerWords(change.to, names);
   const lines = missing.map((rule) => {
     const other = pairedWith.get(rule);
-    return line(rule, other === undefined ? null : `Rule ${other.ruleId} under ${to} has the same conditions and actions, with another value.`);
+    if (other === undefined) return line(rule, null);
+    return { ...line(rule, `Rule ${other.ruleId} under ${to} has the same conditions and actions, with another value.`), similarRuleId: other.ruleId };
   });
   return { lines, switchedOffLeftOut };
 }

@@ -1,5 +1,5 @@
 import type { ApiClient } from "../../client/api";
-import type { ChatProposal, ChatViews, ComparedRule, ListShown, PairCounts, Panel, QuoteShown, RulesActionRequest, RulesShown, Shown, StatusProposed, VersionRef } from "../../domain/chat/tool";
+import type { ChatProposal, ChatViews, ComparedRule, ComparisonCounts, ListShown, Panel, QuoteShown, RulesActionRequest, RulesShown, Shown, StatusProposed, VersionRef } from "../../domain/chat/tool";
 import type { TargetStatus } from "../../domain/case/statuses";
 import { safeLines } from "../../domain/chat/withheld";
 import type { EnvironmentName } from "../../domain/environments";
@@ -116,35 +116,63 @@ async function waitFor<T>(find: () => T | undefined, goOn: () => boolean): Promi
 // A text of a record with a mark in the place of each secret that code finds.
 const safe = (text: string): string => safeLines(text.split("\n")).lines.join("\n");
 
-// The label of a difference is "Condition", or "Action" with the type (differenceWords in ui/rules/request-text.ts).
-function pairCounts(pairs: RulesComparison["pairs"]): PairCounts {
+// The similar rules by the part that differs. The label of a difference is "Condition", or "Action" with the type (differenceWords in
+// ui/rules/request-text.ts).
+function similarCounts(pairs: RulesComparison["pairs"]) {
+  if (pairs.length === 0) return { rules: 0 };
   const counts = { conditionOnly: 0, actionOnly: 0, conditionAndAction: 0, other: 0 };
   for (const { differences } of pairs) {
     const condition = differences.some(({ label }) => label === "Condition");
     const action = differences.some(({ label }) => label.startsWith("Action "));
     counts[condition && action ? "conditionAndAction" : condition ? "conditionOnly" : action ? "actionOnly" : "other"] += 1;
   }
-  return counts;
+  const { other, ...split } = counts;
+  // Equal rules are no pair, so pairRules gives no pair with another part.
+  return { rules: pairs.length, ...split, ...(other > 0 ? { other } : {}) };
 }
 
-// The lists of a comparison as rows of ids. The words of a rule stay in the page: read_rules gives a rule, with its secrets
-// held back.
-export function comparedRules({ title, notes, summary, pairs, lists, same }: RulesComparison): NonNullable<RulesShown["comparison"]> {
+function comparisonCounts({ kind, equalCounts, sideNames, pairs, lists }: RulesComparison): ComparisonCounts {
+  const listed = lists.reduce((sum, { count }) => sum + count, 0);
+  if (kind === "run-off") return { rulesThatTheRunOffTouches: listed };
+  if (kind === "add") {
+    const similar = lists.flatMap(({ statuses }) => statuses.flatMap(({ lines }) => lines)).filter(({ similarRuleId }) => similarRuleId !== undefined).length;
+    return { rulesThatTheNewInsurerDoesNotHave: listed, ofThese: { similarRuleDiffers: { rules: similar }, noSimilarRule: listed - similar } };
+  }
+  const similarRuleDiffers = similarCounts(pairs);
+  // The lists are in the order of the sides.
+  const sides = (sideNames ?? []).map((side, at) => {
+    const noSimilarRule = lists[at]?.count ?? 0;
+    return { side, rulesThatTheOtherSideDoesNotHave: pairs.length + noSimilarRule, ofThese: { similarRuleDiffers, noSimilarRule }, equalRules: equalCounts?.[at] ?? 0 };
+  });
+  return { sides };
+}
+
+// Each row has the group, so the texts are short.
+const SIMILAR_GROUP = "Similar, not equal";
+const LIST_GROUP = { compare: "No similar rule", "run-off": "Touched by the run-off", add: "No similar rule" } as const;
+
+// A comparison of the page for the model: the counts, and rows of ids. The words of a rule stay in the page: read_rules gives a rule, with
+// its secrets held back. The names of the groups are not those of the page (see ComparisonCounts).
+export function comparedRules(comparison: RulesComparison): NonNullable<RulesShown["comparison"]> {
+  const { kind, title, notes, sideNames, pairs, lists } = comparison;
   const pairRows = pairs.map((pair): ComparedRule => ({
-    group: "Differs in a value",
+    group: SIMILAR_GROUP,
     status: pair.status,
     recordType: pair.recordType,
     ruleIds: [pair.left.ruleId, pair.right.ruleId],
     differs: [...new Set(pair.differences.map(({ label }) => label))],
   }));
-  const listRows = lists.flatMap(({ heading, statuses }) =>
+  const listRows = lists.flatMap(({ statuses }, at) =>
     statuses.flatMap(({ status, lines }) =>
-      lines.map((line): ComparedRule => ({ group: heading, status, recordType: line.recordType, ruleIds: [line.ruleId], ...(line.reason === null ? {} : { reason: line.reason }) })),
+      lines.map(({ ruleId, recordType, similarRuleId }): ComparedRule => {
+        const side = sideNames?.[at];
+        const rule = { status, recordType, ruleIds: similarRuleId === undefined ? [ruleId] : [ruleId, similarRuleId] };
+        return { group: similarRuleId === undefined ? LIST_GROUP[kind] : SIMILAR_GROUP, ...(side === undefined ? {} : { side }), ...rule };
+      }),
     ),
   );
   const listNotes = lists.flatMap(({ note }) => (note === null ? [] : [note]));
-  const counts = [...summary, ...lists.map(({ heading, count }) => `${heading}: ${count}.`), ...(same ? [`${same.heading}: ${same.lines.length}.`] : [])].join(" ");
-  return { title, notes: [...notes, ...listNotes], counts, ...(pairs.length > 0 ? { pairsThatDifferIn: pairCounts(pairs) } : {}), rows: [...pairRows, ...listRows] };
+  return { title, counts: comparisonCounts(comparison), notes: [...notes, ...listNotes], rows: [...pairRows, ...listRows] };
 }
 
 function comparedVersions({ plain }: Compared) {

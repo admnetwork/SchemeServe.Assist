@@ -5,9 +5,9 @@ import { CASE_DATE_TYPES, CASE_TYPES, type CaseDateType } from "../../case/statu
 import type { ParseIssue } from "../../question-set/parse";
 import { GROUP_BY_VALUES, SHOW_VALUES, type Show } from "../../rules/filter";
 import { parseViewRequest, RULE_CHECK_IDS, type FilterRequest, type RuleCheckId } from "../../rules/view-request";
-import { counted, pageFrom } from "../index-text";
+import { pageFrom } from "../index-text";
 import { sourceText } from "../source-text";
-import { PANELS, readArgs, wholeNumber, type ChatPorts, type ChatState, type ChatTool, type ListShown, type PairCounts, type Panel, type ParsedArgs, type RulesActionRequest, type RulesShown, type Shown, type ToolResult } from "../tool";
+import { PANELS, readArgs, wholeNumber, type ChatPorts, type ChatState, type ChatTool, type ListShown, type Panel, type ParsedArgs, type RulesActionRequest, type RulesShown, type Shown, type ToolResult } from "../tool";
 import { CHECK_AFTER_ADD, failed, FROM_SCHEMA, idSchema, MAX_ID, needsScheme, onOpenScheme, optionalNumber, pastEnd, readLine, refused } from "./common";
 import { ANY_INSURER_NOTE, NO_RULES } from "./rules";
 
@@ -161,40 +161,25 @@ function idArgs<Key extends string>(value: unknown, keys: readonly Key[], also: 
 
 type ComparisonArgs = Readonly<{ request: RulesActionRequest; from: number }>;
 
-const COMPARISON_NOTE = [
-  EDITABLE,
-  "Each row has the ids of one rule or of a pair of rules. differs names the parts with another value. A row does not have the values. Read a rule by its id before you say what differs.",
-  "counts has the count of each group. The comparison changes nothing on the scheme.",
-].join(" ");
+const COMPARISON_NOTE = `${EDITABLE} The comparison changes nothing on the scheme. counts is about the rules that the comparison read, also on other pages. notes says which rules it left out. A row does not have the values. Read a rule by its id before you say what it does.`;
+// The pairs come from pairRules in domain/rules/compare.ts (reading RULE_PAIR).
+const SIMILAR_NOTE = "A row with two ids has two similar rules. A similar rule looks at the same questions and has the same types of action. With another condition or action, it is not the same rule.";
 
-// The pairs come from pairRules in domain/rules/compare.ts (reading RULE_PAIR). The chat said that an insurer had no rule that the other one
-// lacks, while each pair tested another roof (E7, 2026-12-25).
-// Two rules of a pair always differ in a condition or an action, because equal rules are no pair. So each pair has two different rules for an
-// underwriter, and also a pair in "other", which pairRules does not give now.
-function pairsNote({ conditionOnly, actionOnly, conditionAndAction, other }: PairCounts): string {
-  const all = conditionOnly + actionOnly + conditionAndAction + other;
-  return [
-    `The comparison has ${counted(all, "pair")}, also those that are not on this page: ${conditionOnly} differ in the condition only, ${actionOnly} in the action only, and ${conditionAndAction} in both.${other > 0 ? ` ${other} in another part.` : ""}`,
-    "The two rules of a pair look at the same questions and have the same types of action, but they are not the same rule. So each side has a rule that the other side does not have.",
-    "When the person asks which rules only one side has, give the count of the pairs too, say what differs, and do not say that there are none.",
-  ].join(" ");
-}
-
-function comparisonResult(shown: Shown<RulesShown>, from: number, { environment, scheme }: ChatState, note: string, withPairs = ""): ToolResult {
+function comparisonResult(shown: Shown<RulesShown>, from: number, { environment, scheme }: ChatState, note: string): ToolResult {
   return shownResult(shown, ({ comparison }) => {
     if (!comparison) return failed(NOT_OPENED, { kind: "not-opened" });
-    const { title, notes, counts, pairsThatDifferIn, rows } = comparison;
+    const { title, counts, notes, rows } = comparison;
     const page = pageFrom(rows, from, "row");
     if (!page) return pastEnd(rows.length);
     return {
       state: "done",
-      text: sourceText({ source: RULES_SOURCE, environment, scheme, note: `Rows: ${page.note} ${COMPARISON_NOTE}${pairsThatDifferIn ? ` ${pairsNote(pairsThatDifferIn)}${withPairs}` : ""}${note}`, data: { title, notes, counts, pairsThatDifferIn, rows: page.items } }),
+      text: sourceText({ source: RULES_SOURCE, environment, scheme, note: `Rows: ${page.note} ${COMPARISON_NOTE}${"rulesThatTheRunOffTouches" in counts ? "" : ` ${SIMILAR_NOTE}`}${note}`, data: { title, counts, notes, rows: page.items } }),
       line: `Compared the rules. ${readLine(page, "row")}`,
     };
   });
 }
 
-const comparisonRun = onOpenScheme(NOT_OPENED, async ({ request, from }: ComparisonArgs, state, { views }) => comparisonResult(await views.showRules(request), from, state, ` The rows do not have the rules for "Any insurer". ${ANY_INSURER_NOTE}`, " read_rules counts what the rules of each insurer test."));
+const comparisonRun = onOpenScheme(NOT_OPENED, async ({ request, from }: ComparisonArgs, state, { views }) => comparisonResult(await views.showRules(request), from, state, `${request.kind === "compare-insurers" ? " read_rules counts what the rules of each insurer test." : ""} The rows do not have the rules for "Any insurer". ${ANY_INSURER_NOTE}`));
 
 // from is one of the numbers of idArgs, but the person need not give it.
 function fromOf(fields: Record<string, unknown>, issues: ParseIssue[]): number {
@@ -205,7 +190,7 @@ export const compareInsurers: ChatTool<ComparisonArgs> = {
   name: "compare_insurers",
   class: "view",
   source: "scheme",
-  description: "Compare the switched-on rules of two insurers of the open scheme, and show the comparison to the person. It gives the rules that are the same, the pairs that differ, and the rules of one insurer only. show_rules gives the insurer ids.",
+  description: "Compare the switched-on rules of two insurers of the open scheme, and show the comparison to the person. It counts the equal rules and the rules that the other insurer does not have, and it names the similar rules that differ. show_rules gives the insurer ids.",
   help: "Compares the rules of two insurers in the rules view.",
   schema: {
     type: "object",

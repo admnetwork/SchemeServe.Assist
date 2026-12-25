@@ -10,8 +10,8 @@ const CHOICES = { insurers: [{ id: 0, name: "Any insurer" }, { id: 41, name: "Sy
 const FILTERS = { text: "roof", groupBy: "status", show: "both", insurer: 41, recordType: null, status: null } as const;
 const SHOWN: RulesShown = { total: 240, read: 239, shown: 12, filters: FILTERS, choices: CHOICES };
 const ROWS = [
-  { group: "Two similar rules that differ", status: "Quotation", recordType: "All", ruleIds: [101, 201], differs: ["Condition"] },
-  { group: "No similar rule on the other side", side: "Synthetic Mutual", status: "Quotation", recordType: "All", ruleIds: [102] },
+  { group: "Similar, not equal", status: "Quotation", recordType: "All", ruleIds: [101, 201], differs: ["Condition"] },
+  { group: "No similar rule", side: "Synthetic Mutual", status: "Quotation", recordType: "All", ruleIds: [102] },
 ];
 const SIMILAR = { similarRuleDiffers: { rules: 1, conditionOnly: 1, actionOnly: 0, conditionAndAction: 0 } };
 const COUNTS = {

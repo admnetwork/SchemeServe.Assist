@@ -48,7 +48,7 @@ describe("the made-up scheme", () => {
     // Three rules are in this scheme only, and no rule is similar.
     expect(dataOf((await run("compare_schemes", { schemeId: 40066 })).text)).toMatchObject({
       counts: { sides: [{ side: "Synthetic commercial", rulesThatTheOtherSideDoesNotHave: 3, ofThese: { similarRuleDiffers: { rules: 0 }, noSimilarRule: 3 }, equalRules: 365 }, { side: "scheme 40066", rulesThatTheOtherSideDoesNotHave: 0, equalRules: 365 }] },
-      rows: [{ ruleIds: [6_001] }, { ruleIds: [6_003] }, { ruleIds: [6_007] }],
+      rows: [{ ruleIds: [6_003] }, { ruleIds: [6_009] }, { ruleIds: [6_021] }],
     });
     expect((await run("show_rules", { text: "thatch" })).line).toContain("254 of 1013");
   });

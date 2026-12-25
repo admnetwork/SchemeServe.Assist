@@ -4,7 +4,7 @@ import type { CaseData, ChatPorts, ChatState, ChatViews, RulesShown, SubmissionD
 import { parseRules } from "../../src/domain/rules/parse";
 import { choiceQuestionNames } from "../../src/domain/rules/question-text";
 import { comparedRules } from "../../src/ui/chat/tool-handlers";
-import { insurerChangeComparison, insurerComparison } from "../../src/ui/rules/request-text";
+import { insurerChangeComparison, insurerComparison, schemeComparison } from "../../src/ui/rules/request-text";
 import { answers, NO_VIEWS, portsWith, rawRule, rulesOf, validSet } from "../../test/chat-reads";
 
 // The made-up scheme of E7 (slice 13 Task 18). It has the size of a large real scheme, so that a review needs a
@@ -145,10 +145,11 @@ const VIEWS: ChatViews = {
     const texts = new Map([["RoofType", ROOF_TEXT]]);
     if (request.kind === "insurer-change") return { ok: true, data: { ...base, comparison: comparedRules(insurerChangeComparison(rules, request, NAMES, texts)) } };
     if (request.kind === "compare-insurers") return { ok: true, data: { ...base, comparison: comparedRules(insurerComparison(rules, request.left, request.right, NAMES, texts)) } };
-    const own = RULES.filter((rule) => rule.insurerId === 42 && rule.enabled);
-    const only = own.slice(0, 3);
-    const row = (ruleId: number) => ({ group: "Only under the first one", status: "Quotation", recordType: "All", ruleIds: [ruleId] });
-    return { ok: true, data: { ...base, comparison: { title: "Made-up comparison", notes: ["Reading only. Nothing changes on the scheme."], counts: `${own.length - only.length} the same, 0 pairs that differ in a value, ${only.length} rules only under the first one, and 0 rules only under the second one.`, rows: only.map(({ ruleId }) => row(ruleId)) } } };
+    // The rules of Example Re that are on, against another scheme that has all of them but three. The reason of a rule that refers is its own,
+    // so these three have no equal rule.
+    const own = rules.filter((rule) => rule.insurerId === 42 && rule.enabled);
+    const gone = own.filter(({ actions }) => actions.some(({ actionTypeName }) => actionTypeName === "Refer")).slice(0, 3);
+    return { ok: true, data: { ...base, comparison: comparedRules(schemeComparison("Synthetic commercial", own, request.otherSchemeId, own.filter((rule) => !gone.includes(rule)), 0, texts)) } };
   },
   // The roof of the shared case is thatched, and these rules look at that.
   testRules: async () => ({

@@ -52,8 +52,8 @@ describe("a comparison for the model", () => {
       },
       notes: ["Made-up note.", "Made-up reason."],
       rows: [
-        { group: "Two similar rules that differ", status: "Quotation", recordType: "All", ruleIds: [1, 2], differs: ["Condition"] },
-        { group: "No similar rule on the other side", side: "A", status: "Quotation", recordType: "All", ruleIds: [3] },
+        { group: "Similar, not equal", status: "Quotation", recordType: "All", ruleIds: [1, 2], differs: ["Condition"] },
+        { group: "No similar rule", side: "A", status: "Quotation", recordType: "All", ruleIds: [3] },
       ],
     });
     expect(JSON.stringify(compared)).not.toContain("Made-up-1");
@@ -95,8 +95,8 @@ describe("the comparisons of the page, for the model", () => {
     const compared = comparedRules(insurerChangeComparison(rules, { mode: "add", from: 41, to: 42 }, NAMES, texts));
     expect(compared.counts).toEqual({ rulesThatTheNewInsurerDoesNotHave: 2, ofThese: { similarRuleDiffers: { rules: 1 }, noSimilarRule: 1 } });
     expect(compared.rows).toEqual([
-      expect.objectContaining({ group: "Similar rule under the new insurer, but it differs", ruleIds: [4, 5] }),
-      expect.objectContaining({ group: "No similar rule under the new insurer", ruleIds: [6] }),
+      expect.objectContaining({ group: "Similar, not equal", ruleIds: [4, 5] }),
+      expect.objectContaining({ group: "No similar rule", ruleIds: [6] }),
     ]);
     expect(JSON.stringify(compared)).not.toMatch(PAGE_WORDS);
   });
@@ -110,7 +110,7 @@ describe("the comparisons of the page, for the model", () => {
   it("give the two schemes as the two sides", () => {
     const compared = comparedRules(schemeComparison("Synthetic homes", rules, 40066, rules.slice(0, 5), 0, texts));
     expect(compared.counts).toMatchObject({ sides: [{ side: "Synthetic homes", rulesThatTheOtherSideDoesNotHave: 1, ofThese: { noSimilarRule: 1 }, equalRules: 5 }, { side: "scheme 40066", rulesThatTheOtherSideDoesNotHave: 0, equalRules: 5 }] });
-    expect(compared.rows).toEqual([expect.objectContaining({ group: "No similar rule on the other side", side: "Synthetic homes", ruleIds: [6] })]);
+    expect(compared.rows).toEqual([expect.objectContaining({ group: "No similar rule", side: "Synthetic homes", ruleIds: [6] })]);
     expect(JSON.stringify(compared)).not.toMatch(PAGE_WORDS);
   });
 });

@@ -89,12 +89,17 @@ export type ChatReads = Readonly<{
 // failed, as failure says.
 export type Shown<T> = Readonly<{ ok: true; data: T }> | Readonly<{ ok: false; refused: string; line?: string }> | Readonly<{ ok: false; what: string; failure: ToolFailure }>;
 
-// One rule, or one pair of rules, of a comparison. It has ids and names only. differs names the parts with another value.
-export type ComparedRule = Readonly<{ group: string; status: string | null; recordType: string | null; ruleIds: readonly number[]; differs?: readonly string[]; reason?: string }>;
-// The number of the pairs of a comparison, by the part that differs. Each pair counts one time.
-export type PairCounts = Readonly<{ conditionOnly: number; actionOnly: number; conditionAndAction: number; other: number }>;
-// pairsThatDifferIn is there only for a comparison with a pair.
-export type ComparedRules = Readonly<{ title: string; notes: readonly string[]; counts: string; pairsThatDifferIn?: PairCounts; rows: readonly ComparedRule[] }>;
+// One rule, or two similar rules, of a comparison. It has ids and names only. differs names the parts with another value.
+export type ComparedRule = Readonly<{ group: string; side?: string; status: string | null; recordType: string | null; ruleIds: readonly number[]; differs?: readonly string[] }>;
+// The parts of the rules that the other side does not have. A similar rule looks at the same questions, with the same types of action, and
+// differs in a value (reading RULE_PAIR). The split by the part that differs is absent for an insurer change, which does not give it.
+type LacksParts = Readonly<{ similarRuleDiffers: Readonly<{ rules: number; conditionOnly?: number; actionOnly?: number; conditionAndAction?: number; other?: number }>; noSimilarRule: number }>;
+// The words of the page, "Only under X: 0", read as "X has no rule of its own". So the model gets one main count, and then its parts.
+export type ComparisonCounts =
+  | Readonly<{ sides: readonly Readonly<{ side: string; rulesThatTheOtherSideDoesNotHave: number; ofThese: LacksParts; equalRules: number }>[] }>
+  | Readonly<{ rulesThatTheNewInsurerDoesNotHave: number; ofThese: LacksParts }>
+  | Readonly<{ rulesThatTheRunOffTouches: number }>;
+export type ComparedRules = Readonly<{ title: string; counts: ComparisonCounts; notes: readonly string[]; rows: readonly ComparedRule[] }>;
 
 // The rules view after an action. total counts the rules that SchemeServe sent, and read those that Assist could read.
 // shown counts the rules that the view shows with filters. Both are absent for an action that sets no filter.
