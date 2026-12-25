@@ -1138,5 +1138,5 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
     [isOpenBase],
   );
 
-  return { busy, send, sendFromChat, canConfirm, isCurrent, isRetired: isRetiredProposal, isBlockedByWrite, stepRuns, afterRun, savedSets, savedReads };
+  return { busy, progress: jobs.progress, send, sendFromChat, canConfirm, isCurrent, isRetired: isRetiredProposal, isBlockedByWrite, stepRuns, afterRun, savedSets, savedReads };
 }

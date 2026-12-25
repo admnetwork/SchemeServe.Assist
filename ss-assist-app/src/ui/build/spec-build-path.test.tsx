@@ -56,6 +56,7 @@ it.skipIf(!inAssistRepo)("builds the E4 specification from the start card to the
   const run = async (_model: string, inputs: Record<string, unknown>) => {
     const { name } = (inputs.response_format as { json_schema: { name: string } }).json_schema;
     names.push(name);
+    if (name === "build_suggest") return choicesReply(JSON.stringify({ suggestions: [], notes: [] }));
     if (name === "build_correct") return choicesReply(JSON.stringify(correction({})));
     return choicesReply(JSON.stringify(name === "build_plan" ? PLAN : { conditions: [], ...REPLIES[next++] }));
   };
@@ -84,7 +85,8 @@ it.skipIf(!inAssistRepo)("builds the E4 specification from the start card to the
 
   fireEvent.click(confirm);
   await waitFor(() => expect(panel().getByRole("status", { name: SPEC_BUILD_TEXT.statusLabel }).textContent).toContain(SPEC_BUILD_TEXT.done), { timeout: 10000 });
-  expect(names.filter((name) => name !== "build_correct")).toHaveLength(7);
+  expect(names.at(-1)).toBe("build_suggest");
+  expect(names.filter((name) => name === "build_plan" || name === "build_page")).toHaveLength(7);
   // The replies leave out many questions of the specification. Each of the 6 sections gets one correction call, and a round
   // that corrects nothing is the last one.
   expect(names.filter((name) => name === "build_correct").length).toBeGreaterThan(0);

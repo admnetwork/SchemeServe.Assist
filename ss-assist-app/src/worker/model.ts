@@ -49,6 +49,7 @@
 // strict is sent only when the caller sets it. The GLM 5.3 input schema (sync-input.json of the model page) gives
 // tools[].function.strict the default false. It gives no default for response_format.json_schema.strict.
 
+import type { ModelPhase } from "../domain/act-stream";
 import type { ToolDefinition } from "../domain/chat/registry";
 import type { ToolCall } from "../domain/chat/tool";
 import { wordsInOverlap } from "../domain/voice/spoken-text";
@@ -187,7 +188,8 @@ export type ModelObserver = (report: ModelCallReport) => void;
 
 export interface Model {
   // One call that gives its whole reply. It gives a ModelError for a failure, and ModelStopped when signal aborts.
-  run(request: ModelRequest, signal?: AbortSignal): Promise<ModelReply>;
+  // onPhase gets the kind of each part that comes, and never its text.
+  run(request: ModelRequest, signal?: AbortSignal, onPhase?: (phase: ModelPhase) => void): Promise<ModelReply>;
   // One streamed chat call. It gives a ModelError for a platform failure and for a reply that Assist cannot read, also
   // after onText had some text. An error of a listener function stops the call and comes back unchanged.
   chat(request: ChatRequest, listener: ChatListener): Promise<ChatReply>;
@@ -604,11 +606,11 @@ async function receive(stream: unknown, reader: ChatStreamReader, stopped: Stop,
 
 // The whole reply of a run call, for readReply: the text and the tool calls of its stream, or a reply that came with no stream.
 // The second case is not expected. The docs of JSON Mode say that it has no stream, but both chat models give one.
-async function collect(call: Promise<unknown>, reader: ChatStreamReader, signal: AbortSignal | undefined): Promise<unknown> {
+async function collect(call: Promise<unknown>, reader: ChatStreamReader, signal: AbortSignal | undefined, onPhase?: (phase: ModelPhase) => void): Promise<unknown> {
   const stopped = stopOf(signal);
   const given = await accepted(call, stopped);
   if (given !== STOPPED && !(given instanceof ReadableStream)) return given;
-  const last = await receive(given, reader, stopped);
+  const last = await receive(given, reader, stopped, { onThinking: () => onPhase?.("thinking"), onText: () => onPhase?.("writing") });
   if (last.end === "stopped") throw new ModelStopped();
   if (last.end === "cut") throw new ModelError(reader.atLimit ? "bad-reply" : "unavailable");
   const calls = last.calls.map(({ name, arguments: args }) => ({ type: "function", function: { name, arguments: args } }));
@@ -619,7 +621,7 @@ async function collect(call: Promise<unknown>, reader: ChatStreamReader, signal:
 // the inputs of env.AI.run.
 export function workersAiModel(env: ModelEnv, clock: () => number = Date.now, observer?: ModelObserver): Model {
   return {
-    async run({ task, messages, output, effort, model: named, maxTokens }: ModelRequest, signal?: AbortSignal): Promise<ModelReply> {
+    async run({ task, messages, output, effort, model: named, maxTokens }: ModelRequest, signal?: AbortSignal, onPhase?: (phase: ModelPhase) => void): Promise<ModelReply> {
       const ai = env.AI;
       if (ai === undefined) throw new ModelError("no-binding");
       const model = named ?? env.AI_MODEL;
@@ -638,7 +640,7 @@ export function workersAiModel(env: ModelEnv, clock: () => number = Date.now, ob
       const started = clock();
       let reply: unknown;
       try {
-        reply = await collect((async () => ai.run(model, sent))(), reader, signal);
+        reply = await collect((async () => ai.run(model, sent))(), reader, signal, onPhase);
       } catch (error) {
         const durationMs = elapsed(clock, started);
         const report = error instanceof ModelError ? errorReport(base, durationMs, error) : { ...base, outcome: "stopped" as const, durationMs };

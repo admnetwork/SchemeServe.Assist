@@ -57,12 +57,12 @@ export type E4KeyScore = {
 
 const BRACKETS = /\(([^()]*)\)|\[([^[\]]*)\]/g;
 
-function wordsOf(text: string | null | undefined): string[] {
+export function wordsOf(text: string | null | undefined): string[] {
   return (text ?? "").replace(/['’]/g, "").replace(/%/g, " percent ").toLowerCase().match(/[a-z0-9]+/g) ?? [];
 }
 
 const sameWords = (a: string | null | undefined, b: string) => wordsOf(a).join(" ") === wordsOf(b).join(" ");
-const hasWords = (text: readonly string[], { words, not = [] }: Words) => words.every((group) => group.some((word) => text.includes(word))) && !not.some((word) => text.includes(word));
+export const hasWords = (text: readonly string[], { words, not = [] }: Words) => words.every((group) => group.some((word) => text.includes(word))) && !not.some((word) => text.includes(word));
 const withoutBrackets = (text: string) => text.replace(BRACKETS, " ");
 
 // The words that find a question. A table does not need the word "table" in its text, because its type says it.

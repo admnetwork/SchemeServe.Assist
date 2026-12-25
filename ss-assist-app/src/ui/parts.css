@@ -1558,6 +1558,18 @@ button.session-chip:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.assist-says__text--short {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.assist-says__more {
+  align-self: flex-start;
+}
+
 /* Below 640, as in A12a: the tiles take two columns, and the state of a step wraps under its head. */
 .workspace.narrow .change-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
@@ -1679,6 +1691,17 @@ button.session-chip:focus-visible {
   -webkit-background-clip: text;
   color: transparent;
   animation: working-line-shimmer 2.4s linear infinite;
+}
+
+/* The line of the phase below the text. Its height stays when it has no text. */
+.working-line__phase {
+  display: block;
+  min-height: 1lh;
+}
+
+/* The time stays at the end of the line, also when the phase is longer than the text. */
+.working-line--phase-below .working-line__text {
+  flex: 1;
 }
 
 .working-line__time {

@@ -151,6 +151,7 @@ export function HandOverStep({ build, reference, file, fileKind = "acturis", nam
           id={`${id}-name`}
           className="input build-input"
           autoComplete="off"
+          data-problem={nameProblem === undefined ? undefined : ""}
           value={name}
           aria-invalid={nameProblem !== undefined || undefined}
           aria-describedby={`${id}-name-note`}
@@ -256,7 +257,7 @@ function SettingList({ label, items }: { label: string; items: readonly SettingI
 export function HandOverReasons({ reasons }: { reasons: readonly string[] }) {
   if (reasons.length === 0) return null;
   return (
-    <div className="error">
+    <div className="error" tabIndex={-1} data-problem="">
       <p className="build-limits__lead">{STEP_TEXT.off(reasons.length)}</p>
       <ul className="build-limits" aria-label="Reasons that block the import">
         {reasons.map((text) => (

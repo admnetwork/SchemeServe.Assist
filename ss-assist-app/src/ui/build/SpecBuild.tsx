@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useMemo, useRef, type Ref } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, type Ref } from "react";
 import { MAX_FAILED_CALLS, MAX_ROUNDS, openFaults } from "../../domain/build/spec-correct-loop";
 import { failReasons } from "../../domain/build/acturis-result";
 import { HAND_OVER_TEXT, handOver, notInBase } from "../../domain/build/hand-over";
@@ -8,6 +8,7 @@ import type { ConditionRecord } from "../../domain/build/spec-conditions";
 import { isOpenSection, itemsOf, specReview, type SpecReview } from "../../domain/build/spec-result";
 import { specRuleNotes, type RuleNote } from "../../domain/build/spec-rule-notes";
 import type { SpecSection } from "../../domain/build/spec-sections";
+import { acceptedOf, isLastRun, progressOf, type SuggestState } from "../../domain/build/spec-suggest";
 import type { TableSetting } from "../../domain/build/spec-table";
 import { ALL_CHECKS } from "../../domain/checks/run-checks";
 import type { Question, QuestionSet, TableColumn } from "../../domain/question-set/types";
@@ -20,9 +21,11 @@ import { BuiltSetView } from "./BuiltSetView";
 import { Disclosure, ReasonForm } from "./choice-parts";
 import { HandOverStep, type HandOverActions } from "./HandOverStep";
 import { callFailureText } from "./spec-calls";
-import { CORRECTION_TEXT, SpecCorrection } from "./SpecCorrection";
+import { CORRECTION_TEXT, SpecCorrection, TextList } from "./SpecCorrection";
+import type { ModelProgress } from "../parts/model-progress";
+import { failedParts, sectionCount, SpecSuggestions, SUGGEST_TEXT } from "./SpecSuggestions";
 import { NotUsed, PlanStep, SectionText, SPEC_PLAN_TEXT, SpecReadView } from "./SpecPlan";
-import { type SpecBuildState, type SpecSource, type SpecWork } from "./useSpecBuild";
+import { isBuilding, type SpecBuildState, type SpecSource, type SpecWork } from "./useSpecBuild";
 
 // The build of a specification (slice 11 Task 22): the sections, the plan and its Confirm, the state of each section, the
 // review, and the hand-over of Task 15. The words of the model have the label "Assist says". A build that the domain code
@@ -41,9 +44,14 @@ export const SPEC_BUILD_TEXT = {
   notComplete: "The build is not complete.",
   stoppedByPerson: "You stopped the build. The results so far stay.",
   stoppedByFailures: `The build stopped, because ${MAX_FAILED_CALLS} calls in a row failed. The results so far stay.`,
-  counts: ({ built, notBuilt, failed, notRun }: Counts) => `${plural(built, "section", "sections")} built, ${notBuilt} not built, ${failed} failed, ${notRun} not started.`,
+  // A count of 0 has no words, but the built sections always have.
+  counts: ({ built, notBuilt, failed, notRun, noPage }: Counts) =>
+    `${[built === 0 ? "No section built" : `${plural(built, "section", "sections")} built`, ...(notBuilt === 0 ? [] : [`${notBuilt} not built`]), ...(failed === 0 ? [] : [`${failed} failed`]), ...(notRun === 0 ? [] : [`${notRun} not started`])].join(", ")}.${noPage === 0 ? "" : ` ${plural(noPage, "section is", "sections are")} on no page.`}`,
   blocked: (count: number) => `${plural(count, "problem blocks", "problems block")} the import.`,
   ready: "Nothing blocks the import.",
+  can: (actions: readonly string[]) => `You can ${actions.join(", and ")}.`,
+  toProblem: (count: number) => (count === 1 ? "Go to the problem" : "Go to the first problem"),
+  toSuggestions: "Go to the suggestions",
   stop: "Stop",
   goOn: "Go on with the build",
   runAgain: "Run again",
@@ -52,6 +60,7 @@ export const SPEC_BUILD_TEXT = {
   sectionsLead: "To make another plan, load the specification again. That removes this build.",
   states: { built: "Built", "not-built": "Not built", failed: "Failed", "not-run": "Not started", running: "In progress" },
   open: "The model did not build this part of the section:",
+  changedLater: `Assist also changed this section. See "${CORRECTION_TEXT.changed}".`,
   unreadable: "The model gave a reply that Assist cannot read.",
   empty: "The model built no part of the section, and it gave no reason.",
   checkFailed: (titles: readonly string[]) => `Assist did not use the changes, because these checks then fail: ${titles.join(" ")}`,
@@ -60,6 +69,8 @@ export const SPEC_BUILD_TEXT = {
   tablesLead: "A suggestion comes from Assist, because the specification did not give the value. Change it in SchemeServe after the import if it is not correct.",
   specification: "from the specification",
   suggestion: "suggestion of Assist",
+  givenOptions: "(you gave these options)",
+  refusedOptions: (question: string, options: readonly string[]) => `This section also gives the ${options.length === 1 ? "answer" : "answers"} ${options.join(", ")} for "${question}". You gave the options of that list, so Assist did not add ${options.length === 1 ? "it" : "them"}.`,
   addedOptions: "Options that a section added to a question of an earlier section or of the base question set",
   otherPages: "Items that are not on the page of the plan",
   notInBase: "Pages of the reference scheme that its bundle does not hold, so they are not in the base",
@@ -76,6 +87,9 @@ export const SPEC_BUILD_TEXT = {
   nothingToCheck: "The build has no new table, no column or option on an earlier question, no item on another page, no page without a question, no condition, and no point about the SchemeServe rules.",
   setLead: "These are all the pages of the new question set: the pages that the build started from, and the pages that Assist built.",
   onPage: (count: number) => (count === 0 ? "The specification gave no question to this page." : `The specification gave ${plural(count, "question", "questions")} to this page.`),
+  acceptedOnPage: (count: number) => (count === 0 ? "" : ` You accepted ${plural(count, "suggested question", "suggested questions")} for this page.`),
+  accepted: "Questions that you accepted",
+  acceptedFor: (text: string, title: string, rule: string) => `"${text}" is in the build because you accepted it. The section "${title}" needs the answer. From the specification: "${rule}"`,
   baseFails: "The reference scheme does not pass these checks. They block the import of the build. Correct the scheme and export it again, or remove the reference.",
   referenceLead:
     "Load the bundle of a scheme that Assist exported. The build then starts from its whole question set, with each page, question, trigger, and risk group of the bundle. It copies no rule, endorsement, document, or rating. SchemeServe starts a charge with no source column with a cover of 0, so the new scheme needs its own rating. The build also uses its category, insurers, and settings. The model gets the page titles and the form names. A change of the reference removes the plan and each built section, so load it first.",
@@ -89,7 +103,9 @@ function conditionText({ target, question, test, answers }: ConditionRecord): st
 
 const recordText = (record: ConditionRecord) => `${conditionText(record)}${record.state === "built" ? "" : ` Not built: ${record.reason}`}`;
 
-type Counts = { built: number; notBuilt: number; failed: number; notRun: number };
+// notBuilt counts the sections of the plan that gave no question or that the person left out. noPage counts the sections that the
+// plan put on no page.
+type Counts = { built: number; notBuilt: number; failed: number; notRun: number; noPage: number };
 
 function sectionsOf({ build }: SpecBuildState): SectionState[] {
   return build === undefined ? [] : build.pages.flatMap((page) => page.sections);
@@ -97,18 +113,18 @@ function sectionsOf({ build }: SpecBuildState): SectionState[] {
 
 function countsOf(spec: SpecBuildState): Counts {
   const { build, plan, leftOut } = spec;
-  if (build === undefined || plan === undefined) return { built: 0, notBuilt: 0, failed: 0, notRun: 0 };
+  if (build === undefined || plan === undefined) return { built: 0, notBuilt: 0, failed: 0, notRun: 0, noPage: 0 };
   const count = (state: SectionState["state"]) => sectionsOf(spec).filter((section) => section.state === state && (!isOpenSection(section) || leftOut[section.sectionId] === undefined)).length;
   const [built, failed, notRun] = [count("built"), count("failed"), count("not-run")];
-  return { built, failed, notRun, notBuilt: sectionsOf(spec).length + plan.notUsed.length - built - failed - notRun };
+  return { built, failed, notRun, notBuilt: sectionsOf(spec).length - built - failed - notRun, noPage: plan.notUsed.length };
 }
 
 // The loop strip of the panel for a specification.
 export function specStages(source: SpecSource, spec: SpecBuildState): Stage[] {
   const { plan, build, work } = spec;
   const counts = countsOf(spec);
-  const isDone = build !== undefined && work === undefined && !spec.canGoOn && counts.failed + counts.notRun === 0;
-  const act = work?.step === "plan" ? "planning" : work?.step === "correct" ? `correcting, round ${work.round} of at most ${MAX_ROUNDS}` : work !== undefined ? `building ${work.n} of ${work.of}` : isDone ? "built" : build !== undefined ? "not complete" : plan !== undefined ? "plan ready" : "not started";
+  const isDone = build !== undefined && !isBuilding(work) && !spec.canGoOn && counts.failed + counts.notRun === 0;
+  const act = work?.step === "plan" ? "planning" : work?.step === "correct" ? `correcting, round ${work.round} of at most ${MAX_ROUNDS}` : work?.step === "section" ? `building ${work.n} of ${work.of}` : isDone ? "built" : build !== undefined ? "not complete" : plan !== undefined ? "plan ready" : "not started";
   return [
     { name: "Load", status: `${plural(source.read.sections.length, "section", "sections")} read`, done: true, current: false },
     { name: "Act", status: act, done: isDone, current: true },
@@ -127,14 +143,31 @@ type Props = {
   onName: (name: string) => void;
   actions: HandOverActions;
   importButton: Ref<HTMLButtonElement>;
+  progress?: ModelProgress;
 };
 
-export function SpecBuild({ source, spec, reference, reading, name, suggested, onName, actions, importButton }: Props) {
+export function SpecBuild({ source, spec, reference, reading, name, suggested, onName, actions, importButton, progress }: Props) {
   const { plan, planProblems, build, work, result, base } = spec;
   const { sections } = source.read;
-  const running = work !== undefined;
+  // The person can use the build while the last calls only suggest questions.
+  const building = isBuilding(work);
   const status = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
+  // An item that the page scrolls to stops below the sticky status, and the height of the status changes with its text.
+  useLayoutEffect(() => {
+    const [box, root] = [status.current, top.current];
+    if (box === null || root === null || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => root.style.setProperty("--build-status-height", `${box.offsetHeight}px`));
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
+  // The first item that blocks the import has data-problem, and the title of the suggestions has data-suggestions. The scroll goes to
+  // the whole item, so that its text shows too.
+  const goTo = (selector: string) => {
+    const target = top.current?.querySelector<HTMLElement>(selector);
+    target?.focus({ preventScroll: true });
+    (target?.closest("li, .build-field") ?? target)?.scrollIntoView?.({ block: "start" });
+  };
   // The long plan goes away at its Confirm, so the view moves to the start of the build. The status is sticky, so the
   // focus alone does not scroll. jsdom has no scrollIntoView.
   const isBuild = build !== undefined;
@@ -146,18 +179,25 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
     action();
     status.current?.focus();
   };
+  const addOptions = (...given: Parameters<typeof spec.addOptions>) => {
+    const notKept = spec.addOptions(...given);
+    if (notKept === null) status.current?.focus();
+    return notKept;
+  };
   const state = useMemo(
-    () => (result === undefined ? undefined : handOver({ result, stopped: false, running, reading, schemeName: name, reference, fileKind: "specification" })),
-    [result, running, reading, name, reference],
+    () => (result === undefined ? undefined : handOver({ result, stopped: false, running: building, reading, schemeName: name, reference, fileKind: "specification" })),
+    [result, building, reading, name, reference],
   );
   const baseFails = useMemo(() => (reference === undefined ? [] : failReasons(base).reasons), [reference, base]);
   const missing = useMemo(() => (reference === undefined ? [] : notInBase(reference)), [reference]);
-  const review = useMemo(() => (build === undefined ? undefined : specReview(build, base)), [build, base]);
+  // The set with the accepted suggestions.
+  const set = result?.build.set;
+  const review = useMemo(() => (build === undefined ? undefined : specReview(set === undefined ? build : { ...build, set }, base)), [build, set, base]);
   const notes = useMemo(() => (build === undefined ? [] : specRuleNotes(build)), [build]);
-  const off = running || reading;
+  const off = work !== undefined || reading;
   return (
     <div ref={top} className="build-steps">
-      <Status spec={spec} sections={sections} reasons={state?.reasons.length} focus={status} off={off} onStop={then(spec.stop)} onGoOn={then(spec.goOn)} />
+      <Status progress={progress} spec={spec} sections={sections} reasons={state?.reasons.length} focus={status} off={off} onStop={then(spec.stop)} onGoOn={then(spec.goOn)} onProblem={() => goTo("[data-problem]")} onSuggestions={() => goTo("[data-suggestions]")} />
       <SpecReadView source={source} />
       {baseFails.length > 0 && (
         <div className="error" role="alert">
@@ -204,9 +244,24 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
       {build !== undefined && plan !== undefined && result !== undefined && state !== undefined && review !== undefined && (
         <>
           <SectionList spec={spec} conditions={review.conditions} sections={sections} off={off} onRunAgain={(id) => then(() => spec.runAgain(id))()} />
-          {spec.corrections !== undefined && <SpecCorrection corrections={spec.corrections} sections={sections} off={off} canCorrectAgain={spec.canCorrectAgain} onCorrectAgain={then(spec.correctAgain)} />}
+          {spec.corrections !== undefined && <SpecCorrection corrections={spec.corrections} sections={sections} off={off} canCorrectAgain={spec.canCorrectAgain} onCorrectAgain={then(spec.correctAgain)} onAddOptions={addOptions} />}
+          {(spec.suggest !== undefined || spec.canSuggestAgain) && (
+            <SpecSuggestions
+              suggest={spec.suggest}
+              built={build.set}
+              isPart={sectionsOf(spec).some(isOpenSection)}
+              suggested={result.suggested}
+              set={result.build.set}
+              sections={sections}
+              off={off}
+              canLook={spec.canSuggestAgain && !reading}
+              onAccept={spec.accept}
+              onUndo={spec.undo}
+              onLook={then(spec.suggestAgain)}
+            />
+          )}
           <Review review={review} notes={notes} sections={sections} />
-          <BuiltSetView build={result.build} lead={SPEC_BUILD_TEXT.setLead} noteOf={(pageId) => SPEC_BUILD_TEXT.onPage(countOnPage(spec, pageId))} />
+          <BuiltSetView build={result.build} lead={SPEC_BUILD_TEXT.setLead} noteOf={(pageId) => SPEC_BUILD_TEXT.onPage(countOnPage(spec, pageId)) + SPEC_BUILD_TEXT.acceptedOnPage(result.suggested.added.filter(({ table, page }) => table === null && page === pageId).length)} />
           <HandOverStep build={result.build} reference={reference} file={source.file} fileKind="specification" name={name} suggested={suggested} onName={onName} state={state} actions={actions} importButton={importButton} />
         </>
       )}
@@ -218,12 +273,13 @@ function countOnPage(spec: SpecBuildState, pageId: string | null): number {
   return sectionsOf(spec).flatMap(itemsOf).filter((item) => (item.kind === "question" || item.kind === "table") && item.pageId === pageId).length;
 }
 
-type StatusProps = { spec: SpecBuildState; sections: readonly SpecSection[]; reasons: number | undefined; focus: Ref<HTMLDivElement>; off: boolean; onStop: () => void; onGoOn: () => void };
+type StatusProps = { progress?: ModelProgress; spec: SpecBuildState; sections: readonly SpecSection[]; reasons: number | undefined; focus: Ref<HTMLDivElement>; off: boolean; onStop: () => void; onGoOn: () => void; onProblem: () => void; onSuggestions: () => void };
 
 // The one line that tells the state. It stays in view while the person scrolls, with the button that stops the work.
-function Status({ spec, sections, reasons, focus, off, onStop, onGoOn }: StatusProps) {
+function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn, onProblem, onSuggestions }: StatusProps) {
   const { work, plan, planProblems, build } = spec;
   const counts = countsOf(spec);
+  const canGoTo = build !== undefined && !off;
   const isStop = build === undefined ? planProblems.length > 0 : reasons !== 0;
   return (
     <div ref={focus} tabIndex={-1} className="build-status">
@@ -234,7 +290,10 @@ function Status({ spec, sections, reasons, focus, off, onStop, onGoOn }: StatusP
               key={work.startedAt}
               live={false}
               startedAt={work.startedAt}
-              text={workText(work, sections)}
+              progress={progress}
+              phaseBelow
+              stop={work.step === "plan" ? "only" : "keeps"}
+              text={(atWork) => workText(work, sections, atWork, reasons, spec.suggest)}
             />
           ) : (
             statusText(spec, counts, reasons)
@@ -252,38 +311,67 @@ function Status({ spec, sections, reasons, focus, off, onStop, onGoOn }: StatusP
               {SPEC_BUILD_TEXT.goOn}
             </button>
           )}
+          {canGoTo && reasons !== undefined && reasons > 0 && (
+            <button type="button" className="small-button" onClick={onProblem}>
+              {SPEC_BUILD_TEXT.toProblem(reasons)}
+            </button>
+          )}
+          {canGoTo && openSuggestions(spec) > 0 && (
+            <button type="button" className="small-button" onClick={onSuggestions}>
+              {SPEC_BUILD_TEXT.toSuggestions}
+            </button>
+          )}
         </div>
       </div>
     </div>
   );
 }
 
-function workText(work: SpecWork, sections: readonly SpecSection[]): string {
+function workText(work: SpecWork, sections: readonly SpecSection[], atWork: string, reasons = 0, suggest?: SuggestState): string {
   if (work.step === "plan") return SPEC_BUILD_TEXT.planning;
+  if (work.step === "suggest") {
+    const { done, of } = suggest === undefined ? { done: 0, of: 0 } : progressOf(suggest);
+    return `${SUGGEST_TEXT.working} ${SUGGEST_TEXT.progress(done, of, atWork)} ${reasons === 0 ? SUGGEST_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}`;
+  }
   const title = sections.find(({ id }) => id === work.sectionId)?.title ?? "";
   return work.step === "correct" ? CORRECTION_TEXT.working(work.round, work.n, work.of, title) : SPEC_BUILD_TEXT.building(work.n, work.of, title);
 }
 
+const openSuggestions = ({ suggest }: SpecBuildState) => (suggest?.suggestions.length ?? 0) - acceptedOf(suggest).length;
+
+// The result, then what blocks the import, then what the person can do. A list with no options blocks the import, so it is not
+// also one of the faults to check.
 function statusText(spec: SpecBuildState, counts: Counts, reasons = 0): string {
   const { plan, planProblems, build } = spec;
   if (build === undefined) return plan !== undefined ? SPEC_BUILD_TEXT.planReady : planProblems.length > 0 ? SPEC_BUILD_TEXT.noUsablePlan : SPEC_BUILD_TEXT.noPlan;
-  return `${progressText(spec, counts)} ${reasons === 0 ? SPEC_BUILD_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}`;
+  const open = openSuggestions(spec);
+  const faults = spec.corrections === undefined ? 0 : openFaults(spec.corrections).filter(({ id }) => !id.startsWith("no-options:")).length;
+  const actions = [...(faults === 0 ? [] : [CORRECTION_TEXT.canCheck(faults)]), ...(open === 0 ? [] : [SUGGEST_TEXT.canAccept(open)])];
+  const notRead = spec.suggest !== undefined && isLastRun(spec.suggest, build.set) ? sectionCount(failedParts(spec.suggest)) : 0;
+  const added = spec.optionsAdded === undefined ? "" : `${CORRECTION_TEXT.optionsAdded(spec.optionsAdded.question, spec.optionsAdded.count)} `;
+  return `${added}${leadText(spec, counts)} ${reasons === 0 ? SPEC_BUILD_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}${actions.length === 0 ? "" : ` ${SPEC_BUILD_TEXT.can(actions)}`}${notRead === 0 ? "" : ` ${SUGGEST_TEXT.notRead(notRead)}`}`;
 }
 
-// How far the build is. The compare view shows it too (Task 17).
-export function progressText(spec: SpecBuildState, counts: Counts = countsOf(spec)): string {
-  const { work, stopped } = spec;
+// How far the build is, for the compare view (Task 17).
+export function progressText(spec: SpecBuildState): string {
+  const left = !isBuilding(spec.work) && spec.corrections !== undefined ? openFaults(spec.corrections).length : 0;
+  return `${leadText(spec, countsOf(spec))}${left === 0 ? "" : ` ${CORRECTION_TEXT.left(left)}`}`;
+}
+
+function leadText({ work, stopped, canGoOn }: SpecBuildState, counts: Counts): string {
   const lead =
-    work !== undefined ? SPEC_BUILD_TEXT.inProgress : stopped === "person" ? SPEC_BUILD_TEXT.stoppedByPerson : stopped === "failures" ? SPEC_BUILD_TEXT.stoppedByFailures : counts.notRun > 0 || spec.canGoOn ? SPEC_BUILD_TEXT.notComplete : SPEC_BUILD_TEXT.done;
-  const left = work === undefined && spec.corrections !== undefined ? openFaults(spec.corrections).length : 0;
-  return `${lead} ${SPEC_BUILD_TEXT.counts(counts)}${left === 0 ? "" : ` ${CORRECTION_TEXT.left(left)}`}`;
+    isBuilding(work) ? SPEC_BUILD_TEXT.inProgress : stopped === "person" ? SPEC_BUILD_TEXT.stoppedByPerson : stopped === "failures" ? SPEC_BUILD_TEXT.stoppedByFailures : counts.notRun > 0 || canGoOn ? SPEC_BUILD_TEXT.notComplete : SPEC_BUILD_TEXT.done;
+  return `${lead} ${SPEC_BUILD_TEXT.counts(counts)}`;
 }
 
 function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: SpecBuildState; conditions: readonly ConditionRecord[]; sections: readonly SpecSection[]; off: boolean; onRunAgain: (sectionId: string) => void }) {
   const id = useId();
-  const { build, plan, leftOut, leaveOut, work } = spec;
+  const { build, plan, leftOut, leaveOut, work, result } = spec;
   if (build === undefined || plan === undefined) return null;
   const byId = new Map(sections.map((section) => [section.id, section]));
+  const given = new Set(spec.corrections?.given.map(({ name }) => name));
+  // The questions that Assist changed after the sections. "Changed by Assist" lists each of them (SpecCorrection.tsx).
+  const changed = new Set([...(spec.corrections?.moves ?? []), ...(spec.corrections?.required ?? []), ...(spec.corrections?.changes ?? [])].map(({ sectionId }) => sectionId));
   const running = work?.step === "section" ? work.sectionId : undefined;
   return (
     <section className="export-card" aria-labelledby={id}>
@@ -307,6 +395,8 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
                         section={section}
                         state={state}
                         set={build.set}
+                        withOptions={given}
+                        changedLater={changed.has(state.sectionId)}
                         openConditions={conditions.filter((record) => record.sectionId === state.sectionId && record.state === "not-built")}
                         running={running === state.sectionId}
                         off={off}
@@ -324,15 +414,17 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
         })}
       </ul>
       <NotUsed plan={plan} sections={sections} closed />
+      <TextList title={SPEC_BUILD_TEXT.accepted} texts={(result?.suggested.added ?? []).map(({ text, sectionId, quote }) => SPEC_BUILD_TEXT.acceptedFor(text, byId.get(sectionId)?.title ?? "", quote))} />
     </section>
   );
 }
 
-type RowProps = { section: SpecSection; state: SectionState; set: QuestionSet; openConditions: readonly ConditionRecord[]; running: boolean; off: boolean; given: string | undefined; onReason: (reason: string | undefined) => void; onRunAgain: () => void };
+type RowProps = { section: SpecSection; state: SectionState; set: QuestionSet; withOptions: ReadonlySet<string>; changedLater: boolean; openConditions: readonly ConditionRecord[]; running: boolean; off: boolean; given: string | undefined; onReason: (reason: string | undefined) => void; onRunAgain: () => void };
 
+// withOptions has the names of the questions with options of the person.
 // given is the reason of the person for a section that the build leaves out. A built section keeps its result, so it has no
 // "Run again".
-function SectionRow({ section, state, set, openConditions, running, off, given, onReason, onRunAgain }: RowProps) {
+function SectionRow({ section, state, set, withOptions, changedLater, openConditions, running, off, given, onReason, onRunAgain }: RowProps) {
   const reason = useRef<HTMLInputElement>(null);
   const setBack = useRef<HTMLButtonElement>(null);
   // The form and the button replace each other, so the focus goes to the one that comes.
@@ -349,20 +441,31 @@ function SectionRow({ section, state, set, openConditions, running, off, given, 
   const shown = running ? "running" : given !== undefined ? "not-built" : state.state;
   const tone = shown === "built" ? "matched" : shown === "not-built" ? "choice" : shown === "failed" ? "unresolved" : "";
   const items = itemsOf(state);
+  const isProblem = !running && given === undefined && isOpenSection(state);
+  const hasNote = (!running && state.state === "not-built") || (state.state === "built" && state.notBuilt !== null);
   return (
     <li className={`mapping-row${tone === "" ? "" : ` mapping-row--${tone}`}`} aria-label={title}>
       <div className="mapping-row__head">
-        <span className="mapping-row__name">{title}</span>
+        <span className="mapping-row__name" tabIndex={isProblem ? -1 : undefined} data-problem={isProblem ? "" : undefined}>
+          {title}
+        </span>
         <span className={`mapping-pill${tone === "" ? "" : ` mapping-pill--${tone}`}`}>{SPEC_BUILD_TEXT.states[shown]}</span>
       </div>
       {!running && state.state === "failed" && <FailureText failure={state.failure} />}
-      {!running && state.state === "not-built" && <AssistSays text={state.reason} />}
+      {!running && state.state === "not-built" && <AssistSays text={state.reason} shortFor={title} />}
       {state.state === "built" && state.notBuilt !== null && (
         <>
           <p className="compare__note">{SPEC_BUILD_TEXT.open}</p>
-          <AssistSays text={state.notBuilt} />
+          <AssistSays text={state.notBuilt} shortFor={title} />
         </>
       )}
+      {hasNote && changedLater && <p className="compare__note">{SPEC_BUILD_TEXT.changedLater}</p>}
+      {!running &&
+        refusedTexts(state).map((text) => (
+          <p key={text} className="compare__note">
+            {text}
+          </p>
+        ))}
       {openConditions.map((record) => (
         <p key={record.id} className="compare__note">
           {recordText(record)}
@@ -373,7 +476,7 @@ function SectionRow({ section, state, set, openConditions, running, off, given, 
           {() => (
             <ul className="build-limits">
               {items.map((item, index) => (
-                <li key={index}>{itemText(item, set)}</li>
+                <li key={index}>{itemText(item, set, withOptions)}</li>
               ))}
             </ul>
           )}
@@ -398,6 +501,12 @@ function SectionRow({ section, state, set, openConditions, running, off, given, 
       )}
     </li>
   );
+}
+
+// The answers that Assist did not add to a list whose options the person gave, in one text for each question.
+function refusedTexts(state: SectionState): string[] {
+  const refused = "refused" in state ? (state.refused ?? []) : [];
+  return [...new Set(refused.map(({ question }) => question))].map((question) => SPEC_BUILD_TEXT.refusedOptions(question, refused.filter((one) => one.question === question).map(({ option }) => option)));
 }
 
 function failureTexts(failure: SectionFailure): string[] {
@@ -427,22 +536,22 @@ function FailureText({ failure }: { failure: SectionFailure }) {
   );
 }
 
-function controlText({ text, formName, controlType, options }: Question | TableColumn): string {
+function controlText({ text, formName, controlType, options }: Question | TableColumn, isGiven = false): string {
   const answers = (options ?? []).map(({ value }) => value).join(", ");
-  return `"${text ?? ""}" (${formName ?? ""}, ${controlType ?? ""})${answers === "" ? "" : `, with the answers: ${answers}`}`;
+  return `"${text ?? ""}" (${formName ?? ""}, ${controlType ?? ""})${answers === "" ? "" : `, with the answers: ${answers}${isGiven ? ` ${SPEC_BUILD_TEXT.givenOptions}` : ""}`}`;
 }
 
 // One built item, with the values of the built set.
-function itemText(item: BuiltItem, set: QuestionSet): string {
+function itemText(item: BuiltItem, set: QuestionSet, withOptions: ReadonlySet<string>): string {
   const onPage = (pageId: string) => `on the page "${set.questionPages.find((page) => page.questionPageId === pageId)?.pageTitle ?? pageId}"`;
   if (item.kind === "page") return `New page "${set.questionPages.find((page) => page.questionPageId === item.pageId)?.pageTitle ?? item.pageId}"`;
   const question = set.questionPages.flatMap((page) => page.questions).find(({ formName }) => formName === item.formName);
   if (question === undefined) return item.formName;
   if (item.kind === "option") return `Option "${item.key}" of the question ${item.formName}`;
-  if (item.kind === "question") return `Question ${controlText(question)}, ${onPage(item.pageId)}`;
+  if (item.kind === "question") return `Question ${controlText(question, withOptions.has(item.formName))}, ${onPage(item.pageId)}`;
   if (item.kind === "table") return `Table ${controlText(question)}, ${onPage(item.pageId)}`;
   const column = question.columns.find(({ formName }) => formName === item.column);
-  return `Column of the table ${item.formName}: ${column === undefined ? item.column : controlText(column)}`;
+  return `Column of the table ${item.formName}: ${column === undefined ? item.column : controlText(column, withOptions.has(`${item.formName}_${item.column}`))}`;
 }
 
 function Review({ review: { tables, addedColumns, addedOptions, otherPages, emptyPages, conditions }, notes, sections }: { review: SpecReview; notes: readonly RuleNote[]; sections: readonly SpecSection[] }) {

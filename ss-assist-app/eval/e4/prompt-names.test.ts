@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import baseJson from "../../src/domain/build/new-scheme-set.json";
 import { CONTROL_TYPES } from "../../src/domain/question-set/control-types";
 import { buildCorrectFixedPart } from "../../src/worker/prompts/build-correct";
+import { buildSuggestFixedPart } from "../../src/worker/prompts/build-suggest";
 import { buildPageFixedPart } from "../../src/worker/prompts/build-page";
 import { buildPlanFixedPart } from "../../src/worker/prompts/build-plan";
 import expectedJson from "./expected-set.json";
@@ -65,6 +66,7 @@ const PROMPTS = [
   ["the plan call", buildPlanFixedPart()],
   ["the section call", buildPageFixedPart()],
   ["the correction call", buildCorrectFixedPart()],
+  ["the suggestion call", buildSuggestFixedPart()],
 ] as const;
 
 describe.each(PROMPTS)("the prompt of %s", (_name, prompt) => {
@@ -74,6 +76,13 @@ describe.each(PROMPTS)("the prompt of %s", (_name, prompt) => {
 
   it("names no insurer of the source files", () => {
     for (const insurer of ["SCOR", "Aviva"]) expect(prompt.toLowerCase()).not.toMatch(new RegExp(`\\b${insurer.toLowerCase()}\\b`));
+  });
+});
+
+describe("the prompt of the suggestion call", () => {
+  // An example of one of the seven cases would give the model the answer that E4 counts.
+  it("names none of the seven cases that E4 counts", () => {
+    expect(buildSuggestFixedPart()).not.toMatch(/employ|demoli|derelict|watertight|nightclub|illegal|renovat|unoccup|ireland|territor|countr|limit of|liability/i);
   });
 });
 

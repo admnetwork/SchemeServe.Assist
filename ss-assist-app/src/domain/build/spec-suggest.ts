@@ -1,0 +1,485 @@
+import { RESERVED_PAGE_IDS, isSelect, takesAnswer, type NewQuestion } from "../change/one-change";
+import { isMultiRow } from "../question-set/control-types";
+import type { ParseIssue } from "../question-set/parse";
+import type { Question, QuestionSet, TableColumn } from "../question-set/types";
+import { applyAll, checksOf, newFailures, object, text, type BuildChange } from "./spec-build";
+import { specQuoteFinder } from "./spec-quote";
+import { specOutline, type Marked } from "./spec-rule-text";
+import { isPromptOption } from "./spec-rule-notes";
+import type { SpecSection } from "./spec-sections";
+import { specParts, type SuggestPart } from "./spec-suggest-parts";
+import { MAX_OPTION_CHARS, canBeSameWords, contentWords, countWords, hasAllOf, optionKey, plainWords } from "./spec-texts";
+
+// The questions that a specification needs but does not ask for (slice 11 Task 34). A rating, referral, or decline rule can
+// need an answer that no question gives. Each model call reads one part of the specification (spec-suggest-parts.ts) and the
+// questions of the finished build. The calls run after the correction (spec-correct-loop.ts), and they change nothing. The module makes no network call.
+//
+// A suggestion is never in the set before the person accepts it. The accepted suggestions are not a part of SpecBuild:
+// withAccepted puts them on the set of the build each time. There are two reasons:
+// - The compare with the specification would call such a question invented, and the correction would remove it.
+// - An undo removes one item of a list, and a section can run again under it.
+//
+// The specification is the text of a client, so the reply can have wrong or strange suggestions. Code checks each one, and it
+// drops and counts each one that fails. The quote that a person reads is the text of the specification, not of the reply.
+
+// The compact list of the questions. columns is for a table only, and moreOptions is the count of the options that are not
+// in the list. The name of a column is "<table>_<column>".
+export type SetField = { name: string; text: string; type: string; options?: string[]; moreOptions?: number };
+export type SetPage = { id: string; title: string; questions: (SetField & { columns?: SetField[] })[] };
+export type SuggestInput = { sections: { title: string; above: string[]; text: string }[]; otherSections: string[]; pages: SetPage[] };
+
+// A list of a reference scheme can have thousands of answers, and the model needs only their kind.
+export const MAX_SHOWN_OPTIONS = 40;
+
+function fieldOf(name: string, { text: words, controlType, options }: Question | TableColumn): SetField {
+  const answers = (options ?? []).flatMap(({ value }) => value ?? []);
+  const more = answers.length - MAX_SHOWN_OPTIONS;
+  return { name, text: words ?? "", type: controlType ?? "", ...(answers.length === 0 ? {} : { options: answers.slice(0, MAX_SHOWN_OPTIONS) }), ...(more > 0 ? { moreOptions: more } : {}) };
+}
+
+const isAnswered = ({ controlType }: Question | TableColumn) => controlType !== null && takesAnswer(controlType);
+
+// Core's own pages are not in the list, because no new question can go there. The check of the suggestions reads them.
+function pagesOf(set: QuestionSet): SetPage[] {
+  return set.questionPages.flatMap(({ questionPageId: id, pageTitle, isPostQuote, questions }) => {
+    if (id === null || id.trim() === "" || isPostQuote || RESERVED_PAGE_IDS.includes(id)) return [];
+    const list = questions.filter(isAnswered).map((question) => {
+      const name = question.formName ?? "";
+      return { ...fieldOf(name, question), ...(isMultiRow(question.controlType) ? { columns: question.columns.filter(isAnswered).map((column) => fieldOf(`${name}_${column.formName ?? ""}`, column)) } : {}) };
+    });
+    return [{ id, title: pageTitle ?? "", questions: list }];
+  });
+}
+
+const MAX_REPEAT_CHARS = 100;
+
+// The input of the call of one part. A text above goes with the first section that needs it. The next sections get only its
+// first line, so that the input does not grow with the number of the sections. The model gets the titles of the other sections, so that it knows what it does not see.
+export function suggestInput(set: QuestionSet, sections: readonly SpecSection[], { pieces }: SuggestPart): SuggestInput {
+  const sent = new Set<string>();
+  const once = (words: string) => {
+    if (!sent.has(words)) return sent.add(words), words;
+    const line = words.split("\n")[0]!.slice(0, MAX_REPEAT_CHARS);
+    return line === words ? words : `${line}\n[…]`;
+  };
+  const own = new Set(pieces.map(({ key }) => key.replace(/\..*$/, "")));
+  return {
+    sections: pieces.map(({ title, above, text: words, lead }) => ({ title, above: above.map(once), text: `${lead}${words}` })),
+    otherSections: sections.filter(({ id }) => !own.has(id)).map(({ title }) => title),
+    pages: pagesOf(set),
+  };
+}
+
+// The types that a suggestion can have. Each one works on a page and in each kind of table. The "Client." types are not here,
+// because SchemeServe has one place for each of them.
+export const SUGGEST_TYPES = ["YesNo", "DropDown", "Number", "Money", "Percentage", "DatePicker", "Postcode", "Text", "TextArea"] as const;
+
+// table is the form name of the table, or null for a question of the policy. page is then the id of its page.
+export type SuggestedQuestion = { quote: string; question: string; controlType: string; options: string[]; table: string | null; page: string | null; reason: string };
+// question is the form name of a question of the set.
+export type SuggestedNote = { question: string; note: string };
+export type SuggestReply = { suggestions: SuggestedQuestion[]; notes: SuggestedNote[] };
+
+const nameOrNull = (description: string) => ({ anyOf: [text, { type: "null" }], description });
+
+// The schema of the reply. It is the same for each call.
+export const SUGGEST_REPLY_SCHEMA = object(
+  {
+    suggestions: {
+      type: "array",
+      description: "The questions that a rule of the specification needs and that the set does not ask.",
+      items: object(
+        {
+          quote: { ...text, description: "The exact words of the rule that needs the answer." },
+          question: { ...text, description: "The text of the new question." },
+          controlType: { type: "string", enum: SUGGEST_TYPES },
+          options: { type: "array", description: "The answers of a DropDown, or an empty list.", items: text },
+          table: nameOrNull("The name of the table when each item needs its own answer, or null for a question of the policy."),
+          page: nameOrNull("The id of the page for a question of the policy, or null for a question of a table."),
+          reason: { ...text, description: "One plain sentence: why the rule needs the answer." },
+        },
+        "One question that is missing.",
+      ),
+    },
+    notes: {
+      type: "array",
+      description: "The questions of the set whose words and answer type do not fit.",
+      items: object({ question: { ...text, description: "The name of the question." }, note: { ...text, description: "One plain sentence: what does not fit." } }, "One question that is odd."),
+    },
+  },
+  "The questions that are missing, and the questions that are odd.",
+);
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const hasExactly = (value: unknown, keys: readonly string[]): value is Record<string, unknown> => isRecord(value) && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+const isFull = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
+const isName = (value: unknown): value is string | null => value === null || typeof value === "string";
+
+function readSuggestion(value: unknown): SuggestedQuestion | null {
+  if (!hasExactly(value, ["quote", "question", "controlType", "options", "table", "page", "reason"])) return null;
+  const { quote, question, controlType, options, table, page, reason } = value;
+  if (!isFull(quote) || !isFull(question) || !isFull(controlType) || !isFull(reason) || !isName(table) || !isName(page)) return null;
+  if (!Array.isArray(options) || !options.every((option): option is string => typeof option === "string")) return null;
+  // An empty name says the same as null.
+  return { quote: quote.trim(), question: question.trim(), controlType, options: [...options], table: table?.trim() || null, page: page?.trim() || null, reason: reason.trim() };
+}
+
+function readNote(value: unknown): SuggestedNote | null {
+  return hasExactly(value, ["question", "note"]) && isFull(value.question) && isFull(value.note) ? { question: value.question.trim(), note: value.note.trim() } : null;
+}
+
+// Read the form of a reply strictly. checkSuggestions judges the contents, so that one wrong suggestion does not lose the
+// others. It never throws.
+export function parseSuggestReply(value: unknown): { ok: true; reply: SuggestReply } | { ok: false; issues: ParseIssue[] } {
+  try {
+    if (!hasExactly(value, ["suggestions", "notes"])) return { ok: false, issues: [{ path: "$", message: "expected an object with only suggestions, notes" }] };
+    const issues: ParseIssue[] = [];
+    const listOf = <T>(key: string, list: unknown, read: (item: unknown) => T | null): T[] => {
+      const items = Array.isArray(list) ? list.map(read) : [null];
+      if (items.includes(null)) issues.push({ path: `$.${key}`, message: "expected a list of items in the form of the schema" });
+      return items.filter((item) => item !== null);
+    };
+    const reply = { suggestions: listOf("suggestions", value.suggestions, readSuggestion), notes: listOf("notes", value.notes, readNote) };
+    return issues.length > 0 ? { ok: false, issues } : { ok: true, reply };
+  } catch {
+    // A getter or a proxy in the input can throw. Fixed text only.
+    return { ok: false, issues: [{ path: "$", message: "could not be read" }] };
+  }
+}
+
+// A suggestion that code accepted. quote is the text of the specification around the words that the model quoted
+// (spec-rule-text.ts), and mark is the place of these words in it. whole has all the text of the section and of what it is
+// under, and sectionId is the section. at is the place of these words in the specification. near has the text of each
+// other suggestion that can ask for the same fact.
+export type Suggestion = { id: string; quote: string; mark: { start: number; end: number }; whole: Marked; sectionId: string; text: string; type: string; options: string[]; table: string | null; page: string | null; reason: string; at: number; near: string[] };
+
+// Why code does not use a suggestion.
+// - quote: the specification does not have the words. short-quote: one word does not name a rule.
+// - type, options, long-option: SchemeServe or this module does not permit them.
+// - table: the set has no such table.
+// - asked: the set has a question with the same words in the same place. repeated: an earlier suggestion has them.
+// - refused: the apply or a check of the set refuses the question.
+export type WhyNot = "quote" | "short-quote" | "type" | "options" | "long-option" | "table" | "asked" | "repeated" | "refused";
+// - quote: the words of the model that the specification does not have.
+// - same: the text of the question or of the suggestion that has the same words.
+export type DroppedSuggestion = { text: string; why: WhyNot; quote?: string; same?: string };
+export type SuggestionNote = { name: string; text: string; note: string };
+export type CheckedSuggestions = { suggestions: Suggestion[]; dropped: DroppedSuggestion[]; notes: SuggestionNote[]; droppedNotes: number };
+
+// place is the form name of the table, or null for a question of the policy.
+type Asked = { name: string; text: string; place: string | null; isTable: boolean };
+
+function askedIn(set: QuestionSet): Asked[] {
+  return set.questionPages.flatMap((page) => page.questions).filter(isAnswered).flatMap((question) => {
+    const name = question.formName ?? "";
+    return [{ name, text: question.text ?? "", place: null, isTable: isMultiRow(question.controlType) }, ...question.columns.filter(isAnswered).map((column) => ({ name: `${name}_${column.formName ?? ""}`, text: column.text ?? "", place: name, isTable: false }))];
+  });
+}
+
+// The text in lower case, with one space between its words, and without the signs at its end.
+function sameKey(words: string): string {
+  const plain = words.normalize("NFC").toLowerCase().trim().replace(/\s+/g, " ");
+  let end = plain.length;
+  while (end > 0 && " .,:;?!".includes(plain[end - 1]!)) end -= 1;
+  return plain.slice(0, end);
+}
+
+// True only when nothing but capital letters, spaces, and the signs at the end differ. "Over 5?" and "Over -5?" are two
+// questions. Each other near match is for the person (likeFinder).
+const isSameText = (a: string, b: string) => sameKey(a) === sameKey(b);
+
+const askedAs = (set: QuestionSet, { text: words, table }: Pick<Suggestion, "text" | "table">) => askedIn(set).find((one) => one.place === table && isSameText(one.text, words))?.text;
+
+// Finds the text of a question of the set that can be the same as a suggestion, for the person to compare, or null. The set
+// changes when a section runs again, so the caller makes a finder for each set. It reads the words of the set one time. own
+// is the name of the suggestion in the set.
+export function likeFinder(set: QuestionSet): (suggestion: Pick<Suggestion, "text" | "table">, own?: string) => string | null {
+  const asked = askedIn(set).map((one) => ({ ...one, content: contentWords(one.text), count: countWords(one.text) }));
+  // The questions that have a word. A question with no equal word is never a near match.
+  const byWord = new Map<string, number[]>();
+  for (const [index, { content, count }] of asked.entries()) {
+    for (const word of new Set([...content, ...count])) {
+      const list = byWord.get(word);
+      if (list === undefined) byWord.set(word, [index]);
+      else list.push(index);
+    }
+  }
+  return ({ text: words, table }, own) => {
+    const [content, count] = [contentWords(words), countWords(words)];
+    const found = new Set([...content, ...count].flatMap((word) => byWord.get(word) ?? []));
+    const others = [...found].sort((a, b) => a - b).map((index) => asked[index]!).filter(({ name }) => name !== own && name !== table);
+    // "Heating" can be "What type of heating does the property have?". The name of a table only says what its items are.
+    return (others.find((other) => canBeSameWords(other.content, content)) ?? others.find((other) => !other.isTable && hasAllOf(other.count, count)))?.text ?? null;
+  };
+}
+
+type FoundQuote = Pick<Suggestion, "quote" | "mark" | "whole" | "sectionId" | "at"> & { words: string };
+type Place = { start: number; end: number };
+
+// The first place of the quote in the part that the model read, or else in the specification, with its section, or null. The
+// model also sees a header of a table or a list that is in another part.
+function quoteReader(sections: readonly SpecSection[]): (quote: string, part?: Place) => FoundQuote | null {
+  // The sections hold each character of the specification in order.
+  const all = sections.map((section) => section.text).join("");
+  const outline = specOutline(sections);
+  const finders = new Map<string, ReturnType<typeof specQuoteFinder>>();
+  const findIn = (from: number, to: number, quote: string) => {
+    const key = `${from}:${to}`;
+    const find = finders.get(key) ?? specQuoteFinder(all.slice(from, to));
+    finders.set(key, find);
+    const place = find(quote);
+    return place === null ? null : { start: from + place.start, end: from + place.end };
+  };
+  return (quote, part) => {
+    const place = (part === undefined ? null : findIn(part.start, part.end, quote)) ?? findIn(0, all.length, quote);
+    if (place === null) return null;
+    const { start, end } = place;
+    let after = 0;
+    const section = sections.find(({ text: words }) => (after += words.length) > start)!;
+    const { text: around, mark } = outline.around(place);
+    return { quote: around, mark, whole: outline.whole(place), sectionId: section.id, at: start, words: all.slice(start, end) };
+  };
+}
+
+// The answers of a list, without a prompt such as "- Select -" and without a repeat.
+function answersOf(options: readonly string[]): string[] {
+  const answers = options.filter((option, index) => !isPromptOption(option, index)).map((option) => option.trim());
+  return answers.filter((answer, index) => answers.findIndex((other) => optionKey(other) === optionKey(answer)) === index);
+}
+
+// The words for a country. A rule can name a country, a list can have it as an answer, and a question can ask for "the country".
+const COUNTRY = /\b(?:united kingdom|great britain|northern ireland|england|scotland|wales|uk|gb|countr(?:y|ies)|territor(?:y|ies))\b/gi;
+
+function factWords({ text: words, options }: Pick<Suggestion, "text" | "options">): { content: Set<string>; count: Set<string> } {
+  const plain = `${words.replace(COUNTRY, " country ")}${options.some((option) => option.search(COUNTRY) !== -1) ? " country" : ""}`;
+  return { content: contentWords(plain), count: countWords(plain) };
+}
+
+// Puts the suggestions in the order of the specification. The ones that can ask for the same fact go beside the first of them.
+function inOrder(suggestions: readonly Suggestion[]): Suggestion[] {
+  const all = [...suggestions].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)).map((one) => ({ one, ...factWords(one), start: one.at, end: one.at + one.mark.end - one.mark.start, rule: plainWords(one.quote.slice(one.mark.start, one.mark.end)) }));
+  // Two questions about the same words of the specification can ask for the same fact in other words.
+  const isSameRule = (a: (typeof all)[number], b: (typeof all)[number]) => a.rule === b.rule || (a.start < b.end && b.start < a.end);
+  const isNear = (a: (typeof all)[number], b: (typeof all)[number]) => a !== b && (isSameRule(a, b) || canBeSameWords(a.content, b.content) || hasAllOf(a.count, b.count));
+  const placed = new Set<(typeof all)[number]>();
+  for (const item of all) {
+    if (placed.has(item)) continue;
+    placed.add(item);
+    for (const other of all) if (isNear(item, other)) placed.add(other);
+  }
+  return [...placed].map((item) => ({ ...item.one, near: all.filter((other) => isNear(item, other)).map(({ one }) => one.text) }));
+}
+
+// The reply of one call, with the place of its part. With no place, the call read the whole specification.
+export type PartReply = { reply: SuggestReply; part?: Place };
+
+// Checks the replies of all the calls together. The result does not depend on the order of the replies: code reads the
+// suggestions in the order of the specification. kept has the suggestions that the person accepted, and set has them too.
+export function checkReplies(replies: readonly PartReply[], set: QuestionSet, sections: readonly SpecSection[], kept: readonly Suggestion[] = []): CheckedSuggestions {
+  const read = quoteReader(sections);
+  const suggestions: Suggestion[] = [];
+  const dropped: DroppedSuggestion[] = [];
+  const keptIds = new Set(kept.map(({ id }) => id));
+  const idOf = ({ question: words, table }: SuggestedQuestion) => `${table ?? ""}:${sameKey(words)}`;
+  const check = (one: SuggestedQuestion, found: FoundQuote | null): Suggestion | Omit<DroppedSuggestion, "text"> => {
+    if (found === null) return { why: "quote", quote: one.quote };
+    if (plainWords(found.words).split(" ").length < 2) return { why: "short-quote" };
+    if (!(SUGGEST_TYPES as readonly string[]).includes(one.controlType)) return { why: "type" };
+    // A type with no list has no use for answers.
+    const options = one.controlType === "DropDown" ? answersOf(one.options) : [];
+    if (one.controlType === "DropDown" && options.length < 2) return { why: "options" };
+    if (options.some((option) => option.length > MAX_OPTION_CHARS)) return { why: "long-option" };
+    const { question: words, table, controlType: type, reason } = one;
+    if (table !== null && tableOf(set, table) === undefined) return { why: "table" };
+    const place = { text: words, table };
+    const same = askedAs(set, place);
+    if (same !== undefined) return { why: "asked", same };
+    const earlier = suggestions.find((other) => other.table === table && isSameText(other.text, words));
+    if (earlier !== undefined) return { why: "repeated", same: earlier.text };
+    const { words: _words, ...rule } = found;
+    const suggestion = { ...rule, id: idOf(one), ...place, type, options, page: table === null ? one.page : null, reason, near: [] };
+    return addSuggestion(set, suggestion) === null ? { why: "refused" } : suggestion;
+  };
+  const ordered = [...replies].sort((a, b) => (a.part?.start ?? 0) - (b.part?.start ?? 0));
+  const given = ordered.flatMap(({ reply, part }) => reply.suggestions.map((one) => ({ one, found: read(one.quote, part), at: part?.start ?? 0 })));
+  for (const { one, found } of given.sort((a, b) => (a.found?.at ?? a.at) - (b.found?.at ?? b.at))) {
+    // The person accepted this question already.
+    if (keptIds.has(idOf(one))) continue;
+    const result = check(one, found);
+    if ("why" in result) dropped.push({ text: one.question, ...result });
+    else suggestions.push(result);
+  }
+  const textIn = new Map(askedIn(set).map(({ name, text: words }) => [name, words]));
+  const givenNotes = ordered.flatMap(({ reply }) => reply.notes);
+  const known = givenNotes.flatMap(({ question: name, note }) => (textIn.has(name) ? [{ name, text: textIn.get(name)!, note }] : []));
+  // Two calls can give the same note, because each one gets all the questions.
+  const notes = known.filter(({ name, note }, index) => known.findIndex((other) => other.name === name && isSameText(other.note, note)) === index);
+  return { suggestions: inOrder([...kept, ...suggestions]), dropped, notes, droppedNotes: givenNotes.length - known.length };
+}
+
+export const checkSuggestions = (reply: SuggestReply, set: QuestionSet, sections: readonly SpecSection[]): CheckedSuggestions => checkReplies([{ reply }], set, sections);
+
+function tableOf(set: QuestionSet, name: string): Question | undefined {
+  return set.questionPages.flatMap((page) => page.questions).find(({ formName, controlType }) => formName === name && isMultiRow(controlType));
+}
+
+// Small words that make a form name long and say nothing.
+const SMALL = new Set("a an and any are at be been by can did do does for from had has have how if in is it its many of on or that the their there this to was were what when where which who will with you your".split(" "));
+const MAX_NAME_WORDS = 5;
+
+function nameFor({ text: words, type }: Suggestion): string {
+  const all = plainWords(words).split(" ").map((word) => word.replace(/[^a-z0-9]/g, "")).filter((word) => word !== "" && !SMALL.has(word));
+  const name = all.slice(0, MAX_NAME_WORDS).map((word) => word[0]!.toUpperCase() + word.slice(1)).join("");
+  return `${/^[A-Z]/.test(name) ? "" : "Question"}${name}${type === "YesNo" ? "YN" : ""}`;
+}
+
+// The page of a question of the policy: the page of the suggestion. When the set does not have it, the page that has a
+// question with the most equal words, or else the first page.
+function pageFor(set: QuestionSet, { page, text: words }: Suggestion): string | null {
+  const pages = pagesOf(set);
+  if (pages.some(({ id }) => id === page)) return page;
+  const own = contentWords(words);
+  const near = ({ questions }: SetPage) => Math.max(0, ...questions.map((question) => [...contentWords(question.text)].filter((word) => own.has(word)).length));
+  return [...pages].sort((a, b) => near(b) - near(a))[0]?.id ?? null;
+}
+
+const MAX_NAME_TRIES = 100;
+
+type Added = { set: QuestionSet; name: string; page: string | null };
+
+// Put a suggestion at the end of its page or its table, with the operations and the checks of a section. Null when
+// SchemeServe does not permit it. The question is optional, because the specification does not ask for it. A required one
+// could stop a quote: in a table with no row, or on a page that does not show.
+function addSuggestion(set: QuestionSet, suggestion: Suggestion): Added | null {
+  const { text: words, type, options, table, sectionId } = suggestion;
+  const page = table === null ? pageFor(set, suggestion) : null;
+  const base = nameFor(suggestion);
+  for (let n = 1; n <= MAX_NAME_TRIES; n += 1) {
+    const field: NewQuestion = {
+      formName: n === 1 ? base : `${base}${n}`,
+      controlType: type,
+      text: words,
+      required: false,
+      options: options.map((value) => ({ key: value, value })),
+      showOnFirstPremiumQuote: true,
+      showOnMtaQuote: true,
+      showOnRenewalQuote: true,
+    };
+    const operation: BuildChange = table === null ? { op: "add-question", page: page ?? "", question: field } : { op: "add-columns", formName: table, columns: [field] };
+    const applied = applyAll(set, [operation], sectionId, []);
+    if (applied.failed.length === 0) {
+      return newFailures(checksOf(set, {}), checksOf(applied.set, {})).length > 0 ? null : { set: applied.set, name: table === null ? field.formName : `${table}_${field.formName}`, page };
+    }
+    // The name is in use, or SchemeServe keeps it. Another name can be right.
+    if (!applied.failed.flatMap(({ problems }) => problems).every(({ kind }) => kind.startsWith("name-"))) return null;
+  }
+  return null;
+}
+
+// An accepted suggestion in the set, with its name and its place.
+export type AcceptedQuestion = { id: string; sectionId: string; quote: string; text: string; name: string; table: string | null; page: string | null };
+export type WithAccepted = { set: QuestionSet; added: AcceptedQuestion[]; notAdded: { id: string; why: WhyNot; same?: string }[] };
+
+// The set of the build with the accepted suggestions. The set can change after the person accepted one, because a section can
+// run again. A suggestion that then does not fit is not in the result, and notAdded has the reason. With no suggestion the
+// result has the same set object.
+export function withAccepted(set: QuestionSet, accepted: readonly Suggestion[]): WithAccepted {
+  return accepted.reduce<WithAccepted>(
+    (result, suggestion) => {
+      const { id, sectionId, quote, text: words, table } = suggestion;
+      const without = (why: WhyNot, same?: string) => ({ ...result, notAdded: [...result.notAdded, { id, why, ...(same === undefined ? {} : { same }) }] });
+      if (table !== null && tableOf(result.set, table) === undefined) return without("table");
+      const same = askedAs(result.set, suggestion);
+      if (same !== undefined) return without("asked", same);
+      if (isSelect(suggestion.type) && answersOf(suggestion.options).length === 0) return without("options");
+      const added = addSuggestion(result.set, suggestion);
+      if (added === null) return without("refused");
+      return { ...result, set: added.set, added: [...result.added, { id, sectionId, quote, text: words, name: added.name, table, page: added.page }] };
+    },
+    { set, added: [], notAdded: [] },
+  );
+}
+
+// Why a part has no reply. message is the fixed text of the act route. too-large: the part and the questions do not fit in one call, so a new call
+// fails again. failures: the run stopped before this call, because too many calls in a row failed.
+export type SuggestFailure = { kind: "call-failed"; message?: string } | { kind: "too-large" } | { kind: "unreadable" } | { kind: "stopped" } | { kind: "failures" };
+export type SuggestOutcome = { reply: SuggestReply } | { failure: SuggestFailure };
+
+// A part with no reply. failure is null while its call runs or waits.
+export type MissingPart = { part: SuggestPart; failure: SuggestFailure | null };
+
+// - seen: the questions of the build that the list is for, without the accepted suggestions.
+// - replies: the good replies for that build.
+// - asked: the questions of the build that the last run is for. It differs from seen until the first good reply of that run.
+// - missing: the parts of the last run with no reply, in the order of the specification.
+// - accepted: the ids of the suggestions that the person accepted, in that order.
+export type SuggestState = CheckedSuggestions & { seen: string | null; replies: PartReply[]; asked: string | null; missing: MissingPart[]; accepted: string[] };
+
+const seenOf = (set: QuestionSet) => JSON.stringify(pagesOf(set));
+// The state before the first call.
+export const NO_CALL: SuggestState = { seen: null, replies: [], asked: null, missing: [], accepted: [], suggestions: [], dropped: [], notes: [], droppedNotes: 0 };
+
+export function acceptedOf(state: SuggestState | undefined): Suggestion[] {
+  return (state?.accepted ?? []).flatMap((id) => state!.suggestions.find((one) => one.id === id) ?? []);
+}
+
+// True when the list is for this build. set is the set of the build with no accepted suggestion.
+export function isCurrent(state: SuggestState, set: QuestionSet): boolean {
+  return state.seen === seenOf(set);
+}
+
+// True when the last run was for this build.
+export function isLastRun(state: SuggestState, set: QuestionSet): boolean {
+  return state.asked === seenOf(set);
+}
+
+const isTooLarge = ({ failure }: MissingPart) => failure?.kind === "too-large";
+const hasReply = ({ asked, seen }: SuggestState) => asked === seen;
+
+// True when a call can give something for this build that the state does not have.
+export function needsSuggestions(state: SuggestState | undefined, set: QuestionSet): boolean {
+  if (state === undefined) return true;
+  const { missing } = state;
+  if (isLastRun(state, set)) return missing.some((one) => !isTooLarge(one));
+  return missing.length === 0 || hasReply(state) || !missing.every(isTooLarge);
+}
+
+// Starts a run. For the build of the last run, only the parts with no reply are open. For another build, each part is open,
+// and the old list stays until the first good reply. A part that was too large stays closed.
+export function beginSuggestions(old: SuggestState = NO_CALL, set: QuestionSet, sections: readonly SpecSection[]): SuggestState {
+  const large = old.missing.filter(isTooLarge);
+  const parts = isLastRun(old, set) ? old.missing.map(({ part }) => part) : specParts(sections);
+  return { ...old, asked: seenOf(set), missing: parts.map((part) => large.find((one) => one.part.id === part.id) ?? { part, failure: null }) };
+}
+
+export const openParts = ({ missing }: SuggestState): SuggestPart[] => missing.filter(({ failure }) => failure === null).map(({ part }) => part);
+
+// How many parts have an end, a good one or a failure.
+export function progressOf(state: SuggestState): { done: number; of: number } {
+  const of = state.missing.length + (hasReply(state) ? state.replies.length : 0);
+  return { done: of - openParts(state).length, of };
+}
+
+// Records the end of the call of one part. A new list keeps the accepted suggestions.
+export function recordPart(state: SuggestState, set: QuestionSet, sections: readonly SpecSection[], id: string, outcome: SuggestOutcome): SuggestState {
+  const own = state.missing.find(({ part }) => part.id === id);
+  if (own === undefined) return state;
+  if ("failure" in outcome) return { ...state, missing: state.missing.map((one) => (one === own ? { ...one, failure: outcome.failure } : one)) };
+  const { start, end } = own.part;
+  const replies = [...(isCurrent(state, set) ? state.replies : []), { reply: outcome.reply, part: { start, end } }];
+  const kept = acceptedOf(state);
+  return { ...state, ...checkReplies(replies, withAccepted(set, kept).set, sections, kept), seen: seenOf(set), replies, missing: state.missing.filter((one) => one !== own) };
+}
+
+// Ends each open part with one failure.
+export function stopSuggestions(state: SuggestState, failure: SuggestFailure = { kind: "stopped" }): SuggestState {
+  return { ...state, missing: state.missing.map((one) => (one.failure === null ? { ...one, failure } : one)) };
+}
+
+export function acceptSuggestion(state: SuggestState, id: string): SuggestState {
+  return state.accepted.includes(id) || !state.suggestions.some((one) => one.id === id) ? state : { ...state, accepted: [...state.accepted, id] };
+}
+
+export function undoSuggestion(state: SuggestState, id: string): SuggestState {
+  return { ...state, accepted: state.accepted.filter((one) => one !== id) };
+}

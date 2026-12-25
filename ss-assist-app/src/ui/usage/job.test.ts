@@ -5,7 +5,7 @@ import { openCookieSession } from "../../client/cookie-session";
 import { RawFile } from "../../client/api";
 import type { Session } from "../../client/session";
 import { sessionLog } from "../../client/session-log";
-import { ACT_ROUTE, ACT_STREAM_TYPE, ACT_WORKING_LINE, actResultLine } from "../../domain/act-stream";
+import { ACT_ROUTE, ACT_STREAM_TYPE, ACT_WORKING_LINE, actPhaseLine, actResultLine } from "../../domain/act-stream";
 import { JOB_HEADER, parseJobContext } from "../../domain/usage/job-context";
 import { changeMade, createJobs, openJob, USAGE_ROUTE, withJob } from "./job";
 
@@ -97,6 +97,33 @@ describe("the jobs of a workflow", () => {
     expect(sessionLog(session).lines.map(({ status, code }) => [status, code])).toEqual([[502, "http"], [502, "unavailable"]]);
     jobs.end(job, "failed");
     expect(JSON.parse(String(fake.calls.at(-1)!.init.body))).toMatchObject({ browserEvents: 1 });
+  });
+
+  // Slice 11 Task 38.
+  it("gives the phase of its open act calls, and no call after a reply or an abort", async () => {
+    const open: ReadableStreamDefaultController<Uint8Array>[] = [];
+    const fake = fakeFetch((_url, init) => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          open.push(controller);
+          init.signal?.addEventListener("abort", () => controller.error(new DOMException("synthetic", "AbortError")));
+        },
+      });
+      return new Response(body, { headers: { "content-type": ACT_STREAM_TYPE } });
+    });
+    const jobs = createJobs("ingestion", devSession(), fake.fetch);
+    const stop = new AbortController();
+    const send = jobs.send(jobs.open());
+    const [one, two] = [send(ACT_ROUTE, { method: "POST" }), send(ACT_ROUTE, { method: "POST", signal: stop.signal }).catch((error: unknown) => error)];
+    await vi.waitFor(() => expect(open).toHaveLength(2));
+    open[0]!.enqueue(new TextEncoder().encode(ACT_WORKING_LINE + actPhaseLine("writing")));
+    await vi.waitFor(() => expect(jobs.progress.get()).toEqual({ atWork: 2, phase: "working" }));
+    stop.abort();
+    expect(await two).toBeInstanceOf(DOMException);
+    await vi.waitFor(() => expect(jobs.progress.get()).toEqual({ atWork: 1, phase: "writing" }));
+    open[0]!.enqueue(new TextEncoder().encode(actResultLine({ status: 200, body: {} })));
+    expect((await one).status).toBe(200);
+    expect(jobs.progress.get()).toEqual({ atWork: 0 });
   });
 
   it("asks for no other form for a route that is not act", async () => {

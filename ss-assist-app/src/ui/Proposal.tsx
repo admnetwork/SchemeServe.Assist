@@ -9,6 +9,7 @@ import { Banner } from "./parts/Banner";
 import { ConfirmBox, type ConfirmState, type PublishInBox } from "./parts/ConfirmBox";
 import { IssueRow } from "./parts/IssueRow";
 import { MethodBadge } from "./parts/MethodBadge";
+import type { ModelProgress } from "./parts/model-progress";
 import { StepDiff, Value } from "./StepDiff";
 import { isStepIncluded, type PlainCoverage, type PlainCoverageGroup, type PlainEdit } from "./scheme-edit-proposal";
 import { insurerLabel } from "./plain-values";
@@ -903,8 +904,9 @@ function MalformedProposal({ number, issues, readOnly }: { number: number; issue
 }
 
 // The proposal panel while a loop runs. It shows the stage that runs now. startedAt is the start of the run, which the
-// loop view keeps. The working line counts from it, so its time does not reset when the panel mounts again.
-export function LoopProgress({ stage, title = "Working on your message", startedAt }: { stage: "Load" | "Act"; title?: string; startedAt: number }) {
+// loop view keeps. The working line counts from it, so its time does not reset when the panel mounts again. With the progress
+// of its model call, the line is a live region, so that a screen reader hears each phase.
+export function LoopProgress({ stage, title = "Working on your message", startedAt, progress }: { stage: "Load" | "Act"; title?: string; startedAt: number; progress?: ModelProgress }) {
   const loading = stage === "Load";
   const stages: Stage[] = [
     { name: "Load", status: loading ? "reading" : "done", done: !loading, current: loading },
@@ -912,10 +914,10 @@ export function LoopProgress({ stage, title = "Working on your message", started
     { name: "Apply", status: "waiting", done: false, current: false },
   ];
   return (
-    <article className="proposal" aria-busy="true">
+    <article className="proposal">
       <header className="proposal__header">
         <h1 className="proposal__title">
-          <WorkingLine text={title} as="span" live={false} startedAt={startedAt} />
+          <WorkingLine text={title} as="span" live={progress !== undefined} startedAt={startedAt} progress={progress} />
         </h1>
         <LoopStrip stages={stages} />
       </header>

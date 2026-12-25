@@ -359,6 +359,15 @@
   gap: 4px 10px;
 }
 
+/* The state stays beside a long text, at its first line. */
+.mapping-row__head--beside {
+  flex-wrap: nowrap;
+}
+
+.mapping-row__head--beside .mapping-pill {
+  flex: none;
+}
+
 .mapping-row__name {
   font-weight: 700;
   color: var(--text-strong);
@@ -524,14 +533,30 @@
 }
 
 /* The status line covers the top of the scroll box. So an item that gets the focus, or that the page scrolls to, stops
-   below it. 88px holds the three lines of the status on a narrow panel. */
-.build-steps :is(section, h2, h3, li, a, button, input, select) {
-  scroll-margin-top: 88px;
+   below it. SpecBuild.tsx measures its status. Else, 80px holds the three lines of the status on a narrow panel. */
+.build-steps :is(section, h2, h3, li, a, button, input, select, textarea, .build-field, [data-problem]) {
+  scroll-margin-top: calc(var(--build-status-height, 80px) + 8px);
 }
 
-/* The status line also has the message and the button of a build that stopped. */
-.build-steps--stopped :is(section, h2, h3, li, a, button, input, select) {
+/* The status line also has the message and the button of a build that stopped. The list is the same as above. With a
+   shorter list, the rule above is stronger. */
+.build-steps--stopped :is(section, h2, h3, li, a, button, input, select, textarea, .build-field, [data-problem]) {
   scroll-margin-top: 160px;
+}
+
+/* The form for the options of a list with no options. */
+.options-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.options-form textarea {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
 }
 
 .build-steps select {
@@ -549,6 +574,8 @@
 .build-limits {
   margin: 0;
   padding-left: 18px;
+  /* A text of the specification has more than one line. */
+  white-space: pre-line;
 }
 
 .build-limits__lead {
@@ -702,6 +729,10 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
+}
+
+.spec-status > [role="status"] {
+  align-self: stretch;
 }
 
 .spec-status--working {

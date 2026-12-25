@@ -46,6 +46,10 @@
 //   specification (slice 11 Task 33). The body holds the text of the section, its faults, the questions that have them, the
 //   questions that a condition can need, and the name index. It never holds the whole set. The browser applies the reply
 //   with applyCorrection (src/domain/build/spec-correct.ts), which refuses a change to a question with no fault.
+// - task "build-suggest": the route calls GLM 5.3 once, at its default effort, for the questions that the rules of a
+//   specification need and that the built set does not ask (slice 11 Task 34). The body holds one part of the
+//   specification, the titles of its other sections, and the questions of the set. The browser checks each suggestion with checkSuggestions
+//   (src/domain/build/spec-suggest.ts). A question goes in the set only when the person accepts it.
 // - task "write-submission": the route calls GLM 5.3 once, at its default effort, for the text of one section of a made-up
 //   presentation (slice 13 Task 38). The body holds made-up answers and the words of their questions only. The route
 //   checks the form of the reply. The browser proves the text against the answers (src/domain/synthetic/proof.ts).
@@ -89,7 +93,9 @@ import { checkPlanCoverage, parsePlan, type PlanProblem, type SpecPlan } from ".
 import { buildPlanRequest, readBuildPlanInput } from "../prompts/build-plan";
 import { isEmptyReply, parseSectionReply, type SectionReply } from "../../domain/build/spec-build";
 import { parseCorrectionReply, type CorrectionReply } from "../../domain/build/spec-correct";
+import { parseSuggestReply, type SuggestReply } from "../../domain/build/spec-suggest";
 import { buildCorrectRequest, readBuildCorrectInput } from "../prompts/build-correct";
+import { buildSuggestRequest, readBuildSuggestInput } from "../prompts/build-suggest";
 import { buildPageRequest, readBuildPageInput } from "../prompts/build-page";
 import { parsePersonalItems, type ModelItem } from "../../domain/privacy/find";
 import { findPersonalRequest, readFindPersonalInput } from "../prompts/find-personal";
@@ -168,6 +174,10 @@ export type BuildPageReply = { reply: SectionReply | null; model: string; durati
 // The reply of the build-correct task. reply is null when the model reply does not parse, and issues then holds one blocking
 // issue. The faults then stay.
 export type BuildCorrectReply = { reply: CorrectionReply | null; model: string; durationMs: number; issues: Issue[] };
+
+// The reply of the build-suggest task. reply is null when the model reply does not parse, and issues then holds one blocking
+// issue.
+export type BuildSuggestReply = { reply: SuggestReply | null; model: string; durationMs: number; issues: Issue[] };
 
 // The reply of the write-submission task. blocks is null when the model reply is not the text of a section, and issues then
 // holds one blocking issue. The browser reads the blocks again and proves them.
@@ -310,6 +320,13 @@ const UNREADABLE_BUILD_CORRECT: Issue = {
   blocking: true,
 };
 
+const UNREADABLE_BUILD_SUGGEST: Issue = {
+  id: "act:unreadable-build-suggest",
+  title: "The model did not give suggestions that Assist can read",
+  reason: "The reply of the model is not one list of suggestions in the expected form. The build stays as it is.",
+  blocking: true,
+};
+
 const UNREADABLE_SUBMISSION: Issue = {
   id: "act:unreadable-submission",
   title: "The model did not give a text that Assist can read",
@@ -392,9 +409,10 @@ export async function act(
   if (body.task === "build-plan") return buildPlan(body, model);
   if (body.task === "build-page") return buildPageTask(body, model);
   if (body.task === "build-correct") return buildCorrectTask(body, model);
+  if (body.task === "build-suggest") return buildSuggestTask(body, model);
   if (body.task === "write-submission") return writeSubmission(body, model);
   if (body.task === "find-personal") return findPersonalTask(body, model, observer);
-  return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, read-page, build-plan, build-page, build-correct, write-submission, or find-personal.");
+  return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, read-page, build-plan, build-page, build-correct, build-suggest, write-submission, or find-personal.");
 }
 
 // Read the body as text, with its count of bytes. Return null as soon as the byte count passes maxBytes, so that a large
@@ -828,6 +846,23 @@ async function buildCorrectTask(body: Record<string, unknown>, model: Model): Pr
 
   const parsed = parseCorrectionReply(reply.value);
   const result: BuildCorrectReply = { reply: parsed.ok ? parsed.reply : null, model: reply.model, durationMs: reply.durationMs, issues: parsed.ok ? [] : [UNREADABLE_BUILD_CORRECT] };
+  return { status: 200, body: result };
+}
+
+// The build-suggest task. The body holds exactly task, sections, otherSections, and pages. The route sends no effort and
+// no token cap. It keeps no copy and logs no field.
+async function buildSuggestTask(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  const input = readBuildSuggestInput(body, ["task"]);
+  if (typeof input === "string") return bad(input);
+  const request = buildSuggestRequest(input);
+  if (estimatedTokens(request.messages as ChatMessage[]) > MODEL_WINDOW_TOKENS) {
+    return error(413, "too_large_for_model", "The specification and the question set are too large for one model call.");
+  }
+  const reply = await runModel(model, request);
+  if ("status" in reply) return reply;
+
+  const parsed = parseSuggestReply(reply.value);
+  const result: BuildSuggestReply = { reply: parsed.ok ? parsed.reply : null, model: reply.model, durationMs: reply.durationMs, issues: parsed.ok ? [] : [UNREADABLE_BUILD_SUGGEST] };
   return { status: 200, body: result };
 }
 

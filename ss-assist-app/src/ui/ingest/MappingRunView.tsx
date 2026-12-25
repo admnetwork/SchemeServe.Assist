@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { formatDuration, MethodBadge } from "../parts/MethodBadge";
+import type { ModelProgress } from "../parts/model-progress";
+import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { repairedFacts, repairedText, UNIT_RETRY_KINDS, type DroppedFact, type RepairedFact, type MappingCall, type MappingResult, type UnitFailure, type UnitFailureKind } from "./mapping-run";
 
@@ -9,6 +11,7 @@ import { repairedFacts, repairedText, UNIT_RETRY_KINDS, type DroppedFact, type R
 // sees what code dropped. The list is information only. The person cannot accept a dropped fact.
 
 export const RUN_TEXT = {
+  retrying: (count: number, atWork: string) => `Assist maps ${plural(count, "unit", "units")} again${atWork}.`,
   heading: "How the model mapped the submission",
   coverage: "Coverage",
   calls: "Model calls",
@@ -152,6 +155,7 @@ type RetryProps = {
   // Absent when the run cannot retry a unit, such as a fixed review.
   onRetry?: (unitId: string) => void;
   retrying?: ReadonlySet<string>;
+  progress?: ModelProgress;
 };
 
 function CallItem({ call, titles, onRetry, retrying }: { call: MappingCall; titles: ReadonlyMap<string, string> } & RetryProps) {
@@ -221,7 +225,7 @@ export function callsSummary(run: MappingResult): string {
 }
 
 // The coverage of every page, and one badge for each model call: extract, each unit, and Clef.
-export function MappingRunDetails({ run, onRetry, retrying }: { run: MappingResult } & RetryProps) {
+export function MappingRunDetails({ run, onRetry, retrying, progress }: { run: MappingResult } & RetryProps) {
   const [callsOpen] = useState(() => failedUnits(run.calls) > 0);
   return (
     <section className="review-section mapping-run" aria-label={RUN_TEXT.heading} data-clarity-mask="true">
@@ -243,6 +247,7 @@ export function MappingRunDetails({ run, onRetry, retrying }: { run: MappingResu
           <span className="review-group__counts">{callsSummary(run)}</span>
         </summary>
         <div className="review-group__body">
+          {retrying !== undefined && retrying.size > 0 && <WorkingLine text={(atWork) => RUN_TEXT.retrying(retrying.size, atWork)} progress={progress} size="small" />}
           <ul className="mapping-run__list" aria-label={RUN_TEXT.calls}>
             {run.calls.map((call) => (
               <CallItem

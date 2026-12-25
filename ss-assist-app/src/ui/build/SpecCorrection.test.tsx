@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { openAct } from "../../../test/act-stream";
+import { actPhaseLine } from "../../domain/act-stream";
+import { PHASE_TEXT } from "../parts/model-progress";
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { buildJobs } from "../../../test/build-hand-over";
@@ -39,6 +42,11 @@ const finished = () => waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.
 const items = (name: string) => within(screen.getByRole("list", { name })).getAllByRole("listitem").map((item) => item.textContent);
 const good = (body: ActBody) => sectionReply(body.section.title.startsWith("2") ? ALARM : KENNEL);
 
+it("says what the model does in a correction", async () => {
+  await build(() => openAct(actPhaseLine("thinking")).response);
+  await waitFor(() => expect(status()).toContain(`${CORRECTION_TEXT.working(1, 1, 2, "1. Kennel")} ${PHASE_TEXT.thinking}`));
+});
+
 it("shows each change of Assist by the text of its question, with the words before and after", async () => {
   await build(good);
   await finished();
@@ -57,7 +65,7 @@ it("shows each fault that stays, with the reason of the model under its label", 
   expect(list.getAllByRole("listitem")).toHaveLength(1);
   expect(list.getByText(/The specification asks "Vet name"/)).toBeTruthy();
   expect(within(list.getByRole("group", { name: "Assist says" })).getByText("The vet is on the case.")).toBeTruthy();
-  expect(status()).toContain(CORRECTION_TEXT.left(1));
+  expect(status()).toContain("You can check 1 fault that stays.");
   expect(screen.queryByRole("button", { name: CORRECTION_TEXT.again })).toBeNull();
 });
 
@@ -101,7 +109,7 @@ function show(body: string, ...operations: object[]) {
 }
 
 function showState(corrections: CorrectionState, ...bodies: string[]) {
-  render(<SpecCorrection corrections={corrections} sections={sectionsOf(...bodies)} off={false} canCorrectAgain={false} onCorrectAgain={() => undefined} />);
+  render(<SpecCorrection corrections={corrections} sections={sectionsOf(...bodies)} off={false} canCorrectAgain={false} onCorrectAgain={() => undefined} onAddOptions={() => null} />);
 }
 
 it("says what SchemeServe does with a tick box that Assist made required", () => {
@@ -126,8 +134,9 @@ it("names each section that Assist did not check, and says why, also with no cha
   expect(items(CORRECTION_TEXT.unchecked)).toEqual([
     'Assist can read no table of questions in "2. Part".',
     'Assist has no result for "3. Part".',
-    'The plan does not use "4. Part".',
+    CORRECTION_TEXT.noPage(1),
   ]);
+  expect(CORRECTION_TEXT.noPage(35)).toBe('35 sections are on no page. The list is in "Sections on no page".');
   expect(screen.queryByText(CORRECTION_TEXT.clean)).toBeNull();
   expect(screen.getByText(CORRECTION_TEXT.cleanInPart)).toBeTruthy();
 });
@@ -168,6 +177,13 @@ it("uses the text of a question and not its form name, in the faults and in the 
   expect(all).not.toMatch(/AlarmType|KennelName|NoSuchName/);
 });
 
+it("names a list with no options, and says that it blocks the import", () => {
+  const body = rows("K1 | Boarding term | Dropdown | Yes | 12 months as standard");
+  showState(startCorrections(kennel({ operations: [q("Term", "Boarding term", "DropDown")] }), checklistOf(body)), body);
+  expect(items(CORRECTION_TEXT.open).join()).toContain('The list "Boarding term" has no options. Add them.');
+  expect(screen.getByText(CORRECTION_TEXT.openLead).textContent).toMatch(/A list with no options blocks the import/);
+});
+
 it("explains a system name that SchemeServe keeps", () => {
   const body = rows("K1 | Kennel name | Text | Yes | ");
   showState(reply(startCorrections(kennel({ operations: [q("Fax", "Fax line")] }), checklistOf(body)), { operations: [q("ClientName", "Kennel name")] }), body);
@@ -198,7 +214,7 @@ function marina(note: string, more: object[] = []) {
   const bodies = [rows("B1 | Boat name | Text | Yes | ", "B2 | Hull sum insured | Money | Conditional | Required if hull cover required is yes"), rows(`C1 | Hull cover required? | Yes/No | Yes | ${note}`)];
   const boats = addTable("PageKennel", "BoatsTbl", [], { text: "Boats", columns: [item("BoatName", { text: "Boat name" }), item("HullSI", { text: "Hull sum insured", controlType: "Money" }), ...more] });
   const build = kennel({ operations: [boats] }, { operations: [q("HullYN", "Hull cover required?", "YesNo")], conditions: [when("HullYN", ["Yes"], "BoatsTbl_HullSI")] });
-  render(<SpecCorrection corrections={startCorrections(build, checklistOf(...bodies))} sections={sectionsOf(...bodies)} off={false} canCorrectAgain={false} onCorrectAgain={vi.fn()} />);
+  render(<SpecCorrection corrections={startCorrections(build, checklistOf(...bodies))} sections={sectionsOf(...bodies)} off={false} canCorrectAgain={false} onCorrectAgain={vi.fn()} onAddOptions={() => null} />);
 }
 
 it("names each cover that Assist asks in each item, with the reason and no form name", () => {
@@ -227,7 +243,7 @@ it("names a cover that the specification gives to each item, and one with no cle
   ] as const) {
     const bodies = [rows("B1 | Boat name | Text | Yes | "), rows(`C1 | Legal cover required? | Yes/No | Yes | ${note}`)];
     const build = kennel({ operations: [addTable("PageKennel", "BoatsTbl", [], { text: "Boats", columns: [item("BoatName", { text: "Boat name" })] })] }, { operations: [q("LegalYN", "Legal cover required?", "YesNo")] });
-    render(<SpecCorrection corrections={startCorrections(build, checklistOf(...bodies))} sections={sectionsOf(...bodies)} off={false} canCorrectAgain={false} onCorrectAgain={vi.fn()} />);
+    render(<SpecCorrection corrections={startCorrections(build, checklistOf(...bodies))} sections={sectionsOf(...bodies)} off={false} canCorrectAgain={false} onCorrectAgain={vi.fn()} onAddOptions={() => null} />);
     expect(items(title).join("\n")).toContain(text);
     cleanup();
   }
@@ -237,9 +253,27 @@ it("gives the person a question that shows an amount for each item, and does not
   const bodies = [rows("B1 | Boat name | Text | Yes | ", "B2 | Trailer value | Money | Yes | "), rows("P1 | Is the proposer VAT registered? | Yes/No | Yes | ")];
   const boats = addTable("PageKennel", "BoatsTbl", [], { text: "Boats", columns: [item("BoatName", { text: "Boat name" }), item("TrailerValue", { text: "Trailer value", controlType: "Money" })] });
   const build = kennel({ operations: [boats] }, { operations: [q("VatYN", "Is the proposer VAT registered?", "YesNo")], conditions: [when("VatYN", ["Yes"], "BoatsTbl_TrailerValue")] });
-  render(<SpecCorrection corrections={startCorrections(build, checklistOf(...bodies))} sections={sectionsOf(...bodies)} off={false} canCorrectAgain={false} onCorrectAgain={vi.fn()} />);
+  render(<SpecCorrection corrections={startCorrections(build, checklistOf(...bodies))} sections={sectionsOf(...bodies)} off={false} canCorrectAgain={false} onCorrectAgain={vi.fn()} onAddOptions={() => null} />);
   const texts = items(CORRECTION_TEXT.notMoved).join("\n");
   expect(texts).toContain('"Is the proposer VAT registered?" is asked one time for the policy, but it shows "Trailer value" for each item of "Boats". Assist did not move it, because it is not clear that each item needs its own answer.');
   expect(texts + CORRECTION_TEXT.notMoved + CORRECTION_TEXT.notMovedLead).not.toMatch(/cover/i);
   expect(CORRECTION_TEXT.notMovedLead).toContain("You can ask for");
+});
+
+const NOTE = "The firm is optional and always shown.";
+const noteOf = (title: string) => within(screen.getByRole("listitem", { name: title }));
+
+it("says under the note of a section that Assist changed the section after it", async () => {
+  FIRST.notBuilt = NOTE as never;
+  SECOND.notBuilt = "A rule is not a question." as never;
+  try {
+    await build((body) => (body.section.title.startsWith("1") ? sectionReply(KENNEL) : sectionReply(correction({}))));
+    await finished();
+  } finally {
+    FIRST.notBuilt = null;
+    SECOND.notBuilt = null;
+  }
+  expect(noteOf("1. Kennel").getByText(NOTE)).toBeTruthy();
+  expect(noteOf("1. Kennel").getByText('Assist also changed this section. See "Changed by Assist to follow the specification".')).toBeTruthy();
+  expect(noteOf("2. Alarm").queryByText(SPEC_BUILD_TEXT.changedLater)).toBeNull();
 });

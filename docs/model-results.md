@@ -1606,8 +1606,60 @@ The replies are from `85d0c86a`, and `e3-s3` of the clean runs is from `491fa6dd
 4. The Cloudflare docs say that JSON Mode does not support a stream. That is not true for GLM 5.3 with `response_format`, and not for Llama 4 Scout with `json_schema`.
 5. Llama 4 Scout, the vision model of `read-page`, sends each text two times in one part: in `choices` and in `response`. A digit in `response` is a number. The first reader of Task 36 refused that form, so no page was read. The tests did not show it, because the fake model sent a form that nobody had measured. The fake model now sends the real form.
 
+### Three E4 runs with streams
+
+The runs `e4-2026-12-24-stream1` to `stream3` use the prompts, the inputs, and the effort of runs 9 to 11. They also have the suggestion calls of Task 34.
+
+| Measure | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Calls that ended normally | 14 of 14 | 14 of 14 | 14 of 14 |
+| Quality marks passed, of 12 | 11 | 12 | 12 |
+| Longest call | 197 s | 211 s | 304 s |
+| Build and corrections | 11.2 minutes | 10.8 minutes | 10.2 minutes |
+| Suggestions, with 3 calls at one time | 4.5 minutes | 4.7 minutes | 6.4 minutes |
+| Total time (the mark is 15) | 15.7 minutes | 15.5 minutes | 16.6 minutes |
+| Missing questions found, of 6 | 5 | 6 | 6 |
+| Completion tokens | 214,889 | 221,779 | 209,029 |
+| Cost, with no cached tokens | about 1.06 USD | about 1.09 USD | about 1.03 USD |
+
+1. The streams do not make a build worse. No call stopped, and one call of 304 s ended normally.
+2. Run 1 fails one mark. The model made "Policy term" as a list with no options. That is a fault of the reply, not of the stream. Code now sends an empty list back to the model, and the import stops while it stays empty.
+3. The time fails in each run. The suggestions are new, and the sections run one after the other. Sections at the same time are the next step.
+
+### The final suggestion prompt, 2026-12-25
+
+The runs `e4-2026-12-24-stream1-last` to `stream3-last` use the saved builds of `stream1` to `stream3`. Only the suggestion calls are new, and one correction in run 1. The prompt hash of the suggestions is `b192bea9`.
+
+| Measure | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Missing questions found, of 6 | 5 | 6 | 6 |
+| Other suggestions, for a person to judge | 8 | 6 | 6 |
+| Quality marks passed, of 12 | 12 | 12 | 12 |
+| Suggestions, with 3 calls at one time | 5.2 minutes | 4.3 minutes | 4.1 minutes |
+| Longest call | 311 s | 256 s | 163 s |
+| Total time (the mark is 15) | 16.5 minutes | 15.1 minutes | 14.3 minutes |
+
+1. The text around each rule is longer now, and the runs find as many cases as before.
+2. The empty list of run 1 gets the option "12 Months" from the note of the specification, after one correction call of 4 s.
+3. The time fails in two of three runs. Task 39 builds sections at the same time.
+
+### Three E3 runs with streams
+
+The session of slice 13 made these runs on `8acd76f9`: `2026-12-24-e3-stream-high-1` to `-3`. The effort is `high`, with 40 questions for each unit. The old runs are `2026-12-24-e3b-real-1` to `-3`, with a new score by the same scorer.
+
+| Measure | Old runs | Runs with streams |
+|---|---|---|
+| Value, of 365 | 355, 355, 358 | 357, 358, 354 |
+| Destination, of 365 | 357, 355, 359 | 359, 359, 355 |
+| Misfits clarified, of 18 | 15, 18, 15 | 16, 16, 17 |
+| Misfits missed | 0, 0, 0 | 0, 0, 0 |
+| Gates, of 5 | 4, 4, 4 | 4, 4, 4 |
+| Quotes that do not hold | 0, 0, 0 | 0, 1, 1 |
+| Mean time of a call | 38.6, 40.0, 35.7 s | 31.7, 34.2, 31.5 s |
+
+All 135 calls ended normally. The differences are too small to show a real change with three runs each.
+
 **What nobody measured:**
 
 - The charge after a cancel. Assist cancels the stream, but the platform can bill more tokens than Assist saw.
 - A streamed act reply of more than 5 minutes through the two deployed Workers.
-- A new E3 or E4 run with streams. The prompt, the schema, and the effort of each request stay the same.

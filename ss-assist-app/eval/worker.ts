@@ -85,6 +85,7 @@ import {
   e3Messages,
   e3PromptHash,
   e4PromptHash,
+  e4SuggestPromptHash,
   E5_OUTPUT_NAME,
   e5Messages,
   e5PromptHash,
@@ -107,11 +108,13 @@ import e3CasesJson from "./e3/cases.json";
 import { clefItems, type E3Cases } from "./e3/score";
 import type { Fact } from "../src/domain/ingest/facts";
 import { buildCorrectRequest, readBuildCorrectInput } from "../src/worker/prompts/build-correct";
+import { buildSuggestRequest, readBuildSuggestInput } from "../src/worker/prompts/build-suggest";
 import { buildPageRequest, readBuildPageInput } from "../src/worker/prompts/build-page";
 import { buildPlanRequest, readBuildPlanInput } from "../src/worker/prompts/build-plan";
 import { ACT_STREAM_TYPE, wantsActStream } from "../src/domain/act-stream";
 import { act } from "../src/worker/routes/act";
 import { heldStream } from "../src/worker/routes/act-stream";
+import { isSuggestId } from "./e4/suggest-id";
 import { chat } from "../src/worker/routes/chat";
 import { chatProbeResponse } from "./chat-probe";
 import { transcribeProbeResponse } from "./transcribe-probe";
@@ -453,23 +456,27 @@ function readE4Request(body: Record<string, unknown>): ModelRequest | string {
     const input = readBuildPlanInput(body, E4_KEYS);
     return typeof input === "string" ? input : buildPlanRequest(input);
   }
+  if (isSuggestId(body.caseId)) {
+    const input = readBuildSuggestInput(body, E4_KEYS);
+    return typeof input === "string" ? input : buildSuggestRequest(input);
+  }
   if (typeof body.caseId === "string" && E4_FIX.test(body.caseId)) {
     const input = readBuildCorrectInput(body, E4_KEYS);
     return typeof input === "string" ? input : buildCorrectRequest(input);
   }
-  if (typeof body.caseId !== "string" || !E4_SECTION.test(body.caseId)) return 'caseId must be "plan", "page-<n>~section-<m>", or "fix-<n>~round-<r>~section-<m>".';
+  if (typeof body.caseId !== "string" || !E4_SECTION.test(body.caseId)) return 'caseId must be "plan", "suggest~<section>~<section>", "page-<n>~section-<m>", or "fix-<n>~round-<r>~section-<m>".';
   const input = readBuildPageInput(body, E4_KEYS);
   return typeof input === "string" ? input : buildPageRequest(input);
 }
 
-// The plan call, a section call, or a correction call of E4, with the request of the act route.
+// The plan call, a section call, a correction call, or the suggestion call of E4, with the request of the act route.
 async function callE4(env: EvalEnv, body: unknown, observer: ModelObserver): Promise<Response> {
   const refuse = (message: string) => json({ error: "bad_request", message }, 400);
   if (!isObject(body)) return refuse("The body must be an object with caseId, method, and strict.");
   if (body.method !== "response_format" || body.strict !== true) return refuse("method must be response_format, and strict must be true.");
   const request = readE4Request(body);
   if (typeof request === "string") return refuse(request);
-  const base = { caseId: body.caseId as string, method: "response_format" as const, strict: true, promptHash: await e4PromptHash() };
+  const base = { caseId: body.caseId as string, method: "response_format" as const, strict: true, promptHash: await (isSuggestId(body.caseId) ? e4SuggestPromptHash() : e4PromptHash()) };
   const started = Date.now();
   try {
     const reply = await workersAiModel(env, Date.now, observer).run(request);

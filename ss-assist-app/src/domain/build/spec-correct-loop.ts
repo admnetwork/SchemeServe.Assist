@@ -1,10 +1,11 @@
 import type { SpecBuild } from "./spec-build";
 import type { Checklist } from "./spec-checklist";
 import type { Question, TableColumn } from "../question-set/types";
-import { compareBuild, type Fault } from "./spec-compare";
+import { compareBuild, emptyListsOf, type Fault } from "./spec-compare";
 import { applyCorrection, faultId, sendableFaults, type CorrectionChange, type CorrectionReply, type NotKept, type Refused } from "./spec-correct";
 import { correctionInput, type CorrectionInput } from "./spec-correct-input";
 import { faultWords, withoutNames } from "./spec-fault-words";
+import type { GivenOptions } from "./spec-given-options";
 import { moveCovers, type PlaceDoubt, type PlaceMove } from "./spec-place";
 import { setRequired, type RequiredChange, type RequiredKept } from "./spec-required";
 import type { SpecSection } from "./spec-sections";
@@ -58,6 +59,8 @@ export type CorrectionState = {
   // The covers that code moved to a MultiPage, and the questions that can belong in a table but that it did not move.
   moves: PlaceMove[];
   notMoved: PlaceDoubt[];
+  // The options that the person gave to a list with no options. No correction changes such a question (isProtected).
+  given: GivenOptions[];
   changes: (CorrectionChange & { sectionId: string; round: number })[];
   corrected: { sectionId: string; id: string; text: string }[];
   // The replies that code did not use, or not all of it. call is the place of the call in calls.
@@ -70,7 +73,8 @@ export type CorrectionState = {
 // - not-again: the fault had a reason, and it had no call since a question changed.
 // - not-kept, refused: the reply had a correction, and code did not use it.
 // - no-reason: the reply said nothing about the fault.
-export type OpenCause = CorrectionFailure | "not-tried" | "not-again" | "not-kept" | "refused" | "no-reason";
+// - given: the person gave the options of the question, so the fault does not go to the model.
+export type OpenCause = CorrectionFailure | "given" | "not-tried" | "not-again" | "not-kept" | "refused" | "no-reason";
 // cause is null when there is a reason that holds. With a cause, the reason is from before a change of the questions.
 export type OpenFault = { sectionId: string; id: string; text: string; reason: string | null; cause: OpenCause | null };
 
@@ -84,6 +88,11 @@ function causeOf(fault: Fault, sectionId: string, { calls, problems }: Pick<Corr
   return refused.some(({ what, name }) => (fault.kind === "missing" ? what === "add" : name === fault.name)) ? "refused" : "no-reason";
 }
 
+// True for a fault that the model could correct only with a change of the options that the person gave: other options,
+// another type, or no question. A table goes away with its columns.
+const isProtected = (fault: Fault, given: readonly GivenOptions[]): boolean =>
+  (fault.kind === "options" || fault.kind === "type" || fault.kind === "invented") && given.some(({ name }) => name === fault.name || (fault.kind === "invented" && name.startsWith(`${fault.name}_`)));
+
 // The questions of the set in one text: the parts that the reason of a fault can depend on. Code sets required, and it makes
 // the conditions again when a question changes.
 function seenOf({ set }: SpecBuild): string {
@@ -93,8 +102,8 @@ function seenOf({ set }: SpecBuild): string {
 
 // The faults of the build as it is now, in words, with the reason of the model or null. Code sets each required setting, so
 // a required fault is here only when a rule of the set prevents it.
-export function openFaults(state: Pick<CorrectionState, "build" | "checklist" | "answers" | "calls" | "problems">): OpenFault[] {
-  const { build, checklist, answers } = state;
+export function openFaults(state: Pick<CorrectionState, "build" | "checklist" | "answers" | "calls" | "problems" | "given">): OpenFault[] {
+  const { build, checklist, answers, given } = state;
   const seen = seenOf(build);
   const items = new Map(checklist.sections.flatMap((section) => section.items).map((item) => [item.id, item]));
   const viewOf = ({ text, controlType }: { text?: string | null; controlType?: string | null }) => ({ text: text ?? "", type: controlType ?? "" });
@@ -104,18 +113,20 @@ export function openFaults(state: Pick<CorrectionState, "build" | "checklist" | 
   return compareBuild(checklist, build).flatMap(({ sectionId, faults }) =>
     faults.map((fault) => {
       const id = faultId(fault);
-      const answer = answers[id];
-      return { sectionId, id, text: faultWords(fault, fault.kind === "invented" ? undefined : items.get(fault.itemId), (fault.kind === "missing" ? undefined : builtOf.get(fault.name)) ?? { text: "", type: "" }, reasonWords), reason: answer?.reason ?? null, cause: answer?.seen === seen ? null : causeOf(fault, sectionId, state, answer?.call) };
+      const isGiven = isProtected(fault, given);
+      const answer = isGiven ? undefined : answers[id];
+      return { sectionId, id, text: faultWords(fault, fault.kind === "invented" ? undefined : items.get(fault.itemId ?? ""), (fault.kind === "missing" ? undefined : builtOf.get(fault.name)) ?? { text: "", type: "" }, reasonWords), reason: answer?.reason ?? null, cause: isGiven ? "given" : answer?.seen === seen ? null : causeOf(fault, sectionId, state, answer?.call) };
     }),
   );
 }
 
-type Progress = Pick<CorrectionState, "build" | "checklist" | "answers" | "done" | "progress">;
+type Progress = Pick<CorrectionState, "build" | "checklist" | "answers" | "given" | "done" | "progress">;
 
-// The faults of a section for the model: without a fault whose reason holds for the questions as they are now.
-function faultsToSend({ build, checklist, answers }: Pick<Progress, "build" | "checklist" | "answers">, sectionId: string, comparisons = compareBuild(checklist, build)): Fault[] {
+// The faults of a section for the model: without a fault whose reason holds for the questions as they are now, and without
+// a fault about the options that the person gave.
+function faultsToSend({ build, checklist, answers, given }: Pick<Progress, "build" | "checklist" | "answers" | "given">, sectionId: string, comparisons = compareBuild(checklist, build)): Fault[] {
   const seen = seenOf(build);
-  return sendableFaults(comparisons, sectionId).filter((fault) => answers[faultId(fault)]?.seen !== seen);
+  return sendableFaults(comparisons, sectionId).filter((fault) => answers[faultId(fault)]?.seen !== seen && !isProtected(fault, given));
 }
 
 function openSections(state: Progress): string[] {
@@ -153,22 +164,22 @@ function followSpecification(from: SpecBuild, checklist: Checklist) {
 }
 
 // The records of the correction with the new name of each question that moved.
-function withNewNames<T extends Pick<CorrectionState, "answers" | "required" | "changes">>(state: T, moves: readonly PlaceMove[]): T {
+function withNewNames<T extends Pick<CorrectionState, "answers" | "required" | "changes" | "given">>(state: T, moves: readonly PlaceMove[]): T {
   if (moves.length === 0) return state;
   const names = new Map(moves.map(({ from, name }) => [from, name]));
   const renamed = <R extends { name: string }>(record: R): R => ({ ...record, name: names.get(record.name) ?? record.name });
   const ids = new Map(moves.map(({ from, name }) => [`invented:${from}`, `invented:${name}`]));
   const answers = Object.fromEntries(Object.entries(state.answers).map(([id, answer]) => [ids.get(id) ?? id, answer]));
-  return { ...state, answers, required: state.required.map(renamed), changes: state.changes.map(renamed) };
+  return { ...state, answers, required: state.required.map(renamed), given: state.given.map(renamed), changes: state.changes.map(renamed) };
 }
 
 // Start with round 1. old is the state of an earlier correction of this build, when a section ran again or the person asked
-// for another try. Its reasons, changes, and calls stay.
+// for another try. Its reasons, changes, calls, and the options of the person stay.
 export function startCorrections(from: SpecBuild, checklist: Checklist, old?: CorrectionState): CorrectionState {
   const { build, changes, kept, moves, notMoved } = followSpecification(from, checklist);
-  const none = { answers: {}, required: [], moves: [], changes: [], corrected: [], problems: [], calls: [] };
-  const { answers, required, moves: oldMoves, changes: oldChanges, corrected, problems, calls } = withNewNames(old ?? none, moves);
-  return withNext({ build, checklist, next: null, done: [], progress: false, answers, required: mergeRequired(required, changes), kept, moves: [...oldMoves, ...moves], notMoved, changes: oldChanges, corrected, problems, calls }, 1);
+  const none = { answers: {}, required: [], moves: [], given: [], changes: [], corrected: [], problems: [], calls: [] };
+  const { answers, required, moves: oldMoves, given, changes: oldChanges, corrected, problems, calls } = withNewNames(old ?? none, moves);
+  return withNext({ build, checklist, next: null, done: [], progress: false, answers, required: mergeRequired(required, changes), kept, moves: [...oldMoves, ...moves], notMoved, given, changes: oldChanges, corrected, problems, calls }, 1);
 }
 
 // The place of the next call in its round, for the progress text.
@@ -204,6 +215,7 @@ export function recordCorrection(state: CorrectionState, outcome: CorrectionOutc
     {
       answers: { ...state.answers, ...Object.fromEntries(result.reasons.map(({ fault, reason }) => [fault, { reason, seen, call: state.calls.length }])) },
       required: mergeRequired(state.required, result.required),
+      given: state.given,
       changes: [...state.changes, ...result.changes.map((change) => ({ ...change, sectionId, round }))],
     },
     placed.moves,
@@ -225,4 +237,33 @@ export function recordCorrection(state: CorrectionState, outcome: CorrectionOutc
     },
     round,
   );
+}
+
+// Give options to a list with no options, for the person. It is the correction of that one fault, so it has the same operation
+// and the same checks as a correction of the model. It makes no call. A list that has options stays as it is. It never
+// changes the input.
+export function addOptions(state: CorrectionState, name: string, options: readonly string[]): { state: CorrectionState } | { notKept: NotKept } {
+  const { build, checklist } = state;
+  const field = emptyListsOf(build).find((one) => one.name === name)?.field;
+  const found = compareBuild(checklist, build).flatMap(({ sectionId, faults }) => faults.flatMap((fault) => (fault.kind === "no-options" && fault.name === name ? [{ sectionId, fault }] : [])))[0];
+  if (field === undefined || found === undefined) return { state };
+  const { sectionId, fault } = found;
+  const version = { name, text: field.text ?? "", controlType: field.controlType ?? "", options: options.map((value) => ({ key: value, value })) };
+  const result = applyCorrection({ build, checklist, sectionId, faults: [fault], reply: { questions: [version], remove: [], operations: [], conditions: [], reasons: [] } });
+  if (result.notKept !== null) return { notKept: result.notKept };
+  const placed = followSpecification(result.build, checklist);
+  const round = state.next?.round ?? Math.max(1, ...state.calls.map((call) => call.round));
+  const records = withNewNames(
+    {
+      answers: state.answers,
+      required: mergeRequired(state.required, result.required),
+      given: [...state.given, { sectionId, name, options: [...options] }],
+      // The change of the question itself is in given. The options can also complete the condition of another question.
+      changes: [...state.changes, ...result.changes.filter((change) => change.name !== name).map((change) => ({ ...change, sectionId, round }))],
+    },
+    placed.moves,
+  );
+  const next = { ...state, ...records, build: placed.build, required: mergeRequired(records.required, placed.changes), kept: placed.kept, moves: [...state.moves, ...placed.moves], notMoved: placed.notMoved };
+  // An ended correction does not start again. The person starts it.
+  return { state: state.next === null ? next : withNext(next, round) };
 }
