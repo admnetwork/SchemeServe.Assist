@@ -36,10 +36,11 @@ describe("around", () => {
     expect(shown("1. Rules\nRefer a dog.\n1.1 Other\nNot a working dog.\n", "Refer a dog")).toBe("1. Rules\nRefer a dog.\n[…]");
   });
 
-  it("shows a short section in full, and in a long one the paragraph before the quote", () => {
+  it("shows a short section in full, and in a long one the paragraphs before the quote", () => {
     const text = "1. Rules\nRefer these cases\n\nA dog.\n\nA cat.\n\nDo not refer these cases\n\nA boat.\n\nA van.\n";
     expect(shown(text, "A van")).toBe("1. Rules\nRefer these cases\nA dog.\nA cat.\nDo not refer these cases\nA boat.\nA van.");
-    expect(shown(`${text}${MORE}`, "A boat")).toBe("1. Rules\nRefer these cases\n[…]\nDo not refer these cases\nA boat.\n[…]");
+    const FAR = `Refer these cases\n\n${"Ask the name of the owner. ".repeat(25).trim()}\n\n`;
+    for (const [last, rows] of [["A boat", "A boat."], ["A van", "A boat.\nA van."], ["A bike", "A boat.\nA van.\nA bike."]]) expect(shown(`1. Rules\n${FAR}Do not refer these cases\n\nA boat.\n\nA van.\n\nA bike.\n`, last!)).toMatch(new RegExp(`^1\\. Rules\\nRefer these cases\\n\\[…\\]\\n(.*\\n)*Do not refer these cases\\n${rows}`));
   });
 
   it.each(["around", "whole", "above"] as const)("has the end of the section before when it can be a title: %s", (part) => {
