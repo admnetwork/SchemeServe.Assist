@@ -673,19 +673,21 @@ The reviewer did not attack the before value of a proposal, or the scheme edit m
 **Description:** Add the tools that read the session log and the help of Assist. The help comes from the tool registry and a short text for each feature.
 
 **Acceptance criteria:**
-- [ ] After a failed read, "What happened?" names the step, the status, and what the person can do.
-- [ ] "Can you publish this scheme?" says that the person must do it, and where.
-- [ ] A test fails when a tool or a view has no help text.
+- [ ] After a failed read, "What happened?" names the step, the status, and what the person can do. The tool result does so in the tests. The E7 case `assist-what-happened` must prove the reply.
+- [ ] "Can you publish this scheme?" says that the person must do it, and where. The help says so in the tests. The E7 case `assist-publish` must prove the reply.
+- [x] A test fails when a tool or a view has no help text.
+
+**Built (2026-12-25):** the tools `read_session_log` and `read_help`. The rules are in the spec, "Rules of the self-knowledge". The help is in `src/domain/chat/help.ts`. `src/ui/chat/help.test.ts` checks each view and each quoted name against the code of the page.
 
 **Verification:**
-- [ ] The tool tests pass.
-- [ ] The agent adds cases to E7 and runs only those cases.
+- [x] The tool tests pass.
+- [ ] The agent adds cases to E7 and runs only those cases. The cases exist: `assist-what-happened`, `assist-no-fault`, `assist-publish`, and `assist-delete-case`. No run on the real model yet.
 - [ ] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 21, Task 20
 
 **Files likely touched:**
-- `src/domain/chat/tools/assist.ts`, `src/domain/chat/help.ts`, their tests, `eval/e7/cases.json`
+- `src/domain/chat/tools/assist.ts`, `src/domain/chat/help.ts`, their tests, `eval/e7/cases.ts`
 
 **Estimated scope:** Small
 

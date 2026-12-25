@@ -459,6 +459,14 @@ The chat can answer "What happened?" and "Can Assist do this?" from two sources:
 - **The session log.** A list in page memory: each action, stage, route name, status code, duration, check id, error code, and correlation id. It holds no answer, client name, or submission text.
 - **The self-knowledge.** The build version, the tool registry, and a help text for each feature. A test fails when a tool has no help text.
 
+Rules of the self-knowledge (Task 22):
+
+- `read_session_log` gives the last 20 lines, the count of the rest, and the last 5 earlier errors. It gives no correlation id. The report has the ids.
+- Code decides what the person can do next, from the status and the error code. An unknown cause says that it is unknown. For a write with no clear answer, the text says to read the record again.
+- `read_help` gives the list of the topics, or one topic. A topic says what it is, where it is on the page, and what only the person can do. The tools of a topic have their help text from the registry.
+- The two tools need no source, so they also work with each switch off. The log has no switch, because it holds no client data.
+- The help does not give the build version. The report has it.
+
 "Report a problem" and "Give feedback" are tools and also buttons. Assist drafts a report with these parts:
 
 1. What the person wanted, what happened, and what they expected.
