@@ -151,12 +151,13 @@ const isTableItem = ({ type }: ChecklistItem) => type !== null && answerType(typ
 // The certain pairs of a section. A column matches only when its table is the place of the questions of the section: more
 // than half of the columns that the section built match. Else the table can be about something else, such as the date of
 // birth of a second driver. When the section also asks for a table that the build does not have by name, this table can be
-// that one, so then all its columns must match. The other pairs are doubts.
+// that one, so then all its columns must match. The other pairs are doubts. A table that the section asks for and that the
+// build has as a column, such as "Claims details" of each property, is not open.
 // A question that code moved has its place from the ruling of Nic, so it matches there, and it does not count for the others.
 function pairSection(items: readonly ChecklistItem[], built: readonly BuiltField[]): Paired & { doubts: Match[] } {
   const outside = pairUp(items, built.filter(({ table }) => table === null));
   const all = pairUp(outside.items, built.filter(({ table }) => table !== null));
-  const hasOpenTable = outside.items.some(isTableItem);
+  const hasOpenTable = all.items.some(isTableItem);
   const isPlace = ({ table, isMoved }: BuiltField) => {
     if (isMoved) return true;
     const own = (list: readonly BuiltField[]) => list.filter((one) => one.table === table && !one.isMoved).length;
