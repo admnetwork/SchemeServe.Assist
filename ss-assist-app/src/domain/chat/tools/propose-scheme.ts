@@ -59,7 +59,7 @@ type Args = { from?: string; fromMessage?: number; answersQuestion?: boolean };
 
 // What occurs to the changes after the first one (holdDecision and runDecision in ui/change-order.ts). The page drops them when the first one
 // cannot be written. The open change can be the last one, because the page goes past a change that needs no save.
-const LATER_WAIT = "If a change comes after this one, it shows after the save of this one passes, or at once when this one needs no save. If the save fails, it does not run. The page lists each change. Confirm writes only the current one, so never say that one Confirm writes all of them.";
+const LATER_WAIT = "If a change comes after this one, it shows after the save of this one passes, or at once when this one needs no save. If the save fails, it does not run. The page lists each change.";
 const LATER_LOST = "If a change comes after this one, it does not run, and the person must ask for it again. The page lists each change.";
 
 export const proposeScheme: ChatTool<Args> = {
@@ -128,13 +128,16 @@ export const proposeScheme: ChatTool<Args> = {
     const result = shownResult(await views.proposeScheme(words, answered), ({ proposal, changes, blocked, canConfirm, notNamed = [] }) => {
       const lost = (open?.changes ?? []).filter((name) => !changes.includes(name));
       // The names of changes and pages are texts of the record, so they go in data. A note has only fixed texts and numbers.
+      const waits = changes.length > 1 && !blocked && canConfirm;
       const notes = [
-        `Proposal ${proposal} is open beside the chat, with ${counted(changes.length, "change")}. Nothing is written. Only the person's Confirm writes.`,
+        // First, because replies said that one Confirm writes each change.
+        ...(waits ? [`Proposal ${proposal} has ${changes.length} changes. Each change has its own Confirm: the person confirms change 1, and then change 2 shows with its own Confirm. Tell the person this.`] : []),
+        `Proposal ${proposal} is open beside the chat, with ${counted(changes.length, "change")}. Nothing is written.${waits ? "" : " Only the person's Confirm writes."}`,
         `Compare changes with the request. Name each part of the request that the proposal does not have. Assist cannot build ${cannotBuildText()} from words.`,
-        ...(changes.length > 1 ? [blocked || !canConfirm ? LATER_LOST : LATER_WAIT] : []),
+        ...(changes.length > 1 ? [waits ? LATER_WAIT : LATER_LOST] : []),
         ...(blocked ? ["The proposal has an issue that blocks Confirm. The page shows the issue, so ask the person to read it."] : []),
         ...(canConfirm ? [] : ["The proposal has no Confirm in this session."]),
-        ...(draft === undefined ? [] : [`Proposal ${draft} is still in "This session". The person can select it there.`]),
+        ...(draft === undefined ? [] : [`Proposal ${draft} is another proposal. It is still in "This session". The person can select it there.`]),
         ...(lost.length === 0 ? [] : [`This proposal does not have ${counted(lost.length, "change")} of proposal ${draft}. lostChanges names ${lost.length > MAX_LOST ? `the first ${MAX_LOST}` : "each one"}. Tell the person that these are not in proposal ${proposal}.`]),
         ...(notNamed.length === 0 ? [] : ["The words of the person do not name each page in pagesNotNamed, and the proposal puts a new question on it. Tell the person which page the proposal uses. If the person named another page, say that this scheme does not have it."]),
         // No words of the person here: with "Hide personal data", a cut name would go to the model.

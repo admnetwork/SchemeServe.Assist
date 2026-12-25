@@ -124,7 +124,7 @@ describe("propose_scheme_change", () => {
     const changes = ["Add question RoofAge", "Change question ShopType"];
     const of = async (over: Partial<SchemeProposed>) => noteOf((await propose({}, STATE, { ok: true, data: { ...PROPOSED, ...over } })).outcome.text);
     const two = await of({ changes });
-    expect(two).toMatch(/^Proposal 1 has 2 changes\. Each change has its own Confirm: the person confirms change 1, and then change 2 shows with its own Confirm\. Tell the person this\. Proposal 1 is open/);
+    expect(two).toMatch(/^Proposal 2 has 2 changes\. Each change has its own Confirm: the person confirms change 1, and then change 2 shows with its own Confirm\. Tell the person this\. Proposal 2 is open/m);
     expect(two).toContain("If a change comes after this one, it shows after the save of this one passes, or at once when this one needs no save. If the save fails, it does not run.");
     expect(two).not.toMatch(/ask for it again|the current one|Only the person's Confirm/);
     for (const over of [{ changes, blocked: true }, { changes, canConfirm: false }]) {
