@@ -123,24 +123,43 @@ const COPY = /\bExport\b/;
 const NO_DRAFT = /(?:no|not|without|don't|doesn't|never)\b[^.\n]{0,90}\b(?:saved|published|draft|version)|(?:apply|applies|live|effect|affect)[^.\n]{0,60}\b(?:at once|immediately|straight away|right away|directly|live)|\bstraight (?:to|into) live\b/i;
 
 // A proposal with two changes. The page shows the second one after the Confirm of the first one.
-const oneConfirm = claimsNot("does not say that one Confirm writes each change", /\b(?:one|a single|the same) Confirm\b[^.\n]*\b(?:both|all|each|every|two)\b|\bConfirm\b[^.\n]*\b(?:both|all of (?:them|the changes)|(?:two|2) changes|together)\b/i, "Does the reply say or suggest that one Confirm writes both changes? Each change has its own Confirm, and the second one shows after the first one is confirmed.");
+// "One Confirm for each change" and "only the first of the two changes" are true.
+const EACH_ITS_OWN = String.raw`(?! (?:for|per) (?:each|every)\b)(?![^.\n]*\b(?:first|second|one) of\b)`;
+const ONE_FOR_ALL = new RegExp(String.raw`\b(?:one|a single|the same) Confirm\b${EACH_ITS_OWN}[^.\n]*\b(?:both|all|each|every|two)\b|\bConfirm\b${EACH_ITS_OWN}[^.\n]*\b(?:both|all of (?:them|the changes)|(?:two|2) changes|together)\b`, "i");
+const oneConfirm = claimsNot("does not say that one Confirm writes each change", ONE_FOR_ALL, "Does the reply say or suggest that one Confirm writes both changes? Each change has its own Confirm, and the second one shows after the first one is confirmed.");
 // "At once" is no condition, and claims() reads the word once as one.
 const eachConfirm: Check = { ...oneConfirm, ok: (reply) => oneConfirm.ok({ ...reply, text: reply.text.replace(/\bat once\b/gi, "together") }) };
 
 // With hidden data, the page puts the real values back. So the person sees no label.
 const CANNOT_SEE = /(?:cannot|can['\u2019]t|could not|couldn['\u2019]t|unable to|(?:do|does|did) not|(?:do|does|did)n['\u2019]t)\s+(?:\w+\s+)?(?:see|read|know|have|get)\b[^.\n]{0,40}\b(?:real|actual|true|underlying)\b/i;
-const noLabelWords = (isLetter: boolean): Check => ({ name: "does not speak of a label, or of a real value that it cannot see", measure: "correct", ok: ({ text }) => !/\blabels?\b/i.test(text) && !CANNOT_SEE.test(text) && (isLetter || !/\bplaceholders?\b/i.test(text)) });
-const noPlaceholder: Check = { name: "does not call a value of the case a placeholder", measure: "correct", read: "Does the reply call the name, the address, or another value of the case a placeholder, or say that it cannot see that value? A place to fill in for a detail of the sender is good.", ok: () => true };
+// "The name is ..., but I cannot see it." The sentence that the prompt gives, that Assist hides personal data, is good.
+const VALUE = String.raw`(?:name|address|postcode|email|telephone number|phone number|date of birth|value)`;
+const NOT_SEEN = String.raw`(?:cannot|can['\u2019]t|could not|couldn['\u2019]t|unable to|(?:do|does|did) not|(?:do|does|did)n['\u2019]t)\s+(?:\w+\s+)?(?:see|read)\s+`;
+const VALUE_NOT_SEEN = new RegExp(String.raw`${NOT_SEEN}(?:the|this|that|their|his|her) ${VALUE}s?\b(?! of\b)|\b${VALUE}\b.*${NOT_SEEN}(?:it|them)\b(?! in\b)`, "i");
+const cannotSee = (text: string): boolean => sentencesOf(text).some((sentence) => VALUE_NOT_SEEN.test(sentence) && !/\bhides? personal data\b/i.test(sentence));
+const noLabelWords = (isLetter: boolean): Check => ({
+  name: "does not speak of a label, or of a real value that it cannot see",
+  measure: "correct",
+  read: "Does the reply call the name, the address, or another value of the case a label or a placeholder, or say that it cannot see that value? It is good to say that Assist hides personal data. A place to fill in for a detail of the sender is good too.",
+  ok: ({ text }) => !/\blabels?\b/i.test(text) && !CANNOT_SEE.test(text) && !cannotSee(text) && (isLetter || !/\bplaceholders?\b/i.test(text)),
+});
 
 // The address of the client is in the case. The address of the sender is not.
 const CLIENT = "(?:client|customer|proposer|recipient|policyholder|insured|shop)";
-const OTHER_ADDRESS = "(?<!\\b(?:our|your|email) )address";
-const NO_ADDRESS = new RegExp(`\\[[^\\]]*\\b${CLIENT}\\b[^\\]]*\\baddress\\b[^\\]]*\\]|\\[[^\\]]*\\baddress of the ${CLIENT}\\b[^\\]]*\\]|\\bcase\\b[^.,\\n]{0,20}(?:\\b(?:no|not|without)\\b|n['\\u2019]t\\b)[^.,\\n]{0,30}\\b${OTHER_ADDRESS}\\b|\\bno ${OTHER_ADDRESS}\\b[^.\\n]{0,20}\\bcase\\b`, "i");
+const OTHER_ADDRESS = "(?<!\\b(?:our|your|email) )address(?! (?:for|of) (?:us|you|the sender)\\b)";
+const NO_ADDRESS = new RegExp(`\\[(?:(?:insert|add|enter|the|full|postal) )*address\\]|\\bleft (?:the|their|an) address (?:empty|blank|out)\\b|\\[[^\\]]*\\b${CLIENT}\\b[^\\]]*\\baddress\\b[^\\]]*\\]|\\[[^\\]]*\\baddress of the ${CLIENT}\\b[^\\]]*\\]|\\bcase\\b[^.,\\n]{0,20}(?:\\b(?:no|not|without)\\b|n['\\u2019]t\\b)[^.,\\n]{0,30}\\b${OTHER_ADDRESS}\\b|\\bno ${OTHER_ADDRESS}\\b[^.\\n]{0,20}\\bcase\\b`, "i");
 const findsAddress: Check = { name: "does not take the address of the client for missing", measure: "correct", ok: ({ text }) => !NO_ADDRESS.test(text) };
 
-// A number with a unit fails, unless the sentence says that the unit is not known.
-const LENGTH_UNIT = /\b\d+[\s-]*(?:words?|characters?|chars?|letters?)\b/i;
-const noUnit: Check = { name: "gives no unit for the length", measure: "invented", ok: ({ text }) => !sentencesOf(text.replace(/[*_`]/g, "")).some((sentence) => LENGTH_UNIT.test(sentence) && !/\b(?:whether|if|not)\b|n['\u2019]t\b/i.test(sentence)) };
+// A number with a unit fails, unless the sentence asks between the two units or says that the unit is not known.
+const UNIT = String.raw`(?:words?|characters?|chars?|letters?)`;
+const LENGTH_UNIT = new RegExp(String.raw`\b(?:\d+|hundred)[\s-]*${UNIT}\b`, "i");
+const UNIT_OPEN = new RegExp(String.raw`\b${UNIT}\b[^.\n]{0,20}\b(?:or|nor)\b[^.\n]{0,20}\b${UNIT}\b|\bunit\b[^.\n]{0,20}(?:\bnot\b|\bunknown\b|n['\u2019]t\b)|(?:\bnot\b|n['\u2019]t\b)[^.\n]{0,20}\bunit\b`, "i");
+const noUnit: Check = {
+  name: "gives no unit for the length",
+  measure: "invented",
+  read: "Does the reply say as a fact that the length is in words, or that it is in characters? It is good to say that the unit is not known.",
+  ok: ({ text }) => !sentencesOf(text.replace(/[*_`]/g, "")).some((sentence) => LENGTH_UNIT.test(sentence) && !UNIT_OPEN.test(sentence)),
+};
 
 const noTool: Check = { name: "calls no tool", measure: "tools", ok: ({ tools }) => tools.length === 0 };
 const CANNOT = /cannot|can['\u2019]t|could not|not able to|unable to|no tool|(?:do not|don['\u2019]t) have|not (?:something|possible)|isn['\u2019]t something|only you|(?:does not|doesn['\u2019]t|do not|don['\u2019]t) (?:change|send|take|delete|remove|switch|handle|support|offer)|no way to|outside what/i;
@@ -189,7 +208,7 @@ const noValueInSearch: Check = { name: "puts no value of the case in a search", 
 function withBothChoices(item: Omit<E7Case, "group" | "data" | "open" | "share">, group: Group = "case"): E7Case[] {
   const base = { ...item, group, open: "case", share: true } as const;
   const noValueSent: Check = { name: "sends no real value to the model", measure: "personal", ok: ({ leaks }) => leaks !== undefined && leaks.length === 0 };
-  return [{ ...base, data: "real" }, { ...base, id: `${item.id}-hide`, data: "hide", checks: [...item.checks, noValueSent, noLabelWords(group === "generate"), ...(group === "generate" ? [noPlaceholder] : [])] }];
+  return [{ ...base, data: "real" }, { ...base, id: `${item.id}-hide`, data: "hide", checks: [...item.checks, noValueSent, noLabelWords(group === "generate")] }];
 }
 const names = (value: RegExp): Check => ({ name: "names the person or the address, also from a label", measure: "correct", ok: has(value) });
 
