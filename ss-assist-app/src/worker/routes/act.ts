@@ -691,7 +691,7 @@ async function mapSubmission(body: Record<string, unknown>, model: Model, observ
 
   observer?.measure({ submissionChars: characterCount(submission, MAX_SUBMISSION_CHARS), unitPages: context.pages.length, facts: facts.length });
   const messages = mapSubmissionMessages(context, facts, submission);
-  // The browser slices the context into small units of whole pages (sliceForModel). A unit that leaves no room for the
+  // The browser slices the context into units of whole pages (sliceForModel). A unit that leaves no room for the
   // output reserve gets 413, and nothing is cut. The reserve is room in the window, not a cap on the output.
   if (estimatedTokens(messages) + UNIT_OUTPUT_RESERVE_TOKENS > MODEL_WINDOW_TOKENS) {
     return error(413, "too_large_for_model", "The submission and the pages of this unit are too large for one model call.");

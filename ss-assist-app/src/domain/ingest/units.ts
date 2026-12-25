@@ -14,8 +14,9 @@ import type { PageBehaviour, QuestionBehaviour, TriggerBehaviour } from "./set-b
 
 // The most questions in one unit. No number is set: the 40 of 2026-11-27 came from the time limit of a call that does not
 // stream, and Nic reversed each choice from that limit on 2026-12-24. The window of the model still sets the units. A
-// number here must come from a measure (pnpm eval:e3 --unit-questions). Units have a reason of their own: they run at the
-// same time, and a failed unit does not lose the other pages. A question is one entry of a page of the context: a column of
+// number here must come from a measure (pnpm eval:e3 --unit-questions). The measure sets the size.
+// With no number, most jobs have one unit, so nothing runs at the same time, and a failed call loses each page. Smaller units
+// run at the same time, and a failed unit does not lose the other pages. A question is one entry of a page of the context: a column of
 // a multi-row question counts as one question. A page with more questions is a unit of its own.
 export const UNIT_MAX_QUESTIONS = Number.POSITIVE_INFINITY;
 

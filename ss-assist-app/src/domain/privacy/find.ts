@@ -24,8 +24,9 @@ export type DocumentPart = { number: number; start: number; end: number; fromLin
 
 // The most characters of one part. No number is set: the 8,000 came from the time limit of a call that does not stream, and
 // Nic reversed each choice from that limit on 2026-12-24. A number here must come from a measure of the missed names, because a
-// missed name goes out in the clean copy (pnpm eval:personal --part-chars). Parts have a reason of their own: they run at the
-// same time, and a failed part does not lose the other parts. The size must be more than 4 times OVERLAP_CHARS.
+// missed name goes out in the clean copy (pnpm eval:personal --part-chars). The measure sets the size.
+// With no number, a document has one part, so a failed call leaves the whole document not checked. Smaller parts run at the same
+// time, and a failed part does not lose the other parts. The size must be more than 4 times OVERLAP_CHARS.
 export const PART_CHARS = Number.POSITIVE_INFINITY;
 // Two parts share this many characters or more, so that a name or an address at the edge is whole in one of them.
 export const OVERLAP_CHARS = 400;

@@ -90,8 +90,8 @@ export function isReasoningEffort(value: unknown): value is ReasoningEffort {
   return REASONING_EFFORTS.some((effort) => effort === value);
 }
 
-// effort is high for the extract-facts and map-submission act tasks, and absent for every other act task. With no
-// effort, the adapter sends no reasoning_effort, and the model default max applies.
+// effort is absent for every act task. The chat and the evaluations can set it. With no effort, the adapter sends no
+// reasoning_effort, and the model default max applies.
 // model names a model in place of env.AI_MODEL. Only the read-page task sets it, for the vision model.
 // maxTokens is the room left in the window of a model whose default output limit is below its window. Only the
 // read-page task sets it. It is never a cap below what the model supports.

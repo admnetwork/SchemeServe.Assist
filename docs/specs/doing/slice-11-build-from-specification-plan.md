@@ -926,17 +926,25 @@ Nic decided this on 2026-12-24: "This needs to be the way we do it." It comes be
 
 #### Task 37: Measure again the choices that came from the time limit
 
-Nic asked for this on 2026-12-24, so that no old choice holds Assist back. Each row needs a measure of quality, time, and cost before a change.
+Nic asked for this on 2026-12-24, so that no old choice holds Assist back. Each row needs a measure of quality, time, and cost.
+
+**Nic changed the order on 2026-12-24:** the choices that came from the time limit go back first, and the measure follows. So the four rows with "Reversed" have no number now. A measure can set one again.
 
 | Choice | Where | Question |
 |---|---|---|
-| Ingestion runs at the effort `high` | `MAPPING_EFFORT` in `src/worker/routes/act.ts` | Does `max` give better results now? Nic decides the effort. |
-| A mapping unit has at most 40 questions | `UNIT_MAX_QUESTIONS` in `src/domain/ingest/units.ts` | Are larger units better? Units run in parallel, so units stay. |
+| Ingestion ran at the effort `high`. Reversed: the default of the model, `max` | `src/worker/routes/act.ts` | Does `max` give better results than `high`? Nic decides the effort. |
+| A mapping unit had at most 40 questions. Reversed: the window of the model sets the units | `UNIT_MAX_QUESTIONS` in `src/domain/ingest/units.ts` | Are larger units better? With no number, most jobs have one unit. |
 | Long lists go to a separate step | `src/domain/ingest/long-lists.ts` | Is the split still right for quality and cost? |
-| A part of the search for personal data has 8,000 characters | `PART_CHARS` in `src/domain/privacy/find.ts` | Does a larger part find more or fewer names? |
-| A made-up section has at most 20 answers | `MAX_SECTION_ITEMS` in `src/domain/synthetic/submission-items.ts` | Can it be larger? |
+| A part of the search for personal data had 8,000 characters. Reversed: one part has the whole document | `PART_CHARS` in `src/domain/privacy/find.ts` | Does a larger part find more or fewer names? |
+| A made-up section had at most 20 answers. Reversed: a section has each answer of its page | `MAX_SECTION_ITEMS` in `src/domain/synthetic/submission-items.ts` | Does a larger section keep each answer? |
 | `tools` with `strict: true` is not in use | [Model Results](../../model-results.md) | Does it finish when it streams? |
 | One call for each section of a specification | `src/domain/build/` | It stays, for the check of each section and for parallel work. Measure sections at the same time, for a shorter build. |
+
+**Open point: split the work after a reply that reached the output limit.** The browser sends the same request one more time, and a second reply can reach the limit again. Then the part or the unit stays open, and the page says so. A split sends the two halves instead, with whole pages for a unit. It is a task of its own, after the measures, and only if `repliesAtLimit` in a summary is above 0. Its size:
+
+- About 5 lines in `model.ts` and 3 in `act.ts`, so that the browser knows that the reply reached the limit.
+- About 40 lines for the search for personal data.
+- About 100 to 150 lines for the mapping and the E3 runner.
 
 **Acceptance criteria:**
 - [ ] Each row has a measure and a decision in Model Results.

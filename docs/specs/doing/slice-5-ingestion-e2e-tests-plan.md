@@ -214,7 +214,7 @@ Note from the Task 29 review: the error text of a failed model call is cleaned o
 - [ ] A change to the page render that changes the image fails the test with "stale recording" and names the page.
 
 **Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: Nic approves the baseline.
-Note from the Task 29 review: a read-page reply that arrives after the vision time limit is recorded, but the UI leaves that page not read. Replay gives the reply at once, so replay differs from the live run. Before this task, decide if the run verdict counts a late page or a failed unit as incomplete (review O7).
+Note from the Task 29 review: a read-page call has no time limit since 2026-12-24. A reply that arrives after the person went on without the page is recorded, but the UI leaves that page not read. Replay gives the reply at once, so replay differs from the live run. Before this task, decide if the run verdict counts a late page or a failed unit as incomplete (review O7).
 **Dependencies:** Task 32.
 **Files likely touched:** `e2e/corpus/<entry-id>/*`, `e2e/recorder/key.ts`, `test/pdf-fixture.ts`.
 **Estimated scope:** Small.
