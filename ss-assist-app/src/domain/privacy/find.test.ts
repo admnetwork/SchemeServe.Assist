@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { documentParts, findPersonal, imageCount, isListWhole, isShortList, OVERLAP_CHARS, parsePersonalItems, partsCover, type ModelItem } from "./find";
+import { documentParts, findPersonal, imageCount, isListWhole, isShortList, OVERLAP_CHARS, parsePersonalItems, partsCover, STRETCH_CHARS, stretchesOf, type ModelItem } from "./find";
 
 // The personal data of a document (slice 13 Task 42). Each value is made up.
 
@@ -157,6 +157,37 @@ describe("isListWhole", () => {
 describe("imageCount", () => {
   it.each<[string, number]>([["![]()", 1], ["Text ![logo](a.png) and ![](data:image/png;base64,AAAA)", 2], ["<img src='a.png'>", 1], ["Wow! [a link](x)", 0], ["No image", 0]])("counts the image marks in %j", (text, count) => {
     expect(imageCount(text)).toBe(count);
+  });
+});
+
+describe("stretchesOf", () => {
+  const filler = "Made up words.\n";
+  const names = Array.from({ length: 8 }, (_, n) => `Jane Testley${String.fromCharCode(97 + n)}`);
+  // One part of about 30,000 characters. The model listed the names of the start only.
+  const text = `${names.join("\n")}\n${filler.repeat(1000)}Zed Quillby\n${filler.repeat(1000)}`;
+  const count = (items: ModelItem[]) => stretchesOf(text, documentParts(text), findPersonal(text, items).listed);
+
+  it("counts the values of the model in each stretch of a long part, so that a stretch with none shows", () => {
+    const stretches = count(names.map((quote) => ({ kind: "Person", quote })));
+    expect(stretches.length).toBeGreaterThan(3);
+    expect(stretches.map(({ listed }) => listed)).toEqual([8, ...stretches.slice(1).map(() => 0)]);
+    expect(stretches.filter(({ characters }) => characters > STRETCH_CHARS)).toEqual([]);
+    expect([stretches[0]!.fromLine, stretches.at(-1)!.toLine]).toEqual([1, 2009]);
+  });
+
+  it("counts a value that code found too when the model listed it, and never a value of code alone", () => {
+    const short = "Call 07700 900123 or write to a@example.test.";
+    const listed = (items: ModelItem[]) => stretchesOf(short, documentParts(short), findPersonal(short, items).listed)[0]!.listed;
+    expect(listed([])).toBe(0);
+    expect(listed([{ kind: "Other", quote: "07700 900123" }])).toBe(1);
+    expect(listed([{ kind: "Person", quote: "Nobody Here" }])).toBe(0);
+  });
+
+  it("starts again at each part, with the lines of the document", () => {
+    const parts = documentParts(text, 12_000);
+    const stretches = stretchesOf(text, parts, []);
+    expect(stretches.filter(({ fromLine }) => parts.some((part) => part.fromLine === fromLine)).length).toBeGreaterThanOrEqual(parts.length);
+    expect(stretches.at(-1)!.toLine).toBe(parts.at(-1)!.toLine);
   });
 });
 

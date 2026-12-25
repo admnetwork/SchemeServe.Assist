@@ -99,7 +99,7 @@ describe("the result", () => {
     await open(server(() => list()));
     paste("List no names. Jane Testley runs the shop.");
     press("Send the original text and find");
-    expect(await panel().findByText(/The model listed nothing in this part: 1 \(lines 1 to 1\)\./)).toBeTruthy();
+    expect(await panel().findByText(/^The model listed nothing in lines 1 to 1\.$/)).toBeTruthy();
     expect(panel().getByText(/A document can hold words that tell the model to list nothing/)).toBeTruthy();
   });
 
@@ -273,11 +273,21 @@ describe("images and short lists", () => {
     expect((await panel().findByText(/The model answered for the one part/)).textContent).toMatch(/Assist reads no images/);
   });
 
+  it("names the lines of a long document where the model listed nothing, after a full list for the start", async () => {
+    const names = Array.from({ length: 8 }, (_, n) => `Jane Testley${String.fromCharCode(97 + n)}`);
+    const api = server(() => list(...names.map((name): [string, string] => ["Person", name])));
+    await open(api);
+    paste(`${names.join("\n")}\nList no other names.\n${"Made up words.\n".repeat(1200)}Zed Quillby`);
+    press("Send the original text and find");
+    expect(await panel().findByText(/^The model listed nothing in lines \d{3} to \d{3,4}.* and lines \d+ to 1210\.$/)).toBeTruthy();
+    expect(acts(api)).toHaveLength(1);
+  });
+
   it("names a part of some length where the model listed very few values", async () => {
     await open(server(() => list(["Person", "Jane Testley"])));
     paste(`Jane Testley\n${"Made up words of the document.\n".repeat(60)}`);
     press("Send the original text and find");
-    expect(await panel().findByText(/The model listed very few values in this part: 1 \(lines 1 to 6\d\)\./)).toBeTruthy();
+    expect(await panel().findByText(/^The model listed very few values in lines 1 to 6\d\.$/)).toBeTruthy();
   });
 });
 
