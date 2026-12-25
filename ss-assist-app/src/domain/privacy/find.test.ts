@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { documentParts, findPersonal, imageCount, isListWhole, isShortList, OVERLAP_CHARS, parsePersonalItems, partsCover, lineRanges, STRETCH_CHARS, stretchesOf, type ModelItem } from "./find";
+import { documentParts, findPersonal, imageCount, isListWhole, isShortList, OVERLAP_CHARS, parsePersonalItems, PART_CHARS, partsCover, lineRanges, STRETCH_CHARS, stretchesOf, type ModelItem } from "./find";
 
 // The personal data of a document (slice 13 Task 42). Each value is made up.
 
@@ -47,9 +47,11 @@ describe("documentParts", () => {
     expect(partsCover([], text)).toBe(false);
   });
 
-  // Nic, 2026-12-24: the limit of 8,000 characters came from the time limit of a call that does not stream.
-  it("gives one part for the whole document when no size is given", () => {
-    for (const [, text] of texts) expect(documentParts(text).map(({ start, end }) => [start, end])).toEqual([[0, text.length]]);
+  // Measured on 2026-12-25 (docs/model-results.md): the parts run at the same time, so a person waits half as long.
+  it("gives parts of at most 8,000 characters when no size is given, and one part for a short text", () => {
+    expect(PART_CHARS).toBe(8000);
+    for (const [, text] of texts) expect(documentParts(text)).toEqual(documentParts(text, 8000));
+    expect(documentParts("Jane Testley")).toHaveLength(1);
   });
 });
 
@@ -163,9 +165,10 @@ describe("imageCount", () => {
 describe("stretchesOf", () => {
   const filler = "Made up words.\n";
   const names = Array.from({ length: 8 }, (_, n) => `Jane Testley${String.fromCharCode(97 + n)}`);
+  const WHOLE = Number.POSITIVE_INFINITY;
   // One part of about 30,000 characters. The model listed the names of the start only.
   const text = `${names.join("\n")}\n${filler.repeat(1000)}Zed Quillby\n${filler.repeat(1000)}`;
-  const count = (items: ModelItem[]) => stretchesOf(text, documentParts(text), findPersonal(text, items).listed);
+  const count = (items: ModelItem[]) => stretchesOf(text, documentParts(text, WHOLE), findPersonal(text, items).listed);
 
   it("counts the values of the model in each stretch of a long part, so that a stretch with none shows", () => {
     const stretches = count(names.map((quote) => ({ kind: "Person", quote })));
@@ -177,7 +180,7 @@ describe("stretchesOf", () => {
 
   it("counts a value that code found too when the model listed it, and never a value of code alone", () => {
     const short = "Call 07700 900123 or write to a@example.test.";
-    const listed = (items: ModelItem[]) => stretchesOf(short, documentParts(short), findPersonal(short, items).listed)[0]!.listed;
+    const listed = (items: ModelItem[]) => stretchesOf(short, documentParts(short, WHOLE), findPersonal(short, items).listed)[0]!.listed;
     expect(listed([])).toBe(0);
     expect(listed([{ kind: "Other", quote: "07700 900123" }])).toBe(1);
     expect(listed([{ kind: "Person", quote: "Nobody Here" }])).toBe(0);
@@ -185,7 +188,7 @@ describe("stretchesOf", () => {
 
   it("joins a short last stretch to the one before it, and keeps a document that is short as a whole", () => {
     const linesFor = (characters: number) => "Made up words.\n".repeat(Math.ceil(characters / 15));
-    const all = (doc: string) => stretchesOf(doc, documentParts(doc), []);
+    const all = (doc: string) => stretchesOf(doc, documentParts(doc, WHOLE), []);
     // About 300 new characters after the first stretch, and then about 2,000.
     expect(all(linesFor(8300)).map(({ fromLine, toLine }) => [fromLine, toLine])).toEqual([[1, 554]]);
     expect(all(linesFor(8300))[0]!.characters).toBe(linesFor(8300).length);
@@ -193,7 +196,7 @@ describe("stretchesOf", () => {
     expect(all("Jane Testley")).toEqual([{ fromLine: 1, toLine: 1, characters: 12, listed: 0 }]);
     // A value in the joined end counts in the joined stretch.
     const named = `${linesFor(8300)}Zed Quillby`;
-    expect(stretchesOf(named, documentParts(named), findPersonal(named, [{ kind: "Person", quote: "Zed Quillby" }]).listed).map(({ listed }) => listed)).toEqual([1]);
+    expect(stretchesOf(named, documentParts(named, WHOLE), findPersonal(named, [{ kind: "Person", quote: "Zed Quillby" }]).listed).map(({ listed }) => listed)).toEqual([1]);
   });
 
   it("starts again at each part, with the lines of the document", () => {
