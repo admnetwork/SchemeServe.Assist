@@ -214,9 +214,31 @@ describe("an invented question", () => {
     expect(faultsOf(checklist, result.build)).toEqual([{ kind: "invented", name: "OpenYN", text: "Open to visitors" }]);
   });
 
-  it("stays when another question depends on it", () => {
-    const start = kennel({ operations: [q("KennelName", "Kennel name"), q("OpenYN", "Open to visitors", "YesNo"), q("Alias", "Alias")], conditions: [when("OpenYN", ["Yes"], "Alias")] });
-    expect(correct(checklist, start, { remove: ["OpenYN"] }).notKept).toEqual({ kind: "condition-lost", names: ["Alias"] });
+  it("takes the conditions that test it away, and the questions that it hid always show with the required setting of the specification", () => {
+    const needed = checklistOf(rows("K1 | Kennel name | Text | Yes | ", "K2 | Alias | Text | Yes | ", "K3 | Note | Text | No | "));
+    const start = kennel({ operations: [q("KennelName", "Kennel name"), q("OpenYN", "Open to visitors", "YesNo"), q("Alias", "Alias"), q("Note", "Note")], conditions: [when("OpenYN", ["Yes"], "Alias", "Note")] });
+    const result = correct(needed, start, { remove: ["OpenYN"] });
+    expect(result.notKept).toBeNull();
+    expect(pageNames(result.build)).toEqual(["KennelName", "Alias", "Note"]);
+    expect(result.build.set.questionPages.flatMap(({ questionTriggers }) => questionTriggers)).toEqual([]);
+    expect(["Alias", "Note"].map((name) => fieldOf(result.build, name))).toMatchObject([{ required: true, resetIfHidden: false }, { required: false, resetIfHidden: false }]);
+    expect(JSON.stringify(result.build)).not.toContain("OpenYN");
+    expect(faultsOf(needed, result.build)).toEqual([]);
+    expect(result.changes).toMatchObject([{ kind: "removed", name: "OpenYN" }, { kind: "condition", name: "Alias", after: null }, { kind: "condition", name: "Note", after: null }]);
+  });
+
+  it("leaves each other condition of a question that it hid", () => {
+    const start = kennel({ operations: [q("KennelName", "Kennel name"), q("OpenYN", "Open to visitors", "YesNo"), q("CafeYN", "Is there a cafe?", "YesNo"), q("Alias", "Alias")], conditions: [when("OpenYN", ["Yes"], "Alias"), when("CafeYN", ["Yes"], "Alias")] });
+    const result = correct(checklist, start, { remove: ["OpenYN"] });
+    expect(result.notKept).toBeNull();
+    expect(triggersOf(result.build, "Alias")).toHaveLength(1);
+    expect(JSON.stringify(result.build)).not.toContain("OpenYN");
+  });
+
+  it("builds no condition on it when the reply also takes it out", () => {
+    const start = kennel({ operations: [q("KennelName", "Kennel name"), q("OpenYN", "Open to visitors", "YesNo")] });
+    const result = correct(checklist, start, { remove: ["OpenYN"], operations: [q("Alias", "Alias")], conditions: [when("OpenYN", ["Yes"], "Alias")] });
+    expect(result.build.set.questionPages.flatMap(({ questionTriggers }) => questionTriggers)).toEqual([]);
   });
 
   it("can get the words of the missing question in place of a removal", () => {

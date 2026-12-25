@@ -76,7 +76,8 @@ describe("buildPageFixedPart", () => {
     expect(line).toMatch(/do not add a question of your own/i);
     expect(line).toMatch(/say in "notBuilt"/);
     // "If there is an alarm, ask its type" can be the only text about the alarm.
-    expect(line).toMatch(/the only sign of that answer, and it does not name another section, add the question for it/);
+    // A question that only the text of the section implies is a suggestion (Task 34).
+    expect(line).toMatch(/say in "notBuilt" which answer it needs\.$/);
   });
 
   it("says when to name a section in the needs, when not, and that the first reply must be complete", () => {

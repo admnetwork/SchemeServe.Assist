@@ -224,7 +224,8 @@ describe("a condition with the short name of a column", () => {
 
 // Core reads a condition on ClaimsYN from the first column whose full name ends with "_ClaimsYN" (spec-conditions.ts).
 describe("a question with the short name of a column", () => {
-  const plan = planOf(["Pens", { 1: [] }], ["Claims", { 2: [] }], ["Other", { 3: [1, 2] }]);
+  // The other section sees only the claims, so it sees the old name.
+  const plan = planOf(["Pens", { 1: [] }], ["Claims", { 2: [] }], ["Other", { 3: [2] }]);
   const pens = (columns: object[], fields: object = {}) => ({ ...addTable("PagePens", "Pens", [], fields), question: { ...addTable("PagePens", "Pens", [], fields).question, columns } });
   const column = item("ClaimsYN", { ...yes, text: "Claims at this pen?" });
   const inPens = good({ operations: [pens([column, item("Detail")], { keyColumn: "ClaimsYN" })], conditions: [when("Pens_ClaimsYN", ["Yes"], "Pens_Detail")] });
