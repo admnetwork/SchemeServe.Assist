@@ -326,3 +326,102 @@ it("builds one section after the other when the needs of the plan are not usable
   await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.building(1, 5, OWNER)));
   expect(titles(api)).toEqual([OWNER]);
 });
+
+const NEEDS_STAFF = { ...REPLIES[OWNER], needs: ["section-4"] };
+
+it("keeps a second call that waits after Run again of another section, and Go on makes it", async () => {
+  let isStopped = false;
+  let heating = 0;
+  const api = specAct({
+    plan: () => planReply(PLAN),
+    section: (body) => {
+      const { title } = body.section;
+      if (title === OWNER) return sectionReply(isSecond(body) ? { operations: [addQuestion("Page1", "Second")], notBuilt: "SECOND" } : NEEDS_STAFF);
+      if (title === STAFF && !isStopped) return deferred<Response>().promise;
+      return title === HEATING && (heating += 1) === 1 ? modelFailure() : good(body);
+    },
+  });
+  (await toBuild(api)).confirm();
+  await waitFor(() => expect(pill(HEATING, "failed")).toBeTruthy());
+  await waitFor(() => expect(pill(FENCES, "built")).toBeTruthy());
+  isStopped = true;
+  press(SPEC_BUILD_TEXT.stop);
+  press(`${SPEC_BUILD_TEXT.runAgain}: ${HEATING}`);
+  await waitFor(() => expect(pill(HEATING, "built")).toBeTruthy());
+  await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.againLater(1)));
+  expect(section(OWNER).getByText(SECTION_NOTE_TEXT.againLater([STAFF]))).toBeTruthy();
+  expect(api.bodies("build-correct")).toHaveLength(0);
+  press(SPEC_BUILD_TEXT.goOn);
+  await finished();
+  expect(section(OWNER).getByText(/SECOND/)).toBeTruthy();
+  expect(section(OWNER).queryByText(/did not see/)).toBeNull();
+});
+
+it("says that a section did not see a named section that failed and was built later, or that names it too", async () => {
+  let works = false;
+  const api = specAct({
+    plan: () => planReply(PLAN),
+    section: (body) => {
+      const { title } = body.section;
+      if (title === OWNER) return sectionReply(NEEDS_STAFF);
+      if (title === STAFF && !works) return modelFailure();
+      if (title === PENS && !isSecond(body)) return sectionReply({ ...REPLIES[PENS], needs: ["section-5"] });
+      return title === FENCES && !isSecond(body) ? sectionReply({ ...REPLIES[FENCES], needs: ["section-2"] }) : good(body);
+    },
+  });
+  (await toBuild(api)).confirm();
+  await finished();
+  works = true;
+  press(`${SPEC_BUILD_TEXT.runAgain}: ${STAFF}`);
+  await waitFor(() => expect(pill(STAFF, "built")).toBeTruthy());
+  await finished();
+  expect(section(OWNER).getByText(SECTION_NOTE_TEXT.needNotSeen([STAFF]))).toBeTruthy();
+  expect(section(FENCES).getByText(SECTION_NOTE_TEXT.needNotSeen([PENS]))).toBeTruthy();
+  expect(section(PENS).queryByText(/did not see/)).toBeNull();
+});
+
+it("does not say that a needed section failed while its second call waits", async () => {
+  const wait = deferred<Response>();
+  const api = specAct({
+    plan: () => planReply(PLAN),
+    section: (body) => {
+      const { title } = body.section;
+      if (title === PENS) return sectionReply(isSecond(body) ? REPLIES[PENS] : { operations: [addQuestion("PageNone", "Wrong")], notBuilt: null, needs: ["section-4"] });
+      return title === STAFF ? wait.promise : good(body);
+    },
+  });
+  (await toBuild(api)).confirm();
+  await waitFor(() => expect(section(PENS).getByText(SECTION_NOTE_TEXT.again([STAFF]))).toBeTruthy());
+  await waitFor(() => expect(pill(FENCES, "built")).toBeTruthy());
+  expect(section(HEATING).getByText(SECTION_NOTE_TEXT.after([PENS]))).toBeTruthy();
+  expect(section(HEATING).queryByText(/failed/)).toBeNull();
+  await act(async () => wait.resolve(sectionReply(REPLIES[STAFF])));
+  await finished();
+});
+
+it("does not count a section as complete while it runs again, and gives the reason when it cannot run again", async () => {
+  const calls: Record<string, number> = {};
+  const wait = deferred<Response>();
+  const api = specAct({
+    plan: () => planReply(PLAN),
+    section: (body) => {
+      const { title } = body.section;
+      calls[title] = (calls[title] ?? 0) + 1;
+      if (title === PENS) return calls[title] === 1 ? sectionReply(NOTHING) : wait.promise;
+      return title === HEATING ? modelFailure() : good(body);
+    },
+  });
+  (await toBuild(api)).confirm();
+  await finished();
+  const again = (title: string) => screen.getByRole<HTMLButtonElement>("button", { name: `${SPEC_BUILD_TEXT.runAgain}: ${title}` });
+  expect(again(HEATING).disabled).toBe(false);
+  press(`${SPEC_BUILD_TEXT.runAgain}: ${PENS}`);
+  await waitFor(() => expect(status()).toContain("3 of 5 complete"));
+  await act(async () => wait.resolve(modelFailure()));
+  await finished();
+  expect(pill(PENS, "failed")).toBeTruthy();
+  expect(again(HEATING).disabled).toBe(true);
+  expect(section(HEATING).getByText(SECTION_NOTE_TEXT.notAgain([PENS]))).toBeTruthy();
+  expect(again(PENS).disabled).toBe(false);
+  expect(section(PENS).queryByText(SECTION_NOTE_TEXT.notAgain([PENS]))).toBeNull();
+});
