@@ -83,12 +83,16 @@ export const CHAT_TEXT = {
   caseNotRead: (caseId: number, isOpen: boolean) =>
     `Assist sent nothing to the model. It could not read all of case ${caseId}, so it cannot hide the personal data of that case. Open the case again, or choose "Use real data" and send a new message.${isOpen ? "" : " You can also start a new conversation."}`,
   // The same for the submission of the ingest form (slice 13 Task 20).
-  // earlier: the submission is not open now. used: a request of this conversation held a submission, so its removal does not help.
-  formBlocks: (state: "reading" | "not-read" | "earlier", used: boolean) => {
-    const cause = { reading: "Assist still works on the submission", "not-read": "Assist has no answers of the submission", earlier: "Assist has no answers of an earlier submission" }[state];
+  // earlier: the submission is not open now. held: a request of this conversation held this submission, so its removal does not help.
+  // cleaning and earlier come only for a submission that a request held.
+  formBlocks: (state: Exclude<KnownForm["state"], "read"> | "earlier", held: boolean) => {
+    const cause = { reading: "Assist still works on the submission", cleaning: "Assist has no answers of the submission yet", "not-read": "Assist has no answers of the submission", earlier: "Assist has no answers of an earlier submission" }[state];
     const way = {
-      reading: `Wait until the answers show${used ? "" : ", or remove the submission"}.`,
-      "not-read": used ? 'Remove the submission and start a new conversation, or choose "Use real data".' : 'Remove the submission, or choose "Use real data".',
+      cleaning: 'Finish the clean copy and wait until the answers show, or choose "Use real data".',
+      reading: `Wait until the answers show${held ? "" : ", or remove the submission"}.`,
+      "not-read": held
+        ? 'Answer by hand or map a clean copy, if the panel offers it. You can also remove the submission and start a new conversation, or choose "Use real data".'
+        : 'Remove the submission, or choose "Use real data".',
       earlier: 'Start a new conversation, or choose "Use real data".',
     }[state];
     return `Assist sent nothing to the model. ${cause}, so it does not know which personal data to hide. ${way} Then send the message again.`;
@@ -168,7 +172,7 @@ export type KnownCase = { caseId: number; state: "read" | "reading" | "not-read"
 // The open ingest form, for "Hide personal data" (slice 13 Task 20). id is the id of its submission. A form with no submission has
 // none, and nothing of it is unread. form changes when another form takes its place, and answers when an answer changes. Both are absent
 // before the form has answers. values reads the form as it was at the render of this object.
-export type KnownForm = { id: string | undefined; state: "read" | "reading" | "not-read"; form?: object; answers?: object; values: () => readonly KnownValue[] };
+export type KnownForm = { id: string | undefined; state: "read" | "reading" | "cleaning" | "not-read"; form?: object; answers?: object; values: () => readonly KnownValue[] };
 
 type ChatOptions = {
   session: Session;
@@ -237,8 +241,11 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
   const isKnown = useRef(true);
   // The cases of this conversation that Assist could not read. A good read of the case, or a new conversation, removes one.
   const unread = useRef(new Set<number>());
-  // True when a submission has no answers that code knows. See learnForm for its end.
-  const unreadForm = useRef(false);
+  // The submissions whose answers code knows, by id, and those that a request of this conversation held. A reply can repeat a text of
+  // a held one, so without its answers no hidden text can go out. forms has the submission of each result.
+  const readForms = useRef(new Set<string>());
+  const heldForms = useRef(new Set<string>());
+  const forms = useRef(new WeakMap<ChatTurnMessage, string>());
   // The proposals of this conversation, by number: the message where the request starts, and the names of the changes.
   const made = useRef(new Map<number, Pick<ChatProposal, "message" | "changes">>());
   const stateNow = useCallback((): ChatState => {
@@ -294,10 +301,10 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
         };
         if (last?.form !== now?.form) know(last);
         if (isRequest) know(now);
-        // A good read of a submission ends the block. The removal of the submission ends it only when no request held a submission,
-        // because a reply can repeat its text.
-        if (now?.id !== undefined) unreadForm.current = now.state !== "read";
-        else if (!used.current.has("submission")) unreadForm.current = false;
+        // A clean copy step keeps what code knows of the submission.
+        if (now?.id === undefined || now.state === "cleaning") return;
+        if (now.state === "read") readForms.current.add(now.id);
+        else readForms.current.delete(now.id);
       } catch {
         isKnown.current = false;
       }
@@ -314,11 +321,15 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
     const now = knownRef.current();
     if (now?.state === "reading") return CHAT_TEXT.caseReading(now.caseId);
     const form = formRef.current();
-    const wasUsed = used.current.has("submission");
-    if (form?.state === "reading") return CHAT_TEXT.formBlocks("reading", wasUsed);
+    if (form?.state === "reading") return CHAT_TEXT.formBlocks("reading", form.id !== undefined && heldForms.current.has(form.id));
     const [first] = unread.current;
     if (first !== undefined) return CHAT_TEXT.caseNotRead(first, now?.caseId === first);
-    return unreadForm.current ? CHAT_TEXT.formBlocks(form?.state === "not-read" ? "not-read" : "earlier", wasUsed) : undefined;
+    const unknown = [...heldForms.current].filter((id) => !readForms.current.has(id));
+    const isOpen = form?.id !== undefined && unknown.includes(form.id);
+    // The way out for an earlier submission is a new conversation, whatever is open now.
+    if (unknown.length > (isOpen ? 1 : 0)) return CHAT_TEXT.formBlocks("earlier", true);
+    // An answer that is read is known, so only the other states come here.
+    return form && form.state !== "read" && (isOpen || form.state === "not-read") ? CHAT_TEXT.formBlocks(form.state, isOpen) : undefined;
   }, [learnForm]);
 
   const wait = useCallback((next: Waiting | undefined) => {
@@ -515,6 +526,8 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
         const message: ChatTurnMessage = { role: "tool", callId: call.id, content: outcome.text };
         history.current.push(message);
         if (stamp) stamps.current.results.set(message, stamp);
+        const formId = stamp?.shares.submission === undefined ? undefined : formRef.current()?.id;
+        if (formId !== undefined) forms.current.set(message, formId);
         // The result of open_scheme gives the scheme to the model.
         if (call.name === openSchemeTool.name && outcome.state === "done") told.current = { ...told.current, scheme: openSchemeKey(latest.current.state()) };
         if (outcome.state === "done" && OPENS_SCHEME.has(call.name)) homes.current.set(turn.message, schemeNow());
@@ -567,7 +580,11 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
           history.current = keepShared(history.current, stamps.current, shares, turn.hide, isTool);
           if (!turn.hide && history.current.some((message) => stamps.current.results.get(message)?.canHide === false)) sawRows.current = true;
           const sent: CallStamp = { shares, hidden: turn.hide, sawRows: sawRows.current };
-          for (const message of history.current) for (const name of PERSONAL_SOURCES) if (stamps.current.results.get(message)?.shares[name]) used.current.add(name);
+          for (const message of history.current) {
+            for (const name of PERSONAL_SOURCES) if (stamps.current.results.get(message)?.shares[name]) used.current.add(name);
+            const formId = forms.current.get(message);
+            if (formId !== undefined) heldForms.current.add(formId);
+          }
           const body = { messages: history.current, mode: turn.mode, tools: CHAT_TOOLS.map((tool) => tool.name), today: localToday(), ...caseFacts(latest.current.state()) };
           const reason = turn.hide ? whyNot() : undefined;
           // With no labels, sendChat sends nothing.
@@ -751,7 +768,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
     labels.clear();
     isKnown.current = true;
     unread.current.clear();
-    unreadForm.current = false;
+    heldForms.current.clear();
     learned.current = undefined;
     used.current.clear();
     sawRows.current = false;

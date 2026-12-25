@@ -888,11 +888,12 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     return { caseId, state: isRead ? "read" : waitsForSet ? "reading" : "not-read", values: knownValues({ client: detail ?? { name, firstname, surname }, answers: answers.ok ? answers.answers : [], set: setOfCase }) };
   }, [readingCase, caseNow, setOfCase, waitsForSet]);
   // The answers of the ingest form, for the same reason. A new form with no submission holds nothing before it is ready. A clean copy
-  // has no answers yet, and the person can use the chat while they make it.
+  // has no answers yet. The person can use the chat while they make it, if no request held the submission.
   const { state: form, submissionId: formId, answerLists } = ingest;
   const knownForm = useCallback((): KnownForm | undefined => {
-    if (form.kind === "empty" || form.kind === "cleaning") return undefined;
+    if (form.kind === "empty") return undefined;
     const id = formId();
+    if (form.kind === "cleaning") return { id, state: "cleaning", values: () => [] };
     if (form.kind === "ready") {
       const { loaded } = form;
       return { id, state: "read", form: loaded, answers: answerLists, values: () => answerLists.flatMap((answers) => knownValues({ answers, set: loaded.set })) };

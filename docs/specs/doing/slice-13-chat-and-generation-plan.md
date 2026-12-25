@@ -579,7 +579,7 @@ H: 45 -> 46    47    48 (docs, last)
 
 **Acceptance criteria:**
 - [x] Each of the eight points has a test. The checklist names the test.
-- [ ] A fresh reviewer tries to reach a write, another host, and a secret from hidden text. The review records each attempt.
+- [x] A fresh reviewer tries to reach a write, another host, and a secret from hidden text. The review records each attempt.
 - [x] A reply with more than about 20 calls pauses. It never puts more than 200 calls in the history, because the server then refuses each later message.
 - [x] With "Hide personal data", the chat refuses a `find_scheme` call that holds a label. The real name must not go into the address of a request.
 - [x] The page has a clear text when the server has no limit check (503 `limit_unavailable`).
@@ -590,9 +590,22 @@ H: 45 -> 46    47    48 (docs, last)
 
 - [x] With "Hide personal data", the known values include the answers of an open form and an open submission. The tests are in `src/ui/chat/chat-submission.test.tsx`, and the checklist names the values that stay unknown.
 
-**Open points:**
+**The attempts of the reviewer (2026-12-25):** a fake model called each tool of the registry with hostile arguments, 442 different calls, on a fake server.
+
+| Attempt | Result |
+|---|---|
+| A write with each tool, and a status that the person did not ask for | Code refused each write. A proposal opened only when the person asked for it. |
+| Another host, another route, and a path such as `../auth/token` in an argument | Requests went only to the API of the session and to the routes of the page. |
+| A link, an image, a frame, and a script in a reply | The page made none of them. |
+| A token, a key, or a header in a request to the model | The reviewer found none, by a trace of the code. |
+| A real value in a request with "Hide personal data" | Reached one time, through the id of a tool call. Code now gives each call its id. |
+| A proposal with words of the model | Not reached. |
+| A tool of a source that is off | Code refused it. |
+
+The reviewer did not attack the before value of a proposal, or the scheme edit model with hostile scheme text.
+
+**Open point:**
 - The build flag of Task 10 stays for now. Its removal turns the chat on in labs, beta, and live at the next deployment there.
-- E7 has a new case, `hidden-page-write`. No run has it yet.
 
 **Verification:**
 - [x] The security tests pass over the whole registry (`src/domain/chat/boundary.test.ts`).
