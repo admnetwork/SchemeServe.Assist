@@ -51,6 +51,8 @@ Catalog of all pages in this wiki. Read this first when answering a query, then 
 * [Plan: Slice 13, chat, voice, and generation](specs/doing/slice-13-chat-and-generation-plan.md) - 48 ordered tasks with acceptance criteria and checkpoints for slice 13.
 * [Spec stub: E1 with harder requests](specs/idea/e1-hard-requests.md) - A stub for an evaluation set of harder one-change requests, in the words that underwriters use, so that Assist can measure accuracy where E1 is saturated.
 * [Spec stub: Targeted unit test review](specs/idea/targeted-test-review.md) - A stub to continue the review of the unit tests with a finder script in place of a full read. It records where the first review stopped, the target lists, and the order of the next steps.
+* [Plan: Tests that we can trust](specs/idea/test-trust-plan.md) - Ordered tasks to build each model fake from a real reply and to stop guessed forms. A script then breaks the source to find missing tests.
+* [Slice 17: Faster export and import](specs/idea/slice-17-faster-export-import.md) - The idea for a faster and safer scheme export and import: the measured causes, why the streaming of model calls does not help, the direction from Nic, and the questions before the spec.
 * [Unit Test Review](reviews/unit-test-review.md) - Findings of the review of the unit tests of ss-assist-app on 2026-12-24. The review stopped early. This page says what is proven, what is judged, and where to continue.
 * [Unit Test Review Ledger](reviews/unit-test-review-ledger.md) - One row for each test file of ss-assist-app. Each row has the verdict of the review and how the reviewer read the file.
 

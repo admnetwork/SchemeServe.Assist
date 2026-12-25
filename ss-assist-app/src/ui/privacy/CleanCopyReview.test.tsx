@@ -282,6 +282,18 @@ describe("the check before the download", { timeout: 20_000 }, () => {
 });
 
 describe("the download", { timeout: 20_000 }, () => {
+  it("gives no file while a part has no answer, also after the tick, and says why", async () => {
+    await search("Zebedee Penworth called.", [], 403);
+    fireEvent.click(signOff());
+    press("Download Markdown");
+    press("Download DOCX");
+    expect(saved()).toEqual([]);
+    expect([signOff().checked, signOff().disabled]).toEqual([false, true]);
+    expect(panel().getByText(/^Assist did not check part 1 \(lines 1 to 1\), so you cannot use this copy yet.*"Send the parts that were not checked again"/)).toBeTruthy();
+    expect(button("Send the parts that were not checked again")).toBeTruthy();
+    expect(button("Remove the document")).toBeTruthy();
+  });
+
   it("gives a new text and a new DOCX with no original value, and puts nothing in storage, the log, or a request", async () => {
     const setItem = vi.spyOn(Storage.prototype, "setItem");
     const api = await search("Zebedee Penworth called. ![Zebedee](zebedee.png)<!-- Zebedee -->", [["Person", "Zebedee Penworth"]]);

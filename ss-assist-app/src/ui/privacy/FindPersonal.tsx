@@ -11,7 +11,7 @@ import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import type { PartProgress } from "./personal-run";
-import { CleanCopyReview } from "./CleanCopyReview";
+import { CleanCopyReview, SEND_AGAIN } from "./CleanCopyReview";
 import { useCleanCopy, type CleanCopyState } from "./useCleanCopy";
 import { useFindPersonal, type DocumentRefusal, type PersonalDocument, type PersonalRun } from "./useFindPersonal";
 
@@ -155,7 +155,7 @@ export function Search({ document, run, progress, onFind, onStop, onRemove, line
         {/* The button stays in its place during the run, and "Stop" is another button. So two presses never do the opposite. */}
         {(isOpen || isWorking) && (
           <button key="send" type="button" className="small-button" aria-disabled={isWorking} onClick={guarded(() => !isWorking && onFind())}>
-            {run === null || (isWorking && !run.isAgain) ? "Send the original text and find" : "Send the parts that were not checked again"}
+            {run === null || (isWorking && !run.isAgain) ? "Send the original text and find" : SEND_AGAIN}
           </button>
         )}
         {isWorking && (
@@ -178,7 +178,7 @@ export function Search({ document, run, progress, onFind, onStop, onRemove, line
 // It stays while the document stays, so a second search of the open parts keeps the choices of the person.
 // onUse takes the copy that the person signed off.
 export function Found({ document, run, line, onUse }: { document: PersonalDocument; run: PersonalRun | null; line: RefObject<HTMLParagraphElement>; onUse?: (copy: CleanCopy) => void }) {
-  const review = useCleanCopy();
+  const review = useCleanCopy(run !== null && run.parts.every(({ state }) => state === "answered"));
   return run === null || run.status === "working" ? null : <Result document={document} run={run} line={line} review={review} onUse={onUse} />;
 }
 
