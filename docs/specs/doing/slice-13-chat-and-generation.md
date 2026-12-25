@@ -613,7 +613,7 @@ The input is a real submission. The output is new text with made-up values in pl
 3. Code replaces each value, and uses the same new value each time. The model never rewrites the document.
 4. The person reviews the original beside the clean copy, with each replacement marked. They can add, change, or refuse one.
 5. Code searches the clean copy for each original value and for its parts. A match blocks the download.
-6. The person signs off, then downloads the clean copy.
+6. The person signs off, then downloads the clean copy. While the model gave no answer for a part, the person cannot sign off. The page sends that part again when the person asks.
 
 - The output is text or a new DOCX. It never holds the original file, its properties, or its images.
 - Assist says that the method can miss something. It never calls a copy "anonymous".

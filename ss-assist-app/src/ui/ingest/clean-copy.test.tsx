@@ -172,6 +172,45 @@ describe("a submission with Hide personal data", () => {
     expect(mappingBodies(api)).toEqual([]);
   });
 
+  // The search of the only part fails, so no list has the real name.
+  const failedSearch = (n: number) => server((body) => (body.task === "find-personal" && (n -= 1) >= 0 ? json(403, { error: "forbidden" }) : undefined));
+  const tick = () => fireEvent.click(panel().getByRole("checkbox", { name: /^I read the whole copy/ }));
+
+  it("maps no copy while a part has no answer, also after the tick, and maps it after the second search", async () => {
+    const api = failedSearch(1);
+    await open(api);
+    await drop();
+    await panel().findByText(CLEAN_TEXT.lead);
+    await makeCopy();
+    tick();
+    fireEvent.click(useButton());
+    await settle();
+    expect(mappingBodies(api)).toEqual([]);
+    expect(useButton().disabled).toBe(true);
+    expect(panel().getByText(/^Assist did not check part 1 \(lines 1 to 4\), so you cannot use this copy yet/)).toBeTruthy();
+    click("Send the parts that were not checked again");
+    await waitFor(() => expect(panel().queryByText(/you cannot use this copy yet/)).toBeNull());
+    // The tick from before the answer does not count.
+    expect((await panel().findByRole("checkbox", { name: /^I read the whole copy/ }, { timeout: 10_000 }) as HTMLInputElement).checked).toBe(false);
+    await signAndMap();
+    await reviewed();
+    expect(mappingBodies(api).length).toBeGreaterThan(0);
+    expect(mappingBodies(api).filter((body) => REAL.test(JSON.stringify(body)))).toEqual([]);
+  });
+
+  it("lets the person change to real data while a part has no answer", async () => {
+    const api = failedSearch(Number.POSITIVE_INFINITY);
+    await open(api);
+    await drop();
+    await panel().findByText(CLEAN_TEXT.lead);
+    await makeCopy();
+    changeTo("Use real data");
+    fireEvent.click(screen.getByRole("button", { name: CLEAN_TEXT.agree }));
+    expect(await panel().findByText(CLEAN_TEXT.stopped)).toBeTruthy();
+    fireEvent.click(await panel().findByRole("button", { name: MAP_BUTTON }));
+    await reviewed();
+  });
+
   it("sends the clean copy only in each request of the mapping, and shows the real values with their quotes", async () => {
     const api = server();
     await toReview(api);

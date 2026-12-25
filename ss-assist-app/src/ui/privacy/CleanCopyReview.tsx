@@ -47,6 +47,9 @@ const BY_TEXT = { code: "Code", model: "Model", person: "You" } as const;
 const MAX_ITEMS = 50;
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
+// The button of the search that sends the open parts again.
+export const SEND_AGAIN = "Send the parts that were not checked again";
+
 type Open = { parts: readonly string[]; quotes: readonly string[]; images: number };
 type Props = { document: PersonalDocument; found: readonly PersonalValue[]; review: CleanCopyState; open: Open; onUse?: (copy: CleanCopy) => void };
 type OpenProps = Omit<Props, "found" | "onUse"> & { source: SourceText; values: readonly ReviewValue[]; copy: CleanCopy; decided: Decided; keptWords: readonly Leftover[] };
@@ -71,10 +74,13 @@ export function CleanCopyReview({ document, found, review, open, onUse }: Props)
   const kept = leftovers.filter((one) => one.isWord && allowed.has(one.id));
   const isReady = blocked.length === 0 && copy.same.length === 0;
   const isSigned = review.isSigned(copy.text);
+  // The only copy that a button gives to anyone. isSigned is false while a part has no answer (useCleanCopy.ts).
+  const usable = isReady && isSigned ? { copy, file } : null;
   const save = (extension: "md" | "docx") => {
+    if (usable === null) return;
     const date = new Date();
     const name = cleanFileName(date, extension);
-    review.keepDownload(extension === "md" ? downloadFile(name, new TextEncoder().encode(copy.text), "text/markdown") : downloadFile(name, cleanDocx(file, date), DOCX_MIME));
+    review.keepDownload(extension === "md" ? downloadFile(name, new TextEncoder().encode(usable.copy.text), "text/markdown") : downloadFile(name, cleanDocx(usable.file, date), DOCX_MIME));
   };
   return (
     <section aria-labelledby={`${id}-title`}>
@@ -96,19 +102,24 @@ export function CleanCopyReview({ document, found, review, open, onUse }: Props)
       {kept.length > 0 && <KeptWords source={source} kept={kept} review={review} />}
       <p className="synthetic__hint">{TEXT.notSearched}</p>
       <OpenPoints document={document} source={source} values={values} copy={copy} decided={decided} keptWords={keptWords} review={review} open={open} />
+      {open.parts.length > 0 && (
+        <p className="compare__status compare__status--failed">
+          Assist did not check {open.parts.length === 1 ? "part" : "parts"} {new Intl.ListFormat("en-GB").format(open.parts)}, so you cannot use this copy yet: press "{SEND_AGAIN}" above.
+        </p>
+      )}
       <label>
-        <input type="checkbox" checked={isSigned} onChange={(event) => review.sign(event.target.checked ? copy.text : null)} /> I read the whole copy, and I saw no personal data in it. A change of the copy removes this mark.
+        <input type="checkbox" checked={isSigned} disabled={open.parts.length > 0} onChange={(event) => review.sign(event.target.checked ? copy.text : null)} /> I read the whole copy, and I saw no personal data in it. A change of the copy removes this mark.
       </label>
       <div className="export-row">
         {onUse !== undefined && (
-          <button type="button" className="small-button" disabled={!isReady || !isSigned} onClick={() => onUse(copy)}>
+          <button type="button" className="small-button" disabled={usable === null} onClick={() => usable !== null && onUse(usable.copy)}>
             {CLEAN_TEXT.use}
           </button>
         )}
-        <button type="button" className="small-button" disabled={!isReady || !isSigned} onClick={() => save("md")}>
+        <button type="button" className="small-button" disabled={usable === null} onClick={() => save("md")}>
           Download Markdown
         </button>
-        <button type="button" className="small-button" disabled={!isReady || !isSigned} onClick={() => save("docx")}>
+        <button type="button" className="small-button" disabled={usable === null} onClick={() => save("docx")}>
           Download DOCX
         </button>
       </div>

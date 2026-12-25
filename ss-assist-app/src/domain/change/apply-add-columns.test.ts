@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { column, question, setWithPages } from "../../../test/question-set-builder";
 import type { QuestionSet } from "../question-set/types";
-import { applyChange } from "./apply";
+import { applyChange, newColumn as buildColumn } from "./apply";
 import { OPS, newColumnTypes, parseAddColumns, parseOneChange, type AddColumns, type NewTableColumn } from "./one-change";
 import { ONE_CHANGE_SCHEMA, addColumnsVariant } from "./one-change-schema";
 
@@ -38,6 +38,24 @@ describe("applyChange: add-columns", () => {
     expect(columns.map((item) => item.formName)).toEqual(["Name", "Site", "Floors", "Value"]);
     expect(columns[1]).toMatchObject({ controlType: "Address", excludeValueFromMatrixPageRow: true, cancellationCalculation: "ProRata", options: [], ...FLAGS });
     expect(columns[1]).not.toHaveProperty("key");
+  });
+
+  it("adds the columns after the last column", () => {
+    const result = applyChange(base(), addColumns([newColumn("Site")], { after: "Value" }));
+    expect(result.ok && result.set.questionPages[0]!.questions[1]!.columns.map((item) => item.formName)).toEqual(["Name", "Value", "Site"]);
+  });
+
+  it("leaves a column out of the matrix row when it shows on one quote type, and not when it shows on none", () => {
+    const hidden = { showOnFirstPremiumQuote: false, showOnMtaQuote: false, showOnRenewalQuote: false };
+    for (const flag of ["showOnFirstPremiumQuote", "showOnMtaQuote", "showOnRenewalQuote"]) {
+      expect(buildColumn({ ...newColumn("Site"), ...hidden, [flag]: true })).toHaveProperty("excludeValueFromMatrixPageRow", true);
+    }
+    expect(buildColumn({ ...newColumn("Site"), ...hidden })).not.toHaveProperty("excludeValueFromMatrixPageRow");
+  });
+
+  it("keeps the lookup id of a column that has one", () => {
+    expect(buildColumn({ ...newColumn("Trade", "FileLookup"), fileLookup: "77" })).toHaveProperty("fileLookup", "77");
+    expect(buildColumn(newColumn("Site"))).not.toHaveProperty("fileLookup");
   });
 
   it("adds the columns at the start for null", () => {
