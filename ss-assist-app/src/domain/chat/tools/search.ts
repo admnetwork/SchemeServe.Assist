@@ -49,7 +49,8 @@ type InsurerCount = ReturnType<typeof ruleCounts>["insurers"][number] & { notSea
 type MatchedRules = { all: ReturnType<typeof ruleCounts>["all"]; insurers: InsurerCount[]; insurersNotShown?: number };
 type Searched = { kind: "searched"; hits: Hit[]; count: number; of: number; gaps: string[]; notes?: string[]; matchedRules?: MatchedRules };
 type Outcome = Searched | { kind: "failed"; failure: ToolFailure } | { kind: "skipped" };
-type Search = (query: string, scheme: OpenScheme, ports: ChatPorts) => Promise<Outcome>;
+// hide is true with "Hide personal data", and with no choice yet.
+type Search = (query: string, scheme: OpenScheme, ports: ChatPorts, hide: boolean) => Promise<Outcome>;
 
 const failure = (result: ToolFailure): Outcome => ({ kind: "failed", failure: result });
 
@@ -199,7 +200,10 @@ const searchEndorsements: Search = async (query, scheme, { reads, plainText }) =
   };
 };
 
-const searchLookups: Search = async (query, scheme, { reads }) => {
+// A hit in a row says that the lookup has the text. So with hidden data, the search leaves out the rows (slice 13 Task 49).
+const ROWS_HIDDEN = 'It did not search the rows of the lookups, because the person did not choose "Use real data".';
+
+const searchLookups: Search = async (query, scheme, { reads }, hide) => {
   const named = await lookupsOfScheme(scheme, reads);
   if (!named.ok) return failure(named.failure);
   const each = await readEach(named.lookups.map(({ id }) => id), (id) => lookupBlock(id, 0, reads));
@@ -207,15 +211,15 @@ const searchLookups: Search = async (query, scheme, { reads }) => {
   let long = 0;
   const hits = named.lookups.flatMap(({ id, name }) => {
     const table = each.read.get(id);
-    if (table && table.rowCount > table.rows.length) long += 1;
+    if (!hide && table && table.rowCount > table.rows.length) long += 1;
     const fields = [
       ...strings([name, table?.displayName], "name", (text) => text),
       ...strings(table?.columns, "column name", (text) => text),
-      ...(table?.rows ?? []).flatMap((row, index) => row.flatMap((cell, column) => (cell === null ? [] : [{ place: `row ${index + 1}, column ${table?.columns[column] ?? column + 1}`, text: cell.toLowerCase() }]))),
+      ...(hide ? [] : (table?.rows ?? [])).flatMap((row, index) => row.flatMap((cell, column) => (cell === null ? [] : [{ place: `row ${index + 1}, column ${table?.columns[column] ?? column + 1}`, text: cell.toLowerCase() }]))),
     ];
     return hit(query, fields, { source: "lookups", id, name: name ?? table?.displayName });
   });
-  const gaps = [...each.gaps, ...(long > 0 ? [`In ${counted(long, "lookup")}, it searched the first ${LOOKUP_BLOCK} rows only.`] : []), ...named.notes];
+  const gaps = [...each.gaps, ...(long > 0 ? [`In ${counted(long, "lookup")}, it searched the first ${LOOKUP_BLOCK} rows only.`] : []), ...(hide && named.lookups.length > 0 ? [ROWS_HIDDEN] : []), ...named.notes];
   return { kind: "searched", hits, count: each.read.size, of: named.lookups.length, gaps, notes: ["These are the lookups that the question set names. A rule or a rating can name another lookup.", notSearched(...Object.values(LOOKUP_LEFT_OUT))] };
 };
 
@@ -344,13 +348,13 @@ export const searchScheme: ChatTool<{ text: string; source?: SourceName; from?: 
     return text === null || issues.length > 0 ? { ok: false, issues } : { ok: true, args: { text, source, from } };
   },
   blocked: needsScheme,
-  run: onOpenScheme(UNREADABLE, async ({ text, source, from = 1 }, { environment, scheme }, ports) => {
+  run: onOpenScheme(UNREADABLE, async ({ text, source, from = 1 }, { environment, scheme, hide }, ports) => {
     const outcomes: { name: SourceName; outcome: Outcome }[] = [];
     // One source after the other, so that a later source uses the reads of an earlier one, and the calls stay few at one time.
     const names = source ? [source] : SEARCH_SOURCES;
     const { reads, refused } = readsUntilRefused(ports.reads);
     for (const name of names) {
-      const outcome: Outcome = refused() ? { kind: "skipped" } : await SEARCHES[name](text, scheme, { ...ports, reads });
+      const outcome: Outcome = refused() ? { kind: "skipped" } : await SEARCHES[name](text, scheme, { ...ports, reads }, hide === true);
       if (outcome.kind === "failed" && (endsSession(outcome.failure) || outcome.failure.kind === "stopped")) return failed(UNREADABLE, outcome.failure);
       outcomes.push({ name, outcome });
     }
