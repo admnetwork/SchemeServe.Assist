@@ -583,7 +583,7 @@ function lostAnswers(build: SpecBuild, next: SpecBuild, { changed, removed }: Dr
   const answersOf = (one: SpecBuild) => {
     const all = new Map<string, Set<string>>();
     for (const { state, target, question, test, answers } of conditionRecords(one)) {
-      if (state !== "built" || !changed.has(question) || removed.has(target) || byName.get(target)?.some(({ kind }) => kind === "condition")) continue;
+      if (state !== "built" || !changed.has(question) || removed.has(question) || removed.has(target) || byName.get(target)?.some(({ kind }) => kind === "condition")) continue;
       const own = all.get(target) ?? new Set<string>();
       for (const answer of answers) own.add(JSON.stringify([question, test, answer.toLowerCase()]));
       all.set(target, own);
@@ -656,11 +656,18 @@ export function applyCorrection(job: CorrectionJob): CorrectionResult {
 
   // conditionRecords gives one record for each condition of the sections, in their order.
   const recordOf = new Map(conditionsOf(build).flatMap((section) => section.conditions).map((asked, index) => [asked, records[index]!]));
+  // The specification does not ask for a removed question, so it does not ask for a condition on it. The question that the condition hid then shows, and
+  // setRequired gives it the setting of the specification.
+  const freed = new Set<string>();
   const pages = mapStates(draft.pages, (state) => {
     if (!("conditions" in state) || state.conditions === undefined) return state;
     const { conditions: old, ...rest } = state;
     const kept = old.flatMap((asked) => {
       if (draft.removed.has(asked.target)) return [];
+      if (draft.removed.has(recordOf.get(asked)!.question)) {
+        freed.add(asked.target);
+        return [];
+      }
       const answers = answersLeft(asked, recordOf.get(asked)!);
       return answers.length === asked.answers.length ? [asked] : answers.length === 0 ? [] : [{ ...asked, answers }];
     });
@@ -670,7 +677,7 @@ export function applyCorrection(job: CorrectionJob): CorrectionResult {
   const asked = askedConditions(conditions, names, names, draft.set);
   const checks = checksOf(draft.set, job.options ?? {});
   // A page that the build added stays only while it has a question.
-  const all = withoutEmptyPages({ set: withoutTriggers(draft.set, new Set([...newTargets, ...draft.removed])), items: [...statesOf({ pages }).flatMap(itemsOf), ...draft.added] });
+  const all = withoutEmptyPages({ set: withoutTriggers(draft.set, new Set([...newTargets, ...draft.removed, ...freed])), items: [...statesOf({ pages }).flatMap(itemsOf), ...draft.added] });
   const isKept = (item: BuiltItem) => all.items.includes(item);
   const after = mapStates(pages, (state) => {
     const items = itemsOf(state).filter(isKept);
