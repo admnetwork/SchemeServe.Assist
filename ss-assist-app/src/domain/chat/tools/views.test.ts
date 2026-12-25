@@ -287,11 +287,11 @@ describe("open_panel", () => {
     expect((await run("open_panel", { panel: "usage" }, { openPanel })).state).toBe("refused");
   });
 
-  it("says that the validation check of a submission stays with the person", async () => {
+  it("says that the validation check runs by itself after the person adds a submission", async () => {
     const outcome = await run("open_panel", { panel: "submission" }, { openPanel: ok({ panel: "submission" as const }) });
-    expect(outcome.text).toContain('"Check now"');
-    expect(outcome.text).toContain("The first check runs by itself after the load");
-    expect(outcome.text).toContain("stores a copy of the request");
+    // The drop of the panel starts the load (onSubmission in ui/ingest/IngestColumn.tsx), so the check does not wait.
+    expect(outcome.text).toContain("The person starts this load, so the first validation check runs by itself after it, also with open decisions. After that, a check runs by itself after a change, when no decision is open. Each check stores a copy of the request in SchemeServe.");
+    expect(outcome.text).not.toMatch(/chat started|Check now/);
   });
 });
 

@@ -2,7 +2,7 @@ import { asksForMapping, asksForQuote } from "../asked";
 import { counted } from "../index-text";
 import { sourceText } from "../source-text";
 import { readArgs, type ChatState, type ChatTool, type QuoteShown, type SubmissionData } from "../tool";
-import { CHECK_NOTE, needsScheme, onOpenScheme, refused } from "./common";
+import { CHECK_BY_CHAT, CHECK_RUNS, needsScheme, onOpenScheme, refused } from "./common";
 import { shownResult, viewBlocked } from "./views";
 
 // The tools that start the mapping of the submission and the quote form (slice 13 Task 17). Each one starts the normal flow of the
@@ -78,7 +78,7 @@ export const mapSubmission: ChatTool<Record<string, never>> = {
         source: PAGE,
         environment,
         scheme,
-        note: `The model of the page maps the submission now. It can take some minutes, and the page shows the progress. No quote is written. Do not call this tool again in this turn. ${CHECK_NOTE}`,
+        note: `The model of the page maps the submission now. It can take some minutes, and the page shows the progress. No quote is written. Do not call this tool again in this turn. ${CHECK_BY_CHAT}`,
         data: { stage: "loading" },
       }),
       line: "The model maps the submission",
@@ -115,7 +115,7 @@ export const proposeQuote: ChatTool<Record<string, never>> = {
   blocked: (state: ChatState) => needsScheme(state) || viewBlocked(state),
   run: onOpenScheme("The quote did not open.", async (_args, { environment, scheme, said, replied }, { views }) => {
     return shownResult(await views.proposeQuote(asksForQuote(said, replied)), (quote) => {
-      const { stage, openDecisions, openFacts, issues, check, waits, confirmed } = quote;
+      const { stage, openDecisions, openFacts, issues, check, held, waits, confirmed } = quote;
       const line = quoteLine(quote);
       return {
         state: "done",
@@ -127,7 +127,7 @@ export const proposeQuote: ChatTool<Record<string, never>> = {
             `${line}. ${COUNTS_ONLY}`,
             confirmed ? "The page shows the result of the write. Do not say what the result is." : "No quote is written. Only the person's Confirm writes the quote. A typed yes does not.",
             waits ? "Ask the person to read the proposal before Confirm." : "The person answers the open questions in the page. The proposal comes after a Valid check.",
-            CHECK_NOTE,
+            ...(confirmed ? [] : [held ? CHECK_BY_CHAT : CHECK_RUNS]),
           ].join(" "),
           data: { stage, openDecisions, openFacts, issues, check, proposal: waits },
         }),

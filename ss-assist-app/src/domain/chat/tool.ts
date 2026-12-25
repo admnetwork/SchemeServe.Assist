@@ -182,7 +182,7 @@ export type ChatViews = Readonly<{
   proposeQuote(asked: boolean): Promise<Shown<QuoteShown>>;
 }>;
 
-// The quote of the page, with counts only. opened: this call opened the form. form: no submission is there. waits: a proposal waits
+// The quote of the page, with counts only. opened: this call opened the form. form: no submission is there. held: the chat started the load, and no check runs before the person presses a button for it. waits: a proposal waits
 // for Confirm. confirmed: the person confirmed it.
 export type QuoteShown = Readonly<{
   opened: boolean;
@@ -192,6 +192,7 @@ export type QuoteShown = Readonly<{
   openFacts: number;
   issues: number;
   check: "checking" | "valid" | "invalid" | "not-checked" | "stale";
+  held: boolean;
   waits: boolean;
   confirmed: boolean;
 }>;

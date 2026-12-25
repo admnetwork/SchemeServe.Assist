@@ -957,7 +957,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     const now = ingest.state;
     if (now.kind === "empty") return undefined;
     const { openDecisions = 0, openFacts = 0, openRequestIssues = 0 } = ingest.quote ?? {};
-    return { form: now.submission === null, stage: now.kind, openDecisions, openFacts, issues: openRequestIssues, check: ingest.check.kind, waits: quoteWaits, confirmed: quoteWrite.confirmed };
+    return { form: now.submission === null, stage: now.kind, openDecisions, openFacts, issues: openRequestIssues, check: ingest.check.kind, held: ingest.check.kind === "not-checked" && ingest.check.held, waits: quoteWaits, confirmed: quoteWrite.confirmed };
   };
   // Why no scheme edit can start now. The words of the person belong to the scheme that was open when the person sent them.
   const chatEditBlock = (): string | undefined => {

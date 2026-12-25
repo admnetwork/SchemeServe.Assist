@@ -466,12 +466,14 @@ Rules of the self-knowledge (Task 22):
 - For each write that went out and failed, the text says that SchemeServe can have applied it. The person must read the record again before they press the button again. No status is an exception, because a 401 or another 4xx can come after the write landed. The text never says to try a write again.
 - After a write, each failed read and each failed tool has the same warning about the record.
 - The failed writes before the last 20 lines have their own list, with at most 5 lines and a count. So later failed reads cannot push them out.
+- If older lines went away, the warning says that a write can have run before the read.
 - After a failed validation check, the text says that each check stores a copy in SchemeServe. It does not ask for another check.
 - One call of the Assist server can have two lines. Only the last one gives the next act.
 - The earlier errors leave out usage records, pauses, stops, and steps that did not run.
 - `read_help` gives the list of the topics, or one topic. A topic says what it is, where it is on the page, and what only the person can do. The tools of a topic have their help text from the registry.
 - The two tools need no source, so they also work with each switch off. The log has no switch, because it holds no client data.
 - When a record has another status than the proposal after a status change, the chat gets the state `held`. SchemeServe accepted that write, so it is not a failed save.
+- A tool result gives only the case of the validation check that applies. After a load by the chat, no check runs before the person presses a button. After a load by the person, the first check runs by itself. The help names both cases.
 - The help cannot see the state of the page. So a topic names each condition, and a comment in the code names the file that proves it.
 - The help does not give the build version. The report has it.
 

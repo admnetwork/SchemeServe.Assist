@@ -188,6 +188,9 @@ describe("the quote form from the chat", () => {
     await panel().findByRole("button", { name: /^Confirm/ });
     await send("Is it ready?");
     expect(resultOf(api, "c2")).toContain('"proposal":true');
+    // The check waits only until the person presses the button.
+    expect(resultOf(api, "c1")).toContain("The chat started this load, so no validation check runs");
+    expect(resultOf(api, "c2")).not.toContain("The chat started this load");
     expect(resultOf(api, "c2")).not.toContain("Slate");
     const turns = callsTo(api, CHAT_URL).length;
     await send("yes");
@@ -211,6 +214,8 @@ describe("the quote form from the chat", () => {
     await addByHand();
     await send("Make the quote");
     expect(resultOf(api, "c1")).toContain('"openDecisions":1');
+    expect(resultOf(api, "c1")).toContain("A check runs by itself after a change");
+    expect(resultOf(api, "c1")).not.toContain("The chat started this load");
     expect(callsTo(api, ":initialise")).toHaveLength(1);
     expect(panel().getByRole("button", { name: "Remove the submission" })).toBeTruthy();
   });

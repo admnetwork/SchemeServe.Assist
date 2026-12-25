@@ -169,7 +169,7 @@ const VIEWS: ChatViews = {
   openReport: async () => ({ ok: true, data: { kept: false } }),
   openFeedback: async () => ({ ok: true, data: {} }),
   mapSubmission: async () => ({ ok: true, data: {} }),
-  proposeQuote: async () => ({ ok: true, data: { opened: true, form: true, stage: "loading", openDecisions: 0, openFacts: 0, issues: 0, check: "not-checked", waits: false, confirmed: false } }),
+  proposeQuote: async () => ({ ok: true, data: { opened: true, form: true, stage: "loading", openDecisions: 0, openFacts: 0, issues: 0, check: "not-checked", held: true, waits: false, confirmed: false } }),
 };
 
 // onWords gets the words of the person that the tool sends. lastProposal is the highest number in the conversation: the page gives each

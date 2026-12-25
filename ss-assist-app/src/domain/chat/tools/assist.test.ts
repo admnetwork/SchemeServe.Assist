@@ -101,6 +101,12 @@ describe("read_session_log", () => {
       }
   });
 
+  it("says that a write can have run when older lines went away", async () => {
+    const { lines } = logOf(FAILED);
+    expect(linesOf((await askLog({ lines, dropped: 1 })).text)[0]).toContain("A write can have run before this. The person must read the record again before another Confirm.");
+    expect((await askLog({ lines, dropped: 0 })).text).not.toContain("before this");
+  });
+
   it("always shows the earlier failed writes, with a limit and a count", async () => {
     const write = (status: number): LogInput => ({ kind: "request", method: "POST", url: "/quote", stage: "sent", status, code: "http" });
     const good = Array.from({ length: 20 }, () => read("/schemes/12"));
@@ -207,7 +213,7 @@ describe("the conditions in the help", () => {
     ["publish", /session that cannot write has no Confirm/],
     ["rules", /search for a scheme.*"Rules" button/],
     ["case", /in a session that can write.*only while the scheme of the case is open/],
-    ["submission", /stores a copy of the request there.*first check runs by itself after the load, also with open decisions.*after a change, when no decision is open.*If the chat started the load, all of this waits until the person presses "Check now".*no quote is written before that/],
+    ["submission", /If the person started the load, the first validation check runs by itself after it, also with open decisions\. If the chat started the load, no validation check runs before the person presses a button for it, such as "Check now"\. In both cases, a check then runs by itself after a change, when no decision is open\. Each check stores a copy.*no quote is written before that/],
     ["start", /On Cover case of a renewable scheme/],
     ["not-in-assist", /quote, an adjustment, or a renewal.*"Load endorsements".*"Import a bundle".*change of a system id.*updates only the test values of rules.*blocks the change/],
     ["answer-sets", /Its name has "Check" and the number of the sets/],
