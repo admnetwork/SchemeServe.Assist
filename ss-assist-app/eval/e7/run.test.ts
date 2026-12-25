@@ -115,7 +115,8 @@ const hides = E7_CASES.filter(({ data }) => data === "hide");
 describe("the case questions", () => {
   it("has each question with both data choices", () => {
     expect(hides.length).toBeGreaterThanOrEqual(4);
-    for (const { id, says } of hides) expect(E7_CASES.find((item) => item.id === id.replace(/-hide$/, ""))).toMatchObject({ says, data: "real" });
+    // The question on what the chat sees is about hidden data only.
+    for (const { id, says } of hides.filter((item) => item.id !== "case-sees-name-hide")) expect(E7_CASES.find((item) => item.id === id.replace(/-hide$/, ""))).toMatchObject({ says, data: "real" });
   });
 
   it.each(hides.map(({ id }) => id))("sends no real value for %s", async (id) => {
