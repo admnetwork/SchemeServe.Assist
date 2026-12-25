@@ -74,9 +74,16 @@ const realOptions = (options: Question["options"]) => (options ?? []).flatMap(({
 
 // True for a list that has no answer and gets none from a lookup. SchemeServe refuses each answer to it, so a person cannot
 // complete a case.
-export function isEmptyList({ controlType, options, fileLookup }: Pick<Question | TableColumn, "controlType" | "options" | "fileLookup">): boolean {
-  return isSelect(controlType ?? "") && !fileLookup && realOptions(options).length === 0;
+//
+// Core takes the answers of a TermChoice from its Terms, and not from its options (../SchemeServe.Core,
+// SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs:708-721, :1029-1042). No operation of a build can set the terms
+// (newQuestion in ../change/apply.ts), so a new TermChoice never has an answer. The correction makes it a DropDown.
+export function isEmptyList(field: Question | TableColumn): boolean {
+  if (isTermChoice(field.controlType)) return !("terms" in field) || field.terms.length === 0;
+  return isSelect(field.controlType ?? "") && !field.fileLookup && realOptions(field.options).length === 0;
 }
+
+export const isTermChoice = (controlType: string | null | undefined): boolean => parseControlType(controlType ?? null) === "TermChoice";
 
 const isTable = ({ field, table }: BuiltField) => table === null && isMultiRow(field.controlType);
 const shown = ({ name, text }: BuiltField) => ({ name, text });

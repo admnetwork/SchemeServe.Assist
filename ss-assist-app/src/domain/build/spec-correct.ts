@@ -6,7 +6,7 @@ import type { ParseIssue } from "../question-set/parse";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { answerType } from "./spec-answer-types";
 import type { Checklist, ChecklistItem } from "./spec-checklist";
-import { compareBuild, isTextOf, type Fault, type SectionComparison } from "./spec-compare";
+import { compareBuild, isTermChoice, isTextOf, type Fault, type SectionComparison } from "./spec-compare";
 import { askedConditions, conditionsSchema, readConditions, withConditions, recordsOf, type AskedCondition, type ConditionRecord, type SpecCondition } from "./spec-conditions";
 import {
   applyAll,
@@ -354,7 +354,10 @@ function permittedVersion(set: QuestionSet, version: NewVersion, faults: readonl
   const isRenamed = open.some(({ kind }) => kind === "invented") && take(wanted.open, SAME_TEXT, version.text) !== undefined;
   // A list becomes the first tick box of its question, and the text then has the words of one answer.
   const isFirstBox = ofType?.kind === "type" && needsBoxes(items.get(ofType.itemId)!) && take(wanted.open, [asAnswer], version.text, version.controlType) !== undefined;
-  const controlType = isRenamed || ofType !== undefined ? version.controlType : oldType;
+  // Only another type can hold the answers of a TermChoice (isEmptyList).
+  const isEmptyTerm = isTermChoice(oldType) && open.some(({ kind }) => kind === "no-options");
+  const listType = isSelect(version.controlType) ? version.controlType : "DropDown";
+  const controlType = isRenamed || ofType !== undefined ? version.controlType : isEmptyTerm ? listType : oldType;
   const canList = isRenamed || open.some(({ kind }) => kind === "options" || kind === "no-options") || !isSelect(oldType);
   const next: NewVersion = { name: version.name, text: isRenamed || isFirstBox ? version.text : (old.text ?? ""), controlType, options: !isSelect(controlType) ? [] : canList ? version.options : oldOptions };
   const values = (options: NewVersion["options"]) => JSON.stringify(options.map(({ value }) => value));

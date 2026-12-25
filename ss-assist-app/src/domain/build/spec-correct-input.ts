@@ -3,7 +3,7 @@ import { isMultiRow, parseControlType } from "../question-set/control-types";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { conditionRecords, sectionPlace, type SpecBuild, type SpecNameIndex } from "./spec-build";
 import type { Checklist } from "./spec-checklist";
-import { compareBuild, type Fault } from "./spec-compare";
+import { compareBuild, isTermChoice, type Fault } from "./spec-compare";
 import { resolveCondition } from "./spec-condition-text";
 import type { ConditionTest } from "./spec-conditions";
 import { faultId } from "./spec-correct";
@@ -53,6 +53,8 @@ const GENERAL = new Set("required shown show only selected yes no applie apply a
 
 const NO_ANSWERS = " Use only answers that the section gives. An answer in a note counts, also when it is the only one: the note \"London by default\" gives the answer \"London\". When the section gives no answer, give a reason and do not make one up.";
 
+const NO_TERMS = " Give the type DropDown with these answers, because Assist cannot set the terms of a TermChoice.";
+
 export function correctionInput(build: SpecBuild, checklist: Checklist, section: SpecSection, faults: readonly Fault[]): CorrectionInput {
   const fields = namedFields(build.set);
   const byName = new Map(fields.map((one) => [one.name, one]));
@@ -93,7 +95,7 @@ export function correctionInput(build: SpecBuild, checklist: Checklist, section:
   return {
     ...sectionPlace(build, section.id),
     section: { title: section.title, text: section.text },
-    faults: faults.map((fault) => ({ id: faultId(fault), question: nameOf(fault), text: faultWords(fault, itemOf(fault), builtOf(nameOf(fault))) + (fault.kind === "type" ? ` Types that fit: ${fault.accepted.join(", ")}.` : fault.kind === "no-options" ? NO_ANSWERS : "") })),
+    faults: faults.map((fault) => ({ id: faultId(fault), question: nameOf(fault), text: faultWords(fault, itemOf(fault), builtOf(nameOf(fault))) + (fault.kind === "type" ? ` Types that fit: ${fault.accepted.join(", ")}.` : fault.kind === "no-options" ? NO_ANSWERS + (isTermChoice(builtOf(fault.name).type) ? NO_TERMS : "") : "") })),
     questions: names.flatMap((name) => {
       const found = byName.get(name);
       if (found === undefined) return [];
