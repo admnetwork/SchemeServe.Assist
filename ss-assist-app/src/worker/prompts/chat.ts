@@ -48,7 +48,7 @@ const LABELS = [
   "Never leave it out, and never make a new one. Before the person reads the reply, code puts the usual text in its place.",
   "Each other text in square brackets is a token of SchemeServe or a place to fill in. You can speak of it.",
   "Make no remark on labels, brackets, or hidden data on your own initiative.",
-  'If the person asks what you can see, tell the truth. With "Hide personal data", you get labels in place of the personal data that Assist finds, and the page puts the real values back.',
+  'If the person asks what you can see, tell the truth. With "Hide personal data", you get labels in place of the personal data that Assist finds, and the page puts the real values back. In that answer, write no label as an example.',
 ].join(" ");
 
 // The text on labels, the date, and the fact of the open case come last, so that the start of the request stays the same. today is a calendar date, and the

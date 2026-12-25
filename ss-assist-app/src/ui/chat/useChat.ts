@@ -9,7 +9,7 @@ import { NO_DATA, UNKNOWN_LABEL, type ChatPrivacy } from "../../domain/chat/hide
 import { CHAT_TOOLS, runCall, type ToolOutcome } from "../../domain/chat/registry";
 import { caseFacts, MAX_CALLS_PER_MESSAGE, type ChatMode, type ChatTurnMessage } from "../../domain/chat/request";
 import { keepShared, sourcesOf, START_SHARES, type CallStamp, type Shares, type Stamp } from "../../domain/chat/sources";
-import { claimsProposal, noProposalResult } from "../../domain/chat/proposal-claim";
+import { claimsOpened, claimsProposal, noProposalResult, nothingOpenedResult } from "../../domain/chat/proposal-claim";
 import { conversationOf } from "../../domain/chat/said";
 import type { ChatPorts, ChatProposal, ChatState, SentCheck, OpenScheme, Personal, ToolCall } from "../../domain/chat/tool";
 import { openCase as openCaseTool } from "../../domain/chat/tools/views";
@@ -101,6 +101,8 @@ export const CHAT_TEXT = {
   // names the kinds, and never the value.
   // The reply says that a proposal is open, and none is.
   noProposal: "No proposal is open for this message. Ask again, or say the change in one message.",
+  // The reply says that the chat opened a form or a view, and it called no tool for that.
+  nothingOpened: "The chat opened no form or view for this message. Ask again, or open it in the page.",
   // inQuestion is true when only the question that the person answered holds one.
   schemeChanged: "Assist did not go on, because you opened another scheme or closed the scheme after your message. Write the request again for the scheme that is open now.",
   wordsHoldData: (kinds: readonly string[], inQuestion = false) =>
@@ -620,17 +622,18 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
           if (asked.length === 0) {
             const { draft, openStatus, openQuote } = latest.current.state();
             const claims = turn.proposed === undefined && draft === undefined && openStatus === undefined && !openQuote && claimsProposal(turn.text, turn.calledPropose);
-            if (claims && !turn.corrected) {
+            const opened = !claims && !openQuote && claimsOpened(turn.text, history.current);
+            if ((claims || opened) && !turn.corrected) {
               // The model goes on one time with the truth. The result has the form of the page's own results.
               turn.corrected = true;
               const id = `claim-${history.current.length}`;
-              history.current.push({ role: "assistant", content: turn.text, calls: [{ id, name: readOpenScheme.name, arguments: "{}" }] }, { role: "tool", callId: id, content: noProposalResult(latest.current.state()) });
+              history.current.push({ role: "assistant", content: turn.text, calls: [{ id, name: readOpenScheme.name, arguments: "{}" }] }, { role: "tool", callId: id, content: (claims ? noProposalResult : nothingOpenedResult)(latest.current.state()) });
               reply.addText("\n\n");
               next = undefined;
               continue;
             }
             keepText(turn);
-            rest(turn, claims ? CHAT_TEXT.noProposal : undefined, CHAT_TEXT.status.complete);
+            rest(turn, claims ? CHAT_TEXT.noProposal : opened ? CHAT_TEXT.nothingOpened : undefined, CHAT_TEXT.status.complete);
             jobs.end(turn.job, "not-confirmed");
             return;
           }
