@@ -472,7 +472,7 @@ describe("the suggestions after the build", { timeout: 60_000 }, () => {
   const steps = (change: (index: number) => FakeAiStep | undefined = () => undefined) => PARTS.map((_, index) => change(index) ?? (index === RULE_PART ? good() : empty()));
   const suggestLines = (files: Map<string, string>) => readLines(files.get(FILE) ?? "");
 
-  it("makes one call for each part with the request of the product, and reports the seven cases", async () => {
+  it("makes one call for each part with the request of the product, and reports the six cases", async () => {
     const { suggests, files, run, summary, all } = harness(ALL(), new Map(), "", [], steps());
     await run();
     const { set } = correctionsOf(PLAN, all(), input).build;
@@ -482,7 +482,7 @@ describe("the suggestions after the build", { timeout: 60_000 }, () => {
     const { suggestions, keyScore, complete } = summary();
     expect(complete).toBe(true);
     expect(suggestions).toMatchObject({ state: "ok", score: { found: [{ question: EMPLOYEES.question }], others: [{ text: VAN.question }] } });
-    expect(suggestions?.score?.missed).toHaveLength(6);
+    expect(suggestions?.score?.missed).toHaveLength(5);
     expect(suggestions?.parts.map(({ id, state }) => [id, state])).toEqual(PARTS.map(({ id }) => [id, "ok"]));
     // A suggestion is not in the build, so it is not an invented question.
     expect(JSON.stringify([keyScore.invented, keyScore.supported])).not.toContain("insured have");
@@ -571,7 +571,7 @@ describe("the suggestions after the build", { timeout: 60_000 }, () => {
     const saved = await scoreSavedRun(files.get("/out/e4.jsonl")!, files.get(FILE)!);
     expect(saved.keyScore).toEqual(old.keyScore);
     const text = savedScoreText(saved);
-    expect(text).toContain("Suggestions: found 1 of 7");
+    expect(text).toContain("Suggestions: found 1 of 6");
     expect(text).toContain(VAN.question);
     expect(text).toContain(`Calls: ${PARTS.length}`);
   });

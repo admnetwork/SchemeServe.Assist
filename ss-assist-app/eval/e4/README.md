@@ -128,7 +128,7 @@ Each measure shows the final score, and the score of the first replies in bracke
 
 ## The suggestions
 
-`SUPPORTED_QUESTIONS` in `answer-key.ts` has seven cases. In each one, a rule of the specification needs an answer that section 5 does not ask for. The report counts how many of the seven the suggestions find. It has no pass mark.
+`SUPPORTED_QUESTIONS` in `answer-key.ts` has seven cases. In each one, a rule of the specification needs an answer that section 5 does not ask for. For one of them, the country of the property, the postcode gives the answer (Nic, 2026-12-24). The report counts how many of the other six the suggestions find. It has no pass mark.
 
 - `suggest.ts` makes the calls and the score. `suggested-reply.ts` is a made-up reply for the tests.
 - There is one call for each part of the specification. A part has whole sections, in order, up to about 6,000 characters. The parts run at the same time, so the person waits less, and a failed call loses only its own part.
@@ -136,7 +136,7 @@ Each measure shows the final score, and the score of the first replies in bracke
 - The calls start only when the build is complete. Each call has one line in `e4-suggest.jsonl`, apart from `e4.jsonl`. `runAt`, `startMs`, and `endMs` in the line give the time that the person waits.
 - Each line has a hash of its own: the prompt of these calls, the specification, and the questions of the finished build. `e4PromptHash` does not change. So a run from before this call has the same score as before.
 - A suggestion is not in the build. So it changes no measure of the answer key, and it is never an invented question.
-- A call that fails does not change the report of the build, and `complete` stays true. The report then says "incomplete" or "failed", and the seven cases count only what arrived. A second run with the same folder makes only the calls of the parts with no good reply.
+- A call that fails does not change the report of the build, and `complete` stays true. The report then says "incomplete" or "failed", and the six cases count only what arrived. A second run with the same folder makes only the calls of the parts with no good reply.
 - To add the suggestions to an old run, start `pnpm eval:e4 --out <folder>` with the folder of that run. This works while the prompts and the inputs of the build are the same. When the hash of `e4-suggest.jsonl` is for another build, the report says so. Then remove that file, and start the run again.
 
 The report gives these lists:

@@ -109,8 +109,8 @@ export function answerKeySheet(): string {
     "",
     "A build can have these questions. They do not count as built, and they do not count as invented.",
     "",
-    "| Question | Sections |",
-    "|---|---|",
-    ...SUPPORTED_QUESTIONS.map(({ about, sections }) => `| ${about} | ${sections} |`),
+    "| Question | Sections | Answered by |",
+    "|---|---|---|",
+    ...SUPPORTED_QUESTIONS.map(({ about, sections, answeredBy }) => `| ${about} | ${sections} | ${answeredBy ?? "No question. Assist must suggest it."} |`),
   ].join("\n")}\n`;
 }

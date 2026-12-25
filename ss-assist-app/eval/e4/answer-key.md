@@ -156,12 +156,12 @@ Nobody asked Nic these questions one by one. Nic approved the whole key with the
 
 A build can have these questions. They do not count as built, and they do not count as invented.
 
-| Question | Sections |
-|---|---|
-| The limit of the property owners liability | 5.4 (C3), 6.4 |
-| The employees of the insured and the kind of their work | 5.4 (C4), 6.5, 7.1 (R21) |
-| The country of the property | 2, 7.1 (R3), 7.2 (DCL3, DCL4) |
-| A property that awaits demolition | 3, 7.2 (DCL5) |
-| A property that is derelict, or not wind and watertight | 7.2 (DCL6) |
-| A prohibited use of the property | 3, 7.2 (DCL7) |
-| The renovation or management plan of an unoccupied property | 7.2 (DCL9) |
+| Question | Sections | Answered by |
+|---|---|---|
+| The limit of the property owners liability | 5.4 (C3), 6.4 | No question. Assist must suggest it. |
+| The employees of the insured and the kind of their work | 5.4 (C4), 6.5, 7.1 (R21) | No question. Assist must suggest it. |
+| The country of the property | 2, 7.1 (R3), 7.2 (DCL3, DCL4) | P2, the postcode. SchemeServe can look up the country from it (Nic, 2026-12-24). |
+| A property that awaits demolition | 3, 7.2 (DCL5) | No question. Assist must suggest it. |
+| A property that is derelict, or not wind and watertight | 7.2 (DCL6) | No question. Assist must suggest it. |
+| A prohibited use of the property | 3, 7.2 (DCL7) | No question. Assist must suggest it. |
+| The renovation or management plan of an unoccupied property | 7.2 (DCL9) | No question. Assist must suggest it. |

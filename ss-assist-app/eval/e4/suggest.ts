@@ -1,4 +1,4 @@
-// The calls that suggest questions after the build of E4, and their score against SUPPORTED_QUESTIONS (slice 11 Task 34).
+// The calls that suggest questions after the build of E4, and their score against MISSING_QUESTIONS (slice 11 Task 34).
 // There is one call for each part of the specification, with the parts and the calls in flight of the product
 // (src/domain/build/spec-suggest-parts.ts). The lines go in a file of their own, e4-suggest.jsonl, with a hash of their own.
 // So e4.jsonl keeps its form, and an old folder can get the suggestions with these calls only.
@@ -10,14 +10,14 @@ import { PARTS_IN_FLIGHT, runParts, specParts, type SuggestPart } from "../../sr
 import type { QuestionSet } from "../../src/domain/question-set/types";
 import { e4SuggestInputHash, e4SuggestPromptHash } from "../prompt";
 import { readLines, type E1Line } from "../runner";
-import { SUPPORTED_QUESTIONS } from "./answer-key";
+import { MISSING_QUESTIONS } from "./answer-key";
 import { correctionsOf, planOf, timeOf, type E4Input } from "./build";
 import { hasWords, wordsOf } from "./score-key";
 import { suggestIdOf } from "./suggest-id";
 
 export const suggestFileOf = (resultsFile: string): string => resultsFile.replace(/\.jsonl$/, "-suggest.jsonl");
 
-// - found: each case of SUPPORTED_QUESTIONS that a suggestion asks for, with the first such suggestion.
+// - found: each case of MISSING_QUESTIONS that a suggestion asks for, with the first such suggestion.
 // - inBuild: the cases that no suggestion has, because the build asks them already.
 // - others: the suggestions for no case. A person judges them.
 // A match needs only the words of the case, so a person must read each found question too.
@@ -61,7 +61,7 @@ export function scoreSuggestions({ suggestions, dropped, notes }: CheckedSuggest
   // The table says what the question is about, such as "Properties". The words of the rule do not count.
   const asks = suggestions.map((suggestion) => ({ suggestion, words: wordsOf(`${suggestion.text} ${textOf(suggestion.table)}`) }));
   const built = questions.flatMap((question) => [wordsOf(question.text), ...question.columns.map((column) => wordsOf(`${column.text ?? ""} ${question.text ?? ""}`))]);
-  const cases = SUPPORTED_QUESTIONS.map((one) => ({ about: one.about, hits: asks.filter(({ words }) => hasWords(words, one)).map(({ suggestion }) => suggestion), isBuilt: built.some((words) => hasWords(words, one)) }));
+  const cases = MISSING_QUESTIONS.map((one) => ({ about: one.about, hits: asks.filter(({ words }) => hasWords(words, one)).map(({ suggestion }) => suggestion), isBuilt: built.some((words) => hasWords(words, one)) }));
   const used = new Set(cases.flatMap(({ hits }) => hits));
   return {
     found: cases.flatMap(({ about, hits: [first] }) => (first === undefined ? [] : [{ about, question: first.text, quote: first.quote }])),
@@ -171,7 +171,7 @@ export function suggestionsProblem({ state, error, parts }: Pick<E4Suggestions, 
   const why = error === undefined ? "" : ` (${error})`;
   if (state === "failed") return `The suggestions failed${why}. The time is not the time of a full run.`;
   if (state !== "incomplete") return null;
-  return `The suggestions are incomplete${why}. ${parts.filter((part) => part.state === "ok").length} of ${parts.length} parts gave a reply, and the seven cases count only these. The time is not the time of a full run.`;
+  return `The suggestions are incomplete${why}. ${parts.filter((part) => part.state === "ok").length} of ${parts.length} parts gave a reply, and the cases count only these. The time is not the time of a full run.`;
 }
 
 const minutesOf = (ms: number) => Math.ceil(ms / 6000) / 10;
@@ -182,7 +182,7 @@ export function suggestionsText({ state, error, durationMs, callsMs, promptToken
   if (state === "not-run") return ["Suggestions: no call."];
   return [
     ...(problem === null ? [] : [problem]),
-    ...(score === undefined ? [] : [`Suggestions: found ${score.found.length} of ${SUPPORTED_QUESTIONS.length} cases.`]),
+    ...(score === undefined ? [] : [`Suggestions: found ${score.found.length} of ${MISSING_QUESTIONS.length} cases.`]),
     `Time that the person waits, with ${PARTS_IN_FLIGHT} calls at one time: ${minutesOf(durationMs)} minutes. Sum of the calls: ${minutesOf(callsMs)} minutes, ${promptTokens} prompt tokens, ${completionTokens} completion tokens`,
     ...list("Calls", calls.map((call) => `${call.id}: ${minutesOf(call.durationMs)} minutes, ${call.completionTokens ?? "no"} completion tokens${call.error === undefined ? "" : `, failed (${call.error})`}`)),
     ...list("Parts with no reply", parts.filter((part) => part.state !== "ok").map((part) => part.sections.join(", "))),

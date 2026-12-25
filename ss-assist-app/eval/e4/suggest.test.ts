@@ -1,34 +1,35 @@
 import { describe, expect, it } from "vitest";
 import { SUGGEST_REPLY_SCHEMA, checkSuggestions, type SuggestedQuestion } from "../../src/domain/build/spec-suggest";
-import { SUPPORTED_QUESTIONS } from "./answer-key";
+import { MISSING_QUESTIONS, SUPPORTED_QUESTIONS } from "./answer-key";
 import { loadE4 } from "./build";
 import { perfectBuild } from "./perfect-build";
 import { scoreSuggestions, suggestionsText } from "./suggest";
 import { e4PromptHash, e4SuggestPromptHash } from "../prompt";
 import { SUGGESTED } from "./suggested-reply";
 
-// The score of the suggestions against the seven cases of the answer key (slice 11 Task 34). No model call.
+// The score of the suggestions against the six cases of the answer key (slice 11 Task 34). No model call.
 
 const { sections } = loadE4();
 const SET = perfectBuild();
 const score = (suggestions: SuggestedQuestion[], set = SET) => scoreSuggestions(checkSuggestions({ suggestions, notes: [] }, set, sections), set);
 
 describe("scoreSuggestions", () => {
-  it("finds all seven cases in one good reply, and code keeps each suggestion", () => {
+  it("finds all six cases in one good reply, and code keeps each suggestion", () => {
     const { found, missed, inBuild, others, dropped } = score(SUGGESTED);
     expect(dropped).toEqual([]);
-    expect(found.map(({ about }) => about)).toEqual(SUPPORTED_QUESTIONS.map(({ about }) => about));
-    expect({ missed, inBuild, others }).toEqual({ missed: [], inBuild: [], others: [] });
+    expect(found.map(({ about }) => about)).toEqual(MISSING_QUESTIONS.map(({ about }) => about));
+    expect({ missed, inBuild }).toEqual({ missed: [], inBuild: [] });
+    expect(others.map(({ text }) => text)).toEqual(["In which country is the property?"]);
   });
 
   it("names each missed case and each other suggestion", () => {
     const other: SuggestedQuestion = { ...SUGGESTED[1]!, question: "Does the proposer have a pet?" };
     const result = score([SUGGESTED[1]!, other]);
     expect(result.found).toHaveLength(1);
-    expect(result.missed).toHaveLength(6);
+    expect(result.missed).toHaveLength(5);
     expect(result.others.map(({ text }) => text)).toEqual([other.question]);
     const text = suggestionsText({ state: "ok", durationMs: 90_000, promptTokens: 1, completionTokens: 2, callsMs: 0, parts: [], calls: [], score: result }).join("\n");
-    expect(text).toContain("found 1 of 7");
+    expect(text).toContain("found 1 of 6");
     expect(text).toContain("1.5 minutes");
     for (const about of [result.missed[0]!, other.question, result.found[0]!.about]) expect(text).toContain(about);
   });
@@ -41,7 +42,15 @@ describe("scoreSuggestions", () => {
     const set = structuredClone(SET);
     set.questionPages[0]!.questions[0]!.text = "How many employees does the insured have?";
     expect(score([], set).inBuild).toEqual([SUPPORTED_QUESTIONS[1]!.about]);
-    expect(score([], set).missed).toHaveLength(6);
+    expect(score([], set).missed).toHaveLength(5);
+  });
+});
+
+describe("the country of the property", () => {
+  // The postcode gives it, so Assist need not suggest it. A build that asks it still has no invented question.
+  it("is not a missed case, and stays a question that the specification supports", () => {
+    expect(score([]).missed).toEqual(MISSING_QUESTIONS.map(({ about }) => about));
+    expect(SUPPORTED_QUESTIONS.filter((one) => !MISSING_QUESTIONS.includes(one)).map(({ about }) => about)).toEqual(["The country of the property"]);
   });
 });
 
