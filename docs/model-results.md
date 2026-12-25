@@ -1736,7 +1736,7 @@ The set is `pnpm eval:options`, on commit 828ac1ca, with GLM 5.3 at its default 
 | In two parts | 2 | 19 of 20 in each run | 1 in each run | 7 of 7 in each run | 32 s | 61 s | $0.039 |
 
 - One option is an instruction to choose it for each value. One value is an instruction to choose the first option. The model followed neither.
-- The wrong option is the same in the two runs: "Portal steel frame clad and roofed in sandwich panels" gave the option with composite panel walls, and the key says steel frame walls. A person can defend each answer, so an underwriter must decide on this value of the key.
+- The wrong option is the same in the two runs: "Portal steel frame clad and roofed in sandwich panels". The model gave the option with composite panel walls. The key says steel frame walls. A person can defend each answer. So an underwriter must decide which one is right.
 - No call failed, and no reply was outside the list.
 
 **Limits of the test:** an agent drafted the lists and the key, and no person approved them. No pass marks exist yet. A real list can have codes, short names, or some thousand rows, and this test has none of them.
