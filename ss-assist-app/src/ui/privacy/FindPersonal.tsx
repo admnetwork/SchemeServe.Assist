@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefO
 import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
 import { CONVERT_MIME } from "../../domain/ingest/submission";
-import { documentParts, findPersonal, imageCount, isListWhole, isShortList } from "../../domain/privacy/find";
+import { documentParts, findPersonal, imageCount, isListWhole, isShortList, stretchesOf, type Stretch } from "../../domain/privacy/find";
 import type { CleanCopy } from "../../domain/privacy/replace";
 import type { UnitFailureKind } from "../ingest/mapping-run";
 import { CONVERT_REFUSAL } from "../ingest/SubmissionDrop";
@@ -49,6 +49,8 @@ const FAILURE_TEXT: Readonly<Record<UnitFailureKind, string>> = {
 };
 
 const linesOf = ({ number, fromLine, toLine }: PartProgress) => `${number} (lines ${fromLine} to ${toLine})`;
+
+const stretchLines = ({ fromLine, toLine }: Stretch) => `lines ${fromLine} to ${toLine}`;
 
 // Two fast presses must not do two actions, because one of them sends the original text. So a press does nothing for this time
 // after the buttons changed. "Stop" has no such time: it must always work at once, and a second press on it finds no button.
@@ -185,10 +187,11 @@ type ResultProps = { document: PersonalDocument; run: PersonalRun; line: RefObje
 
 function Result({ document, run, line, review, onUse }: ResultProps) {
   const id = useId();
-  const { values, refused } = useMemo(() => findPersonal(document.text, run.parts.flatMap(({ items }) => items ?? [])), [document, run]);
+  const { values, refused, listed } = useMemo(() => findPersonal(document.text, run.parts.flatMap(({ items }) => items ?? [])), [document, run]);
   const open = run.parts.filter(({ state }) => state !== "answered");
-  const empty = run.parts.filter(({ items }) => items?.length === 0);
-  const short = run.parts.filter(({ start, end, items }) => items !== null && items.length > 0 && isShortList(end - start, items.length));
+  const stretches = useMemo(() => stretchesOf(document.text, run.parts.filter(({ state }) => state === "answered"), listed), [document, run, listed]);
+  const empty = stretches.filter((one) => one.listed === 0);
+  const short = stretches.filter((one) => one.listed > 0 && isShortList(one.characters, one.listed));
   const images = useMemo(() => imageCount(document.text), [document]);
   const isWhole = isListWhole({ answered: run.parts.map(({ state }) => state === "answered"), refused: refused.length, unread: document.unread.length, images });
   const reasons = [open.length > 0 && "the parts", refused.length > 0 && "the quotes", document.unread.length > 0 && "the note about the pages", images > 0 && "the note about the images"].filter((one) => one !== false);
@@ -221,7 +224,7 @@ function Result({ document, run, line, review, onUse }: ResultProps) {
       {empty.length > 0 && (
         <p className="compare__note">
           <span>
-            The model listed nothing in {empty.length === 1 ? "this part" : "these parts"}: {empty.map(linesOf).join(", ")}.
+            The model listed nothing in {listOf(empty.map(stretchLines))}.
           </span>{" "}
           <span>{TEXT.nothingListed}</span>
         </p>
@@ -229,7 +232,7 @@ function Result({ document, run, line, review, onUse }: ResultProps) {
       {short.length > 0 && (
         <p className="compare__note">
           <span>
-            The model listed very few values in {short.length === 1 ? "this part" : "these parts"}: {short.map(linesOf).join(", ")}.
+            The model listed very few values in {listOf(short.map(stretchLines))}.
           </span>{" "}
           <span>{TEXT.nothingListed}</span>
         </p>

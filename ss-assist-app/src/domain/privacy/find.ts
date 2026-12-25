@@ -16,7 +16,8 @@ export type PersonalKind = FormKind | ModelKind;
 
 // text is the first place as the document writes it. A place of a person can have a title that another place does not have. Places of two values can overlap, such as an address and its postcode.
 // So a step that replaces values must take the longest place first.
-export type PersonalValue = { kind: PersonalKind; by: "code" | "model"; text: string; places: { start: number; end: number }[] };
+export type Place = { start: number; end: number };
+export type PersonalValue = { kind: PersonalKind; by: "code" | "model"; text: string; places: Place[] };
 
 // One part of the document for one call. The lines count from 1.
 export type DocumentPart = { number: number; start: number; end: number; fromLine: number; toLine: number };
@@ -220,12 +221,14 @@ export function findPersonal(text: string, items: readonly ModelItem[]): { value
     return [...places, ...more.filter(isNew)].sort((a, b) => a.start - b.start);
   };
   const refused = new Map<string, ModelItem>();
+  const listed = new Map<string, Place[]>();
   const seen = new Set<string>();
   for (const item of items) {
     const quote = quoteText(item.quote);
     const id = `text:${quote || item.quote.trim()}`;
     if (byId.has(id)) continue;
     const places = search(item, quote);
+    if (places.length > 0) listed.set(JSON.stringify(places), places);
     if (places.length === 0) refused.set(item.quote, item);
     // Another quote gave the same places, such as a name with its title.
     else if (seen.has(JSON.stringify(places))) continue;
@@ -236,7 +239,7 @@ export function findPersonal(text: string, items: readonly ModelItem[]): { value
     }
   }
   const values = [...byId.values()].sort((a, b) => a.places[0]!.start - b.places[0]!.start || b.places[0]!.end - a.places[0]!.end);
-  return { values, refused: [...refused.values()] };
+  return { values, refused: [...refused.values()], listed: [...listed.values()] };
 }
 
 // The number of image marks in the text, such as the "![]()" of a converted DOCX. Assist does not read what an image shows.
@@ -244,7 +247,26 @@ export function imageCount(text: string): number {
   return (text.match(IMAGE_MARK)?.length ?? 0) + (text.match(/<img\b/gi)?.length ?? 0);
 }
 
-// True for a part of some length where the model listed very few values: fewer than 3, or fewer than 1 for each 1,600
+// The size of a stretch. The warning about an empty or a short list looks at each stretch, so that a full list for the start
+// of a document cannot hide that the model listed nothing in the rest.
+export const STRETCH_CHARS = 8000;
+
+export type Stretch = Pick<DocumentPart, "fromLine" | "toLine"> & { characters: number; listed: number };
+
+// The stretches of these parts, with the number of different values of the model that have a place in each one. A value that
+// only code found does not count, because it says nothing about the answer of the model.
+export function stretchesOf(text: string, parts: readonly DocumentPart[], listed: readonly (readonly Place[])[]): Stretch[] {
+  return parts.flatMap((part) =>
+    documentParts(text.slice(part.start, part.end), STRETCH_CHARS).map((one) => {
+      const from = part.start + one.start;
+      const to = part.start + one.end;
+      const isHere = ({ start, end }: Place) => start < to && from < end;
+      return { fromLine: part.fromLine + one.fromLine - 1, toLine: part.fromLine + one.toLine - 1, characters: to - from, listed: listed.filter((places) => places.some(isHere)).length };
+    }),
+  );
+}
+
+// True for a stretch of some length where the model listed very few values: fewer than 3, or fewer than 1 for each 1,600
 // characters. It can be correct, or the text can hold words that tell the model to list little. So the person reads the part.
 export function isShortList(characters: number, listed: number): boolean {
   return characters >= 1000 && listed < Math.max(3, characters / 1600);
