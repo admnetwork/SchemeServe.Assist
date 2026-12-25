@@ -209,6 +209,7 @@ export const readCaseAnswers: ChatTool<{ text?: string; from?: number }> = {
     const page = pageFrom(found, from, "answer");
     if (!page) return pastEnd(found.length);
     const personal = personalOf(openCase, set);
+    const others = all.length - found.length;
     const { unnamed = 0 } = openCase.answers;
     return {
       state: "done",
@@ -223,6 +224,7 @@ export const readCaseAnswers: ChatTool<{ text?: string; from?: number }> = {
               ]
             : [page.note]),
           ...(wanted === undefined ? [] : [`Only the answers that match the text are in the list. The case has ${counted(all.length, "answer")}.`]),
+          ...(others === 0 ? [] : [`${counted(others, "other answer")} of the case ${others === 1 ? "is" : "are"} not in this list. An answer that is absent here can be in the case. Before you say that the case does not have something, or leave a place empty in a draft, read the answers with no text.`]),
           ...(found.some((row) => "added" in row) ? ["added is true for an answer that does not match the text. It is another part of the name of a person who matches."] : []),
           "The answers are those of the latest record. question is the text of the Published question set. deletedRow is true for a table row that the person deleted.",
           "withheld is true where code held back a value. It can be a password, a key, bank details, or a title that is not a usual one.",

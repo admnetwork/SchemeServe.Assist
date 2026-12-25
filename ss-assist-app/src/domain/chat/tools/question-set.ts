@@ -137,6 +137,7 @@ const NOTE = [
   "quoteTypes is there only for a part that does not show on each quote type.",
   "minDays, minMonths, and minYears count back into the past. maxDays, maxMonths, and maxYears count forward into the future.",
   "With none of the three min fields, the date control sets no limit in the past. With none of the three max fields, it sets no limit in the future.",
+  "maxWordLength is a maximum length. SchemeServe does not say if it counts words or characters, so do not give a unit.",
   "If maxWordLength, maxPageLimit, maxQuestionsPerPage, minDateOffset, or maxDateOffset is absent, it is 0 or not set. SchemeServe does not say what that means, so do not say that there is no limit.",
   `The list leaves out these parts: ${Object.values(LEFT_OUT).join("; ")}.`,
   "Do not conclude anything about a part that it leaves out. A validator can also limit an answer. If the person asks about such a part, say that you did not read it.",

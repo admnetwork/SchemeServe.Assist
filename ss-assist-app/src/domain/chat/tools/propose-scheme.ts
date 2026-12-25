@@ -126,7 +126,7 @@ export const proposeScheme: ChatTool<Args> = {
       const notes = [
         `Proposal ${proposal} is open beside the chat, with ${counted(changes.length, "change")}. Nothing is written. Only the person's Confirm writes.`,
         `Compare changes with the request. Name each part of the request that the proposal does not have. Assist cannot build ${cannotBuildText()} from words.`,
-        ...(changes.length > 1 ? ["The proposal shows the first change. The next one comes after the person confirms it."] : []),
+        ...(changes.length > 1 ? ["The proposal shows only the first change. Each change has its own Confirm. The next change shows after the person confirms the one before it and its save passes. Never say that one Confirm writes all of the changes."] : []),
         ...(blocked ? ["The proposal has an issue that blocks Confirm. The page shows the issue, so ask the person to read it."] : []),
         ...(canConfirm ? [] : ["The proposal has no Confirm in this session."]),
         ...(draft === undefined ? [] : [`Proposal ${draft} is still in "This session". The person can select it there.`]),
