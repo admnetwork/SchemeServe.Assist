@@ -21,7 +21,9 @@ const SCHEME = { schemeId: 40055, name: "Synthetic cargo", description: "Test on
 const page = (items: unknown[]) => ({ skip: 0, size: 100, sortBy: null, sortDirection: 0, totalItemCount: items.length, items });
 const SET = { ...setWithPages([{ ...question("RoofType"), required: true, text: "What is the roof made of?" }]), schemeId: 40055, questionSetId: 9 };
 
-function server(replies: ChatEvent[][], act?: (task: string) => Response | Promise<Response>) {
+type Over = { set?: unknown; initialise?: () => Response | Promise<Response> };
+
+function server(replies: ChatEvent[][], act?: (task: string) => Response | Promise<Response>, over: Over = {}) {
   let n = 0;
   return fakeFetch((url, init) => {
     const path = new URL(url, "https://assist.invalid").pathname;
@@ -30,7 +32,8 @@ function server(replies: ChatEvent[][], act?: (task: string) => Response | Promi
     if (path === "/schemes/") return json(200, page([SCHEME]));
     if (path === "/schemes/40055") return json(200, SCHEME);
     if (path === "/datalookups/" || path === "/clients/") return json(200, page([]));
-    if (/^\/questionsets\/(?:9|scheme\/40055\/(?:saved|published))$/.test(path)) return json(200, SET);
+    if (/^\/questionsets\/(?:9|scheme\/40055\/(?:saved|published))$/.test(path)) return json(200, over.set ?? SET);
+    if (path === "/quote/schemes/40055:initialise" && over.initialise) return over.initialise();
     if (path === "/quote/schemes/40055:initialise")
       return json(200, { requestId: REQUEST_ID, schemeId: 40055, questionSetId: 9, answers: [{ questionName: "RoofType", value: "" }], quoteType: "First Premium", quoteStage: "Quote" });
     if (path.endsWith(":validate-all")) {
@@ -209,5 +212,102 @@ describe("the quote form from the chat", () => {
     expect(resultOf(api, "c1")).toContain('"openDecisions":1');
     expect(callsTo(api, ":initialise")).toHaveLength(1);
     expect(panel().getByRole("button", { name: "Remove the submission" })).toBeTruthy();
+  });
+});
+
+// Slice 13 Task 20. The answers of a form are known values, as the answers of an open case are.
+describe("an open form with Hide personal data", () => {
+  const PEOPLE = { ...setWithPages([{ ...question("DirectorFullName"), required: true, text: "Who is the director?" }]), schemeId: 40055, questionSetId: 9 };
+  const defaults = () => json(200, { requestId: REQUEST_ID, schemeId: 40055, questionSetId: 9, answers: [], quoteType: "First Premium", quoteStage: "Quote" });
+  const sent = (api: FakeFetch) => callsTo(api, CHAT_URL).map(({ init }) => String(init.body));
+  const log = () => screen.getByRole("log", { name: "Messages" }).textContent;
+  const director = async () => within(await panel().findByRole("group", { name: "D1 DirectorFullName" })).getByRole("textbox");
+  const type = async (value: string) => fireEvent.change(await director(), { target: { value } });
+  const PRIVATE = /priya|exampleton/i;
+  const drop = () => {
+    fireEvent.click(button("Add a submission")!);
+    fireEvent.click(panel().getByLabelText("Answer the required questions by hand"));
+    fireEvent.change(panel().getByLabelText("Submission file"), { target: { files: [new File([TEXT], "made-up.md", { type: "text/markdown" })] } });
+  };
+  beforeEach(() => localStorage.setItem("ss-assist.chat-data", storedChoice("hide")));
+
+  it("hides an answer that the person gave by hand, also after the form closes", async () => {
+    const api = server([], undefined, { set: PEOPLE, initialise: defaults });
+    await start(api);
+    drop();
+    // The value at the send counts, and not each part of it that the person typed.
+    await type("Priya Exa");
+    await type("Priya Exampleton");
+    await send("Is Priya Exampleton the Exa director?");
+    expect(sent(api)[0]).toContain("Is [Contact name 1] the Exa director?");
+    await type("Odette Sampleby");
+    fireEvent.click(panel().getByRole("button", { name: "Remove the submission" }));
+    await send("Compare Priya Exampleton with Odette Sampleby.");
+    expect(sent(api)).toHaveLength(2);
+    expect(sent(api)[1]).toContain("Compare [Contact name 1] with [Contact name 2].");
+    expect(sent(api).join()).not.toMatch(/exampleton|sampleby/i);
+    expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toMatch(/exampleton|sampleby/i);
+    expect(callsTo(api, "/usage").map(({ init }) => String(init.body)).join()).not.toMatch(/exampleton|sampleby/i);
+  });
+
+  it("hides an answer of a quote form, and puts it in no address of a request", async () => {
+    const api = server([ask("c1", "propose_quote"), [say("Answer the questions."), done()], ask("c2", "find_scheme", { text: "Exampleton" })], undefined, { set: PEOPLE, initialise: defaults });
+    await start(api);
+    await send("I want a new quote");
+    await type("Priya Exampleton");
+    await send("Is there a scheme for Priya Exampleton?");
+    expect(sent(api).join()).not.toMatch(PRIVATE);
+    expect(sent(api).at(-1)).toContain("[Contact name 1]");
+    expect(callsTo(api, "/schemes/?").map(({ url }) => decodeURIComponent(url)).join()).not.toMatch(PRIVATE);
+  });
+
+  it("hides each answer of a mapped submission, also the second of two facts that conflict", async () => {
+    localStorage.setItem("ss-assist.chat-data", storedChoice("real"));
+    const people = ["Priya Exampleton", "Odette Sampleby"];
+    const api = server([], (task) =>
+      task === "extract-facts"
+        ? json(200, { facts: people.map((value, n) => ({ id: `fact-${n + 1}`, topic: "director", label: "Director", value, source: "submission", quote: `Director: ${value}` })), dropped: [], model: "synthetic", durationMs: 5, issues: [] })
+        : json(200, { dispositions: people.map((value, n) => ({ factId: `fact-${n + 1}`, state: "mapped", destination: { kind: "question", name: "DirectorFullName" }, value })), dropped: [], pageIds: ["Page1"], model: "synthetic", durationMs: 5, issues: [] }), { set: PEOPLE, initialise: defaults });
+    await start(api);
+    fireEvent.click(button("Add a submission")!);
+    fireEvent.change(await panel().findByLabelText("Submission file"), { target: { files: [new File([people.map((value) => `Director: ${value}`).join("\n")], "made-up.md", { type: "text/markdown" })] } });
+    await panel().findByRole("group", { name: "Summary" }, { timeout: 5_000 });
+    fireEvent.click(button("Personal data: real data")!);
+    fireEvent.click(button("Hide personal data")!);
+    await send("Is it Priya Exampleton or Odette Sampleby?");
+    expect(sent(api)).toHaveLength(1);
+    expect(sent(api)[0]).toMatch(/Is it \[Contact name \d\] or \[Contact name \d\]\?/);
+  });
+
+  it("sends nothing while Assist reads the submission", async () => {
+    let open = (_: Response) => {};
+    const api = server([], undefined, { set: PEOPLE, initialise: () => new Promise<Response>((resolve) => (open = resolve)) });
+    await start(api);
+    drop();
+    await waitFor(() => expect(callsTo(api, ":initialise")).toHaveLength(1));
+    await send("Hello");
+    expect(log()).toContain("Assist sent nothing to the model, because it still reads the submission.");
+    expect(sent(api)).toEqual([]);
+    await act(async () => open(defaults()));
+    await director();
+    await send("Hello again");
+    expect(sent(api)).toHaveLength(1);
+  });
+
+  it("sends nothing after a read of the submission failed, until the person starts a new conversation", async () => {
+    const api = server([], undefined, { set: PEOPLE, initialise: () => json(500, { error: "made-up" }) });
+    await start(api);
+    drop();
+    await panel().findByRole("button", { name: "Remove the submission" });
+    await waitFor(() => expect(panel().queryAllByText(/could not/i).length).toBeGreaterThan(0));
+    await send("Hello");
+    expect(log()).toContain("Assist sent nothing to the model. It could not read the submission");
+    fireEvent.click(panel().getByRole("button", { name: "Remove the submission" }));
+    await send("Hello again");
+    expect(log()).toContain("You can also start a new conversation.");
+    expect(sent(api)).toEqual([]);
+    fireEvent.click(button("New conversation")!);
+    await send("Hello");
+    expect(sent(api)).toHaveLength(1);
   });
 });
