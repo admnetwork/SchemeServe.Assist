@@ -2,7 +2,7 @@ import { asksForMapping, asksForQuote } from "../asked";
 import { counted } from "../index-text";
 import { sourceText } from "../source-text";
 import { readArgs, type ChatState, type ChatTool, type QuoteShown, type SubmissionData } from "../tool";
-import { CHECK_BY_CHAT, CHECK_RUNS, needsScheme, onOpenScheme, refused } from "./common";
+import { CHECK_AFTER_FAILURE, CHECK_BY_CHAT, CHECK_BY_PERSON, CHECK_RUNS, needsScheme, onOpenScheme, refused } from "./common";
 import { shownResult, viewBlocked } from "./views";
 
 // The tools that start the mapping of the submission and the quote form (slice 13 Task 17). Each one starts the normal flow of the
@@ -100,6 +100,13 @@ function quoteLine({ opened, stage, openDecisions, openFacts, issues, waits, con
   return open.length > 0 ? `The quote has ${open.join(" and ")}, so it has no proposal yet` : "The quote has no proposal yet, because the check is not Valid";
 }
 
+// The one case of the validation check that applies now. held stays true after a load of the chat that failed, so the stage comes first.
+function checkNote({ stage, held }: QuoteShown): string {
+  if (stage === "failed") return CHECK_AFTER_FAILURE;
+  if (held) return CHECK_BY_CHAT;
+  return stage === "ready" ? CHECK_RUNS : CHECK_BY_PERSON;
+}
+
 export const proposeQuote: ChatTool<Record<string, never>> = {
   name: "propose_quote",
   class: "propose",
@@ -115,7 +122,7 @@ export const proposeQuote: ChatTool<Record<string, never>> = {
   blocked: (state: ChatState) => needsScheme(state) || viewBlocked(state),
   run: onOpenScheme("The quote did not open.", async (_args, { environment, scheme, said, replied }, { views }) => {
     return shownResult(await views.proposeQuote(asksForQuote(said, replied)), (quote) => {
-      const { stage, openDecisions, openFacts, issues, check, held, waits, confirmed } = quote;
+      const { stage, openDecisions, openFacts, issues, check, waits, confirmed } = quote;
       const line = quoteLine(quote);
       return {
         state: "done",
@@ -127,7 +134,7 @@ export const proposeQuote: ChatTool<Record<string, never>> = {
             `${line}. ${COUNTS_ONLY}`,
             confirmed ? "The page shows the result of the write. Do not say what the result is." : "No quote is written. Only the person's Confirm writes the quote. A typed yes does not.",
             waits ? "Ask the person to read the proposal before Confirm." : "The person answers the open questions in the page. The proposal comes after a Valid check.",
-            ...(confirmed ? [] : [held ? CHECK_BY_CHAT : CHECK_RUNS]),
+            ...(confirmed ? [] : [checkNote(quote)]),
           ].join(" "),
           data: { stage, openDecisions, openFacts, issues, check, proposal: waits },
         }),

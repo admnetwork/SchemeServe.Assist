@@ -5,10 +5,10 @@ import { CASE_DATE_TYPES, CASE_TYPES, type CaseDateType } from "../../case/statu
 import type { ParseIssue } from "../../question-set/parse";
 import { GROUP_BY_VALUES, SHOW_VALUES, type Show } from "../../rules/filter";
 import { parseViewRequest, RULE_CHECK_IDS, type FilterRequest, type RuleCheckId } from "../../rules/view-request";
-import { pageFrom } from "../index-text";
+import { counted, pageFrom } from "../index-text";
 import { sourceText } from "../source-text";
 import { PANELS, readArgs, wholeNumber, type ChatPorts, type ChatState, type ChatTool, type ListShown, type PairCounts, type Panel, type ParsedArgs, type RulesActionRequest, type RulesShown, type Shown, type ToolResult } from "../tool";
-import { CHECK_BY_PERSON, failed, FROM_SCHEMA, idSchema, MAX_ID, needsScheme, onOpenScheme, optionalNumber, pastEnd, readLine, refused } from "./common";
+import { CHECK_AFTER_ADD, failed, FROM_SCHEMA, idSchema, MAX_ID, needsScheme, onOpenScheme, optionalNumber, pastEnd, readLine, refused } from "./common";
 import { ANY_INSURER_NOTE, NO_RULES } from "./rules";
 
 // The tools that open a view or show a list (slice 13 Task 15). Each one calls the action of the control in the view, through
@@ -169,16 +169,18 @@ const COMPARISON_NOTE = [
 
 // The pairs come from pairRules in domain/rules/compare.ts (reading RULE_PAIR). The chat said that an insurer had no rule that the other one
 // lacks, while each pair tested another roof (E7, 2026-12-25).
-const PAIRS_NOTE = "pairsThatDifferIn counts all the pairs, also those that are not on this page, by the part that differs. The two rules of a pair look at the same questions and have the same types of action. They are not the same rule.";
-const OTHER_CONDITION = "A pair with another condition is not the same rule: each side has a rule that the other side does not have. When the person asks which rules only one side has, give the count of these pairs too, and do not say that there are none. read_rules counts what the rules of each insurer test.";
-
-function pairsNote(pairs: PairCounts | undefined): string {
-  if (!pairs) return "";
-  const other = pairs.conditionOnly + pairs.conditionAndAction;
-  return ` ${PAIRS_NOTE}${other > 0 ? ` Pairs with another condition: ${other}. ${OTHER_CONDITION}` : ""}`;
+// Two rules of a pair always differ in a condition or an action, because equal rules are no pair. So each pair has two different rules for an
+// underwriter, and also a pair in "other", which pairRules does not give now.
+function pairsNote({ conditionOnly, actionOnly, conditionAndAction, other }: PairCounts): string {
+  const all = conditionOnly + actionOnly + conditionAndAction + other;
+  return [
+    `The comparison has ${counted(all, "pair")}, also those that are not on this page: ${conditionOnly} differ in the condition only, ${actionOnly} in the action only, and ${conditionAndAction} in both.${other > 0 ? ` ${other} in another part.` : ""}`,
+    "The two rules of a pair look at the same questions and have the same types of action, but they are not the same rule. So each side has a rule that the other side does not have.",
+    "When the person asks which rules only one side has, give the count of the pairs too, say what differs, and do not say that there are none.",
+  ].join(" ");
 }
 
-function comparisonResult(shown: Shown<RulesShown>, from: number, { environment, scheme }: ChatState, note = ""): ToolResult {
+function comparisonResult(shown: Shown<RulesShown>, from: number, { environment, scheme }: ChatState, note: string, withPairs = ""): ToolResult {
   return shownResult(shown, ({ comparison }) => {
     if (!comparison) return failed(NOT_OPENED, { kind: "not-opened" });
     const { title, notes, counts, pairsThatDifferIn, rows } = comparison;
@@ -186,13 +188,13 @@ function comparisonResult(shown: Shown<RulesShown>, from: number, { environment,
     if (!page) return pastEnd(rows.length);
     return {
       state: "done",
-      text: sourceText({ source: RULES_SOURCE, environment, scheme, note: `Rows: ${page.note} ${COMPARISON_NOTE}${pairsNote(pairsThatDifferIn)}${note}`, data: { title, notes, counts, pairsThatDifferIn, rows: page.items } }),
+      text: sourceText({ source: RULES_SOURCE, environment, scheme, note: `Rows: ${page.note} ${COMPARISON_NOTE}${pairsThatDifferIn ? ` ${pairsNote(pairsThatDifferIn)}${withPairs}` : ""}${note}`, data: { title, notes, counts, pairsThatDifferIn, rows: page.items } }),
       line: `Compared the rules. ${readLine(page, "row")}`,
     };
   });
 }
 
-const comparisonRun = onOpenScheme(NOT_OPENED, async ({ request, from }: ComparisonArgs, state, { views }) => comparisonResult(await views.showRules(request), from, state, ` The rows do not have the rules for "Any insurer". ${ANY_INSURER_NOTE}`));
+const comparisonRun = onOpenScheme(NOT_OPENED, async ({ request, from }: ComparisonArgs, state, { views }) => comparisonResult(await views.showRules(request), from, state, ` The rows do not have the rules for "Any insurer". ${ANY_INSURER_NOTE}`, " read_rules counts what the rules of each insurer test."));
 
 // from is one of the numbers of idArgs, but the person need not give it.
 function fromOf(fields: Record<string, unknown>, issues: ParseIssue[]): number {
@@ -423,8 +425,7 @@ const PANEL_NAMES: Readonly<Record<Panel, string>> = {
 const PANEL_NOTES: Partial<Record<Panel, string>> = {
   // POST /quote/{guid}:validate-all is a write in Core, because it stores the request. See CHECK_ROUTES in src/client/allowlist.ts.
   // The drop of the panel starts the load: onSubmission in ui/ingest/IngestColumn.tsx.
-  submission:
-    `The person adds the file or the text there. ${CHECK_BY_PERSON}`,
+  submission: `The person adds the file or the text there. ${CHECK_AFTER_ADD}`,
   import: "The person chooses the files there. The person's Confirm writes the import.",
   endorsements: "The person chooses the file there. The person's Confirm writes the endorsements.",
   "answer-sets": 'The person chooses there and presses "Make". make_answer_sets gives the same sets to you.',
