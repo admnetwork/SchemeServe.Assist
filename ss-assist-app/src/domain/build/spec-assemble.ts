@@ -5,6 +5,7 @@ import { isReservedName } from "../question-set/reserved-names";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { findSection, namesOf, recordSection, sectionPlace, specNameIndex, type BuildChange, type JoinRecord, type SectionFailure, type SectionOutcome, type SectionReply, type SectionState, type SpecBuild, type SpecNameIndex } from "./spec-build";
 import { MAX_INDEX_NAME_CHARS } from "./spec-index";
+import { canMisread, readNames } from "./spec-names";
 import { pageKey } from "./spec-plan";
 import { allNeeds, buildOrder, type SectionNeeds } from "./spec-schedule";
 import { plainWords } from "./spec-texts";
@@ -505,15 +506,13 @@ function joinReply(draft: SpecDraft, now: Assembled, sectionId: string, reply: S
   };
   // A free name is also not one of this reply. The table of a column can have a new name too.
   const isPicked = (full: string) => picked.some(({ table, name }) => lower(table === null ? name : `${finalOf(table)}_${name}`) === lower(full));
-  // When a condition tests ClaimsYN, Core reads the first column whose full name ends with "_ClaimsYN" (sameName in spec-conditions.ts). So a question and a
-  // column of a table never have such names. Core reads the name of a column and of a table correctly, so these two can be the same.
-  const fields = set.questionPages.flatMap((page) => page.questions);
-  const columnNames = [...fields.flatMap(({ formName, columns }) => columns.map((column) => `${formName ?? ""}_${column.formName ?? ""}`)), ...picked.flatMap(({ table, name }) => (table === null ? [] : [`${table}_${name}`]))];
-  const questionNames = fields.flatMap(({ formName, controlType }) => (formName === null || isMultiRow(controlType) ? [] : [formName]));
+  // The names of the set, and the new ones of this reply, for canMisread (spec-names.ts).
+  const inSet = readNames(set);
+  const questionNames = [...inSet.questions];
+  const columnNames = [...inSet.columns, ...picked.flatMap(({ table, name }) => (table === null ? [] : [`${table}_${name}`]))];
   // The questions of the reply count only for a free name of a column, because the question itself gets the free name in one reply.
   const ownNames = reply.operations.flatMap((operation) => (operation.op === "add-question" && !isMultiRow(operation.question.controlType) ? [operation.question.formName] : []));
-  const isMisread = (field: NewQuestion, full: string, isColumn: boolean, questions = questionNames) =>
-    isColumn ? questions.some((name) => full.endsWith(`_${name}`)) : !isMultiRow(field.controlType) && columnNames.some((name) => name.endsWith(`_${full}`));
+  const isMisread = (field: NewQuestion, full: string, isColumn: boolean, questions = questionNames) => canMisread(full, isColumn ? "column" : isMultiRow(field.controlType) ? "table" : "question", { questions, columns: columnNames });
 
   // The name for a new question or column. It is a free name when another section has the name, or when Core would read it wrongly.
   // fullName gives the full name of a column.
