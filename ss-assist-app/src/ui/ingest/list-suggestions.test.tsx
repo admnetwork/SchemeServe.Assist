@@ -4,15 +4,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { storedChoice, turnChatOn } from "../../../test/chat-page";
 import { deferred, fakeAccessToken, fakeFetch, json, type FakeFetch } from "../../../test/fake-fetch";
 import { question, setWithPages } from "../../../test/question-set-builder";
+import { UNIT_OUTPUT_RESERVE_TOKENS, UNIT_RESERVED_TOKENS } from "../../domain/ingest/units";
 import { App } from "../App";
 import { DECISION_TEXT } from "./DecisionRow";
 
 // A value that matches no option of a long list (slice 13 Task 49), in the whole app. Each value is made up, and no call goes to a
 // model. MARK is in each row of the lookup, so a test finds each row that goes out.
 vi.setConfig({ testTimeout: 30_000 });
+// A small window puts the list in parts.
+const model = vi.hoisted(() => ({ windowTokens: undefined as number | undefined }));
 vi.mock("./list-run", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./list-run")>();
-  return { ...actual, runLists: (input: Parameters<typeof actual.runLists>[0]) => actual.runLists({ ...input, retryWaits: { firstDelayMs: 0, stepMs: 0 } }) };
+  return { ...actual, runLists: (input: Parameters<typeof actual.runLists>[0]) => actual.runLists({ ...input, retryWaits: { firstDelayMs: 0, stepMs: 0 }, windowTokens: model.windowTokens }) };
 });
 
 const MARK = "ZQMARK";
@@ -83,6 +86,7 @@ let off = () => {};
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
+  model.windowTokens = undefined;
   off = turnChatOn();
 });
 afterEach(() => {
@@ -125,6 +129,30 @@ describe("a value that matches no option of a long list", () => {
     await act(async () => held.resolve(match(null)({ task: "match-options", values: [{ id: "value-1", value: "tea shop" }] })));
     expect(await panel().findByText(DECISION_TEXT.listNone(REASON))).toBeTruthy();
     expect(panel().queryByText(/^The model reads the full list/)).toBeNull();
+  });
+
+  it("says that the list went in parts, and that a part has no answer", async () => {
+    choose("real");
+    model.windowTokens = UNIT_RESERVED_TOKENS + UNIT_OUTPUT_RESERVE_TOKENS + 1000;
+    const api = server((body) => (body.options!.includes(WANTED) ? match(WANTED)(body) : body.options!.includes(ROWS.at(-1)!) ? json(403, {}) : match(null)(body)));
+    await toReview(api);
+    expect(await panel().findByText(DECISION_TEXT.listReason(REASON))).toBeTruthy();
+    const parts = listBodies(api).length;
+    expect(parts).toBeGreaterThan(1);
+    expect(listBodies(api).flatMap(({ options }) => options)).toEqual(ROWS);
+    expect(panel().getByText(DECISION_TEXT.listParts(parts))).toBeTruthy();
+    expect(panel().getByText(DECISION_TEXT.listMissed(1))).toBeTruthy();
+  });
+
+  it("makes the call after a change from Hide personal data to Use real data, and lists the call with its count", async () => {
+    choose("hide");
+    const api = server();
+    await open(api);
+    fireEvent.click(screen.getByRole("button", { name: /^Personal data:/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Use real data" }));
+    fireEvent.change(await panel().findByLabelText("Submission file"), { target: { files: [new File(["Trade: tea shop"], "made-up.md", { type: "text/markdown" })] } });
+    expect(await panel().findByText(DECISION_TEXT.listReason(REASON), undefined, { timeout: 10_000 })).toBeTruthy();
+    expect(panel().getByText("List of 300 options: 1 value")).toBeTruthy();
   });
 
   it("refuses an option that is not in the list, also when a row asks for it", async () => {
