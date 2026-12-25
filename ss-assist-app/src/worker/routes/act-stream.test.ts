@@ -5,6 +5,7 @@ import { ACT_ACCEPT, ACT_STREAM_TYPE, ACT_WORKING_LINE, actPhaseLine, wholeActRe
 import { USAGE_EVENT_HEADER } from "../../domain/usage/job-context";
 import { waitingPart, runParts } from "../../ui/privacy/personal-run";
 import worker, { type Env } from "../index";
+import { MODEL_SILENCE_LIMIT_MS } from "../model";
 import { SILENCE_MS, THINKING_MS } from "./chat";
 
 // Slice 11 Task 36: a long act call keeps the connection to the browser open. The real Worker runs with a fake model and a
@@ -57,8 +58,11 @@ const quiet = () => vi.spyOn(console, "warn").mockImplementation(() => undefined
 describe("POST /apps/assist/api/act, the streamed form", () => {
   it("sends a first line at once, and a line in each silence, for more than 5 minutes", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
-    const fake = fakeStream([sse(firstPart()), sse(reasoningPart("Made-up thought"))], "wait");
-    const { response, events, settled } = await send([{ reply: fake.stream }]);
+    let platform!: ReadableStreamDefaultController<Uint8Array>;
+    const stream = new ReadableStream<Uint8Array>({ start: (controller) => void (platform = controller) });
+    const think = () => platform.enqueue(new TextEncoder().encode(sse(reasoningPart("Made-up thought"))));
+    think();
+    const { response, events, settled } = await send([{ reply: stream }]);
     expect([response.status, typeOf(response)]).toEqual([200, ACT_STREAM_TYPE]);
     const reader = response.body!.getReader();
     const next = async () => new TextDecoder().decode((await reader.read()).value);
@@ -66,8 +70,9 @@ describe("POST /apps/assist/api/act, the streamed form", () => {
     // The model call went out, and then its first part came.
     expect(await next()).toBe(actPhaseLine("waiting"));
     expect(await next()).toBe(actPhaseLine("thinking"));
-    // The model sends nothing more, so no line says that it thinks.
+    // The clock of the phases stands still in this test, so no other line says that the model thinks.
     for (let time = 0; time < 400_000; time += SILENCE_MS) {
+      think();
       const line = next();
       await vi.advanceTimersByTimeAsync(SILENCE_MS);
       expect(await line).toBe(ACT_WORKING_LINE);
@@ -255,5 +260,19 @@ describe("POST /apps/assist/api/act, the streamed form", () => {
     await settled();
     expect(text).toContain('"status":502');
     expect(JSON.stringify([text, events, logs.map((log) => log.mock.calls)])).not.toContain("Testley");
+  });
+
+  it("stops a call whose model gave no sign, also while the working lines go out, and gives one event", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    quiet();
+    const { response, events, settled } = await send([{ reply: fakeStream(PARTS, "wait").stream }]);
+    const text = response.text();
+    await vi.advanceTimersByTimeAsync(MODEL_SILENCE_LIMIT_MS);
+    const lines = (await text).trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(lines.filter((line) => line.type === "working" && line.phase === undefined).length).toBeGreaterThan(5);
+    expect(lines.at(-1)).toMatchObject({ type: "result", status: 502, body: { error: "unavailable", silent: true } });
+    vi.useRealTimers();
+    await settled();
+    expect(events.map((event) => figures(event).outcome)).toEqual(["unavailable"]);
   });
 });

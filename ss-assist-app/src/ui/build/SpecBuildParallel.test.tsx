@@ -425,3 +425,44 @@ it("does not count a section as complete while it runs again, and gives the reas
   expect(again(PENS).disabled).toBe(false);
   expect(section(PENS).queryByText(SECTION_NOTE_TEXT.notAgain([PENS]))).toBeNull();
 });
+
+it("makes a section call one more time when the model gave no sign, and says so", async () => {
+  const silent = () => json(502, { error: "unavailable", message: "The model gave no sign for 2 minutes, so Assist stopped the call.", silent: true });
+  const second = deferred<Response>();
+  let pensCalls = 0;
+  const api = specAct({ plan: () => planReply(PLAN), section: (body) => (body.section.title !== PENS ? good(body) : (pensCalls += 1) === 1 ? silent() : second.promise) });
+  (await toBuild(api)).confirm();
+  await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.tryingAgain(1)));
+  expect(pill(PENS, "running")).toBeTruthy();
+  await act(async () => second.resolve(silent()));
+  await finished();
+  expect(status()).not.toContain(SPEC_BUILD_TEXT.tryingAgain(1));
+  expect(pensCalls).toBe(2);
+  expect(pill(PENS, "failed")).toBeTruthy();
+  expect(section(PENS).getByText(/no sign for 2 minutes/)).toBeTruthy();
+});
+
+it("stops during the second try, and the next run does not say that Assist tries again", async () => {
+  const waits: ReturnType<typeof deferred<Response>>[] = [];
+  let pensCalls = 0;
+  const api = specAct({
+    plan: () => planReply(PLAN),
+    section: (body) => {
+      if (body.section.title !== PENS) return good(body);
+      pensCalls += 1;
+      if (pensCalls === 1) return json(502, { error: "unavailable", silent: true });
+      waits.push(deferred<Response>());
+      return waits.at(-1)!.promise;
+    },
+  });
+  (await toBuild(api)).confirm();
+  await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.tryingAgain(1)));
+  press(SPEC_BUILD_TEXT.stop);
+  await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.stoppedByPerson));
+  expect(status()).not.toContain(SPEC_BUILD_TEXT.tryingAgain(1));
+  press(SPEC_BUILD_TEXT.goOn);
+  await waitFor(() => expect(waits).toHaveLength(2));
+  expect(status()).not.toContain(SPEC_BUILD_TEXT.tryingAgain(1));
+  await act(async () => waits[1]!.resolve(sectionReply(REPLIES[PENS])));
+  await finished();
+});

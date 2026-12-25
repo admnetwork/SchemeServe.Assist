@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { planSchema, type SpecPlan } from "../../src/domain/build/spec-plan";
 import { sectionReplySchema, specNameIndex, type BuildChange } from "../../src/domain/build/spec-build";
 import { correctionReplySchema } from "../../src/domain/build/spec-correct";
@@ -11,7 +11,8 @@ import { suggestInput } from "../../src/domain/build/spec-suggest";
 import { CALLS_IN_FLIGHT } from "../../src/domain/build/spec-schedule";
 import { specParts } from "../../src/domain/build/spec-suggest-parts";
 import { correction, version } from "../../test/spec-kennel";
-import { FakeAi, choicesReply, platformError, withUsage, type FakeAiStep } from "../../test/fake-ai";
+import { FakeAi, choicesReply, fakeStream, firstPart, platformError, sse, withUsage, type FakeAiStep } from "../../test/fake-ai";
+import { MODEL_SILENCE_LIMIT_MS } from "../../src/worker/model";
 import { e4InputHash, e4PromptHash, e4SuggestPromptHash } from "../prompt";
 import { isDone, parseRunArgs, readLines, runCommand, type CommandIo, type E1Line } from "../runner";
 import worker from "../worker";
@@ -222,6 +223,46 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
     const { run, summary } = harness([step(PLAN), step({ ...PROPOSER_REPLY, notBuilt: "A trigger." }), step(POLICY_REPLY), step(REFERRAL_REPLY)]);
     await run();
     expect(summary().sections.items.find((item) => item.sectionId === PROPOSER)).toMatchObject({ state: "built", reason: "A trigger." });
+  });
+
+  describe("with a call that gives no sign", () => {
+    // Only the timers of the model are fake. The clock of the runner is a double.
+    const quiet = () => ({ reply: fakeStream([sse(firstPart())], "wait").stream });
+    const steps = (...policy: FakeAiStep[]) => [step(PLAN), step(PROPOSER_REPLY), ...policy, step(REFERRAL_REPLY)];
+    const silentRun = async (...policy: FakeAiStep[]) => {
+      vi.useFakeTimers();
+      try {
+        const test = harness(steps(...policy));
+        const done = test.run();
+        await vi.advanceTimersByTimeAsync(3 * MODEL_SILENCE_LIMIT_MS);
+        await done;
+        return test;
+      } finally {
+        vi.useRealTimers();
+      }
+    };
+
+    it("makes the call one more time, as the browser does, and records the times of both tries", async () => {
+      const { lines, summary, progress } = await silentRun(quiet(), step(POLICY_REPLY));
+      const line = lines().find(({ caseId }) => caseId === POLICY_CALL)!;
+      expect(line).toMatchObject({ attempts: 2, attemptDurationsMs: [MODEL_SILENCE_LIMIT_MS, expect.any(Number)], firstChunkMs: 0, longestGapMs: 0, silentTries: [{ firstChunkMs: 0, longestGapMs: MODEL_SILENCE_LIMIT_MS }] });
+      expect(line).not.toHaveProperty("silent");
+      expect(summary().complete).toBe(true);
+      expect(summary().calls.find(({ id }) => id === POLICY_CALL)).toMatchObject({ firstChunkMs: 0, longestGapMs: 0 });
+      expect(progress.join()).toContain("no sign");
+    });
+
+    it("fails the section after the second try, and makes no third one", async () => {
+      const { ai, lines, summary } = await silentRun(quiet(), quiet());
+      expect(ai.calls).toHaveLength(5);
+      expect(lines().find(({ caseId }) => caseId === POLICY_CALL)).toMatchObject({ error: "unavailable", silent: true, attempts: 2, longestGapMs: MODEL_SILENCE_LIMIT_MS });
+      expect(summary().failedSections.map(({ id }) => id)).toEqual([POLICY_CALL]);
+    });
+
+    it("records the times of a call that fails", async () => {
+      const { lines } = await silentRun({ error: platformError(504) });
+      expect(lines().find(({ caseId }) => caseId === POLICY_CALL)).toMatchObject({ error: "unavailable", attempts: 1, firstChunkMs: null, longestGapMs: null });
+    });
   });
 
   it("records a time-out as a failed section, and a second run calls only that section again, after the others", async () => {
