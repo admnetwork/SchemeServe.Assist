@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { validSet } from "../../test/question-set-builder";
 import { curatedContext } from "../domain/change/context";
 import type { OneChange } from "../domain/change/one-change";
@@ -51,8 +51,8 @@ function base(overrides: Partial<EditBase> = {}): EditBase {
   };
 }
 
-function build(change: OneChange, editBase: EditBase = base(), environment: "dev" | "live" = "dev", readOnly = false) {
-  return buildSchemeEditProposal({
+function build(change: OneChange, editBase: EditBase = base(), environment: "dev" | "live" = "dev", readOnly = false, make = buildSchemeEditProposal) {
+  return make({
     id: "scheme-edit-1",
     identity: { environment, accountId: 7, readOnly },
     request: "Add Fernhill Casualty to this scheme.",
@@ -126,6 +126,19 @@ describe("the proposal of an add of an insurer to the scheme", () => {
     expect(ADD_INSURER_NOT_AVAILABLE.reason).toBe(
       "SchemeServe's API cannot add an insurer to a scheme yet. Add the insurer in SchemeServe, then ask again.",
     );
+  });
+
+  // The texts of the chat use the same switch (domain/change/can-build.test.ts).
+  it("has no block when the switch of the domain is on", async () => {
+    vi.resetModules();
+    vi.doMock("../domain/change/add-insurer-available", () => ({ ADD_INSURER_AVAILABLE: true }));
+    try {
+      const fresh = await import("./scheme-edit-proposal");
+      expect(blockingReasons(build(ADD, base(), "dev", false, fresh.buildSchemeEditProposal).proposal)).toEqual([]);
+    } finally {
+      vi.doUnmock("../domain/change/add-insurer-available");
+      vi.resetModules();
+    }
   });
 
   it("has its step on live when the session can write", () => {

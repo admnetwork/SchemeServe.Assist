@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import loopText from "../useLoop.ts?raw";
 import { HELP, HELP_TOPICS } from "../../domain/chat/help";
-import { ADD_INSURER_AVAILABLE } from "../scheme-edit-proposal";
 import type { LoopView } from "../useLoop";
 
 // The help of the chat against the page (slice 13 Task 22). src/domain has no import of the page, so this test ties the two.
@@ -41,9 +40,4 @@ describe("the names of buttons and parts", () => {
   it.each(NAMES)("%s: the page has %s", (_topic, name) => {
     expect(isOnPage(name)).toBe(true);
   });
-});
-
-// The help says that the Confirm of such a proposal is blocked. When this fails, take that sentence out of the help.
-it("speaks of a blocked insurer only while Assist blocks it", () => {
-  expect(HELP.change.person?.includes("adds an insurer")).toBe(!ADD_INSURER_AVAILABLE);
 });
