@@ -1013,7 +1013,7 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 - The second call can name no section. A plan with no usable needs has no second calls.
 - `calls()` in `spec-assemble.ts` works out the state of each call from the plan and the replies. It stores no state, so the page and the build agree after Stop, "Run again", and "Go on with the build".
 - After Stop, a section that still needs its second call says so. "Go on with the build" makes that call, also after the person gives options.
-- When the second call fails, the row names the sections that the result did not see.
+- When the second call fails or cannot start, the row names the sections that the result did not see.
 - With the call times of the runs `stream1` to `stream3`, the sections would take 4.3 to 5.5 minutes, and not 8.8 to 9.3.
 
 **Dependencies:** Tasks 33, 34, 36, and 38.

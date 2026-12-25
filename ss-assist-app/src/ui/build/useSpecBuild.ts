@@ -226,6 +226,8 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
         if (signal.aborted || hasEnded) return;
         const isLeft = (item: { sectionId: string; again: boolean }) => !item.again || pendingAgain(draft, leftOut).some(({ sectionId }) => sectionId === item.sectionId);
         if (stopped === "failures" && left.some(isLeft)) return change((old) => ({ ...old, stopped }));
+        // "Run again" of one section can leave a second call that waits for a section with no result. The draft then stays, as after Stop.
+        if (pendingAgain(startRun(draft, []), leftOut).length > 0) return;
         const build = draftBuild(draft);
 
         const old = latest.current.corrections;

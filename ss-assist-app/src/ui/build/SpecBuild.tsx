@@ -23,7 +23,7 @@ import { HandOverStep, type HandOverActions } from "./HandOverStep";
 import { callFailureText } from "./spec-calls";
 import { CORRECTION_TEXT, SpecCorrection, TextList } from "./SpecCorrection";
 import type { ModelProgress } from "../parts/model-progress";
-import { completeOf, SectionNotes } from "./SpecSectionNotes";
+import { blocksAgain, completeOf, SectionNotes } from "./SpecSectionNotes";
 import { failedParts, sectionCount, SpecSuggestions, SUGGEST_TEXT } from "./SpecSuggestions";
 import { NotUsed, PlanStep, SectionText, SPEC_PLAN_TEXT, SpecReadView } from "./SpecPlan";
 import { isBuilding, type SpecBuildState, type SpecSource, type SpecWork } from "./useSpecBuild";
@@ -410,6 +410,7 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
                         running={running.includes(state.sectionId)}
                         notes={<SectionNotes spec={spec} state={state} running={running.includes(state.sectionId)} titleOf={(sectionId) => byId.get(sectionId)?.title ?? sectionId} />}
                         off={off}
+                        cannotRun={blocksAgain(spec, state).length > 0}
                         given={isOpenSection(state) ? leftOut[state.sectionId] : undefined}
                         onReason={(reason) => leaveOut([state.sectionId], reason)}
                         onRunAgain={() => onRunAgain(state.sectionId)}
@@ -429,12 +430,12 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
   );
 }
 
-type RowProps = { section: SpecSection; state: SectionState; set: QuestionSet; withOptions: ReadonlySet<string>; changedLater: boolean; openConditions: readonly ConditionRecord[]; running: boolean; notes: ReactNode; off: boolean; given: string | undefined; onReason: (reason: string | undefined) => void; onRunAgain: () => void };
+type RowProps = { section: SpecSection; state: SectionState; set: QuestionSet; withOptions: ReadonlySet<string>; changedLater: boolean; openConditions: readonly ConditionRecord[]; running: boolean; notes: ReactNode; off: boolean; cannotRun: boolean; given: string | undefined; onReason: (reason: string | undefined) => void; onRunAgain: () => void };
 
 // withOptions has the names of the questions with options of the person.
 // given is the reason of the person for a section that the build leaves out. A built section keeps its result, so it has no
-// "Run again".
-function SectionRow({ section, state, set, withOptions, changedLater, openConditions, running, notes, off, given, onReason, onRunAgain }: RowProps) {
+// "Run again". cannotRun turns "Run again" off, and notes then says why.
+function SectionRow({ section, state, set, withOptions, changedLater, openConditions, running, notes, off, cannotRun, given, onReason, onRunAgain }: RowProps) {
   const reason = useRef<HTMLInputElement>(null);
   const setBack = useRef<HTMLButtonElement>(null);
   // The form and the button replace each other, so the focus goes to the one that comes.
@@ -496,7 +497,7 @@ function SectionRow({ section, state, set, withOptions, changedLater, openCondit
       <SectionText section={section} />
       {!off && given === undefined && (state.state === "failed" || state.state === "not-built") && (
         <div className="export-row">
-          <button type="button" className="small-button" aria-label={`${SPEC_BUILD_TEXT.runAgain}: ${title}`} onClick={onRunAgain}>
+          <button type="button" className="small-button" disabled={cannotRun} aria-label={`${SPEC_BUILD_TEXT.runAgain}: ${title}`} onClick={onRunAgain}>
             {SPEC_BUILD_TEXT.runAgain}
           </button>
         </div>

@@ -14,6 +14,7 @@ export const SECTION_NOTE_TEXT = {
   renamed: (text: string, from: string, to: string) => `Two sections picked the system name ${from}. So the question "${text}" of this section has the system name ${to}.`,
   again: (titles: readonly string[]) => `Assist builds this section again, because it needs the questions of ${quoted(titles)}.`,
   againLater: (titles: readonly string[]) => `This section needs the questions of ${quoted(titles)}. Go on with the build, and Assist builds this section again.`,
+  notAgain: (titles: readonly string[]) => `Assist cannot build this section again now, because it needs the questions of ${quoted(titles)}. Build ${quoted(titles)} first, or give a reason not to build ${quoted(titles)}.`,
   needNotSeen: (titles: readonly string[]) => `This section did not see the questions of ${quoted(titles)}. Check its answers against the specification.`,
   noFreeCall: `Assist builds this section when one of the calls in progress ends. At most ${CALLS_IN_FLIGHT} calls run at the same time.`,
   answersNotSeen: (name: string, answers: readonly string[]) => `This section also gives ${quoted(answers)} as answers for the list ${name}. The section did not see the list ${name}, so Assist did not add them.`,
@@ -23,31 +24,42 @@ export const SECTION_NOTE_TEXT = {
 
 // The sections of the build that are complete, and all of them, without the ones that the person left out. A
 // section that Assist builds again is not complete.
-export function completeOf({ build, leftOut, buildsAgain }: Pick<SpecBuildState, "build" | "leftOut" | "buildsAgain">): { done: number; of: number } {
+export function completeOf({ build, leftOut, buildsAgain, work }: Pick<SpecBuildState, "build" | "leftOut" | "buildsAgain" | "work">): { done: number; of: number } {
   const sections = (build?.pages ?? []).flatMap((page) => page.sections).filter(({ sectionId, state }) => state === "built" || state === "not-built" || leftOut[sectionId] === undefined);
-  const again = new Set(buildsAgain.map(({ sectionId }) => sectionId));
+  const again = new Set([...buildsAgain.map(({ sectionId }) => sectionId), ...(work?.step === "sections" ? [...work.running, ...work.waiting] : [])]);
   return { done: sections.filter(({ sectionId, state }) => (state === "built" || state === "not-built") && !again.has(sectionId)).length, of: sections.length };
 }
 
-function textsOf({ build, plan, leftOut, work, buildsAgain }: SpecBuildState, state: SectionState, running: boolean, titleOf: (sectionId: string) => string): string[] {
+// The sections that must build before "Run again" of this section can make a call. With none, it can.
+export function blocksAgain({ build, plan, leftOut, work, buildsAgain }: SpecBuildState, { sectionId, state }: SectionState): string[] {
+  if (work !== undefined || build === undefined || plan === undefined || leftOut[sectionId] !== undefined || (state !== "failed" && state !== "not-built")) return [];
+  // "Run again" also makes each second call that waits.
+  const again = new Set(buildsAgain.map((one) => one.sectionId));
+  return waitsFor(build, planNeeds(plan), leftOut, sectionId).map((need) => need.sectionId).filter((id) => !again.has(id));
+}
+
+function textsOf(spec: SpecBuildState, state: SectionState, running: boolean, titleOf: (sectionId: string) => string): string[] {
+  const { build, plan, leftOut, work, buildsAgain } = spec;
   const again = buildsAgain.find(({ sectionId }) => sectionId === state.sectionId);
   if (again !== undefined) return [(work === undefined ? SECTION_NOTE_TEXT.againLater : SECTION_NOTE_TEXT.again)(again.needs.map(titleOf))];
   if (running) return [];
   if (state.state === "not-run" && build !== undefined && plan !== undefined && leftOut[state.sectionId] === undefined) {
     const waits = waitsFor(build, planNeeds(plan), leftOut, state.sectionId, buildsAgain.map(({ sectionId }) => sectionId));
     // A failed section that runs again, or that this run will start, can still end well.
-    const isInRun = (id: string) => work?.step === "sections" && [...work.running, ...work.waiting].includes(id);
+    const isInRun = (id: string) => work?.step === "sections" && [...work.running, ...work.waiting, ...buildsAgain.map(({ sectionId }) => sectionId)].includes(id);
     if (waits.length === 0) return isInRun(state.sectionId) && work?.step === "sections" && work.running.length >= CALLS_IN_FLIGHT ? [SECTION_NOTE_TEXT.noFreeCall] : [];
     const failed = waits.filter((need) => need.state === "failed" && !isInRun(need.sectionId));
     if (failed.length > 0) return [SECTION_NOTE_TEXT.needsFailed(failed.map(({ sectionId }) => titleOf(sectionId)))];
     return [SECTION_NOTE_TEXT.after(waits.map(({ sectionId }) => titleOf(sectionId)))];
   }
   const joined = "joined" in state ? (state.joined ?? []) : [];
-  return joined.map((one) => {
+  const blocks = blocksAgain(spec, state).map(titleOf);
+  const texts = joined.map((one) => {
     if (one.kind === "need-not-seen") return SECTION_NOTE_TEXT.needNotSeen(one.sectionIds.map(titleOf));
     if (one.kind === "not-seen") return one.what === "answers" ? SECTION_NOTE_TEXT.answersNotSeen(one.name, one.items) : SECTION_NOTE_TEXT.questionsNotSeen(one.name, one.items);
     return one.alsoIn === undefined ? SECTION_NOTE_TEXT.renamed(one.text, one.from, one.to) : SECTION_NOTE_TEXT.same(one.text, titleOf(one.alsoIn));
   });
+  return blocks.length === 0 ? texts : [SECTION_NOTE_TEXT.notAgain(blocks), ...texts];
 }
 
 export function SectionNotes({ spec, state, running, titleOf }: { spec: SpecBuildState; state: SectionState; running: boolean; titleOf: (sectionId: string) => string }) {

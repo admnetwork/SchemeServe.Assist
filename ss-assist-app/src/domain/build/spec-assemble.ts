@@ -136,9 +136,10 @@ export function withOutcome(draft: SpecDraft, sectionId: string, outcome: Sectio
 export function draftBuild(draft: SpecDraft): SpecBuild {
   if (draft.needs === null) return draft.serial;
   const used = withNamedNeeds(draft);
-  // The row of a section says when its second call failed, because its reply is then from before the sections that it named.
-  const failed = againRecords(draft).filter(({ result }) => result === "failed");
-  return failed.reduce((build, { sectionId, needs }) => {
+  // The row of a section says when the build has its first reply, because that reply is from before the sections that it named. The second call failed,
+  // or it cannot start. While it can still start, the page says that in place of this (SpecSectionNotes.tsx).
+  const notSeen = againRecords(draft).filter(({ result }) => result !== "used");
+  return notSeen.reduce((build, { sectionId, needs }) => {
     const { state } = findSection(build, sectionId);
     if (state.state !== "built" && state.state !== "not-built") return build;
     return withState(build, { ...state, joined: [...(state.joined ?? []), { kind: "need-not-seen", sectionIds: needs }] });

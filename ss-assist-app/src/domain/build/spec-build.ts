@@ -106,7 +106,7 @@ export type SectionState =
 // section that has the name, when its question also has the same text.
 // not-seen: the section gave answers for a list, or questions for a table, that it did not see. Code did not add them. name is the name that the
 // model gave, and items has the answers or the texts of the questions.
-// need-not-seen: the section named these sections as a need, and the call that sees them failed. So the result is from the first call.
+// need-not-seen: the section named these sections as a need, and the call that sees them failed or did not start. So the result is from the first call.
 export type JoinRecord = { kind: "need-not-seen"; sectionIds: string[] } | { kind: "renamed"; text: string; from: string; to: string; alsoIn?: string } | { kind: "not-seen"; what: "answers" | "questions"; name: string; items: string[] };
 
 // question is the text of the question.
