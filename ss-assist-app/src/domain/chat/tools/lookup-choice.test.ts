@@ -159,6 +159,48 @@ describe("make_answer_sets with hidden personal data", () => {
     expect(await cellOf(true)).toEqual({ name: expect.stringMatching(/^Stock_Code/), withheld: true });
   });
 
+  // Each cell is a short number or "Yes". A rule text with such a value tells the model the answer, because the rule fires or stops.
+  describe("a rule on the answer of a lookup question, with short cells", () => {
+    const codes = ["Yes", ...Array.from({ length: 40 }, (_, n) => String(101 + n))];
+    const goodsIs = (test: string) => ({ type: "Get Table Column (by name)", values: { QuestionName: "Stock", ColumnName: "Goods" }, test });
+    const rules = [
+      schemeRule(21, [answerIs("Trade", "101")], [REFER]),
+      schemeRule(22, [answerIs("Trade", "Yes")], [REFER]),
+      schemeRule(23, [formulaIs('[Trade_Value] = "102"')], [REFER]),
+      schemeRule(24, [formulaIs("[Trade_Value] = 103")], [REFER]),
+      schemeRule(25, [goodsIs("104")], [REFER]),
+      schemeRule(26, [answerIs("Typed", "105")], [REFER]),
+      schemeRule(27, [answerIs("Trade", "106"), answerIs("Trade", "107")], [REFER]),
+      schemeRule(28, [formulaIs('[Trade_Value] > "A"')], [REFER]),
+      schemeRule(29, [answerIs("Kind", "Yes")], [REFER, { type: "Set Answer", values: { QuestionName: "Trade", AnswerValue: "108" } }]),
+      schemeRule(30, [formulaIs("[Trade_Value]", "109")], [REFER]),
+      schemeRule(31, [answerIs("Kind", "No")], [REFER]),
+    ];
+    const short = { ...reads, loadRules: answers({ ...rulesOf([]), rules, total: rules.length }), getLookupRows: rowsOf(codes.map((cell) => [cell]), ["Trade"]) };
+    const textsOf = async (ruleId: number, hide: boolean, seed = "1") => {
+      const { sets } = dataOf<Made & { sets: { stoppedBy: string[]; rulesNotEvaluated: { id: number; reason: string }[] }[] }>((await run("make_answer_sets", { outcome: "rule", ruleId, seed }, short, hide)).text);
+      return sets.flatMap(({ stoppedBy, rulesThatFire, rulesNotEvaluated }) => [...stoppedBy, ...rulesThatFire.map(({ id, summary }) => `${id}: ${summary}`), ...rulesNotEvaluated.map(({ id, reason }) => `${id}: ${reason}`)]);
+    };
+    const CELL = /(?<!\d)1[0-4]\d(?!\d)/;
+
+    it.each(rules.map(({ ruleId }) => ruleId))("gives no cell in a text, when the outcome is rule %i", async (ruleId) => {
+      for (const seed of ["1", "2"]) {
+        const texts = await textsOf(ruleId, true, seed);
+        expect(texts.length).toBeGreaterThan(0);
+        for (const item of texts) {
+          expect(item).not.toMatch(CELL);
+          if (!/^(?:29|31):|rule (?:29|31)\b/i.test(item)) expect(item).not.toMatch(/\bYes\b/);
+        }
+      }
+    });
+
+    it("keeps the name of the question, and each value of a question with no lookup", async () => {
+      expect(await textsOf(21, false)).toContainEqual(expect.stringMatching(/^21: .*101/));
+      expect(await textsOf(21, true)).toContainEqual(expect.stringMatching(/^21: Refers when the answer to .*Trade.* is .*withheld/));
+      expect(await textsOf(31, true)).toContainEqual(expect.stringMatching(/^31: .*No/));
+    });
+  });
+
   it("says why, and still gives the text of a rule with no row", async () => {
     const { text } = await run("make_answer_sets", { outcome: "rule", ruleId: 15 }, reads);
     expect(noteOf(text)).toContain('The person did not choose "Use real data", so an answer from a lookup is withheld.');

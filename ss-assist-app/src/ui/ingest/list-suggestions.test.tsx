@@ -265,6 +265,24 @@ describe("a value that matches no option of a long list", () => {
     expect(listBodies(api)).toHaveLength(2 * PARTS);
   });
 
+  it("makes a new try after a change and back when one part found no option, and another part got no second try", async () => {
+    choose("real");
+    small();
+    let isFirst = true;
+    const api = server((body) => {
+      if (!isFirst || !body.options!.includes(ROWS.at(-1)!)) return match(!isFirst && body.options!.includes(WANTED) ? WANTED : null)(body);
+      isFirst = false;
+      choose("hide");
+      return json(502, { error: "unavailable" });
+    });
+    await toReview(api);
+    await settle();
+    expect(listBodies(api).flatMap(({ options }) => options)).toEqual(ROWS);
+    otherTab("hide");
+    otherTab("real");
+    expect(await panel().findByText(DECISION_TEXT.listReason(REASON))).toBeTruthy();
+  });
+
   it("makes a new try after the choice comes back to Use real data later", async () => {
     choose("real");
     let isFirst = true;

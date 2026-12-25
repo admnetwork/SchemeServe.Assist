@@ -49,13 +49,39 @@ describe("runLists", () => {
     expect(answers.get("a")).toEqual({ kind: "refused", parts: 1, missed: 0 });
   });
 
-  it("sends the label of a code, and accepts the code only", async () => {
+  it("sends the label of a code, and accepts the code", async () => {
     const coded = { ...ask("a", "tea shop", ["10", "20"]), labels: new Map([["10", "Tea Room"], ["20", "Smithy"]]) };
     const good = await run([coded], (body) => reply(body.values.map(({ id }) => ({ id, option: "10", reason: "Same." }))));
     expect(good.bodies[0]!.options).toEqual([{ value: "10", label: "Tea Room" }, { value: "20", label: "Smithy" }]);
     expect(good.answers.get("a")).toMatchObject({ kind: "suggested", option: "10" });
-    const label = await run([coded], (body) => reply(body.values.map(({ id }) => ({ id, option: "Tea Room", reason: "Same." }))));
-    expect(label.answers.get("a")).toMatchObject({ kind: "refused" });
+  });
+
+  describe("a reply with a label in place of the value", () => {
+    const answerTo = async (options: string[], labels: [string, string][], option: string, windowTokens?: number) =>
+      (await run([{ ...ask("a", "tea shop", options), labels: new Map(labels) }], (body) => reply(body.values.map(({ id }) => ({ id, option, reason: "Same." }))), { windowTokens })).answers.get("a");
+
+    it("gives the option when only one option has the label", async () => {
+      expect(await answerTo(["10", "20"], [["10", "Tea Room"], ["20", "Smithy"]], "tea  room")).toMatchObject({ kind: "suggested", option: "10" });
+    });
+
+    it("takes a value before a label", async () => {
+      expect(await answerTo(["10", "20"], [["10", "20"], ["20", "Smithy"]], "20")).toMatchObject({ kind: "suggested", option: "20" });
+    });
+
+    it("stays refused when two options have the label, or none has it", async () => {
+      expect(await answerTo(["10", "20"], [["10", "Tea Room"], ["20", "tea room"]], "Tea Room")).toMatchObject({ kind: "refused" });
+      expect(await answerTo(["10", "20"], [["10", "Tea Room"]], "Tea Palace")).toMatchObject({ kind: "refused" });
+    });
+
+    // The model reads one part, and the label or the value can be in another part also.
+    it("reads the full list, when the list goes in parts", async () => {
+      const values = Array.from({ length: 300 }, (_, n) => String(1000 + n));
+      const labels = values.map((value, n): [string, string] => [value, `Trade ${n}`]);
+      const at = (n: number, label: string) => labels.map((item, index): [string, string] => (index === n ? [item[0], label] : item));
+      expect(await answerTo(values, labels, "Trade 5", SMALL)).toMatchObject({ kind: "suggested", option: "1005" });
+      expect(await answerTo(values, at(299, "Trade 5"), "Trade 5", SMALL)).toMatchObject({ kind: "refused" });
+      expect(await answerTo(values, at(0, "1299"), "1299", SMALL)).toMatchObject({ kind: "suggested", option: "1299" });
+    });
   });
 
   it("calls once more after a reply that it cannot read, and then gives a failure", async () => {
