@@ -564,6 +564,8 @@
 .build-limits {
   margin: 0;
   padding-left: 18px;
+  /* A text of the specification has more than one line. */
+  white-space: pre-line;
 }
 
 .build-limits__lead {

@@ -27,10 +27,10 @@ export function CommitInput({ value, onCommit, ...props }: { value: string; onCo
 
 // A button that opens the content below it. The content is not in the page while it is closed, so a long list costs
 // nothing until the person opens it. of names the item for a screen reader, because each row has the same button.
-export function Disclosure({ label, of, children }: { label: string; of?: string; children: () => ReactNode }) {
+export function Disclosure({ label, of, verb: opens = "Open", children }: { label: string; of?: string; verb?: string; children: () => ReactNode }) {
   const [open, setOpen] = useState(false);
   const id = useId();
-  const verb = open ? "Close" : "Open";
+  const verb = open ? "Close" : opens;
   return (
     <>
       <div className="export-row">

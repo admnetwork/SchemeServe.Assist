@@ -189,10 +189,10 @@ export function suggestionsText({ state, error, durationMs, callsMs, promptToken
     ...(score === undefined
       ? []
       : [
-          ...list("Found cases", score.found.map(({ about, question, quote }) => `${about}: "${question}" The rule: "${quote}"`)),
+          ...list("Found cases", score.found.map(({ about, question, quote }) => `${about}: "${question}" From the specification: "${quote}"`)),
           ...list("Missed cases", score.missed),
           ...list("Cases that the build asks already", score.inBuild),
-          ...list("Other suggestions, for a person to judge", score.others.map(({ text, quote, reason, near }) => `"${text}" The rule: "${quote}" The model says: ${reason}${near.length === 0 ? "" : ` It can be the same as ${near.map((other) => `"${other}"`).join(", ")}.`}`)),
+          ...list("Other suggestions, for a person to judge", score.others.map(({ text, quote, reason, near }) => `"${text}" From the specification: "${quote}" The model says: ${reason}${near.length === 0 ? "" : ` It can be the same as ${near.map((other) => `"${other}"`).join(", ")}.`}`)),
           ...list("Suggestions that code dropped", score.dropped.map(({ text, why, same, quote }) => `"${text}": ${why}${same === undefined ? "" : `: "${same}"`}${quote === undefined ? "" : `. Not in the specification: "${quote}"`}`)),
           ...list("Notes about questions of the build", score.notes.map(({ text, note }) => `"${text}": ${note}`)),
         ]),

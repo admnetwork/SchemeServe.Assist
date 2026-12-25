@@ -20,8 +20,9 @@ import type { TableSettingRecords } from "./spec-table";
 // The reason of the person for each section that the build leaves out, by section id.
 export type LeftOut = Readonly<Record<string, string>>;
 
-// accepted holds the suggestions that the person accepted (spec-suggest.ts).
-export type SpecInput = { sections: readonly SpecSection[]; plan: SpecPlan; build: SpecBuild; leftOut: LeftOut; accepted?: readonly Suggestion[] };
+// accepted holds the suggestions that the person accepted (spec-suggest.ts). canGiveOptions is true when the view shows the list
+// "Faults that stay" with its form for the options.
+export type SpecInput = { sections: readonly SpecSection[]; plan: SpecPlan; build: SpecBuild; leftOut: LeftOut; accepted?: readonly Suggestion[]; canGiveOptions?: boolean };
 
 export type SpecResult = {
   // The set has the accepted suggestions too. The set of SpecBuild does not have them.
@@ -42,8 +43,8 @@ const quoted = (titles: readonly string[]) => titles.map((title) => `"${title}"`
 export const SPEC_REASON = {
   failed: (titles: readonly string[]) => `${titles.length === 1 ? "A section" : `${titles.length} sections`} failed: ${quoted(titles)}. Run ${titles.length === 1 ? "it" : "each one"} again, or give a reason not to build it.`,
   notRun: (titles: readonly string[]) => `Assist did not build ${titles.length === 1 ? "this section" : `these ${titles.length} sections`} yet: ${quoted(titles)}. Go on with the build, or give a reason not to build ${titles.length === 1 ? "it" : "each one"}.`,
-  // The list "Faults that stay" of the view has a form for the options (SpecCorrection.tsx).
-  emptyLists: (texts: readonly string[]) => `${texts.length === 1 ? "This list has" : `These ${texts.length} lists have`} no options: ${quoted(texts)}. SchemeServe refuses each answer to a list with no options, so a person cannot complete a case. Add the options under "Faults that stay".`,
+  // The list "Faults that stay" has a form for the options (SpecCorrection.tsx). The view has it only after the compare.
+  emptyLists: (texts: readonly string[], canGive: boolean) => `${texts.length === 1 ? "This list has" : `These ${texts.length} lists have`} no options: ${quoted(texts)}. SchemeServe refuses each answer to a list with no options, so a person cannot complete a case. ${canGive ? `Add the options under "Faults that stay".` : "Go on with the build first. Assist then shows a field for the options."}`,
   nothing: "No section gave a question, so the build has only the questions that it started from.",
   sectionFailed: "The section failed.",
   sectionNotRun: "Assist did not build this section yet.",
@@ -64,7 +65,7 @@ function recordOf(section: SectionState, leftOut: LeftOut): UnitRecord {
   return { unitId, state: "failed", reason: section.state === "failed" ? SPEC_REASON.sectionFailed : SPEC_REASON.sectionNotRun };
 }
 
-export function specResult({ sections, plan, build, leftOut, accepted = [] }: SpecInput): SpecResult {
+export function specResult({ sections, plan, build, leftOut, accepted = [], canGiveOptions = false }: SpecInput): SpecResult {
   const { set, ...suggested } = withAccepted(build.set, accepted);
   const states = build.pages.flatMap((page) => page.sections);
   const records = [...states.map((section) => recordOf(section, leftOut)), ...plan.notUsed.map(({ sectionId, reason }): UnitRecord => ({ unitId: sectionId, state: "not-built", reason }))];
@@ -83,7 +84,7 @@ export function specResult({ sections, plan, build, leftOut, accepted = [] }: Sp
   ];
   // Only the lists that the sections built. withAccepted refuses such a suggestion.
   const empty = emptyListsOf(build).map(({ text }) => text);
-  const all: ImportReason[] = [...texts.map((text) => ({ from: "coverage" as const, text })), ...reasons, ...(empty.length === 0 ? [] : [{ from: "check" as const, text: SPEC_REASON.emptyLists(empty) }])];
+  const all: ImportReason[] = [...texts.map((text) => ({ from: "coverage" as const, text })), ...reasons, ...(empty.length === 0 ? [] : [{ from: "check" as const, text: SPEC_REASON.emptyLists(empty, canGiveOptions) }])];
   const asked = conditionRecords(build);
   const conditions = coverageOf(asked.map(({ id }) => id), asked.map((record): UnitRecord => (record.state === "built" ? { unitId: record.id, state: "built" } : { unitId: record.id, state: "not-built", reason: record.reason })));
   return { build: { set, lookups: [] }, coverage, suggested, conditions, failedChecks, importState: { canImport: all.length === 0, reasons: all } };

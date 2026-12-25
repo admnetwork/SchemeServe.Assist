@@ -28,9 +28,9 @@ const REASON = correction({ reasons: [{ fault: "no-options:Term", reason: "The s
 const DOGS = { quote: "Refer a kennel with more than 20 dogs", question: "Number of dogs", controlType: "Number", options: [], table: null, page: "PageKennel", reason: "The rule needs it." };
 
 type Answer = (body: ActBody) => Response | Promise<Response>;
-async function build({ section = (body) => sectionReply(body.section.title.startsWith("1") ? FIRST : SECOND), suggest = () => sectionReply({ suggestions: [DOGS], notes: [] }) }: { section?: Answer; suggest?: Answer } = {}) {
+async function build({ section = (body) => sectionReply(body.section.title.startsWith("1") ? FIRST : SECOND), suggest = () => sectionReply({ suggestions: [DOGS], notes: [] }), correct = () => sectionReply(REASON) }: { section?: Answer; suggest?: Answer; correct?: Answer } = {}) {
   const onImport = vi.fn();
-  const api = specAct({ plan: () => planReply(PLAN), section, correct: () => sectionReply(REASON), suggest });
+  const api = specAct({ plan: () => planReply(PLAN), section, correct, suggest });
   render(<BuildPanel handOver={{ environment: "dev", ids: buildIds(), off: false, schemeOf: () => undefined, onImport, download: vi.fn() }} jobs={buildJobs(api.fetch)} onSessionEnded={vi.fn()} />);
   fireEvent.change(screen.getByLabelText("Source specification"), { target: { files: [new File([TEXT], "synth.txt")] } });
   fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.make }));
@@ -50,14 +50,14 @@ const give = (text: string) => {
   fireEvent.change(field(), { target: { value: text } });
   fireEvent.click(addButton());
 };
-const block = () => screen.queryAllByText(SPEC_REASON.emptyLists([TERM]));
+const block = () => screen.queryAllByText(SPEC_REASON.emptyLists([TERM], true));
 const givenList = () => screen.getByRole("list", { name: CORRECTION_TEXT.given }).textContent;
 
 it("takes the options of the person, removes the fault and the block, and makes no call", async () => {
   const { api } = await build();
   await finished();
   expect(block()).not.toEqual([]);
-  expect(SPEC_REASON.emptyLists([TERM])).toContain(`"${CORRECTION_TEXT.open}"`);
+  expect(SPEC_REASON.emptyLists([TERM], true)).toContain(`"${CORRECTION_TEXT.open}"`);
   expect(button(STEP_TEXT.download).disabled).toBe(true);
   const calls = api.calls.length;
   give(" 6 months \n\n12 months\n");
@@ -83,6 +83,7 @@ it.each([
   ["", CORRECTION_TEXT.optionProblem({ kind: "empty" })],
   ["6 months\n6 MONTHS", CORRECTION_TEXT.optionProblem({ kind: "repeated", option: "6 MONTHS" })],
   ["- Select -\n6 months", CORRECTION_TEXT.optionProblem({ kind: "prompt", option: "- Select -" })],
+  ["a".repeat(201), CORRECTION_TEXT.optionProblem({ kind: "long", option: "a".repeat(201) })],
 ])("refuses %j with a message at the field, and keeps the text", async (text, message) => {
   await build();
   await finished();
@@ -123,4 +124,50 @@ it("keeps the options through an accepted suggestion, a new suggestion run, and 
   const files = [...(onImport.mock.calls[0]![0] as BuiltBundle).files.values()].map((bytes) => new TextDecoder().decode(bytes)).join("\n");
   expect(files).toContain("6 months");
   expect(files).toContain(DOGS.question);
+});
+
+it("does not add an option of another section to the list, and says so at that section", async () => {
+  let isDown = true;
+  const more = { op: "add-option", formName: "Term", option: { key: "Invented", value: "Invented" } };
+  await build({ section: (body) => (body.section.title.startsWith("1") ? sectionReply(FIRST) : isDown ? json(502, { error: "failed" }) : sectionReply({ ...SECOND, operations: [...SECOND.operations, more] })) });
+  await waitFor(() => expect(screen.queryByRole("button", { name: SPEC_BUILD_TEXT.stop })).toBeNull());
+  give("6 months\n12 months");
+  isDown = false;
+  fireEvent.click(button(`${SPEC_BUILD_TEXT.runAgain}: 2. Vet`));
+  await finished();
+  expect(screen.getByRole("listitem", { name: "2. Vet" }).textContent).toContain(SPEC_BUILD_TEXT.refusedOptions(TERM, ["Invented"]));
+  const section = screen.getByRole("listitem", { name: "1. Kennel" });
+  fireEvent.click(within(section).getByRole("button", { name: /built item/ }));
+  expect(section.textContent).toContain(`with the answers: 6 months, 12 months ${SPEC_BUILD_TEXT.givenOptions}`);
+});
+
+it.each([
+  ["12 months", false],
+  ["6 months", true],
+])("says if the specification does not give the answer %j of a correction: %j", async (value, isUnlisted) => {
+  const version = { name: "Term", text: TERM, controlType: "DropDown", options: [{ key: value, value }] };
+  await build({ correct: () => sectionReply(correction({ questions: [version] })) });
+  await finished();
+  const changed = screen.getByRole("list", { name: CORRECTION_TEXT.changed }).textContent!;
+  expect(changed).toContain(`the answers ${value}`);
+  expect(changed.includes(CORRECTION_TEXT.unlisted)).toBe(isUnlisted);
+});
+
+it("says to go on with the build while the list of the faults is not on the page", async () => {
+  await build({ section: (body) => (body.section.title.startsWith("1") ? sectionReply(FIRST) : new Promise<Response>(() => undefined)) });
+  await waitFor(() => expect(status()).toContain("2. Vet"));
+  fireEvent.click(button(SPEC_BUILD_TEXT.stop));
+  expect(block()).toEqual([]);
+  expect(screen.queryAllByText(SPEC_REASON.emptyLists([TERM], false))).not.toEqual([]);
+});
+
+it("gives two lists with the same text labels that differ", async () => {
+  const same = { operations: [...FIRST.operations, q("Term2", TERM, "DropDown"), addPage("PageVet", "Vets"), { ...q("Term3", TERM, "DropDown"), page: "PageVet" }], notBuilt: null };
+  await build({ section: (body) => sectionReply(body.section.title.startsWith("1") ? same : SECOND) });
+  await finished();
+  const places = [' on the page "Kennel" (1 of 2)', ' on the page "Kennel" (2 of 2)', ' on the page "Vets"'];
+  for (const place of places) {
+    expect(screen.getByRole("textbox", { name: CORRECTION_TEXT.optionsLabel(TERM, place) })).toBeTruthy();
+    expect(button(`${CORRECTION_TEXT.addOptions}: ${TERM}${place}`)).toBeTruthy();
+  }
 });

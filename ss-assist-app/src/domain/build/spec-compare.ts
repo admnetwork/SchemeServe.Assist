@@ -367,6 +367,10 @@ function compareOptions(of: Of, item: ChecklistItem, listed: readonly string[], 
   };
 }
 
+function askedAnswers({ options, type, text }: ChecklistItem): string[] | null {
+  return options ?? (type !== null && answerType(type, text)?.kind === "yes-no" ? ["Yes", "No"] : null);
+}
+
 const NO_OPTIONS = "The specification gives no list of answers that code can read.";
 
 function compareType(of: Of, item: ChecklistItem, built: BuiltField): Judged {
@@ -394,11 +398,27 @@ function compareType(of: Of, item: ChecklistItem, built: BuiltField): Judged {
     }
   }
   if (type?.kind === "table") return { faults: [], notChecked: item.notes === null || item.notes === item.condition ? notChecked : [...notChecked, doubt("columns", item.notes)] };
-  const asked = item.options ?? (type?.kind === "yes-no" ? ["Yes", "No"] : null);
+  const asked = askedAnswers(item);
   const cell = optionsCell(item);
   if (asked === null) return { faults: [], notChecked: type?.kind === "choice" || cell !== undefined ? [...notChecked, doubt("options", cell ?? item.notes ?? NO_OPTIONS)] : notChecked };
   const options = compareOptions(of, item, asked, built);
   return { faults: options.faults, notChecked: [...notChecked, ...options.notChecked] };
+}
+
+// The answers that the specification does not give for a question. item is the row that matches the question for certain. An
+// answer in a note or in another cell of the row counts. With no such row, code looks in the text of the section.
+export function unlistedAnswers(answers: readonly string[], item: ChecklistItem | undefined, sectionText: string): string[] {
+  const has = (words: string, answer: string) => ` ${plainWords(words)} `.includes(` ${plainWords(answer)} `);
+  if (item === undefined) return answers.filter((answer) => !has(sectionText, answer));
+  const listed = askedAnswers(item) ?? [];
+  const cells = [item.notes ?? "", optionsCell(item) ?? ""];
+  return answers.filter(
+    (answer) =>
+      !listed.some((one) => optionKey(one) === optionKey(answer)) &&
+      !cells.some((cell) => has(cell, answer)) &&
+      // One answer can hold two or more answers of the list, such as "Meat, fish and eggs".
+      listed.filter((one) => has(answer, one)).length < 2,
+  );
 }
 
 // The conditions of the question itself, without those of its table.
