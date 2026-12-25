@@ -230,6 +230,9 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
   // The sources with personal data that a request of this conversation held. A reply can repeat the data after its source goes off,
   // so only a new conversation clears it.
   const used = useRef(new Set<FromChat["used"][number]>());
+  // True after a request of this conversation held a result that code cannot hide, such as the rows of a lookup. A later reply can
+  // repeat a row in the arguments of a call. Only a new conversation clears it.
+  const sawRows = useRef(false);
   const usedNow = useCallback(() => PERSONAL_SOURCES.filter((name) => used.current.has(name)), []);
 
   // Keep the known values for the whole conversation, also after the case closes.
@@ -503,8 +506,9 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
           // A change to "Hide personal data" covers this call too. A change to real data waits for the next message.
           if (dataNow() !== "real") turn.hide = true;
           const shares: Shares = latest.current.state().shares ?? START_SHARES;
-          const sent: CallStamp = { shares, hidden: turn.hide };
           history.current = keepShared(history.current, stamps.current, shares, turn.hide, isTool);
+          if (!turn.hide && history.current.some((message) => stamps.current.results.get(message)?.canHide === false)) sawRows.current = true;
+          const sent: CallStamp = { shares, hidden: turn.hide, sawRows: sawRows.current };
           for (const message of history.current) for (const name of PERSONAL_SOURCES) if (stamps.current.results.get(message)?.shares[name]) used.current.add(name);
           const body = { messages: history.current, mode: turn.mode, tools: CHAT_TOOLS.map((tool) => tool.name), today: localToday(), ...caseFacts(latest.current.state()) };
           const reason = turn.hide ? whyNot() : undefined;
@@ -689,6 +693,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
     isKnown.current = true;
     unread.current.clear();
     used.current.clear();
+    sawRows.current = false;
     made.current.clear();
     wait(undefined);
     setBusy(false);

@@ -47,7 +47,8 @@ type Hit = { source: SourceName; id: number | string; name?: string; code?: stri
 // gaps has one text for each part of the source that the search did not cover.
 type InsurerCount = ReturnType<typeof ruleCounts>["insurers"][number] & { notSearchedInFull?: number };
 type MatchedRules = { all: ReturnType<typeof ruleCounts>["all"]; insurers: InsurerCount[]; insurersNotShown?: number };
-type Searched = { kind: "searched"; hits: Hit[]; count: number; of: number; gaps: string[]; notes?: string[]; matchedRules?: MatchedRules };
+// hasRows: the search read rows of a lookup. A hit, or no hit, then says something about a cell.
+type Searched = { kind: "searched"; hits: Hit[]; count: number; of: number; gaps: string[]; notes?: string[]; matchedRules?: MatchedRules; hasRows?: true };
 type Outcome = Searched | { kind: "failed"; failure: ToolFailure } | { kind: "skipped" };
 // hide is true with "Hide personal data", and with no choice yet.
 type Search = (query: string, scheme: OpenScheme, ports: ChatPorts, hide: boolean) => Promise<Outcome>;
@@ -220,7 +221,7 @@ const searchLookups: Search = async (query, scheme, { reads }, hide) => {
     return hit(query, fields, { source: "lookups", id, name: name ?? table?.displayName });
   });
   const gaps = [...each.gaps, ...(long > 0 ? [`In ${counted(long, "lookup")}, it searched the first ${LOOKUP_BLOCK} rows only.`] : []), ...(hide && named.lookups.length > 0 ? [ROWS_HIDDEN] : []), ...named.notes];
-  return { kind: "searched", hits, count: each.read.size, of: named.lookups.length, gaps, notes: ["These are the lookups that the question set names. A rule or a rating can name another lookup.", notSearched(...Object.values(LOOKUP_LEFT_OUT))] };
+  return { kind: "searched", ...(!hide && [...each.read.values()].some(({ rows }) => rows.length > 0) ? { hasRows: true } : {}), hits, count: each.read.size, of: named.lookups.length, gaps, notes: ["These are the lookups that the question set names. A rule or a rating can name another lookup.", notSearched(...Object.values(LOOKUP_LEFT_OUT))] };
 };
 
 const searchRatings: Search = async (query, scheme, { reads }) => {
@@ -393,6 +394,8 @@ export const searchScheme: ChatTool<{ text: string; source?: SourceName; from?: 
           .join(" "),
         data: { ...(matchedRules === undefined ? {} : { matchedRules }), hits: page.items },
       }),
+      // After a change to "Hide personal data", such a result leaves the conversation.
+      ...(outcomes.some(({ outcome }) => outcome.kind === "searched" && outcome.hasRows) ? { personal: { complete: false } } : {}),
       line: `Found ${matches} in ${counted(outcomes.length, "source")}${partly.length > 0 ? `, and ${partly.length} ${partly.length === 1 ? "was" : "were"} not searched in full` : ""}`,
     };
   }),

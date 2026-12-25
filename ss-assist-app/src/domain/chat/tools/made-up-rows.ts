@@ -14,15 +14,21 @@ const START = Date.UTC(1900, 0, 1);
 const isoDay = (n: number) => new Date(START + n * DAY).toISOString().slice(0, 10);
 
 // The digits before the point of the longest number, so that a made-up number has the same size. 9 at most keeps it exact.
+// It reads each cell, so a form calls it one time for a column, and not for each made-up cell.
 const digitsOf = (cells: readonly string[]) => cells.reduce((most, cell) => Math.max(most, Math.min(9, /\d+/.exec(cell.replaceAll(",", ""))?.[0].length ?? 1)), 1);
+
+function numbersFrom(cells: readonly string[], write: (value: number) => string): (n: number) => string {
+  const start = 10 ** (digitsOf(cells) - 1);
+  return (n) => write(start + n);
+}
 
 // The first form that each cell of the column has. make gives the made-up cell number n, from 1, and never the same one twice.
 type Form = { name: string; has: RegExp; make: (cells: readonly string[]) => (n: number) => string };
 const FORMS: readonly Form[] = [
   { name: "yes or no", has: /^(?:yes|no|y|n|true|false)$/i, make: () => (n) => `Made-up answer ${n}` },
-  { name: "whole number", has: /^-?\d+$/, make: (cells) => (n) => String(10 ** (digitsOf(cells) - 1) + n) },
-  { name: "number with decimals", has: new RegExp(`^-?${NUMBER}$`), make: (cells) => (n) => `${10 ** (digitsOf(cells) - 1) + n}.25` },
-  { name: "amount of money", has: new RegExp(`^-?[£$€] ?${NUMBER}$`), make: (cells) => (n) => `${/[£$€]/.exec(cells[0]!)![0]}${10 ** (digitsOf(cells) - 1) + n}` },
+  { name: "whole number", has: /^-?\d+$/, make: (cells) => numbersFrom(cells, (value) => String(value)) },
+  { name: "number with decimals", has: new RegExp(`^-?${NUMBER}$`), make: (cells) => numbersFrom(cells, (value) => `${value}.25`) },
+  { name: "amount of money", has: new RegExp(`^-?[£$€] ?${NUMBER}$`), make: (cells) => numbersFrom(cells, (value) => `${/[£$€]/.exec(cells[0]!)![0]}${value}`) },
   { name: "percentage", has: new RegExp(`^-?${NUMBER} ?%$`), make: () => (n) => `${n}%` },
   { name: "date", has: /^\d{4}-\d{2}-\d{2}(?:[T ][\d:.]+Z?)?$/, make: () => isoDay },
   { name: "date", has: /^\d{1,2}[/.-]\d{1,2}[/.-](?:\d{2}|\d{4})$/, make: () => (n) => isoDay(n).split("-").reverse().join("/") },

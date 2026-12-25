@@ -117,7 +117,7 @@ describe("make_answer_sets with hidden personal data", () => {
     schemeRule(12, [formulaIs(`[Trade] = "${OPTIONS[9]}"`)], [REFER]),
     schemeRule(13, [answerIs("Trade", OPTIONS[3]!), answerIs("Trade", OPTIONS[4]!)], [DECLINE]),
     schemeRule(14, [formulaIs(`[Kind_Cover] = "${OPTIONS[5]}"`)], [{ type: "Set Fee" }]),
-    schemeRule(15, [answerIs("Kind", "Yes")], [{ type: "Set Fee" }]),
+    schemeRule(15, [answerIs("Kind", "Yes")], [REFER]),
   ];
   const reads: Partial<ChatReads> = { getQuestionSet: answers(SET), loadRules: answers({ ...rulesOf([]), rules: RULES, total: RULES.length }), getLookupRows: rowsOf(OPTIONS.map((cell) => [cell]), ["Trade"]) };
   const NAMES = /^(?:Trade|Checked|Typed|Stock_Goods_Row#\d+)$/;
