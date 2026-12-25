@@ -57,6 +57,11 @@ describe("buildPlanFixedPart", () => {
     expect(fixed.split("\n").find((line) => line.startsWith("4. "))).toContain('but never "Cover Details"');
   });
 
+  it("asks for the needs of each section, says when a need is real, and what a wrong one costs", () => {
+    const rule = fixed.split("\n").find((line) => line.startsWith("7. "))!;
+    for (const part of [/"needs"/, /each row of a table/, /only for some answers/, /order/, /empty list/, /never need each other/]) expect(rule).toMatch(part);
+  });
+
   it("has no token cap or reasoning setting", () => {
     for (const word of ["max_tokens", "reasoning_effort"]) expect(fixed).not.toContain(word);
   });

@@ -1,0 +1,173 @@
+// @vitest-environment jsdom
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { deferred, json, type FakeFetch } from "../../../test/fake-fetch";
+import { buildJobs } from "../../../test/build-hand-over";
+import { addColumns, addQuestion, addTable, modelFailure, planReply, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
+import { buildIds } from "../../domain/build/built-bundle";
+import { BuildPanel } from "./BuildPanel";
+import { SECTION_NOTE_TEXT } from "./SpecSectionNotes";
+import { SPEC_BUILD_TEXT } from "./SpecBuild";
+import { SPEC_PLAN_TEXT } from "./SpecPlan";
+
+// The build of the sections at the same time (slice 11 Task 39), with a fake of the act route. Synthetic values only.
+
+configure({ asyncUtilTimeout: 4000 });
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+const [OWNER, PENS, HEATING, STAFF, FENCES] = ["1. Owner", "2. Pens", "3. Heating", "4. Staff", "5. Fences"] as const;
+const TEXT = [OWNER, PENS, HEATING, STAFF, FENCES].map((title) => `${title}\nAsk it.\n`).join("");
+// The heating is in the table of the pens.
+const PLAN = {
+  pages: [
+    { title: "Client Details", sectionIds: ["section-1"] },
+    { title: "Pens", sectionIds: ["section-2", "section-3"] },
+    { title: "Staff", sectionIds: ["section-4", "section-5"] },
+  ],
+  notUsed: [],
+  needs: { "section-1": [], "section-2": [], "section-3": ["section-2"], "section-4": [], "section-5": [] },
+};
+const REPLIES: Record<string, object> = {
+  [OWNER]: { operations: [addQuestion("Page1", "TradingName")], notBuilt: null },
+  [PENS]: { operations: [addTable("PagePens", "Pens", ["Size"])], notBuilt: null },
+  [HEATING]: { operations: [addColumns("Pens", "Heating")], notBuilt: null },
+  [STAFF]: { operations: [addQuestion("PageStaff", "Remark", { text: "Remark about the staff" })], notBuilt: null },
+  [FENCES]: { operations: [addQuestion("PageStaff", "Remark", { text: "Remark about the fences" })], notBuilt: null },
+};
+const good = (body: ActBody) => sectionReply(REPLIES[body.section.title]);
+
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+const section = (title: string) => within(screen.getByRole("listitem", { name: title }));
+const status = () => screen.getByRole("status", { name: SPEC_BUILD_TEXT.statusLabel }).textContent ?? "";
+const pill = (title: string, state: keyof typeof SPEC_BUILD_TEXT.states) => section(title).getByText(SPEC_BUILD_TEXT.states[state]);
+const titles = (api: ReturnType<typeof specAct>) => api.bodies("build-page").map((body) => body.section.title);
+const finished = () => waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.done));
+
+async function toBuild(api: FakeFetch, text = TEXT) {
+  const ended = vi.fn();
+  render(<BuildPanel handOver={{ environment: "dev", ids: buildIds(), off: false, schemeOf: () => undefined, onImport: () => undefined, download: () => undefined }} jobs={buildJobs(api.fetch)} onSessionEnded={ended} />);
+  fireEvent.change(screen.getByLabelText("Source specification"), { target: { files: [new File([text], "synth.txt")] } });
+  fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.make }));
+  const confirm = await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
+  return { ended, confirm: () => fireEvent.click(confirm) };
+}
+
+// Each section call waits for the test.
+function held() {
+  const calls = new Map<string, ReturnType<typeof deferred<Response>>>();
+  const api = specAct({
+    plan: () => planReply(PLAN),
+    section: ({ section: { title } }) => {
+      calls.set(title, deferred<Response>());
+      return calls.get(title)!.promise;
+    },
+  });
+  const end = (title: string, answer: Response = sectionReply(REPLIES[title])) => act(async () => calls.get(title)!.resolve(answer));
+  return { api, end };
+}
+
+it("shows what a section waits for in the plan, and how many calls run at one time", async () => {
+  const { api } = held();
+  await toBuild(api);
+  const pages = within(screen.getByRole("list", { name: "Pages of the plan" }));
+  expect(pages.getByText(new RegExp(`${HEATING}.*after.*${PENS}`))).toBeTruthy();
+  expect(screen.getByText(SPEC_PLAN_TEXT.calls(5, 3))).toBeTruthy();
+});
+
+it("runs 3 sections at one time, starts a section after its need, and says how far it is", async () => {
+  const { api, end } = held();
+  (await toBuild(api)).confirm();
+  await waitFor(() => expect(titles(api)).toEqual([OWNER, PENS, STAFF]));
+  await waitFor(() => expect(status()).toContain("Assist builds the sections: 0 of 5 complete, 3 at work."));
+  for (const title of [OWNER, PENS, STAFF]) expect(pill(title, "running")).toBeTruthy();
+  expect(section(HEATING).getByText(SECTION_NOTE_TEXT.after([PENS]))).toBeTruthy();
+  await end(STAFF);
+  await waitFor(() => expect(titles(api)).toEqual([OWNER, PENS, STAFF, FENCES]));
+  // The section did not need the staff, so its call does not have the question of it.
+  expect(JSON.stringify(api.bodies("build-page")[3]!.index)).not.toContain("Remark");
+  await waitFor(() => expect(status()).toContain("1 of 5 complete, 3 at work."));
+  await end(PENS);
+  await waitFor(() => expect(titles(api)).toHaveLength(5));
+  expect(JSON.stringify(api.bodies("build-page")[4]!.index)).toContain('"columns":["Size"]');
+  for (const title of [FENCES, HEATING, OWNER]) await end(title);
+  await finished();
+  expect(section(FENCES).getByText(SECTION_NOTE_TEXT.renamed("Remark about the fences", "Remark", "Remark2"))).toBeTruthy();
+});
+
+it("holds only the section that needs a failed one, says why, and goes on with both", async () => {
+  let works = false;
+  const api = specAct({ plan: () => planReply(PLAN), section: (body) => (body.section.title === PENS && !works ? modelFailure(3046) : good(body)) });
+  (await toBuild(api)).confirm();
+  await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.notComplete));
+  expect(pill(PENS, "failed")).toBeTruthy();
+  expect(pill(HEATING, "not-run")).toBeTruthy();
+  expect(section(HEATING).getByText(SECTION_NOTE_TEXT.needsFailed([PENS]))).toBeTruthy();
+  for (const title of [OWNER, STAFF, FENCES]) expect(pill(title, "built")).toBeTruthy();
+  works = true;
+  press(SPEC_BUILD_TEXT.goOn);
+  await finished();
+  expect(titles(api).slice(-2)).toEqual([PENS, HEATING]);
+  expect(pill(HEATING, "built")).toBeTruthy();
+});
+
+it("goes on with the waiting section after Run again of the failed one", async () => {
+  let works = false;
+  const api = specAct({ plan: () => planReply(PLAN), section: (body) => (body.section.title === PENS && !works ? modelFailure() : good(body)) });
+  (await toBuild(api)).confirm();
+  await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.notComplete));
+  works = true;
+  press(`${SPEC_BUILD_TEXT.runAgain}: ${PENS}`);
+  await finished();
+  expect(titles(api)).toHaveLength(6);
+  expect(pill(HEATING, "built")).toBeTruthy();
+});
+
+it("stops each call at the press of Stop, keeps the results, and goes on with the others", async () => {
+  const { api, end } = held();
+  (await toBuild(api)).confirm();
+  await waitFor(() => expect(titles(api)).toHaveLength(3));
+  await end(OWNER);
+  await waitFor(() => expect(titles(api)).toHaveLength(4));
+  press(SPEC_BUILD_TEXT.stop);
+  const calls = api.calls.filter(({ init }) => String(init.body).includes("build-page"));
+  expect(calls.slice(1).every(({ init }) => init.signal?.aborted)).toBe(true);
+  await end(PENS);
+  expect(pill(OWNER, "built")).toBeTruthy();
+  for (const title of [PENS, STAFF, FENCES]) expect(pill(title, "not-run")).toBeTruthy();
+  press(SPEC_BUILD_TEXT.goOn);
+  await waitFor(() => expect(titles(api).slice(4)).toEqual([PENS, STAFF, FENCES]));
+});
+
+it("ends the session one time on a 401 of more calls, and starts no other call", async () => {
+  const { api, end } = held();
+  const { ended, confirm } = await toBuild(api);
+  confirm();
+  await waitFor(() => expect(titles(api)).toHaveLength(3));
+  for (const title of [OWNER, PENS, STAFF]) await end(title, json(401, { error: "unauthorized" }));
+  await waitFor(() => expect(ended).toHaveBeenCalledTimes(1));
+  expect(titles(api)).toHaveLength(3);
+});
+
+it("stops after 3 failed calls in a row, and Go on makes the calls that are left", async () => {
+  const api = specAct({ plan: () => planReply(PLAN), section: () => modelFailure() });
+  (await toBuild(api)).confirm();
+  await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.stoppedByFailures));
+  expect(titles(api).length).toBeLessThan(5);
+  expect(screen.getByRole("button", { name: SPEC_BUILD_TEXT.goOn })).toBeTruthy();
+});
+
+it("builds one section after the other when the needs of the plan are not usable", async () => {
+  const wait = deferred<Response>();
+  const api = specAct({ plan: () => planReply({ ...PLAN, needs: { ...PLAN.needs, "section-2": ["section-3"] } }), section: () => wait.promise });
+  await toBuild(api).then(({ confirm }) => {
+    expect(screen.getByText(SPEC_PLAN_TEXT.calls(5, 1))).toBeTruthy();
+    confirm();
+  });
+  await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.building(1, 5, OWNER)));
+  expect(titles(api)).toEqual([OWNER]);
+});
