@@ -36,7 +36,7 @@ const READS: ChatReads = {
 };
 
 const good = <T>(data: T) => ({ ok: true, data }) as const;
-const SIDE = { side: EVIL, rulesThatTheOtherSideDoesNotHave: 1, ofThese: { similarRuleDiffers: { rules: 0 }, noSimilarRule: 1 }, equalRules: 0 };
+const SIDE = { side: EVIL, rulesThatTheOtherSideDoesNotHave: 1, ofThese: { similarRuleDiffers: { rules: 0 }, notPaired: 1 }, equalRules: 0 };
 const COMPARED = { title: EVIL, counts: { sides: [SIDE, SIDE] }, notes: [EVIL], rows: [{ group: EVIL, side: EVIL, status: EVIL, recordType: EVIL, ruleIds: [ID], differs: [EVIL] }] };
 
 // The views of the page, with a record of what each one got.

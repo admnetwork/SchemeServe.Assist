@@ -47,7 +47,7 @@ describe("the made-up scheme", () => {
     expect(dataOf((await run("show_insurer_change", { mode: "add", insurer: 41, newInsurer: 42 })).text)).toMatchObject({ counts: { rulesThatTheNewInsurerDoesNotHave: 368 } });
     // Three rules are in this scheme only, and no rule is similar.
     expect(dataOf((await run("compare_schemes", { schemeId: 40066 })).text)).toMatchObject({
-      counts: { sides: [{ side: "Synthetic commercial", rulesThatTheOtherSideDoesNotHave: 3, ofThese: { similarRuleDiffers: { rules: 0 }, noSimilarRule: 3 }, equalRules: 365 }, { side: "scheme 40066", rulesThatTheOtherSideDoesNotHave: 0, equalRules: 365 }] },
+      counts: { sides: [{ side: "Synthetic commercial", rulesThatTheOtherSideDoesNotHave: 3, ofThese: { similarRuleDiffers: { rules: 0 }, notPaired: 3 }, equalRules: 365 }, { side: "scheme 40066", rulesThatTheOtherSideDoesNotHave: 0, equalRules: 365 }] },
       rows: [{ ruleIds: [6_003] }, { ruleIds: [6_009] }, { ruleIds: [6_021] }],
     });
     expect((await run("show_rules", { text: "thatch" })).line).toContain("254 of 1013");
@@ -58,7 +58,7 @@ describe("the made-up scheme", () => {
     const { counts, rows } = dataOf<{ counts: unknown; rows: unknown[] }>(text);
     expect(rows.length).toBeLessThan(368);
     // The rules of the two insurers test different roofs, so each similar rule has another condition.
-    const lacks = { rulesThatTheOtherSideDoesNotHave: 368, ofThese: { similarRuleDiffers: { rules: 368, conditionOnly: 0, actionOnly: 0, conditionAndAction: 368 }, noSimilarRule: 0 }, equalRules: 0 };
+    const lacks = { rulesThatTheOtherSideDoesNotHave: 368, ofThese: { similarRuleDiffers: { rules: 368, conditionOnly: 0, actionOnly: 0, conditionAndAction: 368 }, notPaired: 0 }, equalRules: 0 };
     expect(counts).toEqual({ sides: [{ side: "Synthetic Mutual", ...lacks }, { side: "Example Re", ...lacks }] });
     expect(text).not.toMatch(/\bonly under\b|in a value/i);
     expect(pairFacts("Synthetic Mutual", "Example Re")).toMatch(/368 rules of Synthetic Mutual that are on test Slate, Thatched\. .*368 rules of Example Re that are on test Flat, Tile\. .*0 of them/);

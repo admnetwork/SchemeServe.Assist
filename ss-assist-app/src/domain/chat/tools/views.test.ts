@@ -11,13 +11,13 @@ const FILTERS = { text: "roof", groupBy: "status", show: "both", insurer: 41, re
 const SHOWN: RulesShown = { total: 240, read: 239, shown: 12, filters: FILTERS, choices: CHOICES };
 const ROWS = [
   { group: "Similar, not equal", status: "Quotation", recordType: "All", ruleIds: [101, 201], differs: ["Condition"] },
-  { group: "No similar rule", side: "Synthetic Mutual", status: "Quotation", recordType: "All", ruleIds: [102] },
+  { group: "Not paired", side: "Synthetic Mutual", status: "Quotation", recordType: "All", ruleIds: [102] },
 ];
 const SIMILAR = { similarRuleDiffers: { rules: 1, conditionOnly: 1, actionOnly: 0, conditionAndAction: 0 } };
 const COUNTS = {
   sides: [
-    { side: "Synthetic Mutual", rulesThatTheOtherSideDoesNotHave: 2, ofThese: { ...SIMILAR, noSimilarRule: 1 }, equalRules: 1 },
-    { side: "Example Re", rulesThatTheOtherSideDoesNotHave: 1, ofThese: { ...SIMILAR, noSimilarRule: 0 }, equalRules: 1 },
+    { side: "Synthetic Mutual", rulesThatTheOtherSideDoesNotHave: 2, ofThese: { ...SIMILAR, notPaired: 1 }, equalRules: 1 },
+    { side: "Example Re", rulesThatTheOtherSideDoesNotHave: 1, ofThese: { ...SIMILAR, notPaired: 0 }, equalRules: 1 },
   ],
 } as const;
 const COMPARED: RulesShown = { total: 240, read: 240, choices: CHOICES, comparison: { title: "Compare A and B", counts: COUNTS, notes: ["Made-up note."], rows: ROWS } };
@@ -152,9 +152,40 @@ describe("the comparisons of rules", () => {
     expect(noteOf(text).includes("read_rules counts")).toBe(name === "compare_insurers");
   });
 
+  const ADD_COUNTS = { rulesThatTheNewInsurerDoesNotHave: 2, ofThese: { similarRuleDiffers: { rules: 1 }, notPaired: 1 } };
+  const EACH = [["compare_insurers", { left: 41, right: 42 }, COUNTS], ["compare_schemes", { schemeId: 40066 }, COUNTS], ["show_insurer_change", { mode: "add", insurer: 41, newInsurer: 42 }, ADD_COUNTS]] as const;
+  const noteFor = async ([name, args, counts]: (typeof EACH)[number]) => noteOf((await compared(name, args, { ...COMPARED.comparison!, counts })).text);
+
+  it("says what a pair is, and which id is of which side", async () => {
+    for (const each of EACH) {
+      const note = await noteFor(each);
+      expect(note).toContain("Each rule is in one pair at most. A rule that is not paired can also look at the same questions as a rule of the other side.");
+      expect(note).toContain(each[0] === "show_insurer_change" ? "The second id is of the new insurer." : "The first id is of the first side in counts.");
+      expect(note).not.toMatch(/no similar/i);
+    }
+  });
+
+  it("says which rules the list of a new insurer leaves out", async () => {
+    const LEAVES_OUT = 'The list leaves out a rule that has an equal rule under the new insurer or for "Any insurer". It reads only the rules that are on, so the new insurer can have an equal rule that is off.';
+    const [insurers, schemes, add] = await Promise.all(EACH.map(noteFor));
+    expect(add).toContain(LEAVES_OUT);
+    expect(add).not.toContain("notes says which rules it left out");
+    for (const note of [insurers, schemes]) {
+      expect(note).toContain("notes says which rules it left out");
+      expect(note).not.toContain("The list leaves out a rule");
+    }
+  });
+
+  it("says for two insurers that an equal rule for any insurer can cover a missing rule", async () => {
+    const [insurers, schemes, add] = await Promise.all(EACH.map(noteFor));
+    const COVERS = 'An equal rule for "Any insurer" can cover a rule that counts gives as missing on the other side.';
+    expect(insurers).toContain(COVERS);
+    for (const note of [schemes, add]) expect(note).not.toContain(COVERS);
+  });
+
   it("says nothing of a similar rule for a run-off, which compares no rules", async () => {
     const { text } = await compared("show_insurer_change", { mode: "run-off", insurer: 41 }, { title: "T", counts: { rulesThatTheRunOffTouches: 3 }, notes: [], rows: [] });
-    expect(noteOf(text)).not.toMatch(/similar/);
+    expect(noteOf(text)).not.toMatch(/similar|pair/);
   });
 
   it("gives a long comparison in pages, and says how many rows it holds", async () => {
