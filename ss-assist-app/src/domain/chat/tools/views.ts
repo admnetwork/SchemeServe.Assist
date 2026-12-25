@@ -7,7 +7,7 @@ import { GROUP_BY_VALUES, SHOW_VALUES, type Show } from "../../rules/filter";
 import { parseViewRequest, RULE_CHECK_IDS, type FilterRequest, type RuleCheckId } from "../../rules/view-request";
 import { pageFrom } from "../index-text";
 import { sourceText } from "../source-text";
-import { PANELS, readArgs, wholeNumber, type ChatPorts, type ChatState, type ChatTool, type ListShown, type Panel, type ParsedArgs, type RulesActionRequest, type RulesShown, type Shown, type ToolResult } from "../tool";
+import { PANELS, readArgs, wholeNumber, type ChatPorts, type ChatState, type ChatTool, type ComparisonCounts, type ListShown, type Panel, type ParsedArgs, type RulesActionRequest, type RulesShown, type Shown, type ToolResult } from "../tool";
 import { CHECK_AFTER_ADD, failed, FROM_SCHEMA, idSchema, MAX_ID, needsScheme, onOpenScheme, optionalNumber, pastEnd, readLine, refused } from "./common";
 import { ANY_INSURER_NOTE, NO_RULES } from "./rules";
 
@@ -161,9 +161,20 @@ function idArgs<Key extends string>(value: unknown, keys: readonly Key[], also: 
 
 type ComparisonArgs = Readonly<{ request: RulesActionRequest; from: number }>;
 
-const COMPARISON_NOTE = `${EDITABLE} The comparison changes nothing on the scheme. counts is about the rules that the comparison read, also on other pages. notes says which rules it left out. A row does not have the values. Read a rule by its id before you say what it does.`;
+const COMPARISON_NOTE = `${EDITABLE} The comparison changes nothing on the scheme. counts is about the rules that the comparison read, also on other pages. A row does not have the values. Read a rule by its id before you say what it does.`;
+const LEFT_OUT = "notes says which rules it left out.";
+// See insurerChange in domain/rules/insurer-change.ts (readings INSURER_ADD and COMPARE_READS_ON_RULES).
+const ADD_LEAVES_OUT = 'The list leaves out a rule that has an equal rule under the new insurer or for "Any insurer". It reads only the rules that are on, so the new insurer can have an equal rule that is off.';
+
 // The pairs come from pairRules in domain/rules/compare.ts (reading RULE_PAIR).
-const SIMILAR_NOTE = "A row with two ids has two similar rules. A similar rule looks at the same questions and has the same types of action. With another condition or action, it is not the same rule.";
+const pairsNote = (whichId: string): string =>
+  `A row with two ids has two similar rules: they look at the same questions and have the same types of action, but they are not the same rule. ${whichId} Each rule is in one pair at most. A rule that is not paired can also look at the same questions as a rule of the other side.`;
+
+function countsNote(counts: ComparisonCounts): string {
+  if ("rulesThatTheRunOffTouches" in counts) return LEFT_OUT;
+  if ("rulesThatTheNewInsurerDoesNotHave" in counts) return `${ADD_LEAVES_OUT} ${pairsNote("The second id is of the new insurer.")}`;
+  return `${LEFT_OUT} ${pairsNote("The first id is of the first side in counts.")}`;
+}
 
 function comparisonResult(shown: Shown<RulesShown>, from: number, { environment, scheme }: ChatState, note: string): ToolResult {
   return shownResult(shown, ({ comparison }) => {
@@ -173,13 +184,18 @@ function comparisonResult(shown: Shown<RulesShown>, from: number, { environment,
     if (!page) return pastEnd(rows.length);
     return {
       state: "done",
-      text: sourceText({ source: RULES_SOURCE, environment, scheme, note: `Rows: ${page.note} ${COMPARISON_NOTE}${"rulesThatTheRunOffTouches" in counts ? "" : ` ${SIMILAR_NOTE}`}${note}`, data: { title, counts, notes, rows: page.items } }),
+      text: sourceText({ source: RULES_SOURCE, environment, scheme, note: `Rows: ${page.note} ${COMPARISON_NOTE} ${countsNote(counts)}${note}`, data: { title, counts, notes, rows: page.items } }),
       line: `Compared the rules. ${readLine(page, "row")}`,
     };
   });
 }
 
-const comparisonRun = onOpenScheme(NOT_OPENED, async ({ request, from }: ComparisonArgs, state, { views }) => comparisonResult(await views.showRules(request), from, state, `${request.kind === "compare-insurers" ? " read_rules counts what the rules of each insurer test." : ""} The rows do not have the rules for "Any insurer". ${ANY_INSURER_NOTE}`));
+const comparisonRun = onOpenScheme(NOT_OPENED, async ({ request, from }: ComparisonArgs, state, { views }) => {
+  const isCompare = request.kind === "compare-insurers";
+  const tests = isCompare ? " read_rules counts what the rules of each insurer test." : "";
+  const covers = isCompare ? ' An equal rule for "Any insurer" can cover a rule that counts gives as missing on the other side.' : "";
+  return comparisonResult(await views.showRules(request), from, state, `${tests} The rows do not have the rules for "Any insurer". ${ANY_INSURER_NOTE}${covers}`);
+});
 
 // from is one of the numbers of idArgs, but the person need not give it.
 function fromOf(fields: Record<string, unknown>, issues: ParseIssue[]): number {

@@ -136,20 +136,20 @@ function comparisonCounts({ kind, equalCounts, sideNames, pairs, lists }: RulesC
   if (kind === "run-off") return { rulesThatTheRunOffTouches: listed };
   if (kind === "add") {
     const similar = lists.flatMap(({ statuses }) => statuses.flatMap(({ lines }) => lines)).filter(({ similarRuleId }) => similarRuleId !== undefined).length;
-    return { rulesThatTheNewInsurerDoesNotHave: listed, ofThese: { similarRuleDiffers: { rules: similar }, noSimilarRule: listed - similar } };
+    return { rulesThatTheNewInsurerDoesNotHave: listed, ofThese: { similarRuleDiffers: { rules: similar }, notPaired: listed - similar } };
   }
   const similarRuleDiffers = similarCounts(pairs);
   // The lists are in the order of the sides.
   const sides = (sideNames ?? []).map((side, at) => {
-    const noSimilarRule = lists[at]?.count ?? 0;
-    return { side, rulesThatTheOtherSideDoesNotHave: pairs.length + noSimilarRule, ofThese: { similarRuleDiffers, noSimilarRule }, equalRules: equalCounts?.[at] ?? 0 };
+    const notPaired = lists[at]?.count ?? 0;
+    return { side, rulesThatTheOtherSideDoesNotHave: pairs.length + notPaired, ofThese: { similarRuleDiffers, notPaired }, equalRules: equalCounts?.[at] ?? 0 };
   });
   return { sides };
 }
 
 // Each row has the group, so the texts are short.
 const SIMILAR_GROUP = "Similar, not equal";
-const LIST_GROUP = { compare: "No similar rule", "run-off": "Touched by the run-off", add: "No similar rule" } as const;
+const LIST_GROUP = { compare: "Not paired", "run-off": "Touched by the run-off", add: "Not paired" } as const;
 
 // A comparison of the page for the model: the counts, and rows of ids. The words of a rule stay in the page: read_rules gives a rule, with
 // its secrets held back. The names of the groups are not those of the page (see ComparisonCounts).

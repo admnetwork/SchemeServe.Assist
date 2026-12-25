@@ -93,7 +93,8 @@ export type Shown<T> = Readonly<{ ok: true; data: T }> | Readonly<{ ok: false; r
 export type ComparedRule = Readonly<{ group: string; side?: string; status: string | null; recordType: string | null; ruleIds: readonly number[]; differs?: readonly string[] }>;
 // The parts of the rules that the other side does not have. A similar rule looks at the same questions, with the same types of action, and
 // differs in a value (reading RULE_PAIR). The split by the part that differs is absent for an insurer change, which does not give it.
-type LacksParts = Readonly<{ similarRuleDiffers: Readonly<{ rules: number; conditionOnly?: number; actionOnly?: number; conditionAndAction?: number; other?: number }>; noSimilarRule: number }>;
+// notPaired is not "no similar rule": pairRules puts each rule in one pair at most, so one rule can be similar to several.
+type LacksParts = Readonly<{ similarRuleDiffers: Readonly<{ rules: number; conditionOnly?: number; actionOnly?: number; conditionAndAction?: number; other?: number }>; notPaired: number }>;
 // The words of the page, "Only under X: 0", read as "X has no rule of its own". So the model gets one main count, and then its parts.
 export type ComparisonCounts =
   | Readonly<{ sides: readonly Readonly<{ side: string; rulesThatTheOtherSideDoesNotHave: number; ofThese: LacksParts; equalRules: number }>[] }>
