@@ -38,6 +38,7 @@ export const SUGGEST_TEXT = {
   old: "The results below are from before the last change of the build.",
   now: "Look for missing questions now",
   again: "Try again to find missing questions",
+  check: "Another section can change a rule. Check the specification when you are not sure.",
   from: (section: string) => `From the specification, section "${section}":`,
   whole: "the whole section",
   accept: "Accept",
@@ -137,6 +138,7 @@ export function SpecSuggestions({ suggest = NO_CALL, built, isPart, suggested, s
       {suggestions.length > 0 && (
         <>
           <p className="compare__note">{isPart ? SUGGEST_TEXT.leadOpen : SUGGEST_TEXT.lead}</p>
+          <p className="compare__note">{SUGGEST_TEXT.check}</p>
           <ul className="mapping-list" aria-labelledby={id}>
             {suggestions.map((one) => {
               const isAccepted = accepted.includes(one.id);

@@ -5,9 +5,10 @@ import { headingText, type SpecSection } from "./spec-sections";
 // it has no list of words for that. It always shows the same places:
 // - the whole paragraph, or the whole row or item. A row has the header and the filled cells above it. An item has its
 //   parents, the items under it, and its introduction
-// - the title of the section and its first paragraph
+// - the title of the section and all of a short section. A long one gives its first paragraph, and the one before the quote
 // - each title that the section is under, with the text between that title and the next one. A long text gives its first
-//   and its last paragraph
+//   and its last paragraph, and a long paragraph gives its start and its end
+// - the end of the section before, when it can be a title: a line with no full stop, or a bold title with its text
 // - a line with a colon, or a bold line, that is the last one before a title, because it introduces what is under the title.
 // GAP is at each place where text is left out, so the person sees that there is more to read. whole() gives all of it.
 
@@ -162,7 +163,7 @@ function markedText(text: string, parts: ReturnType<typeof partsOf>, quote: Plac
   return { text: texts.join("\n"), mark: { start: quote.start + shift, end: quote.end + shift } };
 }
 
-// A longer text above a section gives only its first and its last paragraph.
+// A longer text gives only a part of it.
 const MAX_ABOVE_CHARS = 600;
 
 const NUMBER = /^(\d{1,3}(?:\.\d{1,3})*)\.?\s/;
@@ -195,7 +196,7 @@ export type SpecOutline = {
   // The text around a quote, and all the text of its section, of what the section is under, and of what is under it.
   around: (quote: Place) => Marked;
   whole: (quote: Place) => Marked;
-  // The titles and the texts above a section, without its own title.
+  // The titles above a section, each with its text, and the lines that introduce the section. Its own title is not here.
   above: (section: number) => string[];
   // The text that a piece of a section needs before it, when the piece starts at a place of cutsIn.
   before: (at: number) => string;
@@ -236,7 +237,7 @@ export function specOutline(sections: readonly SpecSection[]): SpecOutline {
         level = Math.min(level, node.level);
       }
       const last = node.blocks.at(-1);
-      const isIntro = last === undefined ? node.title !== null && !node.isSection && node.level === BOLD_LEVEL : last.kind !== "row" && endsWithColon(all, last);
+      const isIntro = last === undefined ? isBold(node) : last.kind !== "row" && endsWithColon(all, last);
       if (isIntro && next === depth && next < introDepth) {
         introDepth = next;
         found.intros.push(node);
@@ -246,13 +247,34 @@ export function specOutline(sections: readonly SpecSection[]): SpecOutline {
     return found;
   };
 
-  const lastPlaces = ({ blocks, title }: Node): Place[] => (blocks.length === 0 ? [title!] : [...leadsOf(all, blocks, blocks.length - 1), blocks.at(-1)!]);
+  const isBold = ({ title, isSection, level }: Node) => title !== null && !isSection && level === BOLD_LEVEL;
+  // A long paragraph gives only its start and its end. The paragraph of the quote always stays whole.
+  const cut = ({ start, end }: Place): Place[] => {
+    if (end - start <= MAX_ABOVE_CHARS || all[start] === "|") return [{ start, end }];
+    const half = MAX_ABOVE_CHARS / 2;
+    const [head, tail] = [all.lastIndexOf(" ", start + half), all.indexOf(" ", end - half) + 1];
+    return [{ start, end: head > start ? head : start + half }, { start: tail > 0 && tail < end ? tail : end - half, end }];
+  };
+  const lastPlaces = ({ blocks, title }: Node): Place[] => (blocks.length === 0 ? [title!] : [...leadsOf(all, blocks, blocks.length - 1), blocks.at(-1)!].flatMap(cut));
   const titlePlaces = ({ title }: Node): Place[] => (title === null ? [] : [title]);
-  const firstPlaces = ({ blocks }: Node): Place[] => blocks.filter(({ kind }) => kind === "text").slice(0, 1);
+  const firstPlaces = ({ blocks }: Node): Place[] => blocks.filter(({ kind }) => kind === "text").slice(0, 1).flatMap(cut);
   const parentPlaces = (node: Node): Place[] => [...titlePlaces(node), ...(node.end - node.start <= MAX_ABOVE_CHARS ? node.blocks : [...firstPlaces(node), ...lastPlaces(node)])];
-  const placesAbove = (index: number): Place[] => {
+
+  // The end of the section before a section, when it can be a title of the section: a bold title with its text, or one line
+  // with no full stop at its end. The last item of a list is not a title.
+  const endBefore = ({ section }: Node): [Node, Place[]][] => {
+    const node = nodes.filter((one) => one.section < section).at(-1);
+    if (node === undefined) return [];
+    if (isBold(node)) return [[node, parentPlaces(node)]];
+    const [before, last] = [node.blocks.at(-2), node.blocks.at(-1)];
+    const isLine = last !== undefined && (last.kind === "text" || (last.kind === "item" && before?.kind !== "item")) && !/\n|\.["'”’)\]*_]*$/.test(sliceOf(all, last));
+    return isLine ? [[node, cut(last)]] : [];
+  };
+  // The nodes above a node, in order, each with its places.
+  const placesAbove = (index: number): [Node, Place[]][] => {
     const { parents, intros } = aboveNode(index);
-    return [...parents.flatMap(parentPlaces), ...intros.flatMap(lastPlaces)];
+    const found: [Node, Place[]][] = [...parents.map((node): [Node, Place[]] => [node, parentPlaces(node)]), ...intros.map((node): [Node, Place[]] => [node, lastPlaces(node)]), ...[nodes[index]!, ...parents.filter(({ isSection }) => isSection)].flatMap(endBefore)];
+    return [...new Set(found.map(([node]) => node))].sort((a, b) => a.start - b.start).map((node) => [node, found.filter(([one]) => one === node).flatMap(([, places]) => places)]);
   };
   const startOf = (places: readonly Place[]) => nodes[nodeAt(Math.min(...places.map(({ start }) => start)))]!.start;
 
@@ -286,20 +308,25 @@ export function specOutline(sections: readonly SpecSection[]): SpecOutline {
     around: (quote) => {
       const [index, final] = [nodeAt(quote.start), nodeAt(quote.end - 1)];
       const node = nodes[index]!;
-      const places = [...placesAbove(index), ...titlePlaces(node), ...firstPlaces(node), ...ownPlaces(quote, index, final)];
+      const own = ownPlaces(quote, index, final);
+      const start = Math.min(...own.map((place) => place.start));
+      const section = nodes.filter((one) => one.section === node.section);
+      const isShort = sections[node.section]!.text.length <= MAX_ABOVE_CHARS;
+      // In a long section, the paragraph before the shown part can be its introduction.
+      const near = isShort ? section.flatMap((one) => [...titlePlaces(one), ...one.blocks]) : [...titlePlaces(node), ...firstPlaces(node), ...node.blocks.filter(({ end }) => end <= start).slice(-1).flatMap(cut)];
+      const places = [...placesAbove(index).flatMap(([, list]) => list), ...near, ...own];
       return markedText(all, partsOf(all, places, startOf(places), Math.max(endUnder(index), endUnder(final))), quote);
     },
     whole: (quote) => {
       const [index, final] = [nodeAt(quote.start), nodeAt(quote.end - 1)];
       const first = nodes.findIndex(({ section }) => section === nodes[index]!.section);
       const { parents, intros } = aboveNode(index);
-      const places = [...parents, ...intros, { start: nodes[first]!.start, end: Math.max(endUnder(index), endUnder(final)) }].map(({ start, end }) => ({ start, end }));
+      const places = [...parents, ...intros, ...placesAbove(index).flatMap(([, list]) => list), { start: nodes[first]!.start, end: Math.max(endUnder(index), endUnder(final)) }].map(({ start, end }) => ({ start, end }));
       return markedText(all, partsOf(all, places, startOf(places), 0), quote);
     },
     above: (section) => {
       const index = nodes.findIndex((node) => node.section === section);
-      const places = index === -1 ? [] : placesAbove(index);
-      return places.length === 0 ? [] : textsOf(all, partsOf(all, places, startOf(places), nodes[index]!.start));
+      return index === -1 ? [] : placesAbove(index).map(([node, places]) => textsOf(all, partsOf(all, places, Math.min(...places.map(({ start }) => start)), node.end)).join("\n"));
     },
     before: (at) => {
       const index = nodeAt(at);
@@ -311,11 +338,9 @@ export function specOutline(sections: readonly SpecSection[]): SpecOutline {
         return isRuleLine(all, next) ? { start: place.start, end: next!.end } : place;
       };
       const leads = block === -1 ? [] : leadsOf(all, node.blocks, block).map(withRuleLine);
-      // A very long paragraph gives only its first line, because the piece can be a part of it.
-      const short = ({ start, end }: Place): Place => ({ start, end: end - start <= MAX_ABOVE_CHARS ? end : Math.min(end, (all.indexOf("\n", start) + 1 || end + 1) - 1) });
       // The piece has the title of its section.
       const title = sectionOf(node)?.title;
-      const places = [...inSection.flatMap(parentPlaces), ...titlePlaces(node), ...firstPlaces(node), ...leads].filter((place) => place !== title && place.start < at).map(short);
+      const places = [...inSection.flatMap(parentPlaces), ...titlePlaces(node), ...firstPlaces(node), ...leads.flatMap(cut)].filter((place) => place !== title && place.start < at).map(({ start, end }) => ({ start, end: Math.min(end, at) }));
       return places.length === 0 ? "" : `${textsOf(all, partsOf(all, places, Math.max(startOf(places), title?.end ?? 0), at)).join("\n")}\n`;
     },
   };
