@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { addTable, item } from "../../../test/spec-build";
-import { kennel, list, q, sectionsOf } from "../../../test/spec-kennel";
+import { kennel, list, q, sectionsOf, when } from "../../../test/spec-kennel";
 import { MULTI_ROW_TYPES } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import { newColumnTypes } from "../change/one-change";
-import { checksOf } from "./spec-build";
+import { checksOf, conditionRecords } from "./spec-build";
 import { specSections } from "./spec-sections";
 import { MAX_OPTION_CHARS } from "./spec-texts";
 import { specParts } from "./spec-suggest-parts";
@@ -261,6 +261,22 @@ describe("withAccepted", () => {
     const { added } = withAccepted(named, own);
     expect(added.map(({ name }) => name.toLowerCase())).not.toContain("vaccines");
     expect(added).toHaveLength(2);
+  });
+
+  // Core reads the first column whose full name ends with "_HeatedYN" for a trigger that tests HeatedYN (sameName in spec-conditions.ts).
+  it("gives a column a name that SchemeServe does not read as the question of a condition", () => {
+    const build = kennel({ operations: [q("HeatedYN", "Is it heated?", "YesNo"), q("Fuel", "Fuel"), addTable("PageKennel", "Pens", ["Size"])], conditions: [when("HeatedYN", ["Yes"], "Fuel")] });
+    const { suggestions: own } = checkSuggestions(reply([{ ...BITE, question: "Heated?", table: "Pens" }]), build.set, SECTIONS);
+    const { set, added } = withAccepted(build.set, own);
+    expect(added).toMatchObject([{ name: "Pens_HeatedYN2" }]);
+    expect(conditionRecords({ ...build, set })).toMatchObject([{ target: "Fuel", question: "HeatedYN", state: "built" }]);
+  });
+
+  it("gives a question a name that is not the end of the name of a column", () => {
+    const build = kennel({ operations: [addTable("PageKennel", "Pens", [], { columns: [item("HeatedYN", { controlType: "YesNo", text: "Is the pen warm" }), item("Fuel")] })], conditions: [when("Pens_HeatedYN", ["Yes"], "Pens_Fuel")] });
+    const { suggestions: own } = checkSuggestions(reply([{ ...COUNT, question: "Heated?", controlType: "YesNo" }]), build.set, SECTIONS);
+    const { added } = withAccepted(build.set, own);
+    expect(added).toMatchObject([{ name: "HeatedYN2" }]);
   });
 
   it("uses a page with near questions when the page of the suggestion is not in the set", () => {
