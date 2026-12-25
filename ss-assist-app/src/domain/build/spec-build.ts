@@ -101,10 +101,9 @@ export type SectionState =
   | { sectionId: string; state: "not-built"; reason: string; conditions?: AskedCondition[]; refused?: RefusedOption[]; joined?: JoinRecord[] }
   | { sectionId: string; state: "failed"; failure: SectionFailure };
 
-// text is the text of the question.
-// - renamed: the question got another system name. from is the name that the model gave.
-// - same: the section of sectionId already has this question, so it is in the build one time, with its name.
-export type JoinRecord = { kind: "renamed"; text: string; from: string; to: string } | { kind: "same"; text: string; name: string; sectionId: string };
+// The question got another system name. text is the text of the question, and from is the name that the model gave. alsoIn is the
+// section that has the name, when its question also has the same text.
+export type JoinRecord = { kind: "renamed"; text: string; from: string; to: string; alsoIn?: string };
 
 // question is the text of the question.
 export type RefusedOption = { question: string; option: string };
@@ -119,6 +118,9 @@ export type BuildOptions = {
   riskGroupsRead?: boolean;
   // The form names of the questions whose options the person gave (spec-given-options.ts). No section adds an option to them.
   given?: ReadonlySet<string>;
+  // The form names of the other sections that the section saw (spec-assemble.ts). A condition of the section can show only its own questions and
+  // these. With none, it can show each question that a section built.
+  seen?: ReadonlySet<string>;
 };
 
 const ONLY_REFUSED = "The section gives only answers for a list whose options you gave, so Assist did not use them.";
@@ -629,7 +631,7 @@ export function recordSection(build: SpecBuild, sectionId: string, outcome: Sect
   // A page with no question is not kept. The next section that builds adds the page.
   const applied = withoutEmptyPages(applyAll(build.set, buildsNothing(operations) ? [] : operations, sectionId, itemsAfter(build, sectionId)));
   if (applied.failed.length > 0) return fail({ kind: "not-applied", operations: applied.failed.map((one) => ({ ...one, index: places[one.index]! })) });
-  const asked = askedConditions(conditions, namesOf(applied.items), namesOf(build.pages.flatMap((page) => page.sections).flatMap(itemsOf)), applied.set);
+  const asked = askedConditions(conditions, namesOf(applied.items), options.seen ?? namesOf(build.pages.flatMap((page) => page.sections).flatMap(itemsOf)), applied.set);
   // A section with no change can still give the condition of an earlier question. It then changes the set, so it is built.
   if (applied.items.length === 0 && !asked.some(({ hasTarget }) => hasTarget)) {
     return withState({ sectionId, state: "not-built", reason: notBuilt ?? (asked.length > 0 ? CONDITION_REASON.section : ONLY_REFUSED), ...(asked.length === 0 ? {} : { conditions: asked }), ...refused });

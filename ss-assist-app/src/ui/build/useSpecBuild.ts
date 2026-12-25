@@ -28,11 +28,12 @@ import type { SpecReadResult } from "./spec-read";
 export type SpecSource = { file: string; read: Extract<SpecReadResult, { ok: true }> };
 
 // The calls in progress. "sections" is for sections at the same time, and running has the ids of the ones with a call.
+// waiting has the ids of the ones that had no call in this run yet.
 // "section" is for sections one after the other. n and of count the sections of this run, or the sections of the round of the correction.
 export type SpecWork =
   | { step: "plan"; startedAt: number }
   | { step: "section"; sectionId: string; n: number; of: number; startedAt: number }
-  | { step: "sections"; running: readonly string[]; startedAt: number }
+  | { step: "sections"; running: readonly string[]; waiting: readonly string[]; startedAt: number }
   | { step: "correct"; round: number; sectionId: string; n: number; of: number; startedAt: number }
   | { step: "suggest"; startedAt: number };
 
@@ -180,15 +181,16 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
       start(async (signal, change) => {
         const { plan, corrections: before, leftOut } = latest.current;
         const needs = plan === undefined ? null : planNeeds(plan);
-        let draft = latest.current.draft ?? startDraft(from, needs, { checklist, fault: APPLY_FAULT, given: new Set(before?.given.map(({ name }) => name)) });
+        let draft = latest.current.draft ?? startDraft(from, needs, { fault: APPLY_FAULT, given: new Set(before?.given.map(({ name }) => name)) });
         let isNew = again;
         let hasEnded = false;
         const running = new Set<string>();
+        const called = new Set<string>();
         const startedAt = Date.now();
         let n = 0;
         const isDone = (sectionId: string) => leftOut[sectionId] !== undefined || endedWell(draft, sectionId);
         const workOf = (sectionId: string): SpecWork =>
-          needs === null ? { step: "section", sectionId, n, of: sectionIds.length, startedAt: Date.now() } : { step: "sections", running: [...running], startedAt };
+          needs === null ? { step: "section", sectionId, n, of: sectionIds.length, startedAt: Date.now() } : { step: "sections", running: [...running], waiting: sectionIds.filter((id) => !called.has(id)), startedAt };
         // work is absent when no call is in progress. The next step then sets it.
         const show = (work?: SpecWork) => {
           const [now, build] = [draft, draftBuild(draft)];
@@ -201,6 +203,7 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
             // checkPlanCoverage accepted the plan, so each id is a section.
             if (section === undefined) return "next";
             running.add(sectionId);
+            called.add(sectionId);
             n += 1;
             show(workOf(sectionId));
             const { outcome, ended } = await sectionCall(send, signal, section, draft);
@@ -265,11 +268,14 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
   }, [buildSections]);
 
   const giveOptions = useCallback((name: string, question: string, options: readonly string[]): NotKept | null => {
-    const { corrections } = latest.current;
-    if (corrections === undefined || run.current !== null) return null;
-    const added = addOptions(corrections, name, options);
+    const { build, corrections } = latest.current;
+    if (build === undefined || corrections === undefined || run.current !== null) return null;
+    // After a stopped run, the build on the page can have sections that the correction does not have yet.
+    const isOld = corrections.build.set !== build.set;
+    const from = isOld ? startCorrected(build, corrections.checklist, corrections) : { ...corrections, build };
+    const added = addOptions(from, name, options);
     if ("notKept" in added) return added.notKept;
-    setState((old) => (old.corrections === corrections ? { ...old, draft: undefined, build: added.state.build, corrections: added.state, optionsAdded: { question, count: options.length } } : old));
+    setState((old) => (old.corrections === corrections && old.build === build ? { ...old, draft: undefined, build: added.state.build, corrections: added.state, optionsAdded: { question, count: options.length } } : old));
     return null;
   }, []);
 

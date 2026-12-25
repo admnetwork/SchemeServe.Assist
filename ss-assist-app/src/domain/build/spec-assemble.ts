@@ -1,11 +1,8 @@
 import { RESERVED_PAGE_IDS, type NewQuestion } from "../change/one-change";
-import { isMultiRow, parseControlType } from "../question-set/control-types";
 import { buildNameIndex } from "../question-set/names";
 import { isReservedName } from "../question-set/reserved-names";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { findSection, namesOf, recordSection, sectionPlace, specNameIndex, type BuildChange, type JoinRecord, type SectionFailure, type SectionOutcome, type SectionReply, type SectionState, type SpecBuild, type SpecNameIndex } from "./spec-build";
-import type { Checklist } from "./spec-checklist";
-import { isTextOf } from "./spec-compare";
 import { MAX_INDEX_NAME_CHARS } from "./spec-index";
 import { pageKey } from "./spec-plan";
 import { allNeeds, buildOrder, type SectionNeeds } from "./spec-schedule";
@@ -22,8 +19,9 @@ import { plainWords } from "./spec-texts";
 // - A new page of the plan is there one time. Each section of the page uses it, also when each reply adds it.
 // - The later question gets a free name, and each reference of the same reply follows it. A section that needs a renamed one
 //   saw the old name, so its references follow too (Names).
-// - The same question in both sections is there one time, with a report. It is the same one when the text, the type, and the
-//   answers are the same, and the specification does not ask it in both sections.
+// - A question that both sections ask is there two times. Code never joins the two, because it cannot know that they ask for the
+//   same thing, and a lost question is not visible. The record of the rename has alsoIn when the text is also the same.
+// - A condition can show only a question of its own section or of a section that it saw.
 //
 // When the needs of the plan are not usable, needs is null. The sections then run one after the other, and each one sees all
 // sections before it, as before Task 39. Each reply applies to the build in the order of arrival.
@@ -31,8 +29,6 @@ import { plainWords } from "./spec-texts";
 export type DraftOptions = {
   // The questions whose options the person gave (BuildOptions.given in spec-build.ts).
   given?: ReadonlySet<string>;
-  // The checklist of the specification. It tells if the specification asks a question in two sections.
-  checklist?: Checklist;
   // The failure of a section when the apply code has a fault. With none, the fault goes to the caller.
   fault?: SectionFailure;
 };
@@ -109,9 +105,9 @@ export function draftBuild(draft: SpecDraft): SpecBuild {
   return draft.needs === null ? draft.serial : assembled(draft, draft.order).build;
 }
 
-function recorded({ options: { given, fault } }: SpecDraft, build: SpecBuild, sectionId: string, outcome: SectionOutcome): SpecBuild {
+function recorded({ options: { given, fault } }: SpecDraft, build: SpecBuild, sectionId: string, outcome: SectionOutcome, seen?: ReadonlySet<string>): SpecBuild {
   try {
-    return recordSection(build, sectionId, outcome, given === undefined ? {} : { given });
+    return recordSection(build, sectionId, outcome, { ...(given === undefined ? {} : { given }), ...(seen === undefined ? {} : { seen }) });
   } catch (error) {
     if (fault === undefined) throw error;
     return recordSection(build, sectionId, { failure: fault });
@@ -208,7 +204,7 @@ function withSection(draft: SpecDraft, now: Assembled, sectionId: string, outcom
     if (draft.options.fault === undefined) throw error;
     return { ...now, build: recorded(draft, now.build, sectionId, { failure: draft.options.fault }) };
   }
-  const build = recorded(draft, now.build, sectionId, { reply: joined.reply });
+  const build = recorded(draft, now.build, sectionId, { reply: joined.reply }, joined.seen);
   const { state } = findSection(build, sectionId);
   const next = withJoins(state, joined);
   if (!isWell(next)) return { ...now, build: withState(build, next) };
@@ -232,9 +228,8 @@ function withJoins(state: SectionState, { places, records }: Joined): SectionSta
 }
 
 // names has the final name for each name that the reply picked, in lower case. places has, for each operation, its place in the reply of the model.
-type Joined = { reply: SectionReply; places: number[]; names: Map<string, string>; records: JoinRecord[] };
-
-const ONLY_SAME = "Each question of this section is already in the build, because another section asks it too.";
+// seen has the final names of the questions that the section saw.
+type Joined = { seen: ReadonlySet<string>; reply: SectionReply; places: number[]; names: Map<string, string>; records: JoinRecord[] };
 
 function fieldOf(set: QuestionSet, name: string): Question | TableColumn | undefined {
   const questions = set.questionPages.flatMap((page) => page.questions);
@@ -242,21 +237,25 @@ function fieldOf(set: QuestionSet, name: string): Question | TableColumn | undef
   return questions.find(({ formName }) => lower(formName ?? "") === key) ?? questions.flatMap((question) => question.columns.filter(({ formName }) => lower(`${question.formName ?? ""}_${formName ?? ""}`) === key))[0];
 }
 
-function isSameField(asked: NewQuestion, built: Question | TableColumn): boolean {
-  const answers = (options: readonly { value?: string | null }[] | null | undefined) => (options ?? []).map(({ value }) => plainWords(value ?? "")).sort().join("|");
-  const text = plainWords(asked.text);
-  return text !== "" && text === plainWords(built.text ?? "") && !isMultiRow(built.controlType) && parseControlType(asked.controlType) === parseControlType(built.controlType) && answers(asked.options) === answers(built.options);
+// A name that a reply picks. table is the picked name of the table of a column, or null.
+type Picked = { table: string | null; name: string };
+
+function pickedItems(operations: readonly BuildChange[]): Picked[] {
+  const columnsOf = (table: string, columns: readonly { formName: string }[]) => columns.map(({ formName }) => ({ table, name: formName }));
+  return operations.flatMap((operation) => {
+    if (operation.op === "add-question") return [{ table: null, name: operation.question.formName }];
+    if (operation.op === "add-table") return [{ table: null, name: operation.question.formName }, ...columnsOf(operation.question.formName, operation.question.columns)];
+    return operation.op === "add-columns" ? columnsOf(operation.formName, operation.columns) : [];
+  });
 }
 
-// The names that the operations of a reply pick, in lower case, so that a free name is not one of them.
-function pickedNames(operations: readonly BuildChange[]): Set<string> {
-  return new Set(
-    operations.flatMap((operation) => {
-      if (operation.op === "add-question") return [lower(operation.question.formName)];
-      if (operation.op === "add-table") return [operation.question.formName, ...operation.question.columns.map(({ formName }) => `${operation.question.formName}_${formName}`)].map(lower);
-      return operation.op === "add-columns" ? operation.columns.map(({ formName }) => lower(`${operation.formName}_${formName}`)) : [];
-    }),
-  );
+// A column that a section built or saw. name is its short name, and table and full are the final names.
+type ShortName = { name: string; table: string; full: string };
+
+// The full name of the one column with this short name, or undefined.
+function fullNameOf(columns: readonly ShortName[], name: string): string | undefined {
+  const found = columns.filter((column) => lower(column.name) === lower(name.trim()));
+  return found.length === 1 ? found[0]!.full : undefined;
 }
 
 // The reply of a section as it applies to the build of the sections before it in the order.
@@ -268,18 +267,19 @@ function joinReply(draft: SpecDraft, now: Assembled, sectionId: string, reply: S
   const names = new Map<string, string>();
   const records: JoinRecord[] = [];
   const taken = new Set([...buildNameIndex(set).entries, ...buildNameIndex(set).addedByCore].map(({ name }) => lower(name)));
-  const picked = pickedNames(reply.operations);
-  const free = (name: string, fullName = (one: string) => one) => freeName(name, (one) => [taken, picked].some((all) => all.has(lower(fullName(one)))) || isReservedName(fullName(one)));
+  const picked = pickedItems(reply.operations);
   // The final name of a name that the reply uses: its own one, or the one of a section that it saw.
   const finalOf = (name: string): string => {
     const own = names.get(lower(name));
     const origin = view.names.origins.get(lower(name));
     return own ?? (origin === undefined ? undefined : now.names.finals.get(origin)) ?? name;
   };
-  const asks = (id: string, text: string) => draft.options.checklist?.sections.find((section) => section.sectionId === id)?.items.some((item) => isTextOf(item, text)) === true;
+  // A free name is also not one of this reply. The table of a column can have a new name too.
+  const isPicked = (full: string) => picked.some(({ table, name }) => lower(table === null ? name : `${finalOf(table)}_${name}`) === lower(full));
+  const free = (name: string, fullName: (one: string) => string) => freeName(name, (one) => taken.has(lower(fullName(one))) || isPicked(fullName(one)) || isReservedName(fullName(one)));
 
-  // The name for a new question or column whose name another section has, or null for the same question. fullName gives the full name.
-  const nameFor = (field: NewQuestion, isTable: boolean, fullName = (one: string) => one, pickedName = field.formName): string | null => {
+  // The name for a new question or column. It is a free name when another section has the name. fullName gives the full name.
+  const nameFor = (field: NewQuestion, fullName = (one: string) => one, pickedName = field.formName): string => {
     const full = fullName(field.formName);
     // A second question of the reply with one name fails, as before.
     if (names.has(lower(pickedName))) return field.formName;
@@ -288,18 +288,11 @@ function joinReply(draft: SpecDraft, now: Assembled, sectionId: string, reply: S
       names.set(lower(pickedName), full);
       return field.formName;
     }
-    const built = fieldOf(set, full);
-    const owner = sectionOf(origin);
-    if (!isTable && built !== undefined && isSameField(field, built) && !(asks(owner, field.text) && asks(sectionId, field.text))) {
-      const name = now.names.finals.get(origin) ?? full;
-      names.set(lower(pickedName), name);
-      records.push({ kind: "same", text: field.text.trim(), name, sectionId: owner });
-      return null;
-    }
     const next = free(field.formName, fullName);
     taken.add(lower(fullName(next)));
     names.set(lower(pickedName), fullName(next));
-    records.push({ kind: "renamed", text: field.text.trim(), from: full, to: fullName(next) });
+    const isSameText = plainWords(field.text) !== "" && plainWords(field.text) === plainWords(fieldOf(set, full)?.text ?? "");
+    records.push({ kind: "renamed", text: field.text.trim(), from: full, to: fullName(next), ...(isSameText ? { alsoIn: sectionOf(origin) } : {}) });
     return next;
   };
 
@@ -348,24 +341,21 @@ function joinReply(draft: SpecDraft, now: Assembled, sectionId: string, reply: S
         break;
       }
       case "add-question": {
-        const formName = nameFor(operation.question, false);
-        if (formName !== null) push({ ...operation, page: pageOf(operation.page, place), question: { ...operation.question, formName } }, place);
+        const formName = nameFor(operation.question);
+        push({ ...operation, page: pageOf(operation.page, place), question: { ...operation.question, formName } }, place);
         break;
       }
       case "add-table": {
         const old = operation.question.formName;
-        const formName = nameFor(operation.question, true) ?? old;
+        const formName = nameFor(operation.question);
         for (const column of operation.question.columns) names.set(lower(`${old}_${column.formName}`), `${formName}_${column.formName}`);
         push({ ...operation, page: pageOf(operation.page, place), question: { ...operation.question, formName } }, place);
         break;
       }
       case "add-columns": {
         const table = finalOf(operation.formName);
-        const columns = operation.columns.flatMap((column) => {
-          const formName = nameFor(column, false, (one) => `${table}_${one}`, `${operation.formName}_${column.formName}`);
-          return formName === null ? [] : [{ ...column, formName }];
-        });
-        if (columns.length > 0 || operation.columns.length === 0) push({ ...operation, formName: table, columns }, place);
+        const columns = operation.columns.map((column) => ({ ...column, formName: nameFor(column, (one) => `${table}_${one}`, `${operation.formName}_${column.formName}`) }));
+        push({ ...operation, formName: table, columns }, place);
         break;
       }
       case "add-option": {
@@ -377,7 +367,26 @@ function joinReply(draft: SpecDraft, now: Assembled, sectionId: string, reply: S
       }
     }
   }
-  const conditions = reply.conditions?.map((condition) => ({ ...condition, show: condition.show.map(finalOf), question: finalOf(condition.question) }));
-  const isOnlySame = operations.length === 0 && reply.operations.some(({ op }) => op !== "add-page");
-  return { reply: { operations, ...(conditions === undefined ? {} : { conditions }), notBuilt: reply.notBuilt ?? (isOnlySame ? ONLY_SAME : null) }, places, names, records };
+
+  // The names in the conditions. The model can give the short name of a column (spec-conditions.ts), so code puts the full name in place of it. If not,
+  // the name could find a question of a section that this one did not see, or the column that has the short name now.
+  const seenFields = view.build.set.questionPages.flatMap((page) => page.questions);
+  const seenNames = new Set(buildNameIndex(view.build.set).entries.map(({ name }) => lower(name)));
+  const shortName = (table: string, name: string): ShortName => ({ name, table: finalOf(table), full: finalOf(`${table}_${name}`) });
+  const own = picked.flatMap(({ table, name }) => (table === null ? [] : [shortName(table, name)]));
+  const all = [...own, ...seenFields.flatMap(({ formName, columns }) => columns.map((column) => shortName(formName ?? "", column.formName ?? "")))];
+  const isKnown = (name: string) => names.has(lower(name)) || seenNames.has(lower(name));
+  const shown = (name: string) => (names.has(lower(name)) ? finalOf(name) : (fullNameOf(own, name) ?? (isKnown(name) ? finalOf(name) : (fullNameOf(all, name) ?? name))));
+  // A column in the table of a question that the condition shows comes first.
+  const controlling = (name: string, show: readonly string[]) => {
+    if (isKnown(name)) return finalOf(name);
+    const tables = new Set(all.filter(({ full }) => show.includes(full)).map(({ table }) => table));
+    return fullNameOf(all.filter(({ table }) => tables.has(table)), name) ?? fullNameOf(own, name) ?? name;
+  };
+  const conditions = reply.conditions?.map((condition) => {
+    const show = condition.show.map(shown);
+    return { ...condition, show, question: controlling(condition.question, show) };
+  });
+  const seen = new Set([...view.names.origins.values()].flatMap((origin) => now.names.finals.get(origin) ?? []));
+  return { reply: { operations, ...(conditions === undefined ? {} : { conditions }), notBuilt: reply.notBuilt }, places, names, records, seen };
 }

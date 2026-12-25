@@ -983,7 +983,7 @@ Nic decided this on 2026-12-24: "we need live progress for this", for the build 
 
 #### Task 39: Build sections at the same time
 
-Status: the code is complete on 2026-12-25, with offline tests only. The three E4 runs are open. The prompt of the plan call changed, so the E4 hash is new. The prompt of the section call did not change.
+Status: the code is complete on 2026-12-25, with offline tests only. The three E4 runs are open. The prompts of the plan call and the section call changed, so the E4 hash is new.
 
 The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. The mark of Nic is 15 minutes for all of it. The section calls run one after the other, although most sections do not need another one.
 
@@ -999,7 +999,9 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 **Notes from the build:**
 - `src/domain/build/spec-schedule.ts` checks the needs and starts the calls. `src/domain/build/spec-assemble.ts` gives each section its view and puts the replies together. The browser and E4 use both.
 - Code gives a new page its id before the first call. So two sections of one new page use the same page.
-- A question stays two times, with two system names, when the specification asks it in both sections. In each other case with the same text, type, and answers, the build has it one time. The row of the section says so.
+- Two sections that pick the same system name always give two questions. The later one gets a free name. When the text is also the same, the row of the section names the other section, and the person decides. Code never joins two questions, because a lost question is not visible.
+- A condition of a section can show only its own questions and those of the sections that it saw.
+- The section call does not add a question of its own for an answer that it cannot see. It names that answer in `notBuilt`.
 - The plan call sees only the titles of the sections. A real run must show that the plan names the need of the covers.
 - With the call times of the runs `stream1` to `stream3`, the sections would take 4.3 to 5.5 minutes, and not 8.8 to 9.3.
 
@@ -1032,9 +1034,14 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 
 ## Follow-ups after this slice
 
+From Task 39, for a section that uses a name of a section that it did not see:
+
+- A condition on such a name uses the question of the other section when the name is the same by chance.
+- New columns for such a table go there when the name is the same by chance. The same applies to a new question for such a page. If not, the section fails, and the sections that need it wait.
+
 From Tasks 34, 36, and 38:
 
-- A line that ends with a full stop directly before a section is not in the text of a rule, and no […] shows it. A footer line of a PDF can take the place of a title there.
+- A line that ends with a full stop directly before a section is not in the text of a rule. No […] shows it. A footer line of a PDF can take the place of a title there.
 - Rows of a table before a rule show with no header. One very long row shows in full.
 - The mark is at the first place when the same words are in the text two times.
 - Two suggestions for the same answer with different words get no note.

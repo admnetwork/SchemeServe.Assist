@@ -80,7 +80,7 @@ export function draftOf(plan: SpecPlan, lines: readonly E1Line[], input: E4Input
   return lines.reduce((draft, line) => {
     const sectionId = calls.get(line.caseId);
     return sectionId === undefined ? draft : withOutcome(draft, sectionId, outcomeOf(line));
-  }, startDraft(startBuild(input.base, plan.pages), planNeeds(plan), { checklist: specChecklist(input.sections) }));
+  }, startDraft(startBuild(input.base, plan.pages), planNeeds(plan)));
 }
 
 export const buildOf = (plan: SpecPlan, lines: readonly E1Line[], input: E4Input): SpecBuild => draftBuild(draftOf(plan, lines, input));
