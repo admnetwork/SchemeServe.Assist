@@ -681,6 +681,8 @@ The reviewer did not attack the before value of a proposal, or the scheme edit m
 
 **Changed (2026-12-25):** the chat said that Assist can add an insurer to a scheme. The page always blocks such a proposal. The switch in `src/domain/change/add-insurer-available.ts` now sets the page and each text of the chat.
 
+**Changed after a review (2026-12-25):** the log text could lead to a second write after a 4xx answer. Now it never says to try a write again. `src/client/session-log-next.test.ts` holds this with the lines of the real client. Several help topics now name their conditions.
+
 **Verification:**
 - [x] The tool tests pass.
 - [ ] The agent adds cases to E7 and runs only those cases. The cases are `assist-what-happened`, `assist-no-fault`, `assist-publish`, `assist-delete-case`, and `cannot-add-insurer`. No run on the real model yet.

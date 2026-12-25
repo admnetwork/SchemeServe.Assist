@@ -462,9 +462,14 @@ The chat can answer "What happened?" and "Can Assist do this?" from two sources:
 Rules of the self-knowledge (Task 22):
 
 - `read_session_log` gives the last 20 lines, the count of the rest, and the last 5 earlier errors. It gives no correlation id. The report has the ids.
-- Code decides what the person can do next, from the status and the error code. An unknown cause says that it is unknown. For a write with no clear answer, the text says to read the record again.
+- Code decides what the person can do next, from the status and the error code. An unknown cause says that it is unknown.
+- For each write that went out and failed, the text says that SchemeServe can have applied it. The person must read the record again before they press the button again. No status is an exception, because a 401 or another 4xx can come after the write landed. The text never says to try a write again.
+- After a failed validation check, the text says that each check stores a copy in SchemeServe. It does not ask for another check.
+- One call of the Assist server can have two lines. Only the last one gives the next act.
+- The earlier errors leave out usage records, pauses, stops, and steps that did not run.
 - `read_help` gives the list of the topics, or one topic. A topic says what it is, where it is on the page, and what only the person can do. The tools of a topic have their help text from the registry.
 - The two tools need no source, so they also work with each switch off. The log has no switch, because it holds no client data.
+- The help cannot see the state of the page. So a topic names each condition, and a comment in the code names the file that proves it.
 - The help does not give the build version. The report has it.
 
 "Report a problem" and "Give feedback" are tools and also buttons. Assist drafts a report with these parts:
