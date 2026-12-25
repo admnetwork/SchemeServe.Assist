@@ -16,7 +16,8 @@ import { ACT_ROUTE } from "../useLoop";
 // 3. map-submission: one call for each unit, at most UNIT_PARALLEL_LIMIT at one time. joinUnits joins the units. A unit
 //    that failed leaves its pages not covered. A unit call that failed with a kind of UNIT_RETRY_KINDS gets one more call
 //    after a wait (Task 9o, Nic, 2026-11-29). The model adapter does not retry. The extract-facts call gets no retry.
-// 4. choose-option: one Clef call for each misfit and gate that wants Clef. A long list gets no call.
+// 4. choose-option: one Clef call for each misfit and gate that wants Clef. A long list gets no call here.
+//    With "Use real data", its values go to the model with the full list (list-run.ts, slice 13 Task 49).
 // The submission, the facts, and the lookup rows stay in memory. Each act body goes to the Worker for one request.
 // Nothing here logs or stores a value.
 
@@ -109,7 +110,9 @@ export type MappingCall =
       firstFailure?: UnitFailure;
       repaired?: number;
     }
-  | { kind: "clef"; key: string; name: string; model: string; task: "choose-option"; durationMs: number };
+  | { kind: "clef"; key: string; name: string; model: string; task: "choose-option"; durationMs: number }
+  // One call with a full list (list-run.ts). values and options are counts.
+  | { kind: "list"; number: number; model: string; task: "match-options"; durationMs: number; values: number; options: number };
 
 export type MappingResult = {
   mapping: Mapping;

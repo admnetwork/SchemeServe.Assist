@@ -20,6 +20,9 @@ function readAll(chunks: Uint8Array[]): { texts: string[]; end: ChatStreamEnd | 
 
 const endOf = (text: string) => readAll([bytes(text)]).end;
 
+// The reader gives each call its own id (slice 13 Task 20).
+const OWN_ID: unknown = expect.stringMatching(/^call-[0-9a-f]{32}$/);
+
 const TWO_CALLS = read(
   firstPart(),
   textPart("I will look at £ and 日本."),
@@ -32,8 +35,8 @@ const TWO_CALLS = read(
 const TWO_CALLS_END = {
   end: "complete",
   calls: [
-    { id: "call-a", name: "find_scheme", arguments: '{"text": "Shops"}' },
-    { id: "call-b", name: "open_scheme", arguments: '{"schemeId": 7}' },
+    { id: OWN_ID, name: "find_scheme", arguments: '{"text": "Shops"}' },
+    { id: OWN_ID, name: "open_scheme", arguments: '{"schemeId": 7}' },
   ],
 };
 
@@ -113,7 +116,19 @@ describe("ChatStreamReader", () => {
     ["blank arguments", { arguments: " " }],
   ])("reads a call with %s as a call with an empty object", (_, args) => {
     const call = { index: 0, id: "a", name: "read_question_set", ...args };
-    expect(endOf(read(callPart([call], "tool_calls")) + SSE_DONE)).toEqual({ end: "complete", calls: [{ id: "a", name: "read_question_set", arguments: "{}" }] });
+    expect(endOf(read(callPart([call], "tool_calls")) + SSE_DONE)).toEqual({ end: "complete", calls: [{ id: OWN_ID, name: "read_question_set", arguments: "{}" }] });
+  });
+
+  // An id is text of the model, and it goes back in each later request, where no code hides it.
+  it("gives each call its own id, and none of the text that the model gave as an id", () => {
+    const hostile = { ...first, id: "Quillet Exampleton" };
+    const calls = [read(callPart([hostile, { ...hostile, index: 1 }], "tool_calls")) + SSE_DONE, read(callPart([hostile], "tool_calls")) + SSE_DONE].flatMap((text) => {
+      const end = endOf(text);
+      return end !== null && typeof end === "object" && end.end === "complete" ? end.calls : [];
+    });
+    expect(calls).toHaveLength(3);
+    expect(calls).toEqual(calls.map(() => ({ id: OWN_ID, name: "find_scheme", arguments: "{}" })));
+    expect(new Set(calls.map(({ id }) => id)).size).toBe(3);
   });
 
   const toolPart = (...calls: unknown[]) => deltaPart({ tool_calls: calls });
@@ -129,7 +144,6 @@ describe("ChatStreamReader", () => {
     ["a gap in the index", callPart([{ ...first, index: 1 }])],
     ["a second call with the same index", callPart([first, { ...first, id: "b" }])],
     ["a second name for one call", callPart([first, { index: 0, name: "open_scheme" }])],
-    ["two calls with the same id", callPart([first, { ...first, index: 1 }])],
     ["tool calls that are not a list", deltaPart({ tool_calls: { index: 0 } })],
     ["the older function_call", deltaPart({ function_call: { name: "find_scheme", arguments: "{}" } })],
     ["tool calls at the top level", { response: "", tool_calls: [{ name: "find_scheme", arguments: {} }] }],

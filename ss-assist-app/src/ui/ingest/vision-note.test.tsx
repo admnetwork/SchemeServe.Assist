@@ -88,7 +88,6 @@ describe("UnreadPagesNote with the vision model", () => {
   });
 
   it.each([
-    ["timed-out", "The vision model gave no reply in 240 s."],
     ["render", "Assist could not make an image of the page."],
     ["image-too-large", "The image of the page is too large to send."],
     ["failed", "The model call failed."],

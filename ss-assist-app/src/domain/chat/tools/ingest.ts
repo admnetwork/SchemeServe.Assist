@@ -2,7 +2,7 @@ import { asksForMapping, asksForQuote } from "../asked";
 import { counted } from "../index-text";
 import { sourceText } from "../source-text";
 import { readArgs, type ChatState, type ChatTool, type QuoteShown, type SubmissionData } from "../tool";
-import { needsScheme, onOpenScheme, refused } from "./common";
+import { CHECK_AFTER_FAILURE, CHECK_BY_CHAT, CHECK_BY_PERSON, CHECK_RUNS, needsScheme, onOpenScheme, refused } from "./common";
 import { shownResult, viewBlocked } from "./views";
 
 // The tools that start the mapping of the submission and the quote form (slice 13 Task 17). Each one starts the normal flow of the
@@ -78,16 +78,13 @@ export const mapSubmission: ChatTool<Record<string, never>> = {
         source: PAGE,
         environment,
         scheme,
-        note: `The model of the page maps the submission now. It can take some minutes, and the page shows the progress. Nothing is written. Do not call this tool again in this turn. ${CHECK_NOTE}`,
+        note: `The model of the page maps the submission now. It can take some minutes, and the page shows the progress. No quote is written. Do not call this tool again in this turn. ${CHECK_BY_CHAT}`,
         data: { stage: "loading" },
       }),
       line: "The model maps the submission",
     }));
   }),
 };
-
-// POST validate-all stores a copy of the request on the platform, so no tool starts it.
-const CHECK_NOTE = 'Only the person presses "Check now", which runs the validation check of SchemeServe and stores a copy of the request there.';
 
 // True for a submission with no mapping and no work in progress.
 const needsStart = (open: SubmissionData | undefined): boolean => open !== undefined && open.mapping === undefined && (open.stage === "ready" || open.stage === "failed");
@@ -101,6 +98,13 @@ function quoteLine({ opened, stage, openDecisions, openFacts, issues, waits, con
   if (stage !== "ready") return "Assist still works on the submission";
   const open = [...(openDecisions > 0 ? [counted(openDecisions, "open decision")] : []), ...(openFacts > 0 ? [counted(openFacts, "open fact")] : []), ...(issues > 0 ? [counted(issues, "open issue")] : [])];
   return open.length > 0 ? `The quote has ${open.join(" and ")}, so it has no proposal yet` : "The quote has no proposal yet, because the check is not Valid";
+}
+
+// The one case of the validation check that applies now. held stays true after a load of the chat that failed, so the stage comes first.
+function checkNote({ stage, held }: QuoteShown): string {
+  if (stage === "failed") return CHECK_AFTER_FAILURE;
+  if (held) return CHECK_BY_CHAT;
+  return stage === "ready" ? CHECK_RUNS : CHECK_BY_PERSON;
 }
 
 export const proposeQuote: ChatTool<Record<string, never>> = {
@@ -128,9 +132,9 @@ export const proposeQuote: ChatTool<Record<string, never>> = {
           scheme,
           note: [
             `${line}. ${COUNTS_ONLY}`,
-            confirmed ? "The page shows the result of the write. Do not say what the result is." : "Nothing is written. Only the person's Confirm writes the quote. A typed yes does not.",
+            confirmed ? "The page shows the result of the write. Do not say what the result is." : "No quote is written. Only the person's Confirm writes the quote. A typed yes does not.",
             waits ? "Ask the person to read the proposal before Confirm." : "The person answers the open questions in the page. The proposal comes after a Valid check.",
-            CHECK_NOTE,
+            ...(confirmed ? [] : [checkNote(quote)]),
           ].join(" "),
           data: { stage, openDecisions, openFacts, issues, check, proposal: waits },
         }),

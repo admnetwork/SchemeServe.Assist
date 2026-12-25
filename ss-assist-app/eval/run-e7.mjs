@@ -18,6 +18,7 @@
 // line. A reply of a case that changed does not count. corrections.json in the folder can hold the count of changes of a person, such as
 // {"quick-tour run 1": 2}. The exit code is 1 while the summary is not complete.
 
+import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -69,6 +70,8 @@ try {
       if (before !== undefined && before !== settings) throw new Error("The folder holds replies of another prompt, scheme, date, mode, or effort. Use a new folder.");
       console.log(`${jobs.length} replies to ask for, of ${cases.length * runs}.`);
       if (!values["dry-run"]) {
+        const { refuseOtherRuns } = await server.ssrLoadModule("/eval/active-runs.ts");
+        refuseOtherRuns(execFileSync("ps", ["-eo", "pid=,args="], { encoding: "utf8" }), process.pid);
         mkdirSync(values.out, { recursive: true });
         writeFileSync(file("prompt.txt"), settings);
         let nextStart = 0;

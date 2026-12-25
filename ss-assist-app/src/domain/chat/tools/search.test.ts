@@ -49,6 +49,7 @@ describe("search_scheme", () => {
   it("finds the text in each source, with the id and the place of each hit", async () => {
     const outcome = await search({ text: " THATCH " });
     expect(outcome).toMatchObject({ state: "done", line: "Found 5 matches in 6 sources" });
+    expect(dataOf(outcome.text)).toMatchObject({ hitsBySource: { questions: 1, rules: 1, endorsements: 1, lookups: 1, ratings: 1, checks: 0 } });
     expect(hitsOf(outcome.text)).toEqual([
       { source: "questions", id: "RoofType", name: "What is the roof made of?", page: "Shop details", places: ["options, value"] },
       { source: "rules", id: 5010, name: "Refers when the answer to “What is the roof made of?” is Thatched", places: ["summary", "condition C1, test value", "condition C1, words"] },
@@ -69,6 +70,27 @@ describe("search_scheme", () => {
     expect(hits.map(({ id, off }) => [id, off])).toEqual([[5010, undefined], [5011, true], [5012, undefined]]);
     expect(noteOf(outcome.text)).toMatch(/matchedRules .*Use these counts/);
     expect(dataOf(await search({ text: "asbestos" }).then(({ text }) => text))).not.toHaveProperty("matchedRules");
+  });
+
+  it("gives the ids of the matching rules that are off, with a limit and the count of the rest", async () => {
+    const roof = (id: number, enabled: boolean) => ({ ...THATCH, ruleId: id, enabled });
+    const other = rawRule(5999, [{ type: "Always Run" }], [{ type: "Decline" }], { enabled: false });
+    const find = async (raw: unknown[], from = 1) => {
+      const { text } = await search({ text: "thatch", source: "rules", from }, { loadRules: answers(rulesOf(raw)) });
+      return { note: noteOf(text), counts: dataOf<{ matchedRules: { offRuleIds: Record<string, number[]>; offRuleIdsNotShown?: number } }>(text).matchedRules };
+    };
+    const few = await find([roof(5010, true), roof(5011, false), roof(5012, true), roof(5013, false), other]);
+    expect(few.counts.offRuleIds).toEqual({ Refer: [5011, 5013] });
+    // A rule is in the list of each of its actions, so nobody guesses which ones refer.
+    const two = rawRule(5014, [{ type: "Get Answer", values: { QuestionName: "RoofType" }, testValue: "Thatched" }], [{ type: "Refer" }, { type: "Decline" }], { enabled: false });
+    const none = rawRule(5015, [{ type: "Get Answer", values: { QuestionName: "RoofType" }, testValue: "Thatched" }], [], { enabled: false });
+    expect((await find([roof(5011, false), two, none])).counts.offRuleIds).toEqual({ Refer: [5011, 5014], Decline: [5014], "no action": [5015] });
+    expect(few.counts).not.toHaveProperty("offRuleIdsNotShown");
+    expect(few.note).toMatch(/offRuleIds has, for each action, .* that match and are off.*offRuleIdsNotShown.*A rule with two actions is in each of the two lists.*Name the rules that are off only from these lists/);
+    expect((await find([roof(5010, true)])).counts.offRuleIds).toEqual({});
+    const many = await find(Array.from({ length: 130 }, (_, n) => roof(6000 + n, n >= 60)), 2);
+    expect(many.counts.offRuleIds).toEqual({ Refer: Array.from({ length: 50 }, (_, n) => 6000 + n) });
+    expect(many.counts.offRuleIdsNotShown).toBe(10);
   });
 
   it("says which insurer has a rule that code did not search in full, and keeps two insurers with one name apart", async () => {
@@ -186,6 +208,8 @@ describe("search_scheme", () => {
     const { length } = hitsOf(first.text);
     expect(noteOf(first.text)).toContain(`It has hits 1 to ${length} of 900.`);
     expect(first.line).toBe("Found 900 matches in 1 source");
+    expect(length).toBeLessThan(900);
+    expect(dataOf<{ hitsBySource: unknown }>(first.text).hitsBySource).toEqual({ rules: 900 });
     expect(hitsOf((await search({ text: "thatch", source: "rules", from: String(length + 1) }, { loadRules: answers(many) })).text)[0].id).toBe(length + 1);
     expect((await search({ text: "thatch", from: 99 })).state).toBe("refused");
   });

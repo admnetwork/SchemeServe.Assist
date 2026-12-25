@@ -1,7 +1,8 @@
-import { ACT_ACCEPT, fetchAct } from "../../src/domain/act-stream";
+import { ACT_ACCEPT } from "../../src/domain/act-stream";
 import type { FetchLike } from "../../src/client/auth";
-import { documentParts, findPersonal } from "../../src/domain/privacy/find";
+import { documentParts, findPersonal, OVERLAP_CHARS } from "../../src/domain/privacy/find";
 import { runParts, waitingPart } from "../../src/ui/privacy/personal-run";
+import { costsOf, measuredCall, seconds, type MeasuredCall } from "../measures";
 import { DOCUMENTS } from "./documents";
 import { scoreDocument } from "./score";
 
@@ -9,23 +10,31 @@ import { scoreDocument } from "./score";
 // product. The documents are made up.
 
 export { totalOf } from "./score";
+export { costText } from "../measures";
 export const DOCUMENT_NAMES = Object.keys(DOCUMENTS);
 
-export async function runDocument(name: string, run: number, send: FetchLike) {
+// The size of --part-chars: a number, or none for the whole document in one part. A part must be longer than its overlaps.
+export const MIN_PART_CHARS = 5 * OVERLAP_CHARS;
+export function readPartChars(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  if (value === "none") return Number.POSITIVE_INFINITY;
+  if (!/^\d+$/.test(value) || Number(value) < MIN_PART_CHARS) throw new Error(`--part-chars takes a whole number of ${MIN_PART_CHARS} or more, or none.`);
+  return Number(value);
+}
+
+// partChars is the size of the product when it is absent.
+export async function runDocument(name: string, run: number, send: FetchLike, partChars?: number) {
   const document = DOCUMENTS[name]!;
   const { text } = document;
-  const calls: { status: number; seconds: number }[] = [];
-  const timed: FetchLike = async (url, init) => {
-    const started = Date.now();
-    const response = await send(url, init);
-    calls.push({ status: response.status, seconds: Math.round((Date.now() - started) / 100) / 10 });
-    return response;
-  };
-  const parts = await runParts({ send: timed, signal: new AbortController().signal, current: () => true, text, parts: documentParts(text).map(waitingPart), onProgress: () => undefined });
+  const calls: MeasuredCall[] = [];
+  const timed: FetchLike = (url, init) => measuredCall(send, url, init, (call) => calls.push(call));
+  const started = Date.now();
+  const parts = await runParts({ send: timed, signal: new AbortController().signal, current: () => true, text, parts: documentParts(text, partChars).map(waitingPart), onProgress: () => undefined });
+  const waitSeconds = seconds(Date.now() - started);
   const items = parts.flatMap((part) => part.items ?? []);
   const { refused } = findPersonal(text, items);
   const open = parts.filter(({ state }) => state !== "answered");
-  return { name, run, parts: parts.length, failures: open.map(({ number, failure }) => ({ number, failure })), calls, refused, items, score: scoreDocument(document, items, { refused: refused.length, notChecked: open.length }) };
+  return { name, run, parts: parts.length, failures: open.map(({ number, failure }) => ({ number, failure })), calls, measures: { ...costsOf(calls.map(({ usage }) => usage)), waitSeconds }, refused, items, score: scoreDocument(document, items, { refused: refused.length, notChecked: open.length }) };
 }
 
-export const sendTo = (base: string): FetchLike => async (_url, init) => fetchAct(fetch, `${base}/personal`, { ...init, headers: { "content-type": "application/json", accept: ACT_ACCEPT, origin: base } });
+export const sendTo = (base: string): FetchLike => (_url, init) => fetch(`${base}/personal`, { ...init, headers: { "content-type": "application/json", accept: ACT_ACCEPT, origin: base } });

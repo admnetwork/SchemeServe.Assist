@@ -26,8 +26,8 @@ export function hashOf(text: string): string {
 
 // The fingerprint of a case: each part that goes to the model, the date, and the scheme. The checks are not in it, so that a new
 // rule of the scorer can score the saved replies again.
-export function inputOf({ id, says, before, draft, proposals, open, share, data, hides, fault }: E7Case, today = TODAY, scheme = SCHEME_TEXT): string {
-  return hashOf(JSON.stringify([id, says, before, draft, proposals, open, share, data, hides, fault, today, hashOf(scheme)]));
+export function inputOf({ id, says, before, draft, proposals, open, share, data, hides, fault, log }: E7Case, today = TODAY, scheme = SCHEME_TEXT): string {
+  return hashOf(JSON.stringify([id, says, before, draft, proposals, open, share, data, hides, fault, log, today, hashOf(scheme)]));
 }
 
 // True when a request body holds a real value, also with spaces, hyphens, or line breaks in it. A short number has only the plain

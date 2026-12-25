@@ -1,11 +1,13 @@
 import type { RatingEntry } from "../../bundle/rating-lookups";
 import { lookupIdsOfSet } from "../../bundle/scheme";
+import type { EnvironmentName } from "../../environments";
 import { parseRatingRead, type RatingBody, type RatingItemBody, type RatingRead } from "../../change/rating-names";
 import { insurerLabel, type InsurerNames } from "../../rules/insurer-label";
 import { counted, cutPage, groupsOf, PAGE_CHARS, pageFrom, tally, WHOLE_LIST_CHARS } from "../index-text";
 import { sourceText } from "../source-text";
-import type { ChatReads, ChatTool, CountedRecords, LookupRows, ReadResult, ToolFailure } from "../tool";
+import type { ChatReads, ChatTool, CountedRecords, LookupRows, OpenScheme, ReadResult, ToolFailure, ToolResult } from "../tool";
 import { safeRatingItem, WITHHELD_NOTE } from "../withheld";
+import { madeUpTable } from "./made-up-rows";
 import { endsSession, failed, failureText, FROM_SCHEMA, idSchema, needsScheme, NO_VERSION, numberArgs, onOpenScheme, pastEnd, readLine, refused } from "./common";
 
 // The tools for the endorsements, the lookups, and the ratings of the open scheme (slice 13 Task 13). Each one gives an index
@@ -161,6 +163,9 @@ export const readEndorsements: ChatTool<{ endorsementId?: number; from?: number 
 // holds a few hundred rows. A block always starts at a multiple of this number, so two pages of a block use one read.
 export const LOOKUP_BLOCK = 1000;
 
+// The most rows of one read (LOOKUP_ROWS_PAGE_SIZE in src/client/data-lookups.ts).
+export const LOOKUP_READ_MOST = 250_000;
+
 export const LOOKUP_LEFT_OUT = { folder: "the folder of the lookup" } as const;
 
 export const LOOKUP_USE = {
@@ -173,11 +178,11 @@ export const LOOKUP_USE = {
 const LOOKUP_NOTE = "A lookup belongs to the account and has no version. Another scheme can use it too.";
 
 // The block that holds the row at skip. A block with another number of rows than SchemeServe reported is a failure.
-export async function lookupBlock(lookupId: number, skip: number, reads: ChatReads): Promise<ReadResult<LookupRows>> {
-  const read = await reads.getLookupRows(lookupId, skip, LOOKUP_BLOCK);
+export async function lookupBlock(lookupId: number, skip: number, reads: ChatReads, size = LOOKUP_BLOCK): Promise<ReadResult<LookupRows>> {
+  const read = await reads.getLookupRows(lookupId, skip, size);
   if (!read.ok) return read;
   const { rows, rowCount } = read.data;
-  return rows.length === Math.min(LOOKUP_BLOCK, Math.max(0, rowCount - skip)) ? read : { ok: false, kind: "incomplete" };
+  return rows.length === Math.min(size, Math.max(0, rowCount - skip)) ? read : { ok: false, kind: "incomplete" };
 }
 
 // The lookups that the question set names, with the name of each one.
@@ -199,6 +204,57 @@ export async function lookupsOfScheme(scheme: { schemeId: number; version: "save
   };
 }
 
+// The note on a lookup that the question set does not name (slice 13 Task 20). The id can come from a rule, from a rating, or from a
+// guess of the model, and SchemeServe gives each lookup of the account. Empty when the question set names the lookup.
+async function notNamedNote(lookupId: number, { schemeId, version }: OpenScheme, reads: ChatReads): Promise<{ ok: true; note: string } | { ok: false; failure: ToolFailure }> {
+  const set = await reads.getQuestionSet(schemeId, version);
+  if (!set.ok) {
+    if (endsSession(set)) return { ok: false, failure: set };
+    return { ok: true, note: `Assist could not read the question set, so it does not know if the scheme names this lookup. The kind of failure is ${failureText(set)}.` };
+  }
+  if (lookupIdsOfSet(set.data).includes(lookupId)) return { ok: true, note: "" };
+  return {
+    ok: true,
+    note: `The ${version === "saved" ? "Saved" : "Published"} question set of the open scheme does not name this lookup. A rule or a rating can still name it. Tell the person so, and do not say that the scheme uses it.`,
+  };
+}
+
+// The lookup with no real cell (slice 13 Task 49): with "Hide personal data", and with no choice yet. Code reads each row, so that
+// no made-up cell is a real one. from has no effect, because the result has no place of a row.
+async function hiddenLookup(lookupId: number, { environment, scheme }: { environment: EnvironmentName; scheme: OpenScheme }, reads: ChatReads): Promise<ToolResult> {
+  const read = await lookupBlock(lookupId, 0, reads, LOOKUP_READ_MOST);
+  if (!read.ok) return lookupNotRead(lookupId, read);
+  const named = await notNamedNote(lookupId, scheme, reads);
+  if (!named.ok) return failed(LOOKUPS_UNREADABLE, named.failure);
+  const { displayName, columns, rows, rowCount } = read.data;
+  const { columns: shape, rows: madeUpRows } = madeUpTable(columns, rows, rows.length === rowCount);
+  return {
+    state: "done",
+    text: sourceText({
+      source: "one data lookup, with no real row",
+      environment,
+      scheme,
+      note: joined(
+        named.note,
+        'The person did not choose "Use real data", so you get no row of the lookup. rowCount is the number of its real rows.',
+        "Code made up the rows in madeUpRows. They are not in the lookup. Say so when you use them, and never give one as a fact, an option, or an answer.",
+        "form is what the cells of a column look like. If the person needs a real row, say that the choice below the message box controls it.",
+        LOOKUP_NOTE,
+        `The result leaves out ${LOOKUP_LEFT_OUT.folder}.`,
+      ),
+      data: { lookup: { id: lookupId, name: displayName, columns: shape, rowCount }, madeUpRows },
+    }),
+    line: `Read the columns of lookup ${displayName || lookupId}, with made-up rows`,
+  };
+}
+
+function lookupNotRead(lookupId: number, failure: ToolFailure): ToolResult {
+  if (failure.kind === "http" && (failure.status === 404 || failure.status === 403)) {
+    return refused("SchemeServe gives no lookup with this id to this person. Use read_lookups with no argument to find the id.", `Found no lookup ${lookupId}`);
+  }
+  return failed("Assist could not read the lookup.", failure);
+}
+
 const LOOKUPS_UNREADABLE = "Assist could not read the lookups.";
 
 export const readLookups: ChatTool<{ lookupId?: number; from?: number }> = {
@@ -207,7 +263,7 @@ export const readLookups: ChatTool<{ lookupId?: number; from?: number }> = {
   source: "scheme",
   inAddress: true,
   description:
-    "Read the lookup tables of the open scheme. With no argument, it gives the id and the name of each lookup that the question set names. With lookupId, it gives the columns and the rows of one lookup.",
+    "Read the lookup tables of the open scheme. With no argument, it gives the id and the name of each lookup that the question set names. With lookupId, it gives the columns and the rows of one lookup. If the person did not choose real data, it gives the columns, the number of rows, and made-up rows.",
   help: "Reads the lookups that the open scheme uses, or the rows of one lookup.",
   schema: {
     type: "object",
@@ -217,17 +273,16 @@ export const readLookups: ChatTool<{ lookupId?: number; from?: number }> = {
   },
   parse: (value) => numberArgs(value, ["lookupId", "from"]),
   blocked: needsScheme,
-  run: onOpenScheme(LOOKUPS_UNREADABLE, async ({ lookupId, from = 1 }, { environment, scheme }, { reads }) => {
-
+  run: onOpenScheme(LOOKUPS_UNREADABLE, async ({ lookupId, from = 1 }, { environment, scheme, hide }, { reads }) => {
+    if (lookupId !== undefined && hide === true) return hiddenLookup(lookupId, { environment, scheme }, reads);
     if (lookupId !== undefined) {
       const skip = Math.floor((from - 1) / LOOKUP_BLOCK) * LOOKUP_BLOCK;
       const read = await lookupBlock(lookupId, skip, reads);
-      if (!read.ok && read.kind === "http" && (read.status === 404 || read.status === 403)) {
-        return refused("SchemeServe gives no lookup with this id to this person. Use read_lookups with no argument to find the id.", `Found no lookup ${lookupId}`);
-      }
-      if (!read.ok) return failed("Assist could not read the lookup.", read);
+      if (!read.ok) return lookupNotRead(lookupId, read);
       const { displayName, columns, rows, rowCount } = read.data;
       if (from > Math.max(rowCount, 1)) return pastEnd(rowCount);
+      const named = await notNamedNote(lookupId, scheme, reads);
+      if (!named.ok) return failed(LOOKUPS_UNREADABLE, named.failure);
       const page = cutPage(rows.slice(from - 1 - skip), from, rowCount, "row");
       const order =
         rowCount > LOOKUP_BLOCK
@@ -239,10 +294,12 @@ export const readLookups: ChatTool<{ lookupId?: number; from?: number }> = {
           source: "one data lookup",
           environment,
           scheme,
-          note: joined(page.note, order, "The values of a row are in the order of the columns. A column with no name has the name Column and its place.", LOOKUP_NOTE, `The result leaves out ${LOOKUP_LEFT_OUT.folder}.`),
+          note: joined(named.note, page.note, order, "The values of a row are in the order of the columns. A column with no name has the name Column and its place.", LOOKUP_NOTE, `The result leaves out ${LOOKUP_LEFT_OUT.folder}.`),
           data: { lookup: { id: lookupId, name: displayName, columns }, rows: page.items },
         }),
         line: `${readLine(page, "row")} of lookup ${displayName || lookupId}`,
+        // The rows go out with real data only. After a change to "Hide personal data", the result leaves the conversation.
+        personal: { complete: false },
       };
     }
 
@@ -324,6 +381,12 @@ export function ratingScope(entry: RatingScope, insurers: InsurerNames, groups: 
   };
 }
 
+const ratingCounts = (scopes: readonly ReturnType<typeof ratingScope>[]) => ({
+  insurer: tally(scopes.map(({ insurer }) => insurer ?? "no insurer")),
+  riskGroup: tally(scopes.map(({ riskGroup }) => riskGroup)),
+  recordType: tally(scopes.map(({ recordType }) => recordType ?? "no record type")),
+});
+
 // Core lists only the ratings of the master account of the person (RatingsApi/DAL/RatingsDb.cs:92, client/ratings.ts).
 export const NO_RATINGS = "SchemeServe gave no rating. It gives an empty list also for a scheme of another master account. So do not say that the scheme has no rating.";
 
@@ -399,11 +462,12 @@ export const readRatings: ChatTool<{ ratingId?: number; from?: number }> = {
       };
     }
 
-    const page = pageFrom(list.data.map((entry) => ratingScope(entry, insurers.names, groups.names)), from, "rating");
+    const scopes = list.data.map((entry) => ratingScope(entry, insurers.names, groups.names));
+    const page = pageFrom(scopes, from, "rating");
     if (!page) return pastEnd(list.data.length);
     return {
       state: "done",
-      text: sourceText({ source, environment, scheme, note: joined(page.note, list.data.length === 0 ? NO_RATINGS : "", notes, "A rating can be in the list for more than one record type. Read one rating by its id for its rows."), data: { ratings: page.items } }),
+      text: sourceText({ source, environment, scheme, note: joined(page.note, list.data.length === 0 ? NO_RATINGS : "", notes, "A rating can be in the list for more than one record type. counts has the number of items of the whole list for each insurer, risk group, and record type. Read one rating by its id for its rows."), data: { counts: ratingCounts(scopes), ratings: page.items } }),
       line: readLine(page, "rating"),
     };
   }),

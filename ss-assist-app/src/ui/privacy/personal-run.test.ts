@@ -7,6 +7,7 @@ import { runParts, waitingPart, type PartProgress } from "./personal-run";
 
 // Each line is different, so no two parts have the same text.
 const TEXT = Array.from({ length: 1500 }, (_, line) => `${line}: Jane Testley runs the shop.\n`).join("");
+const PARTS = documentParts(TEXT, 8000);
 const ok = (items: unknown = []) => json(200, { items, model: "glm", durationMs: 1, issues: [] });
 const WAITS = { firstDelayMs: 1, stepMs: 0 };
 
@@ -23,7 +24,7 @@ async function run(answer: (text: string, call: number) => Response | Promise<Re
     signal: over.signal ?? new AbortController().signal,
     current: () => true,
     text: TEXT,
-    parts: over.parts ?? documentParts(TEXT).map(waitingPart),
+    parts: over.parts ?? PARTS.map(waitingPart),
     onProgress: (progress) => shown.push(progress),
     onSessionEnded,
     retryWaits: WAITS,
@@ -43,7 +44,7 @@ describe("runParts", () => {
   });
 
   it("makes one more call for a part that failed, and then marks it as failed", async () => {
-    const { bodies, parts } = await run((text) => (text === textOf(documentParts(TEXT)[1]!) ? json(503, { error: "unavailable" }) : ok()));
+    const { bodies, parts } = await run((text) => (text === textOf(PARTS[1]!) ? json(503, { error: "unavailable" }) : ok()));
     expect(bodies).toHaveLength(parts.length + 1);
     expect(parts.map(({ state }) => state).filter((state) => state !== "answered")).toEqual(["failed"]);
     expect(parts[1]).toMatchObject({ state: "failed", items: null, failure: "unavailable" });
@@ -55,7 +56,7 @@ describe("runParts", () => {
   });
 
   it("sends only the parts with no answer again", async () => {
-    const parts: PartProgress[] = documentParts(TEXT).map((part, index) => (index === 0 ? { ...part, state: "failed", items: null, failure: "failed" } : { ...part, state: "answered", items: [], failure: null }));
+    const parts: PartProgress[] = PARTS.map((part, index) => (index === 0 ? { ...part, state: "failed", items: null, failure: "failed" } : { ...part, state: "answered", items: [], failure: null }));
     const again = await run(() => ok([{ kind: "Person", quote: "Jane Testley" }]), { parts });
     expect(again.bodies).toHaveLength(1);
     expect(again.parts.map(({ items }) => items?.length)).toEqual(parts.map((_, index) => (index === 0 ? 1 : 0)));

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { json } from "../../test/fake-fetch";
 import { proveSection } from "../../src/domain/synthetic/proof";
 import type { SubmissionItem } from "../../src/domain/synthetic/submission-items";
-import { planOf, runDocument, SET_NAMES } from "./run";
+import { planOf, readSectionItems, runDocument, SET_NAMES } from "./run";
 
 // The presentation evaluation with a writer that makes no mistake. It shows that the proof accepts a correct document of each
 // made-up set, in a tidy and in an untidy form. No call goes to a model.
@@ -47,6 +47,19 @@ describe("the presentation evaluation", () => {
       expect(result.calls.every(({ second }) => !second)).toBe(true);
       expect(files.map((file) => file.name)).toEqual([expect.stringMatching(/synthetic.*\.md$/), expect.stringMatching(/synthetic.*\.docx$/)]);
     }
+  });
+
+  it("has a set with a page of more than 40 answers, slices it at the given size, and gives the cost and the waiting time", async () => {
+    const sizes = (maxItems?: number) => planOf("long", "eval-1", maxItems).sections.map(({ items }) => items.length);
+    expect(sizes()).toEqual([48]);
+    expect(sizes(20)).toEqual([20, 20, 8]);
+    const { result } = await runDocument("long", "tidy", 1, async (_url, init) => json(200, { blocks: write(JSON.parse(String(init.body))), model: "fake", durationMs: 1, issues: [] }), 20);
+    expect(result).toMatchObject({ passed: true, answers: 48, measures: { calls: 3, callsWithNoTokens: 3, usdFullRate: null, waitSeconds: expect.any(Number) } });
+  });
+
+  it("reads the size of a section", () => {
+    expect([undefined, "none", "20"].map(readSectionItems)).toEqual([undefined, Number.POSITIVE_INFINITY, 20]);
+    for (const value of ["0", "1.5", "all"]) expect(() => readSectionItems(value)).toThrow(/--section-items/);
   });
 
   it("finds a changed value in each kind of answer", async () => {

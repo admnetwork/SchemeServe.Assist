@@ -19,7 +19,7 @@ type Hide<Value> = (value: Value, labels: Labels, body: ChatRequestBody) => Valu
 type Rules<Item> = { [Field in keyof Required<Item>]: Hide<NonNullable<Item[Field]>> };
 type MessageOf<Role extends ChatTurnMessage["role"]> = Extract<ChatTurnMessage, { role: Role }>;
 
-// A value from a closed list, or an id of a model call. It holds no text of a person or of a record.
+// A value from a closed list, or the id of a call. Code makes each id (ChatStreamReader in src/worker/chat-stream.ts). It holds no text of a person or of a record.
 const fixed = <Value>(value: Value): Value => value;
 const text: Hide<string> = (value, labels) => labels.hideData(value);
 
@@ -44,6 +44,7 @@ const BODY: Rules<ChatRequestBody> = {
   // The Worker takes a boolean only.
   caseOpen: fixed,
   caseShared: fixed,
+  hasLabels: fixed,
   messages: (messages, labels, body) => messages.map((message) => hideMessage(message, labels, body)),
 };
 
@@ -74,16 +75,18 @@ function hideMessage(message: ChatTurnMessage, labels: Labels, body: ChatRequest
   return hidden;
 }
 
+// hasLabels comes from the data choice here, so that it always agrees with the text. The history of the page has the real values, so with real data
+// no message has a label.
 export function outgoingText(body: ChatRequestBody, privacy: ChatPrivacy): OutgoingText {
-  if (privacy.data === "real") return JSON.stringify(body) as OutgoingText;
+  if (privacy.data === "real") return JSON.stringify({ ...body, hasLabels: false }) as OutgoingText;
   if (privacy.data !== "hide" || privacy.labels === undefined) throw new Error("Assist cannot hide the personal data.");
-  return JSON.stringify(hideFields(BODY, body, privacy.labels, body)) as OutgoingText;
+  return JSON.stringify(hideFields(BODY, { ...body, hasLabels: true }, privacy.labels, body)) as OutgoingText;
 }
 
 // The result for a call whose arguments hold a label that code did not give. The tool does not run.
 export const UNKNOWN_LABEL = {
   line: "Refused a label that Assist does not know",
-  text: "The call was refused. The arguments hold a label that Assist does not know. Copy each label exactly as the conversation gives it, or ask the person for the value.",
+  text: "The call was refused. The arguments hold a text such as [Example name 1] that Assist did not give. Copy such a text exactly, or ask the person for the value.",
 } as const;
 
 // The results of a call whose data must not go out.
@@ -93,7 +96,7 @@ export const NO_DATA = {
     line: "Not sent: the source changed during the read.",
   },
   inAddress: {
-    text: "The call was refused. The arguments hold a hidden personal value, and they go into the address of a request, which SchemeServe keeps in its log. Use a text or an id with no label, or ask the person to open the scheme.",
+    text: "The call was refused. The arguments hold personal data, and they go into the address of a request, which SchemeServe keeps in its log. Use another text or an id, or ask the person to open the scheme.",
     line: "Not sent: a hidden personal value cannot go into the address of a request.",
   },
   notChecked: {

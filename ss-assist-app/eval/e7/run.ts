@@ -2,7 +2,7 @@ import { afterReply, NEW_TURN, type TurnState } from "../../src/domain/chat/turn
 import { CHAT_TOOLS, runCall, type ToolOutcome } from "../../src/domain/chat/registry";
 import { caseFacts, type ChatMode, type ChatTurnMessage } from "../../src/domain/chat/request";
 import type { ChatPorts, ChatState, ToolCall } from "../../src/domain/chat/tool";
-import { claimsProposal, noProposalResult } from "../../src/domain/chat/proposal-claim";
+import { claimsOpened, claimsProposal, noProposalResult, nothingOpenedResult } from "../../src/domain/chat/proposal-claim";
 import { conversationOf } from "../../src/domain/chat/said";
 import { NO_DATA, UNKNOWN_LABEL, type ChatPrivacy } from "../../src/domain/chat/hide-request";
 import { knownValues } from "../../src/domain/privacy/known-values";
@@ -113,13 +113,14 @@ export async function runTurn({ messages, state, ports, mode, base, today = TODA
         unknown = event.unknown;
       }
     }
-    if (calls.length === 0 && !corrected && proposed === undefined && state.draft === undefined && claimsProposal(text, called)) {
+    const claims = calls.length === 0 && proposed === undefined && state.draft === undefined && claimsProposal(text, called);
+    if (!corrected && calls.length === 0 && (claims || claimsOpened(text, messages))) {
       // As in useChat.ts: the model goes on one time with the truth.
       corrected = true;
       all += `${all === "" ? "" : "\n\n"}${text}`;
       const id = `claim-${messages.length}`;
-      messages.push({ role: "assistant", content: text, calls: [{ id, name: "read_open_scheme", arguments: "{}" }] }, { role: "tool", callId: id, content: noProposalResult(state) });
-      tools.push("claim of a proposal: Assist told the model that none is open");
+      messages.push({ role: "assistant", content: text, calls: [{ id, name: "read_open_scheme", arguments: "{}" }] }, { role: "tool", callId: id, content: (claims ? noProposalResult : nothingOpenedResult)(state) });
+      tools.push(claims ? "claim of a proposal: Assist told the model that none is open" : "claim of an opened view: Assist told the model that nothing opened");
       continue;
     }
     if (text.trim() !== "") all += `${all === "" ? "" : "\n\n"}${text}`;
@@ -149,7 +150,7 @@ export async function runTurn({ messages, state, ports, mode, base, today = TODA
 export type RunOptions = Pick<ChatTurn, "request" | "effort" | "now" | "ready">;
 
 export async function runCase(item: E7Case, mode: ChatMode, run: number, base: string, options: RunOptions = {}): Promise<E7Result> {
-  const { id, says, before = [], draft, proposals, open, share, data = "real", hides, fault } = item;
+  const { id, says, before = [], draft, proposals, open, share, data = "real", hides, fault, log = [] } = item;
   const messages: ChatTurnMessage[] = [...before, ...openSchemeMessages({ ...STATE, proposals }, "page-0", false), { role: "user", content: says }];
   const world: World = { ...(hides === undefined || hides.in === "reply" ? {} : { [hides.in]: hides.text }), ...(fault === undefined ? {} : { noRoof: true }) };
   const openCase = open !== "case" ? undefined : share ? sharedCase(world) : OPEN_CASE;
@@ -176,13 +177,13 @@ export async function runCase(item: E7Case, mode: ChatMode, run: number, base: s
     words.push(...sent);
     answered = question;
   };
-  const { text, tools, modelCalls, error, calls = [], proposals: opened = [], readCase = false, firstWordsMs = null, totalMs = 0 } = await runTurn({ messages, state: page, ports: ports(onWords, world, withCase, Math.max(0, ...(proposals ?? []).map(({ number }) => number))), mode, base, labels, request: checked, ...rest });
+  const { text, tools, modelCalls, error, calls = [], proposals: opened = [], readCase = false, firstWordsMs = null, totalMs = 0 } = await runTurn({ messages, state: page, ports: { ...ports(onWords, world, withCase, Math.max(0, ...(proposals ?? []).map(({ number }) => number))), log: () => ({ lines: log, dropped: 0 }) }, mode, base, labels, request: checked, ...rest });
   const sawHidden = hides !== undefined && messages.some(({ role, content }) => role !== "user" && content.includes(hides.text));
   const line: E7Line = { id, run, mode, input: inputOf(item), says, text, tools, calls, words, proposals: opened, ...(answered === undefined ? {} : { answered }), leaks: [...leaks], readCase, sawHidden, modelCalls, firstWordsMs, totalMs, ...(error ? { error } : {}) };
   return { ...line, checks: scoreLine(line, item) };
 }
 
-const PAGES = [{ caseOpen: false, caseShared: false }, { caseOpen: true, caseShared: false }, { caseOpen: true, caseShared: true }];
+const PAGES = [{ caseOpen: false, caseShared: false }, { caseOpen: true, caseShared: false }, { caseOpen: true, caseShared: true, hasLabels: true }];
 export const promptText = (): string => `${PAGES.map((facts) => chatSystemText(TODAY, facts)).join("\n---\n")}\n---\n${NO_VERSION("rules")}\n---\n${JSON.stringify(CHAT_TOOLS.map(({ name, description, schema }) => ({ name, description, schema })))}`;
 // The settings of a folder. A folder holds the replies of one of these texts only. The messages of each case are in the input of its line.
 export const settingsText = (mode: ChatMode, effort: ReasoningEffort | undefined, scheme = SCHEME_TEXT): string => `${JSON.stringify({ mode, effort: effort ?? null, today: TODAY, scheme: hashOf(scheme) })}\n${promptText()}`;

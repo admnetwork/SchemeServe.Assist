@@ -7,7 +7,7 @@ import { fold, OTHER } from "./fold";
 // personal data", points 1 and 2.
 // Code finds the values with a fixed shape. The model lists names, companies, addresses, and other text that identifies
 // someone, and it quotes each one. Code finds each place of a quote, and refuses a quote that is not in the text.
-// A long document goes to the model in parts. A value in the list is no proof that the list has each value.
+// A document can go to the model in parts. A value in the list is no proof that the list has each value.
 
 export const MODEL_KINDS = ["Person", "Company", "Address", "Other"] as const;
 export type ModelKind = (typeof MODEL_KINDS)[number];
@@ -16,28 +16,29 @@ export type PersonalKind = FormKind | ModelKind;
 
 // text is the first place as the document writes it. A place of a person can have a title that another place does not have. Places of two values can overlap, such as an address and its postcode.
 // So a step that replaces values must take the longest place first.
-export type PersonalValue = { kind: PersonalKind; by: "code" | "model"; text: string; places: { start: number; end: number }[] };
+export type Place = { start: number; end: number };
+export type PersonalValue = { kind: PersonalKind; by: "code" | "model"; text: string; places: Place[] };
 
 // One part of the document for one call. The lines count from 1.
 export type DocumentPart = { number: number; start: number; end: number; fromLine: number; toLine: number };
 
-// A part is short, so that one call stays far below the time limit of Workers AI.
+// The most characters of one part. Measured on 2026-12-25 (docs/model-results.md, pnpm eval:personal --part-chars): parts of
+// 8,000 and the whole document in one part both missed no name, and with parts a person waits half as long, because the parts
+// run at the same time. A failed part also does not lose the other parts. The size must be more than 4 times OVERLAP_CHARS.
 export const PART_CHARS = 8000;
 // Two parts share this many characters or more, so that a name or an address at the edge is whole in one of them.
 export const OVERLAP_CHARS = 400;
-// The limit of the route.
-export const PART_LIMIT_CHARS = 10_000;
 
 const isLowHalf = (text: string, at: number) => at > 0 && at < text.length && /[\udc00-\udfff]/.test(text[at]!) && /[\ud800-\udbff]/.test(text[at - 1]!);
 
 // The end of a part: after an empty line, else after a line, else after a space, in the second half of the part.
-function endOf(text: string, start: number): number {
-  const last = start + PART_CHARS;
+function endOf(text: string, start: number, size: number): number {
+  const last = start + size;
   if (last >= text.length) return text.length;
-  const half = text.slice(start + PART_CHARS / 2, last);
+  const half = text.slice(start + size / 2, last);
   for (const mark of [/\n[ \t\r]*\n(?![\s\S]*\n[ \t\r]*\n)/, /\n(?![\s\S]*\n)/, /\s(?!.*\s)/s]) {
     const match = mark.exec(half);
-    if (match) return start + PART_CHARS / 2 + match.index + match[0].length;
+    if (match) return start + size / 2 + match.index + match[0].length;
   }
   return isLowHalf(text, last) ? last - 1 : last;
 }
@@ -50,7 +51,7 @@ function startAfter(text: string, end: number): number {
   return isLowHalf(text, at) ? at - 1 : at;
 }
 
-export function documentParts(text: string): DocumentPart[] {
+export function documentParts(text: string, size = PART_CHARS): DocumentPart[] {
   const parts: DocumentPart[] = [];
   let line = 1;
   let counted = 0;
@@ -62,7 +63,7 @@ export function documentParts(text: string): DocumentPart[] {
     return line;
   };
   for (let start = 0; ; start = startAfter(text, parts.at(-1)!.end)) {
-    const end = endOf(text, start);
+    const end = endOf(text, start, size);
     parts.push({ number: parts.length + 1, start, end, fromLine: lineAt(start), toLine: lineAt(Math.max(start, end - 1)) });
     if (end === text.length) return parts;
   }
@@ -191,7 +192,7 @@ function initialPlaces(flat: Flat, letter: string): { start: number; end: number
 
 // The values of code and of the model, in the order of the document. refused has each quote that is not in the text. The
 // person must see it, because the model can have seen a value and copied it with a mistake.
-export function findPersonal(text: string, items: readonly ModelItem[]): { values: PersonalValue[]; refused: ModelItem[] } {
+export function findPersonal(text: string, items: readonly ModelItem[]): { values: PersonalValue[]; refused: ModelItem[]; listed: Place[][] } {
   const byId = new Map<string, PersonalValue>();
   const byCode = new Uint8Array(text.length);
   for (const { kind, start, end, id } of findDocumentForms(text)) {
@@ -219,12 +220,14 @@ export function findPersonal(text: string, items: readonly ModelItem[]): { value
     return [...places, ...more.filter(isNew)].sort((a, b) => a.start - b.start);
   };
   const refused = new Map<string, ModelItem>();
+  const listed = new Map<string, Place[]>();
   const seen = new Set<string>();
   for (const item of items) {
     const quote = quoteText(item.quote);
     const id = `text:${quote || item.quote.trim()}`;
     if (byId.has(id)) continue;
     const places = search(item, quote);
+    if (places.length > 0) listed.set(JSON.stringify(places), places);
     if (places.length === 0) refused.set(item.quote, item);
     // Another quote gave the same places, such as a name with its title.
     else if (seen.has(JSON.stringify(places))) continue;
@@ -235,7 +238,7 @@ export function findPersonal(text: string, items: readonly ModelItem[]): { value
     }
   }
   const values = [...byId.values()].sort((a, b) => a.places[0]!.start - b.places[0]!.start || b.places[0]!.end - a.places[0]!.end);
-  return { values, refused: [...refused.values()] };
+  return { values, refused: [...refused.values()], listed: [...listed.values()] };
 }
 
 // The number of image marks in the text, such as the "![]()" of a converted DOCX. Assist does not read what an image shows.
@@ -243,7 +246,54 @@ export function imageCount(text: string): number {
   return (text.match(IMAGE_MARK)?.length ?? 0) + (text.match(/<img\b/gi)?.length ?? 0);
 }
 
-// True for a part of some length where the model listed very few values: fewer than 3, or fewer than 1 for each 1,600
+// The size of a stretch. The warning about an empty or a short list looks at each stretch, so that a full list for the start
+// of a document cannot hide that the model listed nothing in the rest.
+export const STRETCH_CHARS = 8000;
+
+export type Stretch = Pick<DocumentPart, "fromLine" | "toLine"> & { characters: number; listed: number };
+
+// The stretches of these parts, with the number of different values of the model that have a place in each one. A value that
+// only code found does not count, because it says nothing about the answer of the model.
+// A limit: a listed value counts at each of its places. So the names in a header that each page repeats count in each stretch,
+// and they can hide that the list stopped early.
+export function stretchesOf(text: string, parts: readonly DocumentPart[], listed: readonly (readonly Place[])[]): Stretch[] {
+  const all = parts.flatMap((part) =>
+    documentParts(text.slice(part.start, part.end), STRETCH_CHARS).map((one) => ({ start: part.start + one.start, end: part.start + one.end, fromLine: part.fromLine + one.fromLine - 1, toLine: part.fromLine + one.toLine - 1 })),
+  );
+  return withWholeEnds(all).map(({ start: from, end: to, fromLine, toLine }) => {
+    const isHere = ({ start, end }: Place) => start < to && from < end;
+    return { fromLine, toLine, characters: to - from, listed: listed.filter((places) => places.some(isHere)).length };
+  });
+}
+
+// A short end often has no value, so a warning about it alone says nothing. It joins the stretch before it, also when that
+// stretch is in the part before. A gap, which is a part with no answer, keeps the two apart.
+const MIN_LAST_CHARS = 1000;
+type Range = Omit<DocumentPart, "number">;
+function withWholeEnds(ranges: readonly Range[]): Range[] {
+  const whole: Range[] = [];
+  for (const range of ranges) {
+    const before = whole.at(-1);
+    if (before !== undefined && range.start <= before.end && range.end - before.end < MIN_LAST_CHARS) whole[whole.length - 1] = { ...before, end: range.end, toLine: range.toLine };
+    else whole.push(range);
+  }
+  return whole;
+}
+
+type LineRange = Pick<DocumentPart, "fromLine" | "toLine">;
+
+// The ranges in the order of the document, with the ranges that touch or overlap as one.
+export function lineRanges(ranges: readonly LineRange[]): LineRange[] {
+  const joined: LineRange[] = [];
+  for (const { fromLine, toLine } of ranges) {
+    const last = joined.at(-1);
+    if (last !== undefined && fromLine <= last.toLine + 1) last.toLine = Math.max(last.toLine, toLine);
+    else joined.push({ fromLine, toLine });
+  }
+  return joined;
+}
+
+// True for a stretch of some length where the model listed very few values: fewer than 3, or fewer than 1 for each 1,600
 // characters. It can be correct, or the text can hold words that tell the model to list little. So the person reads the part.
 export function isShortList(characters: number, listed: number): boolean {
   return characters >= 1000 && listed < Math.max(3, characters / 1600);

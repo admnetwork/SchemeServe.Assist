@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import rulesRaw from "../../../../test/fixtures/rules/scheme-rules.json?raw";
 import { answers, callFor, dataOf, fails, noteOf, OPEN, portsWith, rawRule, rulesOf, THATCH } from "../../../../test/chat-reads";
+import { DEV_TYPE_TABLE } from "../../bundle/type-table";
+import { NO_RULE_CONTROL, NO_RULE_CONTROL_SHORT } from "../../change/can-build";
 import { runCall } from "../registry";
 import { ALL_CONDITIONS, NO_DELETED_MARKER } from "../../rules/readings";
 import { RULE_LEFT_OUT, RULE_USE, ruleCounts } from "./rules";
@@ -96,6 +98,110 @@ describe("read_rules, the index", () => {
     expect(all.includedEndorsements).toEqual({ different: 4, first: "SM000", last: "SM399" });
     expect(ruleCounts(rulesOf([rawRule(5, [], [{ type: "Refer" }])])).all.includedEndorsements).toBeUndefined();
     expect(noteOf((await read({}, rules)).text)).not.toContain("also runs for each named insurer");
+  });
+
+  it("counts the record types, and says that All and Quotation do not mean new business only", async () => {
+    const outcome = await read({}, [THATCH, rawRule(5011, [], [{ type: "Refer" }], { caseRecordType: "Renewal", enabled: false })]);
+    expect(dataOf<{ counts: object }>(outcome.text).counts).toMatchObject({ all: { recordType: { All: { rules: 1, on: 1, off: 0 }, Renewal: { rules: 1, on: 0, off: 1 } } } });
+    const note = /A rule with the record type All runs for each record type.*The status Quotation .*not .*new business only/;
+    expect(noteOf(outcome.text)).toMatch(note);
+    expect(noteOf((await read({ ruleId: 5010 }, [THATCH])).text)).toMatch(note);
+  });
+
+  describe("the questions and the values that the rules of each insurer test", () => {
+    type Tests = { insurer: string; tests?: { question: string; values: Record<string, number>; valuesNotShown?: number }[]; questionsNotShown?: number; otherConditions?: number; testsNotShown?: true };
+    const roof = (id: number, value: string | null, over: Record<string, unknown> = {}, operator = "Equal_To") => rawRule(id, [{ type: "Get Answer", values: { QuestionName: "RoofType" }, testValue: value, operator }], [{ type: "Refer" }], { insurerId: 41, ...over });
+    const testsOf = async (raw: unknown[], over: Parameters<typeof rulesOf>[1] = {}) => {
+      const { text } = await read({}, raw, { insurerNames: new Map([[41, "Synthetic Mutual"], [42, "Example Re"]]), ...over });
+      return { note: noteOf(text), insurers: dataOf<{ counts: { insurers: Tests[] } }>(text).counts.insurers };
+    };
+
+    it("come from code, for the rules that are on", async () => {
+      const { note, insurers } = await testsOf([roof(1, "Thatched"), roof(2, "Thatched"), roof(3, "Flat"), roof(4, "Tile", { enabled: false }), roof(8, "Tile", { insurerId: 0 }), roof(5, "Slate", { insurerId: 42 }), roof(6, "Slate", { insurerId: 42 }, "Not_Equal_To"), rawRule(7, [{ type: "Always Run" }], [{ type: "Refer" }], { insurerId: 42 })]);
+      expect(insurers.find(({ insurer }) => insurer === "Synthetic Mutual")?.tests).toEqual([{ question: "RoofType", values: { Thatched: 2, Flat: 1 } }]);
+      expect(insurers.find(({ insurer }) => insurer === "Any insurer")?.tests).toEqual([{ question: "RoofType", values: { Tile: 1 } }]);
+      const second = insurers.find(({ insurer }) => insurer === "Example Re");
+      expect(second?.tests).toEqual([{ question: "RoofType", values: { Slate: 1, "Not_Equal_To Slate": 1 } }]);
+      expect(second?.otherConditions).toBe(1);
+      expect(note).toMatch(/tests has the questions .* that are on/);
+      expect(note).toMatch(/only after compare_insurers/);
+    });
+
+    it("name a column with its table, and a rule counts one time for a value", async () => {
+      const cell = { type: "Get Table Column (by name)", values: { QuestionName: "Rows", ColumnName: "Code" }, testValue: "A" };
+      expect((await testsOf([rawRule(1, [cell, cell], [{ type: "Refer" }], { insurerId: 41 })])).insurers[0]!.tests).toEqual([{ question: "Rows_Code", values: { A: 1 } }]);
+    });
+
+    it.each<[string, Record<string, string>, string | undefined]>([
+      ["Get Answer", { QuestionName: "Rows" }, "Rows"],
+      ["Get Multipage Child (by name)", { QuestionName: "Rows", ColumnName: "Code" }, "Rows_Code"],
+      ["Get Table Column (by name)", { QuestionName: "Rows", ColumnName: "Code" }, "Rows_Code"],
+      ["Get Table Column (by name)", { QuestionName: "Rows" }, undefined],
+      ["Get Answer", { QuestionName: "Rows", TestValueHidden: "A" }, undefined],
+      ["Get Table Column", { QuestionName: "Rows", ColumnIndex: "2" }, undefined],
+      ["Get Multipage", { QuestionName: "Rows", ColumnIndex: "2" }, undefined],
+      ["Table Row Count", { QuestionName: "Rows" }, undefined],
+      ["Number of Years", { QuestionName: "Rows" }, undefined],
+      ["Always Run", {}, undefined],
+      ["Formula", { FormulaOne: "[Rows] = 5" }, undefined],
+    ])("take the type %s with %j as a test of %s", async (type, values, question) => {
+      const { note, insurers: [first] } = await testsOf([rawRule(1, [{ type, values, testValue: "5" }], [{ type: "Refer" }], { insurerId: 41 })]);
+      expect(first!.tests).toEqual(question === undefined ? [] : [{ question, values: { 5: 1 } }]);
+      expect(first!.otherConditions).toBe(question === undefined ? 1 : undefined);
+      expect(note).toMatch(/otherConditions counts the rules with a condition that compares no answer by its name, such as a formula or a count of rows/);
+    });
+
+    it("use only the three types of dev that compare an answer by its name", async () => {
+      const values = { QuestionName: "Rows", ColumnName: "Code", ColumnIndex: "2" };
+      const [ids, types] = [Object.keys(values) as (keyof typeof values)[], DEV_TYPE_TABLE.filter(({ kind }) => kind === "condition-type").map(({ name }) => name)];
+      const used = new Set<string>();
+      // Each set of the names, so that no type passes because a name is absent.
+      for (const type of types) for (let set = 1; set < 8; set += 1) {
+        const parameters = Object.fromEntries(ids.filter((_, bit) => set & (1 << bit)).map((id) => [id, values[id]]));
+        const { insurers: [first] } = await testsOf([rawRule(1, [{ type, values: parameters, testValue: "5" }], [{ type: "Refer" }], { insurerId: 41 })]);
+        if (first!.tests!.length > 0) used.add(type);
+        else expect(first!.otherConditions, type).toBe(1);
+      }
+      expect(types.length).toBeGreaterThan(30);
+      expect([...used].sort()).toEqual(["Get Answer", "Get Multipage Child (by name)", "Get Table Column (by name)"]);
+    });
+
+    it("have a limit, and count what is left out", async () => {
+      const many = [
+        ...Array.from({ length: 12 }, (_, n) => roof(100 + n, `Value ${n}`)),
+        roof(200, "x".repeat(500)),
+        ...Array.from({ length: 11 }, (_, n) => rawRule(300 + n, [{ type: "Get Answer", values: { QuestionName: `Question${n}` } }], [{ type: "Refer" }], { insurerId: 41 })),
+      ];
+      const { note, insurers: [first] } = await testsOf(many);
+      expect(first!.tests).toHaveLength(8);
+      expect(Object.keys(first!.tests![0]!.values)).toHaveLength(8);
+      expect(first!.tests![0]).toMatchObject({ question: "RoofType", valuesNotShown: 5 });
+      expect(first!.questionsNotShown).toBe(4);
+      expect(JSON.stringify(first)).not.toContain("xxx");
+      for (const name of ["valuesNotShown", "questionsNotShown", "testsNotShown", "otherConditions"]) expect(note).toContain(name);
+      const wide = await testsOf(Array.from({ length: 4000 }, (_, n) => rawRule(n + 1, [{ type: "Get Answer", values: { QuestionName: `Question${n % 8}` }, testValue: `A value of some words ${n % 64}` }], [{ type: "Refer" }], { insurerId: 100 + Math.floor(n / 64) })));
+      expect(JSON.stringify(wide.insurers.map(({ tests }) => tests)).length).toBeLessThan(25_000);
+      expect(wide.insurers.filter(({ testsNotShown }) => testsNotShown).length).toBeGreaterThan(0);
+      expect(wide.insurers.filter(({ rules, tests, testsNotShown }: Tests & { rules?: number }) => rules !== 0 && !tests && !testsNotShown)).toEqual([]);
+    });
+
+    it("give no value that code holds back", async () => {
+      const { note, insurers } = await testsOf([rawRule(1, [{ type: "Get Answer", values: { QuestionName: "PortalPassword" }, testValue: "synthetic-secret" }], [{ type: "Refer" }], { insurerId: 41 })]);
+      expect(insurers[0]!.tests).toEqual([{ question: "PortalPassword", values: {}, valuesNotShown: 1 }]);
+      expect(JSON.stringify(insurers)).not.toContain("synthetic-secret");
+      expect(note).toContain("The held-back values of a question count as one in valuesNotShown.");
+      // An empty value beside a held-back one keeps its own place.
+      const secret = (id: number, testValue: string) => rawRule(id, [{ type: "Get Answer", values: { QuestionName: "PortalPassword" }, testValue }], [{ type: "Refer" }], { insurerId: 41 });
+      for (const raw of [[secret(1, "synthetic-secret"), secret(2, "")], [secret(2, ""), secret(1, "synthetic-secret")]]) expect((await testsOf(raw)).insurers[0]!.tests).toEqual([{ question: "PortalPassword", values: { "(empty)": 1 }, valuesNotShown: 1 }]);
+    });
+  });
+
+  it("says that Assist has no control to change a rule, for the list and for one rule", async () => {
+    for (const args of [{}, { ruleId: 5010 }]) expect(noteOf((await read(args, [THATCH])).text)).toContain(NO_RULE_CONTROL_SHORT);
+    // The system text has the rest, so a result does not send it again.
+    for (const args of [{}, { ruleId: 5010 }]) expect(noteOf((await read(args, [THATCH])).text)).not.toContain("Two other functions");
+    expect(NO_RULE_CONTROL.startsWith(`${NO_RULE_CONTROL_SHORT} Two other functions write rules.`)).toBe(true);
+    expect(NO_RULE_CONTROL_SHORT).toMatch(/^Nobody can build or edit a rule, or switch a rule on or off, from words or in the rules view of Assist\. The person does that in SchemeServe, outside Assist/);
   });
 
   it("says which rules and which other parts it did not read", async () => {

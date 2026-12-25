@@ -10,6 +10,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { refuseOtherRuns } from "./active-runs.ts";
 
 const BASE = "http://localhost:8790";
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -78,6 +79,7 @@ function record({ text, source, seconds, as, repeat = 1, cut, bytes, pad = 0 }) 
 const picked = process.argv.slice(2);
 const unknown = picked.filter((name) => !Object.hasOwn(RECORDINGS, name));
 if (unknown.length > 0) throw new Error(`No recording has the name ${unknown.join(", ")}.`);
+refuseOtherRuns(execFileSync("ps", ["-eo", "pid=,args="], { encoding: "utf8" }), process.pid);
 mkdirSync(outDir, { recursive: true });
 for (const name of picked.length > 0 ? picked : Object.keys(RECORDINGS)) {
   const recording = record(RECORDINGS[name]);

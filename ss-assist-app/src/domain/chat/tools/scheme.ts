@@ -121,7 +121,7 @@ const WRITTEN = "The page sent a write or a check to SchemeServe after the earli
 
 const WRITING = "The page writes to SchemeServe now. No tool runs until the write ends. The page tells you when it ends.";
 
-const PROPOSALS = "proposals has each proposal that you opened in this conversation. message is the number of the message of the person where its request starts, for fromMessage. open: it waits for the Confirm of the person. saved: SchemeServe has its change now. not-saved: its save failed, or Assist does not know its end. closed: it is not open any more, and nothing was saved.";
+const PROPOSALS = "proposals has each proposal that you opened in this conversation. message is the number of the message of the person where its request starts, for fromMessage. open: it waits for the Confirm of the person. saved: SchemeServe has its change now. held: SchemeServe accepted the write, but the record then had another status. The page shows it, so do not propose it again. not-saved: its save failed, or Assist does not know its end. closed: it is not open any more, and nothing was saved.";
 
 const NOT_SHARED = "The person does not share the open scheme with you. Do not say which scheme is open. If you need it, ask the person to turn on \"Open scheme\" in the \"Can see\" panel below the message box.";
 

@@ -50,6 +50,7 @@ Nic set this intent on 2026-12-24. It applies to specification builds, data inge
 | Chat, explain a scheme | E7 | The facts that a good explanation must contain, and the statements that are wrong. Ben writes or corrects them for a scheme that he knows well. | Slice 13 Task 18. The made-up scheme has a draft key (`eval/e7/explain-key.json`). The key for the scheme of Ben does not exist yet. Most other E7 checks are signs, such as a name in the reply. |
 | Chat, change a scheme | E1 and E7 | The exact result of each change request. | E1 through the chat gives the score (`pnpm eval:e1 --path chat`). A question to the person is right only when the case has `goodReply`. |
 | Personal data in a document | `pnpm eval:personal` | Each personal value in four made-up documents. An agent drafted it. | No person approved the key yet, and no pass marks exist yet. Slice 13 Task 42. |
+| Suggestions from a long list | `pnpm eval:options` | The right options for each value in two made-up lists, and the values with no right option. An agent drafted it. | [Five runs of 2026-12-25](model-results.md#suggestions-from-a-long-list-slice-13-task-49-2026-12-25). No person approved the key yet, and no pass marks exist yet. Slice 13 Task 49. |
 
 E4 gave the reason for method step 2. It compared the build with one finished scheme. In run 5 it counted questions as missing that Assist had built with the exact words of the specification. See [Model Results](model-results.md#e4-run-5-the-schemeserve-rules-2026-12-24).
 

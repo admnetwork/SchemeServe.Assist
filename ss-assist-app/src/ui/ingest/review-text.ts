@@ -43,10 +43,10 @@ function question(text: string | null, formName: string | null): string {
   return formName === null ? shown : `${shown} (${formName})`;
 }
 
-// The value of an open decision and its source: the value that code worked out, the model's value that code cannot
+// The value of an open decision and its source: the value that code worked out, the model's value or suggestion that code cannot
 // prove, Clef's option, or a convention. Null when no value is preselected. The copy and the data block share it.
 function openValue(view: DecisionView): { value: string; source: ReviewDataValueSource } | null {
-  if (view.derived?.by === "model") return { value: view.derived.value, source: "model" };
+  if (view.derived?.by !== undefined) return { value: view.derived.value, source: "model" };
   if (view.derived) return { value: view.derived.value, source: "code" };
   if (view.clef !== null) return { value: view.clef.option, source: "clef" };
   if (view.convention) return { value: view.convention.value, source: "convention" };

@@ -37,7 +37,7 @@ function ports(options: { found?: ReadResult<FoundSchemes>; scheme?: ReadResult<
       return options.opens ?? true;
     },
   };
-  return { ports: { reads, views, plainText: (html: string) => html, work: portsWith({}).work }, used };
+  return { ports: { reads, views, plainText: (html: string) => html, work: portsWith({}).work, log: portsWith({}).log }, used };
 }
 
 // The JSON between the marks of a source text.
@@ -83,6 +83,8 @@ describe("the registry", () => {
       ["propose_status_change", "propose"],
       ["map_submission", "view"],
       ["propose_quote", "propose"],
+      ["read_session_log", "read"],
+      ["read_help", "read"],
     ]);
   });
 
@@ -232,13 +234,15 @@ describe("the source of the open scheme", () => {
     expect(used).toEqual([]);
   });
 
-  it("is a source of each tool that is not about a case or a submission", () => {
+  it("is a source of each tool that is not about a case, a submission, or Assist itself", () => {
     expect(CHAT_TOOLS.filter((tool) => tool.source !== "scheme").map(({ name, source }) => [name, source])).toEqual([
       ["read_case", "case"],
       ["read_case_answers", "case"],
       ["read_submission", "submission"],
       ["read_submission_facts", "submission"],
       ["test_rules", "case"],
+      ["read_session_log", undefined],
+      ["read_help", undefined],
     ]);
   });
 });
@@ -382,6 +386,15 @@ describe("read_question_set", () => {
     });
   });
 
+  it("counts the questions by type, and those that are required", async () => {
+    const { outcome } = await read();
+    const set = JSON.parse(validRaw) as { questionPages: { questions: { controlType: string; required: boolean }[] }[] };
+    const questions = set.questionPages.flatMap((page) => page.questions);
+    const { counts } = dataOf(outcome.text) as { counts: { required: number; type: Record<string, number> } };
+    expect(counts.required).toBe(questions.filter(({ required }) => required).length);
+    expect(counts.type).toEqual(Object.fromEntries([...new Set(questions.map(({ controlType }) => controlType))].map((type) => [type, questions.filter(({ controlType }) => controlType === type).length])));
+  });
+
   it("gives the counts, and names the parts that it leaves out", async () => {
     const { outcome } = await read();
     expect(outcome.text).toContain("Pages: 3. Questions: 5.");
@@ -391,6 +404,8 @@ describe("read_question_set", () => {
     expect(outcome.text).toContain(
       "If maxWordLength, maxPageLimit, maxQuestionsPerPage, minDateOffset, or maxDateOffset is absent, it is 0 or not set. SchemeServe does not say what that means, so do not say that there is no limit.",
     );
+    // No source proves the unit.
+    expect(outcome.text).toContain("maxWordLength is a maximum length. SchemeServe does not say if it counts words or characters, so do not give a unit.");
     expect(outcome.text).toContain("With none of the three min fields, the date control sets no limit in the past. With none of the three max fields, it sets no limit in the future.");
   });
 

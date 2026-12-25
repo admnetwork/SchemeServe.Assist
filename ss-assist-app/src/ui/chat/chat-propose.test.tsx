@@ -202,7 +202,7 @@ describe("a scheme change from the chat", () => {
     expect(acts(api)).toHaveLength(2);
     // The new proposal takes the place of the open one, so it has the request of that one too.
     expect(acts(api)[1]).toMatchObject({ request: `${REQUEST}\nMake it required.` });
-    expect(noteOf(resultOf(api, "c2"))).toContain('Proposal 2 is still in "This session"');
+    expect(noteOf(resultOf(api, "c2"))).toContain('Proposal 2 is another proposal. It is still in "This session"');
     // One proposal for one message.
     expect(resultOf(api, "c3")).toMatch(/Proposal 3 .*this message/);
     expect(writes(api)).toEqual([]);
@@ -336,6 +336,23 @@ describe("the injection boundary of a scheme change", () => {
     await send(REQUEST);
     await proposal(3);
     expect(panel().queryByText(/^The chat used a case/)).toBeNull();
+  });
+
+  // Slice 13 Task 20.
+  it("says above Confirm that the chat used a submission", async () => {
+    const api = server([ask("r1", "read_submission"), [say("It is a barn."), done()], propose("c1"), [say("There."), done()]], { [ACT_URL]: () => edit(ROOF_AGE) });
+    await start(api);
+    await openScheme();
+    press("Add a submission");
+    fireEvent.click(await panel().findByLabelText("Answer the required questions by hand"));
+    fireEvent.change(panel().getByLabelText("Submission file"), { target: { files: [new File(["A made-up slate barn"], "made-up.md", { type: "text/markdown" })] } });
+    await waitFor(() => expect(button(/^Can see: scheme/)).not.toBeNull());
+    share("Submission");
+    await send("What is this submission?");
+    expect(resultOf(api, "r1")).toContain("slate barn");
+    await send(REQUEST);
+    await proposal(2);
+    expect(inOrder(panel().getByText(/^The chat used a submission in this conversation\./), confirm())).toBe(true);
   });
 });
 
@@ -565,6 +582,32 @@ describe("a reply that names a proposal that does not exist", () => {
   });
 });
 
+describe("a reply that names a view that did not open", () => {
+  const CLAIM = "I've opened the rules view for you.";
+  const NONE = "The chat opened no form or view for this message.";
+  const calls = (api: FakeFetch) => api.calls.filter(({ url }) => url === CHAT_URL).length;
+
+  it("lets the model go on one time, and shows a line of Assist when it says it again", async () => {
+    const api = server([[say(CLAIM), done()], [say(CLAIM), done()]]);
+    await start(api);
+    await openScheme();
+    await send("Show me the rules.");
+    expect(calls(api)).toBe(2);
+    expect(messages(api).at(-1)?.content).toContain("Nothing opened, because you called no tool that opens something.");
+    expect(log().textContent).toContain(NONE);
+  });
+
+  it("leaves a true claim as it is, also in a later turn", async () => {
+    const api = server([ask("c1", "show_rules"), [say(CLAIM), done()], [say(CLAIM), done()]]);
+    await start(api);
+    await openScheme();
+    await send("Show me the rules.");
+    await send("What did you do?");
+    expect(calls(api)).toBe(3);
+    expect(log().textContent).not.toContain(NONE);
+  });
+});
+
 describe("the state of the proposals of the conversation", () => {
   // The data of the last result that names the open scheme.
   const states = (api: FakeFetch) => messages(api).filter(({ role, content }) => role === "tool" && content.includes('"proposals"')).at(-1)?.content;
@@ -656,7 +699,17 @@ describe("a proposal with more than one change", () => {
     await send("Make RoofType optional, and change its text to: Which roof?");
     await proposal(2);
     expect(panel().getByRole("list", { name: "Your words for this change" })).toBeTruthy();
-    expect(resultOf(api, "c1")).toContain("2 changes");
+    expect(noteOf(resultOf(api, "c1"))).toContain("Proposal 2 is for change 1 of a request with 2 changes.");
+  });
+
+  it("tells the model the number of the open change when the first one needs no save", async () => {
+    const api = server([propose("c1")], { [ACT_URL]: () => edit({ ...OPTIONAL_TEXT, value: "What is the new roof made of?" }, OPTIONAL_TEXT) });
+    await start(api);
+    await openScheme();
+    await send("Keep the text of RoofType, and change its text to: Which roof?");
+    await proposal(3);
+    expect(noteOf(resultOf(api, "c1"))).toContain("Proposal 3 is for change 2 of a request with 2 changes.");
+    expect(noteOf(resultOf(api, "c1"))).not.toMatch(/comes after this one|shows after the save/);
   });
 });
 

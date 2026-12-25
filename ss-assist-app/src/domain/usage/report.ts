@@ -1,7 +1,7 @@
 import { USAGE_PATH_PREFIX } from "./arden-record";
 import type { CoreRecord } from "./core-record";
 import { WORKFLOWS, type BrowserInputKind, type ConversionEvent, type JobOutcome, type JobSummaryEvent, type ModelCallEvent, type UsageEvent, type Workflow } from "./event";
-import { RATES, USD_PER_1000_NEURONS, type RatedModel } from "./rates";
+import { RATES, USD_PER_1000_NEURONS, usdOf, type RatedModel } from "./rates";
 
 // The tables of the usage page (docs/specs/doing/slice-14-usage-cost-logging.md, The usage page, steps 6 and 8).
 // Pure code: the caller reads the rows and checks them. The rows come from the Arden of one environment.
@@ -334,7 +334,7 @@ function figuresOf(calls: readonly CallEvent[]): CallFigures {
     tokensIn: knownSum(modelCalls.map((call) => call.promptTokens)),
     tokensOut: knownSum(modelCalls.map((call) => call.completionTokens)),
     neurons,
-    usdEstimate: neurons === null ? null : (neurons / 1000) * USD_PER_1000_NEURONS,
+    usdEstimate: neurons === null ? null : usdOf(neurons),
     modelCallsWithNoNeurons: modelCalls.filter((call) => call.neurons === undefined).length,
     conversionsWithNoNeurons: conversions.filter((call) => call.neurons === undefined).length,
   };

@@ -64,6 +64,8 @@ export class ChatStreamReader {
   private rest = "";
   private data: string[] = [];
   private readonly calls: { id: string; name: string; arguments: string }[] = [];
+  // The id that the model gave to each call. It is text of the model, so it never leaves the reader (slice 13 Task 20).
+  private readonly modelIds: string[] = [];
   private finish: string | undefined;
   private total: Fields | undefined;
   private readonly sum: { prompt?: number; cached?: number; completion?: number; reasoning?: number } = {};
@@ -157,13 +159,14 @@ export class ChatStreamReader {
     if (typeof index !== "number") return false;
     const open = this.calls[index];
     if (open !== undefined) {
-      if ((!isBlank(id) && id !== open.id) || (!isBlank(name) && name !== open.name)) return false;
+      if ((!isBlank(id) && id !== this.modelIds[index]) || (!isBlank(name) && name !== open.name)) return false;
       open.arguments += text;
       return true;
     }
     if (index !== this.calls.length || typeof id !== "string" || id === "" || typeof name !== "string" || name === "") return false;
-    if (this.calls.some((call) => call.id === id)) return false;
-    this.calls.push({ id, name, arguments: text });
+    this.modelIds.push(id);
+    // The conversation goes back to the model with each id, and the ids of all turns must differ.
+    this.calls.push({ id: `call-${crypto.randomUUID().replaceAll("-", "")}`, name, arguments: text });
     return true;
   }
 

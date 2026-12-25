@@ -563,7 +563,7 @@ describe("runE5 against the eval Worker with the fake AI binding", () => {
     for (const line of lines) {
       expect(line).toMatchObject({ model: MODEL, promptHash: e5Hash, promptTokens: 700, completionTokens: 15, rateLimited: 0, attempts: 1 });
       expect(Object.keys(line).sort()).toEqual(
-        ["attemptDurationsMs", "attempts", "caseId", "completionTokens", "configuration", "durationMs", "firstChunkMs", "longestGapMs", "method", "model", "promptHash", "promptTokens", "rateLimited", "strict", "value"],
+        ["atLimit", "attemptDurationsMs", "attempts", "caseId", "completionTokens", "configuration", "durationMs", "firstChunkMs", "longestGapMs", "method", "model", "promptHash", "promptTokens", "rateLimited", "strict", "value"],
       );
       expect(line.value).toEqual(e5Cases.find((c) => c.id === line.caseId)?.expected);
     }

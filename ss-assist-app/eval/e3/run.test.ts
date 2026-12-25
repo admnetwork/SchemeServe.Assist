@@ -11,7 +11,7 @@ import { CLEF, CLEF_FLASH } from "../../src/worker/decision";
 import { mapSubmissionMessages } from "../../src/worker/prompts/map-submission";
 import { extractFactsMessages } from "../../src/worker/prompts/extract-facts";
 import { E3_EXTRACT_OUTPUT_NAME, E3_OUTPUT_NAME, e3InputHash, e3PromptHash } from "../prompt";
-import { estimateTokens, sliceForModel, UNIT_MAX_QUESTIONS, UNIT_OUTPUT_RESERVE_TOKENS, UNIT_PARALLEL_LIMIT, UNIT_RESERVED_TOKENS } from "../../src/domain/ingest/units";
+import { estimateTokens, sliceForModel, UNIT_OUTPUT_RESERVE_TOKENS, UNIT_PARALLEL_LIMIT, UNIT_RESERVED_TOKENS } from "../../src/domain/ingest/units";
 import {
   CLEF_CONFIGURATION,
   CLEF_FLASH_CONFIGURATION,
@@ -29,6 +29,9 @@ import {
 } from "../runner";
 import worker from "../worker";
 import { clefItems, destinationKey, expectedExtraction, expectedUnitReply, type E3Cases } from "./score";
+
+// The most questions of a unit in these runs, so that a case has more than one unit.
+const UNIT_QUESTIONS = 40;
 
 // E3 offline: the runner, the eval Worker, and the fake AI binding. No test calls a real model.
 // The question set is synthetic. It holds each question that a misfit or a gate of cases.json names, with the expected
@@ -99,8 +102,8 @@ function syntheticSet(): QuestionSet {
   }
   const multiRow = [...tables].map(([table, list]) => q(table, "MultiPage", { columns: list }));
   // Two pages of text questions before the questions of the cases, so that each case has several units of at most
-  // UNIT_MAX_QUESTIONS questions.
-  const filler = (pageId: string) => page(pageId, Array.from({ length: UNIT_MAX_QUESTIONS }, (_value, index) => q(`${pageId}_Q${index + 1}`, "Text", { text: `Synthetic text ${index + 1}` })));
+  // UNIT_QUESTIONS questions.
+  const filler = (pageId: string) => page(pageId, Array.from({ length: UNIT_QUESTIONS }, (_value, index) => q(`${pageId}_Q${index + 1}`, "Text", { text: `Synthetic text ${index + 1}` })));
   return setOf([filler("Filler1"), filler("Filler2"), page("Page1", questions), page("Page2", multiRow)]);
 }
 
@@ -207,7 +210,7 @@ function harness(stepOf: StepOf, files = new Map<string, string>([[SET_FILE, JSO
   return { ai, io, files, progress, flight };
 }
 
-const ARGS = ["--set", "e3", "--question-set", SET_FILE, "--lookups", LOOKUPS_FILE];
+const ARGS = ["--set", "e3", "--question-set", SET_FILE, "--lookups", LOOKUPS_FILE, "--unit-questions", String(UNIT_QUESTIONS)];
 
 describe("the synthetic E3 set", () => {
   it("parses, and names each misfit and gate question", () => {
@@ -249,6 +252,14 @@ describe("parseRunArgs --set e3", () => {
     expect(() => parseRunArgs(["--set", "e6", "--effort", "low"])).toThrow(/e3/);
   });
 
+  it("takes --unit-questions as a number or none with --set e3 only, and uses the size of the product by default", () => {
+    expect(parseRunArgs(["--set", "e3"]).unitQuestions).toBeUndefined();
+    expect(parseRunArgs(["--set", "e3", "--unit-questions", "120"]).unitQuestions).toBe(120);
+    expect(parseRunArgs(["--set", "e3", "--unit-questions", "none"]).unitQuestions).toBe(Number.POSITIVE_INFINITY);
+    for (const value of ["0", "1.5", "all", "-3"]) expect(() => parseRunArgs(["--set", "e3", "--unit-questions", value])).toThrow(/--unit-questions/);
+    expect(() => parseRunArgs(["--unit-questions", "40"])).toThrow(/e3/);
+  });
+
   it("takes --question-set and --lookups with --set e3 only", () => {
     expect(() => parseRunArgs(["--question-set", SET_FILE])).toThrow(/e3/);
     expect(() => parseRunArgs(["--set", "e5", "--lookups", LOOKUPS_FILE])).toThrow(/e3/);
@@ -275,7 +286,7 @@ describe("e3Plan", () => {
   const lookups = readLookupsFile(lookupsFile());
 
   it("gives each case several GLM units of whole pages with at most 40 questions, each with the whole submission", () => {
-    const plan = e3Plan(input, set, lookups);
+    const plan = e3Plan(input, set, lookups, undefined, UNIT_QUESTIONS);
     for (const c of cases.cases) {
       const units = plan.glm.filter((item) => item.caseId === c.id);
       expect(units.length).toBeGreaterThanOrEqual(3);
@@ -289,7 +300,7 @@ describe("e3Plan", () => {
         expect(unit.submission).toBe(input.submissions.get(c.submission));
         expect(unit.context).toEqual(contextOfPages(context.pages.filter((p) => unit.pageIds.includes(p.pageId)), lookups));
         const count = unit.context.pages.reduce((sum, p) => sum + p.questions.length, 0);
-        expect(count <= UNIT_MAX_QUESTIONS || unit.pageIds.length === 1).toBe(true);
+        expect(count <= UNIT_QUESTIONS || unit.pageIds.length === 1).toBe(true);
       }
     }
     expect(plan.lookupsNotRead).toEqual([]);
@@ -303,16 +314,16 @@ describe("e3Plan", () => {
     const largest = Math.max(...context.pages.map((p) => estimateTokens(contextText(contextOfPages([p], lookups)))));
     const longest = Math.max(...cases.cases.map((entry) => estimateTokens(input.submissions.get(entry.submission)!)));
     const window = longest + largest + UNIT_RESERVED_TOKENS + UNIT_OUTPUT_RESERVE_TOKENS;
-    const plan = e3Plan(input, set, lookups, window);
+    const plan = e3Plan(input, set, lookups, window, UNIT_QUESTIONS);
     const units = plan.glm.filter((item) => item.caseId === c.id);
-    const expected = sliceForModel(context, submission, window);
+    const expected = sliceForModel(context, submission, window, UNIT_QUESTIONS);
     if (!expected.ok) throw new Error("The slice failed.");
     expect(units.map((item) => item.pageIds)).toEqual(expected.units.map((unit) => unit.pageIds));
     expect(units.flatMap((item) => item.pageIds)).toEqual(["Filler1", "Filler2", "Page1", "Page2"]);
   });
 
   it("sends a trade lookup of more than 255 options as a long list, and gives Clef no call on its items", () => {
-    const plan = e3Plan(input, set, readLookupsFile(longLookupsFile()));
+    const plan = e3Plan(input, set, readLookupsFile(longLookupsFile()), undefined, UNIT_QUESTIONS);
     const trade = plan.glm.flatMap((item) => item.context.pages).flatMap((p) => p.questions).find((question) => question.name === "MP_Trade");
     expect(trade?.options).toEqual({ kind: "long-list" });
     for (const item of plan.glm) expect(JSON.stringify(item.context)).not.toContain("Synthetic trade");
@@ -323,7 +334,7 @@ describe("e3Plan", () => {
   });
 
   it("gives Clef one value with the quote of its fact and one option list, or one gate with its evidence, for each item", () => {
-    const plan = e3Plan(input, set, lookups);
+    const plan = e3Plan(input, set, lookups, undefined, UNIT_QUESTIONS);
     expect(plan.clef.map((item) => item.id)).toEqual(items.map((item) => item.id));
     expect(plan.clefNotRun).toEqual([]);
     for (const run of plan.clef) {
@@ -335,7 +346,7 @@ describe("e3Plan", () => {
   });
 
   it("does not run Clef on an item whose lookup was not read, and lists the lookup", () => {
-    const plan = e3Plan(input, set, new Map());
+    const plan = e3Plan(input, set, new Map(), undefined, UNIT_QUESTIONS);
     const trade = items.filter((item) => nameOf(item.destination) === "MP_Trade").map((item) => item.id);
     expect(trade.length).toBeGreaterThan(0);
     expect(plan.clefNotRun).toEqual(trade.map((id) => ({ id, reason: "lookup-not-read" })));
@@ -347,7 +358,7 @@ describe("e3Plan", () => {
 describe("the eval Worker, POST /e3", () => {
   const set = syntheticSet();
   const lookups = readLookupsFile(lookupsFile());
-  const plan = e3Plan(input, set, lookups);
+  const plan = e3Plan(input, set, lookups, undefined, UNIT_QUESTIONS);
   const post = (body: unknown) => new Request(`${BASE}/e3`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
   it("extracts the facts of one case with the messages and the strict schema of the act route", async () => {
@@ -473,7 +484,7 @@ describe("the eval Worker, POST /e3", () => {
 });
 
 describe("runCommand, the eval:e3 command offline", () => {
-  const plan = e3Plan(input, syntheticSet(), readLookupsFile(lookupsFile()));
+  const plan = e3Plan(input, syntheticSet(), readLookupsFile(lookupsFile()), undefined, UNIT_QUESTIONS);
   it("runs the mapping task and both Clef models on every item, and writes e3.jsonl and e3-summary.json with full scores", async () => {
     const { ai, io, files, progress, flight } = harness(expectedStep);
     const written = await runCommand(parseRunArgs(ARGS), "/out", io);
@@ -524,7 +535,7 @@ describe("runCommand, the eval:e3 command offline", () => {
   });
 
   it("matches the values of a long list by code: a match maps to the option, and no match is a misfit", async () => {
-    const longPlan = e3Plan(input, syntheticSet(), readLookupsFile(longLookupsFile()));
+    const longPlan = e3Plan(input, syntheticSet(), readLookupsFile(longLookupsFile()), undefined, UNIT_QUESTIONS);
     const { io, files } = harness((caseId) => glmLongStep(caseId), new Map([[SET_FILE, JSON.stringify(syntheticSet())], [LOOKUPS_FILE, longLookupsFile()]]));
     await runCommand(parseRunArgs([...ARGS, "--methods", "response_format:strict-on"]), "/out", io);
     const summary = JSON.parse(files.get("/out/e3-summary.json") ?? "{}") as E3Summary;
@@ -536,7 +547,7 @@ describe("runCommand, the eval:e3 command offline", () => {
   });
 
   it("scores a wrong Clef option as wrong, and an item that was not run as not correct", async () => {
-    const wrongPlan = e3Plan(input, syntheticSet(), new Map());
+    const wrongPlan = e3Plan(input, syntheticSet(), new Map(), undefined, UNIT_QUESTIONS);
     const { io, files, progress } = harness((caseId) => clefStep(caseId, caseId === wrongPlan.clef[0]!.id), new Map([[SET_FILE, JSON.stringify(syntheticSet())]]));
     await runCommand(parseRunArgs(["--set", "e3", "--question-set", SET_FILE, "--methods", "clef"]), "/out", io);
     const summary = JSON.parse(files.get("/out/e3-summary.json") ?? "{}") as E3Summary;
@@ -669,6 +680,20 @@ describe("runCommand, the eval:e3 command offline", () => {
     expect(await e3InputHash(plan, undefined)).toBe(await e3InputHash(plan));
   });
 
+  it("runs each case in one unit with --unit-questions none, and scores it only at the same size", async () => {
+    const GLM_ONLY = ["--methods", "response_format:strict-on"];
+    const { ai, io, files } = harness(() => undefined);
+    const own = [...ARGS.slice(0, -1), "none", ...GLM_ONLY];
+    const one = e3Plan(input, syntheticSet(), readLookupsFile(lookupsFile()), undefined, Number.POSITIVE_INFINITY);
+    expect(one.glm.map(({ unitId }) => unitId)).toEqual(cases.cases.map(() => "unit-1"));
+    expect(one.glm[0]!.pageIds).toEqual(["Filler1", "Filler2", "Page1", "Page2"]);
+    files.set("/one/e3.jsonl", `${JSON.stringify({ caseId: one.extract[0]!.id, configuration: "response_format:strict-on", promptHash: await e3InputHash(one), attemptDurationsMs: [1], error: "failed" })}\n`);
+    await runCommand(parseRunArgs([...own, "--score", "/one"]), "/again", io);
+    expect((JSON.parse(files.get("/again/e3-summary.json")!) as E3Summary).units).toBe(1);
+    await expect(runCommand(parseRunArgs([...ARGS, ...GLM_ONLY, "--score", "/one"]), "/again", io)).rejects.toThrow(/other inputs/);
+    expect(ai.calls).toEqual([]);
+  });
+
   it("does not resume a folder of another effort, and makes no call", async () => {
     const first = harness(expectedStep);
     await runCommand(parseRunArgs(ARGS), "/out", first.io);
@@ -714,6 +739,52 @@ describe("runCommand, the eval:e3 command offline", () => {
     expect(() => parseRunArgs(["--score", "/run"])).toThrow(/e3/);
   });
 
+  it("gives the tokens, the cost, and the waiting time of each case, and the same figures with --score", async () => {
+    const GLM_ONLY = [...ARGS, "--methods", "response_format:strict-on"];
+    const { io, files } = harness(expectedStep);
+    await runCommand(parseRunArgs(GLM_ONLY), "/run", io);
+    // Known figures: each call takes 1 s, and unit 1 of the first case failed one time before.
+    const first = cases.cases[0]!.id;
+    const lines = readLines(files.get("/run/e3.jsonl")!).map((line) => ({ ...line, model: "@cf/zai-org/glm-5.3", durationMs: 1000, attemptDurationsMs: [1000], promptTokens: 1000, completionTokens: 100 }));
+    const { value: _value, promptTokens: _in, completionTokens: _out, ...failed } = lines.find(({ caseId }) => caseId === `${first}~unit-1`)!;
+    files.set("/run/e3.jsonl", [{ ...failed, error: "unavailable" }, ...lines].map((line) => JSON.stringify(line)).join("\n"));
+    await runCommand(parseRunArgs(GLM_ONLY), "/run", io);
+    const text = files.get("/run/e3-summary.json")!;
+    const { measures } = JSON.parse(text) as E3Summary;
+    expect(measures.map(({ configuration }) => configuration)).toEqual(["response_format:strict-on"]);
+    const units = plan.glm.filter(({ caseId }) => caseId === first).length;
+    const own = measures[0]!.cases[0]!;
+    expect(own).toMatchObject({ id: first, calls: units + 2, callsWithNoTokens: 1, tokensIn: 1000 * (units + 1), tokensOut: 100 * (units + 1), usd: null, estimatedWaitSeconds: 1 + 1 + 5 + 1 });
+    expect(measures[0]!.cases).toHaveLength(cases.cases.length);
+    expect(measures[0]!.total).toMatchObject({ calls: lines.length + 1, tokensIn: 1000 * lines.length, longestEstimatedWaitSeconds: 8 });
+    await runCommand(parseRunArgs([...GLM_ONLY, "--score", "/run"]), "/again", io);
+    expect(files.get("/again/e3-summary.json")).toBe(text);
+  });
+
+  it("saves the cached tokens of each call beside the reply, so that the summary gives the real cost", async () => {
+    const usage = { prompt_tokens: 1000, completion_tokens: 100, prompt_tokens_details: { cached_tokens: 600 } };
+    const { io, files } = harness((...given) => {
+      const step = expectedStep(...given);
+      return step !== undefined && "reply" in step ? { reply: { ...(step.reply as object), usage } } : step;
+    });
+    await runCommand(parseRunArgs([...ARGS, "--methods", "response_format:strict-on"]), "/run", io);
+    const lines = readLines(files.get("/run/e3.jsonl")!);
+    expect(lines.filter(({ cachedPromptTokens }) => cachedPromptTokens !== 600)).toEqual([]);
+    const { total } = (JSON.parse(files.get("/run/e3-summary.json")!) as E3Summary).measures[0]!;
+    expect(total).toMatchObject({ calls: lines.length, cachedTokensIn: 600 * lines.length, callsWithNoCacheCount: 0, callsWithOneCount: 0, repliesAtLimit: 0 });
+    expect(total.usd!).toBeLessThan(total.usdFullRate!);
+  });
+
+  it("counts each reply that reached the output limit", async () => {
+    const { io, files } = harness((...given) => {
+      const step = expectedStep(...given);
+      return given[0].endsWith("~unit-1") ? { reply: { choices: [{ message: { content: '{"dispositions":[' }, finish_reason: "length" }] } } : step;
+    });
+    await runCommand(parseRunArgs([...ARGS, "--methods", "response_format:strict-on"]), "/run", io);
+    const { total } = (JSON.parse(files.get("/run/e3-summary.json")!) as E3Summary).measures[0]!;
+    expect(total.repliesAtLimit).toBe(plan.glm.filter(({ id }) => id.endsWith("~unit-1")).length);
+  });
+
   it("scores the cases with the same inputs, from more than one folder, and names the other cases", async () => {
     const CLEAN = [...ARGS, "--methods", "response_format:strict-on", "--clean", "yes"];
     const noFacts = (caseId: string) => (caseId.endsWith("~extract") ? { reply: choicesReply(JSON.stringify({ facts: [] })) } : undefined);
@@ -745,6 +816,15 @@ describe("runCommand, the eval:e3 command offline", () => {
     const { ai, io } = harness(() => undefined, new Map());
     await expect(runCommand(parseRunArgs(ARGS), "/out", io)).rejects.toThrow(/question set/);
     expect(ai.calls).toEqual([]);
+  });
+
+  // The wait of a submission is a reason for the size of a unit, and another run changes it.
+  it("refuses to start while another evaluation is active, before any call and any file", async () => {
+    const { ai, files, io } = harness(() => undefined);
+    const before = files.size;
+    await expect(runCommand(parseRunArgs(ARGS), "/out", { ...io, processes: () => "  77 node eval/run-personal.mjs --runs 3\n" })).rejects.toThrow("Another test run is active: another evaluation (process 77).");
+    expect(ai.calls).toEqual([]);
+    expect(files.size).toBe(before);
   });
 
   it("uses the keys of the destinations that the scorer uses", () => {

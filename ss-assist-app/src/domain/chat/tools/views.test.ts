@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { callFor, dataOf, NO_VIEWS, noteOf, OPEN, portsWith, answers, fails } from "../../../../test/chat-reads";
+import { NO_RULE_CONTROL_SHORT } from "../../change/can-build";
 import { runCall } from "../registry";
 import type { CaseData, ChatState, ChatViews, RulesShown } from "../tool";
 
@@ -9,10 +10,17 @@ const CHOICES = { insurers: [{ id: 0, name: "Any insurer" }, { id: 41, name: "Sy
 const FILTERS = { text: "roof", groupBy: "status", show: "both", insurer: 41, recordType: null, status: null } as const;
 const SHOWN: RulesShown = { total: 240, read: 239, shown: 12, filters: FILTERS, choices: CHOICES };
 const ROWS = [
-  { group: "Differs in a value", status: "Quotation", recordType: "All", ruleIds: [101, 201], differs: ["Condition"] },
-  { group: "Only under Synthetic Mutual", status: "Quotation", recordType: "All", ruleIds: [102] },
+  { group: "Similar, not equal", status: "Quotation", recordType: "All", ruleIds: [101, 201], differs: ["Condition"] },
+  { group: "Not paired", side: "Synthetic Mutual", status: "Quotation", recordType: "All", ruleIds: [102] },
 ];
-const COMPARED: RulesShown = { total: 240, read: 240, choices: CHOICES, comparison: { title: "Compare A and B", notes: ["Made-up note."], counts: "1 the same.", rows: ROWS } };
+const SIMILAR = { similarRuleDiffers: { rules: 1, conditionOnly: 1, actionOnly: 0, conditionAndAction: 0 } };
+const COUNTS = {
+  sides: [
+    { side: "Synthetic Mutual", rulesThatTheOtherSideDoesNotHave: 2, ofThese: { ...SIMILAR, notPaired: 1 }, equalRules: 1 },
+    { side: "Example Re", rulesThatTheOtherSideDoesNotHave: 1, ofThese: { ...SIMILAR, notPaired: 0 }, equalRules: 1 },
+  ],
+} as const;
+const COMPARED: RulesShown = { total: 240, read: 240, choices: CHOICES, comparison: { title: "Compare A and B", counts: COUNTS, notes: ["Made-up note."], rows: ROWS } };
 const ok = <T,>(data: T) => vi.fn(async () => ({ ok: true, data }) as const);
 
 const run = (name: string, args: unknown, views: Partial<ChatViews>, state: ChatState = OPEN, reads = {}) =>
@@ -92,6 +100,14 @@ describe("show_rule and show_warnings", () => {
     expect((await run("show_rule", {}, { showRules })).state).toBe("refused");
   });
 
+  it("says that the view does not change a rule", async () => {
+    const showRules = ok(SHOWN);
+    for (const [name, args] of [["show_rule", { ruleId: 5010 }], ["show_rules", {}]] as const) expect(noteOf((await run(name, args, { showRules })).text), name).toMatch(new RegExp(`${NO_RULE_CONTROL_SHORT}(?! Two other)`));
+    const shown = noteOf((await run("show_rules", {}, { showRules })).text);
+    expect(shown).toContain("The person can change what the view shows, and not the rules.");
+    expect(shown).not.toContain("can change each control");
+  });
+
   it("opens the warnings, at one check when the call names it", async () => {
     const showRules = ok(SHOWN);
     expect(await run("show_warnings", {}, { showRules })).toMatchObject({ state: "done", line: "Opened the warnings of the rules" });
@@ -112,7 +128,7 @@ describe("the comparisons of rules", () => {
     const outcome = await run(name, args, { showRules });
     expect(showRules).toHaveBeenCalledWith(request);
     expect(outcome).toMatchObject({ state: "done", line: "Compared the rules. Read 2 rows" });
-    expect(dataOf(outcome.text)).toEqual({ scheme: OPEN.scheme, title: "Compare A and B", notes: ["Made-up note."], counts: "1 the same.", rows: ROWS });
+    expect(dataOf(outcome.text)).toEqual({ scheme: OPEN.scheme, title: "Compare A and B", counts: COUNTS, notes: ["Made-up note."], rows: ROWS });
     expect(noteOf(outcome.text)).toContain("Read a rule by its id");
     expect(noteOf(outcome.text)).toContain('The rows do not have the rules for "Any insurer". A rule for "Any insurer" also runs for each named insurer');
   });
@@ -126,9 +142,55 @@ describe("the comparisons of rules", () => {
     expect((await run(name, args, { showRules: ok(COMPARED) })).state).toBe("refused");
   });
 
+  const compared = (name: string, args: unknown, comparison = COMPARED.comparison) => run(name, args, { showRules: ok({ ...COMPARED, comparison }) }, OPEN, { getScheme: answers({ schemeId: 40066, name: "Synthetic marine" }) });
+  it.each([["compare_insurers", { left: 41, right: 42 }], ["compare_schemes", { schemeId: 40066 }], ["show_insurer_change", { mode: "add", insurer: 41, newInsurer: 42 }]])("%s gives the counts before the rows, and says one time that a similar rule is not the same rule", async (name, args) => {
+    const { text } = await compared(name, args);
+    expect(text.indexOf("rulesThatTheOtherSideDoesNotHave")).toBeLessThan(text.indexOf('"rows"'));
+    expect(noteOf(text)).toContain("counts is about the rules that the comparison read, also on other pages.");
+    expect(noteOf(text).match(/not the same rule/g)).toHaveLength(1);
+    expect(noteOf(text)).not.toMatch(/there are none|pairsThatDifferIn/);
+    expect(noteOf(text).includes("read_rules counts")).toBe(name === "compare_insurers");
+  });
+
+  const ADD_COUNTS = { rulesThatTheNewInsurerDoesNotHave: 2, ofThese: { similarRuleDiffers: { rules: 1 }, notPaired: 1 } };
+  const EACH = [["compare_insurers", { left: 41, right: 42 }, COUNTS], ["compare_schemes", { schemeId: 40066 }, COUNTS], ["show_insurer_change", { mode: "add", insurer: 41, newInsurer: 42 }, ADD_COUNTS]] as const;
+  const noteFor = async ([name, args, counts]: (typeof EACH)[number]) => noteOf((await compared(name, args, { ...COMPARED.comparison!, counts })).text);
+
+  it("says what a pair is, and which id is of which side", async () => {
+    for (const each of EACH) {
+      const note = await noteFor(each);
+      expect(note).toContain("Each rule is in one pair at most. A rule that is not paired can also look at the same questions as a rule of the other side.");
+      expect(note).toContain(each[0] === "show_insurer_change" ? "The second id is of the new insurer." : "The first id is of the first side in counts.");
+      expect(note).not.toMatch(/no similar/i);
+    }
+  });
+
+  it("says which rules the list of a new insurer leaves out", async () => {
+    const LEAVES_OUT = 'The list leaves out a rule that has an equal rule under the new insurer or for "Any insurer". It reads only the rules that are on, so the new insurer can have an equal rule that is off.';
+    const [insurers, schemes, add] = await Promise.all(EACH.map(noteFor));
+    expect(add).toContain(LEAVES_OUT);
+    expect(add).not.toContain("notes says which rules it left out");
+    for (const note of [insurers, schemes]) {
+      expect(note).toContain("notes says which rules it left out");
+      expect(note).not.toContain("The list leaves out a rule");
+    }
+  });
+
+  it("says for two insurers that an equal rule for any insurer can cover a missing rule", async () => {
+    const [insurers, schemes, add] = await Promise.all(EACH.map(noteFor));
+    const COVERS = 'An equal rule for "Any insurer" can cover a rule that counts gives as missing on the other side.';
+    expect(insurers).toContain(COVERS);
+    for (const note of [schemes, add]) expect(note).not.toContain(COVERS);
+  });
+
+  it("says nothing of a similar rule for a run-off, which compares no rules", async () => {
+    const { text } = await compared("show_insurer_change", { mode: "run-off", insurer: 41 }, { title: "T", counts: { rulesThatTheRunOffTouches: 3 }, notes: [], rows: [] });
+    expect(noteOf(text)).not.toMatch(/similar|pair/);
+  });
+
   it("gives a long comparison in pages, and says how many rows it holds", async () => {
     const rows = Array.from({ length: 900 }, (_, n) => ({ ...ROWS[1], ruleIds: [n + 1] }));
-    const showRules = ok({ ...COMPARED, comparison: { title: "T", notes: [], counts: "C", rows } });
+    const showRules = ok({ ...COMPARED, comparison: { title: "T", counts: COUNTS, notes: [], rows } });
     const first = await run("compare_insurers", { left: 41, right: 42 }, { showRules });
     expect(noteOf(first.text)).toMatch(/This list is not complete\. It has rows 1 to \d+ of 900/);
     expect((await run("compare_insurers", { left: 41, right: 42, from: 901 }, { showRules })).state).toBe("refused");
@@ -260,10 +322,12 @@ describe("open_panel", () => {
     expect((await run("open_panel", { panel: "usage" }, { openPanel })).state).toBe("refused");
   });
 
-  it("says that the validation check of a submission stays with the person", async () => {
+  it("says that the validation check runs by itself after the person adds a submission", async () => {
     const outcome = await run("open_panel", { panel: "submission" }, { openPanel: ok({ panel: "submission" as const }) });
-    expect(outcome.text).toContain('"Check now"');
-    expect(outcome.text).toContain("stores a copy of the request");
+    // The drop of the panel starts the load (onSubmission in ui/ingest/IngestColumn.tsx), so the check does not wait.
+    expect(outcome.text).toContain("When the person adds a file or a text there, the first validation check runs by itself after the load, also with open decisions. After that, a check runs by itself after a change, when no decision is open. Each check stores a copy of the request in SchemeServe.");
+    // The panel can show a load that the chat started, and opening it starts no load.
+    expect(outcome.text).not.toMatch(/chat started|Check now|starts this load/);
   });
 });
 

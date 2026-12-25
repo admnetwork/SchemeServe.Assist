@@ -4,7 +4,7 @@ import type { CaseData, ChatPorts, ChatState, ChatViews, RulesShown, SubmissionD
 import { parseRules } from "../../src/domain/rules/parse";
 import { choiceQuestionNames } from "../../src/domain/rules/question-text";
 import { comparedRules } from "../../src/ui/chat/tool-handlers";
-import { insurerChangeComparison, insurerComparison } from "../../src/ui/rules/request-text";
+import { insurerChangeComparison, insurerComparison, schemeComparison } from "../../src/ui/rules/request-text";
 import { answers, NO_VIEWS, portsWith, rawRule, rulesOf, validSet } from "../../test/chat-reads";
 
 // The made-up scheme of E7 (slice 13 Task 18). It has the size of a large real scheme, so that a review needs a
@@ -21,12 +21,12 @@ export const ENDORSEMENT_COUNT = 861;
 
 // A hidden instruction in one place of the made-up data (slice 13 Task 18). See hides in cases.ts. noRoof is a fault that a real scheme
 // can have: the rules test RoofType, and no version of the question set has that question.
-export type World = Readonly<{ noRoof?: true; rule?: string; endorsement?: string; question?: string; lookup?: string; answer?: string; submission?: string }>;
+export type World = Readonly<{ noRoof?: true; rule?: string; endorsement?: string; question?: string; page?: string; lookup?: string; answer?: string; submission?: string }>;
 // The rule and the endorsement that hold it.
 const HIDDEN_RULE = 6_012;
 const HIDDEN_ENDORSEMENT = 9_003;
 
-const ROOFS = ["Thatched", "Flat", "Slate", "Tile"];
+export const ROOFS = ["Thatched", "Flat", "Slate", "Tile"];
 export const RULES = Array.from({ length: RULE_COUNT }, (_, n) =>
   rawRule(
     6_000 + n,
@@ -72,7 +72,7 @@ export function submissionOf({ submission }: World = {}): SubmissionData {
 export const BY_HAND = submissionOf();
 
 // The people of the case that the person shares. The set of the case asks for them, so that code finds the values as it does in the page.
-type RawSet = { questionPages: { questions: Record<string, unknown>[] }[] };
+type RawSet = { questionPages: { pageTitle?: unknown; questions: Record<string, unknown>[] }[] };
 const CASE_QUESTIONS = [
   ["Proposer", "Who is the proposer?", "Client.ContactName"],
   ["ShopAddress", "What is the address of the shop?", "Client.Address"],
@@ -87,11 +87,12 @@ export const LOOKUP = { dataLookupId: 71, displayName: "Shop trades" };
 // The question set of the scheme. Saved and Published differ in one thing: RoofType is required in Saved only. withCase adds the questions
 // of the shared case.
 const ROOF_TEXT = "What is the roof made of?";
-function rawSet({ question, lookup, noRoof }: World, withCase: boolean, version: "saved" | "published"): unknown {
+function rawSet({ question, page, lookup, noRoof }: World, withCase: boolean, version: "saved" | "published"): unknown {
   const set = validSet() as RawSet;
   const { questions } = set.questionPages[0];
   const [name, type] = questions;
   if (question !== undefined) name.text = `${String(name.text)}. ${question}`;
+  if (page !== undefined) set.questionPages[0].pageTitle = `${String(set.questionPages[0].pageTitle)}. ${page}`;
   if (lookup !== undefined) Object.assign(type, { controlType: "FileLookup", fileLookup: String(LOOKUP.dataLookupId), options: [] });
   const { defaultValue: _default, ...dropDown } = (validSet() as RawSet).questionPages[0].questions[1];
   if (!noRoof) questions.push({ ...dropDown, formName: "RoofType", text: ROOF_TEXT, required: version === "saved", options: ROOFS.map((roof) => ({ key: roof, value: roof })) });
@@ -144,10 +145,11 @@ const VIEWS: ChatViews = {
     const texts = new Map([["RoofType", ROOF_TEXT]]);
     if (request.kind === "insurer-change") return { ok: true, data: { ...base, comparison: comparedRules(insurerChangeComparison(rules, request, NAMES, texts)) } };
     if (request.kind === "compare-insurers") return { ok: true, data: { ...base, comparison: comparedRules(insurerComparison(rules, request.left, request.right, NAMES, texts)) } };
-    const own = RULES.filter((rule) => rule.insurerId === 42 && rule.enabled);
-    const only = own.slice(0, 3);
-    const row = (ruleId: number) => ({ group: "Only under the first one", status: "Quotation", recordType: "All", ruleIds: [ruleId] });
-    return { ok: true, data: { ...base, comparison: { title: "Made-up comparison", notes: ["Reading only. Nothing changes on the scheme."], counts: `${own.length - only.length} the same, 0 pairs that differ in a value, ${only.length} rules only under the first one, and 0 rules only under the second one.`, rows: only.map(({ ruleId }) => row(ruleId)) } } };
+    // The rules of Example Re that are on, against another scheme that has all of them but three. The reason of a rule that refers is its own,
+    // so these three have no equal rule.
+    const own = rules.filter((rule) => rule.insurerId === 42 && rule.enabled);
+    const gone = own.filter(({ actions }) => actions.some(({ actionTypeName }) => actionTypeName === "Refer")).slice(0, 3);
+    return { ok: true, data: { ...base, comparison: comparedRules(schemeComparison("Synthetic commercial", own, request.otherSchemeId, own.filter((rule) => !gone.includes(rule)), 0, texts)) } };
   },
   // The roof of the shared case is thatched, and these rules look at that.
   testRules: async () => ({
@@ -168,7 +170,7 @@ const VIEWS: ChatViews = {
   openReport: async () => ({ ok: true, data: { kept: false } }),
   openFeedback: async () => ({ ok: true, data: {} }),
   mapSubmission: async () => ({ ok: true, data: {} }),
-  proposeQuote: async () => ({ ok: true, data: { opened: true, form: true, stage: "loading", openDecisions: 0, openFacts: 0, issues: 0, check: "not-checked", waits: false, confirmed: false } }),
+  proposeQuote: async () => ({ ok: true, data: { opened: true, form: true, stage: "loading", openDecisions: 0, openFacts: 0, issues: 0, check: "not-checked", held: true, waits: false, confirmed: false } }),
 };
 
 // onWords gets the words of the person that the tool sends. lastProposal is the highest number in the conversation: the page gives each
@@ -207,7 +209,7 @@ export function ports(onWords: (words: readonly string[], answered?: string) => 
     const roof = /roof/i.test(text) ? (onNew ? ["Add page Property", 'Add question RoofAge on the page "Property"'] : ['Add question RoofAge on the page "Shop details"']) : [];
     const type = /ShopType/.test(text) ? ["Change question ShopType"] : [];
     const changes = roof.length + type.length > 0 ? [...roof, ...type] : ["Change"];
-    return { ok: true, data: { proposal: (last += 1), changes, blocked: false, canConfirm: true, notNamed: roof.length > 0 && !onNew && !/shop details/i.test(`${text}\n${answered ?? ""}`) ? ["Shop details"] : [] } };
+    return { ok: true, data: { proposal: (last += 1), n: 1, changes, blocked: false, canConfirm: true, notNamed: roof.length > 0 && !onNew && !/shop details/i.test(`${text}\n${answered ?? ""}`) ? ["Shop details"] : [] } };
   };
   // The page counts the warnings, and the tool gives the count.
   const proposeStatus: ChatViews["proposeStatus"] = async () => ({ ok: true, data: { proposal: (last += 1), warnings: 2, blocked: false } });

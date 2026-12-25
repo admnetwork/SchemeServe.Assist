@@ -82,3 +82,17 @@ describe("a real value in place of a label", () => {
     expect(plainText(literalText(value))).toBe(value.replace(/\s+/g, " "));
   });
 });
+
+// The injection boundary, point 4 (slice 13 Task 20). It reads each file of the chat, so a new one gets the check too.
+describe("the elements of the chat", () => {
+  const files = import.meta.glob<string>(["./*.tsx", "!./*.test.tsx"], { query: "?raw", import: "default", eager: true });
+
+  // An address in one of these elements or attributes can carry data to another site.
+  it.each(Object.entries(files))("%s makes no link, image, frame, form, or HTML", (_path, source) => {
+    expect(source.match(/<(?:a|img|image|iframe|form|object|embed|video|audio|source|link|base)\b|\b(?:href|src|srcSet|action|formAction|style|dangerouslySetInnerHTML)=|\b(?:inner|outer)HTML\b|insertAdjacentHTML|createElement\(/g) ?? []).toEqual([]);
+  });
+
+  it("reads the files that show a reply", () => {
+    expect(Object.keys(files)).toEqual(expect.arrayContaining(["./ChatReplyView.tsx", "./Markdown.tsx", "./ToolLine.tsx"]));
+  });
+});

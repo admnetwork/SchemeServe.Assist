@@ -32,6 +32,8 @@
 //                        low. Clef calls never get it. With no --effort, the calls send none and the model default max
 //                        applies. The effort is part of the input hash, so a run at another effort needs a new --out.
 //                        Each line records the effort, or null when the call sent none.
+//   --unit-questions <n>  E3 only. The most questions of a mapping unit, or none for no limit. The default is the size of the
+//                        product. The runs to 2026-12-24 have 40. Another size needs a new --out.
 //   --clean yes          E3 only (slice 13 Task 44). The model gets a clean copy of each submission. Code puts the real values
 //                        back, and the scorer uses the same answer key. It needs --methods response_format:strict-on and a new
 //                        --out. e3-summary.json then has notRestored: the answers of each case that stay open.
@@ -40,7 +42,7 @@
 //                        and another folder in --out. A reply counts when the inputs of its case are the same now. With a comma list
 //                        of folders, one summary covers them, and each case comes from one folder. notScored in the summary names
 //                        the cases with no such reply.
-//   E4 does not start while vitest, Playwright, or another evaluation runs. It reads the process list with ps.
+//   No set starts while vitest, Playwright, or another evaluation runs. It reads the process list with ps.
 //   E3 runs up to 4 calls in flight at one time. --interval-ms still spaces their starts.
 //
 // The output folder gets e1.jsonl (one line for each result, appended as it arrives) and summary.json for E1,

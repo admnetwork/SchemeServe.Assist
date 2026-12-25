@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { fakeFetch, json } from "../../../test/fake-fetch";
+import { deferred, fakeFetch, json } from "../../../test/fake-fetch";
 import { bundleText, fileSections, type BundlePart } from "../../domain/ingest/file-bundle";
 import { visionHeader } from "../../domain/ingest/page-vision";
 import { unreadBlock, type UnreadPage } from "../../domain/ingest/pdf-layout";
 import { SUBMISSION_MAX_CHARACTERS, type Submission } from "../../domain/ingest/submission";
 import { ACT_ROUTE } from "../useLoop";
 import type { PageImages, RenderedPage } from "./page-render";
-import { readUnreadPages, VISION_CALL_LIMIT_MS, VISION_PARALLEL_LIMIT, wantsVision, type PageRead } from "./page-vision-run";
+import { readUnreadPages, VISION_PARALLEL_LIMIT, wantsVision, type PageRead } from "./page-vision-run";
 
 // Slice 5 Task 18c (Nic's decisions of 2026-11-28): the browser sends an image of each page not read to the read-page
 // task, at most 2 at a time, one request for each page. Code checks each reply against the option words of the page.
@@ -67,7 +67,7 @@ function route(page: number): Response {
   }
 }
 
-function run(options: { api?: ReturnType<typeof fakeFetch>; pdf?: PageImages | null; text?: Submission; signal?: AbortSignal; onProgress?: (reads: PageRead[]) => void; onSessionEnded?: () => void } = {}) {
+function run(options: { api?: ReturnType<typeof fakeFetch>; pdf?: PageImages | null; text?: Submission; signal?: AbortSignal; skip?: AbortSignal; onProgress?: (reads: PageRead[]) => void; onSessionEnded?: () => void } = {}) {
   const api = options.api ?? fakeFetch((_url, init) => route(pageOf(String(JSON.parse(String(init.body)).image))));
   const pdf = options.pdf === undefined ? images() : options.pdf;
   const promise = readUnreadPages({
@@ -75,6 +75,7 @@ function run(options: { api?: ReturnType<typeof fakeFetch>; pdf?: PageImages | n
     submission: options.text ?? submission(),
     open: async () => pdf,
     signal: options.signal ?? new AbortController().signal,
+    skip: options.skip,
     current: () => true,
     onProgress: options.onProgress ?? (() => {}),
     onSessionEnded: options.onSessionEnded,
@@ -228,26 +229,106 @@ describe("readUnreadPages", () => {
     expect(result!.submission.visionPages?.[0]?.checked).toBe(false);
   });
 
-  // Review O3: a page call past 240 s stays not read, with a fixed reason.
-  it("stops a page call after 240 s and leaves the page not read", async () => {
+  // Nic, 2026-12-24: the limit of 240 s came from the time limit of a call that does not stream. Only the person stops a page.
+  it("waits for a slow page with no time limit, and reads it", async () => {
     vi.useFakeTimers();
     try {
-      expect(VISION_CALL_LIMIT_MS).toBe(240_000);
-      const api = fakeFetch(
-        (_url, init) =>
-          new Promise<Response>((_resolve, reject) => {
-            init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
-          }),
-      );
+      const reply = deferred<Response>();
+      const api = fakeFetch(() => reply.promise);
       const { promise } = run({ api, text: submission([FIRST, unreadBlock(PAGES[1]!)].join("\n\n"), [PAGES[1]!]) });
-      await vi.advanceTimersByTimeAsync(239_000);
+      await vi.advanceTimersByTimeAsync(3_600_000);
       expect(api.calls).toHaveLength(1);
-      await vi.advanceTimersByTimeAsync(2_000);
-      const result = await promise;
-      expect(result!.reads[0]).toMatchObject({ status: "not-read", failure: "timed-out" });
+      expect(api.calls[0]!.init.signal!.aborted).toBe(false);
+      reply.resolve(json(200, { lines: ["Alarm [ ] None [x] CCTV"], model: "vision", durationMs: 1, issues: [] }));
+      expect((await promise)!.reads[0]).toMatchObject({ status: "read", failure: null });
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("goes on without the open pages when the person skips them, keeps the pages read, and ignores a late reply", async () => {
+    const skip = new AbortController();
+    const late = deferred<Response>();
+    const seen: PageRead[][] = [];
+    // Page 3 answers. Pages 2 and 4 hang, also after the abort of their calls.
+    const api = fakeFetch((_url, init) => {
+      const page = pageOf(String(JSON.parse(String(init.body)).image));
+      return page === 3 ? route(3) : late.promise;
+    });
+    const { promise, pdf } = run({ api, skip: skip.signal, onProgress: (reads) => seen.push(reads) });
+    await vi.waitFor(() => expect(api.calls).toHaveLength(3));
+    skip.abort();
+    const result = await promise;
+    const expected = [
+      [2, "not-read", "skipped"],
+      [3, "read", null],
+      [4, "not-read", "skipped"],
+      [5, "not-read", "skipped"],
+      [6, "not-read", "skipped"],
+    ];
+    expect(statuses(result!.reads)).toEqual(expected);
+    expect(result!.submission.text).toContain(GOOD[0]);
+    expect(result!.submission.unreadPages?.map((page) => page.page)).toEqual([2, 4, 5, 6]);
+    expect(api.calls.filter(({ init }, index) => index !== 1 && init.signal?.aborted !== true)).toEqual([]);
+    expect((pdf as unknown as { closed: boolean }).closed).toBe(true);
+    const count = seen.length;
+    late.resolve(json(200, { lines: GOOD, model: "vision", durationMs: 1, issues: [] }));
+    await new Promise((done) => setTimeout(done, 20));
+    expect([api.calls.length, seen.length]).toEqual([3, count]);
+    expect(statuses(seen.at(-1)!)).toEqual(expected);
+    expect(statuses(result!.reads)).toEqual(expected);
+  });
+
+  it.each<[string, () => Promise<void>]>([
+    ["never ends", () => new Promise(() => undefined)],
+    ["fails late", () => new Promise((_resolve, reject) => setTimeout(() => reject(new Error("synthetic")), 20))],
+  ])("goes on after a skip when the close of the PDF %s", async (_name, close) => {
+    const skip = new AbortController();
+    const { promise } = run({ pdf: { read: () => new Promise(() => undefined), close }, skip: skip.signal });
+    setTimeout(() => skip.abort(), 10);
+    expect(statuses((await promise)!.reads)).toEqual(PAGES.map(({ page }) => [page, "not-read", "skipped"]));
+    // A late failure that nobody handles fails the test run.
+    await new Promise((done) => setTimeout(done, 40));
+  });
+
+  it("closes a PDF that opens after the skip, and handles a failure of that close", async () => {
+    const skip = new AbortController();
+    const opening = deferred<PageImages>();
+    const close = vi.fn(async () => {
+      throw new Error("synthetic");
+    });
+    const promise = readUnreadPages({ send: fakeFetch(() => json(500, {})).fetch, submission: submission(), open: () => opening.promise, signal: new AbortController().signal, skip: skip.signal, current: () => true, onProgress: () => {} });
+    skip.abort();
+    expect(statuses((await promise)!.reads)).toEqual(PAGES.map(({ page }) => [page, "not-read", "skipped"]));
+    opening.resolve({ read: async () => null, close });
+    await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+    await new Promise((done) => setTimeout(done, 20));
+  });
+
+  it("goes on when the image of a page never comes", async () => {
+    const skip = new AbortController();
+    const hanging: PageImages = { read: () => new Promise(() => undefined), close: async () => undefined };
+    const { api, promise } = run({ pdf: hanging, skip: skip.signal });
+    setTimeout(() => skip.abort(), 10);
+    expect(statuses((await promise)!.reads)).toEqual(PAGES.map(({ page }) => [page, "not-read", "skipped"]));
+    expect(api.calls).toEqual([]);
+  });
+
+  it("stops a page call in flight when the person stops, and sends no other page", async () => {
+    const controller = new AbortController();
+    const api = fakeFetch(
+      (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        }),
+    );
+    const { promise } = run({ api, signal: controller.signal });
+    await vi.waitFor(() => expect(api.calls.length).toBeGreaterThan(0));
+    const sent = api.calls.length;
+    controller.abort();
+    expect(await promise).toBeNull();
+    expect(api.calls).toHaveLength(sent);
+    expect(api.calls.filter(({ init }) => init.signal?.aborted !== true)).toEqual([]);
   });
 });
 
@@ -289,7 +370,7 @@ describe("readUnreadPages for a bundle", () => {
     };
   }
 
-  function runBundle(options: { submission?: Submission; reply?: (file: string, page: number) => Response; onProgress?: (reads: PageRead[]) => void; api?: ReturnType<typeof fakeFetch> } = {}) {
+  function runBundle(options: { skip?: AbortSignal; submission?: Submission; reply?: (file: string, page: number) => Response; onProgress?: (reads: PageRead[]) => void; api?: ReturnType<typeof fakeFetch> } = {}) {
     const reply = options.reply ?? ((file: string) => json(200, { lines: file === "proposal.pdf" ? GOOD : ["Claim 1: escape of water, 2,500"], model: "vision", durationMs: 1, issues: [] }));
     const api =
       options.api ??
@@ -302,6 +383,7 @@ describe("readUnreadPages for a bundle", () => {
       submission: options.submission ?? bundle(PARTS),
       open: async (file) => bundleImages(file),
       signal: new AbortController().signal,
+      skip: options.skip,
       current: () => true,
       onProgress: options.onProgress ?? (() => {}),
     });
@@ -313,6 +395,21 @@ describe("readUnreadPages for a bundle", () => {
     expect(wantsVision(bundle([PARTS[0]!, { name: "notes.txt", kind: "text", text: "Notes" }]))).toBe(false);
     const { original: _original, ...noOriginal } = pdfPart("scan.pdf", [SCAN]);
     expect(wantsVision(bundle([PARTS[0]!, noOriginal]))).toBe(false);
+  });
+
+  it("goes on without the open pages of each file when the person skips them", async () => {
+    const skip = new AbortController();
+    const api = fakeFetch(() => new Promise<Response>(() => undefined));
+    const { promise } = runBundle({ api, skip: skip.signal });
+    await vi.waitFor(() => expect(api.calls).toHaveLength(1));
+    skip.abort();
+    const result = await promise;
+    expect(result!.reads.map((read) => [read.file, read.status, read.failure])).toEqual([
+      ["claims-statement.pdf", "not-read", "skipped"],
+      ["proposal.pdf", "not-read", "skipped"],
+    ]);
+    expect(result!.submission.text).toBe(bundle(PARTS).text);
+    expect(api.calls).toHaveLength(1);
   });
 
   it("puts the text of each page in the section of its file, at the place of the page, and names the file of each page", async () => {

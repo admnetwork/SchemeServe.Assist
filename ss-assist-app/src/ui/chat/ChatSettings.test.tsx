@@ -124,10 +124,10 @@ describe("the first use", () => {
 
   it("states what the model gets, the limits, and the place of the data", async () => {
     await start(server());
-    expect(describedBy(button("Use real data") as HTMLElement)).toBe("The model gets the text and the answers as they are. In a case or a submission, code holds back each password, access code, and bank or card number that it recognizes.");
+    expect(describedBy(button("Use real data") as HTMLElement)).toBe("The model gets text, answers, and lookup rows as they are. In a case or a submission, code holds back each password, access code, and bank or card number that it recognizes.");
     const text = screen.getByRole("group", { name: "How can the chat use personal data?" }).textContent;
     for (const part of [
-      "The model gets labels, such as [Client name 1].",
+      "The chat gets labels, such as [Client name 1], and no lookup rows.",
       "Code knows only the cases that Assist read in this conversation.",
       "It usually misses other people, such as a director or a broker, and it does not find registration or passport numbers.",
       "In each text, it finds an email, a UK postcode, a phone number, and a National Insurance number by the usual form.",
@@ -138,6 +138,11 @@ describe("the first use", () => {
       "An answer can be less exact.",
       "Assist cannot take back what the model already got.",
       "This choice is for the chat. For a scheme change, the chat sends your words to a second model task.",
+      // Slice 13 Task 49: the rows of a lookup follow the choice.
+      "A lookup is a table of the account, such as a list of trades.",
+      "With real data, the chat gets its rows, and the mapping sends a list of more than 255 options when a value matches none of them.",
+      "With hidden data, and before you choose, the chat gets the names of the columns, the number of rows, and made-up rows.",
+      "The mapping sends the options of a list of 255 or fewer with each choice, because the model must choose one of them.",
       "Assist stores no case data and no client data on its server.",
       "Cloudflare states that it does not train on the content. It states that it keeps the content only as long as it needs it to give the reply, with limited exceptions, for example for legal duties.",
       "It can keep computed data of a prompt in a cache, and it does not state for how long.",

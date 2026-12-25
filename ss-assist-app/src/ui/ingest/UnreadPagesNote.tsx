@@ -1,5 +1,5 @@
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
-import { VISION_CALL_LIMIT_MS, type PageRead, type UncheckedReason, type VisionFailure } from "./page-vision-run";
+import type { PageRead, UncheckedReason, VisionFailure } from "./page-vision-run";
 import { WorkingLine } from "../parts/WorkingLine";
 
 // The note of the pages of a PDF that Assist could not read (slice 5 Task 18b), before the decisions. The text has no
@@ -24,7 +24,6 @@ export const UNREAD_PAGES_TEXT = {
 } as const;
 
 const FAILURE_TEXT: Readonly<Record<Exclude<VisionFailure, "box-check">, string>> = {
-  "timed-out": `The vision model gave no reply in ${VISION_CALL_LIMIT_MS / 1000} s.`,
   render: "Assist could not make an image of the page.",
   "image-too-large": "The image of the page is too large to send.",
   failed: "The model call failed.",
@@ -33,6 +32,7 @@ const FAILURE_TEXT: Readonly<Record<Exclude<VisionFailure, "box-check">, string>
   "too-long": "Its text would take the submission past the character limit.",
   "session-ended": "Your session ended.",
   forbidden: "Assist is not allowed to send the page.",
+  skipped: "You went on without it.",
   "file-header": "Its text holds a line that looks like the header of a file of the bundle.",
 };
 
@@ -75,6 +75,7 @@ export const VISION_NOTE_TEXT = {
     const lead = UNREAD_PAGES_TEXT.lead(notRead, files);
     return read === 0 ? lead : `${lead} ${vision}`;
   },
+  skip: (count: number) => `Go on without the open ${count === 1 ? "page" : "pages"}`,
   waiting: "The page waits for the vision model.",
   inProgress: "The vision model reads an image of the page.",
   // Nic's decision of 2026-11-28: each text says exactly what code checked.
@@ -110,8 +111,9 @@ function lineOf(read: PageRead): string {
   }
 }
 
-function VisionNote({ reads }: { reads: readonly PageRead[] }) {
-  const busy = reads.some((read) => read.status === "waiting" || read.status === "reading");
+function VisionNote({ reads, onSkip }: { reads: readonly PageRead[]; onSkip?: () => void }) {
+  const open = reads.filter((read) => read.status === "waiting" || read.status === "reading").length;
+  const busy = open > 0;
   const notRead = reads.filter((read) => read.status === "not-read").length;
   const read = reads.length - notRead;
   const files = reads.some((item) => item.file !== undefined);
@@ -136,12 +138,18 @@ function VisionNote({ reads }: { reads: readonly PageRead[] }) {
           </li>
         ))}
       </ul>
+      {busy && onSkip !== undefined && (
+        <button type="button" className="small-button" onClick={onSkip}>
+          {VISION_NOTE_TEXT.skip(open)}
+        </button>
+      )}
     </div>
   );
 }
 
-export function UnreadPagesNote({ pages, reads }: { pages: readonly UnreadPage[] | undefined; reads?: readonly PageRead[] }) {
-  if (reads !== undefined && reads.length > 0) return <VisionNote reads={reads} />;
+// onSkip goes on without the pages that have no result yet.
+export function UnreadPagesNote({ pages, reads, onSkip }: { pages: readonly UnreadPage[] | undefined; reads?: readonly PageRead[]; onSkip?: () => void }) {
+  if (reads !== undefined && reads.length > 0) return <VisionNote reads={reads} onSkip={onSkip} />;
   if (pages === undefined || pages.length === 0) return null;
   return (
     <div className="mapping-run__notes">

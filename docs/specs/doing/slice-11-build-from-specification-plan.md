@@ -935,7 +935,7 @@ Nic decided this on 2026-12-24: "This needs to be the way we do it." It comes be
 
 #### Task 37: Reverse the choices that came from the time limit only
 
-Nic decided this on 2026-12-24. When the time limit was the only reason for a choice, reverse the choice in the code. When it has another good reason, such as parallel work, keep it. Measure quality, time, and cost before and after, and merge a reversal only with its measure.
+Nic decided this on 2026-12-24. When the time limit was the only reason for a choice, reverse the choice in the code. When it has another good reason, such as parallel work, keep it. Measure quality, time, and cost before and after, and merge a reversal only with its measure. On the branch, the choices go back first, and the measure follows before the merge.
 
 **The split of the work:** the session of slice 13 does the rows of the effort, the mapping units, personal data, and made-up sections. It also takes out the limit of 240 s for a page read. This slice does the other rows.
 
@@ -946,13 +946,19 @@ Nic decided this on 2026-12-24. When the time limit was the only reason for a ch
 
 | Choice | Where | Question |
 |---|---|---|
-| Ingestion runs at the effort `high` | `MAPPING_EFFORT` in `src/worker/routes/act.ts` | Does `max` give better results now? Nic decides the effort. |
-| A mapping unit has at most 40 questions | `UNIT_MAX_QUESTIONS` in `src/domain/ingest/units.ts` | Are larger units better? Units run in parallel, so units stay. |
+| Ingestion runs at the effort `high` | `MAPPING_EFFORT` in `src/worker/routes/act.ts` | [Measured 2026-12-25](../../model-results.md#e3-the-size-of-a-unit-and-the-effort-2026-12-25), the decision of Nic is open: `max` gives the same quality, with about 5 times more waiting time and about 4 times more cost. |
+| A mapping unit had at most 40 questions. Now it has at most 120 | `UNIT_MAX_QUESTIONS` in `src/domain/ingest/units.ts` | [Measured 2026-12-25](../../model-results.md#e3-the-size-of-a-unit-and-the-effort-2026-12-25) on one question set: 120 is as good as 40 at a lower cost, and faster than no limit. |
 | Long lists go to a separate step | `src/domain/ingest/long-lists.ts` | Is the split still right for quality and cost? |
-| A part of the search for personal data has 8,000 characters | `PART_CHARS` in `src/domain/privacy/find.ts` | Does a larger part find more or fewer names? |
-| A made-up section has at most 20 answers | `MAX_SECTION_ITEMS` in `src/domain/synthetic/submission-items.ts` | Can it be larger? |
+| A part of the search for personal data has 8,000 characters | `PART_CHARS` in `src/domain/privacy/find.ts` | [Measured 2026-12-25](../../model-results.md#the-other-sizes-from-the-time-limit-2026-12-25): it stays. Parts and the whole document both miss no name, and with parts the wait is half as long. |
+| A made-up section had at most 20 answers. Reversed: a section has each answer of its page | `MAX_SECTION_ITEMS` in `src/domain/synthetic/submission-items.ts` | [Measured 2026-12-25](../../model-results.md#the-other-sizes-from-the-time-limit-2026-12-25): it keeps each answer, at about half the cost. |
 | `tools` with `strict: true` is not in use | [Model Results](../../model-results.md) | Does it finish when it streams? |
 | One call for each section of a specification | `src/domain/build/` | It stays, for the check of each section and for parallel work. Measure sections at the same time, for a shorter build. |
+
+**Open point: split the work after a reply that reached the output limit.** The browser sends the same request one more time. The second reply can reach the limit again. Then the part or the unit stays open, and the page says so. A split sends the two halves instead, with whole pages for a unit. It is a task of its own, after the measures, and only if `repliesAtLimit` in a summary is above 0. Its size:
+
+- About 5 lines in `model.ts` and 3 in `act.ts`, so that the browser knows that the reply reached the limit.
+- About 40 lines for the search for personal data.
+- About 100 to 150 lines for the mapping and the E3 runner.
 
 **Acceptance criteria:**
 - [ ] Each row has a measure and a decision in Model Results.

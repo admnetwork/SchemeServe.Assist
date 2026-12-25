@@ -26,7 +26,7 @@
 // gets the names of the sections that it needs, so its body comes from their lines (e4/build.ts). E4 starts only when no other test run is active.
 // Progress text holds counts only. It never holds request text or a reply.
 
-import { ACT_ACCEPT, ActNoAnswer, fetchAct } from "../src/domain/act-stream";
+import { ACT_ACCEPT, ActNoAnswer } from "../src/domain/act-stream";
 import type { InsurerList, SchemeInsurer } from "../src/domain/change/insurers";
 import { lookupIds, type DataLookup } from "../src/domain/change/lookups";
 import { parseOneChange, type LoadedLookups, type OneChange } from "../src/domain/change/one-change";
@@ -62,10 +62,11 @@ import {
 import type { E1CallResult, EvalMethod } from "./worker";
 import type { Fact, Mapping } from "../src/domain/ingest/facts";
 import { cleanRun } from "./e3/clean";
+import { costsOf, measuredAct, seconds, unitsWaitMs, usageOf, type CallUsage, type Costs } from "./measures";
 import { curatedContext, namedLookupIds, type MappingContext } from "../src/domain/ingest/mapping-context";
 import { longListsOf, matchLongLists } from "../src/domain/ingest/long-lists";
 import { lookupOptions, setBehaviour, type QuestionBehaviour, type QuoteType, type SetBehaviour } from "../src/domain/ingest/set-behaviour";
-import { joinUnits, sliceForModel, UNIT_PARALLEL_LIMIT, unknownIdDrops, type UnitResult } from "../src/domain/ingest/units";
+import { joinUnits, sliceForModel, UNIT_MAX_QUESTIONS, UNIT_PARALLEL_LIMIT, unknownIdDrops, type UnitResult } from "../src/domain/ingest/units";
 import { factsFromExtraction, parseExtraction, parseUnitReply } from "../src/domain/ingest/extraction";
 import type { NeverShown } from "../src/domain/ingest/never-show";
 import { upper } from "../src/domain/ingest/rule-match";
@@ -147,7 +148,7 @@ export const DEFAULT_MAX_SETUP_ERRORS = 3;
 // One line of the results file: the record of the eval Worker, the configuration, the number of 429 answers
 // before the result, the number of calls for the pair, and the duration that the eval Worker gave for each call.
 // durationMs is the duration of the final call.
-export type E1Line = Omit<E1CallResult, "promptHash" | "durationMs" | "model"> & {
+export type E1Line = Omit<E1CallResult, "promptHash" | "durationMs" | "model"> & Pick<CallUsage, "cachedPromptTokens" | "reasoningTokens" | "atLimit"> & {
   configuration: string;
   model: string | null;
   promptHash: string | null;
@@ -308,9 +309,9 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
   };
 
   // Null when the eval Worker took the request and gave no byte (ACT_SILENCE_LIMIT_MS).
-  const post = async (body: Record<string, unknown>): Promise<Response | null> => {
+  const post = async (body: Record<string, unknown>) => {
     try {
-      return await fetchAct(options.fetch, url, { method: "POST", headers: { "Content-Type": "application/json", Accept: ACT_ACCEPT }, body: JSON.stringify(body) });
+      return await measuredAct(options.fetch, url, { method: "POST", headers: { "Content-Type": "application/json", Accept: ACT_ACCEPT }, body: JSON.stringify(body) });
     } catch (error) {
       if (error instanceof ActNoAnswer) return null;
       throw new Error(`The eval Worker did not answer at ${options.baseUrl}. Start it with pnpm eval:worker.`);
@@ -328,12 +329,13 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
     // One second try for the call, whatever the cause of the first silence is.
     const canTryAgain = () => silentTries.length + noAnswerTries.length === 0;
     let result: E1CallResult;
+    let usage: CallUsage;
     for (;;) {
       await pace();
       attempts += 1;
       const sentAt = Date.now();
-      const response = await post(body);
-      if (response === null) {
+      const reply = await post(body);
+      if (reply === null) {
         const durationMs = Date.now() - sentAt;
         const isLast = !canTryAgain();
         noAnswerTries.push(durationMs);
@@ -341,8 +343,11 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
         options.progress(`${evalSet} ${config.key}: the eval Worker gave no answer${isLast ? "" : ", second and last try"}`);
         if (!isLast) continue;
         result = { caseId: c.id, method: config.method, strict: config.strict ?? null, model: null, promptHash: options.promptHash, durationMs, error: "unavailable" };
+        usage = usageOf(null);
         break;
       }
+      const { response } = reply;
+      usage = reply.usage;
       const parsed: unknown = await response.json().catch(() => undefined);
       if (options.recordRefusals === true && response.status === 400 && isObject(parsed) && typeof parsed.message === "string") {
         const refused = { caseId: c.id, method: config.method, strict: config.strict ?? null, model: null, promptHash: options.promptHash };
@@ -377,7 +382,8 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
       await options.sleep(wait);
     }
     const caseHash = options.caseHashOf?.(c.id);
-    const line: E1Line = { ...result, configuration: config.key, rateLimited, attempts, attemptDurationsMs, ...(silentTries.length === 0 ? {} : { silentTries }), ...(noAnswerTries.length === 0 ? {} : { noAnswerTries }), ...(caseHash === undefined ? {} : { caseHash }) };
+    const { model: _model, ...tokens } = usage;
+    const line: E1Line = { ...result, ...tokens, configuration: config.key, rateLimited, attempts, attemptDurationsMs, ...(silentTries.length === 0 ? {} : { silentTries }), ...(noAnswerTries.length === 0 ? {} : { noAnswerTries }), ...(caseHash === undefined ? {} : { caseHash }) };
     await options.append(`${JSON.stringify(line)}\n`);
     lines.push(line);
     if (isModelResult(line)) {
@@ -643,6 +649,8 @@ export type RunArgs = {
   lookups?: string;
   // E3 only: the reasoning effort of the GLM calls. Absent means no reasoning_effort, so the model default max applies.
   effort?: ReasoningEffort;
+  // E3 only: the most questions of a unit. Absent means the size of the product (UNIT_MAX_QUESTIONS).
+  unitQuestions?: number;
   // E3 only: the model gets a clean copy of each submission, and the scorer gets the real values (slice 13 Task 44).
   clean?: boolean;
   // E3 only: the folders whose saved replies get a new score. No call goes out.
@@ -746,6 +754,10 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
         if (value !== "yes") throw new Error("--clean takes yes.");
         args.clean = true;
         break;
+      case "--unit-questions":
+        if (value !== "none" && !/^[1-9]\d*$/.test(value)) throw new Error("--unit-questions takes a whole number of 1 or more, or none.");
+        args.unitQuestions = value === "none" ? Number.POSITIVE_INFINITY : Number(value);
+        break;
       case "--score":
         args.score = value.split(",");
         break;
@@ -754,12 +766,13 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
         args.effort = value;
         break;
       default:
-        throw new Error("Use --set, --path, --cases, --base, --methods, --interval-ms, --max-setup-errors, --out, --question-set, --lookups, --effort, --clean, or --score.");
+        throw new Error("Use --set, --path, --cases, --base, --methods, --interval-ms, --max-setup-errors, --out, --question-set, --lookups, --effort, --unit-questions, --clean, or --score.");
     }
   }
   if (methods?.includes(CLEF_CONFIGURATION) && args.set !== "e6" && args.set !== "e3") throw new Error("--methods clef needs --set e6 or --set e3.");
   if (methods?.includes(CLEF_FLASH_CONFIGURATION) && args.set !== "e3") throw new Error("--methods clef-flash needs --set e3.");
   if ((args.questionSet !== undefined || args.lookups !== undefined) && args.set !== "e3") throw new Error("--question-set and --lookups need --set e3.");
+  if (args.unitQuestions !== undefined && args.set !== "e3") throw new Error("--unit-questions needs --set e3.");
   if (args.clean && args.set !== "e3") throw new Error("--clean needs --set e3.");
   if (args.caseIds !== undefined) {
     if (args.set !== "e3") throw new Error("--cases takes parts, or case ids with --set e3.");
@@ -833,8 +846,9 @@ async function chatPath<Case extends { id: string }, Line extends RouteLine>(
 // each line to the results file, and writes the summary. A second run with the same folder resumes.
 // E6 runs the GLM configurations on all cases first, then Clef on the status cases. Both append to e6.jsonl.
 export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): Promise<{ resultsFile: string; summaryFile: string }> {
-  // E4 measures the time of long calls, so it runs alone. The check comes before any call and any file.
-  if (args.set === "e4") refuseOtherRuns(io.processes(), io.ownPid);
+  // Another run changes the time of each call and shares the rate limit, so an evaluation runs alone. The check comes before
+  // any call and any file. A new score of saved replies makes no call.
+  if (args.score === undefined) refuseOtherRuns(io.processes(), io.ownPid);
   const files = filesOf(fileNameOf(args), outDir);
   const existing = readLines(io.read(files.resultsFile) ?? "");
   const run = (
@@ -879,7 +893,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     const clean = args.clean ? cleanRun(input.cases, input.submissions) : undefined;
     const set = readQuestionSetFile(io, args.questionSet);
     const lookups = readLookups(io, args.lookups);
-    const planOf = (one: E3Input) => e3Plan(clean === undefined ? one : { ...one, submissions: clean.texts }, set, lookups);
+    const planOf = (one: E3Input) => e3Plan(clean === undefined ? one : { ...one, submissions: clean.texts }, set, lookups, undefined, args.unitQuestions);
     const plan = { ...planOf(input), restore: clean?.restore };
     // The ids of the lookups not read, so that a person can save the replies of GET /datalookups/{id}.
     if (plan.lookupsNotRead.length > 0) {
@@ -1059,7 +1073,7 @@ export function savedReplies(files: readonly (readonly E1Line[])[], caseHashes: 
       return isSame;
     }),
   );
-  if (lines.length === 0) throw new Error("The saved replies are of other inputs. Give the same --clean, --effort, --question-set, and --lookups as the run.");
+  if (lines.length === 0) throw new Error("The saved replies are of other inputs. Give the same --clean, --effort, --unit-questions, --question-set, and --lookups as the run.");
   return lines;
 }
 
@@ -1170,10 +1184,10 @@ function behaviourName(destination: E3Cases["cases"][number]["misfits"][number][
 }
 
 // The calls of an E3 run on one question set. Each case gets the curated context of its quote type. Code slices it into
-// units of whole pages with at most UNIT_MAX_QUESTIONS questions that fit the window, and each unit gets the whole
+// units of whole pages with at most unitQuestions questions that fit the window, and each unit gets the whole
 // submission. A submission or a page that does not fit stops the run before any call. windowTokens is for a test. The
 // run uses the GLM 5.3 window.
-export function e3Plan(input: E3Input, set: QuestionSet, lookups: ReadonlyMap<string, readonly string[]>, windowTokens = MODEL_WINDOW_TOKENS): E3Plan {
+export function e3Plan(input: E3Input, set: QuestionSet, lookups: ReadonlyMap<string, readonly string[]>, windowTokens = MODEL_WINDOW_TOKENS, unitQuestions = UNIT_MAX_QUESTIONS): E3Plan {
   const contexts = new Map<QuoteType, MappingContext>();
   const neverShown = new Map<QuoteType, NeverShown>();
   const longLists = new Map<QuoteType, Map<string, string[]>>();
@@ -1202,7 +1216,7 @@ export function e3Plan(input: E3Input, set: QuestionSet, lookups: ReadonlyMap<st
   for (const c of input.cases.cases) {
     const submission = input.submissions.get(c.submission);
     if (submission === undefined) throw new Error("An E3 case has no submission file.");
-    const slice = sliceForModel(contextOf(c.quoteType), submission, windowTokens);
+    const slice = sliceForModel(contextOf(c.quoteType), submission, windowTokens, unitQuestions);
     if (!slice.ok) throw new Error(`The submission of an E3 case does not fit the model window: ${slice.reason}.`);
     extract.push({ id: `${c.id}~extract`, caseId: c.id, submission });
     for (const unit of slice.units) glm.push({ id: `${c.id}~${unit.id}`, caseId: c.id, unitId: unit.id, pageIds: unit.pageIds, submission, context: unit.context });
@@ -1350,6 +1364,8 @@ export type E3Summary = {
   // With --score: the cases with no saved reply of the inputs of now.
   notScored?: string[];
   lookupsNotRead: string[];
+  // The cost and the waiting time of each GLM configuration.
+  measures: E3Measures[];
   configurations: (ConfigurationSummary<E3Totals, E3CaseScore> | ConfigurationSummary<E3ClefTotals, ClefScore>)[];
 };
 
@@ -1359,6 +1375,46 @@ export type E3Summary = {
 function glmItems(lines: readonly E1Line[], config: Configuration, plan: E3Plan): { id: string }[] {
   const facts = extractedFacts(lines, config, plan);
   return [...plan.extract, ...plan.glm.filter((unit) => facts.get(unit.caseId) === undefined || (facts.get(unit.caseId)?.facts?.length ?? 0) > 0)];
+}
+
+// The cost of each submission, and the time that a person waits for it alone: the extract call, and then its units with the
+// parallel calls of the browser. A failed call that ran again counts in both. The Clef calls do not count.
+// The time is an estimate from the duration of each call, so a run and a later --score give the same figures. It is null when a
+// call has no line. The browser sends a unit again after a bad reply, and this runner does not, so the lines have no such call.
+export type E3Measures = {
+  configuration: string;
+  total: Costs & { meanEstimatedWaitSeconds: number | null; longestEstimatedWaitSeconds: number | null };
+  cases: (Costs & { id: string; estimatedWaitSeconds: number | null })[];
+};
+
+function e3Measures(lines: readonly E1Line[], config: Configuration, plan: E3Plan): E3Measures {
+  const items = glmItems(lines, config, plan);
+  const linesOf = new Map(items.map(({ id }) => [id, lines.filter((line) => line.configuration === config.key && line.caseId === id)]));
+  const costOf = (own: readonly E1Line[]) =>
+    costsOf(
+      own.flatMap((line): CallUsage[] => {
+        const { model, promptTokens, cachedPromptTokens, completionTokens, reasoningTokens, atLimit } = line;
+        // A line has the tokens of its last call. The calls before it got a 429.
+        return [...line.attemptDurationsMs.slice(1).map(() => ({ model })), { model, promptTokens, cachedPromptTokens, completionTokens, reasoningTokens, atLimit }];
+      }),
+    );
+  const cases = plan.extract.map(({ id: extractId, caseId }) => {
+    const ids = items.map(({ id }) => id).filter((id) => caseOf({ caseId: id }) === caseId);
+    const callsOf = (id: string) => linesOf.get(id)!.flatMap((line) => line.attemptDurationsMs);
+    const isWhole = ids.every((id) => callsOf(id).length > 0);
+    const waitMs = callsOf(extractId).reduce((total, ms) => total + ms, 0) + unitsWaitMs(ids.filter((id) => id !== extractId).map(callsOf));
+    return { id: caseId, ...costOf(ids.flatMap((id) => linesOf.get(id)!)), estimatedWaitSeconds: isWhole ? seconds(waitMs) : null };
+  });
+  const waits = cases.flatMap(({ estimatedWaitSeconds }) => estimatedWaitSeconds ?? []);
+  return {
+    configuration: config.key,
+    total: {
+      ...costOf([...linesOf.values()].flat()),
+      meanEstimatedWaitSeconds: waits.length === 0 ? null : seconds((waits.reduce((total, wait) => total + wait, 0) / waits.length) * 1000),
+      longestEstimatedWaitSeconds: waits.length === 0 ? null : Math.max(...waits),
+    },
+    cases,
+  };
 }
 
 // Score each configuration of an E3 run. A GLM configuration takes the units and scores each case with its units'
@@ -1384,6 +1440,7 @@ export function summarizeE3(lines: readonly E1Line[], configurations: readonly C
     clefItems: plan.clef.length + plan.clefNotRun.length,
     clefNotRun: plan.clefNotRun,
     lookupsNotRead: plan.lookupsNotRead,
+    measures: configurations.filter((config) => !isClef(config)).map((config) => e3Measures(lines, config, plan)),
     configurations: configurations.map((config) => (isClef(config) ? summarizeConfiguration(lines, config, plan.clef, clef) : summarizeConfiguration(lines, config, glmItems(lines, config, plan), glm))),
   };
 }

@@ -242,6 +242,17 @@ describe("make_answer_sets", () => {
     }
   }, 20_000);
 
+  it("counts all the rules that fire by action, also those that are cut, and a rule with two actions in each", async () => {
+    const actions = [[REFER], [{ type: "Set Fee" }], [REFER, { type: "Set Fee" }], [{ type: "Set Fee" }]];
+    const many = Array.from({ length: 400 }, (_, index) => schemeRule(index + 1, [formulaIs("1 = 1")], actions[index % 4]!));
+    const reads = { ...READS, loadRules: answers({ ...rulesOf([]), rules: many, total: many.length }) };
+    const { text } = await run({ outcome: "refer", count: 10 }, OPEN, reads);
+    const { sets } = dataOf<{ sets: { rulesThatFire: unknown[]; rulesThatFireWithAction: unknown }[] }>(text);
+    expect(sets[0]!.rulesThatFire.length).toBeLessThan(400);
+    expect(sets.map(({ rulesThatFireWithAction }) => rulesThatFireWithAction)).toEqual(sets.map(() => ({ "Set Fee": 300, Refer: 200 })));
+    expect(noteOf(text)).toContain("do not count the list");
+  }, 20_000);
+
   it("holds back a rule condition with a secret", async () => {
     const secret = schemeRule(9, [{ type: "Get Answer", values: { QuestionName: "AdminPassword" }, test: "synthetic-value" }], [REFER]);
     const outcome = await run({ outcome: "rule", ruleId: 9 }, OPEN, { ...READS, loadRules: answers({ ...rulesOf([]), rules: [secret], total: 1 }) });

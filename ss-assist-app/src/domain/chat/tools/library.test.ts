@@ -120,6 +120,21 @@ describe("read_lookups", () => {
     expect(noteOf(outcome.text)).toContain("This is the whole list: 3 rows.");
   });
 
+  // Slice 13 Task 20. The id can come from a rule, from a rating, or from a guess of the model.
+  it.each([false, true])("says when the question set does not name the lookup that the call asks for (hide: %s)", async (hide) => {
+    const NOT_NAMED = "The Saved question set of the open scheme does not name this lookup.";
+    const read = (getQuestionSet: ChatReads["getQuestionSet"]) => runCall(callFor("read_lookups", { lookupId: 71 }), { ...OPEN, hide }, portsWith({ getLookupRows: rowsFrom(3), getQuestionSet }));
+    const other = await read(setWithLookups(72));
+    expect(other.state).toBe("done");
+    expect(noteOf(other.text)).toContain(NOT_NAMED);
+    expect(noteOf((await read(setWithLookups(72, 71))).text)).not.toContain("does not name");
+    const unread = await read(fails("http", 500));
+    expect(unread.state).toBe("done");
+    expect(noteOf(unread.text)).toContain("Assist could not read the question set, so it does not know if the scheme names this lookup.");
+    expect(noteOf(unread.text)).not.toContain(NOT_NAMED);
+    expect(await read(fails("session-ended", 401))).toMatchObject({ state: "failed", failure: { kind: "session-ended" } });
+  });
+
   it("reads a large lookup in blocks, gives every row once, and says that the order can change", async () => {
     const total = LOOKUP_BLOCK + 5;
     const asked: number[] = [];
@@ -176,6 +191,7 @@ describe("read_ratings", () => {
     expect(outcome).toMatchObject({ state: "done", line: "Read 2 ratings" });
     expect(dataOf(outcome.text)).toEqual({
       scheme: OPEN.scheme,
+      counts: { insurer: { "Synthetic Mutual": 2 }, riskGroup: { Contents: 1, Main: 1 }, recordType: { firstPremium: 2 } },
       ratings: [
         { id: 901, insurer: "Synthetic Mutual", riskGroup: "Main", recordType: "firstPremium" },
         { id: 902, insurer: "Synthetic Mutual", riskGroup: "Contents", recordType: "firstPremium", from: "2026-02-01T00:00:00" },

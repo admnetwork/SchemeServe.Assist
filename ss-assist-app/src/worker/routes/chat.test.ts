@@ -3,7 +3,7 @@ import { callPart, choicesReply, FakeAi, fakeStream, firstPart, platformError, r
 import { fakeLimiter } from "../../../test/fake-limiter";
 import { fakeUsageSink, type FakeUsageSink } from "../../../test/fake-usage-sink";
 import { AUDIENCE, ISSUER, bundle, makeKeyPair, secret, signToken, validClaims, type TestKeyPair } from "../../../test/jwt";
-import { toolDefinitions } from "../../domain/chat/registry";
+import { CHAT_TOOLS, toolDefinitions } from "../../domain/chat/registry";
 import { chatEvents, type ChatEvent } from "../../domain/chat/stream";
 import { checkUsageEvent, type ModelCallEvent } from "../../domain/usage/event";
 import worker, { type Env } from "../index";
@@ -49,7 +49,7 @@ afterEach(() => {
 
 const logged = () => consoles.flatMap((spy) => spy.mock.calls.map((call) => call.join(" ")));
 
-const chatBody = (over: Record<string, unknown> = {}) => ({ messages: [{ role: "user", content: PRIVATE }], mode: "fast", tools: ["find_scheme"], ...over });
+const chatBody = (over: Record<string, unknown> = {}) => ({ messages: [{ role: "user", content: PRIVATE }], mode: "fast", tools: ["find_scheme"], hasLabels: false, ...over });
 
 type Options = { site?: string; body?: unknown; raw?: string; cookie?: string | null; origin?: string | null; type?: string; method?: string; signal?: AbortSignal; length?: string; env?: Partial<Env> };
 
@@ -113,7 +113,15 @@ describe("POST /apps/assist/api/chat", () => {
   it("puts the date of the browser after the fixed part of the system message", async () => {
     const ai = new FakeAi([good()]);
     await read((await send(ai, { body: chatBody({ today: "2026-12-24", caseOpen: false, caseShared: false }) })).response);
-    expect(ai.calls[0]!.inputs.messages).toEqual([{ role: "system", content: `${CHAT_SYSTEM_TEXT}\nToday is Thursday 24 December 2026.\nNo case is open in the page.` }, { role: "user", content: PRIVATE }]);
+    expect(ai.calls[0]!.inputs.messages).toEqual([{ role: "system", content: `${CHAT_SYSTEM_TEXT}\nToday is Thursday 24 December 2026. The Monday of this week is 21 December 2026.\nNo case is open in the page.` }, { role: "user", content: PRIVATE }]);
+  });
+
+  it("tells the model of labels, also for a page of an older version that does not say if it has them", async () => {
+    for (const [hasLabels, expected] of [[true, true], [undefined, true], [false, false]] as const) {
+      const ai = new FakeAi([good()]);
+      await read((await send(ai, { body: chatBody({ hasLabels }) })).response);
+      expect(JSON.stringify(ai.calls[0]!.inputs.messages).includes("can have a label in square brackets"), String(hasLabels)).toBe(expected);
+    }
   });
 
   it("streams the reply, and sends the system message, the registry tools, and the effort of the Worker", async () => {
@@ -139,6 +147,31 @@ describe("POST /apps/assist/api/chat", () => {
     });
   });
 
+  // The injection boundary, point 8 (slice 13 Task 20).
+  it("sends no token, key, or header of the request or the environment to the model", async () => {
+    const ai = new FakeAi([good()]);
+    const { response, request } = await send(ai, { body: chatBody({ tools: CHAT_TOOLS.map(({ name }) => name) }) });
+    expect(response.status).toBe(200);
+    expect(ai.calls).toHaveLength(1);
+    const sent = JSON.stringify(ai.calls);
+    const keys = JSON.parse(bundle(pair, "public")) as unknown;
+    const strings = (value: unknown): string[] => (typeof value === "string" ? [value] : typeof value === "object" && value !== null ? Object.values(value).flatMap(strings) : []);
+    const secrets = [token, ...token.split("."), ...strings(keys).filter((text) => text.length > 8), ISSUER, AUDIENCE, "ss_access", ...["Cookie", "Origin"].map((name) => request.headers.get(name)!)];
+    expect(secrets.length).toBeGreaterThan(8);
+    expect(secrets.filter((secretText) => sent.includes(JSON.stringify(secretText).slice(1, -1)))).toEqual([]);
+    expect(Object.keys(ai.calls[0]!.inputs).sort()).toEqual(["messages", "reasoning_effort", "stream", "stream_options", "tool_choice", "tools"]);
+  });
+
+  // The browser keeps the id in the conversation, and the hiding of personal data does not read it.
+  it("gives the browser no id that the model made", async () => {
+    const call = { index: 0, id: "Quillet Exampleton", name: "find_scheme", arguments: "{}" };
+    const ai = new FakeAi([streamStep(callPart([call, { ...call, index: 1 }], "tool_calls"))]);
+    const events = await read((await send(ai)).response);
+    expect(JSON.stringify(events)).not.toContain("Exampleton");
+    const end = events.at(-1);
+    expect(end).toMatchObject({ type: "end", end: "complete", calls: [{ name: "find_scheme" }, { name: "find_scheme" }] });
+  });
+
   it("uses max for Deep, and high for Fast until E7", async () => {
     expect(CHAT_EFFORTS).toEqual({ fast: "high", deep: "max" });
     const ai = new FakeAi([good()]);
@@ -149,7 +182,7 @@ describe("POST /apps/assist/api/chat", () => {
   it("gives the tool calls of the reply", async () => {
     const call = { id: "call-1", name: "find_scheme", arguments: '{"text":"Shop"}' };
     const { response } = await send(new FakeAi([streamStep(firstPart(), callPart([{ index: 0, ...call }], "tool_calls"))]));
-    expect(await read(response)).toEqual([{ type: "end", end: "complete", calls: [call] }]);
+    expect(await read(response)).toEqual([{ type: "end", end: "complete", calls: [{ ...call, id: expect.any(String) }] }]);
   });
 
   it("works in local dev mode, with no usage event", async () => {

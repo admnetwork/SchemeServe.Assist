@@ -30,7 +30,7 @@ describe("test_rules", () => {
     const outcome = await run("test_rules", { status: "Quotation", insurer: "41", includeOff: true, includeRuleId: 5012 }, { testRules });
     expect(testRules).toHaveBeenCalledWith({ status: "Quotation", insurer: 41, includeOff: true, includeRuleId: 5012 });
     expect(outcome).toMatchObject({ state: "done", line: "Tested the rules on case 620001: 1 rule fires" });
-    expect(dataOf(outcome.text)).toEqual({ scheme: OPEN.scheme, ...TESTED });
+    expect(dataOf(outcome.text)).toEqual({ scheme: OPEN.scheme, ...TESTED, firedWithAction: { Refer: 1 } });
     expect(noteOf(outcome.text)).toContain("not a run of SchemeServe");
   });
 
@@ -47,6 +47,13 @@ describe("test_rules", () => {
     expect(note).toContain(`fired has ${data.fired.length} of 1500 rules.`);
     expect(note).toContain(`notEvaluated has ${data.notEvaluated.length} of 900 rules.`);
     expect(outcome.line).toContain("1500 rules fire");
+  });
+
+  it("counts all the rules that fire by action, also those that are cut", async () => {
+    const fired = Array.from({ length: 1_500 }, (_, n) => ({ ruleId: n + 1, actions: n < 1_400 ? ["Refer"] : ["Decline", "Refer"] }));
+    const { text } = await run("test_rules", {}, { testRules: ok({ ...TESTED, fired }) });
+    expect(dataOf(text)).toMatchObject({ firedWithAction: { Refer: 1_500, Decline: 100 } });
+    expect(noteOf(text)).toContain("firedWithAction");
   });
 
   it("gives no count of a part when it has each rule", async () => {
@@ -92,7 +99,7 @@ describe("compare_versions", () => {
     const outcome = await run("compare_versions", {}, { compareVersions }, OPEN);
     expect(compareVersions).toHaveBeenCalledWith("published", "saved");
     expect(outcome).toMatchObject({ state: "done", line: "Compared published with saved. Read 1 change" });
-    expect(dataOf(outcome.text)).toEqual({ scheme: OPEN.scheme, from: "published", to: "saved", changes: SHOWN.changes, earlierVersions: SHOWN.earlier, earlierVersionCount: 1 });
+    expect(dataOf(outcome.text)).toEqual({ scheme: OPEN.scheme, from: "published", to: "saved", changes: SHOWN.changes, changeCounts: { action: { "Change question": 1 }, page: { Property: 1 } }, earlierVersions: SHOWN.earlier, earlierVersionCount: 1 });
     expect(noteOf(outcome.text)).toContain("IPT");
   });
 
@@ -103,9 +110,10 @@ describe("compare_versions", () => {
   });
 
   it("says that a long list is not complete", async () => {
-    const compareVersions = ok({ ...SHOWN, changes: Array.from({ length: 900 }, (_, n) => change(n)) });
+    const compareVersions = ok({ ...SHOWN, changes: Array.from({ length: 900 }, (_, n) => ({ ...change(n), page: n < 880 ? "Property" : "Claims" })) });
     const outcome = await run("compare_versions", {}, { compareVersions }, OPEN);
     expect(noteOf(outcome.text)).toMatch(/It has changes 1 to \d+ of 900/);
+    expect(dataOf(outcome.text)).toMatchObject({ changeCounts: { action: { "Change question": 900 }, page: { Property: 880, Claims: 20 } } });
     expect((await run("compare_versions", { start: 901 }, { compareVersions }, OPEN)).state).toBe("refused");
   });
 

@@ -1,4 +1,5 @@
 import { checkCaseRequest, LIST_STATUSES, parseCaseRequest, type ListSchemeCasesRequest } from "../../case/case-request";
+import { NO_RULE_CONTROL_SHORT } from "../../change/can-build";
 import { dateWords } from "../../case/date-words";
 import { CASE_DATE_TYPES, CASE_TYPES, type CaseDateType } from "../../case/statuses";
 import type { ParseIssue } from "../../question-set/parse";
@@ -6,8 +7,8 @@ import { GROUP_BY_VALUES, SHOW_VALUES, type Show } from "../../rules/filter";
 import { parseViewRequest, RULE_CHECK_IDS, type FilterRequest, type RuleCheckId } from "../../rules/view-request";
 import { pageFrom } from "../index-text";
 import { sourceText } from "../source-text";
-import { PANELS, readArgs, wholeNumber, type ChatPorts, type ChatState, type ChatTool, type ListShown, type Panel, type ParsedArgs, type RulesActionRequest, type RulesShown, type Shown, type ToolResult } from "../tool";
-import { failed, FROM_SCHEMA, idSchema, MAX_ID, needsScheme, onOpenScheme, optionalNumber, pastEnd, readLine, refused } from "./common";
+import { PANELS, readArgs, wholeNumber, type ChatPorts, type ChatState, type ChatTool, type ComparisonCounts, type ListShown, type Panel, type ParsedArgs, type RulesActionRequest, type RulesShown, type Shown, type ToolResult } from "../tool";
+import { CHECK_AFTER_ADD, failed, FROM_SCHEMA, idSchema, MAX_ID, needsScheme, onOpenScheme, optionalNumber, pastEnd, readLine, refused } from "./common";
 import { ANY_INSURER_NOTE, NO_RULES } from "./rules";
 
 // The tools that open a view or show a list (slice 13 Task 15). Each one calls the action of the control in the view, through
@@ -26,7 +27,7 @@ export function shownResult<T>(shown: Shown<T>, done: (data: T) => ToolResult): 
 const NOT_OPENED = "The view did not open.";
 const RULES_SOURCE = "the rules view of the page";
 const OWN_TEXT = "The search box has a text that this call did not set, such as a text of the person. It can hide rules. You do not get the text. Tell the person about it when the count matters.";
-const EDITABLE = "The page shows it beside the chat, and the person can change each control.";
+const EDITABLE = "The page shows it beside the chat. The person can change what the view shows, and not the rules.";
 
 const filterNote = (set: readonly string[]): string => `The filters that are set: ${set.join(", ")}. No other filter is set.`;
 
@@ -93,6 +94,7 @@ export const showRules: ChatTool<FilterRequest> = {
           ...(read < total ? [`Assist could not read ${total - read} ${total - read === 1 ? "rule" : "rules"}, so the view does not show ${total - read === 1 ? "it" : "them"}.`] : []),
           ...(ownText ? [OWN_TEXT] : []),
           ...(total === 0 ? [NO_RULES] : []),
+          NO_RULE_CONTROL_SHORT,
         ].join(" "),
         data: { shown, total, filters, choices },
       }),
@@ -119,7 +121,7 @@ export const showRule: ChatTool<{ ruleId: number }> = {
   },
   blocked: needsSchemeView,
   run: onOpenScheme(NOT_OPENED, async ({ ruleId }, state, { views }) =>
-    shownResult(await views.showRules({ kind: "open-rule", ruleId }), () => ({ state: "done", text: openedText(state, `The page shows the rule ${ruleId} in the rules view.`), line: `Opened rule ${ruleId} in the rules view` })),
+    shownResult(await views.showRules({ kind: "open-rule", ruleId }), () => ({ state: "done", text: openedText(state, `The page shows the rule ${ruleId} in the rules view. ${NO_RULE_CONTROL_SHORT}`), line: `Opened rule ${ruleId} in the rules view` })),
   ),
 };
 
@@ -159,27 +161,41 @@ function idArgs<Key extends string>(value: unknown, keys: readonly Key[], also: 
 
 type ComparisonArgs = Readonly<{ request: RulesActionRequest; from: number }>;
 
-const COMPARISON_NOTE = [
-  EDITABLE,
-  "Each row has the ids of one rule or of two rules that match. differs names the parts with another value. A row does not have the values. Read a rule by its id before you say what differs.",
-  "counts has the count of each group. The comparison changes nothing on the scheme.",
-].join(" ");
+const COMPARISON_NOTE = `${EDITABLE} The comparison changes nothing on the scheme. counts is about the rules that the comparison read, also on other pages. A row does not have the values. Read a rule by its id before you say what it does.`;
+const LEFT_OUT = "notes says which rules it left out.";
+// See insurerChange in domain/rules/insurer-change.ts (readings INSURER_ADD and COMPARE_READS_ON_RULES).
+const ADD_LEAVES_OUT = 'The list leaves out a rule that has an equal rule under the new insurer or for "Any insurer". It reads only the rules that are on, so the new insurer can have an equal rule that is off.';
 
-function comparisonResult(shown: Shown<RulesShown>, from: number, { environment, scheme }: ChatState, note = ""): ToolResult {
+// The pairs come from pairRules in domain/rules/compare.ts (reading RULE_PAIR).
+const pairsNote = (whichId: string): string =>
+  `A row with two ids has two similar rules: they look at the same questions and have the same types of action, but they are not the same rule. ${whichId} Each rule is in one pair at most. A rule that is not paired can also look at the same questions as a rule of the other side.`;
+
+function countsNote(counts: ComparisonCounts): string {
+  if ("rulesThatTheRunOffTouches" in counts) return LEFT_OUT;
+  if ("rulesThatTheNewInsurerDoesNotHave" in counts) return `${ADD_LEAVES_OUT} ${pairsNote("The second id is of the new insurer.")}`;
+  return `${LEFT_OUT} ${pairsNote("The first id is of the first side in counts.")}`;
+}
+
+function comparisonResult(shown: Shown<RulesShown>, from: number, { environment, scheme }: ChatState, note: string): ToolResult {
   return shownResult(shown, ({ comparison }) => {
     if (!comparison) return failed(NOT_OPENED, { kind: "not-opened" });
-    const { title, notes, counts, rows } = comparison;
+    const { title, counts, notes, rows } = comparison;
     const page = pageFrom(rows, from, "row");
     if (!page) return pastEnd(rows.length);
     return {
       state: "done",
-      text: sourceText({ source: RULES_SOURCE, environment, scheme, note: `Rows: ${page.note} ${COMPARISON_NOTE}${note}`, data: { title, notes, counts, rows: page.items } }),
+      text: sourceText({ source: RULES_SOURCE, environment, scheme, note: `Rows: ${page.note} ${COMPARISON_NOTE} ${countsNote(counts)}${note}`, data: { title, counts, notes, rows: page.items } }),
       line: `Compared the rules. ${readLine(page, "row")}`,
     };
   });
 }
 
-const comparisonRun = onOpenScheme(NOT_OPENED, async ({ request, from }: ComparisonArgs, state, { views }) => comparisonResult(await views.showRules(request), from, state, ` The rows do not have the rules for "Any insurer". ${ANY_INSURER_NOTE}`));
+const comparisonRun = onOpenScheme(NOT_OPENED, async ({ request, from }: ComparisonArgs, state, { views }) => {
+  const isCompare = request.kind === "compare-insurers";
+  const tests = isCompare ? " read_rules counts what the rules of each insurer test." : "";
+  const covers = isCompare ? ' An equal rule for "Any insurer" can cover a rule that counts gives as missing on the other side.' : "";
+  return comparisonResult(await views.showRules(request), from, state, `${tests} The rows do not have the rules for "Any insurer". ${ANY_INSURER_NOTE}${covers}`);
+});
 
 // from is one of the numbers of idArgs, but the person need not give it.
 function fromOf(fields: Record<string, unknown>, issues: ParseIssue[]): number {
@@ -190,7 +206,7 @@ export const compareInsurers: ChatTool<ComparisonArgs> = {
   name: "compare_insurers",
   class: "view",
   source: "scheme",
-  description: "Compare the switched-on rules of two insurers of the open scheme, and show the comparison to the person. It gives the rules that are the same, the pairs that differ, and the rules of one insurer only. show_rules gives the insurer ids.",
+  description: "Compare the switched-on rules of two insurers of the open scheme, and show the comparison to the person. It counts the equal rules and the rules that the other insurer does not have, and it names the similar rules that differ. show_rules gives the insurer ids.",
   help: "Compares the rules of two insurers in the rules view.",
   schema: {
     type: "object",
@@ -409,8 +425,8 @@ const PANEL_NAMES: Readonly<Record<Panel, string>> = {
 
 const PANEL_NOTES: Partial<Record<Panel, string>> = {
   // POST /quote/{guid}:validate-all is a write in Core, because it stores the request. See CHECK_ROUTES in src/client/allowlist.ts.
-  submission:
-    'The person adds the file or the text there. The button "Check now" runs the validation check of SchemeServe. It stores a copy of the request on the platform, so only the person presses it.',
+  // The drop of the panel starts the load: onSubmission in ui/ingest/IngestColumn.tsx.
+  submission: `The person adds the file or the text there. ${CHECK_AFTER_ADD}`,
   import: "The person chooses the files there. The person's Confirm writes the import.",
   endorsements: "The person chooses the file there. The person's Confirm writes the endorsements.",
   "answer-sets": 'The person chooses there and presses "Make". make_answer_sets gives the same sets to you.',

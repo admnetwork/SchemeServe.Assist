@@ -16,6 +16,7 @@ import type { ListSchemeCasesRequest } from "../case/case-request";
 import type { TargetStatus } from "../case/statuses";
 import type { CaseAnswer, CaseRecord } from "../rule-test/case";
 import type { InsurerNames } from "../rules/insurer-label";
+import type { SessionLogView } from "../session-log/log";
 import type { ReportWords } from "../session-log/report";
 import type { RuleProblem } from "../rules/parse";
 import type { RulesViewState } from "../rules/filter";
@@ -88,9 +89,18 @@ export type ChatReads = Readonly<{
 // failed, as failure says.
 export type Shown<T> = Readonly<{ ok: true; data: T }> | Readonly<{ ok: false; refused: string; line?: string }> | Readonly<{ ok: false; what: string; failure: ToolFailure }>;
 
-// One rule, or one pair of rules, of a comparison. It has ids and names only. differs names the parts with another value.
-export type ComparedRule = Readonly<{ group: string; status: string | null; recordType: string | null; ruleIds: readonly number[]; differs?: readonly string[]; reason?: string }>;
-export type ComparedRules = Readonly<{ title: string; notes: readonly string[]; counts: string; rows: readonly ComparedRule[] }>;
+// One rule, or two similar rules, of a comparison. It has ids and names only. differs names the parts with another value.
+export type ComparedRule = Readonly<{ group: string; side?: string; status: string | null; recordType: string | null; ruleIds: readonly number[]; differs?: readonly string[] }>;
+// The parts of the rules that the other side does not have. A similar rule looks at the same questions, with the same types of action, and
+// differs in a value (reading RULE_PAIR). The split by the part that differs is absent for an insurer change, which does not give it.
+// notPaired is not "no similar rule": pairRules puts each rule in one pair at most, so one rule can be similar to several.
+type LacksParts = Readonly<{ similarRuleDiffers: Readonly<{ rules: number; conditionOnly?: number; actionOnly?: number; conditionAndAction?: number; other?: number }>; notPaired: number }>;
+// The words of the page, "Only under X: 0", read as "X has no rule of its own". So the model gets one main count, and then its parts.
+export type ComparisonCounts =
+  | Readonly<{ sides: readonly Readonly<{ side: string; rulesThatTheOtherSideDoesNotHave: number; ofThese: LacksParts; equalRules: number }>[] }>
+  | Readonly<{ rulesThatTheNewInsurerDoesNotHave: number; ofThese: LacksParts }>
+  | Readonly<{ rulesThatTheRunOffTouches: number }>;
+export type ComparedRules = Readonly<{ title: string; counts: ComparisonCounts; notes: readonly string[]; rows: readonly ComparedRule[] }>;
 
 // The rules view after an action. total counts the rules that SchemeServe sent, and read those that Assist could read.
 // shown counts the rules that the view shows with filters. Both are absent for an action that sets no filter.
@@ -143,10 +153,10 @@ export const PANELS = ["export", "import", "build", "submission", "endorsements"
 export type Panel = (typeof PANELS)[number];
 
 // The view actions that a tool can use. The UI gives them (src/ui/chat/tool-handlers.ts). They write nothing.
-// open: it waits for the person. saved: its save is done. not-saved: the save failed, or its end is not known. closed: another
+// open: it waits for the person. saved: its save is done. held: SchemeServe accepted the write, and the record then had another status. not-saved: the save failed, or its end is not known. closed: another
 // proposal or another open took its place.
 // message is the number of the message of the person where its request starts, from 1. changes has the names of its changes.
-export type ChatProposal = Readonly<{ number: number; state: "open" | "saved" | "not-saved" | "closed"; message?: number; changes?: readonly string[] }>;
+export type ChatProposal = Readonly<{ number: number; state: "open" | "saved" | "held" | "not-saved" | "closed"; message?: number; changes?: readonly string[] }>;
 
 export type SentCheck = (sent: Readonly<Record<string, unknown>>) => string | undefined;
 
@@ -178,7 +188,7 @@ export type ChatViews = Readonly<{
   proposeQuote(asked: boolean): Promise<Shown<QuoteShown>>;
 }>;
 
-// The quote of the page, with counts only. opened: this call opened the form. form: no submission is there. waits: a proposal waits
+// The quote of the page, with counts only. opened: this call opened the form. form: no submission is there. held: the chat started the load, and no check runs before the person presses a button for it. waits: a proposal waits
 // for Confirm. confirmed: the person confirmed it.
 export type QuoteShown = Readonly<{
   opened: boolean;
@@ -188,6 +198,7 @@ export type QuoteShown = Readonly<{
   openFacts: number;
   issues: number;
   check: "checking" | "valid" | "invalid" | "not-checked" | "stale";
+  held: boolean;
   waits: boolean;
   confirmed: boolean;
 }>;
@@ -199,15 +210,17 @@ export type StatusWanted = Readonly<{ status: TargetStatus; caseId?: number; wor
 // tool does not get them.
 export type StatusProposed = Readonly<{ proposal: number; warnings: number; blocked: boolean }>;
 
-// The proposal of a scheme edit. changes has a short name of each change, in order. blocked is true when an issue blocks its
+// The proposal of a scheme edit. changes has a short name of each change of the request, in order. n is the place of the open change: the proposal
+// holds this one only. blocked is true when an issue blocks its
 // Confirm. canConfirm is false in a session that cannot write. notNamed has the title of each page that gets a new question, and that
 // the words of the person do not name.
-export type SchemeProposed = Readonly<{ proposal: number; changes: readonly string[]; blocked: boolean; canConfirm: boolean; notNamed?: readonly string[] }>;
+export type SchemeProposed = Readonly<{ proposal: number; n: number; changes: readonly string[]; blocked: boolean; canConfirm: boolean; notNamed?: readonly string[] }>;
 
 // plainText gives the text of an HTML text. The browser gives it, because this folder has no DOM.
 // work is for a tool that takes some time: a clock, a pause that gives the control back to the page, and stopped, which is
 // true when nobody needs the result. today is the local date as yyyy-MM-dd.
-export type ChatPorts = Readonly<{ reads: ChatReads; views: ChatViews; plainText: (html: string) => string; work: Readonly<OutcomeControl & { today(): string }> }>;
+// log gives the session log of the page at this moment. It holds no text of a person or a record (domain/session-log/log.ts).
+export type ChatPorts = Readonly<{ reads: ChatReads; views: ChatViews; plainText: (html: string) => string; work: Readonly<OutcomeControl & { today(): string }>; log: () => SessionLogView }>;
 
 // The open case, as the page has it in memory (useOpenCase). A part that Assist did not read is null, and notRead says why.
 // unnamed is the count of the answers that SchemeServe sent with no question name. Assist did not read them.
@@ -294,8 +307,8 @@ export type ChatTool<Args> = {
   readonly name: string;
   readonly class: "read" | "view" | "work" | "propose" | "generate";
   // The tool runs only while the person shares this source, and each one of alsoNeeds. runCall checks it. The result goes out
-  // of the history when one of them goes off.
-  readonly source: SourceName;
+  // of the history when one of them goes off. A tool that gives only fixed texts and fixed fields of code has no source.
+  readonly source?: SourceName;
   readonly alsoNeeds?: readonly SourceName[];
   // What the model must offer to the person first when the source is off: the way to do it in the page.
   readonly byHand?: string;

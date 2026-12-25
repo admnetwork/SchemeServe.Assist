@@ -176,3 +176,13 @@ describe("the reuse of a read in one turn", () => {
     expect(ruleReads()).toBe(2);
   });
 });
+
+// Slice 13 Task 22.
+it("gives the session log after a failed read, with the status and what the person can do", async () => {
+  const { run } = setup({ "/rules/": () => json(500, { message: "Made-up server text" }) });
+  expect((await run("read_rules")).state).toBe("failed");
+  const outcome = await run("read_session_log");
+  expect(outcome.state).toBe("done");
+  expect(outcome.text).toMatch(/read, sent, GET \/rules, status 500, \d+ ms, error http\. Next: SchemeServe had a fault\./);
+  expect(outcome.text).not.toContain("Made-up server text");
+});

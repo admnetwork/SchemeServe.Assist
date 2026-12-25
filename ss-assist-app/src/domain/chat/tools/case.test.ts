@@ -168,7 +168,9 @@ describe("read_case_answers", () => {
     expect(rows[2]).toMatchObject({ name: "PortalPassword", withheld: true });
     expect(rows[4]).toMatchObject({ name: "DD_BankAccountNo", withheld: true });
     expect(rows[3]).toMatchObject({ value: "Yes" });
-    expect(noteOf(outcome.text)).toContain("withheld is true where code held back a value.");
+    expect(noteOf(outcome.text)).toContain("withheld is true for a value that can be a password, a key, bank details, or a title that is not a usual one.");
+    // With no such value in the list, the note gives no reason to speak of one.
+    expect(noteOf((await read({ text: "roof" })).text)).not.toMatch(/withheld|held back/);
     // A search must not show that a value holds the text.
     expect(dataOf<Answers>((await read({ text: "hunter" })).text).answers).toEqual([]);
   });
@@ -179,6 +181,20 @@ describe("read_case_answers", () => {
     expect(outcome.line).toBe("Read 1 answer of case 620001");
     expect(noteOf(outcome.text)).toContain("Only the answers that match the text are in the list. The case has 9 answers.");
     expect(noteOf(outcome.text)).not.toContain("rooftype");
+  });
+
+  it("says that a filtered read does not have the other answers of the case", async () => {
+    const note = noteOf((await read({ text: "rooftype" })).text);
+    expect(note).toContain("8 other answers of the case are not in this list. An answer that is absent here can be in the case.");
+    expect(note).toMatch(/Before you say that the case does not have something, or leave a place empty in a draft, read the answers with no text\./);
+    expect(noteOf((await read({ text: "sur" })).text)).toContain("9 other answers of the case are not in this list.");
+    expect(noteOf((await read()).text)).not.toContain("are not in this list");
+    // The other pages of the filtered list are no other answers.
+    const long = withCase({ answers: { ok: true, answers: [given("Shop", "x"), ...Array.from({ length: 900 }, (_, n) => given(`Roof${n}`, "x".repeat(100)))] } });
+    const first = noteOf((await read({ text: "roof" }, long)).text);
+    expect(first).toContain("This list is not complete.");
+    expect(first).toContain("1 other answer of the case is not in this list.");
+    expect(noteOf((await read({ text: "roof", from: 500 }, long)).text)).toContain("1 other answer of the case is not in this list.");
   });
 
   describe("the parts of the name of one person", () => {
@@ -271,7 +287,8 @@ describe("read_case_answers", () => {
     const outcome = await read({}, { ...STATE, hide: true });
     expect(outcome.text).not.toContain("Odile");
     expect(dataOf<Answers>(outcome.text).answers[7]).toEqual({ name: "OldQuestion", notInSet: true });
-    expect(noteOf(outcome.text)).toContain("notInSet is true for an answer whose question is not in the Published question set.");
+    expect(noteOf(outcome.text)).toContain("notInSet is true for an answer whose question is not in the Published question set. Its value is not in the list.");
+    expect(noteOf(outcome.text)).not.toMatch(/hide/);
     expect(outcome).toMatchObject({ personal: { complete: true } });
     // The same result with real data must not stay after a change to Hide personal data.
     expect(await read()).toMatchObject({ personal: { complete: false } });

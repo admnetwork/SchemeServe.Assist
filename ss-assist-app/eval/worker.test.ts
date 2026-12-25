@@ -6,7 +6,7 @@ import { shortlistLookups, type DataLookup } from "../src/domain/change/lookups"
 import { CHANGES_SCHEMA } from "../src/domain/change/one-change-schema";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
-import { FakeAi, choicesReply, clefChoiceReply, platformError, toolCallsReply, withUsage, type FakeAiStep } from "../test/fake-ai";
+import { FakeAi, choicesReply, clefChoiceReply, fakeStream, firstPart, platformError, sse, SSE_DONE, textPart, toolCallsReply, totalParts, withUsage, type FakeAiStep } from "../test/fake-ai";
 import casesJson from "./e1/cases.json";
 import accountInsurersJson from "./e1/account-insurers.json";
 import insurersJson from "./e1/insurers.json";
@@ -345,6 +345,25 @@ describe("eval worker, the tasks of the act route", () => {
     expect((await call(env, postAct({ task: "find-personal", text: "Jane Testley" }, "/submission"))).status).toBe(400);
     expect(ai.calls).toHaveLength(1);
   });
+
+  it("runs match-options on /options, and refuses another task there", async () => {
+    const matches = [{ id: "value-1", option: "Tea Room", reason: "Same trade." }];
+    const { env, ai } = makeEnv([{ reply: choicesReply(JSON.stringify({ matches })) }]);
+    const body = { task: "match-options", values: [{ id: "value-1", question: null, value: "tea shop" }], options: ["Tea Room"] };
+    expect(await call(env, postAct(body, "/options"))).toMatchObject({ status: 200, body: { matches } });
+    expect((await call(env, postAct({ task: "find-personal", text: "Jane Testley" }, "/options"))).status).toBe(400);
+    expect(ai.calls).toHaveLength(1);
+  });
+
+  // Workers locks the body of a request after a clone, so the route got no body, and each call failed (2026-12-25).
+  it("reads the body one time, with no clone of the request", async () => {
+    const { env } = makeEnv([{ reply: choicesReply(JSON.stringify({ items: [] })) }]);
+    const request = postAct({ task: "find-personal", text: "Jane Testley" }, "/personal");
+    request.clone = () => {
+      throw new Error("The request was cloned.");
+    };
+    expect(await call(env, request)).toMatchObject({ status: 200, body: { items: [] } });
+  });
 });
 
 describe("eval worker, POST /chat", () => {
@@ -384,5 +403,38 @@ describe("eval worker, the streamed form", () => {
     // Each time is a real one, so it can differ by a millisecond.
     const noTimes = { durationMs: 0, firstChunkMs: 0, longestGapMs: 0 };
     expect({ ...(await reply.json() as object), ...noTimes }).toEqual({ ...old.body, ...noTimes });
+  });
+
+  const envelopeOf = async (path: string, body: unknown, step: FakeAiStep) => {
+    const request = post(body, path);
+    request.headers.set("Accept", ACT_ACCEPT);
+    request.headers.set("Origin", BASE);
+    const lines = (await (await worker.fetch(request, makeEnv([step]).env)).text()).trim().split("\n");
+    return JSON.parse(lines.at(-1)!) as { type: string; status: number; body: Record<string, unknown>; usage?: unknown };
+  };
+  const personal = { task: "find-personal", text: "Made-up Person lives here." };
+  const total = [firstPart(900), textPart('{"items":[]}', "stop"), ...totalParts(900, 40, 640)];
+
+  it("has the usage of the model call beside the body, with the cached tokens", async () => {
+    const { usage, ...reply } = await envelopeOf("/personal", personal, { reply: fakeStream([...total.map(sse), SSE_DONE]).stream });
+    expect(reply).toMatchObject({ type: "result", status: 200, body: { items: [] } });
+    expect(usage).toEqual({ model: MODEL, promptTokens: 900, cachedPromptTokens: 640, completionTokens: 40, atLimit: false });
+    expect(JSON.stringify(reply)).not.toContain("cachedPromptTokens");
+  });
+
+  it("has the tokens that came before a stream broke, and no cached tokens", async () => {
+    const { status, body, usage } = await envelopeOf("/personal", personal, { reply: fakeStream([firstPart(900), textPart('{"items":[]}')].map(sse)).stream });
+    expect([status, body.error]).toEqual([502, "unavailable"]);
+    expect(usage).toEqual({ model: MODEL, promptTokens: 900, completionTokens: 2, atLimit: false });
+  });
+
+  it("says that a reply reached the output limit", async () => {
+    const { status, body, usage } = await envelopeOf("/personal", personal, { reply: fakeStream([firstPart(900), textPart('{"items":[', "length"), ...totalParts(900, 40, 640)].map(sse).concat(SSE_DONE)).stream });
+    expect([status, body.error]).toEqual([502, "bad-reply"]);
+    expect(usage).toMatchObject({ completionTokens: 40, atLimit: true });
+  });
+
+  it("has no usage when it made no model call", async () => {
+    expect(await envelopeOf("/personal", { task: "other" }, { reply: null })).not.toHaveProperty("usage");
   });
 });
