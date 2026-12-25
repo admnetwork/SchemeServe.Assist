@@ -83,7 +83,7 @@ describe("a section that names a need", () => {
     expect(calls).toEqual(["1", "1again", "2", "3", "4"]);
     expect(saw["1"]).not.toContain("Pens");
     expect(saw["1again"]).toContain("Pens");
-    expect(names(build, 2)).toEqual(["Pens Size Cover"]);
+    expect(names(build, 2)).toEqual(["Pens Cover Size"]);
     expect(names(build, 1)).toEqual([]);
   });
 

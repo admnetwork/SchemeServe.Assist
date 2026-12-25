@@ -456,7 +456,7 @@ describe("the conditions of a reply", () => {
 
   it("has a strict schema with no optional field, and adds little to it", () => {
     const { properties, required } = SECTION_REPLY_SCHEMA as { properties: Record<string, { items: { properties: object; required: string[]; additionalProperties: boolean } }>; required: string[] };
-    expect(required).toEqual(["operations", "conditions", "notBuilt"]);
+    expect(required).toEqual(["operations", "conditions", "notBuilt", "needs"]);
     const { items } = properties.conditions!;
     expect(items.required).toEqual(["show", "question", "test", "answers"]);
     expect(Object.keys(items.properties)).toEqual(items.required);

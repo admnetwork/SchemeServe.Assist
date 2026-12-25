@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FetchLike } from "../../client/auth";
 import { newSchemeSet } from "../../domain/build/new-scheme-set";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
-import { draftBuild, endedWell, sectionsToRun, startDraft, withOutcome, type SpecDraft } from "../../domain/build/spec-assemble";
+import { canCall, draftBuild, endedWell, pendingAgain, sectionsToRun, startDraft, withOutcome, type AgainCall, type SpecDraft } from "../../domain/build/spec-assemble";
 import { startBuild, type SectionFailure, type SectionState, type SpecBuild } from "../../domain/build/spec-build";
 import { compareBuild } from "../../domain/build/spec-compare";
 import { specChecklist, type Checklist } from "../../domain/build/spec-checklist";
@@ -65,6 +65,8 @@ type State = {
 
 export type SpecBuildState = Omit<State, "source" | "reference" | "draft"> & {
   base: QuestionSet;
+  // The sections that named a need, and whose second call did not end yet (spec-assemble.ts).
+  buildsAgain: AgainCall[];
   result: SpecResult | undefined;
   makePlan: () => void;
   confirm: () => void;
@@ -186,9 +188,10 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
         let hasEnded = false;
         const running = new Set<string>();
         const called = new Set<string>();
+        // Each section of the plan can have a second call. It starts only when its first reply named a need. A stopped run can leave one.
+        const items = [...sectionIds.map((sectionId) => ({ sectionId, again: false })), ...(needs === null ? [] : [...needs.keys()].map((sectionId) => ({ sectionId, again: true })))];
         const startedAt = Date.now();
         let n = 0;
-        const isDone = (sectionId: string) => leftOut[sectionId] !== undefined || endedWell(draft, sectionId);
         const workOf = (sectionId: string): SpecWork =>
           needs === null ? { step: "section", sectionId, n, of: sectionIds.length, startedAt: Date.now() } : { step: "sections", running: [...running], waiting: sectionIds.filter((id) => !called.has(id)), startedAt };
         // work is absent when no call is in progress. The next step then sets it.
@@ -197,8 +200,8 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
           change((old) => ({ ...old, draft: now, build, stopped: undefined, work: work ?? old.work }));
         };
         const { left, stopped } = await runPool(
-          sectionIds,
-          async (sectionId) => {
+          items,
+          async ({ sectionId, again }) => {
             const section = source.read.sections.find(({ id }) => id === sectionId);
             // checkPlanCoverage accepted the plan, so each id is a section.
             if (section === undefined) return "next";
@@ -206,21 +209,22 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
             called.add(sectionId);
             n += 1;
             show(workOf(sectionId));
-            const { outcome, ended } = await sectionCall(send, signal, section, draft);
+            const { outcome, ended } = await sectionCall(send, signal, section, draft, source.read.sections, again);
             if (signal.aborted) return "stop";
             onCall?.("failure" in outcome);
             running.delete(sectionId);
-            draft = withOutcome(draft, sectionId, outcome);
+            draft = withOutcome(draft, sectionId, outcome, again);
             isNew ||= endedWell(draft, sectionId);
             show(needs === null || running.size === 0 ? undefined : workOf(sectionId));
             if (ended && !hasEnded) callers.current.onSessionEnded();
             hasEnded ||= ended;
             return ended ? "stop" : "failure" in outcome && outcome.failure.kind === "call-failed" ? "failed" : "next";
           },
-          { limit: needs === null ? 1 : CALLS_IN_FLIGHT, isReady: (sectionId) => (needs?.get(sectionId) ?? []).every(isDone) },
+          { limit: needs === null ? 1 : CALLS_IN_FLIGHT, isReady: ({ sectionId, again }) => canCall(draft, leftOut, sectionId, again) },
         );
         if (signal.aborted || hasEnded) return;
-        if (stopped === "failures" && left.length > 0) return change((old) => ({ ...old, stopped }));
+        const isLeft = (item: { sectionId: string; again: boolean }) => !item.again || pendingAgain(draft, leftOut).some(({ sectionId }) => sectionId === item.sectionId);
+        if (stopped === "failures" && left.some(isLeft)) return change((old) => ({ ...old, stopped }));
         const build = draftBuild(draft);
 
         const old = latest.current.corrections;
@@ -316,14 +320,15 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
     });
   }, []);
 
-  const { draft: _draft, ...shown } = state;
+  const { draft, ...shown } = state;
   const { plan, build, leftOut, suggest: suggested, corrections, work } = shown;
+  const buildsAgain = useMemo(() => againOf({ draft, leftOut }), [draft, leftOut]);
   // The form for the options is on the page only for a list that the compare found.
   const canGiveOptions = useMemo(() => corrections !== undefined && compareBuild(corrections.checklist, corrections.build).some(({ faults }) => faults.some(({ kind }) => kind === "no-options")), [corrections]);
   const result = useMemo(() => (source === undefined || plan === undefined || build === undefined ? undefined : specResult({ sections: source.read.sections, plan, build, leftOut, accepted: acceptedOf(suggested), canGiveOptions })), [source, plan, build, leftOut, suggested, canGiveOptions]);
   const canSuggestAgain = useMemo(() => build !== undefined && hasBuilt(build) && needsSuggestions(suggested, build.set), [build, suggested]);
   const canCorrectAgain = useMemo(() => corrections !== undefined && canCorrect(corrections), [corrections]);
-  return { ...shown, base, result, makePlan, confirm, goOn, canGoOn: work === undefined && isOpen(state), correctAgain, canCorrectAgain: work === undefined && canCorrectAgain, addOptions: giveOptions, suggestAgain, canSuggestAgain: work === undefined && canSuggestAgain, accept, undo, runAgain, stop, leaveOut };
+  return { ...shown, base, buildsAgain, result, makePlan, confirm, goOn, canGoOn: work === undefined && isOpen(state), correctAgain, canCorrectAgain: work === undefined && canCorrectAgain, addOptions: giveOptions, suggestAgain, canSuggestAgain: work === undefined && canSuggestAgain, accept, undo, runAgain, stop, leaveOut };
 }
 
 // The sections that failed or did not run, and that have no reason of the person.
@@ -331,11 +336,13 @@ function openSections({ build, leftOut }: Pick<State, "build" | "leftOut">): Sec
   return (build?.pages ?? []).flatMap((page) => page.sections).filter((section) => isOpenSection(section) && leftOut[section.sectionId] === undefined);
 }
 
+const againOf = ({ draft, leftOut }: Pick<State, "draft" | "leftOut">) => (draft === undefined ? [] : pendingAgain(draft, leftOut));
+
 const hasNotRun = (state: State) => openSections(state).some((section) => section.state === "not-run");
 
 // True when a section did not run, or the correction did not start or did not end.
 function isOpen(state: State): boolean {
-  return state.build !== undefined && (hasNotRun(state) || state.corrections === undefined || state.corrections.next !== null);
+  return state.build !== undefined && (hasNotRun(state) || againOf(state).length > 0 || state.corrections === undefined || state.corrections.next !== null);
 }
 
 // With no built section, each question of the specification is missing, and the sections show that already.

@@ -1003,7 +1003,11 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 - A condition of a section can show only its own questions and those of the sections that it saw.
 - A section can add answers or columns only to a list or a table that it saw. Code leaves out the others, and the row of the section names them.
 - The section call does not add a question of its own for an answer that it cannot see. It names that answer in `notBuilt`.
-- The plan call sees only the titles of the sections. A real run must show that the plan names the need of the covers.
+- The plan call sees only the titles of the sections, so it can miss a need. A real run must show that the plan names the need of the covers.
+- The section call also gets the ids and titles of the sections that it does not see. Its reply can name the ones that it needs.
+- Its call then runs one more time, after these sections, and Assist uses the second reply. The first reply stays when the second call cannot start or fails.
+- When sections name each other, the last one of them in the plan keeps its first reply. The order of the replies has no effect.
+- The second call can name no section. A plan with no usable needs has no second calls.
 - With the call times of the runs `stream1` to `stream3`, the sections would take 4.3 to 5.5 minutes, and not 8.8 to 9.3.
 
 **Dependencies:** Tasks 33, 34, 36, and 38.

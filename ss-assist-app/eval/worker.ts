@@ -21,7 +21,7 @@
 // (T9c, Nic, 2026-11-27). With no effort, the adapter sends none and the model default max applies. A Clef body
 // takes no effort. Each /e3 result records the effort, or null when the call sent none. No other route takes an effort.
 // POST /e4 takes { caseId: "plan", method, strict, sections, pageTitles } for the plan call of a specification build, and
-// { caseId: "page-<n>~section-<m>", method, strict, pageTitle, pageId, section, index } for the call of one section
+// { caseId: "page-<n>~section-<m>", method, strict, pageTitle, pageId, section, index, others } for the call of one section
 // (slice 11 Tasks 18 and 28). The Worker reads the body with the checks of the build-plan and build-page act tasks, and
 // sends the same request. The method is response_format with strict true, as in the act route. It takes no effort, so the
 // model default applies.
@@ -444,7 +444,7 @@ async function callReadPage(env: EvalEnv, body: unknown): Promise<Response> {
 }
 
 const E4_KEYS = ["caseId", "method", "strict"];
-const E4_SECTION = /^page-[1-9]\d*~section-[1-9]\d*$/;
+const E4_SECTION = /^page-[1-9]\d*~section-[1-9]\d*(~again)?$/;
 const E4_FIX = /^fix-[1-9]\d*~round-[1-9]\d*~section-[1-9]\d*$/;
 
 // The request of one E4 call, or the text of a 400.

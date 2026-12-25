@@ -138,7 +138,7 @@ describe("the sections of E4 at the same time", { timeout: 30_000 }, () => {
       expect(sent).toEqual([OWNER, POLICY, PROPERTY, COVER, COVER]);
       expect(JSON.stringify(bodies.get(COVER)!.index)).toContain('"columns":["Postcode"]');
       expect(summary()).toMatchObject({ complete: true, again: [{ sectionId: COVER, needs: [PROPERTY], result: "used" }] });
-      expect(savedScoreText(await scoreSavedRun(files.get("/out/e4.jsonl")!))).toMatch(/Sections that ran again: 1\n.*5\.4.*needs.*5\.3/);
+      expect(savedScoreText(await scoreSavedRun(files.get("/out/e4.jsonl")!))).toMatch(/Sections that named a need that the plan missed: 1\n.*5\.4.*needs.*5\.3/);
     });
 
     it("give the same build for each order of the lines, also with the second line before the first", async () => {

@@ -18,6 +18,8 @@ export type SavedScore = {
   keyScore: E4KeyScore;
   firstKeyScore: E4KeyScore;
   correction: E4Correction;
+  // One text for each section that named a need. Absent when there is none.
+  again?: string[];
   passMarks: PassMarkResult[];
   // Absent for a folder with no file of the suggestions, such as each run before Task 34.
   suggestions?: E4Suggestions;
@@ -30,14 +32,18 @@ export async function scoreSavedRun(text: string, suggestText?: string): Promise
   const lines = readLines(text);
   if (lines.length === 0) throw new Error("The file has no line of a run.");
   const hash = await e4InputHash(input);
-  const { complete, failedSections, keyScore, firstKeyScore, correction } = summarizeE4(lines, input, isDone, null);
+  const { complete, failedSections, keyScore, firstKeyScore, correction, again } = summarizeE4(lines, input, isDone, null);
+  const titleOf = (sectionId: string) => input.sections.find(({ id }) => id === sectionId)?.title ?? sectionId;
+  const againTexts = (again ?? []).map(({ sectionId, needs, result }) => `${titleOf(sectionId)}: it needs ${needs.map(titleOf).join(" and ")}. ${AGAIN_TEXT[result]}`);
   // The sections run at the same time, so their time is not their sum (waitOf). A call that another one replaced counts too.
   const buildMs = lines.some(({ attemptDurationsMs, durationMs }) => attemptDurationsMs.length === 0 && durationMs === null) ? null : waitOf(lines);
   const suggestions = suggestText === undefined ? undefined : await savedSuggestions(complete, lines, input, suggestText);
   const durationMs = buildMs === null ? null : buildMs + (suggestions?.durationMs ?? 0);
   const run = { complete, failedSections: failedSections.map(({ id }) => id), durationMs };
-  return { sameInputs: lines.every(({ promptHash }) => promptHash === hash), ...run, keyScore, firstKeyScore, correction, passMarks: judgePassMarks(keyScore, { ...run, suggestionsProblem: suggestions === undefined ? null : suggestionsProblem(suggestions) }), ...(suggestions === undefined ? {} : { suggestions }) };
+  return { sameInputs: lines.every(({ promptHash }) => promptHash === hash), ...run, keyScore, firstKeyScore, correction, ...(againTexts.length === 0 ? {} : { again: againTexts }), passMarks: judgePassMarks(keyScore, { ...run, suggestionsProblem: suggestions === undefined ? null : suggestionsProblem(suggestions) }), ...(suggestions === undefined ? {} : { suggestions }) };
 }
+
+const AGAIN_TEXT = { used: "The build has the second reply.", failed: "The second call gave no usable reply, so the build has the first one.", "not-started": "The second call did not start, so the build has the first reply." } as const;
 
 const STATES = { pass: "PASS", fail: "FAIL", "to-check": "TO CHECK" } as const;
 const markText = ({ name, state, found, most, about }: PassMarkResult) =>
@@ -68,7 +74,7 @@ function correctionText({ state, rounds, calls, replayed, durationMs, promptToke
 }
 
 // The score as text: one line for each measure, and under it one line for each item that fails it.
-export function savedScoreText({ sameInputs, complete, failedSections, keyScore: score, firstKeyScore: first, correction, passMarks, suggestions }: SavedScore): string {
+export function savedScoreText({ sameInputs, complete, failedSections, keyScore: score, firstKeyScore: first, correction, again, passMarks, suggestions }: SavedScore): string {
   const section = (title: string, items: readonly string[]) => [title, ...items.map((item) => `  - ${item}`)];
   const ofMeasure = (name: string, { of, passed, failed, notJudged }: KeyMeasure, before: KeyMeasure) =>
     section(`${name}: ${passed} of ${of} (first replies: ${before.passed})`, [...failed.map(({ ref, built, why }) => `${ref} (${built}): ${why}`), ...notJudged.map(({ ref, why }) => `${ref}, not judged: ${why}`)]);
@@ -79,6 +85,7 @@ export function savedScoreText({ sameInputs, complete, failedSections, keyScore:
     ...(complete ? [] : ["The run is not complete."]),
     ...(suggestions === undefined ? [] : [suggestionsProblem(suggestions) ?? []].flat()),
     ...(failedSections.length > 0 ? [`Failed sections: ${failedSections.join(", ")}`] : []),
+    ...(again === undefined ? [] : section(`Sections that named a need that the plan missed: ${again.length}`, again)),
     ...section("Pass marks", passMarks.map(markText)),
     ...correctionText(correction),
     `Built: ${score.built.passed} of ${score.built.of} (first replies: ${first.built.passed})`,

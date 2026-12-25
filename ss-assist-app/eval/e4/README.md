@@ -25,6 +25,7 @@ It has the pages Client Details, General Questions, Cover Details, Additional No
 1. Code splits the specification into sections with `specSections`.
 2. The plan call gets the section titles and the page titles of the base set, without Core's own pages (`planPageTitles`). The plan also names the sections that each section needs. Code checks the coverage of the plan and the needs.
 3. Each section of a page gets one call. The call gets the names of the base set and of the sections that it needs. It also gets the title and the id of the page, and the text of the section. At most 3 calls run at the same time. A section starts when the sections that it needs ended well.
+   A section can name a section that it does not see and that it needs. Its call then runs one more time after that section, with the case id `page-<n>~section-<m>~again`. The build uses the second reply. The first reply stays when the second call fails. The report lists these sections. A second run makes a failed second call again, but not after a correction call.
 4. Code gives each new page its id, and adds it one time. `spec-assemble.ts` puts the replies together in an order that comes from the plan only. So the order of the replies has no effect on the build.
 5. `recordSection` gives each question its position, applies the reply to the set, and runs the checks, as in the product. A section that fails keeps the set as it was before the section.
 

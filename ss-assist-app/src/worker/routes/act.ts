@@ -821,7 +821,7 @@ async function buildPlan(body: Record<string, unknown>, model: Model): Promise<A
   return { status: 200, body: result };
 }
 
-// The build-page task. The body holds exactly task, pageTitle, pageId, section, and index. The index holds page ids, page
+// The build-page task. The body holds task, pageTitle, pageId, section, index, and maybe others. The index holds page ids, page
 // titles, and form names only, so a question text gives 400. The route sends no effort and no token cap. It keeps no
 // copy and logs no field. The route does not apply the operations.
 async function buildPageTask(body: Record<string, unknown>, model: Model): Promise<ActResult> {

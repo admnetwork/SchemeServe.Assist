@@ -111,8 +111,11 @@ export async function planCall(send: FetchLike, signal: AbortSignal, sections: r
 }
 
 // ended is true when the session ended. The caller then makes no more calls.
-export async function sectionCall(send: FetchLike, signal: AbortSignal, section: SpecSection, draft: SpecDraft): Promise<{ outcome: SectionOutcome; ended: boolean }> {
-  const reply = await sendAct(send, { task: "build-page", ...placeOf(draft, section.id), section: { title: section.title, text: section.text } }, signal);
+// sections has all sections, for the titles of the ones that the call does not see. again says that it is the second call of the section.
+export async function sectionCall(send: FetchLike, signal: AbortSignal, section: SpecSection, draft: SpecDraft, sections: readonly SpecSection[], again: boolean): Promise<{ outcome: SectionOutcome; ended: boolean }> {
+  const { others, ...place } = placeOf(draft, section.id, again);
+  const titled = sections.filter(({ id }) => others.includes(id)).map(({ id, title }) => ({ id, title }));
+  const reply = await sendAct(send, { task: "build-page", ...place, others: titled, section: { title: section.title, text: section.text } }, signal);
   if (reply === null || reply.status !== 200) return { outcome: { failure: { kind: "call-failed", ...callFailure(reply) } }, ended: reply?.status === 401 };
   const body = bodyOf(reply);
   if (issueIds(body).includes("act:build-page-empty")) return { outcome: { failure: { kind: "empty-reply" } }, ended: false };

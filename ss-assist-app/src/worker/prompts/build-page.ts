@@ -3,8 +3,8 @@
 // user message, and the model request, so that the E4 runner can send the same request. Spec:
 // docs/specs/doing/slice-11-build-from-specification.md, "The model build", step 3.
 //
-// The model sees the name index of the set so far (specNameIndex), the title and the id of one page of the plan, and
-// the text of one section of that page only. It never sees the text of a question, an option, or another section.
+// The model sees the name index of the set so far (specNameIndex), the title and the id of one page of the plan, the id and the
+// title of each section that the call does not see, and the text of one section of that page only. It never sees the text of a question, an option, or another section.
 //
 // Rules (docs/specs/doing/model-analysis.md, "Rules for GLM 5.3 calls"): the fixed part comes first, so that cached
 // input applies (rule 4). The request sets no token cap and no reasoning effort, so the model default applies (spec
@@ -14,7 +14,7 @@
 // 1. The system message: the task, the JSON schema of the reply, the SchemeServe rules of a section
 //    (schemeserve-rules.ts), and the numbered rules. It is the same for each section.
 // 2. The user message: the pages of the set so far with their form names, the other form names in use, the page to
-//    build, then the section as title and text.
+//    build, the sections that the call does not see, then the section as title and text.
 
 import { promptRules } from "../../domain/build/schemeserve-rules";
 import { SECTION_REPLY_SCHEMA, sectionReplySchema, type IndexPage, type IndexTable, type SpecNameIndex } from "../../domain/build/spec-build";
@@ -33,12 +33,20 @@ export const MAX_SECTION_TEXT_CHARS = 200_000;
 export const MAX_INDEX_PAGES = 500;
 export const MAX_INDEX_NAMES = 50_000;
 
+// The highest count of sections of a plan (MAX_PLAN_SECTIONS in build-plan.ts), and the ids that spec-sections.ts gives.
+export const MAX_OTHER_SECTIONS = 300;
+const SECTION_ID = /^section-[1-9]\d*$/;
+
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
 export type BuildSection = { title: string; text: string };
 
-// pageId is the id of the page when the set has it, or null when this section must add the page (sectionPlace).
-export type BuildPageInput = { pageTitle: string; pageId: string | null; section: BuildSection; index: SpecNameIndex };
+// A section that the call does not see. The model gets its id and its title, and never its text.
+export type OtherSection = { id: string; title: string };
+
+// pageId is the id of the page when the set has it, or null when this section must add the page (sectionPlace). others
+// is absent when the call sees all sections, and in the second call of a section.
+export type BuildPageInput = { pageTitle: string; pageId: string | null; section: BuildSection; index: SpecNameIndex; others?: OtherSection[] };
 
 // The reserved form names that the prompt lists. The source is the list of the name-reserved check. The prompt leaves out
 // each name that breaks the rule for a form name in the prompt (letters and digits only, a letter first), such as
@@ -56,7 +64,7 @@ const TASK = [
   "You build one section of a page of an insurance question set in SchemeServe Assist from a specification.",
   "A question set has pages. Each page holds questions. A plan gave this page and the sections of the specification that it reads. Each section has its own call, and calls for other sections can run at the same time. The set so far shows the questions of the sections that this section needs. It does not show each question of the other sections.",
   "The user message gives the pages of the set so far with their form names in order, the other form names in use, the page to build, and then the section with its title and its text.",
-  "You give one JSON object: the changes that build the section, the conditions that show a question only for some answers, and the reason for each part of the section that gives no change.",
+  "You give one JSON object: the changes that build the section, the conditions that show a question only for some answers, the reason for each part of the section that gives no change, and the sections that this section needs but that you do not see.",
   "Code applies the changes and checks the set. A person reviews the result and must press Confirm before anything is written.",
 ].join("\n");
 
@@ -69,7 +77,7 @@ const RULES = [
   '5. "add-question" adds one question. "page" is the id of the page. Give the questions in the order of the section. Code puts them in that order after the questions of the earlier sections.',
   '6. "add-table" adds one question that has rows, together with all its columns. Use it when the specification asks for a table, or asks the same questions again for each item, such as each property. "page" is as in "add-question". In a "MultiPage", each row has its own page. A "TableControl" shows its rows on the page.',
   '7. "columns" of "add-table" has one column for each question of a row, in the order of the specification, except that a question with more than one answer can give one column for each answer, as a SchemeServe rule above says. A column has the fields of a question. Give each column its own form name in the table. SchemeServe joins the two names as "<form name of the table>_<form name of the column>".',
-  '8. "add-columns" adds columns to a table that the set so far has. "formName" is the form name of the table. Use it when the section asks for more questions for each row of that table. Then do not add the table again. The list of pages shows each table with its "type" and its "columns". Code puts the new columns after the columns of the earlier sections. "add-columns" cannot set the key question, the link text, or the row limit of the table. When the section gives one of these values for a table that the set so far has, name the value in "notBuilt". When the section asks for more questions for each row of a table that the set does not have, and the section does not describe that table, add them to the page to build, and name that table in "notBuilt".',
+  '8. "add-columns" adds columns to a table that the set so far has. "formName" is the form name of the table. Use it when the section asks for more questions for each row of that table. Then do not add the table again. The list of pages shows each table with its "type" and its "columns". Code puts the new columns after the columns of the earlier sections. "add-columns" cannot set the key question, the link text, or the row limit of the table. When the section gives one of these values for a table that the set so far has, name the value in "notBuilt". When the section asks for more questions for each row of a table that the set does not have, and the section does not describe that table, add them to the page to build, and name that table in "notBuilt". Rule 20 says when to name its section in "needs".',
   '9. Only "add-table" has the next three values. "keyColumn" is the formName of the column that the specification names as the one that identifies a row, or null when it names none. "linkText" is the text of the link that adds a row, or null when the specification gives none. "rowLimit" is the largest number of rows, or null when the specification gives none. A TableControl has at most 200 rows. Never guess one of these values: code suggests each value that is null.',
   '10. A table cannot hold a table. When the specification asks for a table inside a row, the first choice is one table of the policy: a "TableControl" with a column that names the item, and a column for each part that the specification asks for. One TextArea column in the row is also right. Then name each part that the specification asks for in the text of that column. In each case, say in "notBuilt" why the build differs. A TableControl cannot have a Radio column. Use "YesNoDropDown" for a Yes or No answer and "DropDown" for another choice.',
   "11. A new form name is PascalCase: letters and digits only, it starts with a capital letter, and it has no white space. It must not equal a form name of the set so far or of an earlier change. The name of a column must only differ from the other columns of its table. Two names that differ only in case are equal.",
@@ -81,7 +89,8 @@ const RULES = [
   "17. For a new page, a new question, and a new column, set each quote-type flag to true, unless the specification limits it to some quote types. showOnFirstPremiumQuote is for a new business quote. showOnMtaQuote is for a mid-term adjustment. showOnRenewalQuote is for a renewal.",
   '18. "conditions" says which questions, tables, and columns of this section show only for some answers of another question. SchemeServe hides them for each other answer. Use it when the section says that a question is conditional, applies only to some answers, or follows an answer. Add the question as an operation too. "show" lists the form names that the condition shows, and "question" is the form name of the question that controls them. That question is in this section or in the set so far. Write a column as "<form name of the table>_<form name of the column>". With "test" set to "is", "answers" lists each answer that shows them, in the words of the options. Use "Yes" or "No" for a yes or no question, and "Yes" for a CheckBox with a tick. For a question with a number or an amount, "test" can also be "more-than" or "at-least", and "answers" has one plain number. Examples: {"show":["MooringName","MooringFee"],"question":"MooredYN","test":"is","answers":["Yes"]}, {"show":["Trailers_LockType"],"question":"Trailers_LockFittedYN","test":"is","answers":["Yes"]}, {"show":["CrewTraining"],"question":"CrewCount","test":"at-least","answers":["3"]}. Two conditions for the same question show it when one of them is true. A column can depend on a column of the same table or on a question outside its table. A question outside a TableControl cannot depend on a column of it. A condition cannot test a text, a date, an empty answer, or a number below a limit, and it cannot need two answers together. When you cannot give a condition, add the question and name the condition in "notBuilt". Give an empty list when the section has no condition.',
   '19. A question can depend on an answer that you cannot see: this section does not ask for it, and the set so far has no question for it. Another call can build that question at the same time. Then do not add a question of your own for that answer, because the set would ask it two times. Add the question that depends on it with no condition, and say in "notBuilt" which answer it needs. But when the text of this section is the only sign of that answer, and it does not name another section, add the question for it. For example, for "If the boat has a trailer, ask its value", also ask if the boat has a trailer.',
-  "20. Reply with the JSON object only. Do not add text before or after it.",
+  '20. "needs" lists the ids of the sections that you do not see and that this section must see. The user message lists these sections by id and title. Name one in two cases only. First, this section adds questions for each row of a table that the other section makes. Second, its questions cannot be correct without the questions of the other section. For example, a section that says "Also permit Sail as an answer to the engine type" needs the section about the engine, because the answer goes in a list there. A condition alone, a similar subject, or the order of the sections is not a reason. When you name a section, your call can run one more time, and it then shows the questions of that section. That call can also fail, so still give your best full reply now. Most sections need no other one: then give an empty list. When the user message lists no such section, do not give "needs".',
+  "21. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");
 
 // The fixed part of the prompt: the system message.
@@ -90,7 +99,7 @@ export function buildPageFixedPart(): string {
 }
 
 // The messages for one section. Each value is JSON, so that a title or a text cannot break the list.
-export function buildPageMessages({ pageTitle, pageId, section, index }: BuildPageInput): ChatMessage[] {
+export function buildPageMessages({ pageTitle, pageId, section, index, others = [] }: BuildPageInput): ChatMessage[] {
   return [
     { role: "system", content: buildPageFixedPart() },
     {
@@ -99,6 +108,7 @@ export function buildPageMessages({ pageTitle, pageId, section, index }: BuildPa
         `The pages of the set so far, in order:\n${JSON.stringify(index.pages)}\n\n` +
         `The other form names in use:\n${JSON.stringify(index.otherNames)}\n\n` +
         `The page to build:\n${JSON.stringify({ title: pageTitle, id: pageId })}\n\n` +
+        (others.length === 0 ? "" : `The sections that you do not see:\n${JSON.stringify(others.map(({ id, title }) => ({ id, title })))}\n\n`) +
         `The section:\n${JSON.stringify({ title: section.title, text: section.text })}`,
     },
   ];
@@ -110,7 +120,7 @@ export function buildPageRequest(input: BuildPageInput): ModelRequest {
   return {
     task: "build-page",
     messages: buildPageMessages(input),
-    output: { method: "response_format", name: BUILD_PAGE_OUTPUT_NAME, schema: sectionReplySchema(input.pageId), strict: true },
+    output: { method: "response_format", name: BUILD_PAGE_OUTPUT_NAME, schema: sectionReplySchema(input.pageId, input.others?.map(({ id }) => id)), strict: true },
   };
 }
 
@@ -167,14 +177,28 @@ export function readIndex(value: unknown): SpecNameIndex | string {
   return { pages: read, otherNames: [...otherNames] };
 }
 
+function readOthers(value: unknown): OtherSection[] | string {
+  const wrong = `others must be a list of no more than ${MAX_OTHER_SECTIONS} sections, each with only an id that code gives, once, and a title of no more than ${MAX_SECTION_TITLE_CHARS} characters.`;
+  if (!Array.isArray(value) || value.length > MAX_OTHER_SECTIONS) return wrong;
+  const others: OtherSection[] = [];
+  for (const other of value) {
+    if (!isObject(other) || !hasExactly(other, ["id", "title"])) return wrong;
+    const { id, title } = other;
+    if (typeof id !== "string" || !SECTION_ID.test(id) || others.some((one) => one.id === id) || !isTitle(title, MAX_SECTION_TITLE_CHARS)) return wrong;
+    others.push({ id, title });
+  }
+  return others;
+}
+
 // The page, the section, and the name index of a build-page body, or the text of a 400. The body holds pageTitle,
 // pageId, section, index, and the keys of extra only.
 // - pageTitle: not blank, at most MAX_PAGE_TITLE_CHARS characters, with no control character.
 // - pageId: the id of a page of the index, or null.
 // - section: exactly title and text. The text can hold line ends and tabs.
+// - others: can be absent. Each one is exactly id and title.
 // - index: exactly pages and otherNames, as specNameIndex gives them. No question text and no option can be in it.
 export function readBuildPageInput(body: Record<string, unknown>, extra: readonly string[]): BuildPageInput | string {
-  const keys = ["pageTitle", "pageId", "section", "index", ...extra];
+  const keys = ["pageTitle", "pageId", "section", "index", "others", ...extra];
   if (Object.keys(body).some((key) => !keys.includes(key))) return `The build-page body can hold only ${keys.join(", ")}.`;
   if (!isTitle(body.pageTitle, MAX_PAGE_TITLE_CHARS)) return `pageTitle must be text of no more than ${MAX_PAGE_TITLE_CHARS} characters.`;
   const section = readSection(body.section);
@@ -183,5 +207,7 @@ export function readBuildPageInput(body: Record<string, unknown>, extra: readonl
   if (typeof index === "string") return index;
   const { pageId } = body;
   if (pageId !== null && !index.pages.some(({ id }) => id === pageId)) return "pageId must be the id of a page of the index, or null.";
-  return { pageTitle: body.pageTitle, pageId: pageId as string | null, section, index };
+  if (body.others === undefined) return { pageTitle: body.pageTitle, pageId: pageId as string | null, section, index };
+  const others = readOthers(body.others);
+  return typeof others === "string" ? others : { pageTitle: body.pageTitle, pageId: pageId as string | null, section, index, others };
 }

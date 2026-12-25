@@ -377,7 +377,7 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
   if (build === undefined || plan === undefined) return null;
   const byId = new Map(sections.map((section) => [section.id, section]));
   const given = new Set(spec.corrections?.given.map(({ name }) => name));
-  const running = work?.step === "section" ? [work.sectionId] : work?.step === "sections" ? work.running : [];
+  const running = work?.step === "section" ? [work.sectionId] : work?.step === "sections" ? [...work.running, ...spec.buildsAgain.map(({ sectionId }) => sectionId)] : [];
   // The questions that Assist changed after the sections. "Changed by Assist" lists each of them (SpecCorrection.tsx).
   const changed = new Set([...(spec.corrections?.moves ?? []), ...(spec.corrections?.required ?? []), ...(spec.corrections?.changes ?? [])].map(({ sectionId }) => sectionId));
   return (
@@ -406,7 +406,7 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
                         changedLater={changed.has(state.sectionId)}
                         openConditions={conditions.filter((record) => record.sectionId === state.sectionId && record.state === "not-built")}
                         running={running.includes(state.sectionId)}
-                        notes={!running.includes(state.sectionId) && <SectionNotes spec={spec} state={state} titleOf={(sectionId) => byId.get(sectionId)?.title ?? sectionId} />}
+                        notes={<SectionNotes spec={spec} state={state} running={running.includes(state.sectionId)} titleOf={(sectionId) => byId.get(sectionId)?.title ?? sectionId} />}
                         off={off}
                         given={isOpenSection(state) ? leftOut[state.sectionId] : undefined}
                         onReason={(reason) => leaveOut([state.sectionId], reason)}

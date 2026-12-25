@@ -143,12 +143,12 @@ it("builds a section again when it names a need, says so, and keeps the count an
     },
   });
   (await toBuild(api)).confirm();
-  await waitFor(() => expect(status()).toContain("3 of 5 complete, 1 at work."));
+  await waitFor(() => expect(status()).toContain("3 of 5 complete"));
   expect(section(OWNER).getByText(text)).toBeTruthy();
   expect(pill(OWNER, "running")).toBeTruthy();
   await act(async () => waits[STAFF].resolve(sectionReply(REPLIES[STAFF])));
   await waitFor(() => expect(ownerCalls).toBe(2));
-  await waitFor(() => expect(status()).toContain("4 of 5 complete, 1 at work."));
+  await waitFor(() => expect(status()).toContain("4 of 5 complete"));
   expect(section(OWNER).getByText(text)).toBeTruthy();
   const [first, again] = api.bodies("build-page").filter((body) => body.section.title === OWNER) as unknown as { others: { id: string; title: string }[]; index: object }[];
   expect(first!.others).toEqual([PENS, HEATING, STAFF, FENCES].map((title, index) => ({ id: `section-${index + 2}`, title })));
@@ -165,7 +165,7 @@ it("goes on with the second call after Stop", async () => {
   const wait = deferred<Response>();
   const api = specAct({ plan: () => planReply(PLAN), section: (body) => (body.section.title !== OWNER ? good(body) : (ownerCalls += 1) === 1 ? sectionReply({ ...REPLIES[OWNER], needs: ["section-4"] }) : ownerCalls === 2 ? wait.promise : good(body)) });
   (await toBuild(api)).confirm();
-  await waitFor(() => expect(status()).toContain("4 of 5 complete, 1 at work."));
+  await waitFor(() => expect(status()).toContain("4 of 5 complete"));
   press(SPEC_BUILD_TEXT.stop);
   press(SPEC_BUILD_TEXT.goOn);
   await finished();

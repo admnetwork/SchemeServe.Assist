@@ -53,8 +53,9 @@ export const BUILD_OPS = [...CHAT_OPS, "add-table", "add-columns"] as const;
 export type BuildChange = Omit<AddPage, "after"> | Omit<AddQuestion, "after"> | AddOption | TableOperation | ColumnsOperation;
 
 // notBuilt is the reason of the model for each part of the section that gives no operation, or null when the operations
-// build all of it. conditions is absent when the reply gives none, as each reply before Task 31.
-export type SectionReply = { operations: BuildChange[]; conditions?: SpecCondition[]; notBuilt: string | null };
+// build all of it. conditions is absent when the reply gives none, as each reply before Task 31. needs has the ids of the sections that the call did
+// not see and that it must see (spec-assemble.ts). It is absent when the reply names none.
+export type SectionReply = { operations: BuildChange[]; conditions?: SpecCondition[]; notBuilt: string | null; needs?: string[] };
 
 // The name index that the model sees. It holds no question text, no option, and no rule.
 // - pages: the pages of the set so far, without Core's own pages. Each page has its form names in order, and a table has
@@ -187,27 +188,33 @@ export function operationVariants(): Schema[] {
   return [...variants, ...addTableVariants(), addColumnsVariant()].map((variant) => withoutAfter(opOf(variant) === "add-question" ? narrowedQuestion(variant) : variant));
 }
 
-function replyShape(variants: Schema[]): Schema {
+// unseen has the ids that the needs can name. The prompt has no ids, because it is the same for each section.
+function needsSchema(unseen?: readonly string[]): Schema {
+  return { type: "array", description: "The ids of the sections that you do not see and that this section needs.", items: unseen === undefined ? { type: "string" } : { type: "string", enum: [...unseen] } };
+}
+
+function replyShape(variants: Schema[], needs?: Schema): Schema {
   return object(
     {
       operations: { type: "array", description: "The changes that build the section, in the order that they must apply.", items: { type: "object", anyOf: variants } },
       conditions: conditionsSchema(),
       notBuilt: { anyOf: [text, { type: "null" }], description: "Each part of the section that gives no change, with the reason, or null when the changes build all of it." },
+      ...(needs === undefined ? {} : { needs }),
     },
     "The changes that build one section of a page.",
   );
 }
 
 // The schema of the reply in the prompt. It is the same for each section, so that cached input applies.
-export const SECTION_REPLY_SCHEMA = replyShape(operationVariants());
-const EXISTING_PAGE_SCHEMA = replyShape(operationVariants().filter((variant) => opOf(variant) !== "add-page"));
+export const SECTION_REPLY_SCHEMA = replyShape(operationVariants(), needsSchema());
 
 // The response_format schema of one section call. When the page exists, a strict reply cannot add a second page.
-export function sectionReplySchema(pageId: string | null): Schema {
-  return pageId === null ? SECTION_REPLY_SCHEMA : EXISTING_PAGE_SCHEMA;
+// unseen has the ids of the sections that the call does not see. With none, the reply has no needs.
+export function sectionReplySchema(pageId: string | null, unseen: readonly string[] = []): Schema {
+  return replyShape(operationVariants().filter((variant) => pageId === null || opOf(variant) !== "add-page"), unseen.length === 0 ? undefined : needsSchema(unseen));
 }
 
-const REPLY_KEYS = ["operations", "conditions", "notBuilt"];
+const REPLY_KEYS = ["operations", "conditions", "notBuilt", "needs"];
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; issues: ParseIssue[] };
 
@@ -284,7 +291,8 @@ export function parseSectionReply(value: unknown, { needsConditions = false } = 
       return { ok: false, issues: [{ path: "$", message: `expected an object with only ${REPLY_KEYS.join(", ")}` }] };
     }
     if (needsConditions && !Object.hasOwn(value, "conditions")) return { ok: false, issues: [{ path: "$.conditions", message: "expected a list" }] };
-    const { operations, conditions: given = [], notBuilt } = value;
+    const { operations, conditions: given = [], notBuilt, needs = [] } = value;
+    if (!Array.isArray(needs) || !needs.every((need): need is string => typeof need === "string")) return { ok: false, issues: [{ path: "$.needs", message: "expected a list of section ids" }] };
     if (!Array.isArray(operations)) return { ok: false, issues: [{ path: "$.operations", message: "expected a list" }] };
     const read = operations.map((item, index) => readOperation(item, `$.operations[${index}]`));
     const { conditions, issues: conditionIssues } = readConditions(given, "$.conditions");
@@ -293,7 +301,7 @@ export function parseSectionReply(value: unknown, { needsConditions = false } = 
     if (notBuilt !== null && reason === null) issues.push({ path: "$.notBuilt", message: "expected a string that is not blank, or null" });
     if (issues.length > 0) return { ok: false, issues };
     const changes = read.flatMap((item) => (item.ok ? [item.value] : []));
-    return { ok: true, reply: { operations: changes.map(withLabels), ...(conditions.length === 0 ? {} : { conditions: withAnswers(conditions, changes) }), notBuilt: reason } };
+    return { ok: true, reply: { operations: changes.map(withLabels), ...(conditions.length === 0 ? {} : { conditions: withAnswers(conditions, changes) }), notBuilt: reason, ...(needs.length === 0 ? {} : { needs: [...needs] }) } };
   } catch {
     // A getter or a proxy in the input can throw. Fixed text only.
     return { ok: false, issues: [{ path: "$", message: "could not be read" }] };
@@ -306,9 +314,9 @@ function buildsNothing(operations: readonly BuildChange[]): boolean {
   return operations.every(({ op }) => op === "add-page");
 }
 
-// True for a reply that builds nothing and gives no reason. The section must run again.
-export function isEmptyReply({ operations, conditions = [], notBuilt }: SectionReply): boolean {
-  return buildsNothing(operations) && conditions.length === 0 && notBuilt === null;
+// True for a reply that builds nothing, gives no reason, and names no need. The section must run again.
+export function isEmptyReply({ operations, conditions = [], notBuilt, needs = [] }: SectionReply): boolean {
+  return buildsNothing(operations) && conditions.length === 0 && notBuilt === null && needs.length === 0;
 }
 
 function isListed({ questionPageId: id }: QuestionPage): boolean {
