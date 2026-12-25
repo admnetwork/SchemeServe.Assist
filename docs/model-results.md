@@ -1602,8 +1602,27 @@ The replies are from `85d0c86a`, and `e3-s3` of the clean runs is from `491fa6dd
 4. The Cloudflare docs say that JSON Mode does not support a stream. That is not true for GLM 5.3 with `response_format`, and not for Llama 4 Scout with `json_schema`.
 5. Llama 4 Scout, the vision model of `read-page`, sends each text two times in one part: in `choices` and in `response`. A digit in `response` is a number. The first reader of Task 36 refused that form, so no page was read. The tests did not show it, because the fake model sent a form that nobody had measured. The fake model now sends the real form.
 
+### Three E4 runs with streams
+
+The runs `e4-2026-12-24-stream1` to `stream3` use the prompts, the inputs, and the effort of runs 9 to 11. They also have the suggestion calls of Task 34.
+
+| Measure | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Calls that ended normally | 14 of 14 | 14 of 14 | 14 of 14 |
+| Quality marks passed, of 12 | 11 | 12 | 12 |
+| Longest call | 197 s | 211 s | 304 s |
+| Build and corrections | 11.2 minutes | 10.8 minutes | 10.2 minutes |
+| Suggestions, with 3 calls at one time | 4.5 minutes | 4.7 minutes | 6.4 minutes |
+| Total time (the mark is 15) | 15.7 minutes | 15.5 minutes | 16.6 minutes |
+| Missing questions found, of 6 | 5 | 6 | 6 |
+| Completion tokens | 214,889 | 221,779 | 209,029 |
+| Cost, with no cached tokens | about 1.06 USD | about 1.09 USD | about 1.03 USD |
+
+1. The streams do not make a build worse. No call stopped, and one call of 304 s ended normally.
+2. Run 1 fails one mark. The model made "Policy term" as a list with no options. That is a fault of the reply, not of the stream. Code now sends an empty list back to the model, and the import stops while it stays empty.
+3. The time fails in each run. The suggestions are new, and the sections run one after the other. Sections at the same time are the next step.
+
 **What nobody measured:**
 
 - The charge after a cancel. Assist cancels the stream, but the platform can bill more tokens than Assist saw.
 - A streamed act reply of more than 5 minutes through the two deployed Workers.
-- A new E3 or E4 run with streams. The prompt, the schema, and the effort of each request stay the same.
