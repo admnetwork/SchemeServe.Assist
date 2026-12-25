@@ -21,3 +21,12 @@ it("still has only doubts when the build does not have the table that the sectio
   const [section] = compareBuild(checklistOf(ROWS), pens("Does a roof cover the pen?", []));
   expect(section!.matches).toEqual([]);
 });
+
+it("has only doubts when the table that the section asks for is a column of another table", () => {
+  const body = rows("V1 | Vehicles | Table | Yes | ", "V2 | Make | Text | Yes | ", "V3 | Model | Text | Yes | ", "V4 | Year | Number | Yes | ");
+  const optional = { required: false };
+  const trailers = addTable("PageKennel", "Trailers", [], { text: "Trailers", columns: [item("Make", { text: "Make", ...optional }), item("Model", { text: "Model", ...optional }), item("Year", { text: "Year", controlType: "Number", ...optional }), item("Weight", { text: "Weight", controlType: "Number", ...optional })] });
+  const drivers = addTable("PageKennel", "Drivers", [], { text: "Drivers", columns: [item("Name", { text: "Driver name" }), item("Licence", { text: "Licence number" }), item("Vehicles", { text: "Vehicles" })] });
+  const [section] = compareBuild(checklistOf(body), kennel({ operations: [trailers, drivers] }));
+  expect(section!.matches).toEqual([]);
+});
