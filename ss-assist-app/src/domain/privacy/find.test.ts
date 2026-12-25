@@ -199,6 +199,19 @@ describe("stretchesOf", () => {
     expect(stretchesOf(named, documentParts(named, WHOLE), findPersonal(named, [{ kind: "Person", quote: "Zed Quillby" }]).listed).map(({ listed }) => listed)).toEqual([1]);
   });
 
+  it("joins a short last part to the part before it, and never over a part with no answer", () => {
+    // About 8,140 characters: the second part has a few new lines only.
+    const doc = `${names.slice(0, 6).join("\n")}\n${filler.repeat(537)}`;
+    const parts = documentParts(doc);
+    expect(parts).toHaveLength(2);
+    const { listed } = findPersonal(doc, names.slice(0, 6).map((quote) => ({ kind: "Person", quote })));
+    expect(stretchesOf(doc, parts, listed)).toEqual([{ fromLine: 1, toLine: 543, characters: doc.length, listed: 6 }]);
+    expect(stretchesOf(doc, parts.slice(1), listed).map((one) => one.listed)).toEqual([0]);
+    const long = documentParts(text);
+    const open = stretchesOf(text, long.filter(({ number }) => number !== 2), []);
+    expect(open.map(({ fromLine }) => fromLine)).toEqual(long.filter(({ number }) => number !== 2).map(({ fromLine }) => fromLine));
+  });
+
   it("starts again at each part, with the lines of the document", () => {
     const parts = documentParts(text, 12_000);
     const stretches = stretchesOf(text, parts, []);
