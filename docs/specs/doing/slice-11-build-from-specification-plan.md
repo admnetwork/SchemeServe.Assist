@@ -964,7 +964,7 @@ Nic decided this on 2026-12-24: "we need live progress for this", for the build 
 - [ ] The working line of each long model call tells if the model thinks or writes.
 - [x] The build, its corrections, its suggestions, the scheme edit, the rules, and the case request show it.
 - [ ] Ingestion, page reading, personal data, and made-up submissions show it.
-- [x] With calls at the same time, the line counts the complete parts and the calls that work. It does not change back and forth.
+- [x] With calls at the same time, the line counts the complete parts and the calls that work. It says "The model is working." after one call sent a part. It gives the count of the calls with no sign.
 - [x] When the model sends nothing for a time, the line says so and does not say that the model thinks.
 - [x] A screen reader hears each change of the step, and not each signal.
 - [x] An old page with a new Worker, and a new page with an old Worker, work as before.
