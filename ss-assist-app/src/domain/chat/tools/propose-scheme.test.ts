@@ -125,12 +125,12 @@ describe("propose_scheme_change", () => {
     const of = async (over: Partial<SchemeProposed>) => noteOf((await propose({}, STATE, { ok: true, data: { ...PROPOSED, ...over } })).outcome.text);
     const two = await of({ changes });
     expect(two).toContain("The page lists each change. Confirm writes only the current one, so never say that one Confirm writes all of them.");
-    expect(two).toContain("The next change shows after the save of the current one passes, or at once when the current one needs no save. If the save fails, the later changes do not run.");
-    expect(two).not.toContain("ask for them again");
+    expect(two).toContain("If a change comes after this one, it shows after the save of this one passes, or at once when this one needs no save. If the save fails, it does not run.");
+    expect(two).not.toContain("ask for it again");
     for (const over of [{ changes, blocked: true }, { changes, canConfirm: false }]) {
       const stopped = await of(over);
-      expect(stopped).toContain("The page lists each change. The later changes do not run after this one, so the person must ask for them again.");
-      expect(stopped).not.toMatch(/The next change shows|Confirm writes only the current one/);
+      expect(stopped).toContain("If a change comes after this one, it does not run, and the person must ask for it again. The page lists each change.");
+      expect(stopped).not.toMatch(/it shows after the save|Confirm writes only the current one/);
     }
     for (const over of [{}, { blocked: true }, { canConfirm: false }]) expect(await of(over)).not.toContain("The page lists each change");
   });

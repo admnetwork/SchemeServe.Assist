@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import rulesRaw from "../../../../test/fixtures/rules/scheme-rules.json?raw";
 import { answers, callFor, dataOf, fails, noteOf, OPEN, portsWith, rawRule, rulesOf, THATCH } from "../../../../test/chat-reads";
 import { DEV_TYPE_TABLE } from "../../bundle/type-table";
-import { NO_RULE_CONTROL } from "../../change/can-build";
+import { NO_RULE_CONTROL, NO_RULE_CONTROL_SHORT } from "../../change/can-build";
 import { runCall } from "../registry";
 import { ALL_CONDITIONS, NO_DELETED_MARKER } from "../../rules/readings";
 import { RULE_LEFT_OUT, RULE_USE, ruleCounts } from "./rules";
@@ -186,9 +186,10 @@ describe("read_rules, the index", () => {
     });
 
     it("give no value that code holds back", async () => {
-      const { insurers } = await testsOf([rawRule(1, [{ type: "Get Answer", values: { QuestionName: "PortalPassword" }, testValue: "synthetic-secret" }], [{ type: "Refer" }], { insurerId: 41 })]);
+      const { note, insurers } = await testsOf([rawRule(1, [{ type: "Get Answer", values: { QuestionName: "PortalPassword" }, testValue: "synthetic-secret" }], [{ type: "Refer" }], { insurerId: 41 })]);
       expect(insurers[0]!.tests).toEqual([{ question: "PortalPassword", values: {}, valuesNotShown: 1 }]);
       expect(JSON.stringify(insurers)).not.toContain("synthetic-secret");
+      expect(note).toContain("The held-back values of a question count as one in valuesNotShown.");
       // An empty value beside a held-back one keeps its own place.
       const secret = (id: number, testValue: string) => rawRule(id, [{ type: "Get Answer", values: { QuestionName: "PortalPassword" }, testValue }], [{ type: "Refer" }], { insurerId: 41 });
       for (const raw of [[secret(1, "synthetic-secret"), secret(2, "")], [secret(2, ""), secret(1, "synthetic-secret")]]) expect((await testsOf(raw)).insurers[0]!.tests).toEqual([{ question: "PortalPassword", values: { "(empty)": 1 }, valuesNotShown: 1 }]);
@@ -196,8 +197,11 @@ describe("read_rules, the index", () => {
   });
 
   it("says that Assist has no control to change a rule, for the list and for one rule", async () => {
-    for (const args of [{}, { ruleId: 5010 }]) expect(noteOf((await read(args, [THATCH])).text)).toContain(NO_RULE_CONTROL);
-    expect(NO_RULE_CONTROL).toMatch(/cannot build or edit a rule, or switch a rule on or off, from words or in the rules view.*in SchemeServe, outside Assist/);
+    for (const args of [{}, { ruleId: 5010 }]) expect(noteOf((await read(args, [THATCH])).text)).toContain(NO_RULE_CONTROL_SHORT);
+    // The system text has the rest, so a result does not send it again.
+    for (const args of [{}, { ruleId: 5010 }]) expect(noteOf((await read(args, [THATCH])).text)).not.toContain("Two other functions");
+    expect(NO_RULE_CONTROL.startsWith(`${NO_RULE_CONTROL_SHORT} Two other functions write rules.`)).toBe(true);
+    expect(NO_RULE_CONTROL_SHORT).toMatch(/cannot build or edit a rule, or switch a rule on or off, from words or in the rules view.*in SchemeServe, outside Assist/);
   });
 
   it("says which rules and which other parts it did not read", async () => {
