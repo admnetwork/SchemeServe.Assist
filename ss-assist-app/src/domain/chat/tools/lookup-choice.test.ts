@@ -152,7 +152,7 @@ describe("make_answer_sets with hidden personal data", () => {
   it("gives no short number of a lookup when the validator names only the column of a table", async () => {
     const codes = Array.from({ length: 40 }, (_, n) => String(101 + n));
     const table = q("Stock", "TableControl", { required: true, columns: [col("Code", "Text", { required: true })] });
-    const set = setOf([page("Page1", [table], [], { validators: [{ rules: [{ ...rule("Code", "IN_LOOKUP", "Lookup", "", "71") }] }] })]);
+    const set = setOf([page("Page1", [q("Trade", "FileLookup", { required: true, fileLookup: "71" }), table], [], { validators: [{ rules: [{ ...rule("Code", "IN_LOOKUP", "Lookup", "", "71") }] }] })]);
     const short = { ...reads, getQuestionSet: answers(set), loadRules: answers({ ...rulesOf([]), rules: [], total: 0 }), getLookupRows: rowsOf(codes.map((cell) => [cell]), ["Trade"]) };
     const cellOf = async (hide: boolean) => dataOf<Made>((await run("make_answer_sets", { outcome: "clean" }, short, hide)).text).sets[0]!.answers.find(({ name }) => name.startsWith("Stock_Code"));
     expect(codes).toContain((await cellOf(false))!.value);
