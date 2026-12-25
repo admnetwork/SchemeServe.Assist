@@ -92,8 +92,9 @@ export async function chat(request: Request, env: AccessEnv & ChatLimitEnv, acce
   const read = readChatRequest(body);
   if (!read.ok) return refuse(400, "bad_request", read.message);
 
-  const { messages, mode, tools, today, caseOpen, caseShared } = read.request;
-  const call: ChatRequest = { task: "chat", messages: [{ role: "system", content: chatSystemText(today, { caseOpen, caseShared }) }, ...messages], tools, effort: CHAT_EFFORTS[mode] };
+  const { messages, mode, tools, today, caseOpen, caseShared, hasLabels = true } = read.request;
+  // A page of an older version does not say if the request has labels, so the text on labels goes too.
+  const call: ChatRequest = { task: "chat", messages: [{ role: "system", content: chatSystemText(today, { caseOpen, caseShared, hasLabels }) }, ...messages], tools, effort: CHAT_EFFORTS[mode] };
   // A high estimate, as in act.ts, so that the platform never cuts the conversation.
   const bytes = new TextEncoder().encode(JSON.stringify([call.messages, tools])).length;
   if (bytes / BYTES_PER_TOKEN > MODEL_WINDOW_TOKENS) {

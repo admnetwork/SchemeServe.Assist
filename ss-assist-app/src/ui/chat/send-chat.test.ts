@@ -87,7 +87,7 @@ describe("sendChat with Hide personal data", () => {
 describe("sendChat with real data", () => {
   it("changes nothing, also for a text that looks like a label", async () => {
     const { calls, text, last } = await send([say("[Client name 1] is a label"), done(callOf("c1", "find_scheme", { text: "[Client name 1]" }))], { data: "real" });
-    expect(JSON.parse(String(calls[0].init.body))).toEqual(BODY);
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({ ...BODY, hasLabels: false });
     expect(text).toBe("[Client name 1] is a label");
     expect(last).toMatchObject({ calls: [{ arguments: '{"text":"[Client name 1]"}' }] });
   });

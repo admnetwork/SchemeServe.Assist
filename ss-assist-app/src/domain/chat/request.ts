@@ -2,9 +2,10 @@ import { isCalendarDate } from "../case/case-request";
 import { toolDefinitions, type ToolDefinition } from "./registry";
 import type { ChatState, ToolCall } from "./tool";
 
-// The body of POST /apps/assist/api/chat: { messages, mode, tools, today, caseOpen, caseShared }. tools has the names of registry tools. today is the date of
-// the person as YYYY-MM-DD. caseOpen is true while a case is open in the page, and caseShared while the chat can read it. They are
-// booleans only, and the Worker writes the text. A page of an older version sends none of the three.
+// The body of POST /apps/assist/api/chat: { messages, mode, tools, today, caseOpen, caseShared, hasLabels }. tools has the names of registry tools. today is the date of
+// the person as YYYY-MM-DD. caseOpen is true while a case is open in the page, and caseShared while the chat can read it.
+// hasLabels is true with "Hide personal data" (outgoingText in hide-request.ts). They are booleans only, and the Worker writes the text. A page of an
+// older version sends none of these.
 // The Worker sets the system message, the tool definitions, and the effort. So a body that has one of them is refused.
 
 export const CHAT_MODES = ["fast", "deep"] as const;
@@ -29,10 +30,10 @@ export type CaseFacts = { caseOpen?: boolean; caseShared?: boolean };
 
 export const caseFacts = ({ openCase, shares }: ChatState): Required<CaseFacts> => ({ caseOpen: openCase !== undefined, caseShared: openCase !== undefined && shares !== undefined && shares.case !== 0 });
 
-export type ChatRequestBody = { messages: readonly ChatTurnMessage[]; mode: ChatMode; tools: readonly string[]; today?: string } & CaseFacts;
+export type ChatRequestBody = { messages: readonly ChatTurnMessage[]; mode: ChatMode; tools: readonly string[]; today?: string; hasLabels?: boolean } & CaseFacts;
 
 export type ReadChatRequest =
-  | { ok: true; request: { messages: ChatTurnMessage[]; mode: ChatMode; tools: ToolDefinition[]; today?: string } & CaseFacts }
+  | { ok: true; request: { messages: ChatTurnMessage[]; mode: ChatMode; tools: ToolDefinition[]; today?: string; hasLabels?: boolean } & CaseFacts }
   | { ok: false; message: string };
 
 type Fields = Record<string, unknown>;
@@ -110,15 +111,15 @@ const isFact = (value: unknown): value is boolean | undefined => value === undef
 // Read a body strictly.
 export function readChatRequest(value: unknown): ReadChatRequest {
   const refuse = (message: string): ReadChatRequest => ({ ok: false, message });
-  if (!hasOnly(value, ["messages", "mode", "tools", "today", "caseOpen", "caseShared"])) return refuse("The request body can hold only messages, mode, tools, today, caseOpen, and caseShared.");
+  if (!hasOnly(value, ["messages", "mode", "tools", "today", "caseOpen", "caseShared", "hasLabels"])) return refuse("The request body can hold only messages, mode, tools, today, caseOpen, caseShared, and hasLabels.");
   const mode = CHAT_MODES.find((known) => known === value.mode);
   if (mode === undefined) return refuse("mode must be fast or deep.");
-  const { today, caseOpen, caseShared } = value;
+  const { today, caseOpen, caseShared, hasLabels } = value;
   if (today !== undefined && !isCalendarDate(today)) return refuse("today must be a date as YYYY-MM-DD.");
-  if (!isFact(caseOpen) || !isFact(caseShared)) return refuse("caseOpen and caseShared must be true or false.");
+  if (!isFact(caseOpen) || !isFact(caseShared) || !isFact(hasLabels)) return refuse("caseOpen, caseShared, and hasLabels must be true or false.");
   const read = toolDefinitions(value.tools);
   if (!read.ok) return refuse("tools must be a list of different tool names that Assist has.");
   const messages = readMessages(value.messages);
   if (typeof messages === "string") return refuse(messages);
-  return { ok: true, request: { messages, mode, tools: read.tools, ...(today === undefined ? {} : { today }), ...(caseOpen === undefined ? {} : { caseOpen }), ...(caseShared === undefined ? {} : { caseShared }) } };
+  return { ok: true, request: { messages, mode, tools: read.tools, ...(today === undefined ? {} : { today }), ...(caseOpen === undefined ? {} : { caseOpen }), ...(caseShared === undefined ? {} : { caseShared }), ...(hasLabels === undefined ? {} : { hasLabels }) } };
 }
