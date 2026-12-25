@@ -7,7 +7,7 @@ import { correctionInput, type CorrectionInput } from "./spec-correct-input";
 import { faultWords, withoutNames } from "./spec-fault-words";
 import type { GivenOptions } from "./spec-given-options";
 import { moveCovers, type PlaceDoubt, type PlaceMove } from "./spec-place";
-import { setRequired, type RequiredChange, type RequiredKept } from "./spec-required";
+import { FREED_TEXT, setRequired, type RequiredChange, type RequiredKept } from "./spec-required";
 import type { SpecSection } from "./spec-sections";
 
 // The rounds of the correction of a built specification (slice 11 Task 33). Code moves the covers that belong in each item
@@ -146,11 +146,13 @@ function withNext(state: CorrectionState, round: number): CorrectionState {
   return { ...state, done: [], progress: false, next: { round: round + 1, sectionId: open[0]! } };
 }
 
-// The changes of both lists by question. A setting that went back to the setting of the reply is not a change.
+// The changes of both lists by question. A setting that went back to the setting of the reply is not a change,
+// except when the question lost its condition: the person must see that it is now optional.
 function mergeRequired(old: readonly RequiredChange[], next: readonly RequiredChange[]): RequiredChange[] {
   const byName = new Map(old.map((change) => [change.name, change]));
   for (const change of next) {
-    if (byName.has(change.name)) byName.delete(change.name);
+    const before = byName.get(change.name);
+    if (before !== undefined && before.note !== FREED_TEXT && change.note !== FREED_TEXT) byName.delete(change.name);
     else byName.set(change.name, change);
   }
   return [...byName.values()];

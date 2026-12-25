@@ -1062,8 +1062,9 @@ From Task 39, for a section that uses a name of a section that it did not see:
 From Task 39, for other cases:
 
 - A second call that is slow but still sends chunks can hold the build, although the first reply is usable. The silence limit does not stop it. Nic decides if the build then goes on with the first reply.
-- A correction can remove a question and add it again with other words and no condition. The questions that the old one controlled then lose the condition. Only "Changed by Assist" shows it.
+- A correction can take out a question and add it again with other words and no condition. The questions that the old one controlled then lose the condition. Only "Changed by Assist" shows it.
 - The chat call has no silence limit. The person can press Stop.
+- A stream can give its finish reason and then stay open. The adapter then stops it after 2 minutes, and the build makes the call one more time. The adapter could use the complete reply.
 - The person can leave out a needed section and later set it back. "Run again" of the needed section then does not start a section that failed because of it.
 
 From Tasks 34, 36, and 38:
