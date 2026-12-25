@@ -92,14 +92,14 @@ describe("the options of the person stay", () => {
 
   it("in another correction, also when the specification has other answers, and the fault says why", () => {
     const checklist = checklistOf(LISTED);
-    let state = add(startCorrections(kennel({ operations: [term()] }), checklist), "Term", "Weekly", "Monthly");
+    let state = add(startCorrections(kennel({ operations: [term()] }), checklist), "Term", "Short", "Long", "Weekly");
     const id = "options:section-1/item:1";
     expect(openFaults(state).find((fault) => fault.id === id)).toMatchObject({ reason: null, cause: "given" });
     state = startCorrections(state.build, checklist, state);
     // The fault of the missing question still goes to the model.
     expect(state.next).not.toBeNull();
     state = answer(state, { questions: [version("Term", "Boarding term", "DropDown", "Short", "Long", "Open")], reasons: [{ fault: "missing:section-1/item:2", reason: "It is on the case." }] });
-    expect(fieldOf(state.build, "Term")!.options).toEqual(options("Weekly", "Monthly"));
+    expect(fieldOf(state.build, "Term")!.options).toEqual(options("Short", "Long", "Weekly"));
     expect(state.given).toHaveLength(1);
     expect(canCorrect(state)).toBe(false);
   });

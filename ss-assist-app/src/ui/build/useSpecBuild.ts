@@ -4,7 +4,8 @@ import { newSchemeSet } from "../../domain/build/new-scheme-set";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
 import { recordSection, startBuild, type SectionOutcome, type SectionState, type SpecBuild } from "../../domain/build/spec-build";
 import { specChecklist, type Checklist } from "../../domain/build/spec-checklist";
-import { MAX_FAILED_CALLS, canCorrect, correctionInputOf, recordCorrection, roundPlace, startCorrections, type CorrectionOutcome, type CorrectionState } from "../../domain/build/spec-correct-loop";
+import type { NotKept } from "../../domain/build/spec-correct";
+import { MAX_FAILED_CALLS, addOptions, canCorrect, correctionInputOf, recordCorrection, roundPlace, startCorrections, type CorrectionOutcome, type CorrectionState } from "../../domain/build/spec-correct-loop";
 import type { SpecPlan } from "../../domain/build/spec-plan";
 import { isOpenSection, specResult, type LeftOut, type SpecResult } from "../../domain/build/spec-result";
 import { acceptSuggestion, acceptedOf, beginSuggestions, needsSuggestions, openParts, recordPart, stopSuggestions, suggestInput, undoSuggestion, withAccepted, type SuggestOutcome, type SuggestState } from "../../domain/build/spec-suggest";
@@ -49,6 +50,8 @@ type State = {
   work?: SpecWork;
   // Why the last run stopped before its end.
   stopped?: "person" | "failures";
+  // The options that the person added last, for the status. The next action removes it.
+  optionsAdded?: { question: string; count: number };
 };
 
 export type SpecBuildState = Omit<State, "source" | "reference"> & {
@@ -63,6 +66,9 @@ export type SpecBuildState = Omit<State, "source" | "reference"> & {
   // Sends the faults again that have no reason of the model, or whose reason is from before a change of the questions.
   correctAgain: () => void;
   canCorrectAgain: boolean;
+  // Gives options to a list with no options, by its form name. It makes no call. The result says why the build does not take
+  // them, or null. While a run is in progress it changes nothing.
+  addOptions: (name: string, question: string, options: readonly string[]) => NotKept | null;
   // Makes the calls that suggest questions now: for the parts that failed, or for a build that is not complete.
   suggestAgain: () => void;
   canSuggestAgain: boolean;
@@ -104,6 +110,7 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
       if (run.current !== null) return;
       const controller = new AbortController();
       run.current = controller;
+      setState((old) => (old.optionsAdded === undefined ? old : { ...old, optionsAdded: undefined }));
       const change = (edit: (old: State) => State) => {
         if (!controller.signal.aborted) setState((old) => (old.source === source && old.reference === reference ? edit(old) : old));
       };
@@ -226,6 +233,15 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
     if (build !== undefined && corrections !== undefined) buildSections(build, [], true);
   }, [buildSections]);
 
+  const giveOptions = useCallback((name: string, question: string, options: readonly string[]): NotKept | null => {
+    const { corrections } = latest.current;
+    if (corrections === undefined || run.current !== null) return null;
+    const added = addOptions(corrections, name, options);
+    if ("notKept" in added) return added.notKept;
+    setState((old) => (old.corrections === corrections ? { ...old, build: added.state.build, corrections: added.state, optionsAdded: { question, count: options.length } } : old));
+    return null;
+  }, []);
+
   const suggestAgain = useCallback(() => {
     const { build } = latest.current;
     if (build === undefined || !hasBuilt(build)) return;
@@ -233,7 +249,7 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
     start((signal, change) => suggest(signal, change, send, build));
   }, [start, suggest]);
 
-  const editSuggestions = useCallback((edit: (state: SuggestState, id: string) => SuggestState) => (id: string) => setState((old) => (old.suggest === undefined ? old : { ...old, suggest: edit(old.suggest, id) })), []);
+  const editSuggestions = useCallback((edit: (state: SuggestState, id: string) => SuggestState) => (id: string) => setState((old) => (old.suggest === undefined ? old : { ...old, optionsAdded: undefined, suggest: edit(old.suggest, id) })), []);
   const accept = useMemo(() => editSuggestions(acceptSuggestion), [editSuggestions]);
   const undo = useMemo(() => editSuggestions(undoSuggestion), [editSuggestions]);
 
@@ -259,7 +275,7 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
   const leaveOut = useCallback((sectionIds: readonly string[], reason: string | undefined) => {
     setState((old) => {
       const kept = Object.entries(old.leftOut).filter(([id]) => !sectionIds.includes(id));
-      return { ...old, leftOut: Object.fromEntries([...kept, ...(reason === undefined ? [] : sectionIds.map((id) => [id, reason] as const))]) };
+      return { ...old, optionsAdded: undefined, leftOut: Object.fromEntries([...kept, ...(reason === undefined ? [] : sectionIds.map((id) => [id, reason] as const))]) };
     });
   }, []);
 
@@ -267,7 +283,7 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
   const result = useMemo(() => (source === undefined || plan === undefined || build === undefined ? undefined : specResult({ sections: source.read.sections, plan, build, leftOut, accepted: acceptedOf(suggested) })), [source, plan, build, leftOut, suggested]);
   const canSuggestAgain = useMemo(() => build !== undefined && hasBuilt(build) && needsSuggestions(suggested, build.set), [build, suggested]);
   const canCorrectAgain = useMemo(() => corrections !== undefined && canCorrect(corrections), [corrections]);
-  return { ...state, base, result, makePlan, confirm, goOn, canGoOn: work === undefined && isOpen(state), correctAgain, canCorrectAgain: work === undefined && canCorrectAgain, suggestAgain, canSuggestAgain: work === undefined && canSuggestAgain, accept, undo, runAgain, stop, leaveOut };
+  return { ...state, base, result, makePlan, confirm, goOn, canGoOn: work === undefined && isOpen(state), correctAgain, canCorrectAgain: work === undefined && canCorrectAgain, addOptions: giveOptions, suggestAgain, canSuggestAgain: work === undefined && canSuggestAgain, accept, undo, runAgain, stop, leaveOut };
 }
 
 // The sections that failed or did not run, and that have no reason of the person.
@@ -293,12 +309,13 @@ function recordSuggested(old: SuggestState, set: QuestionSet, sections: SpecSour
   }
 }
 
-// A fault of the correction code must not lose the build of the sections. The build then has no correction.
+// A fault of the correction code must not lose the build of the sections. The build then has no correction, but the options of
+// the person keep their mark.
 function startCorrected(build: SpecBuild, checklist: Checklist, old: CorrectionState | undefined): CorrectionState {
   try {
     return startCorrections(build, checklist, old);
   } catch {
-    return startCorrections(build, { sections: [] });
+    return { ...startCorrections(build, { sections: [] }), given: old?.given ?? [] };
   }
 }
 
