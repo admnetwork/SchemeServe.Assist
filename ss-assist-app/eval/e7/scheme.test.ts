@@ -56,7 +56,7 @@ describe("the made-up scheme", () => {
     expect(Object.values(pairs).reduce((sum, count) => sum + count, 0)).toBe(368);
     // The rules of the two insurers test different roofs, so each pair has another condition.
     expect(pairs).toMatchObject({ actionOnly: 0, other: 0 });
-    expect(pairFacts("Synthetic Mutual", "Example Re")).toMatch(/368 rules of Synthetic Mutual that are on test Thatched, Slate\. .*368 rules of Example Re that are on test Flat, Tile\. .*0 of them/);
+    expect(pairFacts("Synthetic Mutual", "Example Re")).toMatch(/368 rules of Synthetic Mutual that are on test Slate, Thatched\. .*368 rules of Example Re that are on test Flat, Tile\. .*0 of them/);
   });
 
   it.each(INSURERS)("gives the count of the rules that refer for $name, as the facts of the check have it", async ({ insurerId }) => {
