@@ -107,6 +107,20 @@ describe("propose_quote", () => {
     expect(text).not.toMatch(/chat started|before the person presses/);
   });
 
+  const LATER = "After that, a check runs by itself after a change, when no decision is open. Each check stores a copy of the request in SchemeServe.";
+  it.each(["cleaning", "loading", "mapping"] as const)("names the first check while a load by the person is at the stage %s", async (stage) => {
+    const { text } = await setUp({ ...FORM, opened: false, held: false, stage }).run("propose_quote", {});
+    expect(text).toContain(`The person started this load, so the first validation check runs by itself after it, also with open decisions. ${LATER}`);
+    expect(text).not.toMatch(/chat started/);
+  });
+
+  // "Answer the required questions by hand" is a start by the person, also after a load by the chat (startByHand in ui/ingest/useIngest.ts).
+  it.each([true, false])("after a load that failed, says what the next start by the person does (started by the chat: %s)", async (held) => {
+    const { text } = await setUp({ ...FORM, opened: false, held, stage: "failed" }).run("propose_quote", {});
+    expect(text).toContain(`The load stopped, so no validation check runs now. When the person starts it again on the page, or answers by hand, the first validation check runs by itself after the load, also with open decisions. ${LATER}`);
+    expect(text).not.toMatch(/chat started|person started/);
+  });
+
   it("opens the form with no submission, and says that no quote is written", async () => {
     const outcome = await setUp().run("propose_quote", {});
     expect(outcome).toMatchObject({ state: "done", line: "Opened the quote form" });

@@ -136,21 +136,38 @@ describe("the comparisons of rules", () => {
   });
 
   const PAIRS = { conditionOnly: 700, actionOnly: 50, conditionAndAction: 150, other: 0 };
-  const NOT_THE_SAME = "A pair with another condition is not the same rule";
-  it.each([["compare_insurers", { left: 41, right: 42 }], ["compare_schemes", { schemeId: 40066 }]])("%s counts all the pairs by what differs, and says that a pair is not the same rule", async (name, args) => {
+  const COMPARE_TWO = [["compare_insurers", { left: 41, right: 42 }], ["compare_schemes", { schemeId: 40066 }]] as const;
+  const compared = (name: string, args: unknown, comparison: RulesShown["comparison"]) => run(name, args, { showRules: ok({ ...COMPARED, comparison }) }, OPEN, { getScheme: answers({ schemeId: 40066, name: "Synthetic marine" }) });
+  it.each(COMPARE_TWO)("%s counts all the pairs by what differs, and says that a pair is not the same rule", async (name, args) => {
     const rows = Array.from({ length: 900 }, (_, n) => ({ ...ROWS[0]!, ruleIds: [n + 1, n + 2_001] }));
-    const comparison = { title: "T", notes: [], counts: "C", pairsThatDifferIn: PAIRS, rows };
-    const { text } = await run(name, args, { showRules: ok({ ...COMPARED, comparison }) }, OPEN, { getScheme: answers({ schemeId: 40066, name: "Synthetic marine" }) });
+    const { text } = await compared(name, args, { title: "T", notes: [], counts: "C", pairsThatDifferIn: PAIRS, rows });
     expect(dataOf<{ rows: unknown[] }>(text).rows.length).toBeLessThan(900);
     expect(dataOf(text)).toMatchObject({ pairsThatDifferIn: PAIRS });
-    expect(noteOf(text)).toContain(NOT_THE_SAME);
+    expect(noteOf(text)).toContain("The comparison has 900 pairs, also those that are not on this page: 700 differ in the condition only, 50 in the action only, and 150 in both.");
     expect(noteOf(text)).not.toContain("two rules that match");
   });
 
-  it("says nothing of another condition when no pair has one", async () => {
-    const same = { ...COMPARED, comparison: { ...COMPARED.comparison!, pairsThatDifferIn: { conditionOnly: 0, actionOnly: 3, conditionAndAction: 0, other: 0 } } };
-    expect(noteOf((await run("compare_insurers", { left: 41, right: 42 }, { showRules: ok(same) })).text)).not.toContain(NOT_THE_SAME);
-    expect(noteOf((await run("show_insurer_change", { mode: "run-off", insurer: 41 }, { showRules: ok(COMPARED) })).text)).not.toContain("pairsThatDifferIn");
+  // Insurer 41 includes one endorsement for an answer, and insurer 42 includes another one for the same answer.
+  it.each([
+    ["the condition", { conditionOnly: 1, actionOnly: 0, conditionAndAction: 0, other: 0 }],
+    ["the action", { conditionOnly: 0, actionOnly: 1, conditionAndAction: 0, other: 0 }],
+    ["both", { conditionOnly: 0, actionOnly: 0, conditionAndAction: 1, other: 0 }],
+    ["another part", { conditionOnly: 0, actionOnly: 0, conditionAndAction: 0, other: 1 }],
+  ])("tells the model to give the pairs that differ in %s, and not to say that there are none", async (_name, pairsThatDifferIn) => {
+    for (const [name, args] of COMPARE_TWO) {
+      const note = noteOf((await compared(name, args, { ...COMPARED.comparison!, pairsThatDifferIn })).text);
+      expect(note).toContain("The comparison has 1 pair");
+      expect(note).toContain("each side has a rule that the other side does not have");
+      expect(note).toContain("do not say that there are none");
+      expect(note.includes("1 in another part")).toBe(pairsThatDifferIn.other === 1);
+    }
+  });
+
+  it("says nothing of pairs when there is none, and names read_rules only for two insurers", async () => {
+    for (const [name, args] of [...COMPARE_TWO, ["show_insurer_change", { mode: "run-off", insurer: 41 }]] as const) expect(noteOf((await compared(name, args, COMPARED.comparison)).text)).not.toMatch(/pairsThatDifferIn|The comparison has|there are none|read_rules counts/);
+    const [insurers, schemes] = await Promise.all(COMPARE_TWO.map(([name, args]) => compared(name, args, { ...COMPARED.comparison!, pairsThatDifferIn: PAIRS })));
+    expect(noteOf(insurers!.text)).toContain("read_rules counts what the rules of each insurer test.");
+    expect(noteOf(schemes!.text)).not.toContain("read_rules counts");
   });
 
   it("gives a long comparison in pages, and says how many rows it holds", async () => {
@@ -290,8 +307,9 @@ describe("open_panel", () => {
   it("says that the validation check runs by itself after the person adds a submission", async () => {
     const outcome = await run("open_panel", { panel: "submission" }, { openPanel: ok({ panel: "submission" as const }) });
     // The drop of the panel starts the load (onSubmission in ui/ingest/IngestColumn.tsx), so the check does not wait.
-    expect(outcome.text).toContain("The person starts this load, so the first validation check runs by itself after it, also with open decisions. After that, a check runs by itself after a change, when no decision is open. Each check stores a copy of the request in SchemeServe.");
-    expect(outcome.text).not.toMatch(/chat started|Check now/);
+    expect(outcome.text).toContain("When the person adds a file or a text there, the first validation check runs by itself after the load, also with open decisions. After that, a check runs by itself after a change, when no decision is open. Each check stores a copy of the request in SchemeServe.");
+    // The panel can show a load that the chat started, and opening it starts no load.
+    expect(outcome.text).not.toMatch(/chat started|Check now|starts this load/);
   });
 });
 

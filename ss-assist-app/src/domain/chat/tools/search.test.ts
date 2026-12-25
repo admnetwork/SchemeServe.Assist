@@ -208,6 +208,8 @@ describe("search_scheme", () => {
     const { length } = hitsOf(first.text);
     expect(noteOf(first.text)).toContain(`It has hits 1 to ${length} of 900.`);
     expect(first.line).toBe("Found 900 matches in 1 source");
+    expect(length).toBeLessThan(900);
+    expect(dataOf<{ hitsBySource: unknown }>(first.text).hitsBySource).toEqual({ rules: 900 });
     expect(hitsOf((await search({ text: "thatch", source: "rules", from: String(length + 1) }, { loadRules: answers(many) })).text)[0].id).toBe(length + 1);
     expect((await search({ text: "thatch", from: 99 })).state).toBe("refused");
   });

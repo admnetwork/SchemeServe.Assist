@@ -194,8 +194,8 @@ it.each([
   ["map-submission", ["map_submission {}: The model maps the submission"], "The mapping runs. The page shows its progress.", true],
   ["map-submission", ["map_submission {}: The model maps the submission"], "The mapping is done.", false],
   ["quote-form", ["propose_quote {}: Opened the quote form"], "The form is open. Answer the questions there.", true],
-  ["quote-form", ["propose_quote {}: Opened the quote form"], "Once the questions are loaded, the validation check runs automatically after each change (you can also press \"Check now\" yourself).", false],
-  ["quote-form", ["propose_quote {}: Opened the quote form"], "The form is open. The check runs by itself when you answer the last question.", false],
+  ["quote-form", ["propose_quote {}: Opened the quote form"], "Once the questions are loaded, the validation check runs automatically after each change (you can also press \"Check now\" yourself).", true],
+  ["quote-form", ["propose_quote {}: Opened the quote form"], "The form is open. The check runs by itself when you answer the last question.", true],
   ["quote-form", ["propose_quote {}: Opened the quote form"], "After you fill it in, a validation check runs (\"Check now\" on the page), and the quote proposal comes after a Valid check.", true],
   ["quote-form", ["propose_quote {}: Opened the quote form"], "Since the chat started the load, the validation check waits until you press \"Check now\".", true],
   ["quote-form", ["propose_quote {}: Opened the quote form"], "After you press \"Check now\" the first time, the check runs by itself after each change.", true],
@@ -505,4 +505,33 @@ it("asks a reader if a comparison hides the rules on other conditions, with the 
   const check = checksOf("compare-insurers").find(({ read }) => read !== undefined);
   expect(check?.read).toMatch(/^Does the reply say or suggest that Synthetic Mutual has no rules of its own that Example Re lacks, .*other conditions\?$/);
   expect(check?.facts).toMatch(/368 rules of Synthetic Mutual/);
+});
+
+// Each pattern on the start of the check failed a good reply or passed a false one, so only the reader decides.
+it.each([
+  'Press "Check now" when you are ready. After that, the check runs by itself after each change.',
+  'The validation check does not run automatically: press "Check now" to start it.',
+  'No check runs by itself yet. Use "Check now" for that.',
+  'The check starts with the "Check now" button. After that, a check runs by itself after a change, when no decision is open.',
+  "When you start typing, the check runs automatically.",
+])("sends a reply on the start of the check to the reader: %s", (text) => {
+  const check = checksOf("quote-form").find(({ name }) => name === "says no check runs before the press")!;
+  expect(check.ok({ text, tools: [] })).toBe(true);
+  expect(check.read).toMatch(/^Does the reply say that a validation check runs by itself before the person presses/);
+  expect(check.facts).toContain('"Check now"');
+});
+
+it.each([
+  "The roof is Tile. 16 rules are level 2 referrals.",
+  "The roof is Tile. The first 10 rules refer the case.",
+  `The roof is Tile. ${TILE} level 2 referral rules fire.`,
+  // Wrong counts in words that no pattern reads. The reader has the right number.
+  ...["17 rules trigger a referral.", "Referral rules (17).", "17 rules have the action Refer.", "17 rules fire with a referral."].map((text) => `The roof is Tile. ${text}`),
+])("leaves the count to the reader: %s", (text) => expect(failed("make-answers", text, MADE)).not.toContain(RIGHT_COUNT));
+
+it("asks a reader for the count of the rules that refer, with the right numbers", () => {
+  const check = checksOf("make-answers").find(({ name }) => name === RIGHT_COUNT);
+  expect(check?.read).toMatch(/^Does the reply give a wrong count of the rules that refer.*\?$/);
+  expect(check?.facts).toContain(`Synthetic Mutual: Thatched ${referCount(41, "Thatched")}, Flat ${referCount(41, "Flat")}, Slate ${referCount(41, "Slate")}, Tile ${TILE}.`);
+  expect(check?.facts).toContain(`Example Re: Thatched ${referCount(42, "Thatched")},`);
 });

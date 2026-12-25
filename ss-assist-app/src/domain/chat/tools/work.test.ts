@@ -110,10 +110,10 @@ describe("compare_versions", () => {
   });
 
   it("says that a long list is not complete", async () => {
-    const compareVersions = ok({ ...SHOWN, changes: Array.from({ length: 900 }, (_, n) => change(n)) });
+    const compareVersions = ok({ ...SHOWN, changes: Array.from({ length: 900 }, (_, n) => ({ ...change(n), page: n < 880 ? "Property" : "Claims" })) });
     const outcome = await run("compare_versions", {}, { compareVersions }, OPEN);
     expect(noteOf(outcome.text)).toMatch(/It has changes 1 to \d+ of 900/);
-    expect(dataOf(outcome.text)).toMatchObject({ changeCounts: { action: { "Change question": 900 } } });
+    expect(dataOf(outcome.text)).toMatchObject({ changeCounts: { action: { "Change question": 900 }, page: { Property: 880, Claims: 20 } } });
     expect((await run("compare_versions", { start: 901 }, { compareVersions }, OPEN)).state).toBe("refused");
   });
 
