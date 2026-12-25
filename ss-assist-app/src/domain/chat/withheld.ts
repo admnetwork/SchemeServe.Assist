@@ -109,7 +109,7 @@ export function safeTestValue(question: string | null, value: string | null, isC
 const isFilled = (value: string | null): boolean => value !== null && value.trim() !== "";
 const hasSecretName = ({ name }: RuleParameter): boolean => name !== null && isSecretName(name);
 // The parameters that name a question or a column: QuestionName, QuestionName1, QuestionName2, ColumnName, and ColumnIndex.
-const namesQuestion = ({ name }: RuleParameter): boolean => /^(?:QuestionName\d*|ColumnName|ColumnIndex)$/i.test(name ?? "");
+export const namesQuestion = ({ name }: RuleParameter): boolean => /^(?:QuestionName\d*|ColumnName|ColumnIndex)$/i.test(name ?? "");
 const namesSecretQuestion = (parameter: RuleParameter): boolean => namesQuestion(parameter) && SECRET_QUESTION.test(parameter.value ?? "");
 
 const isFormulaParameter = ({ name }: RuleParameter): boolean => /^formula/i.test(name ?? "");

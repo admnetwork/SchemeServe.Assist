@@ -43,7 +43,7 @@ const NOTE = [
   "The same outcome, seed, and numbers give the same sets again on the same day.",
 ].join(" ");
 // With "Hide personal data", or with no choice (slice 13 Task 49).
-const ROWS_WITHHELD = 'The person did not choose "Use real data", so an answer from a lookup is withheld. A rule text that names a row of a lookup is withheld too. The person sees each value in the panel "Make answer sets".';
+const ROWS_WITHHELD = 'The person did not choose "Use real data", so an answer from a lookup is withheld. In the text of a rule, each value that the rule compares with such an answer is withheld too. The text of a rule is withheld when it names a row of a lookup in another place. The person sees each value in the panel "Make answer sets".';
 
 const text = (fields: Record<string, unknown>, key: string, fallback: string, issues: ParseIssue[]): string => {
   if (!Object.hasOwn(fields, key)) return fallback;
@@ -116,14 +116,17 @@ function setsOf({ rules: data, set, lookups }: GeneratorData, hide: boolean) {
   const rows = hide ? lookupRows(set, lookups) : null;
   const { isHeldText, shown } = answerGuard({ rules: data, set });
   const said = (value: string) => (isHeldText(value) || rows?.holdsOption(value) ? HELD : value);
-  const heldIds = new Map<number, ReadonlySet<RuleCondition>>();
+  // The rules as the words show them: with hide, a value that a rule compares with an answer from a lookup is withheld.
+  const masked = (rule: SchemeRules["rules"][number]) => rows?.maskedRule(rule) ?? rule;
+  const wordRules = data.rules.map(masked);
+  const heldIds = new Map<number, ReadonlySet<number>>();
   const hasHeldPart = (rule: SchemeRules["rules"][number]) => safeRule(rule, data.choiceQuestions).withheld.size > 0;
   const isHeld = (ruleId: number) => {
-    if (!heldIds.has(ruleId)) heldIds.set(ruleId, new Set(data.rules.filter((rule) => rule.ruleId === ruleId).flatMap((rule) => heldParts(rule, data.choiceQuestions).conditions)));
-    return (condition: RuleCondition) => heldIds.get(ruleId)!.has(condition);
+    if (!heldIds.has(ruleId)) heldIds.set(ruleId, new Set(data.rules.filter((rule) => rule.ruleId === ruleId).flatMap((rule) => heldParts(rule, data.choiceQuestions).conditions.map(({ conditionId }) => conditionId))));
+    return (condition: RuleCondition) => heldIds.get(ruleId)!.has(condition.conditionId);
   };
   const line = (rule: SchemeRules["rules"][number]) => {
-    const summary = ruleLine(safeRule(rule, data.choiceQuestions), data);
+    const summary = hasHeldPart(rule) ? undefined : ruleLine(safeRule(masked(rule), data.choiceQuestions), data);
     return { id: rule.ruleId, summary: summary === undefined ? undefined : said(summary) };
   };
   const answerOf = (questionName: string, value: string) => {
@@ -145,7 +148,7 @@ function setsOf({ rules: data, set, lookups }: GeneratorData, hide: boolean) {
       verdictMeans: VERDICT_TEXT[answers.verdict].text,
       ...cut("reasons", reasonsForChat(answers), limit),
       notes: answers.fixedNotes.map(({ name, note }) => ({ name, text: FIXED_NOTE_TEXT[note] })),
-      ...cut("stoppedBy", blockers.map((blocker) => said(blockerText(blocker, data.rules, data.questionTexts, "ruleId" in blocker && blocker.ruleId !== null ? isHeld(blocker.ruleId) : undefined))), Math.max(limit, 5)),
+      ...cut("stoppedBy", blockers.map((blocker) => said(blockerText(blocker, wordRules, data.questionTexts, "ruleId" in blocker && blocker.ruleId !== null ? isHeld(blocker.ruleId) : undefined))), Math.max(limit, 5)),
       refused: made.test.refused ?? undefined,
       agentValuesNeeded: questions.length > 0 ? questions : undefined,
       ...cutRules("rulesThatFire", firedRules(made).map(line), limit),
