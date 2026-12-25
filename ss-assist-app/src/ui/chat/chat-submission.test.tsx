@@ -8,6 +8,7 @@ import type { ChatTurnMessage } from "../../domain/chat/request";
 import type { ChatEvent } from "../../domain/chat/stream";
 import { CLEAN_TEXT } from "../ingest/clean-rule";
 import { App } from "../App";
+import { pressGuard } from "../privacy/FindPersonal";
 
 // The mapping of a submission and the quote form from the chat in the whole app (slice 13 Task 17). All texts are made up.
 vi.setConfig({ testTimeout: 20_000 });
@@ -438,11 +439,14 @@ describe("an open form with Hide personal data", () => {
     expect(log()).not.toContain("earlier submission");
     expect(sent(api)).toHaveLength(before);
     maps = true;
+    const guard = pressGuard.ms;
+    pressGuard.ms = 0;
     fireEvent.click(panel().getByRole("button", { name: "Send the original text and find" }));
     fireEvent.click(await panel().findByRole("checkbox", { name: /^I read the whole copy/ }, { timeout: 10_000 }));
     const use = () => panel().getByRole("button", { name: CLEAN_TEXT.use }) as HTMLButtonElement;
     await waitFor(() => expect(use().disabled).toBe(false));
     fireEvent.click(use());
+    pressGuard.ms = guard;
     await panel().findByRole("group", { name: "Summary" }, { timeout: 10_000 });
     await send("Hello again");
     expect(sent(api)).toHaveLength(before + 1);
