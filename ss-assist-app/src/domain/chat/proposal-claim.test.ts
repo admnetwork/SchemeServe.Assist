@@ -49,6 +49,8 @@ describe("a reply that says that the chat opened a form or a view", () => {
   const user = { role: "user", content: "I want a new quote." } as const;
   const after = (name: string) => [user, { role: "assistant", content: "", calls: [{ id: "c1", name, arguments: "{}" }] } as const, { role: "tool", callId: "c1", content: "Made-up result." } as const, { role: "assistant", content: "There." } as const, user];
 
+  const ofPage = (id: string) => [{ role: "assistant", content: "", calls: [{ id, name: "read_open_scheme", arguments: "{}" }] } as const, { role: "tool", callId: id, content: "Made-up result." } as const];
+
   it.each([
     "I've opened the quote form for new business on this scheme for you.",
     "I\u2019ve just opened the rules view.",
@@ -85,9 +87,34 @@ describe("a reply that says that the chat opened a form or a view", () => {
     expect(OPENERS.filter((name) => /^(?:read|find|search_scheme)/.test(name))).toEqual([]);
   });
 
+  // "I opened" can mean "I read".
+  it.each([
+    ["read_rules", "I opened the rules and read all 1,013 of them."],
+    ["read_rules", "I opened rule 5010 and it refers a thatched roof."],
+    ["read_case", "I've opened case 620001: it is at Quotation."],
+    ["read_endorsements", "I opened the endorsement list and compared the wordings."],
+    ["read_case", "I have opened a claim form for you."],
+  ])("is no claim after a call of %s in this turn: %s", (name, text) => {
+    const turn = after(name).slice(0, 3);
+    expect(claimsOpened(text, turn)).toBe(false);
+    // A later correction of the page does not hide the call.
+    expect(claimsOpened(text, [...turn, ...ofPage("claim-3")])).toBe(false);
+  });
+
+  it("is a claim with no call of the model since the last message of the person", () => {
+    const text = "I've opened the quote form for you.";
+    for (const before of [[user], after("read_rules")]) {
+      expect(claimsOpened(text, before)).toBe(true);
+      // The page makes these calls itself.
+      for (const id of ["page-1", "claim-1"]) expect(claimsOpened(text, [...before, ...ofPage(id)]), id).toBe(true);
+    }
+  });
+
   it("gets the truth, with the tools that open something", () => {
     const text = nothingOpenedResult({ environment: "dev" });
     expect(text).toContain("Nothing opened, because you called no tool that opens something.");
-    for (const name of OPENERS) expect(text).toContain(name);
+    for (const name of OPENERS.filter((opener) => opener !== "make_answer_sets")) expect(text).toContain(name);
+    // It makes answers. The model must not call it to open a view.
+    expect(text).not.toContain("make_answer_sets");
   });
 });
