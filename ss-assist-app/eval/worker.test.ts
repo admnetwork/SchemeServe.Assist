@@ -346,6 +346,15 @@ describe("eval worker, the tasks of the act route", () => {
     expect(ai.calls).toHaveLength(1);
   });
 
+  it("runs match-options on /options, and refuses another task there", async () => {
+    const matches = [{ id: "value-1", option: "Tea Room", reason: "Same trade." }];
+    const { env, ai } = makeEnv([{ reply: choicesReply(JSON.stringify({ matches })) }]);
+    const body = { task: "match-options", values: [{ id: "value-1", question: null, value: "tea shop" }], options: ["Tea Room"] };
+    expect(await call(env, postAct(body, "/options"))).toMatchObject({ status: 200, body: { matches } });
+    expect((await call(env, postAct({ task: "find-personal", text: "Jane Testley" }, "/options"))).status).toBe(400);
+    expect(ai.calls).toHaveLength(1);
+  });
+
   // Workers locks the body of a request after a clone, so the route got no body, and each call failed (2026-12-25).
   it("reads the body one time, with no clone of the request", async () => {
     const { env } = makeEnv([{ reply: choicesReply(JSON.stringify({ items: [] })) }]);
