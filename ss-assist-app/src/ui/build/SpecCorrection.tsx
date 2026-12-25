@@ -226,7 +226,7 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
   const titleOf = (sectionId: string) => sections.find((section) => section.id === sectionId)?.title ?? sectionId;
   const from = (sectionId: string) => ` Section "${titleOf(sectionId)}".`;
   const items = useMemo(() => new Map(matchesOf(checklist, build).map(({ item, built }) => [built.name, item])), [checklist, build]);
-  const hasUnlisted = (change: CorrectionState["changes"][number]) => unlistedAnswers(newAnswers(change), items.get(change.name), sections.find((section) => section.id === change.sectionId)?.text ?? "").length > 0;
+  const hasUnlisted = (change: CorrectionState["changes"][number]) => unlistedAnswers(newAnswers(change), items.get(change.name)).length > 0;
   const unsure = compared.flatMap(({ sectionId, unsure: list }) => list.map((item) => unsureText(item) + from(sectionId)));
   const notChecked = compared.flatMap(({ sectionId, notChecked: list }) => list.map(({ name, text }) => `"${texts.get(name) ?? ""}": ${text === "" ? "the specification gives no clear words" : text}${from(sectionId)}`));
   const changed = [...moves.map((move) => placeText(move) + from(move.sectionId)), ...required.map((change) => requiredText(change) + from(change.sectionId)), ...changes.map((change) => changeText(change) + (hasUnlisted(change) ? ` ${CORRECTION_TEXT.unlisted}` : "") + from(change.sectionId))];

@@ -405,20 +405,19 @@ function compareType(of: Of, item: ChecklistItem, built: BuiltField): Judged {
   return { faults: options.faults, notChecked: [...notChecked, ...options.notChecked] };
 }
 
-// The answers that the specification does not give for a question. item is the row that matches the question for certain. An
-// answer in a note or in another cell of the row counts. With no such row, code looks in the text of the section.
-export function unlistedAnswers(answers: readonly string[], item: ChecklistItem | undefined, sectionText: string): string[] {
-  const has = (words: string, answer: string) => ` ${plainWords(words)} `.includes(` ${plainWords(answer)} `);
-  if (item === undefined) return answers.filter((answer) => !has(sectionText, answer));
-  const listed = askedAnswers(item) ?? [];
-  const cells = [item.notes ?? "", optionsCell(item) ?? ""];
-  return answers.filter(
-    (answer) =>
-      !listed.some((one) => optionKey(one) === optionKey(answer)) &&
-      !cells.some((cell) => has(cell, answer)) &&
-      // One answer can hold two or more answers of the list, such as "Meat, fish and eggs".
-      listed.filter((one) => has(answer, one)).length < 2,
-  );
+// The words that say only that an answer is the usual one: "12 months as standard" and "Default: London".
+const AS_DEFAULT = /^(?:default|standard)(?: is)? | (?:(?:as|by|is)(?: the| a)? )?(?:default|standard)$/g;
+
+// The answers that the specification does not give for certain. item is the row that matches the question. A note with other
+// words, such as "Do not offer monthly", does not give an answer. A false alarm does no harm.
+export function unlistedAnswers(answers: readonly string[], item: ChecklistItem | undefined): string[] {
+  if (item === undefined) return [...answers];
+  const cells = [item.notes, optionsCell(item)].map((cell) => plainWords(cell ?? "").trim().replace(AS_DEFAULT, ""));
+  const listed = [...(askedAnswers(item) ?? []), ...cells].filter((one) => one !== "");
+  const byLength = listed.map((one) => plainWords(one).trim()).sort((a, b) => b.length - a.length);
+  // One answer can hold two or more answers of the list, such as "Meat, fish and eggs".
+  const restOf = (answer: string) => byLength.reduce((rest, one) => rest.replace(` ${one} `, " "), ` ${plainWords(answer).trim()} `).replace(/ (?:and|or)(?= )/g, "").trim();
+  return answers.filter((answer) => !listed.some((one) => optionKey(one) === optionKey(answer)) && restOf(answer) !== "");
 }
 
 // The conditions of the question itself, without those of its table.
