@@ -1,18 +1,24 @@
-import { MODEL_PHASES, type ModelPhase } from "../../domain/act-stream";
+import type { ModelPhase } from "../../domain/act-stream";
 
 // What the model does in the act calls that are open now, for the working line (slice 11 Task 38). Each Jobs has one
 // (usage/job.ts), and jobs.send fills it. It holds counts and times only, and nothing of a request or a reply.
 //
 // It is a store, and not React state, so a signal renders the text of the working line only, and only when that text changes.
 
-// waiting has no limit, because the clock of the line and its text stay true. silent: the model sent parts before, and then nothing for SILENT_MS.
-export type ProgressPhase = ModelPhase | "silent";
+// The phases of one call come from the Worker. The other ones are:
+// - working: two or more calls are open, and at least one of them sent a part. The phases of the calls differ, so the line does not
+//   name one of them.
+// - silent: the model sent parts before, and then nothing for SILENT_MS. With more calls, all of them are silent.
+// - partly-silent: some of the open calls are silent, and quiet is their count.
+// - no-server: no line of any kind came for SILENT_MS.
+export type ProgressPhase = ModelPhase | "working" | "silent" | "partly-silent" | "no-server";
 
 // atWork is the count of the open calls. phase is absent before the first sign, with a call of Clef, and with a Worker from before
 // the phase.
-export type ProgressState = { atWork: number; phase?: ProgressPhase };
+export type ProgressState = { atWork: number; phase?: ProgressPhase; quiet?: number };
 
-export type OpenCall = { sign(phase: ModelPhase): void; end(): void };
+// sign takes each line of the Worker, with the phase of the line when it has one.
+export type OpenCall = { sign(phase?: ModelPhase): void; end(): void };
 
 export type ModelProgress = {
   get(): ProgressState;
@@ -20,71 +26,91 @@ export type ModelProgress = {
   begin(): OpenCall;
 };
 
-// The Worker tells a phase about every 5 s while parts come, and it sends a line with no phase every 15 s. So 45 s with no phase
-// is a silence of the model, and not a slow line.
+// The Worker tells a phase about every 5 s while parts come, and it sends a line every 15 s in each case.
 export const SILENT_MS = 45_000;
-// The shortest time that a phase shows while calls are open. Without it, calls at the same time change the line back and forth.
-export const PHASE_HOLD_MS = 4_000;
 // The wait before a change shows. A call that starts when another one ends then gives one change and not two.
 export const SETTLE_MS = 100;
 
 // The words of each phase, on each screen.
-export const PHASE_TEXT: Readonly<Record<ProgressPhase, string>> = {
+export const PHASE_TEXT = {
   waiting: "Waiting for the model to start.",
   thinking: "The model is thinking.",
   writing: "The model is writing its answer.",
-  silent: `Assist got no sign from the model for more than ${SILENT_MS / 1000} seconds.`,
-};
+  working: "The model is working.",
+  silent: "The model gave no sign for some time.",
+  "no-server": "Assist got no sign from its server for some time.",
+} as const satisfies Partial<Record<ProgressPhase, string>>;
+
+export const quietCallsText = (count: number): string => `${count === 1 ? "One call" : `${count} calls`} gave no sign for some time.`;
+
+export function phaseText({ phase, quiet = 1 }: ProgressState): string | undefined {
+  if (phase === undefined) return undefined;
+  return phase === "partly-silent" ? quietCallsText(quiet) : PHASE_TEXT[phase];
+}
 
 // The count of the calls at work, for the end of a count of parts: "3 of 5 units done, 2 at work". One call gives no text.
 export const atWorkText = (atWork: number): string => (atWork > 1 ? `, ${atWork} at work` : "");
 
+// lineAt is the time of the last line, and phaseAt the time of the last line with a phase.
+type Call = { phase?: ModelPhase; phaseAt?: number; lineAt?: number };
+
 const NONE: ProgressState = { atWork: 0 };
 
+// The times when a call gets silent. A call that waits for its first part has no limit for the model, because its text stays true.
+function limitsOf({ phase, phaseAt, lineAt }: Call): { server: number; model: number } {
+  return {
+    server: lineAt === undefined ? Infinity : lineAt + SILENT_MS,
+    model: phaseAt === undefined || phase === "waiting" ? Infinity : phaseAt + SILENT_MS,
+  };
+}
+
+function phaseOf(call: Call, now: number): ModelPhase | "silent" | "no-server" | undefined {
+  const { server, model } = limitsOf(call);
+  return now >= server ? "no-server" : now >= model ? "silent" : call.phase;
+}
+
+function stateOf(calls: readonly Call[], now: number): ProgressState {
+  const atWork = calls.length;
+  const phases = calls.map((call) => phaseOf(call, now));
+  if (atWork === 1) return { atWork, phase: phases[0] };
+  const lost = phases.filter((phase) => phase === "no-server").length;
+  const quiet = lost + phases.filter((phase) => phase === "silent").length;
+  if (quiet === atWork) return { atWork, phase: lost === atWork ? "no-server" : "silent" };
+  if (quiet > 0) return { atWork, phase: "partly-silent", quiet };
+  const hasStarted = phases.some((phase) => phase === "thinking" || phase === "writing");
+  return { atWork, phase: hasStarted ? "working" : phases.find((phase) => phase !== undefined) };
+}
+
 export function createModelProgress(): ModelProgress {
-  const calls = new Set<{ phase?: ModelPhase; at: number }>();
+  const calls = new Set<Call>();
   const listeners = new Set<() => void>();
   let shown = NONE;
-  let changedAt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const show = (next: ProgressState) => {
-    if (next.atWork === shown.atWork && next.phase === shown.phase) return;
-    if (next.phase !== shown.phase) changedAt = Date.now();
-    shown = next;
+  const tell = () => {
     for (const listener of [...listeners]) listener();
-  };
-
-  // A call that waits for its first part is not silent.
-  const isAlive = (call: { phase?: ModelPhase; at: number }, now: number) => call.phase === "waiting" || now - call.at < SILENT_MS;
-
-  // The phase of all the calls: the last one in MODEL_PHASES that a call has. A silence shows only when no call gives a sign.
-  const phaseNow = (now: number): ProgressPhase | undefined => {
-    const signed = [...calls].filter(({ phase }) => phase !== undefined);
-    if (signed.length === 0) return undefined;
-    const alive = signed.filter((call) => isAlive(call, now));
-    return [...MODEL_PHASES].reverse().find((phase) => alive.some((call) => call.phase === phase)) ?? "silent";
   };
 
   const settle = () => {
     const now = Date.now();
-    const next = phaseNow(now);
-    const holdMs = changedAt + PHASE_HOLD_MS - now;
-    // The first part of a reply shows at once, so the line does not wait when the model started.
-    const isHeld = shown.phase !== undefined && shown.phase !== "waiting" && next !== shown.phase && holdMs > 0;
-    const phase = isHeld ? shown.phase : next;
-    show({ atWork: calls.size, ...(phase === undefined ? {} : { phase }) });
-    // Look again at the end of the hold, or when a call gets silent.
-    const silences = [...calls].flatMap(({ phase, at }) => (phase !== undefined && phase !== "waiting" && at + SILENT_MS > now ? [at + SILENT_MS - now] : []));
-    const waits = isHeld ? [holdMs, ...silences] : silences;
-    timer = waits.length === 0 ? undefined : setTimeout(settle, Math.min(...waits));
+    const next = stateOf([...calls], now);
+    if (next.atWork !== shown.atWork || next.phase !== shown.phase || next.quiet !== shown.quiet) {
+      shown = next.phase === undefined ? { atWork: next.atWork } : next;
+      tell();
+    }
+    // Look again when the next call gets silent.
+    const limits = [...calls].flatMap((call) => Object.values(limitsOf(call))).filter((limit) => limit > now && limit !== Infinity);
+    timer = limits.length === 0 ? undefined : setTimeout(settle, Math.min(...limits) - now);
   };
 
   const changed = () => {
     clearTimeout(timer);
-    // The next call can be another step, so no phase stays after the last call.
-    if (calls.size === 0) show(NONE);
-    else timer = setTimeout(settle, SETTLE_MS);
+    if (calls.size === 0) {
+      // No phase stays after the last call, because the next call can be another step. The line learns it with its next text, and
+      // it hears of it only after the wait. So it never shows the old step again with no phase.
+      shown = NONE;
+      timer = setTimeout(tell, SETTLE_MS);
+    } else timer = setTimeout(settle, SETTLE_MS);
   };
 
   return {
@@ -94,13 +120,16 @@ export function createModelProgress(): ModelProgress {
       return () => void listeners.delete(listener);
     },
     begin() {
-      const call: { phase?: ModelPhase; at: number } = { at: 0 };
+      const call: Call = {};
       calls.add(call);
       changed();
       return {
         sign(phase) {
-          call.phase = phase;
-          call.at = Date.now();
+          call.lineAt = Date.now();
+          if (phase !== undefined) {
+            call.phase = phase;
+            call.phaseAt = call.lineAt;
+          }
           changed();
         },
         end() {

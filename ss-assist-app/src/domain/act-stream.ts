@@ -50,7 +50,7 @@ function readLine(line: string): ActEnvelope | ModelPhase | "working" | null {
 // As a fetch that failed, so each caller shows it as a connection that broke, and never as an empty result.
 const endedEarly = () => new TypeError("The connection to Assist ended before the result.");
 
-async function envelopeOf(stream: ReadableStream<Uint8Array> | null, onPhase?: (phase: ModelPhase) => void): Promise<ActEnvelope> {
+async function envelopeOf(stream: ReadableStream<Uint8Array> | null, onLine?: (phase?: ModelPhase) => void): Promise<ActEnvelope> {
   const reader = stream?.getReader();
   const decoder = new TextDecoder();
   let rest = "";
@@ -64,7 +64,7 @@ async function envelopeOf(stream: ReadableStream<Uint8Array> | null, onPhase?: (
         const read = readLine(line);
         if (read === null) throw endedEarly();
         if (typeof read === "object") return read;
-        if (read !== "working") onPhase?.(read);
+        onLine?.(read === "working" ? undefined : read);
       }
     }
   } finally {
@@ -74,10 +74,10 @@ async function envelopeOf(stream: ReadableStream<Uint8Array> | null, onPhase?: (
 }
 
 // The reply with the status and the body of the envelope, after the whole stream came. A reply of the old form comes back
-// unchanged. onPhase gets the phase of each line that has one. It fails when the stream ends with no envelope. A read that fails, such as an abort, gives its own error.
-export async function wholeActReply(response: Response, onPhase?: (phase: ModelPhase) => void): Promise<Response> {
+// unchanged. onLine hears of each working line, with its phase when it has one. It fails when the stream ends with no envelope. A read that fails, such as an abort, gives its own error.
+export async function wholeActReply(response: Response, onLine?: (phase?: ModelPhase) => void): Promise<Response> {
   if (!(response.headers.get("Content-Type") ?? "").startsWith(ACT_STREAM_TYPE)) return response;
-  const { status, body, usageEvent } = await envelopeOf(response.body, onPhase);
+  const { status, body, usageEvent } = await envelopeOf(response.body, onLine);
   const headers = new Headers(response.headers);
   headers.set("Content-Type", "application/json");
   if (usageEvent !== undefined) headers.set(USAGE_EVENT_HEADER, usageEvent);

@@ -1,11 +1,11 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { atWorkText, PHASE_TEXT, type ModelProgress } from "./model-progress";
+import { atWorkText, phaseText, type ModelProgress } from "./model-progress";
 
 // The line that shows that Assist waits on work in progress, such as a request, a model call, a read, or a check. It
 // has a glyph that moves, the status text with a shimmer, and the time since the line first showed (or since
 // startedAt). The time keeps counting when the text changes, so it is the time of the whole job. With reduced motion,
 // the glyph and the text stay still, and only the time changes.
-// With the progress of the model calls, it also says after the text if the model thinks or writes (slice 11 Task 38).
+// With the progress of the model calls, it also says after the text what the model does (slice 11 Task 38).
 
 export const WORKING_FRAMES = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"] as const;
 
@@ -64,7 +64,8 @@ export function WorkingLine({ text, progress, size = "normal", startedAt, live =
 
   const seconds = Math.max(0, Math.floor((now - start) / 1000));
   const step = typeof text === "string" ? text : text(atWorkText(model?.atWork ?? 0));
-  const line = model?.phase === undefined ? step : `${/[.!?]$/.test(step) ? step : `${step}.`} ${PHASE_TEXT[model.phase]}`;
+  const phase = model && phaseText(model);
+  const line = phase === undefined ? step : `${/[.!?]$/.test(step) ? step : `${step}.`} ${phase}`;
   const classes = ["working-line", size === "small" && "working-line--small", still && "working-line--still", className].filter(Boolean).join(" ");
   return (
     <Root className={classes}>

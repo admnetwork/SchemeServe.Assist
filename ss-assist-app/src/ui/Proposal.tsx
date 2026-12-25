@@ -914,7 +914,7 @@ export function LoopProgress({ stage, title = "Working on your message", started
     { name: "Apply", status: "waiting", done: false, current: false },
   ];
   return (
-    <article className="proposal" aria-busy="true">
+    <article className="proposal">
       <header className="proposal__header">
         <h1 className="proposal__title">
           <WorkingLine text={title} as="span" live={progress !== undefined} startedAt={startedAt} progress={progress} />
