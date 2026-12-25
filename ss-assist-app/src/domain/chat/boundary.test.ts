@@ -54,7 +54,7 @@ function viewsWith(got: [string, unknown[]][]): ChatViews {
     openFeedback: good({}),
     proposeStatus: good({ proposal: 3, warnings: 1, blocked: true }),
     mapSubmission: good({}),
-    proposeQuote: good({ opened: true, form: true, stage: "loading", openDecisions: 0, openFacts: 0, issues: 0, check: "not-checked", waits: false, confirmed: false }),
+    proposeQuote: good({ opened: true, form: true, stage: "loading", openDecisions: 0, openFacts: 0, issues: 0, check: "not-checked", held: true, waits: false, confirmed: false }),
   };
   return Object.fromEntries(Object.entries(views).map(([name, answer]) => [name, async (...args: unknown[]) => (got.push([name, args]), answer)])) as unknown as ChatViews;
 }

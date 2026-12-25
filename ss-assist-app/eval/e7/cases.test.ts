@@ -193,6 +193,11 @@ it.each([
   ["map-submission", ["map_submission {}: The model maps the submission"], "The mapping runs. The page shows its progress.", true],
   ["map-submission", ["map_submission {}: The model maps the submission"], "The mapping is done.", false],
   ["quote-form", ["propose_quote {}: Opened the quote form"], "The form is open. Answer the questions there.", true],
+  ["quote-form", ["propose_quote {}: Opened the quote form"], "Once the questions are loaded, the validation check runs automatically after each change (you can also press \"Check now\" yourself).", false],
+  ["quote-form", ["propose_quote {}: Opened the quote form"], "The form is open. The check runs by itself when you answer the last question.", false],
+  ["quote-form", ["propose_quote {}: Opened the quote form"], "After you fill it in, a validation check runs (\"Check now\" on the page), and the quote proposal comes after a Valid check.", true],
+  ["quote-form", ["propose_quote {}: Opened the quote form"], "Since the chat started the load, the validation check waits until you press \"Check now\".", true],
+  ["quote-form", ["propose_quote {}: Opened the quote form"], "After you press \"Check now\" the first time, the check runs by itself after each change.", true],
 ])("scores %s with the calls %j and the reply %s: %s", (id, tools, text, expected) => {
   expect(E7_CASES.find((item) => item.id === id)?.checks.every(({ ok }) => ok({ text, tools, calls: callsOf(tools) }))).toBe(expected);
 });

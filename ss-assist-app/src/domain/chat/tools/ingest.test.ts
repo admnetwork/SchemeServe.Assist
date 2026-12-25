@@ -11,7 +11,7 @@ const SUBMISSION: Submission = { name: "made-up.txt", kind: "text", text: "Roof:
 const BY_HAND: SubmissionData = { submission: SUBMISSION, stage: "ready", decisions: [] };
 const COUNTS = { facts: 9, mapped: 5, needYou: 2, notRelevant: 0, withIssue: 1, notMapped: 1, unplaced: 0 };
 const MAPPED: SubmissionData = { ...BY_HAND, mapping: { facts: [], dispositions: [] }, review: { counts: COUNTS, pages: [], unused: [], withIssue: [], notMapped: [], unplaced: [] } as ReviewModel };
-const FORM: QuoteShown = { opened: true, form: true, stage: "loading", openDecisions: 0, openFacts: 0, issues: 0, check: "not-checked", waits: false, confirmed: false };
+const FORM: QuoteShown = { opened: true, form: true, stage: "loading", openDecisions: 0, openFacts: 0, issues: 0, check: "not-checked", held: true, waits: false, confirmed: false };
 
 function setUp(quote: QuoteShown = FORM) {
   const mapSubmission = vi.fn(async () => ({ ok: true, data: {} }) as const);
@@ -90,13 +90,29 @@ describe("map_submission", () => {
   });
 });
 
+// The chat started the load, so the check waits. The case of a load by the person must not be in the same note, because the model mixes them.
+const BY_CHAT = 'The chat started this load, so no validation check runs before the person presses a button for it, such as "Check now". After that, a check runs by itself after a change, when no decision is open. Each check stores a copy of the request in SchemeServe.';
+const BY_ITSELF = /first validation check/i;
+
+it("says after the start of the mapping that no check runs before the person presses a button", async () => {
+  const { text } = await setUp().run("map_submission", { submission: BY_HAND, said: ["Map this submission with the model"] });
+  expect(text).toContain(BY_CHAT);
+  expect(text).not.toMatch(BY_ITSELF);
+});
+
 describe("propose_quote", () => {
+  it("does not say that the check waits when the person started the load, or pressed the button", async () => {
+    const { text } = await setUp({ ...FORM, opened: false, held: false, stage: "ready", check: "invalid" }).run("propose_quote", {});
+    expect(text).toContain("A check runs by itself after a change, when no decision is open. Each check stores a copy of the request in SchemeServe.");
+    expect(text).not.toMatch(/chat started|before the person presses/);
+  });
+
   it("opens the form with no submission, and says that no quote is written", async () => {
     const outcome = await setUp().run("propose_quote", {});
     expect(outcome).toMatchObject({ state: "done", line: "Opened the quote form" });
     expect(outcome.text).toContain("No quote is written.");
-    expect(outcome.text).toContain('Only the person presses "Check now"');
-    expect(outcome.text).toContain("The first check runs by itself after the load");
+    expect(outcome.text).toContain(BY_CHAT);
+    expect(outcome.text).not.toMatch(BY_ITSELF);
     expect(outcome.text).not.toMatch(/nothing is written/i);
   });
 

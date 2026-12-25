@@ -137,7 +137,7 @@ const views: ChatViews = {
   openFeedback: async () => ({ ok: true, data: {} }),
   proposeStatus: async () => ({ ok: true, data: { proposal: 3, warnings: 0, blocked: false } }),
   mapSubmission: async () => ({ ok: true, data: {} }),
-  proposeQuote: async () => ({ ok: true, data: { opened: true, form: true, stage: "loading", openDecisions: 0, openFacts: 0, issues: 0, check: "not-checked", waits: false, confirmed: false } }),
+  proposeQuote: async () => ({ ok: true, data: { opened: true, form: true, stage: "loading", openDecisions: 0, openFacts: 0, issues: 0, check: "not-checked", held: true, waits: false, confirmed: false } }),
 };
 
 // One valid call of each tool. A new tool needs a line here.
