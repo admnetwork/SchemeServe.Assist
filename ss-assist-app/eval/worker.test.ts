@@ -397,14 +397,20 @@ describe("eval worker, the streamed form", () => {
   it("has the usage of the model call beside the body, with the cached tokens", async () => {
     const { usage, ...reply } = await envelopeOf("/personal", personal, { reply: fakeStream([...total.map(sse), SSE_DONE]).stream });
     expect(reply).toMatchObject({ type: "result", status: 200, body: { items: [] } });
-    expect(usage).toEqual({ model: MODEL, promptTokens: 900, cachedPromptTokens: 640, completionTokens: 40 });
+    expect(usage).toEqual({ model: MODEL, promptTokens: 900, cachedPromptTokens: 640, completionTokens: 40, atLimit: false });
     expect(JSON.stringify(reply)).not.toContain("cachedPromptTokens");
   });
 
   it("has the tokens that came before a stream broke, and no cached tokens", async () => {
     const { status, body, usage } = await envelopeOf("/personal", personal, { reply: fakeStream([firstPart(900), textPart('{"items":[]}')].map(sse)).stream });
     expect([status, body.error]).toEqual([502, "unavailable"]);
-    expect(usage).toEqual({ model: MODEL, promptTokens: 900, completionTokens: 2 });
+    expect(usage).toEqual({ model: MODEL, promptTokens: 900, completionTokens: 2, atLimit: false });
+  });
+
+  it("says that a reply reached the output limit", async () => {
+    const { status, body, usage } = await envelopeOf("/personal", personal, { reply: fakeStream([firstPart(900), textPart('{"items":[', "length"), ...totalParts(900, 40, 640)].map(sse).concat(SSE_DONE)).stream });
+    expect([status, body.error]).toEqual([502, "bad-reply"]);
+    expect(usage).toMatchObject({ completionTokens: 40, atLimit: true });
   });
 
   it("has no usage when it made no model call", async () => {

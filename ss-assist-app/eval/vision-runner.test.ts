@@ -155,6 +155,6 @@ describe("runVision", () => {
   it("gives the cost, and the time that a person waits with 2 pages at one time", async () => {
     const { deps } = setup([{ reply: choicesReply(JSON.stringify({ lines: GOOD })) }]);
     const summary = await runVision(ARGS, "/out", deps);
-    expect(summary.measures).toMatchObject({ calls: 1, waitSeconds: expect.any(Number) });
+    expect(summary.measures).toMatchObject({ calls: 1, estimatedWaitSeconds: expect.any(Number) });
   });
 });

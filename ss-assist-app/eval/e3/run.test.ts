@@ -754,9 +754,9 @@ describe("runCommand, the eval:e3 command offline", () => {
     expect(measures.map(({ configuration }) => configuration)).toEqual(["response_format:strict-on"]);
     const units = plan.glm.filter(({ caseId }) => caseId === first).length;
     const own = measures[0]!.cases[0]!;
-    expect(own).toMatchObject({ id: first, calls: units + 2, callsWithNoTokens: 1, tokensIn: 1000 * (units + 1), tokensOut: 100 * (units + 1), usd: null, waitSeconds: 1 + 1 + 5 + 1 });
+    expect(own).toMatchObject({ id: first, calls: units + 2, callsWithNoTokens: 1, tokensIn: 1000 * (units + 1), tokensOut: 100 * (units + 1), usd: null, estimatedWaitSeconds: 1 + 1 + 5 + 1 });
     expect(measures[0]!.cases).toHaveLength(cases.cases.length);
-    expect(measures[0]!.total).toMatchObject({ calls: lines.length + 1, tokensIn: 1000 * lines.length, longestWaitSeconds: 8 });
+    expect(measures[0]!.total).toMatchObject({ calls: lines.length + 1, tokensIn: 1000 * lines.length, longestEstimatedWaitSeconds: 8 });
     await runCommand(parseRunArgs([...GLM_ONLY, "--score", "/run"]), "/again", io);
     expect(files.get("/again/e3-summary.json")).toBe(text);
   });
@@ -771,8 +771,18 @@ describe("runCommand, the eval:e3 command offline", () => {
     const lines = readLines(files.get("/run/e3.jsonl")!);
     expect(lines.filter(({ cachedPromptTokens }) => cachedPromptTokens !== 600)).toEqual([]);
     const { total } = (JSON.parse(files.get("/run/e3-summary.json")!) as E3Summary).measures[0]!;
-    expect(total).toMatchObject({ calls: lines.length, cachedTokensIn: 600 * lines.length, callsWithNoCacheCount: 0 });
+    expect(total).toMatchObject({ calls: lines.length, cachedTokensIn: 600 * lines.length, callsWithNoCacheCount: 0, callsWithOneCount: 0, repliesAtLimit: 0 });
     expect(total.usd!).toBeLessThan(total.usdFullRate!);
+  });
+
+  it("counts each reply that reached the output limit", async () => {
+    const { io, files } = harness((...given) => {
+      const step = expectedStep(...given);
+      return given[0].endsWith("~unit-1") ? { reply: { choices: [{ message: { content: '{"dispositions":[' }, finish_reason: "length" }] } } : step;
+    });
+    await runCommand(parseRunArgs([...ARGS, "--methods", "response_format:strict-on"]), "/run", io);
+    const { total } = (JSON.parse(files.get("/run/e3-summary.json")!) as E3Summary).measures[0]!;
+    expect(total.repliesAtLimit).toBe(plan.glm.filter(({ id }) => id.endsWith("~unit-1")).length);
   });
 
   it("scores the cases with the same inputs, from more than one folder, and names the other cases", async () => {

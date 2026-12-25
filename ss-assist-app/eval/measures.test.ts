@@ -25,7 +25,7 @@ describe("costsOf", () => {
     const broken = costsOf([cached, { model: GLM, promptTokens: M }]);
     expect(broken).toMatchObject({ cachedTokensIn: M, callsWithNoCacheCount: 1, reasoningTokens: null });
     expect(broken.usd).toBeCloseTo(1.659999, 6);
-    expect(costText({ ...broken, waitSeconds: 7 })).toBe("waits 7 s, 2000000 tokens in, 0 out, $2.8000 at the full rate, $1.6600 with the cache (a high estimate: 1 calls with no cached count), 0 calls with no tokens");
+    expect(costText({ ...broken, waitSeconds: 7 })).toBe("waits 7 s, 2000000 tokens in, 0 out, $2.8000 at the full rate, $1.6600 with the cache (a high estimate: 1 calls with no cached count), 0 calls with no tokens, 1 calls with one token count only, replies at the output limit not known");
     expect(costText({ ...known, waitSeconds: 7 })).toContain("$0.2600 with the cache, 0 calls");
     expect(costText({ ...costsOf([{ model: GLM }]), waitSeconds: 7 })).toContain("0 out, cost not known, 1 calls with no tokens");
   });
@@ -33,6 +33,22 @@ describe("costsOf", () => {
   it("counts a call with no tokens, so that a cost that is too low shows", () => {
     expect(costsOf([{ model: GLM }, { model: GLM, promptTokens: 0, completionTokens: 0 }])).toMatchObject({ calls: 2, callsWithNoTokens: 1, usdFullRate: 0 });
     expect(costsOf([{ model: GLM }])).toMatchObject({ callsWithNoTokens: 1, usdFullRate: null, usd: null });
+  });
+
+  it("counts a call with only one of the two token counts, because its cost is too low", () => {
+    const whole = { model: GLM, promptTokens: 9, completionTokens: 4 };
+    const costs = costsOf([whole, { model: GLM, promptTokens: 9 }, { model: GLM, completionTokens: 4 }, { model: GLM }]);
+    expect(costs).toMatchObject({ calls: 4, callsWithNoTokens: 1, callsWithOneCount: 2, tokensIn: 18, tokensOut: 8 });
+    expect(costsOf([whole])).toMatchObject({ callsWithOneCount: 0 });
+    expect(costText({ ...costs, waitSeconds: 7 })).toContain("1 calls with no tokens, 2 calls with one token count only");
+  });
+
+  it("counts each reply that reached the output limit, and gives null when no call says it", () => {
+    const whole = { model: GLM, promptTokens: 9, completionTokens: 4 };
+    expect(costsOf([{ ...whole, atLimit: true }, { ...whole, atLimit: false }, whole]).repliesAtLimit).toBe(1);
+    expect(costsOf([{ ...whole, atLimit: false }]).repliesAtLimit).toBe(0);
+    expect(costsOf([whole]).repliesAtLimit).toBeNull();
+    expect(costText({ ...costsOf([{ ...whole, atLimit: true }]), waitSeconds: 7 })).toMatch(/, 1 replies at the output limit$/);
   });
 });
 
@@ -54,6 +70,7 @@ describe("usageOf", () => {
   it("reads the counts beside the body", () => {
     const usage = { model: GLM, promptTokens: 9, cachedPromptTokens: 2, completionTokens: 4 };
     expect(usageOf({ status: 200, body: {}, usage: { ...usage, other: "x" } })).toEqual(usage);
+    expect(usageOf({ usage: { ...usage, atLimit: true } })).toEqual({ ...usage, atLimit: true });
   });
 
   it.each([undefined, null, "text", {}, { usage: null }, { usage: { model: 4, promptTokens: "9", completionTokens: -1 } }])("gives no count for %j", (value) => {
