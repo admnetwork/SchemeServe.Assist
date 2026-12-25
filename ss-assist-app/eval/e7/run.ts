@@ -2,7 +2,7 @@ import { afterReply, NEW_TURN, type TurnState } from "../../src/domain/chat/turn
 import { CHAT_TOOLS, runCall, type ToolOutcome } from "../../src/domain/chat/registry";
 import { caseFacts, type ChatMode, type ChatTurnMessage } from "../../src/domain/chat/request";
 import type { ChatPorts, ChatState, ToolCall } from "../../src/domain/chat/tool";
-import { claimsProposal, noProposalResult } from "../../src/domain/chat/proposal-claim";
+import { claimsOpened, claimsProposal, noProposalResult, nothingOpenedResult } from "../../src/domain/chat/proposal-claim";
 import { conversationOf } from "../../src/domain/chat/said";
 import { NO_DATA, UNKNOWN_LABEL, type ChatPrivacy } from "../../src/domain/chat/hide-request";
 import { knownValues } from "../../src/domain/privacy/known-values";
@@ -113,13 +113,14 @@ export async function runTurn({ messages, state, ports, mode, base, today = TODA
         unknown = event.unknown;
       }
     }
-    if (calls.length === 0 && !corrected && proposed === undefined && state.draft === undefined && claimsProposal(text, called)) {
+    const claims = calls.length === 0 && proposed === undefined && state.draft === undefined && claimsProposal(text, called);
+    if (!corrected && calls.length === 0 && (claims || claimsOpened(text, messages))) {
       // As in useChat.ts: the model goes on one time with the truth.
       corrected = true;
       all += `${all === "" ? "" : "\n\n"}${text}`;
       const id = `claim-${messages.length}`;
-      messages.push({ role: "assistant", content: text, calls: [{ id, name: "read_open_scheme", arguments: "{}" }] }, { role: "tool", callId: id, content: noProposalResult(state) });
-      tools.push("claim of a proposal: Assist told the model that none is open");
+      messages.push({ role: "assistant", content: text, calls: [{ id, name: "read_open_scheme", arguments: "{}" }] }, { role: "tool", callId: id, content: (claims ? noProposalResult : nothingOpenedResult)(state) });
+      tools.push(claims ? "claim of a proposal: Assist told the model that none is open" : "claim of an opened view: Assist told the model that nothing opened");
       continue;
     }
     if (text.trim() !== "") all += `${all === "" ? "" : "\n\n"}${text}`;
