@@ -10,7 +10,7 @@
 // The lines and the summary hold the text that the model read. Write them to inputs/, which git ignores. The runner
 // sends the page id "vision~page-<n>" and never the file name. It never calls SchemeServe.
 
-import { ACT_ACCEPT, wholeActReply } from "../src/domain/act-stream";
+import { ACT_ACCEPT, ActNoAnswer, fetchAct } from "../src/domain/act-stream";
 import { judgePage, pageOptions, VISION_CALL_LIMIT_MS } from "../src/domain/ingest/page-vision";
 import { layoutPdf, type UnreadReason } from "../src/domain/ingest/pdf-layout";
 import { readPdfPages, type PdfJsLib } from "../src/ui/ingest/pdf-text";
@@ -24,7 +24,7 @@ export type VisionArgs = { pdf: string; images: string; baseUrl: string; outDir?
 
 // The status of a page: read, unchecked, or not-read, as the browser judges it (judgePage), or error when the call gave
 // no reply to judge. error is no-image (no JPEG for the page), unreadable (a reply that does not parse), timed-out (no
-// reply in VISION_CALL_LIMIT_MS, the limit of the browser), or the error kind of the model call.
+// reply in VISION_CALL_LIMIT_MS, the limit of the browser), no-answer (no byte in ACT_SILENCE_LIMIT_MS), or the error kind of the model call.
 export type VisionLine = {
   caseId: string;
   page: number;
@@ -159,18 +159,16 @@ export async function runVision(args: VisionArgs, outDir: string, deps: VisionDe
         controller.abort();
       }, deps.limitMs ?? VISION_CALL_LIMIT_MS);
       try {
-        const response = await wholeActReply(
-          await deps.fetch(`${args.baseUrl}/read-page`, {
-            method: "POST",
-            headers: { "content-type": "application/json", accept: ACT_ACCEPT },
-            body: JSON.stringify(body),
-            signal: controller.signal,
-          }),
-        );
+        const response = await fetchAct(deps.fetch, `${args.baseUrl}/read-page`, {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: ACT_ACCEPT },
+          body: JSON.stringify(body),
+          signal: controller.signal,
+        });
         const parsed: unknown = await response.json();
         if (isObject(parsed)) record = parsed;
-      } catch {
-        record = { error: late ? "timed-out" : "failed" };
+      } catch (error) {
+        record = { error: late ? "timed-out" : error instanceof ActNoAnswer ? "no-answer" : "failed" };
       } finally {
         clearTimeout(timer);
       }

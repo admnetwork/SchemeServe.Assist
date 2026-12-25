@@ -1,4 +1,4 @@
-import { ACT_ACCEPT, wholeActReply } from "../../src/domain/act-stream";
+import { ACT_ACCEPT, fetchAct } from "../../src/domain/act-stream";
 import type { FetchLike } from "../../src/client/auth";
 import { generateAnswers } from "../../src/domain/synthetic/answers";
 import { documentDocx, documentFileName, documentMarkdown, isWhole, type Presentation } from "../../src/domain/synthetic/document";
@@ -129,4 +129,4 @@ export async function runDocument(name: string, style: WritingStyle, run: number
   };
 }
 
-export const sendTo = (base: string): FetchLike => async (_url, init) => wholeActReply(await fetch(`${base}/submission`, { ...init, headers: { "content-type": "application/json", accept: ACT_ACCEPT, origin: base } }));
+export const sendTo = (base: string): FetchLike => async (_url, init) => fetchAct(fetch, `${base}/submission`, { ...init, headers: { "content-type": "application/json", accept: ACT_ACCEPT, origin: base } });

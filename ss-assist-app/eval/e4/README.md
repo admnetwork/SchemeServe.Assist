@@ -99,6 +99,7 @@ Nic approved each mark on 2026-12-24. The worst of three runs must pass each one
 - The time is the time that the person waits. The calls of the build run one after the other, so their time is a sum, with each attempt. The suggestion calls run at the same time, so their time is from the first start to the last end.
 - Each line has two times in milliseconds: `firstChunkMs` to the first chunk of the model, and `longestGapMs` for the longest wait after it. A failed call has them too. They are null when no such chunk came.
 - When the model gives no sign, the adapter stops the call, and the runner makes it one more time. `silentTries` then has the two times of the first try. The time of both tries counts.
+- `noAnswerTries` is for another cause: the eval Worker gave no byte for 60 s, not even its working line. It has the time of each such try. A call has one second try in total.
 - When a suggestion part has no reply, the time gives "TO CHECK" at best, because a full run can need more time.
 - The labels of the options (`otherLabels`) have no mark of their own.
 

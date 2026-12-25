@@ -14,6 +14,7 @@
 // - On a 429 it waits with backoff and tries again, up to maxRetries times. The line records each 429.
 // - E4 makes a call one more time when the adapter stopped it because the model gave no sign, as the browser does
 //   (src/ui/build/again-if-silent.ts). Each line has the times of the chunks: firstChunkMs and longestGapMs.
+// - Each set makes a call one more time when the eval Worker gives no byte (noAnswerTries). A call has one second try in total.
 // - It appends one JSON line for each result as the result arrives.
 // - Only a value or a bad-reply is a model result. rate-limited, unavailable, failed, and no-binding are setup or
 //   platform errors. The line records them, but the pair is not done, so a resume calls it again.
@@ -25,7 +26,7 @@
 // gets the names of the sections that it needs, so its body comes from their lines (e4/build.ts). E4 starts only when no other test run is active.
 // Progress text holds counts only. It never holds request text or a reply.
 
-import { ACT_ACCEPT, wholeActReply } from "../src/domain/act-stream";
+import { ACT_ACCEPT, ActNoAnswer, fetchAct } from "../src/domain/act-stream";
 import type { InsurerList, SchemeInsurer } from "../src/domain/change/insurers";
 import { lookupIds, type DataLookup } from "../src/domain/change/lookups";
 import { parseOneChange, type LoadedLookups, type OneChange } from "../src/domain/change/one-change";
@@ -156,6 +157,9 @@ export type E1Line = Omit<E1CallResult, "promptHash" | "durationMs" | "model"> &
   attemptDurationsMs: number[];
   // E4 only: the times of the chunks of each try that the adapter stopped, because the model gave no sign, and that has another try after it.
   silentTries?: Partial<ChunkTimes>[];
+  // The time in milliseconds of each try that got no byte from the eval Worker, not even its working line. It is another cause than a silent
+  // model: the connection or wrangler hung. With two of them, or with the last try here, the call failed.
+  noAnswerTries?: number[];
   // E3 only: the hash of the inputs of the case of this line (e3CaseHash). --score compares it.
   caseHash?: string;
   // The fixed text of a 400 of the eval Worker (recordRefusals). The Worker made no model call.
@@ -303,10 +307,12 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
     if (start > now) await options.sleep(start - now);
   };
 
-  const post = async (body: Record<string, unknown>): Promise<Response> => {
+  // Null when the eval Worker took the request and gave no byte (ACT_SILENCE_LIMIT_MS).
+  const post = async (body: Record<string, unknown>): Promise<Response | null> => {
     try {
-      return await wholeActReply(await options.fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Accept: ACT_ACCEPT }, body: JSON.stringify(body) }));
-    } catch {
+      return await fetchAct(options.fetch, url, { method: "POST", headers: { "Content-Type": "application/json", Accept: ACT_ACCEPT }, body: JSON.stringify(body) });
+    } catch (error) {
+      if (error instanceof ActNoAnswer) return null;
       throw new Error(`The eval Worker did not answer at ${options.baseUrl}. Start it with pnpm eval:worker.`);
     }
   };
@@ -318,11 +324,25 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
     let attempts = 0;
     const attemptDurationsMs: number[] = [];
     const silentTries: Partial<ChunkTimes>[] = [];
+    const noAnswerTries: number[] = [];
+    // One second try for the call, whatever the cause of the first silence is.
+    const canTryAgain = () => silentTries.length + noAnswerTries.length === 0;
     let result: E1CallResult;
     for (;;) {
       await pace();
       attempts += 1;
+      const sentAt = Date.now();
       const response = await post(body);
+      if (response === null) {
+        const durationMs = Date.now() - sentAt;
+        const isLast = !canTryAgain();
+        noAnswerTries.push(durationMs);
+        attemptDurationsMs.push(durationMs);
+        options.progress(`${evalSet} ${config.key}: the eval Worker gave no answer${isLast ? "" : ", second and last try"}`);
+        if (!isLast) continue;
+        result = { caseId: c.id, method: config.method, strict: config.strict ?? null, model: null, promptHash: options.promptHash, durationMs, error: "unavailable" };
+        break;
+      }
       const parsed: unknown = await response.json().catch(() => undefined);
       if (options.recordRefusals === true && response.status === 400 && isObject(parsed) && typeof parsed.message === "string") {
         const refused = { caseId: c.id, method: config.method, strict: config.strict ?? null, model: null, promptHash: options.promptHash };
@@ -343,7 +363,7 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
       }
       result = { ...result, promptHash: options.promptHash };
       attemptDurationsMs.push(result.durationMs);
-      if (evalSet === "e4" && result.silent && silentTries.length === 0) {
+      if (evalSet === "e4" && result.silent && canTryAgain()) {
         const { firstChunkMs, longestGapMs } = result;
         silentTries.push({ firstChunkMs, longestGapMs });
         options.progress(`${evalSet} ${config.key}: the model gave no sign, second and last try`);
@@ -357,7 +377,7 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
       await options.sleep(wait);
     }
     const caseHash = options.caseHashOf?.(c.id);
-    const line: E1Line = { ...result, configuration: config.key, rateLimited, attempts, attemptDurationsMs, ...(silentTries.length === 0 ? {} : { silentTries }), ...(caseHash === undefined ? {} : { caseHash }) };
+    const line: E1Line = { ...result, configuration: config.key, rateLimited, attempts, attemptDurationsMs, ...(silentTries.length === 0 ? {} : { silentTries }), ...(noAnswerTries.length === 0 ? {} : { noAnswerTries }), ...(caseHash === undefined ? {} : { caseHash }) };
     await options.append(`${JSON.stringify(line)}\n`);
     lines.push(line);
     if (isModelResult(line)) {

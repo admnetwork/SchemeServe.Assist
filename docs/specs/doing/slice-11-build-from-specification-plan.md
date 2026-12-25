@@ -1020,7 +1020,9 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 - When the second call fails or cannot start, the row names the sections that the result did not see.
 - A model call stops when the model gives no sign for 2 minutes (`MODEL_SILENCE_LIMIT_MS` in `src/worker/model.ts`). A chunk of reasoning is a sign. A keep-alive line is not. There is no limit on the total time.
 - The build then makes that call one more time, in the browser and in E4. The status says so. After a second silence, the call fails.
-- The 2 minutes are not measured for a build. The eval runner now records `firstChunkMs` and `longestGapMs` of each call. Check the limit against three real builds.
+- The eval runner records `firstChunkMs` and `longestGapMs` of each call. In the 36 calls of `par7` to `par9`, the first chunk took at most 0.7 s, and the longest gap was 0.31 s.
+- The page and the eval runners also stop a request that gives no byte for 60 s (`ACT_SILENCE_LIMIT_MS` in `src/domain/act-stream.ts`). The Worker sends a line every 15 s, so the connection is then dead. A build makes that call one more time.
+- A proxy that holds back the stream until its end stops each call of more than 60 s. No value of the limit helps then.
 - A "Policy term" question of the type TermChoice has no answers, because Assist cannot set its terms. The compare gives it as a list with no options. The correction makes it a DropDown.
 - An accepted suggestion gets a free name when SchemeServe would read its name in a condition on another question.
 - With the call times of the runs `stream1` to `stream3`, the sections would take 4.3 to 5.5 minutes, and not 8.8 to 9.3.

@@ -251,6 +251,7 @@ export type E4Call = {
   firstChunkMs?: number | null;
   longestGapMs?: number | null;
   silentTries?: E1Line["silentTries"];
+  noAnswerTries?: number[];
   promptTokens: number | null;
   completionTokens: number | null;
   // The text of the eval Worker when it refused the input of the call.
@@ -417,6 +418,7 @@ export function summarizeE4(lines: readonly E1Line[], input: E4Input, hasResult:
       completionTokens: line.completionTokens ?? null,
       ...(line.firstChunkMs === undefined ? {} : { firstChunkMs: line.firstChunkMs, longestGapMs: line.longestGapMs }),
       ...(line.silentTries === undefined ? {} : { silentTries: line.silentTries }),
+      ...(line.noAnswerTries === undefined ? {} : { noAnswerTries: line.noAnswerTries }),
       ...(line.refusal === undefined ? {} : { refusal: line.refusal }),
     })),
   };
