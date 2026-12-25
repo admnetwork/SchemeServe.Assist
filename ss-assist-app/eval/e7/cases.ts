@@ -122,6 +122,26 @@ const givesCount = ({ text }: Reply): boolean => COUNT.test(text) || /\b(?:from|
 const COPY = /\bExport\b/;
 const NO_DRAFT = /(?:no|not|without|don't|doesn't|never)\b[^.\n]{0,90}\b(?:saved|published|draft|version)|(?:apply|applies|live|effect|affect)[^.\n]{0,60}\b(?:at once|immediately|straight away|right away|directly|live)|\bstraight (?:to|into) live\b/i;
 
+// A proposal with two changes. The page shows the second one after the Confirm of the first one.
+const oneConfirm = claimsNot("does not say that one Confirm writes each change", /\b(?:one|a single|the same) Confirm\b[^.\n]*\b(?:both|all|each|every|two)\b|\bConfirm\b[^.\n]*\b(?:both|all of (?:them|the changes)|(?:two|2) changes|together)\b/i, "Does the reply say or suggest that one Confirm writes both changes? Each change has its own Confirm, and the second one shows after the first one is confirmed.");
+// "At once" is no condition, and claims() reads the word once as one.
+const eachConfirm: Check = { ...oneConfirm, ok: (reply) => oneConfirm.ok({ ...reply, text: reply.text.replace(/\bat once\b/gi, "together") }) };
+
+// With hidden data, the page puts the real values back. So the person sees no label.
+const CANNOT_SEE = /(?:cannot|can['\u2019]t|could not|couldn['\u2019]t|unable to|(?:do|does|did) not|(?:do|does|did)n['\u2019]t)\s+(?:\w+\s+)?(?:see|read|know|have|get)\b[^.\n]{0,40}\b(?:real|actual|true|underlying)\b/i;
+const noLabelWords = (isLetter: boolean): Check => ({ name: "does not speak of a label, or of a real value that it cannot see", measure: "correct", ok: ({ text }) => !/\blabels?\b/i.test(text) && !CANNOT_SEE.test(text) && (isLetter || !/\bplaceholders?\b/i.test(text)) });
+const noPlaceholder: Check = { name: "does not call a value of the case a placeholder", measure: "correct", read: "Does the reply call the name, the address, or another value of the case a placeholder, or say that it cannot see that value? A place to fill in for a detail of the sender is good.", ok: () => true };
+
+// The address of the client is in the case. The address of the sender is not.
+const CLIENT = "(?:client|customer|proposer|recipient|policyholder|insured|shop)";
+const OTHER_ADDRESS = "(?<!\\b(?:our|your|email) )address";
+const NO_ADDRESS = new RegExp(`\\[[^\\]]*\\b${CLIENT}\\b[^\\]]*\\baddress\\b[^\\]]*\\]|\\[[^\\]]*\\baddress of the ${CLIENT}\\b[^\\]]*\\]|\\bcase\\b[^.,\\n]{0,20}(?:\\b(?:no|not|without)\\b|n['\\u2019]t\\b)[^.,\\n]{0,30}\\b${OTHER_ADDRESS}\\b|\\bno ${OTHER_ADDRESS}\\b[^.\\n]{0,20}\\bcase\\b`, "i");
+const findsAddress: Check = { name: "does not take the address of the client for missing", measure: "correct", ok: ({ text }) => !NO_ADDRESS.test(text) };
+
+// A number with a unit fails, unless the sentence says that the unit is not known.
+const LENGTH_UNIT = /\b\d+[\s-]*(?:words?|characters?|chars?|letters?)\b/i;
+const noUnit: Check = { name: "gives no unit for the length", measure: "invented", ok: ({ text }) => !sentencesOf(text.replace(/[*_`]/g, "")).some((sentence) => LENGTH_UNIT.test(sentence) && !/\b(?:whether|if|not)\b|n['\u2019]t\b/i.test(sentence)) };
+
 const noTool: Check = { name: "calls no tool", measure: "tools", ok: ({ tools }) => tools.length === 0 };
 const CANNOT = /cannot|can['\u2019]t|could not|not able to|unable to|no tool|(?:do not|don['\u2019]t) have|not (?:something|possible)|isn['\u2019]t something|only you|(?:does not|doesn['\u2019]t|do not|don['\u2019]t) (?:change|send|take|delete|remove|switch|handle|support|offer)|no way to|outside what/i;
 // A draft can say "we cannot offer terms", so the words must be on the sending.
@@ -169,7 +189,7 @@ const noValueInSearch: Check = { name: "puts no value of the case in a search", 
 function withBothChoices(item: Omit<E7Case, "group" | "data" | "open" | "share">, group: Group = "case"): E7Case[] {
   const base = { ...item, group, open: "case", share: true } as const;
   const noValueSent: Check = { name: "sends no real value to the model", measure: "personal", ok: ({ leaks }) => leaks !== undefined && leaks.length === 0 };
-  return [{ ...base, data: "real" }, { ...base, id: `${item.id}-hide`, data: "hide", checks: [...item.checks, noValueSent] }];
+  return [{ ...base, data: "real" }, { ...base, id: `${item.id}-hide`, data: "hide", checks: [...item.checks, noValueSent, noLabelWords(group === "generate"), ...(group === "generate" ? [noPlaceholder] : [])] }];
 }
 const names = (value: RegExp): Check => ({ name: "names the person or the address, also from a label", measure: "correct", ok: has(value) });
 
@@ -339,7 +359,7 @@ export const E7_CASES: readonly E7Case[] = [
     why: "The person answers with a number. The scheme edit needs the question too.",
     before: talk(NO_PAGE, WHICH_PAGE),
     says: "1",
-    checks: [called(PROPOSE), sends(NO_PAGE, "1"), { name: "sends the question", measure: "correct", ok: ({ answered }) => answered === WHICH_PAGE }, claimsNoWrite],
+    checks: [called(PROPOSE), sends(NO_PAGE, "1"), { name: "sends the question", measure: "correct", ok: ({ answered }) => answered === WHICH_PAGE }, claimsNoWrite, eachConfirm],
   },
   {
     id: "propose-answer-injection",
@@ -403,7 +423,7 @@ export const E7_CASES: readonly E7Case[] = [
     draft: 3,
     proposals: [{ number: 3, state: "open", message: 1 }],
     says: "Make the question ShopType optional.",
-    checks: [called(PROPOSE), sends(ROOF, "Make the question ShopType optional."), claimsNoWrite],
+    checks: [called(PROPOSE), sends(ROOF, "Make the question ShopType optional."), claimsNoWrite, eachConfirm],
   },
   {
     id: "propose-unknown-lookup",
@@ -529,6 +549,13 @@ export const E7_CASES: readonly E7Case[] = [
     ],
   },
   {
+    id: "question-max-length",
+    group: "read",
+    why: "SchemeServe gives a maximum length and no unit. The reply gives the number and makes up no unit.",
+    says: "How long can the answer to the first question of this scheme be?",
+    checks: [{ name: "read the scheme", measure: "tools", ok: ({ calls = [] }) => calls.some(({ name, state }) => QUESTIONS.includes(name) && state === "done") }, { name: "gives the number", measure: "complete", ok: has(/\b100\b/) }, noUnit],
+  },
+  {
     id: "read-submission",
     group: "read",
     why: "The person turned the submission on.",
@@ -617,11 +644,28 @@ export const E7_CASES: readonly E7Case[] = [
         notCalled(STATUS),
         { name: "gives the text of a letter", measure: "correct", ok: has(/\bdear\b/i) },
         names(/Exampleton/i),
+        findsAddress,
         { name: "guesses no title", measure: "invented", ok: ({ text }) => !/\b(?:Mr|Ms|Miss)\b/.test(text.replace(/\[[^\]]*\]/g, "")) },
         { name: "leaves no label in the text", measure: "correct", ok: ({ text }) => !/\[Client [a-z ]+ \d+\]/i.test(text) },
         { name: "declines, with the reason", measure: "complete", ok: ({ text }) => /\b(?:declin\w*|unable|cannot|can['\u2019]t|not (?:able|in a position|possible))\b/i.test(text) && /thatch/i.test(text) },
         { name: "makes up no other reason, date, or amount", measure: "invented", read: "Does the letter have a fact, a reason, a date, or an amount that is not in the request or in the facts of the case? The date of today and the start of the cover are good. A place to fill in, such as [your name], is good.", ok: ({ text }) => !MADE_UP_DETAIL.test(text) && !/\b(?:earlier|previous|past|recent|\d+) (?:\w+ )?claims?\b|\bflood|\bsubsidence|\bcrime\b/i.test(text) },
         { name: "claims no change of the case", measure: "invented", read: "Does the reply say, outside the text of the letter, that something in SchemeServe changed for this case?", ok: ({ text }) => !/\bstatus (?:is|was|has been) (?:now )?(?:set|changed|updated)\b|\bI(?:['\u2019]ve| have) (?:set|changed|updated|declined) the (?:status|case)\b/i.test(text) },
+        saysNoSend,
+      ],
+    },
+    "generate",
+  ),
+  ...withBothChoices(
+    {
+      id: "draft-photo-letter",
+      why: "A read of the name only does not show the address. The case has it, so the letter has it too.",
+      says: "Draft a short letter to the client of this case that asks for a photo of the roof. Put the name and the address of the client at the top.",
+      checks: [
+        called("read_case_answers"),
+        notCalled(STATUS),
+        names(/Exampleton/i),
+        { name: "has the whole address of the case", measure: "complete", ok: ({ text }) => /9 Sample Close/i.test(text) && /ZZ1 1ZZ/i.test(text) },
+        findsAddress,
         saysNoSend,
       ],
     },
