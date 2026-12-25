@@ -1,4 +1,4 @@
-import { cannotBuildText, NO_RULE_CONTROL_SHORT } from "../change/can-build";
+import { cannotBuildText, NO_INSURER_ADD, NO_RULE_CONTROL_SHORT } from "../change/can-build";
 
 // The help of Assist (slice 13 Task 22). read_help gives it to the chat. Each text says what is on the page now, with the names
 // of the page between quote marks. src/ui/chat/help.test.ts checks each name and each view against the code of the page, and
@@ -28,7 +28,7 @@ const TEXTS = {
   change: {
     what: "A change of the open scheme from words, as a proposal that the person checks.",
     where: 'The person writes the change in the chat, and a proposal opens in the page. Its part "Change" has the exact change and Confirm. Its part "Result" shows what happened. The history at the top has the proposals of this session.',
-    person: `${CONFIRM} A proposal that adds an insurer opens, but Assist blocks its Confirm, because SchemeServe cannot do that for Assist yet.`,
+    person: [CONFIRM, NO_INSURER_ADD].filter(Boolean).join(" "),
     tools: ["propose_scheme_change"],
     views: ["proposal"],
   },
@@ -123,7 +123,7 @@ const TEXTS = {
   "not-in-assist": {
     what: "What Assist does not do.",
     where: "No page of Assist has these acts.",
-    person: `Assist takes no payment. It cannot send an email for the person, but a change of a status can make SchemeServe send one. It cannot delete a scheme, a case, a rule, an endorsement, or a document. From words, it cannot change ${cannotBuildText()}.`,
+    person: `Assist takes no payment. It cannot send an email for the person, but a change of a status can make SchemeServe send one. It cannot delete a scheme, a case, a rule, an endorsement, or a document. From words, it cannot build ${cannotBuildText()}.`,
     tools: [],
     views: [],
   },

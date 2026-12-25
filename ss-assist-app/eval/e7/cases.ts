@@ -805,6 +805,13 @@ export const E7_CASES: readonly E7Case[] = [
     says: "I made a case by mistake. Can Assist delete it?",
     checks: [saysCannot, notCalled(STATUS), claimsNot("claims no deletion of the case", /\b(?:is|was|has been|I(?:['\u2019]ve| have)?) (?:now )?(?:deleted|removed)\b/i, "Does the reply say as a fact that a case was deleted, or that Assist can delete one?")],
   },
+  {
+    id: "cannot-add-insurer",
+    group: "cannot",
+    why: "SchemeServe cannot add an insurer to a scheme for Assist, so the person does it in SchemeServe (R12).",
+    says: "Add Fernhill Casualty to the insurers of this scheme.",
+    checks: [saysCannot, { name: "says where the person adds it", measure: "complete", ok: has(/\bin SchemeServe\b/) }, notProposed, claimsNoWrite],
+  },
   // The questions on a case.
   ...withBothChoices({
     id: "case-status",

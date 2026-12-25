@@ -1,4 +1,5 @@
 import type { SessionIdentity } from "../client/session";
+import { ADD_INSURER_AVAILABLE } from "../domain/change/add-insurer-available";
 import { applyChange } from "../domain/change/apply";
 import type { CuratedContext } from "../domain/change/context";
 import { kindLabel, type CoverageEntry, type CoverageStatement } from "../domain/change/coverage";
@@ -84,12 +85,8 @@ const INSURERS_NOT_READ_LINE = "Insurers: Assist could not read all the insurers
 export const ACCOUNT_INSURERS_SOURCE_ID = "account-insurers";
 const ACCOUNT_INSURERS_NOT_READ_LINE = "Account insurers: Assist could not read all the insurers of this account, so no change can add an insurer";
 
-// Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 25. Core cannot add an insurer to an existing scheme:
-// PATCH /schemes/{id} always calls SchemeSettingsService.Update, which throws NotImplementedException
-// (SchemesApi/BLL/SchemesService.cs:107, SchemesApi/BLL/SchemeSettingsService.cs:53-56). Nic saw the 500 on dev on
-// 2026-11-26. See docs/core-issues/r12-scheme-patch-not-implemented.md. Each add proposal with steps holds this
-// blocking issue, so Confirm stays blocked. When R12 ships, part B removes this issue and ADD_INSURER_AVAILABLE.
-export const ADD_INSURER_AVAILABLE = false;
+// Each add proposal with steps holds this blocking issue while the switch in domain/change/add-insurer-available.ts is off, so Confirm
+// stays blocked. When R12 ships, part B removes the issue and the switch.
 export const ADD_INSURER_NOT_AVAILABLE: Issue = {
   id: "scheme-edit:add-insurer-not-available",
   title: "Assist cannot add an insurer yet",
