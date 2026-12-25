@@ -19,7 +19,7 @@ type Hide<Value> = (value: Value, labels: Labels, body: ChatRequestBody) => Valu
 type Rules<Item> = { [Field in keyof Required<Item>]: Hide<NonNullable<Item[Field]>> };
 type MessageOf<Role extends ChatTurnMessage["role"]> = Extract<ChatTurnMessage, { role: Role }>;
 
-// A value from a closed list, or an id of a model call. It holds no text of a person or of a record.
+// A value from a closed list, or the id of a call. Code makes each id (ChatStreamReader in src/worker/chat-stream.ts). It holds no text of a person or of a record.
 const fixed = <Value>(value: Value): Value => value;
 const text: Hide<string> = (value, labels) => labels.hideData(value);
 

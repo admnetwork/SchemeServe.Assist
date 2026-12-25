@@ -174,7 +174,7 @@ describe("POST /apps/assist/api/chat", () => {
   it("gives the tool calls of the reply", async () => {
     const call = { id: "call-1", name: "find_scheme", arguments: '{"text":"Shop"}' };
     const { response } = await send(new FakeAi([streamStep(firstPart(), callPart([{ index: 0, ...call }], "tool_calls"))]));
-    expect(await read(response)).toEqual([{ type: "end", end: "complete", calls: [call] }]);
+    expect(await read(response)).toEqual([{ type: "end", end: "complete", calls: [{ ...call, id: expect.any(String) }] }]);
   });
 
   it("works in local dev mode, with no usage event", async () => {
