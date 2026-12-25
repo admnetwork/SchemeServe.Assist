@@ -5,7 +5,7 @@
 //   --styles <list>   tidy, untidy, or the two with a comma between them. Default tidy,untidy.
 //   --only <names>    Set names with commas between them: shop, property, long. Only long has a page of more than 20 answers.
 //   --section-items <n>  The most answers of one section, or none for each answer of the page. The default is the size of the
-//                     product. The runs before 2026-12-24 have 20.
+//                     product. The runs before 2026-12-24 and 2026-12-25-sections-20 have 20.
 //   --base <url>      The eval Worker on localhost. Default http://localhost:8790.
 //   --out <folder>    Required. Use a folder in inputs/eval-runs/ of the repo. Git ignores it.
 //

@@ -257,23 +257,27 @@ export type Stretch = Pick<DocumentPart, "fromLine" | "toLine"> & { characters: 
 // A limit: a listed value counts at each of its places. So the names in a header that each page repeats count in each stretch,
 // and they can hide that the list stopped early.
 export function stretchesOf(text: string, parts: readonly DocumentPart[], listed: readonly (readonly Place[])[]): Stretch[] {
-  return parts.flatMap((part) =>
-    withWholeEnd(documentParts(text.slice(part.start, part.end), STRETCH_CHARS)).map((one) => {
-      const from = part.start + one.start;
-      const to = part.start + one.end;
-      const isHere = ({ start, end }: Place) => start < to && from < end;
-      return { fromLine: part.fromLine + one.fromLine - 1, toLine: part.fromLine + one.toLine - 1, characters: to - from, listed: listed.filter((places) => places.some(isHere)).length };
-    }),
+  const all = parts.flatMap((part) =>
+    documentParts(text.slice(part.start, part.end), STRETCH_CHARS).map((one) => ({ start: part.start + one.start, end: part.start + one.end, fromLine: part.fromLine + one.fromLine - 1, toLine: part.fromLine + one.toLine - 1 })),
   );
+  return withWholeEnds(all).map(({ start: from, end: to, fromLine, toLine }) => {
+    const isHere = ({ start, end }: Place) => start < to && from < end;
+    return { fromLine, toLine, characters: to - from, listed: listed.filter((places) => places.some(isHere)).length };
+  });
 }
 
-// A short end often has no value, so a warning about it alone says nothing. It joins the stretch before it.
+// A short end often has no value, so a warning about it alone says nothing. It joins the stretch before it, also when that
+// stretch is in the part before. A gap, which is a part with no answer, keeps the two apart.
 const MIN_LAST_CHARS = 1000;
-function withWholeEnd(stretches: DocumentPart[]): DocumentPart[] {
-  const last = stretches.at(-1)!;
-  const before = stretches.at(-2);
-  if (before === undefined || last.end - before.end >= MIN_LAST_CHARS) return stretches;
-  return [...stretches.slice(0, -2), { ...before, end: last.end, toLine: last.toLine }];
+type Range = Omit<DocumentPart, "number">;
+function withWholeEnds(ranges: readonly Range[]): Range[] {
+  const whole: Range[] = [];
+  for (const range of ranges) {
+    const before = whole.at(-1);
+    if (before !== undefined && range.start <= before.end && range.end - before.end < MIN_LAST_CHARS) whole[whole.length - 1] = { ...before, end: range.end, toLine: range.toLine };
+    else whole.push(range);
+  }
+  return whole;
 }
 
 type LineRange = Pick<DocumentPart, "fromLine" | "toLine">;

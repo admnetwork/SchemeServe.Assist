@@ -1707,7 +1707,7 @@ These runs measure the other choices that first came from the time limit. Each d
 
 - The parts stay at 8,000 characters. A person waits half as long, for about 9% more cost, and a failed part does not lose the other parts.
 - The wrong value is "fleet manager" each time.
-- The three short documents ran three times with parts of 8,000, which is one part for each. They had 0 missed values, and 0 or 1 wrong value in each run. The longest wait was 106 s.
+- The three short documents ran three times with parts of 8,000, which is one part for each. They had 0 missed values, and 0 or 1 wrong value in each run of a document. The longest wait was 106 s.
 
 **The made-up presentation, `pnpm eval:submission`.** The set is `long`, with 48 answers. Each size has three runs of the tidy style and three of the untidy style.
 
@@ -1717,7 +1717,7 @@ These runs measure the other choices that first came from the time limit. Each d
 | No limit (one section for each page) | 4 of 6 | 0 | 148 s | 253 s | $0.114 |
 
 - A section has no limit. It costs about half as much. The wait is about 20% longer.
-- The three failed documents are in the untidy style. The model put a number before each entry of its list, and the proof refuses a number that no answer gives. This occurs at both sizes, so the size is not the cause. No answer was wrong.
+- The three failed documents are in the untidy style. The model put a number before entries of its list, and the proof refuses a number that no answer gives. It refused 1 number at 20 answers, and 9 and 8 with no limit. Six documents are too few to say if the size makes this more frequent. No answer was wrong.
 
 **The read of a scanned page, `pnpm eval:vision`.** The stop after 240 s is gone. One page took 12.1 s, and Assist read it.
 

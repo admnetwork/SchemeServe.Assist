@@ -13,6 +13,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterOverlap, insertSpoken, OVERLAP_MS, wordsInOverlap } from "../src/domain/voice/spoken-text.ts";
+import { refuseOtherRuns } from "./active-runs.ts";
 import { scoreDictation } from "./dictation-score.ts";
 
 const BASE = "http://localhost:8790";
@@ -132,6 +133,7 @@ const [armList = "", talkList = ""] = process.argv.slice(2);
 const arms = armList.split(",");
 const talks = talkList === "all" ? Object.keys(TALKS) : talkList.split(",");
 for (const [given, known] of [[arms, ARMS], [talks, TALKS]]) for (const name of given) if (!Object.hasOwn(known, name)) throw new Error(`Give one or more of ${Object.keys(known).join(", ")}.`);
+refuseOtherRuns(execFileSync("ps", ["-eo", "pid=,args="], { encoding: "utf8" }), process.pid);
 mkdirSync(outDir, { recursive: true });
 
 let calls = 0;

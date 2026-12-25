@@ -42,7 +42,7 @@
 //                        and another folder in --out. A reply counts when the inputs of its case are the same now. With a comma list
 //                        of folders, one summary covers them, and each case comes from one folder. notScored in the summary names
 //                        the cases with no such reply.
-//   E4 does not start while vitest, Playwright, or another evaluation runs. It reads the process list with ps.
+//   No set starts while vitest, Playwright, or another evaluation runs. It reads the process list with ps.
 //   E3 runs up to 4 calls in flight at one time. --interval-ms still spaces their starts.
 //
 // The output folder gets e1.jsonl (one line for each result, appended as it arrives) and summary.json for E1,
