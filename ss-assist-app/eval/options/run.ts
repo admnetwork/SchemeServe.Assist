@@ -10,7 +10,7 @@ import { scoreList } from "./score";
 // The runner of the evaluation of long lists (slice 13 Task 49). It uses the calls, the parts, and the list check of the product.
 // The lists and the values are made up.
 
-export { totalOf } from "./score";
+export { scoreText, totalOf } from "./score";
 export { costText } from "../measures";
 export const LIST_NAMES = Object.keys(LISTS);
 

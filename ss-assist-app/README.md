@@ -199,7 +199,7 @@ This evaluation matches made-up values with made-up long lists on GLM 5.3 (slice
 2. Start the local eval Worker in one terminal: `pnpm eval:worker`.
 3. Start the run in a second terminal: `pnpm eval:options --out ../inputs/eval-runs/<name>`.
 
-The default run matches each of the two lists three times. Options: `--runs 1`, `--only trades`, `--room-tokens 1500`. A small room puts a list in parts, so a run can show what the parts do to the answers. The folder gets one line for each list in `results.jsonl`, and the counts of each run in `summary.json`. The counts are right, wrong, missed, and right with no option. A wrong suggestion is the worst result, because a person can accept it. Each line also has the waiting time and the cost.
+The default run matches each of the two lists three times. Options: `--runs 1`, `--only trades`, `--room-tokens 1500`. A small room puts a list in parts, so a run can show what the parts do to the answers. The folder gets one line for each list in `results.jsonl`, and the counts of each run in `summary.json`. The counts are right, wrong, missed, and right with no option. A value is "not complete" when the model gave no option and a part of the list has no answer. A wrong suggestion is the worst result, because a person can accept it. Each line also has the waiting time and the cost.
 
 ## Deploy by copy
 

@@ -30,7 +30,7 @@ const server = await createServer({
 try {
   const { refuseOtherRuns } = await server.ssrLoadModule("/eval/active-runs.ts");
   refuseOtherRuns(execFileSync("ps", ["-eo", "pid=,args="], { encoding: "utf8" }), process.pid);
-  const { costText, readRoomTokens, runList, sendTo, totalOf, LIST_NAMES } = await server.ssrLoadModule("/eval/options/run.ts");
+  const { costText, readRoomTokens, runList, scoreText, sendTo, totalOf, LIST_NAMES } = await server.ssrLoadModule("/eval/options/run.ts");
   const names = values.only?.split(",") ?? LIST_NAMES;
   if (!names.every((name) => LIST_NAMES.includes(name))) throw new Error(`The lists are: ${LIST_NAMES.join(", ")}.`);
   const windowTokens = readRoomTokens(values["room-tokens"]);
@@ -43,7 +43,7 @@ try {
       scores.push(result.score);
       appendFileSync(join(values.out, "results.jsonl"), `${JSON.stringify(result)}\n`);
       const { score, calls, parts, missedParts, measures, options } = result;
-      console.log(`${name} ${run}: ${score.right} right, ${score.wrong} wrong, ${score.missed} missed, ${score.rightNone} right with no option, ${score.refused} not in the list, ${score.failed} failed, ${options} options in ${parts} parts (${missedParts} with no answer), ${calls.length} calls, ${costText(measures)}`);
+      console.log(`${name} ${run}: ${scoreText(score)}, ${options} options in ${parts} parts (${missedParts} with no answer), ${calls.length} calls, ${costText(measures)}`);
       for (const { value, right, given, reason } of result.faults) console.log(`  ${value}: gave ${given ?? "no option"}, right is ${right.join(" or ") || "no option"}. ${reason}`);
     }
     const total = totalOf(scores);
