@@ -192,13 +192,21 @@ describe("sliceForModel with the fact list", () => {
 });
 
 describe("sliceForModel, small units of whole pages", () => {
-  // Nic, 2026-12-24: the limit of 40 questions came from the time limit of a call that does not stream.
-  it("has no limit of questions by default, so the window of the model sets the units", () => {
-    const c = contextOfCounts([10, 25, 5, 40, 3, 12, 30, 0]);
+  // The E3 runs of 2026-12-25 give the number (docs/model-results.md).
+  it("holds at most 120 questions in a unit by default", () => {
+    const c = contextOfCounts([60, 60, 1, 119, 1]);
     const slice = sliceForModel(c, SUBMISSION, LARGE_WINDOW);
     if (!slice.ok) throw new Error("The slice failed.");
+    const [a, b, d, e, f] = c.pages.map((p) => p.pageId);
+    expect(slice.units.map((unit) => unit.pageIds)).toEqual([[a, b], [d, e], [f]]);
+  });
+
+  it("takes no limit of questions, so that the window of the model sets the units", () => {
+    const c = contextOfCounts([10, 25, 5, 40, 3, 12, 30, 0]);
+    const slice = sliceForModel(c, SUBMISSION, LARGE_WINDOW, Number.POSITIVE_INFINITY);
+    if (!slice.ok) throw new Error("The slice failed.");
     expect(slice.units.map((unit) => unit.pageIds)).toEqual([c.pages.map((p) => p.pageId)]);
-    const tight = sliceForModel(c, SUBMISSION, slice.units[0]!.tokens - 1);
+    const tight = sliceForModel(c, SUBMISSION, slice.units[0]!.tokens - 1, Number.POSITIVE_INFINITY);
     if (!tight.ok) throw new Error("The slice failed.");
     expect(tight.units.length).toBeGreaterThan(1);
     expect(tight.coverage.map((entry) => entry.pageId)).toEqual(c.pages.map((p) => p.pageId));
