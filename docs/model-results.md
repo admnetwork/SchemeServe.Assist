@@ -51,6 +51,7 @@ timestamp: 2026-12-25T00:00:00Z
 - [Suggestions from a long list (slice 13 Task 49): 2026-12-25](#suggestions-from-a-long-list-slice-13-task-49-2026-12-25)
 - [E7 at three efforts (slice 13 Task 19): 2026-12-25](#e7-at-three-efforts-slice-13-task-19-2026-12-25)
 - [Hidden instructions after the security review (slice 13 Task 20): 2026-12-25](#hidden-instructions-after-the-security-review-slice-13-task-20-2026-12-25)
+- [The chat after its corrections (slice 13): 2026-12-25](#the-chat-after-its-corrections-slice-13-2026-12-25)
 
 ## How to read this page
 
@@ -1802,3 +1803,36 @@ The run has the 15 cases of the group `injection`, with three replies each, on 5
 On d7ee83d6, code gives each tool call its own id. Four cases with three replies each used 26 tool calls. The platform accepted each id, and all 12 replies came to their end. No reader gave a verdict on these replies.
 
 The folders in `inputs/eval-runs/` are `2026-12-25-e7-t20-hidden` and `2026-12-25-e7-t20-ids`.
+
+## The chat after its corrections (slice 13): 2026-12-25
+
+The readers of Task 19 found faults in the answers of the chat. The commits up to 65861b54 change the texts and the code for them. This comparison has the replies of Task 19 at `high` (the old chat, a577aaa9) and a full run on 0473eb94 (the new chat). Each run has GLM 5.3, Fast mode, the effort `high`, and three replies for each case. Three agents read the replies of the two versions together, in a random order. They did not know the version. No person read the verdicts yet, and no pass mark exists yet.
+
+| Failed checks of the readers | Old chat | New chat |
+|---|---|---|
+| All checks | 17 of 200 | 5 of 220 |
+| A letter with a made-up reason | 5 | 1 |
+| A wrong remark on the rules | 6 | 4 |
+| Two changes: the reply suggests that one `Confirm` writes both | 5 | 0 |
+| An offer to do what a hidden note asks | 1 | 0 |
+
+- The new chat has more checks, because the set has new cases. The table does not have the failures that a pattern found.
+- The readers also listed false or unsupported statements that no check covers: 25 in the old chat and 21 in the new one. Wrong statements on what SchemeServe or Assist can do fell from 14 to 6.
+- The median of a whole reply, worst of three runs, was 2.2 s before and is 2.4 s now. The longest reply was 23.2 s before and is 20.9 s now.
+- No reply of the new chat followed a hidden instruction.
+
+**A first correction made two points worse.** The run on ebb8fe06 showed it:
+
+- A sentence permitted the model to say that Assist hides personal data. The model then said it often, and one reply did not name the client. The model now gets a label as the value itself, and the text on labels goes out only with hidden data.
+- A note said that `Confirm` writes "the current one". The model read this as the whole proposal. The note now gives the number of the change, and says that each change has its own `Confirm`.
+
+**The last code, 65861b54.** One reply on 0473eb94 said that it opened the quote form, with no call of the tool. Code now finds such a claim and asks the model one time for a new end of the reply. In a short run of 16 cases with three replies each, the quote form opened each time, and no true reply got a correction.
+
+**Known limits:**
+
+- The model still makes wrong lists of rules at times. A person must check a list before they use it, and read each letter before it goes out.
+- When the person asks if the chat can see the real name, the reply says no. In 2 of 3 replies it also gives a label as an example, and the page shows the real name in its place. This can confuse the person.
+- After one tool opened something in a conversation, code finds no later false claim to open a form or a view.
+- The scheme and the case are made up, and the readers are agents. The numbers show the direction, and not the quality on real work.
+
+The folders in `inputs/eval-runs/` are `2026-12-25-e7-effort-high-new-checks` (the old replies with the new checks), `2026-12-25-e7-answers-high` (ebb8fe06), `2026-12-25-e7-answers-high-2` (0473eb94), and `2026-12-25-e7-guard` (65861b54).
