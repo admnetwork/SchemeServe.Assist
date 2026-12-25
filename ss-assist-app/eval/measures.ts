@@ -15,12 +15,14 @@ export type CallUsage = { model: string | null } & Pick<CallCounts, "promptToken
 // call with no tokens adds no cost, so callsWithNoTokens above 0 means that each cost is too low. A call with only one of the two
 // token counts is in callsWithOneCount, and its cost is too low also. The completion tokens hold the reasoning tokens.
 // repliesAtLimit counts the replies that the platform stopped at the output limit (finish reason length). It is null when no call
-// says it, such as in a run before 2026-12-25.
+// says it, such as in a run before 2026-12-25. callsWithNoLimitMark counts the calls that do not say it, such as a call that failed
+// before its stream. With such a call, repliesAtLimit can be too low.
 export type Costs = {
   calls: number;
   callsWithNoTokens: number;
   callsWithOneCount: number;
   repliesAtLimit: number | null;
+  callsWithNoLimitMark: number;
   tokensIn: number;
   tokensOut: number;
   cachedTokensIn: number | null;
@@ -47,6 +49,7 @@ export function costsOf(calls: readonly CallUsage[]): Costs {
     callsWithNoTokens: calls.length - counted.length,
     callsWithOneCount: counted.filter(({ promptTokens, completionTokens }) => promptTokens === undefined || completionTokens === undefined).length,
     repliesAtLimit: calls.every(({ atLimit }) => atLimit === undefined) ? null : calls.filter(({ atLimit }) => atLimit === true).length,
+    callsWithNoLimitMark: calls.filter(({ atLimit }) => atLimit === undefined).length,
     tokensIn: sum(counted.map((call) => call.promptTokens ?? 0)),
     tokensOut: sum(counted.map((call) => call.completionTokens ?? 0)),
     cachedTokensIn,
@@ -111,10 +114,11 @@ export async function measuredCall(send: FetchLike, url: string, init: RequestIn
 }
 
 // The measures of one document for a line of progress text.
-export function costText({ waitSeconds, tokensIn, tokensOut, usdFullRate, usd, callsWithNoCacheCount, callsWithNoTokens, callsWithOneCount, repliesAtLimit }: Costs & { waitSeconds: number }): string {
+export function costText({ waitSeconds, tokensIn, tokensOut, usdFullRate, usd, callsWithNoCacheCount, callsWithNoTokens, callsWithOneCount, repliesAtLimit, callsWithNoLimitMark }: Costs & { waitSeconds: number }): string {
   const full = usdFullRate === null ? "cost not known" : `$${usdFullRate.toFixed(4)} at the full rate`;
   const estimate = callsWithNoCacheCount === 0 ? "" : ` (a high estimate: ${callsWithNoCacheCount} calls with no cached count)`;
   const real = usd === null ? "" : `, $${usd.toFixed(4)} with the cache${estimate}`;
-  const limit = `${repliesAtLimit === null ? "" : `${repliesAtLimit} `}replies at the output limit${repliesAtLimit === null ? " not known" : ""}`;
+  const unmarked = callsWithNoLimitMark === 0 ? "" : ` (${callsWithNoLimitMark} calls do not say it)`;
+  const limit = repliesAtLimit === null ? "replies at the output limit not known" : `${repliesAtLimit} replies at the output limit${unmarked}`;
   return `waits ${waitSeconds} s, ${tokensIn} tokens in, ${tokensOut} out, ${full}${real}, ${callsWithNoTokens} calls with no tokens, ${callsWithOneCount} calls with one token count only, ${limit}`;
 }

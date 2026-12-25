@@ -256,15 +256,39 @@ export type Stretch = Pick<DocumentPart, "fromLine" | "toLine"> & { characters: 
 
 // The stretches of these parts, with the number of different values of the model that have a place in each one. A value that
 // only code found does not count, because it says nothing about the answer of the model.
+// A limit: a listed value counts at each of its places. So the names in a header that each page repeats count in each stretch,
+// and they can hide that the list stopped early.
 export function stretchesOf(text: string, parts: readonly DocumentPart[], listed: readonly (readonly Place[])[]): Stretch[] {
   return parts.flatMap((part) =>
-    documentParts(text.slice(part.start, part.end), STRETCH_CHARS).map((one) => {
+    withWholeEnd(documentParts(text.slice(part.start, part.end), STRETCH_CHARS)).map((one) => {
       const from = part.start + one.start;
       const to = part.start + one.end;
       const isHere = ({ start, end }: Place) => start < to && from < end;
       return { fromLine: part.fromLine + one.fromLine - 1, toLine: part.fromLine + one.toLine - 1, characters: to - from, listed: listed.filter((places) => places.some(isHere)).length };
     }),
   );
+}
+
+// A short end often has no value, so a warning about it alone says nothing. It joins the stretch before it.
+const MIN_LAST_CHARS = 1000;
+function withWholeEnd(stretches: DocumentPart[]): DocumentPart[] {
+  const last = stretches.at(-1)!;
+  const before = stretches.at(-2);
+  if (before === undefined || last.end - before.end >= MIN_LAST_CHARS) return stretches;
+  return [...stretches.slice(0, -2), { ...before, end: last.end, toLine: last.toLine }];
+}
+
+type LineRange = Pick<DocumentPart, "fromLine" | "toLine">;
+
+// The ranges in the order of the document, with the ranges that touch or overlap as one.
+export function lineRanges(ranges: readonly LineRange[]): LineRange[] {
+  const joined: LineRange[] = [];
+  for (const { fromLine, toLine } of ranges) {
+    const last = joined.at(-1);
+    if (last !== undefined && fromLine <= last.toLine + 1) last.toLine = Math.max(last.toLine, toLine);
+    else joined.push({ fromLine, toLine });
+  }
+  return joined;
 }
 
 // True for a stretch of some length where the model listed very few values: fewer than 3, or fewer than 1 for each 1,600

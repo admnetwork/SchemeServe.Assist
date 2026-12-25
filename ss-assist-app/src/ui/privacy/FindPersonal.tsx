@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefO
 import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
 import { CONVERT_MIME } from "../../domain/ingest/submission";
-import { documentParts, findPersonal, imageCount, isListWhole, isShortList, stretchesOf, type Stretch } from "../../domain/privacy/find";
+import { documentParts, findPersonal, imageCount, isListWhole, isShortList, lineRanges, stretchesOf, type Stretch } from "../../domain/privacy/find";
 import type { CleanCopy } from "../../domain/privacy/replace";
 import type { UnitFailureKind } from "../ingest/mapping-run";
 import { CONVERT_REFUSAL } from "../ingest/SubmissionDrop";
@@ -50,7 +50,7 @@ const FAILURE_TEXT: Readonly<Record<UnitFailureKind, string>> = {
 
 const linesOf = ({ number, fromLine, toLine }: PartProgress) => `${number} (lines ${fromLine} to ${toLine})`;
 
-const stretchLines = ({ fromLine, toLine }: Stretch) => `lines ${fromLine} to ${toLine}`;
+const stretchLines = (stretches: readonly Stretch[]) => listOf(lineRanges(stretches).map(({ fromLine, toLine }) => `lines ${fromLine} to ${toLine}`));
 
 // Two fast presses must not do two actions, because one of them sends the original text. So a press does nothing for this time
 // after the buttons changed. "Stop" has no such time: it must always work at once, and a second press on it finds no button.
@@ -224,7 +224,7 @@ function Result({ document, run, line, review, onUse }: ResultProps) {
       {empty.length > 0 && (
         <p className="compare__note">
           <span>
-            The model listed nothing in {listOf(empty.map(stretchLines))}.
+            The model listed nothing in {stretchLines(empty)}.
           </span>{" "}
           <span>{TEXT.nothingListed}</span>
         </p>
@@ -232,7 +232,7 @@ function Result({ document, run, line, review, onUse }: ResultProps) {
       {short.length > 0 && (
         <p className="compare__note">
           <span>
-            The model listed very few values in {listOf(short.map(stretchLines))}.
+            The model listed very few values in {stretchLines(short)}.
           </span>{" "}
           <span>{TEXT.nothingListed}</span>
         </p>

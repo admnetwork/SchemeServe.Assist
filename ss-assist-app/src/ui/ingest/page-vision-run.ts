@@ -253,9 +253,9 @@ async function readPdfPages(input: VisionInput, maxCharacters: number): Promise<
   const opening = original === undefined || skip?.aborted ? Promise.resolve(null) : input.open(original).catch(() => null);
   const opened = await orSkip(opening);
   const images = opened === SKIPPED ? null : opened;
-  if (opened === SKIPPED) void opening.then((late) => late?.close());
+  if (opened === SKIPPED) void opening.then((late) => late?.close()).catch(() => undefined);
   if (!live()) {
-    await images?.close();
+    if (images !== null) await orSkip(images.close());
     return null;
   }
   try {
@@ -297,7 +297,8 @@ async function readPdfPages(input: VisionInput, maxCharacters: number): Promise<
       },
     );
   } finally {
-    await images?.close();
+    // A worker that hangs never ends its close, so a skip does not wait for it. The race also handles a late failure.
+    if (images !== null) await orSkip(images.close());
   }
   if (!live()) return null;
 
