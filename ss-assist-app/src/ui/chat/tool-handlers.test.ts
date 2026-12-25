@@ -37,12 +37,27 @@ describe("a comparison for the model", () => {
       title: "Compare A and B",
       notes: ["Made-up note.", "Made-up reason."],
       counts: "A: 1 the same. Only under A: 1. The same under both: 1.",
+      pairsThatDifferIn: { conditionOnly: 1, actionOnly: 0, conditionAndAction: 0, other: 0 },
       rows: [
         { group: "Differs in a value", status: "Quotation", recordType: "All", ruleIds: [1, 2], differs: ["Condition"] },
         { group: "Only under A", status: "Quotation", recordType: "All", ruleIds: [3] },
       ],
     });
     expect(JSON.stringify(rows)).not.toContain("Made-up-1");
+  });
+});
+
+describe("the counts of the pairs of a comparison", () => {
+  const [pair] = COMPARISON.pairs;
+  const pairOf = (...labels: string[]) => ({ ...pair!, differences: labels.map((label) => ({ ...pair!.differences[0]!, label })) });
+
+  it("come from code, by the part that differs", () => {
+    const pairs = [pairOf("Condition"), pairOf("Condition", "Condition"), pairOf("Action Refer"), pairOf("Condition", "Action Refer"), pairOf()];
+    expect(comparedRules({ ...COMPARISON, pairs }).pairsThatDifferIn).toEqual({ conditionOnly: 2, actionOnly: 1, conditionAndAction: 1, other: 1 });
+  });
+
+  it("are absent with no pair", () => {
+    expect(comparedRules({ ...COMPARISON, pairs: [] })).not.toHaveProperty("pairsThatDifferIn");
   });
 });
 

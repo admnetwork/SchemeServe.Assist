@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { callFor, dataOf } from "../../test/chat-reads";
 import { runCall } from "../../src/domain/chat/registry";
 import { parseQuestionSet } from "../../src/domain/question-set/parse";
-import { insurerFacts, ruleFacts } from "./facts";
-import { ports, STATE, type World } from "./scheme";
+import { insurerFacts, pairFacts, referCount, ruleFacts } from "./facts";
+import { INSURERS, ports, ROOFS, STATE, type World } from "./scheme";
 
 // The made-up scheme agrees with itself: one question set for each read, each comparison, and the rules (slice 13 Task 18).
 
@@ -47,6 +47,26 @@ describe("the made-up scheme", () => {
     // The rules of the two insurers test different roofs, so none is the same.
     expect(dataOf<{ counts: string }>((await run("compare_insurers", { left: 41, right: 42 })).text).counts).toContain("The same under both: 0.");
     expect((await run("show_rules", { text: "thatch" })).line).toContain("254 of 1013");
+  });
+
+  it("counts the pairs of two insurers by what differs, on all the rows", async () => {
+    const { text } = await run("compare_insurers", { left: 41, right: 42 });
+    const { pairsThatDifferIn: pairs, rows } = dataOf<{ pairsThatDifferIn: Record<string, number>; rows: unknown[] }>(text);
+    expect(rows.length).toBeLessThan(368);
+    expect(Object.values(pairs).reduce((sum, count) => sum + count, 0)).toBe(368);
+    // The rules of the two insurers test different roofs, so each pair has another condition.
+    expect(pairs).toMatchObject({ actionOnly: 0, other: 0 });
+    expect(pairFacts("Synthetic Mutual", "Example Re")).toMatch(/368 rules of Synthetic Mutual that are on test Thatched, Slate\. .*368 rules of Example Re that are on test Flat, Tile\. .*0 of them/);
+  });
+
+  it.each(INSURERS)("gives the count of the rules that refer for $name, as the facts of the check have it", async ({ insurerId }) => {
+    const { text } = await run("make_answer_sets", { outcome: "refer", insurerId, count: 10 });
+    const { sets } = dataOf<{ sets: { rulesThatFireWithAction: Record<string, number> }[] }>(text);
+    const counts = ROOFS.map((roof) => referCount(insurerId, roof));
+    expect(sets).toHaveLength(10);
+    for (const { rulesThatFireWithAction } of sets) expect(counts).toContain(rulesThatFireWithAction.Refer);
+    const first = dataOf<{ sets: { rulesThatFireWithAction: Record<string, number>; answers: { name: string; value: string }[] }[] }>((await run("make_answer_sets", { outcome: "refer", insurerId })).text).sets[0]!;
+    expect(first.rulesThatFireWithAction.Refer).toBe(referCount(insurerId, first.answers.find(({ name }) => name === "RoofType")!.value));
   });
 
   it("gives a reader the right facts", () => {

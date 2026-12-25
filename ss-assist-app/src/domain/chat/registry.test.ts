@@ -386,6 +386,15 @@ describe("read_question_set", () => {
     });
   });
 
+  it("counts the questions by type, and those that are required", async () => {
+    const { outcome } = await read();
+    const set = JSON.parse(validRaw) as { questionPages: { questions: { controlType: string; required: boolean }[] }[] };
+    const questions = set.questionPages.flatMap((page) => page.questions);
+    const { counts } = dataOf(outcome.text) as { counts: { required: number; type: Record<string, number> } };
+    expect(counts.required).toBe(questions.filter(({ required }) => required).length);
+    expect(counts.type).toEqual(Object.fromEntries([...new Set(questions.map(({ controlType }) => controlType))].map((type) => [type, questions.filter(({ controlType }) => controlType === type).length])));
+  });
+
   it("gives the counts, and names the parts that it leaves out", async () => {
     const { outcome } = await read();
     expect(outcome.text).toContain("Pages: 3. Questions: 5.");

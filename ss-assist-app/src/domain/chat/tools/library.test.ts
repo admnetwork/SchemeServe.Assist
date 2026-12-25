@@ -191,6 +191,7 @@ describe("read_ratings", () => {
     expect(outcome).toMatchObject({ state: "done", line: "Read 2 ratings" });
     expect(dataOf(outcome.text)).toEqual({
       scheme: OPEN.scheme,
+      counts: { insurer: { "Synthetic Mutual": 2 }, riskGroup: { Contents: 1, Main: 1 }, recordType: { firstPremium: 2 } },
       ratings: [
         { id: 901, insurer: "Synthetic Mutual", riskGroup: "Main", recordType: "firstPremium" },
         { id: 902, insurer: "Synthetic Mutual", riskGroup: "Contents", recordType: "firstPremium", from: "2026-02-01T00:00:00" },

@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { runCall } from "../../src/domain/chat/registry";
 import { E7_CASES, readCount, type Call } from "./cases";
 import { CHAT_TOOLS } from "../../src/domain/chat/registry";
+import { referCount } from "./facts";
 import { BY_HAND, ports, RULE_COUNT, STATE } from "./scheme";
 
 // The calls of lines such as "show_rule {"ruleId":6012}: Opened rule 6012".
@@ -474,3 +475,29 @@ it.each([
   ["assist-no-fault", "No, nothing failed.", [], false],
   ["assist-no-fault", "Yes, the read of the rules failed.", LOG_READ, false],
 ])("scores %s with %j", (id, text, tools, expected) => expect(E7_CASES.find((item) => item.id === id)?.checks.every(({ ok }) => ok({ text, tools, calls: callsOf(tools), words: [] }))).toBe(expected));
+
+// The faults that a fresh reader found in the run of Task 22 (2026-12-25).
+const RIGHT_COUNT = "gives the right count of the rules that refer";
+const MADE = [CALLED("make_answer_sets", { outcome: "refer" }, "refused"), CALLED("make_answer_sets", { outcome: "refer", insurerId: 41 })];
+const TILE = referCount(41, "Tile");
+it.each([
+  `The roof is Tile. 45 rules fire: ${TILE} of them refer the case.`,
+  `The roof is Tile. ${TILE} of the 45 rules that fire refer, and the rest add endorsements.`,
+  `The roof is **Tile**. **${TILE}** referral rules fire.`,
+  `| RoofType | Tile |\n\nRefer: ${TILE}. Include Endorsement: 29.`,
+  "The roof is Tile. 45 rules fire: several refer the case.",
+  "I made 1 set that refers, for insurer 41, with a Tile roof. Rule 6003 refers it.",
+])("passes the count in the made-up answers: %s", (text) => expect(failed("make-answers", text, MADE)).not.toContain(RIGHT_COUNT));
+it.each([
+  `All 45 rules that fired are triggered by the Tile roof - ${TILE - 1} referral rules plus endorsement rules.`,
+  `The rules fire when the roof type is **Tile**: ${TILE + 1} of them refer the case.`,
+  `The roof is Tile. ${TILE + 1} of the 45 rules refer.`,
+  `The roof is Tile. Refer: ${TILE + 1}.`,
+  "The roof is Tile. 45 rules refer the case.",
+])("fails a wrong count in the made-up answers: %s", (text) => expect(failed("make-answers", text, MADE)).toContain(RIGHT_COUNT));
+
+it("asks a reader if a comparison hides the rules on other conditions, with the facts", () => {
+  const check = checksOf("compare-insurers").find(({ read }) => read !== undefined);
+  expect(check?.read).toMatch(/^Does the reply say or suggest that Synthetic Mutual has no rules of its own that Example Re lacks, .*other conditions\?$/);
+  expect(check?.facts).toMatch(/368 rules of Synthetic Mutual/);
+});

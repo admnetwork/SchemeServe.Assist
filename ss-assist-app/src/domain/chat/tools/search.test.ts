@@ -49,6 +49,7 @@ describe("search_scheme", () => {
   it("finds the text in each source, with the id and the place of each hit", async () => {
     const outcome = await search({ text: " THATCH " });
     expect(outcome).toMatchObject({ state: "done", line: "Found 5 matches in 6 sources" });
+    expect(dataOf(outcome.text)).toMatchObject({ hitsBySource: { questions: 1, rules: 1, endorsements: 1, lookups: 1, ratings: 1, checks: 0 } });
     expect(hitsOf(outcome.text)).toEqual([
       { source: "questions", id: "RoofType", name: "What is the roof made of?", page: "Shop details", places: ["options, value"] },
       { source: "rules", id: 5010, name: "Refers when the answer to “What is the roof made of?” is Thatched", places: ["summary", "condition C1, test value", "condition C1, words"] },
