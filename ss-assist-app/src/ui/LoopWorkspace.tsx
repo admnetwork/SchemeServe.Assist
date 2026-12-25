@@ -60,7 +60,7 @@ import { useForms } from "./chat/useForms";
 import { problemReport } from "../domain/session-log/report";
 import { BUILD_VERSION } from "./build-version";
 import { chatViews, type ChatPage } from "./chat/tool-handlers";
-import { useChat, type KnownCase } from "./chat/useChat";
+import { useChat, type KnownCase, type KnownForm } from "./chat/useChat";
 import { useSources } from "./chat/useSources";
 import type { ChatProposal, ChatState, StatusProposed, SubmissionData } from "../domain/chat/tool";
 import { Composer } from "./Composer";
@@ -887,6 +887,18 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     const isRead = setOfCase !== undefined && answers.ok && (detail !== null || (client.kind === "not-read" && client.clientId === null));
     return { caseId, state: isRead ? "read" : waitsForSet ? "reading" : "not-read", values: knownValues({ client: detail ?? { name, firstname, surname }, answers: answers.ok ? answers.answers : [], set: setOfCase }) };
   }, [readingCase, caseNow, setOfCase, waitsForSet]);
+  // The answers of the ingest form, for the same reason. A new form with no submission holds nothing before it is ready. A clean copy
+  // has no answers yet, and the person can use the chat while they make it.
+  const { state: form, submissionId: formId, answerLists } = ingest;
+  const knownForm = useCallback((): KnownForm | undefined => {
+    if (form.kind === "empty" || form.kind === "cleaning") return undefined;
+    const id = formId();
+    if (form.kind === "ready") {
+      const { loaded } = form;
+      return { id, state: "read", answers: loaded, values: () => answerLists.flatMap((answers) => knownValues({ answers, set: loaded.set })) };
+    }
+    return form.submission === null ? undefined : { id, state: form.kind === "failed" ? "not-read" : "reading", values: () => [] };
+  }, [form, formId, answerLists]);
   const chat = useChat({
     session,
     fetch,
@@ -895,6 +907,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     mode: chatSettings.mode,
     dataNow: chatSettings.dataNow,
     known: knownNow,
+    knownForm,
     onStart: () => {
       chatOpened.current = scheme.openCount();
     },

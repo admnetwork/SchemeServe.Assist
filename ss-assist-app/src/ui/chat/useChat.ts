@@ -82,6 +82,10 @@ export const CHAT_TEXT = {
   // isOpen is true while that case is open. A new conversation then does not help.
   caseNotRead: (caseId: number, isOpen: boolean) =>
     `Assist sent nothing to the model. It could not read all of case ${caseId}, so it cannot hide the personal data of that case. Open the case again, or choose "Use real data" and send a new message.${isOpen ? "" : " You can also start a new conversation."}`,
+  // The same for the submission of the ingest form (slice 13 Task 20).
+  formReading: "Assist sent nothing to the model, because it still reads the submission. Wait until its answers show. Then send the message again.",
+  formNotRead: (isOpen: boolean) =>
+    `Assist sent nothing to the model. It could not read the submission, so it cannot hide the personal data in it. Add the submission again, or choose "Use real data" and send a new message.${isOpen ? "" : " You can also start a new conversation."}`,
   // With "Hide personal data", the words of the person for a scheme edit hold a value that code hides (slice 13 Task 16). The text
   // names the kinds, and never the value.
   // The reply says that a proposal is open, and none is.
@@ -154,6 +158,11 @@ export type ChatOffer = { label: string; take: () => void };
 // has gaps.
 export type KnownCase = { caseId: number; state: "read" | "reading" | "not-read"; values: readonly KnownValue[] };
 
+// The open ingest form, for "Hide personal data" (slice 13 Task 20). id is the id of its submission. A form with no submission has
+// none, and nothing of it is unread. answers changes when another form takes its place, and is absent before the form has answers.
+// values reads the form as it was at the render of this object.
+export type KnownForm = { id: string | undefined; state: "read" | "reading" | "not-read"; answers?: object; values: () => readonly KnownValue[] };
+
 type ChatOptions = {
   session: Session;
   fetch: FetchLike;
@@ -165,6 +174,8 @@ type ChatOptions = {
   dataNow: () => DataChoice | undefined;
   // The open case and the personal data that code knows of it. A new function means that the case or its values can be new.
   known?: () => KnownCase | undefined;
+  // The open ingest form. A case can be open at the same time. A new function means that the form or its answers can be new.
+  knownForm?: () => KnownForm | undefined;
   // The state of the page at the moment of a tool call.
   state: () => ChatState;
   // Open the scheme in the workspace. True when it is open. client reads only. The abort of signal cancels the open.
@@ -177,6 +188,7 @@ type ChatOptions = {
 };
 
 const NO_CASE = () => undefined;
+const NO_FORM = () => undefined;
 
 // The tools that can open a scheme for the message of the person.
 const OPENS_SCHEME: ReadonlySet<string> = new Set([openSchemeTool.name, openCaseTool.name]);
@@ -194,7 +206,7 @@ const isTool = (name: string): boolean => CHAT_TOOLS.some((tool) => tool.name ==
 // True when the session of the page is over.
 const endsPage = (outcome: ToolOutcome): boolean => outcome.state === "failed" && (outcome.failure.kind === "session-ended" || outcome.failure.kind === "signed-out");
 
-export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, known = NO_CASE, state, openScheme, viewsFor, onStart }: ChatOptions) {
+export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, known = NO_CASE, knownForm = NO_FORM, state, openScheme, viewsFor, onStart }: ChatOptions) {
   const jobs = useJobs("chat", session, fetch);
   const [busy, setBusy] = useState(false);
   const [waiting, setWaiting] = useState<Waiting | undefined>(undefined);
@@ -218,6 +230,8 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
   const isKnown = useRef(true);
   // The cases of this conversation that Assist could not read. A good read of the case, or a new conversation, removes one.
   const unread = useRef(new Set<number>());
+  // The same for the submissions, by id.
+  const unreadForms = useRef(new Set<string>());
   // The proposals of this conversation, by number: the message where the request starts, and the names of the changes.
   const made = useRef(new Map<number, Pick<ChatProposal, "message" | "changes">>());
   const stateNow = useCallback((): ChatState => {
@@ -253,15 +267,44 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
   const knownRef = useRef(known);
   knownRef.current = known;
 
+  // Each letter that the person types changes the form. So code takes its values before a request, and when the form closes, and
+  // not at each change. Part of a name, such as "Jo", then gets no label. The values stay for the whole conversation.
+  const formRef = useRef(knownForm);
+  formRef.current = knownForm;
+  const lastForm = useRef<KnownForm | undefined>(undefined);
+  const learnForm = useCallback(
+    (isRequest: boolean) => {
+      try {
+        const now = formRef.current();
+        const last = lastForm.current;
+        lastForm.current = now;
+        if (last?.answers !== undefined && last.answers !== now?.answers) labels.know(last.values());
+        if (now && isRequest) labels.know(now.values());
+        if (now?.id === undefined) return;
+        if (now.state === "not-read") unreadForms.current.add(now.id);
+        else if (now.state === "read") unreadForms.current.delete(now.id);
+      } catch {
+        isKnown.current = false;
+      }
+    },
+    [labels],
+  );
+  useEffect(() => learnForm(false), [learnForm, knownForm]);
+
   // Why no hidden text can go out now. Undefined when it can.
   const whyNot = useCallback((): string | undefined => {
     learnNow.current();
+    learnForm(true);
     if (!isKnown.current) return CHAT_TEXT.errors["not-hidden"];
     const now = knownRef.current();
     if (now?.state === "reading") return CHAT_TEXT.caseReading(now.caseId);
+    const form = formRef.current();
+    if (form?.state === "reading") return CHAT_TEXT.formReading;
     const [first] = unread.current;
-    return first === undefined ? undefined : CHAT_TEXT.caseNotRead(first, now?.caseId === first);
-  }, []);
+    if (first !== undefined) return CHAT_TEXT.caseNotRead(first, now?.caseId === first);
+    const [firstForm] = unreadForms.current;
+    return firstForm === undefined ? undefined : CHAT_TEXT.formNotRead(form?.id === firstForm);
+  }, [learnForm]);
 
   const wait = useCallback((next: Waiting | undefined) => {
     waitingRef.current = next;
@@ -692,6 +735,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
     labels.clear();
     isKnown.current = true;
     unread.current.clear();
+    unreadForms.current.clear();
     used.current.clear();
     sawRows.current = false;
     made.current.clear();

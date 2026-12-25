@@ -841,6 +841,12 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     [loaded, base, sendDraft, today, choiceOptions],
   );
   const body = useMemo(() => plainAnswers(sourcedBody), [sourcedBody]);
+  // Each answer that the form has, for "Hide personal data" of the chat (slice 13 Task 20). The body has one answer for each question
+  // in play. So the other two lists give an answer that the person left out, and the second of two facts that conflict.
+  const answerLists = useMemo(
+    (): CaseAnswer[][] => [body, [...draftState].map(([questionName, { value }]) => ({ questionName, value })), (mapped?.answers ?? []).map(({ name, value }) => ({ questionName: name, value }))],
+    [body, draftState, mapped],
+  );
   // The answers as one text, to tell whether a result is for the current answers. It stays in memory only.
   const key = useMemo(() => JSON.stringify(body), [body]);
   const invalid = useMemo(
@@ -1789,6 +1795,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
   return {
     state,
     submissionId,
+    answerLists,
     rows,
     values,
     lookups,
