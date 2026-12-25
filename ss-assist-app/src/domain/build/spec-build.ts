@@ -27,7 +27,8 @@ import { pageKey, type PlanPage } from "./spec-plan";
 import { resolveTable, type ColumnsOperation, type TableOperation, type TableSettingRecords } from "./spec-table";
 
 // The section calls of a specification build (slice 11 Tasks 21 and 28). There is one call for each section of a page of
-// the plan, in plan order. The model gets the name index of the set so far, the page, and the text of the section. It
+// the plan. The sections that do not need each other run at the same time, and spec-assemble.ts puts their replies together. The
+// model gets the name index of the sections that it needs, the page, and the text of the section. It
 // gives slice 2 operations, and a reason for each part of the section that gives no operation. Spec:
 // docs/specs/doing/slice-11-build-from-specification.md, "The model build", steps 3 and 4.
 //
@@ -92,12 +93,18 @@ export type SectionFailure =
 // conditions holds what the section asked for, and conditionRecords gives the state of each one. checks holds the results of
 // the checks on the set after the section. A section that gives only conditions of unknown questions is not built, and it
 // also keeps them, so that no condition goes without a record. refused holds the answers that the section gave to a list whose
-// options come from the person (BuildOptions.given).
+// options come from the person (BuildOptions.given). joined holds what code changed because another section, which the call did not
+// see, picked the same system name (spec-assemble.ts).
 export type SectionState =
   | { sectionId: string; state: "not-run" }
-  | { sectionId: string; state: "built"; items: BuiltItem[]; conditions?: AskedCondition[]; notBuilt: string | null; checks: CheckResult[]; refused?: RefusedOption[] }
-  | { sectionId: string; state: "not-built"; reason: string; conditions?: AskedCondition[]; refused?: RefusedOption[] }
+  | { sectionId: string; state: "built"; items: BuiltItem[]; conditions?: AskedCondition[]; notBuilt: string | null; checks: CheckResult[]; refused?: RefusedOption[]; joined?: JoinRecord[] }
+  | { sectionId: string; state: "not-built"; reason: string; conditions?: AskedCondition[]; refused?: RefusedOption[]; joined?: JoinRecord[] }
   | { sectionId: string; state: "failed"; failure: SectionFailure };
+
+// text is the text of the question.
+// - renamed: the question got another system name. from is the name that the model gave.
+// - same: the section of sectionId already has this question, so it is in the build one time, with its name.
+export type JoinRecord = { kind: "renamed"; text: string; from: string; to: string } | { kind: "same"; text: string; name: string; sectionId: string };
 
 // question is the text of the question.
 export type RefusedOption = { question: string; option: string };

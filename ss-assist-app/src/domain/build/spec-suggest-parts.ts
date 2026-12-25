@@ -1,5 +1,5 @@
 import { cutsIn, specOutline } from "./spec-rule-text";
-import { MAX_FAILED_CALLS } from "./spec-correct-loop";
+import { runPool, type CallEnd } from "./spec-schedule";
 import type { SpecSection } from "./spec-sections";
 
 // The parts of a specification for the calls that suggest questions (slice 11 Task 34), and the order of these calls. The
@@ -15,9 +15,6 @@ export const MAX_PART_CHARS = 6000;
 // A section a little over the limit stays whole, because a rule can need the text around it. A longer one splits at a
 // paragraph, an item of a list, or a row of a table.
 export const LONG_SECTION_CHARS = 1.5 * MAX_PART_CHARS;
-
-// The calls in flight at one time. The account has about 20 calls of the model in a minute, and other work uses them too.
-export const PARTS_IN_FLIGHT = 3;
 
 // A section, or a piece of a long one. text is the text of the specification. lead is a repeat of the text that
 // the piece needs before it: the first paragraph of the section, and the header of its table or the line that introduces its
@@ -64,18 +61,7 @@ export function specParts(sections: readonly SpecSection[]): SuggestPart[] {
   });
 }
 
-// Makes the call of each part in order, at most PARTS_IN_FLIGHT at one time. "stop" starts no other call, for example after a stop
-// of the person or at the end of the session. After MAX_FAILED_CALLS failed calls in a row it also
-// starts no other call, and there is no automatic new try, as for the other calls of the build. The function when no call is in flight.
-export async function runParts(parts: readonly SuggestPart[], call: (part: SuggestPart) => Promise<"next" | "failed" | "stop">): Promise<void> {
-  const queue = [...parts];
-  let failed = 0;
-  const work = async () => {
-    for (let part = queue.shift(); part !== undefined; part = queue.shift()) {
-      const end = await call(part);
-      failed = end === "failed" ? failed + 1 : 0;
-      if (end === "stop" || failed >= MAX_FAILED_CALLS) queue.length = 0;
-    }
-  };
-  await Promise.all(Array.from({ length: PARTS_IN_FLIGHT }, work));
+// Makes the call of each part in order, with the limits of the other calls of the build (runPool in spec-schedule.ts).
+export async function runParts(parts: readonly SuggestPart[], call: (part: SuggestPart) => Promise<CallEnd>): Promise<void> {
+  await runPool(parts, call);
 }

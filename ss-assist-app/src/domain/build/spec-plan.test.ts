@@ -121,7 +121,8 @@ describe("planSchema", () => {
     expect(schema.required).toEqual(["pages", "notUsed"]);
     const page = schema.properties.pages!.items;
     expect(page.additionalProperties).toBe(false);
-    expect(page.properties.sectionIds).toMatchObject({ type: "array", items: { type: "string", enum: IDS } });
+    const id = { type: "string", enum: IDS };
+    expect(page.properties.sections).toMatchObject({ type: "array", items: { properties: { id, needs: { type: "array", items: id } }, required: ["id", "needs"], additionalProperties: false } });
     const notUsed = schema.properties.notUsed!.items;
     expect(notUsed.properties.sectionId).toEqual({ type: "string", enum: IDS });
   });
@@ -133,7 +134,7 @@ describe("planSchema", () => {
   it("gives the prompt form with a section id as text", () => {
     const text = JSON.stringify(PLAN_SCHEMA);
     expect(text).not.toContain("enum");
-    expect(text).toContain("sectionIds");
+    expect(text).toContain('"needs"');
   });
 });
 

@@ -1,5 +1,6 @@
 import type { FetchLike } from "../../client/auth";
-import { parseSectionReply, sectionPlace, type SectionOutcome, type SpecBuild } from "../../domain/build/spec-build";
+import { placeOf, type SpecDraft } from "../../domain/build/spec-assemble";
+import { parseSectionReply, type SectionOutcome } from "../../domain/build/spec-build";
 import { parseCorrectionReply } from "../../domain/build/spec-correct";
 import type { CorrectionInput } from "../../domain/build/spec-correct-input";
 import type { CorrectionOutcome } from "../../domain/build/spec-correct-loop";
@@ -110,8 +111,8 @@ export async function planCall(send: FetchLike, signal: AbortSignal, sections: r
 }
 
 // ended is true when the session ended. The caller then makes no more calls.
-export async function sectionCall(send: FetchLike, signal: AbortSignal, section: SpecSection, build: SpecBuild): Promise<{ outcome: SectionOutcome; ended: boolean }> {
-  const reply = await sendAct(send, { task: "build-page", ...sectionPlace(build, section.id), section: { title: section.title, text: section.text } }, signal);
+export async function sectionCall(send: FetchLike, signal: AbortSignal, section: SpecSection, draft: SpecDraft): Promise<{ outcome: SectionOutcome; ended: boolean }> {
+  const reply = await sendAct(send, { task: "build-page", ...placeOf(draft, section.id), section: { title: section.title, text: section.text } }, signal);
   if (reply === null || reply.status !== 200) return { outcome: { failure: { kind: "call-failed", ...callFailure(reply) } }, ended: reply?.status === 401 };
   const body = bodyOf(reply);
   if (issueIds(body).includes("act:build-page-empty")) return { outcome: { failure: { kind: "empty-reply" } }, ended: false };

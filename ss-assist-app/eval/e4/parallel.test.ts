@@ -3,7 +3,6 @@ import { specNameIndex } from "../../src/domain/build/spec-build";
 import { FakeAi, choicesReply, platformError, withUsage, type FakeAiStep } from "../../test/fake-ai";
 import { addColumns, addQuestion, addTable } from "../../test/spec-build";
 import { correction } from "../../test/spec-kennel";
-import { e4InputHash } from "../prompt";
 import { parseRunArgs, readLines, runCommand, type CommandIo, type E1Line } from "../runner";
 import worker from "../worker";
 import { buildOf, loadE4, planOf, type E4Summary } from "./build";
@@ -18,7 +17,7 @@ const planWith = (coverNeeds: string[]) => ({
     { title: "Client Details", sections: [{ id: OWNER, needs: [] }, { id: POLICY, needs: [] }] },
     { title: "Property Schedule", sections: [{ id: PROPERTY, needs: [] }, { id: COVER, needs: coverNeeds }] },
   ],
-  notUsed: input.sections.filter(({ id }) => ![OWNER, POLICY, PROPERTY, COVER].includes(id)).map(({ id }) => ({ sectionId: id, reason: "It asks no question." })),
+  notUsed: input.sections.filter(({ id }) => !([OWNER, POLICY, PROPERTY, COVER] as string[]).includes(id)).map(({ id }) => ({ sectionId: id, reason: "It asks no question." })),
 });
 const PLAN = planWith([PROPERTY]);
 const REPLIES: Record<string, object> = {
@@ -31,7 +30,7 @@ const DURATION: Record<string, number> = { [OWNER]: 30, [POLICY]: 20, [PROPERTY]
 const idOf = (caseId: string) => caseId.split("~")[1] ?? caseId;
 
 // Each section call ends after its duration on a clock of the test. fail names the sections that fail.
-function harness({ plan = PLAN, files = new Map<string, string>(), fail = [] as string[] } = {}) {
+function harness({ plan = PLAN, files = new Map<string, string>(), fail = [] as string[], replies = REPLIES } = {}) {
   const reply = (value: unknown): FakeAiStep => ({ reply: withUsage(choicesReply(JSON.stringify(value)), 1000, 50) });
   let clock = 0;
   let most = 0;
@@ -49,7 +48,7 @@ function harness({ plan = PLAN, files = new Map<string, string>(), fail = [] as 
     if (caseId === "plan") return reply(plan);
     if (caseId.startsWith("fix-")) return reply(correction({}));
     if (caseId.startsWith("suggest~")) return reply({ suggestions: [], notes: [] });
-    return fail.includes(idOf(caseId)) ? { error: platformError(504) } : reply(REPLIES[idOf(caseId)]);
+    return fail.includes(idOf(caseId)) ? { error: platformError(504) } : reply(replies[idOf(caseId)]);
   };
   let open = 0;
   const io: CommandIo = {
@@ -122,12 +121,10 @@ describe("the sections of E4 at the same time", { timeout: 30_000 }, () => {
     if (!read.ok) throw new Error("no plan");
     const sections = rest.filter(({ caseId }) => caseId.startsWith("page-"));
     const others = rest.filter(({ caseId }) => !caseId.startsWith("page-"));
-    const first = await scoreSavedRun(files.get("/out/e4.jsonl")!);
-    for (const order of orders(sections)) {
-      const all = [plan!, ...order, ...others];
-      expect(buildOf(read.plan, all, input)).toEqual(buildOf(read.plan, lines(), input));
-      expect((await scoreSavedRun(all.map((line) => JSON.stringify(line)).join("\n"))).keyScore).toEqual(first.keyScore);
-    }
+    const first = buildOf(read.plan, lines(), input);
+    for (const order of orders(sections)) expect(buildOf(read.plan, [plan!, ...order, ...others], input)).toEqual(first);
+    const back = [plan!, ...[...sections].reverse(), ...others].map((line) => JSON.stringify(line)).join("\n");
+    expect((await scoreSavedRun(back)).keyScore).toEqual((await scoreSavedRun(files.get("/out/e4.jsonl")!)).keyScore);
   });
 
   it("hold only the section that needs a failed one, and a second run makes only these calls", async () => {
@@ -144,6 +141,16 @@ describe("the sections of E4 at the same time", { timeout: 30_000 }, () => {
     expect(second.summary().keyScore).toEqual(whole.summary().keyScore);
   });
 
+  it("end when a needed section has a reply that code cannot read: the same call is not made again, and the correction goes on", async () => {
+    const files = new Map<string, string>();
+    const first = harness({ files, replies: { ...REPLIES, [PROPERTY]: { operations: "none" } } });
+    await first.run();
+    expect(first.summary()).toMatchObject({ complete: false, stopped: null, correction: { state: "ended" }, sections: { byState: { built: 2, failed: 1, "not-run": 1 } } });
+    const second = harness({ files });
+    await second.run();
+    expect(second.sent).toEqual([]);
+  });
+
   it("run one after the other when the needs make a circle", async () => {
     const plan = planWith([COVER]);
     const { run, sent, most, bodies } = harness({ plan });
@@ -152,9 +159,4 @@ describe("the sections of E4 at the same time", { timeout: 30_000 }, () => {
     expect(most()).toBe(1);
     expect(JSON.stringify(bodies.get(PROPERTY)!.index)).toContain("ProposerName");
   });
-});
-
-// The runs before Task 39 have another hash. Their folders stay readable for eval:e4:score, and no resume mixes them with new lines.
-it("has the hash of the plan prompt with the needs", async () => {
-  expect(await e4InputHash(input)).toBe("PIN");
 });

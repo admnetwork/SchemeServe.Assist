@@ -25,9 +25,8 @@ import type { SpecSection } from "./spec-sections";
 // later section. A fault that is left after two tries is for the person.
 export const MAX_ROUNDS = 2;
 
-// A run of calls stops after this count of calls in a row that failed, in the browser and in E4. The cause is then probably
-// not the section, and one call can take more than 5 minutes.
-export const MAX_FAILED_CALLS = 3;
+// The limit of the failed calls in a row is the same for each call of the build.
+export { MAX_FAILED_CALLS } from "./spec-schedule";
 
 export type CorrectionFailure = "call-failed" | "unreadable";
 export type CorrectionCall = {

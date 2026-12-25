@@ -19,8 +19,8 @@
 // - Before the first call it compares the prompt hash of eval/prompt.ts with the hash of the lines in the file.
 // - It stops when the eval Worker refuses a request or does not answer. The file keeps the lines so far.
 // E4 builds one question set (docs/specs/doing/slice-11-build-from-specification-plan.md, Task 18). It posts the plan
-// call to /e4, then one call for each section of each page (Task 28), one at a time and in the order of the plan. Each
-// section gets the names of the set so far, so its body comes from the lines before it (e4/build.ts). E4 starts only when no other test run is active.
+// call to /e4, then one call for each section of each page (Task 28), with the scheduler of the product (Task 39). Each section
+// gets the names of the sections that it needs, so its body comes from their lines (e4/build.ts). E4 starts only when no other test run is active.
 // Progress text holds counts only. It never holds request text or a reply.
 
 import { ACT_ACCEPT, wholeActReply } from "../src/domain/act-stream";
@@ -85,8 +85,8 @@ import {
 } from "./e3/score";
 import { refuseOtherRuns } from "./active-runs";
 import { MAX_FAILED_CALLS } from "../src/domain/build/spec-correct-loop";
-import { E4_PLAN_ID, e4Calls, isFailedFix, loadE4, nextCorrection, planBody, planOf, sectionBody, summarizeE4, type E4Summary } from "./e4/build";
-import { runSuggestions, suggestFileOf, type SuggestLine, type SuggestRun } from "./e4/suggest";
+import { E4_PLAN_ID, isFailedFix, loadE4, nextCorrection, planBody, planOf, runSections, summarizeE4, type E4Summary, type TimedLine } from "./e4/build";
+import { runSuggestions, suggestFileOf, type SuggestRun } from "./e4/suggest";
 
 export { e1PromptHash, e3PromptHash, e5PromptHash, e6PromptHash };
 
@@ -183,7 +183,7 @@ export type RunOptions = {
   maxRetries?: number;
   backoffMs?: number;
   // The other fields of the body of a case, such as the context and the submission of an E3 unit. The runner calls it just
-  // before the call of the case, with each line so far. An E4 section takes its body from the lines before it.
+  // before the call of the case, with each line so far.
   extraBody?: (caseId: string, lines: readonly E1Line[]) => Record<string, unknown>;
   // E4 sections only: a 400 of the eval Worker gives a line with its text, and the run continues. The model wrote a part of
   // the body, so the 400 is a result of the build. In another set, a 400 is a fault of the runner and stops the run.
@@ -903,11 +903,23 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     const hash = await e4InputHash(input);
     const workerHash = await e4PromptHash();
     let lines = existing;
+    // One call that can run at the same time as others. The line also has the time of its start and its end. The caller counts the
+    // errors in a row, so the limit of the runner does not apply.
+    const timed = async (file: string, id: string, body: Record<string, unknown>, lineHash: string, promptHash: string, runAt: number): Promise<TimedLine> => {
+      const startMs = io.now() - runAt;
+      let line: TimedLine | undefined;
+      const append = async (text: string) => {
+        line = { ...(JSON.parse(text) as TimedLine), runAt, startMs, endMs: io.now() - runAt };
+        await io.append(file, `${JSON.stringify(line)}\n`);
+      };
+      await run([{ id }], lineHash, args.configurations, [], () => body, promptHash, 1, true, undefined, append, Number.POSITIVE_INFINITY);
+      return line!;
+    };
     try {
       lines = await run([{ id: E4_PLAN_ID }], hash, args.configurations, existing, () => planBody(input), workerHash);
       const read = planOf(lines, input);
       if (read.ok) {
-        lines = await run(e4Calls(read.plan), hash, args.configurations, lines, (id, soFar) => sectionBody(read.plan, id, soFar, input), workerHash, 1, true);
+        lines = await runSections(read.plan, lines, input, isDone, io.now, args.maxSetupErrors, (id, body, runAt) => timed(files.resultsFile, id, body, hash, workerHash, runAt));
         // The correction of the faults. Each call has its own id, and its line moves the correction on.
         let failed = 0;
         for (let fix = nextCorrection(read.plan, lines, input, isDone); fix !== null; fix = nextCorrection(read.plan, lines, input, isDone)) {
@@ -931,19 +943,9 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       throw error;
     }
     const built = summarizeE4(lines, input, isDone, null);
-    // One call. The line also has the time of its start and its end, because the calls run at the same time. One failed call does
-    // not stop the others, so the limit of the errors in a row does not apply.
+    // One failed call does not stop the others.
     const suggestFile = suggestFileOf(files.resultsFile);
-    const suggest: SuggestRun = async (id, body, suggestHash, promptHash, runAt) => {
-      const startMs = io.now() - runAt;
-      let line: SuggestLine | undefined;
-      const append = async (text: string) => {
-        line = { ...(JSON.parse(text) as SuggestLine), runAt, startMs, endMs: io.now() - runAt };
-        await io.append(suggestFile, `${JSON.stringify(line)}\n`);
-      };
-      await run([{ id }], suggestHash, args.configurations, [], () => body, promptHash, 1, true, undefined, append, Number.POSITIVE_INFINITY);
-      return line!;
-    };
+    const suggest: SuggestRun = (id, body, suggestHash, promptHash, runAt) => timed(suggestFile, id, body, suggestHash, promptHash, runAt);
     const suggestions = await runSuggestions(built.complete, lines, input, io.read(suggestFile), io.now, suggest);
     io.progress(`e4: the state of the suggestions is ${suggestions.state}`);
     summary = { ...built, suggestions };

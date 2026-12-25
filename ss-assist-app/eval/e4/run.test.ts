@@ -8,7 +8,8 @@ import { buildPageMessages } from "../../src/worker/prompts/build-page";
 import { buildPlanMessages } from "../../src/worker/prompts/build-plan";
 import { buildSuggestMessages } from "../../src/worker/prompts/build-suggest";
 import { suggestInput } from "../../src/domain/build/spec-suggest";
-import { PARTS_IN_FLIGHT, specParts } from "../../src/domain/build/spec-suggest-parts";
+import { CALLS_IN_FLIGHT } from "../../src/domain/build/spec-schedule";
+import { specParts } from "../../src/domain/build/spec-suggest-parts";
 import { correction, version } from "../../test/spec-kennel";
 import { FakeAi, choicesReply, platformError, withUsage, type FakeAiStep } from "../../test/fake-ai";
 import { e4InputHash, e4PromptHash, e4SuggestPromptHash } from "../prompt";
@@ -506,7 +507,7 @@ describe("the suggestions after the build", { timeout: 60_000 }, () => {
       return response;
     };
     await run();
-    expect(most).toBe(PARTS_IN_FLIGHT);
+    expect(most).toBe(CALLS_IN_FLIGHT);
     const saved = await scoreSavedRun(files.get("/out/e4.jsonl")!, files.get(FILE)!);
     expect(saved.suggestions!.durationMs).toBe(PARTS.length * 1000);
     // The report never uses the sum of the calls for the mark.

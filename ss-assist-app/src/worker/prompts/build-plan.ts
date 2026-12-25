@@ -40,21 +40,22 @@ export type BuildPlanInput = { sections: PlanSection[]; pageTitles: string[] };
 
 const TASK = [
   "You plan the build of an insurance question set in SchemeServe Assist from a specification.",
-  "A question set has pages. Each page holds questions. Later calls build one page at a time from the sections that the page reads.",
+  "A question set has pages. Each page holds questions. Later, each section of a page has its own call. These calls run at the same time, and a call sees only the questions of the sections that its section needs. A section waits for the sections that it needs.",
   "The user message gives the page titles of a reference set, then the sections of the specification, each with its id and its title. You see the titles only, not the text of the sections.",
-  "You give one JSON object: the pages of the new set, each with the ids of the sections that it reads, and the sections that no page reads, each with a reason.",
+  "You give one JSON object: the pages of the new set, each with the sections that it reads, the ids of the sections that each of these needs, and the sections that no page reads, each with a reason.",
   "Code checks the plan. A person reviews it and must press Confirm before any page is built. Your reply never writes anything.",
 ].join("\n");
 
 const RULES = [
   "Rules:",
-  '1. Put each section id in exactly one place: in the sectionIds of one page, or in "notUsed". Never leave a section out, and never put a section in two places.',
+  '1. Put each section id in exactly one place: in the "sections" of one page, or in "notUsed". Never leave a section out, and never put a section in two places.',
   "2. Use only the section ids of the user message. Do not add an id, and do not change one.",
   "3. A page reads at least one section. Give the pages in the order of the quote form.",
   '4. When a page is the same as a page of the reference set, use the title of that page exactly. Otherwise, give a short title from the titles of its sections, but never "Cover Details".',
   '5. Put a section in "notUsed" only when it asks no question of the person, such as a cover note, a contents list, or a change history. The reason says this in one short sentence.',
   "6. When you cannot tell what a section holds from its title, put it on the page that its neighbours are on.",
-  "7. Reply with the JSON object only. Do not add text before or after it.",
+  '7. "needs" of a section lists the ids of the other sections whose questions or tables its call must see. A need is real in two cases only. First, the section asks more for each row of a table that another section makes. For example, a section about the insurance that a person chooses for each boat needs the section that lists the boats. Second, its questions show only for some answers of a question of another section. The order of the sections, the same page, or a similar subject is not a need. Each need makes the build slower, so most sections have an empty list. When a title shows that the section probably adds to the list of items of another section, name that need, because the questions can otherwise go in the wrong place. Two sections never need each other, also not through a third one: keep only the need of the section that adds to the table. Never name the section itself, or a section of "notUsed".',
+  "8. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");
 
 // The fixed part of the prompt: the system message.

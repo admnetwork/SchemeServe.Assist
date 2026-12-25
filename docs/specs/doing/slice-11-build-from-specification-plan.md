@@ -976,16 +976,25 @@ Nic decided this on 2026-12-24: "we need live progress for this", for the build 
 
 #### Task 39: Build sections at the same time
 
+Status: the code is complete on 2026-12-25, with offline tests only. The three E4 runs are open. The prompt of the plan call changed, so the E4 hash is new. The prompt of the section call did not change.
+
 The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. The mark of Nic is 15 minutes for all of it. The section calls run one after the other, although most sections do not need another one.
 
 **Description:** The plan call also says which sections each section needs, for example the covers that go in the table of the properties. Code starts each section when the sections that it needs are complete, with a limit on the calls at one time. Code puts the results together in the order of the plan, so the build does not depend on which call ends first. The compare and the correction connect what one section could not see.
 
 **Acceptance criteria:**
-- [ ] The same replies give the same build in each order of arrival.
-- [ ] Two sections that pick the same system name lose no question.
-- [ ] A section that fails stops only the sections that need it. "Go on with the build" and "Run again" continue from there.
-- [ ] A plan with no needs, or with a circle, builds one section after the other, as before.
+- [x] The same replies give the same build in each order of arrival.
+- [x] Two sections that pick the same system name lose no question.
+- [x] A section that fails stops only the sections that need it. "Go on with the build" and "Run again" continue from there.
+- [x] A plan with no needs, or with a circle, builds one section after the other, as before.
 - [ ] Three E4 runs pass each quality mark, and build and suggestions together take at most 15 minutes.
+
+**Notes from the build:**
+- `src/domain/build/spec-schedule.ts` checks the needs and starts the calls. `src/domain/build/spec-assemble.ts` gives each section its view and puts the replies together. The browser and E4 use both.
+- Code gives a new page its id before the first call. So two sections of one new page use the same page.
+- A question stays two times, with two system names, when the specification asks it in both sections. In each other case with the same text, type, and answers, the build has it one time. The row of the section says so.
+- The plan call sees only the titles of the sections. A real run must show that the plan names the need of the covers.
+- With the call times of the runs `stream1` to `stream3`, the sections would take 4.3 to 5.5 minutes, and not 8.8 to 9.3.
 
 **Dependencies:** Tasks 33, 34, 36, and 38.
 **Files likely touched:** `src/domain/build/spec-plan.ts`, `src/domain/build/spec-build.ts`, `src/ui/build/useSpecBuild.ts`, `src/worker/prompts/build-plan.ts`, `eval/e4/`, `eval/runner.ts`.

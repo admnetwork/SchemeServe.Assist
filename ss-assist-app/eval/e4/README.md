@@ -23,15 +23,19 @@ It has the pages Client Details, General Questions, Cover Details, Additional No
 ## The run
 
 1. Code splits the specification into sections with `specSections`.
-2. The plan call gets the section titles and the page titles of the base set, without Core's own pages (`planPageTitles`). Code checks the coverage of the plan.
-3. Each section of a page gets one call. The call gets the names of the set so far, the title and the id of the page, and the text of the section. The calls run one at a time, in the order of the plan.
-4. The first section of a page that builds adds the page, when the set does not have it. If that section fails, the next section adds the page.
+2. The plan call gets the section titles and the page titles of the base set, without Core's own pages (`planPageTitles`). The plan also names the sections that each section needs. Code checks the coverage of the plan and the needs.
+3. Each section of a page gets one call. The call gets the names of the base set and of the sections that it needs. It also gets the title and the id of the page, and the text of the section. At most 3 calls run at the same time. A section starts when the sections that it needs ended well.
+4. Code gives each new page its id, and adds it one time. `spec-assemble.ts` puts the replies together in an order that comes from the plan only. So the order of the replies has no effect on the build.
 5. `recordSection` gives each question its position, applies the reply to the set, and runs the checks, as in the product. A section that fails keeps the set as it was before the section.
 
 6. Code sets the required settings, and it compares the build with the checklist of the specification (`src/domain/build/spec-checklist.ts`).
 7. Each section with a fault gets one correction call, one at a time. The call has only the faults of the section, the questions that have them, and the questions that a condition can need. There are at most 2 rounds. A round that corrects nothing is the last one. After 3 failed correction calls in a row the run stops, as the build of the product does. A second run continues with the next call.
 
 8. More calls get the specification in parts, and each one gets the questions of the finished build. They suggest the questions that the rules need and that no question asks for. Code checks each suggestion as the product does (`src/domain/build/spec-suggest.ts`). See [The suggestions](#the-suggestions).
+
+When the needs are not usable, or the plan has none, the sections run one at a time in the order of the plan. Each one then sees all the sections before it, and the first section of a new page adds the page. All runs before Task 39 are like this, and their scores stay the same.
+
+The report gives the time that the person waits. For the sections, it is the time from the first start to the last end.
 
 The model gets the checklist and never the answer key. Code makes the checklist from `specification.txt` only. The correction starts when each section has a result.
 

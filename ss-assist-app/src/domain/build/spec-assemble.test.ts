@@ -110,10 +110,11 @@ describe("the build of sections that run at the same time", () => {
     for (const order of orders([1, 2, 3])) expect(draftBuild(record(draftOf(plan), outcomes, order))).toEqual(first);
   });
 
+  // The columns have the order of the plan too, as each item of a list.
   it("builds a section after its need, also when the need is later in the plan, and keeps the order of the plan on a page", () => {
     const plan = planOf(["Pens", { 1: [2], 2: [] }]);
     const build = draftBuild(record(draftOf(plan), { 1: good({ operations: [addColumns("Pens", "Fire"), addQuestion("PagePens", "Injury")] }), 2: good({ operations: [addTable("PagePens", "Pens", ["Size"])] }) }));
-    expect(pagesOf(build).PagePens).toEqual(["Injury", "Pens: Size Fire"]);
+    expect(pagesOf(build).PagePens).toEqual(["Injury", "Pens: Fire Size"]);
   });
 
   it("gives two columns of one table that pick the same name two names", () => {
@@ -128,7 +129,7 @@ describe("the build of sections that run at the same time", () => {
     const option = { op: "add-option", formName: "Kind", option: { key: "Cat", value: "Cat" } };
     const build = draftBuild(record(draftOf(plan), { 1: good({ operations: [addQuestion("PagePens", "Kind", { controlType: "DropDown", options: [{ key: "Dog", value: "Dog" }] })] }), 2: good({ operations: [option] }), 3: good({ operations: [option, addQuestion("PagePens", "Other")] }) }));
     expect(stateOf(build, 3).state).toBe("built");
-    expect(build.set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === "Kind")?.options.map(({ value }) => value)).toEqual(["Dog", "Cat"]);
+    expect(build.set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === "Kind")?.options?.map(({ value }) => value)).toEqual(["Dog", "Cat"]);
   });
 });
 
@@ -229,10 +230,11 @@ it("sends a condition on a question that no section built to the correction as a
   const rows = (...list: string[]) => `| Ref | Question | Answer type | Required | Notes |\n| --- | --- | --- | --- | --- |\n${list.map((row) => `| ${row} |`).join("\n")}\n`;
   const checklist = specChecklist(specSections(`1. Pens\n${rows("A1 | Roof sum | Currency | Conditional | If roof cover selected")}2. Cover\n${rows("B1 | Roof cover | Yes/No | Yes | ")}`));
   const plan = planOf(["Pens", { 1: [] }], ["Cover", { 2: [] }]);
-  const sum = addQuestion("PagePens", "RoofSum", { text: "Roof sum", controlType: "Currency", required: true });
+  const sum = addQuestion("PagePens", "RoofSum", { text: "Roof sum", controlType: "Money", required: true });
   const cover = addQuestion("PageCover", "RoofYN", { ...yes, text: "Roof cover", required: true });
   // The model could not see the question of section 2, so it guessed a name.
   const build = draftBuild(record(draftOf(plan, { checklist }), { 1: good({ operations: [sum], conditions: [when("RoofCoverSelected", ["Yes"], "RoofSum")] }), 2: good({ operations: [cover] }) }));
+  expect(build.pages[0]!.sections[0]!).toMatchObject({ state: "built" });
   expect(conditionRecords(build)).toMatchObject([{ state: "not-built" }]);
   expect(compareBuild(checklist, build).find(({ sectionId }) => sectionId === "section-1")?.faults).toMatchObject([{ kind: "condition", name: "RoofSum" }]);
 });

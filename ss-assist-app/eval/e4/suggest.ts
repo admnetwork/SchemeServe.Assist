@@ -6,12 +6,13 @@
 // A suggestion is never in the build that the answer key scores, so it is never an invented question.
 
 import { checkReplies, parseSuggestReply, suggestInput, type CheckedSuggestions, type DroppedSuggestion, type PartReply, type Suggestion, type SuggestInput, type SuggestionNote } from "../../src/domain/build/spec-suggest";
-import { PARTS_IN_FLIGHT, runParts, specParts, type SuggestPart } from "../../src/domain/build/spec-suggest-parts";
+import { CALLS_IN_FLIGHT } from "../../src/domain/build/spec-schedule";
+import { runParts, specParts, type SuggestPart } from "../../src/domain/build/spec-suggest-parts";
 import type { QuestionSet } from "../../src/domain/question-set/types";
 import { e4SuggestInputHash, e4SuggestPromptHash } from "../prompt";
 import { readLines, type E1Line } from "../runner";
 import { MISSING_QUESTIONS } from "./answer-key";
-import { correctionsOf, planOf, timeOf, type E4Input } from "./build";
+import { correctionsOf, planOf, timeOf, waitOf, type E4Input, type TimedLine } from "./build";
 import { hasWords, wordsOf } from "./score-key";
 import { suggestIdOf } from "./suggest-id";
 
@@ -30,9 +31,7 @@ export type SuggestScore = {
   notes: SuggestionNote[];
 };
 
-// The line of one call. runAt is the start of the run of these calls, on the clock of the runner. startMs and endMs are the
-// times of the call after it, with each wait for a limit of the rate.
-export type SuggestLine = E1Line & { runAt?: number; startMs?: number; endMs?: number };
+export type SuggestLine = TimedLine;
 
 export type SuggestPartReport = { id: string; sections: string[]; characters: number; state: "ok" | "failed" | "not-run"; error?: string };
 export type SuggestCallReport = { id: string; durationMs: number; promptTokens: number | null; completionTokens: number | null; error?: string };
@@ -41,7 +40,7 @@ export type SuggestCallReport = { id: string; durationMs: number; promptTokens: 
 // - incomplete: only some parts have one. The score has only what arrived.
 // - failed: no part has one, or the saved lines are for another build.
 // - not-run: the build is not complete, or the file has no line.
-// durationMs is the time that the person waits, with PARTS_IN_FLIGHT calls at one time. callsMs is the sum of the calls.
+// durationMs is the time that the person waits, with CALLS_IN_FLIGHT calls at one time. callsMs is the sum of the calls.
 export type E4Suggestions = {
   state: "ok" | "incomplete" | "failed" | "not-run";
   error?: string;
@@ -81,15 +80,6 @@ const sum = (values: readonly (number | null | undefined)[]) => values.reduce<nu
 function errorOf(line: E1Line): string | null {
   if (line.refusal !== undefined) return line.refusal;
   return line.error ?? (parseSuggestReply(line.value).ok ? null : "unreadable");
-}
-
-// The time from the first start to the last end, for each run. A second run adds its own time. A line from before the parts
-// has only the time of its call.
-function waitOf(lines: readonly SuggestLine[]): number {
-  const runs = new Map<number, number[]>();
-  const old = lines.filter(({ runAt, startMs, endMs }) => runAt === undefined || startMs === undefined || endMs === undefined);
-  for (const { runAt, startMs, endMs } of lines) if (runAt !== undefined && startMs !== undefined && endMs !== undefined) runs.set(runAt, [...(runs.get(runAt) ?? []), startMs, endMs]);
-  return sum([...runs.values()].map((times) => Math.max(...times) - Math.min(...times))) + sum(old.map(timeOf));
 }
 
 const goodLine = (lines: readonly E1Line[], part: SuggestPart) => lines.find((line) => line.caseId === suggestIdOf(part) && errorOf(line) === null);
@@ -183,7 +173,7 @@ export function suggestionsText({ state, error, durationMs, callsMs, promptToken
   return [
     ...(problem === null ? [] : [problem]),
     ...(score === undefined ? [] : [`Suggestions: found ${score.found.length} of ${MISSING_QUESTIONS.length} cases.`]),
-    `Time that the person waits, with ${PARTS_IN_FLIGHT} calls at one time: ${minutesOf(durationMs)} minutes. Sum of the calls: ${minutesOf(callsMs)} minutes, ${promptTokens} prompt tokens, ${completionTokens} completion tokens`,
+    `Time that the person waits, with ${CALLS_IN_FLIGHT} calls at one time: ${minutesOf(durationMs)} minutes. Sum of the calls: ${minutesOf(callsMs)} minutes, ${promptTokens} prompt tokens, ${completionTokens} completion tokens`,
     ...list("Calls", calls.map((call) => `${call.id}: ${minutesOf(call.durationMs)} minutes, ${call.completionTokens ?? "no"} completion tokens${call.error === undefined ? "" : `, failed (${call.error})`}`)),
     ...list("Parts with no reply", parts.filter((part) => part.state !== "ok").map((part) => part.sections.join(", "))),
     ...(score === undefined
