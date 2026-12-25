@@ -1558,6 +1558,18 @@ button.session-chip:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.assist-says__text--short {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.assist-says__more {
+  align-self: flex-start;
+}
+
 /* Below 640, as in A12a: the tiles take two columns, and the state of a step wraps under its head. */
 .workspace.narrow .change-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
