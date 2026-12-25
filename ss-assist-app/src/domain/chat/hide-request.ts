@@ -83,7 +83,7 @@ export function outgoingText(body: ChatRequestBody, privacy: ChatPrivacy): Outgo
 // The result for a call whose arguments hold a label that code did not give. The tool does not run.
 export const UNKNOWN_LABEL = {
   line: "Refused a label that Assist does not know",
-  text: "The call was refused. The arguments hold a label that Assist does not know. Copy each label exactly as the conversation gives it, or ask the person for the value.",
+  text: "The call was refused. The arguments hold a text such as [Example name 1] that is not in the conversation. Copy such a text exactly, or ask the person for the value.",
 } as const;
 
 // The results of a call whose data must not go out.
@@ -93,7 +93,7 @@ export const NO_DATA = {
     line: "Not sent: the source changed during the read.",
   },
   inAddress: {
-    text: "The call was refused. The arguments hold a hidden personal value, and they go into the address of a request, which SchemeServe keeps in its log. Use a text or an id with no label, or ask the person to open the scheme.",
+    text: "The call was refused. The arguments hold personal data, and they go into the address of a request, which SchemeServe keeps in its log. Use another text or an id, or ask the person to open the scheme.",
     line: "Not sent: a hidden personal value cannot go into the address of a request.",
   },
   notChecked: {

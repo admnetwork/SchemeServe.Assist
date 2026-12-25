@@ -40,7 +40,7 @@ export const canBuildText = (): string => list(CAN.map(({ text }) => text), "or"
 export const cannotBuildText = (): string => list(PARTS_WITH_NO_CHANGE.map((part) => `${/^[aeiou]/.test(part) ? "an" : "a"} ${part}`), "or");
 
 // The rules view filters, compares, and tests rules, and writes nothing. The result of a tool has only this text.
-export const NO_RULE_CONTROL_SHORT = "Assist cannot build or edit a rule, or switch a rule on or off, from words or in the rules view. The person does that in SchemeServe, outside Assist.";
+export const NO_RULE_CONTROL_SHORT = "Nobody can build or edit a rule, or switch a rule on or off, from words or in the rules view of Assist. The person does that in SchemeServe, outside Assist.";
 
 // Two other functions write rules after a Confirm. An import adds the rules of a bundle to a new or an existing scheme. A change of a system id
 // writes the test values of conditions (ui/rule-step.ts). A reference in a rule parameter, such as QuestionName, blocks that change (ruleIssues in
