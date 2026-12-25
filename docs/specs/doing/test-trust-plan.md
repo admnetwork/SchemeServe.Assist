@@ -23,7 +23,7 @@ The break script cannot find such a fault. It breaks the code, not the fake.
 ## Facts found while planning
 
 - **Real streams exist.** The probes of 2026-12-24 saved the raw replies of GLM 5.3, the vision model, and Whisper in `inputs/eval-runs/`. Git ignores that folder, so no test uses them.
-- **One fake file gives the model replies.** `test/fake-ai.ts` has about 15 builders, and 34 files import it. A repair there reaches each test.
+- **One fake file gives the model replies.** `test/fake-ai.ts` has about 15 builders, and 34 files import it. A correction there reaches each test.
 - **Clef has no real sample.** `src/worker/decision.ts` takes the form from the schema pages of Cloudflare.
 - **One guess is open.** Nobody has measured what GLM 5.3 sends for a tool with no argument (`src/worker/chat-stream.ts`). The four tools of the chat probe all have an argument.
 - **The SchemeServe forms have a source.** Each file in `src/client/` that calls SchemeServe cites lines of Core. Nobody has compared the hand-written replies in the tests with those lines.
@@ -145,12 +145,17 @@ Done when: Nic has the real gaps and the false alarms for 5 files, and decides o
 | `src/worker/access.ts` | 142 | 50 | 31 |
 | `src/client/auth.ts` | 52 | 16 | 9 |
 | `src/domain/quote/quote-answers.ts` | 126 | 42 | 31 |
-| `src/domain/change/apply.ts` | 94 | 24 | 14 |
-| Total | 473 | 142 | 92 |
+| `src/domain/change/apply.ts` | 94 | 24 | 15 |
+| Total | 473 | 142 | 93 |
 
-- The new tests catch 50 of the 142 missed breaks. The other 92 change nothing, have a second guard, or have an effect that a user does not notice. That is about one real gap for each two false alarms, so the result is at the limit of Task 8.
+- The new tests catch 49 of the 142 missed breaks. The other 93 change nothing, have a second guard, or have an effect that a user does not notice. That is about one real gap for each two false alarms, so the result is at the limit of Task 8.
 - No new test found a fault in the product.
-- The most important gaps: a token refresh that gives another account, a second refresh in one session, a signing key before its start date, a token whose start date is not a date, and a column added after the last column.
+- These gaps were the most important:
+  - A token refresh that gives another account.
+  - A second token refresh in one session.
+  - A signing key before its start date.
+  - A token with a start date that is not a date.
+  - A column added after the last column.
 
 #### Task 7: Remember the breaks that a person rejected
 
