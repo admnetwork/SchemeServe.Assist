@@ -379,59 +379,78 @@ describe("an open form with Hide personal data", () => {
     expect(sent(api)).toHaveLength(1);
   });
 
-  // The model got a text of a submission, and a reply can repeat it.
-  it.each(["fails", "does not end"] as const)("after a request held a submission, stays blocked when the read of the next one %s and the person removes it", async (read) => {
+  // The mapping of the first submission fails, and with real data a request holds its text. So a reply can repeat a name that code does
+  // not know. The person then changes to hidden data.
+  const BY_HAND = "Answer the required questions by hand";
+  const noMapping = (task: string) => (task === "find-personal" ? json(200, { items: [{ kind: "Person", quote: "Quillet Exampleton" }], model: "synthetic", durationMs: 5, issues: [] }) : json(502, { error: "unavailable", message: "x" }));
+  async function holdUnread(act: (task: string) => Response = noMapping) {
     localStorage.setItem("ss-assist.chat-data", storedChoice("real"));
-    const { now, initialise } = changing("good");
-    const api = server([ask("c1", "read_submission")], undefined, { set: PEOPLE, initialise });
+    const api = server([ask("c1", "read_submission"), [say("It names Quillet Exampleton."), done()]], act, { set: PEOPLE, initialise: defaults });
     await start(api);
-    drop();
-    await director();
+    fireEvent.click(button("Add a submission")!);
+    fireEvent.change(await panel().findByLabelText("Submission file"), { target: { files: [new File([TEXT], "made-up.md", { type: "text/markdown" })] } });
+    await panel().findByRole("button", { name: BY_HAND });
     fireEvent.click(button(/^Can see: /)!);
     fireEvent.click(screen.getByRole("checkbox", { name: /^Submission/ }));
     await send("Read it");
     expect(resultOf(api, "c1")).toContain("Quillet");
-    const before = sent(api).length;
     hide();
-    remove();
-    now.read = read;
-    drop();
-    if (read === "fails") await failed();
-    else await waitFor(() => expect(callsTo(api, ":initialise")).toHaveLength(2));
+    return { api, before: sent(api).length };
+  }
+  const EARLIER = 'Assist has no answers of an earlier submission, so it does not know which personal data to hide. Start a new conversation, or choose "Use real data".';
+
+  it("stays blocked after a good read of another submission, and of the same file added again", async () => {
+    const { api, before } = await holdUnread();
     await send("Hello");
     remove();
     await send("Hello again");
-    expect(log()).toContain("Assist has no answers of an earlier submission, so it does not know which personal data to hide. Start a new conversation");
-    expect(sent(api)).toHaveLength(before);
-    // A good read of any submission ends the block, also after its removal.
-    now.read = "good";
     drop();
-    await director();
-    await send("Now?");
+    await type("Odette Sampleby");
+    await send("Is it Odette Sampleby?");
+    remove();
+    await send("And now?");
+    expect(sent(api)).toHaveLength(before);
+    expect(log()).toContain(`${NO_ANSWERS} Answer by hand or map a clean copy, if the panel offers it.`);
+    expect(log()).toContain(EARLIER);
+    fireEvent.click(button("New conversation")!);
+    await send("Hello");
+    expect(sent(api)).toHaveLength(before + 1);
+  });
+
+  it("ends the block at a good read of the same submission while it is open", async () => {
+    const { api, before } = await holdUnread();
+    fireEvent.click(panel().getByRole("button", { name: BY_HAND }));
+    await type("Quillet Exampleton");
+    await send("Is it right?");
     remove();
     await send("And now?");
     expect(sent(api)).toHaveLength(before + 2);
+    expect(sent(api).slice(before).join()).not.toMatch(/exampleton/i);
   });
 
-  it("ends the block at a new conversation, and at a change to real data", async () => {
-    localStorage.setItem("ss-assist.chat-data", storedChoice("real"));
-    const { now, initialise } = changing("good");
-    const api = server([ask("c1", "read_submission")], undefined, { set: PEOPLE, initialise });
-    await start(api);
-    drop();
-    await director();
-    fireEvent.click(button(/^Can see: /)!);
-    fireEvent.click(screen.getByRole("checkbox", { name: /^Submission/ }));
-    await send("Read it");
-    hide();
-    remove();
-    now.read = "fails";
-    drop();
-    await failed();
-    remove();
-    const before = sent(api).length;
+  it("says during the clean copy step that the finished copy ends the block, and ends it then", async () => {
+    let maps = false;
+    const { api, before } = await holdUnread((task) => (maps && task !== "find-personal" ? (task === "extract-facts" ? json(200, { facts: [{ id: "fact-1", topic: "roof", label: "Roof", value: "thatch", source: "submission", quote: "Roof: thatch" }], dropped: [], model: "synthetic", durationMs: 5, issues: [] }) : json(200, { dispositions: [], dropped: [], pageIds: ["Page1"], model: "synthetic", durationMs: 5, issues: [] })) : noMapping(task)));
+    fireEvent.click(panel().getByRole("button", { name: CLEAN_TEXT.makeCopy }));
+    await panel().findByText(CLEAN_TEXT.lead);
     await send("Hello");
+    expect(log()).toContain('Assist has no answers of the submission yet, so it does not know which personal data to hide. Finish the clean copy and wait until the answers show, or choose "Use real data".');
+    expect(log()).not.toContain("earlier submission");
     expect(sent(api)).toHaveLength(before);
+    maps = true;
+    fireEvent.click(panel().getByRole("button", { name: "Send the original text and find" }));
+    fireEvent.click(await panel().findByRole("checkbox", { name: /^I read the whole copy/ }, { timeout: 10_000 }));
+    const use = () => panel().getByRole("button", { name: CLEAN_TEXT.use }) as HTMLButtonElement;
+    await waitFor(() => expect(use().disabled).toBe(false));
+    fireEvent.click(use());
+    await panel().findByRole("group", { name: "Summary" }, { timeout: 10_000 });
+    await send("Hello again");
+    expect(sent(api)).toHaveLength(before + 1);
+  });
+
+  it("ends the block at a change to real data, and not for a later change back", async () => {
+    const { api, before } = await holdUnread();
+    remove();
     fireEvent.click(button("Personal data: hidden")!);
     fireEvent.click(button("Use real data")!);
     await send("Hello with real data");
@@ -439,8 +458,29 @@ describe("an open form with Hide personal data", () => {
     hide();
     await send("Hello");
     expect(sent(api)).toHaveLength(before + 1);
-    fireEvent.click(button("New conversation")!);
+  });
+
+  // Assist knows the answers of the first submission, and no request held the second one.
+  it("sends after the removal of a submission that failed, when a request held only one that Assist did read", async () => {
+    localStorage.setItem("ss-assist.chat-data", storedChoice("real"));
+    const { now, initialise } = changing("good");
+    const api = server([ask("c1", "read_submission")], undefined, { set: PEOPLE, initialise });
+    await start(api);
+    drop();
+    await director();
+    fireEvent.click(button(/^Can see: /)!);
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Submission/ }));
+    await send("Read it");
+    const before = sent(api).length;
+    hide();
+    remove();
+    now.read = "fails";
+    drop();
+    await failed();
     await send("Hello");
-    expect(sent(api)).toHaveLength(before + 2);
+    expect(sent(api)).toHaveLength(before);
+    remove();
+    await send("Hello again");
+    expect(sent(api)).toHaveLength(before + 1);
   });
 });
