@@ -67,6 +67,16 @@ describe("buildPageFixedPart", () => {
     expect(fixed).toMatch(/table that the set does not have, .* add them to the page to build, and name that table in "notBuilt"/);
   });
 
+  // Task 39: the sections run at the same time, so a section does not see each question of the set.
+  it("says which questions the call sees, and asks for no own question for an answer that it cannot see", () => {
+    expect(fixed).not.toMatch(/own call, in order/);
+    expect(fixed).toMatch(/shows the questions of the sections that this section needs/);
+    expect(fixed).toMatch(/at the same time/);
+    const line = fixed.split("\n").find((item) => item.includes("cannot see"))!;
+    expect(line).toMatch(/do not add a question of your own/i);
+    expect(line).toMatch(/say in "notBuilt"/);
+  });
+
   it("asks for no page when the section only adds columns", () => {
     expect(fixed).toMatch(/When the section adds no question and no table to the page, do not give "add-page"/);
   });

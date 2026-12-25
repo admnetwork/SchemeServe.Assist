@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { FLAGS, addColumns, addPage, addQuestion, addTable, item } from "../../../test/spec-build";
+import { addColumns, addPage, addQuestion, addTable, item } from "../../../test/spec-build";
 import { newSchemeSet } from "./new-scheme-set";
 import { conditionRecords, findSection, parseSectionReply, startBuild, type SectionOutcome, type SpecBuild } from "./spec-build";
 import { compareBuild } from "./spec-compare";
 import { specChecklist } from "./spec-checklist";
+import { startCorrections } from "./spec-correct-loop";
 import { draftBuild, endedWell, placeOf, sectionsToRun, startDraft, waitsFor, withOutcome, type SpecDraft } from "./spec-assemble";
 import { planNeeds } from "./spec-schedule";
 import { specSections } from "./spec-sections";
@@ -135,31 +136,104 @@ describe("the build of sections that run at the same time", () => {
 
 describe("one question that two sections build", () => {
   const plan = planOf(["Owner", { 1: [] }], ["Staff", { 2: [] }]);
-  const staff = (text: string) => ({ op: "add-question", page: "PageAny", question: { formName: "StaffYN", controlType: "YesNoDropDown", text, required: true, options: [], ...FLAGS } });
+  const staff = (text: string) => addQuestion("PageAny", "StaffYN", { ...yes, text, required: true });
   const outcomes = {
     1: good({ operations: [addPage("PageAny", "Owner"), staff("Do you have staff?")] }),
     2: good({ operations: [addPage("PageAny", "Staff"), staff("Do you have staff? "), addQuestion("PageAny", "StaffPay")], conditions: [when("StaffYN", ["Yes"], "StaffPay")] }),
   };
 
-  it("is there one time, with a report, and the condition of the later section uses it", () => {
+  it("is there two times, says that the other section asks it too, and each condition uses the one of its own section", () => {
     const build = draftBuild(record(draftOf(plan), outcomes));
-    expect(pagesOf(build)).toMatchObject({ PageAny: ["StaffYN"], PageStaff: ["StaffPay"] });
-    expect(stateOf(build, 2)).toMatchObject({ state: "built", joined: [{ kind: "same", name: "StaffYN", text: "Do you have staff?", sectionId: "section-1" }] });
-    expect(conditionRecords(build)).toMatchObject([{ target: "StaffPay", question: "StaffYN", state: "built" }]);
-  });
-
-  it("does not leave a section that builds nothing else with no reason", () => {
-    const build = draftBuild(record(draftOf(plan), { ...outcomes, 2: good({ operations: [staff("Do you have staff?")] }) }));
-    expect(stateOf(build, 2)).toMatchObject({ state: "not-built", reason: expect.stringContaining("another section"), joined: [{ kind: "same" }] });
-  });
-
-  it("is there two times when the specification asks it in both sections", () => {
-    const rows = "| Ref | Question | Answer type | Required |\n| --- | --- | --- | --- |\n| A1 | Do you have staff? | Yes/No | Yes |\n";
-    const checklist = specChecklist(specSections(`1. Owner\n${rows}2. Staff\n${rows}`));
-    expect(checklist.sections.map(({ items }) => items.length)).toEqual([1, 1]);
-    const build = draftBuild(record(draftOf(plan, { checklist }), outcomes));
     expect(pagesOf(build)).toMatchObject({ PageAny: ["StaffYN"], PageStaff: ["Staff2YN", "StaffPay"] });
+    expect(stateOf(build, 2)).toMatchObject({ state: "built", joined: [{ kind: "renamed", from: "StaffYN", to: "Staff2YN", text: "Do you have staff?", alsoIn: "section-1" }] });
+    expect(conditionRecords(build)).toMatchObject([{ target: "StaffPay", question: "Staff2YN", state: "built" }]);
   });
+
+  it("does not say so when only the system name is the same", () => {
+    const build = draftBuild(record(draftOf(plan), { ...outcomes, 2: good({ operations: [addPage("PageAny", "Staff"), staff("Is the staff trained?")] }) }));
+    expect(stateOf(build, 2)).toMatchObject({ joined: [{ kind: "renamed", to: "Staff2YN" }] });
+    expect(JSON.stringify(stateOf(build, 2))).not.toContain("alsoIn");
+  });
+
+  it("keeps the two sums of two covers with the same words, each with its own condition", () => {
+    const covers = planOf(["Fire", { 1: [] }], ["Theft", { 2: [] }]);
+    const cover = (page: string, name: string) => good({ operations: [addQuestion(page, name, { ...yes, text: name }), addQuestion(page, "SumInsured", { text: "Sum insured", controlType: "Money" })], conditions: [when(name, ["Yes"], "SumInsured")] });
+    const build = draftBuild(record(draftOf(covers), { 1: cover("PageFire", "FireYN"), 2: cover("PageTheft", "TheftYN") }));
+    expect(pagesOf(build)).toMatchObject({ PageFire: ["FireYN", "SumInsured"], PageTheft: ["TheftYN", "SumInsured2"] });
+    expect(conditionRecords(build)).toMatchObject([{ target: "SumInsured", question: "FireYN", state: "built" }, { target: "SumInsured2", question: "TheftYN", state: "built" }]);
+  });
+
+  it("never changes when a question of a section that it did not see shows", () => {
+    const hidden = draftBuild(record(draftOf(plan), { ...outcomes, 2: good({ operations: [addPage("PageAny", "Staff"), addQuestion("PageAny", "TradeYN", yes), staff("Do you have staff?")], conditions: [when("TradeYN", ["Yes"], "StaffYN")] }) }));
+    expect(conditionRecords(hidden)).toMatchObject([{ target: "Staff2YN", question: "TradeYN", state: "built" }]);
+    // The reply names a question that the section did not build and did not see.
+    const guessed = draftBuild(record(draftOf(plan), { ...outcomes, 2: good({ operations: [addQuestion("PageStaff", "TradeYN", yes)], conditions: [when("TradeYN", ["Yes"], "StaffYN")] }) }));
+    expect(conditionRecords(guessed)).toMatchObject([{ question: "TradeYN", state: "not-built" }]);
+    for (const { set } of [hidden, guessed]) expect(set.questionPages.flatMap(({ questionTriggers }) => questionTriggers).map(({ targetQuestion }) => targetQuestion)).not.toContain("StaffYN");
+  });
+
+  const rows = "| Ref | Question | Answer type | Required |\n| --- | --- | --- | --- |\n| A1 | Do you have staff? | Yes/No | Yes |\n";
+  it.each([
+    ["the first section", `1. Owner\n${rows}2. Staff\nAbout the staff.\n`],
+    ["the second section", `1. Owner\nAbout the owner.\n2. Staff\n${rows}`],
+    ["both sections", `1. Owner\n${rows}2. Staff\n${rows}`],
+  ])("stays two times after the correction when the specification asks for it in %s", (_name, text) => {
+    const checklist = specChecklist(specSections(text));
+    const build = draftBuild(record(draftOf(plan), { ...outcomes, 2: good({ operations: [addPage("PageAny", "Staff"), staff("Do you have staff?")] }) }));
+    expect(compareBuild(checklist, build).flatMap(({ faults }) => faults)).toEqual([]);
+    const corrected = startCorrections(build, checklist);
+    expect(corrected.next).toBeNull();
+    expect(pagesOf(corrected.build)).toMatchObject({ PageAny: ["StaffYN"], PageStaff: ["Staff2YN"] });
+  });
+});
+
+describe("a condition with the short name of a column", () => {
+  const plan = planOf(["Pens", { 1: [], 2: [1], 3: [1] }], ["Office", { 4: [] }]);
+  const columns = (...list: object[]) => ({ op: "add-columns", formName: "Pens", columns: list });
+  const pens = good({ operations: [addTable("PagePens", "Pens", ["Size"])] });
+  const cover = (name: string) => good({ operations: [columns(item(name, { ...yes, text: name }), item("Cover", { text: `Cover of ${name}` }))], conditions: [when(name, ["Yes"], "Cover")] });
+
+  it("shows the column of its own section after a rename", () => {
+    const build = draftBuild(record(draftOf(plan), { 1: pens, 2: cover("FireYN"), 3: cover("TheftYN") }));
+    expect(conditionRecords(build)).toMatchObject([
+      { target: "Pens_Cover", question: "Pens_FireYN", state: "built" },
+      { target: "Pens_Cover2", question: "Pens_TheftYN", state: "built" },
+    ]);
+  });
+
+  it("uses the controlling column of its own section after a rename", () => {
+    const own = (text: string, sum: string) => good({ operations: [columns(item("CoverYN", { ...yes, text }), item(sum))], conditions: [when("CoverYN", ["Yes"], sum)] });
+    const build = draftBuild(record(draftOf(plan), { 1: pens, 2: own("Fire?", "FireSum"), 3: own("Theft?", "TheftSum") }));
+    expect(conditionRecords(build)).toMatchObject([
+      { target: "Pens_FireSum", question: "Pens_CoverYN", state: "built" },
+      { target: "Pens_TheftSum", question: "Pens_Cover2YN", state: "built" },
+    ]);
+  });
+
+  it("does not use a question with that name of a section that it did not see", () => {
+    const office = good({ operations: [addQuestion("PageOffice", "TheftYN", { ...yes, text: "Office theft?" }), addQuestion("PageOffice", "HeatedYN", { ...yes, text: "Is the office heated?" })] });
+    const heated = good({ operations: [addTable("PagePens", "Pens", ["Size"]), columns(item("HeatedYN", yes))] });
+    const later = good({ operations: [columns(item("Fuel"))], conditions: [when("HeatedYN", ["Yes"], "Fuel")] });
+    const build = draftBuild(record(draftOf(plan), { 1: heated, 2: later, 3: cover("TheftYN"), 4: office }));
+    expect(conditionRecords(build)).toMatchObject([
+      { target: "Pens_Fuel", question: "Pens_HeatedYN", state: "built" },
+      { target: "Pens_Cover", question: "Pens_TheftYN", state: "built" },
+    ]);
+  });
+});
+
+it("never gives a free name that the same reply uses, also when the table has a new name", () => {
+  const plan = planOf(["Vans", { 1: [] }], ["Pens", { 2: [], 3: [2], 4: [2] }]);
+  const build = draftBuild(
+    record(draftOf(plan), {
+      1: good({ operations: [addTable("PageVans", "Items", ["Plate"], { text: "Vans" })] }),
+      2: good({ operations: [addTable("PagePens", "Items", ["Size"], { text: "Pens" })] }),
+      3: good({ operations: [addColumns("Items", "Cover")] }),
+      4: good({ operations: [{ op: "add-columns", formName: "Items", columns: [item("Cover", { text: "Theft cover" }), item("Cover2", { text: "Flood cover" })] }] }),
+    }),
+  );
+  expect(stateOf(build, 4).state).toBe("built");
+  expect(pagesOf(build).PagePens).toEqual(["Items2: Size Cover Cover3 Cover2"]);
 });
 
 describe("what a section sees", () => {
@@ -233,7 +307,7 @@ it("sends a condition on a question that no section built to the correction as a
   const sum = addQuestion("PagePens", "RoofSum", { text: "Roof sum", controlType: "Money", required: true });
   const cover = addQuestion("PageCover", "RoofYN", { ...yes, text: "Roof cover", required: true });
   // The model could not see the question of section 2, so it guessed a name.
-  const build = draftBuild(record(draftOf(plan, { checklist }), { 1: good({ operations: [sum], conditions: [when("RoofCoverSelected", ["Yes"], "RoofSum")] }), 2: good({ operations: [cover] }) }));
+  const build = draftBuild(record(draftOf(plan), { 1: good({ operations: [sum], conditions: [when("RoofCoverSelected", ["Yes"], "RoofSum")] }), 2: good({ operations: [cover] }) }));
   expect(build.pages[0]!.sections[0]!).toMatchObject({ state: "built" });
   expect(conditionRecords(build)).toMatchObject([{ state: "not-built" }]);
   expect(compareBuild(checklist, build).find(({ sectionId }) => sectionId === "section-1")?.faults).toMatchObject([{ kind: "condition", name: "RoofSum" }]);

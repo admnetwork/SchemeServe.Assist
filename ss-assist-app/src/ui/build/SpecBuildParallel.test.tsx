@@ -99,6 +99,40 @@ it("runs 3 sections at one time, starts a section after its need, and says how f
   expect(section(FENCES).getByText(SECTION_NOTE_TEXT.renamed("Remark about the fences", "Remark", "Remark2"))).toBeTruthy();
 });
 
+it("says that a section waits for a free call when it needs no other section", async () => {
+  const { api, end } = held();
+  (await toBuild(api)).confirm();
+  await waitFor(() => expect(titles(api)).toHaveLength(3));
+  expect(section(FENCES).getByText(SECTION_NOTE_TEXT.noFreeCall)).toBeTruthy();
+  await end(STAFF);
+  await waitFor(() => expect(titles(api)).toHaveLength(4));
+  expect(screen.queryByText(SECTION_NOTE_TEXT.noFreeCall)).toBeNull();
+});
+
+it("says on the row when another section asks the same question, and keeps both", async () => {
+  const both = { operations: [addQuestion("PageStaff", "Remark", { text: "Other remarks" })], notBuilt: null };
+  const api = specAct({ plan: () => planReply(PLAN), section: (body) => ([STAFF, FENCES].includes(body.section.title as never) ? sectionReply(both) : good(body)) });
+  (await toBuild(api)).confirm();
+  await finished();
+  const text = `The section "${STAFF}" also asks "Other remarks". The build has both questions. Keep one of them if they ask for the same thing.`;
+  expect(section(FENCES).getByText(text)).toBeTruthy();
+  expect(section(STAFF).queryByText(/also asks/)).toBeNull();
+});
+
+it("does not say that a needed section failed while it runs again", async () => {
+  let calls = 0;
+  const wait = deferred<Response>();
+  const api = specAct({ plan: () => planReply(PLAN), section: (body) => (body.section.title !== PENS ? good(body) : (calls += 1) === 1 ? modelFailure(3046) : wait.promise) });
+  (await toBuild(api)).confirm();
+  await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.notComplete));
+  press(SPEC_BUILD_TEXT.goOn);
+  await waitFor(() => expect(calls).toBe(2));
+  expect(section(HEATING).getByText(SECTION_NOTE_TEXT.after([PENS]))).toBeTruthy();
+  expect(section(HEATING).queryByText(/failed/)).toBeNull();
+  await act(async () => wait.resolve(sectionReply(REPLIES[PENS])));
+  await finished();
+});
+
 it("holds only the section that needs a failed one, says why, and goes on with both", async () => {
   let works = false;
   const api = specAct({ plan: () => planReply(PLAN), section: (body) => (body.section.title === PENS && !works ? modelFailure(3046) : good(body)) });

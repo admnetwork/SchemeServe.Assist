@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { json, type FakeFetch } from "../../../test/fake-fetch";
-import { SPEC, specAct } from "../../../test/spec-build";
+import { deferred, json, type FakeFetch } from "../../../test/fake-fetch";
+import { SPEC, addColumns, addQuestion, addTable, modelFailure, planReply, sectionReply, specAct } from "../../../test/spec-build";
+import { rows } from "../../../test/spec-kennel";
 import type * as SpecBuildModule from "../../domain/build/spec-build";
 import { specSections } from "../../domain/build/spec-sections";
 import { useSpecBuild, type SpecSource } from "./useSpecBuild";
@@ -66,4 +67,48 @@ it("fails the section and goes on when the apply code has a fault", async () => 
   act(() => hook.result.current.confirm());
   await waitFor(() => expect(hook.result.current.build?.pages[1]?.sections[1]?.state).toBe("built"));
   expect(hook.result.current.build?.pages[0]?.sections[0]).toMatchObject({ state: "failed", failure: { kind: "call-failed", error: "fault" } });
+});
+
+it("keeps a section that a stopped second run built when the person then gives options", async () => {
+  const text = `1. Term\n${rows("K1 | Boarding term | Dropdown | Yes | 12 months as standard")}2. Pens\nAsk each pen.\n3. Heating\nFor each pen.\n`;
+  const source: SpecSource = { file: "synth.txt", read: { ok: true, kind: "text", text, sections: specSections(text), startOnly: false, unread: [] } };
+  const plan = {
+    pages: [{ title: "Term", sectionIds: ["section-1"] }, { title: "Pens", sectionIds: ["section-2", "section-3"] }],
+    notUsed: [],
+    needs: { "section-1": [], "section-2": [], "section-3": ["section-2"] },
+  };
+  const term = { operations: [addQuestion("PageTerm", "Term", { text: "Boarding term", controlType: "DropDown", required: true })], notBuilt: null };
+  let works = false;
+  let isHeld = true;
+  const api = specAct({
+    plan: () => planReply(plan),
+    section: ({ section: { title } }) => {
+      if (title === "1. Term") return sectionReply(term);
+      if (title === "2. Pens") return works ? sectionReply({ operations: [addTable("PagePens", "Pens", ["Size"])], notBuilt: null }) : modelFailure();
+      return isHeld ? deferred<Response>().promise : sectionReply({ operations: [addColumns("Pens", "Heating")], notBuilt: null });
+    },
+  });
+  const hook = renderHook(() => useSpecBuild({ send: api.fetch, onSessionEnded: vi.fn(), source, reference: undefined }));
+  const states = () => hook.result.current.build?.pages.flatMap(({ sections }) => sections).map(({ state }) => state);
+  act(() => hook.result.current.makePlan());
+  await waitFor(() => expect(hook.result.current.plan).toBeDefined());
+  act(() => hook.result.current.confirm());
+  await waitFor(() => expect(hook.result.current.corrections?.next).toBeNull());
+  await waitFor(() => expect(hook.result.current.work).toBeUndefined());
+  expect(states()).toEqual(["built", "failed", "not-run"]);
+
+  works = true;
+  act(() => hook.result.current.runAgain("section-2"));
+  await waitFor(() => expect(states()).toEqual(["built", "built", "not-run"]));
+  act(() => hook.result.current.stop());
+  act(() => void hook.result.current.addOptions("Term", "Boarding term", ["6 months", "12 months"]));
+  expect(states()).toEqual(["built", "built", "not-run"]);
+  expect(hook.result.current.corrections?.build).toBe(hook.result.current.build);
+
+  isHeld = false;
+  act(() => hook.result.current.goOn());
+  await waitFor(() => expect(hook.result.current.result?.importState.canImport).toBe(true));
+  expect(states()).toEqual(["built", "built", "built"]);
+  const lists = hook.result.current.build!.set.questionPages.flatMap(({ questions }) => questions).filter(({ formName }) => formName === "Term");
+  expect(lists.map(({ options }) => options?.map(({ value }) => value))).toEqual([["6 months", "12 months"]]);
 });
