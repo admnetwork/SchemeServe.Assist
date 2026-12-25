@@ -42,7 +42,7 @@ describe("specParts", () => {
     const [first, ...rest] = parts.flatMap(({ pieces }) => pieces);
     expect(first!.lead).toBe("");
     for (const piece of rest) {
-      expect(piece.lead).toBe("Do not cover:\n| Ref | Trigger | Action |\n| --- | --- | --- |\n");
+      expect(piece.lead).toBe("Do not cover:\n| Ref | Trigger | Action |\n| --- | --- | --- |\n[…]\n");
       expect(piece.text).toMatch(/^\| R\d+ \|/);
       expect(piece.title).toBe("1. Rules");
     }
@@ -52,7 +52,7 @@ describe("specParts", () => {
     const text = `1. Rules\nDecline if:\n\n- The kennel has:\n${"  - a dog of a very old kind that nobody can keep\n".repeat(250)}`;
     const pieces = specParts(specSections(text)).flatMap((part) => part.pieces);
     expect(pieces.map((piece) => piece.text).join("")).toBe(text);
-    expect(pieces.slice(1).every(({ lead, text: words }) => lead === "Decline if:\n- The kennel has:\n" && words.startsWith("  - a dog"))).toBe(true);
+    expect(pieces.slice(1).every(({ lead, text: words }) => lead === "Decline if:\n- The kennel has:\n[…]\n" && words.startsWith("  - a dog"))).toBe(true);
   });
 
   it("splits a block with no empty line at the end of a line, and leaves one line whole", () => {
@@ -67,14 +67,14 @@ describe("specParts", () => {
   it("gives each section the titles and the lines above it, also when they are in another part", () => {
     const parts = specParts(specSections(`1. Exceptions\n${"Ask the name.\n\n".repeat(400)}Do not refer any of these:\n1.1 Boats\nRaced boats.\n`));
     expect(parts).toHaveLength(2);
-    expect(parts[1]!.pieces).toMatchObject([{ title: "1.1 Boats", above: ["1. Exceptions", "Do not refer any of these:"] }]);
+    expect(parts[1]!.pieces).toMatchObject([{ title: "1.1 Boats", above: ["1. Exceptions", "Ask the name.", "[…]", "Do not refer any of these:"] }]);
     expect(parts[0]!.pieces).toMatchObject([{ above: [] }]);
   });
 
   it("repeats the cell that an empty first cell repeats, at the start of a piece", () => {
     const text = `1. Rules\n| Action | Trigger |\n| --- | --- |\n| Do not refer | Cats |\n${"|  | A dog of a very old kind |\n".repeat(400)}`;
     const pieces = specParts(specSections(text)).flatMap((part) => part.pieces);
-    expect(pieces[1]!.lead).toBe("| Action | Trigger |\n| --- | --- |\n| Do not refer |\n");
+    expect(pieces[1]!.lead).toBe("| Action | Trigger |\n| --- | --- |\n| Do not refer |\n[…]\n");
   });
 
   it("gives no part for no section", () => {

@@ -4,7 +4,7 @@ import { checklistOf, correction, fieldOf, kennel, list, q, rows, sectionsOf, ve
 import { handOver } from "./hand-over";
 import type { SpecBuild } from "./spec-build";
 import type { Checklist } from "./spec-checklist";
-import { compareBuild, type SectionComparison } from "./spec-compare";
+import { compareBuild, unlistedAnswers, type SectionComparison } from "./spec-compare";
 import { parseCorrectionReply } from "./spec-correct";
 import { correctionInputOf, openFaults, recordCorrection, startCorrections, type CorrectionState } from "./spec-correct-loop";
 import { SPEC_REASON, specResult } from "./spec-result";
@@ -74,6 +74,7 @@ describe("the correction", () => {
   it("sends the fault with the words of the specification", () => {
     const { faults, questions } = correctionInputOf(start(), sections)!;
     expect(faults).toEqual([{ id: TERM_ID, question: "Term", text: expect.stringMatching(/no options.*12 months as standard/) }]);
+    expect(faults[0]!.text).toContain(' Use only answers that the section gives. An answer in a note counts, also when it is the only one: the note "London by default" gives the answer "London". When the section gives no answer, give a reason and do not make one up.');
     expect(questions).toMatchObject([{ name: "Term", type: "DropDown", options: [] }]);
   });
 
@@ -110,9 +111,15 @@ describe("the import", () => {
 
   it("is blocked, with the text of each question, and so is the download", () => {
     const result = resultOf(termBuild());
-    expect(result.importState).toEqual({ canImport: false, reasons: [{ from: "check", text: SPEC_REASON.emptyLists(["Boarding term"]) }] });
-    expect(SPEC_REASON.emptyLists(["Boarding term"])).toContain('"Boarding term"');
-    expect(handOver({ result, stopped: false, schemeName: "Kennels", fileKind: "specification" })).toMatchObject({ canGo: false, reasons: [SPEC_REASON.emptyLists(["Boarding term"])] });
+    expect(result.importState).toEqual({ canImport: false, reasons: [{ from: "check", text: SPEC_REASON.emptyLists(["Boarding term"], false) }] });
+    expect(SPEC_REASON.emptyLists(["Boarding term"], false)).toContain('"Boarding term"');
+    expect(handOver({ result, stopped: false, schemeName: "Kennels", fileKind: "specification" })).toMatchObject({ canGo: false, reasons: [SPEC_REASON.emptyLists(["Boarding term"], false)] });
+  });
+
+  it("names the list of the faults only when the view shows it", () => {
+    expect(SPEC_REASON.emptyLists(["Boarding term"], true)).toContain('Add the options under "Faults that stay".');
+    expect(SPEC_REASON.emptyLists(["Boarding term"], false)).toContain("Go on with the build first.");
+    expect(SPEC_REASON.emptyLists(["Boarding term"], false)).not.toContain("Faults that stay");
   });
 
   it("is not blocked when the list has an option", () => {
@@ -120,9 +127,26 @@ describe("the import", () => {
   });
 });
 
+describe("unlistedAnswers", () => {
+  const item = (row: string) => checklistOf(rows(row)).sections[0]!.items[0];
+  it.each<[string, string[], string[]]>([
+    ["K1 | Boarding term | Dropdown | Yes | 12 months as standard", ["6 months", "12 months"], ["6 months"]],
+    ["K1 | Boarding term | Dropdown | Yes | Short, long, open", ["Short", "Open", "Weekly"], ["Weekly"]],
+    ["K1 | Food | Dropdown | Yes | Meat, fish and eggs, other", ["Meat, fish and eggs", "Other"], []],
+    ["K1 | Is there a vet | Yes/No | Yes | ", ["Yes", "No"], []],
+    ["K1 | Boarding term | Dropdown | Yes | ", ["Weekly"], ["Weekly"]],
+  ])("gives what the row %j does not give of %j", (row, answers, unlisted) => {
+    expect(unlistedAnswers(answers, item(row), "")).toEqual(unlisted);
+  });
+
+  it("looks in the text of the section when no row matches", () => {
+    expect(unlistedAnswers(["Weekly", "Daily"], undefined, "Ask for the term: weekly or monthly.")).toEqual(["Daily"]);
+  });
+});
+
 it.each([[[]], [["- Select -"]]])("does not add an accepted suggestion that is a list with the options %j", (options) => {
   const { set } = kennel({ operations: [q("Name", "Kennel name")] });
-  const suggestion: Suggestion = { id: ":term", sectionId: "section-1", quote: "Refer long terms", mark: { start: 0, end: 16 }, text: "Boarding term", table: null, type: "DropDown", options, page: "PageKennel", reason: "The rule needs it.", at: 0, near: [] };
+  const suggestion: Suggestion = { id: ":term", sectionId: "section-1", quote: "Refer long terms", mark: { start: 0, end: 16 }, whole: { text: "Refer long terms", mark: { start: 0, end: 16 } }, text: "Boarding term", table: null, type: "DropDown", options, page: "PageKennel", reason: "The rule needs it.", at: 0, near: [] };
   const result = withAccepted(set, [suggestion]);
   expect(result.set).toBe(set);
   expect(result.notAdded).toEqual([{ id: ":term", why: "options" }]);

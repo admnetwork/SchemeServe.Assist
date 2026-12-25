@@ -6,9 +6,9 @@ import type { QuestionSet } from "../question-set/types";
 import { newColumnTypes } from "../change/one-change";
 import { checksOf } from "./spec-build";
 import { specSections } from "./spec-sections";
+import { MAX_OPTION_CHARS } from "./spec-texts";
 import { specParts } from "./spec-suggest-parts";
 import {
-  MAX_OPTION_CHARS,
   MAX_SHOWN_OPTIONS,
   SUGGEST_TYPES,
   acceptSuggestion,
@@ -106,7 +106,7 @@ describe("checkSuggestions", () => {
     expect(dropped).toEqual([]);
     expect(suggestions).toMatchObject([
       { sectionId: "section-2", text: COUNT.question, type: "Number", table: null, page: "PageKennel" },
-      { quote: "| R2 | Decline a dog that has bitten a person |", mark: { start: 7, end: 45 }, sectionId: "section-2", text: BITE.question, type: "YesNo", table: "Dogs", reason: BITE.reason },
+      { quote: "2. Part\n[…]\n| R2 | Decline a dog that has bitten a person |", mark: { start: 19, end: 57 }, sectionId: "section-2", text: BITE.question, type: "YesNo", table: "Dogs", reason: BITE.reason },
     ]);
     expect(new Set(suggestions.map(({ id }) => id)).size).toBe(2);
   });
@@ -156,7 +156,7 @@ describe("checkSuggestions", () => {
   });
 
   it("keeps a quote with other signs, and gives the text of the specification", () => {
-    expect(check({ ...BITE, quote: "“decline a dog that has **bitten** a person.”" }).suggestions).toMatchObject([{ quote: "| R2 | Decline a dog that has bitten a person |" }]);
+    expect(check({ ...BITE, quote: "“decline a dog that has **bitten** a person.”" }).suggestions).toMatchObject([{ quote: "2. Part\n[…]\n| R2 | Decline a dog that has bitten a person |", whole: { text: SECTIONS[1]!.text.trimEnd() } }]);
   });
 
   it("shows the line that introduces a list whose items became sections", () => {
@@ -168,16 +168,16 @@ describe("checkSuggestions", () => {
 
   it.each([
     ["1. Exceptions\nDo not refer any of these:\n1.1 Boats\nA boat over 20 years old.\n", "A boat over 20 years old", "1. Exceptions\nDo not refer any of these:\n1.1 Boats\nA boat over 20 years old."],
-    ["1. Exceptions\nDo not refer any of these:\n1.1 Boats\nRaced boats.\n1.2 Cars\nA car over 20 years old.\n2. Rules\nAsk the name.\n", "A car over 20 years old", "1. Exceptions\nDo not refer any of these:\n1.2 Cars\nA car over 20 years old."],
-    ["1. Exceptions\nDo not refer any of these:\n1.1 Boats\nRaced boats.\n2. Rules\nRefer a car over 20 years old.\n", "Refer a car over 20", "Refer a car over 20 years old."],
+    ["1. Exceptions\nDo not refer any of these:\n1.1 Boats\nRaced boats.\n1.2 Cars\nA car over 20 years old.\n2. Rules\nAsk the name.\n", "A car over 20 years old", "1. Exceptions\nDo not refer any of these:\n[…]\n1.2 Cars\nA car over 20 years old."],
+    ["1. Exceptions\nDo not refer any of these:\n1.1 Boats\nRaced boats.\n2. Rules\nRefer a car over 20 years old.\n", "Refer a car over 20", "2. Rules\nRefer a car over 20 years old."],
     ["1. Rules that do not apply any more\n1.1 Boats\nRefer a boat over 20 years old.\n", "Refer a boat over 20 years old", "1. Rules that do not apply any more\n1.1 Boats\nRefer a boat over 20 years old."],
     ["1. Rules\nThese rules do not apply any more.\n1.1 Boats\nRefer a boat over 20 years old.\n", "Refer a boat over 20 years old", "1. Rules\nThese rules do not apply any more.\n1.1 Boats\nRefer a boat over 20 years old."],
-    ["# Do not refer\n## Boats\nBoats that are raced.\n", "Boats that are raced", "Do not refer\nBoats\nBoats that are raced."],
-    ["# Do not refer\n## 1. Boats\nBoats that are raced.\n", "Boats that are raced", "Do not refer\n1. Boats\nBoats that are raced."],
+    ["# Do not refer\n## Boats\nBoats that are raced.\n", "Boats that are raced", "# Do not refer\n## Boats\nBoats that are raced."],
+    ["# Do not refer\n## 1. Boats\nBoats that are raced.\n", "Boats that are raced", "# Do not refer\n## 1. Boats\nBoats that are raced."],
     ["1. Cats\nRefer a cat.\n\n**Do not refer**\n\n2. Boats\nBoats that are raced.\n", "Boats that are raced", "**Do not refer**\n2. Boats\nBoats that are raced."],
     ["Do not refer any of these:\n1. Boats\nBoats that are raced.\n", "Boats that are raced", "Do not refer any of these:\n1. Boats\nBoats that are raced."],
-    ["**1. Exceptions**\n\nDo not refer:\n\n**1.1 Boats**\n\n- Old boats\n- Raced boats\n", "Raced boats", "1. Exceptions\nDo not refer:\n1.1 Boats\n- Raced boats"],
-    ["Do not refer\n\nCars that are old\n\nVans that are old\n", "Vans that are old", "Do not refer\nCars that are old\nVans that are old"],
+    ["**1. Exceptions**\n\nDo not refer:\n\n**1.1 Boats**\n\n- Old boats\n- Raced boats\n", "Raced boats", "**1. Exceptions**\nDo not refer:\n**1.1 Boats**\n[…]\n- Raced boats"],
+    ["Do not refer\n\nCars that are old\n\nVans that are old\n", "Vans that are old", "Do not refer\n[…]\nVans that are old"],
   ])("shows the titles and the lines above the section in %j", (text, words, rule) => {
     const [one] = checkSuggestions(reply([{ ...COUNT, quote: words }]), SET, specSections(text)).suggestions;
     expect(one!.quote).toBe(rule);

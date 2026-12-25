@@ -75,12 +75,20 @@ it("shows each suggestion with its rule, its section, and its reason, and puts n
   expect(row(AGE.question).getByText(AGE.quote)).toBeTruthy();
   // The whole rule, with the words of the reply marked.
   expect(row(AGE.question).getByText(AGE.quote).tagName).toBe("MARK");
-  expect(row(AGE.question).getByRole("blockquote").textContent).toBe(`Ask each property: its address and its use. ${AGE.quote}.`);
+  expect(row(AGE.question).getByRole("blockquote").textContent).toBe(`2. Premises\nAsk each property: its address and its use. ${AGE.quote}.`);
   expect(row(AGE.question).getByText(/"2\. Premises"/)).toBeTruthy();
   expect(within(row(AGE.question).getByRole("group", { name: "Assist says" })).getByText(AGE.reason)).toBeTruthy();
   expect(row(AGE.question).getByText(/Text of Premises.*optional/i)).toBeTruthy();
   expect(pages()).toContain("1 question");
-  expect(screen.queryByText(SPEC_BUILD_TEXT.acceptedFor(CRIME.question, "4. Notes for the team", `${CRIME.quote}.`))).toBeNull();
+  expect(screen.queryByText(SPEC_BUILD_TEXT.acceptedFor(CRIME.question, "4. Notes for the team", `4. Notes for the team\n${CRIME.quote}.`), { normalizer: (words) => words })).toBeNull();
+  expect(row(AGE.question).getByText(SUGGEST_TEXT.from("2. Premises"))).toBeTruthy();
+  // The whole section is closed. It has the text of the specification, with the same words marked.
+  expect(document.querySelector(".spec-text")).toBeNull();
+  fireEvent.click(row(AGE.question).getByRole("button", { name: `Read ${SUGGEST_TEXT.whole} of ${AGE.question}` }));
+  const whole = document.querySelector(".spec-text")!;
+  expect(whole.textContent).toBe(`2. Premises\nAsk each property: its address and its use. ${AGE.quote}.`);
+  expect(whole.querySelector("mark")!.textContent).toBe(AGE.quote);
+  expect(document.body.textContent).not.toContain("The rule:");
   // Text from the reply is never HTML.
   expect(document.querySelector("b, i")).toBeNull();
 });
@@ -102,14 +110,14 @@ it("adds a suggestion after Accept, says so in the coverage, and removes it afte
   fireEvent.click(accept(CRIME.question));
   expect(document.activeElement).toBe(undo(CRIME.question));
   expect(row(CRIME.question).getByText(SUGGEST_TEXT.accepted)).toBeTruthy();
-  expect(screen.getByText(SPEC_BUILD_TEXT.acceptedFor(CRIME.question, "4. Notes for the team", `${CRIME.quote}.`))).toBeTruthy();
+  expect(screen.getByText(SPEC_BUILD_TEXT.acceptedFor(CRIME.question, "4. Notes for the team", `4. Notes for the team\n${CRIME.quote}.`), { normalizer: (words) => words })).toBeTruthy();
   expect(pages()).toContain("You accepted 1 suggested question for this page.");
   fireEvent.click(button(STEP_TEXT.import));
   await waitFor(() => expect(onImport).toHaveBeenCalledTimes(1));
   expect(textOf(onImport.mock.calls[0]![0])).toContain("criminal");
   fireEvent.click(undo(CRIME.question));
   expect(document.activeElement).toBe(accept(CRIME.question));
-  expect(screen.queryByText(SPEC_BUILD_TEXT.acceptedFor(CRIME.question, "4. Notes for the team", `${CRIME.quote}.`))).toBeNull();
+  expect(screen.queryByText(SPEC_BUILD_TEXT.acceptedFor(CRIME.question, "4. Notes for the team", `4. Notes for the team\n${CRIME.quote}.`), { normalizer: (words) => words })).toBeNull();
   fireEvent.click(button(STEP_TEXT.import));
   await waitFor(() => expect(onImport).toHaveBeenCalledTimes(2));
   expect(textOf(onImport.mock.calls[1]![0])).not.toContain("criminal");

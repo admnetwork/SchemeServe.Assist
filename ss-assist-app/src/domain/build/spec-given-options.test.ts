@@ -36,6 +36,7 @@ describe("readOptions", () => {
     [" \n \n", { kind: "empty" }],
     ["6 months\n12 months\n6  MONTHS", { kind: "repeated", option: "6  MONTHS" }],
     ["- Select -\n6 months", { kind: "prompt", option: "- Select -" }],
+    [`6 months\n${"a".repeat(201)}`, { kind: "long", option: "a".repeat(201) }],
   ])("refuses %j", (text, problem) => {
     expect(readOptions(text)).toEqual({ ok: false, problem });
   });
@@ -84,6 +85,43 @@ describe("addOptions", () => {
   it("changes nothing for a list that has options", () => {
     const start = startCorrections(kennel({ operations: [q("Term", "Boarding term", "DropDown", list("12 months"))] }), checklistOf(TERM));
     expect(add(start, "Term", "6 months")).toBe(start);
+  });
+});
+
+describe("another section that adds an option to a list of the person", () => {
+  const option = (value: string, formName = "Term") => ({ op: "add-option", formName, option: { key: value, value } });
+  function run(...operations: object[]) {
+    const { build } = add(startCorrections(kennel({ operations: [term()] }, { operations: [], notBuilt: "Not now." }), checklistOf(TERM, rows("K2 | Vet | Text | Yes | "))), "Term", "6 months", "12 months");
+    const parsed = parseSectionReply({ operations, conditions: [], notBuilt: null });
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
+    const next = recordSection(build, "section-2", { reply: parsed.reply }, { given: new Set(["Term"]) });
+    expect(fieldOf(next, "Term")!.options).toEqual(options("6 months", "12 months"));
+    return next.pages[0]!.sections[1]!;
+  }
+  const refused = [{ question: "Boarding term", option: "Invented" }];
+
+  it("does not get it, and its state has the option", () => {
+    expect(run(q("Vet", "Vet"), option("Invented"))).toMatchObject({ state: "built", items: [{ kind: "question", formName: "Vet" }], refused });
+  });
+
+  it("is not built when it gives nothing else", () => {
+    expect(run(option("Invented"))).toMatchObject({ state: "not-built", reason: expect.stringContaining("options you gave"), refused });
+  });
+
+  it("keeps the place of a change that fails", () => {
+    expect(run(option("Invented"), option("Weekly", "None"))).toMatchObject({ state: "failed", failure: { kind: "not-applied", operations: [{ index: 1 }] } });
+  });
+
+  it("keeps the record when a correction changes the section", () => {
+    const checklist = checklistOf(TERM, rows("K2 | Vet | Text | Yes | "));
+    const start = add(startCorrections(kennel({ operations: [term()] }, { operations: [], notBuilt: "Not now." }), checklist), "Term", "Weekly");
+    const parsed = parseSectionReply({ operations: [q("Vet", "Name of the vet"), option("Invented"), q("Fax", "Fax line")], conditions: [], notBuilt: null });
+    if (!parsed.ok) throw new Error("The reply is wrong.");
+    let state = startCorrections(recordSection(start.build, "section-2", { reply: parsed.reply }, { given: new Set(["Term"]) }), checklist, start);
+    expect(state.next?.sectionId).toBe("section-2");
+    state = answer(state, { remove: ["Fax"] });
+    expect(fieldOf(state.build, "Fax")).toBeUndefined();
+    expect(state.build.pages[0]!.sections[1]).toMatchObject({ refused });
   });
 });
 
