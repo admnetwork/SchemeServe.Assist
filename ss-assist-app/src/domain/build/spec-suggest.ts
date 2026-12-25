@@ -1,4 +1,4 @@
-import { RESERVED_PAGE_IDS, takesAnswer, type NewQuestion } from "../change/one-change";
+import { RESERVED_PAGE_IDS, isSelect, takesAnswer, type NewQuestion } from "../change/one-change";
 import { isMultiRow } from "../question-set/control-types";
 import type { ParseIssue } from "../question-set/parse";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
@@ -399,6 +399,7 @@ export function withAccepted(set: QuestionSet, accepted: readonly Suggestion[]):
       if (table !== null && tableOf(result.set, table) === undefined) return without("table");
       const same = askedAs(result.set, suggestion);
       if (same !== undefined) return without("asked", same);
+      if (isSelect(suggestion.type) && answersOf(suggestion.options).length === 0) return without("options");
       const added = addSuggestion(result.set, suggestion);
       if (added === null) return without("refused");
       return { ...result, set: added.set, added: [...result.added, { id, sectionId, quote, text: words, name: added.name, table, page: added.page }] };

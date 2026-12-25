@@ -12,9 +12,9 @@ import { PARTS_IN_FLIGHT, specParts } from "../../src/domain/build/spec-suggest-
 import { correction, version } from "../../test/spec-kennel";
 import { FakeAi, choicesReply, platformError, withUsage, type FakeAiStep } from "../../test/fake-ai";
 import { e4InputHash, e4PromptHash, e4SuggestPromptHash } from "../prompt";
-import { parseRunArgs, readLines, runCommand, type CommandIo, type E1Line } from "../runner";
+import { isDone, parseRunArgs, readLines, runCommand, type CommandIo, type E1Line } from "../runner";
 import worker from "../worker";
-import { buildOf, correctionsOf, loadE4, type E4Summary } from "./build";
+import { buildOf, correctionsOf, loadE4, nextCorrection, type E4Summary } from "./build";
 import { PASS_MARKS } from "./pass-marks";
 import { KEY_APPROVAL } from "./answer-key";
 import { savedScoreText, scoreSavedRun } from "./saved";
@@ -395,6 +395,27 @@ describe("the correction of the faults", { timeout: 30_000 }, () => {
     expect(text).toMatch(/Correction: \d+ calls in 2 rounds/);
     expect(text).toContain("Built: 3 of 63 (first replies: 3)");
     expect(text).toMatch(/Type: 3 of 63 \(first replies: 2\)/);
+  });
+
+  it("uses a saved reply again when a section before it now has a fault, and gives the new call its own id", async () => {
+    const { run, all } = harness(STEPS(), new Map(), "", [step(FIX)]);
+    await run();
+    // The line of section 8 is then the first correction line, but the next call is for section 7.
+    const saved = all().filter(({ caseId }) => !caseId.startsWith("fix-") || caseId === "fix-2~round-1~section-8");
+    const next = nextCorrection(PLAN, saved, input, isDone)!;
+    expect(next.id).toBe("fix-3~round-1~section-7");
+    const more = [...saved, { ...all().find(({ caseId }) => caseId === "fix-1~round-1~section-7")!, caseId: next.id }];
+    expect(correctionsOf(PLAN, more, input).calls.map(({ round, sectionId }) => [round, sectionId])).toEqual([[1, "section-7"], [1, "section-8"]]);
+    expect(nextCorrection(PLAN, more, input, isDone)!.id).toBe("fix-4~round-2~section-7");
+  });
+
+  it("sends a list with no options, with the words of the specification", async () => {
+    const term = { ...POLICY_REPLY, operations: [...POLICY_REPLY.operations, addQuestion("PagePolicy", "PolicyTerm", "DropDown", "Policy term")] };
+    const { run, all } = harness([step(PLAN), step(PROPOSER_REPLY), step(term), step(REFERRAL_REPLY)], new Map());
+    await run();
+    expect(all().map(({ caseId }) => caseId)).toContain("fix-2~round-1~section-8");
+    const sent = correctionInputOf(correctionsOf(PLAN, all().filter(({ caseId }) => !/^fix-[^1]/.test(caseId)), input), input.sections)!;
+    expect(sent.faults).toContainEqual({ id: "no-options:PolicyTerm", question: "PolicyTerm", text: expect.stringContaining("12 months as standard") });
   });
 
   it("goes on with the next correction call after a stop", async () => {

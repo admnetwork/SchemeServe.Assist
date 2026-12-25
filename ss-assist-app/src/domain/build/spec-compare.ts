@@ -1,3 +1,4 @@
+import { isSelect } from "../change/one-change";
 import { isMultiRow, parseControlType, type ControlType } from "../question-set/control-types";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { YES_NO_TYPES, answerType } from "./spec-answer-types";
@@ -5,6 +6,7 @@ import { conditionRecords, type SectionState, type SpecBuild } from "./spec-buil
 import { hasConditionWords, isRule, type Checklist, type ChecklistItem, type ChecklistSection, type RequiredSetting } from "./spec-checklist";
 import { resolveCondition } from "./spec-condition-text";
 import type { ConditionRecord } from "./spec-conditions";
+import { optionsCell } from "./spec-fault-words";
 import { isPromptOption } from "./spec-rule-notes";
 import { canBeSame, canComeFrom, contentWords, optionKey, plainWords, statementFor, withoutNote } from "./spec-texts";
 
@@ -23,6 +25,9 @@ export type Fault =
   | { kind: "invented"; name: string; text: string }
   | (Of & { kind: "type"; asked: string; accepted: readonly ControlType[]; built: string })
   | (Of & { kind: "options"; missing: string[]; added: string[] })
+  // A list with no options (isEmptyList). It takes the place of an options fault. itemId is the row of the question, or null
+  // for a question on no row of the checklist. given is the text of a row that code did not read, when it names the question.
+  | { kind: "no-options"; itemId: string | null; name: string; text: string; given: string | null }
   // expected is what the build must have. It differs from asked when a rule of Core wins (expectedRequired).
   | (Of & { kind: "required"; asked: RequiredSetting; expected: boolean; built: boolean })
   // - none: the question always shows. reasons is empty.
@@ -43,7 +48,8 @@ export type Unsure = { why: "reworded" | "repeated" | "other-section" | "unread-
 export type NotChecked = Of & { what: "type" | "options" | "required" | "condition" | "columns" | "text"; text: string };
 
 // - compared: the lists are complete.
-// - not-read: code read no question of the section, so it cannot judge what the section built.
+// - not-read: code read no question of the section, so it cannot judge what the section built. Its only faults are the lists
+//   with no options.
 // - no-result: the section did not run, or it failed. It has its own state in the build.
 // - not-in-plan: the plan does not use the section. The checklist can still hold questions of it.
 export type SectionComparison = {
@@ -62,6 +68,15 @@ export type SectionComparison = {
 export type BuiltField = { name: string; text: string; field: Question | TableColumn; table: Question | null; isMoved?: true };
 // tableCanBeEmpty is true for a column of a repeated table that the specification lets a person leave empty.
 export type Match = { item: ChecklistItem; built: BuiltField; tableCanBeEmpty?: boolean };
+
+// The options of a list that are answers. A prompt, such as "- Select -", is not an answer.
+const realOptions = (options: Question["options"]) => (options ?? []).flatMap(({ value }, index) => (value === null || isPromptOption(value, index) ? [] : [value]));
+
+// True for a list that has no answer and gets none from a lookup. SchemeServe refuses each answer to it, so a person cannot
+// complete a case.
+export function isEmptyList({ controlType, options, fileLookup }: Pick<Question | TableColumn, "controlType" | "options" | "fileLookup">): boolean {
+  return isSelect(controlType ?? "") && !fileLookup && realOptions(options).length === 0;
+}
 
 const isTable = ({ field, table }: BuiltField) => table === null && isMultiRow(field.controlType);
 const shown = ({ name, text }: BuiltField) => ({ name, text });
@@ -295,8 +310,7 @@ type Judged = { faults: Fault[]; notChecked: NotChecked[] };
 const answersOf = ({ field }: BuiltField) => {
   const type = parseControlType(field.controlType);
   if (type === "YesNo" || type === "YesNoDropDown") return ["Yes", "No"];
-  if (type !== "Radio" && type !== "DropDown") return null;
-  return (field.options ?? []).flatMap(({ value }, index) => (value === null || isPromptOption(value, index) ? [] : [value]));
+  return type === "Radio" || type === "DropDown" ? realOptions(field.options) : null;
 };
 
 // The options that the build has as one answer, such as "Meat, fish and eggs" for the parts "Meat" and "fish and eggs".
@@ -381,8 +395,7 @@ function compareType(of: Of, item: ChecklistItem, built: BuiltField): Judged {
   }
   if (type?.kind === "table") return { faults: [], notChecked: item.notes === null || item.notes === item.condition ? notChecked : [...notChecked, doubt("columns", item.notes)] };
   const asked = item.options ?? (type?.kind === "yes-no" ? ["Yes", "No"] : null);
-  // The words of an options cell that is not a list are in other.
-  const cell = item.other.find(({ heading }) => /option|choice|value|answers/i.test(heading))?.text;
+  const cell = optionsCell(item);
   if (asked === null) return { faults: [], notChecked: type?.kind === "choice" || cell !== undefined ? [...notChecked, doubt("options", cell ?? item.notes ?? NO_OPTIONS)] : notChecked };
   const options = compareOptions(of, item, asked, built);
   return { faults: options.faults, notChecked: [...notChecked, ...options.notChecked] };
@@ -501,6 +514,19 @@ function compareBoxes({ item, boxes, missing }: Boxes): Judged {
   };
 }
 
+// One fault for each list with no options that the section built, also for a question with no certain match.
+function emptyListFaults({ built, paired }: SectionPairs, unsure: readonly Unsure[]): Extract<Fault, { kind: "no-options" }>[] {
+  const ids = new Map([...paired.repeated.flatMap(({ item, built: all }) => all.map((one) => [one.name, item.id] as const)), ...[...paired.matches, ...paired.doubts].map(({ item, built: one }) => [one.name, item.id] as const)]);
+  return built.filter(({ field }) => isEmptyList(field)).map(({ name, text }) => {
+    const near = unsure.find((one) => one.item !== null && one.built.some((other) => other.name === name));
+    const isRow = near?.why === "unread-text";
+    return { kind: "no-options", itemId: ids.get(name) ?? (isRow ? null : (near?.item?.id ?? null)), name, text, given: isRow ? near!.item!.text : null };
+  });
+}
+
+// The lists with no options that the sections built.
+export const emptyListsOf = (build: SpecBuild): BuiltField[] => build.pages.flatMap((page) => page.sections).flatMap((state) => builtFields(build.set, state)).filter(({ field }) => isEmptyList(field));
+
 const NOTHING = { matches: [], faults: [], leftOut: [], unsure: [], notChecked: [] };
 
 function compareSection(pairs: SectionPairs, context: Context): SectionComparison {
@@ -508,7 +534,7 @@ function compareSection(pairs: SectionPairs, context: Context): SectionCompariso
   const { sectionId } = section;
   if (state === undefined) return { sectionId, state: "not-in-plan", ...NOTHING };
   if (state.state === "failed" || state.state === "not-run") return { sectionId, state: "no-result", ...NOTHING };
-  if (section.items.length === 0 && section.notRead.length > 0) return { sectionId, state: "not-read", ...NOTHING };
+  if (section.items.length === 0 && section.notRead.length > 0) return { sectionId, state: "not-read", ...NOTHING, faults: emptyListFaults(pairs, []) };
   const place = new Map(section.items.map(({ id }, index) => [id, index]));
   const matches = [...paired.matches].sort((a, b) => place.get(a.item.id)! - place.get(b.item.id)!);
   const judged = matches.flatMap((match) => {
@@ -517,14 +543,17 @@ function compareSection(pairs: SectionPairs, context: Context): SectionCompariso
   });
   judged.push(...pairs.several.map(compareBoxes));
   const lists = compareLists(pairs, context);
+  // The words of the specification are in this fault, so the options have no other fault and no doubt.
+  const empty = emptyListFaults(pairs, lists.unsure);
+  const isOther = (name: string) => !empty.some((fault) => fault.name === name);
   return {
     sectionId,
     state: "compared",
     matches: [...matches.map(({ item, built }) => ({ itemId: item.id, name: built.name })), ...pairs.several.flatMap(({ item, boxes }) => boxes.map(({ name }) => ({ itemId: item.id, name })))],
-    faults: [...lists.faults, ...judged.flatMap(({ faults }) => faults)],
+    faults: [...lists.faults, ...judged.flatMap(({ faults }) => faults).filter((fault) => fault.kind !== "options" || isOther(fault.name)), ...empty],
     leftOut: lists.leftOut,
     unsure: lists.unsure,
-    notChecked: judged.flatMap(({ notChecked }) => notChecked),
+    notChecked: judged.flatMap(({ notChecked }) => notChecked).filter(({ what, name }) => what !== "options" || isOther(name)),
   };
 }
 

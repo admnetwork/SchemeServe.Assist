@@ -66,7 +66,7 @@ export type FaultReason = { fault: string; reason: string };
 
 // The identity of a fault in all rounds. A question can have one fault of each kind.
 export function faultId(fault: Fault): string {
-  return `${fault.kind}:${fault.kind === "invented" ? fault.name : fault.itemId}`;
+  return `${fault.kind}:${fault.kind === "invented" || fault.kind === "no-options" ? fault.name : fault.itemId}`;
 }
 
 // The faults of a section that the model can correct. Code sets required itself, so such a fault does not go to the model.
@@ -302,7 +302,7 @@ type Missing = { items: ChecklistItem[]; answers: { item: ChecklistItem; option:
 function missingOf(faults: readonly Fault[], items: Permits["items"]): Missing {
   const answers = new Map<string, Missing["answers"][number]>();
   for (const fault of faults) {
-    const item = fault.kind === "invented" ? undefined : items.get(fault.itemId);
+    const item = fault.kind === "invented" || fault.kind === "no-options" ? undefined : items.get(fault.itemId);
     if (item === undefined || !needsBoxes(item)) continue;
     const options = fault.kind === "options" ? fault.missing : fault.kind === "type" || fault.kind === "missing" ? item.options! : [];
     for (const option of options) answers.set(JSON.stringify([item.id, optionKey(option)]), { item, option });
@@ -355,7 +355,7 @@ function permittedVersion(set: QuestionSet, version: NewVersion, faults: readonl
   // A list becomes the first tick box of its question, and the text then has the words of one answer.
   const isFirstBox = ofType?.kind === "type" && needsBoxes(items.get(ofType.itemId)!) && take(wanted.open, [asAnswer], version.text, version.controlType) !== undefined;
   const controlType = isRenamed || ofType !== undefined ? version.controlType : oldType;
-  const canList = isRenamed || open.some(({ kind }) => kind === "options") || !isSelect(oldType);
+  const canList = isRenamed || open.some(({ kind }) => kind === "options" || kind === "no-options") || !isSelect(oldType);
   const next: NewVersion = { name: version.name, text: isRenamed || isFirstBox ? version.text : (old.text ?? ""), controlType, options: !isSelect(controlType) ? [] : canList ? version.options : oldOptions };
   const values = (options: NewVersion["options"]) => JSON.stringify(options.map(({ value }) => value));
   const isSameType = (a: string, b: string) => (parseControlType(a) ?? a) === (parseControlType(b) ?? b);

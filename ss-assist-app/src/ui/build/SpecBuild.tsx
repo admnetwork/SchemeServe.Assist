@@ -63,6 +63,7 @@ export const SPEC_BUILD_TEXT = {
   tablesLead: "A suggestion comes from Assist, because the specification did not give the value. Change it in SchemeServe after the import if it is not correct.",
   specification: "from the specification",
   suggestion: "suggestion of Assist",
+  givenOptions: "(you gave these options)",
   addedOptions: "Options that a section added to a question of an earlier section or of the base question set",
   otherPages: "Items that are not on the page of the plan",
   notInBase: "Pages of the reference scheme that its bundle does not hold, so they are not in the base",
@@ -154,6 +155,11 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
     action();
     status.current?.focus();
   };
+  const addOptions = (...given: Parameters<typeof spec.addOptions>) => {
+    const notKept = spec.addOptions(...given);
+    if (notKept === null) status.current?.focus();
+    return notKept;
+  };
   const state = useMemo(
     () => (result === undefined ? undefined : handOver({ result, stopped: false, running: building, reading, schemeName: name, reference, fileKind: "specification" })),
     [result, building, reading, name, reference],
@@ -214,7 +220,7 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
       {build !== undefined && plan !== undefined && result !== undefined && state !== undefined && review !== undefined && (
         <>
           <SectionList spec={spec} conditions={review.conditions} sections={sections} off={off} onRunAgain={(id) => then(() => spec.runAgain(id))()} />
-          {spec.corrections !== undefined && <SpecCorrection corrections={spec.corrections} sections={sections} off={off} canCorrectAgain={spec.canCorrectAgain} onCorrectAgain={then(spec.correctAgain)} />}
+          {spec.corrections !== undefined && <SpecCorrection corrections={spec.corrections} sections={sections} off={off} canCorrectAgain={spec.canCorrectAgain} onCorrectAgain={then(spec.correctAgain)} onAddOptions={addOptions} />}
           {(spec.suggest !== undefined || spec.canSuggestAgain) && (
             <SpecSuggestions
               suggest={spec.suggest}
@@ -299,7 +305,8 @@ function statusText(spec: SpecBuildState, counts: Counts, reasons = 0): string {
   if (build === undefined) return plan !== undefined ? SPEC_BUILD_TEXT.planReady : planProblems.length > 0 ? SPEC_BUILD_TEXT.noUsablePlan : SPEC_BUILD_TEXT.noPlan;
   const open = (spec.suggest?.suggestions.length ?? 0) - acceptedOf(spec.suggest).length;
   const notRead = spec.suggest !== undefined && isLastRun(spec.suggest, build.set) ? sectionCount(failedParts(spec.suggest)) : 0;
-  return `${progressText(spec, counts)} ${reasons === 0 ? SPEC_BUILD_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}${open === 0 ? "" : ` ${SUGGEST_TEXT.count(open)}`}${notRead === 0 ? "" : ` ${SUGGEST_TEXT.notRead(notRead)}`}`;
+  const added = spec.optionsAdded === undefined ? "" : `${CORRECTION_TEXT.optionsAdded(spec.optionsAdded.question, spec.optionsAdded.count)} `;
+  return `${added}${progressText(spec, counts)} ${reasons === 0 ? SPEC_BUILD_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}${open === 0 ? "" : ` ${SUGGEST_TEXT.count(open)}`}${notRead === 0 ? "" : ` ${SUGGEST_TEXT.notRead(notRead)}`}`;
 }
 
 // How far the build is. The compare view shows it too (Task 17).
@@ -316,6 +323,7 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
   const { build, plan, leftOut, leaveOut, work, result } = spec;
   if (build === undefined || plan === undefined) return null;
   const byId = new Map(sections.map((section) => [section.id, section]));
+  const given = new Set(spec.corrections?.given.map(({ name }) => name));
   const running = work?.step === "section" ? work.sectionId : undefined;
   return (
     <section className="export-card" aria-labelledby={id}>
@@ -339,6 +347,7 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
                         section={section}
                         state={state}
                         set={build.set}
+                        withOptions={given}
                         openConditions={conditions.filter((record) => record.sectionId === state.sectionId && record.state === "not-built")}
                         running={running === state.sectionId}
                         off={off}
@@ -361,11 +370,12 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
   );
 }
 
-type RowProps = { section: SpecSection; state: SectionState; set: QuestionSet; openConditions: readonly ConditionRecord[]; running: boolean; off: boolean; given: string | undefined; onReason: (reason: string | undefined) => void; onRunAgain: () => void };
+type RowProps = { section: SpecSection; state: SectionState; set: QuestionSet; withOptions: ReadonlySet<string>; openConditions: readonly ConditionRecord[]; running: boolean; off: boolean; given: string | undefined; onReason: (reason: string | undefined) => void; onRunAgain: () => void };
 
+// withOptions has the names of the questions with options of the person.
 // given is the reason of the person for a section that the build leaves out. A built section keeps its result, so it has no
 // "Run again".
-function SectionRow({ section, state, set, openConditions, running, off, given, onReason, onRunAgain }: RowProps) {
+function SectionRow({ section, state, set, withOptions, openConditions, running, off, given, onReason, onRunAgain }: RowProps) {
   const reason = useRef<HTMLInputElement>(null);
   const setBack = useRef<HTMLButtonElement>(null);
   // The form and the button replace each other, so the focus goes to the one that comes.
@@ -406,7 +416,7 @@ function SectionRow({ section, state, set, openConditions, running, off, given, 
           {() => (
             <ul className="build-limits">
               {items.map((item, index) => (
-                <li key={index}>{itemText(item, set)}</li>
+                <li key={index}>{itemText(item, set, withOptions)}</li>
               ))}
             </ul>
           )}
@@ -460,22 +470,22 @@ function FailureText({ failure }: { failure: SectionFailure }) {
   );
 }
 
-function controlText({ text, formName, controlType, options }: Question | TableColumn): string {
+function controlText({ text, formName, controlType, options }: Question | TableColumn, isGiven = false): string {
   const answers = (options ?? []).map(({ value }) => value).join(", ");
-  return `"${text ?? ""}" (${formName ?? ""}, ${controlType ?? ""})${answers === "" ? "" : `, with the answers: ${answers}`}`;
+  return `"${text ?? ""}" (${formName ?? ""}, ${controlType ?? ""})${answers === "" ? "" : `, with the answers: ${answers}${isGiven ? ` ${SPEC_BUILD_TEXT.givenOptions}` : ""}`}`;
 }
 
 // One built item, with the values of the built set.
-function itemText(item: BuiltItem, set: QuestionSet): string {
+function itemText(item: BuiltItem, set: QuestionSet, withOptions: ReadonlySet<string>): string {
   const onPage = (pageId: string) => `on the page "${set.questionPages.find((page) => page.questionPageId === pageId)?.pageTitle ?? pageId}"`;
   if (item.kind === "page") return `New page "${set.questionPages.find((page) => page.questionPageId === item.pageId)?.pageTitle ?? item.pageId}"`;
   const question = set.questionPages.flatMap((page) => page.questions).find(({ formName }) => formName === item.formName);
   if (question === undefined) return item.formName;
   if (item.kind === "option") return `Option "${item.key}" of the question ${item.formName}`;
-  if (item.kind === "question") return `Question ${controlText(question)}, ${onPage(item.pageId)}`;
+  if (item.kind === "question") return `Question ${controlText(question, withOptions.has(item.formName))}, ${onPage(item.pageId)}`;
   if (item.kind === "table") return `Table ${controlText(question)}, ${onPage(item.pageId)}`;
   const column = question.columns.find(({ formName }) => formName === item.column);
-  return `Column of the table ${item.formName}: ${column === undefined ? item.column : controlText(column)}`;
+  return `Column of the table ${item.formName}: ${column === undefined ? item.column : controlText(column, withOptions.has(`${item.formName}_${item.column}`))}`;
 }
 
 function Review({ review: { tables, addedColumns, addedOptions, otherPages, emptyPages, conditions }, notes, sections }: { review: SpecReview; notes: readonly RuleNote[]; sections: readonly SpecSection[] }) {
