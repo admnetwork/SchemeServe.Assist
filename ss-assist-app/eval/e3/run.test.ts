@@ -818,6 +818,15 @@ describe("runCommand, the eval:e3 command offline", () => {
     expect(ai.calls).toEqual([]);
   });
 
+  // The wait of a submission is a reason for the size of a unit, and another run changes it.
+  it("refuses to start while another evaluation is active, before any call and any file", async () => {
+    const { ai, files, io } = harness(() => undefined);
+    const before = files.size;
+    await expect(runCommand(parseRunArgs(ARGS), "/out", { ...io, processes: () => "  77 node eval/run-personal.mjs --runs 3\n" })).rejects.toThrow("Another test run is active: another evaluation (process 77).");
+    expect(ai.calls).toEqual([]);
+    expect(files.size).toBe(before);
+  });
+
   it("uses the keys of the destinations that the scorer uses", () => {
     for (const run of plan.clef) {
       const item = items.find((entry) => entry.id === run.id)!;
