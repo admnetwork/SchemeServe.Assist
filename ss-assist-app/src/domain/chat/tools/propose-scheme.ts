@@ -58,9 +58,9 @@ function proposeBlocked(state: ChatState): string {
 type Args = { from?: string; fromMessage?: number; answersQuestion?: boolean };
 
 // What occurs to the changes after the first one (holdDecision and runDecision in ui/change-order.ts). The page drops them when the first one
-// cannot be written.
-const LATER_WAIT = "The page lists each change. Confirm writes only the current one, so never say that one Confirm writes all of them. The next change shows after the save of the current one passes, or at once when the current one needs no save. If the save fails, the later changes do not run.";
-const LATER_LOST = "The page lists each change. The later changes do not run after this one, so the person must ask for them again.";
+// cannot be written. The open change can be the last one, because the page goes past a change that needs no save.
+const LATER_WAIT = "If a change comes after this one, it shows after the save of this one passes, or at once when this one needs no save. If the save fails, it does not run. The page lists each change. Confirm writes only the current one, so never say that one Confirm writes all of them.";
+const LATER_LOST = "If a change comes after this one, it does not run, and the person must ask for it again. The page lists each change.";
 
 export const proposeScheme: ChatTool<Args> = {
   name: "propose_scheme_change",

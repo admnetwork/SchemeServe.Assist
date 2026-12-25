@@ -1,4 +1,4 @@
-import { NO_RULE_CONTROL } from "../../change/can-build";
+import { NO_RULE_CONTROL_SHORT } from "../../change/can-build";
 import { runRuleChecks, warningsOnRules, type RuleWarning } from "../../checks/rules/run-rule-checks";
 import { insurerLabel, scopeGroupText } from "../../rules/insurer-label";
 import { ALL_CONDITIONS, NO_DELETED_MARKER } from "../../rules/readings";
@@ -240,7 +240,7 @@ const RECORD_TYPE_NOTE = "A rule with the record type All runs for each record t
 // How to read the counts of the rules.
 export const COUNTS_NOTE = `${RECORD_TYPE_NOTE} rulesWithAction has the rules with each action, and recordType those of each record type. status also counts the rules that are off. A rule that is off does not run, so use on for what happens to a case. includedEndorsements has the different endorsements that these rules include, on or off, with the first and the last code.`;
 
-const TESTS_NOTE = "tests has the questions in the conditions of the own rules of the insurer that are on. values has each tested value with the count of these rules, and an operator only when it is not Equal_To. questionsNotShown and valuesNotShown count what is left out, and testsNotShown is true for an insurer with no list. otherConditions counts the rules with a condition that compares no answer by its name, such as a formula or a count of rows. Make no other count from these. Say that two insurers have the same rules only after compare_insurers.";
+const TESTS_NOTE = "tests has the questions in the conditions of the own rules of the insurer that are on. values has each tested value with the count of these rules, and an operator only when it is not Equal_To. questionsNotShown and valuesNotShown count what is left out, and testsNotShown is true for an insurer with no list. The held-back values of a question count as one in valuesNotShown. otherConditions counts the rules with a condition that compares no answer by its name, such as a formula or a count of rows. Make no other count from these. Say that two insurers have the same rules only after compare_insurers.";
 
 const INDEX_NOTE = [
   "counts is about each rule of the scheme, also the rules that are not on this page. Code counted them. Give a number or a range only from counts, and do not count the list yourself. For the number of rules with a condition, call search_scheme with the text of the condition: code counts them. counts.insurers also has each insurer of the scheme with no rule of its own. Name such an insurer when you describe the insurers.",
@@ -250,7 +250,7 @@ const INDEX_NOTE = [
   "The order is not the run order.",
   "The words leave out the reason of a Refer or a Decline. The list also leaves out the parameters, the place in the run order, and the warnings. Read one rule by its id for them.",
   NO_WORDS,
-  NO_RULE_CONTROL,
+  NO_RULE_CONTROL_SHORT,
 ].join(" ");
 
 const RULE_NOTE = [
@@ -261,7 +261,7 @@ const RULE_NOTE = [
   "A parameter with no value is not in the list.",
   NO_WORDS,
   WITHHELD_NOTE,
-  NO_RULE_CONTROL,
+  NO_RULE_CONTROL_SHORT,
   `The result leaves out ${Object.values(RULE_LEFT_OUT).join("; ")}.`,
 ].join(" ");
 

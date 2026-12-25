@@ -1,5 +1,5 @@
 import { checkCaseRequest, LIST_STATUSES, parseCaseRequest, type ListSchemeCasesRequest } from "../../case/case-request";
-import { NO_RULE_CONTROL } from "../../change/can-build";
+import { NO_RULE_CONTROL_SHORT } from "../../change/can-build";
 import { dateWords } from "../../case/date-words";
 import { CASE_DATE_TYPES, CASE_TYPES, type CaseDateType } from "../../case/statuses";
 import type { ParseIssue } from "../../question-set/parse";
@@ -94,7 +94,7 @@ export const showRules: ChatTool<FilterRequest> = {
           ...(read < total ? [`Assist could not read ${total - read} ${total - read === 1 ? "rule" : "rules"}, so the view does not show ${total - read === 1 ? "it" : "them"}.`] : []),
           ...(ownText ? [OWN_TEXT] : []),
           ...(total === 0 ? [NO_RULES] : []),
-          NO_RULE_CONTROL,
+          NO_RULE_CONTROL_SHORT,
         ].join(" "),
         data: { shown, total, filters, choices },
       }),
@@ -121,7 +121,7 @@ export const showRule: ChatTool<{ ruleId: number }> = {
   },
   blocked: needsSchemeView,
   run: onOpenScheme(NOT_OPENED, async ({ ruleId }, state, { views }) =>
-    shownResult(await views.showRules({ kind: "open-rule", ruleId }), () => ({ state: "done", text: openedText(state, `The page shows the rule ${ruleId} in the rules view. ${NO_RULE_CONTROL}`), line: `Opened rule ${ruleId} in the rules view` })),
+    shownResult(await views.showRules({ kind: "open-rule", ruleId }), () => ({ state: "done", text: openedText(state, `The page shows the rule ${ruleId} in the rules view. ${NO_RULE_CONTROL_SHORT}`), line: `Opened rule ${ruleId} in the rules view` })),
   ),
 };
 

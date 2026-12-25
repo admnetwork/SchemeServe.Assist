@@ -39,6 +39,10 @@ export const canBuildText = (): string => list(CAN.map(({ text }) => text), "or"
 // "a rule, an endorsement, or a lookup"
 export const cannotBuildText = (): string => list(PARTS_WITH_NO_CHANGE.map((part) => `${/^[aeiou]/.test(part) ? "an" : "a"} ${part}`), "or");
 
-// The rules view filters, compares, and tests rules, and writes nothing. Two other functions write rules after a Confirm: an import adds the rules
-// of a bundle to a new or an existing scheme, and a change of a system id writes the test values of the rules that test it (ui/rule-step.ts).
-export const NO_RULE_CONTROL = 'Assist cannot build or edit a rule, or switch a rule on or off, from words or in the rules view. The person does that in SchemeServe, outside Assist. Two other functions write rules. "Import a bundle" can add the rules of a bundle to a new or an existing scheme. A change of a system id updates the rules that test it.';
+// The rules view filters, compares, and tests rules, and writes nothing. The result of a tool has only this text.
+export const NO_RULE_CONTROL_SHORT = "Assist cannot build or edit a rule, or switch a rule on or off, from words or in the rules view. The person does that in SchemeServe, outside Assist.";
+
+// Two other functions write rules after a Confirm. An import adds the rules of a bundle to a new or an existing scheme. A change of a system id
+// writes the test values of conditions (ui/rule-step.ts). A reference in a rule parameter, such as QuestionName, blocks that change (ruleIssues in
+// ui/system-id-outside-issues.ts). The system text has all of this.
+export const NO_RULE_CONTROL = `${NO_RULE_CONTROL_SHORT} Two other functions write rules. "Import a bundle" can add the rules of a bundle to a new or an existing scheme. A change of a system id updates only the test values of rules that hold the old system id. A rule that names the question or the column in another part blocks the change, and the person must change that rule in SchemeServe first.`;
