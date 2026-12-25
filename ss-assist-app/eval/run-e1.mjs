@@ -33,7 +33,7 @@
 //                        applies. The effort is part of the input hash, so a run at another effort needs a new --out.
 //                        Each line records the effort, or null when the call sent none.
 //   --unit-questions <n>  E3 only. The most questions of a mapping unit, or none for no limit. The default is the size of the
-//                        product. The runs before 2026-12-24 have 40. Another size needs a new --out.
+//                        product. The runs to 2026-12-24 have 40. Another size needs a new --out.
 //   --clean yes          E3 only (slice 13 Task 44). The model gets a clean copy of each submission. Code puts the real values
 //                        back, and the scorer uses the same answer key. It needs --methods response_format:strict-on and a new
 //                        --out. e3-summary.json then has notRestored: the answers of each case that stay open.

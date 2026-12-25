@@ -3,7 +3,7 @@ type: Reference
 title: Model Results
 description: The measured results of each evaluation set run and of the chat and speech probes. Each record has the model, the method, the measures, the duration, and the choice for each task. No case or client data.
 tags: [model, evaluation, glm, results]
-timestamp: 2026-12-24T00:00:00Z
+timestamp: 2026-12-25T00:00:00Z
 ---
 
 # Model Results
@@ -46,6 +46,7 @@ timestamp: 2026-12-24T00:00:00Z
 - [E7, the whole chat set (slice 13 Task 18): 2026-12-24](#e7-the-whole-chat-set-slice-13-task-18-2026-12-24)
 - [E3 with a clean copy (slice 13 Task 44): 2026-12-24](#e3-with-a-clean-copy-slice-13-task-44-2026-12-24)
 - [Streaming removes the time limit: 2026-12-24](#streaming-removes-the-time-limit-2026-12-24)
+- [E3, the size of a unit and the effort: 2026-12-25](#e3-the-size-of-a-unit-and-the-effort-2026-12-25)
 
 ## How to read this page
 
@@ -633,7 +634,7 @@ The reasons:
 
 E3 must run with `--effort high` to match the act route. A run with no `--effort` measures the model default `max`.
 
-Note of 2026-12-24: Nic reversed this decision, because a streamed call does not have the time limit. The two tasks send no effort again. Now a run with no `--effort` matches the act route.
+Note of 2026-12-25: reason 1 does not hold now, because a streamed call does not have the time limit. The effort stays `high` for another reason: [the measure of 2026-12-25](#e3-the-size-of-a-unit-and-the-effort-2026-12-25), the decision of Nic is open.
 
 ## E3 runs 4 to 7, the silent drops: 2026-11-27 and 2026-11-28
 
@@ -1310,7 +1311,7 @@ The person can see a word that is there two times. A word that is gone has no si
 | Slice 3, one view action from a request in words | GLM 5.3 with `response_format` and `strict: true`. | E5: 44/48 fields in the first run, 50/52 with the prompt fix. Every reply valid, with the right kind. Nic accepted E5 on 2026-11-26. |
 | Slice 4, one case request from words | GLM 5.3 with `response_format` and `strict: true`. Clef is not called. | E6: 30/30 on the whole request, checked, and 12/12 on the status. Clef also gives 12/12 on the status, but GLM 5.3 gives the status in the same call. Nic chose this method. |
 | Slice 5, the option for a misfit or an implicit gate | Clef, with the threshold 0.80. | E3 run 2: 23/30 right, 12/12 gates. At 0.80, 17 preselected, 16 right. Clef-flash was worse on accuracy, and preselects fewer items at each threshold from 0.60. Nic chose 0.80 on 2026-11-27. |
-| Slice 5, extract facts and map a unit | GLM 5.3 with `response_format` and `strict: true`, at the default effort `max` since 2026-12-24. Before, at `high`. | E3 run 2: 7 of 24 units hit the time limit at the effort `max`. E3 high run 3: 301/322 destinations, 100% of the values right, 455/456 quotes, no time-out, p95 114 s. Derived against the cases of 2026-11-27: 305/326 and 8/8 gates. Nic chose `high` on 2026-11-27 (T9d). |
+| Slice 5, extract facts and map a unit | GLM 5.3 with `response_format` and `strict: true`, at the effort `high`, with at most 120 questions in a unit. | E3 run 2: 7 of 24 units hit the time limit at the effort `max`. E3 high run 3: 301/322 destinations, 100% of the values right, 455/456 quotes, no time-out, p95 114 s. Derived against the cases of 2026-11-27: 305/326 and 8/8 gates. Nic chose `high` on 2026-11-27 (T9d). [Measured again on 2026-12-25](#e3-the-size-of-a-unit-and-the-effort-2026-12-25), the decision of Nic is open. |
 | Slice 13, speech to text | Whisper large v3 turbo with `vad_filter`, `condition_on_previous_text` false, and parts of about 28 s. | The speech probe: silence gives an empty text, and the names of the scheme come back right. The dictation probe: shorter invented text in the worst talk. The clear talk did not run with parts of 28 s. |
 | Do not use | `tools` with GLM 5.3, strict on or off. | Strict off sends nested values as text, and in E6 lists and case ids as text. Strict on hangs to the time limit. |
 
@@ -1663,3 +1664,30 @@ All 135 calls ended normally. The differences are too small to show a real chang
 
 - The charge after a cancel. Assist cancels the stream, but the platform can bill more tokens than Assist saw.
 - A streamed act reply of more than 5 minutes through the two deployed Workers.
+
+## E3, the size of a unit and the effort: 2026-12-25
+
+These runs measure the two choices of the mapping that first came from the time limit. Each run has 9 synthetic submissions with 365 answers, on question set 175267. Each call streams, with `response_format` and `strict: true` on GLM 5.3.
+
+| Effort | Most questions in a unit | Runs | Values right, of 365 | Mean wait of a submission, an estimate | Cost of a run, all input at the full rate |
+|---|---|---|---|---|---|
+| `high` | 40 | 3 | 357, 358, 354 | 90, 101, 93 s | $1.55, $1.54, $1.53 |
+| `high` | 120 | 3 | 359, 360, 361 | 78, 105, 97 s | $1.25, $1.46, $1.43 |
+| `high` | No limit | 3 | 359, 357, 354 | 142, 145, 168 s | $1.24, $1.28, $1.43 |
+| `max` | 40 | 1 | 356 | 489 s | $5.86 |
+
+No call failed, no call got a 429, and no reply reached the output limit. In each run, the model missed no misfit, and it clarified 15 to 17 of the 18.
+
+**What this shows:**
+
+1. **120 questions in a unit.** The quality is as good as at 40, the wait is about the same, and the cost is lower. With no limit, the wait is about 1.5 times longer, because a submission has one unit and nothing runs at the same time. So `UNIT_MAX_QUESTIONS` is 120.
+2. **The effort `high`.** It gives the same quality as `max`, with about 5 times less waiting time and about 4 times less cost. So the two ingestion tasks run at `high` (measured 2026-12-25, the decision of Nic is open).
+3. **Streams work at `max`.** 16 of the 45 calls took more than 235 s, and the longest took 527 s. Each one ended normally. The longest wait of a submission was 755 s.
+
+**Limits of the test:**
+
+- The runs have one question set. A unit size that is best here can be wrong for a larger or a smaller set.
+- `max` has one run. The difference in quality between two runs at the same setting is up to 5 answers.
+- The wait is an estimate. Code works it out from the duration of each call, with the order and the parallel calls of the browser.
+
+The folders in `inputs/eval-runs/` are `2026-12-24-e3-stream-high-1` to `-3`, `2026-12-25-e3-high-120-1` to `-3`, `2026-12-25-e3-high-none-1` to `-3`, and `2026-12-25-e3-max-40-1`. Each one has its score in a folder with `-scored` at the end.

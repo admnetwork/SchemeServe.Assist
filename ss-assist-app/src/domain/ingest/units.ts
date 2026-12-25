@@ -7,18 +7,19 @@ import type { PageBehaviour, QuestionBehaviour, TriggerBehaviour } from "./set-b
 
 // The units of a map-submission job (slice 5 Tasks 9 and 9b, spec A6). Code slices the curated context into
 // units of whole pages. Each unit gets the whole submission, the facts of the extract-facts task with their ids, and
-// its own pages. It gives dispositions only for the facts that its pages take. A unit fits the model window with both
-// reserves free, and it can have a limit of questions. The coverage lists every page once, with its unit.
+// its own pages. It gives dispositions only for the facts that its pages take. A unit holds at most UNIT_MAX_QUESTIONS
+// questions, and it fits the model window with both reserves free. The coverage lists every page once, with its unit.
 // Nothing is cut silently: a submission or a page that does not fit gives a refusal, never a shorter text. A page is
 // never split and never dropped.
 
-// The most questions in one unit. No number is set: the 40 of 2026-11-27 came from the time limit of a call that does not
-// stream, and Nic reversed each choice from that limit on 2026-12-24. The window of the model still sets the units. A
-// number here must come from a measure (pnpm eval:e3 --unit-questions). The measure sets the size.
-// With no number, most jobs have one unit, so nothing runs at the same time, and a failed call loses each page. Smaller units
-// run at the same time, and a failed unit does not lose the other pages. A question is one entry of a page of the context: a column of
-// a multi-row question counts as one question. A page with more questions is a unit of its own.
-export const UNIT_MAX_QUESTIONS = Number.POSITIVE_INFINITY;
+// The most questions in one unit. The number comes from the E3 runs of 2026-12-25, with three runs of each size at the effort
+// high (docs/model-results.md). Of 365 answers, 120 questions gave 359 to 361 right, 40 gave 354 to 358, and no limit gave 354
+// to 359. The mean wait was 78 to 105 s at 120, 90 to 101 s at 40, and 142 to 168 s with no limit. A run at 120 cost 1.25 to
+// 1.46 USD, and a run at 40 cost 1.53 to 1.55 USD. The limit of this proof: it has one question set, so another set can give
+// another best number. Measure again with pnpm eval:e3 --unit-questions. Units run at the same time, and a failed unit does not
+// lose the other pages. A question is one entry of a page of the context: a column of a multi-row question counts as one
+// question. A page with more questions is a unit of its own.
+export const UNIT_MAX_QUESTIONS = 120;
 
 // The most unit calls in flight at one time, in the browser and in the E3 runner. A small value, so that a job of
 // many units stays at low load on the platform.

@@ -65,7 +65,7 @@ import { CHANGES_SCHEMA } from "../../domain/change/one-change-schema";
 import { parseChanges, type ChangeSystemId, type OneChange } from "../../domain/change/one-change";
 import type { Issue } from "../../domain/proposal";
 import { originAllowed, type AccessAllowed, type AccessEnv } from "../access";
-import { ModelError, ModelStopped, type ChatMessage, type Decider, type Model, type ModelErrorKind, type ModelReply, type ModelRequest } from "../model";
+import { ModelError, ModelStopped, type ChatMessage, type Decider, type Model, type ModelErrorKind, type ModelReply, type ModelRequest, type ReasoningEffort } from "../model";
 import type { RouteObserver } from "../usage/collector";
 import type { FileKind } from "../../domain/usage/event";
 import { ONE_CHANGE_OUTPUT_NAME, oneChangeMessages } from "../prompts/one-change";
@@ -645,6 +645,11 @@ function readSubmission(value: unknown): string | ActResult {
   return value;
 }
 
+// The reasoning effort of the extract-facts and map-submission tasks, measured 2026-12-25, for Nic to confirm. In E3, high
+// gives the same quality as the default max, with about 5 times less waiting time and about 4 times less cost
+// (docs/model-results.md). max has one run. Every other act task sends no effort. A body cannot set the effort.
+const MAPPING_EFFORT: ReasoningEffort = "high";
+
 // The extract-facts task. The body holds exactly task and submission. The model gets the submission alone.
 async function extractFacts(body: Record<string, unknown>, model: Model, observer?: RouteObserver): Promise<ActResult> {
   if (Object.keys(body).some((key) => key !== "task" && key !== "submission")) return bad("The extract-facts body can hold only task and submission.");
@@ -658,7 +663,8 @@ async function extractFacts(body: Record<string, unknown>, model: Model, observe
   const reply = await runModel(model, {
     task: "extract-facts",
     messages,
-    // Spec A5: response_format with strict on. No token cap and no effort, so the model default applies.
+    // Spec A5: response_format with strict on. No token cap. The effort is MAPPING_EFFORT.
+    effort: MAPPING_EFFORT,
     output: { method: "response_format", name: EXTRACT_FACTS_OUTPUT_NAME, schema: EXTRACTION_SCHEMA, strict: true },
   });
   if ("status" in reply) return reply;
@@ -717,7 +723,8 @@ async function mapSubmission(body: Record<string, unknown>, model: Model, observ
   const reply = await runModel(model, {
     task: "map-submission",
     messages,
-    // Spec A5: response_format with strict on. No token cap and no effort, so the model default applies.
+    // Spec A5: response_format with strict on. No token cap. The effort is MAPPING_EFFORT.
+    effort: MAPPING_EFFORT,
     // Task 9h: the schema lists the fact ids of the body in an enum, so the model cannot write another id.
     output: { method: "response_format", name: MAP_SUBMISSION_OUTPUT_NAME, schema: unitSchema(facts.map((fact) => fact.id)), strict: true },
   });

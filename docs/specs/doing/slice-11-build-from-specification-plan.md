@@ -946,8 +946,8 @@ Nic decided this on 2026-12-24. When the time limit was the only reason for a ch
 
 | Choice | Where | Question |
 |---|---|---|
-| Ingestion ran at the effort `high`. Reversed: the default of the model, `max` | `src/worker/routes/act.ts` | Does `max` give better results than `high`? Nic decides the effort. |
-| A mapping unit had at most 40 questions. Reversed: the window of the model sets the units | `UNIT_MAX_QUESTIONS` in `src/domain/ingest/units.ts` | Are larger units better? With no number, most jobs have one unit. |
+| Ingestion runs at the effort `high` | `MAPPING_EFFORT` in `src/worker/routes/act.ts` | [Measured 2026-12-25](../../model-results.md#e3-the-size-of-a-unit-and-the-effort-2026-12-25), the decision of Nic is open: `max` gives the same quality, with about 5 times more waiting time and about 4 times more cost. |
+| A mapping unit had at most 40 questions. Now it has at most 120 | `UNIT_MAX_QUESTIONS` in `src/domain/ingest/units.ts` | [Measured 2026-12-25](../../model-results.md#e3-the-size-of-a-unit-and-the-effort-2026-12-25) on one question set: 120 is as good as 40 at a lower cost, and faster than no limit. |
 | Long lists go to a separate step | `src/domain/ingest/long-lists.ts` | Is the split still right for quality and cost? |
 | A part of the search for personal data had 8,000 characters. Reversed: one part has the whole document | `PART_CHARS` in `src/domain/privacy/find.ts` | Does a larger part find more or fewer names? |
 | A made-up section had at most 20 answers. Reversed: a section has each answer of its page | `MAX_SECTION_ITEMS` in `src/domain/synthetic/submission-items.ts` | Does a larger section keep each answer? |

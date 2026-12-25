@@ -15,7 +15,7 @@
 //   https://developers.cloudflare.com/workers-ai/models/llama-4-scout-17b-16e-instruct/ (max_tokens, default 256).
 // - Send no reasoning_effort unless the request sets an effort. With no effort, the model default max applies.
 //   The eval Worker's /e3 route sets an effort (T9c, Nic, 2026-11-27). The act route sets high on the extract-facts and
-//   map-submission tasks only (T9d, Nic, 2026-11-27).
+//   map-submission tasks only (measured 2026-12-25, for Nic to confirm).
 //   GLM 5.3 accepts max, high, and low, with the default max. It maps the aliases none, minimal, medium, and xhigh
 //   to max, so the adapter does not accept them. Source, read on 2026-11-27:
 //   https://developers.cloudflare.com/workers-ai/models/glm-5.3/ (reasoning_effort), and the
@@ -91,8 +91,8 @@ export function isReasoningEffort(value: unknown): value is ReasoningEffort {
   return REASONING_EFFORTS.some((effort) => effort === value);
 }
 
-// effort is absent for every act task. The chat and the evaluations can set it. With no effort, the adapter sends no
-// reasoning_effort, and the model default max applies.
+// effort is high for the extract-facts and map-submission act tasks, and absent for every other act task. The chat and the
+// evaluations can set it. With no effort, the adapter sends no reasoning_effort, and the model default max applies.
 // model names a model in place of env.AI_MODEL. Only the read-page task sets it, for the vision model.
 // maxTokens is the room left in the window of a model whose default output limit is below its window. Only the
 // read-page task sets it. It is never a cap below what the model supports.

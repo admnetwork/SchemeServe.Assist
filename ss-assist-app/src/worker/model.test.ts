@@ -603,8 +603,8 @@ describe("workersAiModel observer", () => {
   ];
 
   // The request form of each generative act task (act.ts, prompts/build-plan.ts, prompts/build-page.ts,
-  // prompts/read-page.ts). Each task except echo and read-page sends response_format with strict on. No act
-  // task sets an effort. Two rows have the effort high, to prove that an observer changes nothing there also. read-page sends json_schema to the vision model with maxTokens.
+  // prompts/read-page.ts). Each task except echo and read-page sends response_format with strict on. extract-facts
+  // and map-submission add effort high. read-page sends json_schema to the vision model with maxTokens.
   // The route test of Task 9 sends each real act task through the Worker.
   const STRICT_FORMAT: ModelOutput = { method: "response_format", name: "one_change", schema: SCHEMA, strict: true };
   it.each<[string, ModelRequest]>([

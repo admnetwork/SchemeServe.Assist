@@ -97,7 +97,7 @@ Dropped from the experiment's stub, for the reasons it gives: plan config steps 
 
 ## Rules for GLM 5.3 calls
 
-1. Send no `max_completion_tokens`. Leave `reasoning_effort` at its default `max`, unless the evaluation shows that another effort gives the same quality in less time or at a lower cost. A call that streams has no known time limit, so time alone does not make a unit too large. The exception for `extract-facts` and `map-submission`, at `high` from 2026-11-27 (T9d), ended on 2026-12-24. Its cause was the time limit of a call that does not stream.
+1. Send no `max_completion_tokens`. Leave `reasoning_effort` at its default `max`, unless the evaluation shows that another effort gives the same quality in less time or at a lower cost. A call that streams has no known time limit, so time alone does not make a unit too large. The exception is `extract-facts` and `map-submission`: they run at `high` (measured 2026-12-25, for Nic to confirm). In E3, `high` gives the same quality as `max`, with about 5 times less waiting time and about 4 times less cost.
 2. Validate every reply with code. A reply that fails validation never shows as ready.
 3. Measure three output methods on each task: `tools` with `tool_choice: required`, `response_format`, and plain JSON that code parses. Keep the method with the highest valid rate.
 4. Use cached input for the fixed part of a prompt. Put that part first.
