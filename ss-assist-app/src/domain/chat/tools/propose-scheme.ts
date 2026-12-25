@@ -57,6 +57,11 @@ function proposeBlocked(state: ChatState): string {
 
 type Args = { from?: string; fromMessage?: number; answersQuestion?: boolean };
 
+// What occurs to the changes after the first one (holdDecision and runDecision in ui/change-order.ts). The page drops them when the first one
+// cannot be written.
+const LATER_WAIT = "The page lists each change. Confirm writes only the current one, so never say that one Confirm writes all of them. The next change shows after the save of the current one passes, or at once when the current one needs no save. If the save fails, the later changes do not run.";
+const LATER_LOST = "The page lists each change. The later changes do not run after this one, so the person must ask for them again.";
+
 export const proposeScheme: ChatTool<Args> = {
   name: "propose_scheme_change",
   class: "propose",
@@ -126,7 +131,7 @@ export const proposeScheme: ChatTool<Args> = {
       const notes = [
         `Proposal ${proposal} is open beside the chat, with ${counted(changes.length, "change")}. Nothing is written. Only the person's Confirm writes.`,
         `Compare changes with the request. Name each part of the request that the proposal does not have. Assist cannot build ${cannotBuildText()} from words.`,
-        ...(changes.length > 1 ? ["The proposal shows only the first change. Each change has its own Confirm. The next change shows after the person confirms the one before it and its save passes. Never say that one Confirm writes all of the changes."] : []),
+        ...(changes.length > 1 ? [blocked || !canConfirm ? LATER_LOST : LATER_WAIT] : []),
         ...(blocked ? ["The proposal has an issue that blocks Confirm. The page shows the issue, so ask the person to read it."] : []),
         ...(canConfirm ? [] : ["The proposal has no Confirm in this session."]),
         ...(draft === undefined ? [] : [`Proposal ${draft} is still in "This session". The person can select it there.`]),
