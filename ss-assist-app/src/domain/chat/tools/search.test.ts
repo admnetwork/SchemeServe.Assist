@@ -85,7 +85,7 @@ describe("search_scheme", () => {
     const none = rawRule(5015, [{ type: "Get Answer", values: { QuestionName: "RoofType" }, testValue: "Thatched" }], [], { enabled: false });
     expect((await find([roof(5011, false), two, none])).counts.offRuleIds).toEqual({ Refer: [5011, 5014], Decline: [5014], "no action": [5015] });
     expect(few.counts).not.toHaveProperty("offRuleIdsNotShown");
-    expect(few.note).toMatch(/offRuleIds has, for each action, .* that match and are off.*offRuleIdsNotShown.*Name the rules that are off only from this list/);
+    expect(few.note).toMatch(/offRuleIds has, for each action, .* that match and are off.*offRuleIdsNotShown.*A rule with two actions is in each of the two lists.*Name the rules that are off only from these lists/);
     expect((await find([roof(5010, true)])).counts.offRuleIds).toEqual({});
     const many = await find(Array.from({ length: 130 }, (_, n) => roof(6000 + n, n >= 60)), 2);
     expect(many.counts.offRuleIds).toEqual({ Refer: Array.from({ length: 50 }, (_, n) => 6000 + n) });

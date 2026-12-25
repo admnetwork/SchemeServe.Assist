@@ -226,7 +226,7 @@ describe("a conversation with Hide personal data", () => {
     await log().findByText("Made-up reply 2.");
     expect(searches(api)).toEqual([]);
     expect(log().getByRole("button", { name: "Refused a label that Assist does not know" })).toBeTruthy();
-    expect(messages(api, 1).at(-1)?.content).toMatch(/^The call was refused\. The arguments hold a text such as \[Example name 1\] that is not in the conversation\./);
+    expect(messages(api, 1).at(-1)?.content).toMatch(/^The call was refused\. The arguments hold a text such as \[Example name 1\] that Assist did not give\./);
   });
 
   it("does not turn a label that the person wrote into a real value", async () => {
@@ -361,6 +361,10 @@ describe("a change of the choice", () => {
     send("Next");
     await log().findByText("Made-up reply 4.");
     expect(texts(api)[3]).toContain("a@example.com");
+    // The history has the real values, so after a change to real data no request has a label.
+    expect(texts(api).map((text) => (JSON.parse(text) as { hasLabels: boolean }).hasLabels)).toEqual([true, true, true, false]);
+    expect(texts(api)[2]).toMatch(/\[Email \d+\]/);
+    expect(texts(api)[3]).not.toMatch(/\[Email \d+\]/);
   });
 });
 

@@ -169,6 +169,7 @@ describe("a conversation about a scheme", () => {
       today: localToday(),
       caseOpen: false,
       caseShared: false,
+      hasLabels: true,
       tools: ["find_scheme", "open_scheme", "read_open_scheme", "read_question_set", "search_scheme", "read_rules", "read_endorsements", "read_lookups", "read_ratings", "read_checks", "read_case", "read_case_answers", "read_submission", "read_submission_facts", "show_rules", "show_rule", "show_warnings", "compare_insurers", "show_insurer_change", "compare_schemes", "list_cases", "search_clients", "open_case", "open_panel", "test_rules", "compare_versions", "make_answer_sets", "propose_scheme_change", "report_problem", "give_feedback", "propose_status_change", "map_submission", "propose_quote"],
     });
     const last = messagesOf(chatCalls(api)[2]);

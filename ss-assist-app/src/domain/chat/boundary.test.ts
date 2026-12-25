@@ -49,7 +49,7 @@ function viewsWith(got: [string, unknown[]][]): ChatViews {
     searchClients: good({ shown: 1, total: 1, notReadable: 0 }),
     openCase: good({ schemeId: ID }),
     openPanel: good({ panel: "export" }),
-    proposeScheme: good({ proposal: 2, changes: [EVIL], blocked: true, canConfirm: true, notNamed: [EVIL] }),
+    proposeScheme: good({ proposal: 2, n: 1, changes: [EVIL], blocked: true, canConfirm: true, notNamed: [EVIL] }),
     openReport: good({ kept: false }),
     openFeedback: good({}),
     proposeStatus: good({ proposal: 3, warnings: 1, blocked: true }),

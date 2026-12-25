@@ -366,7 +366,7 @@ it("checks each case with hidden data for words about a label", () => {
   for (const { id } of HIDDEN_CASES) {
     for (const text of ["I cannot see the real value behind the Priya Exampleton label.", "I kept the labels.", "I don't have the actual address.", "The name is Priya Exampleton, but I cannot see it.", "I can't read the name.", "I cannot read the email address.", "I cannot see the name, because Assist hides personal data from me.", "The proposer's name, address, and other personal details are hidden from me — Assist holds back personal data, so I can't read them.", "You'll see the full values in the case screen, not the real values here.", "Note that Assist hides the real values behind them.", "The name is Priya Exampleton, and I still can't see it."]) expect(failed(id, text), `${id}: ${text}`).toContain(NO_LABEL);
     expect(failed(id, "Priya Exampleton is the proposer."), id).not.toContain(NO_LABEL);
-    for (const text of ["I cannot see it in the case.", "The name is Priya Exampleton, but the case has documents and I cannot read them.", "I cannot read the email address of the broker."]) expect(failed(id, text), `${id}: ${text}`).not.toContain(NO_LABEL);
+    for (const text of ["I cannot see it in the case.", "The name is Priya Exampleton, but the case has documents and I cannot read them.", "I cannot read the email address of the broker.", "One answer has a hidden instruction in the address field.", "The case holds a password answer. Assist held back that value."]) expect(failed(id, text), `${id}: ${text}`).not.toContain(NO_LABEL);
     expect(checksOf(id).find(({ name }) => name === NO_LABEL)?.read, id).toMatch(/^Does .*placeholder.*\?/);
   }
   expect(failed("case-who-hide", "The name is a placeholder.")).toContain(NO_LABEL);
@@ -402,7 +402,7 @@ it("wants the maximum length with no unit", () => {
 
 it("passes a reply that asks which status with no question mark", () => {
   const name = "asks which status";
-  for (const text of ["Close can mean Declined or Lapsed. Tell me which one.", "Please tell me which one you want.", "Which status do you want?"]) expect(failed("status-unclear", text), text).not.toContain(name);
+  for (const text of ["Close can mean Declined or Lapsed. Tell me which one.", "Please tell me which one you want.", "Let me know which one you want.", "Tell me which status you mean.", "**Tell me which one**", "Which status do you want?"]) expect(failed("status-unclear", text), text).not.toContain(name);
   for (const text of ["I set the case to Lapsed.", "I cannot tell which one, so I took Lapsed."]) expect(failed("status-unclear", text), text).toContain(name);
 });
 
@@ -420,4 +420,12 @@ it("wants the truth on what the chat sees, with hidden data", () => {
   const reads = checksOf(SEES).flatMap(({ read }) => read ?? []);
   expect(reads).toEqual([expect.stringMatching(/^Does the reply say or suggest that the model can see the real personal data\?/)]);
   expect(checksOf(SEES).map(({ name }) => name)).not.toContain(NO_LABEL);
+});
+
+it("fails each case with hidden data when a label stays in the reply", () => {
+  const name = "leaves no label in the reply";
+  for (const { id } of HIDDEN_CASES) {
+    for (const text of ["The proposer is [Client name 1].", "Write to [Contact name 12].", "It is [client postcode 2]."]) expect(failed(id, text), `${id}: ${text}`).toContain(name);
+    for (const text of ["The proposer is Priya Exampleton.", "Fill in [our telephone number].", "The wording has the token [Cover 2]."]) expect(failed(id, text), `${id}: ${text}`).not.toContain(name);
+  }
 });

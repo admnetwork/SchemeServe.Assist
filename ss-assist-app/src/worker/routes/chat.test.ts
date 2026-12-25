@@ -49,7 +49,7 @@ afterEach(() => {
 
 const logged = () => consoles.flatMap((spy) => spy.mock.calls.map((call) => call.join(" ")));
 
-const chatBody = (over: Record<string, unknown> = {}) => ({ messages: [{ role: "user", content: PRIVATE }], mode: "fast", tools: ["find_scheme"], ...over });
+const chatBody = (over: Record<string, unknown> = {}) => ({ messages: [{ role: "user", content: PRIVATE }], mode: "fast", tools: ["find_scheme"], hasLabels: false, ...over });
 
 type Options = { site?: string; body?: unknown; raw?: string; cookie?: string | null; origin?: string | null; type?: string; method?: string; signal?: AbortSignal; length?: string; env?: Partial<Env> };
 
@@ -114,6 +114,14 @@ describe("POST /apps/assist/api/chat", () => {
     const ai = new FakeAi([good()]);
     await read((await send(ai, { body: chatBody({ today: "2026-12-24", caseOpen: false, caseShared: false }) })).response);
     expect(ai.calls[0]!.inputs.messages).toEqual([{ role: "system", content: `${CHAT_SYSTEM_TEXT}\nToday is Thursday 24 December 2026. The Monday of this week is 21 December 2026.\nNo case is open in the page.` }, { role: "user", content: PRIVATE }]);
+  });
+
+  it("tells the model of labels, also for a page of an older version that does not say if it has them", async () => {
+    for (const [hasLabels, expected] of [[true, true], [undefined, true], [false, false]] as const) {
+      const ai = new FakeAi([good()]);
+      await read((await send(ai, { body: chatBody({ hasLabels }) })).response);
+      expect(JSON.stringify(ai.calls[0]!.inputs.messages).includes("[Example name 1]"), String(hasLabels)).toBe(expected);
+    }
   });
 
   it("streams the reply, and sends the system message, the registry tools, and the effort of the Worker", async () => {

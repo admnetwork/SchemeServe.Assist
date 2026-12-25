@@ -31,14 +31,14 @@ describe("outgoingText", () => {
     const text = outgoingText(BODY, { data: "hide", labels: labels() });
     expect(text).not.toMatch(/priya|exampleton|7946/i);
     const body = JSON.parse(text) as { messages: { content: string; calls?: { arguments: string }[] }[] };
-    expect(readChatRequest(body)).toMatchObject({ ok: true });
+    expect(readChatRequest(body)).toMatchObject({ ok: true, request: { hasLabels: true } });
     expect(body.messages[0].content).toBe("Find [Client name 1]'s scheme");
     expect(JSON.parse(body.messages[1].calls?.[0].arguments ?? "")).toEqual({ text: '[Client first name 1] "P" [Client last name 1]' });
     expect(JSON.parse(body.messages[2].content.split("\n")[4])).toEqual({ name: "[Client last name 1]'s cargo", tel: "[Client phone 1]" });
   });
 
   it("sends the text as it is with real data", () => {
-    expect(JSON.parse(outgoingText(BODY, { data: "real" }))).toEqual(BODY);
+    expect(JSON.parse(outgoingText(BODY, { data: "real" }))).toEqual({ ...BODY, hasLabels: false });
   });
 
   it("gives the same text again, and hides the old messages again after code knows a new value", () => {

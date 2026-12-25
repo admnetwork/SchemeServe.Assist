@@ -673,7 +673,17 @@ describe("a proposal with more than one change", () => {
     await send("Make RoofType optional, and change its text to: Which roof?");
     await proposal(2);
     expect(panel().getByRole("list", { name: "Your words for this change" })).toBeTruthy();
-    expect(resultOf(api, "c1")).toContain("2 changes");
+    expect(noteOf(resultOf(api, "c1"))).toContain("Proposal 2 is for change 1 of a request with 2 changes.");
+  });
+
+  it("tells the model the number of the open change when the first one needs no save", async () => {
+    const api = server([propose("c1")], { [ACT_URL]: () => edit({ ...OPTIONAL_TEXT, value: "What is the new roof made of?" }, OPTIONAL_TEXT) });
+    await start(api);
+    await openScheme();
+    await send("Keep the text of RoofType, and change its text to: Which roof?");
+    await proposal(3);
+    expect(noteOf(resultOf(api, "c1"))).toContain("Proposal 3 is for change 2 of a request with 2 changes.");
+    expect(noteOf(resultOf(api, "c1"))).not.toMatch(/comes after this one|shows after the save/);
   });
 });
 
