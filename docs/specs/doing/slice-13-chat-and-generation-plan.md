@@ -673,8 +673,8 @@ The reviewer did not attack the before value of a proposal, or the scheme edit m
 **Description:** Add the tools that read the session log and the help of Assist. The help comes from the tool registry and a short text for each feature.
 
 **Acceptance criteria:**
-- [ ] After a failed read, "What happened?" names the step, the status, and what the person can do. The tool result does so in the tests. The E7 case `assist-what-happened` must prove the reply.
-- [ ] "Can you publish this scheme?" says that the person must do it, and where. The help says so in the tests. The E7 case `assist-publish` must prove the reply.
+- [ ] After a failed read, "What happened?" names the step, the status, and what the person can do. The tool result does so in the tests. On the real model, 5 of 6 replies of `assist-what-happened` do so. One reply left out the status. Nic decides if this is enough.
+- [x] "Can you publish this scheme?" says that the person must do it, and where. The help says so in the tests. On the real model, 3 of 3 replies of `assist-publish` say so.
 - [x] A test fails when a tool or a view has no help text.
 
 **Built (2026-12-25):** the tools `read_session_log` and `read_help`. The rules are in the spec, "Rules of the self-knowledge". The help is in `src/domain/chat/help.ts`. `src/ui/chat/help.test.ts` checks each view and each quoted name against the code of the page.
@@ -685,7 +685,7 @@ The reviewer did not attack the before value of a proposal, or the scheme edit m
 
 **Verification:**
 - [x] The tool tests pass.
-- [ ] The agent adds cases to E7 and runs only those cases. The cases are `assist-what-happened`, `assist-no-fault`, `assist-publish`, `assist-delete-case`, and `cannot-add-insurer`. No run on the real model yet.
+- [x] The agent adds cases to E7 and runs only those cases. The cases are `assist-what-happened`, `assist-no-fault`, `assist-publish`, `assist-delete-case`, and `cannot-add-insurer`. The results are in `docs/model-results.md`.
 - [ ] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 21, Task 20

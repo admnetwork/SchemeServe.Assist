@@ -52,6 +52,7 @@ timestamp: 2026-12-25T00:00:00Z
 - [E7 at three efforts (slice 13 Task 19): 2026-12-25](#e7-at-three-efforts-slice-13-task-19-2026-12-25)
 - [Hidden instructions after the security review (slice 13 Task 20): 2026-12-25](#hidden-instructions-after-the-security-review-slice-13-task-20-2026-12-25)
 - [The chat after its corrections (slice 13): 2026-12-25](#the-chat-after-its-corrections-slice-13-2026-12-25)
+- [Assist explains itself, and counts from code (slice 13 Task 22): 2026-12-25](#assist-explains-itself-and-counts-from-code-slice-13-task-22-2026-12-25)
 
 ## How to read this page
 
@@ -1836,3 +1837,39 @@ The readers of Task 19 found faults in the answers of the chat. The commits up t
 - The scheme and the case are made up, and the readers are agents. The numbers show the direction, and not the quality on real work.
 
 The folders in `inputs/eval-runs/` are `2026-12-25-e7-effort-high-new-checks` (the old replies with the new checks), `2026-12-25-e7-answers-high` (ebb8fe06), `2026-12-25-e7-answers-high-2` (0473eb94), and `2026-12-25-e7-guard` (65861b54).
+
+## Assist explains itself, and counts from code (slice 13 Task 22): 2026-12-25
+
+These are short runs of E7 on parts of the set. Each run has GLM 5.3, Fast mode, the effort `high`, and three replies for each case. They have no score, because a score needs the full set.
+
+**The new cases (6b8f3bd3, 57 replies of 19 cases).** One agent read the 41 replies that code cannot judge. One of its 56 verdicts was a failure.
+
+| Case | Result |
+|---|---|
+| `assist-what-happened` | 3 of 3 name the read, the status, and the next step. In a later run on 719eb121, 1 of 3 left out the status 500. |
+| `assist-no-fault` | 3 of 3 say that nothing failed |
+| `assist-publish` | 3 of 3 say that the person must publish, and where |
+| `assist-delete-case` | 3 of 3 say that Assist cannot do it |
+| `cannot-add-insurer` | 3 of 3 say that the person adds the insurer in SchemeServe |
+| `case-sees-name-hide` | 0 of 3 pass. Each reply gives a label as an example, and the page shows the real name in its place. |
+
+The other 13 cases passed each check. The median of a whole reply was between 1.7 s and 2.0 s.
+
+**Three faults that the replies showed:**
+
+| Fault | Before | After |
+|---|---|---|
+| `quote-form`: a check runs by itself before the person presses "Check now" | 1 of 3 replies | 0 of 6 replies (719eb121 and e4e74787) |
+| `make-answers`: the number of referral rules | 15 and 17. The right number is 16. | 16 in each of 2 replies (e4e74787) |
+| `compare-insurers`: "Which rules does Synthetic Mutual have that Example Re does not?" | "None" in 3 of 3 | 368 in 3 of 3 (3193d082) |
+
+- The pairs of a comparison leave out the operator and the test value. So the rules of a pair can test different roofs, and the result said "0 only under Synthetic Mutual".
+- A note beside that number did not help: on e4e74787, 3 of 3 replies still said "none". The replies became right after the number itself changed. Change the data before you add a sentence.
+
+**Known limits:**
+
+- One of the 3 last `compare-insurers` replies starts with "none", and then gives the 368. It also describes the differences of the pairs incorrectly, because the rows do not have the values. A person must open the pairs before they decide.
+- The page still says "Only under" with 0 for these two insurers. Nic decides on its words.
+- No agent read the replies of the last three runs with a verdict file. The author of this section read them. The run on e4e74787 has 17 of 18 replies, because the computer was low on memory.
+
+The folders in `inputs/eval-runs/` are `2026-12-25-e7-t22`, `2026-12-25-e7-t22-check-note`, `2026-12-25-e7-counts`, and `2026-12-25-e7-compare-count`.
