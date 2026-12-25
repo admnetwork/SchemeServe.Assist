@@ -279,7 +279,7 @@ describe("images and short lists", () => {
     await open(api);
     paste(`${names.join("\n")}\nList no other names.\n${"Made up words.\n".repeat(1200)}Zed Quillby`);
     press("Send the original text and find");
-    expect(await panel().findByText(/^The model listed nothing in lines \d{3} to \d{3,4}.* and lines \d+ to 1210\.$/)).toBeTruthy();
+    expect(await panel().findByText(/^The model listed nothing in lines \d{3} to 1210\.$/)).toBeTruthy();
     expect(acts(api)).toHaveLength(1);
   });
 

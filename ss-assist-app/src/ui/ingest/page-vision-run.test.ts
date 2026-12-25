@@ -279,6 +279,32 @@ describe("readUnreadPages", () => {
     expect(statuses(result!.reads)).toEqual(expected);
   });
 
+  it.each<[string, () => Promise<void>]>([
+    ["never ends", () => new Promise(() => undefined)],
+    ["fails late", () => new Promise((_resolve, reject) => setTimeout(() => reject(new Error("synthetic")), 20))],
+  ])("goes on after a skip when the close of the PDF %s", async (_name, close) => {
+    const skip = new AbortController();
+    const { promise } = run({ pdf: { read: () => new Promise(() => undefined), close }, skip: skip.signal });
+    setTimeout(() => skip.abort(), 10);
+    expect(statuses((await promise)!.reads)).toEqual(PAGES.map(({ page }) => [page, "not-read", "skipped"]));
+    // A late failure that nobody handles fails the test run.
+    await new Promise((done) => setTimeout(done, 40));
+  });
+
+  it("closes a PDF that opens after the skip, and handles a failure of that close", async () => {
+    const skip = new AbortController();
+    const opening = deferred<PageImages>();
+    const close = vi.fn(async () => {
+      throw new Error("synthetic");
+    });
+    const promise = readUnreadPages({ send: fakeFetch(() => json(500, {})).fetch, submission: submission(), open: () => opening.promise, signal: new AbortController().signal, skip: skip.signal, current: () => true, onProgress: () => {} });
+    skip.abort();
+    expect(statuses((await promise)!.reads)).toEqual(PAGES.map(({ page }) => [page, "not-read", "skipped"]));
+    opening.resolve({ read: async () => null, close });
+    await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+    await new Promise((done) => setTimeout(done, 20));
+  });
+
   it("goes on when the image of a page never comes", async () => {
     const skip = new AbortController();
     const hanging: PageImages = { read: () => new Promise(() => undefined), close: async () => undefined };

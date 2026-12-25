@@ -45,9 +45,13 @@ describe("costsOf", () => {
 
   it("counts each reply that reached the output limit, and gives null when no call says it", () => {
     const whole = { model: GLM, promptTokens: 9, completionTokens: 4 };
-    expect(costsOf([{ ...whole, atLimit: true }, { ...whole, atLimit: false }, whole]).repliesAtLimit).toBe(1);
-    expect(costsOf([{ ...whole, atLimit: false }]).repliesAtLimit).toBe(0);
-    expect(costsOf([whole]).repliesAtLimit).toBeNull();
+    const mixed = costsOf([{ ...whole, atLimit: true }, { ...whole, atLimit: false }, whole]);
+    expect(mixed).toMatchObject({ repliesAtLimit: 1, callsWithNoLimitMark: 1 });
+    expect(costText({ ...mixed, waitSeconds: 7 })).toMatch(/, 1 replies at the output limit \(1 calls do not say it\)$/);
+    // A 0 with a call that has no mark is not a complete 0.
+    expect(costText({ ...costsOf([{ ...whole, atLimit: false }, whole, whole]), waitSeconds: 7 })).toMatch(/, 0 replies at the output limit \(2 calls do not say it\)$/);
+    expect(costsOf([{ ...whole, atLimit: false }])).toMatchObject({ repliesAtLimit: 0, callsWithNoLimitMark: 0 });
+    expect(costsOf([whole])).toMatchObject({ repliesAtLimit: null, callsWithNoLimitMark: 1 });
     expect(costText({ ...costsOf([{ ...whole, atLimit: true }]), waitSeconds: 7 })).toMatch(/, 1 replies at the output limit$/);
   });
 });

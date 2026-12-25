@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { documentParts, findPersonal, imageCount, isListWhole, isShortList, OVERLAP_CHARS, parsePersonalItems, partsCover, STRETCH_CHARS, stretchesOf, type ModelItem } from "./find";
+import { documentParts, findPersonal, imageCount, isListWhole, isShortList, OVERLAP_CHARS, parsePersonalItems, partsCover, lineRanges, STRETCH_CHARS, stretchesOf, type ModelItem } from "./find";
 
 // The personal data of a document (slice 13 Task 42). Each value is made up.
 
@@ -183,11 +183,33 @@ describe("stretchesOf", () => {
     expect(listed([{ kind: "Person", quote: "Nobody Here" }])).toBe(0);
   });
 
+  it("joins a short last stretch to the one before it, and keeps a document that is short as a whole", () => {
+    const linesFor = (characters: number) => "Made up words.\n".repeat(Math.ceil(characters / 15));
+    const all = (doc: string) => stretchesOf(doc, documentParts(doc), []);
+    // About 300 new characters after the first stretch, and then about 2,000.
+    expect(all(linesFor(8300)).map(({ fromLine, toLine }) => [fromLine, toLine])).toEqual([[1, 554]]);
+    expect(all(linesFor(8300))[0]!.characters).toBe(linesFor(8300).length);
+    expect(all(linesFor(10_000))).toHaveLength(2);
+    expect(all("Jane Testley")).toEqual([{ fromLine: 1, toLine: 1, characters: 12, listed: 0 }]);
+    // A value in the joined end counts in the joined stretch.
+    const named = `${linesFor(8300)}Zed Quillby`;
+    expect(stretchesOf(named, documentParts(named), findPersonal(named, [{ kind: "Person", quote: "Zed Quillby" }]).listed).map(({ listed }) => listed)).toEqual([1]);
+  });
+
   it("starts again at each part, with the lines of the document", () => {
     const parts = documentParts(text, 12_000);
     const stretches = stretchesOf(text, parts, []);
     expect(stretches.filter(({ fromLine }) => parts.some((part) => part.fromLine === fromLine)).length).toBeGreaterThanOrEqual(parts.length);
     expect(stretches.at(-1)!.toLine).toBe(parts.at(-1)!.toLine);
+  });
+});
+
+describe("lineRanges", () => {
+  it("joins the ranges that touch or overlap, and keeps a gap", () => {
+    const ranges = [[1, 10], [8, 20], [21, 30], [32, 40]].map(([fromLine, toLine]) => ({ fromLine: fromLine!, toLine: toLine! }));
+    expect(lineRanges(ranges)).toEqual([{ fromLine: 1, toLine: 30 }, { fromLine: 32, toLine: 40 }]);
+    expect(lineRanges([{ fromLine: 1, toLine: 9 }, { fromLine: 2, toLine: 3 }])).toEqual([{ fromLine: 1, toLine: 9 }]);
+    expect(lineRanges([])).toEqual([]);
   });
 });
 
