@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { claimsProposal, noProposalResult } from "./proposal-claim";
+import { claimsOpened, claimsProposal, noProposalResult, nothingOpenedResult, OPENERS } from "./proposal-claim";
 
 // The first sentence and the offers are replies of the model in the E1 run of 2026-12-24.
 describe("a reply that says that a proposal is open", () => {
@@ -41,5 +41,53 @@ describe("a reply that says that a proposal is open", () => {
 
   it("gets the truth, and no text of the reply", () => {
     expect(noProposalResult({ environment: "dev" })).toContain("No proposal is open");
+  });
+});
+
+// The first sentence is a reply of the model in an E7 run of 2026-12-25, with no call of a tool.
+describe("a reply that says that the chat opened a form or a view", () => {
+  const user = { role: "user", content: "I want a new quote." } as const;
+  const after = (name: string) => [user, { role: "assistant", content: "", calls: [{ id: "c1", name, arguments: "{}" }] } as const, { role: "tool", callId: "c1", content: "Made-up result." } as const, { role: "assistant", content: "There." } as const, user];
+
+  it.each([
+    "I've opened the quote form for new business on this scheme for you.",
+    "I\u2019ve just opened the rules view.",
+    "Done. I opened a comparison of the two insurers beside the chat.",
+    "I have opened the rule test on this case.",
+    "I've now opened the list of cases.",
+    "I've opened case 620001.",
+    "I've opened the scheme for you.",
+    "I've opened the warnings of the rules.",
+  ])("is a claim: %s", (text) => {
+    expect(claimsOpened(text, [user])).toBe(true);
+    // The page tells the model of the open scheme with a call that opens nothing.
+    expect(claimsOpened(text, after("read_open_scheme"))).toBe(true);
+  });
+
+  it.each([
+    "I can open the quote form for you.",
+    "Shall I open the quote form?",
+    "I haven't opened the quote form yet.",
+    "I have not opened a view.",
+    "If I opened the rules view, you would see it.",
+    "The rules view is open beside the chat.",
+    "The person opened the form.",
+    "Once I've opened the form, give the answers.",
+    "We have opened the claim form for you.",
+    'The reason says "I opened the form twice".',
+    "I opened the subject with the roof, because it is the main point.",
+    "I've opened the discussion, so say what you want in the form.",
+  ])("is no claim: %s", (text) => expect(claimsOpened(text, [user])).toBe(false));
+
+  it("is true after a call of any tool that opens something, in this turn or before", () => {
+    for (const name of OPENERS) expect(claimsOpened("I've opened the quote form.", after(name)), name).toBe(false);
+    expect(OPENERS).toEqual(expect.arrayContaining(["propose_quote", "show_rules", "show_rule", "show_warnings", "show_insurer_change", "compare_insurers", "compare_schemes", "compare_versions", "list_cases", "open_case", "open_scheme", "open_panel", "test_rules"]));
+    expect(OPENERS.filter((name) => /^(?:read|find|search_scheme)/.test(name))).toEqual([]);
+  });
+
+  it("gets the truth, with the tools that open something", () => {
+    const text = nothingOpenedResult({ environment: "dev" });
+    expect(text).toContain("Nothing opened, because you called no tool that opens something.");
+    for (const name of OPENERS) expect(text).toContain(name);
   });
 });

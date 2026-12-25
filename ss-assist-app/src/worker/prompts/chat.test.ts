@@ -56,7 +56,7 @@ it("tells the model of labels only when the request has them, after the fixed te
   expect(lines[0]).toContain("Each other text in square brackets is a token of SchemeServe or a place to fill in. You can speak of it.");
   // The prompt gives no text that code takes for a label.
   expect(lines[0]).not.toMatch(/\[|endorsement/);
-  expect(lines[0]).toMatch(/Make no remark on labels, brackets, or hidden data on your own initiative\. If the person asks what you can see, tell the truth\. With "Hide personal data", you get labels in place of the personal data that Assist finds, and the page puts the real values back\.$/);
+  expect(lines[0]).toMatch(/Make no remark on labels, brackets, or hidden data on your own initiative\. If the person asks what you can see, tell the truth\. With "Hide personal data", you get labels in place of the personal data that Assist finds, and the page puts the real values back\. In that answer, write no label as an example\.$/);
   for (const facts of [{}, { hasLabels: false }]) expect(chatSystemText("2026-12-24", facts)).not.toMatch(/Client name|labels|hidden data/);
 });
 

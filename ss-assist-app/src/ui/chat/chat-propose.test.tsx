@@ -582,6 +582,32 @@ describe("a reply that names a proposal that does not exist", () => {
   });
 });
 
+describe("a reply that names a view that did not open", () => {
+  const CLAIM = "I've opened the rules view for you.";
+  const NONE = "The chat opened no form or view for this message.";
+  const calls = (api: FakeFetch) => api.calls.filter(({ url }) => url === CHAT_URL).length;
+
+  it("lets the model go on one time, and shows a line of Assist when it says it again", async () => {
+    const api = server([[say(CLAIM), done()], [say(CLAIM), done()]]);
+    await start(api);
+    await openScheme();
+    await send("Show me the rules.");
+    expect(calls(api)).toBe(2);
+    expect(messages(api).at(-1)?.content).toContain("Nothing opened, because you called no tool that opens something.");
+    expect(log().textContent).toContain(NONE);
+  });
+
+  it("leaves a true claim as it is, also in a later turn", async () => {
+    const api = server([ask("c1", "show_rules"), [say(CLAIM), done()], [say(CLAIM), done()]]);
+    await start(api);
+    await openScheme();
+    await send("Show me the rules.");
+    await send("What did you do?");
+    expect(calls(api)).toBe(3);
+    expect(log().textContent).not.toContain(NONE);
+  });
+});
+
 describe("the state of the proposals of the conversation", () => {
   // The data of the last result that names the open scheme.
   const states = (api: FakeFetch) => messages(api).filter(({ role, content }) => role === "tool" && content.includes('"proposals"')).at(-1)?.content;

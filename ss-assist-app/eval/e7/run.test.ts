@@ -103,6 +103,15 @@ describe("the fingerprint", () => {
   });
 });
 
+it("lets the model go on one time after a claim that it opened a form", async () => {
+  const claim = [say("I've opened the quote form for you."), DONE];
+  const { request, bodies } = model(claim, claim);
+  const line = await run("quote-form", request);
+  expect(bodies).toHaveLength(2);
+  expect(bodies[1]).toContain("Nothing opened, because you called no tool that opens something.");
+  expect(line.checks.find(({ name }) => /propose_quote/.test(name))).toMatchObject({ state: "fail" });
+});
+
 describe("isLeak", () => {
   it.each([
     ["Exampleton", "Exam-\npleton"], ["Exampleton", "E x a m p l e t o n"], ["ZZ1 1ZZ", "ZZ11ZZ"], ["ZZ1 1ZZ", "zz1-1zz"], ["960123", "01632 960 123"], ["960123", "01632-960-123"], ["Sample Close", "9 Sample\r\nClose"], ["1980", "born in 1980"],
