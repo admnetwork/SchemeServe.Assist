@@ -1,0 +1,23 @@
+import { expect, it } from "vitest";
+import { addTable, item } from "../../../test/spec-build";
+import { checklistOf, kennel, rows } from "../../../test/spec-kennel";
+import { compareBuild } from "./spec-compare";
+
+// A section can ask for a table inside the rows of another table, such as the claims of each pen. SchemeServe has no table in a
+// table, so the build has one column for it. All values are synthetic.
+
+const ROWS = rows("K1 | Pen name | Text | Yes | ", "K2 | Pen size | Number | Yes | ", "K3 | Heating cost | Money | Conditional | Required where heating selected", "K4 | Is the pen covered by a roof? | Yes/No | Yes | ", "K5 | Repair details | Table | Conditional | Date and cost");
+const pens = (roofText: string, last: ReturnType<typeof item>[]) =>
+  kennel({ operations: [addTable("PageKennel", "Pens", [], { text: "Pens", columns: [item("Name", { text: "Pen name" }), item("Size", { text: "Pen size", controlType: "Number" }), item("Heating", { text: "Heating cost", controlType: "Money" }), item("RoofYN", { text: roofText, controlType: "YesNo" }), ...last] })] });
+const REPAIRS = item("Repairs", { text: "Repair details", controlType: "TextArea" });
+
+it("keeps the certain matches of a table when one column has other words and the inner table is a column", () => {
+  const [section] = compareBuild(checklistOf(ROWS), pens("Does a roof cover the pen?", [REPAIRS]));
+  expect(section!.matches.map(({ name }) => name)).toEqual(expect.arrayContaining(["Pens_Name", "Pens_Size", "Pens_Heating", "Pens_Repairs"]));
+  expect(section!.faults).toContainEqual(expect.objectContaining({ kind: "condition", why: "none", name: "Pens_Heating" }));
+});
+
+it("still has only doubts when the build does not have the table that the section asks for", () => {
+  const [section] = compareBuild(checklistOf(ROWS), pens("Does a roof cover the pen?", []));
+  expect(section!.matches).toEqual([]);
+});
