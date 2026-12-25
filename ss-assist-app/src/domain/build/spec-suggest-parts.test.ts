@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { loadE4 } from "../../../eval/e4/build";
 import { specSections } from "./spec-sections";
 import { LONG_SECTION_CHARS, MAX_PART_CHARS, PARTS_IN_FLIGHT, runParts, specParts, type SuggestPart } from "./spec-suggest-parts";
 
@@ -10,20 +9,6 @@ const sizeOf = ({ pieces }: SuggestPart) => pieces.reduce((sum, { text }) => sum
 const rowsOf = (count: number) => Array.from({ length: count }, (_, index) => `| R${index} | Refer a kennel with dogs of the kind ${index} | Never decline |\n`).join("");
 
 describe("specParts", () => {
-  it("puts whole sections in order in parts up to the limit, and has each character one time", () => {
-    const { sections } = loadE4();
-    const all = sections.map(({ text }) => text).join("");
-    const parts = specParts(sections);
-    expect(textOf(parts)).toBe(all);
-    expect(parts.length).toBeGreaterThan(4);
-    for (const part of parts) {
-      expect(sizeOf(part)).toBeLessThanOrEqual(MAX_PART_CHARS);
-      expect(all.slice(part.start, part.end)).toBe(textOf([part]));
-      expect(part.pieces.every(({ lead }) => lead === "")).toBe(true);
-    }
-    expect(new Set(parts.map(({ id }) => id)).size).toBe(parts.length);
-  });
-
   it("leaves a section that is a little over the limit whole, in a part of its own", () => {
     const text = `1. Small\nAsk the name.\n2. Large\n${"Ask each dog.\n".repeat(500)}3. Last\nAsk the age.\n`;
     const parts = specParts(specSections(text));

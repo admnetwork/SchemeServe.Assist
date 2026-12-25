@@ -815,6 +815,8 @@ Nic asked for this on 2026-12-24. A gate on the first reply of a model does not 
 
 #### Task 34: Suggest the questions that a specification misses
 
+Status: built and merged to `main` on 2026-12-25. Three real runs with the final prompt find 5, 6, and 6 of the 6 cases.
+
 Nic asked for this on 2026-12-24. It does not hold the gate runs of Task 23.
 
 **Description:** The rating, referral, and decline rules of a specification can need an answer that no question asks for. E4 has six such cases. `MISSING_QUESTIONS` in `eval/e4/answer-key.ts` lists them. The country is not one of them, because the postcode gives it (Nic, 2026-12-24). Assist finds them. It suggests a question for each one, with the rule that needs it. A suggestion is not in the build until the person accepts it. Assist also gives a note when the wording and the answer type do not fit. An example is a declaration with a tick box.
@@ -961,6 +963,8 @@ Nic decided this on 2026-12-24. When the time limit was the only reason for a ch
 
 #### Task 38: Live progress in every long model call
 
+Status: built and merged to `main` on 2026-12-25. The line of the page reading is open, see "Open" below.
+
 Nic decided this on 2026-12-24: "we need live progress for this", for the build from a specification and for each action like it.
 
 **State today:** each screen with a long call shows the working line, with a clock and the step ("section 3 of 6"). Only the chat shows what occurs in one call. A call of 5 minutes shows no sign that the model works.
@@ -1008,7 +1012,7 @@ Nic decided this on 2026-12-24: "we need live progress for this", for the build 
 
 From Tasks 34, 36, and 38:
 
-- A line that ends with a full stop directly before a section is not in the text of a rule, and no […] shows it. A footer line of a PDF can take the place of a title there.
+- A line directly before a section can end with a full stop. The text of a rule does not have this line, and no […] shows it. A footer line of a PDF can take the place of a title there.
 - Rows of a table before a rule show with no header. One very long row shows in full.
 - The mark is at the first place when the same words are in the text two times.
 - Two suggestions for the same answer with different words get no note.
