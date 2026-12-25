@@ -60,6 +60,7 @@ import {
   type ModelCallReport,
   type ModelObserver,
 } from "../src/worker/model";
+import { ChatStreamReader } from "../src/worker/chat-stream";
 import { CASE_REQUEST_SCHEMA } from "../src/domain/case/case-request-schema";
 import type { DecisionRequest } from "../src/worker/decision";
 import { statusOfAnswerId } from "../src/worker/prompts/case-status";
@@ -594,7 +595,29 @@ const routes = {
 };
 
 // The tokens of the model call of a request, as the adapter gives them to the usage events of the product.
-type Usage = Pick<ModelCallReport, "model" | "promptTokens" | "cachedPromptTokens" | "completionTokens" | "reasoningTokens">;
+type Usage = Pick<ModelCallReport, "model" | "promptTokens" | "cachedPromptTokens" | "completionTokens" | "reasoningTokens"> & { atLimit?: boolean };
+
+// The binding with a second reader on each stream. It says when the platform stopped a reply at the output limit, because the
+// adapter gives that reply as a bad reply. The adapter gets the same bytes.
+function watched(env: EvalEnv, onReader: (reader: ChatStreamReader) => void): EvalEnv {
+  const ai = env.AI;
+  if (ai === undefined) return env;
+  const run: typeof ai.run = async (model, inputs) => {
+    const reply = await ai.run(model, inputs);
+    if (!(reply instanceof ReadableStream)) return reply;
+    const reader = new ChatStreamReader();
+    onReader(reader);
+    return (reply as ReadableStream<unknown>).pipeThrough(
+      new TransformStream<unknown, unknown>({
+        transform(chunk, controller) {
+          reader.push(chunk);
+          controller.enqueue(chunk);
+        },
+      }),
+    );
+  };
+  return { ...env, AI: { run } };
+}
 
 // A runner that accepts the streamed form gets a reply that starts at once, because the fetch of Node stops after 300 s with no
 // headers. The envelope has the status and the body of the call (src/domain/act-stream.ts). Here only, it also has the usage of
@@ -615,10 +638,12 @@ function held(reply: Promise<Response>, usage: () => Usage | undefined): Respons
 
 export default {
   async fetch(request: Request, env: EvalEnv): Promise<Response> {
+    const streamed = wantsActStream(request.headers.get("Accept"));
     let usage: Usage | undefined;
-    const reply = routes.fetch(request, env, ({ model, promptTokens, cachedPromptTokens, completionTokens, reasoningTokens }) => {
+    let reader: ChatStreamReader | undefined;
+    const reply = routes.fetch(request, streamed ? watched(env, (own) => (reader = own)) : env, ({ model, promptTokens, cachedPromptTokens, completionTokens, reasoningTokens }) => {
       usage = { model, promptTokens, cachedPromptTokens, completionTokens, reasoningTokens };
     });
-    return wantsActStream(request.headers.get("Accept")) ? held(reply, () => usage) : reply;
+    return streamed ? held(reply, () => usage && { ...usage, atLimit: reader?.atLimit }) : reply;
   },
 };

@@ -144,7 +144,7 @@ export const DEFAULT_MAX_SETUP_ERRORS = 3;
 // One line of the results file: the record of the eval Worker, the configuration, the number of 429 answers
 // before the result, the number of calls for the pair, and the duration that the eval Worker gave for each call.
 // durationMs is the duration of the final call.
-export type E1Line = Omit<E1CallResult, "promptHash" | "durationMs" | "model"> & Pick<CallUsage, "cachedPromptTokens" | "reasoningTokens"> & {
+export type E1Line = Omit<E1CallResult, "promptHash" | "durationMs" | "model"> & Pick<CallUsage, "cachedPromptTokens" | "reasoningTokens" | "atLimit"> & {
   configuration: string;
   model: string | null;
   promptHash: string | null;
@@ -1324,12 +1324,13 @@ function glmItems(lines: readonly E1Line[], config: Configuration, plan: E3Plan)
 }
 
 // The cost of each submission, and the time that a person waits for it alone: the extract call, and then its units with the
-// parallel calls of the browser. A failed call that ran again counts in both. The Clef calls do not count. waitSeconds is null when a call has no
-// line. The time comes from the duration of each call, so a run and a later --score give the same figures.
+// parallel calls of the browser. A failed call that ran again counts in both. The Clef calls do not count.
+// The time is an estimate from the duration of each call, so a run and a later --score give the same figures. It is null when a
+// call has no line. The browser sends a unit again after a bad reply, and this runner does not, so the lines have no such call.
 export type E3Measures = {
   configuration: string;
-  total: Costs & { meanWaitSeconds: number | null; longestWaitSeconds: number | null };
-  cases: (Costs & { id: string; waitSeconds: number | null })[];
+  total: Costs & { meanEstimatedWaitSeconds: number | null; longestEstimatedWaitSeconds: number | null };
+  cases: (Costs & { id: string; estimatedWaitSeconds: number | null })[];
 };
 
 function e3Measures(lines: readonly E1Line[], config: Configuration, plan: E3Plan): E3Measures {
@@ -1338,9 +1339,9 @@ function e3Measures(lines: readonly E1Line[], config: Configuration, plan: E3Pla
   const costOf = (own: readonly E1Line[]) =>
     costsOf(
       own.flatMap((line): CallUsage[] => {
-        const { model, promptTokens, cachedPromptTokens, completionTokens, reasoningTokens } = line;
+        const { model, promptTokens, cachedPromptTokens, completionTokens, reasoningTokens, atLimit } = line;
         // A line has the tokens of its last call. The calls before it got a 429.
-        return [...line.attemptDurationsMs.slice(1).map(() => ({ model })), { model, promptTokens, cachedPromptTokens, completionTokens, reasoningTokens }];
+        return [...line.attemptDurationsMs.slice(1).map(() => ({ model })), { model, promptTokens, cachedPromptTokens, completionTokens, reasoningTokens, atLimit }];
       }),
     );
   const cases = plan.extract.map(({ id: extractId, caseId }) => {
@@ -1348,15 +1349,15 @@ function e3Measures(lines: readonly E1Line[], config: Configuration, plan: E3Pla
     const callsOf = (id: string) => linesOf.get(id)!.flatMap((line) => line.attemptDurationsMs);
     const isWhole = ids.every((id) => callsOf(id).length > 0);
     const waitMs = callsOf(extractId).reduce((total, ms) => total + ms, 0) + unitsWaitMs(ids.filter((id) => id !== extractId).map(callsOf));
-    return { id: caseId, ...costOf(ids.flatMap((id) => linesOf.get(id)!)), waitSeconds: isWhole ? seconds(waitMs) : null };
+    return { id: caseId, ...costOf(ids.flatMap((id) => linesOf.get(id)!)), estimatedWaitSeconds: isWhole ? seconds(waitMs) : null };
   });
-  const waits = cases.flatMap(({ waitSeconds }) => (waitSeconds === null ? [] : [waitSeconds]));
+  const waits = cases.flatMap(({ estimatedWaitSeconds }) => estimatedWaitSeconds ?? []);
   return {
     configuration: config.key,
     total: {
       ...costOf([...linesOf.values()].flat()),
-      meanWaitSeconds: waits.length === 0 ? null : seconds((waits.reduce((total, wait) => total + wait, 0) / waits.length) * 1000),
-      longestWaitSeconds: waits.length === 0 ? null : Math.max(...waits),
+      meanEstimatedWaitSeconds: waits.length === 0 ? null : seconds((waits.reduce((total, wait) => total + wait, 0) / waits.length) * 1000),
+      longestEstimatedWaitSeconds: waits.length === 0 ? null : Math.max(...waits),
     },
     cases,
   };

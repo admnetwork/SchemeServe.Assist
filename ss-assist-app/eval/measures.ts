@@ -7,16 +7,20 @@ import { retryWait, UNIT_RETRY } from "../src/ui/ingest/mapping-run";
 // The cost of a run and the time that a person waits, for the comparison of a choice before and after a change. The price
 // comes from the rate table of the product.
 
-export type CallUsage = { model: string | null } & Pick<CallCounts, "promptTokens" | "cachedPromptTokens" | "completionTokens"> & { reasoningTokens?: number };
+export type CallUsage = { model: string | null } & Pick<CallCounts, "promptTokens" | "cachedPromptTokens" | "completionTokens"> & { reasoningTokens?: number; atLimit?: boolean };
 
 // usdFullRate has all input at the full rate, so that a run with no record of its cache compares with one that has it. usd is
 // the cost with the cache. A call with no count of its cached tokens, such as a stream that broke, has all its input at the
 // full rate, so callsWithNoCacheCount above 0 means that usd is a high estimate. usd is null when no call has the count. A
-// call with no tokens adds no cost, so callsWithNoTokens above 0 means that each cost is too low. The completion tokens
-// hold the reasoning tokens.
+// call with no tokens adds no cost, so callsWithNoTokens above 0 means that each cost is too low. A call with only one of the two
+// token counts is in callsWithOneCount, and its cost is too low also. The completion tokens hold the reasoning tokens.
+// repliesAtLimit counts the replies that the platform stopped at the output limit (finish reason length). It is null when no call
+// says it, such as in a run before 2026-12-25.
 export type Costs = {
   calls: number;
   callsWithNoTokens: number;
+  callsWithOneCount: number;
+  repliesAtLimit: number | null;
   tokensIn: number;
   tokensOut: number;
   cachedTokensIn: number | null;
@@ -41,6 +45,8 @@ export function costsOf(calls: readonly CallUsage[]): Costs {
   return {
     calls: calls.length,
     callsWithNoTokens: calls.length - counted.length,
+    callsWithOneCount: counted.filter(({ promptTokens, completionTokens }) => promptTokens === undefined || completionTokens === undefined).length,
+    repliesAtLimit: calls.every(({ atLimit }) => atLimit === undefined) ? null : calls.filter(({ atLimit }) => atLimit === true).length,
     tokensIn: sum(counted.map((call) => call.promptTokens ?? 0)),
     tokensOut: sum(counted.map((call) => call.completionTokens ?? 0)),
     cachedTokensIn,
@@ -75,7 +81,7 @@ const isCount = (value: unknown): value is number => typeof value === "number" &
 export function usageOf(envelope: unknown): CallUsage {
   const usage = ((envelope as { usage?: unknown } | null | undefined)?.usage ?? {}) as Record<string, unknown>;
   const counts = Object.fromEntries((["promptTokens", "cachedPromptTokens", "completionTokens", "reasoningTokens"] as const).flatMap((name) => (isCount(usage[name]) ? [[name, usage[name]]] : [])));
-  return { model: typeof usage.model === "string" ? usage.model : null, ...counts };
+  return { model: typeof usage.model === "string" ? usage.model : null, ...counts, ...(typeof usage.atLimit === "boolean" ? { atLimit: usage.atLimit } : {}) };
 }
 
 // The reply of the eval Worker, and the usage of its envelope. The usage is on the last line of the stream. A reply of the
@@ -105,9 +111,10 @@ export async function measuredCall(send: FetchLike, url: string, init: RequestIn
 }
 
 // The measures of one document for a line of progress text.
-export function costText({ waitSeconds, tokensIn, tokensOut, usdFullRate, usd, callsWithNoCacheCount, callsWithNoTokens }: Costs & { waitSeconds: number }): string {
+export function costText({ waitSeconds, tokensIn, tokensOut, usdFullRate, usd, callsWithNoCacheCount, callsWithNoTokens, callsWithOneCount, repliesAtLimit }: Costs & { waitSeconds: number }): string {
   const full = usdFullRate === null ? "cost not known" : `$${usdFullRate.toFixed(4)} at the full rate`;
   const estimate = callsWithNoCacheCount === 0 ? "" : ` (a high estimate: ${callsWithNoCacheCount} calls with no cached count)`;
   const real = usd === null ? "" : `, $${usd.toFixed(4)} with the cache${estimate}`;
-  return `waits ${waitSeconds} s, ${tokensIn} tokens in, ${tokensOut} out, ${full}${real}, ${callsWithNoTokens} calls with no tokens`;
+  const limit = `${repliesAtLimit === null ? "" : `${repliesAtLimit} `}replies at the output limit${repliesAtLimit === null ? " not known" : ""}`;
+  return `waits ${waitSeconds} s, ${tokensIn} tokens in, ${tokensOut} out, ${full}${real}, ${callsWithNoTokens} calls with no tokens, ${callsWithOneCount} calls with one token count only, ${limit}`;
 }

@@ -47,6 +47,7 @@ export type VisionLine = {
   promptTokens?: number;
   completionTokens?: number;
   cachedPromptTokens?: number;
+  atLimit?: boolean;
   lines?: string[];
 };
 
@@ -63,7 +64,7 @@ export type VisionSummary = {
   promptTokens: number;
   completionTokens: number;
   // The cost, and the time that a person waits: the runner sends one page at a time, and the browser VISION_PARALLEL_LIMIT.
-  measures: Costs & { waitSeconds: number };
+  measures: Costs & { estimatedWaitSeconds: number };
 };
 
 export type VisionDeps = {
@@ -174,6 +175,7 @@ export async function runVision(args: VisionArgs, outDir: string, deps: VisionDe
         ...(typeof record.durationMs === "number" ? { durationMs: record.durationMs } : {}),
         ...(typeof record.promptTokens === "number" ? { promptTokens: record.promptTokens } : {}),
         ...(typeof record.cachedPromptTokens === "number" ? { cachedPromptTokens: record.cachedPromptTokens } : {}),
+        ...(typeof record.atLimit === "boolean" ? { atLimit: record.atLimit } : {}),
         ...(typeof record.completionTokens === "number" ? { completionTokens: record.completionTokens } : {}),
       };
       const lines = readPageLines(record.value);
@@ -210,8 +212,8 @@ export async function runVision(args: VisionArgs, outDir: string, deps: VisionDe
     promptTokens: results.reduce((sum, line) => sum + (line.promptTokens ?? 0), 0),
     completionTokens: results.reduce((sum, line) => sum + (line.completionTokens ?? 0), 0),
     measures: {
-      ...costsOf(calls.map(({ model = null, promptTokens, cachedPromptTokens, completionTokens }): CallUsage => ({ model, promptTokens, cachedPromptTokens, completionTokens }))),
-      waitSeconds: seconds(unitsWaitMs(calls.map((line) => [line.durationMs ?? 0]), VISION_PARALLEL_LIMIT)),
+      ...costsOf(calls.map(({ model = null, promptTokens, cachedPromptTokens, completionTokens, atLimit }): CallUsage => ({ model, promptTokens, cachedPromptTokens, completionTokens, atLimit }))),
+      estimatedWaitSeconds: seconds(unitsWaitMs(calls.map((line) => [line.durationMs ?? 0]), VISION_PARALLEL_LIMIT)),
     },
   };
   deps.write(`${outDir}/${VISION_SUMMARY_FILE}`, `${JSON.stringify(summary, null, 2)}\n`);
