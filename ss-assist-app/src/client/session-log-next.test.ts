@@ -65,6 +65,18 @@ describe("a read that failed", () => {
   });
 });
 
+describe("a read that failed after a write", () => {
+  it.each(FAILURES)("speaks of the record after %s", async (_label, handler) => {
+    const session = devSession();
+    const api = createApiClient(session, { fetch: fakeFetch((url, init) => (init.method === "GET" ? handler(url, init) : json(200, {}))).fetch });
+    await api.post("/questionsets/scheme/12:publish", {});
+    await api.get("/questionsets/scheme/12/published");
+    const line = linesOf(await askLog(session)).find((text) => text.includes(" read, "));
+    expect(line).toContain("A write ran before this. The person must read the record again before another Confirm.");
+    expect(line).not.toMatch(/try again/i);
+  });
+});
+
 describe("a call of the Assist server with two lines", () => {
   it.each([
     [413, "too_large", /conversation is too large/],

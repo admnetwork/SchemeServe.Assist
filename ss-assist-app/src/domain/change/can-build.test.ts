@@ -19,6 +19,7 @@ it("names each change once, and nothing that is always blocked", () => {
 });
 
 // One switch changes the proposal of the page, the system text, the tool, and the help (slice 13 Task 22).
+// src/worker/prompts/insurer-switch.test.ts has the part on the system text, because src/domain imports nothing from the Worker.
 describe("the switch for the add of an insurer", () => {
   afterEach(() => {
     vi.doUnmock("./add-insurer-available");
@@ -29,17 +30,16 @@ describe("the switch for the add of an insurer", () => {
     vi.resetModules();
     vi.doMock("./add-insurer-available", () => ({ ADD_INSURER_AVAILABLE: available }));
     const build = await import("./can-build");
-    const { CHAT_SYSTEM_TEXT } = await import("../../worker/prompts/chat");
     const { CHAT_TOOLS } = await import("../chat/registry");
     const { HELP } = await import("../chat/help");
     const tool = CHAT_TOOLS.find(({ name }) => name === "propose_scheme_change")!.description;
     const can = "add an insurer of the account to the scheme";
     const cannot = "a new insurer on the scheme";
     const where = "The person adds the insurer in SchemeServe, outside Assist.";
-    expect([build.canBuildText(), CHAT_SYSTEM_TEXT, tool].map((text) => text.includes(can))).toEqual([available, available, available]);
-    expect([build.cannotBuildText(), CHAT_SYSTEM_TEXT, tool, HELP["not-in-assist"].person!].map((text) => text.includes(cannot))).toEqual([!available, !available, !available, !available]);
-    expect([CHAT_SYSTEM_TEXT, HELP.change.person!].map((text) => text.includes(where))).toEqual([!available, !available]);
+    expect([build.canBuildText(), tool].map((text) => text.includes(can))).toEqual([available, available]);
+    expect([build.cannotBuildText(), tool, HELP["not-in-assist"].person!].map((text) => text.includes(cannot))).toEqual([!available, !available, !available]);
+    expect(HELP.change.person!.includes(where)).toBe(!available);
     // No empty part stays in a text.
-    for (const text of [CHAT_SYSTEM_TEXT, HELP.change.person!]) expect(text).not.toMatch(/undefined| {2}| $/m);
+    expect(HELP.change.person!).not.toMatch(/undefined| {2}| $/m);
   });
 });

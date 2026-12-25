@@ -96,6 +96,8 @@ describe("propose_quote", () => {
     expect(outcome).toMatchObject({ state: "done", line: "Opened the quote form" });
     expect(outcome.text).toContain("Nothing is written.");
     expect(outcome.text).toContain('Only the person presses "Check now"');
+    expect(outcome.text).toContain("The first check runs by itself after the load");
+    expect(outcome.text).not.toMatch(/nothing is written/i);
   });
 
   it("tells the page if the person asked for a quote, because a new form sends a request", async () => {

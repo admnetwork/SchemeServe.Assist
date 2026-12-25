@@ -272,6 +272,7 @@ describe("open_panel", () => {
   it("says that the validation check of a submission stays with the person", async () => {
     const outcome = await run("open_panel", { panel: "submission" }, { openPanel: ok({ panel: "submission" as const }) });
     expect(outcome.text).toContain('"Check now"');
+    expect(outcome.text).toContain("The first check runs by itself after the load");
     expect(outcome.text).toContain("stores a copy of the request");
   });
 });

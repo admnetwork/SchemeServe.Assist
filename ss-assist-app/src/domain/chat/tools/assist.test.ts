@@ -86,6 +86,35 @@ describe("read_session_log", () => {
     }
   });
 
+  // Each failure of a read and of a tool after a write. "Try again" with no object can mean the write.
+  it("warns of the earlier write in each failed read and tool line", async () => {
+    const write: LogLine = { at: 0, action: "write", stage: "sent", route: "POST /quote", status: 200 };
+    const failures = [[401, "unauthorized"], [403, "http"], [404, "http"], [429, "http"], [500, "http"], [undefined, "timeout"], [undefined, "network"], [418, "http"]] as const;
+    for (const [status, code] of failures)
+      for (const from of [{ action: "read", stage: "sent", route: "GET /rules" }, { action: "tool", stage: "read_rules" }] as const) {
+        const line = { at: 0, ...from, status, code } as LogLine;
+        const shown = linesOf((await askLog({ lines: [write, line], dropped: 0 })).text)[1];
+        expect(shown, JSON.stringify(line)).toContain("A write ran before this. The person must read the record again before another Confirm.");
+        expect(shown, JSON.stringify(line)).not.toMatch(/try again/i);
+        if (status === 429) expect(shown).toContain("wait a minute and then try the read again.");
+        expect(linesOf((await askLog({ lines: [line], dropped: 0 })).text)[0]).not.toContain("A write ran");
+      }
+  });
+
+  it("always shows the earlier failed writes, with a limit and a count", async () => {
+    const write = (status: number): LogInput => ({ kind: "request", method: "POST", url: "/quote", stage: "sent", status, code: "http" });
+    const good = Array.from({ length: 20 }, () => read("/schemes/12"));
+    const failed = Array.from({ length: 7 }, () => FAILED);
+    const one = (await askLog(logOf(write(500), ...failed, ...good))).text;
+    expect(one).toContain("The 8 lines before them have 1 failed write. This is that line:");
+    expect(one).toContain("They have 7 other failures. These are the last 5 of those:");
+    expect(linesOf(one)).toHaveLength(26);
+    expect(linesOf(one)[20]).toContain("write, sent, POST /quote, status 500");
+    const many = (await askLog(logOf(...Array.from({ length: 6 }, () => write(503)), ...failed, ...good))).text;
+    expect(many).toContain("have 6 failed writes. These are the last 5 of those:");
+    expect(linesOf(many)).toHaveLength(30);
+  });
+
   it("does not say that the session cannot write for a path that the client refused", async () => {
     const [line] = linesOf((await askLog(logOf({ kind: "request", method: "POST", url: "/questionsets/scheme/12", stage: "not-sent", code: "read-only" }))).text);
     expect(line).toContain("Assist did not send this call, so SchemeServe did not get it.");
@@ -178,9 +207,10 @@ describe("the conditions in the help", () => {
     ["publish", /session that cannot write has no Confirm/],
     ["rules", /search for a scheme.*"Rules" button/],
     ["case", /in a session that can write.*only while the scheme of the case is open/],
-    ["submission", /stores a copy of the request there.*also runs by itself/],
+    ["submission", /stores a copy of the request there.*first check runs by itself after the load, also with open decisions.*after a change, when no decision is open.*If the chat started the load, all of this waits until the person presses "Check now".*no quote is written before that/],
     ["start", /On Cover case of a renewable scheme/],
-    ["not-in-assist", /quote, an adjustment, or a renewal.*"Load endorsements".*"Import a bundle".*change of a system id/],
+    ["not-in-assist", /quote, an adjustment, or a renewal.*"Load endorsements".*"Import a bundle".*change of a system id.*updates only the test values of rules.*blocks the change/],
+    ["answer-sets", /Its name has "Check" and the number of the sets/],
     ["chat", /Only the person can copy or download a report\. Assist sends it to nobody\./],
   ] as const)("%s names its condition", async (topic, condition) => {
     expect((await askHelp({ topic })).text.replaceAll("\n", " ")).toMatch(condition);
