@@ -51,6 +51,9 @@ function server(replies: Next[] = [], extra: Extra = {}) {
     if (path === "/schemes/40066") return json(200, MARINE);
     if (path === "/datalookups/") return json(200, page([]));
     if (path.startsWith("/questionsets/scheme/")) return json(200, SET);
+    // The form of a submission. With hidden data, the chat sends nothing after a failed read of it (slice 13 Task 20).
+    if (path === "/quote/schemes/40055:initialise") return json(200, { requestId: "0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01", schemeId: 40055, questionSetId: 9, answers: [], quoteType: "First Premium", quoteStage: "Quote" });
+    if (path === "/questionsets/9") return json(200, { ...SET, schemeId: 40055, questionSetId: 9 });
     if (path === "/cases/caserecords/") return json(200, page([rowOf(url.includes("620011") ? 620011 : 620001)]));
     const record = /^\/cases\/caserecords\/(\d+)$/.exec(path);
     if (record) return json(200, recordOf(Number(record[1]) - 1));
