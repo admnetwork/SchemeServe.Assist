@@ -474,6 +474,8 @@ Rules of the self-knowledge (Task 22):
 - The two tools need no source, so they also work with each switch off. The log has no switch, because it holds no client data.
 - When a record has another status than the proposal after a status change, the chat gets the state `held`. SchemeServe accepted that write, so it is not a failed save.
 - A tool result gives only the case of the validation check that applies. After a load by the chat, no check runs before the person presses a button. After a load by the person, the first check runs by itself. The help names both cases.
+- After a load that stopped, the result says what the next start by the person does.
+- A comparison of rules counts its pairs by the part that differs. A pair is not the same rule, so the chat does not say that one side has no rule of its own.
 - The help cannot see the state of the page. So a topic names each condition, and a comment in the code names the file that proves it.
 - The help does not give the build version. The report has it.
 
