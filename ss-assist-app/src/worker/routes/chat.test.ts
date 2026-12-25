@@ -154,6 +154,16 @@ describe("POST /apps/assist/api/chat", () => {
     expect(Object.keys(ai.calls[0]!.inputs).sort()).toEqual(["messages", "reasoning_effort", "stream", "stream_options", "tool_choice", "tools"]);
   });
 
+  // The browser keeps the id in the conversation, and the hiding of personal data does not read it.
+  it("gives the browser no id that the model made", async () => {
+    const call = { index: 0, id: "Quillet Exampleton", name: "find_scheme", arguments: "{}" };
+    const ai = new FakeAi([streamStep(callPart([call, { ...call, index: 1 }], "tool_calls"))]);
+    const events = await read((await send(ai)).response);
+    expect(JSON.stringify(events)).not.toContain("Exampleton");
+    const end = events.at(-1);
+    expect(end).toMatchObject({ type: "end", end: "complete", calls: [{ name: "find_scheme" }, { name: "find_scheme" }] });
+  });
+
   it("uses max for Deep, and high for Fast until E7", async () => {
     expect(CHAT_EFFORTS).toEqual({ fast: "high", deep: "max" });
     const ai = new FakeAi([good()]);

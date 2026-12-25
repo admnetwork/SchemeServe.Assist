@@ -845,8 +845,8 @@ describe("workersAiModel chat", () => {
       end: "complete",
       text: "I will look.",
       calls: [
-        { id: "call-a", name: "find_scheme", arguments: "{}" },
-        { id: "call-b", name: "find_scheme", arguments: "{}" },
+        { id: expect.any(String), name: "find_scheme", arguments: "{}" },
+        { id: expect.any(String), name: "find_scheme", arguments: "{}" },
       ],
     });
   });

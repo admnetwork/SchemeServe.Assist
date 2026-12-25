@@ -279,6 +279,18 @@ describe("an open form with Hide personal data", () => {
     expect(sent(api)[0]).toMatch(/Is it \[Contact name \d\] or \[Contact name \d\]\?/);
   });
 
+  it("hides an answer of a quote request that the person left out", async () => {
+    const api = server([], undefined, { set: PEOPLE, initialise: defaults });
+    await start(api);
+    fireEvent.click(button("Add a submission")!);
+    const request = { SchemeId: 40055, Answers: [{ questionName: "PartnerFullName", value: "Priya Exampleton" }] };
+    fireEvent.change(await panel().findByLabelText("Submission file"), { target: { files: [new File([JSON.stringify(request)], "made-up.json", { type: "application/json" })] } });
+    fireEvent.click(await panel().findByRole("button", { name: "Leave out" }));
+    await send("Is it Priya Exampleton?");
+    expect(sent(api)).toHaveLength(1);
+    expect(sent(api)[0]).toContain("Is it [Contact name 1]?");
+  });
+
   it("sends nothing while Assist reads the submission", async () => {
     let open = (_: Response) => {};
     const api = server([], undefined, { set: PEOPLE, initialise: () => new Promise<Response>((resolve) => (open = resolve)) });
@@ -286,7 +298,7 @@ describe("an open form with Hide personal data", () => {
     drop();
     await waitFor(() => expect(callsTo(api, ":initialise")).toHaveLength(1));
     await send("Hello");
-    expect(log()).toContain("Assist sent nothing to the model, because it still reads the submission.");
+    expect(log()).toContain("Assist sent nothing to the model. Assist still works on the submission, so it does not know which personal data to hide. Wait until the answers show");
     expect(sent(api)).toEqual([]);
     await act(async () => open(defaults()));
     await director();
@@ -294,20 +306,129 @@ describe("an open form with Hide personal data", () => {
     expect(sent(api)).toHaveLength(1);
   });
 
-  it("sends nothing after a read of the submission failed, until the person starts a new conversation", async () => {
-    const api = server([], undefined, { set: PEOPLE, initialise: () => json(500, { error: "made-up" }) });
+  const remove = () => fireEvent.click(panel().getByRole("button", { name: "Remove the submission" }));
+  const hide = () => {
+    fireEvent.click(button("Personal data: real data")!);
+    fireEvent.click(button("Hide personal data")!);
+  };
+  // Each read of :initialise takes the state of this moment.
+  const changing = (first: "good" | "fails" | "does not end") => {
+    const now = { read: first };
+    return { now, initialise: () => (now.read === "good" ? defaults() : now.read === "fails" ? json(500, { error: "made-up" }) : new Promise<Response>(() => {})) };
+  };
+  const NO_ANSWERS = "Assist sent nothing to the model. Assist has no answers of the submission, so it does not know which personal data to hide.";
+  const failed = () => waitFor(() => expect(panel().queryAllByText(/could not/i).length).toBeGreaterThan(0));
+
+  it("sends nothing after a failed read while the submission is open, and sends after its removal", async () => {
+    const { initialise } = changing("fails");
+    const api = server([], undefined, { set: PEOPLE, initialise });
     await start(api);
     drop();
-    await panel().findByRole("button", { name: "Remove the submission" });
-    await waitFor(() => expect(panel().queryAllByText(/could not/i).length).toBeGreaterThan(0));
+    await failed();
     await send("Hello");
-    expect(log()).toContain("Assist sent nothing to the model. It could not read the submission");
-    fireEvent.click(panel().getByRole("button", { name: "Remove the submission" }));
-    await send("Hello again");
-    expect(log()).toContain("You can also start a new conversation.");
-    expect(sent(api)).toEqual([]);
+    expect(log()).toContain(`${NO_ANSWERS} Remove the submission, or choose "Use real data". Then send the message again.`);
     fireEvent.click(button("New conversation")!);
     await send("Hello");
+    expect(sent(api)).toEqual([]);
+    remove();
+    await send("Hello again");
     expect(sent(api)).toHaveLength(1);
+  });
+
+  it("sends after the person adds the same file again and the read is good", async () => {
+    const { now, initialise } = changing("fails");
+    const api = server([], undefined, { set: PEOPLE, initialise });
+    await start(api);
+    drop();
+    await failed();
+    await send("Hello");
+    remove();
+    now.read = "good";
+    drop();
+    await type("Priya Exampleton");
+    await send("Is it Priya Exampleton?");
+    expect(sent(api)).toHaveLength(1);
+    expect(sent(api)[0]).toContain("Is it [Contact name 1]?");
+  });
+
+  it("sends after the removal of a submission whose mapping stopped at the change to hidden data", async () => {
+    localStorage.setItem("ss-assist.chat-data", storedChoice("real"));
+    const api = server([], () => new Promise<Response>(() => {}), { set: PEOPLE, initialise: defaults });
+    await start(api);
+    fireEvent.click(button("Add a submission")!);
+    fireEvent.change(await panel().findByLabelText("Submission file"), { target: { files: [new File([TEXT], "made-up.md", { type: "text/markdown" })] } });
+    await waitFor(() => expect(callsTo(api, ACT_URL).length).toBeGreaterThan(0));
+    hide();
+    await send("Hello");
+    expect(log()).toContain(NO_ANSWERS);
+    expect(sent(api)).toEqual([]);
+    remove();
+    await send("Hello again");
+    expect(sent(api)).toHaveLength(1);
+  });
+
+  // The model got a text of a submission, and a reply can repeat it.
+  it.each(["fails", "does not end"] as const)("after a request held a submission, stays blocked when the read of the next one %s and the person removes it", async (read) => {
+    localStorage.setItem("ss-assist.chat-data", storedChoice("real"));
+    const { now, initialise } = changing("good");
+    const api = server([ask("c1", "read_submission")], undefined, { set: PEOPLE, initialise });
+    await start(api);
+    drop();
+    await director();
+    fireEvent.click(button(/^Can see: /)!);
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Submission/ }));
+    await send("Read it");
+    expect(resultOf(api, "c1")).toContain("Quillet");
+    const before = sent(api).length;
+    hide();
+    remove();
+    now.read = read;
+    drop();
+    if (read === "fails") await failed();
+    else await waitFor(() => expect(callsTo(api, ":initialise")).toHaveLength(2));
+    await send("Hello");
+    remove();
+    await send("Hello again");
+    expect(log()).toContain("Assist has no answers of an earlier submission, so it does not know which personal data to hide. Start a new conversation");
+    expect(sent(api)).toHaveLength(before);
+    // A good read of any submission ends the block, also after its removal.
+    now.read = "good";
+    drop();
+    await director();
+    await send("Now?");
+    remove();
+    await send("And now?");
+    expect(sent(api)).toHaveLength(before + 2);
+  });
+
+  it("ends the block at a new conversation, and at a change to real data", async () => {
+    localStorage.setItem("ss-assist.chat-data", storedChoice("real"));
+    const { now, initialise } = changing("good");
+    const api = server([ask("c1", "read_submission")], undefined, { set: PEOPLE, initialise });
+    await start(api);
+    drop();
+    await director();
+    fireEvent.click(button(/^Can see: /)!);
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Submission/ }));
+    await send("Read it");
+    hide();
+    remove();
+    now.read = "fails";
+    drop();
+    await failed();
+    remove();
+    const before = sent(api).length;
+    await send("Hello");
+    expect(sent(api)).toHaveLength(before);
+    fireEvent.click(button("Personal data: hidden")!);
+    fireEvent.click(button("Use real data")!);
+    await send("Hello with real data");
+    expect(sent(api)).toHaveLength(before + 1);
+    hide();
+    await send("Hello");
+    expect(sent(api)).toHaveLength(before + 1);
+    fireEvent.click(button("New conversation")!);
+    await send("Hello");
+    expect(sent(api)).toHaveLength(before + 2);
   });
 });

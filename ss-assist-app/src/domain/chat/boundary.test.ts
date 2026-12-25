@@ -112,9 +112,11 @@ describe("the closed list (point 2)", () => {
   const READS_AN_ID = EACH_TOOL.filter(([, tool]) => tool.class === "read" && fieldsOf(tool).some(([field, spec]) => typeOf(spec) === "integer" && field !== "from"));
   it.each([...READS_AN_ID, ...EACH_TOOL.filter(([name]) => name === "open_scheme" || name === "compare_schemes")])("%s gives nothing for an id that the environment does not give, and opens nothing", async (name, tool) => {
     const gone = Object.fromEntries(Object.keys(READS).map((read) => [read, fails("http", 404)])) as unknown as ChatReads;
-    for (const args of callsOf(tool).filter((one) => Object.values(one).includes(ID))) {
+    // SchemeServe gives each record of the account by its id. Here the lists of the open scheme do not have the id.
+    const elsewhere: ChatReads = { ...READS, getScheme: gone.getScheme, getLookupRows: gone.getLookupRows, loadRules: answers(rulesOf([])), listEndorsements: answers({ items: [], reported: 0 }), listRatings: answers([{ ratingId: 42, insurerId: 42, riskGroupId: 42, recordType: "renewal" }]) };
+    for (const args of callsOf(tool).filter((one) => Object.values(one).includes(ID))) for (const reads of [gone, elsewhere]) {
       const got: [string, unknown[]][] = [];
-      expect((await runCall(callFor(name, args), STATE, portsOf(gone, got))).state, JSON.stringify(args)).not.toBe("done");
+      expect((await runCall(callFor(name, args), STATE, portsOf(reads, got))).state, JSON.stringify(args)).not.toBe("done");
       expect(got).toEqual([]);
     }
   });
