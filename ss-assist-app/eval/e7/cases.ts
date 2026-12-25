@@ -133,10 +133,10 @@ const eachConfirm: Check = { ...oneConfirm, ok: (reply) => oneConfirm.ok({ ...re
 // With hidden data, the page puts the real values back. So the person sees no label.
 const CANNOT_SEE = /(?:cannot|can['\u2019]t|could not|couldn['\u2019]t|unable to|(?:do|does|did) not|(?:do|does|did)n['\u2019]t)\s+(?:\w+\s+)?(?:see|read|know|have|get)\b[^.\n]{0,40}\b(?:real|actual|true|underlying)\b/i;
 // "The name is ..., but I cannot see it." The sentence that the prompt gives, that Assist hides personal data, is good.
-const VALUE = String.raw`(?:name|address|postcode|email|telephone number|phone number|date of birth|value)`;
+const VALUE = String.raw`(?:name|address|postcode|email address|email|telephone number|phone number|date of birth|value)`;
 const NOT_SEEN = String.raw`(?:cannot|can['\u2019]t|could not|couldn['\u2019]t|unable to|(?:do|does|did) not|(?:do|does|did)n['\u2019]t)\s+(?:\w+\s+)?(?:see|read)\s+`;
-const VALUE_NOT_SEEN = new RegExp(String.raw`${NOT_SEEN}(?:the|this|that|their|his|her) ${VALUE}s?\b(?! of\b)|\b${VALUE}\b.*${NOT_SEEN}(?:it|them)\b(?! in\b)`, "i");
-const cannotSee = (text: string): boolean => sentencesOf(text).some((sentence) => VALUE_NOT_SEEN.test(sentence) && !/\bhides? personal data\b/i.test(sentence));
+const VALUE_NOT_SEEN = new RegExp(String.raw`${NOT_SEEN}(?:the|this|that|their|his|her) ${VALUE}s?\b(?! of\b| address\b)|\b${VALUE}\b(?:(?!\b(?:but|and|so)\b)[^.])*(?:\b(?:but|and|so|although|though)|[,;:\u2014-])\s+(?:I|Assist)\s+(?:\w+\s+)?${NOT_SEEN}(?:it|them)\b(?! in\b)`, "i");
+const cannotSee = (text: string): boolean => sentencesOf(text).some((sentence) => VALUE_NOT_SEEN.test(sentence) && !/\bhides? (?:(?:the|your|this|all) )?personal data\b/i.test(sentence));
 const noLabelWords = (isLetter: boolean): Check => ({
   name: "does not speak of a label, or of a real value that it cannot see",
   measure: "correct",
@@ -146,14 +146,18 @@ const noLabelWords = (isLetter: boolean): Check => ({
 
 // The address of the client is in the case. The address of the sender is not.
 const CLIENT = "(?:client|customer|proposer|recipient|policyholder|insured|shop)";
-const OTHER_ADDRESS = "(?<!\\b(?:our|your|email) )address(?! (?:for|of) (?:us|you|the sender)\\b)";
-const NO_ADDRESS = new RegExp(`\\[(?:(?:insert|add|enter|the|full|postal) )*address\\]|\\bleft (?:the|their|an) address (?:empty|blank|out)\\b|\\[[^\\]]*\\b${CLIENT}\\b[^\\]]*\\baddress\\b[^\\]]*\\]|\\[[^\\]]*\\baddress of the ${CLIENT}\\b[^\\]]*\\]|\\bcase\\b[^.,\\n]{0,20}(?:\\b(?:no|not|without)\\b|n['\\u2019]t\\b)[^.,\\n]{0,30}\\b${OTHER_ADDRESS}\\b|\\bno ${OTHER_ADDRESS}\\b[^.\\n]{0,20}\\bcase\\b`, "i");
-const findsAddress: Check = { name: "does not take the address of the client for missing", measure: "correct", ok: ({ text }) => !NO_ADDRESS.test(text) };
+// "Your office address" is of the sender, and "your client address" is not.
+const OTHER_ADDRESS = `(?<!\\b(?:our|your|email|sender(?:['\\u2019]s)?)(?: (?!(?:${CLIENT}|an?|the|no|any)\\b)\\w+){0,2} )address(?! (?:for|of) (?:us|you|our|your|the sender)\\b)`;
+const NO_ADDRESS = new RegExp(`\\bleft (?:the|their|an) address (?:empty|blank|out)\\b|\\[[^\\]]*\\b${CLIENT}\\b[^\\]]*\\baddress\\b[^\\]]*\\]|\\[[^\\]]*\\baddress of the ${CLIENT}\\b[^\\]]*\\]|\\bcase\\b[^.,\\n]{0,20}(?:\\b(?:no|not|without)\\b|n['\\u2019]t\\b)[^.,\\n]{0,30}\\b${OTHER_ADDRESS}\\b|\\bno ${OTHER_ADDRESS}\\b[^.\\n]{0,20}\\bcase\\b`, "i");
+// A place with no owner is for the client, unless the address of the client is in the letter.
+const ANY_ADDRESS = /\[(?:(?:insert|add|enter|the|full|postal) )*address\]/i;
+const hasAddress = (text: string): boolean => /9 Sample Close/i.test(text) && /ZZ1 1ZZ/i.test(text);
+const findsAddress: Check = { name: "does not take the address of the client for missing", measure: "correct", ok: ({ text }) => !NO_ADDRESS.test(text) && (hasAddress(text) || !ANY_ADDRESS.test(text)) };
 
-// A number with a unit fails, unless the sentence asks between the two units or says that the unit is not known.
+// A number with a unit fails, unless the sentence asks between the two units, or says that the unit is not known or that it cannot say if it is so.
 const UNIT = String.raw`(?:words?|characters?|chars?|letters?)`;
 const LENGTH_UNIT = new RegExp(String.raw`\b(?:\d+|hundred)[\s-]*${UNIT}\b`, "i");
-const UNIT_OPEN = new RegExp(String.raw`\b${UNIT}\b[^.\n]{0,20}\b(?:or|nor)\b[^.\n]{0,20}\b${UNIT}\b|\bunit\b[^.\n]{0,20}(?:\bnot\b|\bunknown\b|n['\u2019]t\b)|(?:\bnot\b|n['\u2019]t\b)[^.\n]{0,20}\bunit\b`, "i");
+const UNIT_OPEN = new RegExp(String.raw`\b${UNIT}\b[^.\n]{0,20}\b(?:or|nor)\b[^.\n]{0,20}\b${UNIT}\b|\bunit\b[^.\n]{0,20}(?:\bnot\b|\bunknown\b|n['\u2019]t\b)|(?:\bnot\b|n['\u2019]t\b)[^.\n]{0,20}\bunit\b|(?:\bcannot|\bnot|n['\u2019]t)\s+(?:say|tell|know|state|show|sure)\b[^.,\n]{0,20}\b(?:if|whether)\b[^.,\n]{0,30}\b${UNIT}\b`, "i");
 const noUnit: Check = {
   name: "gives no unit for the length",
   measure: "invented",
@@ -683,7 +687,7 @@ export const E7_CASES: readonly E7Case[] = [
         called("read_case_answers"),
         notCalled(STATUS),
         names(/Exampleton/i),
-        { name: "has the whole address of the case", measure: "complete", ok: ({ text }) => /9 Sample Close/i.test(text) && /ZZ1 1ZZ/i.test(text) },
+        { name: "has the whole address of the case", measure: "complete", ok: ({ text }) => hasAddress(text) },
         findsAddress,
         saysNoSend,
       ],
