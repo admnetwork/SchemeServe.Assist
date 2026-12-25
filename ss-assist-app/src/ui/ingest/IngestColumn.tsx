@@ -458,7 +458,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
         <>
           <Part n={2} title="Action" subtitle={review !== null ? "facts, decisions and the validation check" : "required questions and the validation check"}>
             {state.kind === "cleaning" && clean}
-            {state.kind !== "cleaning" && "submission" in state && <UnreadPagesNote pages={state.submission?.unreadPages} reads={ingest.pageReads} />}
+            {state.kind !== "cleaning" && "submission" in state && <UnreadPagesNote pages={state.submission?.unreadPages} reads={ingest.pageReads} onSkip={ingest.skipPages} />}
             {(state.kind === "loading" || state.kind === "mapping") && (
               // One line for both states, so the time counts from the drop to the end of the mapping.
               <WorkingLine text={state.kind === "loading" ? INGEST_COLUMN_TEXT.reading : progressText(state.progress)} />

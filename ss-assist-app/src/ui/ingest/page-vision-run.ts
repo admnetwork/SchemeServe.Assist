@@ -14,7 +14,8 @@ import type { OpenPageImages } from "./page-render";
 //    page number.
 // 4. Code checks each reply against the option words of the page and the state of each box (page-vision.ts). A reply
 //    that misses an option word, gives another state, or does not parse, and a model error, leave the page not read. A page
-//    call has no time limit (Nic, 2026-12-24). The person can stop the job, and then each call stops.
+//    call has no time limit (Nic, 2026-12-24). The person can stop the job, and then each call stops. The person can also go
+//    on without the open pages. Each of them is then not read, and the pages already read stay.
 //    Nic's decision of 2026-11-28: a page is "read" only when code checked each box of
 //    it. A page with no text layer, with no box, or with a box of no known state or no option word is "unchecked".
 // 5. The text of each page read goes into the submission at the place of the page, under a header that says the vision
@@ -26,6 +27,8 @@ import type { OpenPageImages } from "./page-render";
 // header leaves the pages of that file not read. Each page of the progress names its file.
 
 export const VISION_PARALLEL_LIMIT = 2;
+
+const SKIPPED = Symbol("skipped");
 
 // The progress of one page. unchecked: read, with no text layer to check against.
 export type PageReadStatus = "waiting" | "reading" | "read" | "unchecked" | "not-read";
@@ -42,7 +45,8 @@ export type VisionFailure =
   | "too-long"
   | "session-ended"
   | "forbidden"
-  | "file-header";
+  | "file-header"
+  | "skipped";
 
 export type { UncheckedReason };
 
@@ -68,6 +72,8 @@ export type VisionInput = {
   submission: Submission;
   open: OpenPageImages;
   signal: AbortSignal;
+  // Aborted when the person goes on without the pages that have no result yet.
+  skip?: AbortSignal;
   // False after the person removed the submission, or the session changed. The job then sends no more calls.
   current: () => boolean;
   onProgress: (reads: PageRead[]) => void;
@@ -215,7 +221,7 @@ async function readBundlePages(input: VisionInput): Promise<VisionResult | null>
 
 // The job of one PDF. maxCharacters is the character limit of its text.
 async function readPdfPages(input: VisionInput, maxCharacters: number): Promise<VisionResult | null> {
-  const { send, submission, signal } = input;
+  const { send, submission, signal, skip } = input;
   const unread = submission.unreadPages ?? [];
   const reads: PageRead[] = unread.map((page) => ({ page: page.page, detail: page.detail, status: "waiting", failure: null }));
   const live = () => input.current() && !signal.aborted;
@@ -229,11 +235,25 @@ async function readPdfPages(input: VisionInput, maxCharacters: number): Promise<
     report();
   };
 
+  // One signal for each page call. A step that ignores its signal must not hold the job, so each wait also ends with the skip.
+  const calls = new AbortController();
+  const stop = () => calls.abort();
+  const skipped = new Promise<typeof SKIPPED>((resolve) => {
+    if (skip?.aborted) resolve(SKIPPED);
+    skip?.addEventListener("abort", () => resolve(SKIPPED), { once: true });
+  });
+  const orSkip = <T,>(step: Promise<T>) => Promise.race([skipped, step]);
+  if (skip?.aborted) stop();
+  for (const one of [signal, skip]) one?.addEventListener("abort", stop, { once: true });
+
   const done: VisionRead[] = [];
   // The session ends once, though more than one page call gets a 401.
   let ended = false;
   const original = submission.original;
-  const images = original === undefined ? null : await input.open(original).catch(() => null);
+  const opening = original === undefined || skip?.aborted ? Promise.resolve(null) : input.open(original).catch(() => null);
+  const opened = await orSkip(opening);
+  const images = opened === SKIPPED ? null : opened;
+  if (opened === SKIPPED) void opening.then((late) => late?.close());
   if (!live()) {
     await images?.close();
     return null;
@@ -244,13 +264,17 @@ async function readPdfPages(input: VisionInput, maxCharacters: number): Promise<
       VISION_PARALLEL_LIMIT,
       async ({ page, index }: { page: UnreadPage; index: number }) => {
         if (!live()) return;
+        const leaveOut = () => set(index, { status: "not-read", failure: "skipped" });
+        if (skip?.aborted) return leaveOut();
         set(index, { status: "reading" });
-        const rendered = images === null ? null : await images.read(page.page);
+        const rendered = images === null ? null : await orSkip(images.read(page.page));
+        if (rendered === SKIPPED) return leaveOut();
         if (rendered === null) return set(index, { status: "not-read", failure: "render" });
         if (rendered.image.length > PAGE_IMAGE_MAX_CHARS) return set(index, { status: "not-read", failure: "image-too-large" });
         // The body holds the words only. The states stay in the browser, so that the model cannot copy them.
-        const reply = await sendAct(send, { task: "read-page", image: rendered.image, options: rendered.options.map((option) => option.word) }, signal);
+        const reply = await orSkip(sendAct(send, { task: "read-page", image: rendered.image, options: rendered.options.map((option) => option.word) }, calls.signal));
         if (!live()) return;
+        if (reply === SKIPPED) return leaveOut();
         if (reply === null) return set(index, { status: "not-read", failure: "failed" });
         if (reply.status !== 200) {
           const failure = failureOf(reply.status);

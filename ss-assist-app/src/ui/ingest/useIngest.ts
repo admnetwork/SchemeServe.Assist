@@ -563,6 +563,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
   const [notRead, setNotRead] = useState<string[]>([]);
   // The progress of each page of a PDF that goes to the vision model (Task 18c).
   const [pageReads, setPageReads] = useState<PageRead[]>([]);
+  // The person goes on without the pages that the vision model did not read yet.
+  const pageSkip = useRef<AbortController | null>(null);
+  const skipPages = useCallback(() => pageSkip.current?.abort(), []);
   // The facts selected in the review. Their quotes are marked in the submission in Context.
   const [selected, setSelected] = useState<string[]>([]);
   // The facts that the person marked as not needed (Task 9n, sub-task 4), each with the key of the issues that the mark
@@ -1146,6 +1149,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
       const publishesBefore = publishesNow.current;
       const controller = new AbortController();
       abort.current = controller;
+      const skip = new AbortController();
+      pageSkip.current = skip;
       const readAt = new Date().toISOString();
       setSources(submission === null ? [] : submissionSources(submission, environment, readAt));
       setState({ kind: "loading", submission });
@@ -1157,6 +1162,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
               submission,
               open: (file) => openPageImages(file),
               signal: controller.signal,
+              skip: skip.signal,
               current: () => isCurrent(own),
               onProgress: (reads) => {
                 if (isCurrent(own)) setPageReads(reads);
@@ -1711,6 +1717,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     sources: allSources,
     notRead,
     pageReads,
+    skipPages,
     start,
     clear,
     runAgain,
