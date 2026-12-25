@@ -1,12 +1,13 @@
 // Makes small breaks in one source file, one at a time, and lists the breaks that its own tests do not catch. Run it from ss-assist-app/:
 //   node ../tools/test-review/break.mjs src/domain/rules/compare.ts [--list] [--jobs 2]
-// Each break runs against the test file beside the source only. A trial also ran the other 107 test files that reach the source.
-// They caught 5 more of 95 breaks in 872 s, and the first step took 25 s. So a break in the list can have a test elsewhere.
+// Each break runs against the test file beside the source, and then against each other test file that imports the source and needs no
+// page (no jsdom). A trial also ran every test file that reaches the source. That took 872 s for one source file, and it caught 5 more of 95
+// breaks. So a break in the list can have a test that reaches the source through another file.
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, globSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, normalize } from "node:path";
 
 const root = process.cwd();
 const ts = createRequire(join(root, "package.json"))("typescript");
@@ -73,6 +74,15 @@ function run(file, breaks, args) {
   }));
 }
 
+function importers(file) {
+  const target = file.replace(/\.tsx?$/, "");
+  return globSync("{src,eval,test}/**/*.test.{ts,tsx}").filter((test) => {
+    const code = readFileSync(test, "utf8");
+    if (code.includes("@vitest-environment jsdom")) return false;
+    return [...code.matchAll(/from "(\.[^"?]+)"/g)].some(([, path]) => normalize(join(dirname(test), path)) === target);
+  });
+}
+
 async function pool(items, size, work) {
   const queue = [...items];
   await Promise.all(Array.from({ length: size }, async () => {
@@ -91,17 +101,20 @@ if (process.argv[1] === import.meta.filename) {
     process.exit(0);
   }
   const own = file.replace(/(\.tsx?)$/, ".test$1");
-  if (!existsSync(own)) throw new Error(`There is no ${own}.`);
-  const clean = await run(file, [], ["run", own]);
+  const all = importers(file);
+  const others = all.filter((test) => test !== own);
+  if (all.length === 0) throw new Error(`No test file imports ${file}.`);
+  const clean = await run(file, [], ["run", ...all]);
   if (clean.failed.length) throw new Error(`The tests fail with no break: ${clean.failed}`);
   const start = Date.now();
   const missed = [];
   let late = 0;
   await pool(breaks, jobs, async (item) => {
-    const { failed } = await run(file, [item], ["run", own, "--bail=1"]);
+    let { failed } = all.includes(own) ? await run(file, [item], ["run", own, "--bail=1"]) : { failed: [] };
+    if (failed.length === 0 && others.length > 0) ({ failed } = await run(file, [item], ["run", ...others, "--bail=1"]));
     if (failed.length === 0) missed.push(item);
     if (failed[0] === "time limit") late += 1;
   });
-  console.log(`${breaks.length} breaks. ${own} caught ${breaks.length - missed.length} (${late} by the time limit) and missed ${missed.length}, in ${Math.round((Date.now() - start) / 1000)} s.`);
+  console.log(`${breaks.length} breaks. ${all.length} test files caught ${breaks.length - missed.length} (${late} by the time limit) and missed ${missed.length}, in ${Math.round((Date.now() - start) / 1000)} s.`);
   missed.sort((a, b) => a.line - b.line).forEach(show);
 }

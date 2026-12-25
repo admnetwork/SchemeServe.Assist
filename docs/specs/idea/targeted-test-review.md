@@ -79,7 +79,7 @@ The sample is small, and the reviewer read each test before the choice of the br
 
 1. **Make the tests faster**. Part of this is complete (2026-12-24). See [Faster UI tests](../../testing-patterns.md#faster-ui-tests). What remains is to profile the 20 slowest UI files again.
 2. **Read the lists that can hide an error**. This is complete (2026-12-24). See "Results so far".
-3. **Break the source by a script, not by an agent**. The trial is complete (2026-12-24). [Tests that we can trust](test-trust-plan.md) has the numbers and the next tasks.
+3. **Break the source by a script, not by an agent**. The trial is complete (2026-12-24). [Tests that we can trust](../doing/test-trust-plan.md) has the numbers and the next tasks.
 4. **Take a small random sample of the files that nobody read**. This is complete (2026-12-24). See "Results so far".
 5. **Tidy the tests of low value**. Merge `prompt-sentence` and `constant-copy` into tables. This has the lowest priority, because it saves almost no time.
 
