@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { atWorkText, phaseText, type ModelProgress } from "./model-progress";
+import { atWorkText, isSilent, phaseText, waitText, type ModelProgress, type StopKind } from "./model-progress";
 
 // The line that shows that Assist waits on work in progress, such as a request, a model call, a read, or a check. It
 // has a glyph that moves, the status text with a shimmer, and the time since the line first showed (or since
@@ -30,6 +30,8 @@ export type WorkingLineProps = {
   // True keeps a line of its own for the phase below the text, also before the first phase. A phase that comes, or that is
   // longer, then does not move what is below. It is for a place that stays in view for minutes.
   phaseBelow?: boolean;
+  // What the Stop button of this place does with the complete parts. Absent when the place has no Stop button.
+  stop?: StopKind;
   // "small" is for a tight place, such as a row, a picker, or a button area: smaller text, the same glyph and time.
   size?: "normal" | "small";
   // The start of the work in epoch milliseconds. A parent gives it when the work can outlive this element, so that a
@@ -46,7 +48,7 @@ export type WorkingLineProps = {
 const noProgress = () => undefined;
 const noListener = () => noProgress;
 
-export function WorkingLine({ text, progress, phaseBelow = false, size = "normal", startedAt, live = true, as: Root = "p", className }: WorkingLineProps) {
+export function WorkingLine({ text, progress, phaseBelow = false, stop, size = "normal", startedAt, live = true, as: Root = "p", className }: WorkingLineProps) {
   const model = useSyncExternalStore(progress?.subscribe ?? noListener, progress?.get ?? noProgress);
   const [still] = useState(reducedMotion);
   const [mountedAt] = useState(() => Date.now());
@@ -67,7 +69,7 @@ export function WorkingLine({ text, progress, phaseBelow = false, size = "normal
 
   const seconds = Math.max(0, Math.floor((now - start) / 1000));
   const step = typeof text === "string" ? text : text(atWorkText(model?.atWork ?? 0));
-  const phase = model && phaseText(model);
+  const phase = model && isSilent(model) ? `${phaseText(model)} ${waitText(stop)}` : model && phaseText(model);
   const lead = phase === undefined ? step : `${/[.!?]$/.test(step) ? step : `${step}.`} `;
   const classes = ["working-line", size === "small" && "working-line--small", still && "working-line--still", phaseBelow && "working-line--phase-below", className].filter(Boolean).join(" ");
   return (
