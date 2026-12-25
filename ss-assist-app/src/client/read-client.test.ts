@@ -125,7 +125,7 @@ const schemeReply: FetchHandler = (url) => {
 // The page gives the views, so a view tool sends nothing by itself.
 const views: ChatViews = {
   ...NO_VIEWS,
-  showRules: async () => ({ ok: true, data: { total: 0, read: 0, shown: 0, choices: { insurers: [], recordTypes: [], statuses: [] }, comparison: { title: "", notes: [], counts: "", rows: [] } } }),
+  showRules: async () => ({ ok: true, data: { total: 0, read: 0, shown: 0, choices: { insurers: [], recordTypes: [], statuses: [] }, comparison: { title: "", counts: { sides: [] }, notes: [], rows: [] } } }),
   testRules: async () => ({ ok: true, data: { caseId: 620001, status: null, insurer: null, coverage: "", refused: null, fired: [], notEvaluated: [], notApplied: [], questions: [], notRead: [] } }),
   compareVersions: async () => ({ ok: true, data: { changes: [], earlier: [] } }),
   listCases: async () => ({ ok: true, data: { shown: 0, total: 0, notReadable: 0 } }),
