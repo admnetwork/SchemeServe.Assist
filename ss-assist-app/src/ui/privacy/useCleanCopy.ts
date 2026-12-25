@@ -10,7 +10,9 @@ export type AddRefusal = "missing" | "known";
 
 const NO_CHOICE: Choice = {};
 
-export function useCleanCopy() {
+// isChecked: each part of the document has an answer of the model. Without it, a real name can be in the copy and in no list. So
+// the person cannot sign off the copy, and nothing can use it.
+export function useCleanCopy(isChecked: boolean) {
   // The dates of birth move by another number of days in each review.
   const [seed] = useState(() => crypto.getRandomValues(new Uint32Array(1))[0]!);
   const [choices, setChoices] = useState<Choices>(() => new Map());
@@ -58,8 +60,8 @@ export function useCleanCopy() {
     },
     [],
   );
-  const sign = useCallback((text: string | null) => setSigned(text === null ? null : { text, allowed }), [allowed]);
-  const isSigned = useCallback((text: string) => signed !== null && signed.text === text && signed.allowed === allowed, [signed, allowed]);
+  const sign = useCallback((text: string | null) => setSigned(text === null || !isChecked ? null : { text, allowed }), [allowed, isChecked]);
+  const isSigned = useCallback((text: string) => isChecked && signed !== null && signed.text === text && signed.allowed === allowed, [isChecked, signed, allowed]);
 
   return useMemo(() => ({ seed, choices, added, allowed, choose, add, replaceAt, removeAdded, allow, askAgain, keepDownload, sign, isSigned }), [seed, choices, added, allowed, choose, add, replaceAt, removeAdded, allow, askAgain, keepDownload, sign, isSigned]);
 }

@@ -68,6 +68,19 @@ describe("ruleKey", () => {
     expect(ruleKey(a)).toBe(ruleKey(b));
   });
 
+  it("leaves out the order of two parameters that both have a value", () => {
+    const [name, column] = [parameter(1, "QuestionName", "SynthItems"), parameter(2, "ColumnName", "SynthValue")];
+    const a = rule(1, { conditions: [condition(10, { parameters: [name, column] })] });
+    const b = rule(2, { conditions: [condition(20, { parameters: [column, name] })] });
+    expect(ruleKey(a)).toBe(ruleKey(b));
+    expect(pairKey(a)).toBe(pairKey(b));
+  });
+
+  it("keeps two operators that Assist does not know apart", () => {
+    const on = (id: number, text: string) => rule(id, { conditions: [condition(id * 100, { operator: { known: false, text } })] });
+    expect(ruleKey(on(1, "98"))).not.toBe(ruleKey(on(2, "99")));
+  });
+
   it("leaves out empty parameters", () => {
     const a = rule(1, { conditions: [condition(10, { parameters: [parameter(1, "QuestionName", "SynthFlatRoof")] })] });
     const b = rule(2, {
@@ -152,6 +165,16 @@ describe("pairKey", () => {
     expect(ruleKey(a)).not.toBe(ruleKey(b));
   });
 
+  // Core stores no order of the conditions and the actions.
+  it("leaves out the order of the conditions and the actions, and the empty parameters", () => {
+    const [roof, wall] = [answer(10, "SynthFlatRoof", "Yes"), answer(11, "SynthWallType", "Brick")];
+    const [refer, decline] = [action(10), action(11, { actionTypeId: 6, actionTypeName: "Decline" })];
+    expect(pairKey(rule(1, { conditions: [roof, wall], actions: [refer, decline] }))).toBe(pairKey(rule(2, { conditions: [wall, roof], actions: [decline, refer] })));
+    const extra = (value: string | null) => rule(3, { conditions: [condition(30, { parameters: [parameter(1, "QuestionName", "SynthFlatRoof"), parameter(2, "FormulaOne", value)] })] });
+    expect(pairKey(extra(""))).toBe(pairKey(extra(null)));
+    expect(pairKey(extra(""))).toBe(pairKey(rule(4, { conditions: [condition(40, { parameters: [parameter(1, "QuestionName", "SynthFlatRoof")] })] })));
+  });
+
   it("keeps the status, the record type, the condition types with their question, and the action types", () => {
     const a = rule(1);
     expect(pairKey(a)).not.toBe(pairKey(rule(2, { caseRecordStatus: "Pending" })));
@@ -173,6 +196,15 @@ describe("byRunOrder", () => {
       rule(6, { priority: 5 }),
     ];
     expect([...rules].sort(byRunOrder).map((r) => r.ruleId)).toEqual([4, 6, 2, 3, 1, 5]);
+  });
+});
+
+describe("byRunOrder, the last parts of the order", () => {
+  it("uses the rule id when all else is equal, and puts no status after a status that Assist does not know", () => {
+    expect([rule(9), rule(3), rule(6)].sort(byRunOrder).map((r) => r.ruleId)).toEqual([3, 6, 9]);
+    const rules = [rule(1, { caseRecordStatus: null }), rule(2, { caseRecordStatus: "SynthStatus", priority: 90 })];
+    expect([...rules].sort(byRunOrder).map((r) => r.ruleId)).toEqual([2, 1]);
+    expect([...rules].reverse().sort(byRunOrder).map((r) => r.ruleId)).toEqual([2, 1]);
   });
 });
 
@@ -199,6 +231,44 @@ describe("pairRules", () => {
       { kind: "condition", left: left.conditions[1], right: right.conditions[1] },
       { kind: "condition", left: left.conditions[2], right: right.conditions[2] },
     ]);
+  });
+
+  it("compares like with like when the two rules hold their conditions and actions in another order", () => {
+    const say = (id: number, type: number, reason: string) => action(id, { actionTypeId: type, actionTypeName: `Synth ${type}`, parameters: [parameter(id * 10, "Reason", reason)] });
+    const left = rule(1, {
+      conditions: [answer(10, "SynthFloor", "Wood"), answer(11, "SynthAlarm", "Yes"), answer(12, "SynthBasement", "Yes")],
+      actions: [say(11, 5, "A"), say(12, 6, "A")],
+    });
+    const right = rule(2, {
+      insurerId: 42,
+      conditions: [answer(22, "SynthBasement", "No"), answer(21, "SynthAlarm", "No"), answer(20, "SynthFloor", "Wood")],
+      actions: [say(22, 6, "B"), say(21, 5, "B")],
+    });
+    const [pair] = pairRules([left], [right]).pairs;
+    expect(pair.differences).toEqual([
+      { kind: "condition", left: left.conditions[1], right: right.conditions[1] },
+      { kind: "condition", left: left.conditions[2], right: right.conditions[0] },
+      { kind: "action", left: left.actions[0], right: right.actions[1] },
+      { kind: "action", left: left.actions[1], right: right.actions[0] },
+    ]);
+  });
+
+  it("counts each copy of an equal action", () => {
+    const say = (id: number, reason: string) => action(id, { parameters: [parameter(id * 10, "Reason", reason)] });
+    const two = rule(1, { actions: [say(10, "A"), say(11, "A"), say(12, "B")] });
+    const one = rule(2, { insurerId: 42, actions: [say(20, "A"), say(21, "B"), say(22, "B")] });
+    expect(pairRules([two], [one]).pairs[0].differences).toEqual([{ kind: "action", left: two.actions[1], right: one.actions[2] }]);
+    expect(pairRules([one], [two]).pairs[0].differences).toEqual([{ kind: "action", left: one.actions[2], right: two.actions[1] }]);
+    const none = rule(3, { insurerId: 42, actions: [say(30, "C"), say(31, "C"), say(32, "B")] });
+    expect(pairRules([two], [none]).pairs[0].differences).toHaveLength(2);
+  });
+
+  it("gives the equal rules and the pairs in run order, whatever the order of the lists", () => {
+    const equal = (id: number, value: string, priority: number) => rule(id, { priority, conditions: [answer(id * 10, "SynthFlatRoof", value)] });
+    const same = pairRules([equal(2, "B", 20), equal(1, "A", 10)], [equal(4, "B", 20), equal(3, "A", 10)]);
+    expect([same.sameLeft, same.sameRight].map((list) => list.map((r) => r.ruleId))).toEqual([[1, 2], [3, 4]]);
+    const differ = pairRules([equal(2, "B", 20), equal(1, "A", 10)], [equal(4, "D", 20), equal(3, "C", 10)]);
+    expect(differ.pairs.map(({ left, right }) => [left.ruleId, right.ruleId])).toEqual([[1, 3], [2, 4]]);
   });
 
   it("lists an action that differs in a parameter value", () => {
