@@ -259,7 +259,7 @@ describe("a value that matches no option of a long list", () => {
     await settle();
     // The second try of each other part did not go out.
     expect(listBodies(api)).toHaveLength(PARTS);
-    choose("real");
+    otherTab("real");
     await act(async () => held.resolve(json(403, {})));
     expect(await panel().findByText(DECISION_TEXT.listReason(REASON))).toBeTruthy();
     expect(listBodies(api)).toHaveLength(2 * PARTS);

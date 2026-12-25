@@ -137,6 +137,18 @@ describe("make_answer_sets with hidden personal data", () => {
     }
   });
 
+  // A cell such as "101" is in many normal texts, so code cannot know it by its text. It knows the question by its validator.
+  it("gives no short number of a lookup that a validator reads", async () => {
+    const codes = Array.from({ length: 40 }, (_, n) => String(101 + n));
+    const short = { ...reads, loadRules: answers({ ...rulesOf([]), rules: [], total: 0 }), getLookupRows: rowsOf(codes.map((cell) => [cell]), ["Trade"]) };
+    for (const seed of ["1", "2", "3", "4"]) {
+      const real = dataOf<Made>((await run("make_answer_sets", { outcome: "clean", seed }, short, false)).text).sets[0]!.answers;
+      expect(codes).toContain(real.find(({ name }) => name === "Typed")!.value);
+      const hidden = dataOf<Made>((await run("make_answer_sets", { outcome: "clean", seed }, short)).text).sets[0]!.answers;
+      expect(hidden.find(({ name }) => name === "Typed")).toEqual({ name: "Typed", withheld: true });
+    }
+  });
+
   it("says why, and still gives the text of a rule with no row", async () => {
     const { text } = await run("make_answer_sets", { outcome: "rule", ruleId: 15 }, reads);
     expect(noteOf(text)).toContain('The person did not choose "Use real data", so an answer from a lookup is withheld.');
