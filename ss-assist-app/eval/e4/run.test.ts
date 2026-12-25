@@ -12,6 +12,7 @@ import { CALLS_IN_FLIGHT } from "../../src/domain/build/spec-schedule";
 import { specParts } from "../../src/domain/build/spec-suggest-parts";
 import { correction, version } from "../../test/spec-kennel";
 import { FakeAi, choicesReply, fakeStream, firstPart, platformError, sse, withUsage, type FakeAiStep } from "../../test/fake-ai";
+import { ACT_SILENCE_LIMIT_MS } from "../../src/domain/act-stream";
 import { MODEL_SILENCE_LIMIT_MS } from "../../src/worker/model";
 import { e4InputHash, e4PromptHash, e4SuggestPromptHash } from "../prompt";
 import { isDone, parseRunArgs, readLines, runCommand, type CommandIo, type E1Line } from "../runner";
@@ -231,7 +232,7 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
     const steps = (...policy: FakeAiStep[]) => [step(PLAN), step(PROPOSER_REPLY), ...policy, step(REFERRAL_REPLY)];
     const silentRun = async (...policy: FakeAiStep[]) => {
       const pause = setTimeout;
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
       try {
         const test = harness(steps(...policy));
         let isRunning = true;
@@ -263,6 +264,56 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
       expect(ai.calls).toHaveLength(5);
       expect(lines().find(({ caseId }) => caseId === POLICY_CALL)).toMatchObject({ error: "unavailable", silent: true, attempts: 2, longestGapMs: MODEL_SILENCE_LIMIT_MS });
       expect(summary().failedSections.map(({ id }) => id)).toEqual([POLICY_CALL]);
+    });
+
+    // The eval Worker itself gives nothing, not even its working line. hangs has the numbers of the section calls that hang.
+    const deadRun = async (hangs: readonly number[], ...policy: FakeAiStep[]) => {
+      const pause = setTimeout;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+      try {
+        const test = harness(steps(...policy));
+        const { fetch } = test.io;
+        let calls = 0;
+        test.io.fetch = (url, init) => (String(init.body).includes(`"${POLICY_CALL}"`) && hangs.includes((calls += 1)) ? new Promise<Response>(() => undefined) : fetch(url, init));
+        let isRunning = true;
+        const done = test.run().finally(() => (isRunning = false));
+        while (isRunning) {
+          await new Promise((resolve) => pause(resolve, 50));
+          if (vi.getTimerCount() > 0) await vi.advanceTimersByTimeAsync(ACT_SILENCE_LIMIT_MS + 5_000);
+        }
+        await done;
+        return { ...test, calls: () => calls };
+      } finally {
+        vi.useRealTimers();
+      }
+    };
+
+    it("makes a call one more time when the eval Worker gives nothing, and records it apart from a silent model", async () => {
+      const { lines, summary, progress } = await deadRun([1], step(POLICY_REPLY));
+      const line = lines().find(({ caseId }) => caseId === POLICY_CALL)!;
+      expect(line).toMatchObject({ attempts: 2, noAnswerTries: [expect.any(Number)], attemptDurationsMs: [expect.any(Number), expect.any(Number)] });
+      expect(line.noAnswerTries![0]).toBeGreaterThanOrEqual(ACT_SILENCE_LIMIT_MS);
+      expect(line.attemptDurationsMs[0]).toBe(line.noAnswerTries![0]);
+      expect(line).not.toHaveProperty("silentTries");
+      expect(summary().calls.find(({ id }) => id === POLICY_CALL)).toMatchObject({ noAnswerTries: line.noAnswerTries });
+      expect(summary().complete).toBe(true);
+      expect(progress.join()).toContain("the eval Worker gave no answer");
+    });
+
+    it("fails the section after the second try with no answer, and the run goes on", async () => {
+      const { calls, lines, summary } = await deadRun([1, 2]);
+      expect(calls()).toBe(2);
+      const line = lines().find(({ caseId }) => caseId === POLICY_CALL)!;
+      expect(line).toMatchObject({ error: "unavailable", attempts: 2, noAnswerTries: [expect.any(Number), expect.any(Number)] });
+      expect(line).not.toHaveProperty("silent");
+      expect(summary().failedSections.map(({ id }) => id)).toEqual([POLICY_CALL]);
+      expect(lines().map(({ caseId }) => caseId)).toContain(REFERRAL_CALL);
+    });
+
+    it("makes one second try in total, also when the two causes come together", async () => {
+      const { calls, lines } = await deadRun([1], quiet());
+      expect(calls()).toBe(2);
+      expect(lines().find(({ caseId }) => caseId === POLICY_CALL)).toMatchObject({ error: "unavailable", silent: true, attempts: 2, noAnswerTries: [expect.any(Number)] });
     });
 
     it("records the times of a call that fails", async () => {

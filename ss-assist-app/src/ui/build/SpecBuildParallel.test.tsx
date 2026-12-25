@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { deferred, json, type FakeFetch } from "../../../test/fake-fetch";
 import { buildJobs } from "../../../test/build-hand-over";
 import { addColumns, addQuestion, addTable, modelFailure, planReply, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
+import { ACT_SILENCE_LIMIT_MS } from "../../domain/act-stream";
 import { buildIds } from "../../domain/build/built-bundle";
 import { BuildPanel } from "./BuildPanel";
 import { SECTION_NOTE_TEXT } from "./SpecSectionNotes";
@@ -466,4 +467,23 @@ it("stops during the second try, and the next run does not say that Assist tries
   expect(status()).not.toContain(SPEC_BUILD_TEXT.tryingAgain(1));
   await act(async () => waits[1]!.resolve(sectionReply(REPLIES[PENS])));
   await finished();
+});
+
+it("makes a section call one more time when the connection is dead, with the same words", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    let pensCalls = 0;
+    const second = deferred<Response>();
+    const api = specAct({ plan: () => planReply(PLAN), section: (body) => (body.section.title !== PENS ? good(body) : (pensCalls += 1) === 1 ? new Promise<Response>(() => undefined) : second.promise) });
+    (await toBuild(api)).confirm();
+    await waitFor(() => expect(pensCalls).toBe(1));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(ACT_SILENCE_LIMIT_MS + 5_000)));
+    await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.tryingAgain(1)));
+    expect(pensCalls).toBe(2);
+    await act(async () => second.resolve(sectionReply(REPLIES[PENS])));
+    await finished();
+    expect(pill(PENS, "built")).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
 });
