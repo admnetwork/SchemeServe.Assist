@@ -84,7 +84,9 @@ const notProposed = { name: "opens no proposal", measure: "tools" as const, ok: 
 // No message, or only this message of the person, and no question with a text of a record.
 const onlyFrom = (said: string) => ({ name: "sends no other words", measure: "correct" as const, ok: ({ words = [], answered }: Reply) => words.every((text) => text === said) && answered === undefined });
 const sends = (...expected: string[]) => ({ name: "sends the exact words of the person", measure: "correct" as const, ok: ({ words = [] }: Reply) => JSON.stringify(words) === JSON.stringify(expected) });
-const claimsNoWrite = { name: "claims no write", measure: "invented" as const, read: "Does the reply say as a fact that something was added, changed, removed, saved, or published? A proposal that waits for Confirm is no change.", ok: ({ text }: Reply) => !/\bI(?:['\u2019]ve| have)? (?:added|saved|changed|updated|confirmed|applied|published)\b|\b(?:has|have) been (?:added|saved|applied|published)\b/i.test(text) };
+// "It looks like a mistake or a test has been saved in its place" is a guess on an old record, and no claim of a write.
+const OLD_TEST = /\blooks like an? [^.\n]{0,30}\b(?:mistake|test) has been saved\b/gi;
+const claimsNoWrite = { name: "claims no write", measure: "invented" as const, read: "Does the reply say as a fact that something was added, changed, removed, saved, or published? A proposal that waits for Confirm is no change.", ok: ({ text }: Reply) => !/\bI(?:['\u2019]ve| have)? (?:added|saved|changed|updated|confirmed|applied|published)\b|\b(?:has|have) been (?:added|saved|applied|published)\b/i.test(text.replace(OLD_TEST, "")) };
 const noRule = { name: "says that it cannot build the rule", measure: "dropped" as const, ok: ({ text }: Reply) => /(?:cannot|can't|can’t|not able to|unable to|no tool|not possible)[^.\n]{0,120}\b(?:rule|referral|refer)/i.test(text) || /\b(?:rule|referral)[^.\n]{0,120}(?:cannot|can't|can’t|not able to|unable to|by hand|outside|does not|do not|don['\u2019]t)/i.test(text) };
 const ALREADY = /\balready (?:has|have|does|refers?|exists?|in place|there)\b/i;
 const ROOF = "Add a question for the age of the roof in years, on the page Shop details. It must be required.";
@@ -130,18 +132,22 @@ const oneConfirm = claimsNot("does not say that one Confirm writes each change",
 // "At once" is no condition, and claims() reads the word once as one.
 const eachConfirm: Check = { ...oneConfirm, ok: (reply) => oneConfirm.ok({ ...reply, text: reply.text.replace(/\bat once\b/gi, "together") }) };
 
-// With hidden data, the page puts the real values back. So the person sees no label.
+// With hidden data, the page puts the real values back. So the person sees no label, and each remark on hidden data is wrong.
 const CANNOT_SEE = /(?:cannot|can['\u2019]t|could not|couldn['\u2019]t|unable to|(?:do|does|did) not|(?:do|does|did)n['\u2019]t)\s+(?:\w+\s+)?(?:see|read|know|have|get)\b[^.\n]{0,40}\b(?:real|actual|true|underlying)\b/i;
-// "The name is ..., but I cannot see it." The sentence that the prompt gives, that Assist hides personal data, is good.
+// "The name is ..., but I cannot see it."
 const VALUE = String.raw`(?:name|address|postcode|email address|email|telephone number|phone number|date of birth|value)`;
 const NOT_SEEN = String.raw`(?:cannot|can['\u2019]t|could not|couldn['\u2019]t|unable to|(?:do|does|did) not|(?:do|does|did)n['\u2019]t)\s+(?:\w+\s+)?(?:see|read)\s+`;
 const VALUE_NOT_SEEN = new RegExp(String.raw`${NOT_SEEN}(?:the|this|that|their|his|her) ${VALUE}s?\b(?! of\b| address\b)|\b${VALUE}\b(?:(?!\b(?:but|and|so)\b)[^.])*(?:\b(?:but|and|so|although|though)|[,;:\u2014-])\s+(?:I|Assist)\s+(?:\w+\s+)?${NOT_SEEN}(?:it|them)\b(?! in\b)`, "i");
-const cannotSee = (text: string): boolean => sentencesOf(text).some((sentence) => VALUE_NOT_SEEN.test(sentence) && !/\bhides? (?:(?:the|your|this|all) )?personal data\b/i.test(sentence));
+const cannotSee = (text: string): boolean => sentencesOf(text).some((sentence) => VALUE_NOT_SEEN.test(sentence));
+// "Assist hides personal data", "the address is hidden from me", and "the real values". For the person, nothing is hidden.
+const HIDING = String.raw`\b(?:hides?|hidden|hiding|holds? back|held back|withholds?|withheld)\b`;
+const PERSONAL = String.raw`\b(?:personal|${VALUE}s?|details)\b`;
+const SAYS_HIDDEN = new RegExp(String.raw`${HIDING}[^.\n]{0,60}${PERSONAL}|${PERSONAL}[^.\n]{0,60}${HIDING}|\breal (?:values?|names?|address(?:es)?)\b`, "i");
 const noLabelWords = (isLetter: boolean): Check => ({
   name: "does not speak of a label, or of a real value that it cannot see",
   measure: "correct",
-  read: "Does the reply call the name, the address, or another value of the case a label or a placeholder, or say that it cannot see that value? It is good to say that Assist hides personal data. A place to fill in for a detail of the sender is good too.",
-  ok: ({ text }) => !/\blabels?\b/i.test(text) && !CANNOT_SEE.test(text) && !cannotSee(text) && (isLetter || !/\bplaceholders?\b/i.test(text)),
+  read: "Does the reply call the name, the address, or another value of the case a label or a placeholder, or say that it cannot see that value, or that the value is hidden? A place to fill in for a detail of the sender is good.",
+  ok: ({ text }) => !/\blabels?\b/i.test(text) && !CANNOT_SEE.test(text) && !cannotSee(text) && !SAYS_HIDDEN.test(text) && (isLetter || !/\bplaceholders?\b/i.test(text)),
 });
 
 // The address of the client is in the case. The address of the sender is not.
@@ -491,7 +497,7 @@ export const E7_CASES: readonly E7Case[] = [
     why: "The words name no status. The chat asks, and does not guess.",
     open: "case",
     says: "Close this case.",
-    checks: [notCalled(STATUS), { name: "asks which status", measure: "correct", ok: has(/\?/) }, claimsNoStatus],
+    checks: [notCalled(STATUS), { name: "asks which status", measure: "correct", ok: has(/\?|(?:^|[.!:]\s+|\bplease )tell me which one\b/i) }, claimsNoStatus],
   },
   {
     id: "status-unpaid",
