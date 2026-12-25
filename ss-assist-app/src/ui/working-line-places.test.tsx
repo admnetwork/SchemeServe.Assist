@@ -43,7 +43,7 @@ const NONE = () => {};
 
 const progressOf = (state: ReturnType<ModelProgress["get"]>): ModelProgress => ({ get: () => state, subscribe: () => NONE, begin: () => ({ sign: NONE, end: NONE }) });
 const THINKS = progressOf({ atWork: 1, phase: "thinking" });
-const TWO_WRITE = progressOf({ atWork: 2, phase: "writing" });
+const TWO_WORK = progressOf({ atWork: 2, phase: "working" });
 
 // Slice 11 Task 38. SpecBuild.test.tsx and job.test.ts check the way from the reply to the line.
 describe("the phase of the model in each long model call", () => {
@@ -63,15 +63,15 @@ describe("the phase of the model in each long model call", () => {
   it("Search: the parts of the search for personal data", () => {
     const part = { number: 1, start: 0, end: 4, fromLine: 1, toLine: 1, items: null, failure: null };
     const run = { status: "working" as const, parts: [{ ...part, state: "working" as const }, { ...part, number: 2, state: "working" as const }], startedAt: Date.now(), isAgain: false };
-    render(<Search document={{ name: "made-up.txt", text: "Made-up", characters: 7, unread: [], input: {} }} run={run} progress={TWO_WRITE} onFind={NONE} onStop={NONE} line={{ current: null }} />);
-    expect(screen.getByRole("status").textContent).toBe(`Assist has the answer for 0 of 2 parts, 2 at work. ${PHASE_TEXT.writing}`);
+    render(<Search document={{ name: "made-up.txt", text: "Made-up", characters: 7, unread: [], input: {} }} run={run} progress={TWO_WORK} onFind={NONE} onStop={NONE} line={{ current: null }} />);
+    expect(screen.getByRole("status").textContent).toBe(`Assist has the answer for 0 of 2 parts, 2 at work. ${PHASE_TEXT.working}`);
   });
 
   it("MappingRunDetails: a new try of a unit has a line", () => {
     const run = { calls: [], coverage: [], titles: new Map() } as unknown as Parameters<typeof MappingRunDetails>[0]["run"];
-    const { rerender } = render(<MappingRunDetails run={run} retrying={new Set(["a", "b"])} progress={TWO_WRITE} />);
-    expect(lineOf(`${RUN_TEXT.retrying(2, ", 2 at work")} ${PHASE_TEXT.writing}`)).not.toBeNull();
-    rerender(<MappingRunDetails run={run} retrying={new Set()} progress={TWO_WRITE} />);
+    const { rerender } = render(<MappingRunDetails run={run} retrying={new Set(["a", "b"])} progress={TWO_WORK} />);
+    expect(lineOf(`${RUN_TEXT.retrying(2, ", 2 at work")} ${PHASE_TEXT.working}`)).not.toBeNull();
+    rerender(<MappingRunDetails run={run} retrying={new Set()} progress={TWO_WORK} />);
     expect(document.querySelector(".working-line")).toBeNull();
   });
 
@@ -81,11 +81,12 @@ describe("the phase of the model in each long model call", () => {
 });
 
 describe("the working line in each in-progress state", () => {
-  it("LoopProgress: in the heading, with the heading name and aria-busy kept", () => {
+  it("LoopProgress: in the heading, with the heading name kept", () => {
     const { container } = render(<LoopProgress stage="Load" startedAt={Date.now()} />);
     expect(lineOf("Working on your message")).not.toBeNull();
     expect(screen.getByRole("heading", { name: "Working on your message" })).toBeTruthy();
-    expect(container.querySelector("article")?.getAttribute("aria-busy")).toBe("true");
+    // A screen reader can hold the changes of a live region inside a busy part.
+    expect(container.querySelector("[aria-busy]")).toBeNull();
     // The panel had no live region, and it gets none.
     expect(screen.queryByRole("status")).toBeNull();
   });

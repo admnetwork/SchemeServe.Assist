@@ -103,7 +103,7 @@ describe("the presentation of an answer set", () => {
     }, setOf([pageOf(1), pageOf(2), pageOf(3)]));
     write();
     const line = (text: RegExp) => waitFor(() => expect(panel().getByText(text).closest(".working-line")).not.toBeNull());
-    await line(new RegExp(`^Assist has 0 of 3 sections, 3 at work\\. ${PHASE_TEXT.writing}$`));
+    await line(new RegExp(`^Assist has 0 of 3 sections, 3 at work\\. ${PHASE_TEXT.working}$`));
     const { act, body } = open[0]!;
     act.end(await good(body).json());
     await line(/^Assist has 1 of 3 sections, 2 at work\./);

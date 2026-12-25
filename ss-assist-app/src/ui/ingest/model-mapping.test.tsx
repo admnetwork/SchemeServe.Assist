@@ -399,7 +399,7 @@ describe("the model in the UI", () => {
     const line = (text: string) => waitFor(() => expect(proposalPanel().getByText(text).closest(".working-line")).not.toBeNull());
     await line(`Mapping the facts: 0 of 2 units done, 2 at work. ${PHASE_TEXT.waiting}`);
     main.send(actPhaseLine("thinking"));
-    await line(`Mapping the facts: 0 of 2 units done, 2 at work. ${PHASE_TEXT.thinking}`);
+    await line(`Mapping the facts: 0 of 2 units done, 2 at work. ${PHASE_TEXT.working}`);
     extra.end(await unitReply(["Extra"], EXTRA_DISPOSITIONS, 1000).json());
     await line(`Mapping the facts: 1 of 2 units done. ${PHASE_TEXT.thinking}`);
     main.end(await unitReply(["Proposer", "Cover", "Claims"], sampleDispositions(), 1000).json());

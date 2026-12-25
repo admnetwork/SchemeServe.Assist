@@ -209,9 +209,9 @@ describe("POST /apps/assist/api/act, the streamed form", () => {
     const { response } = await send([{ reply: clefChoiceReply({ option_1: 0.9, option_2: 0.1 }) }], { body });
     expect(typeOf(response)).toBe(ACT_STREAM_TYPE);
     // Clef has no stream, so nothing tells a phase.
-    const onPhase = vi.fn();
-    expect(await (await wholeActReply(response, onPhase)).json()).toMatchObject({ option: "Yes" });
-    expect(onPhase).not.toHaveBeenCalled();
+    const onLine = vi.fn();
+    expect(await (await wholeActReply(response, onLine)).json()).toMatchObject({ option: "Yes" });
+    expect(onLine.mock.calls).toEqual([[undefined]]);
   });
 
   it.each<[string, () => Options, number]>([

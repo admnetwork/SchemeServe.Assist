@@ -117,7 +117,7 @@ describe("the jobs of a workflow", () => {
     const [one, two] = [send(ACT_ROUTE, { method: "POST" }), send(ACT_ROUTE, { method: "POST", signal: stop.signal }).catch((error: unknown) => error)];
     await vi.waitFor(() => expect(open).toHaveLength(2));
     open[0]!.enqueue(new TextEncoder().encode(ACT_WORKING_LINE + actPhaseLine("writing")));
-    await vi.waitFor(() => expect(jobs.progress.get()).toEqual({ atWork: 2, phase: "writing" }));
+    await vi.waitFor(() => expect(jobs.progress.get()).toEqual({ atWork: 2, phase: "working" }));
     stop.abort();
     expect(await two).toBeInstanceOf(DOMException);
     await vi.waitFor(() => expect(jobs.progress.get()).toEqual({ atWork: 1, phase: "writing" }));

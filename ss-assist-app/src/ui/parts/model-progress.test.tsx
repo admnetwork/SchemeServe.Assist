@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createModelProgress, PHASE_HOLD_MS, PHASE_TEXT, SETTLE_MS, SILENT_MS, type ModelProgress } from "./model-progress";
+import { createModelProgress, PHASE_TEXT, quietCallsText, SETTLE_MS, SILENT_MS, type OpenCall } from "./model-progress";
 import { WorkingLine } from "./WorkingLine";
 
 // Slice 11 Task 38: what the model does in each act call that is open, and how the working line says it.
@@ -13,164 +13,200 @@ afterEach(() => {
 });
 
 const pass = (ms: number) => vi.advanceTimersByTime(ms);
+// The Worker sends a line with no phase every 15 s, also when the model sends nothing.
+function passWithLines(ms: number, ...calls: OpenCall[]) {
+  for (let time = 0; time < ms; time += 15_000) {
+    pass(15_000);
+    for (const call of calls) call.sign();
+  }
+  pass(SETTLE_MS);
+}
 
-describe("the progress of the model calls", () => {
-  it("knows no phase before the first sign, also after a long time, so an old Worker and Clef show none", () => {
+describe("the progress of one model call", () => {
+  function setup() {
     const progress = createModelProgress();
     const call = progress.begin();
+    const phase = () => (pass(SETTLE_MS), progress.get().phase);
+    return { progress, call, phase };
+  }
+
+  it("knows no phase before the first sign, also after a long time, so an old Worker and Clef show none", () => {
+    const { progress, call } = setup();
     pass(10 * SILENT_MS);
+    expect(progress.get()).toEqual({ atWork: 1 });
+    call.sign();
+    passWithLines(10 * SILENT_MS, call);
     expect(progress.get()).toEqual({ atWork: 1 });
     call.end();
     expect(progress.get()).toEqual({ atWork: 0 });
+    pass(SETTLE_MS);
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("goes from thinking to writing, and drops the phase at once when no call is open", () => {
-    const progress = createModelProgress();
-    const call = progress.begin();
-    call.sign("thinking");
-    pass(PHASE_HOLD_MS);
-    expect(progress.get().phase).toBe("thinking");
-    call.sign("writing");
-    pass(SETTLE_MS);
-    expect(progress.get().phase).toBe("writing");
+  it("shows waiting, thinking, and writing, each at once", () => {
+    const { progress, call, phase } = setup();
+    for (const next of ["waiting", "thinking", "writing"] as const) {
+      call.sign(next);
+      expect(phase()).toBe(next);
+    }
     call.end();
     expect(progress.get()).toEqual({ atWork: 0 });
-    const next = progress.begin();
-    pass(SETTLE_MS);
-    expect(progress.get()).toEqual({ atWork: 1 });
-    next.end();
   });
 
-  it("says that there is no sign after the limit, and thinks again at the next sign", () => {
-    const progress = createModelProgress();
-    const call = progress.begin();
+  it("waits for the start of the model with no time limit, while the lines of the Worker come", () => {
+    const { progress, call } = setup();
+    call.sign("waiting");
+    passWithLines(10 * SILENT_MS, call);
+    expect(progress.get().phase).toBe("waiting");
+  });
+
+  it("says that the model gave no sign, and shows the next sign at once", () => {
+    const { progress, call, phase } = setup();
     call.sign("thinking");
-    pass(SILENT_MS - 1);
+    passWithLines(30_000, call);
     expect(progress.get().phase).toBe("thinking");
-    pass(SETTLE_MS);
+    passWithLines(15_000, call);
     expect(progress.get().phase).toBe("silent");
-    pass(PHASE_HOLD_MS);
     call.sign("thinking");
-    pass(SETTLE_MS);
-    expect(progress.get().phase).toBe("thinking");
-    call.end();
+    expect(phase()).toBe("thinking");
   });
 
-  it("writes when one of its calls writes, and does not change back and forth", () => {
-    const progress = createModelProgress();
-    const phases: (string | undefined)[] = [];
-    progress.subscribe(() => phases.push(progress.get().phase));
-    const calls = [progress.begin(), progress.begin(), progress.begin()] as const;
-    for (const call of calls) call.sign("thinking");
-    pass(PHASE_HOLD_MS + SETTLE_MS);
-    // Two calls end after a short answer, one just after the other. The third one thinks.
-    calls[0].sign("writing");
-    pass(SETTLE_MS);
-    calls[0].end();
-    pass(1000);
-    calls[1].sign("writing");
-    pass(1000);
-    calls[1].end();
-    pass(PHASE_HOLD_MS);
-    expect(phases.filter((phase, index) => phase !== phases[index - 1])).toEqual(["thinking", "writing", "thinking"]);
-    calls[2].end();
+  it.each(["waiting", "thinking", undefined] as const)("says that the server gave no sign when no line comes, after the phase %s", (last) => {
+    const { progress, call, phase } = setup();
+    call.sign(last);
+    pass(SILENT_MS - 1);
+    expect(progress.get().phase).toBe(last);
+    pass(1);
+    expect(phase()).toBe("no-server");
+    call.sign();
+    expect(phase()).not.toBe("no-server");
   });
+});
 
-  it("waits for the start of the model with no time limit, and shows the first part at once", () => {
+describe("the progress of calls at the same time", () => {
+  function setup(count: number) {
     const progress = createModelProgress();
-    const call = progress.begin();
-    call.sign("waiting");
-    pass(10 * SILENT_MS);
-    expect(progress.get()).toEqual({ atWork: 1, phase: "waiting" });
-    call.sign("waiting");
-    pass(SETTLE_MS);
-    call.sign("thinking");
-    pass(SETTLE_MS);
-    expect(progress.get().phase).toBe("thinking");
-    call.end();
-  });
+    const calls = Array.from({ length: count }, () => progress.begin());
+    const now = () => (pass(SETTLE_MS), progress.get());
+    return { progress, calls, now };
+  }
 
-  it("puts writing before thinking, and thinking before waiting, with calls at the same time", () => {
-    const progress = createModelProgress();
-    const [waits, thinks, writes] = [progress.begin(), progress.begin(), progress.begin()];
-    const settled = () => (pass(PHASE_HOLD_MS + SETTLE_MS), progress.get());
-    waits.sign("waiting");
-    expect(settled()).toEqual({ atWork: 3, phase: "waiting" });
-    thinks.sign("thinking");
-    expect(settled().phase).toBe("thinking");
-    writes.sign("writing");
-    expect(settled().phase).toBe("writing");
-    writes.end();
-    expect(settled().phase).toBe("thinking");
-    thinks.end();
-    expect(settled()).toEqual({ atWork: 1, phase: "waiting" });
-    waits.end();
-  });
-
-  it("does not take one silent call for the silence of all", () => {
-    const progress = createModelProgress();
-    const [quiet, busy] = [progress.begin(), progress.begin()];
-    quiet.sign("writing");
-    for (let time = 0; time <= SILENT_MS; time += 5000) {
-      busy.sign("thinking");
-      pass(5000);
-    }
-    expect(progress.get().phase).toBe("thinking");
-    quiet.end();
-    busy.end();
-  });
-
-  it("tells nobody of a sign that changes nothing, and of a call that takes the place of another", () => {
-    const progress = createModelProgress();
-    const first = progress.begin();
-    const second = progress.begin();
-    first.sign("thinking");
-    pass(SETTLE_MS);
+  it("waits until one call sent a part, and then has one steady phase", () => {
+    const { progress, calls, now } = setup(3);
+    for (const call of calls) call.sign("waiting");
+    expect(now()).toEqual({ atWork: 3, phase: "waiting" });
+    calls[0]!.sign("thinking");
+    expect(now()).toEqual({ atWork: 3, phase: "working" });
     const told = vi.fn();
     progress.subscribe(told);
-    for (let index = 0; index < 5; index += 1) {
-      first.sign("thinking");
+    // 3 minutes in which each call changes its phase, and in which a call takes the place of a call that ended.
+    for (let time = 0; time < 180; time += 5) {
+      const place = (time / 5) % 3;
+      if (time % 25 === 0) {
+        calls[place]!.end();
+        calls[place] = progress.begin();
+      }
+      calls.forEach((call, index) => call.sign((time / 5 + index) % 2 === 0 ? "thinking" : "writing"));
       pass(5000);
     }
-    second.end();
-    const third = progress.begin();
-    pass(SETTLE_MS);
     expect(told).not.toHaveBeenCalled();
-    first.end();
-    third.end();
+    calls[1]!.end();
+    calls[2]!.end();
+    calls[0]!.sign("writing");
+    expect(now()).toEqual({ atWork: 1, phase: "writing" });
+  });
+
+  it("counts the calls with no sign, and uses the text of one call when all are silent", () => {
+    const { calls, now } = setup(3);
+    const [one, two, three] = calls as [OpenCall, OpenCall, OpenCall];
+    for (const call of calls) call.sign("thinking");
+    const quiet = (...busy: OpenCall[]) => {
+      for (let time = 0; time < SILENT_MS; time += 5000) {
+        pass(5000);
+        for (const call of calls) call.sign();
+        for (const call of busy) call.sign("thinking");
+      }
+      return now();
+    };
+    expect(quiet(two, three)).toEqual({ atWork: 3, phase: "partly-silent", quiet: 1 });
+    expect(quiet(three)).toEqual({ atWork: 3, phase: "partly-silent", quiet: 2 });
+    expect(quiet()).toEqual({ atWork: 3, phase: "silent" });
+    one.sign("writing");
+    two.sign("thinking");
+    three.sign("thinking");
+    expect(now()).toEqual({ atWork: 3, phase: "working" });
+  });
+
+  it("does not hide a call with no line behind the others, and names the server when no call has a line", () => {
+    const { calls, now } = setup(2);
+    for (const call of calls) call.sign("waiting");
+    passWithLines(SILENT_MS, calls[1]!);
+    expect(now()).toEqual({ atWork: 2, phase: "partly-silent", quiet: 1 });
+    pass(SILENT_MS);
+    expect(now()).toEqual({ atWork: 2, phase: "no-server" });
   });
 });
 
 describe("the working line with a progress", () => {
-  const change = (progress: ModelProgress, run: () => void) => act(() => (run(), pass(SETTLE_MS), void progress.get()));
+  const settle = () => act(() => void pass(SETTLE_MS));
+  const status = () => screen.getByRole("status").textContent;
 
   it("adds the phase after the step, and the region has no clock", () => {
     const progress = createModelProgress();
     render(<WorkingLine text="Assist builds section 3 of 6" progress={progress} />);
-    const status = () => screen.getByRole("status").textContent;
     expect(status()).toBe("Assist builds section 3 of 6");
     const call = progress.begin();
-    change(progress, () => call.sign("thinking"));
+    call.sign("thinking");
+    settle();
     expect(status()).toBe(`Assist builds section 3 of 6. ${PHASE_TEXT.thinking}`);
-    act(() => pass(PHASE_HOLD_MS));
-    change(progress, () => call.sign("writing"));
-    expect(status()).toBe(`Assist builds section 3 of 6. ${PHASE_TEXT.writing}`);
-    act(() => pass(SILENT_MS));
-    expect(status()).toBe(`Assist builds section 3 of 6. ${PHASE_TEXT.silent}`);
-    act(() => call.end());
+    call.end();
+    settle();
     expect(status()).toBe("Assist builds section 3 of 6");
   });
 
-  it("counts the calls at work only when there are more than one", () => {
+  it("goes from one step to the next in one change, and never to the old step with no phase", async () => {
+    const progress = createModelProgress();
+    const { rerender } = render(<WorkingLine text="Section 3." progress={progress} />);
+    const first = progress.begin();
+    first.sign("writing");
+    settle();
+    const texts: (string | null)[] = [];
+    const observer = new MutationObserver(() => texts.push(status()));
+    observer.observe(screen.getByRole("status"), { characterData: true, childList: true, subtree: true });
+    await act(async () => first.end());
+    rerender(<WorkingLine text="Section 4." progress={progress} />);
+    await act(async () => progress.begin().sign("waiting"));
+    settle();
+    await act(async () => {});
+    expect(texts).toEqual(["Section 4.", `Section 4. ${PHASE_TEXT.waiting}`]);
+    observer.disconnect();
+  });
+
+  it("counts the calls at work, and the calls with no sign", () => {
     const progress = createModelProgress();
     render(<WorkingLine text={(atWork) => `Mapping the facts: 3 of 5 units done${atWork}.`} progress={progress} />);
-    const status = () => screen.getByRole("status").textContent;
-    const calls = [progress.begin(), progress.begin()] as const;
-    change(progress, () => calls[0].sign("thinking"));
-    expect(status()).toBe(`Mapping the facts: 3 of 5 units done, 2 at work. ${PHASE_TEXT.thinking}`);
-    change(progress, () => calls[1].end());
+    const calls = [progress.begin(), progress.begin(), progress.begin()] as const;
+    for (const call of calls) call.sign("thinking");
+    settle();
+    expect(status()).toBe(`Mapping the facts: 3 of 5 units done, 3 at work. ${PHASE_TEXT.working}`);
+    act(() => passWithLines(30_000, ...calls));
+    calls[0].sign("thinking");
+    act(() => passWithLines(15_000, ...calls));
+    expect(status()).toBe(`Mapping the facts: 3 of 5 units done, 3 at work. ${quietCallsText(2)}`);
+    calls[2].end();
+    settle();
+    expect(status()).toBe(`Mapping the facts: 3 of 5 units done, 2 at work. ${quietCallsText(1)}`);
+    calls[1].end();
+    settle();
     expect(status()).toBe(`Mapping the facts: 3 of 5 units done. ${PHASE_TEXT.thinking}`);
-    act(() => calls[0].end());
+  });
+
+  it("has the words of a silence", () => {
+    expect([PHASE_TEXT.silent, PHASE_TEXT["no-server"], quietCallsText(1), quietCallsText(2)]).toEqual([
+      "The model gave no sign for some time.",
+      "Assist got no sign from its server for some time.",
+      "One call gave no sign for some time.",
+      "2 calls gave no sign for some time.",
+    ]);
   });
 });

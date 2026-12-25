@@ -538,6 +538,27 @@ describe("the scheme-edit proposal", () => {
     expect(await proposal2()).toBeTruthy();
   });
 
+  // The call of the edit stays open, and it does not belong to the next run.
+  it("shows nothing of the edit while Assist opens another version or reads the rules", async () => {
+    const held = openAct(actPhaseLine("thinking"));
+    const read = deferred<Response>();
+    await start(routes({ [ACT_URL]: () => held.response, [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => read.promise, [`${DEV}/rules/`]: () => new Promise<Response>(() => undefined) }));
+    await openScheme();
+    await request();
+    expect(await proposalPanel().findByRole("heading", { name: new RegExp(`${PHASE_TEXT.thinking}$`) })).toBeTruthy();
+    const isPlain = async (name: string) => {
+      const heading = await proposalPanel().findByRole("heading", { level: 1, name });
+      await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 150))));
+      expect(heading.querySelector(".working-line__text")?.textContent).toBe(name);
+      expect(heading.querySelector("[aria-live]")).toBeNull();
+    };
+    fireEvent.click(screen.getByRole("button", { name: "Published" }));
+    await isPlain(`Opening ${SCHEME_NAME}`);
+    read.resolve(json(200, validSet()));
+    fireEvent.click(await within(screen.getByRole("region", { name: "Context" })).findByRole("button", { name: "Rules" }));
+    await isPlain(`Reading the rules of ${SCHEME_NAME}`);
+  });
+
   // Slice 14 Task 16. The usage page must not take the place of a run.
   it("keeps Usage off while a scheme edit runs", async () => {
     const held = deferred<Response>();
