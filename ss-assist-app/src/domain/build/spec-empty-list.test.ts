@@ -130,17 +130,20 @@ describe("the import", () => {
 describe("unlistedAnswers", () => {
   const item = (row: string) => checklistOf(rows(row)).sections[0]!.items[0];
   it.each<[string, string[], string[]]>([
-    ["K1 | Boarding term | Dropdown | Yes | 12 months as standard", ["6 months", "12 months"], ["6 months"]],
+    ["K1 | Boarding term | Dropdown | Yes | 12 months as standard", ["6 months", "12 months", "months"], ["6 months", "months"]],
+    ["K1 | Boarding term | Dropdown | Yes | Do not offer monthly", ["Monthly"], ["Monthly"]],
+    ["K1 | Boarding term | Dropdown | Yes | Weekly is not standard", ["Weekly"], ["Weekly"]],
+    ["K1 | City | Dropdown | Yes | London by default", ["London"], []],
     ["K1 | Boarding term | Dropdown | Yes | Short, long, open", ["Short", "Open", "Weekly"], ["Weekly"]],
-    ["K1 | Food | Dropdown | Yes | Meat, fish and eggs, other", ["Meat, fish and eggs", "Other"], []],
+    ["K1 | Food | Dropdown | Yes | Meat, fish and eggs, other", ["Meat, fish and eggs", "Other", "No meat, no fish and eggs"], ["No meat, no fish and eggs"]],
     ["K1 | Is there a vet | Yes/No | Yes | ", ["Yes", "No"], []],
     ["K1 | Boarding term | Dropdown | Yes | ", ["Weekly"], ["Weekly"]],
   ])("gives what the row %j does not give of %j", (row, answers, unlisted) => {
-    expect(unlistedAnswers(answers, item(row), "")).toEqual(unlisted);
+    expect(unlistedAnswers(answers, item(row))).toEqual(unlisted);
   });
 
-  it("looks in the text of the section when no row matches", () => {
-    expect(unlistedAnswers(["Weekly", "Daily"], undefined, "Ask for the term: weekly or monthly.")).toEqual(["Daily"]);
+  it("gives each answer when no row matches", () => {
+    expect(unlistedAnswers(["Weekly"], undefined)).toEqual(["Weekly"]);
   });
 });
 

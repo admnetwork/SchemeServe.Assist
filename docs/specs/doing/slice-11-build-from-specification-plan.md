@@ -817,12 +817,17 @@ Nic asked for this on 2026-12-24. A gate on the first reply of a model does not 
 
 Nic asked for this on 2026-12-24. It does not hold the gate runs of Task 23.
 
-**Description:** The rating, referral, and decline rules of a specification can need an answer that no question asks for. E4 has seven such cases. `SUPPORTED_QUESTIONS` in `eval/e4/answer-key.ts` lists them. Assist finds them. It suggests a question for each one, with the rule that needs it. A suggestion is not in the build until the person accepts it. Assist also gives a note when the wording and the answer type do not fit. An example is a declaration with a tick box.
+**Description:** The rating, referral, and decline rules of a specification can need an answer that no question asks for. E4 has six such cases. `MISSING_QUESTIONS` in `eval/e4/answer-key.ts` lists them. The country is not one of them, because the postcode gives it (Nic, 2026-12-24). Assist finds them. It suggests a question for each one, with the rule that needs it. A suggestion is not in the build until the person accepts it. Assist also gives a note when the wording and the answer type do not fit. An example is a declaration with a tick box.
 
 **Acceptance criteria:**
-- [ ] A suggestion names the rule of the specification that needs the answer.
-- [ ] No suggested question is in the set before the person accepts it.
-- [ ] E4 counts how many of the seven cases each run finds.
+- [x] A suggestion names the rule of the specification that needs the answer.
+- [x] No suggested question is in the set before the person accepts it.
+- [x] E4 counts how many of the six cases each run finds.
+
+**Notes from the build:**
+- The page shows the text of the specification around each rule, with the quote marked. It shows a section of at most 600 characters in full. In a longer section, it shows the title, the first paragraph, and up to 600 characters before the rule. A gap has the mark […].
+- A line in another section can change a rule, and code cannot know this. The page says so one time above the suggestions.
+- A list with no options blocks the import. The correction finds the options, or the person adds them. No later section can change the options that the person gave.
 
 **Dependencies:** Task 33.
 **Files likely touched:** `src/domain/build/`, `src/worker/prompts/`, `src/ui/build/`, `eval/e4/`.
@@ -905,6 +910,8 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
 
 #### Task 36: Stream every model call
 
+Status: built and merged to `main` on 2026-12-25. The third criterion is open: nobody ran a call of more than 5 minutes through the two deployed Workers. A call of 304 s passed through the eval Worker with the same held reply.
+
 Nic decided this on 2026-12-24: "This needs to be the way we do it." It comes before Task 35.
 
 **The cause:** each structured call waited for the complete reply. Workers AI stopped such a call after about 235 seconds, with no reply. Assist treated this as a limit of the platform. It comes from our design, because it applies only to a call that does not stream.
@@ -914,12 +921,12 @@ Nic decided this on 2026-12-24: "This needs to be the way we do it." It comes be
 **Description:** The adapter streams each chat model call and collects the reply. Code checks the complete reply, as before. The Worker also keeps the connection to the browser open during a long call. No part of Assist holds a time limit of a provider. A later provider, such as Claude through Azure Foundry, follows the same rule behind the same adapter.
 
 **Acceptance criteria:**
-- [ ] Each structured call streams, with the same prompt, schema, and effort as before.
-- [ ] A stream that breaks is an error. A part of a reply never counts as a complete reply.
+- [x] Each structured call streams, with the same prompt, schema, and effort as before.
+- [x] A stream that breaks is an error. A part of a reply never counts as a complete reply.
 - [ ] A call of more than 5 minutes reaches the browser through the UI Worker and the API Worker.
-- [ ] When the person stops, or the browser leaves, the model call stops too.
-- [ ] No code, rule, or current design names 235 seconds as a limit. The test records keep their measures, with a note.
-- [ ] The E4 gate and the E3 runs give results that are not worse.
+- [x] When the person stops, or the browser leaves, the model call stops too.
+- [x] No code, rule, or current design names 235 seconds as a limit. The test records keep their measures, with a note.
+- [x] The E4 gate and the E3 runs give results that are not worse.
 
 **Dependencies:** none. Tasks 34 and 35 use it.
 **Estimated scope:** M.
@@ -1024,6 +1031,18 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 - [ ] Each phase ended with a feature that Nic used on dev.
 
 ## Follow-ups after this slice
+
+From Tasks 34, 36, and 38:
+
+- A line that ends with a full stop directly before a section is not in the text of a rule, and no […] shows it. A footer line of a PDF can take the place of a title there.
+- Rows of a table before a rule show with no header. One very long row shows in full.
+- The mark is at the first place when the same words are in the text two times.
+- Two suggestions for the same answer with different words get no note.
+- The note about a list with no options stays after the person adds the options, and there is no Undo for them.
+- "What to check" shows form names. The other lists use the text of the question.
+- The text of a section shows the raw signs of its format, such as "#" and "|".
+- The eval Worker does not stop a model call when the runner stops.
+- Nobody measured the charge after a stop, or a call of more than 5 minutes through the two deployed Workers.
 
 - **A table inside each item of a MultiPage.** SchemeServe cannot hold one. Assist can show the rows of a normal table below the item that they belong to, and fill the column that names the item. The person sees a table in each property, and SchemeServe keeps one table. It needs no change in Core. Nic sees it as a selling point (2026-12-24). It belongs with the entry of a case, and submission ingestion can use the same link. Claims at a property are the first case.
 - **The plan call on the largest real specification.** Record the section count, the size of the schema, and the call time. Then set `MAX_PLAN_SECTIONS` from the result. It is 300 now.

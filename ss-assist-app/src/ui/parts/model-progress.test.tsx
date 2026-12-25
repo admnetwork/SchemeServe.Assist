@@ -212,10 +212,10 @@ describe("the working line with a progress", () => {
     act(() => passWithLines(30_000, ...calls));
     calls[0].sign("thinking");
     act(() => passWithLines(15_000, ...calls));
-    expect(status()).toBe(`Mapping the facts: 3 of 5 units done, 3 at work. ${quietCallsText(2)}`);
+    expect(status()).toBe(`Mapping the facts: 3 of 5 units done, 3 at work. ${quietCallsText(2)} You can wait.`);
     calls[2].end();
     settle();
-    expect(status()).toBe(`Mapping the facts: 3 of 5 units done, 2 at work. ${quietCallsText(1)}`);
+    expect(status()).toBe(`Mapping the facts: 3 of 5 units done, 2 at work. ${quietCallsText(1)} You can wait.`);
     calls[1].end();
     settle();
     expect(status()).toBe(`Mapping the facts: 3 of 5 units done. ${PHASE_TEXT.thinking}`);
@@ -228,5 +228,23 @@ describe("the working line with a progress", () => {
       "One call gave no sign for some time.",
       "2 calls gave no sign for some time.",
     ]);
+  });
+
+  it.each([
+    [undefined, "You can wait."],
+    ["only", "You can wait, or press Stop."],
+    ["keeps", "You can wait, or press Stop and keep the complete parts."],
+  ] as const)("says after a silence what the person can do, with stop %s", (stop, words) => {
+    const progress = createModelProgress();
+    render(<WorkingLine text="Assist works." progress={progress} stop={stop} />);
+    const call = progress.begin();
+    call.sign("thinking");
+    act(() => passWithLines(SILENT_MS + SETTLE_MS, call));
+    expect(status()).toBe(`Assist works. ${PHASE_TEXT.silent} ${words}`);
+    act(() => pass(SILENT_MS));
+    expect(status()).toBe(`Assist works. ${PHASE_TEXT["no-server"]} ${words}`);
+    call.sign("writing");
+    settle();
+    expect(status()).toBe(`Assist works. ${PHASE_TEXT.writing}`);
   });
 });

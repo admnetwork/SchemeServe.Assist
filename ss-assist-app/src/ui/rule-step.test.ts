@@ -71,7 +71,7 @@ function core(rules: Rules, options: { patchStatus?: Record<number, number>; ign
     const copy = structuredClone(record);
     for (const op of ops) {
       const index = Number(/^\/conditions\/(\d+)\/testValue$/.exec(op.path)?.[1]);
-      if (op.op === "test" && copy.conditions[index].testValue !== op.value) return json(400, { message: "The current value is not equal to the test value." });
+      if (op.op === "test" && copy.conditions[index].testValue !== op.value) return json(400, { Message: "The current value is not equal to the test value." });
       if (op.op === "replace") copy.conditions[index].testValue = op.value;
     }
     if (!options.ignore?.includes(record.ruleId)) record.conditions = copy.conditions;

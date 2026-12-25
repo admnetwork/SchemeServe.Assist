@@ -171,3 +171,31 @@ it("gives two lists with the same text labels that differ", async () => {
     expect(button(`${CORRECTION_TEXT.addOptions}: ${TERM}${place}`)).toBeTruthy();
   }
 });
+
+it("says the result, then the problem, then what the person can do, each one time", async () => {
+  await build();
+  await finished();
+  expect(status()).toBe("The build ended. 2 sections built. 1 problem blocks the import. You can accept 1 suggested question.");
+  expect(document.querySelector(".spec-status")!.className).toContain("banner--stop");
+});
+
+it("goes to the field of the options from the status, and scrolls to its fault", async () => {
+  await build();
+  await finished();
+  const scrolled: Element[] = [];
+  Element.prototype.scrollIntoView = function () {
+    scrolled.push(this);
+  };
+  fireEvent.click(button(SPEC_BUILD_TEXT.toProblem(1)));
+  expect(document.activeElement).toBe(field());
+  expect(scrolled).toEqual([field().closest("li")]);
+  Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  give("6 months");
+  expect(screen.queryByRole("button", { name: SPEC_BUILD_TEXT.toProblem(1) })).toBeNull();
+});
+
+it("has no such button while a call runs", async () => {
+  await build({ suggest: () => new Promise<Response>(() => undefined) });
+  await waitFor(() => expect(status()).toContain(SUGGEST_TEXT.working));
+  expect(screen.queryByRole("button", { name: SPEC_BUILD_TEXT.toProblem(1) })).toBeNull();
+});

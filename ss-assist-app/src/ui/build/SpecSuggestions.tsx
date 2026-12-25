@@ -23,7 +23,7 @@ export const SUGGEST_TEXT = {
   held: "Assist looks for missing questions when each section is built and the build is complete. It did not look at this build yet. You can look now, but a suggestion can then repeat what a section that is not built asks.",
   working: "Assist looks for questions that the specification needs but does not ask for.",
   ready: "The build is ready, and you can use it now.",
-  count: (count: number) => `Assist suggests ${plural(count, "question", "questions")} that the specification needs. Look at the list below.`,
+  canAccept: (count: number) => `accept ${plural(count, "suggested question", "suggested questions")}`,
   progress: (done: number, of: number, atWork = "") => `${done} of ${of} parts of the specification are complete${atWork}.`,
   notRead: (count: number) => `Assist did not read ${plural(count, "section", "sections")} for missing questions.`,
   none: "Assist found no question that is missing. It can miss one, so read the rules of the specification too.",
@@ -38,6 +38,7 @@ export const SUGGEST_TEXT = {
   old: "The results below are from before the last change of the build.",
   now: "Look for missing questions now",
   again: "Try again to find missing questions",
+  check: "Another section can change a rule. Check the specification when you are not sure.",
   from: (section: string) => `From the specification, section "${section}":`,
   whole: "the whole section",
   accept: "Accept",
@@ -115,7 +116,7 @@ export function SpecSuggestions({ suggest = NO_CALL, built, isPart, suggested, s
   const hasResults = suggestions.length + dropped.length + notes.length + droppedNotes > 0;
   return (
     <section className="export-card" aria-labelledby={id}>
-      <h2 id={id} className="export-card__title">
+      <h2 id={id} tabIndex={-1} data-suggestions="" className="export-card__title">
         {SUGGEST_TEXT.title}
       </h2>
       {failed.some(({ failure }) => failure.kind === "stopped") ? (
@@ -137,6 +138,7 @@ export function SpecSuggestions({ suggest = NO_CALL, built, isPart, suggested, s
       {suggestions.length > 0 && (
         <>
           <p className="compare__note">{isPart ? SUGGEST_TEXT.leadOpen : SUGGEST_TEXT.lead}</p>
+          <p className="compare__note">{SUGGEST_TEXT.check}</p>
           <ul className="mapping-list" aria-labelledby={id}>
             {suggestions.map((one) => {
               const isAccepted = accepted.includes(one.id);
@@ -202,7 +204,7 @@ function SuggestionRow({ suggestion: { text, quote, mark, whole, type, options, 
   const isIn = isAccepted && notAdded === undefined;
   return (
     <li className={`mapping-row mapping-row--${isIn ? "matched" : "choice"}`} aria-label={text}>
-      <div className="mapping-row__head">
+      <div className="mapping-row__head mapping-row__head--beside">
         <span className="mapping-row__name">{text}</span>
         <span className={`mapping-pill mapping-pill--${isIn ? "matched" : "choice"}`}>{isIn ? SUGGEST_TEXT.accepted : SUGGEST_TEXT.open}</span>
       </div>

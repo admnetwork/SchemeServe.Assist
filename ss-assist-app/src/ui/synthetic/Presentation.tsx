@@ -109,7 +109,7 @@ function Run({ run, test, progress }: { run: PresentationRun; test: IngestTest }
   const done = document.sections.filter(({ state }) => state === "held" || state === "failed").length;
   return (
     <>
-      {status === "working" && <WorkingLine text={(atWork) => `Assist has ${done} of ${plural(document.sections.length, "section", "sections")}${atWork}`} progress={progress} startedAt={startedAt} />}
+      {status === "working" && <WorkingLine text={(atWork) => `Assist has ${done} of ${plural(document.sections.length, "section", "sections")}${atWork}`} progress={progress} stop="keeps" startedAt={startedAt} />}
       <ul className="synthetic__list" aria-label={`Sections of answer set ${document.setNumber}`}>
         {document.sections.map(({ title, state, failure }, index) => (
           <li key={index}>

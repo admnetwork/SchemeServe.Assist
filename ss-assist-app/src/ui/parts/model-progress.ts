@@ -48,6 +48,15 @@ export function phaseText({ phase, quiet = 1 }: ProgressState): string | undefin
   return phase === "partly-silent" ? quietCallsText(quiet) : PHASE_TEXT[phase];
 }
 
+// What the person can do in a silence. A place with no Stop button has only the first text. "keeps" is for a place where a stop
+// keeps each part that is complete.
+export type StopKind = "only" | "keeps";
+export function waitText(stop?: StopKind): string {
+  if (stop === undefined) return "You can wait.";
+  return stop === "only" ? "You can wait, or press Stop." : "You can wait, or press Stop and keep the complete parts.";
+}
+export const isSilent = ({ phase }: ProgressState): boolean => phase === "silent" || phase === "partly-silent" || phase === "no-server";
+
 // The count of the calls at work, for the end of a count of parts: "3 of 5 units done, 2 at work". One call gives no text.
 export const atWorkText = (atWork: number): string => (atWork > 1 ? `, ${atWork} at work` : "");
 

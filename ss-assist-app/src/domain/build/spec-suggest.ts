@@ -51,11 +51,20 @@ function pagesOf(set: QuestionSet): SetPage[] {
   });
 }
 
-// The input of the call of one part. The model gets the titles of the other sections, so that it knows what it does not see.
+const MAX_REPEAT_CHARS = 100;
+
+// The input of the call of one part. A text above goes with the first section that needs it. The next sections get only its
+// first line, so that the input does not grow with the number of the sections. The model gets the titles of the other sections, so that it knows what it does not see.
 export function suggestInput(set: QuestionSet, sections: readonly SpecSection[], { pieces }: SuggestPart): SuggestInput {
+  const sent = new Set<string>();
+  const once = (words: string) => {
+    if (!sent.has(words)) return sent.add(words), words;
+    const line = words.split("\n")[0]!.slice(0, MAX_REPEAT_CHARS);
+    return line === words ? words : `${line}\n[…]`;
+  };
   const own = new Set(pieces.map(({ key }) => key.replace(/\..*$/, "")));
   return {
-    sections: pieces.map(({ title, above, text: words, lead }) => ({ title, above, text: `${lead}${words}` })),
+    sections: pieces.map(({ title, above, text: words, lead }) => ({ title, above: above.map(once), text: `${lead}${words}` })),
     otherSections: sections.filter(({ id }) => !own.has(id)).map(({ title }) => title),
     pages: pagesOf(set),
   };

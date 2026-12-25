@@ -100,13 +100,32 @@ describe("parseSuggestReply", () => {
   });
 });
 
+describe("the text above in the input", () => {
+  const inputOf = (words: string) => {
+    const sections = specSections(`1. Exceptions\nDo not refer these. ${words}\n${Array.from({ length: 60 }, (_, index) => `1.${index + 1} Part\nA boat that is raced each year, of the kind ${index}, and that has no skipper.\n`).join("")}`);
+    return specParts(sections).flatMap((part) => suggestInput(SET, sections, part).sections);
+  };
+
+  it("goes with the first section of a call, and the next sections have its first line", () => {
+    const [, first, second] = inputOf("Agreed in May.");
+    expect(first!.above).toEqual(["1. Exceptions\nDo not refer these. Agreed in May."]);
+    expect(second!.above).toEqual(["1. Exceptions\n[…]"]);
+  });
+
+  it("does not grow with the number of the sections times the text above", () => {
+    const sizeOf = (sections: ReturnType<typeof inputOf>) => sections.reduce((sum, { above }) => sum + above.join("").length, 0);
+    expect(sizeOf(inputOf("Ask the name. ".repeat(1800)))).toBeLessThan(sizeOf(inputOf("Ask.")) + 3 * 700);
+    expect(sizeOf(inputOf("Ask the name. ".repeat(1800)))).toBeLessThan(5000);
+  });
+});
+
 describe("checkSuggestions", () => {
   it("keeps a good suggestion, with the words and the section of the specification", () => {
     const { suggestions, dropped } = check({ ...BITE, quote: "Decline a dog  that has\nbitten a person" }, COUNT);
     expect(dropped).toEqual([]);
     expect(suggestions).toMatchObject([
       { sectionId: "section-2", text: COUNT.question, type: "Number", table: null, page: "PageKennel" },
-      { quote: "2. Part\n[…]\n| R2 | Decline a dog that has bitten a person |", mark: { start: 19, end: 57 }, sectionId: "section-2", text: BITE.question, type: "YesNo", table: "Dogs", reason: BITE.reason },
+      { quote: SECTIONS[1]!.text.trimEnd(), mark: { start: 62, end: 100 }, sectionId: "section-2", text: BITE.question, type: "YesNo", table: "Dogs", reason: BITE.reason },
     ]);
     expect(new Set(suggestions.map(({ id }) => id)).size).toBe(2);
   });
@@ -156,14 +175,14 @@ describe("checkSuggestions", () => {
   });
 
   it("keeps a quote with other signs, and gives the text of the specification", () => {
-    expect(check({ ...BITE, quote: "“decline a dog that has **bitten** a person.”" }).suggestions).toMatchObject([{ quote: "2. Part\n[…]\n| R2 | Decline a dog that has bitten a person |", whole: { text: SECTIONS[1]!.text.trimEnd() } }]);
+    expect(check({ ...BITE, quote: "“decline a dog that has **bitten** a person.”" }).suggestions).toMatchObject([{ quote: SECTIONS[1]!.text.trimEnd(), whole: { text: SECTIONS[1]!.text.trimEnd() } }]);
   });
 
   it("shows the line that introduces a list whose items became sections", () => {
     const sections = sectionsOf("Ask the name. Decline if:\n1. Cats\n2. Dogs that bite\n");
     expect(sections).toHaveLength(2);
     const { suggestions } = checkSuggestions(reply([{ ...COUNT, quote: "dogs that bite" }]), SET, sections);
-    expect(suggestions).toMatchObject([{ quote: "1. Part\nAsk the name. Decline if:\n[…]\n2. Dogs that bite", sectionId: "section-2" }]);
+    expect(suggestions).toMatchObject([{ quote: "1. Part\nAsk the name. Decline if:\n1. Cats\n2. Dogs that bite", sectionId: "section-2" }]);
   });
 
   it.each([
@@ -176,8 +195,8 @@ describe("checkSuggestions", () => {
     ["# Do not refer\n## 1. Boats\nBoats that are raced.\n", "Boats that are raced", "# Do not refer\n## 1. Boats\nBoats that are raced."],
     ["1. Cats\nRefer a cat.\n\n**Do not refer**\n\n2. Boats\nBoats that are raced.\n", "Boats that are raced", "**Do not refer**\n2. Boats\nBoats that are raced."],
     ["Do not refer any of these:\n1. Boats\nBoats that are raced.\n", "Boats that are raced", "Do not refer any of these:\n1. Boats\nBoats that are raced."],
-    ["**1. Exceptions**\n\nDo not refer:\n\n**1.1 Boats**\n\n- Old boats\n- Raced boats\n", "Raced boats", "**1. Exceptions**\nDo not refer:\n**1.1 Boats**\n[…]\n- Raced boats"],
-    ["Do not refer\n\nCars that are old\n\nVans that are old\n", "Vans that are old", "Do not refer\n[…]\nVans that are old"],
+    ["**1. Exceptions**\n\nDo not refer:\n\n**1.1 Boats**\n\n- Old boats\n- Raced boats\n", "Raced boats", "**1. Exceptions**\nDo not refer:\n**1.1 Boats**\n- Old boats\n- Raced boats"],
+    ["Do not refer\n\nCars that are old\n\nVans that are old\n", "Vans that are old", "Do not refer\nCars that are old\nVans that are old"],
   ])("shows the titles and the lines above the section in %j", (text, words, rule) => {
     const [one] = checkSuggestions(reply([{ ...COUNT, quote: words }]), SET, specSections(text)).suggestions;
     expect(one!.quote).toBe(rule);

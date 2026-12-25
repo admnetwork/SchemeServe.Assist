@@ -228,7 +228,7 @@ describe("canSend with the insurer reads", () => {
 // The obsolete route GET questionsets/scheme/{id}/{fileName} can save a set: for the default file, a missing file
 // makes Core save a new one (QSA/Controllers/QuestionSetsController.cs:139-155, QSA/DAL/QuestionSetsData.cs:345-356).
 describe("canSend with the question set file route", () => {
-  it.each(["/questionsets/scheme/12/saved", "/questionsets/scheme/12/published", "/questionsets/scheme/12", "/questionsets/305"])(
+  it.each(["/questionsets/scheme/12/saved", "/questionsets/scheme/12/Published", "/questionsets/scheme/12/saved?x=1", "/questionsets/scheme/12/published", "/questionsets/scheme/12", "/questionsets/305"])(
     "allows GET %s",
     (path) => {
       expect(canSend(dev, "GET", path)).toBe(true);

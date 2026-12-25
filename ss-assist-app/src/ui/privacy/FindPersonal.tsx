@@ -169,7 +169,7 @@ export function Search({ document, run, progress, onFind, onStop, onRemove, line
           </button>
         )}
       </div>
-      {isWorking && <WorkingLine text={(atWork) => `Assist has the answer for ${answered} of ${plural(count, "part", "parts")}${atWork}`} progress={progress} startedAt={run.startedAt} />}
+      {isWorking && <WorkingLine text={(atWork) => `Assist has the answer for ${answered} of ${plural(count, "part", "parts")}${atWork}`} progress={progress} stop="keeps" startedAt={run.startedAt} />}
       {isWorking && <p className="synthetic__hint">{TEXT.slow}</p>}
     </>
   );

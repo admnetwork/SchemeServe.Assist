@@ -9,10 +9,10 @@
   "recordStatus": "User Saved",
   "inceptionDate": "2030-02-01T00:00:00",
   "expiryDate": "2031-01-31T23:59:59",
-  "totalPremium": 1033.0,
-  "policyFee": 25.0,
-  "commissionToAgent": 90.0,
-  "tax": 108.0,
+  "totalPremium": 0.0,
+  "policyFee": 0.0,
+  "commissionToAgent": 0.0,
+  "tax": 0.0,
   "currency": "GBP",
   "referred": true
 }

@@ -68,7 +68,7 @@ describe("specParts", () => {
   it("gives each section the titles and the lines above it, also when they are in another part", () => {
     const parts = specParts(specSections(`1. Exceptions\n${"Ask the name.\n\n".repeat(400)}Do not refer any of these:\n1.1 Boats\nRaced boats.\n`));
     expect(parts).toHaveLength(2);
-    expect(parts[1]!.pieces).toMatchObject([{ title: "1.1 Boats", above: ["1. Exceptions", "Ask the name.", "[…]", "Do not refer any of these:"] }]);
+    expect(parts[1]!.pieces).toMatchObject([{ title: "1.1 Boats", above: ["1. Exceptions\nAsk the name.\n[…]\nDo not refer any of these:"] }]);
     expect(parts[0]!.pieces).toMatchObject([{ above: [] }]);
   });
 

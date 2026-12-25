@@ -1,5 +1,5 @@
 import type { Step, StepResult, StepState } from "../domain/proposal";
-import { useId } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { PlainChange, PlainItem, PlainRow } from "./plain-change";
 import { PLANNED_STATE_LABEL, PLANNED_TEXT, plannedGroups, type PlannedChange, type PlannedChanges } from "./planned-changes";
 
@@ -156,13 +156,38 @@ export function ResultSummary({ results }: { results: readonly StepResult[] }) {
 }
 
 // Words of the model, labelled, as the B02 part "Assist's words" shows them. Text shows as plain text only.
-export function AssistSays({ text }: { text: string }) {
+// shortFor names the item of a long text. The text then shows its first three lines, with a button for all of it. The page
+// always holds the whole text.
+export function AssistSays({ text, shortFor }: { text: string; shortFor?: string }) {
+  const line = useRef<HTMLParagraphElement>(null);
+  const [isOpen, setOpen] = useState(false);
+  const [isLong, setLong] = useState(false);
+  const isShort = shortFor !== undefined && !isOpen;
+  useLayoutEffect(() => {
+    const element = line.current;
+    // An open text has no hidden line, so it keeps the last answer.
+    if (!isShort || element === null) return;
+    const measure = () => setLong(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [isShort, text]);
+  const verb = isOpen ? "Close" : "Read";
   return (
     <div role="group" aria-label="Assist says" className="assist-says">
       <span className="assist-says__label" aria-hidden="true">
         Assist says
       </span>
-      <p className="assist-says__text">{text}</p>
+      <p ref={line} className={`assist-says__text${isShort ? " assist-says__text--short" : ""}`}>
+        {text}
+      </p>
+      {isLong && shortFor !== undefined && (
+        <button type="button" className="small-button assist-says__more" aria-expanded={isOpen} aria-label={`${verb} the whole note of ${shortFor}`} onClick={() => setOpen(!isOpen)}>
+          {`${verb} the whole note`}
+        </button>
+      )}
     </div>
   );
 }
