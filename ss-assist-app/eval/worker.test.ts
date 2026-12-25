@@ -345,6 +345,16 @@ describe("eval worker, the tasks of the act route", () => {
     expect((await call(env, postAct({ task: "find-personal", text: "Jane Testley" }, "/submission"))).status).toBe(400);
     expect(ai.calls).toHaveLength(1);
   });
+
+  // Workers locks the body of a request after a clone, so the route got no body, and each call failed (2026-12-25).
+  it("reads the body one time, with no clone of the request", async () => {
+    const { env } = makeEnv([{ reply: choicesReply(JSON.stringify({ items: [] })) }]);
+    const request = postAct({ task: "find-personal", text: "Jane Testley" }, "/personal");
+    request.clone = () => {
+      throw new Error("The request was cloned.");
+    };
+    expect(await call(env, request)).toMatchObject({ status: 200, body: { items: [] } });
+  });
 });
 
 describe("eval worker, POST /chat", () => {
