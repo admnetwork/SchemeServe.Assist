@@ -1,4 +1,5 @@
-import { RESERVED_PAGE_IDS, type NewQuestion } from "../change/one-change";
+import { RESERVED_PAGE_IDS, type NewQuestion, type NewTableColumn } from "../change/one-change";
+import { isMultiRow } from "../question-set/control-types";
 import { buildNameIndex } from "../question-set/names";
 import { isReservedName } from "../question-set/reserved-names";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
@@ -19,6 +20,7 @@ import { plainWords } from "./spec-texts";
 // - A new page of the plan is there one time. Each section of the page uses it, also when each reply adds it.
 // - The later question gets a free name, and each reference of the same reply follows it. A section that needs a renamed one
 //   saw the old name, so its references follow too (Names).
+// - A question also gets a free name when a column of a table has it as its short name, and a new column when a question has it.
 // - A question that both sections ask is there two times. Code never joins the two, because it cannot know that they ask for the
 //   same thing, and a lost question is not visible. The record of the rename has alsoIn when the text is also the same.
 // - A condition can show only a question of its own section or of a section that it saw.
@@ -502,21 +504,37 @@ function joinReply(draft: SpecDraft, now: Assembled, sectionId: string, reply: S
   };
   // A free name is also not one of this reply. The table of a column can have a new name too.
   const isPicked = (full: string) => picked.some(({ table, name }) => lower(table === null ? name : `${finalOf(table)}_${name}`) === lower(full));
-  const free = (name: string, fullName: (one: string) => string) => freeName(name, (one) => taken.has(lower(fullName(one))) || isPicked(fullName(one)) || isReservedName(fullName(one)));
+  // When a condition tests ClaimsYN, Core reads the first column whose full name ends with "_ClaimsYN" (sameName in spec-conditions.ts). So a question and a
+  // column of a table never have such names. Core reads the name of a column and of a table correctly, so these two can be the same.
+  const fields = set.questionPages.flatMap((page) => page.questions);
+  const columnNames = [...fields.flatMap(({ formName, columns }) => columns.map((column) => `${formName ?? ""}_${column.formName ?? ""}`)), ...picked.flatMap(({ table, name }) => (table === null ? [] : [`${table}_${name}`]))];
+  const questionNames = fields.flatMap(({ formName, controlType }) => (formName === null || isMultiRow(controlType) ? [] : [formName]));
+  // The questions of the reply count only for a free name of a column, because the question itself gets the free name in one reply.
+  const ownNames = reply.operations.flatMap((operation) => (operation.op === "add-question" && !isMultiRow(operation.question.controlType) ? [operation.question.formName] : []));
+  const isMisread = (field: NewQuestion, full: string, isColumn: boolean, questions = questionNames) =>
+    isColumn ? questions.some((name) => full.endsWith(`_${name}`)) : !isMultiRow(field.controlType) && columnNames.some((name) => name.endsWith(`_${full}`));
 
-  // The name for a new question or column. It is a free name when another section has the name. fullName gives the full name.
-  const nameFor = (field: NewQuestion, fullName = (one: string) => one, pickedName = field.formName): string => {
+  // The name for a new question or column. It is a free name when another section has the name, or when Core would read it wrongly.
+  // fullName gives the full name of a column.
+  const nameFor = (field: NewQuestion | NewTableColumn, columnOf?: (one: string) => string, pickedName = field.formName): string => {
+    const fullName = columnOf ?? ((one: string) => one);
+    const isColumn = columnOf !== undefined;
     const full = fullName(field.formName);
     // A second question of the reply with one name fails, as before.
     if (names.has(lower(pickedName))) return field.formName;
     const origin = now.names.origins.get(lower(full));
-    if (origin === undefined) {
+    if (origin === undefined && !isMisread(field, full, isColumn)) {
       names.set(lower(pickedName), full);
       return field.formName;
     }
-    const next = free(field.formName, fullName);
+    const isUsed = (one: string) => taken.has(lower(one)) || isPicked(one) || isReservedName(one) || isMisread(field, one, isColumn, [...questionNames, ...ownNames]);
+    const next = freeName(field.formName, (one) => isUsed(fullName(one)));
     taken.add(lower(fullName(next)));
     names.set(lower(pickedName), fullName(next));
+    if (isColumn) columnNames.push(fullName(next));
+    else if (!isMultiRow(field.controlType)) questionNames.push(next);
+    // Only the system name changed, and no other section has the name, so the person needs no note.
+    if (origin === undefined) return next;
     const isSameText = plainWords(field.text) !== "" && plainWords(field.text) === plainWords(fieldOf(set, full)?.text ?? "");
     records.push({ kind: "renamed", text: field.text.trim(), from: full, to: fullName(next), ...(isSameText ? { alsoIn: sectionOf(origin) } : {}) });
     return next;
@@ -584,8 +602,9 @@ function joinReply(draft: SpecDraft, now: Assembled, sectionId: string, reply: S
       case "add-table": {
         const old = operation.question.formName;
         const formName = nameFor(operation.question);
-        for (const column of operation.question.columns) names.set(lower(`${old}_${column.formName}`), `${formName}_${column.formName}`);
-        push({ ...operation, page: pageOf(operation.page, place), question: { ...operation.question, formName } }, place);
+        const columns = operation.question.columns.map((column) => ({ ...column, formName: nameFor(column, (one) => `${formName}_${one}`, `${old}_${column.formName}`) }));
+        const key = operation.question.columns.findIndex((column) => column.formName === operation.question.keyColumn);
+        push({ ...operation, page: pageOf(operation.page, place), question: { ...operation.question, formName, columns, ...(key === -1 ? {} : { keyColumn: columns[key]!.formName }) } }, place);
         break;
       }
       case "add-columns": {

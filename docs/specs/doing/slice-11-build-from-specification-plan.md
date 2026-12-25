@@ -1000,6 +1000,9 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 - `src/domain/build/spec-schedule.ts` checks the needs and starts the calls. `src/domain/build/spec-assemble.ts` gives each section its view and puts the replies together. The browser and E4 use both.
 - Code gives a new page its id before the first call. So two sections of one new page use the same page.
 - Two sections that pick the same system name always give two questions. The later one gets a free name. When the text is also the same, the row of the section names the other section, and the person decides. Code never joins two questions, because a lost question is not visible.
+- SchemeServe reads a condition on a question from a column when the column has the same short name. So the later one of the two gets a free name, with no note.
+- A question that only the text of a section implies is a suggestion (Task 34). The section call does not add it.
+- When a correction takes out a question that the specification does not ask for, code also takes out the conditions that test it. The questions that it hid then always show.
 - A condition of a section can show only its own questions and those of the sections that it saw.
 - A section can add answers or columns only to a list or a table that it saw. Code leaves out the others, and the row of the section names them.
 - The section call does not add a question of its own for an answer that it cannot see. It names that answer in `notBuilt`.
@@ -1050,7 +1053,6 @@ From Task 39, for a section that uses a name of a section that it did not see:
 From Task 39, for other cases:
 
 - The person can leave out a needed section and later set it back. "Run again" of the needed section then does not start a section that failed because of it.
-- The short name of a column can be the name of a column or a question somewhere else. The condition is then not built (`controllerOf` in `spec-conditions.ts`). This was so before Task 39.
 
 From Tasks 34, 36, and 38:
 
