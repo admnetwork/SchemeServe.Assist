@@ -1622,6 +1622,22 @@ The runs `e4-2026-12-24-stream1` to `stream3` use the prompts, the inputs, and t
 2. Run 1 fails one mark. The model made "Policy term" as a list with no options. That is a fault of the reply, not of the stream. Code now sends an empty list back to the model, and the import stops while it stays empty.
 3. The time fails in each run. The suggestions are new, and the sections run one after the other. Sections at the same time are the next step.
 
+### Three E3 runs with streams
+
+The session of slice 13 made these runs on `8acd76f9`: `2026-12-24-e3-stream-high-1` to `-3`. The effort is `high`, with 40 questions for each unit. The old runs are `2026-12-24-e3b-real-1` to `-3`, with a new score by the same scorer.
+
+| Measure | Old runs | Runs with streams |
+|---|---|---|
+| Value, of 365 | 355, 355, 358 | 357, 358, 354 |
+| Destination, of 365 | 357, 355, 359 | 359, 359, 355 |
+| Misfits clarified, of 18 | 15, 18, 15 | 16, 16, 17 |
+| Misfits missed | 0, 0, 0 | 0, 0, 0 |
+| Gates, of 5 | 4, 4, 4 | 4, 4, 4 |
+| Quotes that do not hold | 0, 0, 0 | 0, 1, 1 |
+| Mean time of a call | 38.6, 40.0, 35.7 s | 31.7, 34.2, 31.5 s |
+
+All 135 calls ended normally. The differences are too small to show a real change with three runs each.
+
 **What nobody measured:**
 
 - The charge after a cancel. Assist cancels the stream, but the platform can bill more tokens than Assist saw.
