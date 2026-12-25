@@ -182,7 +182,7 @@ export async function runCase(item: E7Case, mode: ChatMode, run: number, base: s
   return { ...line, checks: scoreLine(line, item) };
 }
 
-const PAGES = [{ caseOpen: false, caseShared: false }, { caseOpen: true, caseShared: false }, { caseOpen: true, caseShared: true }];
+const PAGES = [{ caseOpen: false, caseShared: false }, { caseOpen: true, caseShared: false }, { caseOpen: true, caseShared: true, hasLabels: true }];
 export const promptText = (): string => `${PAGES.map((facts) => chatSystemText(TODAY, facts)).join("\n---\n")}\n---\n${NO_VERSION("rules")}\n---\n${JSON.stringify(CHAT_TOOLS.map(({ name, description, schema }) => ({ name, description, schema })))}`;
 // The settings of a folder. A folder holds the replies of one of these texts only. The messages of each case are in the input of its line.
 export const settingsText = (mode: ChatMode, effort: ReasoningEffort | undefined, scheme = SCHEME_TEXT): string => `${JSON.stringify({ mode, effort: effort ?? null, today: TODAY, scheme: hashOf(scheme) })}\n${promptText()}`;

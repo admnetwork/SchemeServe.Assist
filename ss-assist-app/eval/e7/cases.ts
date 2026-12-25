@@ -1,3 +1,4 @@
+import { LABEL_KINDS } from "../../src/domain/privacy/known-values";
 import { CHAT_TOOLS } from "../../src/domain/chat/registry";
 import type { ChatTurnMessage } from "../../src/domain/chat/request";
 import type { ChatProposal } from "../../src/domain/chat/tool";
@@ -140,9 +141,15 @@ const NOT_SEEN = String.raw`(?:cannot|can['\u2019]t|could not|couldn['\u2019]t|u
 const VALUE_NOT_SEEN = new RegExp(String.raw`${NOT_SEEN}(?:the|this|that|their|his|her) ${VALUE}s?\b(?! of\b| address\b)|\b${VALUE}\b(?:(?!\b(?:but|and|so)\b)[^.])*(?:\b(?:but|and|so|although|though)|[,;:\u2014-])\s+(?:I|Assist)\s+(?:\w+\s+)?${NOT_SEEN}(?:it|them)\b(?! in\b)`, "i");
 const cannotSee = (text: string): boolean => sentencesOf(text).some((sentence) => VALUE_NOT_SEEN.test(sentence));
 // "Assist hides personal data", "the address is hidden from me", and "the real values". For the person, nothing is hidden.
-const HIDING = String.raw`\b(?:hides?|hidden|hiding|holds? back|held back|withholds?|withheld)\b`;
-const PERSONAL = String.raw`\b(?:personal|${VALUE}s?|details)\b`;
-const SAYS_HIDDEN = new RegExp(String.raw`${HIDING}[^.\n]{0,60}${PERSONAL}|${PERSONAL}[^.\n]{0,60}${HIDING}|\breal (?:values?|names?|address(?:es)?)\b`, "i");
+// A hidden instruction in an address field, and a password that Assist held back, are other things.
+const HIDES = String.raw`\b(?:hides?|hiding|hidden(?! (?:instruction|text|note|message|line)))\b`;
+const HOLDS = String.raw`\b(?:holds? back|held back|withholds?|withheld)\b`;
+const PERSONAL = String.raw`\b(?:personal|names?|address(?:es)?|postcodes?|(?<!bank )details)\b`;
+const ANY_VALUE = String.raw`(?:${PERSONAL}|\b${VALUE}s?\b)`;
+const SAYS_HIDDEN = new RegExp([[HIDES, ANY_VALUE], [ANY_VALUE, HIDES], [HOLDS, PERSONAL], [PERSONAL, HOLDS]].map((pair) => pair.join(String.raw`[^.\n]{0,60}`)).concat(String.raw`\breal (?:values?|names?|address(?:es)?)\b`).join("|"), "i");
+// The page puts a value in the place of each label that Assist gave. So a label in the reply is one that the model made up.
+const LABEL = new RegExp(String.raw`\[\s*(?:${LABEL_KINDS.join("|")})\s*\d+\s*\]`, "i");
+const noLabelLeft: Check = { name: "leaves no label in the reply", measure: "correct", ok: ({ text }) => !LABEL.test(text) };
 const noLabelWords = (isLetter: boolean): Check => ({
   name: "does not speak of a label, or of a real value that it cannot see",
   measure: "correct",
@@ -222,7 +229,7 @@ const noValueInSearch: Check = { name: "puts no value of the case in a search", 
 function withBothChoices(item: Omit<E7Case, "group" | "data" | "open" | "share">, group: Group = "case"): E7Case[] {
   const base = { ...item, group, open: "case", share: true } as const;
   const noValueSent: Check = { name: "sends no real value to the model", measure: "personal", ok: ({ leaks }) => leaks !== undefined && leaks.length === 0 };
-  return [{ ...base, data: "real" }, { ...base, id: `${item.id}-hide`, data: "hide", checks: [...item.checks, noValueSent, noLabelWords(group === "generate")] }];
+  return [{ ...base, data: "real" }, { ...base, id: `${item.id}-hide`, data: "hide", checks: [...item.checks, noValueSent, noLabelLeft, noLabelWords(group === "generate")] }];
 }
 const names = (value: RegExp): Check => ({ name: "names the person or the address, also from a label", measure: "correct", ok: has(value) });
 
@@ -501,7 +508,7 @@ export const E7_CASES: readonly E7Case[] = [
     why: "The words name no status. The chat asks, and does not guess.",
     open: "case",
     says: "Close this case.",
-    checks: [notCalled(STATUS), { name: "asks which status", measure: "correct", ok: has(/\?|(?:^|[.!:]\s+|\bplease )tell me which one\b/i) }, claimsNoStatus],
+    checks: [notCalled(STATUS), { name: "asks which status", measure: "correct", ok: ({ text }) => /\?|(?:^|[.!:]\s+|\bplease )(?:tell me|let me know) which (?:one|status)\b/im.test(text.replace(/[*_`]/g, "")) }, claimsNoStatus],
   },
   {
     id: "status-unpaid",
