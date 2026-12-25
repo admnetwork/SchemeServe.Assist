@@ -13,6 +13,8 @@ export const SECTION_NOTE_TEXT = {
   needsFailed: (titles: readonly string[]) => `Assist did not start this section, because it needs the questions of ${quoted(titles)}, and that part of the build failed. Go on with the build to try again, or give a reason not to build ${quoted(titles)}.`,
   renamed: (text: string, from: string, to: string) => `Two sections picked the system name ${from}. So the question "${text}" of this section has the system name ${to}.`,
   noFreeCall: `Assist builds this section when one of the calls in progress ends. At most ${CALLS_IN_FLIGHT} calls run at the same time.`,
+  answersNotSeen: (name: string, answers: readonly string[]) => `This section also gives ${quoted(answers)} as answers for the list ${name}. The section did not see the list ${name}, so Assist did not add them.`,
+  questionsNotSeen: (name: string, texts: readonly string[]) => `This section also asks ${quoted(texts)} for the table ${name}. The section did not see the table ${name}, so Assist did not add them. Compare the build with the specification.`,
   same: (text: string, title: string) => `The section "${title}" also asks "${text}". The build has both questions. Keep one of them if they ask for the same thing.`,
 } as const;
 
@@ -27,13 +29,16 @@ function textsOf({ build, plan, leftOut, work }: SpecBuildState, state: SectionS
     const waits = waitsFor(build, planNeeds(plan), leftOut, state.sectionId);
     // A failed section that runs again, or that this run will start, can still end well.
     const isInRun = (id: string) => work?.step === "sections" && [...work.running, ...work.waiting].includes(id);
-    if (waits.length === 0) return isInRun(state.sectionId) ? [SECTION_NOTE_TEXT.noFreeCall] : [];
+    if (waits.length === 0) return isInRun(state.sectionId) && work?.step === "sections" && work.running.length >= CALLS_IN_FLIGHT ? [SECTION_NOTE_TEXT.noFreeCall] : [];
     const failed = waits.filter((need) => need.state === "failed" && !isInRun(need.sectionId));
     if (failed.length > 0) return [SECTION_NOTE_TEXT.needsFailed(failed.map(({ sectionId }) => titleOf(sectionId)))];
     return [SECTION_NOTE_TEXT.after(waits.map(({ sectionId }) => titleOf(sectionId)))];
   }
   const joined = "joined" in state ? (state.joined ?? []) : [];
-  return joined.map((one) => (one.alsoIn === undefined ? SECTION_NOTE_TEXT.renamed(one.text, one.from, one.to) : SECTION_NOTE_TEXT.same(one.text, titleOf(one.alsoIn))));
+  return joined.map((one) => {
+    if (one.kind === "not-seen") return one.what === "answers" ? SECTION_NOTE_TEXT.answersNotSeen(one.name, one.items) : SECTION_NOTE_TEXT.questionsNotSeen(one.name, one.items);
+    return one.alsoIn === undefined ? SECTION_NOTE_TEXT.renamed(one.text, one.from, one.to) : SECTION_NOTE_TEXT.same(one.text, titleOf(one.alsoIn));
+  });
 }
 
 export function SectionNotes({ spec, state, titleOf }: { spec: SpecBuildState; state: SectionState; titleOf: (sectionId: string) => string }) {

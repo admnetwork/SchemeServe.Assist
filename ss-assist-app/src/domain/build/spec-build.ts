@@ -101,9 +101,11 @@ export type SectionState =
   | { sectionId: string; state: "not-built"; reason: string; conditions?: AskedCondition[]; refused?: RefusedOption[]; joined?: JoinRecord[] }
   | { sectionId: string; state: "failed"; failure: SectionFailure };
 
-// The question got another system name. text is the text of the question, and from is the name that the model gave. alsoIn is the
+// renamed: the question got another system name. text is the text of the question, and from is the name that the model gave. alsoIn is the
 // section that has the name, when its question also has the same text.
-export type JoinRecord = { kind: "renamed"; text: string; from: string; to: string; alsoIn?: string };
+// not-seen: the section gave answers for a list, or questions for a table, that it did not see. Code did not add them. name is the name that the
+// model gave, and items has the answers or the texts of the questions.
+export type JoinRecord = { kind: "renamed"; text: string; from: string; to: string; alsoIn?: string } | { kind: "not-seen"; what: "answers" | "questions"; name: string; items: string[] };
 
 // question is the text of the question.
 export type RefusedOption = { question: string; option: string };

@@ -22,6 +22,8 @@ import { plainWords } from "./spec-texts";
 // - A question that both sections ask is there two times. Code never joins the two, because it cannot know that they ask for the
 //   same thing, and a lost question is not visible. The record of the rename has alsoIn when the text is also the same.
 // - A condition can show only a question of its own section or of a section that it saw.
+// - A section can add an answer to a list, or a column to a table, only when it saw the list or the table. Code leaves out each other one, with a report.
+//   If not, the section would be built here but not in the view of a section that needs it.
 //
 // When the needs of the plan are not usable, needs is null. The sections then run one after the other, and each one sees all
 // sections before it, as before Task 39. Each reply applies to the build in the order of arrival.
@@ -258,6 +260,8 @@ function fullNameOf(columns: readonly ShortName[], name: string): string | undef
   return found.length === 1 ? found[0]!.full : undefined;
 }
 
+const ONLY_NOT_SEEN = "The section gives only answers or questions for a list or a table that it did not see, so Assist did not add them.";
+
 // The reply of a section as it applies to the build of the sections before it in the order.
 function joinReply(draft: SpecDraft, now: Assembled, sectionId: string, reply: SectionReply): Joined {
   const { set } = now.build;
@@ -296,8 +300,17 @@ function joinReply(draft: SpecDraft, now: Assembled, sectionId: string, reply: S
     return next;
   };
 
+  const seenNames = new Set(buildNameIndex(view.build.set).entries.map(({ name }) => lower(name)));
+  const isKnown = (name: string) => names.has(lower(name)) || seenNames.has(lower(name));
+  const leaveOut = (what: "answers" | "questions", name: string, items: readonly string[]) => {
+    const old = records.find((record) => record.kind === "not-seen" && record.what === what && record.name === name);
+    if (old?.kind === "not-seen") old.items.push(...items);
+    else records.push({ kind: "not-seen", what, name, items: [...items] });
+  };
+
   const { pageTitle, pageId: seenPageId, index } = placeOf(draft, sectionId);
   const ids = pageIdsOf(set);
+  const seenPages = pageIdsOf(view.build.set);
   const pages = new Map<string, string>();
   for (const { id, title } of [...specNameIndex(set).pages].reverse()) pages.set(pageKey(title), id);
   const placed = sectionPlace(now.build, sectionId).pageId;
@@ -317,7 +330,8 @@ function joinReply(draft: SpecDraft, now: Assembled, sectionId: string, reply: S
     const own = ownPages.get(id);
     if (own !== undefined) return own;
     const title = index.pages.find((page) => page.id === id)?.title;
-    if (title === undefined) return id;
+    // A page that the section did not see is an unknown page, also when another section has one with this id. The change then fails.
+    if (title === undefined) return seenPages.has(lower(id)) ? id : freeName(id, (one) => ids.has(lower(one)));
     if (id !== seenPageId && set.questionPages.some((page) => page.questionPageId === id && pageKey(page.pageTitle ?? "") === pageKey(title))) return id;
     const known = pages.get(pageKey(title));
     if (known !== undefined || id !== seenPageId) return known ?? id;
@@ -353,12 +367,20 @@ function joinReply(draft: SpecDraft, now: Assembled, sectionId: string, reply: S
         break;
       }
       case "add-columns": {
+        if (!isKnown(operation.formName)) {
+          leaveOut("questions", operation.formName, operation.columns.map(({ text }) => text.trim()));
+          break;
+        }
         const table = finalOf(operation.formName);
         const columns = operation.columns.map((column) => ({ ...column, formName: nameFor(column, (one) => `${table}_${one}`, `${operation.formName}_${column.formName}`) }));
         push({ ...operation, formName: table, columns }, place);
         break;
       }
       case "add-option": {
+        if (!isKnown(operation.formName)) {
+          leaveOut("answers", operation.formName, [operation.option.value]);
+          break;
+        }
         const formName = finalOf(operation.formName);
         // Another section added the same answer to the list.
         const has = (fieldOf(set, formName)?.options ?? []).some(({ value }) => plainWords(value ?? "") === plainWords(operation.option.value));
@@ -371,11 +393,9 @@ function joinReply(draft: SpecDraft, now: Assembled, sectionId: string, reply: S
   // The names in the conditions. The model can give the short name of a column (spec-conditions.ts), so code puts the full name in place of it. If not,
   // the name could find a question of a section that this one did not see, or the column that has the short name now.
   const seenFields = view.build.set.questionPages.flatMap((page) => page.questions);
-  const seenNames = new Set(buildNameIndex(view.build.set).entries.map(({ name }) => lower(name)));
   const shortName = (table: string, name: string): ShortName => ({ name, table: finalOf(table), full: finalOf(`${table}_${name}`) });
-  const own = picked.flatMap(({ table, name }) => (table === null ? [] : [shortName(table, name)]));
+  const own = picked.flatMap(({ table, name }) => (table === null || !names.has(lower(`${table}_${name}`)) ? [] : [shortName(table, name)]));
   const all = [...own, ...seenFields.flatMap(({ formName, columns }) => columns.map((column) => shortName(formName ?? "", column.formName ?? "")))];
-  const isKnown = (name: string) => names.has(lower(name)) || seenNames.has(lower(name));
   const shown = (name: string) => (names.has(lower(name)) ? finalOf(name) : (fullNameOf(own, name) ?? (isKnown(name) ? finalOf(name) : (fullNameOf(all, name) ?? name))));
   // A column in the table of a question that the condition shows comes first.
   const controlling = (name: string, show: readonly string[]) => {
@@ -387,6 +407,7 @@ function joinReply(draft: SpecDraft, now: Assembled, sectionId: string, reply: S
     const show = condition.show.map(shown);
     return { ...condition, show, question: controlling(condition.question, show) };
   });
+  const isOnlyNotSeen = operations.every(({ op }) => op === "add-page") && records.some(({ kind }) => kind === "not-seen");
   const seen = new Set([...view.names.origins.values()].flatMap((origin) => now.names.finals.get(origin) ?? []));
-  return { reply: { operations, ...(conditions === undefined ? {} : { conditions }), notBuilt: reply.notBuilt }, places, names, records, seen };
+  return { reply: { operations, ...(conditions === undefined ? {} : { conditions }), notBuilt: reply.notBuilt ?? (isOnlyNotSeen ? ONLY_NOT_SEEN : null) }, places, names, records, seen };
 }

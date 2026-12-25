@@ -1001,6 +1001,7 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 - Code gives a new page its id before the first call. So two sections of one new page use the same page.
 - Two sections that pick the same system name always give two questions. The later one gets a free name. When the text is also the same, the row of the section names the other section, and the person decides. Code never joins two questions, because a lost question is not visible.
 - A condition of a section can show only its own questions and those of the sections that it saw.
+- A section can add answers or columns only to a list or a table that it saw. Code leaves out the others, and the row of the section names them.
 - The section call does not add a question of its own for an answer that it cannot see. It names that answer in `notBuilt`.
 - The plan call sees only the titles of the sections. A real run must show that the plan names the need of the covers.
 - With the call times of the runs `stream1` to `stream3`, the sections would take 4.3 to 5.5 minutes, and not 8.8 to 9.3.
@@ -1037,7 +1038,12 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 From Task 39, for a section that uses a name of a section that it did not see:
 
 - A condition on such a name uses the question of the other section when the name is the same by chance.
-- New columns for such a table go there when the name is the same by chance. The same applies to a new question for such a page. If not, the section fails, and the sections that need it wait.
+- The page has no mark on such a condition, although the controlling name was a guess.
+
+From Task 39, for other cases:
+
+- The person can leave out a needed section and later set it back. "Run again" of the needed section then does not start a section that failed because of it.
+- The short name of a column can be the name of a column or a question somewhere else. The condition is then not built (`controllerOf` in `spec-conditions.ts`). This was so before Task 39.
 
 From Tasks 34, 36, and 38:
 
