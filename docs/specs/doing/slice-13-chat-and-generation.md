@@ -420,13 +420,18 @@ The rows of a lookup follow the same choice (Nic, 2026-12-24, Task 49). No choic
 |---|---|---|
 | The chat, `read_lookups` | The columns and the rows | The names and the forms of the columns, the number of rows, and made-up rows. The text says that they are made up |
 | The chat, `search_scheme` | It searches the names, the columns, and the rows | It searches the names and the columns only, and says so. A hit in a row would tell the model that a cell has the text |
+| The chat, `make_answer_sets` | The answers, also the options of a lookup | The name of the question and "withheld" in place of each answer from a lookup. A text of a rule that names an option is withheld too. The panel "Make answer sets" shows the real options |
 | The mapping, a list of more than 255 options | A value that matches no option goes to the model with the full list | No row goes out. The person finds the option |
 | The mapping, a list of 255 options or fewer | The options go to the model | The options go to the model, because it must choose one of them |
+| Outside the chat, `write-submission` | A made-up presentation can hold an option of a lookup | The same. The choice does not change it |
 
-- The last row is open. Nic decides if a short list must also stay out of the mapping with "Hide personal data".
+- The row about a list of 255 options or fewer is open. Nic decides if a short list must also stay out of the mapping with "Hide personal data".
 - The model gives a suggestion with a reason. Code accepts it only when it is an option of the list. It is no answer before the person accepts it.
-- The call has the values, the text of their questions, and the options only. It streams, and it has no effort and no token limit.
-- A list that does not fit in one call goes in parts. If the parts give different options, one last call has only those options. The row says how many parts there were, and how many gave no answer.
+- The call has the values, the text of their questions, and the options only. An option has its label too, when the label differs from the value. It streams, and it has no effort and no token limit.
+- When the choice changes during the calls, no more calls go out. A value with no whole answer gets a new try when "Use real data" comes back.
+- After a change to "Hide personal data", each result with rows leaves the conversation. Such a result comes from `read_lookups`, `make_answer_sets`, or `search_scheme`. The arguments of the calls that the model made after it saw such a result leave too.
+- The rules of a scheme are configuration. `read_rules` can still show a rule that names an option of a lookup.
+- A list that does not fit in one call goes in parts. When the values leave no room for the list, they go in groups, and each group gets the full list. If the parts give different options, one last call has only those options. The row says how many parts there were, and how many gave no answer.
 - A made-up cell is never a cell of the lookup. Code reads each row to check this.
 - A page with no chat has no choice, so no row of a long list goes out there.
 
