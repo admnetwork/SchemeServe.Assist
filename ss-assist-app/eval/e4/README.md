@@ -124,7 +124,7 @@ pnpm eval:e4:score ../inputs/eval-runs/<folder>
 
 Add `--json` for the whole score. The command applies the saved replies again with the code of today. When the prompts or the inputs changed after the run, the output says so.
 
-Each measure shows the final score, and the score of the first replies in brackets. A run from before the correction has no correction call. Its final score has the changes of code only, and the output says so. When the code changed after a run, a saved correction reply can be for another section. The replay then stops, and the output gives the number of replies that apply.
+Each measure shows the final score, and the score of the first replies in brackets. A run from before the correction has no correction call. Its final score has the changes of code only, and the output says so. When the code changed after a run, a section can have a new fault with no saved reply. The replay then stops, and the output gives the number of replies that apply. A second run makes only the new call, and it uses the saved replies again.
 
 ## The suggestions
 

@@ -105,7 +105,7 @@ export function openFaults(state: Pick<CorrectionState, "build" | "checklist" | 
     faults.map((fault) => {
       const id = faultId(fault);
       const answer = answers[id];
-      return { sectionId, id, text: faultWords(fault, fault.kind === "invented" ? undefined : items.get(fault.itemId), (fault.kind === "missing" ? undefined : builtOf.get(fault.name)) ?? { text: "", type: "" }, reasonWords), reason: answer?.reason ?? null, cause: answer?.seen === seen ? null : causeOf(fault, sectionId, state, answer?.call) };
+      return { sectionId, id, text: faultWords(fault, fault.kind === "invented" ? undefined : items.get(fault.itemId ?? ""), (fault.kind === "missing" ? undefined : builtOf.get(fault.name)) ?? { text: "", type: "" }, reasonWords), reason: answer?.reason ?? null, cause: answer?.seen === seen ? null : causeOf(fault, sectionId, state, answer?.call) };
     }),
   );
 }

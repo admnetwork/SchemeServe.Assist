@@ -4,6 +4,7 @@ import { RESERVED_PAGE_IDS } from "../change/one-change";
 import { failReasons, type ImportReason } from "./acturis-result";
 import { coverageOf, type Coverage, type UnitRecord } from "./coverage";
 import type { HandOverBuild } from "./hand-over";
+import { emptyListsOf } from "./spec-compare";
 import type { ConditionRecord } from "./spec-conditions";
 import { conditionRecords, specNameIndex, type BuiltItem, type SectionState, type SpecBuild } from "./spec-build";
 import { pageKey, type SpecPlan } from "./spec-plan";
@@ -41,6 +42,8 @@ const quoted = (titles: readonly string[]) => titles.map((title) => `"${title}"`
 export const SPEC_REASON = {
   failed: (titles: readonly string[]) => `${titles.length === 1 ? "A section" : `${titles.length} sections`} failed: ${quoted(titles)}. Run ${titles.length === 1 ? "it" : "each one"} again, or give a reason not to build it.`,
   notRun: (titles: readonly string[]) => `Assist did not build ${titles.length === 1 ? "this section" : `these ${titles.length} sections`} yet: ${quoted(titles)}. Go on with the build, or give a reason not to build ${titles.length === 1 ? "it" : "each one"}.`,
+  // The view shows no way to add an option before the import, so the text names the specification.
+  emptyLists: (texts: readonly string[]) => `${texts.length === 1 ? "This list has" : `These ${texts.length} lists have`} no options: ${quoted(texts)}. SchemeServe refuses each answer to a list with no options, so a person cannot complete a case. Add the options to the specification, then load it again.`,
   nothing: "No section gave a question, so the build has only the questions that it started from.",
   sectionFailed: "The section failed.",
   sectionNotRun: "Assist did not build this section yet.",
@@ -78,7 +81,9 @@ export function specResult({ sections, plan, build, leftOut, accepted = [] }: Sp
     ...(isFault ? [SPEC_REASON.fault] : []),
     ...(coverage.blocked || coverage.counts.built > 0 ? [] : [SPEC_REASON.nothing]),
   ];
-  const all: ImportReason[] = [...texts.map((text) => ({ from: "coverage" as const, text })), ...reasons];
+  // Only the lists that the sections built. withAccepted refuses such a suggestion.
+  const empty = emptyListsOf(build).map(({ text }) => text);
+  const all: ImportReason[] = [...texts.map((text) => ({ from: "coverage" as const, text })), ...reasons, ...(empty.length === 0 ? [] : [{ from: "check" as const, text: SPEC_REASON.emptyLists(empty) }])];
   const asked = conditionRecords(build);
   const conditions = coverageOf(asked.map(({ id }) => id), asked.map((record): UnitRecord => (record.state === "built" ? { unitId: record.id, state: "built" } : { unitId: record.id, state: "not-built", reason: record.reason })));
   return { build: { set, lookups: [] }, coverage, suggested, conditions, failedChecks, importState: { canImport: all.length === 0, reasons: all } };

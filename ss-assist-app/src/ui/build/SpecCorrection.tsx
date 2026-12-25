@@ -26,7 +26,7 @@ export const CORRECTION_TEXT = {
   uncheckedLead: "Compare these sections with the build yourself.",
   changed: "Changed by Assist to follow the specification",
   open: "Faults that stay",
-  openLead: "The build does not agree with the specification here. Read each one. These points do not block the import. Assist can also be wrong about a fault.",
+  openLead: "The build does not agree with the specification here. Read each one. A list with no options blocks the import. The other points do not block it. Assist can also be wrong about a fault.",
   causes: {
     "call-failed": "Assist did not correct this, because the call to the model failed.",
     unreadable: "Assist did not correct this, because it could not read the reply of the model.",

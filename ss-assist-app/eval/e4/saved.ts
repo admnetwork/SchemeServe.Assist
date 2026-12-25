@@ -58,7 +58,7 @@ function correctionText({ state, rounds, calls, replayed, durationMs, promptToke
   const list = (title: string, items: readonly string[]) => [`${title}: ${items.length}`, ...items.map((item) => `  - ${item}`)];
   return [
     calls === 0 ? (state === "not-run" ? "The run has no correction call. The final score has the changes of code only." : "Correction: no call was necessary.") : `Correction: ${calls} calls in ${rounds} rounds, ${Math.ceil(durationMs / 6000) / 10} minutes, ${promptTokens} prompt tokens, ${completionTokens} completion tokens`,
-    ...(replayed < calls ? [`Only the first ${replayed} correction replies apply, because the code changed after the run.`] : []),
+    ...(replayed < calls ? [`Only ${replayed} of the correction replies apply, because the code changed after the run.`] : []),
     ...list("Covers that code moved to each item", moves),
     ...list("Doubts about the place of a question", notMoved),
     ...list("Required settings that code changed", requiredChanges),

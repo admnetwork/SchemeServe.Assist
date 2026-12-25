@@ -110,17 +110,25 @@ export const timeOf = ({ attemptDurationsMs, durationMs }: E1Line) => (attemptDu
 // specification only. The answer key is not an input.
 export function correctionsOf(plan: SpecPlan, lines: readonly E1Line[], input: E4Input): CorrectionState {
   const checklist = specChecklist(input.sections);
-  // The number of a line is its place in the correction. With other code, the next call can be for another section. The
-  // reply of this line then does not fit, so the replay stops there.
+  // The reply of a line is for its round and its section. With other code, a section before it can have a new fault. That call
+  // is then the next one, and the saved replies apply again after it. The replay stops when the next call has no line.
   let state = startCorrections(buildOf(plan, lines, input), checklist);
-  for (const line of lines.filter(isFixLine)) {
-    if (state.next === null || line.caseId !== nextId(state)) break;
-    state = recordCorrection(state, correctionOf(line), timeOf(line));
+  const left = lines.filter(isFixLine);
+  while (state.next !== null) {
+    const { round, sectionId } = state.next;
+    const at = left.findIndex(({ caseId }) => caseId.endsWith(`~round-${round}~${sectionId}`));
+    if (at === -1) break;
+    const [line] = left.splice(at, 1);
+    state = recordCorrection(state, correctionOf(line!), timeOf(line!));
   }
   return state;
 }
 
-const nextId = (state: CorrectionState) => `fix-${state.calls.length + 1}~round-${state.next!.round}~${state.next!.sectionId}`;
+// The number is one more than the highest number in the file, so a new call never has the id of a saved line.
+function nextId({ next }: CorrectionState, lines: readonly E1Line[]): string {
+  const numbers = lines.filter(isFixLine).map(({ caseId }) => Number(/^fix-(\d+)/.exec(caseId)![1]));
+  return `fix-${Math.max(0, ...numbers) + 1}~round-${next!.round}~${next!.sectionId}`;
+}
 
 // The next correction call, or null at the end of the correction. A run makes no correction call while a section has no
 // result, because a second run calls that section first.
@@ -129,7 +137,7 @@ export function nextCorrection(plan: SpecPlan, lines: readonly E1Line[], input: 
   if (!e4Calls(plan).every(({ id }) => done.has(id))) return null;
   const state = correctionsOf(plan, lines, input);
   const body = correctionInputOf(state, input.sections);
-  return body === null ? null : { id: nextId(state), body };
+  return body === null ? null : { id: nextId(state, lines), body };
 }
 
 // - built: at least one change came from the section.
