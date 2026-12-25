@@ -30,14 +30,18 @@ function optionFinder(lookups: ReadonlyMap<string, readonly string[]>): (text: s
   };
 }
 
-// isRow is true for the answer of a lookup question. A question with no options of its own can also get an option, from a check
-// against a lookup or from a rule. The options of a drop-down are in the question set, so they are no rows.
+// isRow is true for the answer of a lookup question, and of a question that a validator checks against a lookup. Each other
+// question with no options of its own can also get an option, from a rule. The options of a drop-down are in the question set, so they are no rows.
 export function lookupRows(set: QuestionSet, lookups: ReadonlyMap<string, readonly string[]>) {
   const fromLookup = new Set<string>();
   const hasOptions = new Set<string>();
+  // The answer of a question that a validator checks against a lookup is a row, also when it is a short number. A validator can name
+  // only the column of a table.
+  const checked = set.questionPages.flatMap(({ validators }) => validators.flatMap(({ rules }) => rules.flatMap((rule) => (rule.testValueType === "Lookup" && rule.testQuestionName ? [upper(rule.testQuestionName)] : []))));
+  const isChecked = (name: string) => checked.some((item) => name === item || name.endsWith(`_${item}`));
   const read = (name: string, item: { controlType: string | null; fileLookup?: string | null; options?: readonly unknown[] | null }) => {
     const type = parseControlType(item.controlType);
-    if ((type !== null && LOOKUP_TYPES.includes(type)) || item.fileLookup) fromLookup.add(upper(name));
+    if ((type !== null && LOOKUP_TYPES.includes(type)) || item.fileLookup || isChecked(upper(name))) fromLookup.add(upper(name));
     else if ((item.options ?? []).length > 0) hasOptions.add(upper(name));
   };
   for (const { questions } of set.questionPages) {
