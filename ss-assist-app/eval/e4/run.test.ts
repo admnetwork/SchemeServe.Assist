@@ -397,6 +397,15 @@ describe("the correction of the faults", { timeout: 30_000 }, () => {
     expect(text).toMatch(/Type: 3 of 63 \(first replies: 2\)/);
   });
 
+  it("sends a list with no options, with the words of the specification", async () => {
+    const term = { ...POLICY_REPLY, operations: [...POLICY_REPLY.operations, addQuestion("PagePolicy", "PolicyTerm", "DropDown", "Policy term")] };
+    const { run, all } = harness([step(PLAN), step(PROPOSER_REPLY), step(term), step(REFERRAL_REPLY)], new Map());
+    await run();
+    expect(all().map(({ caseId }) => caseId)).toContain("fix-2~round-1~section-8");
+    const sent = correctionInputOf(correctionsOf(PLAN, all().filter(({ caseId }) => !/^fix-[^1]/.test(caseId)), input), input.sections)!;
+    expect(sent.faults).toContainEqual({ id: "no-options:PolicyTerm", question: "PolicyTerm", text: expect.stringContaining("12 months as standard") });
+  });
+
   it("goes on with the next correction call after a stop", async () => {
     const first = harness(STEPS(), new Map(), "", [step(FIX), { error: platformError(504) }]);
     await expect(first.run("--max-setup-errors", "1")).rejects.toThrow("run again to resume");

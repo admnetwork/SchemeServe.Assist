@@ -168,6 +168,13 @@ it("uses the text of a question and not its form name, in the faults and in the 
   expect(all).not.toMatch(/AlarmType|KennelName|NoSuchName/);
 });
 
+it("names a list with no options, and says that it blocks the import", () => {
+  const body = rows("K1 | Boarding term | Dropdown | Yes | 12 months as standard");
+  showState(startCorrections(kennel({ operations: [q("Term", "Boarding term", "DropDown")] }), checklistOf(body)), body);
+  expect(items(CORRECTION_TEXT.open).join()).toContain('The list "Boarding term" has no options. Add them.');
+  expect(screen.getByText(CORRECTION_TEXT.openLead).textContent).toMatch(/A list with no options blocks the import/);
+});
+
 it("explains a system name that SchemeServe keeps", () => {
   const body = rows("K1 | Kennel name | Text | Yes | ");
   showState(reply(startCorrections(kennel({ operations: [q("Fax", "Fax line")] }), checklistOf(body)), { operations: [q("ClientName", "Kennel name")] }), body);
