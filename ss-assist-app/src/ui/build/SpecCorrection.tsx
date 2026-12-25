@@ -22,10 +22,12 @@ import { Disclosure } from "./choice-parts";
 export const CORRECTION_TEXT = {
   title: "Compare with the specification",
   working: (round: number, n: number, of: number, title: string) => `Assist corrects the build. Round ${round} of at most ${MAX_ROUNDS}, section ${n} of ${of}: "${title}".`,
+  canCheck: (count: number) => `check ${plural(count, "fault that stays", "faults that stay")}`,
   left: (count: number) => `${plural(count, "fault stays", "faults stay")}.`,
   clean: "Assist found no fault that stays.",
   cleanInPart: "Assist found no fault that stays in the sections that it compared.",
   unchecked: "Sections that Assist did not check",
+  noPage: (count: number) => `${plural(count, "section is", "sections are")} on no page. The list is in "Sections on no page".`,
   uncheckedLead: "Compare these sections with the build yourself.",
   changed: "Changed by Assist to follow the specification",
   open: "Faults that stay",
@@ -144,14 +146,14 @@ const PART_WORDS = { text: "the text", type: "the answer type", options: "the an
 // Why Assist did not check a section. missing is a section that the compare does not have, because the compare failed.
 function uncheckedText(title: string, state: SectionComparison["state"] | "missing"): string | null {
   switch (state) {
+    // The caller counts the sections on no page. "Sections on no page" (SpecPlan.tsx) has their titles.
     case "compared":
+    case "not-in-plan":
       return null;
     case "not-read":
       return `Assist can read no table of questions in "${title}".`;
     case "no-result":
       return `Assist has no result for "${title}".`;
-    case "not-in-plan":
-      return `The plan does not use "${title}".`;
     case "missing":
       return `Assist could not compare "${title}".`;
   }
@@ -234,7 +236,8 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
   const emptyLists = new Map(compared.flatMap(({ faults }) => faults.flatMap((fault) => (fault.kind === "no-options" ? [[faultId(fault), fault] as const] : []))));
   const places = listPlaces([...emptyLists.values()], build.set);
   const states = new Map(compared.map(({ sectionId, state }) => [sectionId, state]));
-  const unchecked = sections.flatMap(({ id: sectionId, title }) => uncheckedText(title, states.get(sectionId) ?? "missing") ?? []);
+  const noPage = sections.filter(({ id: sectionId }) => states.get(sectionId) === "not-in-plan").length;
+  const unchecked = [...sections.flatMap(({ id: sectionId, title }) => uncheckedText(title, states.get(sectionId) ?? "missing") ?? []), ...(noPage === 0 ? [] : [CORRECTION_TEXT.noPage(noPage)])];
   return (
     <section className="export-card" aria-labelledby={id}>
       <h2 id={id} className="export-card__title">
@@ -332,6 +335,7 @@ function OptionsForm({ fault: { name, text }, place = "", off, texts, onAdd }: {
         id={id}
         ref={field}
         className="feedback__comment"
+        data-problem=""
         rows={4}
         disabled={off}
         aria-invalid={problem !== undefined || undefined}

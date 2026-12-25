@@ -359,6 +359,15 @@
   gap: 4px 10px;
 }
 
+/* The state stays beside a long text, at its first line. */
+.mapping-row__head--beside {
+  flex-wrap: nowrap;
+}
+
+.mapping-row__head--beside .mapping-pill {
+  flex: none;
+}
+
 .mapping-row__name {
   font-weight: 700;
   color: var(--text-strong);
@@ -524,9 +533,9 @@
 }
 
 /* The status line covers the top of the scroll box. So an item that gets the focus, or that the page scrolls to, stops
-   below it. 88px holds the three lines of the status on a narrow panel. */
-.build-steps :is(section, h2, h3, li, a, button, input, select, textarea) {
-  scroll-margin-top: 88px;
+   below it. SpecBuild.tsx measures its status. Else, 80px holds the three lines of the status on a narrow panel. */
+.build-steps :is(section, h2, h3, li, a, button, input, select, textarea, .build-field, [data-problem]) {
+  scroll-margin-top: calc(var(--build-status-height, 80px) + 8px);
 }
 
 /* The status line also has the message and the button of a build that stopped. */
