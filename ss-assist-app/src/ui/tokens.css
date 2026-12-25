@@ -163,6 +163,12 @@
   --blocked-border: #7a7a7a;
 }
 
+/* The one highlight of the app, in place of the bright yellow of the browser. */
+mark {
+  background: var(--warning-surface);
+  color: var(--warning-text);
+}
+
 html,
 body,
 #root {
