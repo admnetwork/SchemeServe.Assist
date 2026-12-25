@@ -242,9 +242,8 @@ export type PlatformDetail = { status?: number; code?: number; timedOut?: true; 
 // The longest wait of a run call for the next chunk of the model, and for the first one. It is not a limit of the total time: a call that
 // sends chunks never stops, and a chunk of reasoning counts (Nic: no cap on total time, output, or reasoning).
 //
-// The value is a careful choice. It is NOT MEASURED for a build with calls at the same time. The probes of 2026-12-24
-// made one call at a time (docs/model-results.md): the first chunk came in at most 1.8 s, and the longest gap was 0.4 s. The eval runner
-// now records both times of each call (ChunkTimes), so the next builds give the measure. Change the value only here.
+// The value has a large margin. In the 36 calls of three builds (par7 to par9, 2026-12-25), the first chunk took at most 0.7 s, and the
+// longest gap was 0.31 s. The eval runner records both times of each call (ChunkTimes). Change the value only here.
 export const MODEL_SILENCE_LIMIT_MS = 120_000;
 
 const SILENT_TEXT = `The model gave no sign for ${MODEL_SILENCE_LIMIT_MS / 60_000} minutes, so Assist stopped the call.`;

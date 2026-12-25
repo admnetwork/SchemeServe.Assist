@@ -1,7 +1,7 @@
 import type { FetchLike } from "../../client/auth";
 
 // A second try of a model call of a specification build that gave no sign (slice 11 Task 39). The adapter of the Worker stops such a call
-// (MODEL_SILENCE_LIMIT_MS in src/worker/model.ts), and the act route then gives a 502 with silent. There is one second try and no third one,
+// (MODEL_SILENCE_LIMIT_MS in src/worker/model.ts), and the act route then gives a 502 with silent. The page gives the same reply for a dead connection (withActStream in ../usage/job.ts). There is one second try and no third one,
 // so it cannot repeat without end. The eval runner has the same rule for E4 (eval/runner.ts).
 
 async function isSilent(response: Response): Promise<boolean> {

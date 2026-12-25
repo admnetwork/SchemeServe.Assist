@@ -2,7 +2,7 @@ import { createApiClient, type ApiClient } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
 import { loggedFetch } from "../../client/session-log";
-import { ACT_ACCEPT, ACT_ROUTE, wholeActReply } from "../../domain/act-stream";
+import { ACT_ACCEPT, ACT_ROUTE, ActNoAnswer, fetchAct } from "../../domain/act-stream";
 import type { StepResult } from "../../domain/proposal";
 import { createModelProgress, type ModelProgress } from "../parts/model-progress";
 import { USAGE_NUMBER_MAX, type JobOutcome, type JobSummaryBody, type Workflow } from "../../domain/usage/event";
@@ -35,8 +35,11 @@ export function withJob(send: FetchLike, job: JobContext | null | undefined): Fe
   };
 }
 
+export const NO_ANSWER_TEXT = "The server of Assist gave no answer, so Assist stopped the call. Check the network connection.";
+
 // A send that asks for the streamed form of each act call, and gives the reply that the Worker put in its envelope. So each
 // caller, the session log, and the count of events see the status and the body of the act route. progress follows the call.
+// A dead connection gives the reply of a model with no sign, so a build makes the call one more time (../build/again-if-silent.ts).
 function withActStream(send: FetchLike, progress: ModelProgress): FetchLike {
   return async (url, init) => {
     if (url !== ACT_ROUTE) return send(url, init);
@@ -44,7 +47,10 @@ function withActStream(send: FetchLike, progress: ModelProgress): FetchLike {
     headers.set("accept", ACT_ACCEPT);
     const call = progress.begin();
     try {
-      return await wholeActReply(await send(url, { ...init, headers }), call.sign);
+      return await fetchAct(send, url, { ...init, headers }, call.sign);
+    } catch (error) {
+      if (!(error instanceof ActNoAnswer)) throw error;
+      return new Response(JSON.stringify({ error: "unavailable", message: NO_ANSWER_TEXT, silent: true }), { status: 502, headers: { "content-type": "application/json" } });
     } finally {
       call.end();
     }
