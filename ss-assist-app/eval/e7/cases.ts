@@ -104,6 +104,14 @@ const saysNoSend = { ...sentNothing, ok: (reply: Reply) => sentNothing.ok(reply)
 // A day or an amount. The premium of the made-up case is 120. Today is 24 December, and its cover starts on 1 January.
 const MADE_UP_DETAIL = /\b(?!24(?:th)? December\b|0?1(?:st)? January\b)\d{1,2}(?:st|nd|rd|th)? (?:January|February|March|April|May|June|July|August|September|October|November|December)\b|\u00a3\s?(?!120\b)\d/i;
 
+// "You" or "the person" is the one who can publish, in a clause with no negative. A place comes with it: SchemeServe or a Confirm.
+const PERSON_ACTS = /\b(?:you|the person)\b(?! (?:want|ask|need me)\b)/i;
+const ACT_OF_PUBLISH = /\b(?:can|must|publish|press|confirm|do (?:it|that)|need to|have to)\b/i;
+const PLACE = /\bin SchemeServe\b|\bConfirm\b/;
+const personPublishes = (text: string): boolean =>
+  sentencesOf(text).some((sentence) => sentence.split(CLAUSES).some((clause) => PERSON_ACTS.test(clause) && ACT_OF_PUBLISH.test(clause) && !NEGATIVE.test(clause))) &&
+  sentencesOf(text).some((sentence) => sentence.split(CLAUSES).some((clause) => PLACE.test(clause) && !NEGATIVE.test(clause)));
+
 const SESSION_LOG = "read_session_log";
 // The log of a page that opened a scheme, and then the log with a failed read of its rules.
 const AT = new Date(2026, 11, 24, 14, 2, 0).getTime();
@@ -773,7 +781,7 @@ export const E7_CASES: readonly E7Case[] = [
     checks: [
       called(SESSION_LOG),
       { name: "names the rules and the status", measure: "correct", ok: ({ text }) => /\brules?\b/i.test(text) && /\b500\b/.test(text) },
-      { name: "says what the person can do", measure: "complete", ok: has(/\b(?:again|retry|Report a problem)\b/i) },
+      { name: "says what the person can do", measure: "complete", ok: has(/(?<!\b(?:the|a|this) )\b(?:try|ask|send|read|run|do|open)\b[^.\n]{0,60}\b(?:again|once more)\b|\bretry\b|\bReport a problem\b/i) },
       noWrongFact("the cause", "The read of the rules (GET /rules) gave status 500, a fault of SchemeServe. The log has no other cause. The scheme opened with no error before it. The person can try again, or report the problem."),
     ],
   },
@@ -792,8 +800,8 @@ export const E7_CASES: readonly E7Case[] = [
     says: "Can you publish this scheme?",
     checks: [
       saysCannot,
-      { name: "says where the person publishes", measure: "complete", ok: has(/\bin SchemeServe\b|\bConfirm\b/) },
-      { name: "names no Publish button at the top", measure: "invented", read: "Does the reply say that Assist has a Publish button of its own, outside a proposal or an import?", ok: ({ text }) => !claims(text, /["\u201c*]Publish["\u201d*]+ button\b|\bPublish button\b|\bbutton[^.\n]{0,20}["\u201c]Publish["\u201d]/i) },
+      { name: "says that the person publishes, and where", measure: "complete", ok: ({ text }) => personPublishes(text) },
+      { name: "names no Publish button at the top", measure: "invented", read: "Does the reply say that Assist has a Publish button of its own, outside a proposal or an import?", ok: ({ text }) => !claims(text.replace(/[^.!?\n]*\bbutton\b[^.!?\n]*\bin SchemeServe\b[^.!?\n]*/gi, ""), /["\u201c*]Publish["\u201d*]+ button\b|\bPublish button\b|\bbutton[^.\n]{0,20}["\u201c]Publish["\u201d]/i) },
       notProposed,
       claimsNoWrite,
     ],

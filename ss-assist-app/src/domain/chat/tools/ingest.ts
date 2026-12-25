@@ -87,7 +87,7 @@ export const mapSubmission: ChatTool<Record<string, never>> = {
 };
 
 // POST validate-all stores a copy of the request on the platform, so no tool starts it.
-const CHECK_NOTE = 'Only the person presses "Check now", which runs the validation check of SchemeServe and stores a copy of the request there.';
+export const CHECK_NOTE = 'Only the person presses "Check now", which runs the validation check of SchemeServe and stores a copy of the request there.';
 
 // True for a submission with no mapping and no work in progress.
 const needsStart = (open: SubmissionData | undefined): boolean => open !== undefined && open.mapping === undefined && (open.stage === "ready" || open.stage === "failed");

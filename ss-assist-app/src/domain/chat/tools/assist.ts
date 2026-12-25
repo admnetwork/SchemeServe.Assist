@@ -10,16 +10,19 @@ import { readArgs, type AnyChatTool, type ChatTool } from "../tool";
 const LINES = 20;
 const EARLIER_ERRORS = 5;
 
-const AGAIN = 'The person can try again. If it fails again, the person can press "Report a problem" below the message box.';
-const UNKNOWN = 'Assist does not know the cause. The person can press "Report a problem" below the message box.';
+const REPORT = 'press "Report a problem" below the message box.';
+const UNKNOWN = `Assist does not know the cause. The person can ${REPORT}`;
 const WAIT = "The person can wait a minute and then try again.";
 const REPLY = "The person can send a message to go on.";
-const MAY_HAVE_WRITTEN = "The person must read the record again before another Confirm.";
-const NOT_READ = `The answer was not complete, or Assist could not read it. ${AGAIN}`;
-const PAUSED = 'The chat paused. "Continue" goes on.';
-const NO_CONNECTION = `Assist could not connect. ${AGAIN}`;
-const TOO_LARGE = "The file or the text is too large. The person can use a smaller one, or start a new conversation if it was a message of the chat.";
+const READ_RECORD = "The person must read the record again before another Confirm.";
+// For each write that went out and failed, with no exception. Core can answer 401 after the write landed (call in client/api.ts), and a
+// 4xx can come after the status changed (domain/case/status-read-back.ts). So no answer proves that nothing was written.
+const MAY_HAVE_WRITTEN = `SchemeServe can have applied this write, or a part of it. The page shows the result. ${READ_RECORD}`;
+const STEPS = "The page shows the result of each step.";
+const PAUSED = "The chat paused. The person can ask for the rest in a new message.";
 const SESSION = "The session ended. The person must sign in again.";
+const NOT_READ = "The answer was not complete, or Assist could not read it.";
+const NO_CONNECTION = "Assist could not connect.";
 
 // The causes that a code gives by itself. A code that is not here has a cause that Assist does not know, or its status tells more.
 const CAUSES: Partial<Record<ErrorCode, string>> = {
@@ -27,57 +30,82 @@ const CAUSES: Partial<Record<ErrorCode, string>> = {
   "session-ended": SESSION,
   unauthenticated: SESSION,
   unauthorized: "The sign-in token was too old. Assist gets a new one and tries a read again by itself. If the next lines fail too, the person must sign in again.",
-  "read-only": "This session cannot write on this environment, so Assist sent nothing.",
-  network: NO_CONNECTION,
-  unreachable: NO_CONNECTION,
-  lost: `The connection ended before the end of the reply. ${AGAIN}`,
-  timeout: `The answer did not come in time. ${AGAIN}`,
-  "bad-json": NOT_READ,
-  "bad-reply": NOT_READ,
-  incomplete: NOT_READ,
   dropped: "Assist stopped this read, because the page did not need it any more. The person needs to do nothing.",
   stopped: "The person or the page stopped it. The person can ask again.",
   "rate-limited": `The model is busy. ${WAIT}`,
   rate_limited: `Too many calls came in one minute. ${WAIT}`,
   "too-many-requests": `Too many calls came in one minute. ${WAIT}`,
-  unavailable: `The model or the service is not available. ${AGAIN}`,
-  "time-limit": "The reply reached its time limit. The person can ask a smaller question.",
   cut: `The reply stopped before its end. ${REPLY}`,
   "many-calls": PAUSED,
   "model-calls": PAUSED,
   "repeated-call": PAUSED,
-  "too-large": TOO_LARGE,
-  too_large: TOO_LARGE,
-  too_large_for_model: TOO_LARGE,
   "not-hidden": "Assist could not hide the personal data, so it sent nothing to the model. The person can start a new conversation.",
-  "step-failed": `This step of a Confirm failed. The page shows the result of each step. ${MAY_HAVE_WRITTEN}`,
-  "step-held": "SchemeServe accepted the change, but the record then had another status than the one of the proposal. The page shows the result of each step.",
-  "step-not-run": "This step of a Confirm did not run. The person left it out, or Assist could not start it. The page shows the result of each step.",
-  "step-outcome-unknown": `The answer was not clear. SchemeServe can have applied this step, or a part of it. ${MAY_HAVE_WRITTEN}`,
+  // The words of CHAT_TEXT.errors in ui/chat/useChat.ts. help.test.ts there compares them.
+  refused: "The Assist server refused the message. The person can reload the page if it happens again.",
+  "no-binding": "The model is not set up on this server.",
+  "step-failed": `This step of a Confirm failed. ${STEPS} ${READ_RECORD}`,
+  // A status step and a quote step give "held" only after SchemeServe accepted the write (status-step.ts and quote-step.ts in ui/).
+  "step-held": "SchemeServe has this write. The page shows the record. The person must not confirm it again.",
+  "step-not-run": `This step of a Confirm did not run. The person left it out, or Assist could not start it. ${STEPS}`,
+  "step-outcome-unknown": `The answer was not clear. SchemeServe can have applied this step, or a part of it. ${STEPS} ${READ_RECORD}`,
 };
+// The causes after which the same thing can work the next time.
+const PASSING: Partial<Record<ErrorCode, string>> = {
+  network: NO_CONNECTION,
+  unreachable: "Assist could not reach the Assist server.",
+  lost: "The connection ended before the end of the reply.",
+  timeout: "The answer did not come in time.",
+  "bad-json": NOT_READ,
+  "bad-reply": NOT_READ,
+  incomplete: NOT_READ,
+  unavailable: "The model or the service is not available.",
+  failed: "The model call failed.",
+};
+const TOO_LARGE: readonly (ErrorCode | undefined)[] = ["too-large", "too_large", "too_large_for_model"];
+// A pause, a stop, and a step that the person left out are no fault. A usage record changes nothing for the person.
+const NO_FAULT: readonly (ErrorCode | undefined)[] = ["many-calls", "model-calls", "repeated-call", "stopped", "dropped", "step-not-run"];
 
 const isError = ({ status = 0, code }: LogLine): boolean => code !== undefined || status >= 400;
+const isSentWrite = ({ action, stage }: LogLine): boolean => action === "write" && stage === "sent";
+const isFault = (line: LogLine): boolean => isError(line) && line.action !== "usage" && !NO_FAULT.includes(line.code);
 
-// The cause and what the person can do. Code decides it from the status and the code of the line.
-function nextText({ action, stage, status, code }: LogLine): string {
-  // A write with no clear answer can have landed. A 4xx answer is a clear refusal, but not a 401 after the send.
-  const isRefused = status !== undefined && status >= 400 && status < 500 && code !== "unauthorized-after-send";
-  if (action === "write" && stage === "sent" && !isRefused) return `The answer was not clear. SchemeServe can have applied this write, or a part of it. ${MAY_HAVE_WRITTEN}`;
+function againText({ action }: LogLine, afterWrite: boolean): string {
+  const act = action === "read" ? "try the read again" : action === "chat" ? "send a message to try again" : "try again";
+  return `The person can ${act}. If it fails again, the person can ${REPORT}${action === "read" && afterWrite ? ` A write ran before this read. ${READ_RECORD}` : ""}`;
+}
+
+// The cause and what the person can do. Code decides it from the line. afterWrite: an earlier line of the log is a write that went out.
+function nextText(line: LogLine, afterWrite: boolean): string {
+  const { action, stage, route, status, code } = line;
+  if (isSentWrite(line)) return MAY_HAVE_WRITTEN;
+  if (stage === "not-sent" && code !== "signed-out") return `Assist did not send this call, so SchemeServe did not get it. The person can ${REPORT}`;
+  if (action === "check" && stage === "sent") return "The validation check gave no result. Each check stores a copy of the request in SchemeServe. The page shows the state of the check.";
   if (action === "usage") return "Assist could not send a usage record. This changes nothing for the person.";
   if (action === "tool" && code === "refused") return "Code refused this call of the chat. The line of the tool in the conversation gives the reason.";
+  const again = againText(line, afterWrite);
+  const isSpeech = route === "POST /apps/assist/api/transcribe";
+  const isChat = action === "chat" || (action === "model" && stage === "chat" && !isSpeech);
+  if (code === "time-limit") {
+    if (isChat) return "The reply reached its time limit. The person can ask a smaller question.";
+    return `The model reached its time limit. ${isSpeech ? "The person can record a shorter part." : again}`;
+  }
+  if (TOO_LARGE.includes(code)) return isChat ? "The conversation is too large. The person can start a new conversation." : "The file or the text is too large. The person can use a smaller one.";
   const cause = code === undefined ? undefined : CAUSES[code];
   if (cause !== undefined) return cause;
+  const passing = code === undefined ? undefined : PASSING[code];
+  if (passing !== undefined) return `${passing} ${again}`;
   const who = action === "tool" || stage === "sent" ? "SchemeServe" : "The Assist server";
   if (status === 403) return `${who} refused it, because this user has no access. The person can ask an administrator for the access.`;
   if (status === 404) return `${who} did not find the item, or this user cannot open it. The person can check the id and the environment.`;
   if (status === 429) return `Too many calls came in one minute. ${WAIT}`;
-  if (status !== undefined && status >= 500) return `${who} had a fault. ${AGAIN}`;
+  if (status !== undefined && status >= 500) return `${who} had a fault. ${again}`;
   return UNKNOWN;
 }
 
 const two = (value: number) => String(value).padStart(2, "0");
 
-function lineText(line: LogLine): string {
+// next is undefined for a line with no error, and for a line whose call has a later line.
+function lineText(line: LogLine, next: string | undefined): string {
   const { at, action, stage, route, status, ms, code } = line;
   const time = new Date(at);
   const parts = [
@@ -88,7 +116,7 @@ function lineText(line: LogLine): string {
     ...(ms === undefined ? [] : [`${ms} ms`]),
     ...(code === undefined ? [] : [`error ${code}`]),
   ];
-  return `${parts.join(", ")}${isError(line) ? `. Next: ${nextText(line)}` : ""}`;
+  return `${parts.join(", ")}${next === undefined ? "" : `. Next: ${next}`}`;
 }
 
 export const readSessionLog: ChatTool<Record<string, never>> = {
@@ -106,17 +134,24 @@ export const readSessionLog: ChatTool<Record<string, never>> = {
   async run(_args, _state, { log }) {
     const { lines, dropped } = log();
     if (lines.length === 0) return { state: "done", text: "The log is empty, so it does not show what happened. Ask the person what the page shows.", line: "The session log is empty" };
-    const last = lines.slice(-LINES);
-    const before = lines.slice(0, -LINES);
-    const errors = before.filter(isError);
+    // One call of the Assist server can have two lines: the status, and then the code of its body. Only the last one gives the next act.
+    const lastOfCall = new Map(lines.map(({ call }, n) => [call, n]));
+    const firstWrite = lines.findIndex(isSentWrite);
+    const shown = lines.map((line, n) => {
+      const isLast = line.call === undefined || lastOfCall.get(line.call) === n;
+      return { isFault: isLast && isFault(line), text: lineText(line, isLast && isError(line) ? nextText(line, firstWrite >= 0 && firstWrite < n) : undefined) };
+    });
+    const last = shown.slice(-LINES);
+    const before = shown.slice(0, -LINES);
+    const faults = before.filter((line) => line.isFault);
     const count = lines.filter(isError).length;
     const text = [
       `The log has ${counted(lines.length, "line")}. ${before.length === 0 ? "These are all of them, the oldest first." : `These are the last ${LINES}, the oldest first.`} The times are local.`,
       droppedText(dropped),
       count === 0 ? "No line of the log has an error." : "An error here can be one that the page expected, such as an item that does not exist.",
       "The log has the acts of Assist only. It does not show a wrong text or a wrong view, so ask the person what the page shows if the log does not explain it.",
-      ...last.map(lineText),
-      ...(errors.length === 0 ? [] : [`The ${counted(before.length, "line")} before them have ${counted(errors.length, "line")} with an error. ${errors.length > EARLIER_ERRORS ? `These are the last ${EARLIER_ERRORS} of those:` : "These are those lines:"}`, ...errors.slice(-EARLIER_ERRORS).map(lineText)]),
+      ...last.map((line) => line.text),
+      ...(faults.length === 0 ? [] : [`The ${counted(before.length, "line")} before them have ${counted(faults.length, "failure")}. ${faults.length > EARLIER_ERRORS ? `These are the last ${EARLIER_ERRORS} of those:` : faults.length === 1 ? "This is that line:" : "These are those lines:"}`, ...faults.slice(-EARLIER_ERRORS).map((line) => line.text)]),
     ];
     return { state: "done", text: text.filter((part) => part !== "").join("\n"), line: `Read ${counted(lines.length, "line")} of the session log, ${count === 0 ? "with no error" : `${count} with an error`}` };
   },
