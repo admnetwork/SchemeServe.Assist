@@ -160,17 +160,84 @@ it("builds a section again when it names a need, says so, and keeps the count an
   expect(titles(api)).toHaveLength(6);
 });
 
-it("goes on with the second call after Stop", async () => {
+it("goes on with the second call after Stop, and says before it what is left", async () => {
   let ownerCalls = 0;
   const wait = deferred<Response>();
   const api = specAct({ plan: () => planReply(PLAN), section: (body) => (body.section.title !== OWNER ? good(body) : (ownerCalls += 1) === 1 ? sectionReply({ ...REPLIES[OWNER], needs: ["section-4"] }) : ownerCalls === 2 ? wait.promise : good(body)) });
   (await toBuild(api)).confirm();
   await waitFor(() => expect(status()).toContain("4 of 5 complete"));
   press(SPEC_BUILD_TEXT.stop);
+  expect(section(OWNER).getByText(SECTION_NOTE_TEXT.againLater([STAFF]))).toBeTruthy();
+  expect(section(OWNER).queryByText(SECTION_NOTE_TEXT.again([STAFF]))).toBeNull();
+  expect(status()).toContain(SPEC_BUILD_TEXT.againLater(1));
   press(SPEC_BUILD_TEXT.goOn);
   await finished();
+  expect(status()).not.toContain(SPEC_BUILD_TEXT.againLater(1));
   expect(ownerCalls).toBe(3);
   expect(titles(api)).toHaveLength(7);
+});
+
+const NOTHING = { operations: [], notBuilt: "The table is not in the set." };
+const isSecond = (body: ActBody) => (body.others as unknown[]).length === 0;
+
+it("builds a section after Run again when the section that it needs is not built", async () => {
+  let calls = 0;
+  const api = specAct({ plan: () => planReply(PLAN), section: (body) => (body.section.title === PENS ? sectionReply(NOTHING) : body.section.title === HEATING ? ((calls += 1) === 1 ? modelFailure() : sectionReply({ operations: [addQuestion("PagePens", "Heating")], notBuilt: null })) : good(body)) });
+  (await toBuild(api)).confirm();
+  await finished();
+  expect(pill(PENS, "not-built")).toBeTruthy();
+  press(`${SPEC_BUILD_TEXT.runAgain}: ${HEATING}`);
+  await waitFor(() => expect(pill(HEATING, "built")).toBeTruthy());
+  await finished();
+  press(`${SPEC_BUILD_TEXT.runAgain}: ${PENS}`);
+  await waitFor(() => expect(titles(api)).toHaveLength(7));
+  expect(titles(api).at(-1)).toBe(PENS);
+});
+
+it("never has the first and the second call of a section open together after Stop and Run again", async () => {
+  const open: { second: boolean; wait: ReturnType<typeof deferred<Response>> }[] = [];
+  const api = specAct({
+    plan: () => planReply(PLAN),
+    section: (body) => {
+      if (body.section.title !== OWNER) return good(body);
+      const one = { second: isSecond(body), wait: deferred<Response>() };
+      open.push(one);
+      return one.wait.promise;
+    },
+  });
+  const end = (at: number, reply: object) => act(async () => open[at]!.wait.resolve(sectionReply(reply)));
+  (await toBuild(api)).confirm();
+  await waitFor(() => expect(status()).toContain("4 of 5 complete"));
+  await end(0, { ...NOTHING, needs: ["section-4"] });
+  await waitFor(() => expect(open).toHaveLength(2));
+  press(SPEC_BUILD_TEXT.stop);
+  press(`${SPEC_BUILD_TEXT.runAgain}: ${OWNER}`);
+  await waitFor(() => expect(open).toHaveLength(3));
+  await end(1, { operations: [addQuestion("Page1", "OldSecond")], notBuilt: null });
+  expect(open.map(({ second }) => second)).toEqual([false, true, false]);
+  await end(2, { operations: [addQuestion("Page1", "NewFirst")], notBuilt: "NEW", needs: ["section-2"] });
+  await waitFor(() => expect(open).toHaveLength(4));
+  await end(3, { operations: [addQuestion("Page1", "NewSecond")], notBuilt: "LAST" });
+  await finished();
+  expect(open.map(({ second }) => second)).toEqual([false, true, false, true]);
+  expect(section(OWNER).getByText(/LAST/)).toBeTruthy();
+});
+
+it("makes a second call again after a 401, and says when it failed for another reason", async () => {
+  const seconds = [() => json(401, { error: "unauthorized" }), () => modelFailure()];
+  let calls = 0;
+  const api = specAct({ plan: () => planReply(PLAN), section: (body) => (body.section.title !== OWNER ? good(body) : isSecond(body) ? seconds[calls++]!() : sectionReply({ ...REPLIES[OWNER], needs: ["section-2", "section-4"] })) });
+  const { ended, confirm } = await toBuild(api);
+  confirm();
+  await waitFor(() => expect(ended).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.againLater(1)));
+  const text = `This section did not see the questions of "${PENS}" and "${STAFF}". Check its answers against the specification.`;
+  expect(section(OWNER).queryByText(text)).toBeNull();
+  press(SPEC_BUILD_TEXT.goOn);
+  await finished();
+  expect(calls).toBe(2);
+  expect(pill(OWNER, "built")).toBeTruthy();
+  expect(section(OWNER).getByText(text)).toBeTruthy();
 });
 
 it("does not say that a needed section failed while it runs again", async () => {

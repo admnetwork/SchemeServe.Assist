@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { addColumns, addQuestion, addTable } from "../../../test/spec-build";
 import { newSchemeSet } from "./new-scheme-set";
 import { findSection, parseSectionReply, sectionReplySchema, startBuild, type SectionOutcome, type SpecBuild } from "./spec-build";
-import { canCall, draftBuild, pendingAgain, placeOf, startDraft, withOutcome, type SpecDraft } from "./spec-assemble";
+import { canCall, draftBuild, pendingAgain, placeOf, startDraft, startRun, withOutcome, type SpecDraft } from "./spec-assemble";
 import { planNeeds } from "./spec-schedule";
 import type { SpecPlan } from "./spec-plan";
 
@@ -149,7 +149,28 @@ describe("sections that name each other", () => {
     for (const n of Object.keys(plan)) expect(names(result.build, Number(n))).toHaveLength(1);
   });
 
-  // A fixed list of graphs of 5 sections, so that a wrong order shows here and not in a real run.
+  it("gives one build when a reply comes between two steps of a circle", () => {
+    const named = { 1: [4], 2: [4, 5], 3: [], 4: [2, 3], 5: [1, 4] };
+    const { calls } = same(planOf({ 1: [], 2: [], 3: [1], 4: [], 5: [] }), Object.fromEntries(Object.entries(named).map(([n, needs]) => [n, both(Number(n), needs)])));
+    expect(calls).toEqual(["1", "1again", "2", "2again", "3", "4", "5"]);
+  }, 60_000);
+
+  // Each graph has too many orders of 5 sections for all of them, so the test takes some. The sections also pick one same name.
+  it("gives the same build for some orders in many graphs of 5 sections", () => {
+    let seed = 11;
+    const next = (most: number) => Math.floor(((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648) * most);
+    for (let graph = 0; graph < 400; graph += 1) {
+      const ids = [1, 2, 3, 4, 5];
+      const plan: SpecPlan = { pages: [{ title: "P1", sectionIds: ids.map(id) }], notUsed: [], needs: Object.fromEntries(ids.map((n) => [id(n), ids.filter((one) => one < n && next(5) === 0).map(id)])) };
+      const ask = (n: number, word: string, needs: number[]) => reply(needs, addQuestion("PageP1", "Q", { text: `${word} ${n}` }), addQuestion("PageP1", `S${n}`));
+      const replies: Replies = Object.fromEntries(ids.map((n) => [n, { first: next(9) === 0 ? lost : ask(n, "First", ids.filter((one) => one !== n && next(3) === 0)), again: next(6) === 0 ? lost : ask(n, "Again", []) }]));
+      const leftOut = next(4) === 0 ? { [id(1 + next(5))]: "By hand." } : {};
+      const all = Array.from({ length: 8 }, () => run(plan, replies, (open) => next(open.length), leftOut));
+      for (const one of all) expect({ graph, calls: one.calls, saw: one.saw, build: draftBuild(one.draft), left: pendingAgain(one.draft, leftOut) }).toEqual({ graph, calls: all[0]!.calls, saw: all[0]!.saw, build: draftBuild(all[0]!.draft), left: [] });
+    }
+  }, 60_000);
+
+  // A fixed list of graphs of 4 sections, so that a wrong order shows here and not in a real run.
   it("gives the same build for each order in many graphs", () => {
     let seed = 7;
     const next = (most: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % most;
@@ -161,6 +182,46 @@ describe("sections that name each other", () => {
       expect(calls.length).toBeLessThanOrEqual(8);
     }
   }, 60_000);
+});
+
+describe("a new run of the sections", () => {
+  const none = (needs: number[]) => reply(needs);
+  const plan = planOf({ 1: [], 2: [1], 3: [] });
+
+  it("starts a section whose need is not built in the start, and can also build that need again", () => {
+    const old = [none([]), lost, reply([], q(3, "A"))].reduce((draft, outcome, at) => withOutcome(draft, id(at + 1), outcome), draftOf(plan));
+    const start = startDraft(draftBuild(old), planNeeds(plan));
+    expect(canCall(startRun(start, [id(2)]), {}, id(2), false)).toBe(true);
+    const both = startRun(start, [id(1), id(2)]);
+    expect([1, 2].map((n) => canCall(both, {}, id(n), false))).toEqual([true, false]);
+    const ended = withOutcome(both, id(1), reply([], q(1, "New")));
+    expect(canCall(ended, {}, id(2), false)).toBe(true);
+    expect(names(draftBuild(ended), 1)).toEqual(["New"]);
+  });
+
+  it("holds the second call of a section until its new first reply, which then decides", () => {
+    const named = [none([3]), reply([], q(3, "A"))].reduce((draft, outcome, at) => withOutcome(draft, id([1, 3][at]!), outcome), draftOf(plan));
+    expect(canCall(named, {}, id(1), true)).toBe(true);
+    const again = startRun(named, [id(1)]);
+    expect([canCall(again, {}, id(1), false), canCall(again, {}, id(1), true), canCall(again, {}, id(2), false)]).toEqual([true, false, false]);
+    expect(pendingAgain(again, {})).toEqual([]);
+    // A run that ends before the new reply leaves the old state.
+    expect(pendingAgain(startRun(again, []), {})).toEqual([{ sectionId: id(1), needs: [id(3)] }]);
+    expect(canCall(withOutcome(again, id(1), none([])), {}, id(1), true)).toBe(false);
+    expect(canCall(withOutcome(again, id(1), none([3])), {}, id(1), true)).toBe(true);
+  });
+
+  it("does not wait for a failed section that has no new call", () => {
+    const start = startDraft(draftBuild(withOutcome(withOutcome(draftOf(plan), id(3), lost), id(1), none([]))), planNeeds(plan));
+    const draft = withOutcome(startRun(start, [id(1)]), id(1), reply([3], q(1, "A")));
+    expect(pendingAgain(draft, {})).toEqual([]);
+    expect(canCall(draft, {}, id(2), false)).toBe(true);
+  });
+
+  it("says in the build which sections a section did not see when its second call failed", () => {
+    const { build } = same(plan, { 1: { first: reply([3], q(1, "A")), again: lost }, 2: { first: reply([], q(2, "B")) }, 3: { first: reply([], q(3, "C")) } });
+    expect(findSection(build, id(1)).state).toMatchObject({ state: "built", joined: [{ kind: "need-not-seen", sectionIds: [id(3)] }] });
+  });
 });
 
 describe("the schema and the reader of the needs", () => {

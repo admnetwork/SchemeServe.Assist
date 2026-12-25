@@ -69,6 +69,53 @@ it("fails the section and goes on when the apply code has a fault", async () => 
   expect(hook.result.current.build?.pages[0]?.sections[0]).toMatchObject({ state: "failed", failure: { kind: "call-failed", error: "fault" } });
 });
 
+it("keeps the second call that waits when the person gives options after Stop", async () => {
+  const text = `1. Term\n${rows("K1 | Boarding term | Dropdown | Yes | 12 months as standard")}2. Pens\nAsk each pen.\n3. Heating\nFor each pen.\n4. More\nFor each pen.\n`;
+  const source: SpecSource = { file: "synth.txt", read: { ok: true, kind: "text", text, sections: specSections(text), startOnly: false, unread: [] } };
+  const plan = {
+    pages: [{ title: "Term", sectionIds: ["section-1"] }, { title: "Pens", sectionIds: ["section-2", "section-3", "section-4"] }],
+    notUsed: [],
+    needs: { "section-1": [], "section-2": [], "section-3": ["section-2"], "section-4": ["section-2"] },
+  };
+  const replies: Record<string, object> = {
+    "1. Term": { operations: [addQuestion("PageTerm", "Term", { text: "Boarding term", controlType: "DropDown", required: true })], notBuilt: null },
+    "2. Pens": { operations: [addTable("PagePens", "Pens", ["Size"])], notBuilt: null },
+    "3. Heating": { operations: [addQuestion("PagePens", "First")], notBuilt: null, needs: ["section-4"] },
+    "4. More": { operations: [addColumns("Pens", "More")], notBuilt: null },
+  };
+  let works = false;
+  let isHeld = true;
+  const api = specAct({
+    plan: () => planReply(plan),
+    section: ({ section: { title }, others }) => {
+      if (title === "2. Pens" && !works) return modelFailure();
+      if (title === "4. More" && isHeld) return deferred<Response>().promise;
+      if (title === "3. Heating" && (others as unknown[]).length === 0) return sectionReply({ operations: [addColumns("Pens", "Second")], notBuilt: null });
+      return sectionReply(replies[title]);
+    },
+  });
+  const hook = renderHook(() => useSpecBuild({ send: api.fetch, onSessionEnded: vi.fn(), source, reference: undefined }));
+  act(() => hook.result.current.makePlan());
+  await waitFor(() => expect(hook.result.current.plan).toBeDefined());
+  act(() => hook.result.current.confirm());
+  await waitFor(() => expect(hook.result.current.corrections?.next).toBeNull());
+  await waitFor(() => expect(hook.result.current.work).toBeUndefined());
+  works = true;
+  act(() => hook.result.current.runAgain("section-2"));
+  await waitFor(() => expect(hook.result.current.buildsAgain).toHaveLength(1));
+  act(() => hook.result.current.stop());
+  act(() => void hook.result.current.addOptions("Term", "Boarding term", ["6 months", "12 months"]));
+  expect(hook.result.current.buildsAgain).toEqual([{ sectionId: "section-3", needs: ["section-4"] }]);
+
+  isHeld = false;
+  act(() => hook.result.current.goOn());
+  await waitFor(() => expect(hook.result.current.result?.importState.canImport).toBe(true));
+  const questions = hook.result.current.build!.set.questionPages.flatMap((page) => page.questions);
+  expect(questions.map(({ formName }) => formName)).toEqual(["Term", "Pens"]);
+  expect(questions.find(({ formName }) => formName === "Pens")!.columns.map((column) => column.formName).sort()).toEqual(["More", "Second", "Size"]);
+  expect(questions.find(({ formName }) => formName === "Term")!.options?.map(({ value }) => value)).toEqual(["6 months", "12 months"]);
+});
+
 it("keeps a section that a stopped second run built when the person then gives options", async () => {
   const text = `1. Term\n${rows("K1 | Boarding term | Dropdown | Yes | 12 months as standard")}2. Pens\nAsk each pen.\n3. Heating\nFor each pen.\n`;
   const source: SpecSource = { file: "synth.txt", read: { ok: true, kind: "text", text, sections: specSections(text), startOnly: false, unread: [] } };
