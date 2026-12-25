@@ -1,6 +1,7 @@
 import { parseQuestionSet, type ParseIssue } from "../../question-set/parse";
 import { insurerLabel } from "../../rules/insurer-label";
 import { isAnyInsurer } from "../../rules/run-order";
+import type { Rule } from "../../rules/types";
 import { matchPlaces, searchFields, searchQuery, type SearchField } from "../../rules/search";
 import { counted, pageFrom } from "../index-text";
 import { sourceText } from "../source-text";
@@ -25,7 +26,7 @@ import {
   riskGroupNamesFor,
 } from "./library";
 import { LEFT_OUT, questionPages } from "./question-set";
-import { ANY_INSURER_NOTE, COUNTS_NOTE, NO_RULES, RULE_LEFT_OUT, ruleCounts, ruleLine } from "./rules";
+import { actionTypesOf, ANY_INSURER_NOTE, COUNTS_NOTE, NO_RULES, RULE_LEFT_OUT, ruleCounts, ruleLine } from "./rules";
 
 // One search across the sources of the open scheme (slice 13 Task 13). It searches what the read tools show, with the reads
 // that they use. So a second call for a hit sends no new read in the same turn. The match is that of the rules view: a part
@@ -46,7 +47,7 @@ const PLACES = 10;
 type Hit = { source: SourceName; id: number | string; name?: string; code?: string; page?: string; off?: true; places: string[]; morePlaces?: number };
 // gaps has one text for each part of the source that the search did not cover.
 type InsurerCount = ReturnType<typeof ruleCounts>["insurers"][number] & { notSearchedInFull?: number };
-type MatchedRules = { all: ReturnType<typeof ruleCounts>["all"]; insurers: InsurerCount[]; insurersNotShown?: number; offRuleIds: number[]; offRuleIdsNotShown?: number };
+type MatchedRules = { all: ReturnType<typeof ruleCounts>["all"]; insurers: InsurerCount[]; insurersNotShown?: number; offRuleIds: Record<string, number[]>; offRuleIdsNotShown?: number };
 // hasRows: the search read rows of a lookup. A hit, or no hit, then says something about a cell.
 type Searched = { kind: "searched"; hits: Hit[]; count: number; of: number; gaps: string[]; notes?: string[]; matchedRules?: MatchedRules; hasRows?: true };
 type Outcome = Searched | { kind: "failed"; failure: ToolFailure } | { kind: "skipped" };
@@ -133,10 +134,16 @@ const searchQuestions: Search = async (query, scheme, { reads, plainText }) => {
   return { kind: "searched", hits, count, of: count, gaps: [], notes: [`This is the ${scheme.version} question set.`, notSearched(...Object.values(LEFT_OUT), "the yes/no settings, such as required")] };
 };
 
-const MATCHED = `matchedRules is about each rule that matches, also on other pages: how many are on and off, for each insurer and each action. An insurer with 0 rules has no rule of its own that matches. notSearchedInFull counts the other rules of the insurer with a part that code held back: do not say that such an insurer has no rule of its own that matches. insurersNotShown counts the insurers that are not in the list. off is true for a hit that is switched off. offRuleIds has the ids of the rules that match and are off, and offRuleIdsNotShown counts those that are not in the list. Name the rules that are off only from this list. Use these counts, and do not count the hits. ${COUNTS_NOTE}`;
+const MATCHED = `matchedRules is about each rule that matches, also on other pages: how many are on and off, for each insurer and each action. An insurer with 0 rules has no rule of its own that matches. notSearchedInFull counts the other rules of the insurer with a part that code held back: do not say that such an insurer has no rule of its own that matches. insurersNotShown counts the insurers that are not in the list. off is true for a hit that is switched off. offRuleIds has, for each action, the ids of the rules that match and are off. offRuleIdsNotShown counts those that are not in the list. Name the rules that are off only from this list. Use these counts, and do not count the hits. ${COUNTS_NOTE}`;
 
 const MAX_INSURERS = 20;
 const MAX_OFF_IDS = 50;
+
+// A rule with two actions is in the list of each one.
+function offByAction(rules: readonly Rule[]): Record<string, number[]> {
+  const typesOf = (rule: Rule) => (rule.actions.length === 0 ? ["no action"] : actionTypesOf(rule));
+  return Object.fromEntries([...new Set(rules.flatMap(typesOf))].map((type) => [type, rules.filter((rule) => typesOf(rule).includes(type)).map(({ ruleId }) => ruleId)]));
+}
 
 // The counts of the rules that match. An insurer with a match, or with a rule that was not searched in full, comes first.
 function matchedCounts(data: SchemeRules, safe: readonly SafeRule[], matched: ReadonlySet<number | string>): MatchedRules {
@@ -151,12 +158,12 @@ function matchedCounts(data: SchemeRules, safe: readonly SafeRule[], matched: Re
       return count === 0 ? item : { ...item, notSearchedInFull: count };
     })
     .sort((a, b) => b.rules - a.rules || (b.notSearchedInFull ?? 0) - (a.notSearchedInFull ?? 0));
-  const off = data.rules.filter(({ ruleId, enabled }) => !enabled && matched.has(ruleId)).map(({ ruleId }) => ruleId);
+  const off = data.rules.filter(({ ruleId, enabled }) => !enabled && matched.has(ruleId));
   return {
     all,
     insurers: list.slice(0, MAX_INSURERS),
     ...(list.length > MAX_INSURERS ? { insurersNotShown: list.length - MAX_INSURERS } : {}),
-    offRuleIds: off.slice(0, MAX_OFF_IDS),
+    offRuleIds: offByAction(off.slice(0, MAX_OFF_IDS)),
     ...(off.length > MAX_OFF_IDS ? { offRuleIdsNotShown: off.length - MAX_OFF_IDS } : {}),
   };
 }

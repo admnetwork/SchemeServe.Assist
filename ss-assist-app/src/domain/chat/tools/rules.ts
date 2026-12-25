@@ -56,11 +56,12 @@ function onOff(group: readonly Rule[]) {
   return { rules: group.length, on, off: group.length - on };
 }
 
+export const actionTypesOf = ({ actions }: Rule): string[] => [...new Set(actions.map((item) => item.actionTypeName ?? `Type ${item.actionTypeId}`))];
+
 // A rule counts one time for each type of action that it has.
 function byAction(group: readonly Rule[]) {
-  const typesOf = ({ actions }: Rule) => [...new Set(actions.map((item) => item.actionTypeName ?? `Type ${item.actionTypeId}`))];
-  const names = Object.keys(tally(group.flatMap(typesOf)));
-  return Object.fromEntries(names.map((name) => [name, onOff(group.filter((rule) => typesOf(rule).includes(name)))]));
+  const names = Object.keys(tally(group.flatMap(actionTypesOf)));
+  return Object.fromEntries(names.map((name) => [name, onOff(group.filter((rule) => actionTypesOf(rule).includes(name)))]));
 }
 
 // The different endorsements that the rules include, with the first and the last code in the order of the text. EndorsementValue splits on
