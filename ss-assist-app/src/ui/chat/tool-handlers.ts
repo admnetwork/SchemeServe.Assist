@@ -372,8 +372,8 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
     if (end.kind === "refused") return refused(end.reason);
     if (end.kind === "not-scheme-edit") return refused(NO_PROPOSAL[end.reason]);
     if (end.kind === "failed") return notRead(`Assist made no proposal. ${end.reason}`);
-    const { number, changes, blocked: hasIssue, canConfirm, notNamed } = end;
-    return { ok: true, data: { proposal: number, changes, blocked: hasIssue, canConfirm, notNamed } };
+    const { number, n, changes, blocked: hasIssue, canConfirm, notNamed } = end;
+    return { ok: true, data: { proposal: number, n, changes, blocked: hasIssue, canConfirm, notNamed } };
   };
 
   const openReport: ChatViews["openReport"] = async (draft) => (isCurrent() ? { ok: true, data: { kept: page().forms.openReport(draft) } } : refused(VIEW_TEXT.left));

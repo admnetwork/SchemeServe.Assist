@@ -208,7 +208,7 @@ export function ports(onWords: (words: readonly string[], answered?: string) => 
     const roof = /roof/i.test(text) ? (onNew ? ["Add page Property", 'Add question RoofAge on the page "Property"'] : ['Add question RoofAge on the page "Shop details"']) : [];
     const type = /ShopType/.test(text) ? ["Change question ShopType"] : [];
     const changes = roof.length + type.length > 0 ? [...roof, ...type] : ["Change"];
-    return { ok: true, data: { proposal: (last += 1), changes, blocked: false, canConfirm: true, notNamed: roof.length > 0 && !onNew && !/shop details/i.test(`${text}\n${answered ?? ""}`) ? ["Shop details"] : [] } };
+    return { ok: true, data: { proposal: (last += 1), n: 1, changes, blocked: false, canConfirm: true, notNamed: roof.length > 0 && !onNew && !/shop details/i.test(`${text}\n${answered ?? ""}`) ? ["Shop details"] : [] } };
   };
   // The page counts the warnings, and the tool gives the count.
   const proposeStatus: ChatViews["proposeStatus"] = async () => ({ ok: true, data: { proposal: (last += 1), warnings: 2, blocked: false } });

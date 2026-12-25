@@ -36,7 +36,7 @@ function chatPorts(onWords: (words: readonly string[], answered?: string) => voi
       ...read.views,
       proposeScheme: async (words, answered) => {
         onWords(words, answered);
-        return { ok: true, data: { proposal: 3, changes: [], blocked: false, canConfirm: true } };
+        return { ok: true, data: { proposal: 3, n: 1, changes: [], blocked: false, canConfirm: true } };
       },
     },
   };

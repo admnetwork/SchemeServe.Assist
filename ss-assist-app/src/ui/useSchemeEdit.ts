@@ -222,9 +222,9 @@ async function runAct(send: FetchLike, request: string, context: CuratedContext,
 }
 
 // The end of a request of the chat (slice 13 Task 16). The tool gives it to the model, and the conversation gets no other line.
-// changes has a short name of each change of the request. stopped: the person stopped the reply, or a new open took the page.
+// changes has a short name of each change of the request, and n is the place of the open one. stopped: the person stopped the reply, or a new open took the page.
 export type SchemeEditEnd =
-  | { kind: "proposal"; number: number; changes: string[]; blocked: boolean; canConfirm: boolean; notNamed: readonly string[] }
+  | { kind: "proposal"; number: number; n: number; changes: string[]; blocked: boolean; canConfirm: boolean; notNamed: readonly string[] }
   | { kind: "not-scheme-edit"; reason: NotSchemeEditReason }
   | { kind: "failed"; reason: string }
   | { kind: "refused"; reason: string }
@@ -306,8 +306,8 @@ type Present = {
   outside?: OutsideReads;
   // For a request of the chat. Each proposal of the request shows it.
   fromChat?: FromChat;
-  // Gets the number of the proposal, and if an issue blocks it.
-  onShown?: (number: number, blocked: boolean) => void;
+  // Gets the number of the proposal, if an issue blocks it, and the place of its change. A change that needs no save gives a later call.
+  onShown?: (number: number, blocked: boolean, n: number) => void;
 };
 
 type SchemeEditOptions = {
@@ -491,7 +491,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         stop("Act", loopIssue("Act", TEXT.repeatedId), base.sources);
         return undefined;
       }
-      input.onShown?.(number, validateProposal(proposal, identity).length > 0);
+      input.onShown?.(number, validateProposal(proposal, identity).length > 0, n);
       // This proposal replaces the proposal of an earlier request. A write that goes keeps its job.
       for (const [other, job] of jobOf.current) if (job !== input.job && !writing.current.has(other)) jobs.end(job, "not-confirmed");
       if (newSet && steps > 0) {
@@ -805,7 +805,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         // The issues of the list items show also for a mixed request.
         ...(list.items.length > 0 ? { listIssues: [...listIssues(list), ...(otherWordsLost ? [otherWordsIssue] : [])] } : {}),
         ...(outside ? { outside } : {}),
-        ...(chat ? { fromChat: { ...chat.fromChat, ...(notNamed.length > 0 ? { notNamed } : {}) }, onShown: (number: number, blocked: boolean) => chat.tell({ kind: "proposal", number, blocked, changes: changes.map(chatName), canConfirm: !identity.readOnly, notNamed }) } : {}),
+        ...(chat ? { fromChat: { ...chat.fromChat, ...(notNamed.length > 0 ? { notNamed } : {}) }, onShown: (number: number, blocked: boolean, n: number) => chat.tell({ kind: "proposal", number, n, blocked, changes: changes.map(chatName), canConfirm: !identity.readOnly, notNamed }) } : {}),
       });
     },
     [session, fetch, jobs, openBase, isOpenBase, freshBase, baseReason, begin, stop, say, setDraft, present],

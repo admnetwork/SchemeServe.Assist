@@ -57,10 +57,10 @@ function proposeBlocked(state: ChatState): string {
 
 type Args = { from?: string; fromMessage?: number; answersQuestion?: boolean };
 
-// What occurs to the changes after the first one (holdDecision and runDecision in ui/change-order.ts). The page drops them when the first one
-// cannot be written. The open change can be the last one, because the page goes past a change that needs no save.
-const LATER_WAIT = "If a change comes after this one, it shows after the save of this one passes, or at once when this one needs no save. If the save fails, it does not run. The page lists each change.";
-const LATER_LOST = "If a change comes after this one, it does not run, and the person must ask for it again. The page lists each change.";
+// What occurs to the changes after the open one (holdDecision and runDecision in ui/change-order.ts). The page drops them when the open one
+// cannot be written. The open change can be a later one, because the page goes past a change that needs no save.
+const LATER_WAIT = "The page lists each change. The next change shows after the save of this one passes. If the save fails, the later changes do not run.";
+const LATER_LOST = "The page lists each change. The later changes do not run after this one, so the person must ask for them again.";
 
 export const proposeScheme: ChatTool<Args> = {
   name: "propose_scheme_change",
@@ -125,16 +125,15 @@ export const proposeScheme: ChatTool<Args> = {
     if (draft !== undefined && !isNamed && !ofOpen) return refused(...openProposal(draft));
     if (!found.ok) return refused(found.reason, found.line);
     const { words } = found;
-    const result = shownResult(await views.proposeScheme(words, answered), ({ proposal, changes, blocked, canConfirm, notNamed = [] }) => {
+    const result = shownResult(await views.proposeScheme(words, answered), ({ proposal, n, changes, blocked, canConfirm, notNamed = [] }) => {
       const lost = (open?.changes ?? []).filter((name) => !changes.includes(name));
       // The names of changes and pages are texts of the record, so they go in data. A note has only fixed texts and numbers.
       const waits = changes.length > 1 && !blocked && canConfirm;
       const notes = [
         // First, because replies said that one Confirm writes each change.
-        ...(waits ? [`Proposal ${proposal} has ${changes.length} changes. Each change has its own Confirm: the person confirms change 1, and then change 2 shows with its own Confirm. Tell the person this.`] : []),
-        `Proposal ${proposal} is open beside the chat, with ${counted(changes.length, "change")}. Nothing is written.${waits ? "" : " Only the person's Confirm writes."}`,
+        ...(waits ? [`Proposal ${proposal} is for change ${n} of a request with ${changes.length} changes. One Confirm never writes more than one change. Each change that needs a save has its own Confirm. Tell the person this. The proposal is open beside the chat. Nothing is written.`] : [`Proposal ${proposal} is open beside the chat, with ${counted(changes.length, "change")}. Nothing is written. Only the person's Confirm writes.`]),
         `Compare changes with the request. Name each part of the request that the proposal does not have. Assist cannot build ${cannotBuildText()} from words.`,
-        ...(changes.length > 1 ? [waits ? LATER_WAIT : LATER_LOST] : []),
+        ...(n < changes.length ? [waits ? LATER_WAIT : LATER_LOST] : []),
         ...(blocked ? ["The proposal has an issue that blocks Confirm. The page shows the issue, so ask the person to read it."] : []),
         ...(canConfirm ? [] : ["The proposal has no Confirm in this session."]),
         ...(draft === undefined ? [] : [`Proposal ${draft} is another proposal. It is still in "This session". The person can select it there.`]),

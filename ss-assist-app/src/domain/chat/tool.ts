@@ -199,10 +199,11 @@ export type StatusWanted = Readonly<{ status: TargetStatus; caseId?: number; wor
 // tool does not get them.
 export type StatusProposed = Readonly<{ proposal: number; warnings: number; blocked: boolean }>;
 
-// The proposal of a scheme edit. changes has a short name of each change, in order. blocked is true when an issue blocks its
+// The proposal of a scheme edit. changes has a short name of each change of the request, in order. n is the place of the open change: the proposal
+// holds this one only. blocked is true when an issue blocks its
 // Confirm. canConfirm is false in a session that cannot write. notNamed has the title of each page that gets a new question, and that
 // the words of the person do not name.
-export type SchemeProposed = Readonly<{ proposal: number; changes: readonly string[]; blocked: boolean; canConfirm: boolean; notNamed?: readonly string[] }>;
+export type SchemeProposed = Readonly<{ proposal: number; n: number; changes: readonly string[]; blocked: boolean; canConfirm: boolean; notNamed?: readonly string[] }>;
 
 // plainText gives the text of an HTML text. The browser gives it, because this folder has no DOM.
 // work is for a tool that takes some time: a clock, a pause that gives the control back to the page, and stopped, which is
