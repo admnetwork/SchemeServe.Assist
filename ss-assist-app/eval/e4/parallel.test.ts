@@ -6,7 +6,7 @@ import { correction } from "../../test/spec-kennel";
 import { parseRunArgs, readLines, runCommand, type CommandIo, type E1Line } from "../runner";
 import worker from "../worker";
 import { buildOf, loadE4, planOf, type E4Summary } from "./build";
-import { scoreSavedRun } from "./saved";
+import { savedScoreText, scoreSavedRun } from "./saved";
 
 // The sections of E4 at the same time (slice 11 Task 39), with the fake AI binding. No test calls a real model.
 
@@ -30,7 +30,7 @@ const DURATION: Record<string, number> = { [OWNER]: 30, [POLICY]: 20, [PROPERTY]
 const idOf = (caseId: string) => caseId.split("~")[1] ?? caseId;
 
 // Each section call ends after its duration on a clock of the test. fail names the sections that fail.
-function harness({ plan = PLAN, files = new Map<string, string>(), fail = [] as string[], replies = REPLIES } = {}) {
+function harness({ plan = PLAN, files = new Map<string, string>(), fail = [] as string[], replies = REPLIES, again = {} as Record<string, object>, failAgain = false } = {}) {
   const reply = (value: unknown): FakeAiStep => ({ reply: withUsage(choicesReply(JSON.stringify(value)), 1000, 50) });
   let clock = 0;
   let most = 0;
@@ -48,6 +48,7 @@ function harness({ plan = PLAN, files = new Map<string, string>(), fail = [] as 
     if (caseId === "plan") return reply(plan);
     if (caseId.startsWith("fix-")) return reply(correction({}));
     if (caseId.startsWith("suggest~")) return reply({ suggestions: [], notes: [] });
+    if (caseId.endsWith("~again")) return failAgain ? { error: platformError(504) } : reply(again[idOf(caseId)]);
     return fail.includes(idOf(caseId)) ? { error: platformError(504) } : reply(replies[idOf(caseId)]);
   };
   let open = 0;
@@ -125,6 +126,48 @@ describe("the sections of E4 at the same time", { timeout: 30_000 }, () => {
     for (const order of orders(sections)) expect(buildOf(read.plan, [plan!, ...order, ...others], input)).toEqual(first);
     const back = [plan!, ...[...sections].reverse(), ...others].map((line) => JSON.stringify(line)).join("\n");
     expect((await scoreSavedRun(back)).keyScore).toEqual((await scoreSavedRun(files.get("/out/e4.jsonl")!)).keyScore);
+  });
+
+  describe("when the plan misses the need of the cover", () => {
+    const missed = { plan: planWith([]), replies: { ...REPLIES, [COVER]: { operations: [addQuestion("PagePropertySchedule", "BuildingsYN")], needs: [PROPERTY], notBuilt: null } }, again: { [COVER]: REPLIES[COVER]! } };
+    const AGAIN = `page-2~${COVER}~again`;
+
+    it("run the cover again after the property, use only its second reply, and report it", async () => {
+      const { run, sent, bodies, summary, files } = harness(missed);
+      await run();
+      expect(sent).toEqual([OWNER, POLICY, PROPERTY, COVER, COVER]);
+      expect(JSON.stringify(bodies.get(COVER)!.index)).toContain('"columns":["Postcode"]');
+      expect(summary()).toMatchObject({ complete: true, again: [{ sectionId: COVER, needs: [PROPERTY], result: "used" }] });
+      expect(savedScoreText(await scoreSavedRun(files.get("/out/e4.jsonl")!))).toMatch(/Sections that ran again: 1\n.*5\.4.*needs.*5\.3/);
+    });
+
+    it("give the same build for each order of the lines, also with the second line before the first", async () => {
+      const { run, lines } = harness(missed);
+      await run();
+      const read = planOf(lines(), input);
+      if (!read.ok) throw new Error("no plan");
+      const [plan, ...rest] = lines();
+      const first = JSON.stringify(buildOf(read.plan, lines(), input));
+      expect(first).toContain('"BuildingsYN"');
+      const all = orders(rest.filter(({ caseId }) => caseId.startsWith("page-")));
+      expect(all).toHaveLength(120);
+      for (const order of all) expect(JSON.stringify(buildOf(read.plan, [plan!, ...order], input))).toBe(first);
+    });
+
+    it("make only the second call on a resume, and the first reply stays when that call fails", async () => {
+      const files = new Map<string, string>();
+      const first = harness({ ...missed, files, failAgain: true });
+      await first.run();
+      expect(first.lines().filter(({ caseId }) => caseId === AGAIN)).toHaveLength(1);
+      expect(first.summary()).toMatchObject({ again: [{ sectionId: COVER, result: "failed" }] });
+      const cut = harness({ ...missed, files: new Map([["/out/e4.jsonl", first.files.get("/out/e4.jsonl")!.split("\n").filter((line) => !line.includes("fix-")).join("\n")]]) });
+      await cut.run();
+      expect(cut.sent).toEqual([COVER]);
+      expect(cut.summary()).toMatchObject({ complete: true, again: [{ sectionId: COVER, result: "used" }] });
+      const whole = harness(missed);
+      await whole.run();
+      expect(cut.summary().keyScore).toEqual(whole.summary().keyScore);
+    });
   });
 
   it("hold only the section that needs a failed one, and a second run makes only these calls", async () => {

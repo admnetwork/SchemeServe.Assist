@@ -130,6 +130,49 @@ it("says which answers and questions it did not add to a list and a table that t
   expect(section(FENCES).getByText(/did not see the table Pens/)).toBeTruthy();
 });
 
+it("builds a section again when it names a need, says so, and keeps the count and the calls true", async () => {
+  const text = SECTION_NOTE_TEXT.again([STAFF]);
+  const waits = { [STAFF]: deferred<Response>(), again: deferred<Response>() };
+  let ownerCalls = 0;
+  const api = specAct({
+    plan: () => planReply(PLAN),
+    section: (body) => {
+      if (body.section.title === STAFF) return waits[STAFF].promise;
+      if (body.section.title !== OWNER) return good(body);
+      return (ownerCalls += 1) === 1 ? sectionReply({ ...REPLIES[OWNER], needs: ["section-4"] }) : waits.again.promise;
+    },
+  });
+  (await toBuild(api)).confirm();
+  await waitFor(() => expect(status()).toContain("3 of 5 complete, 1 at work."));
+  expect(section(OWNER).getByText(text)).toBeTruthy();
+  expect(pill(OWNER, "running")).toBeTruthy();
+  await act(async () => waits[STAFF].resolve(sectionReply(REPLIES[STAFF])));
+  await waitFor(() => expect(ownerCalls).toBe(2));
+  await waitFor(() => expect(status()).toContain("4 of 5 complete, 1 at work."));
+  expect(section(OWNER).getByText(text)).toBeTruthy();
+  const [first, again] = api.bodies("build-page").filter((body) => body.section.title === OWNER) as unknown as { others: { id: string; title: string }[]; index: object }[];
+  expect(first!.others).toEqual([PENS, HEATING, STAFF, FENCES].map((title, index) => ({ id: `section-${index + 2}`, title })));
+  expect(again!.others).toEqual([]);
+  expect(JSON.stringify(again!.index)).toContain("Remark");
+  await act(async () => waits.again.resolve(sectionReply({ operations: [addQuestion("Page1", "Second")], notBuilt: null })));
+  await finished();
+  expect(screen.queryByText(text)).toBeNull();
+  expect(titles(api)).toHaveLength(6);
+});
+
+it("goes on with the second call after Stop", async () => {
+  let ownerCalls = 0;
+  const wait = deferred<Response>();
+  const api = specAct({ plan: () => planReply(PLAN), section: (body) => (body.section.title !== OWNER ? good(body) : (ownerCalls += 1) === 1 ? sectionReply({ ...REPLIES[OWNER], needs: ["section-4"] }) : ownerCalls === 2 ? wait.promise : good(body)) });
+  (await toBuild(api)).confirm();
+  await waitFor(() => expect(status()).toContain("4 of 5 complete, 1 at work."));
+  press(SPEC_BUILD_TEXT.stop);
+  press(SPEC_BUILD_TEXT.goOn);
+  await finished();
+  expect(ownerCalls).toBe(3);
+  expect(titles(api)).toHaveLength(7);
+});
+
 it("does not say that a needed section failed while it runs again", async () => {
   let calls = 0;
   const wait = deferred<Response>();

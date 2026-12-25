@@ -79,6 +79,21 @@ describe("buildPageFixedPart", () => {
     expect(line).toMatch(/the only sign of that answer, and it does not name another section, add the question for it/);
   });
 
+  it("says when to name a section in the needs, when not, and that the first reply must be complete", () => {
+    const line = fixed.split("\n").find((item) => item.includes('"needs" lists'))!;
+    for (const part of [/each row of a table/, /cannot be correct without/, /condition alone/, /order/, /empty list/, /full reply/]) expect(line).toMatch(part);
+    // The relation of the example is not the one of E4: covers in a table.
+    expect(/For example, [^.]*\./.exec(line)![0]).not.toMatch(/table|row|cover/);
+  });
+
+  it("lists the sections that the call does not see by id and title only, and has no list when it sees all", () => {
+    const others = [{ id: "section-4", title: "Crew" }];
+    expect(buildPageMessages({ ...INPUT, others })[1]!.content).toContain(`The sections that you do not see:\n${JSON.stringify(others)}`);
+    expect(buildPageMessages(INPUT)[1]!.content).not.toContain("do not see");
+    expect(readBuildPageInput({ ...INPUT, others }, [])).toEqual({ ...INPUT, others });
+    for (const wrong of ["x", [{ id: "x", title: "Crew" }], [{ ...others[0], text: "More" }], [others[0], others[0]]]) expect(typeof readBuildPageInput({ ...INPUT, others: wrong }, [])).toBe("string");
+  });
+
   it("asks for no page when the section only adds columns", () => {
     expect(fixed).toMatch(/When the section adds no question and no table to the page, do not give "add-page"/);
   });
