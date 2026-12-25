@@ -5,6 +5,7 @@ import { conditionRecords, type SpecBuild } from "./spec-build";
 import type { Checklist } from "./spec-checklist";
 import { compareBuild } from "./spec-compare";
 import { applyCorrection, parseCorrectionReply, sendableFaults } from "./spec-correct";
+import { recordCorrection, startCorrections } from "./spec-correct-loop";
 import { FREED_TEXT, setRequired } from "./spec-required";
 
 // A correction that removes a question also removes the conditions on it. The question that such a condition hid then shows in every
@@ -64,5 +65,18 @@ describe("a question that loses its condition, because the correction removes th
     expect(fieldOf(build, "Exotic2YN")).toBeDefined();
     expect(fieldOf(build, "Species")!.required).toBe(false);
     expect(changes).toContainEqual(expect.objectContaining({ kind: "condition", name: "Species", after: null }));
+  });
+
+  // With required false in the reply, code first sets the question to required. The removal then sets it back to the setting of the reply.
+  it.each([true, false])("is in the changes that the person sees, when the reply of the section gives required %s", (required) => {
+    const from = kennel({ operations: [GATE, q("AlarmType", "Alarm type", "Text", { required }), q("KennelName", "Kennel name")], conditions: [when("AlarmYN", ["Yes"], "AlarmType")] });
+    const checklist = checklistOf(rows("K1 | Alarm type | Text | Yes | Always required, even if there is no alarm", NAME));
+    const start = startCorrections(from, checklist);
+    expect(fieldOf(start.build, "AlarmType")!.required).toBe(true);
+    const parsed = parseCorrectionReply(correction({ remove: ["AlarmYN"] }));
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
+    const after = recordCorrection(start, { reply: parsed.reply }, 1);
+    expect(fieldOf(after.build, "AlarmType")!.required).toBe(false);
+    expect(after.required).toEqual([expect.objectContaining({ name: "AlarmType", required: false, note: FREED_TEXT })]);
   });
 });
