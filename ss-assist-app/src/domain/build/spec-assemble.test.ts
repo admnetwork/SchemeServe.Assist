@@ -236,6 +236,46 @@ it("never gives a free name that the same reply uses, also when the table has a 
   expect(pagesOf(build).PagePens).toEqual(["Items2: Size Cover Cover3 Cover2"]);
 });
 
+describe("a change to something of a section that this one did not see", () => {
+  const plan = planOf(["Pens", { 1: [], 2: [], 3: [2] }]);
+  const pens = good({ operations: [addTable("PagePens", "Pens", ["Size"]), addQuestion("PagePens", "Kind", { text: "Kind of pen", controlType: "DropDown", options: [{ key: "Dog", value: "Dog" }] })] });
+  const option = { op: "add-option", formName: "Kind", option: { key: "Cat", value: "Cat" } };
+  const other = addQuestion("PagePens", "Other");
+  const last = good({ operations: [addQuestion("PagePens", "Last")] });
+  const kinds = (build: SpecBuild) => build.set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === "Kind")?.options?.map(({ value }) => value);
+
+  it("does not add an answer to its list, keeps the rest, and records it", () => {
+    const outcomes = { 1: pens, 2: good({ operations: [option, other] }), 3: last };
+    const build = draftBuild(record(draftOf(plan), outcomes));
+    expect(kinds(build)).toEqual(["Dog"]);
+    expect(pagesOf(build).PagePens).toEqual(["Pens: Size", "Kind", "Other", "Last"]);
+    expect(stateOf(build, 2)).toMatchObject({ state: "built", joined: [{ kind: "not-seen", what: "answers", name: "Kind", items: ["Cat"] }] });
+    for (const order of orders([1, 2, 3])) expect(draftBuild(record(draftOf(plan), outcomes, order))).toEqual(build);
+  });
+
+  it("does not add columns to its table, and the section that needs this one can start", () => {
+    const draft = record(draftOf(plan), { 1: pens, 2: good({ operations: [addColumns("Pens", "Roof"), other], conditions: [when("Other", ["Yes"], "Roof")] }) });
+    const build = draftBuild(draft);
+    expect(pagesOf(build).PagePens).toEqual(["Pens: Size", "Kind", "Other"]);
+    expect(stateOf(build, 2)).toMatchObject({ state: "built", joined: [{ kind: "not-seen", what: "questions", name: "Pens" }] });
+    expect(conditionRecords(build)).toMatchObject([{ state: "not-built" }]);
+    expect(endedWell(draft, "section-2")).toBe(true);
+  });
+
+  it.each([["an answer", option], ["a column", addColumns("Pens", "Roof")]])("is not built, with a reason, when it gives only %s", (_name, operation) => {
+    const draft = record(draftOf(plan), { 1: pens, 2: good({ operations: [operation] }) });
+    expect(stateOf(draftBuild(draft), 2)).toMatchObject({ state: "not-built", reason: expect.stringContaining("did not see"), joined: [{ kind: "not-seen" }] });
+    expect(endedWell(draft, "section-2")).toBe(true);
+  });
+
+  it("never puts a question on its page, and has the same state for the person and for the section that needs it", () => {
+    const pages = planOf(["Pens", { 1: [] }], ["Office", { 2: [], 3: [2] }]);
+    const draft = record(draftOf(pages), { 1: good({ operations: [addQuestion("PagePens", "Size")] }), 2: good({ operations: [other] }) });
+    expect(pagesOf(draftBuild(draft)).PagePens).toEqual(["Size"]);
+    expect([stateOf(draftBuild(draft), 2).state, endedWell(draft, "section-2")]).toEqual(["failed", false]);
+  });
+});
+
 describe("what a section sees", () => {
   it("is the base, the page of the plan, and only the sections that it needs", () => {
     const draft = record(draftOf(PLAN), OUTCOMES, [1, 5, 3, 2]);

@@ -119,6 +119,17 @@ it("says on the row when another section asks the same question, and keeps both"
   expect(section(STAFF).queryByText(/also asks/)).toBeNull();
 });
 
+it("says which answers and questions it did not add to a list and a table that the section did not see", async () => {
+  const option = (value: string) => ({ op: "add-option", formName: "TradingName", option: { key: value, value } });
+  const chance = { operations: [option("Red"), option("Blue"), addColumns("Pens", "Roof"), addQuestion("PageStaff", "Extra")], notBuilt: null };
+  const api = specAct({ plan: () => planReply(PLAN), section: (body) => (body.section.title === FENCES ? sectionReply(chance) : good(body)) });
+  (await toBuild(api)).confirm();
+  await finished();
+  expect(pill(FENCES, "built")).toBeTruthy();
+  expect(section(FENCES).getByText(SECTION_NOTE_TEXT.answersNotSeen("TradingName", ["Red", "Blue"]))).toBeTruthy();
+  expect(section(FENCES).getByText(/did not see the table Pens/)).toBeTruthy();
+});
+
 it("does not say that a needed section failed while it runs again", async () => {
   let calls = 0;
   const wait = deferred<Response>();

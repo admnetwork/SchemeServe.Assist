@@ -75,6 +75,8 @@ describe("buildPageFixedPart", () => {
     const line = fixed.split("\n").find((item) => item.includes("cannot see"))!;
     expect(line).toMatch(/do not add a question of your own/i);
     expect(line).toMatch(/say in "notBuilt"/);
+    // "If there is an alarm, ask its type" can be the only text about the alarm.
+    expect(line).toMatch(/the only sign of that answer, and it does not name another section, add the question for it/);
   });
 
   it("asks for no page when the section only adds columns", () => {
