@@ -120,10 +120,19 @@ describe("propose_scheme_change", () => {
     expect(noteOf(outcome.text)).toMatch(/When a later message of the person asks for more .* with fromMessage 1\. It is the number of a message, not of the proposal\. Do not call the tool again for this message\./);
   });
 
-  it("says that each of two or more changes has its own Confirm", async () => {
-    const two = noteOf((await propose({}, STATE, { ok: true, data: { ...PROPOSED, changes: ["Add question RoofAge", "Change question ShopType"] } })).outcome.text);
-    expect(two).toMatch(/shows only the first change\. Each change has its own Confirm\. The next change shows after the person confirms the one before it and its save passes\. Never say that one Confirm writes all of the changes\./);
-    expect(noteOf((await propose({})).outcome.text)).not.toContain("its own Confirm");
+  it("says what one Confirm writes when the proposal has two or more changes", async () => {
+    const changes = ["Add question RoofAge", "Change question ShopType"];
+    const of = async (over: Partial<SchemeProposed>) => noteOf((await propose({}, STATE, { ok: true, data: { ...PROPOSED, ...over } })).outcome.text);
+    const two = await of({ changes });
+    expect(two).toContain("The page lists each change. Confirm writes only the current one, so never say that one Confirm writes all of them.");
+    expect(two).toContain("The next change shows after the save of the current one passes, or at once when the current one needs no save. If the save fails, the later changes do not run.");
+    expect(two).not.toContain("ask for them again");
+    for (const over of [{ changes, blocked: true }, { changes, canConfirm: false }]) {
+      const stopped = await of(over);
+      expect(stopped).toContain("The page lists each change. The later changes do not run after this one, so the person must ask for them again.");
+      expect(stopped).not.toMatch(/The next change shows|Confirm writes only the current one/);
+    }
+    for (const over of [{}, { blocked: true }, { canConfirm: false }]) expect(await of(over)).not.toContain("The page lists each change");
   });
 
   it("names each change of the open proposal that the new one does not have, to the model and the person", async () => {

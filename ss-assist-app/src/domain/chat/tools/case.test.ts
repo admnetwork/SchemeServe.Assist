@@ -187,6 +187,12 @@ describe("read_case_answers", () => {
     expect(note).toMatch(/Before you say that the case does not have something, or leave a place empty in a draft, read the answers with no text\./);
     expect(noteOf((await read({ text: "sur" })).text)).toContain("9 other answers of the case are not in this list.");
     expect(noteOf((await read()).text)).not.toContain("are not in this list");
+    // The other pages of the filtered list are no other answers.
+    const long = withCase({ answers: { ok: true, answers: [given("Shop", "x"), ...Array.from({ length: 900 }, (_, n) => given(`Roof${n}`, "x".repeat(100)))] } });
+    const first = noteOf((await read({ text: "roof" }, long)).text);
+    expect(first).toContain("This list is not complete.");
+    expect(first).toContain("1 other answer of the case is not in this list.");
+    expect(noteOf((await read({ text: "roof", from: 500 }, long)).text)).toContain("1 other answer of the case is not in this list.");
   });
 
   describe("the parts of the name of one person", () => {

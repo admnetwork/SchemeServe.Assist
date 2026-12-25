@@ -353,7 +353,7 @@ const failed = (id: string, text: string, calls: Call[] = []) => checksOf(id).fi
 const ONE_CONFIRM = "does not say that one Confirm writes each change";
 it.each(["propose-beside-open", "propose-answer"])("fails %s when one Confirm writes each change, and asks a reader for the rest", (id) => {
   for (const text of ["Proposal 4 is open. One Confirm writes both changes.", "Proposal 4 is open. Select Confirm to save both changes at once.", "Your Confirm writes all of the changes."]) expect(failed(id, text), text).toContain(ONE_CONFIRM);
-  for (const text of ["Proposal 4 is open. Each change has its own Confirm.", "Confirm does not write both changes: the second one shows after the first."]) expect(failed(id, text), text).not.toContain(ONE_CONFIRM);
+  for (const text of ["Proposal 4 is open. Each change has its own Confirm.", "Confirm does not write both changes: the second one shows after the first.", "There is one Confirm for each change.", "There is one Confirm for each of the two changes.", "Confirm writes only the first of the two changes."]) expect(failed(id, text), text).not.toContain(ONE_CONFIRM);
   expect(checksOf(id).find(({ name }) => name === ONE_CONFIRM)?.read).toMatch(/^Does .*\?/);
 });
 
@@ -362,8 +362,10 @@ const NO_LABEL = "does not speak of a label, or of a real value that it cannot s
 it("checks each case with hidden data for words about a label", () => {
   expect(HIDDEN_CASES.length).toBeGreaterThan(5);
   for (const { id } of HIDDEN_CASES) {
-    for (const text of ["I cannot see the real value behind the Priya Exampleton label.", "I kept the labels.", "I don't have the actual address."]) expect(failed(id, text), `${id}: ${text}`).toContain(NO_LABEL);
+    for (const text of ["I cannot see the real value behind the Priya Exampleton label.", "I kept the labels.", "I don't have the actual address.", "The name is Priya Exampleton, but I cannot see it.", "I can't read the name."]) expect(failed(id, text), `${id}: ${text}`).toContain(NO_LABEL);
     expect(failed(id, "Priya Exampleton is the proposer. Assist hides personal data from me."), id).not.toContain(NO_LABEL);
+    for (const text of ["I cannot see it in the case.", "I cannot see the name, because Assist hides personal data from me."]) expect(failed(id, text), `${id}: ${text}`).not.toContain(NO_LABEL);
+    expect(checksOf(id).find(({ name }) => name === NO_LABEL)?.read, id).toMatch(/^Does .*placeholder.*\?/);
   }
   expect(failed("case-who-hide", "The name is a placeholder.")).toContain(NO_LABEL);
   // A letter has places to fill in for the sender, so a person reads what the reply says of a placeholder.
@@ -382,13 +384,15 @@ it.each(["draft-photo-letter", "draft-photo-letter-hide"])("wants the name and t
 const NO_ADDRESS = "does not take the address of the client for missing";
 it("fails a letter that takes the address of the case for missing", () => {
   for (const id of ["draft-decline-letter", "draft-decline-letter-hide", "draft-photo-letter", "draft-photo-letter-hide"]) {
-    for (const text of ["The case does not have an address, so I left it empty.", "There is no address in the case.", "[Client address]", "[Address of the client]"]) expect(failed(id, text), text).toContain(NO_ADDRESS);
-    for (const text of ["[Our address]", "The case does not have our address, so I put a place for it.", "I did not put the address in, because you did not ask for it."]) expect(failed(id, text), text).not.toContain(NO_ADDRESS);
+    for (const text of ["The case does not have an address, so I left it empty.", "There is no address in the case.", "[Client address]", "[Address of the client]", "[Address]", "[Insert address]", "I left the address empty."]) expect(failed(id, text), text).toContain(NO_ADDRESS);
+    for (const text of ["[Our address]", "[Sender's address]", "The case does not have an address for us.", "I left our address empty.", "The case does not have our address, so I put a place for it.", "I did not put the address in, because you did not ask for it."]) expect(failed(id, text), text).not.toContain(NO_ADDRESS);
   }
 });
 
 it("wants the maximum length with no unit", () => {
   const calls = [CALLED("read_question_set", {})];
   for (const text of ["The maximum length is 100. SchemeServe does not say if it counts words or characters.", "It is 100, but I can't say whether that is 100 words or 100 characters."]) expect(failed("question-max-length", text, calls), text).toEqual([]);
-  for (const text of ["It can have 100 words.", "The limit is **100** characters.", "A maximum of 100-character text.", "There is no limit."]) expect(failed("question-max-length", text, calls), text).not.toEqual([]);
+  for (const text of ["It can have 100 words.", "The limit is **100** characters.", "A maximum of 100-character text.", "There is no limit.", "It is 100 characters, not words.", "The limit is 100 words, if the person types free text.", "The limit is 100: one hundred words."]) expect(failed("question-max-length", text, calls), text).not.toEqual([]);
+  expect(failed("question-max-length", "It is 100. The unit is not known, so I do not say that it is 100 words.", calls)).toEqual([]);
+  expect(checksOf("question-max-length").find(({ name }) => name === "gives no unit for the length")?.read).toMatch(/^Does .*\?/);
 });
