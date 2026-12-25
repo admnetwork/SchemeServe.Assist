@@ -178,7 +178,7 @@ describe("make_answer_sets with hidden personal data", () => {
     ];
     const short = { ...reads, loadRules: answers({ ...rulesOf([]), rules, total: rules.length }), getLookupRows: rowsOf(codes.map((cell) => [cell]), ["Trade"]) };
     const textsOf = async (ruleId: number, hide: boolean, seed = "1") => {
-      const { sets } = dataOf<Made & { sets: { stoppedBy: string[]; rulesNotEvaluated: { id: number; reason: string }[] }[] }>((await run("make_answer_sets", { outcome: "rule", ruleId, seed }, short, hide)).text);
+      const { sets } = dataOf<{ sets: (Made["sets"][number] & { stoppedBy: string[]; rulesNotEvaluated: { id: number; reason: string }[] })[] }>((await run("make_answer_sets", { outcome: "rule", ruleId, seed }, short, hide)).text);
       return sets.flatMap(({ stoppedBy, rulesThatFire, rulesNotEvaluated }) => [...stoppedBy, ...rulesThatFire.map(({ id, summary }) => `${id}: ${summary}`), ...rulesNotEvaluated.map(({ id, reason }) => `${id}: ${reason}`)]);
     };
     const CELL = /(?<!\d)1[0-4]\d(?!\d)/;
