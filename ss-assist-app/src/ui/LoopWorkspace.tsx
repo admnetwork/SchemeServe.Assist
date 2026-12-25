@@ -895,7 +895,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     const id = formId();
     if (form.kind === "ready") {
       const { loaded } = form;
-      return { id, state: "read", answers: loaded, values: () => answerLists.flatMap((answers) => knownValues({ answers, set: loaded.set })) };
+      return { id, state: "read", form: loaded, answers: answerLists, values: () => answerLists.flatMap((answers) => knownValues({ answers, set: loaded.set })) };
     }
     return form.submission === null ? undefined : { id, state: form.kind === "failed" ? "not-read" : "reading", values: () => [] };
   }, [form, formId, answerLists]);

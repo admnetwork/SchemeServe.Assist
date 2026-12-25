@@ -279,6 +279,18 @@ describe("an open form with Hide personal data", () => {
     expect(sent(api)[0]).toMatch(/Is it \[Contact name \d\] or \[Contact name \d\]\?/);
   });
 
+  it("hides the answers of an open form also in a new conversation", async () => {
+    const api = server([], undefined, { set: PEOPLE, initialise: defaults });
+    await start(api);
+    drop();
+    await type("Priya Exampleton");
+    await send("Is it Priya Exampleton?");
+    fireEvent.click(button("New conversation")!);
+    await send("Is it Priya Exampleton?");
+    expect(sent(api)).toHaveLength(2);
+    expect(sent(api).join()).not.toMatch(PRIVATE);
+  });
+
   it("hides an answer of a quote request that the person left out", async () => {
     const api = server([], undefined, { set: PEOPLE, initialise: defaults });
     await start(api);
