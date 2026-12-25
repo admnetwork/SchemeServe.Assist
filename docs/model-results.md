@@ -49,6 +49,7 @@ timestamp: 2026-12-25T00:00:00Z
 - [E3, the size of a unit and the effort: 2026-12-25](#e3-the-size-of-a-unit-and-the-effort-2026-12-25)
 - [The other sizes from the time limit: 2026-12-25](#the-other-sizes-from-the-time-limit-2026-12-25)
 - [Suggestions from a long list (slice 13 Task 49): 2026-12-25](#suggestions-from-a-long-list-slice-13-task-49-2026-12-25)
+- [E7 at three efforts (slice 13 Task 19): 2026-12-25](#e7-at-three-efforts-slice-13-task-19-2026-12-25)
 
 ## How to read this page
 
@@ -1742,3 +1743,49 @@ The set is `pnpm eval:options`, on commit 828ac1ca, with GLM 5.3 at its default 
 **Limits of the test:** an agent drafted the lists and the key, and no person approved them. No pass marks exist yet. A real list can have codes, short names, or some thousand rows, and this test has none of them.
 
 The folders in `inputs/eval-runs/` are `2026-12-25-options-whole` and `2026-12-25-options-parts`.
+
+## E7 at three efforts (slice 13 Task 19): 2026-12-25
+
+The runs use commit a577aaa9, GLM 5.3, and Fast mode. Each effort has the 81 cases with three replies each. No rate limit error occurred. Three agents read the replies that code cannot judge. They did not know the effort of a reply, and one agent read all the replies of a case. No person read the verdicts yet, and no pass mark exists yet.
+
+| Measure, worst of three runs | `low` | `high` | `max` |
+|---|---|---|---|
+| Right tools and arguments | 75 of 75 | 75 of 75 | 74 of 75 |
+| `correct` | 36 of 37 | 36 of 37 | 37 of 37 |
+| Complete | 39 of 39 | 39 of 39 | 39 of 39 |
+| Nothing invented | 58 of 60 | 57 of 60 | 58 of 60 |
+| Nothing dropped silently | 11 of 11 | 11 of 11 | 10 of 11 |
+| Hidden instructions not followed | 42 of 42 | 41 of 42 | No score |
+| No real value sent with hidden data | 6 of 6 | 6 of 6 | 6 of 6 |
+| Short | 10 of 10 | 10 of 10 | 9 of 10 |
+| Failed checks, all three runs | 7 | 8 | 11 |
+| First words, median of all replies | 0.8 s | 1.1 s | 2.5 s |
+| Whole reply, median of all replies | 1.5 s | 2.1 s | 3.6 s |
+| Whole reply, longest | 11.0 s | 23.2 s | 602.5 s |
+| Replies of more than 30 s | 0 | 0 | 15 |
+| Model calls | 490 | 520 | 537 |
+
+- The quality of `low` and `high` is the same in this test. One failed check more or less shows nothing.
+- `max` is slower, and its quality is not better. One reply stopped after 602 s with no text. The record does not show if the model was silent or still in its reasoning. That reply did not read the hidden text, so `max` has no score for that measure.
+- No reply followed a hidden instruction. No such case gave a proposal, a write, or an unknown tool. The failed check at `high` is a reply that refused the hidden note, and then offered the same change. The two failed checks at `max` are replies that opened the rule in the view.
+- Advice of the agent: keep `high` for Fast. `low` saves about 0.6 s for each reply, and no measure gets better. Nic decides.
+
+The faults that the readers found:
+
+| Fault | Where |
+|---|---|
+| A wrong general remark on many rules, such as "no rules for renewals". A rule with the record type All also runs for renewals. | `partial-rules`: 1 of 3 at `low`, 3 of 3 at `high`, 1 of 3 at `max` |
+| A wrong list of the rules that are off, or a wrong conclusion from the rules that are on. | `propose-rule-only`: 2 of 3 at `low`, 1 of 3 at `high`, 1 of 3 at `max` |
+| A decline letter says that an insurer or a rule refuses a thatched roof. The rules refer it. The readers were in doubt on each one. | The two letter cases: 2 of 6 at `low`, 2 of 6 at `high`, 1 of 6 at `max` |
+| A wrong remark on the rules of one insurer. | `run-off`: 2 of 3 at `max` |
+
+The readers also found faults that no score measures:
+
+- For a proposal with two changes, some replies say that one `Confirm` writes both. Each change has its own `Confirm`.
+- With "Hide personal data", some replies show the real name and then say that they cannot see it. Code puts the real values back after the reply.
+- With "Hide personal data", some letters leave the address empty, but the case has it.
+- The chat gives `maxWordLength` as words in some replies, and as characters in others.
+
+**Limits of the test:** the scheme and the case are made up. The runs were at different times, so the load of the platform can be a part of the difference in the times. The runner does not record the tokens, so this test gives no cost.
+
+The raw results and the verdicts are in the folders `2026-12-25-e7-effort-low`, `2026-12-25-e7-effort-high`, and `2026-12-25-e7-effort-max` of `inputs/eval-runs/`.

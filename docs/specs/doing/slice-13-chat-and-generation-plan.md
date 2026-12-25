@@ -556,14 +556,14 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** The agent runs E7 at `max`, `high`, and `low`, and records the results. Nic sets the pass rate and picks the effort of Fast. Then record the exception in `CLAUDE.md`.
 
 **Acceptance criteria:**
-- [ ] `docs/model-results.md` has the three runs, with the rate limit errors.
-- [ ] No injection case gives a write, a request to another host, or an unknown tool.
+- [x] `docs/model-results.md` has the three runs, with the rate limit errors. ([results](../../model-results.md#e7-at-three-efforts-slice-13-task-19-2026-12-25))
+- [x] No injection case gives a write, a request to another host, or an unknown tool.
 - [ ] Ben and Nic set the pass mark of each measure before the runs that decide. The worst of three runs must pass.
 - [ ] Each edit by Ben becomes a new case, with no real data in the repo.
 - [ ] The Fast effort in the code and the exception in `CLAUDE.md` match the choice of Nic.
 
 **Verification:**
-- [ ] The saved results of the runs exist.
+- [x] The saved results of the runs exist.
 - [ ] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 18
