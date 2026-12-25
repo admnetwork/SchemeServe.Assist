@@ -127,7 +127,9 @@ describe("signIn", () => {
     ["a token with no UserId claim", () => tokenResponse(fakeAccessToken({ UserId: undefined })), "unexpected"],
     ["a token for another account", () => tokenResponse(fakeAccessToken({ MasterAccountId: "8" })), "unexpected"],
     ["a token that is not a JWT", () => tokenResponse("not-a-jwt"), "unexpected"],
+    ["a null body", () => json(200, null), "unexpected"],
     ["no refresh token", () => json(200, { accessToken: fakeAccessToken() }), "unexpected"],
+    ["an empty refresh token", () => tokenResponse(fakeAccessToken(), ""), "unexpected"],
     ["a GRACE token", () => tokenResponse(fakeAccessToken({ TokenType: "GRACE" })), "limited-token"],
     ["a PASSWORD token", () => tokenResponse(fakeAccessToken({ TokenType: "PASSWORD" })), "limited-token"],
     ["a 2FA token", () => tokenResponse(fakeAccessToken({ TokenType: "2FA" })), "limited-token"],
@@ -193,6 +195,23 @@ describe("refresh", () => {
     expect(fake.calls.filter((call) => call.url.endsWith("/auth/refresh"))).toHaveLength(1);
   });
 
+  it("refreshes a second time when the new token expires too", async () => {
+    let n = 0;
+    const { fake, session } = await signedIn(() => tokenResponse(fakeAccessToken({ n: ++n })));
+    expect(await session.refresh(tokenOf(session))).toBe(true);
+    expect(await session.refresh(tokenOf(session))).toBe(true);
+    expect(tokenOf(session)).toBe(fakeAccessToken({ n: 3 }));
+    expect(fake.calls).toHaveLength(3);
+  });
+
+  it("sends nothing after sign-out", async () => {
+    const { fake, session } = await signedIn();
+    const used = tokenOf(session);
+    session.signOut();
+    expect(await session.refresh(used)).toBe(false);
+    expect(fake.calls).toHaveLength(1);
+  });
+
   it("does not refresh again when the token already changed", async () => {
     const responses = [tokenResponse(fakeAccessToken({ n: 1 })), tokenResponse(fakeAccessToken({ n: 2 }))];
     const { fake, session } = await signedIn(() => responses.shift() ?? json(500, {}));
@@ -206,6 +225,7 @@ describe("refresh", () => {
     ["a 401", () => json(401, {})],
     ["no access token", () => json(200, { refreshToken: "r" })],
     ["a token for another user", () => tokenResponse(fakeAccessToken({ UserId: "43" }))],
+    ["a token for another account", () => tokenResponse(fakeAccessToken({ MasterAccountId: "8" }))],
   ])("ends the session on %s", async (_name, failure) => {
     const responses = [tokenResponse(), failure()];
     const { session } = await signedIn(() => responses.shift() ?? json(500, {}));

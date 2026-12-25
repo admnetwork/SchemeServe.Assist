@@ -91,6 +91,17 @@ An agent on a small model reads the saved replies in `test/fixtures/` and the re
 
 Done when: Nic has the table for the writes. No call to SchemeServe is necessary.
 
+**Result, 2026-12-25** (Core at `8274e3ec7`): 29 forms compared, 21 the same, 7 different, 1 open. None of the 7 breaks the product.
+
+| Form in the test | Form in Core | State |
+|---|---|---|
+| A referred status change reply with a premium, a fee, a commission, and tax | The four figures are 0 (`SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:2462-2470`) | Corrected |
+| Four error replies (403, 404, 500, and a rule patch 400) with `title` or `message` | `Message` (`SchemeServe.BaseApi/Middleware/ExceptionWriter.cs`). A 403 of a policy has no body | Corrected |
+| The `:initialise` and `:validate-all` replies with `_Row0` names | `_Row#0` since 2026-11-30 (`SchemeServe.QuoteApi/BLL/ValidationService.cs:81`) | Open. An environment can still run the old Core. The product reads both forms |
+| A case history row with `referred: true` | The history query does not calculate `Referred` (`SchemeServe.CasesApi/DAL/CasesDb.cs:108-118`). The field is not a stored column (`SchemeServe.CasesApi/Models/CaseRecord.cs:64-66`) | Open. The history can show "Not referred" for a referred record. One look at a referred case on dev proves it |
+
+Not compared: most reply builders in `src/ui`, and the replies for the matrix, endorsements, a client by id, documents, data lookups, ratings, schemes, and insurers.
+
 ## Checkpoint A
 
 Nic decides on each changed form and each guess. The new session for data ingestion can start from Task 1. It takes real replies first, and then it builds the fakes.
@@ -125,6 +136,21 @@ The full trial took 15 minutes, which is more than the limit of 10 minutes. So t
 **Dependencies:** None
 
 Done when: Nic has the real gaps and the false alarms for 5 files, and decides on the rest.
+
+**Result, 2026-12-25.** The script now also runs the other test files that import the source directly and need no page. Without them, `apply.ts` had 81 missed breaks. With them, it had 24.
+
+| File | Breaks | Missed before | Missed after the new tests |
+|---|---|---|---|
+| `src/client/allowlist.ts` | 59 | 10 | 7 |
+| `src/worker/access.ts` | 142 | 50 | 31 |
+| `src/client/auth.ts` | 52 | 16 | 9 |
+| `src/domain/quote/quote-answers.ts` | 126 | 42 | 31 |
+| `src/domain/change/apply.ts` | 94 | 24 | 14 |
+| Total | 473 | 142 | 92 |
+
+- The new tests catch 50 of the 142 missed breaks. The other 92 change nothing, have a second guard, or have an effect that a user does not notice. That is about one real gap for each two false alarms, so the result is at the limit of Task 8.
+- No new test found a fault in the product.
+- The most important gaps: a token refresh that gives another account, a second refresh in one session, a signing key before its start date, a token whose start date is not a date, and a column added after the last column.
 
 #### Task 7: Remember the breaks that a person rejected
 

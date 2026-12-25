@@ -63,13 +63,13 @@ describe("applyChange: add-question", () => {
     expect(result.set.questionPages[0].questions[0].riskGroup).toBe("Main");
   });
 
-  it("gives a new Total question the group Calculation, as Core's read does", () => {
+  it.each(["Total", "TotalLoad", "TotalDiscount"])("gives a new %s question the group Calculation, as Core's read does", (controlType) => {
     const set = setWithPages([question("Alpha")]);
     const change: AddQuestion = {
       op: "add-question",
       page: "Page1",
       after: null,
-      question: { formName: "Gamma", controlType: "Total", text: "Gamma text", required: false },
+      question: { formName: "Gamma", controlType, text: "Gamma text", required: false },
     };
     const result = applyChange(set, change);
     if (!result.ok) throw new Error("The change does not apply.");

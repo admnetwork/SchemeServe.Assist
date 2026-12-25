@@ -152,7 +152,7 @@ describe.each([
   });
 
   it.each([400, 403, 500])("gives the message of a %i, and sends nothing more", async (status) => {
-    const { api, fake } = client(() => json(status, { title: "Synthetic refusal" }));
+    const { api, fake } = client(() => json(status, status === 400 ? { title: "Synthetic refusal" } : { Message: "Synthetic refusal" }));
     expect(await send(api, 900003)).toEqual({ ok: false, kind: "http", status, message: "Synthetic refusal" });
     expect(fake.calls).toHaveLength(1);
   });
