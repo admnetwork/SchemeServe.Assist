@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FetchLike } from "../../client/auth";
 import { newSchemeSet } from "../../domain/build/new-scheme-set";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
-import { canCall, draftBuild, endedWell, pendingAgain, sectionsToRun, startDraft, withOutcome, type AgainCall, type SpecDraft } from "../../domain/build/spec-assemble";
+import { canCall, draftBuild, endedWell, pendingAgain, sectionsToRun, startDraft, startRun, withOutcome, withStart, type AgainCall, type SpecDraft } from "../../domain/build/spec-assemble";
 import { startBuild, type SectionFailure, type SectionState, type SpecBuild } from "../../domain/build/spec-build";
 import { compareBuild } from "../../domain/build/spec-compare";
 import { specChecklist, type Checklist } from "../../domain/build/spec-checklist";
@@ -49,7 +49,7 @@ type State = {
   // Set by the Confirm of the plan.
   build?: SpecBuild;
   // The replies of the sections since the start, or since the last correction. build is put together from them. The correction and the
-  // options of the person change the build itself, so each of them removes the draft.
+  // options of the person change the build itself, so each of them removes the draft. The draft stays when a second call waits (giveOptions).
   draft?: SpecDraft;
   // The correction of the build, from the end of the first run of the sections. Its build is then the same as build.
   corrections?: CorrectionState;
@@ -183,7 +183,7 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
       start(async (signal, change) => {
         const { plan, corrections: before, leftOut } = latest.current;
         const needs = plan === undefined ? null : planNeeds(plan);
-        let draft = latest.current.draft ?? startDraft(from, needs, { fault: APPLY_FAULT, given: new Set(before?.given.map(({ name }) => name)) });
+        let draft = startRun(latest.current.draft ?? startDraft(from, needs, { fault: APPLY_FAULT, given: new Set(before?.given.map(({ name }) => name)) }), sectionIds);
         let isNew = again;
         let hasEnded = false;
         const running = new Set<string>();
@@ -213,7 +213,8 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
             if (signal.aborted) return "stop";
             onCall?.("failure" in outcome);
             running.delete(sectionId);
-            draft = withOutcome(draft, sectionId, outcome, again);
+            // At the end of the session, a second call has no outcome, so "Go on" makes it again.
+            if (!ended || !again) draft = withOutcome(draft, sectionId, outcome, again);
             isNew ||= endedWell(draft, sectionId);
             show(needs === null || running.size === 0 ? undefined : workOf(sectionId));
             if (ended && !hasEnded) callers.current.onSessionEnded();
@@ -279,7 +280,11 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
     const from = isOld ? startCorrected(build, corrections.checklist, corrections) : { ...corrections, build };
     const added = addOptions(from, name, options);
     if ("notKept" in added) return added.notKept;
-    setState((old) => (old.corrections === corrections && old.build === build ? { ...old, draft: undefined, build: added.state.build, corrections: added.state, optionsAdded: { question, count: options.length } } : old));
+    // A second call that waits still needs the replies of the stopped run. The list is in the start of that run, so the start gets the options too.
+    const { draft } = latest.current;
+    const start = draft === undefined || againOf(latest.current).length === 0 ? undefined : addOptions({ ...corrections, build: draft.start }, name, options);
+    const kept = draft === undefined || start === undefined || "notKept" in start ? undefined : withStart(draft, start.state.build, name);
+    setState((old) => (old.corrections === corrections && old.build === build ? { ...old, draft: kept, build: added.state.build, corrections: added.state, optionsAdded: { question, count: options.length } } : old));
     return null;
   }, []);
 
@@ -322,7 +327,7 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
 
   const { draft, ...shown } = state;
   const { plan, build, leftOut, suggest: suggested, corrections, work } = shown;
-  const buildsAgain = useMemo(() => againOf({ draft, leftOut }), [draft, leftOut]);
+  const buildsAgain = useMemo(() => againOf({ draft, leftOut, work }), [draft, leftOut, work]);
   // The form for the options is on the page only for a list that the compare found.
   const canGiveOptions = useMemo(() => corrections !== undefined && compareBuild(corrections.checklist, corrections.build).some(({ faults }) => faults.some(({ kind }) => kind === "no-options")), [corrections]);
   const result = useMemo(() => (source === undefined || plan === undefined || build === undefined ? undefined : specResult({ sections: source.read.sections, plan, build, leftOut, accepted: acceptedOf(suggested), canGiveOptions })), [source, plan, build, leftOut, suggested, canGiveOptions]);
@@ -336,7 +341,8 @@ function openSections({ build, leftOut }: Pick<State, "build" | "leftOut">): Sec
   return (build?.pages ?? []).flatMap((page) => page.sections).filter((section) => isOpenSection(section) && leftOut[section.sectionId] === undefined);
 }
 
-const againOf = ({ draft, leftOut }: Pick<State, "draft" | "leftOut">) => (draft === undefined ? [] : pendingAgain(draft, leftOut));
+// With no work in progress, no section waits for a new first call.
+const againOf = ({ draft, leftOut, work }: Pick<State, "draft" | "leftOut" | "work">) => (draft === undefined ? [] : pendingAgain(work === undefined ? startRun(draft, []) : draft, leftOut));
 
 const hasNotRun = (state: State) => openSections(state).some((section) => section.state === "not-run");
 

@@ -3,7 +3,7 @@
 // continues from the same state. When the plan has usable needs, the sections run at the same time (Task 39), and the order
 // of the lines has no effect. With no needs, as in each run before that task, the lines apply in the order of the file.
 
-import { againRecords, canCall, draftBuild, pendingAgain, placeOf, sectionsToRun, startDraft, waitsFor, withOutcome, type AgainRecord, type SpecDraft } from "../../src/domain/build/spec-assemble";
+import { againRecords, canCall, draftBuild, pendingAgain, placeOf, sectionsToRun, startDraft, startRun, waitsFor, withOutcome, type AgainRecord, type SpecDraft } from "../../src/domain/build/spec-assemble";
 import { parseSectionReply, startBuild, type JoinRecord, type SectionFailure, type SectionOutcome, type SectionState, type SpecBuild } from "../../src/domain/build/spec-build";
 import { specChecklist } from "../../src/domain/build/spec-checklist";
 import { parseCorrectionReply } from "../../src/domain/build/spec-correct";
@@ -131,14 +131,18 @@ export async function runSections(plan: SpecPlan, saved: readonly E1Line[], inpu
   const done = new Set(saved.filter(hasResult).map(({ caseId }) => caseId));
   const runAt = now();
   let last: string | undefined;
-  let draft = draftOf(plan, lines, input);
+  // The first calls that this run did not make yet. A line of the last run can hold a failure for one of them.
+  const toMake = new Map(e4Calls(plan).filter(({ id }) => !done.has(id)).map(({ id, sectionId }) => [id, sectionId]));
+  const draftNow = () => startRun(draftOf(plan, lines, input), [...toMake.values()]);
+  let draft = draftNow();
   const { stopped } = await runPool(
     [...e4Calls(plan), ...e4Calls(plan).map((one) => ({ ...one, id: `${one.id}${AGAIN}` }))].filter(({ id }) => !done.has(id)),
     async ({ id }): Promise<CallEnd> => {
       const line = await call(id, sectionBody(plan, id, lines, input), runAt);
       lines.push(line);
       made.push(line);
-      draft = draftOf(plan, lines, input);
+      toMake.delete(id);
+      draft = draftNow();
       if (hasResult(line)) return "next";
       last = line.error;
       return "failed";

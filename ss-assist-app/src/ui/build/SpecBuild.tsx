@@ -51,6 +51,7 @@ export const SPEC_BUILD_TEXT = {
     `${[built === 0 ? "No section built" : `${plural(built, "section", "sections")} built`, ...(notBuilt === 0 ? [] : [`${notBuilt} not built`]), ...(failed === 0 ? [] : [`${failed} failed`]), ...(notRun === 0 ? [] : [`${notRun} not started`])].join(", ")}.${noPage === 0 ? "" : ` ${plural(noPage, "section is", "sections are")} on no page.`}`,
   blocked: (count: number) => `${plural(count, "problem blocks", "problems block")} the import.`,
   ready: "Nothing blocks the import.",
+  againLater: (count: number) => `${plural(count, "section needs", "sections need")} one more call. Go on with the build to make ${count === 1 ? "it" : "them"}.`,
   can: (actions: readonly string[]) => `You can ${actions.join(", and ")}.`,
   toProblem: (count: number) => (count === 1 ? "Go to the problem" : "Go to the first problem"),
   toSuggestions: "Go to the suggestions",
@@ -365,10 +366,11 @@ export function progressText(spec: SpecBuildState): string {
   return `${leadText(spec, countsOf(spec))}${left === 0 ? "" : ` ${CORRECTION_TEXT.left(left)}`}`;
 }
 
-function leadText({ work, stopped, canGoOn }: SpecBuildState, counts: Counts): string {
+function leadText({ work, stopped, canGoOn, buildsAgain }: SpecBuildState, counts: Counts): string {
   const lead =
     isBuilding(work) ? SPEC_BUILD_TEXT.inProgress : stopped === "person" ? SPEC_BUILD_TEXT.stoppedByPerson : stopped === "failures" ? SPEC_BUILD_TEXT.stoppedByFailures : counts.notRun > 0 || canGoOn ? SPEC_BUILD_TEXT.notComplete : SPEC_BUILD_TEXT.done;
-  return `${lead} ${SPEC_BUILD_TEXT.counts(counts)}`;
+  const again = work === undefined && buildsAgain.length > 0 ? ` ${SPEC_BUILD_TEXT.againLater(buildsAgain.length)}` : "";
+  return `${lead} ${SPEC_BUILD_TEXT.counts(counts)}${again}`;
 }
 
 function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: SpecBuildState; conditions: readonly ConditionRecord[]; sections: readonly SpecSection[]; off: boolean; onRunAgain: (sectionId: string) => void }) {

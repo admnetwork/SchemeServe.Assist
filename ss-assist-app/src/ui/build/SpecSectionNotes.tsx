@@ -13,6 +13,8 @@ export const SECTION_NOTE_TEXT = {
   needsFailed: (titles: readonly string[]) => `Assist did not start this section, because it needs the questions of ${quoted(titles)}, and that part of the build failed. Go on with the build to try again, or give a reason not to build ${quoted(titles)}.`,
   renamed: (text: string, from: string, to: string) => `Two sections picked the system name ${from}. So the question "${text}" of this section has the system name ${to}.`,
   again: (titles: readonly string[]) => `Assist builds this section again, because it needs the questions of ${quoted(titles)}.`,
+  againLater: (titles: readonly string[]) => `This section needs the questions of ${quoted(titles)}. Go on with the build, and Assist builds this section again.`,
+  needNotSeen: (titles: readonly string[]) => `This section did not see the questions of ${quoted(titles)}. Check its answers against the specification.`,
   noFreeCall: `Assist builds this section when one of the calls in progress ends. At most ${CALLS_IN_FLIGHT} calls run at the same time.`,
   answersNotSeen: (name: string, answers: readonly string[]) => `This section also gives ${quoted(answers)} as answers for the list ${name}. The section did not see the list ${name}, so Assist did not add them.`,
   questionsNotSeen: (name: string, texts: readonly string[]) => `This section also asks ${quoted(texts)} for the table ${name}. The section did not see the table ${name}, so Assist did not add them. Compare the build with the specification.`,
@@ -29,7 +31,7 @@ export function completeOf({ build, leftOut, buildsAgain }: Pick<SpecBuildState,
 
 function textsOf({ build, plan, leftOut, work, buildsAgain }: SpecBuildState, state: SectionState, running: boolean, titleOf: (sectionId: string) => string): string[] {
   const again = buildsAgain.find(({ sectionId }) => sectionId === state.sectionId);
-  if (again !== undefined) return [SECTION_NOTE_TEXT.again(again.needs.map(titleOf))];
+  if (again !== undefined) return [(work === undefined ? SECTION_NOTE_TEXT.againLater : SECTION_NOTE_TEXT.again)(again.needs.map(titleOf))];
   if (running) return [];
   if (state.state === "not-run" && build !== undefined && plan !== undefined && leftOut[state.sectionId] === undefined) {
     const waits = waitsFor(build, planNeeds(plan), leftOut, state.sectionId, buildsAgain.map(({ sectionId }) => sectionId));
@@ -42,6 +44,7 @@ function textsOf({ build, plan, leftOut, work, buildsAgain }: SpecBuildState, st
   }
   const joined = "joined" in state ? (state.joined ?? []) : [];
   return joined.map((one) => {
+    if (one.kind === "need-not-seen") return SECTION_NOTE_TEXT.needNotSeen(one.sectionIds.map(titleOf));
     if (one.kind === "not-seen") return one.what === "answers" ? SECTION_NOTE_TEXT.answersNotSeen(one.name, one.items) : SECTION_NOTE_TEXT.questionsNotSeen(one.name, one.items);
     return one.alsoIn === undefined ? SECTION_NOTE_TEXT.renamed(one.text, one.from, one.to) : SECTION_NOTE_TEXT.same(one.text, titleOf(one.alsoIn));
   });

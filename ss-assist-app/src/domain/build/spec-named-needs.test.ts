@@ -211,6 +211,16 @@ describe("a new run of the sections", () => {
     expect(canCall(withOutcome(again, id(1), none([3])), {}, id(1), true)).toBe(true);
   });
 
+  it("keeps a first reply that another section saw when the named section then builds", () => {
+    const first = [reply([3], q(1, "A")), reply([], q(2, "B")), lost].reduce((draft, outcome, at) => withOutcome(draft, id(at + 1), outcome), draftOf(plan));
+    expect(pendingAgain(first, {})).toEqual([]);
+    const again = startRun(first, [id(3)]);
+    expect(pendingAgain(again, {})).toEqual([]);
+    const ended = withOutcome(again, id(3), reply([], q(3, "C")));
+    expect(canCall(ended, {}, id(1), true)).toBe(false);
+    expect(pendingAgain(ended, {})).toEqual([]);
+  });
+
   it("does not wait for a failed section that has no new call", () => {
     const start = startDraft(draftBuild(withOutcome(withOutcome(draftOf(plan), id(3), lost), id(1), none([]))), planNeeds(plan));
     const draft = withOutcome(startRun(start, [id(1)]), id(1), reply([3], q(1, "A")));

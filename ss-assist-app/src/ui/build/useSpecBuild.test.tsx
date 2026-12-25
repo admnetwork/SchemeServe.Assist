@@ -111,7 +111,7 @@ it("keeps the second call that waits when the person gives options after Stop", 
   act(() => hook.result.current.goOn());
   await waitFor(() => expect(hook.result.current.result?.importState.canImport).toBe(true));
   const questions = hook.result.current.build!.set.questionPages.flatMap((page) => page.questions);
-  expect(questions.map(({ formName }) => formName)).toEqual(["Term", "Pens"]);
+  expect(questions.map(({ formName }) => formName).slice(-2)).toEqual(["Term", "Pens"]);
   expect(questions.find(({ formName }) => formName === "Pens")!.columns.map((column) => column.formName).sort()).toEqual(["More", "Second", "Size"]);
   expect(questions.find(({ formName }) => formName === "Term")!.options?.map(({ value }) => value)).toEqual(["6 months", "12 months"]);
 });

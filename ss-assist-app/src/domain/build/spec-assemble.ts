@@ -30,7 +30,11 @@ import { plainWords } from "./spec-texts";
 
 // The plan sees only the titles of the sections, so it can miss a need. The reply of a section can then name the sections that it needs (needs in
 // SectionReply). Its call runs one more time, after these sections (calls below), and its first reply is not used. The first reply stays
-// when the second call cannot start or fails. Which calls run comes from the plan and the replies only, not from the time.
+// when the second call cannot start or fails.
+//
+// The state of each call is not stored. calls() works it out from the plan, the recorded outcomes, and the sections that this run builds again (redo).
+// It goes through the outcomes in the order of the needs, not in the order of arrival. So the calls that run, the page, and the build
+// agree with each other, for each order of the replies.
 
 export type DraftOptions = {
   // The questions whose options the person gave (BuildOptions.given in spec-build.ts).
@@ -47,11 +51,15 @@ type Assembled = { build: SpecBuild; names: Names };
 export type SpecDraft = {
   start: SpecBuild;
   needs: SectionNeeds;
+  // The needs of the plan only. withNamedNeeds adds the needs that the replies named to needs.
+  planned: SectionNeeds;
   options: DraftOptions;
   order: readonly string[];
   outcomes: ReadonlyMap<string, SectionOutcome>;
   // The outcomes of the second calls. withNamedNeeds puts them in place of the first ones.
   again: ReadonlyMap<string, SectionOutcome>;
+  // The sections whose first call this run makes again (startRun). Until the new first reply, the old replies of the section decide no call.
+  redo: ReadonlySet<string>;
   // The build so far when the sections run one after the other.
   serial: SpecBuild;
   // The id of code for each page of the plan, by pageKey.
@@ -99,7 +107,16 @@ function planPageIds({ set, pages }: SpecBuild): Map<string, string> {
 // A draft of a build with no outcome yet. start can hold sections that are built, for example after the correction.
 export function startDraft(start: SpecBuild, needs: SectionNeeds, options: DraftOptions = {}): SpecDraft {
   const order = needs === null ? sectionIdsOf(start) : buildOrder(sectionIdsOf(start), needs);
-  return { start, needs, options, order, outcomes: new Map(), again: new Map(), serial: start, pageIds: planPageIds(start), memo: { ids: new WeakMap(), count: 0, made: new Map() } };
+  return { start, needs, planned: needs, options, order, outcomes: new Map(), again: new Map(), redo: new Set(), serial: start, pageIds: planPageIds(start), memo: { ids: new WeakMap(), count: 0, made: new Map() } };
+}
+
+// The draft at the start of a run that makes the first calls of sectionIds. With none, it is the draft with no run in progress.
+export const startRun = (draft: SpecDraft, sectionIds: readonly string[]): SpecDraft => ({ ...draft, redo: new Set(sectionIds) });
+
+// The draft with another start, for example after the person gave options to a list of the start. name is that list. The replies stay.
+export function withStart(draft: SpecDraft, start: SpecBuild, name: string): SpecDraft {
+  const options = { ...draft.options, given: new Set([...(draft.options.given ?? []), name]) };
+  return { ...startDraft(start, draft.needs, options), outcomes: draft.outcomes, again: draft.again };
 }
 
 // The draft with the outcome of one call. again says that it is the second call of the section. A new outcome of a section replaces the old one, and a new
@@ -109,17 +126,28 @@ export function withOutcome(draft: SpecDraft, sectionId: string, outcome: Sectio
   const second = new Map(draft.again);
   second.delete(sectionId);
   const outcomes = new Map(draft.outcomes).set(sectionId, outcome);
-  return { ...draft, outcomes, again: second, serial: draft.needs === null ? recorded(draft, draft.serial, sectionId, outcome) : draft.serial };
+  const redo = new Set([...draft.redo].filter((id) => id !== sectionId));
+  return { ...draft, outcomes, again: second, redo, serial: draft.needs === null ? recorded(draft, draft.serial, sectionId, outcome) : draft.serial };
 }
 
 // The build of the outcomes so far.
 export function draftBuild(draft: SpecDraft): SpecBuild {
   if (draft.needs === null) return draft.serial;
   const used = withNamedNeeds(draft);
-  return assembled(used, used.order).build;
+  // The row of a section says when its second call failed, because its reply is then from before the sections that it named.
+  const failed = againRecords(draft).filter(({ result }) => result === "failed");
+  return failed.reduce((build, { sectionId, needs }) => {
+    const { state } = findSection(build, sectionId);
+    if (state.state !== "built" && state.state !== "not-built") return build;
+    return withState(build, { ...state, joined: [...(state.joined ?? []), { kind: "need-not-seen", sectionIds: needs }] });
+  }, assembled(used, used.order).build);
 }
 
-const isInStart = ({ start }: SpecDraft, sectionId: string) => findSection(start, sectionId).state.state === "built";
+// True when the start holds the result of the section, and no call replaces it. A section that is not built can have a new call.
+function isInStart({ start, outcomes, redo }: SpecDraft, sectionId: string): boolean {
+  const { state } = findSection(start, sectionId).state;
+  return state === "built" || (state === "not-built" && !redo.has(sectionId) && !outcomes.has(sectionId));
+}
 
 // The sections that the first call of a section does not see, in plan order.
 function unseenOf(draft: SpecDraft, sectionId: string): string[] {
@@ -168,15 +196,19 @@ function withNamedNeeds(draft: SpecDraft): SpecDraft {
 
 type Reasons = Readonly<Record<string, string>>;
 
-// - first, again: the first or the second call of the section can start.
-// - waits: it waits for the sections of waitsOn.
+// - first, again: the first or the second call of the section can start, or it is in progress.
+// - waits: it waits for the sections of waitsOn. hasReply says that it has its first reply.
 // - final: its reply does not change. failed: it has no usable reply, or it needs a failed section. out: it has a reason of the person.
-type CallState = { kind: "first" | "again" | "final" | "failed" | "out" } | { kind: "waits"; waitsOn: string[] };
+type CallState = { kind: "first" | "again" | "final" | "failed" | "out" } | { kind: "waits"; waitsOn: string[]; hasReply: boolean };
+const isPending = (state: CallState) => state.kind === "again" || (state.kind === "waits" && state.hasReply);
 const CALLS = new WeakMap<SpecDraft, { leftOut: Reasons; states: ReadonlyMap<string, CallState> }>();
 
-// The state of the calls of each section. It comes only from the plan, the outcomes, and the reasons of the person.
+// The state of the calls of each section. It comes only from the plan, the outcomes, the sections of redo, and the reasons of the person.
 //
-// Sections can wait for each other in a circle, for example when two sections name each other. When no call can change that, the last
+// The function starts with no reply. In each step it finds the calls that can start, and then it uses the outcomes of those calls that ended. So a
+// decision never depends on an outcome that a slower call could still give.
+//
+// Sections can wait for each other in a circle, for example when two sections name each other. No other call can change that, so the last
 // section of the circle in the plan that named a need keeps its first reply. The others then go on.
 function calls(draft: SpecDraft, leftOut: Reasons): ReadonlyMap<string, CallState> {
   const known = CALLS.get(draft);
@@ -184,55 +216,83 @@ function calls(draft: SpecDraft, leftOut: Reasons): ReadonlyMap<string, CallStat
   const ids = sectionIdsOf(draft.start);
   const needs = draft.needs ?? new Map<string, readonly string[]>();
   const named = new Map(ids.map((id) => [id, namedNeeds(draft, id)]));
-  // A section that saw the reply of this one had its call already, so this reply must stay.
-  const isSeen = (id: string) => ids.some((other) => (draft.outcomes.has(other) && needs.get(other)?.includes(id)) || (draft.again.has(other) && named.get(other)!.includes(id)));
+  const hasFirst = (id: string) => draft.outcomes.has(id) && !draft.redo.has(id);
+  const hasAgain = (id: string) => draft.again.has(id) && !draft.redo.has(id);
+  const isSeen = (id: string) => !hasAgain(id) && ids.some((other) => (hasFirst(other) && needs.get(other)?.includes(id)) || (hasAgain(other) && named.get(other)!.includes(id)));
+  const well = new Map(ids.map((id) => [id, hasFirst(id) && endedWell(draft, id)]));
+  // The sections whose first or second outcome the function used so far.
+  const first = new Set<string>();
+  const again = new Set<string>();
   const keeps = new Set<string>();
-  const ended = new Map<string, CallState>();
-  const isOpen = (id: string) => !ended.has(id);
-  const stateOf = (id: string): CallState => {
-    if (isInStart(draft, id)) return { kind: "final" };
-    const waitFor = (all: readonly string[]) => all.filter((need) => isOpen(need) || ["first", "again"].includes(ended.get(need)!.kind));
-    if (!draft.outcomes.has(id)) {
-      if (leftOut[id] !== undefined) return { kind: "out" };
-      const own = needs.get(id) ?? [];
-      if (own.some((need) => ended.get(need)?.kind === "failed")) return { kind: "failed" };
-      const waitsOn = waitFor(own);
-      return waitsOn.length === 0 ? { kind: "first" } : { kind: "waits", waitsOn };
-    }
-    const reply: CallState = { kind: endedWell(draft, id) ? "final" : leftOut[id] !== undefined ? "out" : "failed" };
-    if (draft.again.has(id) || keeps.has(id) || leftOut[id] !== undefined || isSeen(id)) return reply;
-    const usable = named.get(id)!.filter((need) => !["failed", "out"].includes(ended.get(need)?.kind ?? ""));
-    const waitsOn = waitFor(usable);
-    return usable.length === 0 ? reply : waitsOn.length === 0 ? { kind: "again" } : { kind: "waits", waitsOn };
-  };
-  const waits = new Map<string, string[]>();
   for (;;) {
-    for (let hasChange = true; hasChange; ) {
-      hasChange = false;
-      for (const id of ids.filter(isOpen)) {
-        const state = stateOf(id);
-        if (state.kind === "waits") waits.set(id, state.waitsOn);
-        else hasChange = ended.set(id, state).size > 0;
+    const ended = new Map<string, CallState>();
+    const isOpen = (id: string) => !ended.has(id);
+    const stateOf = (id: string): CallState => {
+      if (isInStart(draft, id)) return { kind: "final" };
+      const kindOf = (need: string) => ended.get(need)?.kind;
+      const isAway = (need: string) => kindOf(need) === "failed" || kindOf(need) === "out";
+      // A section also sees the needs of a needed section that is left out or that failed, so it waits for them too.
+      const waitFor = (own: readonly string[]) => {
+        const all = new Set(own);
+        for (const need of all) if (isAway(need)) for (const next of needs.get(need) ?? []) if (next !== id) all.add(next);
+        return [...all].filter((need) => isOpen(need) || kindOf(need) === "first" || kindOf(need) === "again");
+      };
+      if (!first.has(id)) {
+        if (!hasFirst(id)) {
+          if (leftOut[id] !== undefined) return { kind: "out" };
+          // It failed before this run, and this run does not build it again.
+          if (!draft.redo.has(id) && findSection(draft.start, id).state.state === "failed") return { kind: "failed" };
+        }
+        const own = needs.get(id) ?? [];
+        // A new try of the needed section can fail after this one had its reply. The reply then stays.
+        if (own.some((need) => kindOf(need) === "failed")) return { kind: hasFirst(id) ? "first" : "failed" };
+        const waitsOn = waitFor(own);
+        return waitsOn.length === 0 ? { kind: "first" } : { kind: "waits", waitsOn, hasReply: false };
       }
+      const reply: CallState = { kind: well.get(id) ? "final" : leftOut[id] !== undefined ? "out" : "failed" };
+      if (again.has(id) || keeps.has(id) || leftOut[id] !== undefined) return reply;
+      const usable = named.get(id)!.filter((need) => !isAway(need));
+      const waitsOn = waitFor(named.get(id)!);
+      return usable.length === 0 ? reply : waitsOn.length === 0 ? { kind: "again" } : { kind: "waits", waitsOn, hasReply: true };
+    };
+    const waits = new Map<string, CallState & { kind: "waits" }>();
+    for (;;) {
+      for (let hasChange = true; hasChange; ) {
+        hasChange = false;
+        for (const id of ids.filter(isOpen)) {
+          const state = stateOf(id);
+          if (state.kind === "waits") waits.set(id, state);
+          else hasChange = ended.set(id, state).size > 0;
+        }
+      }
+      const open = ids.filter(isOpen);
+      const circles = open.map((id) => [...allNeeds(new Map(open.map((one) => [one, waits.get(one)!.waitsOn])), id)]).filter((all) => all.every(isOpen) && all.some((id) => waits.get(id)!.hasReply));
+      const smallest = circles.sort((a, b) => a.length - b.length)[0];
+      if (smallest === undefined) break;
+      keeps.add(ids.filter((id) => smallest.includes(id) && waits.get(id)!.hasReply).at(-1)!);
     }
-    const open = ids.filter(isOpen);
-    const circles = open.map((id) => [...allNeeds(new Map(open.map((one) => [one, waits.get(one)!])), id)]).filter((all) => all.every(isOpen) && all.some((id) => named.get(id)!.length > 0));
-    const smallest = circles.sort((a, b) => a.length - b.length)[0];
-    if (smallest === undefined) break;
-    keeps.add(ids.filter((id) => smallest.includes(id) && named.get(id)!.length > 0).at(-1)!);
+    const next = ids.filter((id) => (ended.get(id)?.kind === "first" && hasFirst(id)) || (ended.get(id)?.kind === "again" && hasAgain(id)));
+    if (next.length > 0) {
+      for (const id of next) (ended.get(id)!.kind === "first" ? first : again).add(id);
+      continue;
+    }
+    const states = new Map(ids.map((id) => [id, ended.get(id) ?? waits.get(id)!]));
+    // A section of an earlier run can have seen a first reply that a second one would now replace, for example after "Run again" of the
+    // named section. That first reply must stay. In one run this never occurs.
+    const seen = ids.find((id) => isPending(states.get(id)!) && isSeen(id));
+    if (seen !== undefined) {
+      keeps.add(seen);
+      continue;
+    }
+    CALLS.set(draft, { leftOut, states });
+    return states;
   }
-  const states = new Map(ids.map((id) => [id, ended.get(id) ?? { kind: "waits" as const, waitsOn: waits.get(id)! }]));
-  CALLS.set(draft, { leftOut, states });
-  return states;
 }
 
 // True when a call of a section can start. again says that it is the second one.
 export function canCall(draft: SpecDraft, leftOut: Reasons, sectionId: string, again: boolean): boolean {
   if (draft.needs === null) return !again;
-  const states = calls(draft, leftOut);
-  if (again) return states.get(sectionId)?.kind === "again";
-  // The first call can also be a new try of a failed section.
-  return (draft.needs.get(sectionId) ?? []).every((need) => ["final", "out"].includes(states.get(need)!.kind));
+  return calls(draft, leftOut).get(sectionId)?.kind === (again ? "again" : "first");
 }
 
 export type AgainCall = { sectionId: string; needs: string[] };
@@ -241,7 +301,7 @@ export type AgainCall = { sectionId: string; needs: string[] };
 export function pendingAgain(draft: SpecDraft, leftOut: Reasons): AgainCall[] {
   if (draft.needs === null) return [];
   const states = calls(draft, leftOut);
-  return sectionIdsOf(draft.start).filter((id) => draft.outcomes.has(id) && ["again", "waits"].includes(states.get(id)!.kind)).map((sectionId) => ({ sectionId, needs: namedNeeds(draft, sectionId) }));
+  return sectionIdsOf(draft.start).filter((id) => isPending(states.get(id)!)).map((sectionId) => ({ sectionId, needs: namedNeeds(draft, sectionId) }));
 }
 
 export type AgainRecord = AgainCall & { result: "used" | "failed" | "not-started" };
@@ -268,8 +328,13 @@ function recorded({ options: { given, fault } }: SpecDraft, build: SpecBuild, se
 // The start and the sections that a section needs. When the sections run one after the other, it is the build so far.
 function viewOf(draft: SpecDraft, sectionId: string, withItself = false): Assembled {
   if (draft.needs === null) return { build: draft.serial, names: NO_NAMES };
-  const seen = allNeeds(draft.needs, sectionId);
-  return assembled(draft, draft.order.filter((id) => seen.has(id) || (withItself && id === sectionId)));
+  const { needs, planned } = draft;
+  const seen = allNeeds(needs, sectionId);
+  const isIn = (id: string) => seen.has(id) || id === sectionId;
+  const ids = sectionIdsOf(draft.start);
+  // A need that a section outside the view named must not change the order of the view, because its reply can come at any time.
+  const order = needs === planned ? draft.order : buildOrder(ids, new Map(ids.map((id) => [id, (isIn(id) ? needs : planned)?.get(id) ?? []])));
+  return assembled(draft, order.filter((id) => seen.has(id) || (withItself && id === sectionId)));
 }
 
 // others has the ids of the sections that the call does not see. The second call can name none, so it gets none.
