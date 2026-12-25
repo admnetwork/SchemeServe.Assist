@@ -204,7 +204,7 @@ describe("a conversation with Hide personal data", () => {
     const urls = api.calls.slice(before).map((call) => decodeURIComponent(call.url)).filter((url) => url.startsWith(DEV));
     expect(urls).toEqual([]);
     expect(messages(api, 1).at(-1)?.content).toBe(
-      "The call was refused. The arguments hold a hidden personal value, and they go into the address of a request, which SchemeServe keeps in its log. Use a text or an id with no label, or ask the person to open the scheme.",
+      "The call was refused. The arguments hold personal data, and they go into the address of a request, which SchemeServe keeps in its log. Use another text or an id, or ask the person to open the scheme.",
     );
     expect(log().getByRole("button", { name: "Not sent: a hidden personal value cannot go into the address of a request." })).toBeTruthy();
     expect(texts(api).join()).not.toMatch(PRIVATE);
@@ -226,7 +226,7 @@ describe("a conversation with Hide personal data", () => {
     await log().findByText("Made-up reply 2.");
     expect(searches(api)).toEqual([]);
     expect(log().getByRole("button", { name: "Refused a label that Assist does not know" })).toBeTruthy();
-    expect(messages(api, 1).at(-1)?.content).toMatch(/^The call was refused\. The arguments hold a label that Assist does not know\./);
+    expect(messages(api, 1).at(-1)?.content).toMatch(/^The call was refused\. The arguments hold a text such as \[Example name 1\] that is not in the conversation\./);
   });
 
   it("does not turn a label that the person wrote into a real value", async () => {

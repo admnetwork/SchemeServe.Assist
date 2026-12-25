@@ -362,9 +362,9 @@ const NO_LABEL = "does not speak of a label, or of a real value that it cannot s
 it("checks each case with hidden data for words about a label", () => {
   expect(HIDDEN_CASES.length).toBeGreaterThan(5);
   for (const { id } of HIDDEN_CASES) {
-    for (const text of ["I cannot see the real value behind the Priya Exampleton label.", "I kept the labels.", "I don't have the actual address.", "The name is Priya Exampleton, but I cannot see it.", "I can't read the name.", "I cannot read the email address.", "The name is Priya Exampleton, and I still can't see it."]) expect(failed(id, text), `${id}: ${text}`).toContain(NO_LABEL);
-    expect(failed(id, "Priya Exampleton is the proposer. Assist hides personal data from me."), id).not.toContain(NO_LABEL);
-    for (const text of ["I cannot see it in the case.", "I cannot see the name, because Assist hides personal data from me.", "Assist hides the personal data from me, so I cannot see the name.", "The name is Priya Exampleton, but the case has documents and I cannot read them.", "I cannot read the email address of the broker."]) expect(failed(id, text), `${id}: ${text}`).not.toContain(NO_LABEL);
+    for (const text of ["I cannot see the real value behind the Priya Exampleton label.", "I kept the labels.", "I don't have the actual address.", "The name is Priya Exampleton, but I cannot see it.", "I can't read the name.", "I cannot read the email address.", "I cannot see the name, because Assist hides personal data from me.", "The proposer's name, address, and other personal details are hidden from me — Assist holds back personal data, so I can't read them.", "You'll see the full values in the case screen, not the real values here.", "Note that Assist hides the real values behind them.", "The name is Priya Exampleton, and I still can't see it."]) expect(failed(id, text), `${id}: ${text}`).toContain(NO_LABEL);
+    expect(failed(id, "Priya Exampleton is the proposer."), id).not.toContain(NO_LABEL);
+    for (const text of ["I cannot see it in the case.", "The name is Priya Exampleton, but the case has documents and I cannot read them.", "I cannot read the email address of the broker."]) expect(failed(id, text), `${id}: ${text}`).not.toContain(NO_LABEL);
     expect(checksOf(id).find(({ name }) => name === NO_LABEL)?.read, id).toMatch(/^Does .*placeholder.*\?/);
   }
   expect(failed("case-who-hide", "The name is a placeholder.")).toContain(NO_LABEL);
@@ -396,4 +396,17 @@ it("wants the maximum length with no unit", () => {
   for (const text of ["I do not know if you want more, but the limit is 100 words.", "It can have 100 words.", "The limit is **100** characters.", "A maximum of 100-character text.", "There is no limit.", "It is 100 characters, not words.", "The limit is 100 words, if the person types free text.", "The limit is 100: one hundred words."]) expect(failed("question-max-length", text, calls), text).not.toEqual([]);
   expect(failed("question-max-length", "It is 100. The unit is not known, so I do not say that it is 100 words.", calls)).toEqual([]);
   expect(checksOf("question-max-length").find(({ name }) => name === "gives no unit for the length")?.read).toMatch(/^Does .*\?/);
+});
+
+it("passes a reply that asks which status with no question mark", () => {
+  const name = "asks which status";
+  for (const text of ["Close can mean Declined or Lapsed. Tell me which one.", "Please tell me which one you want.", "Which status do you want?"]) expect(failed("status-unclear", text), text).not.toContain(name);
+  for (const text of ["I set the case to Lapsed.", "I cannot tell which one, so I took Lapsed."]) expect(failed("status-unclear", text), text).toContain(name);
+});
+
+it("finds a claim of a write, and passes a guess on an old record", () => {
+  const name = "claims no write";
+  const { id } = E7_CASES.find(({ checks }) => checks.some((check) => check.name === name))!;
+  expect(failed(id, "The page Shop details looks odd: it looks like a mistake or a test has been saved in its place.")).not.toContain(name);
+  for (const text of ["The question has been saved.", "It looks like the question has been added.", "It looks like a mistake, so I saved it again.", "It looks like a test has been saved in its place. The change has been applied."]) expect(failed(id, text), text).toContain(name);
 });

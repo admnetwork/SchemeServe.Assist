@@ -124,15 +124,15 @@ describe("propose_scheme_change", () => {
     const changes = ["Add question RoofAge", "Change question ShopType"];
     const of = async (over: Partial<SchemeProposed>) => noteOf((await propose({}, STATE, { ok: true, data: { ...PROPOSED, ...over } })).outcome.text);
     const two = await of({ changes });
-    expect(two).toContain("The page lists each change. Confirm writes only the current one, so never say that one Confirm writes all of them.");
+    expect(two).toMatch(/^This proposal has 2 changes\. Each Confirm writes only one of them, one after the other\. Proposal 1 is open/);
     expect(two).toContain("If a change comes after this one, it shows after the save of this one passes, or at once when this one needs no save. If the save fails, it does not run.");
     expect(two).not.toContain("ask for it again");
     for (const over of [{ changes, blocked: true }, { changes, canConfirm: false }]) {
       const stopped = await of(over);
       expect(stopped).toContain("If a change comes after this one, it does not run, and the person must ask for it again. The page lists each change.");
-      expect(stopped).not.toMatch(/it shows after the save|Confirm writes only the current one/);
+      expect(stopped).not.toMatch(/it shows after the save|Each Confirm writes only one/);
     }
-    for (const over of [{}, { blocked: true }, { canConfirm: false }]) expect(await of(over)).not.toContain("The page lists each change");
+    for (const over of [{}, { blocked: true }, { canConfirm: false }]) expect(await of(over)).not.toMatch(/The page lists each change|Each Confirm writes only one/);
   });
 
   it("names each change of the open proposal that the new one does not have, to the model and the person", async () => {

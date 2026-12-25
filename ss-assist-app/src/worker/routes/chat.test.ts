@@ -113,7 +113,7 @@ describe("POST /apps/assist/api/chat", () => {
   it("puts the date of the browser after the fixed part of the system message", async () => {
     const ai = new FakeAi([good()]);
     await read((await send(ai, { body: chatBody({ today: "2026-12-24", caseOpen: false, caseShared: false }) })).response);
-    expect(ai.calls[0]!.inputs.messages).toEqual([{ role: "system", content: `${CHAT_SYSTEM_TEXT}\nToday is Thursday 24 December 2026.\nNo case is open in the page.` }, { role: "user", content: PRIVATE }]);
+    expect(ai.calls[0]!.inputs.messages).toEqual([{ role: "system", content: `${CHAT_SYSTEM_TEXT}\nToday is Thursday 24 December 2026. The Monday of this week is 21 December 2026.\nNo case is open in the page.` }, { role: "user", content: PRIVATE }]);
   });
 
   it("streams the reply, and sends the system message, the registry tools, and the effort of the Worker", async () => {
