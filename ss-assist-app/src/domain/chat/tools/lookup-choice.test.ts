@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { answers, callFor, dataOf, fails, noteOf, OPEN, portsWith, validSet } from "../../../../test/chat-reads";
+import { answers, callFor, dataOf, fails, noteOf, OPEN, portsWith, rulesOf, validSet } from "../../../../test/chat-reads";
+import { answerIs, DECLINE, formulaIs, REFER, schemeRule } from "../../../../test/outcome-scheme";
+import { col, page, q, rule, setOf, yesNo } from "../../../../test/property-owners-set";
+import { makeSets, readGenerator } from "../../synthetic/make-sets";
 import { runCall } from "../registry";
 import type { ChatReads } from "../tool";
 import { MADE_UP_ROWS, madeUpTable } from "./made-up-rows";
@@ -76,6 +79,88 @@ describe("search_scheme with hidden personal data", () => {
   });
 });
 
+describe("a search of the rows with real data", () => {
+  const set = validSet() as { questionPages: { questions: Record<string, unknown>[] }[] };
+  set.questionPages[0].questions[0].fileLookup = "71";
+  const reads = { getQuestionSet: answers(set), listLookups: answers([{ dataLookupId: 71, displayName: "Made-up trades" }]), getLookupRows: rowsOf(ROWS) };
+
+  // A hit, and also no hit, says something about a cell.
+  it("leaves the conversation after a change to hidden data, with a hit and with none", async () => {
+    for (const text of [`${MARK} trade number 3`, "no such text"]) expect(await run("search_scheme", { text, source: "lookups" }, reads, false)).toMatchObject({ state: "done", personal: { complete: false } });
+  });
+
+  it("stays when the search read no row", async () => {
+    expect(await run("search_scheme", { text: "rate", source: "lookups" }, reads, true)).not.toMatchObject({ personal: { complete: false } });
+    expect(await run("search_scheme", { text: "rate", source: "lookups" }, { ...reads, getLookupRows: fails("http", 500) }, false)).not.toMatchObject({ personal: { complete: false } });
+  });
+});
+
+// A made-up answer of a lookup question is a real cell of the lookup.
+describe("make_answer_sets with hidden personal data", () => {
+  const OPTIONS = Array.from({ length: 40 }, (_, n) => `${MARK} trade ${n}`);
+  const SET = setOf([
+    page(
+      "Page1",
+      [
+        q("Trade", "FileLookup", { required: true, fileLookup: "71" }),
+        q("Checked", "TextValidationFromLookup", { required: true, fileLookup: "71" }),
+        q("Typed", "Text", { required: true }),
+        q("Kind", "Radio", { required: true, options: yesNo() }),
+        q("Stock", "TableControl", { required: true, columns: [col("Goods", "FileLookup", { required: true, fileLookup: "71" }), col("Count", "Number", { required: true })] }),
+      ],
+      [],
+      { validators: [{ rules: [{ ...rule("Typed", "IN_LOOKUP", "Lookup", "", "71") }] }] },
+    ),
+  ]);
+  const RULES = [
+    schemeRule(11, [answerIs("Trade", OPTIONS[7]!)], [REFER]),
+    schemeRule(12, [formulaIs(`[Trade] = "${OPTIONS[9]}"`)], [REFER]),
+    schemeRule(13, [answerIs("Trade", OPTIONS[3]!), answerIs("Trade", OPTIONS[4]!)], [DECLINE]),
+    schemeRule(14, [formulaIs(`[Kind_Cover] = "${OPTIONS[5]}"`)], [{ type: "Set Fee" }]),
+    schemeRule(15, [answerIs("Kind", "Yes")], [{ type: "Set Fee" }]),
+  ];
+  const reads: Partial<ChatReads> = { getQuestionSet: answers(SET), loadRules: answers({ ...rulesOf([]), rules: RULES, total: RULES.length }), getLookupRows: rowsOf(OPTIONS.map((cell) => [cell]), ["Trade"]) };
+  const NAMES = /^(?:Trade|Checked|Typed|Stock_Goods_Row#\d+)$/;
+  type Made = { sets: { answers: { name: string; value?: string; withheld?: true }[]; rulesThatFire: { id: number; summary: string }[] }[] };
+
+  it("gives no row in any text, over each outcome and several seeds", { timeout: 30_000 }, async () => {
+    for (const args of [{ outcome: "clean" }, { outcome: "refer" }, { outcome: "decline" }, { outcome: "rule", ruleId: 11 }, { outcome: "rule", ruleId: 12 }, { outcome: "rule", ruleId: 13 }]) {
+      for (const seed of ["1", "2", "3", "4"]) {
+        const outcome = await run("make_answer_sets", { ...args, count: 2, seed }, reads);
+        expect(outcome.state).toBe("done");
+        expect(JSON.stringify(outcome)).not.toContain(MARK);
+        for (const { answers: made } of dataOf<Made>(outcome.text).sets) {
+          expect(made.filter(({ name }) => NAMES.test(name)).length).toBeGreaterThan(2);
+          for (const item of made) expect(item).toEqual(NAMES.test(item.name) ? { name: item.name, withheld: true } : { name: item.name, value: expect.any(String) });
+        }
+      }
+    }
+  });
+
+  it("says why, and still gives the text of a rule with no row", async () => {
+    const { text } = await run("make_answer_sets", { outcome: "rule", ruleId: 15 }, reads);
+    expect(noteOf(text)).toContain('The person did not choose "Use real data", so an answer from a lookup is withheld.');
+    expect(dataOf<Made>(text).sets[0]!.rulesThatFire.find(({ id }) => id === 15)!.summary).toContain("Yes");
+  });
+
+  it("keeps the real option in the set of the panel, and in the result with real data, which leaves the conversation after a change", async () => {
+    const outcome = await run("make_answer_sets", { outcome: "clean" }, reads, false);
+    expect(dataOf<Made>(outcome.text).sets[0]!.answers.find(({ name }) => name === "Trade")!.value).toContain(MARK);
+    expect(outcome).toMatchObject({ personal: { complete: false } });
+    const { reads: ports, work } = portsWith(reads);
+    const read = await readGenerator(OPEN.scheme!, ports, () => false);
+    if (!read.ok) throw new Error("The read failed.");
+    await run("make_answer_sets", { outcome: "clean" }, reads);
+    const { sets } = await makeSets(read.data, OPEN.scheme!, "dev", { outcome: { kind: "clean" }, count: 1, quoteType: "FirstPremium", status: "Quotation", insurerId: null, instructions: "", seed: "1", today: work.today() }, work);
+    expect(sets[0]!.answers.answers.find(({ questionName }) => questionName === "Trade")!.value).toContain(MARK);
+  });
+
+  it("keeps the result when the scheme has no lookup", async () => {
+    const plain = { ...reads, getQuestionSet: answers(setOf([page("Page1", [q("Kind", "Radio", { required: true, options: yesNo() })])])) };
+    expect(await run("make_answer_sets", { outcome: "clean" }, plain, false)).toMatchObject({ personal: { complete: true } });
+  });
+});
+
 describe("madeUpTable", () => {
   const cellsOf = (rows: (string | null)[][]) => madeUpTable(["A"], rows, true);
 
@@ -102,6 +187,26 @@ describe("madeUpTable", () => {
     const real = new Set(taken.flat().map((cell) => Number(cell.replace("£", ""))));
     expect(rows.map(([cell]) => Number(cell)).filter((value) => real.has(value))).toEqual([]);
     expect(new Set(rows.map(([cell]) => cell)).size).toBe(rows.length);
+  });
+
+  // A column of dense numbers makes code jump many times. The work must grow with the rows, and not with the rows times the jumps.
+  it.each<[string, (n: number) => string]>([["a whole number", (n) => String(n + 1000)], ["a decimal", (n) => `${n + 1000}.25`], ["an amount", (n) => `£${n + 1000}`], ["a percentage", (n) => `${n}%`], ["a code", (n) => `XX${n + 100}`]])("reads each cell a few times only, for %s", (_name, cell) => {
+    const rows = Array.from({ length: 3000 }, (_, n) => [cell(n)]);
+    const { replaceAll } = String.prototype;
+    let work = 0;
+    // It stops the test at the limit, because the old code did 9 million reads here.
+    String.prototype.replaceAll = function (this: string, ...args: Parameters<typeof replaceAll>) {
+      work += 1;
+      if (work > 10 * rows.length) throw new Error("Too much work.");
+      return replaceAll.apply(this, args);
+    } as typeof replaceAll;
+    let table: ReturnType<typeof cellsOf>;
+    try {
+      table = cellsOf(rows);
+    } finally {
+      String.prototype.replaceAll = replaceAll;
+    }
+    expect(table.rows).toHaveLength(MADE_UP_ROWS);
   });
 
   it("jumps over a real text that looks made up, with no regard to case", () => {

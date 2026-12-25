@@ -111,4 +111,28 @@ describe("the rows of a lookup in the chat", () => {
     expect(api.calls.filter(({ url, init }) => url !== CHAT_URL && String(init.body ?? "").includes(MARK))).toEqual([]);
     expect(JSON.stringify([setItem.mock.calls, logs.map((log) => log.mock.calls)])).not.toContain(MARK);
   });
+
+  it("after a change to Hide personal data, a search of the rows and the arguments from then leave the conversation", async () => {
+    localStorage.setItem(DATA, storedChoice("real"));
+    const api = server([
+      [done(callOf("c1", "search_scheme", { text: "zq", source: "lookups" }))],
+      // The model saw a hit in a row, so its next arguments can hold a cell.
+      [done(callOf("c2", "search_scheme", { text: `${MARK} two`, source: "lookups" }))],
+      [say("Found it."), done()],
+    ]);
+    await open(api);
+    await send("Search the lookups");
+    await waitFor(() => expect(chats(api)).toHaveLength(3));
+    await idle();
+    expect(chats(api)[2]).toContain(`${MARK} two`);
+    expect(chats(api)[2]).toContain("row 2, column Trade");
+    press(/^Personal data:/);
+    press("Hide personal data");
+    await send("And now?");
+    await waitFor(() => expect(chats(api)).toHaveLength(4));
+    await idle();
+    expect(chats(api)[3]).not.toContain(MARK);
+    expect(chats(api)[3]).not.toContain("row 2, column Trade");
+    expect(chats(api)[3]).not.toContain("Hits: ");
+  });
 });
