@@ -258,6 +258,11 @@ export function specOutline(sections: readonly SpecSection[]): SpecOutline {
   const lastPlaces = ({ blocks, title }: Node): Place[] => (blocks.length === 0 ? [title!] : [...leadsOf(all, blocks, blocks.length - 1), blocks.at(-1)!].flatMap(cut));
   const titlePlaces = ({ title }: Node): Place[] => (title === null ? [] : [title]);
   const firstPlaces = ({ blocks }: Node): Place[] => blocks.filter(({ kind }) => kind === "text").slice(0, 1).flatMap(cut);
+  // The paragraphs before a place, up to MAX_ABOVE_CHARS and at least one. One of them can be the line that turns the quote.
+  const nearPlaces = ({ blocks }: Node, start: number): Place[] => {
+    const before = blocks.filter(({ end }) => end <= start);
+    return before.filter((block, index) => index === before.length - 1 || start - block.start <= MAX_ABOVE_CHARS).flatMap(cut);
+  };
   const parentPlaces = (node: Node): Place[] => [...titlePlaces(node), ...(node.end - node.start <= MAX_ABOVE_CHARS ? node.blocks : [...firstPlaces(node), ...lastPlaces(node)])];
 
   // The end of the section before a section, when it can be a title of the section: a bold title with its text, or one line
@@ -312,8 +317,7 @@ export function specOutline(sections: readonly SpecSection[]): SpecOutline {
       const start = Math.min(...own.map((place) => place.start));
       const section = nodes.filter((one) => one.section === node.section);
       const isShort = sections[node.section]!.text.length <= MAX_ABOVE_CHARS;
-      // In a long section, the paragraph before the shown part can be its introduction.
-      const near = isShort ? section.flatMap((one) => [...titlePlaces(one), ...one.blocks]) : [...titlePlaces(node), ...firstPlaces(node), ...node.blocks.filter(({ end }) => end <= start).slice(-1).flatMap(cut)];
+      const near = isShort ? section.flatMap((one) => [...titlePlaces(one), ...one.blocks]) : [...titlePlaces(node), ...firstPlaces(node), ...nearPlaces(node, start)];
       const places = [...placesAbove(index).flatMap(([, list]) => list), ...near, ...own];
       return markedText(all, partsOf(all, places, startOf(places), Math.max(endUnder(index), endUnder(final))), quote);
     },

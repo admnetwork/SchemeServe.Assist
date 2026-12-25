@@ -29,17 +29,18 @@ describe("around", () => {
   });
 
   it("marks each place where text is left out: before, between, and after", () => {
-    const text = `1. Rules\n- Cats\n\nPay first.\n\nAsk the name.\n\nRefer a dog.\n\nAsk the age.\n${MORE}2. Other\nAsk the colour.\n`;
-    expect(shown(text, "Refer a dog")).toBe("1. Rules\n[…]\nPay first.\nAsk the name.\nRefer a dog.\n[…]");
+    const text = `1. Rules\n- Cats\n\nPay first.\n\n${"Ask the owner. ".repeat(45).trim()}\n\nAsk the name.\n\nRefer a dog.\n\nAsk the age.\n${MORE}2. Other\nAsk the colour.\n`;
+    expect(shown(text, "Refer a dog")).toBe("1. Rules\n[…]\nPay first.\n[…]\nAsk the name.\nRefer a dog.\n[…]");
     // The next section is not a part of this one, but a section under it is.
     expect(shown("1. Rules\nRefer a dog.\n2. Other\nAsk the colour.\n", "Refer a dog")).toBe("1. Rules\nRefer a dog.");
     expect(shown("1. Rules\nRefer a dog.\n1.1 Other\nNot a working dog.\n", "Refer a dog")).toBe("1. Rules\nRefer a dog.\n[…]");
   });
 
-  it("shows a short section in full, and in a long one the paragraph before the quote", () => {
+  it("shows a short section in full, and in a long one the paragraphs before the quote", () => {
     const text = "1. Rules\nRefer these cases\n\nA dog.\n\nA cat.\n\nDo not refer these cases\n\nA boat.\n\nA van.\n";
     expect(shown(text, "A van")).toBe("1. Rules\nRefer these cases\nA dog.\nA cat.\nDo not refer these cases\nA boat.\nA van.");
-    expect(shown(`${text}${MORE}`, "A boat")).toBe("1. Rules\nRefer these cases\n[…]\nDo not refer these cases\nA boat.\n[…]");
+    const FAR = `Refer these cases\n\n${"Ask the name of the owner. ".repeat(25).trim()}\n\n`;
+    for (const [last, rows] of [["A boat", "A boat."], ["A van", "A boat.\nA van."], ["A bike", "A boat.\nA van.\nA bike."]]) expect(shown(`1. Rules\n${FAR}Do not refer these cases\n\nA boat.\n\nA van.\n\nA bike.\n`, last!)).toMatch(new RegExp(`^1\\. Rules\\nRefer these cases\\n\\[…\\]\\n(.*\\n)*Do not refer these cases\\n${rows}`));
   });
 
   it.each(["around", "whole", "above"] as const)("has the end of the section before when it can be a title: %s", (part) => {
