@@ -29,7 +29,7 @@ const FAILURES: [string, FetchHandler][] = [
 describe("a write that went out and failed", () => {
   it.each(FAILURES)("says after %s that the page has the result, and never to try again", async (_label, handler) => {
     const session = devSession();
-    await createApiClient(session, { fetch: fakeFetch(handler).fetch }).post("/questionsets/scheme/12", {});
+    await createApiClient(session, { fetch: fakeFetch(handler).fetch }).post("/questionsets/scheme/12/", {});
     const [line] = linesOf(await askLog(session));
     expect(line).toContain("write, sent, POST /questionsets/scheme/{id}");
     expect(line).toContain("SchemeServe can have applied this write, or a part of it. The page shows the result. The person must read the record again before another Confirm.");
@@ -50,7 +50,7 @@ describe("a read that failed", () => {
   const reads = async (writes: boolean) => {
     const session = devSession();
     const api = createApiClient(session, { fetch: fakeFetch((_url, init) => (init.method === "GET" ? json(500, {}) : json(200, {}))).fetch });
-    if (writes) await api.post("/questionsets/scheme/12", {});
+    if (writes) await api.post("/questionsets/scheme/12/", {});
     await api.get("/questionsets/scheme/12/saved");
     return linesOf(await askLog(session)).at(-1);
   };
