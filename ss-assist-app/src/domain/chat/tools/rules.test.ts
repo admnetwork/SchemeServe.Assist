@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import rulesRaw from "../../../../test/fixtures/rules/scheme-rules.json?raw";
 import { answers, callFor, dataOf, fails, noteOf, OPEN, portsWith, rawRule, rulesOf, THATCH } from "../../../../test/chat-reads";
+import { DEV_TYPE_TABLE } from "../../bundle/type-table";
 import { NO_RULE_CONTROL } from "../../change/can-build";
 import { runCall } from "../registry";
 import { ALL_CONDITIONS, NO_DELETED_MARKER } from "../../rules/readings";
@@ -148,6 +149,21 @@ describe("read_rules, the index", () => {
       expect(first!.tests).toEqual(question === undefined ? [] : [{ question, values: { 5: 1 } }]);
       expect(first!.otherConditions).toBe(question === undefined ? 1 : undefined);
       expect(note).toMatch(/otherConditions counts the rules with a condition that compares no answer by its name, such as a formula or a count of rows/);
+    });
+
+    it("use only the three types of dev that compare an answer by its name", async () => {
+      const values = { QuestionName: "Rows", ColumnName: "Code", ColumnIndex: "2" };
+      const [ids, types] = [Object.keys(values) as (keyof typeof values)[], DEV_TYPE_TABLE.filter(({ kind }) => kind === "condition-type").map(({ name }) => name)];
+      const used = new Set<string>();
+      // Each set of the names, so that no type passes because a name is absent.
+      for (const type of types) for (let set = 1; set < 8; set += 1) {
+        const parameters = Object.fromEntries(ids.filter((_, bit) => set & (1 << bit)).map((id) => [id, values[id]]));
+        const { insurers: [first] } = await testsOf([rawRule(1, [{ type, values: parameters, testValue: "5" }], [{ type: "Refer" }], { insurerId: 41 })]);
+        if (first!.tests!.length > 0) used.add(type);
+        else expect(first!.otherConditions, type).toBe(1);
+      }
+      expect(types.length).toBeGreaterThan(30);
+      expect([...used].sort()).toEqual(["Get Answer", "Get Multipage Child (by name)", "Get Table Column (by name)"]);
     });
 
     it("have a limit, and count what is left out", async () => {

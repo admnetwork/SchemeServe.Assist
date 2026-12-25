@@ -4,7 +4,7 @@ import { insurerLabel, scopeGroupText } from "../../rules/insurer-label";
 import { ALL_CONDITIONS, NO_DELETED_MARKER } from "../../rules/readings";
 import { isAnyInsurer, rulesInRunOrder } from "../../rules/run-order";
 import type { Rule, RuleAction, RuleCondition, RuleParameter } from "../../rules/types";
-import { actionWords, conditionWords, ruleSummary, wordsText, type Words } from "../../rules/words";
+import { actionWords, conditionSubject, conditionWords, ruleSummary, wordsText, type Words } from "../../rules/words";
 import { groupsOf, pageFrom, tally, WHOLE_LIST_CHARS } from "../index-text";
 import { sourceText } from "../source-text";
 import type { ChatTool, SchemeRules } from "../tool";
@@ -72,12 +72,17 @@ function includedEndorsements(group: readonly Rule[]): { different: number; firs
   return codes.length === 0 ? undefined : { different: codes.length, first: codes[0]!, last: codes.at(-1)! };
 }
 
+function byRecordType(group: readonly Rule[]) {
+  const typeOf = ({ caseRecordType }: Rule) => caseRecordType ?? "no record type";
+  return Object.fromEntries(Object.keys(tally(group.map(typeOf))).map((type) => [type, onOff(group.filter((rule) => typeOf(rule) === type))]));
+}
+
 function countsOf(group: readonly Rule[]) {
   return {
     ...onOff(group),
     rulesWithAction: byAction(group),
     includedEndorsements: includedEndorsements(group),
-    recordType: tally(group.map(({ caseRecordType }) => caseRecordType ?? "no record type")),
+    recordType: byRecordType(group),
     status: tally(group.map(({ caseRecordStatus }) => caseRecordStatus ?? "no status")),
   };
 }
@@ -86,19 +91,26 @@ function countsOf(group: readonly Rule[]) {
 // model call of the conversation sends the result again.
 const TESTS_MOST = { questions: 8, values: 8, value: 40, chars: 20_000 } as const;
 
-// The question of a condition, or undefined for a condition that names none, such as a formula. A column has the name of its table before it.
-function questionOf({ parameters }: RuleCondition): string | undefined {
-  const named = (form: RegExp) => parameters.flatMap(({ name, value }) => (form.test(name ?? "") && value !== null && value.trim() !== "" ? [value] : []));
-  const questions = named(/^QuestionName\d*$/i);
-  return questions.length === 0 ? undefined : [questions.join(" and "), ...named(/^ColumnName$/i)].join("_");
+// The condition types that compare the answer to a question that they name. Other types name a question too, but compare a count of rows, a
+// number of years, or a column that has only an index.
+const COMPARES_ANSWER: ReadonlySet<string | null> = new Set(["Get Answer", "Get Multipage Child (by name)", "Get Table Column (by name)"]);
+
+// The question whose answer a condition compares, or undefined. A column has the name of its table before it.
+function questionOf(condition: RuleCondition): string | undefined {
+  // No subject: a name is missing, or the condition has a parameter that Assist cannot read.
+  if (!COMPARES_ANSWER.has(condition.conditionTypeName) || conditionSubject(condition, new Map()) === null) return undefined;
+  const valuesOf = (wanted: string) => condition.parameters.flatMap(({ name, value }) => (name === wanted && value !== null && value.trim() !== "" ? [value] : [])).slice(0, 1);
+  return [...valuesOf("QuestionName"), ...valuesOf("ColumnName")].join("_");
 }
+
+const HELD_BACK = Symbol("held back");
 
 const mostFirst = <Item extends { ids: ReadonlySet<number> }>(items: Iterable<Item>): Item[] => [...items].sort((a, b) => b.ids.size - a.ids.size);
 
 // The questions and the values that the rules of a group test, for the rules that are on. ids has the rules, so a rule counts one time.
 function testsOf(group: readonly Rule[], choices: SchemeRules["choiceQuestions"]) {
   type Value = { text: string; isShown: boolean; ids: Set<number> };
-  const questions = new Map<string, { question: string; ids: Set<number>; values: Map<string, Value> }>();
+  const questions = new Map<string, { question: string; ids: Set<number>; values: Map<string | symbol, Value> }>();
   const others = new Set<number>();
   for (const { rule, withheld } of group.filter(({ enabled }) => enabled).map((item) => safeRule(item, choices))) {
     for (const condition of rule.conditions) {
@@ -111,10 +123,13 @@ function testsOf(group: readonly Rule[], choices: SchemeRules["choiceQuestions"]
       const name = operator.known ? operator.name : operator.text;
       const value = testValue === null || testValue.trim() === "" ? "(empty)" : testValue;
       const text = name === "Equal_To" ? value : `${name} ${value}`;
-      const entry = questions.get(question) ?? { question, ids: new Set(), values: new Map<string, Value>() };
-      const found = entry.values.get(text) ?? { text, isShown: value.length <= TESTS_MOST.value && !withheld.has(condition), ids: new Set() };
+      const entry = questions.get(question) ?? { question, ids: new Set(), values: new Map<string | symbol, Value>() };
+      // A value that code held back is empty here. So it has its own key, which no text of a record can have.
+      const isHeld = withheld.has(condition);
+      const key = isHeld ? HELD_BACK : text;
+      const found = entry.values.get(key) ?? { text, isShown: value.length <= TESTS_MOST.value && !isHeld, ids: new Set() };
       questions.set(question, entry);
-      entry.values.set(text, found);
+      entry.values.set(key, found);
       entry.ids.add(rule.ruleId);
       found.ids.add(rule.ruleId);
     }
@@ -223,9 +238,9 @@ export const ANY_INSURER_NOTE = 'A rule for "Any insurer" also runs for each nam
 // The reading RULES_THAT_APPLY in rules/readings.ts.
 const RECORD_TYPE_NOTE = "A rule with the record type All runs for each record type, also for a renewal and an adjustment. The status Quotation is a stage of a case of each record type, and does not mean new business only.";
 // How to read the counts of the rules.
-export const COUNTS_NOTE = `${RECORD_TYPE_NOTE} rulesWithAction has the rules with each action. A rule that is off does not run, so use on for what happens to a case. includedEndorsements has the different endorsements that these rules include, on or off, with the first and the last code.`;
+export const COUNTS_NOTE = `${RECORD_TYPE_NOTE} rulesWithAction has the rules with each action, and recordType those of each record type. status also counts the rules that are off. A rule that is off does not run, so use on for what happens to a case. includedEndorsements has the different endorsements that these rules include, on or off, with the first and the last code.`;
 
-const TESTS_NOTE = "tests has the questions in the conditions of the own rules of the insurer that are on. values has each tested value with the count of these rules, and an operator only when it is not Equal_To. questionsNotShown and valuesNotShown count what is left out, and testsNotShown is true for an insurer with no list. otherConditions counts the rules with a condition that names no question. Make no other count from these. Say that two insurers have the same rules only after compare_insurers.";
+const TESTS_NOTE = "tests has the questions in the conditions of the own rules of the insurer that are on. values has each tested value with the count of these rules, and an operator only when it is not Equal_To. questionsNotShown and valuesNotShown count what is left out, and testsNotShown is true for an insurer with no list. otherConditions counts the rules with a condition that compares no answer by its name, such as a formula or a count of rows. Make no other count from these. Say that two insurers have the same rules only after compare_insurers.";
 
 const INDEX_NOTE = [
   "counts is about each rule of the scheme, also the rules that are not on this page. Code counted them. Give a number or a range only from counts, and do not count the list yourself. For the number of rules with a condition, call search_scheme with the text of the condition: code counts them. counts.insurers also has each insurer of the scheme with no rule of its own. Name such an insurer when you describe the insurers.",
