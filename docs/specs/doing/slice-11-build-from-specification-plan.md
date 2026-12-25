@@ -940,7 +940,7 @@ Nic asked for this on 2026-12-24, so that no old choice holds Assist back. Each 
 | `tools` with `strict: true` is not in use | [Model Results](../../model-results.md) | Does it finish when it streams? |
 | One call for each section of a specification | `src/domain/build/` | It stays, for the check of each section and for parallel work. Measure sections at the same time, for a shorter build. |
 
-**Open point: split the work after a reply that reached the output limit.** The browser sends the same request one more time, and a second reply can reach the limit again. Then the part or the unit stays open, and the page says so. A split sends the two halves instead, with whole pages for a unit. It is a task of its own, after the measures, and only if `repliesAtLimit` in a summary is above 0. Its size:
+**Open point: split the work after a reply that reached the output limit.** The browser sends the same request one more time. The second reply can reach the limit again. Then the part or the unit stays open, and the page says so. A split sends the two halves instead, with whole pages for a unit. It is a task of its own, after the measures, and only if `repliesAtLimit` in a summary is above 0. Its size:
 
 - About 5 lines in `model.ts` and 3 in `act.ts`, so that the browser knows that the reply reached the limit.
 - About 40 lines for the search for personal data.
