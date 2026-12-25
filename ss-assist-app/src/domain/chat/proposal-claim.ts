@@ -46,9 +46,14 @@ export const OPENERS: readonly string[] = CHAT_TOOLS.filter((tool) => tool.class
 const GAP = String.raw`(?:(?!(?:with|on|for|in|of|to|by|about|from|and|or)\b)[\w'\u2019-]+ ){0,5}`;
 const OPENED_VIEW = new RegExp(String.raw`\bI(?:['\u2019]ve| have)?(?: just| now| already)? opened (?:up )?(?:${GAP}(?:form|view|panel|comparison|test|list|search|warnings|rules?|scheme)\b|(?:the )?case \d+)`, "i");
 
-// messages is the conversation, with the calls of this turn. In doubt, it gives no sign: a call of any tool that opens something makes it true.
+// The page makes a call itself for its statement on the open scheme and for a correction (useChat.ts).
+const isOfPage = (id: string): boolean => /^(?:page|claim)-/.test(id);
+
+// messages is the conversation, with the calls of this turn. In doubt, it gives no sign. A call of a tool that opens something makes the claim true, also
+// in an earlier turn. After any call since the last message of the person, "I opened the rules" can mean "I read the rules".
 export function claimsOpened(text: string, messages: readonly ChatTurnMessage[]): boolean {
-  if (messages.some((message) => message.role === "assistant" && message.calls?.some(({ name }) => OPENERS.includes(name)))) return false;
+  const asked = messages.map(({ role }) => role).lastIndexOf("user");
+  if (messages.some((message, at) => message.role === "assistant" && message.calls?.some(({ id, name }) => OPENERS.includes(name) || (at > asked && !isOfPage(id))))) return false;
   return (text.match(CLAUSE) ?? []).some((clause) => {
     const claim = clause.endsWith("?") ? null : OPENED_VIEW.exec(clause);
     if (claim === null) return false;
@@ -62,7 +67,7 @@ export function nothingOpenedResult({ environment }: Pick<ChatState, "environmen
   return sourceText({
     source: "the page of Assist",
     environment,
-    note: `Your reply says that you opened a form or a view. Nothing opened, because you called no tool that opens something. If the person asked for it, call the tool now. These tools open something: ${OPENERS.join(", ")}. If not, tell the person that nothing opened. Do not repeat your reply.`,
+    note: `Your reply says that you opened a form or a view. Nothing opened, because you called no tool that opens something. If the person asked for it, call the tool now. These tools open something: ${OPENERS.filter((name) => name !== "make_answer_sets").join(", ")}. If not, tell the person that nothing opened. Do not repeat your reply.`,
     data: { opened: null },
   });
 }
