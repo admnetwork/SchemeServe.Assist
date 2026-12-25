@@ -679,9 +679,11 @@ The reviewer did not attack the before value of a proposal, or the scheme edit m
 
 **Built (2026-12-25):** the tools `read_session_log` and `read_help`. The rules are in the spec, "Rules of the self-knowledge". The help is in `src/domain/chat/help.ts`. `src/ui/chat/help.test.ts` checks each view and each quoted name against the code of the page.
 
+**Changed (2026-12-25):** the chat said that Assist can add an insurer to a scheme. The page always blocks such a proposal. The switch in `src/domain/change/add-insurer-available.ts` now sets the page and each text of the chat.
+
 **Verification:**
 - [x] The tool tests pass.
-- [ ] The agent adds cases to E7 and runs only those cases. The cases exist: `assist-what-happened`, `assist-no-fault`, `assist-publish`, and `assist-delete-case`. No run on the real model yet.
+- [ ] The agent adds cases to E7 and runs only those cases. The cases are `assist-what-happened`, `assist-no-fault`, `assist-publish`, `assist-delete-case`, and `cannot-add-insurer`. No run on the real model yet.
 - [ ] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 21, Task 20
