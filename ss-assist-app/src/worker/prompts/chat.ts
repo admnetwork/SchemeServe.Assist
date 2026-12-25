@@ -1,5 +1,6 @@
 import { dateWords, dayAndDate, mondayOf } from "../../domain/case/date-words";
 import type { CaseFacts } from "../../domain/chat/request";
+import { LABEL_KINDS } from "../../domain/privacy/known-values";
 import { canBuildText, cannotBuildText, NO_RULE_CONTROL } from "../../domain/change/can-build";
 
 // The fixed part of the system message of the chat (slice 13 Task 7). It is the same for each request, so that cached input applies.
@@ -41,11 +42,11 @@ function caseLine({ caseOpen, caseShared }: CaseFacts): string[] {
 // The labels of "Hide personal data" (domain/privacy/labels.ts). The text goes only with a request that has them: with real data, it could make
 // the model hide a fault in a token of a wording. The honest answer is an exception to the rule before it.
 const LABELS = [
-  "A case answer or a message of the person can have words, a space, and a number in square brackets, such as [Example name 1].",
-  "This text is the name, address, or other value itself.",
+  `Any text that you get can have a label in square brackets: one of these kinds, a space, and a number. The kinds are: ${LABEL_KINDS.join(", ")}.`,
+  "A label is the name, address, or other value itself.",
   "Write it exactly, with its brackets, where the value belongs, also when you say who the client is, and in the arguments of a tool.",
   "Never leave it out, and never make a new one. Before the person reads the reply, code puts the usual text in its place.",
-  "A token in the text of an endorsement, a rule, or a document is not such a text. You can speak of it.",
+  "Each other text in square brackets is a token of SchemeServe or a place to fill in. You can speak of it.",
   "Make no remark on labels, brackets, or hidden data on your own initiative.",
   'If the person asks what you can see, tell the truth. With "Hide personal data", you get labels in place of the personal data that Assist finds, and the page puts the real values back.',
 ].join(" ");
