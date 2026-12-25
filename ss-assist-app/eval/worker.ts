@@ -541,9 +541,17 @@ const routes = {
     }
     const actTask = Object.hasOwn(ACT_PATHS, url.pathname) ? ACT_PATHS[url.pathname] : undefined;
     if (actTask !== undefined) {
-      const body: unknown = await request.clone().json().catch(() => null);
+      const raw = await request.text();
+      let body: unknown = null;
+      try {
+        body = JSON.parse(raw);
+      } catch {
+        // The check below refuses it.
+      }
       if ((body as { task?: unknown } | null)?.task !== actTask) return json({ error: "bad_request", message: `The task must be ${actTask}.` }, 400);
-      const reply = await act(request, { ...env, DEPLOYMENT_ENV: "dev" }, "local", workersAiModel(env, Date.now, observer), workersAiDecider(env));
+      // A new request with the same text: Workers locks the body of a request after a clone.
+      const whole = new Request(request.url, { method: request.method, headers: request.headers, ...(request.method === "POST" ? { body: raw } : {}) });
+      const reply = await act(whole, { ...env, DEPLOYMENT_ENV: "dev" }, "local", workersAiModel(env, Date.now, observer), workersAiDecider(env));
       return json(reply.body, reply.status);
     }
     if (url.pathname === "/chat-probe") {
