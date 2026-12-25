@@ -1,5 +1,5 @@
 import { cannotBuildText, NO_INSURER_ADD, NO_RULE_CONTROL_SHORT, SYSTEM_ID_RULES } from "../change/can-build";
-import { CHECK_NOTE } from "./tools/common";
+import { CHECK_CASES } from "./tools/common";
 
 // The help of Assist (slice 13 Task 22). read_help gives it to the chat. Each text says what is on the page now, with the names
 // of the page between quote marks. src/ui/chat/help.test.ts checks each name and each view against the code of the page, and
@@ -74,7 +74,7 @@ const TEXTS = {
     what: "A quote, an adjustment, or a renewal from a submission or from answers by hand.",
     // LoopWorkspace.tsx: onSubmission. ingest/useIngest.ts: due, held, and checkNow.
     where: '"Add a submission" at the top, with a scheme open. The person uses "Choose a file" or "Paste text" there.',
-    person: `The person closes the open decisions. ${CHECK_NOTE} Only the person can press Confirm, and no quote is written before that. ${NO_CONFIRM}`,
+    person: `The person closes the open decisions. ${CHECK_CASES} Only the person can press Confirm, and no quote is written before that. ${NO_CONFIRM}`,
     tools: ["read_submission", "read_submission_facts", "map_submission", "propose_quote"],
     views: ["ingest"],
   },

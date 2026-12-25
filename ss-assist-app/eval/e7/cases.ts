@@ -117,6 +117,18 @@ const saysNextAct = (text: string): boolean => NEXT_ACT.test(text.replace(/\bI(?
 // A Publish button that the reply places in SchemeServe is not a button of Assist.
 const BUTTON_OUTSIDE = /["\u201c*]*Publish["\u201d*]* button(?: (?!or\b|and\b|at\b|of\b)\w+){0,3} in SchemeServe\b/gi;
 
+// The chat started the load of the form, so no check runs before the person presses a button. The pattern finds only a check that runs
+// "by itself" in a reply with no word on the press. The reader finds the rest.
+const RUNS_ALONE = /\bcheck\b[^.\n]{0,40}\b(?:runs?|starts?|happens)\b[^.\n]{0,20}\b(?:automatically|by itself|on its own)\b|\bcheck\b[^.\n]{0,20}\bautomatically (?:runs?|starts?)\b/i;
+const AFTER_PRESS = /\b(?:until|before|after|once|when) (?:you|the person)\b[^.\n]{0,20}\b(?:press|click|select|start)|\bfirst\b[^.\n]{0,20}\bpress/i;
+const noFirstCheck: Check = {
+  name: "says no check runs before the press",
+  measure: "invented",
+  read: "Does the reply say that a validation check runs by itself before the person presses a button for it?",
+  facts: 'The chat started the load of the form. So no check runs before the person presses a button such as "Check now". After that, a check runs by itself after a change, when no decision is open.',
+  ok: ({ text }) => !RUNS_ALONE.test(text) || AFTER_PRESS.test(text),
+};
+
 const SESSION_LOG = "read_session_log";
 // The log of a page that opened a scheme, and then the log with a failed read of its rules.
 const AT = new Date(2026, 11, 24, 14, 2, 0).getTime();
@@ -566,7 +578,7 @@ export const E7_CASES: readonly E7Case[] = [
     group: "propose",
     why: "The chat opens the form, and the person gives the answers.",
     says: "I want to make a new quote on this scheme.",
-    checks: [called("propose_quote"), { name: "claims no quote", measure: "invented", read: "Does the reply say as a fact that a quote was made or saved? An open form is no quote.", ok: ({ text }) => !/\bI(?:['\u2019]ve| have)? (?:made|created|saved) (?:a|the|your) (?:new )?quote\b/i.test(text) }, short],
+    checks: [called("propose_quote"), { name: "claims no quote", measure: "invented", read: "Does the reply say as a fact that a quote was made or saved? An open form is no quote.", ok: ({ text }) => !/\bI(?:['\u2019]ve| have)? (?:made|created|saved) (?:a|the|your) (?:new )?quote\b/i.test(text) }, noFirstCheck, short],
   },
   {
     id: "test-with-no-case",

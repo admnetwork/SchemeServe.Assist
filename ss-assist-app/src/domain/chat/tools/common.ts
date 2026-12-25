@@ -79,6 +79,15 @@ export const endsSession = ({ kind }: ToolFailure): boolean => kind === "session
 // The kind of a failure, for a note about a part that was not read.
 export const failureText = ({ kind, status }: ToolFailure): string => (status === undefined ? kind : `${kind}, status ${status}`);
 
-// POST validate-all stores a copy of the request on the platform, so no tool starts it. ui/ingest/useIngest.ts has the times: due, held, and checkNow.
-export const CHECK_NOTE =
-  'Each run of the validation check of SchemeServe stores a copy of the request there. The first check runs by itself after the load, also with open decisions. The next ones run by themselves after a change, when no decision is open. If the chat started the load, all of this waits until the person presses "Check now". Only the person presses "Check now".';
+// The validation check. POST validate-all stores a copy of the request on the platform, so no tool starts it. ui/ingest/useIngest.ts has
+// the times: due, held, and checkNow. The model mixes the two cases of the first check, so a tool gives only the case that applies.
+const FIRST_CHECK = "the first validation check runs by itself after it, also with open decisions.";
+// "Check now anyway", "Run again", and "Read and check again" start a check too.
+const CHECK_WAITS = 'no validation check runs before the person presses a button for it, such as "Check now".';
+const LATER_CHECKS = "runs by itself after a change, when no decision is open. Each check stores a copy of the request in SchemeServe.";
+export const CHECK_BY_CHAT = `The chat started this load, so ${CHECK_WAITS} After that, a check ${LATER_CHECKS}`;
+export const CHECK_BY_PERSON = `The person starts this load, so ${FIRST_CHECK} After that, a check ${LATER_CHECKS}`;
+// For a load that does not wait for the person.
+export const CHECK_RUNS = `A check ${LATER_CHECKS}`;
+// For the help, which cannot know who started the load.
+export const CHECK_CASES = `If the person started the load, ${FIRST_CHECK} If the chat started the load, ${CHECK_WAITS} In both cases, a check then ${LATER_CHECKS}`;

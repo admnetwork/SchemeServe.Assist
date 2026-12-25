@@ -73,10 +73,10 @@ const isFault = (line: LogLine): boolean => isError(line) && line.action !== "us
 // A failed read, or a tool that failed. No tool of the chat writes.
 const isRead = ({ action }: LogLine): boolean => action === "read" || action === "tool";
 
-// The cause and what the person can do. Code decides it from the line. afterWrite: an earlier line of the log is a write that went out.
+// The cause and what the person can do. Code decides it from the line. before: what the log knows of a write before this line.
 // Without the sentence on the record, "try again" after a write can lead to a second write.
-function nextText(line: LogLine, afterWrite: boolean): string {
-  return `${causeText(line)}${afterWrite && isRead(line) && isFault(line) ? ` A write ran before this. ${READ_RECORD}` : ""}`;
+function nextText(line: LogLine, before: "ran" | "can have run" | undefined): string {
+  return `${causeText(line)}${before !== undefined && isRead(line) && isFault(line) ? ` A write ${before} before this. ${READ_RECORD}` : ""}`;
 }
 
 function causeText(line: LogLine): string {
@@ -153,7 +153,7 @@ export const readSessionLog: ChatTool<Record<string, never>> = {
     const firstWrite = lines.findIndex(isSentWrite);
     const shown = lines.map((line, n): Shown => {
       const isLast = line.call === undefined || lastOfCall.get(line.call) === n;
-      return { isFault: isLast && isFault(line), isWrite: isSentWrite(line), text: lineText(line, isLast && isError(line) ? nextText(line, firstWrite >= 0 && firstWrite < n) : undefined) };
+      return { isFault: isLast && isFault(line), isWrite: isSentWrite(line), text: lineText(line, isLast && isError(line) ? nextText(line, firstWrite >= 0 && firstWrite < n ? "ran" : dropped > 0 ? "can have run" : undefined) : undefined) };
     });
     const last = shown.slice(-LINES);
     const before = shown.slice(0, -LINES);
