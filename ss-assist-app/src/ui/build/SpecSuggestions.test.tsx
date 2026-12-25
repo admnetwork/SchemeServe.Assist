@@ -280,11 +280,17 @@ it("says that notes and dropped items alone are from before the last change", as
 it("names the number of open suggestions in the status", async () => {
   await build(() => sectionReply(SUGGESTED));
   await finished();
-  expect(status()).toContain(SUGGEST_TEXT.count(2));
+  expect(status()).toContain("Nothing blocks the import. You can accept 2 suggested questions.");
+  // Suggestions alone are no problem, so the status is not red.
+  expect(document.querySelector(".spec-status")!.className).toContain("banner--all-done");
+  expect(screen.queryByRole("button", { name: SPEC_BUILD_TEXT.toProblem(1) })).toBeNull();
+  fireEvent.click(button(SPEC_BUILD_TEXT.toSuggestions));
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: SUGGEST_TEXT.title }));
   fireEvent.click(accept(AGE.question));
-  expect(status()).toContain(SUGGEST_TEXT.count(1));
+  expect(status()).toContain("You can accept 1 suggested question.");
   fireEvent.click(accept(CRIME.question));
-  expect(status()).not.toMatch(/suggests/);
+  expect(status()).not.toMatch(/suggested/);
+  expect(screen.queryByRole("button", { name: SPEC_BUILD_TEXT.toSuggestions })).toBeNull();
 });
 
 it("gives no new try when the specification is too large for the call", async () => {

@@ -229,4 +229,22 @@ describe("the working line with a progress", () => {
       "2 calls gave no sign for some time.",
     ]);
   });
+
+  it.each([
+    [undefined, "You can wait."],
+    ["only", "You can wait, or press Stop."],
+    ["keeps", "You can wait, or press Stop. Stop keeps the parts that are complete."],
+  ] as const)("says after a silence what the person can do, with stop %s", (stop, words) => {
+    const progress = createModelProgress();
+    render(<WorkingLine text="Assist works." progress={progress} stop={stop} />);
+    const call = progress.begin();
+    call.sign("thinking");
+    act(() => passWithLines(SILENT_MS + SETTLE_MS, call));
+    expect(status()).toBe(`Assist works. ${PHASE_TEXT.silent} ${words}`);
+    act(() => pass(SILENT_MS));
+    expect(status()).toBe(`Assist works. ${PHASE_TEXT["no-server"]} ${words}`);
+    call.sign("writing");
+    settle();
+    expect(status()).toBe(`Assist works. ${PHASE_TEXT.writing}`);
+  });
 });
