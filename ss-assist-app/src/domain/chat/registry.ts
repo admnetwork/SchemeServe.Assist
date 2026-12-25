@@ -1,5 +1,6 @@
 import type { AnyChatTool, ChatPorts, ChatState, JsonSchema, ToolCall, ToolResult } from "./tool";
 import { sourcesOf, START_SHARES, type SourceName } from "./sources";
+import { readHelpOf, readSessionLog } from "./tools/assist";
 import { readCase, readCaseAnswers } from "./tools/case";
 import { readChecks } from "./tools/checks";
 import { readEndorsements, readLookups, readRatings } from "./tools/library";
@@ -29,6 +30,8 @@ export const CHAT_TOOLS: readonly AnyChatTool[] = Object.freeze([
   ...[reportProblem, giveFeedback],
   ...[proposeStatus],
   ...[mapSubmission, proposeQuote],
+  // The help names the tools of this list, so it reads the list at the time of a call.
+  ...[readSessionLog, readHelpOf(() => CHAT_TOOLS)],
 ]);
 
 // The form that GLM 5.3 takes in tools[]. See src/worker/model.ts.

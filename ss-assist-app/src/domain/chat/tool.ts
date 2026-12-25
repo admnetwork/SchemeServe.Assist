@@ -16,6 +16,7 @@ import type { ListSchemeCasesRequest } from "../case/case-request";
 import type { TargetStatus } from "../case/statuses";
 import type { CaseAnswer, CaseRecord } from "../rule-test/case";
 import type { InsurerNames } from "../rules/insurer-label";
+import type { SessionLogView } from "../session-log/log";
 import type { ReportWords } from "../session-log/report";
 import type { RuleProblem } from "../rules/parse";
 import type { RulesViewState } from "../rules/filter";
@@ -208,7 +209,8 @@ export type SchemeProposed = Readonly<{ proposal: number; n: number; changes: re
 // plainText gives the text of an HTML text. The browser gives it, because this folder has no DOM.
 // work is for a tool that takes some time: a clock, a pause that gives the control back to the page, and stopped, which is
 // true when nobody needs the result. today is the local date as yyyy-MM-dd.
-export type ChatPorts = Readonly<{ reads: ChatReads; views: ChatViews; plainText: (html: string) => string; work: Readonly<OutcomeControl & { today(): string }> }>;
+// log gives the session log of the page at this moment. It holds no text of a person or a record (domain/session-log/log.ts).
+export type ChatPorts = Readonly<{ reads: ChatReads; views: ChatViews; plainText: (html: string) => string; work: Readonly<OutcomeControl & { today(): string }>; log: () => SessionLogView }>;
 
 // The open case, as the page has it in memory (useOpenCase). A part that Assist did not read is null, and notRead says why.
 // unnamed is the count of the answers that SchemeServe sent with no question name. Assist did not read them.
@@ -295,8 +297,8 @@ export type ChatTool<Args> = {
   readonly name: string;
   readonly class: "read" | "view" | "work" | "propose" | "generate";
   // The tool runs only while the person shares this source, and each one of alsoNeeds. runCall checks it. The result goes out
-  // of the history when one of them goes off.
-  readonly source: SourceName;
+  // of the history when one of them goes off. A tool that gives only fixed texts and fixed fields of code has no source.
+  readonly source?: SourceName;
   readonly alsoNeeds?: readonly SourceName[];
   // What the model must offer to the person first when the source is off: the way to do it in the page.
   readonly byHand?: string;

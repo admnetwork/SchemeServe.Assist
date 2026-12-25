@@ -57,8 +57,8 @@ export function forSubjects(state: SourceState, subjects: Subjects, byTool = fal
 // hide all of its personal data.
 export type Stamp = Readonly<{ shares: Readonly<Partial<Record<SourceName, number>>>; canHide: boolean }>;
 
-// Each source that a tool needs. Its first source comes first.
-export const sourcesOf = ({ source, alsoNeeds = [] }: Readonly<{ source: SourceName; alsoNeeds?: readonly SourceName[] }>): readonly SourceName[] => [source, ...alsoNeeds];
+// Each source that a tool needs. Its first source comes first. A tool about Assist itself has none.
+export const sourcesOf = ({ source, alsoNeeds = [] }: Readonly<{ source?: SourceName; alsoNeeds?: readonly SourceName[] }>): readonly SourceName[] => (source === undefined ? alsoNeeds : [source, ...alsoNeeds]);
 
 // True when the person still shares each source of a result, with no change since the tool ran.
 const stillShared = ({ shares }: Stamp, now: Shares): boolean => SOURCE_NAMES.every((name) => shares[name] === undefined || shares[name] === now[name]);

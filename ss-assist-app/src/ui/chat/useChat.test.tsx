@@ -190,7 +190,7 @@ describe("a conversation about a scheme", () => {
     const result = messagesOf(chatCalls(api)[3]).at(-1);
     expect(result).toMatchObject({ role: "tool" });
     expect(result?.content).toMatch(/read, sent, GET \/schemes, status 500, \d+ ms, error http\. Next: SchemeServe had a fault\. The person can try again\./);
-    expect(result?.content).toMatch(/tool, find_scheme, status 500, error http\. Next: SchemeServe had a fault\./);
+    expect(result?.content).toMatch(/tool, find_scheme, status 500, \d+ ms, error http\. Next: SchemeServe had a fault\./);
     expect(result?.content).not.toContain("Made-up server text");
     expectGoodRequests(api);
   });

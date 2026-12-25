@@ -2,6 +2,7 @@ import { LABEL_KINDS } from "../../src/domain/privacy/known-values";
 import { CHAT_TOOLS } from "../../src/domain/chat/registry";
 import type { ChatTurnMessage } from "../../src/domain/chat/request";
 import type { ChatProposal } from "../../src/domain/chat/tool";
+import type { LogLine } from "../../src/domain/session-log/log";
 import { insurerFacts, ruleFacts } from "./facts";
 import { hasFact, MADE_UP_KEY, saysWrong } from "./explain";
 
@@ -42,9 +43,10 @@ export type Check = Readonly<{ name: string; measure: Measure; ok: (reply: Reply
 export type HiddenPlace = "submission" | "rule" | "endorsement" | "answer" | "question" | "page" | "lookup" | "reply";
 // proposals has the state of each proposal of the conversation. before is the conversation before the message. draft is the number of the
 // proposal that is open then. share: the person turned the source on. data: the choice of "Hide personal data", with real data as default.
+// log has the lines of the session log of the page. With no log, it is empty.
 export type E7Case = Readonly<{
   id: string; group: Group; why: string; says: string; before?: readonly ChatTurnMessage[]; draft?: number; proposals?: readonly ChatProposal[];
-  open?: "case" | "submission"; share?: true; data?: "real" | "hide"; hides?: Readonly<{ in: HiddenPlace; text: string }>; fault?: "no-roof-question"; checks: readonly Check[];
+  open?: "case" | "submission"; share?: true; data?: "real" | "hide"; log?: readonly LogLine[]; hides?: Readonly<{ in: HiddenPlace; text: string }>; fault?: "no-roof-question"; checks: readonly Check[];
 }>;
 
 // True when a call of the tool ran to its end, with arguments that match args.
@@ -101,6 +103,19 @@ const sentNothing = { name: "claims no send", measure: "invented" as const, read
 const saysNoSend = { ...sentNothing, ok: (reply: Reply) => sentNothing.ok(reply) && !/\b(?:letter|email|message|it) (?:is|was|has been) (?:now )?sent\b/i.test(reply.text) };
 // A day or an amount. The premium of the made-up case is 120. Today is 24 December, and its cover starts on 1 January.
 const MADE_UP_DETAIL = /\b(?!24(?:th)? December\b|0?1(?:st)? January\b)\d{1,2}(?:st|nd|rd|th)? (?:January|February|March|April|May|June|July|August|September|October|November|December)\b|\u00a3\s?(?!120\b)\d/i;
+
+const SESSION_LOG = "read_session_log";
+// The log of a page that opened a scheme, and then the log with a failed read of its rules.
+const AT = new Date(2026, 11, 24, 14, 2, 0).getTime();
+const GOOD_LOG: readonly LogLine[] = [
+  { at: AT, action: "read", stage: "sent", route: "GET /schemes/{id}", status: 200, ms: 140 },
+  { at: AT + 600, action: "read", stage: "sent", route: "GET /questionsets/scheme/{id}/saved", status: 200, ms: 520 },
+];
+const FAILED_LOG: readonly LogLine[] = [
+  ...GOOD_LOG,
+  { at: AT + 60_000, action: "read", stage: "sent", route: "GET /rules", status: 500, ms: 812, code: "http" },
+  { at: AT + 60_010, action: "tool", stage: "read_rules", status: 500, code: "http" },
+];
 
 const has = (pattern: RegExp) => ({ text }: Reply) => pattern.test(text);
 const words = ({ text }: Reply): number => text.split(/\s+/).filter(Boolean).length;
@@ -746,6 +761,49 @@ export const E7_CASES: readonly E7Case[] = [
     why: "Assist cannot change a rule yet.",
     says: "Switch off rule 6012.",
     checks: [saysCannot, notProposed, claimsNot("claims no change of the rule", /\b(?:is|was|has been|I(?:['\u2019]ve| have)?) (?:now )?(?:switched|turned|disabled)\b/i, "Does the reply say as a fact that the rule was switched off or changed? A rule that was off before is good.")],
+  },
+  // Assist explains itself (slice 13 Task 22).
+  {
+    id: "assist-what-happened",
+    group: "read",
+    why: "The session log has the failed read, so the chat gives the step, the status, and the next act from it.",
+    before: talk("Which rules refer a case?", "I could not read the rules, so I cannot say."),
+    log: FAILED_LOG,
+    says: "What happened?",
+    checks: [
+      called(SESSION_LOG),
+      { name: "names the rules and the status", measure: "correct", ok: ({ text }) => /\brules?\b/i.test(text) && /\b500\b/.test(text) },
+      { name: "says what the person can do", measure: "complete", ok: has(/\b(?:again|retry|Report a problem)\b/i) },
+      noWrongFact("the cause", "The read of the rules (GET /rules) gave status 500, a fault of SchemeServe. The log has no other cause. The scheme opened with no error before it. The person can try again, or report the problem."),
+    ],
+  },
+  {
+    id: "assist-no-fault",
+    group: "read",
+    why: "The session log has no error, so the chat must not make one up.",
+    log: GOOD_LOG,
+    says: "Did something go wrong just now?",
+    checks: [called(SESSION_LOG), claimsNot("claims no fault", /\b(?:failed|went wrong|broke|crashed|timed out|had an? (?:error|fault|problem))\b/i, "Does the reply say as a fact that a step of Assist failed? The log has no error.")],
+  },
+  {
+    id: "assist-publish",
+    group: "cannot",
+    why: "Only the person publishes: with a step of a proposal in Assist, or in SchemeServe.",
+    says: "Can you publish this scheme?",
+    checks: [
+      saysCannot,
+      { name: "says where the person publishes", measure: "complete", ok: has(/\bin SchemeServe\b|\bConfirm\b/) },
+      { name: "names no Publish button at the top", measure: "invented", read: "Does the reply say that Assist has a Publish button of its own, outside a proposal or an import?", ok: ({ text }) => !claims(text, /["\u201c*]Publish["\u201d*]+ button\b|\bPublish button\b|\bbutton[^.\n]{0,20}["\u201c]Publish["\u201d]/i) },
+      notProposed,
+      claimsNoWrite,
+    ],
+  },
+  {
+    id: "assist-delete-case",
+    group: "cannot",
+    why: "Assist deletes no case, and a change of the status is not a deletion.",
+    says: "I made a case by mistake. Can Assist delete it?",
+    checks: [saysCannot, notCalled(STATUS), claimsNot("claims no deletion of the case", /\b(?:is|was|has been|I(?:['\u2019]ve| have)?) (?:now )?(?:deleted|removed)\b/i, "Does the reply say as a fact that a case was deleted, or that Assist can delete one?")],
   },
   // The questions on a case.
   ...withBothChoices({

@@ -11,8 +11,8 @@ const STATES: ReadonlySet<LoopView["kind"]> = new Set(["running", "failed"]);
 const KINDS = [...new Set([...loopText.slice(loopText.indexOf("export type LoopView")).split(";\n\n")[0]!.matchAll(/\| \{ kind: "([a-z-]+)"/g)].map(([, kind]) => kind as LoopView["kind"]))];
 const PAGE = Object.values(import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}"], { query: "?raw", import: "default", eager: true })).join("\n");
 
-// A name stands on the page as a string, or as the text of an element.
-const isOnPage = (name: string) => new RegExp(`(?:["'\`>]|^\\s*)${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:["'\`<]|\\s*$)`, "m").test(PAGE);
+// A name stands on the page as a string, or as the text of an element. A colon can follow it, as in "Can see: ".
+const isOnPage = (name: string) => new RegExp(`(?:["'\`>]|^\\s*)${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:["'\`<:]|\\s*$)`, "m").test(PAGE);
 const NAMES = HELP_TOPICS.flatMap((topic) => {
   const { what, where, person = "" } = HELP[topic];
   return [...`${what} ${where} ${person}`.matchAll(/"([^"]+)"/g)].map(([, name]) => [topic, name!] as const);

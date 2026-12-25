@@ -6,6 +6,7 @@ import { getRating, listRatings } from "../../client/ratings";
 import { chatReads, readClientOf, readOnlyApi } from "../../client/read-client";
 import { listSchemeRiskGroups } from "../../client/risk-groups";
 import type { Session } from "../../client/session";
+import { sessionLog } from "../../client/session-log";
 import { writeCount } from "../../client/write-count";
 import type { ChatPorts, ChatReads, ChatState, ChatViews, ReadResult, SchemeRules } from "../../domain/chat/tool";
 import { plainText } from "../plain-text";
@@ -88,6 +89,6 @@ export function pageReads(options: ReadOptions): ChatReads {
 }
 
 export function chatPorts(options: Options): ChatPorts {
-  const { views, isCurrent } = options;
-  return { views, plainText, work: { ...pageWork, stopped: () => !isCurrent() }, reads: pageReads(options) };
+  const { views, session, isCurrent } = options;
+  return { views, log: () => sessionLog(session), plainText, work: { ...pageWork, stopped: () => !isCurrent() }, reads: pageReads(options) };
 }

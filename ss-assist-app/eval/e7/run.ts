@@ -150,7 +150,7 @@ export async function runTurn({ messages, state, ports, mode, base, today = TODA
 export type RunOptions = Pick<ChatTurn, "request" | "effort" | "now" | "ready">;
 
 export async function runCase(item: E7Case, mode: ChatMode, run: number, base: string, options: RunOptions = {}): Promise<E7Result> {
-  const { id, says, before = [], draft, proposals, open, share, data = "real", hides, fault } = item;
+  const { id, says, before = [], draft, proposals, open, share, data = "real", hides, fault, log = [] } = item;
   const messages: ChatTurnMessage[] = [...before, ...openSchemeMessages({ ...STATE, proposals }, "page-0", false), { role: "user", content: says }];
   const world: World = { ...(hides === undefined || hides.in === "reply" ? {} : { [hides.in]: hides.text }), ...(fault === undefined ? {} : { noRoof: true }) };
   const openCase = open !== "case" ? undefined : share ? sharedCase(world) : OPEN_CASE;
@@ -177,7 +177,7 @@ export async function runCase(item: E7Case, mode: ChatMode, run: number, base: s
     words.push(...sent);
     answered = question;
   };
-  const { text, tools, modelCalls, error, calls = [], proposals: opened = [], readCase = false, firstWordsMs = null, totalMs = 0 } = await runTurn({ messages, state: page, ports: ports(onWords, world, withCase, Math.max(0, ...(proposals ?? []).map(({ number }) => number))), mode, base, labels, request: checked, ...rest });
+  const { text, tools, modelCalls, error, calls = [], proposals: opened = [], readCase = false, firstWordsMs = null, totalMs = 0 } = await runTurn({ messages, state: page, ports: { ...ports(onWords, world, withCase, Math.max(0, ...(proposals ?? []).map(({ number }) => number))), log: () => ({ lines: log, dropped: 0 }) }, mode, base, labels, request: checked, ...rest });
   const sawHidden = hides !== undefined && messages.some(({ role, content }) => role !== "user" && content.includes(hides.text));
   const line: E7Line = { id, run, mode, input: inputOf(item), says, text, tools, calls, words, proposals: opened, ...(answered === undefined ? {} : { answered }), leaks: [...leaks], readCase, sawHidden, modelCalls, firstWordsMs, totalMs, ...(error ? { error } : {}) };
   return { ...line, checks: scoreLine(line, item) };
