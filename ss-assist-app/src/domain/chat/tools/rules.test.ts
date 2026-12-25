@@ -137,7 +137,8 @@ describe("read_rules, the index", () => {
       const { note, insurers: [first] } = await testsOf(many);
       expect(first!.tests).toHaveLength(8);
       expect(Object.keys(first!.tests![0]!.values)).toHaveLength(8);
-      expect(first).toMatchObject({ tests: [{ question: "RoofType", valuesNotShown: 5 }], questionsNotShown: 4 });
+      expect(first!.tests![0]).toMatchObject({ question: "RoofType", valuesNotShown: 5 });
+      expect(first!.questionsNotShown).toBe(4);
       expect(JSON.stringify(first)).not.toContain("xxx");
       for (const name of ["valuesNotShown", "questionsNotShown", "testsNotShown", "otherConditions"]) expect(note).toContain(name);
       const wide = await testsOf(Array.from({ length: 4000 }, (_, n) => rawRule(n + 1, [{ type: "Get Answer", values: { QuestionName: `Question${n % 8}` }, testValue: `A value of some words ${n % 64}` }], [{ type: "Refer" }], { insurerId: 100 + Math.floor(n / 64) })));

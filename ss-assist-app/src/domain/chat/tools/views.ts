@@ -1,4 +1,5 @@
 import { checkCaseRequest, LIST_STATUSES, parseCaseRequest, type ListSchemeCasesRequest } from "../../case/case-request";
+import { NO_RULE_CONTROL } from "../../change/can-build";
 import { dateWords } from "../../case/date-words";
 import { CASE_DATE_TYPES, CASE_TYPES, type CaseDateType } from "../../case/statuses";
 import type { ParseIssue } from "../../question-set/parse";
@@ -26,7 +27,7 @@ export function shownResult<T>(shown: Shown<T>, done: (data: T) => ToolResult): 
 const NOT_OPENED = "The view did not open.";
 const RULES_SOURCE = "the rules view of the page";
 const OWN_TEXT = "The search box has a text that this call did not set, such as a text of the person. It can hide rules. You do not get the text. Tell the person about it when the count matters.";
-const EDITABLE = "The page shows it beside the chat, and the person can change each control.";
+const EDITABLE = "The page shows it beside the chat. The person can change what the view shows, and not the rules.";
 
 const filterNote = (set: readonly string[]): string => `The filters that are set: ${set.join(", ")}. No other filter is set.`;
 
@@ -93,6 +94,7 @@ export const showRules: ChatTool<FilterRequest> = {
           ...(read < total ? [`Assist could not read ${total - read} ${total - read === 1 ? "rule" : "rules"}, so the view does not show ${total - read === 1 ? "it" : "them"}.`] : []),
           ...(ownText ? [OWN_TEXT] : []),
           ...(total === 0 ? [NO_RULES] : []),
+          NO_RULE_CONTROL,
         ].join(" "),
         data: { shown, total, filters, choices },
       }),
@@ -119,7 +121,7 @@ export const showRule: ChatTool<{ ruleId: number }> = {
   },
   blocked: needsSchemeView,
   run: onOpenScheme(NOT_OPENED, async ({ ruleId }, state, { views }) =>
-    shownResult(await views.showRules({ kind: "open-rule", ruleId }), () => ({ state: "done", text: openedText(state, `The page shows the rule ${ruleId} in the rules view.`), line: `Opened rule ${ruleId} in the rules view` })),
+    shownResult(await views.showRules({ kind: "open-rule", ruleId }), () => ({ state: "done", text: openedText(state, `The page shows the rule ${ruleId} in the rules view. ${NO_RULE_CONTROL}`), line: `Opened rule ${ruleId} in the rules view` })),
   ),
 };
 

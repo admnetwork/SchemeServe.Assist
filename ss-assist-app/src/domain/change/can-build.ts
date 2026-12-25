@@ -38,3 +38,7 @@ export const canBuildText = (): string => list(CAN.map(({ text }) => text), "or"
 
 // "a rule, an endorsement, or a lookup"
 export const cannotBuildText = (): string => list(PARTS_WITH_NO_CHANGE.map((part) => `${/^[aeiou]/.test(part) ? "an" : "a"} ${part}`), "or");
+
+// The rules view filters, compares, and tests rules, and writes nothing. A change of a system id also updates the rules that test it, and an
+// import makes the rules of a new scheme. Neither one is a control of a rule.
+export const NO_RULE_CONTROL = "Assist has no control that adds or edits a rule, or that switches a rule on or off. The person does that in SchemeServe, outside Assist.";
