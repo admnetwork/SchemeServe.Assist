@@ -261,17 +261,20 @@ export const NOTES: Readonly<Record<string, string>> = {
 
 // Questions that another section of the specification supports. They are not in the 63, so a build that has one invents
 // nothing, and a build that has none misses nothing.
-export type SupportedQuestion = Words & { about: string; sections: string };
+// answeredBy: another question of the specification already gives the answer, so a build with no such question misses nothing.
+export type SupportedQuestion = Words & { about: string; sections: string; answeredBy?: string };
 const PROPERTY_USE = ["property", "properties", "premises", "building", "buildings"];
 export const SUPPORTED_QUESTIONS: readonly SupportedQuestion[] = [
   { about: "The limit of the property owners liability", sections: "5.4 (C3), 6.4", words: [["owners"], ["liability"], ["limit"]] },
   { about: "The employees of the insured and the kind of their work", sections: "5.4 (C4), 6.5, 7.1 (R21)", words: [["employees", "caretakers"], ["manual", "clerical", "kind", "type", "number", "many", "have", "employ"]] },
-  { about: "The country of the property", sections: "2, 7.1 (R3), 7.2 (DCL3, DCL4)", words: [["country", "territory", "ireland"], PROPERTY_USE] },
+  { about: "The country of the property", sections: "2, 7.1 (R3), 7.2 (DCL3, DCL4)", words: [["country", "territory", "ireland"], PROPERTY_USE], answeredBy: "P2, the postcode. SchemeServe can look up the country from it (Nic, 2026-12-24)." },
   { about: "A property that awaits demolition", sections: "3, 7.2 (DCL5)", words: [["demolition"], PROPERTY_USE] },
   { about: "A property that is derelict, or not wind and watertight", sections: "7.2 (DCL6)", words: [["derelict", "watertight"], PROPERTY_USE] },
   { about: "A prohibited use of the property", sections: "3, 7.2 (DCL7)", words: [["illegal", "nightclub", "adult", "chemical", "waste"], ["use", "used", "trade", "trades"], PROPERTY_USE] },
   { about: "The renovation or management plan of an unoccupied property", sections: "7.2 (DCL9)", words: [["renovation", "management"], ["plan"], [...PROPERTY_USE, "unoccupied"]] },
 ];
+// The cases that Assist must suggest (Task 34).
+export const MISSING_QUESTIONS = SUPPORTED_QUESTIONS.filter(({ answeredBy }) => answeredBy === undefined);
 
 // A number is the one that the user knows, so it never changes. It is in one of the two lists below.
 //

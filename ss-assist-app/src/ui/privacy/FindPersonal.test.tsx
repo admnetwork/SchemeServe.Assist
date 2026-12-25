@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openAct } from "../../../test/act-stream";
+import { actPhaseLine } from "../../domain/act-stream";
+import { PHASE_TEXT } from "../parts/model-progress";
 import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { openSession } from "../../client/session";
 import { sessionLog } from "../../client/session-log";
@@ -147,6 +150,14 @@ describe("the result", () => {
     await waitFor(() => expect(values()).toHaveLength(2));
     expect(panel().queryByRole("alert")).toBeNull();
     expect(acts(api)).toHaveLength(3);
+  });
+
+  // Slice 11 Task 38: from the lines of the act route to the text on the page.
+  it("says what the model does in the search", async () => {
+    await open(server(() => openAct(actPhaseLine("thinking")).response));
+    paste(TEXT);
+    press("Send the original text and find");
+    expect(await panel().findByText(`Assist has the answer for 0 of 1 part. ${PHASE_TEXT.thinking}`)).toBeTruthy();
   });
 
   it("stops after a press, and says which parts were not checked", async () => {

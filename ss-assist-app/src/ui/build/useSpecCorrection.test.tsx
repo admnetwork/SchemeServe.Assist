@@ -47,7 +47,8 @@ it("corrects the faults in two rounds after the last section, with one call for 
   expect(fake.bodies("build-correct").map(({ section }) => section.title)).toEqual(["1. Kennel", "2. Alarm", "1. Kennel"]);
   expect(hook.result.current.corrections?.calls.map(({ round, outcome }) => [round, outcome])).toEqual([[1, "not-kept"], [1, "corrected"], [2, "corrected"]]);
   expect(hook.result.current.build).toBe(hook.result.current.corrections?.build);
-  // The usage job counts each call.
+  // The usage job hears of each call of the build. A failed suggestion call is not a failed build.
+  expect(fake.bodies("build-suggest")).toHaveLength(1);
   expect(onCall).toHaveBeenCalledTimes(1 + 2 + 3);
   expect(hook.result.current.canGoOn).toBe(false);
 });

@@ -47,6 +47,9 @@ function askedWords({ type, options, optionsAre, required, condition, doubt, not
   return parts.length === 0 ? "" : ` with ${parts.join(", ")}`;
 }
 
+// The words of an options cell that is not a list are in other.
+export const optionsCell = ({ other }: ChecklistItem): string | undefined => other.find(({ heading }) => /option|choice|value|answers/i.test(heading))?.text;
+
 // item is the question of the checklist, and built is the question that the build has. reasonWords changes the reasons of
 // the conditions for a person (withoutNames). The model gets the form names.
 export function faultWords(fault: Fault, item: ChecklistItem | undefined, { text, type }: { text: string; type: string }, reasonWords = (reason: string) => reason): string {
@@ -61,6 +64,11 @@ export function faultWords(fault: Fault, item: ChecklistItem | undefined, { text
       // Only a question with one tick box for each answer gives such a fault for a type with no list.
       if (item !== undefined && !isSelect(type)) return `The specification asks ${quoted(item.text)} with one tick box for each answer. These answers have no tick box: ${listed(fault.missing)}.`;
       return [`The answers of ${quoted(text)} are not the answers of the specification.`, ...(fault.missing.length === 0 ? [] : [`Missing: ${listed(fault.missing)}.`]), ...(fault.added.length === 0 ? [] : [`Not in the specification: ${listed(fault.added)}.`])].join(" ");
+    case "no-options": {
+      const cell = item === undefined ? undefined : optionsCell(item);
+      const asked = item === undefined ? (fault.given === null ? "" : ` The specification says: ${quoted(fault.given)}.`) : ` The specification asks ${quoted(item.text)}${askedWords(item)}.${cell === undefined ? "" : ` Its words for the answers: ${quoted(cell)}.`}`;
+      return `The list ${quoted(fault.text)} has no options. Add them.${asked}`;
+    }
     case "required":
       return `${quoted(text)} is ${fault.built ? "required" : "optional"}. It must be ${fault.expected ? "required" : "optional"}.`;
     case "condition":

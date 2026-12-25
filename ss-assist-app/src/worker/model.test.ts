@@ -603,8 +603,8 @@ describe("workersAiModel observer", () => {
   ];
 
   // The request form of each generative act task (act.ts, prompts/build-plan.ts, prompts/build-page.ts,
-  // prompts/read-page.ts). Each task except echo and read-page sends response_format with strict on. No act
-  // task sets an effort. Two rows have the effort high, to prove that an observer changes nothing there also. read-page sends json_schema to the vision model with maxTokens.
+  // prompts/read-page.ts). Each task except echo and read-page sends response_format with strict on. extract-facts
+  // and map-submission add effort high. read-page sends json_schema to the vision model with maxTokens.
   // The route test of Task 9 sends each real act task through the Worker.
   const STRICT_FORMAT: ModelOutput = { method: "response_format", name: "one_change", schema: SCHEMA, strict: true };
   it.each<[string, ModelRequest]>([
@@ -617,6 +617,7 @@ describe("workersAiModel observer", () => {
     ["build-plan: response_format strict, default effort", { task: "build-plan", messages: MESSAGES, output: STRICT_FORMAT }],
     ["build-page: response_format strict, default effort", { task: "build-page", messages: MESSAGES, output: STRICT_FORMAT }],
     ["build-correct: response_format strict, default effort", { task: "build-correct", messages: MESSAGES, output: STRICT_FORMAT }],
+    ["build-suggest: response_format strict, default effort", { task: "build-suggest", messages: MESSAGES, output: STRICT_FORMAT }],
     ["write-submission: response_format strict, default effort", { task: "write-submission", messages: MESSAGES, output: STRICT_FORMAT }],
     ["find-personal: response_format strict, default effort", { task: "find-personal", messages: MESSAGES, output: STRICT_FORMAT }],
     ["read-page: json_schema, vision model, maxTokens", { task: "read-page", model: VISION, messages: IMAGE_MESSAGES, output: { method: "json_schema", schema: SCHEMA }, maxTokens: 100_000 }],

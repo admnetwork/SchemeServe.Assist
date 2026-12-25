@@ -4,6 +4,7 @@ import type { Session } from "../../client/session";
 import { loggedFetch } from "../../client/session-log";
 import { ACT_ACCEPT, ACT_ROUTE, wholeActReply } from "../../domain/act-stream";
 import type { StepResult } from "../../domain/proposal";
+import { createModelProgress, type ModelProgress } from "../parts/model-progress";
 import { USAGE_NUMBER_MAX, type JobOutcome, type JobSummaryBody, type Workflow } from "../../domain/usage/event";
 import { formatJobContext, JOB_HEADER, parseJobContext, USAGE_EVENT_HEADER, type BrowserInput, type JobContext } from "../../domain/usage/job-context";
 
@@ -35,13 +36,18 @@ export function withJob(send: FetchLike, job: JobContext | null | undefined): Fe
 }
 
 // A send that asks for the streamed form of each act call, and gives the reply that the Worker put in its envelope. So each
-// caller, the session log, and the count of events see the status and the body of the act route.
-function withActStream(send: FetchLike): FetchLike {
+// caller, the session log, and the count of events see the status and the body of the act route. progress follows the call.
+function withActStream(send: FetchLike, progress: ModelProgress): FetchLike {
   return async (url, init) => {
     if (url !== ACT_ROUTE) return send(url, init);
     const headers = new Headers(init.headers);
     headers.set("accept", ACT_ACCEPT);
-    return wholeActReply(await send(url, { ...init, headers }));
+    const call = progress.begin();
+    try {
+      return await wholeActReply(await send(url, { ...init, headers }), call.sign);
+    } finally {
+      call.end();
+    }
   };
 }
 
@@ -52,6 +58,8 @@ const UPLOAD_PATH = "/fileuploads/upload";
 // The open jobs of one workflow. Each job sends at most one summary (slice 14 Task 12). A workflow opens a job, sends its
 // act, convert, and chat calls through send, and ends it. A job that ended, or that is not of this workflow, changes nothing.
 export type Jobs = {
+  // What the model does in the open act calls of the workflow. A working line takes it.
+  progress: ModelProgress;
   open(input?: BrowserInput): JobContext;
   // Replace the input of an open job. The summary always takes the input of the last open or update, on each way to end.
   update(job: JobContext): void;
@@ -93,6 +101,7 @@ export function createJobs(
   clock: () => number = () => performance.now(),
 ): Jobs {
   const openJobs = new Map<string, OpenJob>();
+  const progress = createModelProgress();
 
   // Best effort: a failure shows nothing, and nothing sends the summary again. keepalive lets the request end after the
   // page closes.
@@ -112,6 +121,7 @@ export function createJobs(
   }
 
   const jobs: Jobs = {
+    progress,
     open(input) {
       const job = openJob(input);
       openJobs.set(job.jobId, { job, startedAt: clock(), calls: 0, events: 0, made: false });
@@ -123,7 +133,7 @@ export function createJobs(
     },
     send(job) {
       // Each act, convert, chat, and transcribe call goes through here, so this is the one place for its log line.
-      const send = loggedFetch(session, withJob(withActStream(fetch), job), { stage: workflow, correlationId: job?.jobId });
+      const send = loggedFetch(session, withJob(withActStream(fetch, progress), job), { stage: workflow, correlationId: job?.jobId });
       const open = job ? openJobs.get(job.jobId) : undefined;
       if (open === undefined) return send;
       return async (url, init) => {

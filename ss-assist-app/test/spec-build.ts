@@ -47,13 +47,14 @@ export const modelFailure = (code?: number) => json(502, { error: "failed", mess
 export type ActBody = { task: string; pageTitle: string; pageId: string | null; section: { title: string; text: string }; sections: { id: string; title: string }[]; pageTitles: string[] } & Record<string, unknown>;
 type Answer = Response | Promise<Response>;
 
-// A fake of the act route. The defaults give PLAN and REPLIES, and a correction that changes nothing.
+// A fake of the act route. The defaults give PLAN and REPLIES, a correction that changes nothing, and no suggestion.
 const NO_CORRECTION = { questions: [], remove: [], operations: [], conditions: [], reasons: [] };
-type Answers = { plan?: (body: ActBody) => Answer; section?: (body: ActBody) => Answer; correct?: (body: ActBody) => Answer };
-export function specAct({ plan = () => planReply(PLAN), section = (body) => sectionReply(REPLIES[body.section.title]), correct = () => sectionReply(NO_CORRECTION) }: Answers = {}): FakeFetch & { bodies: (task: "build-plan" | "build-page" | "build-correct") => ActBody[] } {
+const NO_SUGGESTION = { suggestions: [], notes: [] };
+type Answers = { plan?: (body: ActBody) => Answer; section?: (body: ActBody) => Answer; correct?: (body: ActBody) => Answer; suggest?: (body: ActBody) => Answer };
+export function specAct({ plan = () => planReply(PLAN), section = (body) => sectionReply(REPLIES[body.section.title]), correct = () => sectionReply(NO_CORRECTION), suggest = () => sectionReply(NO_SUGGESTION) }: Answers = {}): FakeFetch & { bodies: (task: "build-plan" | "build-page" | "build-correct" | "build-suggest") => ActBody[] } {
   const api = fakeFetch((_url, init) => {
     const body = JSON.parse(String(init.body)) as ActBody;
-    return body.task === "build-plan" ? plan(body) : body.task === "build-correct" ? correct(body) : section(body);
+    return body.task === "build-plan" ? plan(body) : body.task === "build-correct" ? correct(body) : body.task === "build-suggest" ? suggest(body) : section(body);
   });
   return { ...api, bodies: (task) => api.calls.map(({ init }) => JSON.parse(String(init.body)) as ActBody).filter((body) => body.task === task) };
 }

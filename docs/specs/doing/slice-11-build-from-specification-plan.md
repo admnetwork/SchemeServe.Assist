@@ -815,14 +815,21 @@ Nic asked for this on 2026-12-24. A gate on the first reply of a model does not 
 
 #### Task 34: Suggest the questions that a specification misses
 
+Status: built and merged to `main` on 2026-12-25. Three real runs with the final prompt find 5, 6, and 6 of the 6 cases.
+
 Nic asked for this on 2026-12-24. It does not hold the gate runs of Task 23.
 
-**Description:** The rating, referral, and decline rules of a specification can need an answer that no question asks for. E4 has seven such cases. `SUPPORTED_QUESTIONS` in `eval/e4/answer-key.ts` lists them. Assist finds them. It suggests a question for each one, with the rule that needs it. A suggestion is not in the build until the person accepts it. Assist also gives a note when the wording and the answer type do not fit. An example is a declaration with a tick box.
+**Description:** The rating, referral, and decline rules of a specification can need an answer that no question asks for. E4 has six such cases. `MISSING_QUESTIONS` in `eval/e4/answer-key.ts` lists them. The country is not one of them, because the postcode gives it (Nic, 2026-12-24). Assist finds them. It suggests a question for each one, with the rule that needs it. A suggestion is not in the build until the person accepts it. Assist also gives a note when the wording and the answer type do not fit. An example is a declaration with a tick box.
 
 **Acceptance criteria:**
-- [ ] A suggestion names the rule of the specification that needs the answer.
-- [ ] No suggested question is in the set before the person accepts it.
-- [ ] E4 counts how many of the seven cases each run finds.
+- [x] A suggestion names the rule of the specification that needs the answer.
+- [x] No suggested question is in the set before the person accepts it.
+- [x] E4 counts how many of the six cases each run finds.
+
+**Notes from the build:**
+- The page shows the text of the specification around each rule, with the quote marked. It shows a section of at most 600 characters in full. In a longer section, it shows the title, the first paragraph, and up to 600 characters before the rule. A gap has the mark […].
+- A line in another section can change a rule, and code cannot know this. The page says so one time above the suggestions.
+- A list with no options blocks the import. The correction finds the options, or the person adds them. No later section can change the options that the person gave.
 
 **Dependencies:** Task 33.
 **Files likely touched:** `src/domain/build/`, `src/worker/prompts/`, `src/ui/build/`, `eval/e4/`.
@@ -905,6 +912,8 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
 
 #### Task 36: Stream every model call
 
+Status: built and merged to `main` on 2026-12-25. The third criterion is open: nobody ran a call of more than 5 minutes through the two deployed Workers. A call of 304 s passed through the eval Worker with the same held reply.
+
 Nic decided this on 2026-12-24: "This needs to be the way we do it." It comes before Task 35.
 
 **The cause:** each structured call waited for the complete reply. Workers AI stopped such a call after about 235 seconds, with no reply. Assist treated this as a limit of the platform. It comes from our design, because it applies only to a call that does not stream.
@@ -914,26 +923,31 @@ Nic decided this on 2026-12-24: "This needs to be the way we do it." It comes be
 **Description:** The adapter streams each chat model call and collects the reply. Code checks the complete reply, as before. The Worker also keeps the connection to the browser open during a long call. No part of Assist holds a time limit of a provider. A later provider, such as Claude through Azure Foundry, follows the same rule behind the same adapter.
 
 **Acceptance criteria:**
-- [ ] Each structured call streams, with the same prompt, schema, and effort as before.
-- [ ] A stream that breaks is an error. A part of a reply never counts as a complete reply.
+- [x] Each structured call streams, with the same prompt, schema, and effort as before.
+- [x] A stream that breaks is an error. A part of a reply never counts as a complete reply.
 - [ ] A call of more than 5 minutes reaches the browser through the UI Worker and the API Worker.
-- [ ] When the person stops, or the browser leaves, the model call stops too.
-- [ ] No code, rule, or current design names 235 seconds as a limit. The test records keep their measures, with a note.
-- [ ] The E4 gate and the E3 runs give results that are not worse.
+- [x] When the person stops, or the browser leaves, the model call stops too.
+- [x] No code, rule, or current design names 235 seconds as a limit. The test records keep their measures, with a note.
+- [x] The E4 gate and the E3 runs give results that are not worse.
 
 **Dependencies:** none. Tasks 34 and 35 use it.
 **Estimated scope:** M.
 
-#### Task 37: Measure again the choices that came from the time limit
+#### Task 37: Reverse the choices that came from the time limit only
 
-Nic asked for this on 2026-12-24, so that no old choice holds Assist back. Each row needs a measure of quality, time, and cost.
+Nic decided this on 2026-12-24. When the time limit was the only reason for a choice, reverse the choice in the code. When it has another good reason, such as parallel work, keep it. Measure quality, time, and cost before and after, and merge a reversal only with its measure. On the branch, the choices go back first, and the measure follows before the merge.
 
-**Nic changed the order on 2026-12-24:** the choices that came from the time limit go back first, and the measure follows. So the four rows with "Reversed" have no number now. A measure can set one again.
+**The split of the work:** the session of slice 13 does the rows of the effort, the mapping units, personal data, and made-up sections. It also takes out the limit of 240 s for a page read. This slice does the other rows.
+
+**Decisions of this slice, 2026-12-24:**
+- Long lists stay out of the mapping calls. A list of 2,511 options in each unit is a waste, and Clef takes at most 255. Task 49 of slice 13 adds a call with the full list for a value that matches no option.
+- `tools` with `strict: true` stays out of use. `response_format` works, so a change gives nothing.
+- One call for each section stays, because one failure then loses one section. Sections at the same time are the possible gain in time. The E4 gate must pass with them.
 
 | Choice | Where | Question |
 |---|---|---|
-| Ingestion ran at the effort `high`. Reversed: the default of the model, `max` | `src/worker/routes/act.ts` | Does `max` give better results than `high`? Nic decides the effort. |
-| A mapping unit had at most 40 questions. Reversed: the window of the model sets the units | `UNIT_MAX_QUESTIONS` in `src/domain/ingest/units.ts` | Are larger units better? With no number, most jobs have one unit. |
+| Ingestion runs at the effort `high` | `MAPPING_EFFORT` in `src/worker/routes/act.ts` | [Measured 2026-12-25](../../model-results.md#e3-the-size-of-a-unit-and-the-effort-2026-12-25), the decision of Nic is open: `max` gives the same quality, with about 5 times more waiting time and about 4 times more cost. |
+| A mapping unit had at most 40 questions. Now it has at most 120 | `UNIT_MAX_QUESTIONS` in `src/domain/ingest/units.ts` | [Measured 2026-12-25](../../model-results.md#e3-the-size-of-a-unit-and-the-effort-2026-12-25) on one question set: 120 is as good as 40 at a lower cost, and faster than no limit. |
 | Long lists go to a separate step | `src/domain/ingest/long-lists.ts` | Is the split still right for quality and cost? |
 | A part of the search for personal data had 8,000 characters. Reversed: one part has the whole document | `PART_CHARS` in `src/domain/privacy/find.ts` | Does a larger part find more or fewer names? |
 | A made-up section had at most 20 answers. Reversed: a section has each answer of its page | `MAX_SECTION_ITEMS` in `src/domain/synthetic/submission-items.ts` | Does a larger section keep each answer? |
@@ -951,6 +965,30 @@ Nic asked for this on 2026-12-24, so that no old choice holds Assist back. Each 
 - [ ] Nic decides each change of effort.
 
 **Dependencies:** Task 36. The rows of ingestion, personal data, and made-up submissions belong to slices 5 and 13. Agree each one with the session of that slice.
+**Estimated scope:** M.
+
+#### Task 38: Live progress in every long model call
+
+Status: built and merged to `main` on 2026-12-25. The line of the page reading is open, see "Open" below.
+
+Nic decided this on 2026-12-24: "we need live progress for this", for the build from a specification and for each action like it.
+
+**State today:** each screen with a long call shows the working line, with a clock and the step ("section 3 of 6"). Only the chat shows what occurs in one call. A call of 5 minutes shows no sign that the model works.
+
+**Description:** The Worker tells the browser when the model thinks and when it writes its reply. Each screen shows it in its working line, in the same words. It never sends the reasoning or a part of the reply, because code must check the whole reply first. Assist shows no percentage and no estimate of the end, because it cannot know them.
+
+**Acceptance criteria:**
+- [ ] The working line of each long model call tells if the model thinks or writes.
+- [x] The build, its corrections, its suggestions, the scheme edit, the rules, and the case request show it.
+- [ ] Ingestion, page reading, personal data, and made-up submissions show it.
+- [x] With calls at the same time, the line counts the complete parts and the calls that work. It says "The model is working." after one call sent a part. It gives the count of the calls with no sign.
+- [x] When the model sends nothing for a time, the line says so and does not say that the model thinks.
+- [x] A screen reader hears each change of the step, and not each signal.
+- [x] An old page with a new Worker, and a new page with an old Worker, work as before.
+
+**Open:** the line of the page reading does not show the phase yet. `UnreadPagesNote.tsx` must take the progress of the calls. Another session has changes in that file. The two criteria above stay open until then.
+
+**Dependencies:** Tasks 34 and 36.
 **Estimated scope:** M.
 
 ### Checkpoint 5: Specification build
@@ -977,6 +1015,18 @@ Nic asked for this on 2026-12-24, so that no old choice holds Assist back. Each 
 - [ ] Each phase ended with a feature that Nic used on dev.
 
 ## Follow-ups after this slice
+
+From Tasks 34, 36, and 38:
+
+- A line directly before a section can end with a full stop. The text of a rule does not have this line, and no […] shows it. A footer line of a PDF can take the place of a title there.
+- Rows of a table before a rule show with no header. One very long row shows in full.
+- The mark is at the first place when the same words are in the text two times.
+- Two suggestions for the same answer with different words get no note.
+- The note about a list with no options stays after the person adds the options, and there is no Undo for them.
+- "What to check" shows form names. The other lists use the text of the question.
+- The text of a section shows the raw signs of its format, such as "#" and "|".
+- The eval Worker does not stop a model call when the runner stops.
+- Nobody measured the charge after a stop, or a call of more than 5 minutes through the two deployed Workers.
 
 - **A table inside each item of a MultiPage.** SchemeServe cannot hold one. Assist can show the rows of a normal table below the item that they belong to, and fill the column that names the item. The person sees a table in each property, and SchemeServe keeps one table. It needs no change in Core. Nic sees it as a selling point (2026-12-24). It belongs with the entry of a case, and submission ingestion can use the same link. Claims at a property are the first case.
 - **The plan call on the largest real specification.** Record the section count, the size of the schema, and the call time. Then set `MAX_PLAN_SECTIONS` from the result. It is 300 now.

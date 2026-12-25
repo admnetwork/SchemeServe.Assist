@@ -3,16 +3,20 @@ import { StrictMode } from "react";
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { referenceSet } from "../../../test/acturis-reference";
+import { openAct } from "../../../test/act-stream";
 import { deferred, json, type FakeFetch } from "../../../test/fake-fetch";
 import { buildJobs } from "../../../test/build-hand-over";
 import { referenceBundle, zipOf } from "../../../test/reference-bundle";
 import { PLAN, REPLIES, SPEC, addColumns, addPage, addQuestion, modelFailure, planReply, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
 import { buildIds, type BuiltBundle } from "../../domain/build/built-bundle";
 import { checkBundle } from "../../domain/bundle/check";
+import { actPhaseLine } from "../../domain/act-stream";
+import { PHASE_TEXT } from "../parts/model-progress";
 import { BUILD_TEXT, BuildPanel } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
 import { REFERENCE_TEXT } from "./ReferenceStep";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
+import { SUGGEST_TEXT } from "./SpecSuggestions";
 import { SPEC_PLAN_TEXT, SpecReadView } from "./SpecPlan";
 
 // The build of a specification in the build panel (slice 11 Task 22), with a fake of the act route. Synthetic values only.
@@ -117,7 +121,8 @@ describe("the plan", () => {
     fireEvent.click(confirm);
     fireEvent.click(confirm);
     await finished();
-    expect(api.calls).toHaveLength(4);
+    // The plan, the three sections, and the suggestions.
+    expect(api.calls).toHaveLength(5);
   });
 
   it.each([
@@ -175,6 +180,18 @@ describe("the section calls", () => {
     ]);
     expect(calls[1]!.section.text).toContain("Ask each property");
     expect(JSON.stringify(calls[2]!.index)).toContain('"columns":["Street","Use"]');
+  });
+
+  // Slice 11 Task 38.
+  it("say what the model does, after the section and after the suggestions", async () => {
+    const [section, suggest] = [openAct(actPhaseLine("waiting")), openAct(actPhaseLine("writing"))];
+    await toBuild(specAct({ section: (body) => (body.section.title === "1. Proposer" ? section.response : sectionReply(REPLIES[body.section.title])), suggest: () => suggest.response }));
+    const step = SPEC_BUILD_TEXT.building(1, 3, "1. Proposer");
+    await waitFor(() => expect(status()).toContain(`${step} ${PHASE_TEXT.waiting}`));
+    section.send(actPhaseLine("thinking"));
+    await waitFor(() => expect(status()).toContain(`${step} ${PHASE_TEXT.thinking}`));
+    section.end(await sectionReply(REPLIES["1. Proposer"]).json());
+    await waitFor(() => expect(status()).toMatch(new RegExp(`^.${SUGGEST_TEXT.working} .* ${PHASE_TEXT.writing}`)));
   });
 
   it("keep a built section, with its open question and no Run again", async () => {
@@ -547,4 +564,39 @@ it("shows only a page with no question that the build started from", async () =>
 it("lists each page of a PDF that Assist could not read", () => {
   render(<SpecReadView source={{ file: "synth.pdf", read: { ok: true, kind: "pdf", text: SPEC, sections: [], startOnly: false, unread: [{ page: 7, reason: "no-text", detail: "The page has no text layer." }] } }} />);
   expect(screen.getByRole("alert").textContent).toContain(`${SPEC_PLAN_TEXT.unread}Page 7: The page has no text layer.`);
+});
+
+describe("the status and the notes of a section", () => {
+  it("leaves out each count of 0, and does not call a section on no page not built", async () => {
+    await toBuild();
+    await finished();
+    expect(status()).toBe("The build ended. 3 sections built. 1 section is on no page. Nothing blocks the import.");
+  });
+
+  it("counts the failed sections, and goes to the first one", async () => {
+    await toBuild(specAct({ section: failFor("2. Premises") }));
+    await waitFor(() => expect(status()).toMatch(/^The build ended\. 1 section built, 2 failed\. 1 section is on no page\. \d problems? blocks? the import\.$/));
+    press(/^Go to the (first )?problem$/);
+    expect(document.activeElement?.textContent).toBe("2. Premises");
+  });
+
+  it("cuts a long note, with a button for all of it, and does not change the words", async () => {
+    const heights = [vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(200), vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(54)];
+    await toBuild();
+    await finished();
+    const note = section("2. Premises").getByText("The referral is a rule.");
+    expect(note.className).toContain("assist-says__text--short");
+    fireEvent.click(section("2. Premises").getByRole("button", { name: "Read the whole note of 2. Premises" }));
+    expect(note.className).not.toContain("assist-says__text--short");
+    fireEvent.click(section("2. Premises").getByRole("button", { name: "Close the whole note of 2. Premises" }));
+    expect(note.className).toContain("assist-says__text--short");
+    for (const height of heights) height.mockRestore();
+  });
+
+  it("has no such button for a note that fits", async () => {
+    await toBuild();
+    await finished();
+    expect(section("2. Premises").getByText("The referral is a rule.")).toBeTruthy();
+    expect(section("2. Premises").queryByRole("button", { name: /whole note/ })).toBeNull();
+  });
 });

@@ -23,14 +23,15 @@ export const PASS_MARKS: readonly PassMark[] = [
   { id: "minutes", name: "Minutes", most: 15 },
 ];
 
-// durationMs is the time of all the calls, or null when it is not known.
-export type RunFacts = { complete: boolean; failedSections: readonly string[]; durationMs: number | null };
+// durationMs is the time that the person waits, or null when it is not known. suggestionsProblem says why the run has no full
+// list of suggestions. The time of such a run does not show that a full run is in the limit.
+export type RunFacts = { complete: boolean; failedSections: readonly string[]; durationMs: number | null; suggestionsProblem?: string | null };
 
 // to-check: a person decides. For the wording, the person accepts each text of toCheck. For the reasons, the person says if
 // each reason is right: to ask the underwriter is a good result, unless the build could clearly make the question.
 export type PassMarkResult = PassMark & { state: "pass" | "fail" | "to-check"; found: number | null; about: string[] };
 
-export function judgePassMarks(score: E4KeyScore, { complete, failedSections, durationMs }: RunFacts): PassMarkResult[] {
+export function judgePassMarks(score: E4KeyScore, { complete, failedSections, durationMs, suggestionsProblem = null }: RunFacts): PassMarkResult[] {
   // A requirement that is missing or not judged does not pass, so it counts as a fault. A missing one with a reason counts
   // in the mark for the reasons only.
   const explained = score.missingWithReason.map(({ ref }) => ref);
@@ -55,7 +56,8 @@ export function judgePassMarks(score: E4KeyScore, { complete, failedSections, du
   return PASS_MARKS.map((mark): PassMarkResult => {
     if (mark.id === "minutes") {
       const minutes = durationMs === null ? null : durationMs / 60_000;
-      return { ...mark, state: minutes !== null && minutes <= mark.most ? "pass" : "fail", found: minutes, about: [] };
+      const isInLimit = minutes !== null && minutes <= mark.most;
+      return { ...mark, state: !isInLimit ? "fail" : suggestionsProblem === null ? "pass" : "to-check", found: minutes, about: suggestionsProblem === null ? [] : [suggestionsProblem] };
     }
     const refs = about[mark.id];
     if (mark.id === "reasons") return { ...mark, state: refs.length > 0 ? "to-check" : "pass", found: refs.length, about: refs };

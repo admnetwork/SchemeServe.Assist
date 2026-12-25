@@ -52,7 +52,8 @@ describe("the job of a specification build", () => {
     await finished();
     fail = false;
     press(`${SPEC_BUILD_TEXT.runAgain}: 3. Heating`);
-    await waitFor(() => expect(calls()).toHaveLength(5));
+    // The plan and three sections. Then the section again, and the suggestions, because each section is built.
+    await waitFor(() => expect(calls()).toHaveLength(6));
     await finished();
     expect(summariesOf(api)).toEqual([]);
     press(STEP_TEXT.import);
@@ -73,9 +74,9 @@ describe("the job of a specification build", () => {
         browserInputFiles: 1,
       },
     ]);
-    expect(jobIdsOf(calls())).toEqual(Array(5).fill(summary!.jobId));
+    expect(jobIdsOf(calls())).toEqual(Array(6).fill(summary!.jobId));
     // Each act call has the count of the characters too.
-    expect(calls().map((call) => parseJobContext(header(call.init, JOB_HEADER))?.browserInputChars)).toEqual(Array(5).fill(SPEC.length));
+    expect(calls().map((call) => parseJobContext(header(call.init, JOB_HEADER))?.browserInputChars)).toEqual(Array(6).fill(SPEC.length));
   });
 
   it("ends as not confirmed when a new file replaces the build, and as failed when the last call failed", async () => {

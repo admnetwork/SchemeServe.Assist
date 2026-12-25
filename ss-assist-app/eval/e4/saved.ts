@@ -5,22 +5,27 @@ import { isDone, readLines } from "../runner";
 import { loadE4, summarizeE4, type E4Correction } from "./build";
 import { judgePassMarks, type PassMarkResult } from "./pass-marks";
 import type { E4KeyScore, KeyMeasure } from "./score-key";
+import { savedSuggestions, suggestionsProblem, suggestionsText, type E4Suggestions } from "./suggest";
 
 export type SavedScore = {
   // False when the prompts, the specification, or the base set changed after the run. The replies apply to the set of today.
   sameInputs: boolean;
   complete: boolean;
   failedSections: string[];
-  // The time of all the calls, with each attempt. Null when the file does not have it for a call.
+  // The time that the person waits: the sum of the calls of the build, with each attempt, and the time of the suggestions. Null when the file does not have it for a call.
   durationMs: number | null;
   // The score of the last build, and of the first replies.
   keyScore: E4KeyScore;
   firstKeyScore: E4KeyScore;
   correction: E4Correction;
   passMarks: PassMarkResult[];
+  // Absent for a folder with no file of the suggestions, such as each run before Task 34.
+  suggestions?: E4Suggestions;
 };
 
-export async function scoreSavedRun(text: string): Promise<SavedScore> {
+// suggestText is the text of e4-suggest.jsonl. The person waits for the suggestions too, so durationMs has the
+// time from the first start to the last end of these calls. They run at the same time, so it is not their sum.
+export async function scoreSavedRun(text: string, suggestText?: string): Promise<SavedScore> {
   const input = loadE4();
   const lines = readLines(text);
   if (lines.length === 0) throw new Error("The file has no line of a run.");
@@ -28,9 +33,11 @@ export async function scoreSavedRun(text: string): Promise<SavedScore> {
   const { complete, failedSections, keyScore, firstKeyScore, correction } = summarizeE4(lines, input, isDone, null);
   // The calls run one after the other, so the time of the build is the sum. A call that another one replaced counts too.
   const times = lines.map(({ attemptDurationsMs, durationMs }) => (attemptDurationsMs.length > 0 ? attemptDurationsMs.reduce((sum, value) => sum + value, 0) : durationMs));
-  const durationMs = times.reduce<number | null>((sum, value) => (sum === null || value === null ? null : sum + value), 0);
+  const buildMs = times.reduce<number | null>((sum, value) => (sum === null || value === null ? null : sum + value), 0);
+  const suggestions = suggestText === undefined ? undefined : await savedSuggestions(complete, lines, input, suggestText);
+  const durationMs = buildMs === null ? null : buildMs + (suggestions?.durationMs ?? 0);
   const run = { complete, failedSections: failedSections.map(({ id }) => id), durationMs };
-  return { sameInputs: lines.every(({ promptHash }) => promptHash === hash), ...run, keyScore, firstKeyScore, correction, passMarks: judgePassMarks(keyScore, run) };
+  return { sameInputs: lines.every(({ promptHash }) => promptHash === hash), ...run, keyScore, firstKeyScore, correction, passMarks: judgePassMarks(keyScore, { ...run, suggestionsProblem: suggestions === undefined ? null : suggestionsProblem(suggestions) }), ...(suggestions === undefined ? {} : { suggestions }) };
 }
 
 const STATES = { pass: "PASS", fail: "FAIL", "to-check": "TO CHECK" } as const;
@@ -51,7 +58,7 @@ function correctionText({ state, rounds, calls, replayed, durationMs, promptToke
   const list = (title: string, items: readonly string[]) => [`${title}: ${items.length}`, ...items.map((item) => `  - ${item}`)];
   return [
     calls === 0 ? (state === "not-run" ? "The run has no correction call. The final score has the changes of code only." : "Correction: no call was necessary.") : `Correction: ${calls} calls in ${rounds} rounds, ${Math.ceil(durationMs / 6000) / 10} minutes, ${promptTokens} prompt tokens, ${completionTokens} completion tokens`,
-    ...(replayed < calls ? [`Only the first ${replayed} correction replies apply, because the code changed after the run.`] : []),
+    ...(replayed < calls ? [`Only ${replayed} of the correction replies apply, because the code changed after the run.`] : []),
     ...list("Covers that code moved to each item", moves),
     ...list("Doubts about the place of a question", notMoved),
     ...list("Required settings that code changed", requiredChanges),
@@ -62,7 +69,7 @@ function correctionText({ state, rounds, calls, replayed, durationMs, promptToke
 }
 
 // The score as text: one line for each measure, and under it one line for each item that fails it.
-export function savedScoreText({ sameInputs, complete, failedSections, keyScore: score, firstKeyScore: first, correction, passMarks }: SavedScore): string {
+export function savedScoreText({ sameInputs, complete, failedSections, keyScore: score, firstKeyScore: first, correction, passMarks, suggestions }: SavedScore): string {
   const section = (title: string, items: readonly string[]) => [title, ...items.map((item) => `  - ${item}`)];
   const ofMeasure = (name: string, { of, passed, failed, notJudged }: KeyMeasure, before: KeyMeasure) =>
     section(`${name}: ${passed} of ${of} (first replies: ${before.passed})`, [...failed.map(({ ref, built, why }) => `${ref} (${built}): ${why}`), ...notJudged.map(({ ref, why }) => `${ref}, not judged: ${why}`)]);
@@ -71,6 +78,7 @@ export function savedScoreText({ sameInputs, complete, failedSections, keyScore:
     score.approved ? `Key: approved by ${score.approved.by} on ${score.approved.date}` : "Key: a draft that no expert approved",
     ...(sameInputs ? [] : ["The prompts or the inputs changed after this run."]),
     ...(complete ? [] : ["The run is not complete."]),
+    ...(suggestions === undefined ? [] : [suggestionsProblem(suggestions) ?? []].flat()),
     ...(failedSections.length > 0 ? [`Failed sections: ${failedSections.join(", ")}`] : []),
     ...section("Pass marks", passMarks.map(markText)),
     ...correctionText(correction),
@@ -84,5 +92,6 @@ export function savedScoreText({ sameInputs, complete, failedSections, keyScore:
     ...section(`Lists with a label that is not the answer: ${score.otherLabels.length}`, score.otherLabels.map(({ ref, built, labels }) => `${ref} (${built}): ${labels.join(", ")}`)),
     ...section(`Invented questions: ${score.invented.length}`, score.invented.map(named)),
     ...section(`Questions from other sections: ${score.supported.length}`, score.supported.map(named)),
+    ...(suggestions === undefined ? [] : suggestionsText(suggestions)),
   ].join("\n");
 }

@@ -448,6 +448,7 @@ describe("in the build panel", () => {
     load(COMPARE_TEXT.finishedInput, await filesOf({ set: FINISHED }));
     await compared();
     await waitFor(() => expect(screen.getByText(/^Current build: /).textContent).toMatch(/2 failed/));
+    // The plan and three sections. No call looks for missing questions while a section is failed.
     expect(api.calls).toHaveLength(4);
     expect(button(STEP_TEXT.import).disabled).toBe(true);
   });

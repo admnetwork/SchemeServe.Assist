@@ -91,12 +91,16 @@ export type SectionFailure =
 // The state of one section of a build. notBuilt of a built section is the reason for the part that it does not build.
 // conditions holds what the section asked for, and conditionRecords gives the state of each one. checks holds the results of
 // the checks on the set after the section. A section that gives only conditions of unknown questions is not built, and it
-// also keeps them, so that no condition goes without a record.
+// also keeps them, so that no condition goes without a record. refused holds the answers that the section gave to a list whose
+// options come from the person (BuildOptions.given).
 export type SectionState =
   | { sectionId: string; state: "not-run" }
-  | { sectionId: string; state: "built"; items: BuiltItem[]; conditions?: AskedCondition[]; notBuilt: string | null; checks: CheckResult[] }
-  | { sectionId: string; state: "not-built"; reason: string; conditions?: AskedCondition[] }
+  | { sectionId: string; state: "built"; items: BuiltItem[]; conditions?: AskedCondition[]; notBuilt: string | null; checks: CheckResult[]; refused?: RefusedOption[] }
+  | { sectionId: string; state: "not-built"; reason: string; conditions?: AskedCondition[]; refused?: RefusedOption[] }
   | { sectionId: string; state: "failed"; failure: SectionFailure };
+
+// question is the text of the question.
+export type RefusedOption = { question: string; option: string };
 
 // The pages of one build with their sections, both in plan order, and the set of the sections that are built so far.
 export type SpecBuild = { set: QuestionSet; pages: { title: string; sections: SectionState[] }[] };
@@ -106,7 +110,11 @@ export type BuildOptions = {
   checks?: readonly Check[];
   // False when the base set has no risk groups that Core gave. The default is true.
   riskGroupsRead?: boolean;
+  // The form names of the questions whose options the person gave (spec-given-options.ts). No section adds an option to them.
+  given?: ReadonlySet<string>;
 };
+
+const ONLY_REFUSED = "The section gives only answers for a list whose options you gave, so Assist did not use them.";
 
 type Schema = Record<string, unknown>;
 
@@ -583,6 +591,8 @@ export function applyAll(set: QuestionSet, operations: readonly BuildChange[], s
   return { set: current, items, failed };
 }
 
+const textOfQuestion = (set: QuestionSet, name: string): string => pageWith(set, name)?.questions.find(({ formName }) => formName === name)?.text ?? name;
+
 // What the section call gave: the parsed reply of the act route, or the failure of the call.
 export type SectionOutcome = { reply: SectionReply } | { failure: SectionFailure };
 
@@ -590,7 +600,8 @@ export type SectionOutcome = { reply: SectionReply } | { failure: SectionFailure
 // caller can give a set from an earlier state. A failed section keeps the set, so the other sections keep their result,
 // and the next section of the page can still add the page. A section that is built keeps its result: a second outcome
 // gives the same build back. A section that failed or built nothing can run again. A warn check never fails a section.
-// A condition never fails a section either: the question stays, and conditionRecords gives the reason.
+// A condition never fails a section either: the question stays, and conditionRecords gives the reason. A new option for a list
+// whose options the person gave also does not fail it: the state of the section has the option in refused.
 // It never changes the input.
 export function recordSection(build: SpecBuild, sectionId: string, outcome: SectionOutcome, options: BuildOptions = {}): SpecBuild {
   if (findSection(build, sectionId).state.state === "built") return build;
@@ -600,17 +611,23 @@ export function recordSection(build: SpecBuild, sectionId: string, outcome: Sect
   });
   const fail = (failure: SectionFailure) => withState({ sectionId, state: "failed", failure });
   if ("failure" in outcome) return fail(outcome.failure);
-  const { operations, conditions = [], notBuilt } = outcome.reply;
+  const { conditions = [], notBuilt } = outcome.reply;
+  const isRefused = (operation: BuildChange): operation is Extract<BuildChange, { op: "add-option" }> => operation.op === "add-option" && options.given?.has(operation.formName) === true;
+  // The place of each operation in the reply, for the text of a failure.
+  const places = outcome.reply.operations.flatMap((operation, index) => (isRefused(operation) ? [] : [index]));
+  const operations = places.map((index) => outcome.reply.operations[index]!);
+  const refusedOptions = outcome.reply.operations.filter(isRefused).map(({ formName, option }): RefusedOption => ({ question: textOfQuestion(build.set, formName), option: option.value }));
+  const refused = refusedOptions.length === 0 ? {} : { refused: refusedOptions };
   if (isEmptyReply(outcome.reply)) return fail({ kind: "empty-reply" });
   // A page with no question is not kept. The next section that builds adds the page.
   const applied = withoutEmptyPages(applyAll(build.set, buildsNothing(operations) ? [] : operations, sectionId, itemsAfter(build, sectionId)));
-  if (applied.failed.length > 0) return fail({ kind: "not-applied", operations: applied.failed });
+  if (applied.failed.length > 0) return fail({ kind: "not-applied", operations: applied.failed.map((one) => ({ ...one, index: places[one.index]! })) });
   const asked = askedConditions(conditions, namesOf(applied.items), namesOf(build.pages.flatMap((page) => page.sections).flatMap(itemsOf)), applied.set);
   // A section with no change can still give the condition of an earlier question. It then changes the set, so it is built.
   if (applied.items.length === 0 && !asked.some(({ hasTarget }) => hasTarget)) {
-    return withState({ sectionId, state: "not-built", reason: notBuilt ?? CONDITION_REASON.section, ...(asked.length === 0 ? {} : { conditions: asked }) });
+    return withState({ sectionId, state: "not-built", reason: notBuilt ?? (asked.length > 0 ? CONDITION_REASON.section : ONLY_REFUSED), ...(asked.length === 0 ? {} : { conditions: asked }), ...refused });
   }
-  const built = { sectionId, state: "built" as const, items: applied.items, ...(asked.length === 0 ? {} : { conditions: asked }), notBuilt };
+  const built = { sectionId, state: "built" as const, items: applied.items, ...(asked.length === 0 ? {} : { conditions: asked }), notBuilt, ...refused };
   const set = withConditions(applied.set, conditionsOf(withState({ ...built, checks: [] })));
   const checks = checksOf(set, options);
   const checkIds = newFailures(checksOf(build.set, options), checks);

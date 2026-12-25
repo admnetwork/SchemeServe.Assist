@@ -15,7 +15,7 @@
 //   https://developers.cloudflare.com/workers-ai/models/llama-4-scout-17b-16e-instruct/ (max_tokens, default 256).
 // - Send no reasoning_effort unless the request sets an effort. With no effort, the model default max applies.
 //   The eval Worker's /e3 route sets an effort (T9c, Nic, 2026-11-27). The act route sets high on the extract-facts and
-//   map-submission tasks only (T9d, Nic, 2026-11-27).
+//   map-submission tasks only (measured 2026-12-25, for Nic to confirm).
 //   GLM 5.3 accepts max, high, and low, with the default max. It maps the aliases none, minimal, medium, and xhigh
 //   to max, so the adapter does not accept them. Source, read on 2026-11-27:
 //   https://developers.cloudflare.com/workers-ai/models/glm-5.3/ (reasoning_effort), and the
@@ -49,6 +49,7 @@
 // strict is sent only when the caller sets it. The GLM 5.3 input schema (sync-input.json of the model page) gives
 // tools[].function.strict the default false. It gives no default for response_format.json_schema.strict.
 
+import type { ModelPhase } from "../domain/act-stream";
 import type { ToolDefinition } from "../domain/chat/registry";
 import type { ToolCall } from "../domain/chat/tool";
 import { wordsInOverlap } from "../domain/voice/spoken-text";
@@ -90,8 +91,8 @@ export function isReasoningEffort(value: unknown): value is ReasoningEffort {
   return REASONING_EFFORTS.some((effort) => effort === value);
 }
 
-// effort is absent for every act task. The chat and the evaluations can set it. With no effort, the adapter sends no
-// reasoning_effort, and the model default max applies.
+// effort is high for the extract-facts and map-submission act tasks, and absent for every other act task. The chat and the
+// evaluations can set it. With no effort, the adapter sends no reasoning_effort, and the model default max applies.
 // model names a model in place of env.AI_MODEL. Only the read-page task sets it, for the vision model.
 // maxTokens is the room left in the window of a model whose default output limit is below its window. Only the
 // read-page task sets it. It is never a cap below what the model supports.
@@ -187,7 +188,8 @@ export type ModelObserver = (report: ModelCallReport) => void;
 
 export interface Model {
   // One call that gives its whole reply. It gives a ModelError for a failure, and ModelStopped when signal aborts.
-  run(request: ModelRequest, signal?: AbortSignal): Promise<ModelReply>;
+  // onPhase gets the kind of each part that comes, and never its text.
+  run(request: ModelRequest, signal?: AbortSignal, onPhase?: (phase: ModelPhase) => void): Promise<ModelReply>;
   // One streamed chat call. It gives a ModelError for a platform failure and for a reply that Assist cannot read, also
   // after onText had some text. An error of a listener function stops the call and comes back unchanged.
   chat(request: ChatRequest, listener: ChatListener): Promise<ChatReply>;
@@ -604,11 +606,11 @@ async function receive(stream: unknown, reader: ChatStreamReader, stopped: Stop,
 
 // The whole reply of a run call, for readReply: the text and the tool calls of its stream, or a reply that came with no stream.
 // The second case is not expected. The docs of JSON Mode say that it has no stream, but both chat models give one.
-async function collect(call: Promise<unknown>, reader: ChatStreamReader, signal: AbortSignal | undefined): Promise<unknown> {
+async function collect(call: Promise<unknown>, reader: ChatStreamReader, signal: AbortSignal | undefined, onPhase?: (phase: ModelPhase) => void): Promise<unknown> {
   const stopped = stopOf(signal);
   const given = await accepted(call, stopped);
   if (given !== STOPPED && !(given instanceof ReadableStream)) return given;
-  const last = await receive(given, reader, stopped);
+  const last = await receive(given, reader, stopped, { onThinking: () => onPhase?.("thinking"), onText: () => onPhase?.("writing") });
   if (last.end === "stopped") throw new ModelStopped();
   if (last.end === "cut") throw new ModelError(reader.atLimit ? "bad-reply" : "unavailable");
   const calls = last.calls.map(({ name, arguments: args }) => ({ type: "function", function: { name, arguments: args } }));
@@ -619,7 +621,7 @@ async function collect(call: Promise<unknown>, reader: ChatStreamReader, signal:
 // the inputs of env.AI.run.
 export function workersAiModel(env: ModelEnv, clock: () => number = Date.now, observer?: ModelObserver): Model {
   return {
-    async run({ task, messages, output, effort, model: named, maxTokens }: ModelRequest, signal?: AbortSignal): Promise<ModelReply> {
+    async run({ task, messages, output, effort, model: named, maxTokens }: ModelRequest, signal?: AbortSignal, onPhase?: (phase: ModelPhase) => void): Promise<ModelReply> {
       const ai = env.AI;
       if (ai === undefined) throw new ModelError("no-binding");
       const model = named ?? env.AI_MODEL;
@@ -638,7 +640,7 @@ export function workersAiModel(env: ModelEnv, clock: () => number = Date.now, ob
       const started = clock();
       let reply: unknown;
       try {
-        reply = await collect((async () => ai.run(model, sent))(), reader, signal);
+        reply = await collect((async () => ai.run(model, sent))(), reader, signal, onPhase);
       } catch (error) {
         const durationMs = elapsed(clock, started);
         const report = error instanceof ModelError ? errorReport(base, durationMs, error) : { ...base, outcome: "stopped" as const, durationMs };

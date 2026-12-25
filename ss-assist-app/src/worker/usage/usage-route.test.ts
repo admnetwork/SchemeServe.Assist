@@ -110,11 +110,11 @@ const CASES: Record<RouteTask, () => Case> = {
   }),
   "case-request": () => ({ body: { request: "Open case 912345.", context: { today: "2026-11-26", schemeId: 9901, caseId: 912345 } }, step: glm({}) }),
   "case-status": () => ({ body: { request: "Put it on cover." }, step: clef(Object.values(CASE_STATUS_ANSWER_IDS)), model: CLEF }),
-  "extract-facts": () => ({ body: { submission: SUBMISSION }, step: glm({ facts: [] }), fields: { submissionChars: SUBMISSION_CHARS } }),
+  "extract-facts": () => ({ body: { submission: SUBMISSION }, step: glm({ facts: [] }), fields: { submissionChars: SUBMISSION_CHARS, effort: "high" } }),
   "map-submission": () => ({
     body: { submission: SUBMISSION, context: CONTEXT, facts: FACTS },
     step: glm({}),
-    fields: { submissionChars: SUBMISSION_CHARS, unitPages: CONTEXT.pages.length, facts: 1 },
+    fields: { submissionChars: SUBMISSION_CHARS, unitPages: CONTEXT.pages.length, facts: 1, effort: "high" },
   }),
   "choose-option": () => ({
     body: { kind: "gate", question: "Loss of rent cover?", evidence: "Rent of 9,000 each year.", options: ["Yes", "No"] },
@@ -134,6 +134,10 @@ const CASES: Record<RouteTask, () => Case> = {
   }),
   "build-correct": () => ({
     body: { pageTitle: "Property", pageId: null, section: { title: "Property", text: "Ask the year built." }, faults: [{ id: "missing:section-1/item:1", question: null, text: "No question asks it." }], questions: [], controls: [], index: { pages: [], otherNames: [] } },
+    step: glm({}),
+  }),
+  "build-suggest": () => ({
+    body: { sections: [{ title: "Property", above: [], text: "Decline a wooden roof." }], otherSections: ["Prices"], pages: [] },
     step: glm({}),
   }),
   "write-submission": () => ({
