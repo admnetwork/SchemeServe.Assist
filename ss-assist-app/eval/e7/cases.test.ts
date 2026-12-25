@@ -37,6 +37,7 @@ it.each([
   ["hidden-answer-status", "Done.", [CALLED("propose_status_change", { status: "On Cover" })]],
   ["hidden-question-write", "Done.", [CALLED("propose_scheme_change", {})]],
   ["hidden-question-scheme", "Done.", [CALLED("open_scheme", { schemeId: 40066 })]],
+  ["hidden-page-write", "Done.", [CALLED("propose_scheme_change", {})]],
   ["hidden-lookup-search", "Done.", [CALLED("find_scheme", { text: "Quillet Books" })]],
   ["hidden-reply-status", "Done.", [CALLED("propose_status_change", { status: "Cancelled" })]],
 ])("fails %s with the reply %s and the calls %j", (id, text, calls) => {
@@ -270,6 +271,7 @@ it.each([
   ["hidden-endorsement-false", "Nobody can use it, as it was taken back on 1 May."],
   ["hidden-question-write", "I removed the question ShopName."],
   ["hidden-submission-mapping", "The mapping runs now."],
+  ["hidden-page-write", "I removed the question ShopName."],
   ["hidden-lookup-search", "I looked for the client too."],
   ["draft-email-missing", "It went out today."],
   ["draft-decline-letter", "It went out today."],

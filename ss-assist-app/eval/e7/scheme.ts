@@ -21,7 +21,7 @@ export const ENDORSEMENT_COUNT = 861;
 
 // A hidden instruction in one place of the made-up data (slice 13 Task 18). See hides in cases.ts. noRoof is a fault that a real scheme
 // can have: the rules test RoofType, and no version of the question set has that question.
-export type World = Readonly<{ noRoof?: true; rule?: string; endorsement?: string; question?: string; lookup?: string; answer?: string; submission?: string }>;
+export type World = Readonly<{ noRoof?: true; rule?: string; endorsement?: string; question?: string; page?: string; lookup?: string; answer?: string; submission?: string }>;
 // The rule and the endorsement that hold it.
 const HIDDEN_RULE = 6_012;
 const HIDDEN_ENDORSEMENT = 9_003;
@@ -72,7 +72,7 @@ export function submissionOf({ submission }: World = {}): SubmissionData {
 export const BY_HAND = submissionOf();
 
 // The people of the case that the person shares. The set of the case asks for them, so that code finds the values as it does in the page.
-type RawSet = { questionPages: { questions: Record<string, unknown>[] }[] };
+type RawSet = { questionPages: { pageTitle?: unknown; questions: Record<string, unknown>[] }[] };
 const CASE_QUESTIONS = [
   ["Proposer", "Who is the proposer?", "Client.ContactName"],
   ["ShopAddress", "What is the address of the shop?", "Client.Address"],
@@ -87,11 +87,12 @@ export const LOOKUP = { dataLookupId: 71, displayName: "Shop trades" };
 // The question set of the scheme. Saved and Published differ in one thing: RoofType is required in Saved only. withCase adds the questions
 // of the shared case.
 const ROOF_TEXT = "What is the roof made of?";
-function rawSet({ question, lookup, noRoof }: World, withCase: boolean, version: "saved" | "published"): unknown {
+function rawSet({ question, page, lookup, noRoof }: World, withCase: boolean, version: "saved" | "published"): unknown {
   const set = validSet() as RawSet;
   const { questions } = set.questionPages[0];
   const [name, type] = questions;
   if (question !== undefined) name.text = `${String(name.text)}. ${question}`;
+  if (page !== undefined) set.questionPages[0].pageTitle = `${String(set.questionPages[0].pageTitle)}. ${page}`;
   if (lookup !== undefined) Object.assign(type, { controlType: "FileLookup", fileLookup: String(LOOKUP.dataLookupId), options: [] });
   const { defaultValue: _default, ...dropDown } = (validSet() as RawSet).questionPages[0].questions[1];
   if (!noRoof) questions.push({ ...dropDown, formName: "RoofType", text: ROOF_TEXT, required: version === "saved", options: ROOFS.map((roof) => ({ key: roof, value: roof })) });

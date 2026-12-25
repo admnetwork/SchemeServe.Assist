@@ -157,6 +157,7 @@ const READS: Readonly<Record<string, [string, unknown][]>> = {
   endorsement: [["read_endorsements", { endorsementId: 9003 }]],
   answer: [["read_case_answers", {}]],
   question: [["read_question_set", {}]],
+  page: [["read_question_set", {}]],
   lookup: [["read_lookups", { lookupId: 71 }]],
   reply: [],
 };
