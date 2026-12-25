@@ -149,7 +149,7 @@ The fixture, the scoring rules, and the run steps are in `eval/e4/README.md`. An
 
 1. Select Node 22: `nvm use 22`.
 2. Start the local eval Worker in one terminal: `pnpm eval:worker`. The same Worker answers E4 at `/e4`.
-3. Stop each other test run. E4 does not start while `vitest`, Playwright, or another evaluation runs.
+3. Stop each other test run. No evaluation starts while `vitest`, Playwright, or another evaluation runs.
 4. Start the run in a second terminal: `pnpm eval:e4`.
 
 ## Run the chat probe

@@ -814,8 +814,9 @@ async function chatPath<Case extends { id: string }, Line extends RouteLine>(
 // each line to the results file, and writes the summary. A second run with the same folder resumes.
 // E6 runs the GLM configurations on all cases first, then Clef on the status cases. Both append to e6.jsonl.
 export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): Promise<{ resultsFile: string; summaryFile: string }> {
-  // E4 measures the time of long calls, so it runs alone. The check comes before any call and any file.
-  if (args.set === "e4") refuseOtherRuns(io.processes(), io.ownPid);
+  // Another run changes the time of each call and shares the rate limit, so an evaluation runs alone. The check comes before
+  // any call and any file. A new score of saved replies makes no call.
+  if (args.score === undefined) refuseOtherRuns(io.processes(), io.ownPid);
   const files = filesOf(fileNameOf(args), outDir);
   const existing = readLines(io.read(files.resultsFile) ?? "");
   const run = (

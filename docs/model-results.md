@@ -1676,11 +1676,11 @@ These runs measure the two choices of the mapping that first came from the time 
 | `high` | No limit | 3 | 359, 357, 354 | 142, 145, 168 s | $1.24, $1.28, $1.43 |
 | `max` | 40 | 1 | 356 | 489 s | $5.86 |
 
-No call failed, no call got a 429, and no reply reached the output limit. In each run, the model missed no misfit, and it clarified 15 to 17 of the 18.
+No call failed, no call got a 429, and no reply reached the output limit. The three runs at `high` and 40 did not record the limit mark. The adapter gives a reply at the limit as an error, and these runs have no error. In each run, the model missed no misfit, and it clarified 15 to 17 of the 18.
 
 **What this shows:**
 
-1. **120 questions in a unit.** The quality is as good as at 40, the wait is about the same, and the cost is lower. With no limit, the wait is about 1.5 times longer, because a submission has one unit and nothing runs at the same time. So `UNIT_MAX_QUESTIONS` is 120.
+1. **120 questions in a unit.** The quality is as good as at 40, the wait is about the same, and the cost is lower. With no limit, the wait is about 1.6 times longer, because a submission has one unit and nothing runs at the same time. So `UNIT_MAX_QUESTIONS` is 120.
 2. **The effort `high`.** It gives the same quality as `max`, with about 5 times less waiting time and about 4 times less cost. So the two ingestion tasks run at `high` (measured 2026-12-25, the decision of Nic is open).
 3. **Streams work at `max`.** 16 of the 45 calls took more than 235 s, and the longest took 527 s. Each one ended normally. The longest wait of a submission was 755 s.
 
@@ -1688,6 +1688,7 @@ No call failed, no call got a 429, and no reply reached the output limit. In eac
 
 - The runs have one question set. A unit size that is best here can be wrong for a larger or a smaller set.
 - `max` has one run. The difference in quality between two runs at the same setting is up to 5 answers.
+- The runs of each setting were made one after the other, at different times. So the load of the platform can be a part of the difference in the wait. It does not change the quality or the cost.
 - The wait is an estimate. Code works it out from the duration of each call, with the order and the parallel calls of the browser.
 
 The folders in `inputs/eval-runs/` are `2026-12-24-e3-stream-high-1` to `-3`, `2026-12-25-e3-high-120-1` to `-3`, `2026-12-25-e3-high-none-1` to `-3`, and `2026-12-25-e3-max-40-1`. Each one has its score in a folder with `-scored` at the end.
