@@ -1622,6 +1622,23 @@ The runs `e4-2026-12-24-stream1` to `stream3` use the prompts, the inputs, and t
 2. Run 1 fails one mark. The model made "Policy term" as a list with no options. That is a fault of the reply, not of the stream. Code now sends an empty list back to the model, and the import stops while it stays empty.
 3. The time fails in each run. The suggestions are new, and the sections run one after the other. Sections at the same time are the next step.
 
+### The final suggestion prompt, 2026-12-25
+
+The runs `e4-2026-12-24-stream1-last` to `stream3-last` use the saved builds of `stream1` to `stream3`. Only the suggestion calls are new, and one correction in run 1. The prompt hash of the suggestions is `b192bea9`.
+
+| Measure | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Missing questions found, of 6 | 5 | 6 | 6 |
+| Other suggestions, for a person to judge | 8 | 6 | 6 |
+| Quality marks passed, of 12 | 12 | 12 | 12 |
+| Suggestions, with 3 calls at one time | 5.2 minutes | 4.3 minutes | 4.1 minutes |
+| Longest call | 311 s | 256 s | 163 s |
+| Total time (the mark is 15) | 16.5 minutes | 15.1 minutes | 14.3 minutes |
+
+1. The text around each rule is longer now, and the runs find as many cases as before.
+2. The empty list of run 1 gets the option "12 Months" from the note of the specification, after one correction call of 4 s.
+3. The time fails in two of three runs. Task 39 builds sections at the same time.
+
 ### Three E3 runs with streams
 
 The session of slice 13 made these runs on `8acd76f9`: `2026-12-24-e3-stream-high-1` to `-3`. The effort is `high`, with 40 questions for each unit. The old runs are `2026-12-24-e3b-real-1` to `-3`, with a new score by the same scorer.
