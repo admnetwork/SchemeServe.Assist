@@ -29,8 +29,8 @@ describe("around", () => {
   });
 
   it("marks each place where text is left out: before, between, and after", () => {
-    const text = `1. Rules\n- Cats\n\nPay first.\n\nAsk the name.\n\nRefer a dog.\n\nAsk the age.\n${MORE}2. Other\nAsk the colour.\n`;
-    expect(shown(text, "Refer a dog")).toBe("1. Rules\n[…]\nPay first.\nAsk the name.\nRefer a dog.\n[…]");
+    const text = `1. Rules\n- Cats\n\nPay first.\n\n${"Ask the owner. ".repeat(45).trim()}\n\nAsk the name.\n\nRefer a dog.\n\nAsk the age.\n${MORE}2. Other\nAsk the colour.\n`;
+    expect(shown(text, "Refer a dog")).toBe("1. Rules\n[…]\nPay first.\n[…]\nAsk the name.\nRefer a dog.\n[…]");
     // The next section is not a part of this one, but a section under it is.
     expect(shown("1. Rules\nRefer a dog.\n2. Other\nAsk the colour.\n", "Refer a dog")).toBe("1. Rules\nRefer a dog.");
     expect(shown("1. Rules\nRefer a dog.\n1.1 Other\nNot a working dog.\n", "Refer a dog")).toBe("1. Rules\nRefer a dog.\n[…]");
