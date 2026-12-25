@@ -6,7 +6,7 @@ import { runLists, type ListAsk } from "./list-run";
 
 // The calls that match values with a full list (slice 13 Task 49), with a fake act route. Each value is made up.
 
-type Body = { task: string; values: { id: string; question: string | null; value: string }[]; options: string[] };
+type Body = { task: string; values: { id: string; question: string | null; value: string }[]; options: (string | { value: string; label: string })[] };
 const LIST = ["-select-", "", ...Array.from({ length: 300 }, (_, n) => `Trade ${n}`), "Tea Room", "Tea Room"];
 const ask = (key: string, value: string, options: readonly string[] = LIST): ListAsk => ({ key, question: "What is the trade?", value, options });
 const reply = (matches: unknown) => json(200, { matches, model: "synthetic", durationMs: 5, issues: [] });
@@ -48,6 +48,15 @@ describe("runLists", () => {
     expect(answers.get("a")).toEqual({ kind: "refused", parts: 1, missed: 0 });
   });
 
+  it("sends the label of a code, and accepts the code only", async () => {
+    const coded = { ...ask("a", "tea shop", ["10", "20"]), labels: new Map([["10", "Tea Room"], ["20", "Smithy"]]) };
+    const good = await run([coded], (body) => reply(body.values.map(({ id }) => ({ id, option: "10", reason: "Same." }))));
+    expect(good.bodies[0]!.options).toEqual([{ value: "10", label: "Tea Room" }, { value: "20", label: "Smithy" }]);
+    expect(good.answers.get("a")).toMatchObject({ kind: "suggested", option: "10" });
+    const label = await run([coded], (body) => reply(body.values.map(({ id }) => ({ id, option: "Tea Room", reason: "Same." }))));
+    expect(label.answers.get("a")).toMatchObject({ kind: "refused" });
+  });
+
   it("calls once more after a reply that it cannot read, and then gives a failure", async () => {
     const good = await run([ask("a", "tea shop")], (body, n) => (n === 1 ? reply(null) : pick("Tea Room")(body)));
     expect([good.bodies.length, good.answers.get("a")?.kind]).toEqual([2, "suggested"]);
@@ -75,6 +84,27 @@ describe("runLists", () => {
       expect(last.values.map(({ value }) => value)).toEqual(["tea shop"]);
       expect(answers.get("a")).toEqual({ kind: "suggested", option: "Tea Room", reason: "Near.", parts: parts.length, missed: 0 });
       expect(answers.get("b")).toMatchObject({ kind: "none", parts: parts.length });
+    });
+
+    // The parts give two options, and the last call has the given reply.
+    const lastCall = (reply_: (body: Body) => Response) =>
+      run([ask("a", "tea shop")], (body) => (body.options.length > 5 ? reply([{ id: "value-1", option: body.options.at(-1)!, reason: "Near." }]) : reply_(body)), { windowTokens: SMALL });
+    it.each<[string, (body: Body) => Response, object]>([
+      ["fails", () => json(403, {}), { kind: "failed", failure: "forbidden" }],
+      ["gives a text that is not one of the options", (body) => reply([{ id: body.values[0]!.id, option: "Trade 1", reason: "Other." }]), { kind: "refused" }],
+      ["finds that no option fits", pick(null, "None fits."), { kind: "none", reason: "None fits." }],
+    ])("gives no suggestion when the last call %s", async (_name, act, answer) => {
+      expect((await lastCall(act)).answers.get("a")).toMatchObject(answer);
+    });
+
+    it("sends the values in groups when they do not fit together, and each group gets the full list", async () => {
+      const many = Array.from({ length: 12 }, (_, n) => ask(`k${n}`, `${n} ${"y".repeat(600)}`));
+      const { answers, bodies } = await run(many, pick("Tea Room"), { windowTokens: SMALL });
+      const lists = new Map<string, string[]>();
+      for (const { values, options } of bodies) for (const { value } of values) lists.set(value, [...(lists.get(value) ?? []), ...options]);
+      expect(lists.size).toBe(12);
+      for (const options of lists.values()) expect(options).toEqual([...LIST.slice(2, 302), "Tea Room"]);
+      expect(many.map(({ key }) => answers.get(key)?.kind)).toEqual(many.map(() => "suggested"));
     });
 
     it("counts a part with no answer, so that the view never says that the model read the whole list", async () => {

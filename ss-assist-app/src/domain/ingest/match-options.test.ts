@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askTokens, listParts, matchSchema, optionOf, parseMatches, type MatchAsk } from "./match-options";
+import { askTokens, listParts, matchSchema, optionOf, optionsToAsk, parseMatches, type MatchAsk } from "./match-options";
 import { estimateTokens, UNIT_OUTPUT_RESERVE_TOKENS, UNIT_RESERVED_TOKENS } from "./units";
 
 // The match of a value against the full list of a question (slice 13 Task 49). Each value is made up.
@@ -45,8 +45,19 @@ describe("optionOf", () => {
     expect(optionOf("Tea", ["Tea Room"])).toBeUndefined();
   });
 
+  it("prefers the exact text, when two options differ only in case or white space", () => {
+    expect(optionOf("tea room", ["Tea Room", "tea room"])).toBe("tea room");
+    expect(optionOf("Tea  Room", ["tea room", "Tea  Room"])).toBe("Tea  Room");
+  });
+
   it("refuses a select prompt, which is not an answer", () => {
     expect(optionOf("Please Select", ["Please Select", "Tea Room"])).toBeUndefined();
+  });
+});
+
+describe("optionsToAsk", () => {
+  it("gives the label with the value when they differ, and the value alone when they do not", () => {
+    expect(optionsToAsk(["10", "20", "20", " ", "-select-", "Other"], new Map([["10", "Tea room"], ["Other", "Other"]]))).toEqual([{ value: "10", label: "Tea room" }, "20", "Other"]);
   });
 });
 

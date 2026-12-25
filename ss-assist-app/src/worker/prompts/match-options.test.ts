@@ -36,6 +36,13 @@ describe("the match-options prompt", () => {
     expect(estimateTokens(matchOptionsFixedPart())).toBeLessThan(UNIT_RESERVED_TOKENS / 2);
   });
 
+  it("takes a label beside a value, and says that the reply is the value", () => {
+    const options = ["Other", { value: "10", label: "Tea Room" }];
+    expect(readMatchOptionsInput({ ...BODY, options }, ["task"])).toEqual({ ...INPUT, options });
+    expect(matchOptionsRequest({ ...INPUT, options }).messages[1]!.content).toContain(JSON.stringify(options));
+    expect(matchOptionsFixedPart()).toMatch(/"value" and a "label"/);
+  });
+
   it("reads exactly the values and the options, and gives no value of a bad body", () => {
     expect(readMatchOptionsInput(BODY, ["task"])).toEqual(INPUT);
     const value = INPUT.values[0]!;
@@ -45,6 +52,9 @@ describe("the match-options prompt", () => {
       { ...BODY, options: [] },
       { ...BODY, options: ["Tea Room", " "] },
       { ...BODY, options: [4] },
+      { ...BODY, options: [{ value: "10" }] },
+      { ...BODY, options: [{ value: "10", label: " " }] },
+      { ...BODY, options: [{ value: "10", label: "Tea Room", id: 1 }] },
       { ...BODY, values: [value, value] },
       { ...BODY, values: [{ ...value, id: "Tea Room" }] },
       { ...BODY, values: [{ ...value, value: " " }] },
