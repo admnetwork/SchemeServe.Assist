@@ -1119,6 +1119,22 @@ describe("the vision model for the pages not read", () => {
     expect(actBodies(api, "read-page")).toHaveLength(0);
   });
 
+  it("goes on to the mapping without a page that hangs, says why the page is not read, and ignores its late reply", async () => {
+    const held = deferred<Response>();
+    const api = await dropPdf(pdfRoutes((page) => (page === 4 ? held.promise : visionReply(PAGE_FIVE_LINES))));
+    await waitFor(() => expect(notePages()[1]).toContain("read by the vision model"));
+    expect(actBodies(api, "extract-facts")).toHaveLength(0);
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Go on without the open page" }));
+    await waitFor(() => expect(actBodies(api, "extract-facts")).toHaveLength(1));
+    const text = String(actBodies(api, "extract-facts")[0]!.submission);
+    expect(text).toContain(PAGE_FIVE_LINES.join("\n"));
+    held.resolve(visionReply(SCAN_LINES));
+    await waitFor(() => expect(notePages()[0]).toBe("Page 4: The page has no text layer. The vision model did not read it: you went on without it."));
+    expect(text).not.toContain(SCAN_LINES.join("\n"));
+    expect(proposalPanel().queryByRole("button", { name: /^Go on without/ })).toBeNull();
+    expect(actBodies(api, "extract-facts")).toHaveLength(1);
+  });
+
   // Review O4: Remove during a vision call stops the job. No mapping starts after the late reply.
   it("Remove during a vision call: the late reply starts no mapping", async () => {
     const held = deferred<Response>();
