@@ -389,7 +389,7 @@ Before the first message, Assist asks the person to choose. Neither choice is pr
 | Hide personal data | Labels in place of personal data, such as `[Client name 1]`. The chat gets no lookup rows |
 
 1. The browser keeps the choice, because it is a setting. The composer always shows it, and the person can change it at any time. The question closes at the pick, and one line below the message box names the choice (Nic, 2026-12-24).
-2. The known values are the names, addresses, emails, phone numbers, and dates of birth of the open case and client. Code finds them by the reserved name and the control type of the answer. The answers of an open form and of an open submission count too (Task 20).
+2. The known values are the names, addresses, emails, phone numbers, and dates of birth of the open case and client. Code finds them by the reserved name and the control type of the answer. The answers of an open form and of an open submission count too (Task 20). The chat sends nothing while an open submission has no answers that code knows, except during the clean copy step. Its removal ends this block if no request of the conversation held a submission. If one did, the block ends at a good read of any submission, at "Use real data", or at a new conversation.
 3. Code also finds each email, phone number, postcode, and National Insurance number by its form, in every text that goes to the model.
 4. The browser replaces each value before the request leaves. The same value always gets the same label.
 5. The browser puts the real values back in the reply and in the arguments of a tool call. The list of labels stays in page memory.
