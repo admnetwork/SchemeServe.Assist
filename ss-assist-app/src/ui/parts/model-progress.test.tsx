@@ -2,6 +2,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createModelProgress, PHASE_TEXT, quietCallsText, SETTLE_MS, SILENT_MS, type OpenCall } from "./model-progress";
+import partsCss from "../parts.css?raw";
 import { WorkingLine } from "./WorkingLine";
 
 // Slice 11 Task 38: what the model does in each act call that is open, and how the working line says it.
@@ -180,6 +181,25 @@ describe("the working line with a progress", () => {
     await act(async () => {});
     expect(texts).toEqual(["Section 4.", `Section 4. ${PHASE_TEXT.waiting}`]);
     observer.disconnect();
+  });
+
+  it("keeps a line of its own for the phase, so a change of the phase moves nothing below", () => {
+    const progress = createModelProgress();
+    const { container } = render(<WorkingLine text="Assist makes the page plan." progress={progress} phaseBelow />);
+    const phase = () => container.querySelector(".working-line__phase");
+    // The line is there before the first phase, and its height does not depend on its text.
+    expect(phase()?.textContent).toBe("");
+    const call = progress.begin();
+    call.sign("writing");
+    settle();
+    expect(phase()?.textContent).toBe(PHASE_TEXT.writing);
+    expect(status()).toBe(`Assist makes the page plan. ${PHASE_TEXT.writing}`);
+    call.end();
+    settle();
+    expect(phase()?.textContent).toBe("");
+    const css = /\n\.working-line__phase \{([^}]*)\}/.exec(partsCss)?.[1];
+    expect(css).toMatch(/display: block/);
+    expect(css).toMatch(/min-height: 1lh/);
   });
 
   it("counts the calls at work, and the calls with no sign", () => {
