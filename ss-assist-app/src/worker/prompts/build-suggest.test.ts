@@ -32,6 +32,7 @@ describe("the fixed part", () => {
 
   it("says that the lines above a section are a part of its rules", () => {
     expect(fixed).toMatch(/"above" has the titles of the sections that the section is in, their text, and the lines that introduce it/);
+    expect(fixed).toContain("only its first line is there, so read the rest at the earlier section.");
     expect(fixed).toContain("The sign […] shows a place where text is left out.");
   });
 

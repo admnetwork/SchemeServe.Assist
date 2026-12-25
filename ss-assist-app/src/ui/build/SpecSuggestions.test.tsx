@@ -89,6 +89,7 @@ it("shows each suggestion with its rule, its section, and its reason, and puts n
   expect(whole.textContent).toBe(`2. Premises\nAsk each property: its address and its use. ${AGE.quote}.`);
   expect(whole.querySelector("mark")!.textContent).toBe(AGE.quote);
   expect(document.body.textContent).not.toContain("The rule:");
+  expect(screen.getAllByText("Another section can change a rule. Check the specification when you are not sure.")).toHaveLength(1);
   // Text from the reply is never HTML.
   expect(document.querySelector("b, i")).toBeNull();
 });
