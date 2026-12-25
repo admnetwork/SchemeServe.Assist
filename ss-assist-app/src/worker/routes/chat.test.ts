@@ -3,7 +3,7 @@ import { callPart, choicesReply, FakeAi, fakeStream, firstPart, platformError, r
 import { fakeLimiter } from "../../../test/fake-limiter";
 import { fakeUsageSink, type FakeUsageSink } from "../../../test/fake-usage-sink";
 import { AUDIENCE, ISSUER, bundle, makeKeyPair, secret, signToken, validClaims, type TestKeyPair } from "../../../test/jwt";
-import { toolDefinitions } from "../../domain/chat/registry";
+import { CHAT_TOOLS, toolDefinitions } from "../../domain/chat/registry";
 import { chatEvents, type ChatEvent } from "../../domain/chat/stream";
 import { checkUsageEvent, type ModelCallEvent } from "../../domain/usage/event";
 import worker, { type Env } from "../index";
@@ -137,6 +137,21 @@ describe("POST /apps/assist/api/chat", () => {
       reasoning_effort: "high",
       stream: true,
     });
+  });
+
+  // The injection boundary, point 8 (slice 13 Task 20).
+  it("sends no token, key, or header of the request or the environment to the model", async () => {
+    const ai = new FakeAi([good()]);
+    const { response, request } = await send(ai, { body: chatBody({ tools: CHAT_TOOLS.map(({ name }) => name) }) });
+    expect(response.status).toBe(200);
+    expect(ai.calls).toHaveLength(1);
+    const sent = JSON.stringify(ai.calls);
+    const keys = JSON.parse(bundle(pair, "public")) as unknown;
+    const strings = (value: unknown): string[] => (typeof value === "string" ? [value] : typeof value === "object" && value !== null ? Object.values(value).flatMap(strings) : []);
+    const secrets = [token, ...token.split("."), ...strings(keys).filter((text) => text.length > 8), ISSUER, AUDIENCE, "ss_access", ...["Cookie", "Origin"].map((name) => request.headers.get(name)!)];
+    expect(secrets.length).toBeGreaterThan(8);
+    expect(secrets.filter((secretText) => sent.includes(JSON.stringify(secretText).slice(1, -1)))).toEqual([]);
+    expect(Object.keys(ai.calls[0]!.inputs).sort()).toEqual(["messages", "reasoning_effort", "stream", "stream_options", "tool_choice", "tools"]);
   });
 
   it("uses max for Deep, and high for Fast until E7", async () => {

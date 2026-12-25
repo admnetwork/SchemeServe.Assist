@@ -337,6 +337,23 @@ describe("the injection boundary of a scheme change", () => {
     await proposal(3);
     expect(panel().queryByText(/^The chat used a case/)).toBeNull();
   });
+
+  // Slice 13 Task 20.
+  it("says above Confirm that the chat used a submission", async () => {
+    const api = server([ask("r1", "read_submission"), [say("It is a barn."), done()], propose("c1"), [say("There."), done()]], { [ACT_URL]: () => edit(ROOF_AGE) });
+    await start(api);
+    await openScheme();
+    press("Add a submission");
+    fireEvent.click(await panel().findByLabelText("Answer the required questions by hand"));
+    fireEvent.change(panel().getByLabelText("Submission file"), { target: { files: [new File(["A made-up slate barn"], "made-up.md", { type: "text/markdown" })] } });
+    await waitFor(() => expect(button(/^Can see: scheme/)).not.toBeNull());
+    share("Submission");
+    await send("What is this submission?");
+    expect(resultOf(api, "r1")).toContain("slate barn");
+    await send(REQUEST);
+    await proposal(2);
+    expect(inOrder(panel().getByText(/^The chat used a submission in this conversation\./), confirm())).toBe(true);
+  });
 });
 
 const OTHER = {
