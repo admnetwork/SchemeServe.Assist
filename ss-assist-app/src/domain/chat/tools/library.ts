@@ -204,11 +204,28 @@ export async function lookupsOfScheme(scheme: { schemeId: number; version: "save
   };
 }
 
+// The note on a lookup that the question set does not name (slice 13 Task 20). The id can come from a rule, from a rating, or from a
+// guess of the model, and SchemeServe gives each lookup of the account. Empty when the question set names the lookup.
+async function notNamedNote(lookupId: number, { schemeId, version }: OpenScheme, reads: ChatReads): Promise<{ ok: true; note: string } | { ok: false; failure: ToolFailure }> {
+  const set = await reads.getQuestionSet(schemeId, version);
+  if (!set.ok) {
+    if (endsSession(set)) return { ok: false, failure: set };
+    return { ok: true, note: `Assist could not read the question set, so it does not know if the scheme names this lookup. The kind of failure is ${failureText(set)}.` };
+  }
+  if (lookupIdsOfSet(set.data).includes(lookupId)) return { ok: true, note: "" };
+  return {
+    ok: true,
+    note: `The ${version === "saved" ? "Saved" : "Published"} question set of the open scheme does not name this lookup. A rule or a rating can still name it. Tell the person so, and do not say that the scheme uses it.`,
+  };
+}
+
 // The lookup with no real cell (slice 13 Task 49): with "Hide personal data", and with no choice yet. Code reads each row, so that
 // no made-up cell is a real one. from has no effect, because the result has no place of a row.
 async function hiddenLookup(lookupId: number, { environment, scheme }: { environment: EnvironmentName; scheme: OpenScheme }, reads: ChatReads): Promise<ToolResult> {
   const read = await lookupBlock(lookupId, 0, reads, LOOKUP_READ_MOST);
   if (!read.ok) return lookupNotRead(lookupId, read);
+  const named = await notNamedNote(lookupId, scheme, reads);
+  if (!named.ok) return failed(LOOKUPS_UNREADABLE, named.failure);
   const { displayName, columns, rows, rowCount } = read.data;
   const { columns: shape, rows: madeUpRows } = madeUpTable(columns, rows, rows.length === rowCount);
   return {
@@ -218,6 +235,7 @@ async function hiddenLookup(lookupId: number, { environment, scheme }: { environ
       environment,
       scheme,
       note: joined(
+        named.note,
         'The person did not choose "Use real data", so you get no row of the lookup. rowCount is the number of its real rows.',
         "Code made up the rows in madeUpRows. They are not in the lookup. Say so when you use them, and never give one as a fact, an option, or an answer.",
         "form is what the cells of a column look like. If the person needs a real row, say that the choice below the message box controls it.",
@@ -263,6 +281,8 @@ export const readLookups: ChatTool<{ lookupId?: number; from?: number }> = {
       if (!read.ok) return lookupNotRead(lookupId, read);
       const { displayName, columns, rows, rowCount } = read.data;
       if (from > Math.max(rowCount, 1)) return pastEnd(rowCount);
+      const named = await notNamedNote(lookupId, scheme, reads);
+      if (!named.ok) return failed(LOOKUPS_UNREADABLE, named.failure);
       const page = cutPage(rows.slice(from - 1 - skip), from, rowCount, "row");
       const order =
         rowCount > LOOKUP_BLOCK
@@ -274,7 +294,7 @@ export const readLookups: ChatTool<{ lookupId?: number; from?: number }> = {
           source: "one data lookup",
           environment,
           scheme,
-          note: joined(page.note, order, "The values of a row are in the order of the columns. A column with no name has the name Column and its place.", LOOKUP_NOTE, `The result leaves out ${LOOKUP_LEFT_OUT.folder}.`),
+          note: joined(named.note, page.note, order, "The values of a row are in the order of the columns. A column with no name has the name Column and its place.", LOOKUP_NOTE, `The result leaves out ${LOOKUP_LEFT_OUT.folder}.`),
           data: { lookup: { id: lookupId, name: displayName, columns }, rows: page.items },
         }),
         line: `${readLine(page, "row")} of lookup ${displayName || lookupId}`,
