@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { NO_VIEWS } from "../../../test/chat-reads";
+import { NO_VIEWS, rawRule } from "../../../test/chat-reads";
 import type { ApiClient } from "../../client/api";
-import type { RulesComparison } from "../rules/request-text";
+import { parseRules } from "../../domain/rules/parse";
+import { insurerChangeComparison, insurerComparison, schemeComparison, type RulesComparison } from "../rules/request-text";
 import type { RulesData } from "../rules/useRules";
 import { chatViews, comparedRules, guardViews, VIEW_TEXT, type ChatPage } from "./tool-handlers";
 
@@ -11,6 +12,8 @@ const CLIENT = {} as ApiClient;
 
 const line = (ruleId: number) => ({ ruleId, canOpen: true, words: [], raw: ["Made-up raw text"], recordType: "All", reason: null });
 const COMPARISON: RulesComparison = {
+  kind: "compare",
+  equalCounts: [1, 1],
   title: "Compare A and B",
   notes: ["Made-up note."],
   reply: "Made-up reply.",
@@ -26,38 +29,89 @@ const COMPARISON: RulesComparison = {
       differences: ["Condition", "Condition"].map((label) => ({ label, left: { lines: [], raw: "Password: Made-up-1", literal: false }, right: { lines: [], raw: "", literal: false } })),
     },
   ],
-  lists: [{ heading: "Only under A", note: "Made-up reason.", count: 1, statuses: [{ status: "Quotation", lines: [line(3)] }] }],
+  lists: [
+    { heading: "Only under A", note: "Made-up reason.", count: 1, statuses: [{ status: "Quotation", lines: [line(3)] }] },
+    { heading: "Only under B", note: null, count: 0, statuses: [] },
+  ],
   same: { heading: "The same under both", lines: [line(4)] },
 };
 
+// The model read "Only under Synthetic Mutual: 0" as "none", while each rule had another condition or action (E7, 2026-12-25).
+const PAGE_WORDS = /\bonly (?:under|in)\b|no match|in a value|with another value/i;
+
 describe("a comparison for the model", () => {
   it("has ids and names of parts, and no value of a rule", () => {
-    const rows = comparedRules(COMPARISON);
-    expect(rows).toEqual({
+    const compared = comparedRules(COMPARISON);
+    expect(compared).toEqual({
       title: "Compare A and B",
+      counts: {
+        sides: [
+          { side: "A", rulesThatTheOtherSideDoesNotHave: 2, ofThese: { similarRuleDiffers: { rules: 1, conditionOnly: 1, actionOnly: 0, conditionAndAction: 0 }, noSimilarRule: 1 }, equalRules: 1 },
+          { side: "B", rulesThatTheOtherSideDoesNotHave: 1, ofThese: { similarRuleDiffers: { rules: 1, conditionOnly: 1, actionOnly: 0, conditionAndAction: 0 }, noSimilarRule: 0 }, equalRules: 1 },
+        ],
+      },
       notes: ["Made-up note.", "Made-up reason."],
-      counts: "A: 1 the same. Only under A: 1. The same under both: 1.",
-      pairsThatDifferIn: { conditionOnly: 1, actionOnly: 0, conditionAndAction: 0, other: 0 },
       rows: [
-        { group: "Differs in a value", status: "Quotation", recordType: "All", ruleIds: [1, 2], differs: ["Condition"] },
-        { group: "Only under A", status: "Quotation", recordType: "All", ruleIds: [3] },
+        { group: "Two similar rules that differ", status: "Quotation", recordType: "All", ruleIds: [1, 2], differs: ["Condition"] },
+        { group: "No similar rule on the other side", side: "A", status: "Quotation", recordType: "All", ruleIds: [3] },
       ],
     });
-    expect(JSON.stringify(rows)).not.toContain("Made-up-1");
+    expect(JSON.stringify(compared)).not.toContain("Made-up-1");
+    expect(JSON.stringify(compared)).not.toMatch(PAGE_WORDS);
+  });
+
+  it("counts the similar rules by the part that differs", () => {
+    const [pair] = COMPARISON.pairs;
+    const pairOf = (...labels: string[]) => ({ ...pair!, differences: labels.map((label) => ({ ...pair!.differences[0]!, label })) });
+    const pairs = [pairOf("Condition"), pairOf("Condition", "Condition"), pairOf("Action Refer"), pairOf("Condition", "Action Refer"), pairOf()];
+    expect(comparedRules({ ...COMPARISON, pairs }).counts).toMatchObject({ sides: [{ rulesThatTheOtherSideDoesNotHave: 6, ofThese: { similarRuleDiffers: { rules: 5, conditionOnly: 2, actionOnly: 1, conditionAndAction: 1, other: 1 } } }, {}] });
   });
 });
 
-describe("the counts of the pairs of a comparison", () => {
-  const [pair] = COMPARISON.pairs;
-  const pairOf = (...labels: string[]) => ({ ...pair!, differences: labels.map((label) => ({ ...pair!.differences[0]!, label })) });
+describe("the comparisons of the page, for the model", () => {
+  const NAMES = new Map([[41, "Synthetic Mutual"], [42, "Example Re"]]);
+  const ruleOf = (id: number, insurerId: number, roof: string, reason: string) => rawRule(id, [{ type: "Get Answer", values: { QuestionName: "RoofType" }, testValue: roof }], [{ type: "Refer", values: { Reason: reason } }], { insurerId });
+  const always = (id: number, insurerId: number) => rawRule(id, [{ type: "Always Run" }], [{ type: "Decline" }], { insurerId });
+  const { rules } = parseRules([
+    ruleOf(1, 41, "Flat", "a"), ruleOf(2, 42, "Flat", "a"), ruleOf(3, 42, "Flat", "a"), // equal, with two on one side
+    ruleOf(4, 41, "Tile", "b"), ruleOf(5, 42, "Tile", "c"), // the action differs
+    always(6, 41), // no similar rule
+  ]);
+  const texts = new Map<string, string>();
+  const LACKS = { rules: 2, similar: { rules: 1, conditionOnly: 0, actionOnly: 1, conditionAndAction: 0 } };
 
-  it("come from code, by the part that differs", () => {
-    const pairs = [pairOf("Condition"), pairOf("Condition", "Condition"), pairOf("Action Refer"), pairOf("Condition", "Action Refer"), pairOf()];
-    expect(comparedRules({ ...COMPARISON, pairs }).pairsThatDifferIn).toEqual({ conditionOnly: 2, actionOnly: 1, conditionAndAction: 1, other: 1 });
+  it("give the rules that the other insurer does not have as one count, with its parts", () => {
+    const compared = comparedRules(insurerComparison(rules, 41, 42, NAMES, texts));
+    expect(compared.counts).toEqual({
+      sides: [
+        { side: "Synthetic Mutual", rulesThatTheOtherSideDoesNotHave: LACKS.rules, ofThese: { similarRuleDiffers: LACKS.similar, noSimilarRule: 1 }, equalRules: 1 },
+        { side: "Example Re", rulesThatTheOtherSideDoesNotHave: 1, ofThese: { similarRuleDiffers: LACKS.similar, noSimilarRule: 0 }, equalRules: 2 },
+      ],
+    });
+    expect(JSON.stringify(compared)).not.toMatch(PAGE_WORDS);
   });
 
-  it("are absent with no pair", () => {
-    expect(comparedRules({ ...COMPARISON, pairs: [] })).not.toHaveProperty("pairsThatDifferIn");
+  it("agree with the list of a new insurer, which has the same rules", () => {
+    const compared = comparedRules(insurerChangeComparison(rules, { mode: "add", from: 41, to: 42 }, NAMES, texts));
+    expect(compared.counts).toEqual({ rulesThatTheNewInsurerDoesNotHave: 2, ofThese: { similarRuleDiffers: { rules: 1 }, noSimilarRule: 1 } });
+    expect(compared.rows).toEqual([
+      expect.objectContaining({ group: "Similar rule under the new insurer, but it differs", ruleIds: [4, 5] }),
+      expect.objectContaining({ group: "No similar rule under the new insurer", ruleIds: [6] }),
+    ]);
+    expect(JSON.stringify(compared)).not.toMatch(PAGE_WORDS);
+  });
+
+  it("give the rules that a run-off touches", () => {
+    const compared = comparedRules(insurerChangeComparison(rules, { mode: "run-off", from: 42 }, NAMES, texts));
+    expect(compared.counts).toEqual({ rulesThatTheRunOffTouches: 3 });
+    expect(compared.rows.map(({ group }) => group)).toEqual(Array(3).fill("Touched by the run-off"));
+  });
+
+  it("give the two schemes as the two sides", () => {
+    const compared = comparedRules(schemeComparison("Synthetic homes", rules, 40066, rules.slice(0, 5), 0, texts));
+    expect(compared.counts).toMatchObject({ sides: [{ side: "Synthetic homes", rulesThatTheOtherSideDoesNotHave: 1, ofThese: { noSimilarRule: 1 }, equalRules: 5 }, { side: "scheme 40066", rulesThatTheOtherSideDoesNotHave: 0, equalRules: 5 }] });
+    expect(compared.rows).toEqual([expect.objectContaining({ group: "No similar rule on the other side", side: "Synthetic homes", ruleIds: [6] })]);
+    expect(JSON.stringify(compared)).not.toMatch(PAGE_WORDS);
   });
 });
 

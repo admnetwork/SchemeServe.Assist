@@ -10,10 +10,17 @@ const CHOICES = { insurers: [{ id: 0, name: "Any insurer" }, { id: 41, name: "Sy
 const FILTERS = { text: "roof", groupBy: "status", show: "both", insurer: 41, recordType: null, status: null } as const;
 const SHOWN: RulesShown = { total: 240, read: 239, shown: 12, filters: FILTERS, choices: CHOICES };
 const ROWS = [
-  { group: "Differs in a value", status: "Quotation", recordType: "All", ruleIds: [101, 201], differs: ["Condition"] },
-  { group: "Only under Synthetic Mutual", status: "Quotation", recordType: "All", ruleIds: [102] },
+  { group: "Two similar rules that differ", status: "Quotation", recordType: "All", ruleIds: [101, 201], differs: ["Condition"] },
+  { group: "No similar rule on the other side", side: "Synthetic Mutual", status: "Quotation", recordType: "All", ruleIds: [102] },
 ];
-const COMPARED: RulesShown = { total: 240, read: 240, choices: CHOICES, comparison: { title: "Compare A and B", notes: ["Made-up note."], counts: "1 the same.", rows: ROWS } };
+const SIMILAR = { similarRuleDiffers: { rules: 1, conditionOnly: 1, actionOnly: 0, conditionAndAction: 0 } };
+const COUNTS = {
+  sides: [
+    { side: "Synthetic Mutual", rulesThatTheOtherSideDoesNotHave: 2, ofThese: { ...SIMILAR, noSimilarRule: 1 }, equalRules: 1 },
+    { side: "Example Re", rulesThatTheOtherSideDoesNotHave: 1, ofThese: { ...SIMILAR, noSimilarRule: 0 }, equalRules: 1 },
+  ],
+} as const;
+const COMPARED: RulesShown = { total: 240, read: 240, choices: CHOICES, comparison: { title: "Compare A and B", counts: COUNTS, notes: ["Made-up note."], rows: ROWS } };
 const ok = <T,>(data: T) => vi.fn(async () => ({ ok: true, data }) as const);
 
 const run = (name: string, args: unknown, views: Partial<ChatViews>, state: ChatState = OPEN, reads = {}) =>
@@ -121,7 +128,7 @@ describe("the comparisons of rules", () => {
     const outcome = await run(name, args, { showRules });
     expect(showRules).toHaveBeenCalledWith(request);
     expect(outcome).toMatchObject({ state: "done", line: "Compared the rules. Read 2 rows" });
-    expect(dataOf(outcome.text)).toEqual({ scheme: OPEN.scheme, title: "Compare A and B", notes: ["Made-up note."], counts: "1 the same.", rows: ROWS });
+    expect(dataOf(outcome.text)).toEqual({ scheme: OPEN.scheme, title: "Compare A and B", counts: COUNTS, notes: ["Made-up note."], rows: ROWS });
     expect(noteOf(outcome.text)).toContain("Read a rule by its id");
     expect(noteOf(outcome.text)).toContain('The rows do not have the rules for "Any insurer". A rule for "Any insurer" also runs for each named insurer');
   });
@@ -135,44 +142,24 @@ describe("the comparisons of rules", () => {
     expect((await run(name, args, { showRules: ok(COMPARED) })).state).toBe("refused");
   });
 
-  const PAIRS = { conditionOnly: 700, actionOnly: 50, conditionAndAction: 150, other: 0 };
-  const COMPARE_TWO = [["compare_insurers", { left: 41, right: 42 }], ["compare_schemes", { schemeId: 40066 }]] as const;
-  const compared = (name: string, args: unknown, comparison: RulesShown["comparison"]) => run(name, args, { showRules: ok({ ...COMPARED, comparison }) }, OPEN, { getScheme: answers({ schemeId: 40066, name: "Synthetic marine" }) });
-  it.each(COMPARE_TWO)("%s counts all the pairs by what differs, and says that a pair is not the same rule", async (name, args) => {
-    const rows = Array.from({ length: 900 }, (_, n) => ({ ...ROWS[0]!, ruleIds: [n + 1, n + 2_001] }));
-    const { text } = await compared(name, args, { title: "T", notes: [], counts: "C", pairsThatDifferIn: PAIRS, rows });
-    expect(dataOf<{ rows: unknown[] }>(text).rows.length).toBeLessThan(900);
-    expect(dataOf(text)).toMatchObject({ pairsThatDifferIn: PAIRS });
-    expect(noteOf(text)).toContain("The comparison has 900 pairs, also those that are not on this page: 700 differ in the condition only, 50 in the action only, and 150 in both.");
-    expect(noteOf(text)).not.toContain("two rules that match");
+  const compared = (name: string, args: unknown, comparison = COMPARED.comparison) => run(name, args, { showRules: ok({ ...COMPARED, comparison }) }, OPEN, { getScheme: answers({ schemeId: 40066, name: "Synthetic marine" }) });
+  it.each([["compare_insurers", { left: 41, right: 42 }], ["compare_schemes", { schemeId: 40066 }], ["show_insurer_change", { mode: "add", insurer: 41, newInsurer: 42 }]])("%s gives the counts before the rows, and says one time that a similar rule is not the same rule", async (name, args) => {
+    const { text } = await compared(name, args);
+    expect(text.indexOf("rulesThatTheOtherSideDoesNotHave")).toBeLessThan(text.indexOf('"rows"'));
+    expect(noteOf(text)).toContain("counts is about the rules that the comparison read, also on other pages.");
+    expect(noteOf(text).match(/not the same rule/g)).toHaveLength(1);
+    expect(noteOf(text)).not.toMatch(/there are none|pairsThatDifferIn/);
+    expect(noteOf(text).includes("read_rules counts")).toBe(name === "compare_insurers");
   });
 
-  // Insurer 41 includes one endorsement for an answer, and insurer 42 includes another one for the same answer.
-  it.each([
-    ["the condition", { conditionOnly: 1, actionOnly: 0, conditionAndAction: 0, other: 0 }],
-    ["the action", { conditionOnly: 0, actionOnly: 1, conditionAndAction: 0, other: 0 }],
-    ["both", { conditionOnly: 0, actionOnly: 0, conditionAndAction: 1, other: 0 }],
-    ["another part", { conditionOnly: 0, actionOnly: 0, conditionAndAction: 0, other: 1 }],
-  ])("tells the model to give the pairs that differ in %s, and not to say that there are none", async (_name, pairsThatDifferIn) => {
-    for (const [name, args] of COMPARE_TWO) {
-      const note = noteOf((await compared(name, args, { ...COMPARED.comparison!, pairsThatDifferIn })).text);
-      expect(note).toContain("The comparison has 1 pair");
-      expect(note).toContain("each side has a rule that the other side does not have");
-      expect(note).toContain("do not say that there are none");
-      expect(note.includes("1 in another part")).toBe(pairsThatDifferIn.other === 1);
-    }
-  });
-
-  it("says nothing of pairs when there is none, and names read_rules only for two insurers", async () => {
-    for (const [name, args] of [...COMPARE_TWO, ["show_insurer_change", { mode: "run-off", insurer: 41 }]] as const) expect(noteOf((await compared(name, args, COMPARED.comparison)).text)).not.toMatch(/pairsThatDifferIn|The comparison has|there are none|read_rules counts/);
-    const [insurers, schemes] = await Promise.all(COMPARE_TWO.map(([name, args]) => compared(name, args, { ...COMPARED.comparison!, pairsThatDifferIn: PAIRS })));
-    expect(noteOf(insurers!.text)).toContain("read_rules counts what the rules of each insurer test.");
-    expect(noteOf(schemes!.text)).not.toContain("read_rules counts");
+  it("says nothing of a similar rule for a run-off, which compares no rules", async () => {
+    const { text } = await compared("show_insurer_change", { mode: "run-off", insurer: 41 }, { title: "T", counts: { rulesThatTheRunOffTouches: 3 }, notes: [], rows: [] });
+    expect(noteOf(text)).not.toMatch(/similar/);
   });
 
   it("gives a long comparison in pages, and says how many rows it holds", async () => {
     const rows = Array.from({ length: 900 }, (_, n) => ({ ...ROWS[1], ruleIds: [n + 1] }));
-    const showRules = ok({ ...COMPARED, comparison: { title: "T", notes: [], counts: "C", rows } });
+    const showRules = ok({ ...COMPARED, comparison: { title: "T", counts: COUNTS, notes: [], rows } });
     const first = await run("compare_insurers", { left: 41, right: 42 }, { showRules });
     expect(noteOf(first.text)).toMatch(/This list is not complete\. It has rows 1 to \d+ of 900/);
     expect((await run("compare_insurers", { left: 41, right: 42, from: 901 }, { showRules })).state).toBe("refused");
