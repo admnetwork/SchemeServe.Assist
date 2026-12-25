@@ -719,6 +719,10 @@
   gap: 4px;
 }
 
+.spec-status > [role="status"] {
+  align-self: stretch;
+}
+
 .spec-status--working {
   background: var(--info-surface);
   color: var(--info-text);

@@ -266,6 +266,7 @@ function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn 
               live={false}
               startedAt={work.startedAt}
               progress={progress}
+              phaseBelow
               text={(atWork) => workText(work, sections, atWork, reasons, spec.suggest)}
             />
           ) : (

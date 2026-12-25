@@ -1681,6 +1681,17 @@ button.session-chip:focus-visible {
   animation: working-line-shimmer 2.4s linear infinite;
 }
 
+/* The line of the phase below the text. Its height stays when it has no text. */
+.working-line__phase {
+  display: block;
+  min-height: 1lh;
+}
+
+/* The time stays at the end of the line, also when the phase is longer than the text. */
+.working-line--phase-below .working-line__text {
+  flex: 1;
+}
+
 .working-line__time {
   color: var(--muted);
   font-variant-numeric: tabular-nums;

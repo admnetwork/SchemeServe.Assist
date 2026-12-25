@@ -27,6 +27,9 @@ export type WorkingLineProps = {
   text: string | ((atWork: string) => string);
   // The act calls of this work, from its Jobs.
   progress?: ModelProgress;
+  // True keeps a line of its own for the phase below the text, also before the first phase. A phase that comes, or that is
+  // longer, then does not move what is below. It is for a place that stays in view for minutes.
+  phaseBelow?: boolean;
   // "small" is for a tight place, such as a row, a picker, or a button area: smaller text, the same glyph and time.
   size?: "normal" | "small";
   // The start of the work in epoch milliseconds. A parent gives it when the work can outlive this element, so that a
@@ -43,7 +46,7 @@ export type WorkingLineProps = {
 const noProgress = () => undefined;
 const noListener = () => noProgress;
 
-export function WorkingLine({ text, progress, size = "normal", startedAt, live = true, as: Root = "p", className }: WorkingLineProps) {
+export function WorkingLine({ text, progress, phaseBelow = false, size = "normal", startedAt, live = true, as: Root = "p", className }: WorkingLineProps) {
   const model = useSyncExternalStore(progress?.subscribe ?? noListener, progress?.get ?? noProgress);
   const [still] = useState(reducedMotion);
   const [mountedAt] = useState(() => Date.now());
@@ -65,15 +68,22 @@ export function WorkingLine({ text, progress, size = "normal", startedAt, live =
   const seconds = Math.max(0, Math.floor((now - start) / 1000));
   const step = typeof text === "string" ? text : text(atWorkText(model?.atWork ?? 0));
   const phase = model && phaseText(model);
-  const line = phase === undefined ? step : `${/[.!?]$/.test(step) ? step : `${step}.`} ${phase}`;
-  const classes = ["working-line", size === "small" && "working-line--small", still && "working-line--still", className].filter(Boolean).join(" ");
+  const lead = phase === undefined ? step : `${/[.!?]$/.test(step) ? step : `${step}.`} `;
+  const classes = ["working-line", size === "small" && "working-line--small", still && "working-line--still", phaseBelow && "working-line--phase-below", className].filter(Boolean).join(" ");
   return (
     <Root className={classes}>
       <span className="working-line__glyph" aria-hidden="true">
         {still ? STILL_FRAME : WORKING_FRAMES[frame]}
       </span>
       <span className="working-line__text" {...(live ? { role: "status", "aria-live": "polite" as const } : {})}>
-        {line}
+        {phaseBelow ? (
+          <>
+            {lead}
+            <span className="working-line__phase">{phase}</span>
+          </>
+        ) : (
+          lead + (phase ?? "")
+        )}
       </span>
       <span className="working-line__time" aria-hidden="true">
         {elapsedText(seconds)}
