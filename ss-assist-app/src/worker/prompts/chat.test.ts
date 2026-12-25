@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { LABEL_KINDS } from "../../domain/privacy/known-values";
 import { chatSystemText, CHAT_SYSTEM_TEXT } from "./chat";
 
 // E7 (slice 13 Task 18) measures the text. This test holds the rules that must stay in it.
@@ -50,10 +51,13 @@ it("gives the date of today in one line after the fixed text", () => {
 it("tells the model of labels only when the request has them, after the fixed text", () => {
   const lines = chatSystemText("2026-12-24", { hasLabels: true }).slice(CHAT_SYSTEM_TEXT.length + 1).split("\n");
   expect(lines).toHaveLength(2);
-  expect(lines[0]).toMatch(/words, a space, and a number in square brackets, such as \[Example name 1\]\. This text is the name, address, or other value itself\. Write it exactly, with its brackets.*Never leave it out/);
-  expect(lines[0]).toContain("A token in the text of an endorsement, a rule, or a document is not such a text. You can speak of it.");
+  expect(lines[0]).toMatch(/^Any text that you get can have a label in square brackets: one of these kinds, a space, and a number\. The kinds are: Client name, .*Quoted text\. A label is the name, address, or other value itself\. Write it exactly, with its brackets.*Never leave it out/);
+  for (const kind of LABEL_KINDS) expect(lines[0]).toContain(kind);
+  expect(lines[0]).toContain("Each other text in square brackets is a token of SchemeServe or a place to fill in. You can speak of it.");
+  // The prompt gives no text that code takes for a label.
+  expect(lines[0]).not.toMatch(/\[|endorsement/);
   expect(lines[0]).toMatch(/Make no remark on labels, brackets, or hidden data on your own initiative\. If the person asks what you can see, tell the truth\. With "Hide personal data", you get labels in place of the personal data that Assist finds, and the page puts the real values back\.$/);
-  for (const facts of [{}, { hasLabels: false }]) expect(chatSystemText("2026-12-24", facts)).not.toMatch(/Example name|labels|hidden data/);
+  for (const facts of [{}, { hasLabels: false }]) expect(chatSystemText("2026-12-24", facts)).not.toMatch(/Client name|labels|hidden data/);
 });
 
 it("does not say that one Confirm writes each change", () => expect(CHAT_SYSTEM_TEXT).not.toMatch(/Confirm writes each change/));

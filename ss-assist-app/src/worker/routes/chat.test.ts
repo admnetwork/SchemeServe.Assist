@@ -120,7 +120,7 @@ describe("POST /apps/assist/api/chat", () => {
     for (const [hasLabels, expected] of [[true, true], [undefined, true], [false, false]] as const) {
       const ai = new FakeAi([good()]);
       await read((await send(ai, { body: chatBody({ hasLabels }) })).response);
-      expect(JSON.stringify(ai.calls[0]!.inputs.messages).includes("[Example name 1]"), String(hasLabels)).toBe(expected);
+      expect(JSON.stringify(ai.calls[0]!.inputs.messages).includes("can have a label in square brackets"), String(hasLabels)).toBe(expected);
     }
   });
 
