@@ -14,6 +14,7 @@ import { acceptSuggestion, acceptedOf, beginSuggestions, needsSuggestions, openP
 import { CALLS_IN_FLIGHT, planNeeds, runPool } from "../../domain/build/spec-schedule";
 import { runParts } from "../../domain/build/spec-suggest-parts";
 import type { QuestionSet } from "../../domain/question-set/types";
+import { againIfSilent } from "./again-if-silent";
 import { CALL_TEXT, correctionCall, planCall, sectionCall, suggestCall } from "./spec-calls";
 import type { SpecReadResult } from "./spec-read";
 
@@ -57,6 +58,8 @@ type State = {
   suggest?: SuggestState;
   leftOut: LeftOut;
   work?: SpecWork;
+  // The calls in progress that Assist makes one more time, because the model gave no sign (again-if-silent.ts).
+  tryingAgain?: number;
   // Why the last run stopped before its end.
   stopped?: "person" | "failures";
   // The options that the person added last, for the status. The next action removes it.
@@ -114,18 +117,19 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
   }, []);
   useEffect(() => abort, [source, reference, abort]);
 
-  // Starts a run, or gives undefined while another run is in progress. job gets the signal, and a function that changes the
-  // state only while the run is the current one.
+  // Starts a run, or gives undefined while another run is in progress. job gets the signal, a function that changes the
+  // state only while the run is the current one, and the send of the run.
   const start = useCallback(
-    (job: (signal: AbortSignal, change: (edit: (old: State) => State) => void) => Promise<void>) => {
+    (job: (signal: AbortSignal, change: (edit: (old: State) => State) => void, send: FetchLike) => Promise<void>) => {
       if (run.current !== null) return;
       const controller = new AbortController();
       run.current = controller;
-      setState((old) => (old.optionsAdded === undefined ? old : { ...old, optionsAdded: undefined }));
+      setState((old) => (old.optionsAdded === undefined && old.tryingAgain === undefined ? old : { ...old, optionsAdded: undefined, tryingAgain: undefined }));
       const change = (edit: (old: State) => State) => {
         if (!controller.signal.aborted) setState((old) => (old.source === source && old.reference === reference ? edit(old) : old));
       };
-      void job(controller.signal, change).finally(() => {
+      const send = againIfSilent(callers.current.send, (isOn) => change((old) => ({ ...old, tryingAgain: (old.tryingAgain ?? 0) + (isOn ? 1 : -1) })));
+      void job(controller.signal, change, send).finally(() => {
         if (run.current !== controller) return;
         run.current = null;
         change((old) => ({ ...old, work: undefined }));
@@ -136,9 +140,9 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
 
   const makePlan = useCallback(() => {
     if (source === undefined || latest.current.build !== undefined) return;
-    start(async (signal, change) => {
+    start(async (signal, change, send) => {
       change((old) => ({ ...old, plan: undefined, planProblems: [], stopped: undefined, work: { step: "plan", startedAt: Date.now() } }));
-      const outcome = await planCall(callers.current.send, signal, source.read.sections, base);
+      const outcome = await planCall(send, signal, source.read.sections, base);
       if (signal.aborted) return;
       callers.current.onCall?.(!outcome.ok);
       change((old) => (outcome.ok ? { ...old, plan: outcome.plan } : { ...old, planProblems: outcome.texts }));
@@ -179,8 +183,8 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
     (from: SpecBuild, sectionIds: readonly string[], again = false) => {
       if (source === undefined || checklist === undefined) return;
       // A run keeps the send of its start, so a later section never gets the job of a new file (slice 14 Task 13).
-      const { send, onCall } = callers.current;
-      start(async (signal, change) => {
+      const { onCall } = callers.current;
+      start(async (signal, change, send) => {
         const { plan, corrections: before, leftOut } = latest.current;
         const needs = plan === undefined ? null : planNeeds(plan);
         let draft = startRun(latest.current.draft ?? startDraft(from, needs, { fault: APPLY_FAULT, given: new Set(before?.given.map(({ name }) => name)) }), sectionIds);
@@ -293,8 +297,7 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
   const suggestAgain = useCallback(() => {
     const { build } = latest.current;
     if (build === undefined || !hasBuilt(build)) return;
-    const { send } = callers.current;
-    start((signal, change) => suggest(signal, change, send, build));
+    start((signal, change, send) => suggest(signal, change, send, build));
   }, [start, suggest]);
 
   const editSuggestions = useCallback((edit: (state: SuggestState, id: string) => SuggestState) => (id: string) => setState((old) => (old.suggest === undefined ? old : { ...old, optionsAdded: undefined, suggest: edit(old.suggest, id) })), []);

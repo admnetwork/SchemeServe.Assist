@@ -435,7 +435,8 @@ it("makes a section call one more time when the model gave no sign, and says so"
   await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.tryingAgain(1)));
   expect(pill(PENS, "running")).toBeTruthy();
   await act(async () => second.resolve(silent()));
-  await finished();
+  // The heating needs the pens, so it did not start.
+  await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.notComplete));
   expect(status()).not.toContain(SPEC_BUILD_TEXT.tryingAgain(1));
   expect(pensCalls).toBe(2);
   expect(pill(PENS, "failed")).toBeTruthy();

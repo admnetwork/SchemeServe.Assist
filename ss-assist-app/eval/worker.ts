@@ -53,6 +53,8 @@ import {
   workersAiModel,
   type ChatMessage,
   type ModelEnv,
+  type ChunkTimes,
+  type Model,
   type ModelErrorKind,
   type ModelOutput,
   type ModelRequest,
@@ -148,7 +150,18 @@ export type E1CallResult = {
   confidence?: number;
   effort?: ReasoningEffort | null;
   error?: ModelErrorKind;
-};
+  // The adapter stopped the call, because the model gave no sign.
+  silent?: true;
+} & Partial<ChunkTimes>;
+
+// The adapter, and the times of the chunks of its last call. They are absent when no call went out. A failed call has them too.
+function timedModel(env: EvalEnv): { model: Model; times: () => Partial<ChunkTimes> } {
+  let last: Partial<ChunkTimes> = {};
+  const model = workersAiModel(env, Date.now, (_report, times) => void (last = times ?? {}));
+  return { model, times: () => last };
+}
+
+const errorOf = (caught: unknown): Pick<E1CallResult, "error" | "silent"> => ({ error: caught instanceof ModelError ? caught.kind : "failed", ...(caught instanceof ModelError && caught.silent ? { silent: true } : {}) });
 
 // parts.json is a small set beside the E1 set (--cases parts). It does not go in the score of E1.
 const cases = [...casesJson, ...partsJson] as E1Case[];
@@ -382,8 +395,9 @@ async function callE3(env: EvalEnv, body: unknown): Promise<Response> {
     output = method === "json" ? { method } : { method, name: E3_OUTPUT_NAME, schema: unitSchema(facts.map((fact) => fact.id)), ...(strict === null ? {} : { strict }) };
   }
   const started = Date.now();
+  const { model: adapter, times } = timedModel(env);
   try {
-    const reply = await workersAiModel(env).run({ task: "e3", messages, output, ...(effort === undefined ? {} : { effort }) });
+    const reply = await adapter.run({ task: "e3", messages, output, ...(effort === undefined ? {} : { effort }) });
     const result: E1CallResult = {
       ...glmBase,
       method,
@@ -393,12 +407,13 @@ async function callE3(env: EvalEnv, body: unknown): Promise<Response> {
       ...(reply.promptTokens === undefined ? {} : { promptTokens: reply.promptTokens }),
       ...(reply.completionTokens === undefined ? {} : { completionTokens: reply.completionTokens }),
       value: reply.value,
+      ...times(),
     };
     return json(result, 200);
   } catch (caught) {
-    const kind = caught instanceof ModelError ? caught.kind : "failed";
+    const { error: kind } = errorOf(caught);
     const model = typeof env.AI_MODEL === "string" && env.AI_MODEL !== "" ? env.AI_MODEL : null;
-    const result: E1CallResult = { ...glmBase, method, strict, model, durationMs: Math.max(0, Date.now() - started), error: kind };
+    const result: E1CallResult = { ...glmBase, method, strict, model, durationMs: Math.max(0, Date.now() - started), ...errorOf(caught), ...times() };
     return json(result, kind === "rate-limited" ? 429 : 502);
   }
 }
@@ -425,8 +440,9 @@ async function callReadPage(env: EvalEnv, body: unknown): Promise<Response> {
   const request = readPageRequest(input.image, input.options);
   if (request.maxTokens <= 0) return json({ error: "too_large_for_model", message: "The option words of the page are too large for one model call." }, 413);
   const started = Date.now();
+  const { model: adapter, times } = timedModel(env);
   try {
-    const reply = await workersAiModel(env).run(request);
+    const reply = await adapter.run(request);
     const result: E1CallResult = {
       ...base,
       model: reply.model,
@@ -434,11 +450,12 @@ async function callReadPage(env: EvalEnv, body: unknown): Promise<Response> {
       ...(reply.promptTokens === undefined ? {} : { promptTokens: reply.promptTokens }),
       ...(reply.completionTokens === undefined ? {} : { completionTokens: reply.completionTokens }),
       value: reply.value,
+      ...times(),
     };
     return json(result, 200);
   } catch (caught) {
-    const kind = caught instanceof ModelError ? caught.kind : "failed";
-    const result: E1CallResult = { ...base, model: VISION_MODEL, durationMs: Math.max(0, Date.now() - started), error: kind };
+    const { error: kind } = errorOf(caught);
+    const result: E1CallResult = { ...base, model: VISION_MODEL, durationMs: Math.max(0, Date.now() - started), ...errorOf(caught), ...times() };
     return json(result, kind === "rate-limited" ? 429 : 502);
   }
 }
@@ -475,8 +492,9 @@ async function callE4(env: EvalEnv, body: unknown): Promise<Response> {
   if (typeof request === "string") return refuse(request);
   const base = { caseId: body.caseId as string, method: "response_format" as const, strict: true, promptHash: await (isSuggestId(body.caseId) ? e4SuggestPromptHash() : e4PromptHash()) };
   const started = Date.now();
+  const { model: adapter, times } = timedModel(env);
   try {
-    const reply = await workersAiModel(env).run(request);
+    const reply = await adapter.run(request);
     const result: E1CallResult = {
       ...base,
       model: reply.model,
@@ -484,12 +502,13 @@ async function callE4(env: EvalEnv, body: unknown): Promise<Response> {
       ...(reply.promptTokens === undefined ? {} : { promptTokens: reply.promptTokens }),
       ...(reply.completionTokens === undefined ? {} : { completionTokens: reply.completionTokens }),
       value: reply.value,
+      ...times(),
     };
     return json(result, 200);
   } catch (caught) {
-    const kind = caught instanceof ModelError ? caught.kind : "failed";
+    const { error: kind } = errorOf(caught);
     const model = typeof env.AI_MODEL === "string" && env.AI_MODEL !== "" ? env.AI_MODEL : null;
-    const result: E1CallResult = { ...base, model, durationMs: Math.max(0, Date.now() - started), error: kind };
+    const result: E1CallResult = { ...base, model, durationMs: Math.max(0, Date.now() - started), ...errorOf(caught), ...times() };
     return json(result, kind === "rate-limited" ? 429 : 502);
   }
 }
@@ -501,9 +520,10 @@ async function callModel(env: EvalEnv, evalSet: EvalSet, { c, method, strict, pr
     return callClef(env, evalSet.decision(c), base);
   }
   const started = Date.now();
+  const { model: adapter, times } = timedModel(env);
   try {
     const task = evalSet.name.toLowerCase();
-    const reply = await workersAiModel(env).run({ task, messages: evalSet.messages(c, previous), output: outputOf(evalSet, method, strict) });
+    const reply = await adapter.run({ task, messages: evalSet.messages(c, previous), output: outputOf(evalSet, method, strict) });
     const result: E1CallResult = {
       ...base,
       model: reply.model,
@@ -511,12 +531,13 @@ async function callModel(env: EvalEnv, evalSet: EvalSet, { c, method, strict, pr
       ...(reply.promptTokens === undefined ? {} : { promptTokens: reply.promptTokens }),
       ...(reply.completionTokens === undefined ? {} : { completionTokens: reply.completionTokens }),
       value: reply.value,
+      ...times(),
     };
     return json(result, 200);
   } catch (caught) {
-    const kind = caught instanceof ModelError ? caught.kind : "failed";
+    const { error: kind } = errorOf(caught);
     const model = typeof env.AI_MODEL === "string" && env.AI_MODEL !== "" ? env.AI_MODEL : null;
-    const result: E1CallResult = { ...base, model, durationMs: Math.max(0, Date.now() - started), error: kind };
+    const result: E1CallResult = { ...base, model, durationMs: Math.max(0, Date.now() - started), ...errorOf(caught), ...times() };
     return json(result, kind === "rate-limited" ? 429 : 502);
   }
 }

@@ -42,6 +42,7 @@ export const SPEC_BUILD_TEXT = {
   buildingAll: (done: number, of: number, atWork: string) => `Assist builds the sections: ${done} of ${of} complete${atWork}.`,
   keepOpen: "Keep this page open. If you close or reload it, or load another file or reference, the build stops and Assist loses its results.",
   inProgress: "The build is in progress.",
+  tryingAgain: (count: number) => `The model gave no sign for ${count === 1 ? "one call, so Assist makes that call" : `${count} calls, so Assist makes these calls`} one more time.`,
   done: "The build ended.",
   notComplete: "The build is not complete.",
   stoppedByPerson: "You stopped the build. The results so far stay.",
@@ -296,7 +297,7 @@ function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn,
               progress={progress}
               phaseBelow
               stop={work.step === "plan" ? "only" : "keeps"}
-              text={(atWork) => workText(spec, work, sections, atWork, reasons)}
+              text={(atWork) => `${workText(spec, work, sections, atWork, reasons)}${spec.tryingAgain ? ` ${SPEC_BUILD_TEXT.tryingAgain(spec.tryingAgain)}` : ""}`}
             />
           ) : (
             statusText(spec, counts, reasons)

@@ -247,6 +247,10 @@ export type E4Call = {
   durationMs: number | null;
   attemptDurationsMs: number[];
   attempts: number;
+  // The times of the chunks, and of the try before it that gave no sign. A run from before the silence limit has none.
+  firstChunkMs?: number | null;
+  longestGapMs?: number | null;
+  silentTries?: E1Line["silentTries"];
   promptTokens: number | null;
   completionTokens: number | null;
   // The text of the eval Worker when it refused the input of the call.
@@ -411,6 +415,8 @@ export function summarizeE4(lines: readonly E1Line[], input: E4Input, hasResult:
       attempts: line.attempts,
       promptTokens: line.promptTokens ?? null,
       completionTokens: line.completionTokens ?? null,
+      ...(line.firstChunkMs === undefined ? {} : { firstChunkMs: line.firstChunkMs, longestGapMs: line.longestGapMs }),
+      ...(line.silentTries === undefined ? {} : { silentTries: line.silentTries }),
       ...(line.refusal === undefined ? {} : { refusal: line.refusal }),
     })),
   };

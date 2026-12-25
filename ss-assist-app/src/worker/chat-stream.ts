@@ -56,6 +56,9 @@ export class ChatStreamReader {
   done = false;
   // True when the last chunk had reasoning of the model. The reader keeps no text of it.
   thinking = false;
+  // True when the last chunk had text of the model stream. An empty line or a comment (a line that starts with ":") is not a sign of the
+  // model, because a server or a proxy can send it to keep the connection open.
+  fromModel = false;
   private readonly decoder = new TextDecoder();
   // The text after the last line end, and the data lines of the open event.
   private rest = "";
@@ -72,6 +75,7 @@ export class ChatStreamReader {
     this.thinking = false;
     const lines = (this.rest + this.decoder.decode(chunk, { stream: true })).split("\n");
     this.rest = lines.pop() ?? "";
+    this.fromModel = [...lines, this.rest].some((line) => line.trim() !== "" && !line.startsWith(":"));
     for (const ended of lines) {
       const line = ended.endsWith("\r") ? ended.slice(0, -1) : ended;
       if (line.startsWith("data:")) this.data.push(line.slice(5));

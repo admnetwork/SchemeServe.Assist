@@ -78,6 +78,7 @@ describe("POST /apps/assist/api/act, the streamed form", () => {
       expect(await line).toBe(ACT_WORKING_LINE);
     }
     await reader.cancel();
+    await vi.advanceTimersByTimeAsync(0);
     expect(vi.getTimerCount()).toBe(0);
     vi.useRealTimers();
     await settled();

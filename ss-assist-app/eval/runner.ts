@@ -12,6 +12,8 @@
 // - It waits at least intervalMs between the starts of two calls, so it stays under 20 calls a minute. Calls in flight
 //   may overlap, up to concurrency calls. E3 runs UNIT_PARALLEL_LIMIT calls at one time. The other sets run one.
 // - On a 429 it waits with backoff and tries again, up to maxRetries times. The line records each 429.
+// - E4 makes a call one more time when the adapter stopped it because the model gave no sign, as the browser does
+//   (src/ui/build/again-if-silent.ts). Each line has the times of the chunks: firstChunkMs and longestGapMs.
 // - It appends one JSON line for each result as the result arrives.
 // - Only a value or a bad-reply is a model result. rate-limited, unavailable, failed, and no-binding are setup or
 //   platform errors. The line records them, but the pair is not done, so a resume calls it again.
@@ -31,7 +33,7 @@ import { previousProposal, type PreviousProposal } from "../src/domain/change/co
 import { buildNameIndex, type NameIndex } from "../src/domain/question-set/names";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
-import { isReasoningEffort, REASONING_EFFORTS, type ModelErrorKind, type ReasoningEffort } from "../src/worker/model";
+import { isReasoningEffort, REASONING_EFFORTS, type ChunkTimes, type ModelErrorKind, type ReasoningEffort } from "../src/worker/model";
 import casesJson from "./e1/cases.json";
 import partsJson from "./e1/parts.json";
 import accountInsurersJson from "./e1/account-insurers.json";
@@ -152,6 +154,8 @@ export type E1Line = Omit<E1CallResult, "promptHash" | "durationMs" | "model"> &
   rateLimited: number;
   attempts: number;
   attemptDurationsMs: number[];
+  // E4 only: the times of the chunks of each try that the adapter stopped, because the model gave no sign, and that has another try after it.
+  silentTries?: Partial<ChunkTimes>[];
   // E3 only: the hash of the inputs of the case of this line (e3CaseHash). --score compares it.
   caseHash?: string;
   // The fixed text of a 400 of the eval Worker (recordRefusals). The Worker made no model call.
@@ -313,6 +317,7 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
     let rateLimited = 0;
     let attempts = 0;
     const attemptDurationsMs: number[] = [];
+    const silentTries: Partial<ChunkTimes>[] = [];
     let result: E1CallResult;
     for (;;) {
       await pace();
@@ -338,6 +343,12 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
       }
       result = { ...result, promptHash: options.promptHash };
       attemptDurationsMs.push(result.durationMs);
+      if (evalSet === "e4" && result.silent && silentTries.length === 0) {
+        const { firstChunkMs, longestGapMs } = result;
+        silentTries.push({ firstChunkMs, longestGapMs });
+        options.progress(`${evalSet} ${config.key}: the model gave no sign, second and last try`);
+        continue;
+      }
       if (result.error !== "rate-limited") break;
       rateLimited += 1;
       if (rateLimited > maxRetries) break;
@@ -346,7 +357,7 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
       await options.sleep(wait);
     }
     const caseHash = options.caseHashOf?.(c.id);
-    const line: E1Line = { ...result, configuration: config.key, rateLimited, attempts, attemptDurationsMs, ...(caseHash === undefined ? {} : { caseHash }) };
+    const line: E1Line = { ...result, configuration: config.key, rateLimited, attempts, attemptDurationsMs, ...(silentTries.length === 0 ? {} : { silentTries }), ...(caseHash === undefined ? {} : { caseHash }) };
     await options.append(`${JSON.stringify(line)}\n`);
     lines.push(line);
     if (isModelResult(line)) {

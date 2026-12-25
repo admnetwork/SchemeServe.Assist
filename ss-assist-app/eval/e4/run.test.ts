@@ -230,11 +230,17 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
     const quiet = () => ({ reply: fakeStream([sse(firstPart())], "wait").stream });
     const steps = (...policy: FakeAiStep[]) => [step(PLAN), step(PROPOSER_REPLY), ...policy, step(REFERRAL_REPLY)];
     const silentRun = async (...policy: FakeAiStep[]) => {
-      vi.useFakeTimers();
+      const pause = setTimeout;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
       try {
         const test = harness(steps(...policy));
-        const done = test.run();
-        await vi.advanceTimersByTimeAsync(3 * MODEL_SILENCE_LIMIT_MS);
+        let isRunning = true;
+        const done = test.run().finally(() => (isRunning = false));
+        // A good call ends in the pause. Only a call with no sign still has its timer after it.
+        while (isRunning) {
+          await new Promise((resolve) => pause(resolve, 50));
+          if (vi.getTimerCount() > 0) await vi.advanceTimersByTimeAsync(MODEL_SILENCE_LIMIT_MS);
+        }
         await done;
         return test;
       } finally {

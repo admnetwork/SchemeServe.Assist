@@ -183,11 +183,18 @@ export type ModelCallReport = {
   platformCode?: number;
 };
 
-// The adapter calls the observer once for each platform call. The adapter reports and never delivers.
-export type ModelObserver = (report: ModelCallReport) => void;
+// The times of the chunks of one run call, in milliseconds, for the evaluations. They are not in ModelCallReport, because the usage
+// event has a fixed list of fields.
+// - firstChunkMs: from the start of the call to the first chunk of the model, or null when none came.
+// - longestGapMs: the longest wait after the first chunk: between two chunks, or from the last chunk to the end of the call.
+export type ChunkTimes = { firstChunkMs: number | null; longestGapMs: number | null };
+
+// The adapter calls the observer once for each platform call. The adapter reports and never delivers. Only a run call gives times.
+export type ModelObserver = (report: ModelCallReport, times?: ChunkTimes) => void;
 
 export interface Model {
-  // One call that gives its whole reply. It gives a ModelError for a failure, and ModelStopped when signal aborts.
+  // One call that gives its whole reply. It gives a ModelError for a failure, and ModelStopped when signal aborts. A model that gives no
+  // sign for MODEL_SILENCE_LIMIT_MS is a failure with silent. The adapter makes no second call.
   // onPhase gets the kind of each part that comes, and never its text.
   run(request: ModelRequest, signal?: AbortSignal, onPhase?: (phase: ModelPhase) => void): Promise<ModelReply>;
   // One streamed chat call. It gives a ModelError for a platform failure and for a reply that Assist cannot read, also
@@ -229,7 +236,18 @@ const ERROR_TEXT: Readonly<Record<ModelErrorKind, string>> = {
 // The numbers of a platform error that the adapter keeps (Task 9o, Nic, 2026-11-29). status is the HTTP status. code is
 // the Workers AI error code, such as 3040 or 5007. Each is a number only. The adapter never keeps the platform text.
 // timedOut is true when a call reached a time limit of the platform. Only chat and transcribe set it.
-export type PlatformDetail = { status?: number; code?: number; timedOut?: true };
+// silent is true when the adapter stopped a run call, because the model gave no sign for MODEL_SILENCE_LIMIT_MS.
+export type PlatformDetail = { status?: number; code?: number; timedOut?: true; silent?: true };
+
+// The longest wait of a run call for the next chunk of the model, and for the first one. It is not a limit of the total time: a call that
+// sends chunks never stops, and a chunk of reasoning counts (Nic: no cap on total time, output, or reasoning).
+//
+// The value is a careful choice. It is NOT MEASURED for a build with calls at the same time. The probes of 2026-12-24
+// made one call at a time (docs/model-results.md): the first chunk came in at most 1.8 s, and the longest gap was 0.4 s. The eval runner
+// now records both times of each call (ChunkTimes), so the next builds give the measure. Change the value only here.
+export const MODEL_SILENCE_LIMIT_MS = 120_000;
+
+const SILENT_TEXT = `The model gave no sign for ${MODEL_SILENCE_LIMIT_MS / 60_000} minutes, so Assist stopped the call.`;
 
 export class ModelError extends Error {
   readonly kind: ModelErrorKind;
@@ -237,14 +255,16 @@ export class ModelError extends Error {
   readonly code?: number;
   // declare, so that an error with no time limit has no such key.
   declare readonly timedOut?: true;
+  declare readonly silent?: true;
 
   constructor(kind: ModelErrorKind, detail: PlatformDetail = {}) {
-    super(ERROR_TEXT[kind]);
+    super(detail.silent ? SILENT_TEXT : ERROR_TEXT[kind]);
     this.name = "ModelError";
     this.kind = kind;
     if (detail.status !== undefined) this.status = detail.status;
     if (detail.code !== undefined) this.code = detail.code;
     if (detail.timedOut) this.timedOut = true;
+    if (detail.silent) this.silent = true;
   }
 }
 
@@ -444,10 +464,10 @@ function utf8Bytes(value: unknown): number {
 }
 
 // Call the observer. An observer that throws, or that gives a promise that fails, changes no model result.
-function notify(observer: ModelObserver | undefined, report: ModelCallReport): void {
+function notify(observer: ModelObserver | undefined, report: ModelCallReport, times?: ChunkTimes): void {
   if (observer === undefined) return;
   try {
-    const result: unknown = observer(report);
+    const result: unknown = observer(report, times);
     if (result instanceof Promise) result.catch(() => undefined);
   } catch {
     // The report is lost. The model result stays the same.
@@ -567,20 +587,56 @@ function discard(stream: { cancel(): Promise<void> }): void {
 
 type Stop = Promise<typeof STOPPED>;
 
+const SILENT = Symbol("silent");
+
+// Watches the chunks of one run call. silent resolves when no chunk of the model came for the limit. end stops the timer and gives the
+// times. It has its own clock, so the clock of the caller measures only the duration of the call.
+type ChunkWatch = { silent: Promise<typeof SILENT>; sign(): void; end(): ChunkTimes };
+
+function watchChunks(): ChunkWatch {
+  let expire!: (value: typeof SILENT) => void;
+  const silent = new Promise<typeof SILENT>((resolve) => (expire = resolve));
+  const wait = () => setTimeout(() => expire(SILENT), MODEL_SILENCE_LIMIT_MS);
+  let timer = wait();
+  const startedAt = Date.now();
+  let lastAt: number | undefined;
+  const times: ChunkTimes = { firstChunkMs: null, longestGapMs: null };
+  const gap = (now: number) => {
+    if (lastAt !== undefined) times.longestGapMs = Math.max(times.longestGapMs ?? 0, now - lastAt);
+  };
+  return {
+    silent,
+    sign() {
+      clearTimeout(timer);
+      timer = wait();
+      const now = Date.now();
+      times.firstChunkMs ??= now - startedAt;
+      gap(now);
+      lastAt = now;
+    },
+    end() {
+      clearTimeout(timer);
+      gap(Date.now());
+      return times;
+    },
+  };
+}
+
 function stopOf(signal: AbortSignal | undefined): Stop {
   return new Promise((resolve) => signal?.addEventListener("abort", () => resolve(STOPPED), { once: true }));
 }
 
-// Wait until the platform accepts the call. An abort stops the wait, and a stream that comes later is cancelled.
-async function accepted(call: Promise<unknown>, stopped: Stop): Promise<unknown> {
-  const reply = await Promise.race([stopped, call.catch(rethrowAsChatError)]);
-  if (reply === STOPPED) call.then((late) => late instanceof ReadableStream && discard(late), () => undefined);
+// Wait until the platform accepts the call. An abort or a silence stops the wait, and a stream that comes later is cancelled.
+async function accepted(call: Promise<unknown>, stopped: Stop, watch?: ChunkWatch): Promise<unknown> {
+  const reply = await Promise.race([stopped, call.catch(rethrowAsChatError), ...(watch === undefined ? [] : [watch.silent])]);
+  if (reply === STOPPED || reply === SILENT) call.then((late) => late instanceof ReadableStream && discard(late), () => undefined);
+  if (reply === SILENT) throw new ModelError("unavailable", { silent: true });
   return reply;
 }
 
 // Read a stream to its end. An abort stops each wait: for the next chunk, and for onText. STOPPED is first in each race, so that
-// a fast stream cannot hide an abort.
-async function receive(stream: unknown, reader: ChatStreamReader, stopped: Stop, { onOpen, onThinking, onText }: Partial<ChatListener> = {}): Promise<ChatEnd> {
+// a fast stream cannot hide an abort. With a watch, a silence of the model stops the wait for the next chunk.
+async function receive(stream: unknown, reader: ChatStreamReader, stopped: Stop, { onOpen, onThinking, onText }: Partial<ChatListener> = {}, watch?: ChunkWatch): Promise<ChatEnd> {
   if (stream === STOPPED) return { end: "stopped" };
   if (!(stream instanceof ReadableStream)) throw new ModelError("bad-reply");
 
@@ -588,10 +644,12 @@ async function receive(stream: unknown, reader: ChatStreamReader, stopped: Stop,
   try {
     onOpen?.();
     while (!reader.done) {
-      const chunk = await Promise.race([stopped, source.read().catch(rethrowAsChatError)]);
+      const chunk = await Promise.race([stopped, source.read().catch(rethrowAsChatError), ...(watch === undefined ? [] : [watch.silent])]);
       if (chunk === STOPPED) return { end: "stopped" };
+      if (chunk === SILENT) throw new ModelError("unavailable", { silent: true });
       if (chunk.done) break;
       const step = reader.push(chunk.value);
+      if (reader.fromModel) watch?.sign();
       if (!step.ok) throw step.error === undefined ? new ModelError("bad-reply") : chatError(step.error);
       if (step.text === "" && reader.thinking) onThinking?.();
       if (step.text !== "" && (await Promise.race([stopped, onText?.(step.text)])) === STOPPED) return { end: "stopped" };
@@ -606,11 +664,11 @@ async function receive(stream: unknown, reader: ChatStreamReader, stopped: Stop,
 
 // The whole reply of a run call, for readReply: the text and the tool calls of its stream, or a reply that came with no stream.
 // The second case is not expected. The docs of JSON Mode say that it has no stream, but both chat models give one.
-async function collect(call: Promise<unknown>, reader: ChatStreamReader, signal: AbortSignal | undefined, onPhase?: (phase: ModelPhase) => void): Promise<unknown> {
+async function collect(call: Promise<unknown>, reader: ChatStreamReader, watch: ChunkWatch, signal: AbortSignal | undefined, onPhase?: (phase: ModelPhase) => void): Promise<unknown> {
   const stopped = stopOf(signal);
-  const given = await accepted(call, stopped);
+  const given = await accepted(call, stopped, watch);
   if (given !== STOPPED && !(given instanceof ReadableStream)) return given;
-  const last = await receive(given, reader, stopped, { onThinking: () => onPhase?.("thinking"), onText: () => onPhase?.("writing") });
+  const last = await receive(given, reader, stopped, { onThinking: () => onPhase?.("thinking"), onText: () => onPhase?.("writing") }, watch);
   if (last.end === "stopped") throw new ModelStopped();
   if (last.end === "cut") throw new ModelError(reader.atLimit ? "bad-reply" : "unavailable");
   const calls = last.calls.map(({ name, arguments: args }) => ({ type: "function", function: { name, arguments: args } }));
@@ -638,20 +696,22 @@ export function workersAiModel(env: ModelEnv, clock: () => number = Date.now, ob
 
       const reader = new ChatStreamReader();
       const started = clock();
+      const watch = watchChunks();
       let reply: unknown;
       try {
-        reply = await collect((async () => ai.run(model, sent))(), reader, signal, onPhase);
+        reply = await collect((async () => ai.run(model, sent))(), reader, watch, signal, onPhase);
       } catch (error) {
         const durationMs = elapsed(clock, started);
         const report = error instanceof ModelError ? errorReport(base, durationMs, error) : { ...base, outcome: "stopped" as const, durationMs };
-        notify(observer, { ...report, ...chatTokens({ usage: reader.usage() }) });
+        notify(observer, { ...report, ...chatTokens({ usage: reader.usage() }) }, watch.end());
         throw error;
       }
       const durationMs = elapsed(clock, started);
+      const times = watch.end();
 
       const read = readReply(reply, output);
       const outcome = read === null ? "bad-reply" : "ok";
-      notify(observer, { ...base, outcome, durationMs, ...chatTokens(reply) });
+      notify(observer, { ...base, outcome, durationMs, ...chatTokens(reply) }, times);
       if (read === null) throw new ModelError("bad-reply");
       return { ...read, model, durationMs, ...readUsage(reply) };
     },

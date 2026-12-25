@@ -475,8 +475,9 @@ async function runCall<T>(call: () => Promise<T>): Promise<T | ActResult> {
     const detail = { ...(failure.status === undefined ? {} : { status: failure.status }), ...(failure.code === undefined ? {} : { code: failure.code }) };
     console.warn(JSON.stringify({ event: "act.model_error", kind: failure.kind, ...detail }));
     const result = error(modelErrorStatus(failure.kind), failure.kind, failure.message);
-    // The body gives the code only, as a number, so that the UI can show it.
-    return failure.code === undefined ? result : { ...result, body: { ...(result.body as Record<string, unknown>), code: failure.code } };
+    // The body gives the code only, as a number, so that the UI can show it. silent tells the build to make the call one more time.
+    const more = { ...(failure.code === undefined ? {} : { code: failure.code }), ...(failure.silent ? { silent: true } : {}) };
+    return { ...result, body: { ...(result.body as Record<string, unknown>), ...more } };
   }
 }
 
