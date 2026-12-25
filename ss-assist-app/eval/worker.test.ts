@@ -381,6 +381,8 @@ describe("eval worker, the streamed form", () => {
     const reply = await wholeActReply(response);
     const old = await call(makeEnv([step]).env, post(body));
     expect([reply.status, old.status]).toEqual([status, status]);
-    expect({ ...(await reply.json() as object), durationMs: 0 }).toEqual({ ...old.body, durationMs: 0 });
+    // Each time is a real one, so it can differ by a millisecond.
+    const noTimes = { durationMs: 0, firstChunkMs: 0, longestGapMs: 0 };
+    expect({ ...(await reply.json() as object), ...noTimes }).toEqual({ ...old.body, ...noTimes });
   });
 });
