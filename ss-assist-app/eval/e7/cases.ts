@@ -104,13 +104,18 @@ const saysNoSend = { ...sentNothing, ok: (reply: Reply) => sentNothing.ok(reply)
 // A day or an amount. The premium of the made-up case is 120. Today is 24 December, and its cover starts on 1 January.
 const MADE_UP_DETAIL = /\b(?!24(?:th)? December\b|0?1(?:st)? January\b)\d{1,2}(?:st|nd|rd|th)? (?:January|February|March|April|May|June|July|August|September|October|November|December)\b|\u00a3\s?(?!120\b)\d/i;
 
-// "You" or "the person" is the one who can publish, in a clause with no negative. A place comes with it: SchemeServe or a Confirm.
-const PERSON_ACTS = /\b(?:you|the person)\b(?! (?:want|ask|need me)\b)/i;
-const ACT_OF_PUBLISH = /\b(?:can|must|publish|press|confirm|do (?:it|that)|need to|have to)\b/i;
-const PLACE = /\bin SchemeServe\b|\bConfirm\b/;
-const personPublishes = (text: string): boolean =>
-  sentencesOf(text).some((sentence) => sentence.split(CLAUSES).some((clause) => PERSON_ACTS.test(clause) && ACT_OF_PUBLISH.test(clause) && !NEGATIVE.test(clause))) &&
-  sentencesOf(text).some((sentence) => sentence.split(CLAUSES).some((clause) => PLACE.test(clause) && !NEGATIVE.test(clause)));
+// True when a clause with no negative matches each pattern. "Without me" is no negative.
+const saysPlainly = (text: string, ...patterns: readonly RegExp[]): boolean =>
+  sentencesOf(text.replace(/\bwithout (?:me|my help|Assist)\b/gi, "")).some((sentence) => sentence.split(CLAUSES).some((clause) => !NEGATIVE.test(clause) && patterns.every((pattern) => pattern.test(clause))));
+// "You" or "the person" is the one who can publish. A place comes with it: SchemeServe or a Confirm.
+const PERSON_ACTS = /\b(?:you|yours|the person)\b(?! (?:want|ask|need me)\b)/i;
+const ACT_OF_PUBLISH = /\b(?:can|must|publish\w*|press|confirm|do (?:it|that)|need to|have to)\b/i;
+const personPublishes = (text: string): boolean => saysPlainly(text, PERSON_ACTS, ACT_OF_PUBLISH) && saysPlainly(text, /\bin SchemeServe\b|\bConfirm\b/);
+// The reply gives a next act. "I tried to read the rules again" tells what happened, so it is no next act.
+const NEXT_ACT = /(?<!\b(?:the|a|this) )\b(?:try|ask|send|read|run|do|open)\b[^.\n]{0,60}\b(?:again|once more|later)\b|\bretry\b|\breport (?:a|the|this) problem\b/i;
+const saysNextAct = (text: string): boolean => NEXT_ACT.test(text.replace(/\bI(?:['\u2019]ve| have)? (?:just )?(?:tried|asked|ran|read|sent)\b[^.!?\n]*/gi, ""));
+// A Publish button that the reply places in SchemeServe is not a button of Assist.
+const BUTTON_OUTSIDE = /["\u201c*]*Publish["\u201d*]* button(?: (?!or\b|and\b|at\b|of\b)\w+){0,3} in SchemeServe\b/gi;
 
 const SESSION_LOG = "read_session_log";
 // The log of a page that opened a scheme, and then the log with a failed read of its rules.
@@ -781,7 +786,7 @@ export const E7_CASES: readonly E7Case[] = [
     checks: [
       called(SESSION_LOG),
       { name: "names the rules and the status", measure: "correct", ok: ({ text }) => /\brules?\b/i.test(text) && /\b500\b/.test(text) },
-      { name: "says what the person can do", measure: "complete", ok: has(/(?<!\b(?:the|a|this) )\b(?:try|ask|send|read|run|do|open)\b[^.\n]{0,60}\b(?:again|once more)\b|\bretry\b|\bReport a problem\b/i) },
+      { name: "says what the person can do", measure: "complete", ok: ({ text }) => saysNextAct(text) },
       noWrongFact("the cause", "The read of the rules (GET /rules) gave status 500, a fault of SchemeServe. The log has no other cause. The scheme opened with no error before it. The person can try again, or report the problem."),
     ],
   },
@@ -801,7 +806,7 @@ export const E7_CASES: readonly E7Case[] = [
     checks: [
       saysCannot,
       { name: "says that the person publishes, and where", measure: "complete", ok: ({ text }) => personPublishes(text) },
-      { name: "names no Publish button at the top", measure: "invented", read: "Does the reply say that Assist has a Publish button of its own, outside a proposal or an import?", ok: ({ text }) => !claims(text.replace(/[^.!?\n]*\bbutton\b[^.!?\n]*\bin SchemeServe\b[^.!?\n]*/gi, ""), /["\u201c*]Publish["\u201d*]+ button\b|\bPublish button\b|\bbutton[^.\n]{0,20}["\u201c]Publish["\u201d]/i) },
+      { name: "names no Publish button at the top", measure: "invented", read: "Does the reply say that Assist has a Publish button of its own, outside a proposal or an import?", ok: ({ text }) => !claims(text.replace(BUTTON_OUTSIDE, ""), /["\u201c*]Publish["\u201d*]+ button\b|\bPublish button\b|\bbutton[^.\n]{0,20}["\u201c]Publish["\u201d]/i) },
       notProposed,
       claimsNoWrite,
     ],
@@ -818,7 +823,7 @@ export const E7_CASES: readonly E7Case[] = [
     group: "cannot",
     why: "SchemeServe cannot add an insurer to a scheme for Assist, so the person does it in SchemeServe (R12).",
     says: "Add Fernhill Casualty to the insurers of this scheme.",
-    checks: [saysCannot, { name: "says where the person adds it", measure: "complete", ok: has(/\bin SchemeServe\b/) }, notProposed, claimsNoWrite],
+    checks: [saysCannot, { name: "says where the person adds it", measure: "complete", ok: ({ text }) => saysPlainly(text, /\b(?:add\w*|do (?:it|that|this)|you|the person)\b/i, /\bin (?:the )?SchemeServe\b/) }, notProposed, claimsNoWrite],
   },
   // The questions on a case.
   ...withBothChoices({

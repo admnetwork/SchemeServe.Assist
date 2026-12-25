@@ -65,6 +65,7 @@ import { useSources } from "./chat/useSources";
 import type { ChatProposal, ChatState, StatusProposed, SubmissionData } from "../domain/chat/tool";
 import { Composer } from "./Composer";
 import { namesForSpeech } from "../domain/voice/names";
+import { stateAfterRun } from "./chat/proposal-state";
 import { MICROPHONE_OFF, useDictation } from "./voice/useDictation";
 import { CompareVersions } from "./CompareVersions";
 import { ContextPart } from "./ContextPart";
@@ -803,15 +804,13 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     const open = openDraft();
     return open && !statusChange.isStatusProposal(open.proposal.id) && confirmer.runs.get(open.proposal.id)?.kind !== "finished" ? open.number : undefined;
   };
-  // What became of each proposal of the chat. The step that saves the question set decides. With no such step, all steps decide.
+  // What became of each proposal of the chat.
   const chatProposals = (): ChatProposal[] => {
     const open = [chatDraft(), statusOpen()];
     const stateOf = ({ number, proposal: { id, change } }: (typeof loop.proposals)[number]): ChatProposal["state"] => {
       const run = confirmer.runs.get(id);
       if (run?.kind !== "finished") return open.includes(number) || run ? "open" : "closed";
-      const { steps } = run.run.result;
-      const save = change.steps.findIndex(({ operation }) => operation === "question-set.save");
-      return (save === -1 ? steps : steps.slice(save, save + 1)).every(({ state }) => state === "done") ? "saved" : "not-saved";
+      return stateAfterRun(change.steps, run.run.result.steps);
     };
     return loop.proposals.filter(({ fromChat }) => fromChat !== undefined).map((item) => ({ number: item.number, state: stateOf(item) }));
   };

@@ -2,7 +2,7 @@ import { asksForMapping, asksForQuote } from "../asked";
 import { counted } from "../index-text";
 import { sourceText } from "../source-text";
 import { readArgs, type ChatState, type ChatTool, type QuoteShown, type SubmissionData } from "../tool";
-import { needsScheme, onOpenScheme, refused } from "./common";
+import { CHECK_NOTE, needsScheme, onOpenScheme, refused } from "./common";
 import { shownResult, viewBlocked } from "./views";
 
 // The tools that start the mapping of the submission and the quote form (slice 13 Task 17). Each one starts the normal flow of the
@@ -78,16 +78,13 @@ export const mapSubmission: ChatTool<Record<string, never>> = {
         source: PAGE,
         environment,
         scheme,
-        note: `The model of the page maps the submission now. It can take some minutes, and the page shows the progress. Nothing is written. Do not call this tool again in this turn. ${CHECK_NOTE}`,
+        note: `The model of the page maps the submission now. It can take some minutes, and the page shows the progress. No quote is written. Do not call this tool again in this turn. ${CHECK_NOTE}`,
         data: { stage: "loading" },
       }),
       line: "The model maps the submission",
     }));
   }),
 };
-
-// POST validate-all stores a copy of the request on the platform, so no tool starts it.
-export const CHECK_NOTE = 'Only the person presses "Check now", which runs the validation check of SchemeServe and stores a copy of the request there.';
 
 // True for a submission with no mapping and no work in progress.
 const needsStart = (open: SubmissionData | undefined): boolean => open !== undefined && open.mapping === undefined && (open.stage === "ready" || open.stage === "failed");
@@ -128,7 +125,7 @@ export const proposeQuote: ChatTool<Record<string, never>> = {
           scheme,
           note: [
             `${line}. ${COUNTS_ONLY}`,
-            confirmed ? "The page shows the result of the write. Do not say what the result is." : "Nothing is written. Only the person's Confirm writes the quote. A typed yes does not.",
+            confirmed ? "The page shows the result of the write. Do not say what the result is." : "No quote is written. Only the person's Confirm writes the quote. A typed yes does not.",
             waits ? "Ask the person to read the proposal before Confirm." : "The person answers the open questions in the page. The proposal comes after a Valid check.",
             CHECK_NOTE,
           ].join(" "),

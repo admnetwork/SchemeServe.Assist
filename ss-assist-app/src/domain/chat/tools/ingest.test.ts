@@ -91,10 +91,10 @@ describe("map_submission", () => {
 });
 
 describe("propose_quote", () => {
-  it("opens the form with no submission, and says that nothing is written", async () => {
+  it("opens the form with no submission, and says that no quote is written", async () => {
     const outcome = await setUp().run("propose_quote", {});
     expect(outcome).toMatchObject({ state: "done", line: "Opened the quote form" });
-    expect(outcome.text).toContain("Nothing is written.");
+    expect(outcome.text).toContain("No quote is written.");
     expect(outcome.text).toContain('Only the person presses "Check now"');
     expect(outcome.text).toContain("The first check runs by itself after the load");
     expect(outcome.text).not.toMatch(/nothing is written/i);

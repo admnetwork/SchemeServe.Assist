@@ -8,7 +8,8 @@ import { readArgs, type AnyChatTool, type ChatTool } from "../tool";
 // So nothing needs the marks of source text, and nothing here can be personal data.
 
 const LINES = 20;
-const EARLIER_ERRORS = 5;
+// The most earlier failed writes, and the most other earlier failures.
+const EARLIER = 5;
 
 const REPORT = 'press "Report a problem" below the message box.';
 const UNKNOWN = `Assist does not know the cause. The person can ${REPORT}`;
@@ -69,20 +70,24 @@ const isError = ({ status = 0, code }: LogLine): boolean => code !== undefined |
 const isSentWrite = ({ action, stage }: LogLine): boolean => action === "write" && stage === "sent";
 const isFault = (line: LogLine): boolean => isError(line) && line.action !== "usage" && !NO_FAULT.includes(line.code);
 
-function againText({ action }: LogLine, afterWrite: boolean): string {
-  const act = action === "read" ? "try the read again" : action === "chat" ? "send a message to try again" : "try again";
-  return `The person can ${act}. If it fails again, the person can ${REPORT}${action === "read" && afterWrite ? ` A write ran before this read. ${READ_RECORD}` : ""}`;
-}
+// A failed read, or a tool that failed. No tool of the chat writes.
+const isRead = ({ action }: LogLine): boolean => action === "read" || action === "tool";
 
 // The cause and what the person can do. Code decides it from the line. afterWrite: an earlier line of the log is a write that went out.
+// Without the sentence on the record, "try again" after a write can lead to a second write.
 function nextText(line: LogLine, afterWrite: boolean): string {
+  return `${causeText(line)}${afterWrite && isRead(line) && isFault(line) ? ` A write ran before this. ${READ_RECORD}` : ""}`;
+}
+
+function causeText(line: LogLine): string {
   const { action, stage, route, status, code } = line;
   if (isSentWrite(line)) return MAY_HAVE_WRITTEN;
   if (stage === "not-sent" && code !== "signed-out") return `Assist did not send this call, so SchemeServe did not get it. The person can ${REPORT}`;
   if (action === "check" && stage === "sent") return "The validation check gave no result. Each check stores a copy of the request in SchemeServe. The page shows the state of the check.";
   if (action === "usage") return "Assist could not send a usage record. This changes nothing for the person.";
   if (action === "tool" && code === "refused") return "Code refused this call of the chat. The line of the tool in the conversation gives the reason.";
-  const again = againText(line, afterWrite);
+  const act = isRead(line) ? "try the read again" : action === "chat" ? "send a message to try again" : "try again";
+  const again = `The person can ${act}. If it fails again, the person can ${REPORT}`;
   const isSpeech = route === "POST /apps/assist/api/transcribe";
   const isChat = action === "chat" || (action === "model" && stage === "chat" && !isSpeech);
   if (code === "time-limit") {
@@ -97,7 +102,7 @@ function nextText(line: LogLine, afterWrite: boolean): string {
   const who = action === "tool" || stage === "sent" ? "SchemeServe" : "The Assist server";
   if (status === 403) return `${who} refused it, because this user has no access. The person can ask an administrator for the access.`;
   if (status === 404) return `${who} did not find the item, or this user cannot open it. The person can check the id and the environment.`;
-  if (status === 429) return `Too many calls came in one minute. ${WAIT}`;
+  if (status === 429) return `Too many calls came in one minute. The person can wait a minute and then ${act}.`;
   if (status !== undefined && status >= 500) return `${who} had a fault. ${again}`;
   return UNKNOWN;
 }
@@ -119,6 +124,15 @@ function lineText(line: LogLine, next: string | undefined): string {
   return `${parts.join(", ")}${next === undefined ? "" : `. Next: ${next}`}`;
 }
 
+type Shown = Readonly<{ isFault: boolean; isWrite: boolean; text: string }>;
+
+// The last lines of a list of earlier failures, with the count of all of them.
+function earlierText(start: string, name: string, lines: readonly Shown[]): string[] {
+  if (lines.length === 0) return [];
+  const which = lines.length > EARLIER ? `These are the last ${EARLIER} of those:` : lines.length === 1 ? "This is that line:" : "These are those lines:";
+  return [`${start} have ${counted(lines.length, name)}. ${which}`, ...lines.slice(-EARLIER).map(({ text }) => text)];
+}
+
 export const readSessionLog: ChatTool<Record<string, never>> = {
   name: "read_session_log",
   class: "read",
@@ -137,13 +151,16 @@ export const readSessionLog: ChatTool<Record<string, never>> = {
     // One call of the Assist server can have two lines: the status, and then the code of its body. Only the last one gives the next act.
     const lastOfCall = new Map(lines.map(({ call }, n) => [call, n]));
     const firstWrite = lines.findIndex(isSentWrite);
-    const shown = lines.map((line, n) => {
+    const shown = lines.map((line, n): Shown => {
       const isLast = line.call === undefined || lastOfCall.get(line.call) === n;
-      return { isFault: isLast && isFault(line), text: lineText(line, isLast && isError(line) ? nextText(line, firstWrite >= 0 && firstWrite < n) : undefined) };
+      return { isFault: isLast && isFault(line), isWrite: isSentWrite(line), text: lineText(line, isLast && isError(line) ? nextText(line, firstWrite >= 0 && firstWrite < n) : undefined) };
     });
     const last = shown.slice(-LINES);
     const before = shown.slice(0, -LINES);
-    const faults = before.filter((line) => line.isFault);
+    // The failed writes have their own list, so later failed reads cannot push them out.
+    const writes = before.filter((line) => line.isFault && line.isWrite);
+    const faults = before.filter((line) => line.isFault && !line.isWrite);
+    const start = `The ${counted(before.length, "line")} before them`;
     const count = lines.filter(isError).length;
     const text = [
       `The log has ${counted(lines.length, "line")}. ${before.length === 0 ? "These are all of them, the oldest first." : `These are the last ${LINES}, the oldest first.`} The times are local.`,
@@ -151,7 +168,8 @@ export const readSessionLog: ChatTool<Record<string, never>> = {
       count === 0 ? "No line of the log has an error." : "An error here can be one that the page expected, such as an item that does not exist.",
       "The log has the acts of Assist only. It does not show a wrong text or a wrong view, so ask the person what the page shows if the log does not explain it.",
       ...last.map((line) => line.text),
-      ...(faults.length === 0 ? [] : [`The ${counted(before.length, "line")} before them have ${counted(faults.length, "failure")}. ${faults.length > EARLIER_ERRORS ? `These are the last ${EARLIER_ERRORS} of those:` : faults.length === 1 ? "This is that line:" : "These are those lines:"}`, ...faults.slice(-EARLIER_ERRORS).map((line) => line.text)]),
+      ...earlierText(start, "failed write", writes),
+      ...(writes.length === 0 ? earlierText(start, "failure", faults) : earlierText("They", "other failure", faults)),
     ];
     return { state: "done", text: text.filter((part) => part !== "").join("\n"), line: `Read ${counted(lines.length, "line")} of the session log, ${count === 0 ? "with no error" : `${count} with an error`}` };
   },

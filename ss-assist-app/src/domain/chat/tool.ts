@@ -144,10 +144,10 @@ export const PANELS = ["export", "import", "build", "submission", "endorsements"
 export type Panel = (typeof PANELS)[number];
 
 // The view actions that a tool can use. The UI gives them (src/ui/chat/tool-handlers.ts). They write nothing.
-// open: it waits for the person. saved: its save is done. not-saved: the save failed, or its end is not known. closed: another
+// open: it waits for the person. saved: its save is done. held: SchemeServe accepted the write, and the record then had another status. not-saved: the save failed, or its end is not known. closed: another
 // proposal or another open took its place.
 // message is the number of the message of the person where its request starts, from 1. changes has the names of its changes.
-export type ChatProposal = Readonly<{ number: number; state: "open" | "saved" | "not-saved" | "closed"; message?: number; changes?: readonly string[] }>;
+export type ChatProposal = Readonly<{ number: number; state: "open" | "saved" | "held" | "not-saved" | "closed"; message?: number; changes?: readonly string[] }>;
 
 export type SentCheck = (sent: Readonly<Record<string, unknown>>) => string | undefined;
 

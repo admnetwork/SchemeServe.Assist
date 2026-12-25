@@ -1,5 +1,5 @@
-import { cannotBuildText, NO_INSURER_ADD, NO_RULE_CONTROL_SHORT } from "../change/can-build";
-import { CHECK_NOTE } from "./tools/ingest";
+import { cannotBuildText, NO_INSURER_ADD, NO_RULE_CONTROL_SHORT, SYSTEM_ID_RULES } from "../change/can-build";
+import { CHECK_NOTE } from "./tools/common";
 
 // The help of Assist (slice 13 Task 22). read_help gives it to the chat. Each text says what is on the page now, with the names
 // of the page between quote marks. src/ui/chat/help.test.ts checks each name and each view against the code of the page, and
@@ -12,7 +12,8 @@ import { CHECK_NOTE } from "./tools/ingest";
 export type Help = Readonly<{ what: string; where: string; person?: string; tools: readonly string[]; views: readonly string[] }>;
 
 // Proposal.tsx, bundle/ImportPanel.tsx, and build/EndorsementLoad.tsx: readOnly.
-const CONFIRM = "Only the person can press Confirm, and nothing is written before that. A session that cannot write has no Confirm.";
+const NO_CONFIRM = "A session that cannot write has no Confirm.";
+const CONFIRM = `Only the person can press Confirm, and nothing is written before that. ${NO_CONFIRM}`;
 // LoopWorkspace.tsx: onImport, onBuild, and endorsementLoadEntry.
 const WRITE_ONLY = "The button is there only in a session that can write.";
 
@@ -71,9 +72,9 @@ const TEXTS = {
   },
   submission: {
     what: "A quote, an adjustment, or a renewal from a submission or from answers by hand.",
-    // LoopWorkspace.tsx: onSubmission. ingest/IngestColumn.tsx: openDecisions and heldCheck.
+    // LoopWorkspace.tsx: onSubmission. ingest/useIngest.ts: due, held, and checkNow.
     where: '"Add a submission" at the top, with a scheme open. The person uses "Choose a file" or "Paste text" there.',
-    person: `The person closes the open decisions. ${CHECK_NOTE} The check also runs by itself when the person closes the last open decision, unless the chat started the work. ${CONFIRM}`,
+    person: `The person closes the open decisions. ${CHECK_NOTE} Only the person can press Confirm, and no quote is written before that. ${NO_CONFIRM}`,
     tools: ["read_submission", "read_submission_facts", "map_submission", "propose_quote"],
     views: ["ingest"],
   },
@@ -111,9 +112,9 @@ const TEXTS = {
   },
   "answer-sets": {
     what: "Sets of made-up answers that give an outcome of the rules, for tests.",
-    // LoopWorkspace.tsx: onSynthetic. synthetic/BulkResult.tsx: what "Check" does, and why it is off on live.
+    // LoopWorkspace.tsx: onSynthetic. The result part of the panel in synthetic/: the button, the copy, and live.
     where: '"Make answer sets" at the top, with a scheme open.',
-    person: 'Only the person can press "Check". SchemeServe then keeps a copy of each check. Assist does not check these sets on live.',
+    person: 'Only the person can press the button that sends the sets to SchemeServe. Its name has "Check" and the number of the sets. SchemeServe keeps a copy of each check. Assist does not check these sets on live.',
     tools: ["make_answer_sets"],
     views: ["synthetic"],
   },
@@ -144,7 +145,7 @@ const TEXTS = {
     what: "What Assist does not do.",
     where: "No page of Assist takes a payment, sends an email, or deletes one of the records below.",
     // Proposal.tsx: EMAIL_OPERATIONS and LANDS_ON. build/EndorsementLoad.tsx and bundle/ImportPanel.tsx: what they create.
-    person: `Assist takes no payment. It cannot send an email for the person, but a change of a status, a quote, an adjustment, or a renewal can make SchemeServe send one. It cannot delete a scheme, a case, a rule, an endorsement, or a document. From words, it cannot build ${cannotBuildText()}. But "Load endorsements" adds endorsements from a file, and "Import a bundle" adds the items of a bundle. A change of a system id also updates the rules, ratings, endorsements, and email templates that use it.`,
+    person: `Assist takes no payment. It cannot send an email for the person, but a change of a status, a quote, an adjustment, or a renewal can make SchemeServe send one. It cannot delete a scheme, a case, a rule, an endorsement, or a document. From words, it cannot build ${cannotBuildText()}. But "Load endorsements" adds endorsements from a file, and "Import a bundle" adds the items of a bundle. A change of a system id also updates the ratings, endorsements, and email templates that use it. ${SYSTEM_ID_RULES}`,
     tools: [],
     views: [],
   },

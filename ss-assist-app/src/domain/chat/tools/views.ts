@@ -8,7 +8,7 @@ import { parseViewRequest, RULE_CHECK_IDS, type FilterRequest, type RuleCheckId 
 import { pageFrom } from "../index-text";
 import { sourceText } from "../source-text";
 import { PANELS, readArgs, wholeNumber, type ChatPorts, type ChatState, type ChatTool, type ListShown, type Panel, type ParsedArgs, type RulesActionRequest, type RulesShown, type Shown, type ToolResult } from "../tool";
-import { failed, FROM_SCHEMA, idSchema, MAX_ID, needsScheme, onOpenScheme, optionalNumber, pastEnd, readLine, refused } from "./common";
+import { CHECK_NOTE, failed, FROM_SCHEMA, idSchema, MAX_ID, needsScheme, onOpenScheme, optionalNumber, pastEnd, readLine, refused } from "./common";
 import { ANY_INSURER_NOTE, NO_RULES } from "./rules";
 
 // The tools that open a view or show a list (slice 13 Task 15). Each one calls the action of the control in the view, through
@@ -412,7 +412,7 @@ const PANEL_NAMES: Readonly<Record<Panel, string>> = {
 const PANEL_NOTES: Partial<Record<Panel, string>> = {
   // POST /quote/{guid}:validate-all is a write in Core, because it stores the request. See CHECK_ROUTES in src/client/allowlist.ts.
   submission:
-    'The person adds the file or the text there. The button "Check now" runs the validation check of SchemeServe. It stores a copy of the request on the platform, so only the person presses it.',
+    `The person adds the file or the text there. ${CHECK_NOTE}`,
   import: "The person chooses the files there. The person's Confirm writes the import.",
   endorsements: "The person chooses the file there. The person's Confirm writes the endorsements.",
   "answer-sets": 'The person chooses there and presses "Make". make_answer_sets gives the same sets to you.',

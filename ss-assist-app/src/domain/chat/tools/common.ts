@@ -78,3 +78,7 @@ export const endsSession = ({ kind }: ToolFailure): boolean => kind === "session
 
 // The kind of a failure, for a note about a part that was not read.
 export const failureText = ({ kind, status }: ToolFailure): string => (status === undefined ? kind : `${kind}, status ${status}`);
+
+// POST validate-all stores a copy of the request on the platform, so no tool starts it. ui/ingest/useIngest.ts has the times: due, held, and checkNow.
+export const CHECK_NOTE =
+  'Each run of the validation check of SchemeServe stores a copy of the request there. The first check runs by itself after the load, also with open decisions. The next ones run by themselves after a change, when no decision is open. If the chat started the load, all of this waits until the person presses "Check now". Only the person presses "Check now".';

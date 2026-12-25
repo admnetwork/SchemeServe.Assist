@@ -49,7 +49,10 @@ export const NO_INSURER_ADD = ADD_INSURER_AVAILABLE
 // The rules view filters, compares, and tests rules, and writes nothing. The result of a tool has only this text.
 export const NO_RULE_CONTROL_SHORT = "Nobody can build or edit a rule, or switch a rule on or off, from words or in the rules view of Assist. The person does that in SchemeServe, outside Assist.";
 
+export const SYSTEM_ID_RULES =
+  "A change of a system id updates only the test values of rules that hold the old system id. A rule that names the question or the column in another part blocks the change, and the person must change that rule in SchemeServe first.";
+
 // Two other functions write rules after a Confirm. An import adds the rules of a bundle to a new or an existing scheme. A change of a system id
 // writes the test values of conditions (ui/rule-step.ts). A reference in a rule parameter, such as QuestionName, blocks that change (ruleIssues in
 // ui/system-id-outside-issues.ts). The system text has all of this.
-export const NO_RULE_CONTROL = `${NO_RULE_CONTROL_SHORT} Two other functions write rules. "Import a bundle" can add the rules of a bundle to a new or an existing scheme. A change of a system id updates only the test values of rules that hold the old system id. A rule that names the question or the column in another part blocks the change, and the person must change that rule in SchemeServe first.`;
+export const NO_RULE_CONTROL = `${NO_RULE_CONTROL_SHORT} Two other functions write rules. "Import a bundle" can add the rules of a bundle to a new or an existing scheme. ${SYSTEM_ID_RULES}`;

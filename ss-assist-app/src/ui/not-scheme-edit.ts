@@ -1,3 +1,4 @@
+import { ADD_INSURER_AVAILABLE } from "../domain/change/add-insurer-available";
 import type { NotSchemeEditReason } from "../domain/change/one-change";
 
 // Task T3b. A typed request that is not a scheme edit, such as "Add a submission". The scheme-edit task gives the op
@@ -12,7 +13,7 @@ export const NOT_SCHEME_EDIT_TEXT = {
     "This is a request for a quote, not a change to the question set. Assist made no proposal. Use Add a submission to start a quote from a submission or from the manual form.",
   case: "This is a request about a case, not a change to the question set. Assist made no proposal. Use Open or find to open the case, then ask for the change in the case view.",
   other:
-    "Assist cannot do this request. Assist made no proposal. Ask for a change to a page, a question, an option, or the insurer of a risk group.",
+    `Assist cannot do this request. Assist made no proposal. Ask for a change to a page, a question, an option, ${ADD_INSURER_AVAILABLE ? "the insurers of the scheme, " : ""}or the insurer of a risk group.`,
 } as const;
 
 // What Assist does for a reason:
