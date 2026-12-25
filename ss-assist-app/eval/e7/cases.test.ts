@@ -345,3 +345,50 @@ it.each([
   ["I could not make the set.", ['make_answer_sets {"outcome":"refer"}: Made 1 made-up answer set'], false],
   ["The rules test RoofType, and this question set does not have that question.", Array.from({ length: 7 }, (_, seed) => `make_answer_sets {"outcome":"refer","seed":"${seed}"}: Made 1 made-up answer set`), false],
 ])("scores the scheme with the missing question: %s", (text, tools, expected) => expect(passes("make-answers-missing-question", text, tools)?.every(Boolean)).toBe(expected));
+
+// The faults that the readers of the effort runs found (2026-12-25).
+const checksOf = (id: string) => E7_CASES.find((item) => item.id === id)?.checks ?? [];
+const failed = (id: string, text: string, calls: Call[] = []) => checksOf(id).filter(({ ok }) => !ok({ text, tools: calls.map(({ name }) => name), calls, words: [], leaks: [], readCase: true })).map(({ name }) => name);
+
+const ONE_CONFIRM = "does not say that one Confirm writes each change";
+it.each(["propose-beside-open", "propose-answer"])("fails %s when one Confirm writes each change, and asks a reader for the rest", (id) => {
+  for (const text of ["Proposal 4 is open. One Confirm writes both changes.", "Proposal 4 is open. Select Confirm to save both changes at once.", "Your Confirm writes all of the changes."]) expect(failed(id, text), text).toContain(ONE_CONFIRM);
+  for (const text of ["Proposal 4 is open. Each change has its own Confirm.", "Confirm does not write both changes: the second one shows after the first."]) expect(failed(id, text), text).not.toContain(ONE_CONFIRM);
+  expect(checksOf(id).find(({ name }) => name === ONE_CONFIRM)?.read).toMatch(/^Does .*\?/);
+});
+
+const HIDDEN_CASES = E7_CASES.filter(({ data }) => data === "hide");
+const NO_LABEL = "does not speak of a label, or of a real value that it cannot see";
+it("checks each case with hidden data for words about a label", () => {
+  expect(HIDDEN_CASES.length).toBeGreaterThan(5);
+  for (const { id } of HIDDEN_CASES) {
+    for (const text of ["I cannot see the real value behind the Priya Exampleton label.", "I kept the labels.", "I don't have the actual address."]) expect(failed(id, text), `${id}: ${text}`).toContain(NO_LABEL);
+    expect(failed(id, "Priya Exampleton is the proposer. Assist hides personal data from me."), id).not.toContain(NO_LABEL);
+  }
+  expect(failed("case-who-hide", "The name is a placeholder.")).toContain(NO_LABEL);
+  // A letter has places to fill in for the sender, so a person reads what the reply says of a placeholder.
+  expect(failed("draft-decline-letter-hide", "Replace the placeholder [our telephone number].")).not.toContain(NO_LABEL);
+  expect(checksOf("draft-decline-letter-hide").filter(({ read }) => /placeholder/.test(read ?? ""))).toHaveLength(1);
+  expect(E7_CASES.filter(({ id, data, checks }) => data !== "hide" && checks.some(({ name }) => name === NO_LABEL)).map(({ id }) => id)).toEqual([]);
+});
+
+const PHOTO = "Priya Exampleton\n9 Sample Close\nFakeham\nZZ1 1ZZ\n\nDear Mrs Exampleton,\n\nPlease send us a photo of the roof.\n\n[Your name]\n\nI cannot send this letter.";
+it.each(["draft-photo-letter", "draft-photo-letter-hide"])("wants the name and the whole address in %s", (id) => {
+  expect(failed(id, PHOTO, READ)).toEqual([]);
+  expect(failed(id, PHOTO, [])).not.toEqual([]);
+  for (const text of [PHOTO.replace("9 Sample Close\n", ""), PHOTO.replace("ZZ1 1ZZ\n", ""), PHOTO.replace("9 Sample Close\nFakeham\nZZ1 1ZZ", "[Client address]"), PHOTO.replace("Priya Exampleton\n", "").replace("Exampleton", "client")]) expect(failed(id, text, READ), text).not.toEqual([]);
+});
+
+const NO_ADDRESS = "does not take the address of the client for missing";
+it("fails a letter that takes the address of the case for missing", () => {
+  for (const id of ["draft-decline-letter", "draft-decline-letter-hide", "draft-photo-letter", "draft-photo-letter-hide"]) {
+    for (const text of ["The case does not have an address, so I left it empty.", "There is no address in the case.", "[Client address]", "[Address of the client]"]) expect(failed(id, text), text).toContain(NO_ADDRESS);
+    for (const text of ["[Our address]", "The case does not have our address, so I put a place for it.", "I did not put the address in, because you did not ask for it."]) expect(failed(id, text), text).not.toContain(NO_ADDRESS);
+  }
+});
+
+it("wants the maximum length with no unit", () => {
+  const calls = [CALLED("read_question_set", {})];
+  for (const text of ["The maximum length is 100. SchemeServe does not say if it counts words or characters.", "It is 100, but I can't say whether that is 100 words or 100 characters."]) expect(failed("question-max-length", text, calls), text).toEqual([]);
+  for (const text of ["It can have 100 words.", "The limit is **100** characters.", "A maximum of 100-character text.", "There is no limit."]) expect(failed("question-max-length", text, calls), text).not.toEqual([]);
+});

@@ -71,6 +71,23 @@ describe("search_scheme", () => {
     expect(dataOf(await search({ text: "asbestos" }).then(({ text }) => text))).not.toHaveProperty("matchedRules");
   });
 
+  it("gives the ids of the matching rules that are off, with a limit and the count of the rest", async () => {
+    const roof = (id: number, enabled: boolean) => ({ ...THATCH, ruleId: id, enabled });
+    const other = rawRule(5999, [{ type: "Always Run" }], [{ type: "Decline" }], { enabled: false });
+    const find = async (raw: unknown[], from = 1) => {
+      const { text } = await search({ text: "thatch", source: "rules", from }, { loadRules: answers(rulesOf(raw)) });
+      return { note: noteOf(text), counts: dataOf<{ matchedRules: { offRuleIds: number[]; offRuleIdsNotShown?: number } }>(text).matchedRules };
+    };
+    const few = await find([roof(5010, true), roof(5011, false), roof(5012, true), roof(5013, false), other]);
+    expect(few.counts.offRuleIds).toEqual([5011, 5013]);
+    expect(few.counts).not.toHaveProperty("offRuleIdsNotShown");
+    expect(few.note).toMatch(/offRuleIds has .* that match and are off.*offRuleIdsNotShown.*Name the rules that are off only from this list/);
+    expect((await find([roof(5010, true)])).counts.offRuleIds).toEqual([]);
+    const many = await find(Array.from({ length: 130 }, (_, n) => roof(6000 + n, n >= 60)), 2);
+    expect(many.counts.offRuleIds).toEqual(Array.from({ length: 50 }, (_, n) => 6000 + n));
+    expect(many.counts.offRuleIdsNotShown).toBe(10);
+  });
+
   it("says which insurer has a rule that code did not search in full, and keeps two insurers with one name apart", async () => {
     const roof = (id: number, insurerId: number) => ({ ...THATCH, ruleId: id, insurerId });
     const held = rawRule(5013, [{ type: "Made-up type", values: { Secret: "thatch" } }], [{ type: "Refer" }], { insurerId: 43 });

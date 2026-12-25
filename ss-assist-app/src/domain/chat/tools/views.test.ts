@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { callFor, dataOf, NO_VIEWS, noteOf, OPEN, portsWith, answers, fails } from "../../../../test/chat-reads";
+import { NO_RULE_CONTROL } from "../../change/can-build";
 import { runCall } from "../registry";
 import type { CaseData, ChatState, ChatViews, RulesShown } from "../tool";
 
@@ -90,6 +91,14 @@ describe("show_rule and show_warnings", () => {
     expect(await run("show_rule", { ruleId: 5010 }, { showRules })).toMatchObject({ state: "done", line: "Opened rule 5010 in the rules view" });
     expect(showRules).toHaveBeenCalledWith({ kind: "open-rule", ruleId: 5010 });
     expect((await run("show_rule", {}, { showRules })).state).toBe("refused");
+  });
+
+  it("says that the view does not change a rule", async () => {
+    const showRules = ok(SHOWN);
+    for (const [name, args] of [["show_rule", { ruleId: 5010 }], ["show_rules", {}]] as const) expect(noteOf((await run(name, args, { showRules })).text), name).toContain(NO_RULE_CONTROL);
+    const shown = noteOf((await run("show_rules", {}, { showRules })).text);
+    expect(shown).toContain("The person can change what the view shows, and not the rules.");
+    expect(shown).not.toContain("can change each control");
   });
 
   it("opens the warnings, at one check when the call names it", async () => {

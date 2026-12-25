@@ -391,6 +391,8 @@ describe("read_question_set", () => {
     expect(outcome.text).toContain(
       "If maxWordLength, maxPageLimit, maxQuestionsPerPage, minDateOffset, or maxDateOffset is absent, it is 0 or not set. SchemeServe does not say what that means, so do not say that there is no limit.",
     );
+    // No source proves the unit.
+    expect(outcome.text).toContain("maxWordLength is a maximum length. SchemeServe does not say if it counts words or characters, so do not give a unit.");
     expect(outcome.text).toContain("With none of the three min fields, the date control sets no limit in the past. With none of the three max fields, it sets no limit in the future.");
   });
 

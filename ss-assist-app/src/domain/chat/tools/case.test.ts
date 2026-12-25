@@ -181,6 +181,14 @@ describe("read_case_answers", () => {
     expect(noteOf(outcome.text)).not.toContain("rooftype");
   });
 
+  it("says that a filtered read does not have the other answers of the case", async () => {
+    const note = noteOf((await read({ text: "rooftype" })).text);
+    expect(note).toContain("8 other answers of the case are not in this list. An answer that is absent here can be in the case.");
+    expect(note).toMatch(/Before you say that the case does not have something, or leave a place empty in a draft, read the answers with no text\./);
+    expect(noteOf((await read({ text: "sur" })).text)).toContain("9 other answers of the case are not in this list.");
+    expect(noteOf((await read()).text)).not.toContain("are not in this list");
+  });
+
   describe("the parts of the name of one person", () => {
     const people = setWithPages([question("Proposer", "Client.ContactName"), question("Partner", "Client.ContactName"), question("Directors", "TableControl", [column("Name", "Client.ContactName")])]);
     const LIST = [

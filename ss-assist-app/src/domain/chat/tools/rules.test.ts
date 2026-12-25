@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import rulesRaw from "../../../../test/fixtures/rules/scheme-rules.json?raw";
 import { answers, callFor, dataOf, fails, noteOf, OPEN, portsWith, rawRule, rulesOf, THATCH } from "../../../../test/chat-reads";
+import { NO_RULE_CONTROL } from "../../change/can-build";
 import { runCall } from "../registry";
 import { ALL_CONDITIONS, NO_DELETED_MARKER } from "../../rules/readings";
 import { RULE_LEFT_OUT, RULE_USE, ruleCounts } from "./rules";
@@ -96,6 +97,65 @@ describe("read_rules, the index", () => {
     expect(all.includedEndorsements).toEqual({ different: 4, first: "SM000", last: "SM399" });
     expect(ruleCounts(rulesOf([rawRule(5, [], [{ type: "Refer" }])])).all.includedEndorsements).toBeUndefined();
     expect(noteOf((await read({}, rules)).text)).not.toContain("also runs for each named insurer");
+  });
+
+  it("counts the record types, and says that All and Quotation do not mean new business only", async () => {
+    const outcome = await read({}, [THATCH, rawRule(5011, [], [{ type: "Refer" }], { caseRecordType: "Renewal" })]);
+    expect(dataOf<{ counts: object }>(outcome.text).counts).toMatchObject({ all: { recordType: { All: 1, Renewal: 1 } } });
+    const note = /A rule with the record type All runs for each record type.*The status Quotation .*not .*new business only/;
+    expect(noteOf(outcome.text)).toMatch(note);
+    expect(noteOf((await read({ ruleId: 5010 }, [THATCH])).text)).toMatch(note);
+  });
+
+  describe("the questions and the values that the rules of each insurer test", () => {
+    type Tests = { insurer: string; tests?: { question: string; values: Record<string, number>; valuesNotShown?: number }[]; questionsNotShown?: number; otherConditions?: number; testsNotShown?: true };
+    const roof = (id: number, value: string | null, over: Record<string, unknown> = {}, operator = "Equal_To") => rawRule(id, [{ type: "Get Answer", values: { QuestionName: "RoofType" }, testValue: value, operator }], [{ type: "Refer" }], { insurerId: 41, ...over });
+    const testsOf = async (raw: unknown[], over: Parameters<typeof rulesOf>[1] = {}) => {
+      const { text } = await read({}, raw, { insurerNames: new Map([[41, "Synthetic Mutual"], [42, "Example Re"]]), ...over });
+      return { note: noteOf(text), insurers: dataOf<{ counts: { insurers: Tests[] } }>(text).counts.insurers };
+    };
+
+    it("come from code, for the rules that are on", async () => {
+      const { note, insurers } = await testsOf([roof(1, "Thatched"), roof(2, "Thatched"), roof(3, "Flat"), roof(4, "Tile", { enabled: false }), roof(5, "Slate", { insurerId: 42 }), roof(6, "Slate", { insurerId: 42 }, "Not_Equal_To"), rawRule(7, [{ type: "Always Run" }], [{ type: "Refer" }], { insurerId: 42 })]);
+      expect(insurers.find(({ insurer }) => insurer === "Synthetic Mutual")).toMatchObject({ tests: [{ question: "RoofType", values: { Thatched: 2, Flat: 1 } }] });
+      expect(insurers.find(({ insurer }) => insurer === "Example Re")).toMatchObject({ tests: [{ question: "RoofType", values: { Slate: 1, "Not_Equal_To Slate": 1 } }], otherConditions: 1 });
+      expect(note).toMatch(/tests has the questions .* that are on/);
+      expect(note).toMatch(/only after compare_insurers/);
+    });
+
+    it("name a column with its table, and a rule counts one time for a value", async () => {
+      const cell = { type: "Get Answer", values: { QuestionName: "Rows", ColumnName: "Code" }, testValue: "A" };
+      expect((await testsOf([rawRule(1, [cell, cell], [{ type: "Refer" }], { insurerId: 41 })])).insurers[0]!.tests).toEqual([{ question: "Rows_Code", values: { A: 1 } }]);
+    });
+
+    it("have a limit, and count what is left out", async () => {
+      const many = [
+        ...Array.from({ length: 12 }, (_, n) => roof(100 + n, `Value ${n}`)),
+        roof(200, "x".repeat(500)),
+        ...Array.from({ length: 11 }, (_, n) => rawRule(300 + n, [{ type: "Get Answer", values: { QuestionName: `Question${n}` } }], [{ type: "Refer" }], { insurerId: 41 })),
+      ];
+      const { note, insurers: [first] } = await testsOf(many);
+      expect(first!.tests).toHaveLength(8);
+      expect(Object.keys(first!.tests![0]!.values)).toHaveLength(8);
+      expect(first).toMatchObject({ tests: [{ question: "RoofType", valuesNotShown: 5 }], questionsNotShown: 4 });
+      expect(JSON.stringify(first)).not.toContain("xxx");
+      for (const name of ["valuesNotShown", "questionsNotShown", "testsNotShown", "otherConditions"]) expect(note).toContain(name);
+      const wide = await testsOf(Array.from({ length: 4000 }, (_, n) => rawRule(n + 1, [{ type: "Get Answer", values: { QuestionName: `Question${n % 8}` }, testValue: `A value of some words ${n % 64}` }], [{ type: "Refer" }], { insurerId: 100 + Math.floor(n / 64) })));
+      expect(JSON.stringify(wide.insurers.map(({ tests }) => tests)).length).toBeLessThan(25_000);
+      expect(wide.insurers.filter(({ testsNotShown }) => testsNotShown).length).toBeGreaterThan(0);
+      expect(wide.insurers.filter(({ rules, tests, testsNotShown }: Tests & { rules?: number }) => rules !== 0 && !tests && !testsNotShown)).toEqual([]);
+    });
+
+    it("give no value that code holds back", async () => {
+      const { insurers } = await testsOf([rawRule(1, [{ type: "Get Answer", values: { QuestionName: "PortalPassword" }, testValue: "synthetic-secret" }], [{ type: "Refer" }], { insurerId: 41 })]);
+      expect(insurers[0]!.tests).toEqual([{ question: "PortalPassword", values: {}, valuesNotShown: 1 }]);
+      expect(JSON.stringify(insurers)).not.toContain("synthetic-secret");
+    });
+  });
+
+  it("says that Assist has no control to change a rule, for the list and for one rule", async () => {
+    for (const args of [{}, { ruleId: 5010 }]) expect(noteOf((await read(args, [THATCH])).text)).toContain(NO_RULE_CONTROL);
+    expect(NO_RULE_CONTROL).toMatch(/no control that adds or edits a rule, or that switches a rule on or off.*in SchemeServe, outside Assist/);
   });
 
   it("says which rules and which other parts it did not read", async () => {

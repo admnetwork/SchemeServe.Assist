@@ -120,6 +120,12 @@ describe("propose_scheme_change", () => {
     expect(noteOf(outcome.text)).toMatch(/When a later message of the person asks for more .* with fromMessage 1\. It is the number of a message, not of the proposal\. Do not call the tool again for this message\./);
   });
 
+  it("says that each of two or more changes has its own Confirm", async () => {
+    const two = noteOf((await propose({}, STATE, { ok: true, data: { ...PROPOSED, changes: ["Add question RoofAge", "Change question ShopType"] } })).outcome.text);
+    expect(two).toMatch(/shows only the first change\. Each change has its own Confirm\. The next change shows after the person confirms the one before it and its save passes\. Never say that one Confirm writes all of the changes\./);
+    expect(noteOf((await propose({})).outcome.text)).not.toContain("its own Confirm");
+  });
+
   it("names each change of the open proposal that the new one does not have, to the model and the person", async () => {
     const open: ChatState = { ...STATE, draft: 1, proposals: [{ number: 1, state: "open", message: 1, changes: ["Change question ShopName", "Add question RoofAge"] }] };
     const { outcome } = await propose({ fromMessage: 1 }, open);
