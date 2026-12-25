@@ -987,7 +987,7 @@ Nic decided this on 2026-12-24: "we need live progress for this", for the build 
 
 #### Task 39: Build sections at the same time
 
-Status: the code is complete on 2026-12-25, with offline tests only. The three E4 runs are open. The prompts of the plan call and the section call changed, so the E4 hash is new.
+Status: done on 2026-12-25. The last three E4 runs pass each mark, in 11, 12.4, and 10.2 minutes ([Model results](../../model-results.md), "Sections at the same time"). The prompts of the plan call and the section call changed, so the E4 hash is new.
 
 The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. The mark of Nic is 15 minutes for all of it. The section calls run one after the other, although most sections do not need another one.
 
@@ -998,7 +998,7 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 - [x] Two sections that pick the same system name lose no question.
 - [x] A section that fails stops only the sections that need it. "Go on with the build" and "Run again" continue from there.
 - [x] A plan with no needs, or with a circle, builds one section after the other, as before.
-- [ ] Three E4 runs pass each quality mark, and build and suggestions together take at most 15 minutes.
+- [x] Three E4 runs pass each quality mark, and build and suggestions together take at most 15 minutes.
 
 **Notes from the build:**
 - `src/domain/build/spec-schedule.ts` checks the needs and starts the calls. `src/domain/build/spec-assemble.ts` gives each section its view and puts the replies together. The browser and E4 use both.

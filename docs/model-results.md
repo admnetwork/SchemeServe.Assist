@@ -1639,6 +1639,41 @@ The runs `e4-2026-12-24-stream1-last` to `stream3-last` use the saved builds of 
 2. The empty list of run 1 gets the option "12 Months" from the note of the specification, after one correction call of 4 s.
 3. The time fails in two of three runs. Task 39 builds sections at the same time.
 
+### Sections at the same time (Task 39), 2026-12-25
+
+The build starts each section when the sections that it needs are complete, with 3 calls at one time. The last three runs are `e4-2026-12-25-par10` to `par12`, on `b06c7bd6`. The scores are from `1a74dff1`. The prompt hash is `ce991b19`, and the input hash is `fe7c5de1`.
+
+| Measure | par10 | par11 | par12 |
+|---|---|---|---|
+| Calls that ended normally | 15 of 15 | 15 of 15 | 15 of 15 |
+| Marks passed, of 13 | 13 | 13 | 13 |
+| Questions built, of 63 | 63 | 63 | 63 |
+| Total time (the mark is 15) | 11 minutes | 12.4 minutes | 10.2 minutes |
+| Longest call | 242 s | 250 s | 197 s |
+| Missing questions found, of 6 | 5 | 6 | 6 |
+| Other suggestions, for a person to judge | 6 | 7 | 7 |
+| Completion tokens | 206,899 | 245,354 | 209,788 |
+| Longest time to the first chunk | 0.6 s | 0.7 s | 0.5 s |
+| Longest gap between two chunks | 0.3 s | 0.3 s | 0.2 s |
+
+The total time was 15.5 to 16.6 minutes with one section after the other.
+
+Nine runs came before these three. Runs `par1` to `par3` had an older prompt. Runs `par4` to `par9` had the same prompt and input as the last three, and three of these six passed each mark. The other three failed, and code or the test tool changed after each one:
+
+| Run | Result | Cause | Correction |
+|---|---|---|---|
+| `par5` | "Policy term" had no answer | The model used the type TermChoice, and Assist cannot set its terms | Code sends it back to the model as an empty list |
+| `par5` | 32 minutes | One call gave nothing for 22.6 minutes | See below |
+| `par7` | Three amounts had no condition | One question in other words switched off the checks of its table | Code decides for each table if an inner table is absent |
+| `par8` | Not complete | One call gave nothing for about 23 minutes | See below |
+
+The two long waits started about 15 minutes after the start of the eval Worker. The log of `par8` shows that `wrangler dev --remote` refreshed its preview token. This is the probable cause, not a proof. The last three runs had a new eval Worker for each build.
+
+**What no real run shows:**
+
+- The correction of a TermChoice, and the correction of the three amounts of `par7`. Offline tests show that code finds these faults.
+- The second try after a silent call or a dead connection. No call of the last three runs needed it.
+
 ### Three E3 runs with streams
 
 The session of slice 13 made these runs on `8acd76f9`: `2026-12-24-e3-stream-high-1` to `-3`. The effort is `high`, with 40 questions for each unit. The old runs are `2026-12-24-e3b-real-1` to `-3`, with a new score by the same scorer.
