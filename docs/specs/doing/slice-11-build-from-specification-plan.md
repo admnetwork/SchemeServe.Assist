@@ -974,6 +974,23 @@ Nic decided this on 2026-12-24: "we need live progress for this", for the build 
 **Dependencies:** Tasks 34 and 36.
 **Estimated scope:** M.
 
+#### Task 39: Build sections at the same time
+
+The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. The mark of Nic is 15 minutes for all of it. The section calls run one after the other, although most sections do not need another one.
+
+**Description:** The plan call also says which sections each section needs, for example the covers that go in the table of the properties. Code starts each section when the sections that it needs are complete, with a limit on the calls at one time. Code puts the results together in the order of the plan, so the build does not depend on which call ends first. The compare and the correction connect what one section could not see.
+
+**Acceptance criteria:**
+- [ ] The same replies give the same build in each order of arrival.
+- [ ] Two sections that pick the same system name lose no question.
+- [ ] A section that fails stops only the sections that need it. "Go on with the build" and "Run again" continue from there.
+- [ ] A plan with no needs, or with a circle, builds one section after the other, as before.
+- [ ] Three E4 runs pass each quality mark, and build and suggestions together take at most 15 minutes.
+
+**Dependencies:** Tasks 33, 34, 36, and 38.
+**Files likely touched:** `src/domain/build/spec-plan.ts`, `src/domain/build/spec-build.ts`, `src/ui/build/useSpecBuild.ts`, `src/worker/prompts/build-plan.ts`, `eval/e4/`, `eval/runner.ts`.
+**Estimated scope:** L.
+
 ### Checkpoint 5: Specification build
 - [ ] Tests pass, the build is clean.
 - [ ] Success criteria 6 and 7 of the spec.
