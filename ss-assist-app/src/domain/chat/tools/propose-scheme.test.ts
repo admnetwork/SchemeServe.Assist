@@ -43,7 +43,7 @@ describe("propose_scheme_change", () => {
     const { outcome } = await propose({ from: "Make it" }, { ...STATE, draft: 1 }, { ok: true, data: { ...PROPOSED, blocked: true, canConfirm: false } });
     expect(noteOf(outcome.text)).toContain("has an issue that blocks Confirm");
     expect(noteOf(outcome.text)).toContain("no Confirm in this session");
-    expect(noteOf(outcome.text)).toContain('Proposal 1 is still in "This session"');
+    expect(noteOf(outcome.text)).toContain('Proposal 1 is another proposal. It is still in "This session"');
   });
 
   it.each<[string, ChatState, RegExp]>([
@@ -124,15 +124,15 @@ describe("propose_scheme_change", () => {
     const changes = ["Add question RoofAge", "Change question ShopType"];
     const of = async (over: Partial<SchemeProposed>) => noteOf((await propose({}, STATE, { ok: true, data: { ...PROPOSED, ...over } })).outcome.text);
     const two = await of({ changes });
-    expect(two).toMatch(/^This proposal has 2 changes\. Each Confirm writes only one of them, one after the other\. Proposal 1 is open/);
+    expect(two).toMatch(/^Proposal 1 has 2 changes\. Each change has its own Confirm: the person confirms change 1, and then change 2 shows with its own Confirm\. Tell the person this\. Proposal 1 is open/);
     expect(two).toContain("If a change comes after this one, it shows after the save of this one passes, or at once when this one needs no save. If the save fails, it does not run.");
-    expect(two).not.toContain("ask for it again");
+    expect(two).not.toMatch(/ask for it again|the current one|Only the person's Confirm/);
     for (const over of [{ changes, blocked: true }, { changes, canConfirm: false }]) {
       const stopped = await of(over);
       expect(stopped).toContain("If a change comes after this one, it does not run, and the person must ask for it again. The page lists each change.");
-      expect(stopped).not.toMatch(/it shows after the save|Each Confirm writes only one/);
+      expect(stopped).not.toMatch(/it shows after the save|its own Confirm/);
     }
-    for (const over of [{}, { blocked: true }, { canConfirm: false }]) expect(await of(over)).not.toMatch(/The page lists each change|Each Confirm writes only one/);
+    for (const over of [{}, { blocked: true }, { canConfirm: false }]) expect(await of(over)).not.toMatch(/The page lists each change|its own Confirm/);
   });
 
   it("names each change of the open proposal that the new one does not have, to the model and the person", async () => {

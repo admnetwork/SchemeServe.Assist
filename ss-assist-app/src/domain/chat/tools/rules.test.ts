@@ -201,7 +201,7 @@ describe("read_rules, the index", () => {
     // The system text has the rest, so a result does not send it again.
     for (const args of [{}, { ruleId: 5010 }]) expect(noteOf((await read(args, [THATCH])).text)).not.toContain("Two other functions");
     expect(NO_RULE_CONTROL.startsWith(`${NO_RULE_CONTROL_SHORT} Two other functions write rules.`)).toBe(true);
-    expect(NO_RULE_CONTROL_SHORT).toMatch(/cannot build or edit a rule, or switch a rule on or off, from words or in the rules view.*in SchemeServe, outside Assist/);
+    expect(NO_RULE_CONTROL_SHORT).toMatch(/^Nobody can build or edit a rule, or switch a rule on or off, from words or in the rules view of Assist\. The person does that in SchemeServe, outside Assist/);
   });
 
   it("says which rules and which other parts it did not read", async () => {

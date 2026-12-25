@@ -76,15 +76,19 @@ describe("search_scheme", () => {
     const other = rawRule(5999, [{ type: "Always Run" }], [{ type: "Decline" }], { enabled: false });
     const find = async (raw: unknown[], from = 1) => {
       const { text } = await search({ text: "thatch", source: "rules", from }, { loadRules: answers(rulesOf(raw)) });
-      return { note: noteOf(text), counts: dataOf<{ matchedRules: { offRuleIds: number[]; offRuleIdsNotShown?: number } }>(text).matchedRules };
+      return { note: noteOf(text), counts: dataOf<{ matchedRules: { offRuleIds: Record<string, number[]>; offRuleIdsNotShown?: number } }>(text).matchedRules };
     };
     const few = await find([roof(5010, true), roof(5011, false), roof(5012, true), roof(5013, false), other]);
-    expect(few.counts.offRuleIds).toEqual([5011, 5013]);
+    expect(few.counts.offRuleIds).toEqual({ Refer: [5011, 5013] });
+    // A rule is in the list of each of its actions, so nobody guesses which ones refer.
+    const two = rawRule(5014, [{ type: "Get Answer", values: { QuestionName: "RoofType" }, testValue: "Thatched" }], [{ type: "Refer" }, { type: "Decline" }], { enabled: false });
+    const none = rawRule(5015, [{ type: "Get Answer", values: { QuestionName: "RoofType" }, testValue: "Thatched" }], [], { enabled: false });
+    expect((await find([roof(5011, false), two, none])).counts.offRuleIds).toEqual({ Refer: [5011, 5014], Decline: [5014], "no action": [5015] });
     expect(few.counts).not.toHaveProperty("offRuleIdsNotShown");
-    expect(few.note).toMatch(/offRuleIds has .* that match and are off.*offRuleIdsNotShown.*Name the rules that are off only from this list/);
-    expect((await find([roof(5010, true)])).counts.offRuleIds).toEqual([]);
+    expect(few.note).toMatch(/offRuleIds has, for each action, .* that match and are off.*offRuleIdsNotShown.*Name the rules that are off only from this list/);
+    expect((await find([roof(5010, true)])).counts.offRuleIds).toEqual({});
     const many = await find(Array.from({ length: 130 }, (_, n) => roof(6000 + n, n >= 60)), 2);
-    expect(many.counts.offRuleIds).toEqual(Array.from({ length: 50 }, (_, n) => 6000 + n));
+    expect(many.counts.offRuleIds).toEqual({ Refer: Array.from({ length: 50 }, (_, n) => 6000 + n) });
     expect(many.counts.offRuleIdsNotShown).toBe(10);
   });
 

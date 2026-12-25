@@ -202,7 +202,7 @@ describe("a scheme change from the chat", () => {
     expect(acts(api)).toHaveLength(2);
     // The new proposal takes the place of the open one, so it has the request of that one too.
     expect(acts(api)[1]).toMatchObject({ request: `${REQUEST}\nMake it required.` });
-    expect(noteOf(resultOf(api, "c2"))).toContain('Proposal 2 is still in "This session"');
+    expect(noteOf(resultOf(api, "c2"))).toContain('Proposal 2 is another proposal. It is still in "This session"');
     // One proposal for one message.
     expect(resultOf(api, "c3")).toMatch(/Proposal 3 .*this message/);
     expect(writes(api)).toEqual([]);
