@@ -1,5 +1,5 @@
 import type { FetchLike } from "../../client/auth";
-import { listParts, optionOf, optionsToAsk, parseMatches, valueOf, type AskedOption, type MatchAsk, type OptionMatch } from "../../domain/ingest/match-options";
+import { listParts, optionOfReply, optionsToAsk, parseMatches, valueOf, type AskedOption, type MatchAsk, type OptionMatch } from "../../domain/ingest/match-options";
 import { callUnits, failureOf, MODEL_WINDOW_TOKENS, sendAct, UNIT_RETRY_KINDS, type MappingCall, type RetryWaits, type UnitFailureKind } from "./mapping-run";
 
 // The calls that match values with the full list of their question (slice 13 Task 49). The caller makes them only with "Use real
@@ -116,7 +116,7 @@ export async function runLists(input: ListInput): Promise<{ answers: Map<string,
         give(group, item.id, { kind: "failed", failure: parts.find(({ result }) => result?.failure)?.result?.failure ?? "failed", ...counts });
         continue;
       }
-      const given = read.map(({ options, matches }) => ({ ...matches[index]!, listed: matches[index]!.option === null ? undefined : optionOf(matches[index]!.option!, options.map(valueOf)) }));
+      const given = read.map(({ options, matches }) => ({ ...matches[index]!, listed: matches[index]!.option === null ? undefined : optionOfReply(matches[index]!.option!, options, group.options) }));
       const listed = given.filter((match) => match.listed !== undefined);
       const names = new Set(listed.map((match) => match.listed!));
       if (names.size > 1) {
@@ -134,7 +134,7 @@ export async function runLists(input: ListInput): Promise<{ answers: Map<string,
     const result = chosen[index];
     for (const [place, { id }] of unit.asks.entries()) {
       const match = result?.matches?.[place];
-      const option = match?.option ? optionOf(match.option, unit.options.map(valueOf)) : undefined;
+      const option = match?.option ? optionOfReply(match.option, unit.options, group.options) : undefined;
       if (match === undefined) give(group, id, { kind: "failed", failure: result?.failure ?? "failed", parts, missed });
       else if (option !== undefined) give(group, id, { kind: "suggested", option, reason: match.reason, parts, missed });
       else if (match.option !== null) give(group, id, { kind: "refused", parts, missed });

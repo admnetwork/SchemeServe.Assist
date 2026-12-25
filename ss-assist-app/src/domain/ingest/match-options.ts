@@ -49,6 +49,17 @@ export function optionOf(text: string, options: readonly string[]): string | und
   return option === undefined || isPlaceholder(option) ? undefined : option;
 }
 
+// The option that a reply names. asked has the options that the model read, and all has the full list. A value comes before a label.
+// A label counts only when it is no value of the full list and one option of the full list has it.
+export function optionOfReply(text: string, asked: readonly AskedOption[], all: readonly AskedOption[]): string | undefined {
+  const value = optionOf(text, asked.map(valueOf));
+  if (value !== undefined || optionOf(text, all.map(valueOf)) !== undefined) return value;
+  const wanted = foldOption(text);
+  const hasLabel = (option: AskedOption) => typeof option !== "string" && foldOption(option.label) === wanted;
+  const [only, ...others] = all.filter(hasLabel).map(valueOf);
+  return only !== undefined && others.length === 0 && asked.some((option) => valueOf(option) === only) ? only : undefined;
+}
+
 // The options that a call can have: no blank text, no select prompt, and each text one time.
 // labels has the label of a value. A code such as 10 says nothing to the model with no label.
 export const optionsToAsk = (options: readonly string[], labels?: ReadonlyMap<string, string>): AskedOption[] =>
