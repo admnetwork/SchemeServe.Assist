@@ -1002,7 +1002,7 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 - Two sections that pick the same system name always give two questions. The later one gets a free name. When the text is also the same, the row of the section names the other section, and the person decides. Code never joins two questions, because a lost question is not visible.
 - SchemeServe reads a condition on a question from a column when the column has the same short name. So the later one of the two gets a free name, with no note.
 - A question that only the text of a section implies is a suggestion (Task 34). The section call does not add it.
-- When a correction takes out a question that the specification does not ask for, code also takes out the conditions that test it. The questions that it hid then always show.
+- When a correction takes out a question that the specification does not ask for, code also takes out the conditions that test it. The questions that it hid then always show. A required one becomes optional, unless the specification clearly asks for it in every case. "Changed by Assist" names each one.
 - A condition of a section can show only its own questions and those of the sections that it saw.
 - A section can add answers or columns only to a list or a table that it saw. Code leaves out the others, and the row of the section names them.
 - The section call does not add a question of its own for an answer that it cannot see. It names that answer in `notBuilt`.
@@ -1014,6 +1014,11 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 - `calls()` in `spec-assemble.ts` works out the state of each call from the plan and the replies. It stores no state, so the page and the build agree after Stop, "Run again", and "Go on with the build".
 - After Stop, a section that still needs its second call says so. "Go on with the build" makes that call, also after the person gives options.
 - When the second call fails or cannot start, the row names the sections that the result did not see.
+- A model call stops when the model gives no sign for 2 minutes (`MODEL_SILENCE_LIMIT_MS` in `src/worker/model.ts`). A chunk of reasoning is a sign. A keep-alive line is not. There is no limit on the total time.
+- The build then makes that call one more time, in the browser and in E4. The status says so. After a second silence, the call fails.
+- The 2 minutes are not measured for a build. The eval runner now records `firstChunkMs` and `longestGapMs` of each call. Check the limit against three real builds.
+- A "Policy term" question of the type TermChoice has no answers, because Assist cannot set its terms. The compare gives it as a list with no options. The correction makes it a DropDown.
+- An accepted suggestion gets a free name when SchemeServe would read its name in a condition on another question.
 - With the call times of the runs `stream1` to `stream3`, the sections would take 4.3 to 5.5 minutes, and not 8.8 to 9.3.
 
 **Dependencies:** Tasks 33, 34, 36, and 38.
@@ -1052,6 +1057,9 @@ From Task 39, for a section that uses a name of a section that it did not see:
 
 From Task 39, for other cases:
 
+- A second call that is slow but still sends chunks can hold the build, although the first reply is usable. The silence limit does not stop it. Nic decides if the build then goes on with the first reply.
+- A correction can remove a question and add it again with other words and no condition. The questions that the old one controlled then lose the condition. Only "Changed by Assist" shows it.
+- The chat call has no silence limit. The person can press Stop.
 - The person can leave out a needed section and later set it back. "Run again" of the needed section then does not start a section that failed because of it.
 
 From Tasks 34, 36, and 38:

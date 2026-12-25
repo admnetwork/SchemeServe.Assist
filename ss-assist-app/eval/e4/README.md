@@ -97,6 +97,8 @@ Nic approved each mark on 2026-12-24. The worst of three runs must pass each one
 - To ask the underwriter for clarification is a good result (Nic, 2026-12-24). So a missing question with a reason gives "TO CHECK", and it counts in no other mark. A person reads each reason. It is wrong when the specification is clear and the build could make the question.
 - A changed wording is a question to check, or one with an accepted wording. The scorer cannot judge the meaning. So the mark gives "TO CHECK" until a person accepts each wording. More than 3 fail.
 - The time is the time that the person waits. The calls of the build run one after the other, so their time is a sum, with each attempt. The suggestion calls run at the same time, so their time is from the first start to the last end.
+- Each line has two times in milliseconds: `firstChunkMs` to the first chunk of the model, and `longestGapMs` for the longest wait after it. A failed call has them too. They are null when no such chunk came.
+- When the model gives no sign, the adapter stops the call, and the runner makes it one more time. `silentTries` then has the two times of the first try. The time of both tries counts.
 - When a suggestion part has no reply, the time gives "TO CHECK" at best, because a full run can need more time.
 - The labels of the options (`otherLabels`) have no mark of their own.
 
