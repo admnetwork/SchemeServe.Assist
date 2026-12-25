@@ -1,13 +1,14 @@
 import type { FetchLike } from "../../client/auth";
-import { listParts, optionOf, optionsToAsk, parseMatches, type MatchAsk, type OptionMatch } from "../../domain/ingest/match-options";
+import { listParts, optionOf, optionsToAsk, parseMatches, valueOf, type AskedOption, type MatchAsk, type OptionMatch } from "../../domain/ingest/match-options";
 import { callUnits, failureOf, MODEL_WINDOW_TOKENS, sendAct, UNIT_RETRY_KINDS, type MappingCall, type RetryWaits, type UnitFailureKind } from "./mapping-run";
 
 // The calls that match values with the full list of their question (slice 13 Task 49). The caller makes them only with "Use real
 // data". One call has one list and each value with no match in it. A list that does not fit in one call goes in parts, and the
 // answer says so. A call that failed gets one more call, as for a unit. Nothing here logs or stores a value or a row.
 
-// question is the text of the question, or null. options is the full list of the control.
-export type ListAsk = { key: string; question: string | null; value: string; options: readonly string[] };
+// question is the text of the question, or null. options is the full list of the control. labels has the label of a value, when the
+// two differ.
+export type ListAsk = { key: string; question: string | null; value: string; options: readonly string[]; labels?: ReadonlyMap<string, string> };
 
 // The answer for one value. parts is the count of parts that the list went in, and missed is the count of parts with no answer.
 // refused: the model gave a text that is not an option of the list. failed: no part has an answer.
@@ -18,9 +19,9 @@ export type ListAnswer = { parts: number; missed: number } & (
   | { kind: "failed"; failure: UnitFailureKind }
 );
 
-type Unit = { options: readonly string[]; asks: MatchAsk[] };
+type Unit = { options: readonly AskedOption[]; asks: MatchAsk[] };
 type Result = { matches: OptionMatch[] | null; failure: UnitFailureKind | null; call: MappingCall | null };
-type Group = { options: string[]; asks: MatchAsk[]; keysOf: Map<string, string[]>; parts: string[][] | null };
+type Group = { options: AskedOption[]; asks: MatchAsk[]; keysOf: Map<string, string[]>; parts: AskedOption[][] | null };
 
 export type ListInput = {
   send: FetchLike;
@@ -34,11 +35,19 @@ export type ListInput = {
   windowTokens?: number;
 };
 
+// The group with its parts. When the values leave no room for the list, each half of the values gets the full list.
+function fitted(group: Group, windowTokens: number): Group[] {
+  const parts = listParts(group.options, group.asks, windowTokens);
+  if (parts !== null || group.asks.length === 1) return [{ ...group, parts }];
+  const half = Math.ceil(group.asks.length / 2);
+  return [group.asks.slice(0, half), group.asks.slice(half)].flatMap((asks) => fitted({ ...group, asks }, windowTokens));
+}
+
 // One group for each different list. The same value of the same question goes one time, for each row that has it.
 function groupsOf(asks: readonly ListAsk[], windowTokens: number): Group[] {
   const groups = new Map<string, Group>();
-  for (const { key, question, value, options } of asks) {
-    const sent = optionsToAsk(options);
+  for (const { key, question, value, options, labels } of asks) {
+    const sent = optionsToAsk(options, labels);
     if (sent.length === 0) continue;
     const id = JSON.stringify(sent);
     const group = groups.get(id) ?? { options: sent, asks: [], keysOf: new Map<string, string[]>(), parts: null };
@@ -52,8 +61,7 @@ function groupsOf(asks: readonly ListAsk[], windowTokens: number): Group[] {
     group.asks.push(ask);
     group.keysOf.set(ask.id, [key]);
   }
-  for (const group of groups.values()) group.parts = listParts(group.options, group.asks, windowTokens);
-  return [...groups.values()];
+  return [...groups.values()].flatMap((group) => fitted(group, windowTokens));
 }
 
 export async function runLists(input: ListInput): Promise<{ answers: Map<string, ListAnswer>; calls: MappingCall[] }> {
@@ -108,7 +116,7 @@ export async function runLists(input: ListInput): Promise<{ answers: Map<string,
         give(group, item.id, { kind: "failed", failure: parts.find(({ result }) => result?.failure)?.result?.failure ?? "failed", ...counts });
         continue;
       }
-      const given = read.map(({ options, matches }) => ({ ...matches[index]!, listed: matches[index]!.option === null ? undefined : optionOf(matches[index]!.option!, options) }));
+      const given = read.map(({ options, matches }) => ({ ...matches[index]!, listed: matches[index]!.option === null ? undefined : optionOf(matches[index]!.option!, options.map(valueOf)) }));
       const listed = given.filter((match) => match.listed !== undefined);
       const names = new Set(listed.map((match) => match.listed!));
       if (names.size > 1) {
@@ -118,7 +126,7 @@ export async function runLists(input: ListInput): Promise<{ answers: Map<string,
       else if (given.some(({ option }) => option !== null)) give(group, item.id, { kind: "refused", ...counts });
       else give(group, item.id, { kind: "none", reason: counts.parts === 1 ? given[0]!.reason : "", ...counts });
     }
-    if (open.length > 0) last.push({ group, unit: { options: group.options.filter((option) => found.has(option)), asks: open }, ...counts });
+    if (open.length > 0) last.push({ group, unit: { options: group.options.filter((option) => found.has(valueOf(option))), asks: open }, ...counts });
   }
 
   const chosen = last.length === 0 ? [] : await ask(last.map(({ unit }) => unit));
@@ -126,7 +134,7 @@ export async function runLists(input: ListInput): Promise<{ answers: Map<string,
     const result = chosen[index];
     for (const [place, { id }] of unit.asks.entries()) {
       const match = result?.matches?.[place];
-      const option = match?.option ? optionOf(match.option, unit.options) : undefined;
+      const option = match?.option ? optionOf(match.option, unit.options.map(valueOf)) : undefined;
       if (match === undefined) give(group, id, { kind: "failed", failure: result?.failure ?? "failed", parts, missed });
       else if (option !== undefined) give(group, id, { kind: "suggested", option, reason: match.reason, parts, missed });
       else if (match.option !== null) give(group, id, { kind: "refused", parts, missed });

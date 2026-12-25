@@ -1323,7 +1323,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     if (!isReal()) return;
     const asks = decisions.flatMap((decision) => {
       if (!wantsList(decision) || decision.control.kind !== "options" || askedLists.current.has(listKey(decision))) return [];
-      return [{ key: listKey(decision), question: plainText(decision.text) || null, value: decision.value, options: decision.control.options }];
+      return [{ key: listKey(decision), question: plainText(decision.text) || null, value: decision.value, options: decision.control.options, labels: decision.formName === null ? undefined : labels.get(fold(decision.formName)) }];
     });
     if (asks.length === 0) return;
     const own = token.current;
@@ -1331,14 +1331,18 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     for (const key of keys) askedLists.current.add(key);
     setLists((current) => new Map([...current, ...keys.map((key) => [key, { kind: "asking" }] as const)]));
     const send = jobs.send(job.current);
+    let isBlocked = false;
     const sendReal: FetchLike = async (...request) => {
+      isBlocked ||= !isReal();
       if (!isReal()) throw new Error("The rows of a lookup need the choice of real data.");
       return send(...request);
     };
     void runLists({ send: sendReal, signal: controller.signal, current: () => isCurrent(own), asks, onSessionEnded: () => endedRef.current() }).then(({ answers, calls }) => {
       if (!isCurrent(own)) return;
-      // A choice that changed during the calls stopped some of them. A value with no answer can then get a call later.
-      const open = isReal() ? [] : keys.filter((key) => (answers.get(key)?.kind ?? "failed") === "failed");
+      // A choice that changed during the calls stopped some of them. A value with no whole answer then gets a new try, at once or
+      // when the choice comes back.
+      const isOpen = (answer: ListAnswer | undefined) => answer === undefined || answer.kind === "failed" || (answer.kind !== "suggested" && answer.missed > 0);
+      const open = isBlocked ? keys.filter((key) => isOpen(answers.get(key))) : [];
       for (const key of open) askedLists.current.delete(key);
       setLists((current) => {
         const next = new Map(current);
@@ -1358,7 +1362,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
         return { ...current, review: { ...current.review, run: { ...current.review.run, calls: [...earlier, ...added] } } };
       });
     });
-  }, [decisions, reviewSource, data, jobs, isCurrent]);
+  }, [decisions, reviewSource, data, labels, jobs, isCurrent]);
 
   // A FileLookup row reads its lookup once, with GET, when the row first shows.
   useEffect(() => {

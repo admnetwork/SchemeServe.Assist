@@ -8,7 +8,7 @@
 // Rules (docs/specs/doing/model-analysis.md, "Rules for GLM 5.3 calls"): the fixed part comes first, so that cached input
 // applies (rule 4). The request sets no token cap and no reasoning effort, so the model default applies.
 
-import { matchSchema, type MatchAsk } from "../../domain/ingest/match-options";
+import { matchSchema, type AskedOption, type MatchAsk } from "../../domain/ingest/match-options";
 import type { ChatMessage, ModelRequest } from "../model";
 
 export const MATCH_OPTIONS_OUTPUT_NAME = "option_matches";
@@ -23,7 +23,7 @@ const RULES = [
   "Rules:",
   "1. Read the whole list before you choose.",
   '2. Give one match for each value, with the "id" of the value.',
-  '3. The "option" is an exact copy of one option of the list. Do not write another text, and do not correct a mistake in it.',
+  '3. The "option" is an exact copy of one option of the list. Do not write another text, and do not correct a mistake in it. An option can have a "value" and a "label". Then the label gives its meaning, and your answer is the exact value.',
   '4. The "option" is null when no option of the list has the meaning of the value. A null is better than an option that only comes near. The list can be one part of a longer list, so a null is a normal answer.',
   "5. When more than one option fits, choose the one that says the most about the value and adds nothing that the value does not say.",
   '6. The "reason" is one short sentence for the person: why this option fits, or why no option fits. Name what differs between the value and the option.',
@@ -32,7 +32,7 @@ const RULES = [
 
 export const matchOptionsFixedPart = (): string => [TASK, RULES].join("\n\n");
 
-export type MatchOptionsInput = { values: MatchAsk[]; options: string[] };
+export type MatchOptionsInput = { values: MatchAsk[]; options: AskedOption[] };
 
 // The options come before the values, so that a second call with the same list uses the cached input.
 export function matchOptionsRequest({ values, options }: MatchOptionsInput): ModelRequest {
@@ -47,13 +47,15 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 const hasExactly = (value: Record<string, unknown>, keys: readonly string[]) => Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 const isText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 
+const isOption = (value: unknown): value is AskedOption => isText(value) || (isObject(value) && hasExactly(value, ["value", "label"]) && isText(value.value) && isText(value.label));
+
 // Read a body strictly: values, options, and the keys of extra only. Return the input, or the fixed text of a 400. The text of
 // a 400 never holds a value of the body.
 export function readMatchOptionsInput(body: Record<string, unknown>, extra: readonly string[]): MatchOptionsInput | string {
   const keys = ["values", "options", ...extra];
   if (!hasExactly(body, keys)) return `The match-options body holds exactly ${keys.join(", ")}.`;
   const { values, options } = body;
-  if (!Array.isArray(options) || options.length === 0 || !options.every(isText)) return "options must be a list of one or more texts.";
+  if (!Array.isArray(options) || options.length === 0 || !options.every(isOption)) return "options must be a list of one or more texts, or of a value with a label.";
   if (!Array.isArray(values) || values.length === 0) return "values must be a list of one or more values.";
   const asks: MatchAsk[] = [];
   for (const item of values as unknown[]) {

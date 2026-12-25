@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { valueOf } from "../../domain/ingest/match-options";
 import type { FetchLike } from "../../client/auth";
 import { UNIT_OUTPUT_RESERVE_TOKENS, UNIT_RESERVED_TOKENS } from "../../domain/ingest/units";
 import { json } from "../../../test/fake-fetch";
@@ -101,7 +102,7 @@ describe("runLists", () => {
       const many = Array.from({ length: 12 }, (_, n) => ask(`k${n}`, `${n} ${"y".repeat(600)}`));
       const { answers, bodies } = await run(many, pick("Tea Room"), { windowTokens: SMALL });
       const lists = new Map<string, string[]>();
-      for (const { values, options } of bodies) for (const { value } of values) lists.set(value, [...(lists.get(value) ?? []), ...options]);
+      for (const { values, options } of bodies) for (const { value } of values) lists.set(value, [...(lists.get(value) ?? []), ...options.map(valueOf)]);
       expect(lists.size).toBe(12);
       for (const options of lists.values()) expect(options).toEqual([...LIST.slice(2, 302), "Tea Room"]);
       expect(many.map(({ key }) => answers.get(key)?.kind)).toEqual(many.map(() => "suggested"));

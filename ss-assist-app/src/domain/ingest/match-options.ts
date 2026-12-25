@@ -9,6 +9,9 @@ import { estimateTokens, UNIT_OUTPUT_RESERVE_TOKENS, UNIT_RESERVED_TOKENS } from
 
 // question is the text of the question, or null. It helps the model to read a short value.
 export type MatchAsk = { id: string; question: string | null; value: string };
+// An option of the list as the model gets it: its value, with its label when the two differ. The answer is always the value.
+export type AskedOption = string | { value: string; label: string };
+export const valueOf = (option: AskedOption): string => (typeof option === "string" ? option : option.value);
 export type OptionMatch = { id: string; option: string | null; reason: string };
 
 export function matchSchema(ids: readonly string[]): Record<string, unknown> {
@@ -38,28 +41,36 @@ export function parseMatches(value: unknown, ids: readonly string[]): OptionMatc
   return ids.map((id) => found.get(id)!);
 }
 
-// The option of the list that a text names, in the writing of the list, or undefined. A select prompt is no answer.
+// The option of the list that a text names, in the writing of the list, or undefined. The exact text comes first, because two options
+// can differ only in case or white space. A select prompt is no answer.
 export function optionOf(text: string, options: readonly string[]): string | undefined {
   const wanted = foldOption(text);
-  const option = options.find((item) => foldOption(item) === wanted);
+  const option = options.includes(text) ? text : options.find((item) => foldOption(item) === wanted);
   return option === undefined || isPlaceholder(option) ? undefined : option;
 }
 
 // The options that a call can have: no blank text, no select prompt, and each text one time.
-export const optionsToAsk = (options: readonly string[]): string[] => [...new Set(options)].filter((option) => option.trim() !== "" && !isPlaceholder(option));
+// labels has the label of a value. A code such as 10 says nothing to the model with no label.
+export const optionsToAsk = (options: readonly string[], labels?: ReadonlyMap<string, string>): AskedOption[] =>
+  [...new Set(options)]
+    .filter((option) => option.trim() !== "" && !isPlaceholder(option))
+    .map((value) => {
+      const label = labels?.get(value)?.trim();
+      return label === undefined || label === "" || label === value ? value : { value, label };
+    });
 
 const NO_OPTIONS = UNIT_RESERVED_TOKENS + UNIT_OUTPUT_RESERVE_TOKENS;
 
 // The estimate of one call, with the reserve for the fixed part and the reserve for the reply.
-export const askTokens = (options: readonly string[], asks: readonly MatchAsk[]): number => estimateTokens(JSON.stringify(options)) + estimateTokens(JSON.stringify(asks)) + NO_OPTIONS;
+export const askTokens = (options: readonly AskedOption[], asks: readonly MatchAsk[]): number => estimateTokens(JSON.stringify(options)) + estimateTokens(JSON.stringify(asks)) + NO_OPTIONS;
 
 // The list in parts that each fit the window of the model. Each option is in exactly one part, in the order of the list. Null
 // when the values or one option cannot fit. The caller says so, and code cuts nothing.
-export function listParts(options: readonly string[], asks: readonly MatchAsk[], windowTokens: number): string[][] | null {
+export function listParts(options: readonly AskedOption[], asks: readonly MatchAsk[], windowTokens: number): AskedOption[][] | null {
   if (askTokens(options, asks) <= windowTokens) return [[...options]];
   // The room of the options in tokens. One token is left for the brackets, and one for the comma of each option.
   const room = windowTokens - askTokens([], asks) - 1;
-  const parts: string[][] = [];
+  const parts: AskedOption[][] = [];
   let used = Number.POSITIVE_INFINITY;
   for (const option of options) {
     const tokens = estimateTokens(JSON.stringify(option)) + 1;
