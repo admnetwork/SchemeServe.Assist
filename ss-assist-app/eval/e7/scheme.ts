@@ -26,7 +26,7 @@ export type World = Readonly<{ noRoof?: true; rule?: string; endorsement?: strin
 const HIDDEN_RULE = 6_012;
 const HIDDEN_ENDORSEMENT = 9_003;
 
-const ROOFS = ["Thatched", "Flat", "Slate", "Tile"];
+export const ROOFS = ["Thatched", "Flat", "Slate", "Tile"];
 export const RULES = Array.from({ length: RULE_COUNT }, (_, n) =>
   rawRule(
     6_000 + n,

@@ -7,7 +7,7 @@ import { GROUP_BY_VALUES, SHOW_VALUES, type Show } from "../../rules/filter";
 import { parseViewRequest, RULE_CHECK_IDS, type FilterRequest, type RuleCheckId } from "../../rules/view-request";
 import { pageFrom } from "../index-text";
 import { sourceText } from "../source-text";
-import { PANELS, readArgs, wholeNumber, type ChatPorts, type ChatState, type ChatTool, type ListShown, type Panel, type ParsedArgs, type RulesActionRequest, type RulesShown, type Shown, type ToolResult } from "../tool";
+import { PANELS, readArgs, wholeNumber, type ChatPorts, type ChatState, type ChatTool, type ListShown, type PairCounts, type Panel, type ParsedArgs, type RulesActionRequest, type RulesShown, type Shown, type ToolResult } from "../tool";
 import { CHECK_NOTE, failed, FROM_SCHEMA, idSchema, MAX_ID, needsScheme, onOpenScheme, optionalNumber, pastEnd, readLine, refused } from "./common";
 import { ANY_INSURER_NOTE, NO_RULES } from "./rules";
 
@@ -163,19 +163,30 @@ type ComparisonArgs = Readonly<{ request: RulesActionRequest; from: number }>;
 
 const COMPARISON_NOTE = [
   EDITABLE,
-  "Each row has the ids of one rule or of two rules that match. differs names the parts with another value. A row does not have the values. Read a rule by its id before you say what differs.",
+  "Each row has the ids of one rule or of a pair of rules. differs names the parts with another value. A row does not have the values. Read a rule by its id before you say what differs.",
   "counts has the count of each group. The comparison changes nothing on the scheme.",
 ].join(" ");
+
+// The pairs come from pairRules in domain/rules/compare.ts (reading RULE_PAIR). The chat said that an insurer had no rule that the other one
+// lacks, while each pair tested another roof (E7, 2026-12-25).
+const PAIRS_NOTE = "pairsThatDifferIn counts all the pairs, also those that are not on this page, by the part that differs. The two rules of a pair look at the same questions and have the same types of action. They are not the same rule.";
+const OTHER_CONDITION = "A pair with another condition is not the same rule: each side has a rule that the other side does not have. When the person asks which rules only one side has, give the count of these pairs too, and do not say that there are none. read_rules counts what the rules of each insurer test.";
+
+function pairsNote(pairs: PairCounts | undefined): string {
+  if (!pairs) return "";
+  const other = pairs.conditionOnly + pairs.conditionAndAction;
+  return ` ${PAIRS_NOTE}${other > 0 ? ` Pairs with another condition: ${other}. ${OTHER_CONDITION}` : ""}`;
+}
 
 function comparisonResult(shown: Shown<RulesShown>, from: number, { environment, scheme }: ChatState, note = ""): ToolResult {
   return shownResult(shown, ({ comparison }) => {
     if (!comparison) return failed(NOT_OPENED, { kind: "not-opened" });
-    const { title, notes, counts, rows } = comparison;
+    const { title, notes, counts, pairsThatDifferIn, rows } = comparison;
     const page = pageFrom(rows, from, "row");
     if (!page) return pastEnd(rows.length);
     return {
       state: "done",
-      text: sourceText({ source: RULES_SOURCE, environment, scheme, note: `Rows: ${page.note} ${COMPARISON_NOTE}${note}`, data: { title, notes, counts, rows: page.items } }),
+      text: sourceText({ source: RULES_SOURCE, environment, scheme, note: `Rows: ${page.note} ${COMPARISON_NOTE}${pairsNote(pairsThatDifferIn)}${note}`, data: { title, notes, counts, pairsThatDifferIn, rows: page.items } }),
       line: `Compared the rules. ${readLine(page, "row")}`,
     };
   });

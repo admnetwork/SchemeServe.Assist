@@ -1,5 +1,5 @@
 import type { ApiClient } from "../../client/api";
-import type { ChatProposal, ChatViews, ComparedRule, ListShown, Panel, QuoteShown, RulesActionRequest, RulesShown, Shown, StatusProposed, VersionRef } from "../../domain/chat/tool";
+import type { ChatProposal, ChatViews, ComparedRule, ListShown, PairCounts, Panel, QuoteShown, RulesActionRequest, RulesShown, Shown, StatusProposed, VersionRef } from "../../domain/chat/tool";
 import type { TargetStatus } from "../../domain/case/statuses";
 import { safeLines } from "../../domain/chat/withheld";
 import type { EnvironmentName } from "../../domain/environments";
@@ -116,6 +116,17 @@ async function waitFor<T>(find: () => T | undefined, goOn: () => boolean): Promi
 // A text of a record with a mark in the place of each secret that code finds.
 const safe = (text: string): string => safeLines(text.split("\n")).lines.join("\n");
 
+// The label of a difference is "Condition", or "Action" with the type (differenceWords in ui/rules/request-text.ts).
+function pairCounts(pairs: RulesComparison["pairs"]): PairCounts {
+  const counts = { conditionOnly: 0, actionOnly: 0, conditionAndAction: 0, other: 0 };
+  for (const { differences } of pairs) {
+    const condition = differences.some(({ label }) => label === "Condition");
+    const action = differences.some(({ label }) => label.startsWith("Action "));
+    counts[condition && action ? "conditionAndAction" : condition ? "conditionOnly" : action ? "actionOnly" : "other"] += 1;
+  }
+  return counts;
+}
+
 // The lists of a comparison as rows of ids. The words of a rule stay in the page: read_rules gives a rule, with its secrets
 // held back.
 export function comparedRules({ title, notes, summary, pairs, lists, same }: RulesComparison): NonNullable<RulesShown["comparison"]> {
@@ -133,7 +144,7 @@ export function comparedRules({ title, notes, summary, pairs, lists, same }: Rul
   );
   const listNotes = lists.flatMap(({ note }) => (note === null ? [] : [note]));
   const counts = [...summary, ...lists.map(({ heading, count }) => `${heading}: ${count}.`), ...(same ? [`${same.heading}: ${same.lines.length}.`] : [])].join(" ");
-  return { title, notes: [...notes, ...listNotes], counts, rows: [...pairRows, ...listRows] };
+  return { title, notes: [...notes, ...listNotes], counts, ...(pairs.length > 0 ? { pairsThatDifferIn: pairCounts(pairs) } : {}), rows: [...pairRows, ...listRows] };
 }
 
 function comparedVersions({ plain }: Compared) {

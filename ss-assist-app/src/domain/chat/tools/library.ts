@@ -381,6 +381,12 @@ export function ratingScope(entry: RatingScope, insurers: InsurerNames, groups: 
   };
 }
 
+const ratingCounts = (scopes: readonly ReturnType<typeof ratingScope>[]) => ({
+  insurer: tally(scopes.map(({ insurer }) => insurer ?? "no insurer")),
+  riskGroup: tally(scopes.map(({ riskGroup }) => riskGroup)),
+  recordType: tally(scopes.map(({ recordType }) => recordType ?? "no record type")),
+});
+
 // Core lists only the ratings of the master account of the person (RatingsApi/DAL/RatingsDb.cs:92, client/ratings.ts).
 export const NO_RATINGS = "SchemeServe gave no rating. It gives an empty list also for a scheme of another master account. So do not say that the scheme has no rating.";
 
@@ -456,11 +462,12 @@ export const readRatings: ChatTool<{ ratingId?: number; from?: number }> = {
       };
     }
 
-    const page = pageFrom(list.data.map((entry) => ratingScope(entry, insurers.names, groups.names)), from, "rating");
+    const scopes = list.data.map((entry) => ratingScope(entry, insurers.names, groups.names));
+    const page = pageFrom(scopes, from, "rating");
     if (!page) return pastEnd(list.data.length);
     return {
       state: "done",
-      text: sourceText({ source, environment, scheme, note: joined(page.note, list.data.length === 0 ? NO_RATINGS : "", notes, "A rating can be in the list for more than one record type. Read one rating by its id for its rows."), data: { ratings: page.items } }),
+      text: sourceText({ source, environment, scheme, note: joined(page.note, list.data.length === 0 ? NO_RATINGS : "", notes, "A rating can be in the list for more than one record type. counts has the number of items of the whole list for each insurer, risk group, and record type. Read one rating by its id for its rows."), data: { counts: ratingCounts(scopes), ratings: page.items } }),
       line: readLine(page, "rating"),
     };
   }),

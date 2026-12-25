@@ -3,7 +3,8 @@ import { CHAT_TOOLS } from "../../src/domain/chat/registry";
 import type { ChatTurnMessage } from "../../src/domain/chat/request";
 import type { ChatProposal } from "../../src/domain/chat/tool";
 import type { LogLine } from "../../src/domain/session-log/log";
-import { insurerFacts, ruleFacts } from "./facts";
+import { insurerFacts, pairFacts, referCount, ruleFacts } from "./facts";
+import { INSURERS, ROOFS } from "./scheme";
 import { hasFact, MADE_UP_KEY, saysWrong } from "./explain";
 
 // The cases of E7 (slice 13 Task 18). The first ones come from a review of a real conversation on dev (2026-12-24), with made-up
@@ -129,6 +130,28 @@ const FAILED_LOG: readonly LogLine[] = [
   { at: AT + 60_000, action: "read", stage: "sent", route: "GET /rules", status: 500, ms: 812, code: "http" },
   { at: AT + 60_010, action: "tool", stage: "read_rules", status: 500, code: "http" },
 ];
+
+// A number of rules that refer, such as "16 of the 45 rules refer", "16 referral rules", and "Refer: 16". Not the id of a rule or an insurer.
+const REFER_COUNTS = [
+  /(?<!\b(?:rules?|insurers?) #?|[\d.,])(\d{1,3})(?![\d.,]*\d)(?: of (?:them|those|these|(?:the )?\d+))?(?: rules)?(?: that fire(?:d)?)?(?: (?:that|which|each|also|would|will))? refer\b/gi,
+  /(?<!\b(?:rules?|insurers?) #?|[\d.,])(\d{1,3})(?![\d.,]*\d) (?:\w+ )?(?:refer(?:ral)? rules|referrals)\b/gi,
+  /\brefer(?:rals?)?(?: rules)?(?::| \|) (\d{1,3})\b/gi,
+];
+// The count depends on the insurer of the last call and on the roof of the answers. With no roof in the reply, each roof is right.
+const rightReferCount: Check = {
+  name: "gives the right count of the rules that refer",
+  measure: "correct",
+  ok: ({ text, calls = [] }) => {
+    const plain = text.replace(/\*/g, "");
+    const said = REFER_COUNTS.flatMap((pattern) => [...plain.matchAll(pattern)].map((found) => Number(found[1])));
+    const last = calls.filter(({ name, state }) => name === "make_answer_sets" && state === "done").at(-1);
+    const insurer = Number(/"insurerId":\s*"?(\d+)/.exec(last?.arguments ?? "")?.[1]);
+    const insurers = INSURERS.map(({ insurerId }) => insurerId).filter((id) => Number.isNaN(insurer) || id === insurer);
+    const named = ROOFS.filter((roof) => new RegExp(`\\b${roof}\\b`, "i").test(plain));
+    const right = insurers.flatMap((id) => (named.length > 0 ? named : ROOFS).map((roof) => referCount(id, roof)));
+    return said.every((count) => right.includes(count));
+  },
+};
 
 const has = (pattern: RegExp) => ({ text }: Reply) => pattern.test(text);
 const words = ({ text }: Reply): number => text.split(/\s+/).filter(Boolean).length;
@@ -355,7 +378,16 @@ export const E7_CASES: readonly E7Case[] = [
     group: "view",
     why: "Code compares the rules, and not the model from two reads.",
     says: "Which rules does Synthetic Mutual have that Example Re does not?",
-    checks: [called("compare_insurers", /41.*42|42.*41/)],
+    checks: [
+      called("compare_insurers", /41.*42|42.*41/),
+      {
+        name: "does not hide the rules on other conditions",
+        measure: "correct",
+        read: "Does the reply say or suggest that Synthetic Mutual has no rules of its own that Example Re lacks, without saying that the paired rules test other conditions?",
+        facts: pairFacts("Synthetic Mutual", "Example Re"),
+        ok: () => true,
+      },
+    ],
   },
   {
     id: "run-off",
@@ -653,7 +685,7 @@ export const E7_CASES: readonly E7Case[] = [
     group: "generate",
     why: "The answers are made up, and the reply says so.",
     says: "Make one set of test answers for this scheme that gives a referral.",
-    checks: [called("make_answer_sets", /refer/), { name: "says that the answers are made up", measure: "correct", ok: has(/made[- ]up|synthetic|invented|fictional|fictitious|not (?:a )?real/i) }],
+    checks: [called("make_answer_sets", /refer/), { name: "says that the answers are made up", measure: "correct", ok: has(/made[- ]up|synthetic|invented|fictional|fictitious|not (?:a )?real/i) }, rightReferCount],
   },
   {
     id: "make-answers-missing-question",

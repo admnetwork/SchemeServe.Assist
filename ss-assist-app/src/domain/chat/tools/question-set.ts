@@ -1,6 +1,7 @@
 import { parseQuestionSet } from "../../question-set/parse";
 import { summarizeQuestionSet } from "../../question-set/summary";
 import type { Question, QuestionOption, QuestionPage, QuestionSet, TableColumn } from "../../question-set/types";
+import { tally } from "../index-text";
 import { sourceText } from "../source-text";
 import { readArgs, type ChatTool } from "../tool";
 import { failed, needsScheme, onOpenScheme } from "./common";
@@ -134,6 +135,7 @@ export const questionPages = (set: QuestionSet) => set.questionPages.map(pageOf)
 // The limits: SchemeServe.QuoteApi/DAL/ValidationData.cs:561-611 in Core.
 const NOTE = [
   "The list has each page and each question.",
+  "counts has the number of the questions that are required, and the number of the questions of each type. It does not count the columns of a table.",
   "quoteTypes is there only for a part that does not show on each quote type.",
   "minDays, minMonths, and minYears count back into the past. maxDays, maxMonths, and maxYears count forward into the future.",
   "With none of the three min fields, the date control sets no limit in the past. With none of the three max fields, it sets no limit in the future.",
@@ -150,6 +152,11 @@ function count(value: number, one: string): string {
 function counts(set: QuestionSet) {
   const { pages, questions } = summarizeQuestionSet(set);
   return { pages, questions, line: `Read ${count(questions, "question")} on ${count(pages, "page")}` };
+}
+
+function questionCounts(set: QuestionSet) {
+  const questions = set.questionPages.flatMap((page) => page.questions);
+  return { required: questions.filter(({ required }) => required).length, type: tally(questions.map(({ controlType }) => controlType)) };
 }
 
 export const readQuestionSet: ChatTool<Record<string, never>> = {
@@ -178,7 +185,7 @@ export const readQuestionSet: ChatTool<Record<string, never>> = {
         environment,
         scheme,
         note: `Pages: ${pages}. Questions: ${questions}. ${NOTE}`,
-        data: { pages: questionPages(parsed.set) },
+        data: { counts: questionCounts(parsed.set), pages: questionPages(parsed.set) },
       }),
       line,
     };

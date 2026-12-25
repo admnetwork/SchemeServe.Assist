@@ -1,4 +1,5 @@
 import { parseRules } from "../../src/domain/rules/parse";
+import { pairRules, switchedOnRulesOf } from "../../src/domain/rules/compare";
 import { ENDORSEMENTS, INSURERS, RULES } from "./scheme";
 
 // The right facts of the made-up scheme, for the reader of a reply (slice 13 Task 18). Code counts them from the scheme.
@@ -37,4 +38,16 @@ export function ruleFacts(roof?: string): string {
 export function insurerFacts(name: string): string {
   const { insurerId } = INSURERS.find((insurer) => insurer.name === name)!;
   return `${name} has ${onOff(rules.filter((rule) => rule.insurerId === insurerId))}, and ${ENDORSEMENTS.filter((item) => item.insurerId === insurerId).length} endorsements. ${alsoRun(rules)}`;
+}
+
+// The rules that refer when the roof has this value, for a test with this insurer. The rules for any insurer run too.
+export function referCount(insurer: number, roof: string): number {
+  return rules.filter((rule) => rule.enabled && (rule.insurerId === 0 || rule.insurerId === insurer) && refers(rule) && rule.conditions.some(({ testValue }) => testValue === roof)).length;
+}
+
+// The own rules of two insurers that are on, with the roofs that they test, and how many have the same rule on the other side.
+export function pairFacts(left: string, right: string): string {
+  const own = [left, right].map((name) => switchedOnRulesOf(rules, INSURERS.find((insurer) => insurer.name === name)!.insurerId));
+  const about = [left, right].map((name, side) => `The ${number(own[side]!.length)} rules of ${name} that are on test ${[...new Set(own[side]!.flatMap(({ conditions }) => conditions.map(({ testValue }) => testValue)))].sort().join(", ")}.`);
+  return `${about.join(" ")} ${number(pairRules(own[0]!, own[1]!).sameLeft.length)} of them are the same rule under both insurers. The comparison pairs rules on the same question, also when they test other roofs. So each of these rules of ${left} is a rule that ${right} does not have.`;
 }

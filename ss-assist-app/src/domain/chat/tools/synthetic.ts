@@ -19,7 +19,7 @@ import { sourceText } from "../source-text";
 import { readArgs, type ChatTool, type SchemeRules } from "../tool";
 import { safeRule } from "../withheld";
 import { failed, FROM_SCHEMA, idSchema, MAX_ID, needsScheme, onOpenScheme, optionalNumber, pastEnd, refused } from "./common";
-import { ruleLine } from "./rules";
+import { actionTypesOf, ruleLine } from "./rules";
 
 // The tool that makes answer sets (slice 13 Task 37). It uses the reads and the search of the generator panel, so the same
 // request gives the same sets. It makes data in memory only.
@@ -39,6 +39,7 @@ const NOTE = [
   `"not sure" means: ${NOT_SURE_TEXT}`,
   "reasons give no test value of the question set. The person sees it in the panel \"Make answer sets\".",
   "withheld is in the place of a value or a reason that can hold a password or a key.",
+  "rulesThatFireWithAction counts all the rules of the set that fire, by the type of action. A rule with two types is in both counts. Code counted them. Give a number of rules only from these counts and from rulesThatFireShown, and do not count the list.",
   "stop says why the search ended, and stoppedBy names each condition that stopped it.",
   "The same outcome, seed, and numbers give the same sets again on the same day.",
 ].join(" ");
@@ -151,6 +152,7 @@ function setsOf({ rules: data, set, lookups }: GeneratorData, hide: boolean) {
       ...cut("stoppedBy", blockers.map((blocker) => said(blockerText(blocker, wordRules, data.questionTexts, "ruleId" in blocker && blocker.ruleId !== null ? isHeld(blocker.ruleId) : undefined))), Math.max(limit, 5)),
       refused: made.test.refused ?? undefined,
       agentValuesNeeded: questions.length > 0 ? questions : undefined,
+      rulesThatFireWithAction: tally(firedRules(made).flatMap(actionTypesOf)),
       ...cutRules("rulesThatFire", firedRules(made).map(line), limit),
       ...cutRules("rulesNotEvaluated", openRules(made).map(({ rule, reason }) => ({ id: rule.ruleId, reason: hasHeldPart(rule) ? HELD : said(reason) })), limit),
       ...cut("setBySearch", steered, Math.max(limit, 5)),

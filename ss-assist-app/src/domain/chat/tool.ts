@@ -91,7 +91,10 @@ export type Shown<T> = Readonly<{ ok: true; data: T }> | Readonly<{ ok: false; r
 
 // One rule, or one pair of rules, of a comparison. It has ids and names only. differs names the parts with another value.
 export type ComparedRule = Readonly<{ group: string; status: string | null; recordType: string | null; ruleIds: readonly number[]; differs?: readonly string[]; reason?: string }>;
-export type ComparedRules = Readonly<{ title: string; notes: readonly string[]; counts: string; rows: readonly ComparedRule[] }>;
+// The number of the pairs of a comparison, by the part that differs. Each pair counts one time.
+export type PairCounts = Readonly<{ conditionOnly: number; actionOnly: number; conditionAndAction: number; other: number }>;
+// pairsThatDifferIn is there only for a comparison with a pair.
+export type ComparedRules = Readonly<{ title: string; notes: readonly string[]; counts: string; pairsThatDifferIn?: PairCounts; rows: readonly ComparedRule[] }>;
 
 // The rules view after an action. total counts the rules that SchemeServe sent, and read those that Assist could read.
 // shown counts the rules that the view shows with filters. Both are absent for an action that sets no filter.

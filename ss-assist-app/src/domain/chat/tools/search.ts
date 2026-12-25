@@ -389,6 +389,7 @@ export const searchScheme: ChatTool<{ text: string; source?: SourceName; from?: 
         ? `The search is not complete. Do not say that the scheme does not have the text. Say which sources were not searched in full: ${partly.join(", ")}.`
         : "Assist searched each item that it read. The line of each source names the parts that are not in the search.";
     const matchedRules = outcomes.map(({ outcome }) => (outcome.kind === "searched" ? outcome.matchedRules : undefined)).find((counts) => counts !== undefined);
+    const hitsBySource = Object.fromEntries(outcomes.flatMap(({ name, outcome }) => (outcome.kind === "searched" ? [[name, outcome.hits.length]] : [])));
     const matches = hits.length === 0 ? "no match" : counted(hits.length, "match", "matches");
     return {
       state: "done",
@@ -397,7 +398,7 @@ export const searchScheme: ChatTool<{ text: string; source?: SourceName; from?: 
         environment,
         scheme,
         note: [
-          `Hits: ${hits.length}. ${page.note}`,
+          `Hits: ${hits.length}. ${page.note} hitsBySource has the number of all the hits of each source that was searched.`,
           conclusion,
           ...outcomes.map(({ name, outcome }) => stateText(name, outcome)),
           ...(source ? ["The search did not look in the other sources."] : []),
@@ -407,7 +408,7 @@ export const searchScheme: ChatTool<{ text: string; source?: SourceName; from?: 
         ]
           .filter((part) => part !== "")
           .join(" "),
-        data: { ...(matchedRules === undefined ? {} : { matchedRules }), hits: page.items },
+        data: { hitsBySource, ...(matchedRules === undefined ? {} : { matchedRules }), hits: page.items },
       }),
       // After a change to "Hide personal data", such a result leaves the conversation.
       ...(outcomes.some(({ outcome }) => outcome.kind === "searched" && outcome.hasRows) ? { personal: { complete: false } } : {}),
