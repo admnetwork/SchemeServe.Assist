@@ -127,7 +127,7 @@ describe("saveQuestionSet", () => {
   });
 
   it("types a failure other than 400 with no body", async () => {
-    const { api } = client(() => json(500, { title: "Core text" }));
+    const { api } = client(() => json(500, { Message: "Core text" }));
     const result = await saveQuestionSet(api, 12, validSet());
     if (result.ok || result.kind === "invalid") throw new Error("expected a failure other than 400");
     // @ts-expect-error A failure other than 400 has no body.
@@ -159,7 +159,7 @@ describe("saveQuestionSet", () => {
   });
 
   it("gives an error status other than 400 without the body", async () => {
-    const { api } = client(() => json(500, { title: "Core text" }));
+    const { api } = client(() => json(500, { Message: "Core text" }));
     expect(await saveQuestionSet(api, 12, validSet())).toEqual({ ok: false, kind: "http", status: 500 });
   });
 
@@ -191,7 +191,7 @@ describe("publishQuestionSet", () => {
   });
 
   it("gives a typed failure on an error status", async () => {
-    const { api } = client(() => json(404, { title: "Core text" }));
+    const { api } = client(() => json(404, { Message: "Core text" }));
     expect(await publishQuestionSet(api, 12)).toEqual({ ok: false, kind: "http", status: 404 });
   });
 

@@ -905,6 +905,8 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
 
 #### Task 36: Stream every model call
 
+Status: built and merged to `main` on 2026-12-25. The third criterion is open: nobody ran a call of more than 5 minutes through the two deployed Workers. A call of 304 s passed through the eval Worker with the same held reply.
+
 Nic decided this on 2026-12-24: "This needs to be the way we do it." It comes before Task 35.
 
 **The cause:** each structured call waited for the complete reply. Workers AI stopped such a call after about 235 seconds, with no reply. Assist treated this as a limit of the platform. It comes from our design, because it applies only to a call that does not stream.
@@ -914,12 +916,12 @@ Nic decided this on 2026-12-24: "This needs to be the way we do it." It comes be
 **Description:** The adapter streams each chat model call and collects the reply. Code checks the complete reply, as before. The Worker also keeps the connection to the browser open during a long call. No part of Assist holds a time limit of a provider. A later provider, such as Claude through Azure Foundry, follows the same rule behind the same adapter.
 
 **Acceptance criteria:**
-- [ ] Each structured call streams, with the same prompt, schema, and effort as before.
-- [ ] A stream that breaks is an error. A part of a reply never counts as a complete reply.
+- [x] Each structured call streams, with the same prompt, schema, and effort as before.
+- [x] A stream that breaks is an error. A part of a reply never counts as a complete reply.
 - [ ] A call of more than 5 minutes reaches the browser through the UI Worker and the API Worker.
-- [ ] When the person stops, or the browser leaves, the model call stops too.
-- [ ] No code, rule, or current design names 235 seconds as a limit. The test records keep their measures, with a note.
-- [ ] The E4 gate and the E3 runs give results that are not worse.
+- [x] When the person stops, or the browser leaves, the model call stops too.
+- [x] No code, rule, or current design names 235 seconds as a limit. The test records keep their measures, with a note.
+- [x] The E4 gate and the E3 runs give results that are not worse.
 
 **Dependencies:** none. Tasks 34 and 35 use it.
 **Estimated scope:** M.
