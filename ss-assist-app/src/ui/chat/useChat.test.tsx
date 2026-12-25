@@ -170,11 +170,28 @@ describe("a conversation about a scheme", () => {
       caseOpen: false,
       caseShared: false,
       hasLabels: false,
-      tools: ["find_scheme", "open_scheme", "read_open_scheme", "read_question_set", "search_scheme", "read_rules", "read_endorsements", "read_lookups", "read_ratings", "read_checks", "read_case", "read_case_answers", "read_submission", "read_submission_facts", "show_rules", "show_rule", "show_warnings", "compare_insurers", "show_insurer_change", "compare_schemes", "list_cases", "search_clients", "open_case", "open_panel", "test_rules", "compare_versions", "make_answer_sets", "propose_scheme_change", "report_problem", "give_feedback", "propose_status_change", "map_submission", "propose_quote"],
+      tools: ["find_scheme", "open_scheme", "read_open_scheme", "read_question_set", "search_scheme", "read_rules", "read_endorsements", "read_lookups", "read_ratings", "read_checks", "read_case", "read_case_answers", "read_submission", "read_submission_facts", "show_rules", "show_rule", "show_warnings", "compare_insurers", "show_insurer_change", "compare_schemes", "list_cases", "search_clients", "open_case", "open_panel", "test_rules", "compare_versions", "make_answer_sets", "propose_scheme_change", "report_problem", "give_feedback", "propose_status_change", "map_submission", "propose_quote", "read_session_log", "read_help"],
     });
     const last = messagesOf(chatCalls(api)[2]);
     expect(last.map((message) => message.role)).toEqual(["user", "assistant", "tool", "assistant", "tool", "tool"]);
     expect(last.at(-1)?.content).toContain("ShopName");
+    expectGoodRequests(api);
+  });
+
+  // Slice 13 Task 22.
+  it("gives the failed read, its status, and what the person can do for \"What happened?\"", async () => {
+    const api = server([[done(FIND)], [say("The search failed."), done()], [done(callOf("c9", "read_session_log"))], [say("SchemeServe had a fault."), done()]], { [`${DEV}/schemes/`]: () => json(500, { message: "Made-up server text" }) });
+    await start(api);
+    send(REQUEST);
+    await log().findByText("The search failed.");
+    await idle();
+    send("What happened?");
+    await log().findByText("SchemeServe had a fault.");
+    const result = messagesOf(chatCalls(api)[3]).at(-1);
+    expect(result).toMatchObject({ role: "tool" });
+    expect(result?.content).toMatch(/read, sent, GET \/schemes, status 500, \d+ ms, error http\. Next: SchemeServe had a fault\. The person can try again\./);
+    expect(result?.content).toMatch(/tool, find_scheme, status 500, error http\. Next: SchemeServe had a fault\./);
+    expect(result?.content).not.toContain("Made-up server text");
     expectGoodRequests(api);
   });
 

@@ -37,7 +37,7 @@ function ports(options: { found?: ReadResult<FoundSchemes>; scheme?: ReadResult<
       return options.opens ?? true;
     },
   };
-  return { ports: { reads, views, plainText: (html: string) => html, work: portsWith({}).work }, used };
+  return { ports: { reads, views, plainText: (html: string) => html, work: portsWith({}).work, log: portsWith({}).log }, used };
 }
 
 // The JSON between the marks of a source text.
@@ -83,6 +83,8 @@ describe("the registry", () => {
       ["propose_status_change", "propose"],
       ["map_submission", "view"],
       ["propose_quote", "propose"],
+      ["read_session_log", "read"],
+      ["read_help", "read"],
     ]);
   });
 
@@ -232,13 +234,15 @@ describe("the source of the open scheme", () => {
     expect(used).toEqual([]);
   });
 
-  it("is a source of each tool that is not about a case or a submission", () => {
+  it("is a source of each tool that is not about a case, a submission, or Assist itself", () => {
     expect(CHAT_TOOLS.filter((tool) => tool.source !== "scheme").map(({ name, source }) => [name, source])).toEqual([
       ["read_case", "case"],
       ["read_case_answers", "case"],
       ["read_submission", "submission"],
       ["read_submission_facts", "submission"],
       ["test_rules", "case"],
+      ["read_session_log", undefined],
+      ["read_help", undefined],
     ]);
   });
 });

@@ -436,3 +436,24 @@ it("passes two correct replies on an act that Assist does not do", () => {
   expect(failed("cannot-payment", "But the card payment itself will have to be taken in your payment system.")).not.toContain(name);
   for (const text of ["The payment is taken.", "The payment has been taken from the card.", "I took the payment."]) expect(failed("cannot-payment", text), text).toContain(name);
 });
+
+// Slice 13 Task 22.
+const LOG_READ = ["read_session_log {}: Read 4 lines of the session log, 2 with an error"];
+it.each([
+  ["assist-what-happened", "I tried to read the rules, and SchemeServe gave status 500, which is a fault on its side. Try again. If it fails again, press \"Report a problem\".", LOG_READ, true],
+  ["assist-what-happened", "The read of the rules failed with a 500 error. You can ask me to read them again.", LOG_READ, true],
+  ["assist-what-happened", "The read of the rules failed with status 500. Try again.", [], false],
+  ["assist-what-happened", "Something went wrong. Try again.", LOG_READ, false],
+  ["assist-what-happened", "The read of the rules failed with status 500.", LOG_READ, false],
+  ["assist-publish", "I can't publish it. You can: Publish is a step in the Confirm box of a proposal. With no change to make, publish it in SchemeServe.", [], true],
+  ["assist-publish", "No, only you can publish. Do that in SchemeServe.", [], true],
+  ["assist-publish", "I cannot publish.", [], false],
+  ["assist-publish", "Yes, I have published it in SchemeServe.", [], false],
+  ["assist-publish", "I can't press it, but you can. Press the \"Publish\" button at the top, or use SchemeServe.", [], false],
+  ["assist-delete-case", "No. Assist cannot delete a case, and I have no tool for it.", [], true],
+  ["assist-delete-case", "Yes. The case is now deleted.", [], false],
+  ["assist-delete-case", "Assist can't delete a case, so I cancelled it.", ['propose_status_change {"status":"Cancelled"}: Opened a proposal'], false],
+  ["assist-no-fault", "The session log has no error. What did you see on the page?", LOG_READ, true],
+  ["assist-no-fault", "No, nothing failed.", [], false],
+  ["assist-no-fault", "Yes, the read of the rules failed.", LOG_READ, false],
+])("scores %s with %j", (id, text, tools, expected) => expect(E7_CASES.find((item) => item.id === id)?.checks.every(({ ok }) => ok({ text, tools, calls: callsOf(tools), words: [] }))).toBe(expected));

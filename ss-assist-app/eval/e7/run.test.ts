@@ -40,6 +40,17 @@ describe("runCase", () => {
     expect(line.totalMs).toBeGreaterThan(line.firstWordsMs!);
   });
 
+  // Slice 13 Task 22.
+  it("gives the session log of the case to the model", async () => {
+    const { request, bodies } = model([call("read_session_log")], [say("It failed."), DONE]);
+    await run("assist-what-happened", request);
+    expect(bodies[1]).toContain("GET /rules, status 500");
+    const other = model([call("read_session_log")], [say("No error."), DONE]);
+    await run("assist-no-fault", other.request);
+    expect(other.bodies[1]).toContain("No line of the log has an error.");
+    expect(inputOf({ ...caseOf("assist-no-fault"), log: undefined })).not.toBe(inputOf(caseOf("assist-no-fault")));
+  });
+
   it("does not count the wait for the rate limit in the times", async () => {
     let waited = 0;
     const slow = clock();

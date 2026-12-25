@@ -175,9 +175,11 @@ const CALLS: Record<string, unknown> = {
   propose_status_change: { status: "Declined" },
   map_submission: {},
   propose_quote: {},
+  read_session_log: {},
+  read_help: {},
 };
-// The page has the open scheme and the submission in memory, so these tools read nothing.
-const NO_READ: ReadonlySet<string> = new Set(["read_open_scheme", "read_submission", "read_submission_facts", "report_problem"]);
+// The page has the open scheme, the submission, and the session log in memory, so these tools read nothing.
+const NO_READ: ReadonlySet<string> = new Set(["read_open_scheme", "read_submission", "read_submission_facts", "report_problem", "read_session_log", "read_help"]);
 const readsNothing = (name: string) => NO_READ.has(name) || (name !== "compare_schemes" && CHAT_TOOLS.some((tool) => tool.name === name && tool.class !== "read" && tool.class !== "generate"));
 // The case and the submission of the page (slice 13 Task 14).
 const RECORD = { caseRecordId: 790001, schemeId: 13, riskGroupIds: [], values: { CaseId: 620001 } };
