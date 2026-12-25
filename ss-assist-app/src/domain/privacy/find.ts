@@ -194,7 +194,7 @@ function initialPlaces(flat: Flat, letter: string): { start: number; end: number
 
 // The values of code and of the model, in the order of the document. refused has each quote that is not in the text. The
 // person must see it, because the model can have seen a value and copied it with a mistake.
-export function findPersonal(text: string, items: readonly ModelItem[]): { values: PersonalValue[]; refused: ModelItem[] } {
+export function findPersonal(text: string, items: readonly ModelItem[]): { values: PersonalValue[]; refused: ModelItem[]; listed: Place[][] } {
   const byId = new Map<string, PersonalValue>();
   const byCode = new Uint8Array(text.length);
   for (const { kind, start, end, id } of findDocumentForms(text)) {
