@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { BUILD_READING_EFFORT } from "../../src/worker/routes/act";
 import { FakeAi, choicesReply, platformError, withUsage } from "../../test/fake-ai";
 import { partsToDivide } from "../../src/domain/build/spec-divide";
 import { e4InputHash } from "../prompt";
@@ -185,16 +186,39 @@ describe("the efforts of a run", () => {
     await first.run();
     first.files.delete("/out/e4-plain-suggest.jsonl");
     const again = harness({}, first.files);
-    await again.run("--suggest-effort", "high");
-    expect(new Set([...again.efforts.values()])).toEqual(new Set(["high"]));
+    await again.run("--suggest-effort", "low");
+    expect(new Set([...again.efforts.values()])).toEqual(new Set(["low"]));
     expect(again.bodies.every(({ caseId }) => caseId.startsWith("suggest~"))).toBe(true);
   });
 
-  it("sends no effort without an option", async () => {
-    const { run, efforts, lines } = harness();
+  it("are those of the product without an option", async () => {
+    const { run, efforts, lines, text } = harness();
     await run();
-    expect([...efforts.values()].every((effort) => effort === undefined)).toBe(true);
-    expect(lines().every(({ effort }) => effort == null)).toBe(true);
+    const isReading = (id: string) => /^(sections|list~|suggest~)/.test(id);
+    for (const [id, effort] of efforts) expect([id, effort]).toEqual([id, isReading(id) ? BUILD_READING_EFFORT : undefined]);
+    expect(BUILD_READING_EFFORT).toBe("high");
+    expect(new Set(lines().map(({ promptHash }) => promptHash))).toEqual(new Set([await e4InputHash(loadE4("plain"), { sections: "high", list: "high" })]));
+    expect(await scoreSavedRun(text(), undefined, "plain")).toMatchObject({ sameInputs: true, efforts: { sections: "high", list: "high" } });
+  });
+
+  it("can be set for the plan, the sections, and the corrections, each kind apart", async () => {
+    const { run, efforts, text } = harness();
+    await run("--plan-effort", "high", "--page-effort", "low", "--correct-effort", "max");
+    const own = (id: string) => (id === "plan" ? "high" : id.startsWith("page-") ? "low" : id.startsWith("fix-") ? "max" : "high");
+    for (const [id, effort] of efforts) expect([id, effort]).toEqual([id, own(id)]);
+    for (const start of ["plan", "page-", "fix-"]) expect([...efforts.keys()].some((id) => id.startsWith(start))).toBe(true);
+    expect(await scoreSavedRun(text(), undefined, "plain")).toMatchObject({ sameInputs: true, efforts: { plan: "high", page: "low", correct: "max" } });
+    // A run with no correction call has no line with that effort, and its hash still has it.
+    const hash = await e4InputHash(loadE4("plain"), { sections: "high", list: "high", plan: "high", page: "low", correct: "low" });
+    const without = text().split("\n").filter((line) => line !== "" && !line.includes('"caseId":"fix-')).map((line) => JSON.stringify({ ...JSON.parse(line), promptHash: hash })).join("\n");
+    expect((await scoreSavedRun(without, undefined, "plain")).sameInputs).toBe(true);
+  });
+
+  it("changes the hash of a specification with tables only for a call that it makes", async () => {
+    const tables = loadE4();
+    const plain = await e4InputHash(tables);
+    expect(await e4InputHash(tables, { sections: "high", list: "high", suggest: "high" })).toBe(plain);
+    expect(new Set([plain, ...(await Promise.all((["plan", "page", "correct"] as const).map((kind) => e4InputHash(tables, { [kind]: "high" }))))]).size).toBe(4);
   });
 
   it("needs E4, a known effort, and a specification that has the calls", () => {
@@ -204,11 +228,12 @@ describe("the efforts of a run", () => {
     expect(parse("e4", "--suggest-effort", "more")).toThrow(/--suggest-effort takes/);
     expect(parse("e3", "--suggest-effort", "high")).toThrow(/need --set e4/);
     expect(parse("e4", "--suggest-effort", "high")().efforts).toEqual({ suggest: "high" });
+    expect(parse("e4", "--plan-effort", "high", "--page-effort", "low", "--correct-effort", "max")().efforts).toEqual({ plan: "high", page: "low", correct: "max" });
   });
 
-  it("is refused by the Worker for another call", async () => {
+  it("is read strictly by the Worker", async () => {
     const send = (body: object) => worker.fetch(new Request("http://localhost:8790/e4", { method: "POST", body: JSON.stringify({ method: "response_format", strict: true, effort: "high", ...body }) }), { AI: new FakeAi([]), AI_MODEL: "@cf/zai-org/glm-5.3" });
-    expect((await send({ caseId: "plan", sections: [{ id: "section-1", title: "a" }], pageTitles: [] })).status).toBe(400);
+    expect((await send({ caseId: "plan", sections: [{ id: "section-1", title: "a" }], pageTitles: [], effort: "medium" })).status).toBe(400);
     expect((await send({ caseId: "sections", text: "a", effort: "more" })).status).toBe(400);
   });
 });

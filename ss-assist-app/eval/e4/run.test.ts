@@ -157,8 +157,9 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
       expect(ai.calls[call]!.inputs.response_format).toEqual({ type: "json_schema", json_schema: { name: "build_page", schema: sectionReplySchema(pageId), strict: true } });
     }
     for (const { inputs } of ai.calls) {
-      for (const key of ["max_tokens", "max_completion_tokens", "reasoning_effort"]) expect(inputs).not.toHaveProperty(key);
+      for (const key of ["max_tokens", "max_completion_tokens"]) expect(inputs).not.toHaveProperty(key);
     }
+    for (const { inputs } of ai.calls.slice(0, 4)) expect(inputs).not.toHaveProperty("reasoning_effort");
   });
 
   it("reports the score, the state of each section, and the time of each call", async () => {
@@ -722,7 +723,7 @@ describe("eval worker, POST /e4", () => {
     ["a page with no section", { ...page, caseId: "page-1" }],
     ["another method", { ...plan, method: "json" }],
     ["strict off", { ...plan, strict: false }],
-    ["an effort", { ...plan, effort: "low" }],
+    ["another effort", { ...plan, effort: "medium" }],
     ["the text of a section in the plan call", { ...plan, sections: [{ id: "section-1", ...page.section }] }],
     ["a section call with no index", { ...page, index: undefined }],
     ["a correction call with no fault", { ...page, caseId: "fix-1~round-1~section-1", faults: [], questions: [], controls: [] }],

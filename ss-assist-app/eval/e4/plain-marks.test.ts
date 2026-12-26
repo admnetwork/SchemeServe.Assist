@@ -73,6 +73,8 @@ describe("judgePlainMarks", () => {
       ["a tick box for a declaration", "D1", (set) => void (ownOf(set, "D1").controlType = "CheckBox")],
       ["an amount as text", "P20", (set) => void (ownOf(set, "P20").controlType = "Text")],
       ["a start date that SchemeServe does not use", "Q10", (set) => void (ownOf(set, "Q10").controlType = "DatePicker")],
+      ["a list with no answer that a referral names", "P4", (set) => void (ownOf(set, "P4").options = ownOf(set, "P4").options!.filter(({ value }) => !/HMO/.test(value ?? "")))],
+      ["a question of each property that is asked once for the policy", "P10", both(remove("P10"), (set) => void set.questionPages[1]!.questions.push(newQuestion({ formName: "FP10", text: "Number of storeys", controlType: "Number", required: true, options: [] })))],
       ["a question that never shows", "P26", (set) => void set.questionPages[3]!.questionTriggers.push(show("Prop_FP26", "Prop_FP24", "Maybe"))],
       ["a question on a page after the quote", "Q12", (set) => void (set.questionPages[1]!.isPostQuote = true)],
     ])("counts %s as missing", (_name, ref, change) => {
@@ -94,10 +96,10 @@ describe("judgePlainMarks", () => {
     };
 
     it.each<[string, string, (set: QuestionSet) => void]>([
-      ["options", "P9", (set) => void ownOf(set, "P9").options!.pop()],
+      ["options", "Q2", (set) => void ownOf(set, "Q2").options!.pop()],
       ["required", "P2", (set) => void (ownOf(set, "P2").required = false)],
       ["type", "Q1", (set) => void (ownOf(set, "Q1").controlType = "Text")],
-      ["place", "P10", both(remove("P10"), (set) => void set.questionPages[1]!.questions.push(newQuestion({ formName: "FP10", text: "Number of storeys", controlType: "Number", required: true, options: [] })))],
+      ["place", "P11", both(remove("P11"), (set) => void set.questionPages[1]!.questions.push(newQuestion({ formName: "FP11", text: "Number of units/flats", controlType: "Number", required: true, options: [] })))],
       ["columns", "CL2", (set) => void ((ownOf(set, "CL2") as Question).columns = (ownOf(set, "CL2") as Question).columns.filter(({ text }) => text !== "Status"))],
       ["wording", "P28", (set) => void (ownOf(set, "P28").text = "Any history of subsidence?")],
       ["label", "P9", (set) => void (ownOf(set, "P9").options![0]!.key = "No listing")],
@@ -111,6 +113,17 @@ describe("judgePlainMarks", () => {
     it("gives the faults of the basic questions first", () => {
       const change = (set: QuestionSet) => ["Q3", "P2"].forEach((ref) => void (ownOf(set, ref).required = false));
       expect(reportAfter(change).faults.map(({ ref }) => ref)).toEqual(["P2", "Q3"]);
+    });
+
+    it("gives for each basic question that fails the question, the words of the specification, what the build has or says, and the effect on a case", () => {
+      const change = both(remove("Q12", "P5"), (set) => void (ownOf(set, "P4").options = ownOf(set, "P4").options!.filter(({ value }) => !/HMO/.test(value ?? ""))));
+      const { basicFailures } = reportAfter(change);
+      expect(basicFailures).toMatchObject([
+        { ref: "Q12", asked: expect.stringContaining("Has cover previously been declined"), build: "The build does not have it, and it gives no message.", effect: "The answer Yes refers the case." },
+        { ref: "P4", build: expect.stringMatching(/The list has no HMO.*HMO occupancy/), effect: expect.stringContaining("an HMO refers") },
+      ]);
+      expect(reportAfter(remove("Q12"), said("Has cover been declined before?")).basicFailures[0]!.build).toBe('The build does not have it. It says: "Has cover been declined before?"');
+      expect(reportAfter(() => undefined).basicFailures).toEqual([]);
     });
 
     it("puts each missing question beside the words of the specification and the reason of the build, the basic ones first", () => {

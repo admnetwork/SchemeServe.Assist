@@ -59,7 +59,7 @@ async function run(env: Env, raw = body(), options: { origin?: string; token?: s
 }
 
 describe("POST /apps/assist/api/act, task build-suggest", () => {
-  it("makes one strict call with no effort and no token cap, and gives the reply", async () => {
+  it("makes one strict call at the effort high, with no token cap, and gives the reply", async () => {
     const { env, ai } = makeEnv([step(REPLY)]);
     const { status, result } = await run(env);
     expect(status).toBe(200);
@@ -67,7 +67,8 @@ describe("POST /apps/assist/api/act, task build-suggest", () => {
     expect(ai.calls).toHaveLength(1);
     expect(ai.calls[0]!.inputs.messages).toEqual(buildSuggestMessages(INPUT));
     expect(ai.calls[0]!.inputs.response_format).toEqual({ type: "json_schema", json_schema: { name: BUILD_SUGGEST_OUTPUT_NAME, strict: true, schema: SUGGEST_REPLY_SCHEMA } });
-    expect(Object.keys(ai.calls[0]!.inputs).join()).not.toMatch(/max|effort/);
+    expect(ai.calls[0]!.inputs.reasoning_effort).toBe("high");
+    expect(Object.keys(ai.calls[0]!.inputs).join()).not.toMatch(/max/);
   });
 
   it.each([["a reply of another shape", { suggestions: [] }], ["a suggestion with no reason", { suggestions: [{ ...REPLY.suggestions[0], reason: "" }], notes: [] }]])("gives an issue and no reply for %s", async (_name, value) => {

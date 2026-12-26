@@ -72,10 +72,10 @@ describe("eval:e4 --spec", () => {
     expect(saved.keyScore.missingWithReason.find(({ ref }) => ref === "Q11")?.statement).toBe(REPLY.notBuilt);
     const report = savedScoreText(saved);
     expect(report).toContain("Specification: plain-pdf");
-    expect(report).toMatch(/FAIL\. Basic questions that are missing: 49\./);
-    expect(report).toContain("Nobody approved the list of the basic questions yet.");
+    expect(report).toMatch(/FAIL\. Basic questions that are missing: 50\./);
+    expect(report).toContain("Basic questions: approved by Nic on 2026-12-26. The approval is provisional. Ask Nic again, with detail, at the first scored results.");
     expect(report).toContain("Built: 1 of 63, for information. 1 of them have no fault.");
-    expect(report).toContain(`| Q11 Policy term | Yes | The term of the policy should be picked from a list, and 12 months is our standard. | ${REPLY.notBuilt} |`);
+    expect(report).toContain(`| Q11 Policy term | The term of the policy should be picked from a list, and 12 months is our standard. | The build does not have it. It says: "${REPLY.notBuilt}" | It sets the end of the policy.`);
     // The scorer does not take the lines for a run of the first specification.
     expect((await scoreSavedRun(text)).sameInputs).toBe(false);
   });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ANSWER_KEY } from "./answer-key";
-import { BASIC_QUESTIONS, isBasic, RULES_WITH_NO_QUESTION } from "./basic";
+import { BASIC_QUESTIONS, isBasic, NEEDED_ANSWERS, RULES_WITH_NO_QUESTION } from "./basic";
 import { basicSheet } from "./basic-sheet";
 import specification from "./specification.txt?raw";
 
@@ -22,7 +22,7 @@ describe("BASIC_QUESTIONS", () => {
   it("has each of the 63 questions, with a reason", () => {
     expect(Object.keys(BASIC_QUESTIONS)).toEqual(REFS);
     expect(all.filter(({ why }) => why.trim() === "")).toEqual([]);
-    expect(all.filter(({ basic }) => basic)).toHaveLength(50);
+    expect(all.filter(({ basic }) => basic)).toHaveLength(51);
   });
 
   it("gives for each basic question the words of the specification that need it, in their section", () => {
@@ -37,8 +37,18 @@ describe("BASIC_QUESTIONS", () => {
     expect(rules.filter((rule) => !quoted.includes(rule)).sort()).toEqual(Object.keys(RULES_WITH_NO_QUESTION).sort());
   });
 
+  it("gives each answer that a rule or a rate names, with its words, for a list of a basic question", () => {
+    for (const [ref, answers] of Object.entries(NEEDED_ANSWERS)) {
+      const options = ANSWER_KEY.find((item) => item.ref === ref)!.options!.map(([name]) => name);
+      expect([ref, isBasic(ref), answers.filter(({ answer }) => !options.includes(answer))]).toEqual([ref, true, []]);
+      expect(answers.filter(({ from: { section, quote } }) => !sectionOf(section).includes(quote))).toEqual([]);
+    }
+    expect(NEEDED_ANSWERS.P4!.map(({ answer }) => answer)).toContain("HMO");
+    expect(NEEDED_ANSWERS.P9!.map(({ answer }) => answer)).toEqual(["Grade II", "Grade II*", "Grade I"]);
+  });
+
   it("follows the examples of the proposal", () => {
-    expect(["Q1", "P1", "Q10", "P20", "Q14"].filter((ref) => !isBasic(ref))).toEqual([]);
+    expect(["Q1", "Q2", "P1", "Q10", "P20", "Q14"].filter((ref) => !isBasic(ref))).toEqual([]);
     expect(["Q5", "Q6", "Q7", "Q8", "Q9", "P5", "P14"].filter(isBasic)).toEqual([]);
   });
 });
@@ -49,13 +59,14 @@ describe("basic-questions.md", () => {
     await expect(basicSheet()).toMatchFileSnapshot("basic-questions.md");
   });
 
-  it("has one table with one row for each question in the words of the specification, and says that the list is a proposal", () => {
+  it("has one table with one row for each question in the words of the specification, and says that the approval is provisional", () => {
     const sheet = basicSheet();
     const rows = sheet.split("\n").filter((line) => line.startsWith("| ")).slice(1);
     expect(rows).toHaveLength(63);
     expect(rows.filter((row, index) => !row.startsWith(`| ${REFS[index]} | ${ANSWER_KEY[index]!.text} |`))).toEqual([]);
     expect(rows.map((row) => row.replace(/\\\|/g, "").split("|").length).filter((count) => count !== 7)).toEqual([]);
-    expect(sheet).toContain("Nobody approved this list yet.");
-    expect(sheet).toContain("50 of the 63 questions are basic.");
+    expect(sheet).toContain("Nic approved this list on 2026-12-26. The approval is provisional.");
+    expect(sheet).toMatch(/Ask Nic again, with detail, at the first scored results/);
+    expect(sheet).toContain("51 of the 63 questions are basic.");
   });
 });
