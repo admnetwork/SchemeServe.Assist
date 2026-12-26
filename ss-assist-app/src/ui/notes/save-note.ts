@@ -2,7 +2,7 @@ import { NOT_SENT_FAILURES, type ApiClient, type ApiFailureKind } from "../../cl
 import { coreMessage } from "../../client/core-message";
 import { createDataLookup, findDataLookups, readDataLookup, replaceNotesLookup, type DataLookupRecord } from "../../client/data-lookups";
 import { noteOf, putNote, type SchemeItems } from "../../domain/notes/items";
-import type { Note } from "../../domain/notes/note";
+import { foldKey, itemKey, type Note } from "../../domain/notes/note";
 import { differenceText, notesCsv, notesFileName, sameRows, tableDifferences, type TableDifference } from "../../domain/notes/read-back";
 import { noteIssueText, notesLookupName, notesTable, readNotes, sameNotes, type NotesTable } from "../../domain/notes/table";
 import { failureText, type StepFailureKind } from "../step-failure";
@@ -204,7 +204,10 @@ export async function saveNote({ api, items, opened, note }: SaveNoteInput): Pro
   }
   if (isUnchanged && answer.kind === "unclear") return { state: "unknown", message: SAVE_NOTE_TEXT.unknown, file, warning };
   // The lookup is gone when back.record is null, so each row is missing.
-  const all = differences ?? table.rows.map(({ items: [row] }): TableDifference => ({ kind: "row-missing", row }));
+  const found = differences ?? table.rows.map(({ items: [row] }): TableDifference => ({ kind: "row-missing", row }));
+  // The message names the first differences only, so those of the saved row come first.
+  const isSavedRow = (difference: TableDifference) => "row" in difference && foldKey(difference.row) === foldKey(itemKey(note.item));
+  const all = [...found.filter(isSavedRow), ...found.filter((difference) => !isSavedRow(difference))];
   // The table can change after a refusal too, by the save of another person. The refusal and its reason come first.
   const refusal = answer.kind === "refused" ? `${SAVE_NOTE_TEXT.refusedOnly} ${answer.reason}`.trim() : "";
   const more = all.length > DIFFERENCE_LINES ? SAVE_NOTE_TEXT.more(all.length - DIFFERENCE_LINES) : "";
