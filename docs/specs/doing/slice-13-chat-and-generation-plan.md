@@ -871,6 +871,8 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 - Assist cannot remove a note or put two notes together. After "Leave the notes as they are", the old note stays.
 - "Why this change?" is only in the result of a change of the question set.
 - `search_scheme` does not search the notes.
+- When one note moved and one note did not, Assist does not move the second one. The person can leave the notes as they are.
+- With more than one change in a request, the panel goes to the next change after a save. "Why this change?" of the change before it is then out of view.
 
 **Verification:**
 - [x] The tool tests pass.
