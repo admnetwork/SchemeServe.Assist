@@ -433,7 +433,7 @@ describe("buildImportPlan: the notes lookup of the source scheme", () => {
     const records = RECORDS.map((record) => (record.unit.kind === "lookup" && record.unit.sourceId === 3 ? { ...record, body: { ...(record.body as object), displayName: name } } : record));
     const target = { ...TARGET, lookups: TARGET.lookups.filter(({ id }) => id !== 3 + OFFSET) };
     const review = reviewMappings(buildMappings(manifest, records, target), new Map(RESOLVING), target);
-    return buildImportPlan({ manifest, records, review, environment: "dev", edits: NO_EDITS });
+    return buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: target.insurers, edits: NO_EDITS, settingsReadable: true });
   };
   const LOOKUP = planUnitKey({ kind: "lookup", sourceId: 3 });
   const sent = (built: ImportPlan) => JSON.stringify(built.steps.filter(({ included, kind }) => included && kind === "lookups").map(({ after }) => after));

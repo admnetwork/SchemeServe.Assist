@@ -206,7 +206,7 @@ describe("the notes and the other work of the page", () => {
     expect(screen.getByText(NOT_FOUND)).toBeTruthy();
     await proposeRoofType();
     confirmEdit();
-    await waitFor(() => expect(screen.queryByText(NOT_FOUND)).toBeNull(), { timeout: 5000 });
+    await waitFor(() => expect(screen.queryByText(NOT_FOUND)).toBeNull(), { timeout: 3000 });
     openTree();
     expect(context().getByRole("button", { name: "Open the note on the question RoofType" })).toBeTruthy();
   });
