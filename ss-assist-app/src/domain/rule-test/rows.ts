@@ -204,7 +204,7 @@ export function combineRows(conditions: readonly ReadRows[], hasKeyColumn: HasKe
       shared
         .filter((table) => commonRows(conditions, table, false).length === 0)
         .map((table) => `Different rows of ${table} match the conditions, and no row matches all of them. ${table} has no key column, so the rule engine accepts different rows.`)
-        .concat("No test on dev has proved this, so Assist does not choose an outcome.")
+        .concat("Assist has not confirmed this, so it does not choose an outcome.")
         .join(" "),
     ),
   };

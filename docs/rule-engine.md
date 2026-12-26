@@ -109,7 +109,7 @@ For two or more conditions on rows, `combineRows` works out two results. The fir
 
 It shows "not evaluated" when:
 
-- Only different rows match, and the table has no key column. The engine accepts different rows, but dev has not proved it.
+- Only different rows match, and the table has no key column. The engine accepts different rows, but Assist has not confirmed it.
 - Only different rows match, and Assist did not read the Published question set.
 - The position problem can change the outcome.
 - Every condition that Assist can read gives "did not fire", and the rule has another condition on rows that it cannot read. That condition can keep a key in the list. One value that does not match still gives "did not fire". So does `Table Column Total` beside only one condition on rows, because it marks the first key only.
