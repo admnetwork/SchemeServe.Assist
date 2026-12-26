@@ -21,9 +21,9 @@ timestamp: 2026-12-26T00:00:00Z
 
 SchemeServe.Core has no source for the rule engine. The engine is in the package `admSchemeServeDBLib`. An agent read a decompiled copy of version `4.0.0-ci-2026-08-07.1` on 2026-12-26. The full version text ends with `-new-quote-endoints-2`.
 
-- Core uses the later version `4.0.0-CI-2026-11-02.1`. Nobody read that version.
+- Core uses the build of 2026-11-02, which nobody read. The rule classes are the same in the builds of 2026-06-24, 2026-07-13, and 2026-08-07.
 - The stored procedures are not in the package. Nobody read them.
-- **Dev has not yet proved these facts.** Task 3 of [the plan of slice 18](specs/doing/slice-18-rules-from-specification-plan.md) does that.
+- Nobody tested these facts one by one on dev. Nic dropped that test on 2026-12-26. The use of the rules in the app shows what is wrong.
 
 This page describes the behaviour in our own words. Do not put decompiled code in the repo.
 
@@ -129,5 +129,5 @@ It shows "not evaluated" when:
 ## What is not known
 
 - Does the platform choose a rule with no condition? A stored procedure decides it.
-- Does an `Always Run` rule with `Remove Endorsement` also take off the endorsements of single rows? A stored procedure decides it. Task 3 must test it, because a rule that adds an endorsement needs an earlier rule that takes it off.
+- Does an `Always Run` rule with `Remove Endorsement` also take off the endorsements of single rows? A stored procedure decides it. The tests of Checkpoint 3 show it. This matters, because a rule that adds an endorsement needs an earlier rule that takes it off.
 - Does the later version of the package behave in the same way?

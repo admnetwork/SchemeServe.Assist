@@ -1,7 +1,7 @@
 ---
 type: Guide
 title: "Plan: Slice 18, rules, warnings, and endorsements from a specification"
-description: Ordered tasks for slice 18 in five phases. Prove the rule engine on dev, build the referral and decline rules, then the endorsements, then the warnings, and prove the quality with E4.
+description: Ordered tasks for slice 18 in five phases. Record how the rule engine works, build the referral and decline rules, then the endorsements, then the warnings, and prove the quality with E4.
 tags: [plan, slice-18, build, specification, rules, endorsements]
 timestamp: 2026-12-26T00:00:00Z
 cardLabel: S18
@@ -39,24 +39,12 @@ The plan page of a build names the parts that Assist cannot build, with counts, 
 
 **Dependencies:** none. **Size:** S.
 
-### Task 3: Prove the engine on dev
+### Task 3: Dropped, a test of the engine on dev
 
-An agent writes a Postman collection. Nic runs it on dev on a small test scheme with a property table. The scheme has no ratings, so the test reads the reasons of the referrals. The property table is a multi-page question with a key column, because the engine adds an endorsement to one property only there.
-
-- [ ] One of three properties matches. The case refers one time, and the reason names that property.
-- [ ] Two conditions match different properties. The case does not refer.
-- [ ] Two conditions, one on a hidden question of the first property. The result shows if the engine picks the wrong property.
-- [ ] `Table Row Count` and `Table Column Total` give the correct numbers.
-- [ ] The test value "Grade II*" matches. The operator `Contained_In_List` matches one of two answers.
-- [ ] A rule with insurer 0 adds an endorsement of insurer 0 to one property. A second quote with another answer takes it off again.
-- [ ] An "Always Run" rule with "Remove Endorsement" takes off an endorsement that is on one property.
-- [ ] An extra question with two conditions and a "less than" test shows and hides correctly.
-
-**Dependencies:** none. **Size:** M.
+Nic dropped this task on 2026-12-26, and no task waits for it. Rules were built in the experiment and in Assist, and Ben and James looked at most of them and found no fault. The Wonderwriters find what is wrong when they use the rules in the app. That is the place to spend the time.
 
 ### Checkpoint 1
 
-- [ ] Nic saves the results in `inputs/`. The agent corrects the spec where a result differs.
 - [x] Nic answers the questions about endorsements (2026-12-26). The approver of the answer key is still open.
 
 ## Phase 2: Referral and decline rules
@@ -69,6 +57,8 @@ An agent writes a Postman collection. Nic runs it on dev on a small test scheme 
 - [x] The notes of questions P8, P10, P18, P19, P23, and P26 are units.
 - [x] Each unit has one id that stays the same for the same text.
 
+In a specification with no headings, a model finds the sections, so a unit can differ between two builds. Do not save a unit id and read it in another build.
+
 **Dependencies:** none. **Size:** M.
 
 ### Task 5: The rule result and its checks
@@ -80,7 +70,7 @@ An agent writes a Postman collection. Nic runs it on dev on a small test scheme 
 - [ ] "Any of six declarations" gives six rules in one item.
 - [ ] `parseRules` and `words.ts` read each record with no problem.
 
-**Dependencies:** Task 3. **Size:** L. Split it if the record needs more than one session.
+**Dependencies:** none. **Size:** L. Split it if the record needs more than one session.
 
 ### Task 6: The match call
 
@@ -134,6 +124,8 @@ Notes from Task 4:
 
 - [ ] Nic builds the test specification and imports it on dev.
 - [ ] Nic makes a quote for T5, T6, T7, and T9. Each one refers or declines with the correct reason.
+- [ ] One quote has a rule with two conditions, and each condition matches a different property. The case does not refer for that rule.
+- [ ] Ben or James uses the rules in the app and says what is wrong or missing.
 
 ## Phase 3: Endorsements
 
@@ -160,6 +152,8 @@ Each trigger of section 8.1 becomes a rule that adds the endorsement. One earlie
 ### Checkpoint 3: Nic tests
 
 - [ ] T3, T4, and T12 give the correct endorsements on the correct properties.
+- [ ] A second quote changes the answer that gave an endorsement to one property. The endorsement goes away.
+- [ ] Ben or James uses the endorsements in the app and says what is wrong or missing.
 
 ## Phase 4: Warnings
 
@@ -169,7 +163,7 @@ Each trigger of section 8.1 becomes a rule that adds the endorsement. One earlie
 - [ ] An empty year of build does not show the warning.
 - [ ] The conditions of slice 11 give the same result as before.
 
-**Dependencies:** Task 3. **Size:** M.
+**Dependencies:** none. **Size:** M.
 
 ### Task 13: The extra questions
 
@@ -219,6 +213,6 @@ Give slice 12 part B the list of accepted rules, with their questions and limits
 
 ## What can run at the same time
 
-- Tasks 1, 2, 3, and 4 do not depend on each other.
-- After Task 3, Task 12 can run beside Phase 2.
+- Tasks 1, 2, and 4 do not depend on each other.
+- Task 12 can run beside Phase 2.
 - After Task 4, Task 10 can run beside Tasks 5 to 9.
