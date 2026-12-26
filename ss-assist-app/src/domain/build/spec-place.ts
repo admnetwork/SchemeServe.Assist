@@ -49,8 +49,8 @@ export type PlaceMove = Cover & { tableText: string; from: string; name: string;
 // - less-certain: a question of the specification then has no certain match.
 // - checks: the set or the compare has more faults after the move.
 // isGeneral is true when the only sign is a sentence about the covers in general. dependents then has the texts of the questions outside a
-// table that depend on the cover. isAmount is true for a sum insured or a value of an item that no cover takes with it.
-export type PlaceDoubt = Cover & { tableText: string | null; name: string; isGeneral?: true; isAmount?: true; dependents?: string[]; why: "name-in-use" | "name-reserved" | "asked-there" | "which-table" | "used-elsewhere" | "missing-dependent" | "unsure-dependent" | "not-clear" | "words-differ" | "grid" | "less-certain" | "checks" };
+// table that depend on the cover. isAmount is true for a sum insured or a value of an item that no cover takes with it, and hasAmount when such an amount depends on the cover.
+export type PlaceDoubt = Cover & { tableText: string | null; name: string; isGeneral?: true; isAmount?: true; hasAmount?: true; dependents?: string[]; why: "name-in-use" | "name-reserved" | "asked-there" | "which-table" | "used-elsewhere" | "missing-dependent" | "unsure-dependent" | "not-clear" | "words-differ" | "grid" | "less-certain" | "checks" };
 
 const allQuestions = (set: QuestionSet) => set.questionPages.flatMap((page) => page.questions);
 const columnName = (table: Question, column: TableColumn) => `${table.formName ?? ""}_${column.formName ?? ""}`;
@@ -278,7 +278,7 @@ function placeOf(name: string, sectionId: string, facts: Facts): Found {
   // The rows of a table are more exact than a general sentence, so such a sentence alone never moves a question of a row.
   if (isFromText || found === null || !("place" in found)) return found;
   const { place } = found;
-  return { doubt: { ...place.cover, tableText: place.table.text ?? "", name, isGeneral: true, dependents: (place.followers ?? []).map((one) => one.text), why: "not-clear" }, names: (place.followers ?? []).map((one) => one.name) };
+  return { doubt: { ...place.cover, tableText: place.table.text ?? "", name, isGeneral: true, dependents: (place.followers ?? []).map((one) => one.text), hasAmount: true, why: "not-clear" }, names: (place.followers ?? []).map((one) => one.name) };
 }
 
 type Group = { sectionId: string; text: string; name: string; question: Question; pageId: string; item: ChecklistItem | undefined; words: CoverWords; dependents: readonly Dependent[]; tables: readonly Question[] };
@@ -326,7 +326,7 @@ function groupOf({ sectionId, text, name, question, pageId, item, words, depende
   const isForPolicy = policy !== null || [...group].some(([formName, one]) => placeWords(checklist, { text: one.text ?? "", sectionId, rows: [rowOf(formName, facts)].filter((row) => row !== undefined) }, table?.text ?? "").policy !== null);
   const why: PlaceDoubt["why"] | null =
     table === null ? "which-table" : isForPolicy ? "words-differ" : isElsewhere || hasOther ? "used-elsewhere" : certainties.has("missing") ? "missing-dependent" : certainties.has("unsure") ? "unsure-dependent" : item === undefined || amount === null || !isChoice ? "not-clear" : null;
-  if (table === null || why !== null) return { doubt: { sectionId, text, because: null, tableText: table?.text ?? null, name, isGeneral: true, dependents: followers.map((one) => one.text), why: why ?? "which-table" }, names: [...group.keys()] };
+  if (table === null || why !== null) return { doubt: { sectionId, text, because: null, tableText: table?.text ?? null, name, isGeneral: true, dependents: followers.map((one) => one.text), ...(amount === null ? {} : { hasAmount: true as const }), why: why ?? "which-table" }, names: [...group.keys()] };
   return { place: { cover: { sectionId, text, because: null }, question: { ...question, formName: name }, table, before: table.columns.length, isClear: false, followers, isGeneral: true } };
 }
 
@@ -461,7 +461,7 @@ function movePass(from: SpecBuild, checklist: Checklist): { build: SpecBuild; mo
     const tableText = table.text ?? "";
     const { followers = [], isGeneral } = place;
     followers.forEach(({ name }) => named.add(name));
-    const doubt = (why: PlaceDoubt["why"]) => doubts.push({ ...cover, tableText, name: formName, ...(isGeneral === undefined ? {} : { isGeneral, dependents: followers.map(({ text }) => text) }), why });
+    const doubt = (why: PlaceDoubt["why"]) => doubts.push({ ...cover, tableText, name: formName, ...(isGeneral === undefined ? {} : { isGeneral, dependents: followers.map(({ text }) => text), hasAmount: true as const }), why });
     const isThere = ({ name, text }: Follower) => table.columns.some((column) => asksSame(column, table, { ...place, cover: { ...cover, text }, question: { ...place.question, formName: name } }, facts));
     if ([{ name: formName, text: cover.text }, ...followers].some(isThere)) {
       doubt("asked-there");

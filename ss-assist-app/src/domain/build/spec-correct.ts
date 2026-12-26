@@ -50,7 +50,7 @@ import { canBeSame, hasAllWords, optionKey, plainWords } from "./spec-texts";
 //
 // Code applies a change only to the parts of a question that have a fault, and only when the reply gives no reason for that
 // fault. It adds only a question or an answer that is missing, or that can be a rewording of it. The compare then gives a doubt. It refuses each other change and records it. The changes
-// that are left apply together or not at all. When they make the build worse, the build stays as it was (NotKept).
+// that apply stay, and each one that does not apply is in refused. When the changes make the build worse, the build stays as it was (NotKept).
 
 // A new version of a question or a column in its place. It gives no required setting, because code sets that from the
 // specification (spec-required.ts).

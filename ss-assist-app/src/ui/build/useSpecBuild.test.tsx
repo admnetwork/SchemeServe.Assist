@@ -159,3 +159,36 @@ it("keeps a section that a stopped second run built when the person then gives o
   const lists = hook.result.current.build!.set.questionPages.flatMap(({ questions }) => questions).filter(({ formName }) => formName === "Term");
   expect(lists.map(({ options }) => options?.map(({ value }) => value))).toEqual([["6 months", "12 months"]]);
 });
+
+it("keeps the options of the person and the other sections when a section that is built in part runs again after a correction", async () => {
+  const text = `1. Term\n${rows("K1 | Boarding term | Dropdown | Yes | 12 months as standard")}2. Pens\nAsk each pen.\n3. Heating\nFor each pen.\n`;
+  const source: SpecSource = { file: "synth.txt", read: { ok: true, kind: "text", text, sections: specSections(text), startOnly: false, unread: [] } };
+  const plan = {
+    pages: [{ title: "Term", sectionIds: ["section-1"] }, { title: "Pens", sectionIds: ["section-2", "section-3"] }],
+    notUsed: [],
+    needs: { "section-1": [], "section-2": [], "section-3": ["section-2"] },
+  };
+  const pens = addTable("PagePens", "Pens", ["Size"]);
+  const replies: Record<string, object[]> = { "1. Term": [addQuestion("PageTerm", "Term", { text: "Boarding term", controlType: "DropDown", required: false })], "3. Heating": [addColumns("Pens", "Heating")] };
+  let calls = 0;
+  const api = specAct({
+    plan: () => planReply(plan),
+    section: ({ section: { title } }) => sectionReply({ operations: replies[title] ?? [pens, addQuestion((calls += 1) === 1 ? "PageNone" : "PagePens", "Roof")], notBuilt: null }),
+  });
+  const hook = renderHook(() => useSpecBuild({ send: api.fetch, onSessionEnded: vi.fn(), source, reference: undefined }));
+  const idle = () => waitFor(() => expect([hook.result.current.corrections?.next, hook.result.current.work]).toEqual([null, undefined]));
+  act(() => hook.result.current.makePlan());
+  await waitFor(() => expect(hook.result.current.plan).toBeDefined());
+  act(() => hook.result.current.confirm());
+  await idle();
+  act(() => void hook.result.current.addOptions("Term", "Boarding term", ["6 months", "12 months"]));
+  expect(hook.result.current.canBuildAgain).toBe(true);
+  act(() => hook.result.current.runAgain("section-2"));
+  await waitFor(() => expect(calls).toBe(2));
+  await idle();
+  const questions = hook.result.current.build!.set.questionPages.flatMap((page) => page.questions);
+  expect(questions.slice(-3).map(({ formName, columns }) => [formName, ...columns.map((column) => column.formName)].join(" "))).toEqual(["Term", "Pens Size Heating", "Roof"]);
+  expect(questions.find(({ formName }) => formName === "Term")).toMatchObject({ required: true, options: [{ value: "6 months" }, { value: "12 months" }] });
+  expect(hook.result.current.corrections?.given).toHaveLength(1);
+  expect(hook.result.current.corrections?.build).toBe(hook.result.current.build);
+});

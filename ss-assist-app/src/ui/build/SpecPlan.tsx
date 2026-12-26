@@ -4,6 +4,7 @@ import { pageKey, type SpecPlan } from "../../domain/build/spec-plan";
 import { specNameIndex } from "../../domain/build/spec-build";
 import type { LeftOutAsks, PlacedSection } from "../../domain/build/spec-early-reads";
 import { CALLS_IN_FLIGHT, planNeeds } from "../../domain/build/spec-schedule";
+import type { UnclearItems } from "../../domain/build/spec-item-needs";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { AssistSays } from "../SchemeEditParts";
@@ -54,6 +55,9 @@ export const SPEC_PLAN_TEXT = {
   placedTitle: "Sections that Assist put on a page",
   placed: (count: number) => `The model left out ${plural(count, "section", "sections")} that ${count === 1 ? "has" : "have"} questions. Assist put ${count === 1 ? "it" : "each one"} on the page of the section beside it. Check the page.`,
   placedItem: (title: string, page: string, reason: string) => `"${title}" is on "${page}". The model left it out with this reason: ${reason}`,
+  unclearItemsTitle: "Tables that Assist cannot find for certain",
+  unclearItemsLead: "The specification says in general how it asks for these items. A section about them must run after the section that makes their table, but Assist cannot say which section that is. Check the questions of these items in the build.",
+  unclearItem: (noun: string, titles: readonly string[]) => `"${noun}": ${titles.length === 0 ? "no section clearly makes the table." : `one of these sections can make the table: ${titles.map((title) => `"${title}"`).join(", ")}.`}`,
   leftOutTitle: "Sections on no page that ask for something",
   leftOutAsks: (count: number) => `The plan leaves out ${plural(count, "section", "sections")} that ${count === 1 ? "asks" : "ask"} the client or the broker for something. The build does not have these questions.`,
   leftOutItem: (title: string, questions: readonly string[] | null) => `"${title}"${questions === null ? " asks for something. Read its text to see what." : ` asks: ${questions.map((question) => `"${question}"`).join(", ")}.`}`,
@@ -123,9 +127,9 @@ export function SectionText({ section }: { section: SpecSection }) {
 }
 
 // readsLeft counts the calls that read a text after the Confirm.
-type PlanStepProps = { plan: SpecPlan; sections: readonly SpecSection[]; base: QuestionSet; asks: readonly LeftOutAsks[]; readsLeft: number; placed?: readonly PlacedSection[]; off: boolean; onConfirm: () => void };
+type PlanStepProps = { plan: SpecPlan; sections: readonly SpecSection[]; base: QuestionSet; asks: readonly LeftOutAsks[]; readsLeft: number; placed?: readonly PlacedSection[]; unclearItems?: readonly UnclearItems[]; off: boolean; onConfirm: () => void };
 
-export function PlanStep({ plan, sections, base, asks, readsLeft, placed, off, onConfirm }: PlanStepProps) {
+export function PlanStep({ plan, sections, base, asks, readsLeft, placed, unclearItems, off, onConfirm }: PlanStepProps) {
   const id = useId();
   const byId = new Map(sections.map((section) => [section.id, section]));
   // The build adds the sections to the page with the same title (sectionPlace in spec-build.ts).
@@ -157,7 +161,7 @@ export function PlanStep({ plan, sections, base, asks, readsLeft, placed, off, o
           </li>
         ))}
       </ul>
-      <NotUsed plan={plan} sections={sections} asks={asks} placed={placed} />
+      <NotUsed plan={plan} sections={sections} asks={asks} placed={placed} unclearItems={unclearItems} />
       <div className="confirm-box">
         <div className="confirm-box__row">
           <div className="confirm-box__step">
@@ -178,7 +182,7 @@ export function PlanStep({ plan, sections, base, asks, readsLeft, placed, off, o
 // The parts that Assist does not build yet, and then the sections that no page reads. The plan shows the sections open, because
 // the person confirms that the build leaves them out. The build shows their count, with the list closed: a specification can
 // have many, and the built sections must stay near. The parts are open in both, and they do not depend on the plan.
-export function NotUsed({ plan, sections, asks, placed = [], closed = false }: { plan: SpecPlan; sections: readonly SpecSection[]; asks: readonly LeftOutAsks[]; placed?: readonly PlacedSection[]; closed?: boolean }) {
+export function NotUsed({ plan, sections, asks, placed = [], unclearItems = [], closed = false }: { plan: SpecPlan; sections: readonly SpecSection[]; asks: readonly LeftOutAsks[]; placed?: readonly PlacedSection[]; unclearItems?: readonly UnclearItems[]; closed?: boolean }) {
   const { parts, noBuild } = useMemo(() => notBuilt(sections), [sections]);
   const byId = new Map(sections.map((section) => [section.id, section]));
   const inParts = new Set(parts.flatMap(({ sectionIds }) => sectionIds));
@@ -212,6 +216,16 @@ export function NotUsed({ plan, sections, asks, placed = [], closed = false }: {
           <ul className="build-limits" aria-label={SPEC_PLAN_TEXT.placedTitle}>
             {placed.map(({ sectionId, page, reason }) => (
               <li key={sectionId}>{SPEC_PLAN_TEXT.placedItem(byId.get(sectionId)?.title ?? sectionId, page, reason)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {unclearItems.length > 0 && (
+        <div className="banner banner--unknown-outcome">
+          <p className="build-limits__lead">{SPEC_PLAN_TEXT.unclearItemsLead}</p>
+          <ul className="build-limits" aria-label={SPEC_PLAN_TEXT.unclearItemsTitle}>
+            {unclearItems.map(({ noun, sectionIds }) => (
+              <li key={noun}>{SPEC_PLAN_TEXT.unclearItem(noun, sectionIds.map((sectionId) => byId.get(sectionId)?.title ?? sectionId))}</li>
             ))}
           </ul>
         </div>

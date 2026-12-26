@@ -13,14 +13,13 @@ type Asked = Pick<ChecklistSection, "title" | "items">;
 const namesItem = (text: string, noun: string) => isItemOf(noun, text);
 
 // The section that probably makes the table of the items: the one that names them and that most other sections need. With no such need, only
-// a title that no other section shares is enough. Else null, because a wrong need only costs time and helps nobody.
-function tableSection(sectionIds: readonly string[], known: ReadonlyMap<string, Asked>, needs: ReadonlyMap<string, readonly string[]>, noun: string): string | null {
+// a title is enough. More than one, or none, is not certain, and then no section gets a need. unclearItems tells the person.
+function tableSections(sectionIds: readonly string[], known: ReadonlyMap<string, Asked>, needs: ReadonlyMap<string, readonly string[]>, noun: string): string[] {
   const titled = sectionIds.filter((id) => namesItem(known.get(id)?.title ?? "", noun));
   const naming = sectionIds.filter((id) => titled.includes(id) || known.get(id)?.items.some(({ text }) => namesItem(text, noun)) === true);
   const countOf = (id: string) => [...needs.values()].filter((own) => own.includes(id)).length;
   const most = Math.max(0, ...naming.map(countOf));
-  const best = most === 0 ? titled : naming.filter((id) => countOf(id) === most);
-  return best.length === 1 ? best[0]! : null;
+  return most === 0 ? titled : naming.filter((id) => countOf(id) === most);
 }
 
 function usesItem(section: Asked | undefined, { about }: GeneralItems): boolean {
@@ -40,8 +39,8 @@ export function withItemNeeds(plan: SpecPlan, checklist: Checklist): SpecPlan {
   const needs = new Map(usable);
   const added = new Map<string, string[]>();
   for (const one of general) {
-    const table = tableSection(ids, known, usable, one.noun);
-    if (table === null) continue;
+    const [table, other] = tableSections(ids, known, usable, one.noun);
+    if (table === undefined || other !== undefined) continue;
     for (const id of ids.slice(ids.indexOf(table) + 1)) {
       if (!usesItem(known.get(id), one) || allNeeds(needs, id).has(table) || allNeeds(needs, table).has(id)) continue;
       needs.set(id, [...needs.get(id)!, table]);
@@ -50,4 +49,18 @@ export function withItemNeeds(plan: SpecPlan, checklist: Checklist): SpecPlan {
   }
   if (added.size === 0) return plan;
   return { ...plan, needs: { ...plan.needs, ...Object.fromEntries([...added].map(([id, more]) => [id, [...plan.needs![id]!, ...more]])) } };
+}
+
+// A noun of a general sentence with no certain section for the table of the items. sectionIds has the sections that can make it.
+export type UnclearItems = { noun: string; sectionIds: string[] };
+
+export function unclearItems(plan: SpecPlan, checklist: Checklist): UnclearItems[] {
+  const usable = planNeeds(plan);
+  if (usable === null) return [];
+  const ids = plan.pages.flatMap(({ sectionIds }) => sectionIds);
+  const known = new Map<string, Asked>(checklist.sections.map((section) => [section.sectionId, section]));
+  return generalItems(checklist).flatMap((one) => {
+    const sectionIds = tableSections(ids, known, usable, one.noun);
+    return sectionIds.length !== 1 && ids.some((id) => usesItem(known.get(id), one)) ? [{ noun: one.noun, sectionIds }] : [];
+  });
 }
