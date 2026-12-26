@@ -866,6 +866,12 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 - [x] When `renameNotes` gives problems, Assist waits for the decision of the person. Until then, it saves no question set and no notes.
 - [x] After an unknown outcome of a rename, Assist reads the notes before it tries again. A second run of a swap changes the names back.
 
+**Known limits:**
+- After `read_notes`, a draft with the name of an author does not open, because code then knows the name as personal data. The person can write that name by hand.
+- Assist cannot remove a note or put two notes together. After "Leave the notes as they are", the old note stays.
+- "Why this change?" is only in the result of a change of the question set.
+- `search_scheme` does not search the notes.
+
 **Verification:**
 - [x] The tool tests pass.
 - [ ] The agent adds cases to E7 and runs only those cases.

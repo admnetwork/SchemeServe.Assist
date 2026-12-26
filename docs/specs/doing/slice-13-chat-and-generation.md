@@ -533,13 +533,17 @@ A note says why the scheme is as it is. The scheme facts say what it does.
 - The proposal shows each note that moves. The same `Confirm` saves the question set first, and then the notes. On a hidden scheme, Publish comes after the notes.
 - Assist reads the notes again before the save of the question set. If the moves changed since the proposal, it saves nothing.
 - If a note cannot move, or if Assist cannot read the notes, `Confirm` waits for the person. The person can leave these notes as they are, or ask for another system id.
+- If Assist cannot read the notes, the page names the risk. A note can stay on the old system id, or show on another question.
+- If the notes step stops, the person can continue the write, or leave the notes as they are. Publish on a hidden scheme can then run. The result says that the notes did not move. Assist never makes this choice, and it does not offer it while the outcome is unknown.
+- While the notes step is not done, the note editor cannot save a note of this scheme.
+- Assist keeps the file of each move that it cannot prove, until the person closes that file. The page asks before it loses a file that the person did not download.
 - The write plan in browser storage has the keys of the notes and a hash of each note. It has no text and no author. The hash shows if a note moved already, so a second run of a swap does not change the names back.
 
 #### The notes in the chat
 
 - `read_notes` gives the words, the author, and the date of each note as data. It needs "Open scheme" on.
 - `draft_note` opens the note editor with a draft. If the item has a note, the draft goes below its text. If the editor has a text that is not saved, the page asks the person first.
-- With "Hide personal data", the known values in a note get their labels. The name of the author goes to the model.
+- With "Hide personal data", the known values in a note get their labels. The name of the author gets one too, and the page puts the real name back in the reply. With "Use real data", the name goes to the model.
 - A draft with personal data that code finds does not open, with each data choice.
 - "Why this change?" is in the result of a change of the question set. It opens the note of the changed question or page. For another change, it opens the note of the scheme.
 
