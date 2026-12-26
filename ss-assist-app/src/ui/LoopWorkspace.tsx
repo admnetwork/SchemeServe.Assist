@@ -77,9 +77,13 @@ import { readBackFieldLabel } from "./plain-read-back";
 import { QuestionSetTree } from "./QuestionSetTree";
 import type { QuestionSet } from "../domain/question-set/types";
 import { RuleTest } from "./rules/RuleTest";
+import { MOVE_NOTES_TEXT } from "./notes/move-notes";
+import { NoteDecision } from "./notes/NoteDecision";
 import { NoteEditor } from "./notes/NoteEditor";
 import { oldNoteWarnings } from "./notes/note-text";
 import { NotesProvider, NotesScope } from "./notes/NoteMarks";
+import { NotesFilePanel } from "./notes/NotesFilePanel";
+import type { NotesFile } from "./notes/save-note";
 import { useNotes, type NotesScheme } from "./notes/useNotes";
 import { RulesColumn } from "./rules/RulesColumn";
 import { allBatchesDone, entryOf, incompleteImports } from "../domain/bundle/import-map";
@@ -252,8 +256,13 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     },
     [currentOpenBase, replaceOpenBase],
   );
-  const resume = useWriteResume({ session, fetch, storage: mapStorage, schemeId: scheme.subject?.schemeId, onPublished: onResumePublished });
+  // The table of the notes that a system id change could not prove (slice 13 Task 29). It can have the only copy of a note, so it
+  // stays until the person downloads or drops it. In memory only.
+  const [notesFile, setNotesFile] = useState<{ schemeId: number; file: NotesFile } | null>(null);
+  const onNotesFile = useCallback((schemeId: number, file: NotesFile) => setNotesFile({ schemeId, file }), []);
+  const resume = useWriteResume({ session, fetch, storage: mapStorage, schemeId: scheme.subject?.schemeId, onPublished: onResumePublished, onNotesFile });
   const edit = useSchemeEdit({
+    onNotesFile,
     writes: resume.recorder,
     session,
     fetch,
@@ -1688,11 +1697,15 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
             const publishN = shownProposal.change.steps.find((step) => step.operation === "question-set.publish")?.n;
             countPublish(shown.scheme?.schemeId, run.result.steps.find((step) => step.n === publishN)?.state);
             void edit.afterRun(proposalId, run);
+            if (movesNotes) void notes.reload();
           });
         }
       : undefined;
     // One run at a time. A proposal from an older base would undo a later save.
     // A save with an unknown outcome retires its base, so no proposal from it can race that save.
+    // The notes step replaces the table that a save of the note editor also replaces.
+    const movesNotes = shownProposal.change.steps.some((step) => step.operation === "notes.move");
+    const noteDecision = edit.noteDecision(proposalId);
     const waitReason = bulkCheck.running
       ? BULK_TEXT.wait
       : confirmer.running
@@ -1705,7 +1718,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
               ? SAVE_TEXT.olderBase
               : edit.isBlockedByWrite(proposalId) || resume.continuing
                 ? WRITE_RESUME_TEXT.blocked
-                : undefined;
+                : noteDecision && !noteDecision.isDecided
+                  ? MOVE_NOTES_TEXT.decide
+                  : movesNotes && notes.isSaving
+                    ? MOVE_NOTES_TEXT.noteSaves
+                    : undefined;
     // The read-back rows name a field by its path. The set of the proposal gives each page title and question text.
     const labelSet = questionSet;
     const fieldLabel = labelSet ? (field: string) => readBackFieldLabel(field, labelSet) : undefined;
@@ -1759,6 +1776,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
         // After its save passes the read-back, the proposal shows its own change as saved.
         planned={shown.planned && edit.savedSets.has(proposalId) ? markCurrentSaved(shown.planned) : shown.planned}
         fieldLabel={fieldLabel}
+        consequences={noteDecision && <NoteDecision {...noteDecision} locked={confirmer.runs.has(proposalId)} onDecide={(leave) => edit.decideNotes(proposalId, leave)} />}
       />
     );
   }
@@ -1771,11 +1789,12 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
         entry={resumeEntry}
         messages={resume.messages}
         continuing={resume.continuing}
-        off={readOnly}
+        off={readOnly || notes.isSaving}
         onContinue={() => {
           void resume.continueRun().then((plan) => {
             const step = plan?.steps.find((item) => item.operation === "question-set.publish");
             countPublish(plan?.schemeId, step?.included && resumeEntry.plan.steps.find((item) => item.n === step.n)?.state !== "done" ? step.state : undefined);
+            if (plan?.steps.some(({ operation }) => operation === "notes.move")) void notes.reload();
             if (plan && writeFinished(plan)) loop.say("assist", WRITE_RESUME_TEXT.finished);
           });
         }}
@@ -1848,6 +1867,13 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
                 <NoteEditor key={notes.editing.key} notes={notes} editing={notes.editing} session={session} fetch={fetch} author={userName} voice={noteVoice} writing={chatWriting} />
               )}
               {resumePanel}
+              {notesFile && (
+                <NotesFilePanel
+                  schemeId={notesFile.schemeId}
+                  file={notesFile.file}
+                  onClose={() => setNotesFile(null)}
+                />
+              )}
               {leaving && buildOpen && (
                 <LeaveBuild
                   onLeave={() => {

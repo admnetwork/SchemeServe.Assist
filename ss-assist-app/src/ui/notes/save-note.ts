@@ -177,9 +177,18 @@ export async function saveNote({ api, items, opened, note }: SaveNoteInput): Pro
   if (!sameNotes(current === null ? [] : [current], opened === null ? [] : [opened])) {
     return { state: "conflict", current, message: SAVE_NOTE_TEXT.conflict, warning: before.found.warning };
   }
-  const sent = putNote(before.notes, note, items);
+  return writeNotes(api, schemeId, before, putNote(before.notes, note, items), [itemKey(note.item)]);
+}
+
+// The result of a write of the whole table.
+export type WriteNotesResult = Exclude<SaveNoteResult, { state: "conflict" }>;
+
+// Send all the notes as one table, read them back, and compare each cell. before is the load that sent comes from, with no other
+// request between them. keys are the keys of the notes that changed, so that a message names their differences first.
+async function writeNotes(api: ApiClient, schemeId: number, before: Extract<LoadResult, { ok: true }>, sent: Note[], keys: readonly string[]): Promise<WriteNotesResult> {
+  const { record } = before.found;
   const built = notesTable(sent);
-  if (!built.ok) return stop(lines(...built.issues.map(noteIssueText)), before.found.warning);
+  if (!built.ok) return { state: "not-saved", message: lines(...built.issues.map(noteIssueText)), file: null, warning: before.found.warning };
   const { table } = built;
   const file: NotesFile = { name: notesFileName(schemeId), bytes: new TextEncoder().encode(notesCsv(table)), type: "text/csv" };
 
@@ -209,11 +218,27 @@ export async function saveNote({ api, items, opened, note }: SaveNoteInput): Pro
   if (isUnchanged && answer.kind === "unclear") return { state: "unknown", message: SAVE_NOTE_TEXT.unknown, file, sent, warning };
   // The lookup is gone when back.record is null, so each row is missing.
   const found = differences ?? table.rows.map(({ items: [row] }): TableDifference => ({ kind: "row-missing", row }));
-  // The message names the first differences only, so those of the saved row come first.
-  const isSavedRow = (difference: TableDifference) => "row" in difference && foldKey(difference.row) === foldKey(itemKey(note.item));
+  // The message names the first differences only, so those of the changed rows come first.
+  const changed = new Set(keys.map(foldKey));
+  const isSavedRow = (difference: TableDifference) => "row" in difference && changed.has(foldKey(difference.row));
   const all = [...found.filter(isSavedRow), ...found.filter((difference) => !isSavedRow(difference))];
   // The table can change after a refusal too, by the save of another person.
   const texts = differenceTexts(all, sent);
   const more = texts.length > DIFFERENCE_LINES ? SAVE_NOTE_TEXT.more(texts.length - DIFFERENCE_LINES) : "";
   return { state: "differs", message: lines(refusal, SAVE_NOTE_TEXT.differs, ...texts.slice(0, DIFFERENCE_LINES), more), differences: all, file, sent, warning };
+}
+
+// Change all the notes in one write. change gets the notes as they are now, and gives the notes to send, or null for no write.
+// The save of a renamed system id uses it (move-notes.ts). It reads before each write, so a second run never sends old notes.
+export async function changeNotes(
+  api: ApiClient,
+  schemeId: number,
+  change: (notes: readonly Note[]) => { notes: Note[]; keys: readonly string[] } | null,
+): Promise<WriteNotesResult | { state: "no-write" }> {
+  const before = await load(api, schemeId);
+  if (!before.ok) return { state: "not-saved", message: before.message, file: null, warning: null };
+  const { record } = before.found;
+  if (record !== null && hasNoRows(record)) return { state: "not-saved", message: SAVE_NOTE_TEXT.noRows(record.displayName, record.dataLookupId), file: null, warning: before.found.warning };
+  const next = change(before.notes);
+  return next === null ? { state: "no-write" } : writeNotes(api, schemeId, before, next.notes, next.keys);
 }

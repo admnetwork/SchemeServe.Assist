@@ -49,6 +49,9 @@ export type Notes = {
   // True while the editor asks if the person wants to leave the text.
   asks: boolean;
   hold: MutableRefObject<EditorHold | null>;
+  // True while the editor saves. Another write of the notes waits for it.
+  isSaving: boolean;
+  setSaving: (isSaving: boolean) => void;
   close: () => void;
   leave: () => void;
   // Asks as close does, and then runs go, such as a sign-out.
@@ -72,6 +75,7 @@ export function useNotes({ session, fetch, scheme }: { session: Session; fetch: 
   // a save.
   const [wanted, setWanted] = useState<{ next: Editing | null; go?: () => void; inSave?: boolean } | null>(null);
   const hold = useRef<EditorHold | null>(null);
+  const [isSaving, setSaving] = useState(false);
   const latest = useRef(0);
 
   const schemeId = scheme?.items.schemeId;
@@ -173,6 +177,8 @@ export function useNotes({ session, fetch, scheme }: { session: Session; fetch: 
     editing,
     asks: wanted !== null,
     hold,
+    isSaving,
+    setSaving,
     close: useCallback(() => change(null), [change]),
     leave: useCallback(() => {
       const { next = null, go, inSave = false } = now.current.wanted ?? {};

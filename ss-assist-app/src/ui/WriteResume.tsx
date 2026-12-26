@@ -21,6 +21,8 @@ function recordLabel(record: StoredWriteRecord): { id: number; label: string } |
       return { id: record.endorsementLibId, label: `Endorsement ${record.endorsementLibId}` };
     case "email-template":
       return { id: record.emailTemplateId, label: `Email template ${record.emailTemplateId}` };
+    case "note":
+      return { id: record.n, label: `Note ${record.from}` };
     default:
       return undefined;
   }
@@ -51,6 +53,8 @@ function changeLines(record: StoredWriteRecord): string[] {
       const id = record.kind === "endorsement" ? record.endorsementLibId : record.emailTemplateId;
       return record.fields.flatMap((field) => field.tokens.map((token, index) => `${textTokenKey(place, id, field.field, index + 1)}: ${token.before} to ${token.after}`));
     }
+    case "note":
+      return [`Note: ${record.from} to ${record.to}`];
     default:
       return [];
   }

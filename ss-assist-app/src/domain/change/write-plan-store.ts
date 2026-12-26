@@ -184,7 +184,7 @@ export function forgetWritePlan(storage: WritePlanStorage | null, environment: E
 
 const MAX_ID = 2_147_483_647;
 const MAX_TEXT = 1024;
-const OPERATIONS: readonly WriteOperation[] = ["question-set.save", "question-set.publish", "rules.update", "ratings.replace", "endorsements.update", "email-templates.update"];
+const OPERATIONS: readonly WriteOperation[] = ["question-set.save", "question-set.publish", "rules.update", "ratings.replace", "endorsements.update", "email-templates.update", "notes.move"];
 const STATES: readonly StoredStepState[] = ["pending", "running", "done", "failed", "held", "not run", "outcome unknown"];
 const WRITES: readonly RecordWrite[] = ["written", "new names", "not written", "unknown", "differs"];
 
@@ -292,6 +292,11 @@ function toRecord(value: unknown): StoredWriteStep["records"][number] | undefine
       if (!hasOnly(value, ["kind", "emailTemplateId", "fields"]) || !isId(value.emailTemplateId)) return undefined;
       const fields = listOf(value.fields, toHashedField);
       return fields ? { kind: "email-template", emailTemplateId: value.emailTemplateId, fields } : undefined;
+    }
+    case "note": {
+      const { n, from, to, hash } = value;
+      if (!hasOnly(value, ["kind", "n", "from", "to", "hash"]) || !isId(n) || !isText(from) || !isText(to) || !isText(hash)) return undefined;
+      return { kind: "note", n, from, to, hash };
     }
     default:
       return undefined;

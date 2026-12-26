@@ -1,3 +1,4 @@
+import type { NoteMove } from "../notes/move";
 import { contentHash } from "./content-hash";
 import { ratingContentHash, type RatingChange, type RatingEdit } from "./rating-names";
 import type { RuleTestValueEdit } from "./rule-test-values";
@@ -23,8 +24,9 @@ import type { TextField, TextFieldEdit, TextPlace, TextRecordEdit, TokenEdit } f
 // Publish depends on Publish, and on a hidden scheme no other step depends on Publish.
 // The endorsement and email template records of the plan in memory hold the text of each changed field before and
 // after, for the proposal. Their stored form holds hashes only. A rating record holds no rating body.
+// The notes move last of the steps outside the set (slice 13 Task 29), so a failed save of the set moves no note.
 
-export type WriteOperation = "question-set.save" | "question-set.publish" | "rules.update" | "ratings.replace" | "endorsements.update" | "email-templates.update";
+export type WriteOperation = "question-set.save" | "question-set.publish" | "rules.update" | "ratings.replace" | "endorsements.update" | "email-templates.update" | "notes.move";
 
 // One record of a step. A question set record names the version that the step writes. A rule record names each
 // condition whose test value the step changes, with the value from the record before and the new value.
@@ -46,7 +48,9 @@ export type WriteRecord =
       changes: RatingChange[];
     }
   | { kind: "endorsement"; endorsementLibId: number; fields: TextFieldEdit[] }
-  | { kind: "email-template"; emailTemplateId: number; fields: TextFieldEdit[] };
+  | { kind: "email-template"; emailTemplateId: number; fields: TextFieldEdit[] }
+  // Keys and a hash only. It holds no text of a note.
+  | NoteMove;
 
 // api and readBack name the method and the route with the names of their ids. records give the ids.
 export type WriteStep = {
@@ -78,6 +82,7 @@ export const WRITE_ROUTES_OF = {
   "ratings.replace": { api: "POST /ratings/", readBack: "GET /ratings/{newRatingId}" },
   "endorsements.update": { api: "PATCH /endorsements/{endorsementLibId}", readBack: "GET /endorsements/{endorsementLibId}" },
   "email-templates.update": { api: "PATCH /emails/templates/{emailTemplateId}", readBack: "GET /emails/templates/{emailTemplateId}" },
+  "notes.move": { api: "PUT /datalookups/{dataLookupId}", readBack: "GET /datalookups/{dataLookupId}" },
 } as const satisfies Record<WriteOperation, { api: string; readBack: string }>;
 
 function step(n: number, operation: WriteOperation, records: WriteRecord[], dependsOn: number[]): WriteStep {
@@ -107,6 +112,7 @@ export type WritePlanInput = {
   ruleEdits: readonly RuleTestValueEdit[];
   ratingEdits?: readonly RatingEdit[];
   textEdits?: readonly TextRecordEdit[];
+  noteMoves?: readonly NoteMove[];
   // The default is "separate", the Publish of slice 2.
   publish?: PublishPlace;
 };
@@ -128,12 +134,13 @@ function ratingRecord({ ratingId, before, after, changes }: RatingEdit): WriteRe
 // The plan of a scheme edit with a set save. The rules step is present only when a rule test value changes. The ratings
 // step (slice 15 Task 8) is present only when a rating changes. The endorsement step and the email template step are
 // present only when a token of that place changes. Each step depends on each step before it.
-export function buildWritePlan({ schemeId, renames, ruleEdits, ratingEdits = [], textEdits = [], publish = "separate" }: WritePlanInput): WritePlan {
+export function buildWritePlan({ schemeId, renames, ruleEdits, ratingEdits = [], textEdits = [], noteMoves = [], publish = "separate" }: WritePlanInput): WritePlan {
   const outside: [WriteOperation, WriteRecord[]][] = [
     ["rules.update", ruleRecords(ruleEdits)],
     ["ratings.replace", ratingEdits.map(ratingRecord)],
     ["endorsements.update", textRecords(textEdits, "endorsements")],
     ["email-templates.update", textRecords(textEdits, "email-templates")],
+    ["notes.move", noteMoves.map((move) => ({ ...move }))],
   ];
   const published: [WriteOperation, WriteRecord[]] = ["question-set.publish", [{ kind: "question-set", schemeId, version: "published" }]];
   const later = outside.filter(([, records]) => records.length > 0);
@@ -173,7 +180,7 @@ export type HashedTextField = { field: TextField; beforeHash: string; afterHash:
 // A record in the stored form. Rules and ratings keep their form. The rule test values are short names, and a rating
 // record holds ids, hashes, and the changed names only.
 export type StoredWriteRecord =
-  | Extract<WriteRecord, { kind: "question-set" | "rule" | "rating" }>
+  | Extract<WriteRecord, { kind: "question-set" | "rule" | "rating" | "note" }>
   | { kind: "endorsement"; endorsementLibId: number; fields: HashedTextField[] }
   | { kind: "email-template"; emailTemplateId: number; fields: HashedTextField[] };
 
@@ -189,6 +196,7 @@ function hashedField(field: TextFieldEdit | HashedTextField): HashedTextField {
 export function storedWriteRecord(record: WriteRecord | StoredWriteRecord): StoredWriteRecord {
   switch (record.kind) {
     case "question-set":
+    case "note":
       return { ...record };
     case "rule":
       return { kind: "rule", ruleId: record.ruleId, conditions: record.conditions.map(({ conditionId, before, after }) => ({ conditionId, before, after })) };

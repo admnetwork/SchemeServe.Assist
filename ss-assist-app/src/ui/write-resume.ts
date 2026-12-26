@@ -6,6 +6,8 @@ import type { RecordWrite, WriteOperation } from "../domain/change/write-steps";
 import type { StepState } from "../domain/proposal";
 import { findUnknownFields, parseQuestionSet } from "../domain/question-set/parse";
 import type { QuestionSet } from "../domain/question-set/types";
+import { moveNotes } from "./notes/move-notes";
+import type { NotesFile } from "./notes/save-note";
 import { ratingStep } from "./rating-step";
 import { ruleStep } from "./rule-step";
 import { createEditLock, publishStep } from "./save-step";
@@ -63,6 +65,7 @@ export const WRITE_RESUME_TEXT = {
     "ratings.replace": "ratings",
     "endorsements.update": "endorsements",
     "email-templates.update": "email templates",
+    "notes.move": "notes",
   } satisfies Record<WriteOperation, string>,
   state: {
     pending: "not run.",
@@ -152,7 +155,7 @@ async function checkSave(api: ApiClient, plan: StoredWritePlan): Promise<{ plan:
   return { plan: { ...plan, saveUnclear: true }, message: WRITE_RESUME_TEXT.saveUnclear };
 }
 
-function runStep(api: ApiClient, plan: StoredWritePlan, step: StoredStep, onPublished: OnPublished): Promise<StepOutcome> {
+function runStep(api: ApiClient, plan: StoredWritePlan, step: StoredStep, onPublished: OnPublished, onNotesFile?: (file: NotesFile) => void): Promise<StepOutcome> {
   switch (step.operation) {
     case "question-set.publish":
       return publishAgain(api, plan, onPublished);
@@ -163,6 +166,8 @@ function runStep(api: ApiClient, plan: StoredWritePlan, step: StoredStep, onPubl
     case "endorsements.update":
     case "email-templates.update":
       return textStep({ api, step });
+    case "notes.move":
+      return moveNotes({ api, schemeId: plan.schemeId, records: step.records.flatMap((record) => (record.kind === "note" ? [record] : [])), onFile: onNotesFile });
     default:
       // The set save never runs again: its set is not in storage. continueKind stops a continue before it.
       return Promise.resolve({ state: "not run" });
@@ -176,11 +181,14 @@ export async function continueWrite({
   plan,
   onChange,
   onPublished = () => {},
+  onNotesFile,
 }: {
   api: ApiClient;
   plan: StoredWritePlan;
   onChange: (plan: StoredWritePlan) => void;
   onPublished?: OnPublished;
+  // Gets the file with all the notes when the notes step cannot prove its write.
+  onNotesFile?: (file: NotesFile) => void;
 }): Promise<ContinueResult> {
   const messages = new Map<number, string>();
   const kind = continueKind(plan);
@@ -199,7 +207,7 @@ export async function continueWrite({
     onChange(current);
     let outcome: StepOutcome;
     try {
-      outcome = await runStep(api, current, step, onPublished);
+      outcome = await runStep(api, current, step, onPublished, onNotesFile);
     } catch {
       outcome = { state: "outcome unknown", message: RUNNER_TEXT.unexpected };
     }

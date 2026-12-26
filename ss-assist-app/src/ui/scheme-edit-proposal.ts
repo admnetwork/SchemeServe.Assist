@@ -8,6 +8,7 @@ import { addedInsurer, type InsurerList, type SchemeInsurer } from "../domain/ch
 import { lookupIds, type DataLookup } from "../domain/change/lookups";
 import { type AddInsurer, type OneChange } from "../domain/change/one-change";
 import type { RuleTestValueEdit } from "../domain/change/rule-test-values";
+import { planNoteMoves, type NoteMoves, type NotesRead } from "../domain/notes/move";
 import type { OutsideReads } from "../domain/change/system-id-references";
 import { buildWritePlan, ruleTestValueKey, textTokenKey, type PublishPlace, type WritePlan, type WriteStep } from "../domain/change/write-steps";
 import { tokenContexts, type TextPlace, type TextRecordEdit } from "../domain/change/text-tokens";
@@ -223,6 +224,8 @@ export type SchemeEditInput = {
   // The reads of the places outside the set, for a system id change (system-id-outside-read.ts). Undefined when Assist
   // did not read them. Each place is then not checked, and the save is blocked.
   outside?: OutsideReads;
+  // The read of the notes, for a system id change (slice 13 Task 29). Undefined counts as a failed read.
+  notes?: NotesRead;
   // The changes of the model that the change comes from, as the model gave them (requestChanges, slice 15 Task 5). The
   // evidence quotes them, not the group or the mapped change that code made. Absent: the evidence quotes the change.
   modelQuotes?: readonly OneChange[];
@@ -249,6 +252,8 @@ export type SchemeEdit = {
   insurerCheck?: InsurerCheck;
   coverage?: PlainCoverage;
   writePlan?: WritePlan;
+  // The moves of the notes, for a system id change with steps. When they need a decision, Confirm waits for the person.
+  noteMoves?: NoteMoves;
 };
 
 // One match of the coverage in plain words. reason is present only for a match that is not covered.
@@ -399,8 +404,26 @@ function steps(
       case "endorsements.update":
       case "email-templates.update":
         return textStepOf(planned, base.schemeId, destination);
+      case "notes.move":
+        return [notesStepOf(planned, base.schemeId, destination)];
     }
   });
+}
+
+// The notes step of the proposal (slice 13 Task 29): the key of each note that moves, before and after.
+function notesStepOf(planned: WriteStep, schemeId: number, destination: Destination): Step {
+  const moves = planned.records.flatMap((record) => (record.kind === "note" ? [record] : []));
+  return {
+    n: planned.n,
+    operation: "notes.move",
+    target: `scheme ${schemeId}, notes`,
+    destination,
+    before: Object.fromEntries(moves.map(({ n, from }) => [`Note ${n}`, from])),
+    after: Object.fromEntries(moves.map(({ n, to }) => [`Note ${n}`, to])),
+    checks: [],
+    included: true,
+    dependsOn: planned.dependsOn,
+  };
 }
 
 // The ratings step of the proposal (slice 15 Task 8): each changed name of each rating, with the value before from the
@@ -467,6 +490,7 @@ type Act = {
   newSet?: QuestionSet;
   insurerCheck?: InsurerCheck;
   writePlan?: WritePlan;
+  noteMoves?: NoteMoves;
 };
 
 // The insurer names of a loaded list, in its order.
@@ -563,6 +587,7 @@ function act(input: SchemeEditInput): Act {
   // Slice 15 Task 13: the place of Publish. A change that is not a system id change keeps the Publish of slice 2.
   let publish: PublishPlace = "separate";
   let unsafeRules: number[] = [];
+  let noteMoves: NoteMoves | undefined;
   const systemIdChange = change.op === "change-system-id" || change.op === "change-system-ids";
   if (systemIdChange) {
     const changes = change.op === "change-system-id" ? [change] : change.items.map((item) => item.change);
@@ -583,11 +608,12 @@ function act(input: SchemeEditInput): Act {
     // Task 9: the endorsement and email template steps change the tokens in place.
     const textTokens = textTokenPlan(base.set, applied.set, changes, input.outside);
     textEdits = textTokens.edits;
+    noteMoves = planNoteMoves(input.notes ?? { ok: false, message: "" }, changes, base.set);
     // Task 13: a visible scheme publishes in the write. A hidden scheme keeps Publish as a separate step. When Assist did
     // not read the Disabled flag, the issue blocks the save, and the steps show the order of a visible scheme.
     publish = publishPlace(base.schemeHidden) ?? "in-write";
     // The issues name the steps by their numbers in the write plan. With an unsafe rule, no step runs.
-    const planned = unsafeRules.length > 0 ? [] : buildWritePlan({ schemeId: base.schemeId, renames, ruleEdits, ratingEdits, textEdits, publish }).steps;
+    const planned = unsafeRules.length > 0 ? [] : buildWritePlan({ schemeId: base.schemeId, renames, ruleEdits, ratingEdits, textEdits, noteMoves: noteMoves?.records, publish }).steps;
     const numberOf = (operation: WriteStep["operation"]) => planned.find((item) => item.operation === operation)?.n;
     const rulesStep = numberOf("rules.update");
     const textSteps: Partial<Record<TextPlace, number>> = { endorsements: numberOf("endorsements.update"), "email-templates": numberOf("email-templates.update") };
@@ -616,7 +642,7 @@ function act(input: SchemeEditInput): Act {
       debug: `Unknown fields: ${base.unknownFields.join(", ")}`,
     });
   }
-  const writePlan = buildWritePlan({ schemeId: base.schemeId, renames, ruleEdits, ratingEdits, textEdits, publish });
+  const writePlan = buildWritePlan({ schemeId: base.schemeId, renames, ruleEdits, ratingEdits, textEdits, noteMoves: noteMoves?.records, publish });
   const publishLast = writePlan.steps.length > 2 && writePlan.steps.at(-1)?.operation === "question-set.publish";
   const plain: PlainEdit = {
     change: describeChange({ entries, before: base.set, after: applied.set, lookups: base.lookups, insurers: base.insurers }),
@@ -628,7 +654,7 @@ function act(input: SchemeEditInput): Act {
   const values = diffValues(entries);
   if (values.repeated.length > 0) issues.unshift(blocking("scheme-edit:repeated-path", TEXT.repeatedTitle, TEXT.repeatedReason));
   const insurerCheck = insurerCheckOf(change, applied.set);
-  return { evidence, issues, checks, steps: steps(input, applied.set, values, checks, writePlan), writePlan, plain, newSet: applied.set, ...(insurerCheck ? { insurerCheck } : {}) };
+  return { evidence, issues, checks, steps: steps(input, applied.set, values, checks, writePlan), writePlan, plain, newSet: applied.set, ...(insurerCheck ? { insurerCheck } : {}), ...(noteMoves ? { noteMoves } : {}) };
 }
 
 function countOf(value: number, one: string, many: string): string {
@@ -717,5 +743,6 @@ export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
     ...(result.insurerCheck ? { insurerCheck: result.insurerCheck } : {}),
     ...(coverage ? { coverage: coverage.plain } : {}),
     ...(result.writePlan ? { writePlan: result.writePlan } : {}),
+    ...(result.noteMoves ? { noteMoves: result.noteMoves } : {}),
   };
 }

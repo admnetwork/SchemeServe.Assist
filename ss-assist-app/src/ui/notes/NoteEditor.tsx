@@ -164,6 +164,7 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
     stateNow.current = "busy";
     notes.unask();
     setWork("save");
+    notes.setSaving(true);
     setOutcome(null);
     setFiles((before) => before.filter(({ isLost }) => isLost));
     sent.current = { text: draft, notes: null, differed: false };
@@ -188,6 +189,7 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
       notes.unask();
       hasResult.current = true;
       setWork(null);
+      notes.setSaving(false);
     }
   }
 

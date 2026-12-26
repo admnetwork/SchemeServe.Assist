@@ -201,6 +201,7 @@ const OPERATION_LABEL: Readonly<Record<Operation, string>> = {
   "ratings.replace": "Change the system ids in the ratings",
   "endorsements.update": "Change the endorsement tokens",
   "email-templates.update": "Change the email template tokens",
+  "notes.move": "Move the notes to the new system ids",
 };
 
 // The reason on a blocked Confirm when no problem blocks it and Assist has no way to apply the proposal.
@@ -327,10 +328,11 @@ const LANDS_ON: Partial<Record<Operation, string>> = {
   "ratings.replace": "Scheme ratings",
   "endorsements.update": "Scheme endorsements",
   "email-templates.update": "Scheme email templates",
+  "notes.move": "Notes of the scheme",
 };
 
 // The steps that show their values before and after as lines (RuleValues), not as a change of the set.
-const VALUE_LINES: ReadonlySet<Operation> = new Set<Operation>(["rules.update", "ratings.replace", "endorsements.update", "email-templates.update"]);
+const VALUE_LINES: ReadonlySet<Operation> = new Set<Operation>(["rules.update", "ratings.replace", "endorsements.update", "email-templates.update", "notes.move"]);
 
 // The rule test values of a rules step (slice 15 Task 6): each rule, condition, and field, with the value before from the
 // record and the value after. Code made both from the record, never from model text. The ratings step (slice 15 Task 8)

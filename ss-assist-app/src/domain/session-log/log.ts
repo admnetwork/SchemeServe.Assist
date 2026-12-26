@@ -48,6 +48,7 @@ const OPERATIONS: Readonly<Record<Operation, true>> = {
   "ratings.replace": true,
   "endorsements.update": true,
   "email-templates.update": true,
+  "notes.move": true,
 };
 
 // sent: a SchemeServe call that went out. not-sent: the client refused it first. An Assist call has its workflow.
