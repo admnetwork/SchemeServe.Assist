@@ -1,0 +1,107 @@
+import { describe, expect, it } from "vitest";
+import { specSections } from "../spec-sections";
+import { specUnits } from "./units";
+
+// The units of a specification (slice 18 Task 4). Synthetic values only.
+
+const unitsOf = (text: string) => specUnits(specSections(text));
+const textsOf = (text: string) => unitsOf(text).units.map((unit) => unit.text);
+const idOf = (text: string, words: string) => unitsOf(text).units.find((unit) => unit.text.includes(words))!.id;
+const noSpaces = (text: string) => text.replace(/\s/g, "");
+
+const KENNEL = `# Kennel scheme
+
+## 1. Dogs
+
+| Ref | Question | Notes |
+| --- | --- | --- |
+| K1 | Number of dogs | Refer over 20 dogs |
+| K2 | Name of the kennel | |
+
+Any dog that bites should refer.
+
+## 2. Refer
+### 2.1 Referral rules
+
+Refer these risks:
+
+| Rule | Trigger |
+| :-- | --: |
+| R1 | Two \\| more kennels |
+| R2 | A cattery |
+
+- Refer a kennel near a school
+  - also a nursery
+- Refer a kennel with no vet
+`;
+
+describe("specUnits", () => {
+  it("gives one unit for each row, each item, and each paragraph, with its section and its words", () => {
+    expect(unitsOf(KENNEL).units.map(({ sectionTitle, source, text }) => [sectionTitle, source, text])).toEqual([
+      ["1. Dogs", "row", "| K1 | Number of dogs | Refer over 20 dogs |"],
+      ["1. Dogs", "row", "| K2 | Name of the kennel | |"],
+      ["1. Dogs", "text", "Any dog that bites should refer."],
+      ["2. Refer", "text", "## 2. Refer"],
+      ["2.1 Referral rules", "text", "Refer these risks:"],
+      ["2.1 Referral rules", "row", "| R1 | Two \\| more kennels |"],
+      ["2.1 Referral rules", "row", "| R2 | A cattery |"],
+      ["2.1 Referral rules", "item", "- Refer a kennel near a school"],
+      ["2.1 Referral rules", "item", "- also a nursery"],
+      ["2.1 Referral rules", "item", "- Refer a kennel with no vet"],
+    ]);
+  });
+
+  it("gives each row its cells and the header of its table", () => {
+    const [first, second] = unitsOf(KENNEL).units;
+    expect(first).toMatchObject({ header: ["Ref", "Question", "Notes"], cells: ["K1", "Number of dogs", "Refer over 20 dogs"] });
+    expect(second!.cells).toEqual(["K2", "Name of the kennel", ""]);
+    expect(unitsOf(KENNEL).units.find(({ text }) => text.includes("R1"))!.cells).toEqual(["R1", "Two \\| more kennels"]);
+  });
+
+  it("gives each row of a table with no header line, because code cannot tell a header from a rule", () => {
+    const { units } = unitsOf("1. Rules\nR1 | Refer a cat\nR2 | Refer a dog\n");
+    expect(units.map(({ cells, header }) => [cells, header])).toEqual([
+      [["R1", "Refer a cat"], []],
+      [["R2", "Refer a dog"], []],
+    ]);
+  });
+
+  it("has each word of the text in one unit or in one left-out item, in both cases at its place", () => {
+    const text = `# submission.docx\n\n## Metadata\n- Author=Synth\n\n${KENNEL}\nPage 2\n\n![](x.png)\n| | |\n`;
+    const { units, leftOut } = unitsOf(text);
+    const places = [...units, ...leftOut].sort((a, b) => a.start - b.start);
+    expect(noSpaces(places.map((place) => place.text).join(""))).toBe(noSpaces(text));
+    expect(places.filter((place) => text.slice(place.start, place.end) !== place.text)).toEqual([]);
+    const count = (reason: string) => leftOut.filter((item) => item.reason === reason).length;
+    expect({ file: count("file"), title: count("title"), header: count("header"), line: count("line"), page: count("page"), empty: count("empty") }).toEqual({ file: 3, title: 3, header: 2, line: 2, page: 1, empty: 2 });
+  });
+
+  it("keeps a bold line, and a title with nothing under it, because each one can be a rule", () => {
+    expect(textsOf("1. Rules\n**Refer all cats**\nThey bite.\n")).toEqual(["**Refer all cats**", "They bite."]);
+    expect(textsOf("1. Refer a cat\n2. Refer a dog\n")).toEqual(["1. Refer a cat", "2. Refer a dog"]);
+  });
+
+  it("gives nothing for no section", () => {
+    expect(specUnits([])).toEqual({ units: [], leftOut: [] });
+  });
+});
+
+describe("the id of a unit", () => {
+  it("stays the same when other text, the number of the section, or the spaces change", () => {
+    const id = idOf(KENNEL, "R2");
+    expect(id).toMatch(/^unit-[0-9a-f]{8}$/);
+    const changed = KENNEL.replace("2.1 Referral", "2.4 Referral").replace("| K2 | Name of the kennel | |\n", "").replace("| R2 | A cattery |", "|R2|  A   cattery  |");
+    expect(idOf(changed, "R2")).toBe(id);
+    expect(idOf(KENNEL.replace("A cattery", "A stable"), "R2")).not.toBe(id);
+  });
+
+  it("gives two identical texts two units, and the later one has a number in its id", () => {
+    const { units } = unitsOf("1. Cats\n| A | B |\n| - | - |\n| Other | Refer |\n\n2. Dogs\n| A | B |\n| - | - |\n| Other | Refer |\n| Other | Refer |\n");
+    const [first] = units;
+    expect(units.map(({ id, sectionTitle }) => [id, sectionTitle])).toEqual([
+      [first!.id, "1. Cats"],
+      [`${first!.id}-2`, "2. Dogs"],
+      [`${first!.id}-3`, "2. Dogs"],
+    ]);
+  });
+});
