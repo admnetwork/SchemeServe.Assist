@@ -913,7 +913,14 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
 
 **Dependencies:** Task 23, Task 33.
 **Files likely touched:** `src/domain/build/`, `src/worker/prompts/`, `src/worker/routes/act.ts`, `src/ui/build/`, `eval/e4/`.
-**Estimated scope:** L. Split it into the sections, the checklist call, and the evaluation.
+**Estimated scope:** L, in four parts.
+
+- **Part A, the sections.** When code finds no heading in a long text, one model call gives the places where a new subject starts. Each place is an exact quote and a title. Code finds each quote in the text and cuts there, so each character stays in exactly one section. Code refuses a place with no exact quote. When the call fails or gives nothing of use, code cuts the text at paragraphs into sections of a safe size. A section from the call that is too long gets the same cut. A text with headings gets the same sections as before, and no new call.
+- **Part B, the checklist.** For the text that code cannot read as a table, a model call gives the questions that the text asks for. Each item has a quote, and code refuses an item whose quote is not in the text. The items have the form of `ChecklistItem`, so the compare, the corrections, and the view use them. A checklist item of a model is less sure than one of a table, so a fault from it never deletes a question. The calls run beside the calls of the sections.
+- **Part C, the evaluation.** The E4 specification in plain language, as text and as a PDF, with the same 63 requirements, and a judge for the pass marks of this form.
+- **Part D, the view.** From a question or a reason, the underwriter goes to its words in the specification. A PDF of scanned pages uses the page reader of slice 5, or gives a clear message.
+
+Parts A and C can run at the same time. Part B comes after Part A, and Part D after Part B.
 
 #### Task 36: Stream every model call
 
