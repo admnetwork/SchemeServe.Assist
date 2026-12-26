@@ -80,6 +80,15 @@ describe("specUnits", () => {
     expect(units.map(({ cells, header }) => [cells[0], header])).toEqual([["R1", ["Ref", "T"]], ["R2", ["Ref", "T"]], ["R3", ["Ref", "T"]]]);
   });
 
+  it("keeps each row when a line and an empty line are between the rows", () => {
+    const { units } = unitsOf("1. Rules\n| Ref | T |\n|---|---|\n| R1 | cat |\n|---|---|\n\n| R2 | dog |\n|---|---|\n\n| R3 | cow |\n|---|---|\n");
+    expect(units.map(({ cells, header }) => [cells[0], header])).toEqual([["R1", ["Ref", "T"]], ["R2", ["Ref", "T"]], ["R3", ["Ref", "T"]]]);
+  });
+
+  it("does not join a bold title to the text under it", () => {
+    expect(textsOf("**1. Dogs that bite**\nand cats that bite\n")).toEqual(["and cats that bite"]);
+  });
+
   it("has both lines of a numbered rule that goes on in the next line, and each word one time", () => {
     const text = "1. Decline if the dog bites\nand has no vet\n2. Cats\nRefer a cat.\n";
     const { units, leftOut } = unitsOf(text);

@@ -30,8 +30,23 @@ describe("the parts that Assist does not build yet", () => {
     ["Warning messages", "warning"],
     ["Standard policy endorsements", "endorsement"],
     ["Endorsement wording", "endorsement"],
+    ["Soft warnings", "warning"],
+    ["Risks we decline", "decline"],
+    ["Referral rules - property", "referral"],
+    ["Property referral rules", "referral"],
+    ["Mandatory endorsements", "endorsement"],
+    ["Special endorsements", "endorsement"],
+    ["Auto decline rules", "decline"],
+    ["Broker referral rules", "referral"],
+    ["Referral thresholds", "referral"],
   ])("places the heading %s", (title, kind) => {
     expect(kindsOf(title)).toEqual([[kind]]);
+  });
+
+  it.each(["Appendix B: Endorsements", "Appendix B Endorsements", "APPENDIX 2 - Endorsements", "Section 7: Endorsements", "VII. Endorsements", "7. Appendix B: Endorsements"])("reads the number of the heading %s", (title) => {
+    expect(read(`# Dogs\nAsk the name.\n# ${title}\n${table(2)}`).parts.map(({ kinds }) => kinds)).toEqual([["endorsement"]]);
+    // A title with a number is not the title of the document.
+    expect(read(`# ${title}\n${table(2)}## Triggers\n${table(1)}`).parts.map(({ rows }) => rows)).toEqual([3]);
   });
 
   it("keeps a section with two kinds as one part, because code cannot count them apart", () => {
@@ -41,7 +56,9 @@ describe("the parts that Assist does not build yet", () => {
 
   it.each([
     "Underwriting rules", "Previously declined insurance", "Referral questions", "Flood warnings", "Broker reference", "Risks declined by other insurers", "Cover sections and endorsements", "Mid-term endorsements", "Declined?", "Declined", "Referrals?",
-    "Existing endorsements", "Pre-existing endorsements", "Endorsements requested", "Endorsements required by the client", "List of endorsements that the client has", "Kennel endorsements",
+    "Existing endorsements", "Pre-existing endorsements", "Endorsements requested", "Endorsements required by the client", "List of endorsements that the client has", "Kennel endorsements", "Kennel endorsements scheme",
+    // The client can choose an optional endorsement. A driving licence has endorsement codes. A broker can refer a client.
+    "Optional endorsements", "Endorsement codes", "Broker referrals", "Property and endorsements", "Policy and endorsements",
   ])("does not place the heading %s, because it can hold questions", (title) => {
     expect(kindsOf(title)).toEqual([]);
   });
