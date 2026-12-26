@@ -14,7 +14,7 @@ import { checkPlanCoverage, parsePlan, planPageTitles, planSchema, type PlanPage
 import { CALLS_IN_FLIGHT, planNeeds, runPool, type CallEnd } from "../../src/domain/build/spec-schedule";
 import { divideParts, partsToDivide, parseSubjects, type Division, type SubjectsReply } from "../../src/domain/build/spec-divide";
 import { leftOutAsks, placeAsked, planQuestions, type PlacedSection } from "../../src/domain/build/spec-early-reads";
-import { generalOf, type GeneralSentence } from "../../src/domain/build/spec-general";
+import { dividedOf, generalOf, type GeneralSentence } from "../../src/domain/build/spec-general";
 import { specSections, startOnly, type SpecSection } from "../../src/domain/build/spec-sections";
 import { newSchemeSet } from "../../src/domain/build/new-scheme-set";
 import type { QuestionSet } from "../../src/domain/question-set/types";
@@ -163,13 +163,13 @@ export function draftOf(plan: SpecPlan, lines: readonly E1Line[], input: E4Input
 export const buildOf = (plan: SpecPlan, lines: readonly E1Line[], input: E4Input): SpecBuild => draftBuild(draftOf(plan, lines, input));
 
 // The body of the call of one section, on the lines so far.
-export function sectionBody(plan: SpecPlan, caseId: string, lines: readonly E1Line[], input: E4Input): BuildPageInput {
+export function sectionBody(plan: SpecPlan, caseId: string, lines: readonly E1Line[], input: ReturnType<typeof dividedInput>): BuildPageInput {
   const call = e4Calls(plan).find(({ id }) => id === firstId(caseId));
   if (call === undefined) throw new Error("The section is not in the plan.");
   const section = input.sections.find(({ id }) => id === call.sectionId);
   if (section === undefined) throw new Error("The plan names a section that is not in the specification.");
   const { others, ...place } = placeOf(draftOf(plan, lines, input), call.sectionId, caseId.endsWith(AGAIN));
-  return { ...place, others: planSections(input).filter(({ id }) => others.includes(id)), section: { title: section.title, text: section.text }, ...generalOf(input.general ?? [], section) };
+  return { ...place, others: planSections(input).filter(({ id }) => others.includes(id)), section: { title: section.title, text: section.text }, ...dividedOf(input.division !== undefined, input.general, section) };
 }
 
 // The line of a call that can run at the same time as others. runAt is the start of the run of these calls, on the clock of the
@@ -216,7 +216,7 @@ function withoutFailedAgain(plan: SpecPlan, lines: readonly E1Line[], input: E4I
 // Makes the section calls that have no result, with the scheduler of the product. A section that failed with a platform error runs
 // again, and then the ones that waited for it. After maxFailed platform errors in a row, no other call starts, and the
 // function throws. The lines are in the file, so another run resumes.
-export async function runSections(plan: SpecPlan, saved: readonly E1Line[], input: E4Input, hasResult: (line: E1Line) => boolean, now: () => number, maxFailed: number, call: SectionRun): Promise<E1Line[]> {
+export async function runSections(plan: SpecPlan, saved: readonly E1Line[], input: ReturnType<typeof dividedInput>, hasResult: (line: E1Line) => boolean, now: () => number, maxFailed: number, call: SectionRun): Promise<E1Line[]> {
   const lines: E1Line[] = withoutFailedAgain(plan, saved, input, hasResult);
   const made: E1Line[] = [];
   const needs = planNeeds(plan);
@@ -335,13 +335,13 @@ function sectionsEnded(plan: SpecPlan, lines: readonly E1Line[], input: E4Input,
 
 // The next correction call, or null at the end of the correction. A run makes no correction call while a section call is
 // left, because a second run makes that call first.
-export function nextCorrection(plan: SpecPlan, lines: readonly E1Line[], input: E4Input, hasResult: (line: E1Line) => boolean): { id: string; body: CorrectionInput } | null {
+export function nextCorrection(plan: SpecPlan, lines: readonly E1Line[], input: ReturnType<typeof dividedInput>, hasResult: (line: E1Line) => boolean): { id: string; body: CorrectionInput } | null {
   const done = new Set(lines.filter(hasResult).map(({ caseId }) => caseId));
   if (!sectionsEnded(plan, lines, input, done)) return null;
   const state = correctionsOf(plan, lines, input);
   const body = correctionInputOf(state, input.sections);
   const section = input.sections.find(({ id }) => id === state.next?.sectionId);
-  return body === null ? null : { id: nextId(state, lines), body: { ...body, ...generalOf(input.general ?? [], section) } };
+  return body === null ? null : { id: nextId(state, lines), body: { ...body, ...dividedOf(input.division !== undefined, input.general, section) } };
 }
 
 // - built: at least one change came from the section.

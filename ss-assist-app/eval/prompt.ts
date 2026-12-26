@@ -262,6 +262,15 @@ export async function e4GeneralPromptHash(): Promise<string> {
   return sha256Hex(JSON.stringify([plan, buildPageRequest({ ...page, general }), buildChecklistRequest({ section, known: [], general }), fix]));
 }
 
+// The SHA-256, as hex, of each request that only a specification with no heading has: the plan with the questions of the sections, and the
+// calls that build and correct a section with its mark. It is apart from the hashes above for the same reason.
+export async function e4DividedPromptHash(): Promise<string> {
+  const page = { pageTitle: "Page", pageId: "Page1", section: { title: "Title", text: "Text" }, index: { pages: [{ id: "Page1", title: "Page", questions: ["Name"] }], otherNames: [] }, divided: true as const };
+  const plan = buildPlanRequest({ sections: [{ id: "section-1", title: "Title", questions: [{ text: "Question", onlyWhen: "Words" }] }, { id: "section-2", title: "Title", asks: true }], pageTitles: ["Page"] });
+  const fix = buildCorrectRequest({ ...page, faults: [{ id: "fault", question: null, text: "Text" }], questions: [], controls: [] });
+  return sha256Hex(JSON.stringify([plan, buildPageRequest(page), fix]));
+}
+
 // The efforts that a run of E4 sets for the calls that find the sections, that list the questions in a text, and that suggest questions.
 // An absent one sends no effort, as the product.
 export type E4Efforts = { sections?: ReasoningEffort; list?: ReasoningEffort; suggest?: ReasoningEffort };
@@ -281,5 +290,5 @@ export async function e4InputHash(input: { sections: readonly SpecSection[]; bas
   const efforts = `${sections === undefined ? "" : `\neffort sections ${sections}`}${list === undefined ? "" : `\neffort list ${list}`}`;
   const isDivided = startOnly(input.sections.map(({ text }) => text).join(""), input.sections);
   const hasNoTable = specChecklist(input.sections).sections.every(({ items }) => items.length === 0);
-  return sha256Hex(`${await e4PromptHash()}\n${JSON.stringify([input.sections, input.base])}${isDivided ? `\n${await e4SectionsPromptHash()}\n${await e4GeneralPromptHash()}\n${DIVISION_VERSION}` : ""}${hasNoTable ? `\n${await e4ChecklistPromptHash()}` : ""}${efforts}`);
+  return sha256Hex(`${await e4PromptHash()}\n${JSON.stringify([input.sections, input.base])}${isDivided ? `\n${await e4SectionsPromptHash()}\n${await e4GeneralPromptHash()}\n${await e4DividedPromptHash()}\n${DIVISION_VERSION}` : ""}${hasNoTable ? `\n${await e4ChecklistPromptHash()}` : ""}${efforts}`);
 }

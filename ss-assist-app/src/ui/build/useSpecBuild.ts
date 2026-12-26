@@ -11,7 +11,7 @@ import type { NotKept } from "../../domain/build/spec-correct";
 import { MAX_FAILED_CALLS, addOptions, canCorrect, correctionInputOf, recordCorrection, roundPlace, startCorrections, type CorrectionOutcome, type CorrectionState } from "../../domain/build/spec-correct-loop";
 import { divideParts, partsToDivide, type Division, type SubjectsReply } from "../../domain/build/spec-divide";
 import { earlySections, leftOutAsks, placeAsked, planQuestions, type LeftOutAsks, type PlacedSection } from "../../domain/build/spec-early-reads";
-import { generalOf } from "../../domain/build/spec-general";
+import { dividedOf, generalOf } from "../../domain/build/spec-general";
 import type { PlanSection, SpecPlan } from "../../domain/build/spec-plan";
 import { isOpenSection, specResult, type LeftOut, type SpecResult } from "../../domain/build/spec-result";
 import { acceptSuggestion, acceptedOf, beginSuggestions, needsSuggestions, openParts, recordPart, stopSuggestions, suggestInput, undoSuggestion, withAccepted, type SuggestOutcome, type SuggestState } from "../../domain/build/spec-suggest";
@@ -365,7 +365,7 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
             n += 1;
             sectionAt = Date.now();
             show(workOf(sectionId));
-            const { outcome, ended } = await sectionCall(send, signal, section, draft, sections, again, generalOf(general, section));
+            const { outcome, ended } = await sectionCall(send, signal, section, draft, sections, again, dividedOf(division !== undefined, general, section));
             if (signal.aborted) return "stop";
             onCall?.("failure" in outcome);
             running.delete(sectionId);
@@ -403,7 +403,7 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
           change((held) => ({ ...held, work: { step: "correct", round, sectionId, ...roundPlace(corrections), startedAt: Date.now() } }));
           const input = correctionInputOf(corrections, sections);
           if (input === null) return;
-          const { outcome, durationMs, ended } = await correctionCall(send, signal, { ...input, ...generalOf(general, sections.find(({ id }) => id === sectionId)) });
+          const { outcome, durationMs, ended } = await correctionCall(send, signal, { ...input, ...dividedOf(division !== undefined, general, sections.find(({ id }) => id === sectionId)) });
           if (signal.aborted) return;
           onCall?.("failure" in outcome);
           if (ended) return callers.current.onSessionEnded();

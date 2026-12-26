@@ -9,6 +9,17 @@ const LEAD =
 // how says what this call does with the sentences.
 export const generalBlock = (general: readonly string[] | undefined, how: string): string => (general === undefined ? "" : `${LEAD} ${how}\n${JSON.stringify(general)}\n\n`);
 
+// For a call that builds or corrects a section of a specification with no heading. The text can permit a value to be calculated, and Assist
+// cannot build a calculation, so the value would be lost.
+const CALCULATED =
+  "When the specification permits a value to be calculated or entered, ask for it: add a question for the value. Assist cannot build a calculation, so the build loses a value that you leave out. This comes before each rule that leaves out a value that SchemeServe calculates. Leave the value out only when the specification says that nobody enters it, such as the premium.";
+export const dividedBlock = (divided: true | undefined): string => (divided === undefined ? "" : `${CALCULATED}\n\n`);
+
+export function readDivided(value: unknown): { divided?: true } | string {
+  if (value === undefined) return {};
+  return value === true ? { divided: true } : "divided must be true, or absent.";
+}
+
 // The key of a body, or the text of a 400. Without the key, the result is empty.
 export function readGeneral(value: unknown): { general?: string[] } | string {
   if (value === undefined) return {};

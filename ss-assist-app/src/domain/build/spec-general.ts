@@ -61,6 +61,12 @@ export function generalSentences(text: string, quotes: readonly string[], byCode
   return { general: all.slice(0, MAX_GENERAL_SENTENCES), notUsed: notUsed + Math.max(all.length - MAX_GENERAL_SENTENCES, 0) };
 }
 
+// The part of the body of a call that builds or corrects a section: the sentences, and the mark of a specification with no heading. A
+// specification with headings has no such keys, so its request does not change.
+export function dividedOf(isDivided: boolean, general: readonly GeneralSentence[] | undefined, section?: Pick<SpecSection, "start" | "end">): { general?: string[]; divided?: true } {
+  return isDivided ? { divided: true, ...generalOf(general, section) } : {};
+}
+
 // The part of the body of a call: the sentences that are not in the text of the section. It is empty when there is none, so the
 // request then has no such key.
 export function generalOf(general: readonly GeneralSentence[] | undefined, section?: Pick<SpecSection, "start" | "end">): { general?: string[] } {

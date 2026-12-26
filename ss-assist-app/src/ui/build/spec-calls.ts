@@ -110,6 +110,8 @@ export async function sectionsCall(send: FetchLike, signal: AbortSignal, text: s
 // general is the part of the body with the sentences about more than one subject (generalOf in spec-general.ts). It is empty for a
 // specification with headings.
 type General = { general?: string[] };
+// For a specification with no heading, a call that builds or corrects a section also gets the mark of it (dividedOf).
+type Divided = General & { divided?: true };
 
 // sections has the ids and the titles, and for a specification with no heading also the questions (planQuestions in spec-early-reads.ts).
 export async function planCall(send: FetchLike, signal: AbortSignal, sections: readonly PlanSection[], base: QuestionSet, general: General = {}): Promise<PlanOutcome> {
@@ -134,10 +136,10 @@ export async function planCall(send: FetchLike, signal: AbortSignal, sections: r
 
 // ended is true when the session ended. The caller then makes no more calls.
 // sections has all sections, for the titles of the ones that the call does not see. again says that it is the second call of the section.
-export async function sectionCall(send: FetchLike, signal: AbortSignal, section: SpecSection, draft: SpecDraft, sections: readonly SpecSection[], again: boolean, general: General = {}): Promise<{ outcome: SectionOutcome; ended: boolean }> {
+export async function sectionCall(send: FetchLike, signal: AbortSignal, section: SpecSection, draft: SpecDraft, sections: readonly SpecSection[], again: boolean, divided: Divided = {}): Promise<{ outcome: SectionOutcome; ended: boolean }> {
   const { others, ...place } = placeOf(draft, section.id, again);
   const titled = sections.filter(({ id }) => others.includes(id)).map(({ id, title }) => ({ id, title }));
-  const reply = await sendAct(send, { task: "build-page", ...place, others: titled, ...general, section: { title: section.title, text: section.text } }, signal);
+  const reply = await sendAct(send, { task: "build-page", ...place, others: titled, ...divided, section: { title: section.title, text: section.text } }, signal);
   if (reply === null || reply.status !== 200) return { outcome: { failure: { kind: "call-failed", ...callFailure(reply) } }, ended: reply?.status === 401 };
   const body = bodyOf(reply);
   if (issueIds(body).includes("act:build-page-empty")) return { outcome: { failure: { kind: "empty-reply" } }, ended: false };

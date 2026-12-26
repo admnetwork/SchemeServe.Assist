@@ -34,6 +34,8 @@ export type CorrectionInput = {
   asked?: { name: string; text: string }[];
   // The sentences about more than one subject that are not in the section (spec-general.ts). The caller adds them.
   general?: string[];
+  // True for a specification with no heading. The caller adds it (dividedOf in spec-general.ts).
+  divided?: true;
 };
 
 // The most characters of the questions of all sections in asked. Above it, asked has the questions of the section only.

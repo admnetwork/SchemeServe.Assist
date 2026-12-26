@@ -70,7 +70,7 @@ export const SUBJECTS_SCHEMA: Record<string, unknown> = {
         additionalProperties: false,
       },
     },
-    general: { type: "array", description: "The exact words of each sentence that says how to ask the questions of more than one subject. Empty when there is none.", items: words("One sentence, copied exactly.") },
+    general: { type: "array", description: "The exact words of each sentence that is a rule for the questions or the covers of more than one subject: for each item or for the policy, or if an answer is needed. Empty when there is none.", items: words("One sentence, copied exactly.") },
   },
   required: ["subjects", "general"],
   additionalProperties: false,

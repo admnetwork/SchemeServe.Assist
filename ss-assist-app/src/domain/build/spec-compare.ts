@@ -271,6 +271,12 @@ const isTextOnly = ({ field }: BuiltField) => NO_QUESTION.includes(parseControlT
 const isNearText = (a: string, b: string) => canBeSame(a, b) && (Math.min(contentWords(a).size, contentWords(b).size) > 1 || contentWords(a).size === contentWords(b).size);
 
 // The faults of the questions that are in one of the two lists only.
+// "The number of dogs is not asked as a question, because SchemeServe can calculate it from the table." Assist cannot build a calculation, so
+// the value would be lost. The correction call then reads the text again.
+const IS_CALCULATED = /\b(?:calculat\w*|deriv(?:e|es|ed|ing))\b/i;
+const NOT_ASKED = /\b(?:not|never|no)\b.*\b(?:ask(?:ed)?|buil[dt]|add(?:ed)?|includ\w*|creat\w*|questions?)\b/i;
+const isLostValue = (given: { text: string; isLeftOut: boolean } | null) => given !== null && IS_CALCULATED.test(given.text) && (given.isLeftOut || NOT_ASKED.test(given.text));
+
 function compareLists({ section, state, paired, several }: SectionPairs, { sections }: Context): Pick<SectionComparison, "faults" | "leftOut" | "unsure"> {
   const result: Pick<SectionComparison, "faults" | "leftOut" | "unsure"> = { faults: [], leftOut: [], unsure: [] };
   const all = [...paired.matches.map(({ built }) => built), ...paired.doubts.map(({ built }) => built), ...paired.repeated.flatMap(({ built }) => built), ...several.flatMap(({ boxes }) => boxes)];
@@ -303,6 +309,7 @@ function compareLists({ section, state, paired, several }: SectionPairs, { secti
     const found = [...elsewhere.matches.map(({ built }) => built), ...elsewhere.repeated.flatMap(({ built }) => built)];
     const given = reason === null ? null : statementFor(item, reason);
     if (found.length > 0) result.unsure.push({ why: "other-section", item: place, built: found.map(shown) });
+    else if (item.from !== undefined && isLostValue(given)) result.faults.push({ kind: "missing", itemId: item.id, text: item.text, statement: given!.text });
     else if (similar.length > 0) {
       used.push(...similar);
       result.unsure.push({ why: "reworded", item: place, built: similar.map(shown) });
