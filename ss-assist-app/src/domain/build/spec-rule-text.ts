@@ -146,12 +146,13 @@ function leadsOf(text: string, blocks: readonly Block[], index: number): Place[]
       if (wordsOf(blocks[above]!) !== wordsOf(blocks[top]!)) break;
       top = above;
     }
-    // Rows with only a first cell directly above the table can be its title, such as "Do not refer".
-    let title = top;
-    while (blocks[title - 1]?.kind === "row" && isTitleRow(cellsIn(text, blocks[title - 1]!, isLedTable(text, blocks[title - 1]!)))) title -= 1;
-    // With no empty line above them, they can be ordinary rows of the table above. Then only the nearest one shows.
-    const above = blocks[title - 1];
-    if (title < top && above?.kind === "row" && !/\n\s*\n/.test(text.slice(above.end, blocks[title]!.start))) title = top - 1;
+    // Rows with only a first cell directly above the table can be its title, such as "Do not refer". A group of such rows starts
+    // after an empty line or at the first row. In any other group they can be ordinary rows of the table above, so only the
+    // nearest one shows.
+    const isTitleAt = (place: number) => blocks[place]?.kind === "row" && isTitleRow(cellsIn(text, blocks[place]!, isLedTable(text, blocks[place]!)));
+    const isGroupStart = (place: number) => blocks[place - 1]?.kind !== "row" || /\n\s*\n/.test(text.slice(blocks[place - 1]!.end, blocks[place]!.start));
+    let title = isTitleAt(top - 1) ? top - 1 : top;
+    for (let place = top - 1; isTitleAt(place); place -= 1) if (isGroupStart(place)) title = place;
     // The line that introduces the first of two tables can be about both, so the second one shows it too.
     while (blocks[at]?.kind === "row") at -= 1;
     const header = isRuleLine(text, blocks[top + 1]) && index > top ? [blocks[top]!] : [];
